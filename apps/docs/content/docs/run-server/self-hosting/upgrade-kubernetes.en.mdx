@@ -73,14 +73,14 @@ deployed_values && next_workers control > control-phase.json \
   && kubectl -n werft rollout status deploy/werft-egress-proxy --timeout=600s
 ```
 
-3. If conversation runtime (`conversationRuntime.enabled`) is on, scale it down and wait for pods to exit (up to `165` seconds) before upgrading the control plane.
+3. If a conversation runtime is running now, scale it down and wait for pods to exit (up to `165` seconds) before upgrading the control plane.
 
 ```bash
 kubectl -n werft scale deploy/werft-conversation-runtime --replicas=0 \
   && kubectl -n werft wait --for=delete pod -l app.kubernetes.io/instance=werft,app.kubernetes.io/component=conversation-runtime --timeout=180s
 ```
 
-4. Upgrade the control plane (if conversation runtime is enabled, append `--set conversationRuntime.enabled=false` so step `2` restarts it on the new worker image).
+4. Upgrade the control plane. Leave the conversation runtime out here (`--set conversationRuntime.enabled=false`), and step `2` starts it on the new worker image.
 
 ```bash
 KNOWN='{}'
@@ -88,6 +88,7 @@ deployed_values && next_workers control > control-phase.json \
   && helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
     --namespace werft -f values-<installation>.yaml \
     -f worker-reset.json -f worker-previous-reset.json -f control-phase.json \
+    --set conversationRuntime.enabled=false \
     --set-json 'upgrade.approvedSessions=[]' --timeout 10m \
   && kubectl -n werft rollout status deploy/werft-api --timeout=600s
 ```
@@ -215,11 +216,11 @@ Helm migrations run before rollouts, and changing the worker image does not imme
 | Worker image (`images.worker` / `images.workers`) | Finish on the old image | Next launch picks matching image in current → previous order (`recovery_required` if neither matches) |
 | Egress proxy address or credential port | Marked stale; drain until turn end (turn time + `5`m deadline) | New Pod resumes from latest checkpoint (overdue turns end as `worker_gone`) |
 | Other isolation stamp fields (region, workspace size, ServiceAccount) | Marked stale; drain until turn end without deadline | Resumes from latest checkpoint (isolation contract bump adds `5`m deadline) |
-| Turn time or provider retries (execution settings) | Finish current turn with launch-pinned values | Next launch receives updated values |
+| Turn time or provider retries (session rules) | Finish current turn with launch-pinned values | Next launch receives updated values |
 | Cluster Autoscaler or Karpenter scale-down | A node with a worker Pod is left out of scale-down (the Pod's `cluster-autoscaler.kubernetes.io/safe-to-evict: "false"` and `karpenter.sh/do-not-disrupt: "true"`). Once its workers are gone the node can be removed | Uninterrupted |
-| Node drain (`kubectl drain`) for node replacement or Kubernetes upgrade (default) | Pod disappears (SIGTERM drain or lease-expiry reclaim). Worker Pods have no controller, so the drain needs `--force` | Resumes from latest checkpoint (in-flight turn becomes `worker_gone`; gap triggers `CONTEXT_GAP`) |
+| Node drain (`kubectl drain`) for node replacement or Kubernetes upgrade (default) | Pod disappears (SIGTERM drain or lease-expiry reclaim). Worker Pods have no controller, so the drain needs `--force` | A running turn stops before its next tool, saves, and goes on in a new Pod (`interrupted`, `worker_drained`). A turn that cannot stop and does not end within the grace becomes `worker_gone` and resumes from the latest checkpoint (gap triggers `CONTEXT_GAP`) |
 | The same node drain with `scheduler.workerDisruptionBudget.enabled=true` | Not evicted. Even with `--force` the eviction count is 0, so the PDB blocks it and the drain waits until the node's workers stop on their own | Uninterrupted. For the manual sequence see the section "Keep running turns through a node drain" below the table |
-| Forced stop: node failure, spot reclaim, deleted Pod | Pod disappears (SIGTERM drain or lease-expiry reclaim) | Resumes from latest checkpoint (in-flight turn becomes `worker_gone`; gap triggers `CONTEXT_GAP`) |
+| Forced stop: node failure, spot reclaim, deleted Pod | Pod disappears (SIGTERM drain or lease-expiry reclaim) | A worker that gets SIGTERM behaves as in the row above. One that disappears without a signal (node failure, a spot reclaim with no tool that turns the notice into a signal) leaves its in-flight turn `worker_gone`, resumed from the latest checkpoint (gap triggers `CONTEXT_GAP`). See "Put workers on spot nodes" below |
 | Checkpoint bucket (`config.checkpoints.bucket`) | Replaced as stale | Not automatic (never change bucket while uncollected checkpoints exist) |
 
 The scheduler removes the workspace PVC of an open session whose worker ended more than 24 hours ago, up to 100 a pass, and the session's next input is restored from its checkpoint onto a new PVC (files `.gitignore` leaves out are installed again). Upgrading from a release without this, the PVCs kept until then go over several passes ([release-specific tasks](/run-server/self-hosting/upgrade-compose#작업자가-떠난-지-24시간-지난-세션의-작업-공간을-지우는-릴리스)).
@@ -244,14 +245,21 @@ The api's stop wait grew by those 3 seconds (Compose `stop_grace_period` 50 seco
 
 In a Helm install an api rollout takes no Pod down first (`maxUnavailable: 0`, `maxSurge: 1`). An old Pod goes only after its replacement is ready, so during the rollout one more api Pod runs and opens up to 15 more database connections. An install with one api still has none while that Pod restarts outside a rollout or its node is drained. If no node has room for the new Pod (the api requests 250m CPU and 512Mi), the rollout can stall, and the old Pods stay up.
 
-### Release where the conversation runtime enrols with a service account token [#대화-런타임이-서비스-계정-토큰으로-등록하는-릴리스]
+### Release where the conversation runtime is on by default [#대화-런타임이-기본으로-켜지는-릴리스]
 
-With `conversationRuntime.enabled: true`, this release's chart has the runtime enrol with the api as it starts and get a bearer of its own ([Enrolment in the configuration reference](/run-server/self-hosting/reference/configuration#대화-런타임)). An installation that does not enable it sees no change. The step order above already upgrades the api (the control plane) before the runtime.
+`conversationRuntime.enabled` now defaults to `true`. An installation that does not set it gets a new conversation runtime Pod when it upgrades. The runtime enrols with the api as it starts and gets a bearer of its own ([Enrolment in the configuration reference](/run-server/self-hosting/reference/configuration#대화-런타임)). The step order above already upgrades the api (the control plane) before the runtime.
 
+- The memory requested grows by the runtime's share (`2560Mi` by default). With no room for it the runtime Pod stays Pending. If the namespace's ResourceQuota or LimitRange rejects it, the Pod is not created and `helm --wait` can fail.
+- There is nothing to add to the Secret. `CONVERSATION_RUNTIME_TOKEN` is now optional, and an installation that already has it keeps working.
+- To turn it off, first set agents that are `on` or `shadow` to **Off** (see the end of this section). Then set `conversationRuntime.enabled=false` in your installation values.
+- The first time the runtime asks the api for a turn, the first stage of the conversation rollout starts. Plan your upgrade with that in mind.
+- With no Claude worker image (every listed one is retracted) only the runtime is left out, and the `helm` NOTES say why.
 - The chart newly creates a ServiceAccount of the runtime's own, `<release>-conversation-runtime`; a token volume on the runtime Pod (audience `werft-conversation-runtime`, expiry `3600` seconds, replaced by the kubelet); and a volume of the api's own account token and the cluster CA on the api Pod. Both Pods keep the default token mount off. The `<release>-worker` ServiceAccount that the runtime used in the release namespace is no longer created.
 - There is no new Role. The api reads the cluster's signing keys (`/openid/v1/jwks`) with its own token, so service accounts must be able to read that address, which the default setup allows. Kubernetes `1.21` or later is required.
-- Keep `CONVERSATION_RUNTIME_TOKEN` in the Secret in this release. The api opens the runtime routes only when it is set. The runtime Pod starts without it and uses it only when the api answers with neither its judgment (no such code) nor a temporary failure, such as an older api that does not know enrolment or a `403` from a device in between. It is removed in the next release.
-- There is nothing to delete when rolling back. The earlier chart's runtime runs on the `<release>-worker` account and `CONVERSATION_RUNTIME_TOKEN`.
+- A runtime without `CONVERSATION_RUNTIME_TOKEN` that meets an older api, which does not know enrolment, keeps asking and joins when the new api is up. One with the value runs on it meanwhile.
+- Rolling back runs the earlier chart's values. An installation that never enabled the runtime has it off again, so set agents that are `on` or `shadow` to **Off** before you roll back. One that had it on runs the earlier chart's runtime on the `<release>-worker` account and `CONVERSATION_RUNTIME_TOKEN`.
+
+With no runtime, an agent that is `on` cannot answer a mention or a direct message, and one that is `shadow` can still move to `on` after a day. Find them in the database with `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;` and pick **Off** as described under [Conversation mode (operator)](/integrations/slack-use). An agent created after you turn the runtime off can also move up by itself after its first invite, so check again.
 
 ### Keep running turns through a node drain [#노드를-비울-때-도는-turn-지키기]
 
@@ -272,6 +280,16 @@ Manual sequence before you empty a node:
 4. Empty the rest with `kubectl drain <node> --force --ignore-daemonsets`.
 
 Cluster Autoscaler and Karpenter scale-down leave a node with workers alone whatever this value is. A node failure or spot reclaim is not an eviction, so workers end even when the value is `true`.
+
+### Put workers on spot nodes [#spot-노드에-worker-두기]
+
+A worker that gets a termination signal (SIGTERM) stops its running turn before the next tool, saves a checkpoint and goes. The turn ends `interrupted` (`worker_drained`), and a new `queued` turn of the same owner carries it on from that checkpoint in another Pod, with no person ([When a server shuts down](/sessions/lifecycle)). For a spot node to take this path, the reclaim notice has to reach the worker as SIGTERM.
+
+- **You need a cluster tool that turns the notice into a termination signal.** For example, AWS Node Termination Handler, Karpenter's interruption handling, or GKE's graceful node shutdown. Werft does not listen to the cloud's reclaim notice itself. Without such a tool the node is gone with no signal, so the running turn becomes `worker_gone` and resumes from the latest checkpoint (it runs again by itself when it left no trace of reaching outside).
+- **The stop and the save have to fit in the notice.** The worker asks for the stop as soon as the signal comes, but the node is gone when the notice runs out, whatever the worker's termination grace (120 seconds). The notice differs by cloud (2 minutes on AWS, about 30 seconds on Google Cloud). If no next tool comes or the save does not finish within it, the turn is cut as above.
+- **The disruption guard (`scheduler.workerDisruptionBudget.enabled`) does not stop a reclaim.** When the tool empties the node through eviction and the value is `true`, the PDB blocks the worker Pod's eviction, so the worker gets no SIGTERM before the node disappears and is cut. Keep the value off (the default) when workers run on spot nodes. The Pod's scale-down guards (`safe-to-evict: "false"`, `karpenter.sh/do-not-disrupt: "true"`) only stop a scale-down, not a reclaim.
+- **Some turns do not stop.** A turn that calls no tool, one with background tasks, and one that cannot leave a checkpoint do not stop, and become `worker_gone` if they do not end by themselves within the grace.
+- **If the save after the stop fails**, the worker tries once more before it goes. If that fails too, the turn becomes a cut-off turn as above (`worker_gone`) and no turn carries it on. Changes made after the last save may be gone.
 
 ## Move the worker namespace [#worker-namespace-옮기기]
 

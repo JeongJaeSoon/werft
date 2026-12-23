@@ -47,6 +47,7 @@ import {
   useSessionControl,
 } from "../sessions.ts";
 import { useSlowPending } from "../slow-pending.ts";
+import { type Outcome, OutcomeLine } from "./outcome-line.tsx";
 import { SessionControlMenu } from "./session-control-menu.tsx";
 import { useBlockText } from "./text.ts";
 
@@ -76,39 +77,6 @@ export interface SessionActionProps {
  * list line under its session's name (`heading`), the answer at its end.
  */
 export type ApprovalLayout = "card" | "row" | "summary";
-
-/** `sent` is only announced: the chat already shows the message. */
-type Outcome = {
-  readonly kind: "notice" | "sent" | "error";
-  readonly text: string;
-};
-
-function OutcomeLine({
-  outcome,
-  ref,
-  className,
-}: {
-  readonly outcome: Outcome | null;
-  readonly ref?: Ref<HTMLOutputElement>;
-  readonly className?: string | undefined;
-}) {
-  // Always mounted, so a screen reader hears the line when it changes.
-  return (
-    <output
-      ref={ref}
-      tabIndex={-1}
-      className={cn(
-        outcome?.kind === "error"
-          ? "m-0 text-destructive text-body"
-          : "m-0 text-muted-foreground text-body",
-        className,
-        outcome?.kind === "sent" && "sr-only",
-      )}
-    >
-      {outcome?.text}
-    </output>
-  );
-}
 
 /**
  * Whether focus fell back to the page, as when its element was removed, or
@@ -1393,10 +1361,13 @@ export function SessionComposer({
   refusal,
   draft,
   onDraftChange,
+  waitsAfterDrain = false,
 }: SessionActionProps & {
   readonly session: SessionDetailData;
   readonly draft?: string;
   readonly onDraftChange?: Dispatch<SetStateAction<string>>;
+  /** Server shutdowns cut its last turn and nothing carried it on. */
+  readonly waitsAfterDrain?: boolean;
 }) {
   const { t } = useBlockText();
   const send = useSendMessage(session.id);
@@ -1491,7 +1462,11 @@ export function SessionComposer({
         ref={noticeRef}
         outcome={
           notice ??
-          (waiting ? { kind: "notice", text: t("session.wait.queued") } : null)
+          (waiting
+            ? { kind: "notice", text: t("session.wait.queued") }
+            : waitsAfterDrain
+              ? { kind: "notice", text: t("session.composer.drained") }
+              : null)
         }
         className="not-empty:mt-2"
       />

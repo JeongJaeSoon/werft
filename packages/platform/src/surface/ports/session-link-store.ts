@@ -84,14 +84,32 @@ export interface SessionLinkStore {
    * What a status of the link's work reads besides the session's detail,
    * read only once the detail was: whether the thread is muted, the turn the
    * work is on (when it started, and which run of its input it is: above 1
-   * for the platform's own run again of a cut-off turn), and when its last
-   * ended turn ended.
+   * for the platform's own run again of a cut-off turn), when its last ended
+   * turn ended, and whether its last turn is `interrupted` (of cut-off work,
+   * one held after repeated shutdowns).
    */
   statusOf(link: { id: string; sessionId: string }): Promise<{
     muted: boolean;
     on: { startedAt: Date | null; run: number } | null;
     lastEndedAt: Date | null;
+    lastInterrupted: boolean;
   }>;
+  /**
+   * Sets whether the link's thread is muted: while it is, the agent posts
+   * nothing there but its cleanup's line, and its work and reading go on.
+   * True when this changed it, its revision then one up; false when it was
+   * so already.
+   */
+  setMuted(
+    link: { id: string; sessionId: string },
+    muted: boolean,
+  ): Promise<boolean>;
+  /**
+   * `held` while what reserved the link may still make its session;
+   * `released` when a start that gave out was let go, the link gone; `free`
+   * when another message may take the opening.
+   */
+  openingHold(link: SessionLinkRecord): Promise<"held" | "released" | "free">;
   /**
    * Hands the opening to another message while the link names no session;
    * the answer is the row as it stands.

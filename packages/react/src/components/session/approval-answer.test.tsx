@@ -112,7 +112,7 @@ for (const surface of SURFACES) {
 }
 
 describe("ApprovalRow의 거절", () => {
-  test("까닭 칸도 까닭 쓰기 단추도 없다", () => {
+  test("까닭 칸도 이유 쓰기 단추도 없다", () => {
     const view = render(ROW.draw(props()));
     expect(view.queryByRole("button", { name: WRITE })).toBeNull();
     expect(view.queryAllByRole("textbox")).toHaveLength(0);

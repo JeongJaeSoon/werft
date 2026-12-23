@@ -175,6 +175,7 @@ function world(
   const moves: string[] = [];
   const checks: boolean[] = [];
   const runs: RoutineRunRead[] = [];
+  const summedSince: string[] = [];
   const unused = () => {
     throw new Error("not used by the console");
   };
@@ -206,6 +207,10 @@ function world(
           r.state !== "deleted",
       ),
     runPage: async () => ({ runs, nextCursor: null }),
+    runSums: async (_routineId, since) => {
+      summedSince.push(new Date(since).toISOString());
+      return { runs: 9, proposals: 3, started: 1, costUsd: "0.42" };
+    },
     createAudited: async (input, audit) => {
       if (audit.idempotencyKey === "used") return { outcome: "conflict" };
       const made = routine({ ...input, createdAt: NOW });
@@ -273,6 +278,8 @@ function world(
         return member === "unknowable" ? "unconfirmed" : member;
       },
     },
+    sharingOf: async ({ externalShared }) =>
+      externalShared ? "external" : "internal",
     now: () => NOW,
   });
   return {
@@ -282,6 +289,7 @@ function world(
     moves,
     checks,
     runs,
+    summedSince,
     threadAsks,
     memberAsks,
   };
@@ -306,6 +314,8 @@ const startIn = (bindingId: string, who: string) =>
   `session.submit surface_binding ${bindingId} ${who}`;
 const readAgent = (who: string) => `agent.read agent ${AGENT} ${who}`;
 const manageAgent = (who: string) => `routine.manage agent ${AGENT} ${who}`;
+// The policy holds routine.resume for the same people as routine.manage.
+const resumeAgent = (who: string) => `routine.resume agent ${AGENT} ${who}`;
 
 const createBody = (
   overrides: Record<string, unknown> = {},
@@ -988,6 +998,7 @@ describe("stopping, turning on again and deleting", () => {
         startIn(BINDING, READER),
         readAgent(READER),
         manageAgent(MANAGER),
+        resumeAgent(MANAGER),
       ],
       [made],
     );
@@ -1003,6 +1014,61 @@ describe("stopping, turning on again and deleting", () => {
       `${made.id} on`,
       `${made.id} deleted`,
     ]);
+  });
+
+  test("on Slack the maker is the member the press's linked account names: turned on as a start in the channel; a press naming them with no linked account, or a pause, is not the maker's", async () => {
+    const made = routine({ state: "paused", pausedReason: "person" });
+    const slack = (linked: boolean) => {
+      const caller = callerFor(
+        {
+          kind: "installation",
+          id: crypto.randomUUID(),
+          owner_id: WORKSPACE,
+          workspace_id: WORKSPACE,
+          scopes: ["sessions:read", "sessions:write"],
+        },
+        { kind: "slack", agent_id: AGENT, channel_id: "C1" },
+        crypto.randomUUID(),
+      );
+      return {
+        ...caller,
+        subject: {
+          ...caller.subject,
+          actor_user_id: MAKER,
+          ...(linked
+            ? {
+                linked_account: {
+                  id: "019a0000-0000-7000-8000-0000000000d1",
+                  revision: 1,
+                },
+              }
+            : {}),
+        },
+      };
+    };
+    const linked = slack(true);
+    const unlinked = slack(false);
+    const installs = [linked, unlinked].map((c) =>
+      String(c.subject.principal?.id),
+    );
+    const { service, moves, asked } = world(
+      installs.flatMap((id) => [startIn(BINDING, id), readAgent(id)]),
+      [made],
+    );
+    expect(await outcome(service.resume(unlinked, made.id))).toBe(
+      "FORBIDDEN role",
+    );
+    expect(await outcome(service.resume(linked, made.id))).toBe("ok");
+    expect(asked).toContain(startIn(BINDING, installs[0] as string));
+    expect(moves).toEqual([`${made.id} on`]);
+    const on = routine();
+    const paused = world(
+      installs.map((id) => readAgent(id)),
+      [on],
+    );
+    expect(await outcome(paused.service.pause(linked, on.id))).toBe(
+      "FORBIDDEN role",
+    );
   });
 
   test.each([
@@ -1050,7 +1116,7 @@ describe("stopping, turning on again and deleting", () => {
       "a manager who did not make it, in its private channel",
       MANAGER,
       "C4",
-      [manageAgent(MANAGER), readAgent(MANAGER)],
+      [resumeAgent(MANAGER), readAgent(MANAGER)],
       member,
       answer,
       1,
@@ -1059,7 +1125,7 @@ describe("stopping, turning on again and deleting", () => {
       "a manager who did not make it, in its public channel",
       MANAGER,
       "C1",
-      [manageAgent(MANAGER)],
+      [resumeAgent(MANAGER)],
       "not_member",
       "ok",
       0,
@@ -1129,7 +1195,7 @@ describe("stopping, turning on again and deleting", () => {
       "its maker who also manages it, when no binding is live",
       MAKER,
       "C-gone",
-      [manageAgent(MAKER)],
+      [resumeAgent(MAKER)],
       "member",
       "ok",
       0,
@@ -1138,7 +1204,7 @@ describe("stopping, turning on again and deleting", () => {
       "its maker who also manages it, not in its private channel",
       MAKER,
       "C4",
-      [manageAgent(MAKER), readAgent(MAKER)],
+      [resumeAgent(MAKER), readAgent(MAKER)],
       "not_member",
       "FORBIDDEN not_channel_member",
       1,
@@ -1183,7 +1249,7 @@ describe("stopping, turning on again and deleting", () => {
         pausedReason: "person",
         makerChecked: false,
       });
-      const at = world([manageAgent(MANAGER), readAgent(MANAGER)], [made]);
+      const at = world([resumeAgent(MANAGER), readAgent(MANAGER)], [made]);
       await at.service.resume(person(MANAGER), made.id);
       expect(at.checks).toEqual([checked]);
     },
@@ -1264,6 +1330,7 @@ describe("what the list and the detail say the caller may do", () => {
     startIn(BINDING, READER),
     startIn(BINDING, MAKER),
     manageAgent(MANAGER),
+    resumeAgent(MANAGER),
     readAgent(MAKER),
     readAgent(MANAGER),
     readAgent(READER),
@@ -1385,27 +1452,94 @@ describe("what the list and the detail say the caller may do", () => {
 });
 
 describe("a routine's runs", () => {
+  const run = (over: Partial<RoutineRunRead>): RoutineRunRead => ({
+    id: crypto.randomUUID(),
+    routineId: crypto.randomUUID(),
+    scheduledAt: NOW,
+    state: "ended",
+    reason: null,
+    missedCount: 0,
+    noticeTs: null,
+    sessionId: null,
+    turnSequence: null,
+    sessionTokensAtStart: null,
+    sessionTokensAtEnd: null,
+    sessionTokensNow: null,
+    pausedForTokens: false,
+    pausedForInput: false,
+    proposals: {
+      open: 0,
+      started: 0,
+      expired: 0,
+      withdrawn: 0,
+      unposted: 0,
+      unposted_channel_shared: 0,
+      unposted_sharing_unconfirmed: 0,
+    },
+    endedAt: NOW,
+    ...over,
+  });
+
+  test("a look-around routine says how each run's proposals stand, and its month from the first by its own clock; a task routine says neither", async () => {
+    const watching = routine({
+      kind: "look_around",
+      sources: [{ id: crypto.randomUUID(), kind: "past_tasks" }],
+    });
+    const task = routine();
+    const { service, runs, summedSince } = world(
+      [readAgent(READER)],
+      [watching, task],
+    );
+    const proposals = {
+      open: 1,
+      started: 2,
+      expired: 3,
+      withdrawn: 4,
+      unposted: 5,
+      unposted_channel_shared: 2,
+      unposted_sharing_unconfirmed: 1,
+    };
+    runs.push(run({ proposals }));
+    const read = (id: string) => service.get(person(READER), id, { limit: 20 });
+    const seen = await read(watching.id);
+    expect(seen.runs.map((r) => r.proposals)).toEqual([proposals]);
+    expect(seen.this_month).toMatchObject({
+      runs: 9,
+      proposals: 3,
+      started: 1,
+    });
+    // December 1st, 00:00 in Seoul.
+    expect(summedSince).toEqual(["2026-11-30T15:00:00.000Z"]);
+    const plain = await read(task.id);
+    expect(plain.runs.map((r) => r.proposals)).toEqual([null]);
+    expect(plain.this_month).toBeNull();
+  });
+
+  test("what the month cost is said to those who read the agent's usage alone", async () => {
+    const watching = routine({
+      kind: "look_around",
+      sources: [{ id: crypto.randomUUID(), kind: "past_tasks" }],
+    });
+    const { service } = world(
+      [
+        readAgent(READER),
+        readAgent(MANAGER),
+        `usage.agent_read agent ${AGENT} ${MANAGER}`,
+      ],
+      [watching],
+    );
+    const costFor = async (who: string) =>
+      (await service.get(person(who), watching.id, { limit: 20 })).this_month
+        ?.cost_usd;
+    expect([await costFor(READER), await costFor(MANAGER)]).toEqual([
+      null,
+      "0.42",
+    ]);
+  });
+
   test("each run says the tokens it used and the server_down row its missed count", async () => {
     const made = routine();
     const { service, runs } = world([readAgent(READER)], [made]);
-    const run = (over: Partial<RoutineRunRead>): RoutineRunRead => ({
-      id: crypto.randomUUID(),
-      routineId: made.id,
-      scheduledAt: NOW,
-      state: "ended",
-      reason: null,
-      missedCount: 0,
-      noticeTs: null,
-      sessionId: null,
-      turnSequence: null,
-      sessionTokensAtStart: null,
-      sessionTokensAtEnd: null,
-      sessionTokensNow: null,
-      pausedForTokens: false,
-      pausedForInput: false,
-      endedAt: NOW,
-      ...over,
-    });
     runs.push(
       run({
         state: "open",
@@ -1436,33 +1570,14 @@ describe("a routine's runs", () => {
   test("a run paused for an unanswered request, and a run skipped behind one, say so; no run is blocked for GitHub", async () => {
     const made = routine();
     const { service, runs } = world([readAgent(READER)], [made]);
-    const run = (over: Partial<RoutineRunRead>): RoutineRunRead => ({
-      id: crypto.randomUUID(),
-      routineId: made.id,
-      scheduledAt: NOW,
-      state: "open",
-      reason: null,
-      missedCount: 0,
-      noticeTs: null,
-      sessionId: null,
-      turnSequence: null,
-      sessionTokensAtStart: null,
-      sessionTokensAtEnd: null,
-      sessionTokensNow: null,
-      pausedForTokens: false,
-      pausedForInput: false,
-      endedAt: null,
-      ...over,
-    });
     runs.push(
-      run({ pausedForInput: true }),
+      run({ state: "open", pausedForInput: true, endedAt: null }),
       run({
         state: "skipped",
         reason: "previous_run_open",
         pausedForInput: true,
-        endedAt: NOW,
       }),
-      run({ state: "ended", endedAt: NOW }),
+      run({}),
     );
     const detail = await service.get(person(READER), made.id, { limit: 50 });
     expect(

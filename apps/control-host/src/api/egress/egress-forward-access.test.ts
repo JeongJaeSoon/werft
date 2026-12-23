@@ -556,6 +556,39 @@ describe("the authorizer's listener on a /forward question (PGlite)", () => {
     ).toEqual([]);
   });
 
+  test("[보안] as the listener is wired, an exact row opens a model connection's endpoint and not a repository's host", async () => {
+    await forwarding();
+    await db.insert(schema.providerConnections).values({
+      id: "scene",
+      definition: {
+        endpoint: "https://llm.example.com",
+        auth: { kind: "api_key", stored: "connection:scene" },
+      },
+      credentialSource: "stored",
+      origin: "import",
+    });
+    await db.insert(schema.catalogRepositories).values({
+      id: "other-app",
+      owner: "acme",
+      name: "other-app",
+      url: "https://git.example.com/app.git",
+      branch: "main",
+      authKind: "none",
+      source: "seed",
+    });
+    for (const host of ["llm.example.com", "git.example.com"]) {
+      await fixtureEgressEntry(db, { workspaceId: TEST_OWNER, host });
+    }
+    const forward = listener();
+    expect(await (await forward(ask("llm.example.com"))).json()).toMatchObject({
+      decision: "allow",
+    });
+    expect(await (await forward(ask("git.example.com"))).json()).toEqual({
+      decision: "deny",
+      reason: "credential_route",
+    });
+  });
+
   test("an address with no entry is refused and leaves no row", async () => {
     const { sessionId } = await forwarding();
     const response = await listener()(ask("other.example.com"));

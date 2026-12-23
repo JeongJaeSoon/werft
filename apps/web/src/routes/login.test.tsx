@@ -283,14 +283,16 @@ describe("공급자 콜백", () => {
     ).toEqual({ provider_id: GOOGLE.id, code: "c1", state: "s1" });
   });
 
-  test("연결로 끝난 흐름은 홈으로 가고, 기억한 곳은 쓰지 않는다", async () => {
+  test("연결로 끝난 흐름은 로그인 수단으로 가고, 기억한 곳은 쓰지 않는다", async () => {
     sessionStorage.setItem("ap.postLoginPath", "/members");
     const { history } = renderAt(`${CALLBACK_PAGE}?code=c1&state=s1`, {
       "POST /v1/auth/oidc/callback": () =>
         json(200, { outcome: "linked", provider_id: GOOGLE.id }),
       "GET /v1/auth/me": () => json(200, me()),
     });
-    await waitFor(() => expect(history.location.pathname).toBe("/"));
+    await waitFor(() =>
+      expect(history.location.href).toBe("/account#login-methods"),
+    );
     expect(sessionStorage.getItem("ap.postLoginPath")).toBe("/members");
     sessionStorage.removeItem("ap.postLoginPath");
   });
@@ -339,7 +341,7 @@ describe("공급자 콜백", () => {
           "LOGIN_LINK_REQUIRED",
           "Sign in with your existing account",
         ),
-        "이 공급자 계정을 같은 이메일의 콘솔 계정에 자동으로 연결할 수 없습니다 — 그 계정에 쓰던 수단으로 로그인하거나 어드민에게 요청하세요.",
+        "이 공급자 계정을 같은 이메일의 콘솔 계정에 자동으로 연결할 수 없습니다 — 그 계정에 쓰던 수단으로 로그인한 뒤 내 계정 > 로그인 수단에서 연결하세요. 그 수단으로 로그인할 수 없으면 어드민에게 요청하세요.",
       ],
     ];
     for (const [response, text] of cases) {
@@ -356,13 +358,16 @@ describe("공급자 콜백", () => {
     }
   });
 
-  test("code 없이 돌아오면(동의 취소) 보내지 않고 다시 하라고 한다", async () => {
-    const { api } = renderAt(`${CALLBACK_PAGE}?error=access_denied`, {});
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      "로그인을 마치지 못했습니다 — 다시 시도하세요.",
-    );
-    expect(api.calls).toEqual([]);
-  });
+  test.each(["?error=access_denied", "?code=c1", "?state=s1"])(
+    "code와 state가 다 없이 돌아오면(%s) 보내지 않고 다시 하라고 한다",
+    async (search) => {
+      const { api } = renderAt(`${CALLBACK_PAGE}${search}`, {});
+      expect((await screen.findByRole("alert")).textContent).toBe(
+        "로그인을 마치지 못했습니다 — 다시 시도하세요.",
+      );
+      expect(api.calls).toEqual([]);
+    },
+  );
 });
 
 describe("로그인 화면 안내", () => {

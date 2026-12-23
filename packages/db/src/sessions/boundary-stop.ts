@@ -1,16 +1,19 @@
 import {
-  BOUNDARY_STOP_TURN_REASONS,
+  type BOUNDARY_STOP_TURN_REASONS,
   type BoundaryStopReason,
   carriedFromSchema,
+  TURN_DRAIN_HELD,
   TURN_RAN_LONG_REASON,
   TURN_SLOT_YIELDED_REASON,
+  TURN_WORKER_DRAINED_REASON,
 } from "@werft-ai/contracts";
 import type { ExecutionRef, WorkerFence } from "@werft-ai/platform";
-import { and, eq, isNotNull, isNull, max, sql } from "drizzle-orm";
-import { DB_NOW } from "../db-clock.ts";
+import { and, desc, eq, isNotNull, isNull, lt, max, sql } from "drizzle-orm";
+import { DB_NOW, dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   attempts,
+  events,
   executions,
   pendingRequests,
   sessions,
@@ -19,6 +22,7 @@ import {
 } from "../schema.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
 import { enqueueWithin } from "./enqueue.ts";
+import { eventWithNeutralFields } from "./event-payload.ts";
 import { fencedAttempt, type SessionRow } from "./fence.ts";
 import {
   type ContinuationSources,
@@ -27,10 +31,15 @@ import {
 } from "./parked-group.ts";
 import { carriedTurnQueue } from "./queue-keys.ts";
 import { recordEvent } from "./session-events.ts";
+import type { SessionThreadNotices } from "./thread-notices.ts";
+import { turnStopAccepted } from "./turn-interrupts.ts";
 
 export const TURN_YIELDED = "turn_yielded";
 export const TURN_YIELD_RESUMED = "turn_yield_resumed";
 export const TURN_RAN_LONG = "turn_ran_long";
+export const TURN_WORKER_DRAINED = "turn_worker_drained";
+/** Continuations in a row a drain may cut before any tool finished. */
+const DRAIN_CONTINUATIONS_WITHOUT_PROGRESS = 3;
 const CARRIED_BY_BOUNDARY_STOP = "boundary_stop";
 
 const KEPT_AND_MAYBE_GONE =
@@ -57,6 +66,12 @@ export const BOUNDARY_STOP_CONTINUATION_MESSAGE = `This work was paused so that 
  * slot given back at the turn's end) lost what the checkpoint does not hold.
  */
 export const LONG_RUN_CONTINUATION_MESSAGE = `This work ran for a long time, so it was paused between two steps and now goes on. ${KEPT_AND_MAYBE_GONE}`;
+
+/**
+ * The same for a turn whose worker was told to stop. Another worker carries
+ * it on from the checkpoint, so what the checkpoint does not hold is gone.
+ */
+export const DRAIN_CONTINUATION_MESSAGE = `This work was paused between two steps because the machine it ran on was shutting down, and now goes on in another one. ${KEPT_AND_MAYBE_GONE}`;
 
 /**
  * `requested`: the ask is written. `moved_on`: the launch, its worker or the
@@ -255,17 +270,49 @@ export async function declineBoundaryStop(
     );
 }
 
+type BoundaryEndReason =
+  | (typeof BOUNDARY_STOP_TURN_REASONS)[BoundaryStopReason]
+  | typeof TURN_RAN_LONG_REASON
+  | typeof TURN_WORKER_DRAINED_REASON;
+
 /**
- * Whether `reason` is the terminal reason of a turn a boundary stop ended:
- * one the platform asked for, or its worker's own for a turn that ran long.
+ * What each way of ending at a boundary does: what the turn that carries on
+ * is told, the record left on the stream, and whether the worker stays to
+ * take it. A new reason is a row here.
  */
-export function endedAtBoundary(reason: string | null): boolean {
-  return (
-    reason === TURN_RAN_LONG_REASON ||
-    (Object.values(BOUNDARY_STOP_TURN_REASONS) as (string | null)[]).includes(
-      reason,
-    )
-  );
+const BOUNDARY_ENDS: Record<
+  BoundaryEndReason,
+  { message: string; record: string; workerStays?: true }
+> = {
+  [TURN_SLOT_YIELDED_REASON]: {
+    message: BOUNDARY_STOP_CONTINUATION_MESSAGE,
+    record: TURN_YIELDED,
+  },
+  [TURN_RAN_LONG_REASON]: {
+    message: LONG_RUN_CONTINUATION_MESSAGE,
+    record: TURN_RAN_LONG,
+    workerStays: true,
+  },
+  [TURN_WORKER_DRAINED_REASON]: {
+    message: DRAIN_CONTINUATION_MESSAGE,
+    record: TURN_WORKER_DRAINED,
+  },
+};
+
+/** Whether `reason` is the terminal reason of a turn a boundary stop ended. */
+export function endedAtBoundary(
+  reason: string | null,
+): reason is BoundaryEndReason {
+  return reason !== null && Object.hasOwn(BOUNDARY_ENDS, reason);
+}
+
+/**
+ * Whether a turn ended for `reason` is accepted with no checkpoint: its
+ * worker keeps the engine to carry it on. One told to stop leaves, so unsaved
+ * it is refused and ends as the turn of a worker that went away.
+ */
+export function carriedOnUnsaved(reason: string | null): boolean {
+  return endedAtBoundary(reason) && reason !== TURN_WORKER_DRAINED_REASON;
 }
 
 /**
@@ -279,7 +326,7 @@ export function endedAtBoundary(reason: string | null): boolean {
  * any turn's end gives one back. The launch row is another lock order's and
  * is not written. Under the session lock of the finalize that ended the turn.
  */
-export async function carryStoppedTurnOn(
+async function carryStoppedTurnOn(
   tx: Database,
   input: {
     fence: WorkerFence;
@@ -307,10 +354,11 @@ export async function carryStoppedTurnOn(
     .from(turns)
     .where(eq(turns.id, input.turnRowId));
   if (!stopped) throw new Error("The stopped turn is gone");
-  const ranLong = stopped.terminalReason === TURN_RAN_LONG_REASON;
-  const message = ranLong
-    ? LONG_RUN_CONTINUATION_MESSAGE
-    : BOUNDARY_STOP_CONTINUATION_MESSAGE;
+  if (!endedAtBoundary(stopped.terminalReason)) {
+    throw new Error("The stopped turn did not end at a boundary");
+  }
+  const { message, record, workerStays } =
+    BOUNDARY_ENDS[stopped.terminalReason];
   const [queuedAhead] = await tx
     .select({ id: turns.id })
     .from(turns)
@@ -355,25 +403,166 @@ export async function carryStoppedTurnOn(
     turnId: turn.id,
     payload: { message },
   });
-  if (input.checkpointed && !ranLong) {
+  if (input.checkpointed && !workerStays) {
     await tx
       .update(attempts)
       .set({ state: "draining" })
       .where(fencedAttempt(input.fence, input.at));
   }
-  if (ranLong || stopped.terminalReason === TURN_SLOT_YIELDED_REASON) {
-    await recordEvent(tx, {
-      sessionId: session.id,
+  await recordEvent(tx, {
+    sessionId: session.id,
+    type: "system",
+    payload: {
       type: "system",
-      payload: {
-        type: "system",
-        subtype: ranLong ? TURN_RAN_LONG : TURN_YIELDED,
-        continued_by: String(sequence),
-      },
-      turnRowId: input.turnRowId,
-      now: input.at,
+      subtype: record,
+      continued_by: String(sequence),
+    },
+    turnRowId: input.turnRowId,
+    now: input.at,
+  });
+}
+
+/**
+ * What becomes of a turn its finalize ended interrupted. One stopped at a
+ * boundary is carried on by itself, unless a person also stopped it (their
+ * stop stands) or drains keep cutting it before anything finishes: then it is
+ * held for a person. Null for any other end. Under the session lock of the
+ * finalize.
+ */
+export async function endTurnAtBoundary(
+  tx: Database,
+  input: {
+    fence: WorkerFence;
+    session: SessionRow;
+    turn: { id: number; sequence: number };
+    reason: string | null;
+    checkpointed: boolean;
+    sources: ContinuationSources;
+    notices: Pick<SessionThreadNotices, "enqueueDrainHeldNotice">;
+  },
+): Promise<"carried" | "held" | null> {
+  const { fence, turn } = input;
+  if (!endedAtBoundary(input.reason)) return null;
+  if (await turnStopAccepted(tx, turn.id)) return null;
+  const at = await dbNow(tx);
+  if (
+    input.reason === TURN_WORKER_DRAINED_REASON &&
+    (await drainStalled(tx, fence.sessionId, turn.id))
+  ) {
+    await holdDrainedTurn(tx, {
+      fence,
+      turnRowId: turn.id,
+      turnSequence: turn.sequence,
+      notices: input.notices,
+      at,
     });
+    return "held";
   }
+  await carryStoppedTurnOn(tx, {
+    fence,
+    session: input.session,
+    turnRowId: turn.id,
+    checkpointed: input.checkpointed,
+    sources: input.sources,
+    at,
+  });
+  return "carried";
+}
+
+/**
+ * Whether the turn a drain just cut is the third continuation in a row in
+ * which no tool finished: carried on again it would likely go the same way,
+ * so its session waits for a person. In a row is by the order turns ran: a
+ * person's turn between a cut and its continuation, or a retried one, ends
+ * the run. Read from the turns and their events, so it holds whichever server
+ * asks. A call the cut refused is stored as `not_run`; one that ran and
+ * failed is progress.
+ */
+async function drainStalled(
+  tx: Database,
+  sessionId: string,
+  turnRowId: number,
+): Promise<boolean> {
+  const columns = {
+    id: turns.id,
+    requesterAuth: turns.requesterAuth,
+    startedAt: turns.startedAt,
+  };
+  let [turn] = await tx
+    .select(columns)
+    .from(turns)
+    .where(eq(turns.id, turnRowId));
+  for (let n = 0; n < DRAIN_CONTINUATIONS_WITHOUT_PROGRESS; n += 1) {
+    const from = carriedFromSchema.safeParse(
+      (turn?.requesterAuth as { carried_from?: unknown } | null)?.carried_from,
+    );
+    if (!turn || !from.success) return false;
+    if (from.data.reason !== CARRIED_BY_BOUNDARY_STOP) return false;
+    const [finished] = await tx
+      .select({ id: events.id })
+      .from(events)
+      .where(
+        and(
+          eq(events.sessionId, sessionId),
+          eq(events.turnId, turn.id),
+          eq(events.type, "tool_result"),
+          sql`(${eventWithNeutralFields(sql`${events}`)})->'tool_result'->>'not_run' IS DISTINCT FROM 'true'`,
+        ),
+      )
+      .limit(1);
+    if (finished || !turn.startedAt) return false;
+    const [before] = await tx
+      .select({
+        ...columns,
+        sequence: turns.sequence,
+        terminalReason: turns.terminalReason,
+      })
+      .from(turns)
+      .where(
+        and(
+          eq(turns.sessionId, sessionId),
+          lt(turns.startedAt, turn.startedAt),
+        ),
+      )
+      .orderBy(desc(turns.startedAt))
+      .limit(1);
+    if (before?.sequence !== Number(from.data.turn)) return false;
+    if (before.terminalReason !== TURN_WORKER_DRAINED_REASON) return false;
+    turn = before;
+  }
+  return true;
+}
+
+/**
+ * Ends a turn `drainStalled` judged: nothing is queued, its worker goes, and
+ * the stream and the session's thread say why.
+ */
+async function holdDrainedTurn(
+  tx: Database,
+  input: {
+    fence: WorkerFence;
+    turnRowId: number;
+    turnSequence: number;
+    notices: Pick<SessionThreadNotices, "enqueueDrainHeldNotice">;
+    at: Date;
+  },
+): Promise<void> {
+  const { sessionId } = input.fence;
+  await tx
+    .update(attempts)
+    .set({ state: "draining" })
+    .where(fencedAttempt(input.fence, input.at));
+  await recordEvent(tx, {
+    sessionId,
+    type: "system",
+    payload: { type: "system", subtype: TURN_DRAIN_HELD },
+    turnRowId: input.turnRowId,
+    now: input.at,
+  });
+  await input.notices.enqueueDrainHeldNotice(tx, {
+    sessionId,
+    turnSequence: input.turnSequence,
+  });
 }
 
 /**

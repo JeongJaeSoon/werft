@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  ALLOWED_BY_PUBLIC_WEB_READ,
   brandedAgentIdSchema,
   brandedWorkspaceIdSchema,
 } from "@werft-ai/contracts";
@@ -99,7 +100,11 @@ export function createPostgresApiConnectionRequestStore(
         entryRules: true,
         apiConnections: false,
       });
-      return found.outcome === "listed";
+      // Public web read names no destination, so it sends no key.
+      return (
+        found.outcome === "listed" &&
+        found.allowedBy !== ALLOWED_BY_PUBLIC_WEB_READ
+      );
     },
 
     async key({ workspaceId, agentId, connectionId, level }) {

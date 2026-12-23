@@ -30,6 +30,7 @@ import {
   routineNoticeText,
   SESSION_SCOPE_VALUES,
   SLACK_NOTICE_MESSAGES,
+  type TaskProposalId,
   type UserLocale,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
@@ -42,7 +43,6 @@ import {
   createPostgresChannelMemberStore,
   createPostgresConversationStore,
   createPostgresConversationTurnQueue,
-  createPostgresCredentialBindingStore,
   createPostgresLinkedAccountStore,
   createPostgresRoutineRunTurns,
   createPostgresRoutineStore,
@@ -77,6 +77,7 @@ import {
   ROUTINE_TURN_TAKE_MS,
   type RoutineCreateInput,
   SecretKey,
+  SessionServiceError,
 } from "@werft-ai/platform";
 import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -99,7 +100,12 @@ import { wireAuthorization } from "../wiring/authorization.ts";
 import { slackRoutinePauser } from "../wiring/slack-routine-pause.ts";
 import { createChannelIntroductionWakes } from "./channel-introductions.ts";
 import { slackFollowUpPlaces } from "./follow-up-wakes.ts";
-import { slackCatalog, slackRoutineRuns, slackSessionHandler } from "./main.ts";
+import {
+  slackCatalog,
+  slackOutboxSharing,
+  slackRoutineRuns,
+  slackSessionHandler,
+} from "./main.ts";
 
 // A routine's runs through the `slack` role's own step: the real stores, the
 // real session service and policy, the outbox drained to a stand-in Slack.
@@ -178,6 +184,7 @@ function useDatabase(engine: string) {
     slack.conversations.length = 0;
     slack.calls.length = 0;
     slack.failures.clear();
+    slack.channels.clear();
   }, 60_000);
   afterEach(() => close());
 }
@@ -231,7 +238,6 @@ async function agentInSlack(
     }),
     store: createPostgresAgentStore(db),
     catalog: await settingsCatalog(db),
-    credentials: createPostgresCredentialBindingStore(db),
     runtimes: TEST_RUNTIMES,
   });
   const teamId = randomUUID();
@@ -448,6 +454,7 @@ function sendOutbox() {
     slack: api,
     botToken,
     delivery: createRowDelivery({ slack: api, botToken, consoleOrigin: null }),
+    sharingOf: slackOutboxSharing({ db, secretKey: key, slack: api }),
     logger,
     consoleOrigin: null,
     batchSize: 10,
@@ -720,6 +727,187 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       expect(await sessionsOf(fixture)).toEqual([]);
     },
   );
+
+  const channelHeard = async (fixture: Fixture) => {
+    const [binding] = await db
+      .select({
+        shared: surfaceBindings.externalShared,
+        at: surfaceBindings.externalSharedAt,
+      })
+      .from(surfaceBindings)
+      .where(eq(surfaceBindings.id, fixture.bindingId));
+    return [binding?.shared, binding?.at != null];
+  };
+
+  test("a look-around turned on before anyone heard who shares its channel: each time Slack does not say is skipped with no session and no miss; once Slack says not shared, that is kept and the run opens", async () => {
+    const fixture = await agentInSlack();
+    const routine = await lookAroundOf(fixture);
+    slack.failures.set("conversations.info", "fatal_error");
+    for (let time = 1; time <= 4; time += 1) {
+      if (time > 1) await dueAgain(routine.id);
+      expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+    }
+    expect(await stateOf(fixture, routine.id)).toEqual({
+      misses: 0,
+      runs: Array(4).fill(["skipped", "sharing_unconfirmed"]),
+    });
+    expect(await sessionsOf(fixture)).toEqual([]);
+    expect(await channelHeard(fixture)).toEqual([false, false]);
+
+    slack.failures.clear();
+    await dueAgain(routine.id);
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+    expect((await sessionsOf(fixture)).length).toBe(1);
+    expect(await channelHeard(fixture)).toEqual([false, true]);
+  });
+
+  test("a look-around whose channel another organization shares since it was turned on opens no run from its next time, and the share is kept", async () => {
+    const fixture = await agentInSlack();
+    const routine = await lookAroundOf(fixture);
+    // Heard as not shared, longer ago than a word of it holds.
+    await db
+      .update(surfaceBindings)
+      .set({ externalSharedAt: new Date(Date.now() - 6 * 60_000) })
+      .where(eq(surfaceBindings.id, fixture.bindingId));
+    slack.channels.set(CHANNEL, { isExtShared: true });
+    expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+    expect((await stateOf(fixture, routine.id)).runs).toEqual([
+      ["skipped", "place_unreachable"],
+    ]);
+    expect(await sessionsOf(fixture)).toEqual([]);
+    expect(await channelHeard(fixture)).toEqual([true, true]);
+  });
+
+  describe("what a look-around run proposed, its channel judged again before each try to send it", () => {
+    /** A run that opened in an internal channel, proposed `goals` and is over. */
+    const proposed = async (...goals: string[]) => {
+      const fixture = await agentInSlack();
+      const routine = await lookAroundOf(fixture);
+      expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+      const [run] = await runsOf(routine.id);
+      await db.insert(schema.taskProposals).values(
+        goals.map((goal) => ({
+          id: randomUUID() as TaskProposalId,
+          workspaceId: fixture.workspaceId,
+          agentId: fixture.agentId,
+          draft: { goal, doneWhen: "it is done", repository: null },
+          sourceKind: "look_around" as const,
+          routineRunId: run?.id ?? "",
+          targetKey: `test:${goal}` as never,
+          state: "open" as const,
+          expiresAt: new Date(Date.now() + 86_400_000),
+        })),
+      );
+      await db
+        .update(schema.turns)
+        .set({ status: "completed" })
+        .where(eq(schema.turns.requesterId, routine.id));
+      expect(await pass()).toEqual({ ...NOTHING, ended: 1 });
+      return {
+        /** Heard as internal, longer ago than that holds: Slack is asked. */
+        askAgain: () =>
+          db
+            .update(surfaceBindings)
+            .set({
+              externalShared: false,
+              externalSharedAt: new Date(Date.now() - 6 * 60_000),
+            })
+            .where(eq(surfaceBindings.id, fixture.bindingId)),
+        /** One pass of the role, a row waiting to be tried again due now. */
+        send: async () => {
+          await pass();
+          await db.execute(
+            sql`UPDATE slack_outbox SET next_attempt_at = now() WHERE status = 'pending'`,
+          );
+          await sendOutbox();
+        },
+        unposted: async () => {
+          const { runs } = await createPostgresRoutineStore(db).runPage(
+            routine.id,
+            { size: 1 },
+          );
+          const said = runs[0]?.proposals;
+          return [
+            said?.unposted,
+            said?.unposted_channel_shared,
+            said?.unposted_sharing_unconfirmed,
+          ];
+        },
+      };
+    };
+    const posted = () => slack.messages.map((message) => message.threadTs);
+
+    test("a channel still internal takes the card", async () => {
+      const run = await proposed("one");
+      await run.askAgain();
+      await run.send();
+      expect(posted()).toEqual([null]);
+      expect(await run.unposted()).toEqual([0, 0, 0]);
+    });
+
+    test.each([
+      ["card", ["one"]],
+      ["post, nor its cards", ["one", "two"]],
+    ])(
+      "a channel shared since the run opened does not take its %s, nor once it is shared no more, and the run says why",
+      async (_what, goals) => {
+        const run = await proposed(...goals);
+        await run.askAgain();
+        slack.channels.set(CHANNEL, { isExtShared: true });
+        await run.send();
+        slack.channels.clear();
+        await run.askAgain();
+        await run.send();
+        expect(posted()).toEqual([]);
+        expect(await run.unposted()).toEqual([goals.length, goals.length, 0]);
+      },
+    );
+
+    test("cards whose post went up on a word still fresh, before the channel was shared, are not sent, and the post stays", async () => {
+      const run = await proposed("one", "two");
+      slack.calls.length = 0;
+      await run.send();
+      expect(slack.calls.map((call) => call.method)).not.toContain(
+        "conversations.info",
+      );
+      await run.askAgain();
+      slack.channels.set(CHANNEL, { isExtShared: true });
+      await run.send();
+      expect(posted()).toEqual([null]);
+      expect(await run.unposted()).toEqual([2, 2, 0]);
+    });
+
+    test.each([
+      [4, [null], [0, 0, 0]],
+      [5, [], [1, 0, 1]],
+    ])(
+      "a channel Slack would not say of at %i tries, asked again at each, then says is internal: up after four, given up unsent at the fifth",
+      async (tries, up, counts) => {
+        const run = await proposed("one");
+        await run.askAgain();
+        slack.failures.set("conversations.info", "fatal_error");
+        for (let tried = 1; tried <= tries; tried += 1) await run.send();
+        expect(posted()).toEqual([]);
+        expect(await run.unposted()).toEqual(counts);
+        slack.failures.clear();
+        await run.send();
+        expect(posted()).toEqual(up);
+      },
+    );
+
+    test("a card whose first send failed is not sent again to a channel shared since", async () => {
+      const run = await proposed("one");
+      slack.failures.set("chat.postMessage", "fatal_error");
+      await run.send();
+      slack.failures.clear();
+      expect(await run.unposted()).toEqual([0, 0, 0]);
+      await run.askAgain();
+      slack.channels.set(CHANNEL, { isExtShared: true });
+      await run.send();
+      expect(posted()).toEqual([]);
+      expect(await run.unposted()).toEqual([1, 1, 0]);
+    });
+  });
 
   test("an emergency stop of the channel after a look-around run opened reaches its session: its queued turn is cancelled", async () => {
     const fixture = await agentInSlack();
@@ -1125,7 +1313,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     };
   };
 
-  test("a channel introduction waits though the agent's team has a budget, and queues once the agent has its own", async () => {
+  test("a channel introduction asks no model on the agent's team budget: the agent with none of its own is greeted, and queues once it has its own", async () => {
     const fixture = await agentInSlack({ budgetUsd: null, teamBudgetUsd: 100 });
     const catalog = slackCatalog(db, LIMITS);
     await catalog.refresh();
@@ -1159,6 +1347,8 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       teamId: TEAM,
       state: "queued" as const,
       invitedAt: Date.now(),
+      invited: true,
+      quiet: false,
       queuedAt: Date.now(),
       changedAt: Date.now(),
       attempt: 0,
@@ -1167,7 +1357,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       topicId: null,
     };
     const how = { attempt: 1, text: "introduce", sources: ["1.0"] };
-    expect(await wake(intro, how)).toEqual({ outcome: "wait" });
+    expect(await wake(intro, how)).toEqual({ outcome: "no_budget" });
     expect(queued).toBe(0);
 
     await setAgentBudget(fixture, 100);
@@ -2060,7 +2250,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
   );
 
   describe("[Pause] on a run's line", () => {
-    const pauser = () =>
+    const pauser = (bindings = createPostgresSurfaceBindingStore(db)) =>
       slackRoutinePauser({
         db,
         secrets: () => createPostgresSecretStore(db, key),
@@ -2074,7 +2264,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
         }).authorization,
         agents: createPostgresAgentIdentityStore(db),
         links: createPostgresLinkedAccountStore(db),
-        bindings: createPostgresSurfaceBindingStore(db),
+        bindings,
         consoleOrigin: null,
       });
     const press = (
@@ -2145,6 +2335,160 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
         await press(fixture, routine.id, { workspaceId: randomUUID() }),
       ]).toEqual(["unavailable", "unavailable", "unavailable", "unavailable"]);
       expect(await routineNow(fixture, routine.id)).toEqual(["on", null]);
+    });
+
+    const resume = (
+      fixture: Fixture,
+      routineId: string,
+      more: Partial<Parameters<ReturnType<typeof pauser>["resume"]>[0]> = {},
+      by = pauser(),
+    ) =>
+      by.resume({
+        agentId: fixture.agentId,
+        workspaceId: fixture.workspaceId,
+        slackAppId: fixture.slackAppId,
+        appId: APP_ID,
+        teamId: TEAM,
+        slackUserId: PERSON,
+        channelId: CHANNEL,
+        messageTs: "1792800000.000200",
+        routineId,
+        ...more,
+      });
+
+    test("[Turn back on]: the routine's maker turns a paused routine back on, once, with a receipt", async () => {
+      const fixture = await agentInSlack();
+      const routine = await routineOf(fixture);
+      expect(await resume(fixture, routine.id)).toBe("already_on");
+      expect(await press(fixture, routine.id)).toBe("paused");
+      expect(await resume(fixture, routine.id)).toBe("resumed");
+      expect(await routineNow(fixture, routine.id)).toEqual(["on", null]);
+      expect(await resume(fixture, routine.id)).toBe("already_on");
+      expect(await pauseReceipts(routine.id)).toEqual([
+        "pause_routine",
+        "resume_routine",
+      ]);
+      const [resumed] = await db
+        .select({ actor: schema.receipts.actor })
+        .from(schema.receipts)
+        .where(
+          sql`${schema.receipts.targetRef} -> 'resource' ->> 'id' = ${routine.id} AND ${schema.receipts.operation} = 'resume_routine'`,
+        );
+      expect(resumed?.actor).toMatchObject({
+        principal: { kind: "installation" },
+        actor_user_id: fixture.ownerId,
+      });
+    });
+
+    test("[Turn back on] in a private channel: the press itself says its presser is in the channel", async () => {
+      const fixture = await agentInSlack({ privateChannel: true });
+      const routine = await routineOf(fixture);
+      expect(await press(fixture, routine.id)).toBe("paused");
+      expect(await resume(fixture, routine.id)).toBe("resumed");
+      expect(await routineNow(fixture, routine.id)).toEqual(["on", null]);
+    });
+
+    test("[Turn back on]: a server error is thrown, not told as a refusal; the routine stays paused", async () => {
+      const fixture = await agentInSlack();
+      const routine = await routineOf(fixture);
+      expect(await press(fixture, routine.id)).toBe("paused");
+      const failing = pauser({
+        ...createPostgresSurfaceBindingStore(db),
+        findLiveSlackChannel: async () => {
+          throw new SessionServiceError("BACKEND_UNAVAILABLE", "busy");
+        },
+      });
+      await expect(resume(fixture, routine.id, {}, failing)).rejects.toThrow(
+        "busy",
+      );
+      expect(await routineNow(fixture, routine.id)).toEqual([
+        "paused",
+        "person",
+      ]);
+    });
+
+    test("[Turn back on] from a Slack account linked to no one is refused as unlinked, judged at each press; the routine stays paused", async () => {
+      const fixture = await agentInSlack();
+      const routine = await routineOf(fixture);
+      expect(await press(fixture, routine.id)).toBe("paused");
+      expect(await resume(fixture, routine.id, { slackUserId: STRANGER })).toBe(
+        "unlinked",
+      );
+      await db
+        .delete(linkedAccounts)
+        .where(eq(linkedAccounts.userId, fixture.ownerId));
+      expect(await resume(fixture, routine.id)).toBe("unlinked");
+      expect(await routineNow(fixture, routine.id)).toEqual([
+        "paused",
+        "person",
+      ]);
+      expect(await pauseReceipts(routine.id)).toEqual(["pause_routine"]);
+    });
+
+    test("[Turn back on] from a Slack account Slack reported deactivated is refused as inactive, judged at each press; the routine stays paused", async () => {
+      const fixture = await agentInSlack();
+      const routine = await routineOf(fixture);
+      expect(await press(fixture, routine.id)).toBe("paused");
+      const linkStatus = (status: "stale" | "active") =>
+        db
+          .update(linkedAccounts)
+          .set({ status })
+          .where(eq(linkedAccounts.userId, fixture.ownerId));
+      await linkStatus("stale");
+      expect(await resume(fixture, routine.id)).toBe("inactive");
+      expect(await routineNow(fixture, routine.id)).toEqual([
+        "paused",
+        "person",
+      ]);
+      await linkStatus("active");
+      expect(await resume(fixture, routine.id)).toBe("resumed");
+    });
+
+    test("[Turn back on]: an agent manager who did not make the routine turns it on; a linked member who neither made it nor manages the agent is refused", async () => {
+      const fixture = await agentInSlack();
+      const routine = await routineOf(fixture, { createdByUserId: null });
+      expect(await press(fixture, routine.id)).toBe("paused");
+      const memberId = randomUUID();
+      await db.insert(users).values({
+        id: memberId,
+        email: `${memberId}@example.invalid`,
+        displayName: "Mo Member",
+      });
+      await db.insert(memberships).values({
+        workspaceId: fixture.workspaceId,
+        userId: memberId,
+        role: "member",
+      });
+      await db.insert(linkedAccounts).values({
+        id: randomUUID(),
+        workspaceId: fixture.workspaceId,
+        userId: memberId,
+        provider: "slack",
+        externalTenant: TEAM,
+        externalUserId: STRANGER,
+        verifiedVia: "slack_oidc",
+        verifiedAt: new Date(),
+      });
+      expect(await resume(fixture, routine.id, { slackUserId: STRANGER })).toBe(
+        "refused",
+      );
+      expect(await routineNow(fixture, routine.id)).toEqual([
+        "paused",
+        "person",
+      ]);
+      expect(await resume(fixture, routine.id)).toBe("resumed");
+    });
+
+    test("[Turn back on] from another channel or another agent's app reaches none; a deleted routine says so", async () => {
+      const fixture = await agentInSlack();
+      const routine = await routineOf(fixture);
+      expect(await press(fixture, routine.id)).toBe("paused");
+      expect([
+        await resume(fixture, routine.id, { channelId: "C0ELSE" }),
+        await resume(fixture, routine.id, { agentId: randomUUID() }),
+      ]).toEqual(["unavailable", "unavailable"]);
+      await createPostgresRoutineStore(db).remove(routine.id);
+      expect(await resume(fixture, routine.id)).toBe("deleted");
     });
 
     const completeRunOnItsLine = async (routineId: string) => {

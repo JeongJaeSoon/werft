@@ -25,6 +25,7 @@ import {
 } from "../../packages/adapters/execution/kubernetes/src/testing/runtime-class-names.ts";
 import { parseImageRuntime } from "../../packages/runtime-core/src/image-runtime.ts";
 import { nextWorkersGate } from "./next-workers-gate.ts";
+import { checkWorkerDocker } from "./render-check-docker.ts";
 import {
   checkWorkerNamespace,
   NOT_JUDGED,
@@ -785,7 +786,7 @@ const CONVERSATION_RUNTIME_ENV = [
 ];
 
 /**
- * The conversation runtime, rendered only when it is enabled: one replica
+ * The conversation runtime, rendered only when it is on: one replica
  * held as a worker Pod is (the egress proxy alone, no resolver, nothing in),
  * with its bearer as its one Secret key, no provider key and no volume that
  * outlives it. The api takes the bearer exactly when the runtime is there.
@@ -833,10 +834,18 @@ function checkConversationRuntime(
   );
   const apiEnv: EnvVar[] =
     api === undefined ? [] : (podSpecOf(api).containers[0].env ?? []);
-  if (apiEnv.some((v) => v.name === "CONVERSATION_RUNTIME_TOKEN") !== enabled) {
+  const bearer = apiEnv.find((v) => v.name === "CONVERSATION_RUNTIME_TOKEN");
+  if ((bearer !== undefined) !== enabled) {
     errors.push(
       `${label}: the api ${enabled ? "lacks" : "holds"} the conversation runtime's bearer`,
     );
+  }
+  // A Secret without it must still start the api: the runtime enrols.
+  if (
+    bearer !== undefined &&
+    bearer.valueFrom?.secretKeyRef?.optional !== true
+  ) {
+    errors.push(`${label}: the api requires the conversation runtime's bearer`);
   }
   // The api reads who it is off its own account token, which its Pod keeps
   // unmounted by default: a volume of the token and the cluster's CA, there
@@ -1646,6 +1655,7 @@ const ISOLATION_ENV = [
   "EXECUTION_K8S_WORKER_RUNTIME_CLASS",
   "EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS",
   "EXECUTION_WORKER_LOWEST_ISOLATION",
+  "EXECUTION_K8S_DOCKER_NAMESPACE",
 ].map((name): [string, string] => {
   const fix = reservedHelper.match(
     new RegExp(`^\\s*"${name}" "([^"]+)"$`, "m"),
@@ -1708,7 +1718,8 @@ const MUST_FAIL: [string, string[], RegExp][] = [
     /images\.worker\.runtime\.engine is codex, which no control host installs any more: set images\.worker to the target release's Claude image .* so its keys do not merge in\. images\.workerPrevious\.runtime\.engine is codex, which no control host installs any more: set images\.workerPrevious to a Claude image/,
   ],
   // The conversation runtime's own single-image check, scheduler and slack
-  // off so it answers first: both slots, each with its fix.
+  // off so it answers first (serviceaccounts.yaml is the first template to ask
+  // whether the runtime is on): both slots, each with its fix.
   [
     "the conversation runtime on Codex images.worker and images.workerPrevious",
     [
@@ -1723,7 +1734,7 @@ const MUST_FAIL: [string, string[], RegExp][] = [
       "--set",
       `images.workerPrevious.digest=sha256:${"e".repeat(64)}`,
     ],
-    /templates\/conversation-runtime\.yaml:.*images\.worker\.runtime\.engine is codex, which no control host installs any more: set images\.worker to the target release's Claude image .* so its keys do not merge in\. images\.workerPrevious\.runtime\.engine is codex, which no control host installs any more: set images\.workerPrevious to a Claude image/,
+    /templates\/serviceaccounts\.yaml:.*images\.worker\.runtime\.engine is codex, which no control host installs any more: set images\.worker to the target release's Claude image .* so its keys do not merge in\. images\.workerPrevious\.runtime\.engine is codex, which no control host installs any more: set images\.workerPrevious to a Claude image/,
   ],
   ...[false, true].map((retracted): [string, string[], RegExp] => [
     `a${retracted ? " retracted" : ""} Codex image listed beside Claude's`,
@@ -1767,18 +1778,7 @@ const MUST_FAIL: [string, string[], RegExp][] = [
       "conversationRuntime.enabled=true,scheduler.enabled=false,slack.enabled=false",
       ...listInstead([CODEX_LISTED, listedWorker({ retracted: true })]),
     ],
-    /templates\/conversation-runtime\.yaml:.*images\.workers lists Codex images, which no control host installs any more \(images\.workers\[0\]\): delete every Codex entry, retracted or not; if no unretracted Claude image is left, add the target release's Claude image from its files\/release-images\.json/,
-  ],
-  [
-    "the conversation runtime with no Claude image listed",
-    [
-      "-f",
-      ciDigests,
-      "--set",
-      "conversationRuntime.enabled=true",
-      ...listInstead([listedWorker({ retracted: true })]),
-    ],
-    /conversationRuntime.enabled needs a Claude worker image/,
+    /templates\/serviceaccounts\.yaml:.*images\.workers lists Codex images, which no control host installs any more \(images\.workers\[0\]\): delete every Codex entry, retracted or not; if no unretracted Claude image is left, add the target release's Claude image from its files\/release-images\.json/,
   ],
   // codexSandbox went with the Codex engine: a value that still asks for its
   // profile is refused with the fix, not dropped without a word.
@@ -2264,6 +2264,11 @@ const MUST_FAIL: [string, string[], RegExp][] = [
       `${option}.${value}`,
     ],
     error,
+  ]),
+  ...["0", "-1", "1.5"].map((value): [string, string[], RegExp] => [
+    `conversation runtime replicas ${value}`,
+    ["-f", ciDigests, "--set", `conversationRuntime.replicas=${value}`],
+    /conversationRuntime\.replicas must be a positive integer/,
   ]),
   [
     "api.autoscaling on with no api CPU request",
@@ -6486,18 +6491,36 @@ function checkWorkerProxyAddressShared(
     : [];
 }
 
-const runtimeOn = render([
+const runtimeOff = render([
   "-f",
   ciDigests,
   "--set",
-  "conversationRuntime.enabled=true",
+  "conversationRuntime.enabled=false",
 ]);
 errors.push(
-  ...checkConversationRuntime("default", render(["-f", ciDigests]), false),
+  ...checkConversationRuntime(
+    "the conversation runtime is on unless turned off",
+    render(["-f", ciDigests]),
+    true,
+  ),
   ...checkWorkerProxyAddressShared("default", render(["-f", ciDigests])),
-  ...checkConversationRuntime("conversation runtime on", runtimeOn, true),
-  ...check("conversation runtime on", runtimeOn, true),
+  ...checkConversationRuntime("conversation runtime off", runtimeOff, false),
+  ...check("conversation runtime off", runtimeOff, true),
 );
+// With no Claude worker image the runtime is left out and the notes say why.
+{
+  const label =
+    "with no Claude worker image the runtime is left out and the notes say why";
+  const args = [
+    "-f",
+    ciDigests,
+    ...listInstead([listedWorker({ retracted: true })]),
+  ];
+  errors.push(...checkConversationRuntime(label, render(args), false));
+  if (!notesOf(args).includes("Left out: there is no Claude worker image")) {
+    errors.push(`${label}: the NOTES do not say why it is left out`);
+  }
+}
 // From a list it runs the newest Claude image that is not retracted.
 {
   const listed = render([
@@ -6566,6 +6589,79 @@ function checkApiRollout(): string[] {
   return found;
 }
 errors.push(...checkApiRollout());
+
+function checkConversationRuntimeReplicas(): string[] {
+  const found: string[] = [];
+  const NAME = "ap-werft-conversation-runtime";
+  const of = (replicas?: number) => {
+    const manifests = render([
+      "-f",
+      ciDigests,
+      ...(replicas === undefined
+        ? []
+        : ["--set", `conversationRuntime.replicas=${replicas}`]),
+    ]).filter((m) => m.metadata.name === NAME);
+    const spec = manifests.find((m) => m.kind === "Deployment")?.spec;
+    return {
+      spec,
+      spread: (spec?.template.spec.topologySpreadConstraints ?? []).map(
+        (c: {
+          topologyKey: string;
+          labelSelector: { matchLabels: Record<string, string> };
+        }) =>
+          `${c.topologyKey} ${c.labelSelector.matchLabels["app.kubernetes.io/component"]}`,
+      ),
+      budgets: manifests
+        .filter((m) => m.kind === "PodDisruptionBudget")
+        .map((m) => [
+          m.spec.maxUnavailable,
+          m.spec.selector.matchLabels["app.kubernetes.io/component"],
+        ]),
+    };
+  };
+  const one = of();
+  const two = of(2);
+  const three = of(3);
+  if (one.spec?.replicas !== 1 || three.spec?.replicas !== 3) {
+    found.push(
+      `conversation runtime replicas: one by default, the value when set: got ${one.spec?.replicas} and ${three.spec?.replicas}`,
+    );
+  }
+  for (const { spec } of [one, two]) {
+    const strategy = spec?.strategy;
+    if (
+      strategy?.type !== "RollingUpdate" ||
+      strategy.rollingUpdate?.maxSurge !== 0 ||
+      strategy.rollingUpdate?.maxUnavailable !== 1
+    ) {
+      found.push(
+        `the conversation runtime rolls one at a time, never one more than asked: ${JSON.stringify(strategy)}`,
+      );
+    }
+  }
+  const got = JSON.stringify([
+    one.spread,
+    one.budgets,
+    two.spread,
+    two.budgets,
+  ]);
+  const want = JSON.stringify([
+    [],
+    [],
+    [
+      "topology.kubernetes.io/zone conversation-runtime",
+      "kubernetes.io/hostname conversation-runtime",
+    ],
+    [[1, "conversation-runtime"]],
+  ]);
+  if (got !== want) {
+    found.push(
+      `two conversation runtimes are spread over nodes and drained one at a time: ${got}`,
+    );
+  }
+  return found;
+}
+errors.push(...checkConversationRuntimeReplicas());
 
 /**
  * worker.lowestIsolation reaches the api and the scheduler alone, as the same
@@ -7039,6 +7135,7 @@ function checkTestExamples(): string[] {
 }
 errors.push(...checkTestExamples());
 errors.push(...(await checkWorkerNamespace(chart, ciDigests)));
+errors.push(...(await checkWorkerDocker(chart, ciDigests)));
 // The isolation check's hook, in a worker namespace of its own, mounts a token
 // and so is held to the same Pod rules as the other workloads.
 errors.push(
@@ -7057,6 +7154,6 @@ if (errors.length > 0) {
   process.exit(1);
 }
 console.log(
-  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class and the highest-level class unset and set (api, conversation runtime, scheduler and the isolation checks alone, a second check for the highest, the conversation runtime under the standard class and never the highest; spaces and null read as unset, a number as its name, one name for both, a name no Kubernetes object may have and worker.vm as a text refused; ${RUNTIME_CLASS_NAME_CASES.length * 2} renders of ${RUNTIME_CLASS_NAME_CASES.length} texts in either slot read as the scheduler's config test reads them), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on), the worker memory request and priority classes unset and set (the scheduler alone, NOTES); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api rollout keeping every Pod up (NOTES warn of a single one), the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there reading the addresses its hook hands over (a Role for one ConfigMap by get and patch, hook order, a 50-character fullname), its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, taking a handoff in a worker namespace of its own and nowhere else), the worker policy's egress proxy peer selecting the release namespace alone, and runs of its script (blank, padded and junk handoff values, a Pod that takes every connection too); the service mesh opt-out (rendered with a worker namespace and a highest-level class set, so every conditional Pod template shows up: the Pod templates of the egress proxy, conversation runtime, isolation checks, the check's hand-over Job, hooks, CronJobs and pre-pull carry both labels as strings, the api, scheduler, reconciler, Slack and metrics Pods neither, a Pod template of any other component refused, no selector naming them)`,
+  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class and the highest-level class unset and set (api, conversation runtime, scheduler and the isolation checks alone, a second check for the highest, the conversation runtime under the standard class and never the highest; spaces and null read as unset, a number as its name, one name for both, a name no Kubernetes object may have and worker.vm as a text refused; ${RUNTIME_CLASS_NAME_CASES.length * 2} renders of ${RUNTIME_CLASS_NAME_CASES.length} texts in either slot read as the scheduler's config test reads them), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on), the worker memory request and priority classes unset and set (the scheduler alone, NOTES); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api rollout keeping every Pod up (NOTES warn of a single one), the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there reading the addresses its hook hands over (a Role for one ConfigMap by get and patch, hook order, a 50-character fullname), its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); docker sessions off and on (a namespace of its own under two admission policies, turned off, renamed, refusals); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, taking a handoff in a worker namespace of its own and nowhere else), the worker policy's egress proxy peer selecting the release namespace alone, and runs of its script (blank, padded and junk handoff values, a Pod that takes every connection too); the service mesh opt-out (rendered with a worker namespace and a highest-level class set, so every conditional Pod template shows up: the Pod templates of the egress proxy, conversation runtime, isolation checks, the check's hand-over Job, hooks, CronJobs and pre-pull carry both labels as strings, the api, scheduler, reconciler, Slack and metrics Pods neither, a Pod template of any other component refused, no selector naming them)`,
 );
 if (leftOut.length > 0) console.log(leftOut.join("\n"));

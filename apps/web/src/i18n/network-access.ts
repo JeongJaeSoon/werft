@@ -1,6 +1,6 @@
 export const networkAccessKo = {
-  "networkAccess.nav": "외부 접속 주소",
-  "networkAccess.title": "외부 접속 주소",
+  "networkAccess.nav": "외부 사이트 접속",
+  "networkAccess.title": "외부 사이트 접속",
   "networkAccess.description":
     "에이전트가 자격 증명 없이 닿아도 되는 주소입니다. 주소마다 워크스페이스 전체나 에이전트 하나에 허용합니다.",
   "networkAccess.add": "주소 더하기",
@@ -10,7 +10,9 @@ export const networkAccessKo = {
   "networkAccess.scope.workspace": "워크스페이스 전체",
   "networkAccess.scope.agent": "에이전트: {name}",
   "networkAccess.notice.credentialRoute":
-    "이 주소는 이미 열려 있고 Werft가 처리합니다. 이 줄은 따로 하는 일이 없습니다.",
+    "이 주소는 이미 열려 있고 Werft가 처리합니다.",
+  "networkAccess.notice.directCalls":
+    "세션이 이 주소를 직접 부를 수 있습니다. 설치의 키는 붙지 않고, 이 호출은 사용량과 비용에 잡히지 않습니다.",
   "networkAccess.wildcard": "하위 이름 전부",
   "networkAccess.preset.open": "묶음 가져오기",
   "networkAccess.preset.title": "묶음 가져오기",
@@ -48,6 +50,32 @@ export const networkAccessKo = {
   "networkAccess.otherPaths":
     "이 표는 WebFetch와 세션 안 프로그램(curl 등)이 여는 주소입니다. 웹 검색은 이 표와 따로 정합니다. 검색은 모델 제공사가 대신 하고 결과만 돌려주므로, 켜고 끄기와 검색할 도메인은 웹 검색 설정에서 바꿉니다.",
   "networkAccess.private": "사설 주소",
+  "publicWebRead.title": "공개 웹 읽기",
+  "publicWebRead.note":
+    "허용 주소 표와 따로입니다. 목록에 넣은 주소는 이 스위치와 상관없이 열립니다. 웹 검색은 따로 켜고 끕니다.",
+  "publicWebRead.ipNote":
+    "IP로 적은 주소는 열리지 않습니다. 필요하면 허용 주소에 추가하세요.",
+  "publicWebRead.workspace.label": "워크스페이스 전체의 공개 웹 읽기",
+  "publicWebRead.workspace.savedOn":
+    "워크스페이스의 모든 세션에서 공개 웹 읽기를 켰습니다.",
+  "publicWebRead.workspace.savedOff":
+    "워크스페이스의 공개 웹 읽기를 껐습니다. 에이전트에 따로 켠 것은 그대로입니다.",
+  "publicWebRead.agent.label": "이 에이전트의 공개 웹 읽기",
+  "publicWebRead.agent.workspaceOn":
+    "워크스페이스에서 켜져 있어 이 에이전트도 켜져 있습니다.",
+  "publicWebRead.agent.adminOnly": "워크스페이스 관리자만 바꿀 수 있습니다.",
+  "publicWebRead.agent.savedOn": "이 에이전트의 공개 웹 읽기를 켰습니다.",
+  "publicWebRead.agent.savedOff": "이 에이전트의 공개 웹 읽기를 껐습니다.",
+  "publicWebRead.confirm.title": "공개 웹 읽기를 켤까요?",
+  "publicWebRead.confirm.exfiltration":
+    "읽기 요청의 URL과 query에 내용을 실어 내보낼 수 있고, 그 길이 모든 공개 주소로 열립니다.",
+  "publicWebRead.confirm.certificate":
+    "Werft CA를 믿지 않는 도구의 HTTPS 요청은 실패합니다.",
+  "publicWebRead.confirm.shell":
+    "WebFetch뿐 아니라 세션 안의 curl 같은 프로그램에도 같이 열립니다.",
+  "publicWebRead.confirm.packageAge":
+    "패키지도 공개 웹에서 바로 받을 수 있어, 새로 나온 패키지를 거르는 나이 검사를 거치지 않을 수 있습니다.",
+  "publicWebRead.confirm.submit": "켜기",
   "networkAccess.createdBy": "더한 사람 {name} · {at}",
   "networkAccess.createdByUnknown": "알 수 없음",
   "networkAccess.added":
@@ -115,7 +143,7 @@ export const networkAccessKo = {
   "networkAccess.error.credential_route_host":
     "이 주소와 포트로는 자격 증명이 실려 갑니다(모델 연결, 저장소의 Git 호스트, object store, MCP 서버, 패키지 레지스트리). 에이전트는 그 길로만 닿으므로 허용 주소에 넣을 수 없습니다.",
   "networkAccess.error.packages_redirect_host":
-    "이 주소와 포트는 실행 설정의 패키지 다운로드 주소 목록에 있습니다. 패키지 저장소가 넘겨줄 때만 받아 오는 주소라 허용 주소에 넣을 수 없습니다.",
+    "이 주소와 포트는 세션 규칙의 패키지 다운로드 주소 목록에 있습니다. 패키지 저장소가 넘겨줄 때만 받아 오는 주소라 허용 주소에 넣을 수 없습니다.",
   "networkAccess.error.resolves_to_private":
     "이 이름은 사설 주소로 풀려서 허용할 수 없습니다. 이름이 가리키는 주소는 나중에 바뀔 수 있기 때문입니다. 사설 목적지는 IP 주소로 적고 사설 주소 허용을 확인하세요.",
   "networkAccess.redirectOverlap":
@@ -195,7 +223,7 @@ export const networkAccessKo = {
   "networkAccess.requests.allowFor": "{address} 허용",
   "networkAccess.requests.allowTitle": "{address}을(를) 허용할까요?",
   "networkAccess.requests.allowBody":
-    "주소를 더할 때와 같은 판정을 거칩니다. 자격 증명이 실려 가는 주소나 열 수 없는 주소는 허용되지 않고, 요청은 열린 채 남습니다.",
+    "주소를 더할 때와 같은 판정을 거칩니다. 열 수 없는 주소는 허용되지 않고, 요청은 열린 채 남습니다.",
   "networkAccess.requests.allowPending": "허용하는 중…",
   "networkAccess.requests.scope.agent": "요청한 에이전트만 ({count}개)",
   "networkAccess.requests.allowed":
@@ -251,8 +279,8 @@ export const networkAccessKo = {
 } as const;
 
 export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
-  "networkAccess.nav": "External addresses",
-  "networkAccess.title": "External addresses",
+  "networkAccess.nav": "Website access",
+  "networkAccess.title": "Website access",
   "networkAccess.description":
     "Addresses agents may reach without a credential. Each one is allowed for the whole workspace or for one agent.",
   "networkAccess.add": "Add address",
@@ -262,7 +290,9 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.scope.workspace": "Whole workspace",
   "networkAccess.scope.agent": "Agent: {name}",
   "networkAccess.notice.credentialRoute":
-    "This address is already open and Werft handles it. This entry does nothing on its own.",
+    "This address is already open and Werft handles it.",
+  "networkAccess.notice.directCalls":
+    "A session can call this address directly. The installation's key is not attached, and these calls are not counted in usage or cost.",
   "networkAccess.wildcard": "Every name under it",
   "networkAccess.preset.open": "Import a set",
   "networkAccess.preset.title": "Import a set",
@@ -303,6 +333,33 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.otherPaths":
     "This table is the addresses WebFetch and programs in a session (curl and the like) open. Web search is set apart from it: the model provider searches and returns only the results, so turn it on or off and pick its domains in the web search settings.",
   "networkAccess.private": "Private address",
+  "publicWebRead.title": "Public web reading",
+  "publicWebRead.note":
+    "This is separate from the allowed address table. Listed addresses open whatever this switch says. Web search is turned on and off on its own.",
+  "publicWebRead.ipNote":
+    "An address written as an IP does not open. Add it to the allowed addresses if you need it.",
+  "publicWebRead.workspace.label": "Public web reading for the whole workspace",
+  "publicWebRead.workspace.savedOn":
+    "Public web reading is on for every session in the workspace.",
+  "publicWebRead.workspace.savedOff":
+    "Public web reading is off for the workspace. Agents that have it on keep it.",
+  "publicWebRead.agent.label": "Public web reading for this agent",
+  "publicWebRead.agent.workspaceOn":
+    "The workspace has it on, so this agent has it too.",
+  "publicWebRead.agent.adminOnly": "Only workspace admins can change this.",
+  "publicWebRead.agent.savedOn": "This agent now has public web reading.",
+  "publicWebRead.agent.savedOff":
+    "This agent no longer has public web reading of its own.",
+  "publicWebRead.confirm.title": "Turn on public web reading?",
+  "publicWebRead.confirm.exfiltration":
+    "Content can leave in the URL and query of a read request, and that path opens to every public address.",
+  "publicWebRead.confirm.certificate":
+    "HTTPS requests from tools that do not trust the Werft CA will fail.",
+  "publicWebRead.confirm.shell":
+    "It opens for programs such as curl inside a session, not only for WebFetch.",
+  "publicWebRead.confirm.packageAge":
+    "Packages can also be fetched straight from the public web, so they may skip the age check that holds back newly published packages.",
+  "publicWebRead.confirm.submit": "Turn on",
   "networkAccess.createdBy": "Added by {name} · {at}",
   "networkAccess.createdByUnknown": "Unknown",
   "networkAccess.added":
@@ -370,7 +427,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.error.credential_route_host":
     "A credential is carried to this address and port (a model connection, a repository's Git host, the object store, an MCP server or a package registry). Agents reach it only that way, so it cannot be an allowed address.",
   "networkAccess.error.packages_redirect_host":
-    "This address and port is on the package download hosts in Execution settings. It is fetched from only when a package registry redirects there, so it cannot be an allowed address.",
+    "This address and port is on the package download hosts in Session rules. It is fetched from only when a package registry redirects there, so it cannot be an allowed address.",
   "networkAccess.error.resolves_to_private":
     "This name resolves to a private address, so it cannot be allowed: the address a name points to can change later. Write a private destination as its IP address and confirm allowing a private address.",
   "networkAccess.redirectOverlap":
@@ -451,7 +508,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.requests.allowFor": "Allow {address}",
   "networkAccess.requests.allowTitle": "Allow {address}?",
   "networkAccess.requests.allowBody":
-    "The address is judged as it is when you add one. An address a credential is carried to, or one that cannot be opened, is not allowed, and the request stays open.",
+    "The address is judged as it is when you add one. An address that cannot be opened is not allowed, and the request stays open.",
   "networkAccess.requests.allowPending": "Allowing…",
   "networkAccess.requests.scope.agent": "The agents that asked ({count})",
   "networkAccess.requests.allowed":
@@ -506,8 +563,8 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
 };
 
 export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
-  "networkAccess.nav": "外部接続先",
-  "networkAccess.title": "外部接続先",
+  "networkAccess.nav": "外部サイトへのアクセス",
+  "networkAccess.title": "外部サイトへのアクセス",
   "networkAccess.description":
     "エージェントが認証情報なしで届いてよいアドレスです。アドレスごとに、ワークスペース全体かエージェント1つに許可します。",
   "networkAccess.add": "アドレスを追加",
@@ -517,7 +574,9 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.scope.workspace": "ワークスペース全体",
   "networkAccess.scope.agent": "エージェント: {name}",
   "networkAccess.notice.credentialRoute":
-    "このアドレスはすでに開いていて、Werft が処理します。この行は単独では何もしません。",
+    "このアドレスはすでに開いていて、Werft が処理します。",
+  "networkAccess.notice.directCalls":
+    "セッションはこのアドレスを直接呼び出せます。インストールのキーは付かず、この呼び出しは使用量と費用に含まれません。",
   "networkAccess.wildcard": "下のすべての名前",
   "networkAccess.preset.open": "セットを取り込む",
   "networkAccess.preset.title": "セットを取り込む",
@@ -561,6 +620,35 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.otherPaths":
     "この表は、WebFetch とセッション内のプログラム（curl など）が開くアドレスです。Web 検索はこの表とは別に決めます。検索はモデル提供元が代わりに行い結果だけを返すため、オン・オフと検索するドメインは Web 検索の設定で変えます。",
   "networkAccess.private": "プライベートアドレス",
+  "publicWebRead.title": "公開 Web の読み取り",
+  "publicWebRead.note":
+    "許可アドレスの表とは別の設定です。表にあるアドレスはこのスイッチに関係なく開きます。Web 検索は別にオン・オフします。",
+  "publicWebRead.ipNote":
+    "IP で指定したアドレスは開きません。必要な場合は許可アドレスに追加してください。",
+  "publicWebRead.workspace.label": "ワークスペース全体の公開 Web の読み取り",
+  "publicWebRead.workspace.savedOn":
+    "ワークスペースのすべてのセッションで公開 Web の読み取りをオンにしました。",
+  "publicWebRead.workspace.savedOff":
+    "ワークスペースの公開 Web の読み取りをオフにしました。エージェントごとのオンはそのままです。",
+  "publicWebRead.agent.label": "このエージェントの公開 Web の読み取り",
+  "publicWebRead.agent.workspaceOn":
+    "ワークスペースでオンのため、このエージェントもオンです。",
+  "publicWebRead.agent.adminOnly":
+    "変更できるのはワークスペースの管理者だけです。",
+  "publicWebRead.agent.savedOn":
+    "このエージェントの公開 Web の読み取りをオンにしました。",
+  "publicWebRead.agent.savedOff":
+    "このエージェントの公開 Web の読み取りをオフにしました。",
+  "publicWebRead.confirm.title": "公開 Web の読み取りをオンにしますか？",
+  "publicWebRead.confirm.exfiltration":
+    "読み取りリクエストの URL とクエリに内容を載せて外へ送ることができ、その経路がすべての公開アドレスに開きます。",
+  "publicWebRead.confirm.certificate":
+    "Werft CA を信頼しないツールの HTTPS リクエストは失敗します。",
+  "publicWebRead.confirm.shell":
+    "WebFetch だけでなく、セッション内の curl などのプログラムにも開きます。",
+  "publicWebRead.confirm.packageAge":
+    "パッケージも公開 Web から直接取得できるため、公開されたばかりのパッケージを除く公開経過時間の確認を通らないことがあります。",
+  "publicWebRead.confirm.submit": "オンにする",
   "networkAccess.createdBy": "追加した人 {name} · {at}",
   "networkAccess.createdByUnknown": "不明",
   "networkAccess.added":
@@ -628,7 +716,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.error.credential_route_host":
     "このアドレスとポートには認証情報が付いて送られます(モデル接続、リポジトリの Git ホスト、object store、MCP サーバー、パッケージレジストリ)。エージェントはその経路でだけ届くため、許可するアドレスにはできません。",
   "networkAccess.error.packages_redirect_host":
-    "このアドレスとポートは実行設定のパッケージのダウンロード先にあります。パッケージレジストリがリダイレクトしたときだけ取得する場所のため、許可するアドレスにはできません。",
+    "このアドレスとポートはセッションルールのパッケージのダウンロード先にあります。パッケージレジストリがリダイレクトしたときだけ取得する場所のため、許可するアドレスにはできません。",
   "networkAccess.error.resolves_to_private":
     "この名前はプライベートアドレスに解決されるため、許可できません。名前が指すアドレスは後で変わることがあるためです。プライベートな宛先は IP アドレスで入力し、プライベートアドレスの許可を確認してください。",
   "networkAccess.redirectOverlap":
@@ -710,7 +798,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.requests.allowFor": "{address} を許可",
   "networkAccess.requests.allowTitle": "{address} を許可しますか？",
   "networkAccess.requests.allowBody":
-    "アドレスを追加するときと同じ判定を行います。認証情報が付いて送られるアドレスや開けないアドレスは許可されず、申請は未処理のまま残ります。",
+    "アドレスを追加するときと同じ判定を行います。開けないアドレスは許可されず、申請は未処理のまま残ります。",
   "networkAccess.requests.allowPending": "許可しています…",
   "networkAccess.requests.scope.agent": "申請したエージェントのみ ({count})",
   "networkAccess.requests.allowed":

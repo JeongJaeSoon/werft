@@ -1,13 +1,14 @@
-// `bun scripts/changed.ts typecheck|test`: checks only the workspace packages
-// that differ from the merge base with origin/main (commits, staged, unstaged
-// and untracked files). Locally it is the shortcut for the whole run; a pull
-// request's `check (static)` runs `typecheck --base HEAD^1` (the merge's first
-// parent), and a main push still typechecks everything.
+// `bun scripts/changed.ts typecheck|test`: checks only what differs from the
+// merge base with origin/main (commits, staged, unstaged and untracked files).
+// Locally it is the shortcut for the whole run; a pull request's
+// `check (static)` runs `typecheck --base HEAD^1` (the merge's first parent),
+// and a main push still typechecks everything.
 //
-// typecheck also takes the packages that depend on a changed one, because a
-// broken type surfaces where it is used. The tests take only the changed
-// packages: a dependent's tests cannot fail on a type, and the rest is CI's.
-import { join } from "node:path";
+// typecheck takes the changed packages and those that depend on them, because a
+// broken type surfaces where it is used. test takes the changed test files and
+// those that import a changed file themselves; the rest is CI's.
+import { readFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import { parseArgs } from "node:util";
 import { discover } from "../.github/scripts/test-files.ts";
 import {
@@ -25,8 +26,14 @@ const ROOT_CONFIG = /^(tsconfig[^/]*\.json|package\.json|bun\.lock)$/;
 // rewrites a dependency's types; tests/tsconfig.json is no package's.
 const TYPECHECK_CONFIG =
   /^(scripts\/typecheck\.ts|scripts\/changed\.ts|\.github\/workflows\/ci\.yml|biome\.json|bunfig\.toml|tests\/tsconfig\.json|patches\/[^/]+\.patch)$/;
-// Test directories outside the workspaces, run by `bun run test` as well.
-const TEST_ROOTS = ["tests", "examples"];
+// Each file gets a process of its own: one process over several packages ran the
+// machine out of memory. Past this many files the run is left to CI.
+export const MAX_TEST_FILES = 40;
+// The exit code for tests that were not run. It is no pass.
+export const DEFERRED = 3;
+
+// What a test could run: everything else is prose, data or configuration.
+const SOURCE = /\.(m?[jt]sx?|sh|sql|css)$/;
 
 // Integration files are CI's: their domains need a real database.
 const IGNORE_INTEGRATION = "--path-ignore-patterns=**/*.integration.test.ts";
@@ -99,20 +106,40 @@ export function changedFiles(
   ];
 }
 
+// The files a module imports itself, type-only imports aside, as paths from
+// `base` (a real path). A barrel is one file: what it re-exports is not here.
+export function directImports(base: string, file: string): string[] {
+  const path = join(base, file);
+  const transpiler = new Bun.Transpiler({
+    loader: file.endsWith("x") ? "tsx" : "ts",
+  });
+  return transpiler
+    .scanImports(readFileSync(path, "utf8"))
+    .flatMap(({ path: spec }) => {
+      try {
+        return [relative(base, Bun.resolveSync(spec, dirname(path)))];
+      } catch {
+        return [];
+      }
+    });
+}
+
 export type Plan =
   | { run: "stop"; message: string }
+  | { run: "defer"; message: string }
   | { run: "typecheck"; targets: Target[]; label: string }
-  | { run: "test"; filters: string[] };
+  | { run: "test"; files: string[] };
 
 // What to run for the changed files; `suite` lists every test file in the repo
-// and is only called when tests are picked. The conditions are tested without
-// git or bun.
+// and, like `imports`, is only called when tests are picked. The conditions are
+// tested without git or bun.
 export function plan(
   mode: "typecheck" | "test",
   files: string[],
   packages: Workspace[],
   targets: Target[],
   suite: () => string[],
+  imports: (file: string) => string[] = () => [],
 ): Plan {
   const selection = select(files, packages);
 
@@ -136,24 +163,50 @@ export function plan(
     };
   }
 
-  const filters = selection.all
-    ? ["tests", "packages", "apps", "examples"]
-    : [
-        ...[...selection.changed].map((dir) => `${dir}/`),
-        ...TEST_ROOTS.filter((dir) =>
-          files.some((file) => file.startsWith(`${dir}/`)),
-        ).map((dir) => `${dir}/`),
-      ];
-  // No filter would make `bun test` run everything, and only integration files
-  // behind the filters leave it nothing to run (it exits 1 then).
-  const runnable = suite().filter(
+  if (selection.all)
+    return {
+      run: "defer",
+      message: "not run, check in CI: a root config changed",
+    };
+  const changed = new Set(files);
+  const picked = suite().filter(
     (file) =>
       !file.endsWith(".integration.test.ts") &&
-      filters.some((filter) => file.includes(filter)),
+      (changed.has(file) || imports(file).some((dep) => changed.has(dep))),
   );
-  if (runnable.length === 0)
-    return { run: "stop", message: "no test file in the changed packages" };
-  return { run: "test", filters };
+  if (picked.length === 0) {
+    // A source that only a barrel's users reach picks nothing, which is no pass.
+    if (files.some((file) => SOURCE.test(file)))
+      return {
+        run: "defer",
+        message:
+          "not run, check in CI: no test file imports the changed source itself",
+      };
+    return { run: "stop", message: "no source or test file changed" };
+  }
+  if (picked.length > MAX_TEST_FILES)
+    return {
+      run: "defer",
+      message: `not run, check in CI: ${picked.length} test files, more than the ${MAX_TEST_FILES} run here`,
+    };
+  return { run: "test", files: picked };
+}
+
+// Runs one file after another, each under its own name, so that a hang shows
+// which file it is in. A failure does not stop the rest.
+export async function runEach(
+  files: string[],
+  exec: (file: string) => Promise<number>,
+  log: (line: string) => void = console.log,
+) {
+  const failed: string[] = [];
+  for (const [index, file] of files.entries()) {
+    log(`\n[${index + 1}/${files.length}] ${file}`);
+    if ((await exec(file)) !== 0) failed.push(file);
+  }
+  if (failed.length === 0) return 0;
+  log(`\nfailed:\n${failed.join("\n")}`);
+  return 1;
 }
 
 export function testRun(
@@ -209,6 +262,7 @@ async function main(args: string[]) {
     workspaces(root),
     typecheckTargets(root),
     () => discover(root, ["tests", "packages", "apps", "examples"]),
+    (file) => directImports(root, file),
   );
   if (picked.run === "stop") {
     console.log(picked.message);
@@ -218,13 +272,19 @@ async function main(args: string[]) {
     console.log(picked.label);
     return runAll(picked.targets, defaultJobs());
   }
-  const { argv, env } = testRun(picked.filters, process.env);
-  const child = Bun.spawn(argv, {
-    cwd: root,
-    env,
-    stdio: ["inherit", "inherit", "inherit"],
+  if (picked.run === "defer") {
+    console.log(picked.message);
+    return DEFERRED;
+  }
+  return runEach(picked.files, (file) => {
+    // `./` makes bun take the path as that file, not as a substring filter.
+    const { argv, env } = testRun([`./${file}`], process.env);
+    return Bun.spawn(argv, {
+      cwd: root,
+      env,
+      stdio: ["inherit", "inherit", "inherit"],
+    }).exited;
   });
-  return child.exited;
 }
 
 if (import.meta.main) process.exit(await main(process.argv.slice(2)));

@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { isIP } from "node:net";
+import { ALLOWED_BY_PUBLIC_WEB_READ } from "@werft-ai/contracts";
 import type {
   ClaimInput,
   EgressForwardBinding,
@@ -11,8 +13,10 @@ import {
   egressClientAddressOf,
   egressHostsOpening,
 } from "@werft-ai/platform";
+import { READ_ONLY_METHODS } from "@werft-ai/system/entry-rules";
 import {
   and,
+  type Column,
   desc,
   eq,
   gt,
@@ -34,12 +38,14 @@ import { DB_NOW, type fromDbNow } from "../db-clock.ts";
 import { agentApiConnectionFields } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import {
+  agents,
   attempts,
   egressBundleEntries,
   egressBundlePlaces,
   sessions,
   turns,
   workerCredentials,
+  workspaces,
 } from "../schema.ts";
 import { placedFor, plainAllow } from "./egress-bundle-match.ts";
 import { keepEgressDenial } from "./egress-denials.ts";
@@ -87,13 +93,21 @@ const narrowed = (entry: {
   pathPatterns: unknown[];
 }): boolean => entry.methods !== null || entry.pathPatterns.length > 0;
 
+/** Whether the session's workspace or its agent has public web read on. */
+const publicWebReadOf = (workspaceId: Column, agentId: SQL) =>
+  sql<boolean>`(EXISTS (SELECT 1 FROM ${workspaces} WHERE ${workspaces.id} = ${workspaceId} AND ${workspaces.settings} -> 'public_web_read' = 'true'::jsonb) OR EXISTS (SELECT 1 FROM ${agents} WHERE ${agents.id} = ${agentId} AND ${agents.publicWebRead}))`;
+
 /**
  * The address judged for a proxy that holds an entry's methods and paths:
- * a block of the whole address shuts it and no allow leaves it unlisted;
- * otherwise it is listed, and when any entry names methods or paths every
- * entry for it goes along, for the proxy to judge each request by. An API
- * connection a workspace admin registered opens its own address, unless an
- * entry blocks it; one an agent's administrator registered does not.
+ * a block of the whole address shuts it; with an allow it is listed, and when
+ * any entry names methods or paths every entry for it goes along, for the
+ * proxy to judge each request by. An API connection a workspace admin
+ * registered opens its own address where no entry names it; one an agent's
+ * administrator registered opens none. With no allow it is otherwise
+ * unlisted, unless public web read is on and the host is a name: then it
+ * opens read-only and with no connection's key, its narrowed blocks still
+ * holding. Whether the name's addresses are public is the proxy's to judge,
+ * as for any public row.
  */
 async function findForEntryRules(
   db: Database,
@@ -103,6 +117,7 @@ async function findForEntryRules(
     host: string;
     port: number;
     apiConnections: boolean;
+    publicWebRead: boolean;
   },
 ): Promise<EgressForwardFinding> {
   const found = await db
@@ -161,26 +176,54 @@ async function findForEntryRules(
       outcome: "listed",
       workspaceId: where.workspaceId,
       network: "public",
+      connectionOnly: true,
       ...connection,
     };
   }
-  const allow = entries.find((entry) => entry.kind === "allow");
-  if (allow?.network == null) return { outcome: "unlisted" };
+  const ruleOf = (entry: (typeof entries)[number]) => ({
+    kind: entry.kind,
+    methods: entry.methods,
+    pathPatterns: entry.pathPatterns,
+  });
+  const rules = entries.map(ruleOf);
+  const allows = entries.filter((entry) => entry.kind === "allow");
+  const [allow] = allows;
+  const own = allows.filter((entry) => entry.host === where.host);
+  const ownNetwork = own[0]?.network;
+  // The exact rows without the wildcard's allows; blocks all still hold.
+  const scoped = entries.filter(
+    (entry) => entry.kind === "block" || entry.host === where.host,
+  );
+  const exact =
+    ownNetwork == null || own.length === allows.length
+      ? undefined
+      : {
+          network: ownNetwork,
+          ...(scoped.some(narrowed) ? { rules: scoped.map(ruleOf) } : {}),
+        };
+  if (allow?.network == null) {
+    if (!where.publicWebRead || isIP(where.host) !== 0) {
+      return { outcome: "unlisted" };
+    }
+    return {
+      outcome: "listed",
+      workspaceId: where.workspaceId,
+      network: "public",
+      allowedBy: ALLOWED_BY_PUBLIC_WEB_READ,
+      rules: [
+        { kind: "allow", methods: [...READ_ONLY_METHODS], pathPatterns: [] },
+        ...rules,
+      ],
+    };
+  }
   return {
     outcome: "listed",
     workspaceId: where.workspaceId,
     network: allow.network,
     ...connection,
     ...(allow.host === where.host ? {} : { allowedBy: allow.host }),
-    ...(entries.some(narrowed)
-      ? {
-          rules: entries.map((entry) => ({
-            kind: entry.kind,
-            methods: entry.methods,
-            pathPatterns: entry.pathPatterns,
-          })),
-        }
-      : {}),
+    ...(entries.some(narrowed) ? { rules } : {}),
+    ...(exact === undefined ? {} : { exact }),
   };
 }
 
@@ -203,6 +246,10 @@ export function createPostgresEgressForwardRead(
           workspaceId: sessions.workspaceId,
           agentId: agentIdOfRelease(sessions.agentReleaseId),
           stopped: workspaceStoppedOf(sql`${sessions.workspaceId}`),
+          publicWebRead: publicWebReadOf(
+            sessions.workspaceId,
+            agentIdOfRelease(sessions.agentReleaseId),
+          ),
           ownerId: sessions.ownerId,
           sessionId: sessions.id,
           attemptId: attempts.id,
@@ -235,6 +282,9 @@ export function createPostgresEgressForwardRead(
       if (token.workspaceId === null) return { outcome: "unlisted" };
       const agentId = token.agentId;
       const workspaceId = token.workspaceId;
+      // Only a proxy that holds methods can keep an address read-only, so an
+      // older one is never told public web read's addresses, nor a
+      // connection's.
       if (entryRules) {
         return findForEntryRules(db, {
           workspaceId,
@@ -242,6 +292,7 @@ export function createPostgresEgressForwardRead(
           host,
           port,
           apiConnections: apiConnections === true,
+          publicWebRead: token.publicWebRead,
         });
       }
       // A wildcard row opens every name under it, as its own row would.
@@ -271,7 +322,7 @@ export function createPostgresEgressForwardRead(
               ),
             ),
         );
-      const [row] = await db
+      const rows = await db
         // An allow, which the check gives a network.
         .select({
           network: sql<"public" | "private">`${egressBundleEntries.network}`,
@@ -305,8 +356,9 @@ export function createPostgresEgressForwardRead(
         .orderBy(
           sql`${egressBundlePlaces.agentId} NULLS LAST`,
           sql`${egressBundleEntries.host} = ${host} DESC`,
-        )
-        .limit(1);
+        );
+      const [row] = rows;
+      const own = rows.find((one) => one.host === host);
       return row === undefined
         ? { outcome: "unlisted" }
         : {
@@ -314,6 +366,9 @@ export function createPostgresEgressForwardRead(
             workspaceId: token.workspaceId,
             network: row.network,
             ...(row.host === host ? {} : { allowedBy: row.host }),
+            ...(row.host === host || own === undefined
+              ? {}
+              : { exact: { network: own.network } }),
           };
     },
 

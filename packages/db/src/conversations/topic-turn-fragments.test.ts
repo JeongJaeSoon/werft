@@ -231,21 +231,25 @@ describe("topic turn fragments", () => {
       goal?: string;
       /** How long ago it was opened; the oldest is the default. */
       openedDaysAgo?: number;
+      /** Another place of a turn that offered several tasks. */
+      offered?: { turnId: string; seq: number };
     } = {},
   ) {
     const topic = options.topic ?? topicId;
-    const turnId = await answered({ answer: "proposed", topic });
+    const turnId =
+      options.offered?.turnId ??
+      (await answered({ answer: "proposed", topic }));
     const id = randomUUID() as TaskProposalId;
     const source = ts();
     await client.query(
       `INSERT INTO task_proposals (id, workspace_id, agent_id, conversation_id,
          topic_id, turn_id, source_ts, draft, state, opened_at, expires_at,
-         ended_at, withdrawn_reason)
+         ended_at, withdrawn_reason, seq)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9,
          now() - make_interval(days => $10::int),
          now() ${options.past === true ? "- interval '1 day'" : "+ interval '1 day'"},
          ${state === "open" ? "NULL" : "now()"},
-         ${state === "withdrawn" ? "'source_deleted'" : "NULL"})`,
+         ${state === "withdrawn" ? "'source_deleted'" : "NULL"}, $11)`,
       [
         id,
         workspaceId,
@@ -261,9 +265,10 @@ describe("topic turn fragments", () => {
         }),
         state,
         options.openedDaysAgo ?? 2,
+        options.offered?.seq ?? 0,
       ],
     );
-    return { id, source };
+    return { id, source, turnId };
   }
   const proposalsIn = async (topic = topicId) =>
     (await source().read(channelKey(), { topicId: topic })).fragments.filter(
@@ -314,6 +319,26 @@ describe("topic turn fragments", () => {
     expect(await goalsIn(sibling)).toEqual(["sibling goal"]);
   });
 
+  test("an introduction's tasks open together: the topic's turn reads the first it offered, whatever the order they were written in", async () => {
+    const turnId = await answered({ answer: "introduced", topic: topicId });
+    for (const [seq, goal] of [
+      [2, "third goal"],
+      [1, "second goal"],
+      [0, "first goal"],
+    ] as const) {
+      await proposed("open", { goal, offered: { turnId, seq } });
+    }
+    // One statement wrote them in a post, so they share the time they opened.
+    await client.query(
+      "UPDATE task_proposals SET opened_at = now() - interval '2 days' WHERE turn_id = $1",
+      [turnId],
+    );
+    const goals = (await proposalsIn()).flatMap((f) =>
+      f.kind === "open_proposal" ? [f.draft.goal] : [],
+    );
+    expect(goals).toEqual(["first goal"]);
+  });
+
   test("a turn whose source is deleted, one past its source list, one with no answer, and one an admin deleted are not read", async () => {
     const read = ts();
     await answered({ answer: "from a deleted message", read });
@@ -350,7 +375,9 @@ describe("topic turn fragments", () => {
     });
     expect(assembled).toMatchObject({
       outcome: "assembled",
-      text: "[your earlier answer] the deploy is at five\n[now] when was it?",
+      text: expect.stringMatching(
+        /\n\| \[your earlier answer\] the deploy is at five\nDATA>>>\n\n\[now\] when was it\?$/,
+      ),
     });
   });
 
@@ -382,6 +409,7 @@ describe("topic turn fragments", () => {
             : { turnId: last, ended: true, sources: [], overflow: false };
         },
       },
+      instructions: () => Promise.resolve(""),
       now: () => clock,
     });
     const turnOf = (text: string) =>
@@ -408,7 +436,7 @@ describe("topic turn fragments", () => {
     const runtimeId = conversationRuntimeIdSchema.parse(randomUUID());
     const serve = async (text: string) => {
       const turn = turnOf(text);
-      const out = await checks.handOut(turn, runtimeId);
+      const out = await checks.handOut(turn, runtimeId, true);
       checks.ended(turn.turn_id, true);
       last = turn.turn_id;
       return out;

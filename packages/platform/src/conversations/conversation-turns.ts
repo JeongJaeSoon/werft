@@ -29,7 +29,7 @@ import type {
   ConversationTaskOutcome,
   ConversationTurnSurfaceSubject,
 } from "./conversation-tasks.ts";
-import { dataBlock } from "./m1-judge.ts";
+import { dataBlock } from "./data-block.ts";
 import type { M1Speaker } from "./m1-judgments.ts";
 import {
   MENTION_TURN_ATTEMPTS,
@@ -1111,9 +1111,6 @@ export function createConversationRuntimeTurns(deps: {
     };
   };
   const leaseMs = deps.leaseMs ?? CONVERSATION_TURN_LEASE_MS;
-  let lastPollAt: Date | null = null;
-  const polledWithin = (withinMs: number): boolean =>
-    lastPollAt !== null && now().getTime() - lastPollAt.getTime() <= withinMs;
 
   return {
     queue: deps.queue,
@@ -1171,11 +1168,18 @@ export function createConversationRuntimeTurns(deps: {
         input.takes?.includes(
           "repository_read_tools" satisfies ConversationTurnTake,
         ) === true;
+      const takesFollowUpTools =
+        input.takes?.includes(
+          "follow_up_tools" satisfies ConversationTurnTake,
+        ) === true;
+      const takesInstructionsNotice =
+        input.takes?.includes(
+          "instructions_notice" satisfies ConversationTurnTake,
+        ) === true;
       const deadline = now().getTime() + input.waitMs;
       for (;;) {
         if (input.stop?.aborted === true) return null;
         const at = now();
-        lastPollAt = at;
         const change = watch("next", input.stop);
         try {
           const turn = await deps.queue.lease({
@@ -1185,16 +1189,29 @@ export function createConversationRuntimeTurns(deps: {
             ...tokenOf(input),
           });
           if (turn !== null) {
-            // Checked with the repository read tools the turn was queued
-            // with; a runtime that did not say it takes them is handed none.
-            const { repository_read_tools: repositoryReadTools, ...checked } =
-              deps.topicSessions === undefined
-                ? turn
-                : await deps.topicSessions.handOut(turn, input.runtimeId);
-            const handed: ConversationRuntimeTurn =
-              takesRepositoryReadTools && repositoryReadTools !== undefined
-                ? { ...checked, repository_read_tools: repositoryReadTools }
-                : checked;
+            // Checked with the repository read and follow-up tools the turn
+            // was queued with; a runtime that did not say it takes them is
+            // handed none.
+            const {
+              repository_read_tools: repositoryReadTools,
+              follow_up_tools: followUpTools,
+              ...checked
+            } = deps.topicSessions === undefined
+              ? turn
+              : await deps.topicSessions.handOut(
+                  turn,
+                  input.runtimeId,
+                  takesInstructionsNotice,
+                );
+            const handed: ConversationRuntimeTurn = {
+              ...checked,
+              ...(takesRepositoryReadTools && repositoryReadTools !== undefined
+                ? { repository_read_tools: repositoryReadTools }
+                : {}),
+              ...(takesFollowUpTools && followUpTools !== undefined
+                ? { follow_up_tools: followUpTools }
+                : {}),
+            };
             // A folder that cannot be read is left out: the turn is leased
             // already, and runs without it rather than not at all.
             const files = await deps.memory?.(handed.scope).catch(() => null);
@@ -1272,9 +1289,6 @@ export function createConversationRuntimeTurns(deps: {
       }
       return lost;
     },
-
-    /** Whether a runtime asked for a turn within the last `withinMs`. */
-    runtimePolledWithin: polledWithin,
 
     /** What the runtime last said asking any API process, however long ago. */
     runtimeReport: () => deps.queue.runtimeReport(),

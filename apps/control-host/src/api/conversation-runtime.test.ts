@@ -14,7 +14,7 @@ import {
   conversationTurnLimitReached,
   createConversationRuntimeTurns,
   createMemoryConversationTurnQueue,
-  PERSON_TURN_TAKE_MS,
+  type QueuedConversationTurn,
 } from "@werft-ai/platform";
 import { CONVERSATION_TURN_EXIT, main } from "../cli/conversation-turn.ts";
 import { ambiguousPathGuard } from "./ambiguous-path.ts";
@@ -27,6 +27,7 @@ import {
   OPERATOR_TURN_MAX_REQUEST_BYTES,
   OPERATOR_TURN_MAX_TOKENS,
   OPERATOR_TURN_TAKE_MS,
+  runtimeCanEnroll,
   serveOperatorConversationTurns,
 } from "./conversation-runtime.ts";
 
@@ -43,11 +44,32 @@ const RELEASE = "release-1";
 const runtimeId = conversationRuntimeIdSchema.parse(crypto.randomUUID());
 
 describe("conversationRuntimeConfigFromEnv", () => {
-  test("off without the bearer", () => {
-    expect(conversationRuntimeConfigFromEnv({})).toBeNull();
+  test("a runtime can enrol by the socket or by Kubernetes, and by neither not", () => {
+    const yes = () => true;
+    const no = () => false;
+    expect(runtimeCanEnroll(yes, () => null)).toBe(true);
+    expect(runtimeCanEnroll(no, () => ({}))).toBe(true);
+    expect(runtimeCanEnroll(no, () => null)).toBe(false);
+  });
+
+  test("off without the bearer and no way for a runtime to enrol", () => {
+    const noDoor = () => false;
+    expect(conversationRuntimeConfigFromEnv({}, noDoor)).toBeNull();
     expect(
-      conversationRuntimeConfigFromEnv({ CONVERSATION_RUNTIME_TOKEN: "" }),
+      conversationRuntimeConfigFromEnv(
+        { CONVERSATION_RUNTIME_TOKEN: "" },
+        noDoor,
+      ),
     ).toBeNull();
+  });
+
+  test("on without a set bearer where a runtime can enrol, with no bearer of the environment's", () => {
+    for (const env of [{}, { CONVERSATION_RUNTIME_TOKEN: "" }]) {
+      expect(conversationRuntimeConfigFromEnv(env, () => true)).toEqual({
+        tokens: [],
+        socketPath: DEFAULT_CONVERSATION_TURN_SOCKET,
+      });
+    }
   });
 
   test("takes the current bearer, and the one being rotated out beside it", () => {
@@ -172,6 +194,9 @@ function operatorHarness(
   const ended: string[] = [];
   const operator = createOperatorConversationTurns({
     turns,
+    liveRuntimes: async () => ({
+      runtimes: (await queue.runtimeReport()) === null ? 0 : 1,
+    }),
     calls: {
       async issueOperatorTurn(input) {
         issued.push(input);
@@ -241,9 +266,6 @@ function operatorHarness(
     ended,
     request,
     queued,
-    advance(ms: number) {
-      clock += ms;
-    },
   };
 }
 
@@ -252,19 +274,6 @@ describe("an operator's conversation turn", () => {
     const h = operatorHarness();
     expect(await h.operator.run(h.request)).toEqual({ outcome: "no_runtime" });
     expect(h.issued).toEqual([]);
-  });
-
-  test("counts a runtime as asking for 40 seconds after its last poll, twice the longest poll, and not a millisecond more", async () => {
-    // Ends the run once the permit is asked for.
-    const h = operatorHarness({ issue: () => ({ outcome: "unknown_agent" }) });
-    expect(await h.turns.nextTurn({ runtimeId, waitMs: 0 })).toBeNull();
-    h.advance(40_000);
-    expect(await h.operator.run(h.request)).toEqual({
-      outcome: "unknown_agent",
-    });
-    h.advance(1);
-    expect(await h.operator.run(h.request)).toEqual({ outcome: "no_runtime" });
-    expect(h.issued).toHaveLength(1);
   });
 
   test("gets no permit on an active release a removed runtime made, though a current connection took its id", async () => {
@@ -428,9 +437,98 @@ describe("an operator's conversation turn", () => {
     ]);
   });
 
-  test("a mention's try, first or again, is queued to wait 30 min for a runtime", async () => {
-    const at = new Date("2026-12-07T00:00:00.000Z");
-    const queued: { takeBy: Date; now?: Date; attempt: number }[] = [];
+  test.each([
+    ["a channel, its poster kept", "C1", { slackUserId: "U1" }, 2 * 60_000],
+    ["a DM, no poster kept", "D1", null, 2 * 60_000],
+    ["a channel, no poster kept", "C1", null, 30 * 60_000],
+  ])(
+    "a mention's try, first or again, waits for a runtime by whether its line can be shown (%s)",
+    async (_, channelId, surfaceSubject, wait) => {
+      const at = new Date("2026-12-07T00:00:00.000Z");
+      const queued: { takeBy: Date; now?: Date; attempt: number }[] = [];
+      const mention = {
+        workspaceId: WORKSPACE,
+        agentId: AGENT,
+        conversationId: CONVERSATION,
+        topicId: TOPIC,
+        installationId: "install-1",
+        message: { teamId: "T1", channelId, ts: "100.000001" },
+        requesterUserId: "user-1",
+        text: "hello there",
+        surfaceSubject,
+      };
+      const mentions = createMentionConversationTurns({
+        calls: {
+          issueMentionTurn: async () =>
+            ({
+              outcome: "issued",
+              token: CALL_TOKEN,
+              expiresAt: new Date(at.getTime() + 180_000),
+              place: "channel",
+            }) as never,
+          endTurn: async () => {
+            throw new Error("a queued turn is not ended here");
+          },
+        },
+        queue: {
+          async enqueue(_turn, entry) {
+            queued.push(entry);
+            return "queued";
+          },
+        },
+        statuses: { releaseReset: async () => {} },
+        agents: {
+          get: async () => ({
+            active_release: {
+              id: RELEASE,
+              connection_id: "anthropic",
+              runtime_config_snapshot: { model: "claude-haiku-5" },
+            },
+          }),
+        } as never,
+        catalog: {
+          connections: {
+            anthropic: {
+              provider: {
+                kind: "anthropic",
+                endpoint: "https://api.anthropic.com",
+              },
+            },
+          },
+        } as never,
+        runtimeKinds: ["claude_agent_sdk"],
+        retries: {
+          requestOf: async () =>
+            ({
+              ...mention,
+              inputId: crypto.randomUUID(),
+              attempt: 1,
+            }) as never,
+        },
+        now: () => at,
+      });
+
+      expect(
+        await mentions.start(mention as never, async () => {}),
+      ).toMatchObject({ outcome: "queued" });
+      expect(
+        await mentions.retry(crypto.randomUUID() as never, async () => {}),
+      ).toMatchObject({ outcome: "queued" });
+
+      expect(
+        queued.map((entry) => ({
+          attempt: entry.attempt,
+          waitMs: entry.takeBy.getTime() - (entry.now?.getTime() ?? Number.NaN),
+        })),
+      ).toEqual([
+        { attempt: 1, waitMs: wait },
+        { attempt: 2, waitMs: wait },
+      ]);
+    },
+  );
+
+  test("a mention in a channel's thread is queued with the routine draft and follow-up tools, first try or again; one in a DM with neither", async () => {
+    const queuedTurns: QueuedConversationTurn[] = [];
     const mention = {
       workspaceId: WORKSPACE,
       agentId: AGENT,
@@ -439,77 +537,77 @@ describe("an operator's conversation turn", () => {
       installationId: "install-1",
       message: { teamId: "T1", channelId: "C1", ts: "100.000001" },
       requesterUserId: "user-1",
-      text: "hello there",
+      text: "remind me when the PR is reviewed",
       surfaceSubject: null,
     };
-    const mentions = createMentionConversationTurns({
-      calls: {
-        issueMentionTurn: async () =>
-          ({
-            outcome: "issued",
-            token: CALL_TOKEN,
-            expiresAt: new Date(at.getTime() + 180_000),
-            place: "channel",
-          }) as never,
-        endTurn: async () => {
-          throw new Error("a queued turn is not ended here");
-        },
-      },
-      queue: {
-        async enqueue(_turn, entry) {
-          queued.push(entry);
-          return "queued";
-        },
-      },
-      statuses: { releaseReset: async () => {} },
-      agents: {
-        get: async () => ({
-          active_release: {
-            id: RELEASE,
-            connection_id: "anthropic",
-            runtime_config_snapshot: { model: "claude-haiku-5" },
+    const mentionsIn = (place: "channel" | "dm") =>
+      createMentionConversationTurns({
+        calls: {
+          issueMentionTurn: async () =>
+            ({
+              outcome: "issued",
+              token: crypto.randomUUID(),
+              expiresAt: new Date(Date.now() + 180_000),
+              place,
+            }) as never,
+          endTurn: async () => {
+            throw new Error("a queued turn is not ended here");
           },
-        }),
-      } as never,
-      catalog: {
-        connections: {
-          anthropic: {
-            provider: {
-              kind: "anthropic",
-              endpoint: "https://api.anthropic.com",
+        },
+        queue: {
+          async enqueue(turn) {
+            queuedTurns.push(turn);
+            return "queued";
+          },
+        },
+        statuses: { releaseReset: async () => {} },
+        agents: {
+          get: async () => ({
+            active_release: {
+              id: RELEASE,
+              connection_id: "anthropic",
+              runtime_config_snapshot: { model: "claude-haiku-5" },
+            },
+          }),
+        } as never,
+        catalog: {
+          connections: {
+            anthropic: {
+              provider: {
+                kind: "anthropic",
+                endpoint: "https://api.anthropic.com",
+              },
             },
           },
+        } as never,
+        runtimeKinds: ["claude_agent_sdk"],
+        retries: {
+          requestOf: async () =>
+            ({ ...mention, inputId: crypto.randomUUID(), attempt: 1 }) as never,
         },
-      } as never,
-      runtimeKinds: ["claude_agent_sdk"],
-      retries: {
-        requestOf: async () =>
-          ({
-            ...mention,
-            inputId: crypto.randomUUID(),
-            attempt: 1,
-          }) as never,
-      },
-      now: () => at,
-    });
+      });
 
-    expect(
-      await mentions.start(mention as never, async () => {}),
-    ).toMatchObject({ outcome: "queued" });
-    expect(
-      await mentions.retry(crypto.randomUUID() as never, async () => {}),
-    ).toMatchObject({ outcome: "queued" });
-
-    expect(
-      queued.map((entry) => ({
-        attempt: entry.attempt,
-        waitMs: entry.takeBy.getTime() - (entry.now?.getTime() ?? Number.NaN),
-      })),
-    ).toEqual([
-      { attempt: 1, waitMs: PERSON_TURN_TAKE_MS },
-      { attempt: 2, waitMs: PERSON_TURN_TAKE_MS },
+    const channel = mentionsIn("channel");
+    await channel.start(mention as never, async () => {});
+    await channel.retry(crypto.randomUUID() as never, async () => {});
+    await mentionsIn("dm").start(mention as never, async () => {});
+    expect(queuedTurns.map((turn) => turn.follow_up_tools)).toEqual([
+      ["set_follow_up"],
+      ["set_follow_up"],
+      undefined,
     ]);
-    expect(PERSON_TURN_TAKE_MS).toBe(30 * 60_000);
+    // A runtime that did not say it knows the draft is handed the four alone
+    // when it takes the turn.
+    const four = ["reply", "route_to_task", "spawn_task", "no_reply"] as const;
+    expect(queuedTurns.map((turn) => turn.decision_tools)).toEqual([
+      [...four, "propose_routine"],
+      [...four, "propose_routine"],
+      [...four],
+    ]);
+    // A person's turn reads no repository, wherever it is.
+    for (const turn of queuedTurns) {
+      expect(turn).not.toHaveProperty("repository_read_tools");
+    }
   });
 
   test("an operator's turn, called as a mention is, is queued to wait 30 s all the same", async () => {
@@ -545,7 +643,7 @@ describe("an operator's conversation turn", () => {
     const turn = await h.turns.nextTurn({
       runtimeId,
       waitMs: 2_000,
-      takes: ["repository_read_tools"],
+      takes: ["repository_read_tools", "follow_up_tools"],
     });
     if (turn === null) throw new Error("the turn was not queued");
     expect(turn.decision_tools).toEqual([
@@ -554,9 +652,10 @@ describe("an operator's conversation turn", () => {
       "spawn_task",
       "no_reply",
     ]);
-    // Not the agent's own turn: no repository read tool, whatever its
-    // runtime takes.
+    // Not the agent's own turn: no repository read tool, and no person's
+    // call in a thread: no follow-up tool, whatever its runtime takes.
     expect(turn).not.toHaveProperty("repository_read_tools");
+    expect(turn).not.toHaveProperty("follow_up_tools");
     const result = {
       outcome: "completed",
       text: "",

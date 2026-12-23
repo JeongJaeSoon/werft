@@ -53,7 +53,7 @@ describe("[보안] an agent's web search", () => {
       .map((id) => document.getElementById(id)?.textContent)
       .join(" ");
     expect(described).toContain(
-      "모델 제공사가 검색하고 결과를 에이전트에게 돌려줍니다. 에이전트가 주소를 직접 여는 것(WebFetch, curl 등)은 이 스위치와 관계없이 허용 주소 표를 따릅니다.",
+      "모델 제공사가 검색하고 결과를 에이전트에게 돌려줍니다. 에이전트가 주소를 직접 여는 것(WebFetch, curl 등)은 이 스위치와 관계없이 허용 주소 표와 공개 웹 읽기를 따릅니다.",
     );
     const user = await setupUser();
     await user.click(toggle);
@@ -84,6 +84,21 @@ describe("[보안] an agent's web search", () => {
     expect(box.textContent).toContain(
       "워크스페이스 설정에서 웹 검색이 꺼져 있어 이 에이전트도 쓰지 않습니다.",
     );
+  });
+
+  test("an agent manager who is no workspace admin still reads that the workspace has it off, with no link to the setting", async () => {
+    renderAt(
+      ACCESS,
+      server(
+        { web_search_off: false, workspace_web_search: false },
+        memberMe(),
+      ),
+    );
+    const box = await section();
+    await within(box).findByText(
+      "워크스페이스 설정에서 웹 검색이 꺼져 있어 이 에이전트도 쓰지 않습니다.",
+    );
+    expect(within(box).queryAllByRole("link")).toHaveLength(0);
   });
 
   test("an agent manager who is no workspace admin reads it and gets no working switch", async () => {

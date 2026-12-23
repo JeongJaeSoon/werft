@@ -13,6 +13,7 @@ import { noWorkspace } from "./testing/no-workspace.ts";
 import { ScriptedRun } from "./testing/scripted-run.ts";
 import { waitFor } from "./testing/wait-for.ts";
 import { WorkerHost, type WorkerHostOptions } from "./worker-host.ts";
+import type { Stop } from "./worker-host-types.ts";
 
 const timeouts: WorkerTimeouts = {
   answerPollIntervalMs: 2,
@@ -204,12 +205,20 @@ describe("WorkerHost boundary stop", () => {
 
   test("a capture that fails after the cut still ends the turn interrupted as slot_yielded, with no checkpoint, and the worker takes the next input", async () => {
     const { run, state } = stoppableRun();
-    const { gateway, worker } = host(run, { capture: async () => null });
+    let captures = 0;
+    const { gateway, worker } = host(run, {
+      capture: async () => {
+        captures += 1;
+        return null;
+      },
+    });
     const { loop } = await asked(run, gateway, worker);
 
     expect(await run.admit("c1")).toBe(false);
     gateway.control = null;
     await waitFor(() => gateway.finalized.length === 1, "the finalize");
+    // Once: only a drain's cut, whose worker leaves, is taken again.
+    expect(captures).toBe(1);
     gateway.enqueue("carry on");
     await waitFor(() => run.inputs.length === 2, "the next input");
     const [, next] = state.sent;
@@ -598,5 +607,292 @@ describe("WorkerHost turn that ran long", () => {
 
     expect(summary.turns[0]?.status).toBe("interrupted");
     expect(summary.turns[0]?.reason).not.toBe("ran_long");
+  });
+});
+
+/** Starts turn 1, signals the worker to stop, and returns once the gate holds. */
+async function signalled(
+  run: ScriptedRun,
+  checkpoints: Partial<WorkerCheckpointPort> = {},
+  times: Partial<WorkerTimeouts> = {},
+) {
+  const made = host(run, checkpoints, undefined, times);
+  made.gateway.enqueue("go");
+  const loop = made.worker.runLoop();
+  await waitFor(() => run.inputs.length === 1, "the input");
+  made.worker.drain("received SIGTERM");
+  await waitFor(() => run.admissionGuard !== undefined, "the gate");
+  return { ...made, loop };
+}
+
+describe("WorkerHost told to stop while a turn runs", () => {
+  test("the turn stops before its next tool and ends interrupted as worker_drained with its checkpoint, and the worker goes", async () => {
+    const { run, state } = stoppableRun();
+    const { gateway, log, loop } = await signalled(run);
+
+    expect(await run.admit("c1")).toBe(false);
+    const summary = await loop;
+
+    expect(state.interrupts).toBe(1);
+    expect(summary.outcome).toBe("drained");
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "interrupted", reason: "worker_drained" },
+    ]);
+    expect(gateway.finalized).toHaveLength(1);
+    expect(gateway.finalized[0]?.checkpoint).not.toBeNull();
+    expect(gateway.releases).toHaveLength(1);
+    // The worker's own ask: no gateway handed it out, none is told of it.
+    expect(declines(gateway)).toEqual([]);
+    expect(log).toContain("worker.turn.stopping_at_boundary");
+  });
+
+  test("a capture that fails once after the cut is taken again before the finalize, which carries it", async () => {
+    const { run } = stoppableRun();
+    let captures = 0;
+    const { gateway, loop } = await signalled(run, {
+      capture: async () => {
+        captures += 1;
+        if (captures === 1) throw new Error("The object store did not answer");
+        return {
+          revision: 0,
+          manifest_ref: "checkpoints/next.json",
+          manifest_sha256: "a".repeat(64),
+        };
+      },
+    });
+
+    expect(await run.admit("c1")).toBe(false);
+    await loop;
+
+    expect(captures).toBe(2);
+    expect(gateway.finalized).toHaveLength(1);
+    expect(gateway.finalized[0]?.terminal.reason).toBe("worker_drained");
+    expect(gateway.finalized[0]?.checkpoint).not.toBeNull();
+  });
+
+  test("captures that both fail after the cut finalize nothing: the refused end fails the worker, and the turn is left to the lost-worker path", async () => {
+    const { run } = stoppableRun();
+    let captures = 0;
+    const { gateway, loop } = await signalled(run, {
+      capture: async () => {
+        captures += 1;
+        throw new Error("The object store did not answer");
+      },
+    });
+
+    expect(await run.admit("c1")).toBe(false);
+    const summary = await loop;
+
+    expect(captures).toBe(2);
+    expect(gateway.finalized).toEqual([]);
+    expect(summary.outcome).toBe("failed");
+  });
+
+  // The gateway refuses that end and tells a muted thread the work was not
+  // saved, which it can only do if the end reaches it.
+  test("a capture that never answers gives way while the drain still has time to report the end", async () => {
+    const { run } = stoppableRun();
+    const { gateway, loop } = await signalled(
+      run,
+      { capture: () => new Promise(() => {}) },
+      { drainTimeoutMs: 400 },
+    );
+
+    expect(await run.admit("c1")).toBe(false);
+    const summary = await loop;
+
+    expect(gateway.calls).toContain("finalize");
+    expect(summary.outcome).toBe("failed");
+  });
+
+  // Never, or only after the grace: a store too slow for the engine's own
+  // writes looks the same to the worker.
+  test.each([undefined, 60])(
+    "a cut whose engine gives no end in time (ends after %p ms) is refused as an unsaved one, with the engine closed and nothing captured",
+    async (endsAfterMs) => {
+      const { run, state } = stoppableRun();
+      run.interrupt = async () => {
+        const last = state.sent.at(-1);
+        if (endsAfterMs !== undefined && last !== undefined) {
+          setTimeout(() => run.push(ended(last, true)), endsAfterMs);
+        }
+        return { stillQueued: [] };
+      };
+      let captures = 0;
+      let callsAtClose: number | undefined;
+      const { gateway, worker } = host(
+        run,
+        {
+          capture: async () => {
+            captures += 1;
+            return null;
+          },
+        },
+        undefined,
+        { interruptGraceMs: 20 },
+      );
+      run.closing = async () => {
+        callsAtClose ??= gateway.calls.length;
+      };
+      gateway.enqueue("go");
+      const loop = worker.runLoop();
+      await waitFor(() => run.inputs.length === 1, "the input");
+      worker.drain("received SIGTERM");
+      await waitFor(() => run.admissionGuard !== undefined, "the gate");
+
+      expect(await run.admit("c1")).toBe(false);
+      const summary = await loop;
+
+      expect(gateway.calls).toContain("finalize");
+      expect(gateway.finalized).toEqual([]);
+      expect(captures).toBe(0);
+      // The engine is gone before the worker gives the session up.
+      expect(callsAtClose).toBeLessThanOrEqual(
+        gateway.calls.indexOf("release"),
+      );
+      expect(summary.outcome).toBe("failed");
+    },
+  );
+
+  test("a yield's cut whose engine gives no end is still finalized as unknown", async () => {
+    const { run } = stoppableRun();
+    run.interrupt = async () => ({ stillQueued: [] });
+    const { gateway, worker } = host(run, {}, undefined, {
+      interruptGraceMs: 20,
+    });
+    const { loop } = await asked(run, gateway, worker);
+
+    expect(await run.admit("c1")).toBe(false);
+    await loop;
+
+    expect(gateway.finalized[0]?.terminal).toMatchObject({
+      status: "outcome_unknown",
+      reason: "interrupt_unanswered",
+    });
+  });
+
+  test("a second signal and a call made beside the one that stopped the turn cut it once and finalize it once", async () => {
+    const { run, state } = stoppableRun();
+    const { gateway, log, worker, loop } = await signalled(run);
+
+    worker.drain("received SIGINT");
+    const [first, second] = await Promise.all([
+      run.admit("c1"),
+      run.admit("c2"),
+    ]);
+    worker.drain("received SIGTERM");
+    const summary = await loop;
+
+    expect([first, second]).toEqual([false, false]);
+    expect(state.interrupts).toBe(1);
+    expect(gateway.finalized).toHaveLength(1);
+    expect(
+      log.filter((event) => event === "worker.boundary_stop.asked"),
+    ).toHaveLength(1);
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "interrupted", reason: "worker_drained" },
+    ]);
+  });
+
+  test("a turn with tasks in the background is not cut: its tools are admitted, no gateway is told, and it ends as it would have", async () => {
+    const { run, state } = stoppableRun();
+    run.parkReadiness = {
+      ok: false,
+      reason: "tool_executing",
+      background: true,
+    };
+    const { gateway, log, loop } = await signalled(run);
+
+    expect(await run.admit("c1")).toBe(true);
+    expect(await run.admit("c2")).toBe(true);
+    const [sent] = state.sent;
+    if (sent !== undefined) run.push(ended(sent, false));
+    const summary = await loop;
+
+    expect(state.interrupts).toBe(0);
+    expect(log).toContain("worker.turn.drain_stop_waits");
+    expect(declines(gateway)).toEqual([]);
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "completed", reason: null },
+    ]);
+    expect(summary.outcome).toBe("drained");
+  });
+
+  test("a turn that reaches its own end with no tool after the signal is completed, not stopped", async () => {
+    const { run, state } = stoppableRun();
+    const { loop } = await signalled(run);
+
+    const [sent] = state.sent;
+    if (sent !== undefined) run.push(ended(sent, false));
+    const summary = await loop;
+
+    expect(state.interrupts).toBe(0);
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "completed", reason: null },
+    ]);
+  });
+
+  test("a platform's ask the turn had not stopped for yet gives way: the turn ends as worker_drained", async () => {
+    const { run } = stoppableRun();
+    run.parkReadiness = { ok: false, reason: "tool_executing" };
+    const { gateway, log, worker } = host(run);
+    const { loop } = await asked(run, gateway, worker);
+    expect(await run.admit("c1")).toBe(true);
+
+    worker.drain("received SIGTERM");
+    run.parkReadiness = { ok: true, resume: "s-1" };
+    expect(await run.admit("c2")).toBe(false);
+    gateway.control = null;
+    const summary = await loop;
+
+    expect(
+      log.filter((event) => event === "worker.boundary_stop.asked"),
+    ).toHaveLength(2);
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "interrupted", reason: "worker_drained" },
+    ]);
+  });
+
+  test("a platform's ask does not cut the turn of a worker draining for a reason of its own", async () => {
+    const { run, state } = stoppableRun();
+    const { gateway, worker } = host(run);
+    const { loop } = await asked(run, gateway, worker);
+    // As the loop does for a turn that needs a recovery decision.
+    (worker as unknown as { stop(stop: Stop): void }).stop({
+      kind: "drain",
+      reason: "a drain of its own",
+    });
+
+    expect(await run.admit("c1")).toBe(true);
+    const [sent] = state.sent;
+    if (sent !== undefined) run.push(ended(sent, false));
+    gateway.control = null;
+    await loop;
+
+    expect(state.interrupts).toBe(0);
+  });
+
+  test("a worker told to stop between turns goes as before: nothing more is cut or finalized", async () => {
+    const { run, state } = stoppableRun();
+    const { gateway, log, worker } = host(run, {}, undefined, {
+      idleTimeoutMs: 60_000,
+    });
+    gateway.enqueue("go");
+    const loop = worker.runLoop();
+    await waitFor(() => run.inputs.length === 1, "the input");
+    const [sent] = state.sent;
+    if (sent !== undefined) run.push(ended(sent, false));
+    await waitFor(() => gateway.finalized.length === 1, "the finalize");
+
+    worker.drain("received SIGTERM");
+    const summary = await loop;
+
+    expect(summary.outcome).toBe("drained");
+    expect(state.interrupts).toBe(0);
+    expect(gateway.finalized).toHaveLength(1);
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "completed", reason: null },
+    ]);
+    expect(log).not.toContain("worker.boundary_stop.asked");
   });
 });

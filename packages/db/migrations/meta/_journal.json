@@ -3589,15 +3589,64 @@
     {
       "idx": 687,
       "version": "7",
-      "when": 1797965007475,
-      "tag": "0687_egress_requests",
+      "when": 1797964363551,
+      "tag": "0687_suggest_routine_mute",
       "breakpoints": true
     },
     {
       "idx": 688,
       "version": "7",
-      "when": 1797969377241,
-      "tag": "0688_api_connection_levels",
+      "when": 1797968791269,
+      "tag": "0688_look_around_posts_and_stops",
+      "breakpoints": true
+    },
+    {
+      "idx": 689,
+      "version": "7",
+      "when": 1797976481630,
+      "tag": "0689_public_web_read",
+      "breakpoints": true
+    },
+    {
+      "idx": 690,
+      "version": "7",
+      "when": 1797980643907,
+      "tag": "0690_approval_spends",
+      "breakpoints": true
+    },
+    {
+      "idx": 691,
+      "version": "7",
+      "when": 1797983307312,
+      "tag": "0691_checkpoint_remote_base",
+      "breakpoints": true
+    },
+    {
+      "idx": 692,
+      "version": "7",
+      "when": 1797988677926,
+      "tag": "0692_routine_sharing_unconfirmed",
+      "breakpoints": true
+    },
+    {
+      "idx": 693,
+      "version": "7",
+      "when": 1797998988164,
+      "tag": "0693_session_task_closed_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 694,
+      "version": "7",
+      "when": 1798004056804,
+      "tag": "0694_conversation_task_failures",
+      "breakpoints": true
+    },
+    {
+      "idx": 695,
+      "version": "7",
+      "when": 1798009720197,
+      "tag": "0695_api_connection_requests",
       "breakpoints": true
     }
   ]

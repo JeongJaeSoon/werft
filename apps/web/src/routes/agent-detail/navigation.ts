@@ -16,6 +16,7 @@ export const AGENT_TABS = [
   "slack",
   "github",
   "conversations",
+  "proposals",
 ] as const;
 export type AgentTab = (typeof AGENT_TABS)[number];
 
@@ -67,7 +68,6 @@ export const PLACE_TAB = {
   card: "settings",
   workspaceMcp: "settings",
   skills: "settings",
-  credentials: "permissions",
   releases: "settings",
   admins: "permissions",
 } as const satisfies Record<Place, AgentTab | undefined>;

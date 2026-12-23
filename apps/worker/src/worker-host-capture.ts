@@ -114,6 +114,15 @@ export class OwedCapture {
   }
 
   /**
+   * The capture of a turn cut for a drain, tried twice: this worker leaves,
+   * and the gateway carries no unsaved turn on.
+   */
+  async captureCut(run: AgentRun): Promise<Captured> {
+    const first = await this.capture(run).catch(() => undefined);
+    return first?.ref ? first : this.capture(run);
+  }
+
+  /**
    * Takes the checkpoint lease with the verdict, so nothing
    * writes between the quiescence check and the pointer CAS. A capture that
    * fails or produces nothing to commit gives the lease back at once.
@@ -314,6 +323,26 @@ export class OwedCapture {
     if (kind === "between_turns" && owed.mode !== "quiet") return;
     if (!(await this.quiet(run))) return;
     await this.captureOwed(run, kind);
+  }
+
+  /**
+   * A spent budget's exit stops background work, tries the capture the last
+   * turn is owed, and logs how that came out as a drain's capture does:
+   * `failed` goes down with the turn uncovered, as no turn will run here
+   * again to cover it.
+   */
+  async captureBeforeBudgetExit(run: AgentRun): Promise<void> {
+    this.oweForOutput();
+    const owed = this.owed;
+    if (owed === undefined) return;
+    const startedAt = performance.now();
+    await this.readyToIdleOut(run, "budget_spent");
+    this.deps.logger.info("worker.budget.capture_owed_settled", {
+      turn_id: owed.turnId,
+      result: this.owed === undefined ? "captured" : "failed",
+      metric: "budget_capture_owed_seconds",
+      value: (performance.now() - startedAt) / 1000,
+    });
   }
 
   /**
@@ -589,10 +618,12 @@ export class OwedCapture {
    * `overMs` is how far past the idle timeout this is, or null when a person
    * waits for the slot: the grace is over at once and the stopped commands
    * say so. That is no drain: a capture that fails keeps the worker on too.
+   * With the budget spent the work is stopped at once, whatever the setting,
+   * and the caller goes whatever the answer.
    */
   async readyToIdleOut(
     run: AgentRun,
-    overMs: number | null,
+    overMs: number | null | "budget_spent",
   ): Promise<"exit" | "uncovered" | "wait"> {
     // The last turn is covered: nothing to capture, so nothing to wait for.
     this.oweForOutput();
@@ -607,8 +638,9 @@ export class OwedCapture {
       (verdict.status === "rejected" && verdict.reason === "background_writer");
     if (background) {
       if (
-        (overMs !== null && overMs < config.idleBackgroundGraceMs) ||
-        config.afterIdleGrace === "wait"
+        overMs !== "budget_spent" &&
+        ((overMs !== null && overMs < config.idleBackgroundGraceMs) ||
+          config.afterIdleGrace === "wait")
       ) {
         if (overMs === null) this.handoverKept("not_stopped");
         if (!this.idleGraceLogged) {
@@ -640,6 +672,7 @@ export class OwedCapture {
     }
     const owed = this.uncoveredTurn();
     if (owed === undefined || this.deps.stopping !== undefined) return "exit";
+    if (overMs === "budget_spent") return "uncovered";
     this.deps.logger.warn("worker.idle.stop_blocked", {
       reason: "uncovered_turn",
       turn_id: owed.turnId,
@@ -813,14 +846,37 @@ export class OwedCapture {
       processes: below.length,
       asked_by: askedBy,
     });
-    if (below.length > 0) await this.stopBackground(run, below);
-    else await this.untilQuiet(run);
-    if (this.halted) return;
-    this.captureCutInto = false;
-    await this.captureOwed(run, "before_idle_exit");
-    if (this.captureCutInto && !this.halted) {
-      await this.untilQuiet(run);
-      if (!this.halted) await this.captureOwed(run, "before_idle_exit");
+    const startedAt = performance.now();
+    let capturedFrom: number | undefined;
+    try {
+      if (below.length > 0) await this.stopBackground(run, below);
+      else await this.untilQuiet(run);
+      if (this.halted) return;
+      capturedFrom = performance.now();
+      this.captureCutInto = false;
+      await this.captureOwed(run, "before_idle_exit");
+      if (this.captureCutInto && !this.halted) {
+        await this.untilQuiet(run);
+        if (!this.halted) await this.captureOwed(run, "before_idle_exit");
+      }
+    } finally {
+      // Whether the stop grace is long enough: the capture gets only what
+      // the background stop and the settle left of the drain budget.
+      const endedAt = performance.now();
+      this.deps.logger.info("worker.drain.capture_owed_settled", {
+        turn_id: owed.turnId,
+        asked_by: askedBy,
+        result:
+          this.owed === undefined
+            ? "captured"
+            : this.deps.abandonedNow
+              ? "budget_spent"
+              : "failed",
+        capture_seconds:
+          capturedFrom === undefined ? null : (endedAt - capturedFrom) / 1000,
+        metric: "drain_capture_owed_seconds",
+        value: (endedAt - startedAt) / 1000,
+      });
     }
   }
 }

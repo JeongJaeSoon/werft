@@ -123,7 +123,7 @@ Create the Secret from a `0700` directory with one file per key (named after the
 | `PLATFORM_SECRET_KEY` | 64-char hex from `openssl rand -hex 32` |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Object store access keys (omit when using IRSA) |
 
-`PLATFORM_SECRET_KEY` seals stored credentials and Pods will not start without it. To sign S3 requests with IRSA instead, omit both AWS keys and set `secrets.objectStoreKeys: false` with `serviceAccounts.api.annotations` in values. Do not put model keys in the Secret—enter them after install in **Settings > Connections & tools > Model providers > Add connection**.
+`PLATFORM_SECRET_KEY` seals stored credentials and Pods will not start without it. To sign S3 requests with IRSA instead, omit both AWS keys and set `secrets.objectStoreKeys: false` with `serviceAccounts.api.annotations` in values. Do not put model keys in the Secret—enter them after install in **Settings > System > AI models > Add connection**.
 
 ```bash
 kubectl create namespace werft
@@ -374,6 +374,66 @@ Known limits:
 - **Scope of isolation**: it only reduces privilege on the node and does not replace the egress rules. Worker isolation still depends on a CNI that enforces NetworkPolicy.
 - **Verified scope**: Werft's tests confirm that this value reaches the worker Pod as `hostUsers: false`. A worker turn running on a real user namespace, and the case where it is on together with gVisor, have not been measured yet.
 
+### 8. Where docker sessions run (optional) [#8-docker-세션-자리선택]
+
+A session whose repository uses docker runs a root docker daemon inside that session's Kata VM. The docker slot is privileged but gets no host device. What that session's tools can read is in [Docker sessions](/run-server/self-hosting/explanation/isolation#docker-session). `worker.vm.docker.enabled: true` lays out where such sessions run. Launching docker sessions is not in yet, so for now a session still starts without docker when this is on.
+
+```yaml
+worker:
+  vm:
+    runtimeClassName: kata-qemu
+    docker:
+      enabled: true
+```
+
+On, the chart draws the following.
+
+- **A namespace of its own**: `worker.vm.docker.namespace.name`, or `<release namespace>-docker` when empty. Its Pod Security Admission labels are enforce `privileged`, audit and warn `baseline`. With `namespace.create: false` the operator makes that namespace and gives it these labels. It holds a scheduler Role, the worker ServiceAccount and the worker NetworkPolicy. The NetworkPolicy lets out to the egress proxy alone, and draws no direct way to the api even with `networkPolicy.worker.allowDirectGateway` on.
+- **Two rules (ValidatingAdmissionPolicy)**: the docker namespace's policy refuses these Pods, whoever makes them.
+  - A Pod without `worker.vm.runtimeClassName`, or with another one
+  - A Pod without the worker labels
+  - A Pod with host network, PID, IPC or a host port
+  - A Pod with a volume other than a PVC, an ephemeral volume, emptyDir or the start script's ConfigMap, or with a device
+  - A Pod asking for a resource other than cpu, memory and ephemeral-storage (a device plugin's, for one), or claiming a device through DRA
+  - A Pod with an ephemeral container
+  - A Pod privileged outside its `docker` container
+  - A Pod whose worker container has lost its restrictions
+  - A Pod not running as the worker ServiceAccount, or mounting a token
+  - A Pod whose `docker` container is not `worker.vm.docker.image` (pinned by digest)
+  - A Pod where a container other than `docker` mounts the start script, where the `docker` container does not mount it whole and read-only at `/opt/werft-docker`, or where another mount covers that path
+  - A Pod whose `docker` container's command is not `["/bin/sh", "/opt/werft-docker/docker-start.sh"]`, or has args
+  - A Pod with a lifecycle hook or a probe
+  - A Pod whose `docker` container is told more than the proxy settings, the docker disk size and the socket group, or whose worker container's `DOCKER_HOST` is not the `docker` container's socket
+
+  The worker namespace's policy refuses every privileged container. On an older install whose workers run in the release namespace, and while the worker namespace moves out of the release namespace to a new one, this rule holds worker-labelled Pods only, in the new namespace too.
+- **Start script ConfigMap**: the `docker` container runs the chart file `files/docker-start.sh` on the official `docker:<version>-dind` image the chart pins by digest. Before dockerd starts, the script stops if it sees a host device or no VM. The chart draws the script as an immutable ConfigMap in the dedicated namespace, with a hash of its content in the name. A changed script changes the name and the admission rules, so running docker Pods are replaced. The scheduler's Role has no ConfigMap permission.
+- **Closed networks**: in `worker.vm.docker.image`, change only the registry and keep the digest. A tool that copies the manifest as it is, such as `crane copy`, keeps the digest on the mirror. Werft scans the pinned image for vulnerabilities daily, and changes the tag and the digest together when it moves to a new version.
+
+You need three things.
+
+- Kata Containers installed with kata-deploy: its handler must have `privileged_without_host_devices` on.
+- Kubernetes 1.30 or newer
+- A CNI that enforces NetworkPolicy
+
+A docker session Pod uses the docker slot's share on top of the worker's. Leave that much room on the nodes.
+
+- **Docker slot**: `worker.vm.docker.memoryMb` (default 2048) and `cpus` (default 1), with requests equal to limits.
+- **Docker disk**: a volume made for each Pod and removed with it, of `worker.vm.docker.diskMb` (default 8192) plus 256 MiB for the file system. It comes from `storageClass`; empty uses the cluster's default. Pulled images and the data of the containers docker runs live there, and are gone when the session ends.
+
+The chart refuses to render in these cases.
+
+- `worker.vm.runtimeClassName` is empty.
+- `networkPolicy.enabled` is false.
+- Kubernetes is older than 1.30.
+- The docker namespace's name is the release namespace's or a worker namespace's.
+- `worker.vm.docker.image` does not name an image by digest.
+- `worker.vm.docker.enabled` is not `true` or `false` (the text `"true"` is refused too).
+- The cluster can be read and has no such RuntimeClass.
+
+Turned off, or with its namespace renamed, the namespace docker leaves is labelled restricted and stays under the rules. After no worker or workspace is left there, the next upgrade still leaves the namespace, the rules and their bindings: all three carry `helm.sh/resource-policy: keep`, so Helm does not delete them once the chart stops drawing them. An install that cannot read the cluster, such as `helm template`, does not know the old name, so empty that namespace and delete it before turning docker off or renaming it. The namespace, the rules and their bindings stay after uninstall. To remove them all, delete the namespace first, then the rules.
+
+- **Verified scope**: on k3s (Kubernetes 1.37) with Kata, the rules were seen refusing the docker session Pod changed one way at a time, by server dry run. The device resource and DRA lines have not been measured yet. Whether root inside the VM stays within the worker NetworkPolicy depends on the CNI and its settings; until that is confirmed, docker sessions do not open.
+
 ## Verify [#확인]
 
 1. Verify in-cluster api readiness (`/readyz` body with `200`, `/docs` `200`). If readiness fails after 30 attempts, the script stops its own port-forward PID and exits non-zero.
@@ -443,7 +503,7 @@ The isolation check Job of step 3 also tries to connect to the kubelet port `102
 | --- | --- | --- |
 | `WARNING  node port <port> answers …` | A Pod with the worker labels connected to that port of its own node | Block the path from Pods to that port with the network plugin's host policy (where it has one) or the node's firewall. If you cannot, check that the kubelet's anonymous authentication is off and its authorization mode is not `AlwaysAllow`, and turn off the ssh server on nodes that do not need it |
 | `ok       node port <port> blocked (no answer)` | No answer within 5 seconds | Nothing |
-| `UNKNOWN  node port <port> was not determined: …` | Not determined. It does not mean blocked. Either the connection failed at once (as it does both where nothing listens on the port and where the network refuses it), or the check ended before trying it | If the check ended early, fix the `unproven` row of the verdict table first. Otherwise check on the node whether anything listens on that port, and check your network policy |
+| `UNKNOWN  node port <port> was not determined: …` | Not determined. It does not mean blocked. The connection failed at once (as it does both where nothing listens on the port and where the network refuses it), the check ended before trying it, or the check Pod was given no node address | If the check ended early, fix the `unproven` row of the verdict table first. Otherwise check on the node whether anything listens on that port, and check your network policy |
 
 If the Job or its Pod is gone and the log cannot be read, run the `helm upgrade --install` command of step 4 again with the same `VERSION`, then read it with the `logs` command above. The Job is made anew by every install and upgrade.
 

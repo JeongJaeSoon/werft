@@ -14,7 +14,12 @@ import {
   unknownBudgetLines,
 } from "@werft-ai/db";
 import { UsageError } from "@werft-ai/platform";
-import { readArgs, UNREADABLE_ARGS, withUsage } from "./cli-args.ts";
+import {
+  readArgs,
+  UNREADABLE_ARGS,
+  withUsage,
+  writtenReason,
+} from "./cli-args.ts";
 import {
   type DatabaseCommandIo,
   runDatabaseCommand,
@@ -132,7 +137,7 @@ export function parseBudgetUnknownCommand(
   if (values.by === undefined) throw usage("--by is required");
   const address = emailSchema.safeParse(values.by);
   if (!address.success) throw usage("--by must be an email address");
-  const reason = values.reason?.trim() ?? null;
+  const reason = writtenReason(values.reason) ?? null;
   if (reason !== null && (reason.length === 0 || reason.length > REASON_MAX)) {
     throw usage(`--reason must be 1 to ${REASON_MAX} characters`);
   }

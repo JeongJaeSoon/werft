@@ -1320,10 +1320,101 @@ function heldStretch(gateway: FakeWorkerGateway): string[] {
   );
 }
 
+type Entry = { event: string; fields?: Record<string, unknown> };
+
+/** The fields of each log line of an event. */
+function fieldsOf(entries: Entry[], event: string) {
+  return entries.flatMap((entry) =>
+    entry.event === event ? [entry.fields] : [],
+  );
+}
+
+function drainCaptureSettled(
+  askedBy: "gateway" | "signal",
+  result: "budget_spent" | "captured" | "failed",
+) {
+  return expect.objectContaining({
+    turn_id: "1",
+    asked_by: askedBy,
+    result,
+    metric: "drain_capture_owed_seconds",
+    value: expect.any(Number),
+  });
+}
+
+function stopCounted(kind: string, cause: string) {
+  return { kind, cause, metric: "worker_stops_total", value: 1 };
+}
+
+describe("WorkerHost counts how a spent budget's exit left the last turn", () => {
+  // Neither idle clock comes due: only the budget answer ends these.
+  const NEVER_IDLE = {
+    outsideTurnCheckpoint: { idleBackgroundGraceMs: 60_000 },
+    timeouts: { idleTimeoutMs: 60_000 },
+  };
+
+  function budgetSettled(result: "captured" | "failed") {
+    return expect.objectContaining({
+      turn_id: "1",
+      result,
+      metric: "budget_capture_owed_seconds",
+      value: expect.any(Number),
+    });
+  }
+
+  test("a turn owed a capture is captured once the run is quiet, and the stop is counted as budget_exceeded", async () => {
+    const { entries, gateway, host } = harness(oneTurn, {
+      ...NEVER_IDLE,
+      failures: [REFUSED],
+    });
+    gateway.enqueue("say hi");
+    const loop = host.runLoop();
+    await eventually(() => gateway.finalized.length === 1);
+
+    gateway.overBudget = true;
+    const summary = await loop;
+
+    expect(summary.reason).toContain("BUDGET_EXCEEDED");
+    expect(fieldsOf(entries, "worker.budget.capture_owed_settled")).toEqual([
+      budgetSettled("captured"),
+    ]);
+    expect(fieldsOf(entries, "worker.stopped")).toEqual([
+      stopCounted("idle", "budget_exceeded"),
+    ]);
+  });
+
+  test("background work is stopped for the capture, and a capture that still fails lets the worker go", async () => {
+    const work = oneProcess();
+    const { captures, entries, gateway, host, log } = harness(oneTurn, {
+      ...NEVER_IDLE,
+      engines: work.engines,
+      everyTime: INFRASTRUCTURE,
+    });
+    gateway.enqueue("start a dev server and leave it");
+    const loop = host.runLoop();
+    await eventually(() => gateway.finalized.length === 1);
+
+    gateway.overBudget = true;
+    await loop;
+
+    expect(log).toContain("worker.idle.background_stopped");
+    expect(captures).toHaveLength(2);
+    // Not a worker kept on: that metric is for the idle exit's.
+    expect(log).not.toContain("worker.idle.stop_blocked");
+    expect(gateway.checkpointCommits).toEqual([]);
+    expect(fieldsOf(entries, "worker.budget.capture_owed_settled")).toEqual([
+      budgetSettled("failed"),
+    ]);
+    expect(fieldsOf(entries, "worker.stopped")).toEqual([
+      stopCounted("idle", "budget_exceeded"),
+    ]);
+  });
+});
+
 describe("WorkerHost drained while it owes the last turn a checkpoint", () => {
   test("a drain during the background grace stops the work at once and takes the checkpoint before the exit", async () => {
     const work = oneProcess();
-    const { captures, gateway, host, log } = harness(oneTurn, {
+    const { captures, entries, gateway, host, log } = harness(oneTurn, {
       engines: work.engines,
       outsideTurnCheckpoint: { idleBackgroundGraceMs: 60_000 },
       timeouts: { drainTimeoutMs: 5_000 },
@@ -1341,6 +1432,15 @@ describe("WorkerHost drained while it owes the last turn a checkpoint", () => {
     expect(performance.now() - drainedAt).toBeLessThan(4_000);
     expect(work.signals).toEqual([["SIGTERM", [4243]]]);
     expect(log).toContain("worker.drain.capture_owed");
+    const settled = fieldsOf(entries, "worker.drain.capture_owed_settled");
+    expect(settled).toEqual([drainCaptureSettled("signal", "captured")]);
+    // The capture's own part, after the stop and the settle, within the whole.
+    const [{ capture_seconds, value }] = settled as [Record<string, number>];
+    expect(capture_seconds).toBeGreaterThanOrEqual(0);
+    expect(capture_seconds).toBeLessThanOrEqual(value as number);
+    expect(fieldsOf(entries, "worker.stopped")).toEqual([
+      stopCounted("drain", "drain_signal"),
+    ]);
     expect(
       gateway.events
         .filter((event) => event.event === "system")
@@ -1372,7 +1472,7 @@ describe("WorkerHost drained while it owes the last turn a checkpoint", () => {
 
   test("a drain whose capture fails leaves the turn uncovered and still drains", async () => {
     const work = oneProcess();
-    const { captures, gateway, host, log } = harness(oneTurn, {
+    const { captures, entries, gateway, host, log } = harness(oneTurn, {
       engines: work.engines,
       everyTime: INFRASTRUCTURE,
       outsideTurnCheckpoint: { idleBackgroundGraceMs: 60_000 },
@@ -1387,6 +1487,9 @@ describe("WorkerHost drained while it owes the last turn a checkpoint", () => {
 
     expect(summary.outcome).toBe("drained");
     expect(work.signals).toEqual([["SIGTERM", [4243]]]);
+    expect(fieldsOf(entries, "worker.drain.capture_owed_settled")).toEqual([
+      drainCaptureSettled("signal", "failed"),
+    ]);
     // Tried once, not held: the drain is no time to wait out a store.
     expect(captures).toEqual([
       { status: "rejected", kind: "turn_end" },
@@ -1416,7 +1519,7 @@ describe("WorkerHost drained while it owes the last turn a checkpoint", () => {
 
   test("a drain capture that never returns is given up at the drain budget", async () => {
     const work = oneProcess();
-    const { captures, gateway, host, log } = harness(oneTurn, {
+    const { captures, entries, gateway, host, log } = harness(oneTurn, {
       engines: work.engines,
       captureMs: 5_000,
       outsideTurnCheckpoint: { idleBackgroundGraceMs: 60_000 },
@@ -1431,6 +1534,9 @@ describe("WorkerHost drained while it owes the last turn a checkpoint", () => {
     const summary = await loop;
 
     expect(summary.outcome).toBe("drained");
+    expect(fieldsOf(entries, "worker.drain.capture_owed_settled")).toEqual([
+      drainCaptureSettled("signal", "budget_spent"),
+    ]);
     // The capture had begun, and the worker released while it still ran.
     expect(captures.at(-1)).toEqual({
       status: "ready",
@@ -1761,6 +1867,61 @@ function loggingServer(path: string) {
   return { engines, signals };
 }
 
+describe("WorkerHost told the budget is spent with background work running", () => {
+  let root: string;
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), "spent-budget-"));
+  });
+
+  afterEach(async () => {
+    await rm(root, { force: true, recursive: true });
+  });
+
+  test("stops it even when set to wait it out, captures what it wrote, then goes", async () => {
+    const serverLog = join(root, "server.log");
+    await writeFile(serverLog, "listening\n");
+    const work = loggingServer(serverLog);
+    let snapshot: ReturnType<typeof snapshotPort> | undefined;
+    const { gateway, host, log } = harness(oneTurn, {
+      // Neither clock comes due: only the budget answer ends this.
+      outsideTurnCheckpoint: {
+        idleBackgroundGraceMs: 60_000,
+        afterIdleGrace: "wait",
+      },
+      timeouts: { idleTimeoutMs: 60_000 },
+      engines: work.engines,
+      port: (fake) => {
+        snapshot = snapshotPort(fake, root);
+        return snapshot.port;
+      },
+    });
+    gateway.enqueue("start a dev server and leave it");
+    const loop = host.runLoop();
+    await eventually(() => gateway.finalized.length === 1);
+    // Written after the turn's own capture, which the running server refused.
+    await appendFile(serverLog, "GET / 200\n");
+
+    gateway.overBudget = true;
+    const summary = await loop;
+
+    expect(summary.reason).toContain("BUDGET_EXCEEDED");
+    expect(work.signals).toEqual([["SIGTERM", [4243]]]);
+    expect(log).toContain("worker.idle.background_stopped");
+    expect(snapshot?.captures).toEqual([
+      { status: "rejected", kind: "turn_end" },
+      { status: "ready", kind: "before_idle_exit" },
+    ]);
+    expect(gateway.checkpointCommits.map((commit) => commit.turn_id)).toEqual([
+      "1",
+    ]);
+    // The checkpoint holds the server's writes, its last one at the stop too.
+    expect(snapshot?.snapshots.get(0)).toEqual({
+      "server.log": "listening\nGET / 200\nstopped\n",
+    });
+  });
+});
+
 describe("WorkerHost the scheduler asks to stop while it owes the last turn a checkpoint", () => {
   let root: string;
 
@@ -1813,6 +1974,12 @@ describe("WorkerHost the scheduler asks to stop while it owes the last turn a ch
       event: "worker.drain.capture_owed",
       fields: { turn_id: "1", processes: 1, asked_by: "gateway" },
     });
+    expect(fieldsOf(entries, "worker.drain.capture_owed_settled")).toEqual([
+      drainCaptureSettled("gateway", "captured"),
+    ]);
+    expect(fieldsOf(entries, "worker.stopped")).toEqual([
+      stopCounted("idle", "drain_requested"),
+    ]);
     expect(
       gateway.events
         .filter((event) => event.event === "system")

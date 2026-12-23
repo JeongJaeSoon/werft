@@ -10,6 +10,7 @@ import {
   asWerftNotice,
   type ConversationRolloutChange,
   type ConversationRolloutStore,
+  liveRuntimes,
   shadowDayOf,
   shadowDayOver,
 } from "@werft-ai/platform";
@@ -18,8 +19,10 @@ import { lockedRole } from "../access-control/index.ts";
 import { rolloutOf } from "../agents/index.ts";
 import {
   conversationRuntimeReport,
+  createPostgresConversationRuntimeTokenStore,
   dropUnlistenedBuffer,
   endUnstartedAgentTurns,
+  turnsHeldByToken,
   turnThreads,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
@@ -153,7 +156,7 @@ export async function setConversationRollout(
   });
 }
 
-const NO_SHADOW_DAY = {
+export const NO_SHADOW_DAY = {
   conversationShadowAwaitsInvite: false,
   conversationShadowSince: null,
 };
@@ -227,15 +230,23 @@ export async function beginShadowDay(
  * Turns on each agent whose shadow day is over at `now`, one transaction
  * each, as a person raising it would: report modes kept, one receipt (`by`
  * `shadow_day`). Each is read again under its lock, so a person's choice
- * made meanwhile stands. None is turned on while no conversation runtime has
- * ever asked a turn on this install. How many were turned on.
+ * made meanwhile stands. None is turned on while no conversation runtime is
+ * there, since an `on` mention then goes unanswered. Each keeps when its day
+ * began and when
+ * this pass ended it (`shadowDayStartedAt`, `shadowDayEndedAt`). How many were
+ * turned on.
  */
 export async function endShadowDays(
   db: Database,
   now: Date,
   limit: number,
 ): Promise<number> {
-  if ((await conversationRuntimeReport(db)) === null) return 0;
+  const there = await liveRuntimes({
+    rows: createPostgresConversationRuntimeTokenStore(db),
+    queue: { heldByToken: (liveAt) => turnsHeldByToken(db, liveAt) },
+    now,
+  });
+  if (there.runtimes === 0) return 0;
   const listening = await db
     .select({
       workspaceId: agents.workspaceId,
@@ -276,7 +287,11 @@ export async function endShadowDays(
         tx,
         { ...place, rollout: "on", by: SHADOW_DAY },
         "shadow",
-        NO_SHADOW_DAY,
+        {
+          ...NO_SHADOW_DAY,
+          shadowDayStartedAt: agent.since,
+          shadowDayEndedAt: now,
+        },
       );
       return true;
     });
@@ -288,7 +303,7 @@ export async function endShadowDays(
 /** Who changed the switch on a new agent's day: no person, no CLI. */
 const SHADOW_DAY = "shadow_day";
 
-async function changeRollout(
+export async function changeRollout(
   tx: Database,
   input: Place & {
     rollout: ConversationRollout;
@@ -299,6 +314,8 @@ async function changeRollout(
   shadowDay: {
     conversationShadowAwaitsInvite: boolean;
     conversationShadowSince: Date | null;
+    shadowDayStartedAt?: Date;
+    shadowDayEndedAt?: Date;
   },
 ): Promise<ConversationRolloutChange> {
   await tx

@@ -263,6 +263,8 @@ export function createPostgresRepositoryAttachments(
         .select({
           id: activeRelease.id,
           github: sql<unknown>`${activeRelease.policyPins} -> 'github'`,
+          preview: sessions.preview,
+          unappliedId: sessions.releaseUnappliedId,
           ...agentSettingsColumns,
         })
         .from(sessions)
@@ -286,7 +288,11 @@ export function createPostgresRepositoryAttachments(
         agentGitHubSettingsRowOf(row),
         row.github,
       );
-      return { id, github: settings };
+      return {
+        id,
+        github: settings,
+        follows: !row.preview && row.unappliedId !== id,
+      };
     },
 
     async list(rawSessionId) {

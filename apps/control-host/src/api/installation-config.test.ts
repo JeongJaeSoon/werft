@@ -7,6 +7,7 @@ import {
   addedRedirectHostOverlaps,
   callerFor,
   createAuthorizationPolicy,
+  liveRuntimes,
   SessionServiceError,
 } from "@werft-ai/platform";
 import type { InstallationConfigSource } from "../wiring/installation-config.ts";
@@ -66,12 +67,24 @@ test("archiving is available only where the object store holds versions", () => 
   });
 });
 
-test("both the read and the save answer whether this deployment can archive, and the turns the conversation runtime runs at once", async () => {
+const noRuntime = async () => ({
+  runtimes: 0,
+  turnsAtOnce: null,
+  reportedAt: null,
+});
+
+test("both the read and the save say whether this deployment can archive, and sums what every live runtime says it runs at once, and says how many there are", async () => {
   const status = { available: false, reason: "unversioned" } as const;
-  let report: { turnsAtOnce: number | null; reportedAt: Date } | null = {
-    turnsAtOnce: 30,
-    reportedAt: new Date("2026-12-08T03:00:00.000Z"),
+  const asked = new Date("2026-12-08T03:00:00.000Z");
+  const runtime = {
+    revokedAt: null,
+    reportedAt: asked,
+    turnsAtOnce: 8,
   };
+  let rows = [
+    { ...runtime, id: "a" },
+    { ...runtime, id: "b" },
+  ];
   const admin = createInstallationConfigAdmin({
     authorization: authorization(),
     source: {
@@ -82,23 +95,30 @@ test("both the read and the save answer whether this deployment can archive, and
       allowedAddresses: async () => [],
       budgetTimeZoneChange: async () => null,
       savedAddressRefusals: async () => [
-        { host: "github.com:443", reason: "credential_route_host" },
+        { host: "github.com:443", reason: "packages_redirect_host" },
       ],
     },
     sessionArchive: status,
-    runtimeReport: async () => report,
+    liveRuntimes: () =>
+      liveRuntimes({
+        rows: { list: async () => rows },
+        queue: { heldByToken: async () => new Map() },
+        now: asked,
+      }),
   });
   const owner = signInAdmin();
   const read = await admin.read(owner);
   expect(read.allowed_address_refusals).toEqual([
-    { host: "github.com:443", reason: "credential_route_host" },
+    { host: "github.com:443", reason: "packages_redirect_host" },
   ]);
   expect(read.session_archive).toEqual(status);
-  expect(read.conversation_turns_at_once).toBe(30);
+  expect(read.conversation_runtimes).toBe(2);
+  expect(read.conversation_turns_at_once).toBe(16);
   expect(read.conversation_turns_reported_at).toBe("2026-12-08T03:00:00.000Z");
-  report = null;
+  rows = [];
   const saved = await admin.change(owner, { session_archive_dry_run: false });
   expect(saved.session_archive).toEqual(status);
+  expect(saved.conversation_runtimes).toBe(0);
   expect(saved.conversation_turns_at_once).toBeNull();
   expect(saved.conversation_turns_reported_at).toBeNull();
   expect(saved.receipt_id).toBeString();
@@ -124,7 +144,7 @@ test("the read and the save say when a saved budget time zone starts cutting mon
       savedAddressRefusals: async () => [],
     },
     sessionArchive: { available: true, reason: null },
-    runtimeReport: async () => null,
+    liveRuntimes: noRuntime,
   });
   expect((await admin.read(signInAdmin())).budget_time_zone_change).toEqual(
     change,
@@ -171,7 +191,7 @@ test("a member who saves installation settings is refused and nothing is stored 
       savedAddressRefusals: async () => [],
     },
     sessionArchive: { available: true, reason: null },
-    runtimeReport: async () => null,
+    liveRuntimes: noRuntime,
   });
   const member = callerFor(
     {
@@ -223,7 +243,7 @@ function overlapAdmin(saved: string[]) {
       savedAddressRefusals: async () => [],
     },
     sessionArchive: { available: true, reason: null },
-    runtimeReport: async () => null,
+    liveRuntimes: noRuntime,
   });
   return { admin, saves };
 }

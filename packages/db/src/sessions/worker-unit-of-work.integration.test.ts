@@ -761,14 +761,13 @@ integration("worker gateway on PostgreSQL", () => {
       "provider",
       "repository",
     ]);
-    expect(new Set(live.rows.map((row) => String(row.expires_at))).size).toBe(
-      1,
+    // Each row reads the database clock for itself, so the six are close, not
+    // equal.
+    const expiries = live.rows.map((row) => new Date(row.expires_at).getTime());
+    expect(Math.max(...expiries) - Math.min(...expiries)).toBeLessThan(1_000);
+    expect(Math.min(...expiries)).toBeGreaterThan(
+      (await dbNowMs()) + 60 * 60_000,
     );
-    for (const row of live.rows) {
-      expect(new Date(row.expires_at).getTime()).toBeGreaterThan(
-        (await dbNowMs()) + 60 * 60_000,
-      );
-    }
     // A draining attempt still owns its session and still needs the provider
     // to finish its turn.
     expect(
@@ -1604,6 +1603,24 @@ integration("worker gateway on PostgreSQL", () => {
         }),
       ),
     ).toEqual({ status: 403, code: "FORBIDDEN" });
+  });
+
+  test("a session token whose attempt ended is refused though it is neither revoked nor expired", async () => {
+    for (const state of ["exited", "lost"] as const) {
+      const { claimed } = await claimAndDeliver();
+      const token = tokenOf(claimed);
+      expect(await gateway.authenticate(token)).toMatchObject({
+        kind: "session",
+      });
+      await db
+        .update(attempts)
+        .set({ state })
+        .where(eq(attempts.id, claimed.attempt_id));
+      expect(await failure(gateway.authenticate(token))).toEqual({
+        status: 401,
+        code: "UNAUTHORIZED",
+      });
+    }
   });
 
   test("nextInput tells a turn queued with the old directive wording as facts whoever queued it, and keeps a message that only starts like it", async () => {

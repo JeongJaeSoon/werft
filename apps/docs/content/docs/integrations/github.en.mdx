@@ -140,7 +140,19 @@ Reference: [`POST …/pull-request/comments`](/reference/http-api/push-requests/
 
 Titles, bodies, and comments redact secret-looking lines and neutralize `@mentions` and auto-close keywords such as `Closes #N`. The platform appends a footer containing the session id, commit, agent, and `Requested by`.
 
-Inside a session, the agent uses built-in MCP tools for the same operations: `open_pull_request`, `update_pull_request` (with `expected_body_sha256` to guard concurrent edits), `get_pull_request` (truncates bodies above 64 KiB), `comment_pull_request`, `close_pull_request`, `reopen_pull_request`, `merge_pull_request` (squash-merges only this session's PR when enabled and checks pass), and CI tools `get_ci_status` and `get_workflow_run` (read-only tokens, no human approval).
+Inside a session, the agent uses built-in MCP tools for the same operations: `open_pull_request`, `update_pull_request` (with `expected_body_sha256` to guard concurrent edits), `get_pull_request` (reads any pull request of the session's repositories by number, whoever opened it; truncates bodies above 64 KiB), `comment_pull_request`, `close_pull_request`, `reopen_pull_request`, `merge_pull_request` (squash-merges only this session's PR when enabled and checks pass), and CI tools `get_ci_status` and `get_workflow_run` (read-only tokens, no human approval).
+
+<a id="approved-tool-calls" />
+### Tool calls a person approved
+
+For tools that need a person's approval, such as a merge, a review approval or a workflow run, the server checks the approval record again just before it runs the call, even when a worker skips the engine's approval step and calls the server directly. The person who approved must still be able to approve in that session at that moment. Someone removed as an agent manager, gone from the workspace or out of the private channel can no longer approve. The Slack channel they clicked in does not stand in for this check. On a refusal the agent gets `forbidden` and a reason code as the tool result.
+
+| Reason code | Meaning | What to do |
+| --- | --- | --- |
+| `approval_missing` | No approval matches this call. An approval a person gave for the session also gives this code when the person who gave it can no longer approve | The agent asks for the same call again, and someone who can approve now answers the card |
+| `approval_changed` | The call had a one-time allow, but the person who gave it can no longer approve. That allow counts as used | The same. Once approved again, the call runs |
+
+A call that already ran is not undone. A permission check that ends in an error counts as "cannot approve", and the call is refused. The server logs one warning line so operators can tell it apart from a storage fault (it carries the session id, request id and error name, never the error message).
 
 <a id="push가-거절되는-경우" />
 ## When a push is refused
@@ -180,16 +192,16 @@ Sessions for agents with GitHub configured start without a repository and attach
 
 - Attached repositories are added as a `<repository_id>` git remote with `<repository_id>/<branch>`. Create a working branch with `git switch -c <branch> <repository_id>/<branch>` before committing.
 - Fetches are capped at **300 seconds** and **2 GiB** (`fetch_timeout` or `fetch_too_large` on breach). While fetching, the tool returns `pending` (`final: false`); pass `wait_seconds` (0–7) to wait for completion.
-- Each attachment writes an `attach_repository` [receipt](/approvals/request#receipts). Transient connection errors (502/503) are safe to retry; `repository_not_allowed` and `allowed_in_newer_release` require configuration changes or a new session.
+- Each attachment writes an `attach_repository` [receipt](/approvals/request#receipts). Transient connection errors (502/503) are safe to retry; `repository_not_allowed` requires a settings change. `allowed_in_newer_release` means the agent's changed settings already allow the repository. A session uses the changed settings from its next turn, so the repository can be attached after the next message. Only a preview session, or a session the changed settings could not be applied to, needs a new session.
 - When a session restores on another worker, remotes re-attach at the originally fetched commit. If that commit no longer exists upstream, a `repository_restore_failed` event is recorded and the repository becomes `failed` (`restore_failed`).
 
 ## Repositories read before a proposal
 
-Before an agent proposes work from channel posts it noticed itself, it reads the repositories allowed on its **GitHub** tab with a read-only token: the repository list, folders and files on the default branch, pull requests, and CI status, to write the plan it proposes. There is no separate switch. Take a repository off the allowed list, or turn the agent's GitHub off, and the next read is refused.
+Before an agent proposes work from channel posts it noticed itself, it reads the repositories allowed on its **GitHub** tab with a read-only token: the repository list, folders and files on the default branch, pull requests with their changed files and patches, and CI status with CI job logs (the failed job unless one is picked), to write the plan it proposes. There is no separate switch. Take a repository off the allowed list, or turn the agent's GitHub off, and the next read is refused.
 
 - Only the agent's own turns in an internal channel it is bound to read. A turn a person called, a DM, a scheduled run, a channel shared with another organization, or a channel Slack would not say is unshared reads nothing. In an internal channel, private repositories are read too.
-- Repositories outside the workspace settings are not read. CI status is read only while **Edit workflow files and view CI results** is on for both the workspace and the agent.
-- Paths that look like env files, keys or certificates are not read, and secret-shaped lines in what is read are masked.
+- Repositories outside the workspace settings are not read. CI status and CI logs are read only while **Edit workflow files and view CI results** is on for both the workspace and the agent.
+- Paths that look like env files, keys or certificates are not read (nor, in a pull request, such a path's patch or a file renamed from one), and secret-shaped lines in files, patches and logs that are read are masked.
 - The server keeps only where it read (repository, kind, path or pull request number, commit), never what it read. The content stays in the conversation runtime and is gone once the topic has been quiet for 10 minutes. The places go when the turn is deleted.
 - Open a turn on the agent's **Conversations** tab to see them under **Repository places read**. Like the turn's text, a DM's are its person's alone and a private channel's its members' now. API keys cannot read them.
 - Operators see reads and refusal reasons per tool in the metric `werft_conversation_repository_reads_total` (labels `tool`, `outcome`; see [metrics](/run-server/self-hosting/reference/metrics)).
@@ -200,7 +212,7 @@ Before an agent proposes work from channel posts it noticed itself, it reads the
 Commits are always authored by the GitHub App bot (`<App slug>[bot]`). Linking your GitHub account adds a `Co-authored-by:` trailer to commits from turns you request.
 
 1. A workspace admin selects the authoring App under **Settings > Connections & tools > App integrations > GitHub → Member GitHub account linking**, adds the Callback URL from the ⋯ menu to the App, and saves the App's client secret.
-2. Open **Personal settings > Linked accounts**, click **Connect** on the GitHub row, and complete consent on GitHub. Werft stores only your GitHub id and login, never the token.
+2. Open **My account > Linked accounts**, click **Connect** on the GitHub row, and complete consent on GitHub. Werft stores only your GitHub id and login, never the token.
 3. Once linked, the row shows the trailer (`Co-authored-by: <login> <<id>+<login>@users.noreply.github.com>`).
 
 Each GitHub account links to one member only. Every commit also includes an `Agent-Session:` trailer (session URL when `CONSOLE_ORIGIN` is set, otherwise session id).

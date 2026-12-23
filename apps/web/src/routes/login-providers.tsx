@@ -23,6 +23,7 @@ import {
   CopyButton,
   DangerZone,
   DangerZoneRow,
+  DisabledReason,
   EmptyState,
   Field,
   FieldDescription,
@@ -49,9 +50,19 @@ import {
   TooltipTrigger,
 } from "@werft-ai/ui";
 import { CircleAlert, Plus } from "lucide-react";
-import { Fragment, useEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  type ReactElement,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { scopedKey } from "../api/queries.ts";
-import { refusalText, useHasPermission } from "../auth/guard.tsx";
+import {
+  refusalText,
+  useHasPermission,
+  useWithheldReason,
+} from "../auth/guard.tsx";
 import { LOGIN_DOMAIN_PATTERN, LOGIN_DOMAINS_MAX } from "../auth/limits.ts";
 import { focusLeftBehind, focusOrReason } from "../components/focus.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
@@ -119,7 +130,7 @@ function refusal(
       );
   }
   if (error.code === "BACKEND_UNAVAILABLE") return t("loginProviders.noOrigin");
-  return refusalText(t, error, PERMISSION, role);
+  return refusalText(t, error, "login_method.manage", role);
 }
 
 /** One change to the providers, then the list read again whatever it said. */
@@ -176,6 +187,7 @@ export function LoginProvidersScreen() {
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const owns = useHasPermission(PERMISSION);
+  const withheld = useWithheldReason("login_method.manage");
   const list = useQuery(loginProvidersQuery(client, owns));
   const [adding, setAdding] = useState(false);
   const [opener, setOpener] = useState<HTMLElement | null>(null);
@@ -195,17 +207,20 @@ export function LoginProvidersScreen() {
       description={t("loginProviders.description")}
       actions={
         list.data?.console_origin_configured ? (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={(event) => {
-              setOpener(event.currentTarget);
-              setAdding(true);
-            }}
-          >
-            <Plus aria-hidden="true" />
-            {t("loginProviders.add")}
-          </Button>
+          <Withheld reason={withheld} label={t("loginProviders.add")}>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={withheld !== undefined}
+              onClick={(event) => {
+                setOpener(event.currentTarget);
+                setAdding(true);
+              }}
+            >
+              <Plus aria-hidden="true" />
+              {t("loginProviders.add")}
+            </Button>
+          </Withheld>
         ) : undefined
       }
     >
@@ -281,6 +296,25 @@ export function LoginProvidersScreen() {
       </div>
       <AddProvider open={adding} onOpenChange={setAdding} opener={opener} />
     </Page>
+  );
+}
+
+/** A button that may be locked: locked, it says why. */
+function Withheld({
+  reason,
+  label,
+  children,
+}: {
+  readonly reason: string | undefined;
+  readonly label: string;
+  readonly children: ReactElement<{ "aria-describedby"?: string }>;
+}) {
+  return reason === undefined ? (
+    children
+  ) : (
+    <DisabledReason reason={reason} label={label}>
+      {children}
+    </DisabledReason>
   );
 }
 
@@ -448,6 +482,7 @@ function ProviderSettings({
   const navigate = useNavigate();
   const [held, leaveFor] = useLeave();
   const access = useQuery(loginSettingsQuery(client));
+  const withheld = useWithheldReason("login_method.manage");
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [editing, setEditing] = useState<Editing>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
@@ -642,6 +677,7 @@ function ProviderSettings({
               actions={
                 <Action
                   label={t("loginProviders.rename")}
+                  reason={withheld}
                   busy={busy}
                   onClick={(button) => open("name", button)}
                 />
@@ -736,7 +772,7 @@ function ProviderSettings({
                       ? "loginProviders.refreshing"
                       : "loginProviders.refresh",
                   )}
-                  reason={locked}
+                  reason={withheld ?? locked}
                   busy={busy}
                   onClick={() => {
                     setOutcome(null);
@@ -770,7 +806,7 @@ function ProviderSettings({
               actions={
                 <Action
                   label={t("loginProviders.clientEdit")}
-                  reason={locked}
+                  reason={withheld ?? locked}
                   busy={busy}
                   onClick={(button) => open("client", button)}
                 />
@@ -805,6 +841,7 @@ function ProviderSettings({
                       ? "loginProviders.secretChange"
                       : "loginProviders.secretSet",
                   )}
+                  reason={withheld}
                   busy={busy}
                   onClick={(button) => open("secret", button)}
                 />
@@ -819,6 +856,7 @@ function ProviderSettings({
         actions={
           <Action
             label={t("loginProviders.rulesEdit")}
+            reason={withheld}
             busy={busy}
             onClick={(button) => open("rules", button)}
           />
@@ -925,9 +963,10 @@ function ProviderSettings({
                       : "loginProviders.test",
                   )}
                   reason={
-                    provider.state === "draft"
+                    withheld ??
+                    (provider.state === "draft"
                       ? t("loginProviders.error.clientMissing")
-                      : undefined
+                      : undefined)
                   }
                   busy={busy || held}
                   onClick={() => {
@@ -948,9 +987,10 @@ function ProviderSettings({
                         : "loginProviders.enable",
                     )}
                     reason={
-                      provider.state === "ready"
+                      withheld ??
+                      (provider.state === "ready"
                         ? undefined
-                        : t("loginProviders.error.notTested")
+                        : t("loginProviders.error.notTested"))
                     }
                     busy={busy}
                     buttonRef={enableRef}
@@ -973,11 +1013,12 @@ function ProviderSettings({
           actionRef={disableRef}
           disabled={busy}
           reason={
-            on
+            withheld ??
+            (on
               ? lastWhileClosed
                 ? t("loginProviders.disableReason.last")
                 : undefined
-              : t("loginProviders.disableReason")
+              : t("loginProviders.disableReason"))
           }
           onAction={() => open("disable")}
         />
@@ -986,7 +1027,9 @@ function ProviderSettings({
           description={t("loginProviders.deleteDescription")}
           actionLabel={t("loginProviders.delete")}
           disabled={busy}
-          reason={on ? t("loginProviders.deleteReason") : undefined}
+          reason={
+            withheld ?? (on ? t("loginProviders.deleteReason") : undefined)
+          }
           onAction={() => open("delete")}
         />
       </DangerZone>

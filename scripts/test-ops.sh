@@ -3,17 +3,25 @@
 #
 #   scripts/test-ops.sh preflight [<manifest>]  check host and its workspace quota, checkout, env file, settings document, and on s3 the bucket
 #                                              and S3 key (the deployed release when no manifest is named)
-#   scripts/test-ops.sh deploy <manifest>       preflight, then start a release on an empty host
+#   scripts/test-ops.sh deploy <manifest> [--no-conversation-runtime]
+#                                              preflight, then start a release on an empty host, with
+#                                              the conversation runtime unless turned off here
+#                                              (the installation keeps the choice from then on)
 #   scripts/test-ops.sh upgrade <manifest> [--approve-sessions <file>]
-#                                              preflight, then move to another release. A worker image
+#       [--conversation-runtime | --no-conversation-runtime]
+#                                              preflight, then move to another release, with the
+#                                              conversation runtime turned on or off (also when an
+#                                              upgrade that stopped is run again). A worker image
 #                                              change is refused while a session has an uncollected
 #                                              checkpoint the new image cannot restore (every session with
 #                                              one when that cannot be checked), unless <file> lists
 #                                              exactly the affected sessions
 #   scripts/test-ops.sh stop                    take the deployed release down; the volumes stay (never -v)
-#   scripts/test-ops.sh start                   bring the deployed release back on the same volumes, after a
+#   scripts/test-ops.sh start [--conversation-runtime | --no-conversation-runtime]
+#                                              bring the deployed release back on the same volumes, after a
 #                                              stop, a compose down, or a host restart that left it down; on a
-#                                              running one, reapply a changed env file (CONSOLE_ORIGIN, ports)
+#                                              running one, reapply a changed env file (CONSOLE_ORIGIN, ports),
+#                                              or turn the conversation runtime on or off
 #   scripts/test-ops.sh status                  containers, release, /readyz, scheduler and reconciler health, disk
 #   scripts/test-ops.sh setup-link --email <address> --out <file>
 #                                              write a one-time link that creates the first owner (that
@@ -113,6 +121,8 @@ PREVIOUS_WORKER="${STATE_DIR}/previous-worker"
 CARRY="${STATE_DIR}/upgrade-objects"
 # Each worker image's runtime combination, by digest.
 RUNTIMES_DIR="${STATE_DIR}/worker-runtimes"
+# Kept while the installation was told --no-conversation-runtime.
+CONVERSATION_RUNTIME_OFF="${STATE_DIR}/no-conversation-runtime"
 HELPER="${REPO_ROOT}/scripts/lib/test-ops.ts"
 RELEASE_MANIFEST="${REPO_ROOT}/release-manifest.json"
 MIN_ENGINE_MAJOR=28
@@ -122,7 +132,7 @@ WAIT_TIMEOUT_SEC=600
 EXIT_REFUSED=3
 
 usage() {
-  sed -n '2,58p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,64p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
   exit "$EXIT_USAGE"
 }
 
@@ -139,6 +149,7 @@ KEEP=0
 STOP=0
 SETUP_EMAIL=""
 SETUP_OUT=""
+CONVERSATION_RUNTIME=""
 INIT_ORIGIN=""
 INIT_API_PORT=""
 INIT_POSTGRES_PORT=""
@@ -153,8 +164,14 @@ case "$VERB" in
     MANIFEST="${1:-}"
     ;;
   deploy)
-    [ $# -eq 1 ] || usage
+    [ $# -ge 1 ] || usage
     MANIFEST="$1"
+    case "${*:2}" in
+      "") ;;
+      --conversation-runtime) CONVERSATION_RUNTIME=1 ;;
+      --no-conversation-runtime) CONVERSATION_RUNTIME=0 ;;
+      *) usage ;;
+    esac
     ;;
   upgrade)
     [ $# -ge 1 ] || usage
@@ -163,12 +180,22 @@ case "$VERB" in
     while [ $# -gt 0 ]; do
       case "$1" in
         --approve-sessions) [ $# -ge 2 ] || usage; APPROVED="$2"; shift 2 ;;
+        --conversation-runtime) CONVERSATION_RUNTIME=1; shift ;;
+        --no-conversation-runtime) CONVERSATION_RUNTIME=0; shift ;;
         *) usage ;;
       esac
     done
     ;;
-  status|start|stop)
+  status|stop)
     [ $# -eq 0 ] || usage
+    ;;
+  start)
+    case "$*" in
+      "") ;;
+      --conversation-runtime) CONVERSATION_RUNTIME=1 ;;
+      --no-conversation-runtime) CONVERSATION_RUNTIME=0 ;;
+      *) usage ;;
+    esac
     ;;
   setup-link)
     while [ $# -gt 0 ]; do
@@ -393,21 +420,66 @@ restorable_args() {
   RESTORABLE_ARGS=(--restorable-runtimes "$file")
 }
 
+conversation_runtime_wanted() {
+  case "$CONVERSATION_RUNTIME" in 0) return 1 ;; 1) return 0 ;; esac
+  [ ! -e "$CONVERSATION_RUNTIME_OFF" ]
+}
+
+# The runtime is the worker image on its other entry point, and runs on a
+# Claude one alone. An image too old to print its engine is one.
+claude_runtime() {
+  [ -z "$1" ] || jq -e '(.engine // "claude") == "claude"' <<<"$1" >/dev/null
+}
+
+conversation_runtime_on() {
+  conversation_runtime_wanted && claude_runtime "$(worker_runtime "$WORKER_IMAGE")"
+}
+
+# The choice this command was given, kept for the ones after it.
+keep_conversation_runtime_choice() {
+  case "$CONVERSATION_RUNTIME" in
+    0) : > "$CONVERSATION_RUNTIME_OFF" ;;
+    1) rm -f "$CONVERSATION_RUNTIME_OFF" ;;
+  esac
+}
+
+# Says what the runtime takes of the daemon's memory; it refuses nothing, since
+# what else the host runs is not known here.
+runtime_memory() {
+  local replicas total need
+  conversation_runtime_on || return 0
+  replicas="$(printf '%s' "$RENDER" | jq -r '.services["conversation-runtime"].deploy.replicas // 1')"
+  [ "$replicas" != 0 ] \
+    || die "CONVERSATION_RUNTIME_REPLICAS is 0; to run no conversation runtime, unset it and give deploy, upgrade or start --no-conversation-runtime"
+  need=$((replicas * 2560))
+  total="$(docker info --format '{{.MemTotal}}' 2>/dev/null)" || total=""
+  if ! [[ "$total" =~ ^[1-9][0-9]*$ ]]; then
+    log "preflight: the conversation runtime takes ${need} MiB; this daemon's memory could not be read"
+    return 0
+  fi
+  total=$((total / 1048576))
+  log "preflight: the conversation runtime takes ${need} MiB of this daemon's ${total} MiB"
+  [ "$total" -ge "$need" ] \
+    || log "preflight: WARNING: this daemon has less memory than the conversation runtime takes; --no-conversation-runtime on deploy, upgrade or start leaves it out"
+}
+
 # compose on the installation's settings: the env file through --env-file,
 # the release's images, and nothing else from the caller's environment,
 # which compose would otherwise prefer to the env file.
 ops_compose() {
-  local pass=(PATH="$PATH" HOME="$HOME") name
+  local pass=(PATH="$PATH" HOME="$HOME") name overlay=()
   for name in DOCKER_HOST DOCKER_CONTEXT DOCKER_CONFIG DOCKER_CERT_PATH DOCKER_TLS_VERIFY; do
     [ -z "${!name:-}" ] || pass+=("${name}=${!name}")
   done
   worker_images
+  ! { conversation_runtime_wanted && claude_runtime "$WORKER_IMAGE_RUNTIME"; } \
+    || overlay=(-f "${REPO_ROOT}/infra/compose.conversation-runtime.yml")
   env -i "${pass[@]}" API_IMAGE="$API_IMAGE" WORKER_IMAGE="$WORKER_IMAGE" EGRESS_PROXY_IMAGE="$EGRESS_PROXY_IMAGE" \
     WORKER_IMAGE_RUNTIME="$WORKER_IMAGE_RUNTIME" WORKER_IMAGE_PREVIOUS="$WORKER_IMAGE_PREVIOUS" \
     WORKER_IMAGE_PREVIOUS_RUNTIME="$WORKER_IMAGE_PREVIOUS_RUNTIME" \
     docker compose --project-name "$PROJECT" --env-file "$ENV_FILE" --profile apps \
     -f "${REPO_ROOT}/infra/compose.core.yml" -f "${REPO_ROOT}/infra/compose.test-ops.yml" \
-    -f "${REPO_ROOT}/infra/compose.test-ops.${STORE}.yml" "$@"
+    -f "${REPO_ROOT}/infra/compose.test-ops.${STORE}.yml" ${overlay[@]+"${overlay[@]}"} "$@"
 }
 
 # The installation as its containers get it. Held in memory only: it
@@ -687,6 +759,7 @@ preflight() {
       || die "cannot read the port of the running LocalStack"
   fi
   check_render ${SETTINGS_DIGEST:+--settings-digest "$SETTINGS_DIGEST"} ${running_port:+--localstack-port "${running_port##*:}"}
+  runtime_memory
   if [ "$STORE" = s3 ]; then
     with_render probe-store || die "the bucket or the API's S3 key failed (above)"
   else
@@ -706,13 +779,66 @@ readyz() { curl -sS --max-time 3 "$API_URL/readyz" 2>/dev/null || true; }
 # starts only the named ones and what they depend on, so a service left out
 # would never run and never get a changed env file.
 start_apps() {
-  if ! ops_compose up -d --wait --wait-timeout "$WAIT_TIMEOUT_SEC" "$@" api scheduler reconciler slack maintenance; then
-    log "the installation did not become healthy; last log lines of the services that fail first:"
-    ops_compose logs --no-color --tail 30 migrate egress-proxy scheduler api slack >&2 || true
-    # A first deploy that fails leaves no current.json, so `stop` has nothing to take down.
-    die "start failed (log lines above; for the scheduler, its quota or network preflight is the usual cause, https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/single-server/). Containers that started stay up; take them down with: ${DOWN_BY_NAME} (never -v; the volumes stay)"
+  ops_compose up -d --wait --wait-timeout "$WAIT_TIMEOUT_SEC" "$@" api scheduler reconciler slack maintenance \
+    || start_failed migrate egress-proxy scheduler api slack
+  if conversation_runtime_on; then
+    start_runtimes "$@"
+  else
+    ! conversation_runtime_wanted \
+      || log "conversation runtime: left out, the release's worker image is not a Claude one"
+    remove_runtimes
   fi
   log "readyz: $(readyz)"
+}
+
+start_failed() {
+  log "the installation did not become healthy; last log lines of the services that fail first:"
+  ops_compose logs --no-color --tail 30 "$@" >&2 || true
+  # A first deploy that fails leaves no current.json, so `stop` has nothing to take down.
+  die "start failed (log lines above; for the scheduler, its quota or network preflight is the usual cause, https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/single-server/). Containers that started stay up; take them down with: ${DOWN_BY_NAME} (never -v; the volumes stay)"
+}
+
+# After the api, and one at a time where the definition changed: the old
+# container lets its turns end and is gone before its successor starts, so
+# with two or more one keeps answering. `up` alone would replace them together.
+start_runtimes() {
+  local want have id
+  if [ "${1:-}" != --no-recreate ]; then
+    want="$(ops_compose config --hash conversation-runtime)" \
+      || die "cannot read the conversation runtime's definition of this release"
+    for id in $(ops_compose ps -aq conversation-runtime); do
+      # Gone already where fewer are asked for now: an earlier `up` removed it.
+      have="$(docker inspect --format '{{ index .Config.Labels "com.docker.compose.config-hash" }}' "$id" 2>/dev/null)" \
+        || continue
+      [ "$want" != "conversation-runtime $have" ] || continue
+      log "replacing conversation runtime container $id"
+      docker stop "$id" >/dev/null && docker rm -v "$id" >/dev/null \
+        || die "could not remove conversation runtime container $id; run the same command again"
+      runtimes_up
+    done
+  fi
+  runtimes_up
+}
+
+# Those an installation that now runs none still has. Found by their labels:
+# compose knows no such service once its overlay is left out.
+remove_runtimes() {
+  local ids id
+  ids="$(docker ps -aq --filter "label=com.docker.compose.project=${PROJECT}" \
+    --filter "label=com.docker.compose.service=conversation-runtime")" \
+    || die "docker ps failed; cannot tell whether a conversation runtime is left"
+  [ -z "$ids" ] && return 0
+  log "removing the conversation runtime"
+  for id in $ids; do
+    docker stop "$id" >/dev/null && docker rm -v "$id" >/dev/null \
+      || die "could not remove conversation runtime container $id; run the same command again"
+  done
+}
+
+# Starts as many as CONVERSATION_RUNTIME_REPLICAS asks for, replacing none.
+runtimes_up() {
+  ops_compose up -d --wait --wait-timeout "$WAIT_TIMEOUT_SEC" --no-recreate conversation-runtime \
+    || start_failed conversation-runtime
 }
 
 # Admissions stop with the api and slack, which starts sessions from Slack
@@ -757,6 +883,8 @@ reopen() {
 # container for yet is not made from the release that was refused.
 reopen_current() {
   load_manifest "$CURRENT"
+  # What the refused upgrade was told about the runtime is not kept.
+  CONVERSATION_RUNTIME=""
   reopen
   rm -f "$PENDING"
 }
@@ -873,6 +1001,9 @@ deploy() {
   in_use_by_others
   identity > "$IDENTITY"
   release_runtime
+  # Before the apps: a start that fails leaves containers, and the next command
+  # has to read the choice they were started under.
+  keep_conversation_runtime_choice
   start_apps
   settings_applied
   record_release "$MANIFEST" deploy
@@ -1059,6 +1190,8 @@ upgrade() {
       lost_bucket_refusal "$bucket"
     fi
   fi
+  # Before the apps, as deploy: a run that stops in them is run again under it.
+  keep_conversation_runtime_choice
   start_apps
   # The document seeded the empty installation at deploy; the console keeps
   # the settings since, so a changed one is not imported.
@@ -1083,6 +1216,7 @@ start() {
   if [ "$STORE" = localstack ] && [ -z "$(ops_compose ps -q localstack)" ]; then
     log "start: LocalStack was down, so its in-memory bucket is empty; the API gives up the checkpoints it held and their sessions wait in recovery_required. reseed, not start, puts the objects of a backup --stop back (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/try-localstack/)"
   fi
+  keep_conversation_runtime_choice
   start_apps
   printf '%s start by %s: source %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(id -un)" "$SOURCE_COMMIT" \
     >> "${STATE_DIR}/history.log"
@@ -1251,13 +1385,16 @@ reset() {
   installation="$(rendered scheduler EXECUTION_INSTALLATION_ID)"
   volume_namespace="$(rendered scheduler EXECUTION_VOLUME_LABEL_NAMESPACE)"
   log "reset: deleting project $PROJECT (installation $installation) and ALL its data"
+  # With the runtime's overlay, turned off or not: down -v removes the volume
+  # and network of the files it is given alone.
+  CONVERSATION_RUNTIME=1
   ops_compose down -v --remove-orphans
   docker ps -aq --filter "label=werft.installation=${installation}" | xargs -r docker rm -f >/dev/null
   docker network ls -q --filter "label=werft.installation=${installation}" | xargs -r docker network rm >/dev/null
   docker volume ls -q --filter "label=${volume_namespace:-werft}.installation=${installation}" | xargs -r docker volume rm >/dev/null
   old="${STATE_DIR}/reset-$(date -u +%Y%m%dT%H%M%SZ).json"
   mv "$CURRENT" "$old"
-  rm -f "$IDENTITY" "$PENDING"
+  rm -f "$IDENTITY" "$PENDING" "$CONVERSATION_RUNTIME_OFF"
   rm -rf "$CARRY"
   printf '%s reset by %s: project %s, release %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(id -un)" "$PROJECT" "$old" \
     >> "${STATE_DIR}/history.log"

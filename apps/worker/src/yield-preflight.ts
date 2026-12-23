@@ -1,5 +1,5 @@
 import type { AgentRun } from "@werft-ai/runtime-core";
-import { type BoundaryStopAsk, LONG_RUN_STOP_REASON } from "./boundary-stop.ts";
+import { type BoundaryStopAsk, isOwnStop } from "./boundary-stop.ts";
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
 import type { WorkerTimeouts } from "./config.ts";
 import type { EngineExitWatch } from "./engine-processes.ts";
@@ -10,6 +10,24 @@ import type { EngineExitWatch } from "./engine-processes.ts";
  * before the reconciler fences an interrupt still unsettled at 60s.
  */
 export const INTERRUPT_CAPTURE_MS = 30_000;
+
+/** What a drain keeps from the capture to report the turn's end in. */
+export const END_REPORT_MS = 5_000;
+
+/**
+ * How long this stopped turn's capture gets: all that is left of a drain but
+ * `END_REPORT_MS`, and half of it once less than twice that is left.
+ */
+export function captureBudgetMs(
+  timeouts: { interruptCaptureMs?: number },
+  abandonsAt = Number.POSITIVE_INFINITY,
+): number {
+  const left = abandonsAt - performance.now();
+  return Math.min(
+    timeouts.interruptCaptureMs ?? INTERRUPT_CAPTURE_MS,
+    Math.max(left - END_REPORT_MS, left / 2),
+  );
+}
 
 type StopHost = {
   checkpoints: Pick<
@@ -38,7 +56,7 @@ export async function stopUncovered(
   host: StopHost,
   ask?: BoundaryStopAsk,
 ): Promise<string | undefined> {
-  const own = ask?.reason === LONG_RUN_STOP_REASON ? ask : undefined;
+  const own = ask !== undefined && isOwnStop(ask.reason) ? ask : undefined;
   const at = (host.now?.() ?? new Date()).getTime();
   const last = own === undefined ? undefined : held.get(own);
   if (last !== undefined && at - last.at < INTERRUPT_CAPTURE_MS) {

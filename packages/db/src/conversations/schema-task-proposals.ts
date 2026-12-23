@@ -2,7 +2,11 @@ import {
   type ConversationId,
   type ConversationTopicId,
   type ConversationTurnId,
+  LOOK_AROUND_IMPORTANCE_VALUES,
+  LOOK_AROUND_TARGET_STATE_VALUES,
+  type LookAroundImportance,
   type LookAroundTargetKey,
+  type LookAroundTargetState,
   TASK_PROPOSAL_STATE_VALUES,
   TASK_PROPOSAL_WITHDRAWN_REASON_VALUES,
   type TaskProposalId,
@@ -17,6 +21,7 @@ import {
   check,
   foreignKey,
   index,
+  integer,
   jsonb,
   pgTable,
   primaryKey,
@@ -52,10 +57,21 @@ export const taskProposals = pgTable(
     conversationId: uuid("conversation_id").$type<ConversationId>(),
     topicId: uuid("topic_id").$type<ConversationTopicId>(),
     turnId: uuid("turn_id").$type<ConversationTurnId>(),
+    // Which of its turn's proposals this is: a thread proposal's turn makes
+    // one (0), a channel introduction's makes up to three.
+    seq: integer().notNull().default(0),
     sourceTs: text("source_ts"),
     // A look-around proposal alone: the run that made it, and its target.
     routineRunId: uuid("routine_run_id"),
     targetKey: text("target_key").$type<LookAroundTargetKey>(),
+    // Its issue or pull request as the server read it when proposed; none
+    // when it was not read, or the target is no issue or pull request.
+    targetState: text("target_state").$type<LookAroundTargetState>(),
+    // When a later call of its routine's run last read its target again.
+    targetCheckedAt: timestamp("target_checked_at", { withTimezone: true }),
+    // How much it matters beside its run's others; none from an image
+    // before the column, read as medium.
+    importance: text().$type<LookAroundImportance>(),
     // The model's reading of what to do, never the thread's text.
     draft: jsonb().$type<ConversationTaskDraft>().notNull(),
     state: text().$type<TaskProposalState>().notNull(),
@@ -84,6 +100,17 @@ export const taskProposals = pgTable(
     // The reply it was started with, in its thread: its place alone, read
     // again from Slack when its starter's next press opens the task.
     startReplyTs: text("start_reply_ts"),
+    // A look-around one started from a card in its run's list: the post its
+    // task works under, put up on its starter's press.
+    startPostTs: text("start_post_ts"),
+    // When a press took the turn to put that post up; null once it is up or
+    // Slack did not take it.
+    startPostClaimedAt: timestamp("start_post_claimed_at", {
+      withTimezone: true,
+    }),
+    // When a look-around one's [Start] was last pressed while it was open,
+    // whatever the press came to: its people did not let it go by.
+    pressedAt: timestamp("pressed_at", { withTimezone: true }),
   },
   (table) => [
     foreignKey({
@@ -118,7 +145,8 @@ export const taskProposals = pgTable(
       columns: [table.routineRunId],
       foreignColumns: [routineRuns.id],
     }).onDelete("cascade"),
-    unique("task_proposals_turn_uniq").on(table.turnId),
+    unique("task_proposals_turn_seq_uniq").on(table.turnId, table.seq),
+    check("task_proposals_seq_check", sql`${table.seq} BETWEEN 0 AND 2`),
     index("task_proposals_topic_idx").on(table.topicId),
     index("task_proposals_target_idx")
       .on(table.workspaceId, table.agentId, table.targetKey)
@@ -133,6 +161,14 @@ export const taskProposals = pgTable(
         WHEN 'look_around' THEN ${table.conversationId} IS NULL AND ${table.topicId} IS NULL AND ${table.turnId} IS NULL AND ${table.sourceTs} IS NULL AND ${table.routineRunId} IS NOT NULL AND ${table.targetKey} IS NOT NULL AND char_length(${table.targetKey}) BETWEEN 1 AND 1024
         ELSE false
       END`,
+    ),
+    check(
+      "task_proposals_target_state_check",
+      sql`${table.targetState} IS NULL OR (${table.sourceKind} = 'look_around' AND ${table.targetState} IN (${sql.raw(sqlList(LOOK_AROUND_TARGET_STATE_VALUES))}))`,
+    ),
+    check(
+      "task_proposals_importance_check",
+      sql`${table.importance} IS NULL OR (${table.sourceKind} = 'look_around' AND ${table.importance} IN (${sql.raw(sqlList(LOOK_AROUND_IMPORTANCE_VALUES))}))`,
     ),
     index("task_proposals_open_expiry_idx")
       .on(table.expiresAt)
@@ -152,6 +188,10 @@ export const taskProposals = pgTable(
     check(
       "task_proposals_start_reply_check",
       sql`${table.startReplyTs} IS NULL OR (${table.state} = 'started' AND ${table.startReplyTs} ~ '^[0-9]{1,20}\\.[0-9]{1,20}$')`,
+    ),
+    check(
+      "task_proposals_start_post_check",
+      sql`${table.startPostTs} IS NULL OR (${table.sourceKind} = 'look_around' AND ${table.startPostTs} ~ '^[0-9]{1,20}\\.[0-9]{1,20}$')`,
     ),
     check(
       "task_proposals_shape_check",

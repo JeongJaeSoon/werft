@@ -98,12 +98,16 @@ export type FakeSlackWebApi = {
   threads: Map<string, FakeSlackThreadPost[]>;
   /** Every chat.update accepted, in order, with its blocks parsed. */
   updates: { channelId: string; ts: string; text: string; blocks: unknown }[];
+  /** Every chat.delete accepted, in order. */
+  deletions: { channelId: string; ts: string }[];
   /** Every reactions.add accepted, in order, with the app that added it. */
   reactions: { appId: string; channelId: string; ts: string; name: string }[];
   /** Every views.open accepted, in order. */
   views: { triggerId: string; view: unknown }[];
   /** Every views.update accepted, in order. */
   viewUpdates: { viewId: string; view: unknown }[];
+  /** Every views.publish accepted, in order: a Home tab as one person sees it. */
+  homes: { appId: string; userId: string; view: unknown }[];
   /** A send method named here answers ok:true without a ts, then forgets. */
   missingTs: Set<string>;
   /** A method named here answers ok:false with this error. */
@@ -278,9 +282,11 @@ export function createFakeSlackWebApi(
   const apps = new Map<string, FakeSlackApp>();
   const calls: FakeSlackCall[] = [];
   const updates: FakeSlackWebApi["updates"] = [];
+  const deletions: FakeSlackWebApi["deletions"] = [];
   const reactions: FakeSlackWebApi["reactions"] = [];
   const views: FakeSlackWebApi["views"] = [];
   const viewUpdates: FakeSlackWebApi["viewUpdates"] = [];
+  const homes: FakeSlackWebApi["homes"] = [];
   /** The scopes each pending code's authorize URL asked for. */
   const scopesOf = new Map<string, string>();
   /** The scopes each issued bot token holds, as Slack's header lists them. */
@@ -585,6 +591,32 @@ export function createFakeSlackWebApi(
       };
     },
 
+    // The first posts of the channel's seeded threads, newest first.
+    "conversations.history"(context) {
+      installedBot(context);
+      const { channel, oldest, latest, limit } = context.params;
+      if (!channel) throw new SlackError("channel_not_found");
+      const top = [...threads]
+        .flatMap(([at, posts]) =>
+          at.startsWith(`${channel}/`) ? posts.slice(0, 1) : [],
+        )
+        .filter(
+          (post) =>
+            (oldest === undefined || Number(post.ts) > Number(oldest)) &&
+            (latest === undefined || Number(post.ts) < Number(latest)),
+        )
+        .sort((a, b) => Number(b.ts) - Number(a.ts))
+        .slice(0, Number(limit ?? 100))
+        .map((post) => ({
+          ts: post.ts,
+          text: post.text,
+          ...(post.user === undefined ? {} : { user: post.user }),
+          ...(post.botId === undefined ? {} : { bot_id: post.botId }),
+          ...(post.subtype === undefined ? {} : { subtype: post.subtype }),
+        }));
+      return { messages: top, has_more: false };
+    },
+
     // A seeded thread from its first post, then what the bot posted in it.
     "conversations.replies"(context) {
       const app = installedBot(context);
@@ -741,6 +773,14 @@ export function createFakeSlackWebApi(
       return { channel, ts };
     },
 
+    "chat.delete"(context) {
+      installedBot(context);
+      const { channel, ts } = context.params;
+      if (!channel || !ts) throw new SlackError("message_not_found");
+      deletions.push({ channelId: channel, ts });
+      return { channel, ts };
+    },
+
     // A token whose scopes are known needs reactions:write, as Slack's does;
     // the same reaction twice from one app is `already_reacted`.
     "reactions.add"(context) {
@@ -779,6 +819,14 @@ export function createFakeSlackWebApi(
       if (!trigger_id || !view) throw new SlackError("invalid_arguments");
       views.push({ triggerId: trigger_id, view: JSON.parse(view) });
       return { view: { id: `V${views.length}` } };
+    },
+
+    "views.publish"(context) {
+      const app = installedBot(context);
+      const { user_id, view } = context.params;
+      if (!user_id || !view) throw new SlackError("invalid_arguments");
+      homes.push({ appId: app.appId, userId: user_id, view: JSON.parse(view) });
+      return { view: { id: `H${homes.length}` } };
     },
 
     "views.update"(context) {
@@ -1010,8 +1058,10 @@ export function createFakeSlackWebApi(
     apps,
     calls,
     updates,
+    deletions,
     reactions,
     viewUpdates,
+    homes,
     views,
     conversations,
     seedChannels,
@@ -1298,8 +1348,17 @@ export function createFakeSlackWebApi(
       if (url.pathname === "/fake/reactions" && request.method === "GET") {
         return Response.json({ ok: true, reactions });
       }
+      if (url.pathname === "/fake/homes" && request.method === "GET") {
+        return Response.json({ ok: true, homes });
+      }
       if (url.pathname === "/fake/updates" && request.method === "GET") {
-        return Response.json({ ok: true, updates, views, viewUpdates });
+        return Response.json({
+          ok: true,
+          updates,
+          deletions,
+          views,
+          viewUpdates,
+        });
       }
       // For curl on the local stack: posts {payload} as Slack's signed
       // interactivity form, stamped with the app's id.

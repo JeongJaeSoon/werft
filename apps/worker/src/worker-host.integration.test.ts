@@ -670,8 +670,11 @@ describe("WorkerHost stop signal against the actual Claude SDK", () => {
       "worker.workspace.prepared",
       "worker.turn.started",
       "worker.stopping",
+      // Asked to stop before the next tool; the command never gets there.
+      "worker.boundary_stop.asked",
       "worker.engine.exited",
       "worker.released",
+      "worker.stopped",
     ]);
     // The model was not asked again after the command was cut.
     expect(server.requests).toHaveLength(1);
@@ -712,7 +715,8 @@ describe("WorkerHost stop signal against the actual Claude SDK", () => {
 });
 
 describe("WorkerHost resuming after the repository's instructions changed, against the actual Claude SDK", () => {
-  const NOTICE = "지침이 바뀌었어요. 새 지침이 앞 것보다 우선해요:";
+  const NOTICE =
+    "of the repository you are working in changed. This version replaces the one you were given before:";
   const ALPHA = "End every answer with the word ALPHA.";
   const BRAVO = "End every answer with the word BRAVO.";
 

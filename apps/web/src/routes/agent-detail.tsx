@@ -70,6 +70,7 @@ import {
   type Placed,
   PlacedOutcome,
 } from "./agent-detail/placement.tsx";
+import { ProposalsTab } from "./agent-detail/proposals.tsx";
 import { RoutinesTab } from "./agent-detail/routines.tsx";
 import {
   SettingsTab,
@@ -163,7 +164,6 @@ function AgentView({
   const canStop = useCanEmergencyStop(administers);
   const agentName = useRef<HTMLSpanElement>(null);
   const releaseSection = useRef<HTMLDivElement>(null);
-  const credentialsTitle = useRef<HTMLHeadingElement>(null);
   const activation = useReleaseActivation({
     detail,
     onOutcome: outcomeAt("releases"),
@@ -261,7 +261,6 @@ function AgentView({
           outcomeAt={outcomeAt}
           activation={activation}
           onReload={onReload}
-          onGoCredentials={() => open("permissions", credentialsTitle)}
           releaseSection={releaseSection}
         />
       </TabsContent>
@@ -271,8 +270,6 @@ function AgentView({
           manages={manages}
           placed={placed}
           outcomeAt={outcomeAt}
-          unbound={activation.unbound}
-          credentialsTitle={credentialsTitle}
         />
       </TabsContent>
       <TabsContent {...tabPanel("memory")}>
@@ -306,6 +303,9 @@ function AgentView({
           mounted={hasShown("conversations")}
         />
       </TabsContent>
+      <TabsContent {...tabPanel("proposals")}>
+        <ProposalsTab agentId={agent.id} mounted={hasShown("proposals")} />
+      </TabsContent>
     </Tabs>
   );
 
@@ -321,6 +321,7 @@ function AgentView({
           <AgentAvatar name={agent.name} />
           <span
             ref={agentName}
+            data-page-name=""
             tabIndex={-1}
             className="min-w-0 outline-none [overflow-wrap:anywhere]"
           >

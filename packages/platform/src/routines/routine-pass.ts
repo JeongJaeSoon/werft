@@ -1,6 +1,7 @@
 import {
   type AuthorizationSubject,
   formatSurfaceRef,
+  type LookAroundSource,
   type RoutineRunOutcome,
   type RoutineSkipReason,
   SCHEDULED_TURN_GRACE_MS,
@@ -61,6 +62,7 @@ export type RoutineRunBlock = Extract<
   | "place_unreachable"
   | "thread_work_stopped"
   | "budget_refused"
+  | "sharing_unconfirmed"
   | "source_unreadable"
   | "unchanged"
 >;
@@ -156,6 +158,8 @@ const SKIP_WORDS = {
   no_agent_admin: "the agent had no admin",
   place_unreachable: "the channel could not be reached",
   membership_unconfirmed: "Slack could not say who was in the channel",
+  sharing_unconfirmed:
+    "Slack could not say whether another organization shared the channel",
   thread_work_stopped: "the work in the thread was stopped",
   budget_refused: "the agent's budget took no more of its own work",
   unchanged: "nothing it watches had changed",
@@ -177,7 +181,7 @@ export function routineRunInput(
 
 /** The first line of every look-around run's input. */
 export const LOOK_AROUND_RUN_FIRST_LINE =
-  "This is a scheduled look-around run of a routine. No one is watching it right now. Only read: look at the places below, ask no one anything, and write, push or change nothing. Leave out what you made yourself: your own pull requests, comments and proposals, and the work they led to.";
+  "This is a scheduled look-around run of a routine. No one is watching it right now. Only read: look at the places below, ask no one anything, and write, push or change nothing. The one thing you may write is a proposal, with the propose_task tool of the werft server: a person decides whether it starts. Leave out what you made yourself: your own pull requests, comments and proposals, and the work they led to.";
 
 const SOURCE_WORDS = {
   code: (id) => `the code of repository ${id}`,
@@ -187,23 +191,26 @@ const SOURCE_WORDS = {
 
 /**
  * What a look-around run's turn starts with: the fixed first line, the places
- * it watches, one per line, the scheduled times that did not run, and the
- * routine's instructions.
+ * it watches, one per line with the id `propose_task` takes, the scheduled
+ * times that did not run, and the routine's instructions.
  */
 export function lookAroundRunInput(
   routine: Pick<RoutineRecord, "instructions" | "sources">,
   skips: readonly RoutineSkipCount[],
 ): string {
-  const places = (routine.sources ?? []).map((source) => {
+  const placeWords = (source: LookAroundSource) => {
     switch (source.kind) {
       case "connector":
-        return `- the workspace MCP server ${source.serverId}`;
+        return `the workspace MCP server ${source.serverId}`;
       case "past_tasks":
-        return "- your own past tasks";
+        return "your own past tasks";
       default:
-        return `- ${SOURCE_WORDS[source.kind](source.repositoryId)}`;
+        return SOURCE_WORDS[source.kind](source.repositoryId);
     }
-  });
+  };
+  const places = (routine.sources ?? []).map(
+    (source) => `- ${source.id}: ${placeWords(source)}`,
+  );
   return runInput(
     [LOOK_AROUND_RUN_FIRST_LINE, "", "Places:", ...places],
     routine.instructions,
@@ -274,6 +281,11 @@ export type RoutinePassDeps = {
   ): Promise<"unreadable" | LookAroundSourceMark[]>;
   /** Where a look-around run opens its session, with no thread of its own. */
   sessions: Pick<SessionService, "createSession">;
+  /**
+   * What look-around runs that are over proposed and is not posted yet, up
+   * to `limit` proposals: each written once however often it is asked for.
+   */
+  postLookAroundProposals(limit: number): Promise<void>;
   /** Whether the thread a routine was made in is still there, as Slack says. */
   threadFinder: RoutineThreadFinder;
   /** Why no run of the routine may open now, or where one opens. */
@@ -314,7 +326,7 @@ export type RoutinePassDeps = {
   pausedMissed(
     routine: RoutineRecord,
     run: RoutineRunRecord,
-    cause?: "thread_gone" | "maker_unseen",
+    cause?: "thread_gone" | "maker_unseen" | "ignored",
   ): Promise<void>;
   /** The run's turns in its thread's line. */
   turns: RoutineRunTurns;
@@ -474,6 +486,18 @@ export async function runRoutinePass(
     await closeNotice(run.id, routineRunOutcome("failed"));
     // The ended row: where the pause line goes reads the run's reason.
     await paused(finished.stopped, finished.run);
+  };
+  const skip = async (
+    run: RoutineRunRecord,
+    reason: Parameters<RoutineStore["skipRun"]>[1],
+  ) => {
+    await deps.store.skipRun(run.id, reason);
+    result.skipped += 1;
+    deps.logger.info("Routine run skipped", {
+      routine_id: run.routineId,
+      run_id: run.id,
+      reason,
+    });
   };
   // Slack takes a run's lines into a thread it no longer has without a
   // refusal, so the thread is asked for once per scheduled time. A Slack
@@ -636,6 +660,8 @@ export async function runRoutinePass(
     // Stopped or deleted since the run opened: its session would be refused.
     if (routine.state !== "on") return failOpen(`routine_${routine.state}`);
     const read = await deps.placeOf(routine);
+    // Only a look-around's: it has no line in Slack to close.
+    if (read.block === "sharing_unconfirmed") return skip(run, read.block);
     if (read.block !== null) return failOpen(read.block, read.block);
     const { place } = read;
     if (routine.kind === "look_around") return startLookAround(open, place);
@@ -665,13 +691,7 @@ export async function runRoutinePass(
     // Not the routine's doing: one grey line, and no miss counted.
     const skipAsDown = async () => {
       await deps.serverDown(open, place, threadId);
-      await deps.store.skipRun(run.id);
-      result.skipped += 1;
-      deps.logger.info("Routine run skipped", {
-        routine_id: routine.id,
-        run_id: run.id,
-        reason: "server_down",
-      });
+      await skip(run, "server_down");
       await closeNotice(run.id, routineRunOutcome("skipped"));
     };
     let next = routineRunNext(
@@ -852,6 +872,16 @@ export async function runRoutinePass(
     if (unread !== null) throw unread;
     return result;
   };
+
+  // Before the runs: a run this pass ends is posted by the next one. One that
+  // fails to post leaves the runs to go on.
+  try {
+    await deps.postLookAroundProposals(options.limit);
+  } catch (error) {
+    deps.logger.warn("Look-around proposals not posted", {
+      error: error instanceof Error ? error.message : "error",
+    });
+  }
 
   // Every open run is read, a page at a time: one waiting on a person stays
   // open for long, and must not keep the pass from the runs behind it.

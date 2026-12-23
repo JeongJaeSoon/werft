@@ -76,9 +76,7 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
     expect(facts.textContent).toContain("평일 09:00 (Asia/Seoul)");
     expect(facts.textContent).toContain("2,000,000");
     await waitFor(() => expect(facts.textContent).toContain("Kim"));
-    await waitFor(() =>
-      expect(facts.textContent).toContain("#deploys, 회차마다 새 스레드"),
-    );
+    await waitFor(() => expect(facts.textContent).toContain("#deploys 맨 위"));
     const task = within(facts).getByText(
       "어제 실패한 배포와 맡은 사람을 정리해 줘.",
     );
@@ -119,6 +117,12 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
           session_id: null,
           tokens_used: null,
         }),
+        run({
+          state: "skipped",
+          reason: "sharing_unconfirmed",
+          session_id: null,
+          tokens_used: null,
+        }),
       ]),
     );
     const runs = await screen.findByRole("table", { name: "회차 기록" });
@@ -127,7 +131,7 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
         .getAllByRole("columnheader")
         .map((header) => header.textContent),
     ).toEqual(["정해진 시각", "결과", "쓴 토큰", "세션"]);
-    const rows = await bodyRows(runs, 5);
+    const rows = await bodyRows(runs, 6);
     expect(rows[0]?.textContent).toContain("끝남");
     expect(rows[0]?.textContent).toContain("48,210");
     expect(
@@ -147,9 +151,13 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
     expect(rows[3]?.textContent).toContain("앞 회차가 아직 열려 있었습니다");
     expect(rows[4]?.textContent).toContain("건너뜀");
     expect(rows[4]?.textContent).toContain("채널이나 스레드에 닿지 못했습니다");
+    expect(rows[5]?.textContent).toContain(
+      "채널이 다른 조직과 공유됐는지 확인하지 못했습니다",
+    );
     expect(rows.map((row) => stateOf(row as HTMLElement).dot)).toEqual([
       "done",
       "failed",
+      "idle",
       "idle",
       "idle",
       "idle",
@@ -685,6 +693,384 @@ describe("끝난 한 번짜리", () => {
       expect(within(head).queryByRole("button")).toBeNull();
     });
   }
+});
+
+const PROPOSALS = "/v1/task-proposals";
+const made = (over: Partial<NonNullable<Run["proposals"]>> = {}) => ({
+  open: 0,
+  started: 0,
+  expired: 0,
+  withdrawn: 0,
+  unposted: 0,
+  unposted_channel_shared: 0,
+  unposted_sharing_unconfirmed: 0,
+  ...over,
+});
+const watching = (over: Partial<Routine> = {}) =>
+  routine({ kind: "look_around", sources: [], ...over });
+
+describe("둘러보기 회차의 결과와 이번 달", () => {
+  test("a run says what its proposals came to, and those that never went up only when there are some; from a server without the counts it says it ended", async () => {
+    const line = watching();
+    renderAt(
+      detailAt(line.id),
+      page(line, [
+        run({ proposals: made() }),
+        run({ proposals: made({ open: 2 }) }),
+        run({
+          proposals: made({
+            open: 1,
+            started: 2,
+            expired: 3,
+            withdrawn: 4,
+            unposted: 4,
+            unposted_channel_shared: 2,
+            unposted_sharing_unconfirmed: 1,
+          }),
+        }),
+        run({ proposals: made({ started: 1 }) }),
+        run({
+          state: "failed",
+          reason: "failed",
+          proposals: made({ expired: 1, unposted: 1 }),
+        }),
+        run({ state: "open", ended_at: null, proposals: made({ open: 1 }) }),
+        run({ state: "skipped", reason: "unchanged", proposals: made() }),
+        run(),
+      ]),
+    );
+    const rows = await bodyRows(
+      await screen.findByRole("table", { name: "회차 기록" }),
+      8,
+    );
+    const lines = (row: HTMLElement) => [
+      stateOf(row).dot,
+      ...[...(row.querySelector("[data-slot=row-lines]")?.children ?? [])].map(
+        (said) => said.textContent,
+      ),
+    ];
+    expect(rows.map(lines)).toEqual([
+      ["idle", "찾은 것 없음"],
+      ["wait", "제안 2건 · 아직 아무도 시작 안 함"],
+      [
+        "wait",
+        "제안 10건 · 열림 1 · 시작됨 2 · 만료됨 3 · 거둠 4",
+        "채널에 올라가지 못한 제안 4건 · 채널이 다른 조직과 공유됨 2 · 채널이 다른 조직과 공유됐는지 확인하지 못함 1",
+      ],
+      ["done", "제안 1건 · 시작됨 1"],
+      [
+        "failed",
+        "실패",
+        "회차가 실패했습니다",
+        "제안 1건 · 만료됨 1",
+        "채널에 올라가지 못한 제안 1건",
+      ],
+      ["run", "도는 중"],
+      ["idle", "바뀐 게 없어 열지 않음"],
+      ["done", "끝남"],
+    ]);
+  });
+
+  for (const [locale, none, unposted] of [
+    [
+      "en",
+      "Nothing found",
+      "Proposals that did not go up in the channel: 2 · another organization shares the channel 1 · could not check whether another organization shares the channel 1",
+    ],
+    [
+      "ja",
+      "該当なし",
+      "チャンネルに投稿できなかった提案 2件 · チャンネルが他の組織と共有されている 1 · チャンネルが他の組織と共有されているか確認できず 1",
+    ],
+  ] as const) {
+    test(`${locale}: says the same in its own words`, async () => {
+      const line = watching();
+      renderAt(
+        detailAt(line.id),
+        page(line, [
+          run({ proposals: made() }),
+          run({
+            proposals: made({
+              open: 2,
+              unposted: 2,
+              unposted_channel_shared: 1,
+              unposted_sharing_unconfirmed: 1,
+            }),
+          }),
+        ]),
+        locale,
+      );
+      expect(await screen.findByText(none)).toBeDefined();
+      expect(screen.getByText(unposted)).toBeDefined();
+    });
+  }
+
+  const month = { runs: 1214, proposals: 6, started: 4, cost_usd: "7.8" };
+  for (const [what, this_month, said] of [
+    [
+      "is one line of the facts",
+      month,
+      "회차 1,214 · 제안 6 · 시작됨 4 · $7.80",
+    ],
+    [
+      "leaves out a cost the reader is not told",
+      { ...month, cost_usd: null },
+      "회차 1,214 · 제안 6 · 시작됨 4",
+    ],
+    ["has no line from a server without it", undefined, undefined],
+  ] as const) {
+    test(`the month ${what}`, async () => {
+      const line = watching();
+      renderAt(detailAt(line.id), {
+        ...page(line),
+        [`GET ${routinePath(line.id)}`]: () =>
+          json(200, { routine: line, runs: [], next_cursor: null, this_month }),
+      });
+      await screen.findByRole("heading", { level: 1 });
+      const label = [...document.querySelectorAll("dl dt")].find(
+        (term) => term.textContent === "이번 달",
+      );
+      expect(label?.nextElementSibling?.textContent).toBe(said);
+    });
+  }
+});
+
+describe("둘러보기의 열린 제안", () => {
+  const proposal = (over: Record<string, unknown> = {}) => ({
+    id: crypto.randomUUID(),
+    agent_id: AGENT_ID,
+    agent_name: "결제 담당",
+    routine: null,
+    opened_at: "2026-12-17T02:02:00.000Z",
+    expires_at: "2026-12-18T02:02:00.000Z",
+    title: "패키지 둘에 보안 경고가 떴습니다",
+    goal: "패키지 둘에 보안 경고가 떴습니다\n둘 다 올려 봅니다.",
+    done_when: "테스트가 통과한다",
+    words: null,
+    reason: null,
+    repository_reads: null,
+    slack_thread: null,
+    withheld: false,
+    ...over,
+  });
+  const listing = (items: unknown[], next_cursor: string | null = null) =>
+    json(200, { items, next_cursor });
+  const section = async () =>
+    (await screen.findByRole("region", { name: "열린 제안" })) as HTMLElement;
+  const rowOf = async (text: string) =>
+    (await within(await section()).findByText(text)).closest(
+      "li",
+    ) as HTMLElement;
+
+  test("lists this routine's alone, oldest first, each with its words and times; one withheld says why and has no [시작]", async () => {
+    const line = watching();
+    const { api } = renderAt(detailAt(line.id), {
+      ...page(line),
+      [`GET ${PROPOSALS}`]: () =>
+        listing([
+          proposal(),
+          proposal({
+            opened_at: "2026-12-17T03:00:00.000Z",
+            title: null,
+            goal: null,
+            done_when: null,
+            withheld: true,
+          }),
+        ]),
+    });
+    const list = await section();
+    expect(list.querySelector("[data-slot=item-count]")?.textContent).toBe("2");
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows[0]?.textContent).toContain("패키지 둘에 보안 경고가 떴습니다");
+    expect(rows[0]?.textContent).toContain("둘 다 올려 봅니다.");
+    expect(rows[0]?.textContent).toContain("끝났다고 볼 때: 테스트가 통과한다");
+    expect(
+      [...(rows[0]?.querySelectorAll("time") ?? [])].map((time) =>
+        time.getAttribute("datetime"),
+      ),
+    ).toEqual(["2026-12-17T02:02:00.000Z", "2026-12-18T02:02:00.000Z"]);
+    const buttons = (row?: HTMLElement) =>
+      within(row as HTMLElement)
+        .getAllByRole("button")
+        .map((button) => button.textContent);
+    expect(buttons(rows[0])).toEqual(["시작", "넘기기"]);
+    expect(rows[1]?.textContent).toContain(
+      "이 대화의 내용은 참여한 사람만 볼 수 있습니다",
+    );
+    expect(buttons(rows[1])).toEqual(["넘기기"]);
+    expect(
+      api.calls
+        .filter((call) => call.path === PROPOSALS)
+        .map((call) => call.search),
+    ).toEqual([`?routine_id=${line.id}`]);
+  });
+
+  for (const [what, line, asks] of [
+    ["with none open there is no such section", watching(), true],
+    ["a task routine has none and does not ask", routine(), false],
+  ] as const) {
+    test(what, async () => {
+      const { api } = renderAt(detailAt(line.id), {
+        ...page(line),
+        [`GET ${PROPOSALS}`]: () => listing([]),
+      });
+      expect(await screen.findByText("아직 회차가 없습니다")).toBeDefined();
+      await waitFor(() =>
+        expect(api.calls.some((call) => call.path === PROPOSALS)).toBe(asks),
+      );
+      expect(screen.queryByRole("region", { name: "열린 제안" })).toBeNull();
+    });
+  }
+
+  test("a list that cannot be read says so and is read again on asking", async () => {
+    const line = watching();
+    let reads = 0;
+    renderAt(detailAt(line.id), {
+      ...page(line),
+      [`GET ${PROPOSALS}`]: () => {
+        reads += 1;
+        return reads === 1
+          ? apiError(500, "INTERNAL", "boom", true)
+          : listing([proposal()]);
+      },
+    });
+    const user = await setupUser();
+    await user.click(
+      await within(await section()).findByRole("button", {
+        name: "다시 시도",
+      }),
+    );
+    expect(await rowOf("패키지 둘에 보안 경고가 떴습니다")).toBeDefined();
+  });
+
+  test("[더 보기] reads the next page; the count says there are more until then, and a failed read keeps the rows and is tried again on asking", async () => {
+    const line = watching();
+    let failed = false;
+    renderAt(detailAt(line.id), {
+      ...page(line),
+      [`GET ${PROPOSALS}`]: (request: Request) => {
+        if (new URL(request.url).searchParams.get("cursor") !== "page-2")
+          return listing([proposal({ title: "첫째", goal: "첫째" })], "page-2");
+        if (!failed) {
+          failed = true;
+          return apiError(500, "INTERNAL", "boom", true);
+        }
+        return listing([
+          proposal({
+            title: "둘째",
+            goal: "둘째",
+            opened_at: "2026-12-17T04:00:00.000Z",
+          }),
+        ]);
+      },
+    });
+    const list = await section();
+    const count = () =>
+      list.querySelector("[data-slot=item-count]")?.textContent;
+    expect(count()).toBe("1+");
+    const user = await setupUser();
+    await user.click(within(list).getByRole("button", { name: "더 보기" }));
+    const alert = await within(list).findByRole("alert");
+    await rowOf("첫째");
+    await user.click(within(alert).getByRole("button", { name: "다시 시도" }));
+    await rowOf("둘째");
+    expect(count()).toBe("2");
+    expect(within(list).queryByRole("alert")).toBeNull();
+    expect(within(list).queryByRole("button", { name: "더 보기" })).toBeNull();
+  });
+
+  test("[시작] pressed again after a failure starts it, reads the list and the runs again, and what it came to stays once, though it has left the list", async () => {
+    const line = watching();
+    const item = proposal();
+    const START = `/v1/agents/${AGENT_ID}/task-proposals/${item.id}/start`;
+    let started = false;
+    let presses = 0;
+    const { api } = renderAt(detailAt(line.id), {
+      ...page(line),
+      [`GET ${routinePath(line.id)}`]: () =>
+        detailOf(line, [
+          run({ proposals: made(started ? { started: 1 } : { open: 1 }) }),
+        ]),
+      [`GET ${PROPOSALS}`]: () => listing(started ? [] : [item]),
+      [`POST ${START}`]: () => {
+        presses += 1;
+        if (presses === 1) return apiError(500, "INTERNAL", "boom", true);
+        started = true;
+        return json(200, { result: "started", reason: null });
+      },
+    });
+    const row = await rowOf("패키지 둘에 보안 경고가 떴습니다");
+    const user = await setupUser();
+    await user.click(within(row).getByRole("button", { name: "시작" }));
+    await within(row).findByRole("alert");
+    await user.click(within(row).getByRole("button", { name: "시작" }));
+    expect(await screen.findByText("제안 1건 · 시작됨 1")).toBeDefined();
+    const kept = await rowOf("패키지 둘에 보안 경고가 떴습니다");
+    await waitFor(() =>
+      expect(within(kept).queryAllByRole("button")).toEqual([]),
+    );
+    expect(within(kept).getByRole("status").textContent).toBe(
+      "작업을 시작했습니다.",
+    );
+    expect(
+      (await section()).querySelector("[data-slot=item-count]"),
+    ).toBeNull();
+    expect(api.calls.filter((call) => call.path === START)).toHaveLength(2);
+  });
+
+  test("[시작] refused because the conversation is withheld says only its viewers may start it", async () => {
+    const line = watching();
+    const item = proposal();
+    renderAt(detailAt(line.id), {
+      ...page(line),
+      [`GET ${PROPOSALS}`]: () => listing([item]),
+      [`POST /v1/agents/${AGENT_ID}/task-proposals/${item.id}/start`]: () =>
+        apiError(403, "FORBIDDEN", "forbidden", false, {
+          reason_code: "conversation_withheld",
+        }),
+    });
+    const row = await rowOf("패키지 둘에 보안 경고가 떴습니다");
+    const user = await setupUser();
+    await user.click(within(row).getByRole("button", { name: "시작" }));
+    expect((await within(row).findByRole("alert")).textContent).toBe(
+      "이 대화를 볼 수 있는 사람만 시작할 수 있습니다.",
+    );
+  });
+
+  test("[넘기기] waits for its answer, then takes that one off the list; refused, it stays and says so", async () => {
+    const line = watching();
+    const gone = proposal({ title: "넘길 것", goal: "넘길 것" });
+    const kept = proposal({ title: "남을 것", goal: "남을 것" });
+    const answer = Promise.withResolvers<void>();
+    let skipped = false;
+    renderAt(detailAt(line.id), {
+      ...page(line),
+      [`GET ${PROPOSALS}`]: () => listing(skipped ? [kept] : [gone, kept]),
+      [`POST ${PROPOSALS}/${gone.id}/skip`]: async () => {
+        await answer.promise;
+        skipped = true;
+        return new Response(null, { status: 204 });
+      },
+      [`POST ${PROPOSALS}/${kept.id}/skip`]: () =>
+        apiError(500, "INTERNAL", "boom", true),
+    });
+    const user = await setupUser();
+    const skip = within(await rowOf("넘길 것")).getByRole("button", {
+      name: "넘기기",
+    });
+    await user.click(skip);
+    await waitFor(() =>
+      expect(skip.getAttribute("aria-disabled")).toBe("true"),
+    );
+    answer.resolve();
+    await waitFor(() =>
+      expect(screen.queryByText("넘길 것") === null).toBe(true),
+    );
+    const row = await rowOf("남을 것");
+    await user.click(within(row).getByRole("button", { name: "넘기기" }));
+    expect(await within(row).findByRole("alert")).toBeDefined();
+    expect(screen.getByText("남을 것")).toBeDefined();
+  });
 });
 
 describe("speaks other languages", () => {

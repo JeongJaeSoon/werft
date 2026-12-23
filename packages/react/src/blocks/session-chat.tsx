@@ -7,7 +7,9 @@ import {
   isCutOffTurnReason,
   isNoApproverNotice,
   presentTurnEvent,
+  replacedBaseOf,
   type SessionDetail,
+  stashLeftOutOf,
   stoppedBackgroundCommands,
   TURN_EMERGENCY_STOPPED_REASON,
   TURN_WORKER_GONE_REASON,
@@ -346,7 +348,11 @@ export function chatItems(
           at: frame.occurredAt,
           text,
         });
-      } else if (unrestoredPathsOf(payload.data) !== null) {
+      } else if (
+        unrestoredPathsOf(payload.data) !== null ||
+        stashLeftOutOf(payload.data) !== null ||
+        replacedBaseOf(payload.data) !== null
+      ) {
         // What a restore left out is gone from disk; the person may be
         // counting on it, so it is said in the conversation.
         items.push({
@@ -382,13 +388,14 @@ export function chatItems(
       } else {
         const presented = presentTurnEvent(payload).summary;
         // The turns from here on run other settings than the ones above it,
-        // so the person reads where that happened.
+        // or nothing runs until the reader replies: said where it happened.
         if (
           presented.some(
             (part) =>
               "key" in part &&
               (part.key === "session.event.agentReleaseChanged" ||
-                part.key === "session.event.agentReleaseChangedModel"),
+                part.key === "session.event.agentReleaseChangedModel" ||
+                part.key === "session.event.drainHeld"),
           )
         ) {
           items.push({

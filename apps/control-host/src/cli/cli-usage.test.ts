@@ -9,7 +9,8 @@ const ROOT = join(import.meta.dir, "../../../..");
 
 const USAGE = {
   admin: `usage: bun run apps/control-host/src/main.ts admin bootstrap-owner --email <address> --out <file>
-       bun run apps/control-host/src/main.ts admin close-session <session_id> --reason <text>`,
+       bun run apps/control-host/src/main.ts admin close-session <session_id> --reason <text>
+       bun run apps/control-host/src/main.ts admin set-primary-owner --email <address>`,
   "budget-unknown": `Usage: bun run apps/control-host/src/cli/budget-unknown.ts list [--account <budget_account_id>] [--limit <n>]
        bun run apps/control-host/src/cli/budget-unknown.ts resolve (--account <budget_account_id> | --call <call_id>...) --by <admin's address> [--refund --reason <text>] [--reason <text>] [--limit <n>] [--dry-run]
   list       the accounts holding the most reservations of unknown end and the total over every
@@ -115,7 +116,7 @@ Exit codes: 0 created, or the agent or workspace already had it, or finalized, o
             (allow-bot and disallow-bot also exit 0 when the list was already as asked); 1 unexpected error; 2 usage;
             3 the config token is missing or Slack no longer takes it (paste a new one);
             4 agent or workspace not found, or the agent has no created app;
-            5 the agent has no active release;
+            5 the agent is not published yet;
             6 the app is still being created or is being deleted (after checking
               api.slack.com/apps, --replace-uncertain gives up on a lost creation);
             7 Slack refused or could not be reached;

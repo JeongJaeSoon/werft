@@ -51,6 +51,7 @@ export function classifyAddress(address: string): AddressClass | null {
 //   OVHcloud https://docs.ovhcloud.com/en/guides/public-cloud/containers-orchestration/managed-kubernetes/known-limits
 //   Tencent https://www.tencentcloud.com/document/product/213/4934
 //   Exoscale https://community.exoscale.com/product/compute/instances/how-to/cloud-init-user-data/
+//   Azure WireServer https://learn.microsoft.com/en-us/azure/virtual-network/what-is-ip-address-168-63-129-16
 const METADATA_IPV4 = new Set([
   "169.254.169.254", // AWS, GCP, Azure, Oracle, DigitalOcean, Hetzner, OpenStack, Akamai, IBM, OVHcloud
   "169.254.170.2", // AWS ECS task credentials
@@ -58,6 +59,7 @@ const METADATA_IPV4 = new Set([
   "100.100.100.200", // Alibaba, otherwise carrier-grade NAT
   "192.0.0.192", // Oracle Compute Classic
   "169.254.42.42", // Scaleway
+  "168.63.129.16", // Azure WireServer, in a public range
 ]);
 
 // Every group written out, as `fullIpv6` spells the bytes.
@@ -71,6 +73,38 @@ const METADATA_IPV6 = new Set([
   "fd00:a9fe:a9fe:0000:0000:0000:0000:0001", // Akamai, otherwise private
   "fd00:0100:0000:0000:0000:0000:0100:0200", // Alibaba (cloud-init report, no official document)
 ]);
+
+// Public-range addresses that answer only inside one cloud. Public web read
+// does not dial them; an admin's allowed address or model connection does.
+//   IBM VPC, 161.26.0.0/16 and 166.8.0.0/14
+//     https://cloud.ibm.com/docs/vpc?topic=vpc-service-endpoints-for-vpc
+//   GCP private and restricted Google APIs, 199.36.153.4/30 and .8/30,
+//   2600:2d00:2:1000::/56 and :2000::/56
+//     https://docs.cloud.google.com/vpc/docs/configure-private-google-access
+export function isCloudInternalAddress(address: string): boolean {
+  let v4 = parseIpv4(address);
+  if (v4 === null) {
+    const v6 = parseIpv6(address);
+    if (v6 === null) return false;
+    const prefix = (bytes: number[]) =>
+      bytes.every((byte, index) => v6[index] === byte);
+    // `::ffff:a.b.c.d` and NAT64 carry the IPv4 address they reach.
+    const carried =
+      prefix([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff]) ||
+      prefix([0, 0x64, 0xff, 0x9b, 0, 0, 0, 0, 0, 0, 0, 0]);
+    if (!carried) {
+      return (
+        prefix([0x26, 0x00, 0x2d, 0x00, 0x00, 0x02]) &&
+        (v6[6] === 0x10 || v6[6] === 0x20)
+      );
+    }
+    v4 = v6.slice(12);
+  }
+  const [a = 0, b = 0, c = 0, d = 0] = v4;
+  if (a === 161 && b === 26) return true;
+  if (a === 166 && b >= 8 && b <= 11) return true;
+  return a === 199 && b === 36 && c === 153 && d >= 4 && d <= 11;
+}
 
 // Compared after lowercasing and dropping a trailing dot, before the name is
 // resolved. `metadata` and `instance-data.ec2.internal` are no provider's

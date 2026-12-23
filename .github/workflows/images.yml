@@ -8,6 +8,7 @@ on:
     branches: [main]
     tags: ["v*"]
   pull_request:
+    branches: [main]
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
@@ -113,7 +114,7 @@ jobs:
               case "$path" in
                 Dockerfile* | */Dockerfile* | .dockerignore | \
                   package.json | */package.json | bun.lock | scripts/bun-install.sh | bunfig.toml | tsconfig.base.json | \
-                  THIRD_PARTY_NOTICES.md | scripts/third-party-notices.ts | scripts/image-packages.ts | scripts/image-prune.sh | \
+                  LICENSE | LICENSE-FREEE.md | THIRD_PARTY_NOTICES.md | scripts/third-party-notices.ts | scripts/image-packages.ts | scripts/image-prune.sh | \
                   scripts/fetch-pinned.ts | packages/adapters/runtimes/registry/* | \
                   apps/worker/git-hooks/* | apps/worker/src/image-runtime.ts | apps/worker/managed-settings.json | \
                   scripts/test-ops.sh | scripts/prepare-xfs.sh | infra/test-ops.env.example | tests/fixtures/test-ops-release-manifest.json | \
@@ -350,6 +351,40 @@ jobs:
           path: digests/${{ matrix.app }}-${{ matrix.arch }}.json
           if-no-files-found: error
 
+  # The docker slot runs the official dind image the chart pins by digest
+  # (ap.dockerImage), never built here. Scanned as pinned in the daily and
+  # manual runs, whose verdict opens the daily issue on a finding; a release
+  # does not wait on it. A fix is a new tag and its digest, changed together
+  # on that one line.
+  docker-slot-scan:
+    needs: plan
+    if: needs.plan.outputs.images == 'build' && contains(fromJSON('["schedule","workflow_dispatch"]'), github.event_name)
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Vulnerability scan
+        timeout-minutes: 10
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          pin="$(grep -o 'docker:[^"]*-dind@sha256:[a-f0-9]\{64\}' deploy/helm/werft/templates/_helpers.tpl)"
+          if [ -z "$pin" ] || [ "$(printf '%s\n' "$pin" | wc -l)" -ne 1 ]; then
+            echo "::error::the chart pins no single dind image: ${pin}"
+            exit 1
+          fi
+          .github/scripts/image-scan.sh "docker-slot-${ARCH}" "$pin" vulnerabilities
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: vulnerabilities-docker-slot-${{ matrix.arch }}
+          path: vulnerabilities/docker-slot-${{ matrix.arch }}.*
+          if-no-files-found: ignore
+
   # The required check. One job name whatever the event, so branch protection
   # can hold on to it. `always()`, not `!cancelled()`: a skipped required check
   # counts as passed, so it runs even when a build failed or the run was
@@ -359,7 +394,7 @@ jobs:
   # main push only warns: an outage must not stop every merge, and the daily run
   # and a publish still need a verdict.
   supply-chain:
-    needs: [plan, build]
+    needs: [plan, build, docker-slot-scan]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -924,6 +959,11 @@ jobs:
           path: published
       - name: Package the chart with this run's images
         run: bun .github/scripts/chart-package.ts published chart-out
+      - name: The chart carries the license files
+        run: |
+          for file in LICENSE LICENSE-FREEE.md; do
+            tar -xzOf chart-out/werft-*.tgz "werft/${file}" | cmp - "$file"
+          done
       # The chart runs no worker on an empty install, so kind alone would not
       # notice a worker digest nobody can pull. No job here has logged in.
       - name: Every image reads without a login
@@ -1150,8 +1190,7 @@ jobs:
   #
   # A release whose run failed (a gate, worker-compat) is retried by a manual
   # run of this workflow on main, `gh workflow run images.yml --ref main`, once
-  # the fix is merged and main head's ci.yml push run has passed (a newer push
-  # cancels that run while it goes, which fails the retry's release-gate):
+  # the fix is merged and main head's ci.yml push run has passed:
   # re-running the failed run would test the old commit, and
   # the fixing push adds no heading. release-detect then takes the top
   # `## vX.Y.Z` heading when neither its tag nor its Release exists, and
@@ -1499,7 +1538,7 @@ jobs:
             echo
             echo "| scan | result |"
             echo "| --- | --- |"
-            for scan in {control-host,worker,egress-proxy}-{amd64,arm64} npm; do
+            for scan in {control-host,worker,egress-proxy,docker-slot}-{amd64,arm64} npm; do
               echo "| ${scan} | $(cat "vulnerabilities/${scan}.txt" 2>/dev/null || echo "no result") |"
             done
             echo

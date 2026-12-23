@@ -115,7 +115,7 @@ const NOT_DENIED = error(
 );
 const PACKAGES_REDIRECT_HOST = error(
   "BAD_REQUEST",
-  "This host:port is on the installation's package download hosts (Execution settings), which only the packages route follows a redirect to; it cannot also be an allowed address",
+  "This host:port is on the installation's package download hosts (Session rules), which only the packages route follows a redirect to; it cannot also be an allowed address",
   400,
   { reason_code: "packages_redirect_host" },
 );

@@ -1,22 +1,28 @@
 import { Link } from "@tanstack/react-router";
+import { useMinute } from "@werft-ai/react/components";
 import {
   Avatar,
   Badge,
+  Button,
+  ItemCount,
   PageHeader,
   PhoneMenu,
   PhoneMenuRow,
   PhoneMenuTile,
   Section,
 } from "@werft-ai/ui";
-import { LogOut, Users } from "lucide-react";
+import { LogOut, Search, Users } from "lucide-react";
+import type { ReactNode } from "react";
 import { useMe, useRole } from "../auth/guard.tsx";
+import { personInitials } from "../components/agent-avatar.tsx";
 import {
+  ACCOUNT_ITEM,
   type NavItem,
-  PERSONAL_SETTINGS_GROUP,
   useNavGroups,
-  WORKSPACE_SETTINGS_ITEM,
 } from "../components/app-sidebar.tsx";
+import { openMenuSearch } from "../components/menu-search.tsx";
 import { isMessageKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
+import { todoCount, useHomeTodos } from "./home-todos.tsx";
 import { useShellLogout } from "./layout.tsx";
 
 // The phone's way to the teams page, in the account menu's words for it.
@@ -34,6 +40,7 @@ const NOTES: Partial<Record<NavItem["to"], MessageKey>> = {
   "/operations": "shell.more.note.operations",
   "/achievements": "shell.more.note.achievements",
   "/members": "shell.more.note.members",
+  "/audit-log": "shell.more.note.auditLog",
   "/settings/workspace": "shell.more.note.workspaceSettings",
 };
 
@@ -45,14 +52,6 @@ const NOTES: Partial<Record<NavItem["to"], MessageKey>> = {
 export function MoreScreen() {
   const { t } = useI18n();
   const [, admin] = useNavGroups();
-  // Every member reads the achievement rules, so the phone's list of the
-  // workspace's settings is theirs too, though the sidebar's row is the
-  // managers' alone. Its note names the managers' pages, so a member's row
-  // has none.
-  const manages = admin.items.includes(WORKSPACE_SETTINGS_ITEM);
-  const items = manages
-    ? admin.items
-    : [...admin.items, WORKSPACE_SETTINGS_ITEM];
   return (
     <>
       {/* The phone's header line says the title; the head stays for screen
@@ -63,17 +62,25 @@ export function MoreScreen() {
         description={t("shell.more.desc")}
       />
       <div className="flex flex-col gap-[var(--werft-space-section)]">
+        {/* A phone has no sidebar, so its search starts here. */}
+        <Button
+          type="button"
+          variant="outline"
+          aria-haspopup="dialog"
+          className="h-10 w-full justify-start gap-2 px-3 font-normal text-subtle-foreground md:hidden"
+          onClick={openMenuSearch}
+        >
+          <Search aria-hidden="true" />
+          {t("shell.search.placeholder")}
+        </Button>
         <Section title={t("shell.side.admin")}>
           <PhoneMenu>
-            {items.map((item) => (
+            {admin.items.map((item) => (
               <li key={item.to}>
                 <MenuLink
+                  end={item.to === "/" ? <TodoCount /> : undefined}
                   item={item}
-                  note={
-                    item === WORKSPACE_SETTINGS_ITEM && !manages
-                      ? undefined
-                      : NOTES[item.to]
-                  }
+                  note={NOTES[item.to]}
                   // The settings row opens the phone's list of the pages.
                   to={
                     item.to === "/settings/workspace"
@@ -93,11 +100,9 @@ export function MoreScreen() {
             <li>
               <MenuLink item={TEAMS_ITEM} />
             </li>
-            {PERSONAL_SETTINGS_GROUP.items.map((item) => (
-              <li key={item.to}>
-                <MenuLink item={item} />
-              </li>
-            ))}
+            <li>
+              <MenuLink item={ACCOUNT_ITEM} note="shell.more.note.account" />
+            </li>
             <li>
               <Logout />
             </li>
@@ -108,11 +113,25 @@ export function MoreScreen() {
   );
 }
 
+/** The overview's to-do count, the same rows it lists. */
+function TodoCount() {
+  const list = useHomeTodos(useMinute(true), false);
+  return (
+    <ItemCount
+      count={todoCount(list)}
+      countLabel={undefined}
+      tone="attention"
+    />
+  );
+}
+
 export function MenuLink({
   item,
   note,
   to = item.to,
+  end,
 }: {
+  readonly end?: ReactNode;
   readonly item: NavItem;
   readonly note?: MessageKey | undefined;
   /** Where the row leads, when not to the item's own page. */
@@ -125,6 +144,7 @@ export function MenuLink({
       lead={<PhoneMenuTile icon={<item.icon aria-hidden="true" />} />}
       title={t(item.label)}
       description={note ? t(note) : undefined}
+      end={end}
       chevron={true}
     >
       <Link to={to}>{t(item.label)}</Link>
@@ -141,9 +161,7 @@ function Person() {
   const name = me?.user?.display_name ?? me?.workspace?.name ?? "";
   return (
     <PhoneMenuRow
-      lead={
-        <Avatar initials={Array.from(name.trim())[0]?.toUpperCase() ?? ""} />
-      }
+      lead={<Avatar tone={2} initials={personInitials(name)} />}
       title={name}
       description={me?.user?.email}
       end={

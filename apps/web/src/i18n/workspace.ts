@@ -13,7 +13,7 @@ export const workspaceKo = {
   "workspace.retentionHint":
     "감사 기록 화면에 허용·거절한 요청을 이 기간만큼 보여 줍니다. 기록은 지우지 않습니다.",
   "workspace.retentionFoot":
-    "30일보다 짧게 할 수 없고, 어드민만 바꿀 수 있습니다.",
+    "30일보다 짧게 할 수 없고, 프라이머리 오너만 바꿀 수 있습니다.",
   "workspace.retentionFloor":
     "감사 기록 화면에는 30일보다 짧게 보여 줄 수 없습니다. 30일 이상(최대 3650일)으로 정하세요.",
   "workspace.retentionCeiling":
@@ -30,11 +30,6 @@ export const workspaceKo = {
     "켜도 게스트는 먼저 웹에서 자기 Slack 계정을 연결해야 합니다. Slack Connect로 들어온 다른 조직 사람은 켜져 있어도 에이전트를 쓸 수 없습니다. 어드민이 바꿀 수 있습니다.",
   "workspace.guestSavedOn": "이제 Slack 게스트도 에이전트를 쓸 수 있습니다.",
   "workspace.guestSavedOff": "이제 Slack 게스트는 에이전트를 쓸 수 없습니다.",
-  "workspace.readOnly":
-    "지금 설정입니다. 바꾸려면 워크스페이스 어드민에게 요청하세요.",
-  "workspace.retentionValue": "감사 기록 화면에 {days}일치를 보여 줍니다.",
-  "workspace.guestValueOn": "Slack 게스트도 에이전트를 쓸 수 있습니다.",
-  "workspace.guestValueOff": "Slack 게스트는 에이전트를 쓸 수 없습니다.",
   "workspace.webFetch": "WebFetch 사전 도메인 확인(Anthropic)",
   "workspace.webFetchLabel": "WebFetch 전에 Anthropic에 도메인 확인하기",
   "workspace.webFetchHint":
@@ -43,9 +38,6 @@ export const workspaceKo = {
     "이제부터 시작하거나 이어지는 세션은 WebFetch 전에 Anthropic에 도메인을 확인합니다.",
   "workspace.webFetchSavedOff":
     "이제부터 시작하거나 이어지는 세션은 Anthropic 도메인 확인 없이 WebFetch를 씁니다. 가져올 수 있는 주소는 egress 허용 목록이 정합니다.",
-  "workspace.webFetchValueOn": "WebFetch 전에 Anthropic에 도메인을 확인합니다.",
-  "workspace.webFetchValueOff":
-    "WebFetch가 Anthropic 도메인 확인 없이 동작합니다.",
   "workspace.personalReview": "개인 계정 MCP 결과 검토",
   "workspace.personalReviewLabel":
     "개인 계정으로 얻은 결과는 모두 검토 뒤 올리기",
@@ -55,14 +47,11 @@ export const workspaceKo = {
     "이제 개인 계정으로 얻은 결과는 모두 본인이 검토한 뒤 올라갑니다.",
   "workspace.personalReviewSavedOff":
     "이제 개인 계정으로 얻은 결과에 [허락]을 고를 수 있습니다.",
-  "workspace.personalReviewValueOn":
-    "개인 계정으로 얻은 결과는 모두 본인이 검토한 뒤 올라갑니다.",
-  "workspace.personalReviewValueOff":
-    "개인 계정으로 얻은 결과에 [허락]을 고를 수 있습니다.",
   "workspace.general": "일반",
   "integrations.nav": "앱 연동",
   "integrations.title": "앱 연동",
   "integrations.tabs": "연동 종류",
+  "integrations.sectionNav": "이 쪽의 구역",
   "integrations.tab.slack": "Slack",
   "integrations.tab.github": "GitHub",
   "workspace.basics": "기본 정보",
@@ -203,15 +192,13 @@ export const workspaceKo = {
   "workspace.webSearch": "웹 검색(WebSearch)",
   "workspace.webSearchLabel": "세션에서 웹 검색 쓰기",
   "workspace.webSearchNote":
-    "모델 제공사가 검색하고 결과를 에이전트에게 돌려줍니다. 에이전트가 주소를 직접 여는 것(WebFetch, curl 등)은 이 스위치와 관계없이 허용 주소 표를 따릅니다.",
+    "모델 제공사가 검색하고 결과를 에이전트에게 돌려줍니다. 에이전트가 주소를 직접 여는 것(WebFetch, curl 등)은 이 스위치와 관계없이 허용 주소 표와 공개 웹 읽기를 따릅니다.",
   "workspace.webSearchOffNote":
     "새 워크스페이스에서는 꺼져 있습니다. 켜면 이 워크스페이스의 모든 에이전트가 쓸 수 있고, 에이전트마다 따로 끌 수 있습니다.",
   "workspace.webSearchSavedOn":
     "이제부터 세션이 웹 검색을 쓸 수 있습니다. 에이전트 권한 탭에서 끈 에이전트는 쓰지 않습니다.",
   "workspace.webSearchSavedOff":
     "이제부터 세션은 웹 검색을 쓰지 않습니다. 진행 중인 세션도 다음 모델 요청부터 막힙니다.",
-  "workspace.webSearchValueOn": "세션이 웹 검색을 쓸 수 있습니다.",
-  "workspace.webSearchValueOff": "세션이 웹 검색을 쓰지 않습니다.",
   "workspace.webSearchDomains": "검색 도메인 목록",
   "workspace.webSearchDomainsHint":
     "검색 결과를 좁히는 값입니다. 검색어가 밖으로 나가는 것은 막지 않습니다. 허용 주소와 공개 웹 읽기와는 따로입니다.",
@@ -228,8 +215,6 @@ export const workspaceKo = {
   "workspace.webSearchDomainsEmpty":
     "도메인을 하나 이상 적거나 '목록 없음'을 고르세요.",
   "workspace.webSearchDomainsTooMany": "도메인은 {max}개까지 적을 수 있습니다.",
-  "workspace.webSearchDomainsValueAllow": "허용 목록: {domains}",
-  "workspace.webSearchDomainsValueBlock": "차단 목록: {domains}",
 };
 
 export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
@@ -247,7 +232,8 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.retentionUnit": "days",
   "workspace.retentionHint":
     "The audit log shows allowed and denied requests for this long. Records are never deleted.",
-  "workspace.retentionFoot": "At least 30 days. Only an admin can change this.",
+  "workspace.retentionFoot":
+    "At least 30 days. Only the primary owner can change this.",
   "workspace.retentionFloor":
     "The audit log must show at least 30 days. Choose a number from 30 to 3650.",
   "workspace.retentionCeiling":
@@ -264,11 +250,6 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
     "Even when this is on, a guest must first link their Slack account on the web. People from other organizations joining through Slack Connect can never use agents. An admin can change this.",
   "workspace.guestSavedOn": "Slack guests can now use agents.",
   "workspace.guestSavedOff": "Slack guests can no longer use agents.",
-  "workspace.readOnly":
-    "These are the current settings. To change them, ask a workspace admin.",
-  "workspace.retentionValue": "The audit log shows the last {days} days.",
-  "workspace.guestValueOn": "Slack guests can use agents.",
-  "workspace.guestValueOff": "Slack guests cannot use agents.",
   "workspace.webFetch": "WebFetch domain pre-check (Anthropic)",
   "workspace.webFetchLabel": "Check the domain with Anthropic before WebFetch",
   "workspace.webFetchHint":
@@ -277,10 +258,6 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
     "Sessions that start or resume from now on check the domain with Anthropic before WebFetch.",
   "workspace.webFetchSavedOff":
     "Sessions that start or resume from now on use WebFetch without the Anthropic domain check. The egress allowlist still decides which hosts it can reach.",
-  "workspace.webFetchValueOn":
-    "WebFetch checks the domain with Anthropic first.",
-  "workspace.webFetchValueOff":
-    "WebFetch runs without the Anthropic domain check.",
   "workspace.personalReview": "Review of personal account MCP results",
   "workspace.personalReviewLabel":
     "Review every personal account result before posting",
@@ -290,14 +267,11 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
     "Every personal account result is now reviewed by its owner before it is posted.",
   "workspace.personalReviewSavedOff":
     "People can now choose [Allow] for their personal account results.",
-  "workspace.personalReviewValueOn":
-    "Every personal account result is reviewed by its owner before it is posted.",
-  "workspace.personalReviewValueOff":
-    "People can choose [Allow] for their personal account results.",
   "workspace.general": "General",
   "integrations.nav": "App integrations",
   "integrations.title": "App integrations",
   "integrations.tabs": "Integration types",
+  "integrations.sectionNav": "On this page",
   "integrations.tab.slack": "Slack",
   "integrations.tab.github": "GitHub",
   "workspace.basics": "Basics",
@@ -439,15 +413,13 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.webSearch": "Web search (WebSearch)",
   "workspace.webSearchLabel": "Let sessions use web search",
   "workspace.webSearchNote":
-    "The model provider searches and returns the results to the agent. Addresses the agent opens itself (WebFetch, curl and so on) follow the allowed-address table whatever this switch says.",
+    "The model provider searches and returns the results to the agent. Addresses the agent opens itself (WebFetch, curl and so on) follow the allowed-address table and public web reading, whatever this switch says.",
   "workspace.webSearchOffNote":
     "Off in new workspaces. Turned on, every agent in this workspace can use it, and each agent can be turned off on its own.",
   "workspace.webSearchSavedOn":
     "Sessions can use web search from now on, except agents turned off in their Permissions tab.",
   "workspace.webSearchSavedOff":
     "Sessions no longer use web search. Running sessions are refused from their next model call.",
-  "workspace.webSearchValueOn": "Sessions can use web search.",
-  "workspace.webSearchValueOff": "Sessions do not use web search.",
   "workspace.webSearchDomains": "Search domain list",
   "workspace.webSearchDomainsHint":
     "Narrows search results. It does not keep queries from going out, and it is separate from allowed addresses and public web reads.",
@@ -465,8 +437,6 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.webSearchDomainsEmpty":
     "Enter at least one domain, or choose No list.",
   "workspace.webSearchDomainsTooMany": "Enter at most {max} domains.",
-  "workspace.webSearchDomainsValueAllow": "Allow list: {domains}",
-  "workspace.webSearchDomainsValueBlock": "Block list: {domains}",
 };
 
 export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
@@ -483,7 +453,8 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.retentionUnit": "日",
   "workspace.retentionHint":
     "監査ログの画面に、許可・拒否されたリクエストをこの期間だけ表示します。記録は削除しません。",
-  "workspace.retentionFoot": "最短 30 日です。変更できるのは管理者のみです。",
+  "workspace.retentionFoot":
+    "最短 30 日です。変更できるのはプライマリーオーナーのみです。",
   "workspace.retentionFloor":
     "監査ログの画面には 30 日分以上を表示する必要があります。30〜3650 の数値を入力してください。",
   "workspace.retentionCeiling":
@@ -502,11 +473,6 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
     "Slack ゲストがエージェントを利用できるようになりました。",
   "workspace.guestSavedOff":
     "Slack ゲストはエージェントを利用できなくなりました。",
-  "workspace.readOnly":
-    "現在の設定です。変更するには、ワークスペースの管理者に依頼してください。",
-  "workspace.retentionValue": "監査ログの画面に {days} 日分を表示します。",
-  "workspace.guestValueOn": "Slack ゲストはエージェントを利用できます。",
-  "workspace.guestValueOff": "Slack ゲストはエージェントを利用できません。",
   "workspace.webFetch": "WebFetch の事前ドメイン確認(Anthropic)",
   "workspace.webFetchLabel": "WebFetch の前に Anthropic でドメインを確認",
   "workspace.webFetchHint":
@@ -515,10 +481,6 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
     "これから開始または再開するセッションは、WebFetch の前に Anthropic でドメインを確認します。",
   "workspace.webFetchSavedOff":
     "これから開始または再開するセッションは、Anthropic のドメイン確認なしで WebFetch を使います。取得できるホストは引き続き egress 許可リストで決まります。",
-  "workspace.webFetchValueOn":
-    "WebFetch の前に Anthropic でドメインを確認します。",
-  "workspace.webFetchValueOff":
-    "WebFetch は Anthropic のドメイン確認なしで動作します。",
   "workspace.personalReview": "個人アカウントの MCP 結果の確認",
   "workspace.personalReviewLabel":
     "個人アカウントで得た結果はすべて確認してから投稿",
@@ -528,14 +490,11 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
     "個人アカウントで得た結果は、すべて本人が確認してから投稿されるようになりました。",
   "workspace.personalReviewSavedOff":
     "個人アカウントで得た結果に[許可]を選べるようになりました。",
-  "workspace.personalReviewValueOn":
-    "個人アカウントで得た結果は、すべて本人が確認してから投稿されます。",
-  "workspace.personalReviewValueOff":
-    "個人アカウントで得た結果に[許可]を選べます。",
   "workspace.general": "一般",
   "integrations.nav": "アプリ連携",
   "integrations.title": "アプリ連携",
   "integrations.tabs": "連携の種類",
+  "integrations.sectionNav": "このページの項目",
   "integrations.tab.slack": "Slack",
   "integrations.tab.github": "GitHub",
   "workspace.basics": "基本情報",
@@ -678,15 +637,13 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.webSearch": "Web 検索(WebSearch)",
   "workspace.webSearchLabel": "セッションで Web 検索を使う",
   "workspace.webSearchNote":
-    "モデル提供元が検索し、結果をエージェントに返します。エージェントが自分でアドレスを開くこと（WebFetch、curl など）は、このスイッチと関係なく許可するアドレスの表に従います。",
+    "モデル提供元が検索し、結果をエージェントに返します。エージェントが自分でアドレスを開くこと（WebFetch、curl など）は、このスイッチと関係なく、許可するアドレスの表と公開 Web の読み取りに従います。",
   "workspace.webSearchOffNote":
     "新しいワークスペースではオフです。オンにするとこのワークスペースのすべてのエージェントが使え、エージェントごとにオフにできます。",
   "workspace.webSearchSavedOn":
     "これからセッションは Web 検索を使えます。権限タブでオフにしたエージェントを除きます。",
   "workspace.webSearchSavedOff":
     "これからセッションは Web 検索を使いません。実行中のセッションも次のモデル呼び出しから拒否されます。",
-  "workspace.webSearchValueOn": "セッションは Web 検索を使えます。",
-  "workspace.webSearchValueOff": "セッションは Web 検索を使いません。",
   "workspace.webSearchDomains": "検索ドメインの一覧",
   "workspace.webSearchDomainsHint":
     "検索結果を絞る値です。検索語が外に出ることは止めません。許可するアドレスや公開 Web の読み取りとは別です。",
@@ -703,6 +660,4 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.webSearchDomainsEmpty":
     "ドメインを 1 つ以上書くか、「一覧なし」を選んでください。",
   "workspace.webSearchDomainsTooMany": "ドメインは {max} 個まで書けます。",
-  "workspace.webSearchDomainsValueAllow": "許可一覧: {domains}",
-  "workspace.webSearchDomainsValueBlock": "拒否一覧: {domains}",
 };

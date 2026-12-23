@@ -5,7 +5,6 @@ import { agentAccessJa } from "./agent-access.ts";
 import { agentAdminsJa } from "./agent-admins.ts";
 import { agentBudgetJa } from "./agent-budget.ts";
 import { agentConversationsJa } from "./agent-conversations.ts";
-import { agentCredentialsJa } from "./agent-credentials.ts";
 import { agentDockerJa } from "./agent-docker.ts";
 import { agentEmergencyStopJa } from "./agent-emergency-stop.ts";
 import { agentFollowUpsJa } from "./agent-follow-ups.ts";
@@ -15,6 +14,8 @@ import { agentListJa } from "./agent-list.ts";
 import { agentMemoryJa } from "./agent-memory.ts";
 import { agentNewJa } from "./agent-new.ts";
 import { agentOverviewJa } from "./agent-overview.ts";
+import { agentPackagesJa } from "./agent-packages.ts";
+import { agentProposalsJa } from "./agent-proposals.ts";
 import { agentReleasesJa } from "./agent-releases.ts";
 import { agentRoutinesJa } from "./agent-routines.ts";
 import { agentSettingsJa } from "./agent-settings.ts";
@@ -77,7 +78,7 @@ export const slackJa = {
   "slack.error.consoleOrigin":
     "コンソールの公開アドレス(CONSOLE_ORIGIN)が未設定のため、Slack アプリを作成できません。管理者に設定を依頼してください。",
   "slack.error.eventsUrl":
-    "Slack がイベントを送る https アドレスが分かりません。運用者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はワークスペースの管理者が 設定 > 接続・ツール > アプリ連携 > Slack のイベントの入口アドレスを入力してください。",
+    "Slack がイベントを送る https アドレスが分かりません。運用者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はワークスペースの管理者が 設定 > 連携・ツール > アプリ連携 > Slack のイベントの入口アドレスを入力してください。",
   "slack.error.creating":
     "アプリの作成結果を確認中です。管理者に Slack 上のアプリを確認してもらい、更新してください。",
   "slack.error.notInstalled":
@@ -195,8 +196,6 @@ export const slackJa = {
   "slack.saved": "チャンネルの使用設定を保存しました。",
   "slack.homeSaved": "ホームチャンネルを設定しました。",
   "slack.channelConnected": "チャンネルを接続しました。",
-  "slack.mentionOnlySavedOn": "@メンションされたときだけ応答します。",
-  "slack.mentionOnlySavedOff": "メンションがなくても応答します。",
   "slack.home": "ホームチャンネル",
   "slack.setHome": "ホームに設定",
   "slack.homeStep": "ホームチャンネルの設定",
@@ -224,39 +223,50 @@ export const slackJa = {
   "slack.appsEmpty": "このエージェントの Slack アプリはまだありません。",
   "slack.appName": "{name} アプリ",
   "slack.appMenu": "Slack アプリのメニュー",
-  "slack.basicHint": "このエージェントがメンションにどう反応するかです。",
-  "slack.rolloutSection": "会話スイッチ",
-  "slack.rollout": "会話の方式",
-  "slack.rolloutHint":
-    "「呼ばれたら答える」をオンにすると、メンションに会話ターンが答え、作業の報告は進捗メッセージ 1 つになります。",
-  "slack.rollout.off": "オフ",
-  "slack.rollout.shadow": "静かに聞く",
-  "slack.rollout.on": "呼ばれたら答える",
-  "slack.rollout.onNeedsShadow":
-    "「呼ばれたら答える」を選ぶには、先に「静かに聞く」をオンにしてください。",
-  "slack.rollout.confirmTitle": "「呼ばれたら答える」をオンにしますか？",
-  "slack.rollout.confirm": "オンにする",
-  "slack.rollout.adminOnly": "ワークスペースの管理者だけが変更できます。",
-  "slack.rollout.savedOn": "「呼ばれたら答える」をオンにしました。",
-  "slack.rollout.savedShadow": "「静かに聞く」に切り替えました。",
-  "slack.rollout.savedOff": "会話スイッチをオフにしました。",
+  "slack.basicHint": "このエージェントが Slack で応答するボットを決めます。",
+  "slack.proactive": "先に提案する",
+  "slack.proactive.sentence.mixed":
+    "このエージェントは {proposing} では先に提案し、{calling} では呼ばれたときだけ答えます。",
+  "slack.proactive.sentence.allProposing":
+    "このエージェントは、つないだすべてのチャンネルで先に提案します。",
+  "slack.proactive.sentence.allCalling":
+    "今は、すべてのチャンネルで呼ばれたときだけ答えます。",
+  "slack.proactive.sentence.noChannels":
+    "チャンネルをつなぐと、そのチャンネルで先に提案します。",
+  "slack.proactive.sentence.waiting":
+    "最初のチャンネルに入ると 1 日だけ聞いていて、そのあと自動で先に提案します。",
+  "slack.proactive.sentence.listening":
+    "今は聞いているだけです。{time} から自動で先に提案します。",
+  "slack.proactive.sentence.off":
+    "このエージェントは、どのチャンネルでも先に提案しません。呼ばれればそのまま答えます。",
+  "slack.proactive.unavailable":
+    "この環境には会話の実行環境がないため、「先に提案する」はオンにできません。",
+  "slack.proactive.more": "{names} ほか {count} 件",
+  "slack.proactive.offNote":
+    "オフにすると、すべてのチャンネルが「呼ばれたときだけ答える」と同じになります。すでに始めた作業と待っている返事はそのまま続きます。",
+  "slack.proactive.listCap": "呼ばれたときだけ答えるチャンネル {count}",
+  "slack.proactive.addNote":
+    "チャンネルは Slack の提案の投稿にあるボタンで追加します。",
+  "slack.proactive.threadNote":
+    "すでに会話しているスレッドでは、呼ばなくても続けて答えます。",
+  "slack.proactive.revert": "元に戻す",
+  "slack.proactive.revertOf": "{channel} を元に戻す",
+  "slack.proactive.reverted": "そのチャンネルでまた先に提案します。",
+  "slack.proactive.revertFailed": "元に戻せませんでした: {channel}。{reason}",
+  "slack.proactive.shared": "外部の組織と共有しているチャンネル",
+  "slack.proactive.changedSlackBy": "{name} さんが Slack で変更",
+  "slack.proactive.changedSlack": "Slack で変更",
+  "slack.proactive.changedWebBy": "{name} さんがウェブで変更",
+  "slack.proactive.changedWeb": "ウェブで変更",
+  "slack.proactive.savedOn": "「先に提案する」をオンにしました。",
+  "slack.proactive.savedOff": "「先に提案する」をオフにしました。",
+  "slack.proactive.confirmTitle": "「先に提案する」をオンにしますか？",
+  "slack.proactive.confirmBody":
+    "メンションに答える経路も新しいものに変わり、あとでオフにしても元には戻りません。",
+  "slack.proactive.confirm": "オンにする",
   "slack.channelColumn": "チャンネル",
   "slack.useColumn": "使用",
-  "slack.listenColumn": "聞き取り",
-  "slack.listen.free": "すべての投稿",
-  "slack.listen.mention": "メンションのみ",
-  "slack.listen.off": "聞かない",
-  "slack.listenOf": "{channel} の聞き取り",
-  "slack.listenHint":
-    "聞き取りの設定は、エージェントの会話スイッチをオンにしてから適用されます。",
-  "slack.listenSaved": "聞き取りの設定を保存しました。",
-  "slack.listenSavedDropped":
-    "聞き取りの設定を保存しました。このチャンネルで判断待ちだった投稿は削除しました。",
   "slack.listenRefused": "保存されていません",
-  "slack.listenFailed":
-    "{channel} の聞き取りの設定を保存できませんでした。{reason}",
-  "slack.listenExternalShared":
-    "{channel} は外部の組織と共有しているチャンネルのため、メンションのみ聞き取れます。「メンションのみ」か「聞かない」を選んでください。",
   "slack.reportColumn": "報告方式",
   "slack.report.notify_only": "通知のみ",
   "slack.report.progress": "進行メッセージ1件",
@@ -274,7 +284,7 @@ export const slackJa = {
   "slack.judgments.hintOn":
     "「呼ばれたら答える」がオンなので、加わると判断したメッセージには会話ターンが答えます(ターンが答えないと決めることもあります)。",
   "slack.judgments.knobs":
-    "判断が多すぎる・少なすぎるときは、チャンネルの聞き取り設定、リポジトリのエージェント指示(AGENTS.md)で調整します。判断のコストはこのエージェントの月間予算から出ます。",
+    "判断が多すぎる・少なすぎるときは、「先に提案する」の設定、リポジトリのエージェント指示(AGENTS.md)で調整します。判断のコストはこのエージェントの月間予算から出ます。",
   "slack.judgments.forbidden":
     "判断の記録は、ワークスペースの管理者とこのエージェントの管理者だけが見られます。",
   "slack.judgments.loading": "判断の記録を読み込んでいます",
@@ -360,15 +370,12 @@ export const slackJa = {
   "slack.archivedChannel": "#{name}(アーカイブ済み)",
   "slack.channelsLoading": "チャンネルを読み込み中",
   "slack.botId": "ボット ID",
-  "slack.mentionOnlyHint":
-    "オンにすると @メンションされたときだけ、オフにするとメンションがなくてもチャンネルへの投稿に応答します。どちらでも、すでに会話中のスレッドの返信にはメンションなしで応答します。",
   "slack.dm": "ダイレクトメッセージ",
   "slack.public": "公開",
   "slack.private": "非公開",
   "slack.off": "オフ",
   "slack.on": "オン",
   "slack.inUseOf": "{channel} で使用",
-  "slack.mentionOnly": "メンション時のみ応答",
   "slack.bots": "応答するボット",
   "slack.botsHint":
     "選んだボットがこのエージェントを直接 @メンションすると応答します。ボットが始めたターンは、人が送ったターンの後に実行枠を受け取ります。ボットが始めた会話では個人の接続を使いません。",
@@ -484,8 +491,8 @@ export const ja: Record<MessageKey, string> = {
   ...agentNewJa,
   ...agentSettingsJa,
   ...agentReleasesJa,
-  ...agentCredentialsJa,
   ...agentDockerJa,
+  ...agentPackagesJa,
   ...agentOverviewJa,
   ...agentAdminsJa,
   ...agentBudgetJa,
@@ -529,6 +536,7 @@ export const ja: Record<MessageKey, string> = {
   ...agentAccessJa,
   ...agentConversationsJa,
   ...agentFollowUpsJa,
+  ...agentProposalsJa,
   ...agentRoutinesJa,
   ...agentMemoryJa,
   ...memoryAccessJa,

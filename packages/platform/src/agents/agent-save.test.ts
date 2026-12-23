@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   type AgentGitHub,
   type AgentRelease,
+  type AgentSaveWarning,
   type AgentVersion,
   agentCardSchema,
   REPOSITORY_INSTRUCTIONS_MAX_BYTES,
@@ -240,7 +241,6 @@ function scripted(script: Script) {
     },
     store,
     catalog: CATALOG,
-    credentials: { unboundRefs: async () => [] },
     runtimes: TEST_RUNTIMES,
     ...(script.instructions === undefined
       ? {}
@@ -277,9 +277,32 @@ const save = (
   };
 };
 
-describe("a save with activate: false makes the release and leaves it off", () => {
-  test("it answers saved with the release and activates nothing", async () => {
+/** The agent before it was ever published. */
+function unpublished(): AgentRecord {
+  const base = record();
+  return {
+    ...base,
+    agent: { ...base.agent, active_release_id: null },
+    releases: [],
+    active_release: null,
+  };
+}
+
+describe("an unpublished agent's save with activate: false makes the release and leaves it off", () => {
+  test("a published agent's is 400 agent_published before anything is written", async () => {
     const { calls, result } = save({}, { card, activate: false });
+    await expect(result).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+      details: { reason_code: "agent_published" },
+    });
+    expect(calls.update).toEqual([]);
+  });
+
+  test("it answers saved with the release and activates nothing", async () => {
+    const { calls, result } = save(
+      { record: unpublished() },
+      { card, connection_id: TEST_CONNECTION_ID, activate: false },
+    );
     const saved = await result;
     expect(saved.release.status).toBe("saved");
     expect(saved.release.release_id).toBe(
@@ -299,8 +322,8 @@ describe("a save with activate: false makes the release and leaves it off", () =
   test("a newer save that lands while its release is made supersedes it", async () => {
     // Save A's release is built after save B wrote the draft.
     const { calls, result } = save(
-      { holds: [false] },
-      { card, activate: false },
+      { record: unpublished(), holds: [false] },
+      { card, connection_id: TEST_CONNECTION_ID, activate: false },
     );
     expect((await result).release).toEqual({
       status: "superseded",
@@ -315,7 +338,7 @@ describe("a save with activate: false makes the release and leaves it off", () =
 
   test("a release it cannot make keeps the draft and records why", async () => {
     const { calls, result } = save(
-      {},
+      { record: unpublished() },
       { card, connection_id: "no-such-connection", activate: false },
     );
     const saved = await result;
@@ -351,7 +374,7 @@ describe("a save with activate: false makes the release and leaves it off", () =
           },
         },
       },
-      { connection_id: TEST_CONNECTION_ID, activate: false },
+      { connection_id: TEST_CONNECTION_ID },
     );
     await result.catch(() => undefined);
     const [first] = calls.update as { card: { contentSha256: string } }[];
@@ -459,6 +482,13 @@ describe("a card save asks releaseAgent for what the request changes", () => {
     // The save is written once; only the release is asked again.
     expect(calls.update).toHaveLength(1);
     expect(calls.insert).toHaveLength(2);
+  });
+
+  test("a published agent's save naming activate: true applies as one that leaves it out", async () => {
+    const { calls, result } = save({}, { card, activate: true });
+    expect((await result).release.status).toBe("applied");
+    expect(calls.update).toHaveLength(1);
+    expect(calls.activate).toHaveLength(1);
   });
 
   test("a lost activation compare-and-swap asks the release again with the revision the save was given", async () => {
@@ -587,15 +617,23 @@ describe("a card's agents_md", () => {
     (calls.update as { card: { card: { agents_md?: string } } }[])[0]?.card.card
       .agents_md;
 
-  test("up to 40,000 characters it is stored with no warning, one more stores it and warns", async () => {
+  // Past 40,000 characters no conversation turn carries it either.
+  const LONG: AgentSaveWarning[] = [
+    "agents_md_long",
+    "agents_md_past_conversation_turn",
+  ];
+
+  test("up to 40,000 characters it is stored with no length warning, one more stores it and warns", async () => {
     const atLine = "가".repeat(REPOSITORY_INSTRUCTIONS_WARN_LENGTH);
     const quiet = save({}, { card: withAgentsMd(atLine) });
-    expect((await quiet.result).warnings).toBeUndefined();
+    expect((await quiet.result).warnings).toEqual([
+      "agents_md_past_conversation_turn",
+    ]);
     expect(written(quiet.calls)).toBe(atLine);
 
     const past = `${atLine}가`;
     const warned = save({}, { card: withAgentsMd(past) });
-    expect((await warned.result).warnings).toEqual(["agents_md_long"]);
+    expect((await warned.result).warnings).toEqual(LONG);
     expect(written(warned.calls)).toBe(past);
     expect(warned.calls.insert).toHaveLength(1);
   });
@@ -603,7 +641,7 @@ describe("a card's agents_md", () => {
   test("256 KiB is stored as sent and released", async () => {
     const full = "a".repeat(REPOSITORY_INSTRUCTIONS_MAX_BYTES);
     const { calls, result } = save({}, { card: withAgentsMd(full) });
-    expect((await result).warnings).toEqual(["agents_md_long"]);
+    expect((await result).warnings).toEqual(LONG);
     expect(written(calls)).toBe(full);
     expect(calls.insert).toHaveLength(1);
   });
@@ -624,7 +662,7 @@ describe("a card's agents_md", () => {
     expect(
       (await create("a".repeat(REPOSITORY_INSTRUCTIONS_WARN_LENGTH + 1)))
         .warnings,
-    ).toEqual(["agents_md_long"]);
+    ).toEqual(LONG);
   });
 
   test("creating with a connection releases it and warns the same way", async () => {
@@ -637,7 +675,7 @@ describe("a card's agents_md", () => {
       connection_id: TEST_CONNECTION_ID,
     });
     expect(calls.insert).toHaveLength(1);
-    expect(created.warnings).toEqual(["agents_md_long"]);
+    expect(created.warnings).toEqual(LONG);
   });
 
   test("plain text is stored as sent and released", async () => {
@@ -657,7 +695,7 @@ describe("a card's agents_md", () => {
       },
     ).result;
     const answered = saveAgentResponseSchema.parse(saved);
-    expect(answered.warnings).toEqual(["agents_md_long"]);
+    expect(answered.warnings).toEqual(LONG);
     expect(answered).not.toHaveProperty("agents_md_secret_lines");
   });
 

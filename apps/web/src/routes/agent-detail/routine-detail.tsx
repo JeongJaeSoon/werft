@@ -18,7 +18,9 @@ import {
 import type { Agent } from "@werft-ai/contracts";
 import { agentQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
+import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
+  Badge,
   Button,
   ConfirmDialog,
   DangerZone,
@@ -30,12 +32,15 @@ import {
   GridTableColumnHeader,
   GridTableHeader,
   GridTableRow,
+  ItemCount,
   KeyValueList,
   Link,
   Page,
   PageBreadcrumb,
   PageBreadcrumbLink,
   RowLines,
+  RowList,
+  RowListItem,
   Section,
   Skeleton,
   StatusText,
@@ -46,8 +51,15 @@ import { useState } from "react";
 import { useRole } from "../../auth/guard.tsx";
 import { useAgentAccess } from "../../components/agent-access.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
-import { type MessageKey, useI18n } from "../../i18n/i18n.tsx";
+import { PagedListFooter } from "../../components/paged-list-footer.tsx";
+import {
+  errorKey,
+  type MessageKey,
+  type Translate,
+  useI18n,
+} from "../../i18n/i18n.tsx";
 import { AgentNotFound } from "./agent-not-found.tsx";
+import { ProposalStart, proposalsKey } from "./conversation-turn-detail.tsx";
 import {
   KindBadge,
   labelOf,
@@ -84,6 +96,7 @@ const RUN_STATE_UNKNOWN: StateView = {
 const PAUSED_REASON = {
   person: "agent.routines.paused.person",
   misses: "agent.routines.paused.misses",
+  ignored: "agent.routines.paused.ignored",
 } as const satisfies Record<NonNullable<Routine["paused_reason"]>, MessageKey>;
 
 const RUN_REASON = {
@@ -96,6 +109,7 @@ const RUN_REASON = {
   thread_work_stopped: "agent.routines.run.reason.thread_work_stopped",
   budget_refused: "agent.routines.run.reason.budget_refused",
   membership_unconfirmed: "agent.routines.run.reason.membership_unconfirmed",
+  sharing_unconfirmed: "agent.routines.run.reason.sharing_unconfirmed",
   unchanged: "agent.routines.run.reason.unchanged",
   source_unreadable: "agent.routines.run.reason.source_unreadable",
   awaited_input: "agent.routines.run.reason.awaited_input",
@@ -162,6 +176,7 @@ function RoutinePage({
     <RoutineView
       agent={agent.data.agent}
       routine={first}
+      month={pages.data?.pages[0]?.this_month}
       runs={pages.data?.pages.flatMap((page) => page.runs) ?? []}
       runsState={pages}
     />
@@ -223,11 +238,14 @@ function SourceList({
 function RoutineView({
   agent,
   routine,
+  month,
   runs,
   runsState,
 }: {
   readonly agent: Agent;
   readonly routine: Routine;
+  /** None for a `task` routine, nor from an older server. */
+  readonly month: RoutineDetail["this_month"];
   readonly runs: readonly RoutineRun[];
   readonly runsState: {
     readonly error: Error | null;
@@ -404,6 +422,27 @@ function RoutineView({
                     ),
                   },
                 ]),
+            ...(month
+              ? [
+                  {
+                    label: t("agent.routines.month"),
+                    value: [
+                      t("agent.routines.month.counts", {
+                        runs: month.runs.toLocaleString(locale),
+                        proposals: month.proposals.toLocaleString(locale),
+                        started: month.started.toLocaleString(locale),
+                      }),
+                      ...(month.cost_usd === null
+                        ? []
+                        : [
+                            OPERATIONS_MESSAGES[locale].format.usd(
+                              month.cost_usd,
+                            ),
+                          ]),
+                    ].join(" · "),
+                  },
+                ]
+              : []),
             ...(routine.state === "paused" && pausedWhy
               ? [
                   {
@@ -433,6 +472,9 @@ function RoutineView({
           ]}
         />
       </section>
+      {routine.kind === "look_around" ? (
+        <OpenProposals agentId={agent.id} routineId={routine.id} />
+      ) : null}
       <Section
         title={t("agent.routines.runs")}
         description={t(
@@ -503,6 +545,214 @@ function RoutineView({
   );
 }
 
+type OpenProposal =
+  components["schemas"]["ListTaskProposalsResponse"]["items"][number];
+
+/**
+ * What the routine's runs proposed that is still open, to start or skip as
+ * from its Slack card. One pressed here stays once it leaves the list, so
+ * what the press came to stays shown.
+ */
+function OpenProposals({
+  agentId,
+  routineId,
+}: {
+  readonly agentId: string;
+  readonly routineId: string;
+}) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const queryClient = useQueryClient();
+  const pages = useInfiniteQuery({
+    // Under the agent's, so a [Start] anywhere on it reads these again.
+    queryKey: [...proposalsKey(client, agentId), routineId],
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        client.GET("/v1/task-proposals", {
+          params: {
+            query: {
+              routine_id: routineId,
+              ...(pageParam ? { cursor: pageParam } : {}),
+            },
+          },
+        }),
+      ),
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.next_cursor,
+    retry: false,
+  });
+  const [pressed, setPressed] = useState<readonly OpenProposal[]>([]);
+  const items = pages.data?.pages.flatMap((page) => page.items) ?? [];
+  const isOpen = (id: string) => items.some((item) => item.id === id);
+  const rows = [...pressed.filter((item) => !isOpen(item.id)), ...items].sort(
+    (a, b) => a.opened_at.localeCompare(b.opened_at),
+  );
+  if (rows.length === 0 && !pages.error) return null;
+  return (
+    <Section
+      title={t("agent.routines.proposals.title")}
+      badge={
+        items.length > 0 ? (
+          <ItemCount
+            count={pages.hasNextPage ? `${items.length}+` : items.length}
+            countLabel={undefined}
+            tone="attention"
+          />
+        ) : undefined
+      }
+    >
+      <div className="flex min-w-0 flex-col gap-4">
+        {rows.length > 0 ? (
+          <RowList variant="joined" framed={false} className="border-y">
+            {rows.map((item) => (
+              <ProposalRow
+                key={item.id}
+                agentId={agentId}
+                proposal={item}
+                open={isOpen(item.id)}
+                onPressed={() => {
+                  setPressed((kept) => [
+                    ...kept.filter((other) => other.id !== item.id),
+                    item,
+                  ]);
+                  // The run and the month count it as started from now on.
+                  void queryClient.invalidateQueries({
+                    queryKey: runsKey(client, routineId),
+                  });
+                }}
+              />
+            ))}
+          </RowList>
+        ) : null}
+        <PagedListFooter list={pages} />
+      </div>
+    </Section>
+  );
+}
+
+function ProposalRow({
+  agentId,
+  proposal,
+  open,
+  onPressed,
+}: {
+  readonly agentId: string;
+  readonly proposal: OpenProposal;
+  /** Still on the list: open and not past its time. */
+  readonly open: boolean;
+  readonly onPressed: () => void;
+}) {
+  const { t, locale } = useI18n();
+  const { client } = useWerft();
+  const queryClient = useQueryClient();
+  const skip = useMutation<unknown, ApiError>({
+    mutationFn: () =>
+      unwrap(
+        client.POST("/v1/task-proposals/{proposal_id}/skip", {
+          params: { path: { proposal_id: proposal.id } },
+        }),
+      ),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: proposalsKey(client, agentId),
+      }),
+  });
+  // Its first line is the title.
+  const more = proposal.goal?.split("\n").slice(1).join("\n").trim();
+  return (
+    <RowListItem className="flex-col items-stretch px-0 text-control">
+      <RowLines>
+        <span className="flex min-w-0 items-start gap-2 font-medium">
+          <Badge>{t("agent.routines.proposals.kind")}</Badge>
+          <span className="min-w-0 wrap-anywhere">
+            {proposal.withheld
+              ? t("agent.conversations.withheld")
+              : proposal.title}
+          </span>
+        </span>
+        <Text variant="meta">
+          <TableTime value={proposal.opened_at} locale={locale} /> ·{" "}
+          {t("agent.routines.proposals.expires")}{" "}
+          <TableTime value={proposal.expires_at} locale={locale} />
+        </Text>
+      </RowLines>
+      {more ? (
+        <p className="m-0 whitespace-pre-wrap wrap-anywhere">{more}</p>
+      ) : null}
+      {proposal.done_when ? (
+        <p className="m-0 whitespace-pre-wrap wrap-anywhere">
+          {t("agent.routines.proposals.doneWhen")} {proposal.done_when}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap items-start gap-2">
+        {proposal.withheld ? null : (
+          <ProposalStart
+            agentId={agentId}
+            proposalId={proposal.id}
+            open={open}
+            onPressed={onPressed}
+          />
+        )}
+        {open ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            aria-disabled={skip.isPending || undefined}
+            onClick={() => {
+              if (!skip.isPending) skip.mutate();
+            }}
+          >
+            {t("agent.routines.proposals.skip")}
+          </Button>
+        ) : null}
+      </div>
+      {skip.error ? (
+        <FieldError>{t(errorKey(skip.error.code))}</FieldError>
+      ) : null}
+    </RowListItem>
+  );
+}
+
+/** What a look-around run's proposals came to, as its result. */
+function proposalsMade(
+  t: Translate,
+  made: NonNullable<RoutineRun["proposals"]>,
+): { count: number; text: string; dot: StateView["dot"] } {
+  const { open, started, expired, withdrawn } = made;
+  const count = open + started + expired + withdrawn;
+  const dot = open > 0 ? "wait" : started > 0 ? "done" : "idle";
+  if (count === 0)
+    return { count, dot, text: t("agent.routines.run.foundNothing") };
+  if (open === count)
+    return {
+      count,
+      dot,
+      text: t("agent.routines.run.proposals.untouched", { count }),
+    };
+  return {
+    count,
+    dot,
+    text: countWithParts(t, [
+      ["agent.routines.run.proposals.count", count],
+      ["agent.routines.run.proposals.open", open],
+      ["agent.routines.run.proposals.started", started],
+      ["agent.routines.run.proposals.expired", expired],
+      ["agent.routines.run.proposals.withdrawn", withdrawn],
+    ]),
+  };
+}
+
+/** A count and what it is made of, leaving out what there is none of. */
+const countWithParts = (
+  t: Translate,
+  counts: readonly (readonly [MessageKey, number])[],
+) =>
+  counts
+    .filter(([, count]) => count > 0)
+    .map(([key, count]) => t(key, { count }))
+    .join(" · ");
+
 // Scheduled for | result | tokens used | session.
 const RUN_COLUMNS = "max-content minmax(0,1fr) max-content max-content";
 
@@ -533,9 +783,16 @@ function RunTable({ runs }: { readonly runs: readonly RoutineRun[] }) {
         const state = Object.hasOwn(RUN_STATE, run.state)
           ? RUN_STATE[run.state]
           : RUN_STATE_UNKNOWN;
-        // The server's one row for the times it was down.
-        const serverDown =
-          run.state === "skipped" && run.reason === "server_down";
+        // A skip said whole in one line: the server's one row for the times it
+        // was down, and a look-around with nothing new to look at.
+        const whole =
+          run.state === "skipped" &&
+          (run.reason === "server_down" || run.reason === "unchanged");
+        // None on a `task` routine's run, nor from an older server.
+        const made = run.proposals
+          ? proposalsMade(t, run.proposals)
+          : undefined;
+        const ended = run.state === "ended" ? made : undefined;
         return (
           <GridTableRow key={run.id} data-state={run.state}>
             <GridTableCell>
@@ -543,16 +800,39 @@ function RunTable({ runs }: { readonly runs: readonly RoutineRun[] }) {
             </GridTableCell>
             <GridTableCell cardLabel={column.result} className="min-w-0">
               <RowLines>
-                <StatusText status={state.dot}>
-                  {serverDown
-                    ? t("agent.routines.run.serverDown", {
-                        count: run.missed_count,
-                      })
-                    : t(state.label)}
+                <StatusText
+                  status={ended?.dot ?? state.dot}
+                  className="whitespace-normal"
+                >
+                  {ended
+                    ? ended.text
+                    : whole && reason
+                      ? t(reason, { count: run.missed_count })
+                      : t(state.label)}
                 </StatusText>
-                {reason && !serverDown ? (
+                {reason && !whole ? (
                   <Text variant="meta" className="whitespace-normal">
                     {t(reason)}
+                  </Text>
+                ) : null}
+                {run.state === "failed" && made && made.count > 0 ? (
+                  <Text variant="meta" className="whitespace-normal">
+                    {made.text}
+                  </Text>
+                ) : null}
+                {run.proposals && run.proposals.unposted > 0 ? (
+                  <Text variant="meta" className="whitespace-normal">
+                    {countWithParts(t, [
+                      ["agent.routines.run.unposted", run.proposals.unposted],
+                      [
+                        "agent.routines.run.unposted.channelShared",
+                        run.proposals.unposted_channel_shared,
+                      ],
+                      [
+                        "agent.routines.run.unposted.sharingUnconfirmed",
+                        run.proposals.unposted_sharing_unconfirmed,
+                      ],
+                    ])}
                   </Text>
                 ) : null}
                 {run.paused_for_input === true ? (

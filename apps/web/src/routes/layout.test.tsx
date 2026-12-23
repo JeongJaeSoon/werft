@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
 import { SIDEBAR_FOLD_STORAGE_KEY } from "../components/sidebar-fold.ts";
 import { THEME_STORAGE_KEY } from "../components/theme.ts";
+import { agentServer } from "../test-support/fake-agents.ts";
 import {
   apiError,
   json,
@@ -11,6 +12,7 @@ import {
   SCOPE,
   WORKSPACE_ID,
 } from "../test-support/fake-api.ts";
+import { workSession, workSessionDetail } from "../test-support/fake-work.ts";
 import { appHarness, WAITING_SESSIONS } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
@@ -76,18 +78,19 @@ describe("app shell", () => {
   // settings are the managers'. A member reaches their own settings from the
   // account menu.
   const ADMIN_ROWS = [
-    ["홈", "/"],
-    ["에이전트", "/agents"],
+    ["현황", "/"],
+    ["에이전트 관리", "/agents"],
     ["세션 관리", "/sessions"],
-    ["사용량·한도", "/operations"],
+    ["사용량", "/operations"],
     ["성과", "/achievements"],
-    ["구성원", "/members"],
+    ["구성원·팀", "/members"],
+    ["감사 기록", "/audit-log"],
     ["워크스페이스 설정", "/settings/workspace"],
   ];
   const MEMBER_ROWS = [
-    ["에이전트", "/agents"],
+    ["에이전트 관리", "/agents"],
     ["세션 관리", "/sessions"],
-    ["사용량·한도", "/operations"],
+    ["사용량", "/operations"],
     ["성과", "/achievements"],
   ];
   for (const [role, signedInAs, expected] of [
@@ -107,6 +110,16 @@ describe("app shell", () => {
       ]);
     });
   }
+
+  test("the 현황 row draws the grid icon of the design, not a house", async () => {
+    renderAt("/agents", signedIn);
+    const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
+    const row = await within(nav).findByRole("link", { name: "현황" });
+    expect(row.getAttribute("href")).toBe("/");
+    const icon = row.querySelector("svg");
+    expect(icon?.getAttribute("class")).toContain("lucide-layout-dashboard");
+    expect(icon?.getAttribute("class")).not.toContain("lucide-house");
+  });
 
   test("an address on the work side shows the work rows alone", async () => {
     renderAt("/dm", signedIn);
@@ -129,25 +142,37 @@ describe("app shell", () => {
     await screen.findByRole("heading", { level: 1, name: "팀" });
   });
 
-  // Settings are no row of the work side, a person's own included. Their
-  // pages take the admin rows' place in the list.
-  for (const path of ["/settings/preferences", "/settings/workspace/login"]) {
-    test(`${path} stays on the admin side, listing the settings`, async () => {
+  // The account menu leads to it, and so does the way back from Slack.
+  for (const path of ["/account", "/settings/linked-accounts/slack"]) {
+    test(`${path} has no row but is a work-side page`, async () => {
       renderAt(path, signedIn);
       const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
-      await waitFor(() =>
-        expect(rows(nav)[0]).toEqual(["일반", "/settings/workspace"]),
-      );
-      expect(within(nav).queryByRole("link", { name: "에이전트" })).toBe(null);
+      await waitFor(() => expect(rows(nav)).toEqual(WORK_ROWS));
       expect(pressed()).toEqual([
-        ["업무", "false"],
-        ["관리", "true"],
+        ["업무", "true"],
+        ["관리", "false"],
       ]);
     });
   }
 
+  // The settings pages take the admin rows' place in the list.
+  test("a settings page stays on the admin side, listing the settings", async () => {
+    renderAt("/settings/workspace/login", signedIn);
+    const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
+    await waitFor(() =>
+      expect(rows(nav)[0]).toEqual(["일반", "/settings/workspace"]),
+    );
+    expect(
+      within(nav).queryByRole("link", { name: "에이전트 관리" }) === null,
+    ).toBe(true);
+    expect(pressed()).toEqual([
+      ["업무", "false"],
+      ["관리", "true"],
+    ]);
+  });
+
   for (const [role, signedInAs, first, title] of [
-    ["an admin", me(), "/", "홈"],
+    ["an admin", me(), "/", "현황"],
     ["a member", memberMe(), "/agents", "에이전트 관리"],
   ] as const) {
     test(`the switch takes ${role} to each side's first row`, async () => {
@@ -174,7 +199,7 @@ describe("app shell", () => {
     renderAt("/", signedIn);
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
     await waitFor(() =>
-      expect(within(nav).getAllByRole("link")).toHaveLength(7),
+      expect(within(nav).getAllByRole("link")).toHaveLength(8),
     );
     expect(within(nav).queryAllByRole("group")).toHaveLength(0);
     expect(nav.querySelectorAll("[data-slot=app-nav-group]")).toHaveLength(0);
@@ -184,7 +209,7 @@ describe("app shell", () => {
     expect(nav.querySelectorAll("[data-slot=icon-tile]")).toHaveLength(0);
     expect(
       nav.querySelectorAll("a[data-slot=app-nav-item] > svg"),
-    ).toHaveLength(7);
+    ).toHaveLength(8);
   });
 
   test("the sidebar foot is the person's row alone: no bell, the avatar shows", async () => {
@@ -219,7 +244,75 @@ describe("app shell", () => {
     // A row of the list's shape, not a pill.
     expect(row.className.split(" ")).toContain("rounded-control");
     expect(row.className.split(" ")).not.toContain("rounded-full");
-    expect(row.textContent).toBe("OOwner · 어드민");
+    expect(row.textContent).toBe("OWOwner · 어드민");
+  });
+
+  test("the avatar shows the given name of a Korean name", async () => {
+    renderAt("/", {
+      "GET /v1/auth/me": () => {
+        const signedInAs = me(undefined, "admin");
+        return json(200, {
+          ...signedInAs,
+          user: { ...signedInAs.user, display_name: "정서윤" },
+        });
+      },
+    });
+    const region = await screen.findByRole("region", { name: "사용자 메뉴" });
+    expect(region.querySelector('[data-slot="avatar"]')?.textContent).toBe(
+      "서윤",
+    );
+  });
+
+  for (const [path, title] of [
+    ["/inbox", "수신함 · Werft"],
+    ["/agents", "에이전트 관리 · Werft"],
+    ["/account", "내 계정 · Werft"],
+  ] as const) {
+    test(`${path} names itself in the browser tab: ${title}`, async () => {
+      renderAt(path, signedIn);
+      await waitFor(() => expect(document.title).toBe(title));
+    });
+  }
+
+  test("the login screen names itself in the browser tab", async () => {
+    renderAt("/login", {
+      "GET /v1/auth/me": () => apiError(401, "UNAUTHORIZED", "Unauthorized"),
+    });
+    const heading = await screen.findByRole("heading", { level: 1 });
+    await waitFor(() =>
+      expect(document.title).toBe(`${heading.textContent} · Werft`),
+    );
+  });
+
+  test("a session names the tab after its title, without the status beside it", async () => {
+    const session = workSession("결제 웹훅 재시도", "idle");
+    renderAt(`/sessions/${session.id}`, {
+      ...signedIn,
+      [`GET /v1/sessions/${session.id}`]: () =>
+        json(200, workSessionDetail(session)),
+    });
+    await screen.findByRole("heading", { level: 1 });
+    await waitFor(() =>
+      expect(document.title).toBe("결제 웹훅 재시도 · Werft"),
+    );
+  });
+
+  test("an agent's tab is named after it, without the avatar's initials", async () => {
+    const server = agentServer();
+    const { agent } = server.detail();
+    renderAt(`/agents/${agent.id}`, { ...signedIn, ...server.routes });
+    await screen.findByRole("heading", { level: 1 });
+    await waitFor(() => expect(document.title).toBe(`${agent.name} · Werft`));
+  });
+
+  test("the workspace name links to the first screen", async () => {
+    renderAt("/agents", signedIn);
+    const head = await waitFor(() => {
+      const found = document.querySelector("[data-slot=app-nav-head] a");
+      if (!found) throw new Error("no link in the sidebar's head");
+      return found;
+    });
+    expect(head.getAttribute("href")).toBe("/");
   });
 
   test("a member keeps their own settings in the account menu", async () => {
@@ -240,11 +333,11 @@ describe("app shell", () => {
         .map((item) => [item.textContent, item.getAttribute("href")]),
     ).toEqual([
       ["모든 팀 보기", "/teams"],
-      ["개인 설정", "/settings/preferences"],
-      ["연동 계정", "/settings/linked-accounts"],
+      ["내 계정", "/account"],
+      ["연동 계정", "/account#linked-accounts"],
       ["언어한국어", null],
       ["테마시스템 설정", null],
-      ["API 키", "/settings/api-keys"],
+      ["개인 API 키", "/account#api-keys"],
       [
         "Werft 문서(새 탭에서 열림)",
         "https://jeongjaesoon.github.io/werft/ko/",
@@ -267,7 +360,7 @@ describe("app shell", () => {
   });
 
   for (const [path, title] of [
-    ["/", "홈"],
+    ["/", "현황"],
     ["/sessions", "세션 관리"],
     ["/agents", "에이전트 관리"],
     ["/operations", "사용량·한도"],
@@ -290,8 +383,8 @@ describe("app shell", () => {
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
-    await within(nav).findByRole("link", { name: "에이전트" });
-    expect(within(nav).queryByRole("link", { name: "구성원" })).toBeNull();
+    await within(nav).findByRole("link", { name: "에이전트 관리" });
+    expect(within(nav).queryByRole("link", { name: "구성원·팀" })).toBeNull();
     await screen.findByRole("heading", { level: 1, name: "구성원" });
     expect(trails()).toHaveLength(0);
   });
@@ -331,11 +424,8 @@ describe("app shell", () => {
   for (const [path, area] of [
     ["/settings/workspace", "워크스페이스 설정"],
     ["/settings/workspace/", "워크스페이스 설정"],
-    ["/settings/workspace/achievement-rules", "워크스페이스 설정"],
     ["/settings/workspace/integrations/slack", "워크스페이스 설정"],
     ["/settings/workspace/api-keys", "워크스페이스 설정"],
-    ["/settings/api-keys", "개인 설정"],
-    ["/settings/preferences", "개인 설정"],
   ] as const) {
     test(`${path} reads its area, ${area}, once above its title`, async () => {
       renderAt(path, signedIn);
@@ -352,11 +442,9 @@ describe("app shell", () => {
   // These screens name their own way up; the shell's trail does not stack a
   // second line over it.
   for (const [path, links] of [
-    ["/settings/api-keys/new", [["개인 키", "/settings/api-keys"]]],
-    [
-      "/settings/api-keys/agents/new",
-      [["에이전트 키", "/settings/api-keys/agents"]],
-    ],
+    ["/account/api-keys/new", [["개인 API 키", "/account#api-keys"]]],
+    ["/account/api-keys/agents/new", [["에이전트 키", "/account#agent-keys"]]],
+    ["/settings/linked-accounts/slack", [["내 계정", "/account"]]],
     [
       "/settings/workspace/login/sso",
       [["로그인", "/settings/workspace/login"]],
@@ -401,16 +489,14 @@ describe("app shell", () => {
   // tools tab shows the picked tool under its table, so they sit in the
   // shared frame like settings and forms.
   for (const [path, title] of [
-    ["/", "홈"],
+    ["/", "현황"],
     ["/sessions", "세션 관리"],
     ["/operations/tools", "사용량·한도"],
-    ["/settings/api-keys", "API 키"],
+    ["/account", "내 계정"],
     ["/settings/workspace", "일반"],
     ["/settings/workspace/", "일반"],
     ["/settings/workspace/integrations/slack", "앱 연동"],
-    ["/settings/preferences", "언어·테마"],
-    ["/settings/linked-accounts", "연동 계정"],
-    ["/settings/api-keys/new", "새 개인 키"],
+    ["/account/api-keys/new", "새 개인 키"],
   ] as const) {
     test(`${path} sits in the one page frame`, async () => {
       renderAt(path, signedIn);
@@ -428,14 +514,12 @@ describe("app shell", () => {
   // between the frame and the page caps its width.
   for (const [path, title] of [
     ["/sessions", "세션 관리"],
-    ["/settings/api-keys", "API 키"],
+    ["/account", "내 계정"],
     ["/settings/workspace", "일반"],
     ["/settings/workspace/integrations/slack", "앱 연동"],
     ["/settings/workspace/integrations/github", "앱 연동"],
-    ["/settings/workspace/api-keys", "조직 관리 키"],
-    ["/settings/preferences", "언어·테마"],
-    ["/settings/linked-accounts", "연동 계정"],
-    ["/settings/api-keys/new", "새 개인 키"],
+    ["/settings/workspace/api-keys", "조직 API 키"],
+    ["/account/api-keys/new", "새 개인 키"],
     ["/agents/new", "새 에이전트"],
   ] as const) {
     test(`${path} takes the whole frame`, async () => {
@@ -473,11 +557,11 @@ describe("app shell", () => {
       1,
     );
     const back = within(trail as HTMLElement).getByRole("link", {
-      name: "에이전트",
+      name: "에이전트 관리",
     });
     expect(back.getAttribute("href")).toBe("/agents");
     expect(trail?.querySelector("[aria-current]")).toBeNull();
-    expect(trail?.textContent).toBe("에이전트");
+    expect(trail?.textContent).toBe("에이전트 관리");
   });
 
   test("only the current page's sidebar row is marked, and its icon inherits the text colour", async () => {
@@ -488,7 +572,7 @@ describe("app shell", () => {
         [...nav.querySelectorAll("a[aria-current=page]")].map(
           (link) => link.textContent,
         ),
-      ).toEqual(["에이전트"]),
+      ).toEqual(["에이전트 관리"]),
     );
     const current = nav.querySelector("a[aria-current=page]");
     expect((current as HTMLElement).dataset.slot).toBe("app-nav-item");
@@ -592,7 +676,7 @@ describe("app shell", () => {
     });
     const user = await setupUser();
     await user.click(await screen.findByRole("button", { name: "다시 시도" }));
-    expect(await screen.findByRole("heading", { name: "홈" })).toBeDefined();
+    expect(await screen.findByRole("heading", { name: "현황" })).toBeDefined();
     // Only the reads: a console opening in ko with no saved language also saves ko.
     expect(
       api.calls.filter(
@@ -634,24 +718,14 @@ describe("app shell", () => {
         .map((item) => item.textContent),
     ).toEqual([
       "모든 팀 보기",
-      "개인 설정",
+      "내 계정",
       "연동 계정",
       "언어한국어",
       "테마시스템 설정",
-      "API 키",
+      "개인 API 키",
       "Werft 문서(새 탭에서 열림)",
       "로그아웃",
     ]);
-    expect(
-      within(menu)
-        .getByRole("menuitem", { name: "API 키" })
-        .getAttribute("href"),
-    ).toBe("/settings/api-keys");
-    expect(
-      within(menu)
-        .getByRole("menuitem", { name: "연동 계정" })
-        .getAttribute("href"),
-    ).toBe("/settings/linked-accounts");
 
     await user.click(within(menu).getByRole("menuitem", { name: /^테마/ }));
     await user.click(
@@ -747,12 +821,12 @@ describe("app shell", () => {
     const region = await screen.findByRole("region", { name: "사용자 메뉴" });
     const user = await setupUser();
     await user.click(within(region).getByRole("button", { name: /Owner/ }));
-    await user.click(screen.getByRole("menuitem", { name: "API 키" }));
-    expect(history.location.pathname).toBe("/settings/api-keys");
+    await user.click(screen.getByRole("menuitem", { name: "내 계정" }));
+    expect(history.location.pathname).toBe("/account");
     expect(screen.queryByRole("menu")).toBeNull();
     const title = await screen.findByRole("heading", {
       level: 1,
-      name: "API 키",
+      name: "내 계정",
     });
     await waitFor(() => expect(document.activeElement === title).toBe(true));
   });
@@ -815,7 +889,7 @@ describe("app shell", () => {
     renderAt("/", signedIn);
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
     await waitFor(() =>
-      expect(within(nav).getAllByRole("link")).toHaveLength(7),
+      expect(within(nav).getAllByRole("link")).toHaveLength(8),
     );
     const box = appSidebar().parentElement as HTMLElement;
     expect(box.tagName).toBe("DIV");
@@ -829,7 +903,7 @@ describe("app shell", () => {
     const user = await setupUser();
     screen.getByRole("button", { name: "사이드바 접기" }).focus();
     const stops = ["사이드바 접기"];
-    for (let stop = 0; stop < 11; stop++) {
+    for (let stop = 0; stop < 12; stop++) {
       await user.tab();
       const active = document.activeElement as HTMLElement;
       expect(box.contains(active)).toBe(true);
@@ -841,14 +915,15 @@ describe("app shell", () => {
       "관리",
       // The key hint is hidden from screen readers but is the row's text.
       "검색Ctrl K",
-      "홈",
-      "에이전트",
+      "현황",
+      "에이전트 관리",
       "세션 관리",
-      "사용량·한도",
+      "사용량",
       "성과",
-      "구성원",
+      "구성원·팀",
+      "감사 기록",
       "워크스페이스 설정",
-      "OOwner · 어드민",
+      "OWOwner · 어드민",
     ]);
   });
 
@@ -861,7 +936,7 @@ describe("app shell", () => {
     await user.keyboard("{ArrowUp}");
     expect(document.activeElement?.textContent).toBe("모든 팀 보기");
     await user.keyboard("{ArrowDown}");
-    expect(document.activeElement?.textContent).toBe("개인 설정");
+    expect(document.activeElement?.textContent).toBe("내 계정");
     await user.keyboard("{ArrowDown}{ArrowDown}{ArrowRight}");
     expect(document.activeElement?.textContent).toBe("한국어");
     await user.keyboard("{ArrowDown}");
@@ -882,7 +957,7 @@ describe("app shell", () => {
     expect(document.activeElement === trigger).toBe(true);
 
     await user.click(trigger);
-    await user.click(screen.getByRole("link", { name: "구성원" }));
+    await user.click(screen.getByRole("link", { name: "구성원·팀" }));
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
   });
 
@@ -1020,7 +1095,7 @@ describe("folding the sidebar", () => {
       within(nav)
         .getAllByRole("link")
         .map((link) => link.firstElementChild?.tagName.toLowerCase()),
-    ).toEqual(["svg", "svg", "svg", "svg", "svg", "svg", "svg"]);
+    ).toEqual(Array(8).fill("svg"));
     const region = within(sidebar).getByRole("region", { name: "사용자 메뉴" });
     const person = within(region).getByRole("button", {
       name: "Owner · 어드민",
@@ -1068,11 +1143,11 @@ describe("my teams in the account menu", () => {
       .map((item) => [item.textContent, item.getAttribute("href")]);
   // What the menu held before teams came to it, all still there.
   const ACCOUNT_ITEMS = [
-    ["개인 설정", "/settings/preferences"],
-    ["연동 계정", "/settings/linked-accounts"],
+    ["내 계정", "/account"],
+    ["연동 계정", "/account#linked-accounts"],
     ["언어한국어", null],
     ["테마시스템 설정", null],
-    ["API 키", "/settings/api-keys"],
+    ["개인 API 키", "/account#api-keys"],
     ["Werft 문서(새 탭에서 열림)", "https://jeongjaesoon.github.io/werft/ko/"],
     ["로그아웃", null],
   ];
@@ -1208,7 +1283,7 @@ describe("focus after a page change", () => {
     try {
       const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
       const user = await setupUser();
-      const link = within(nav).getByRole("link", { name: "에이전트" });
+      const link = within(nav).getByRole("link", { name: "에이전트 관리" });
       link.focus();
       expect(outlineOf(link)).toBe("solid");
       await user.click(link);
@@ -1246,7 +1321,7 @@ describe("focus after a page change", () => {
     renderAt("/", signedIn);
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
     const user = await setupUser();
-    await user.click(within(nav).getByRole("link", { name: "에이전트" }));
+    await user.click(within(nav).getByRole("link", { name: "에이전트 관리" }));
     const title = await screen.findByRole("heading", {
       level: 1,
       name: "에이전트 관리",
@@ -1363,7 +1438,7 @@ describe("focus after a page change", () => {
       await user.type(screen.getByLabelText("이메일"), "owner@example.com");
       await user.type(screen.getByLabelText("비밀번호"), "pw");
       await user.click(screen.getByRole("button", { name: "로그인" }));
-      await screen.findByRole("heading", { level: 1, name: "홈" });
+      await screen.findByRole("heading", { level: 1, name: "현황" });
       on = false;
       await logOut();
       await screen.findByRole("button", { name: "Okta 계정으로 로그인" });
@@ -1418,7 +1493,7 @@ describe("focus after a page change", () => {
     toggle.focus();
     release();
     await going;
-    await screen.findByRole("heading", { level: 1, name: "홈" });
+    await screen.findByRole("heading", { level: 1, name: "현황" });
     await waitFor(() => expect(history.location.pathname).toBe("/"));
     expect(document.activeElement === toggle).toBe(true);
   });
@@ -1428,7 +1503,7 @@ describe("focus after a page change", () => {
     const { api, history } = renderAt("/", {
       "GET /v1/auth/me": () => hold ?? json(200, me()),
     });
-    await screen.findByRole("heading", { level: 1, name: "홈" });
+    await screen.findByRole("heading", { level: 1, name: "현황" });
     // The /login check never answers; the sidebar link replaces it.
     hold = new Promise(() => {});
     const asked = api.calls.length;
@@ -1441,7 +1516,7 @@ describe("focus after a page change", () => {
     hold = null;
     const nav = screen.getByRole("navigation", { name: "주요 메뉴" });
     const user = await setupUser();
-    await user.click(within(nav).getByRole("link", { name: "에이전트" }));
+    await user.click(within(nav).getByRole("link", { name: "에이전트 관리" }));
     const title = await screen.findByRole("heading", {
       level: 1,
       name: "에이전트 관리",
@@ -1467,7 +1542,7 @@ describe("focus after a page change", () => {
 
   test("focus taken while the page changes stays there", async () => {
     const { history } = renderAt("/", signedIn);
-    await screen.findByRole("heading", { level: 1, name: "홈" });
+    await screen.findByRole("heading", { level: 1, name: "현황" });
     const toggle = screen.getByRole("button", { name: "사이드바 접기" });
     const going = history.push("/agents");
     toggle.focus();
@@ -1521,8 +1596,7 @@ describe("who the cache belongs to", () => {
       "/operations",
       "/operations/tools",
       "/operations/usage",
-      "/settings/api-keys",
-      "/settings/linked-accounts",
+      "/account",
       "/settings/workspace",
       "/settings/workspace/integrations/slack",
     ]) {
@@ -1600,7 +1674,7 @@ describe("who the cache belongs to", () => {
     who = "mate";
     await history.push("/");
     await screen.findByRole("button", { name: /^Mate · / });
-    await screen.findByRole("heading", { name: "홈" });
+    await screen.findByRole("heading", { name: "현황" });
     const waitingReads = api.calls.filter(
       (call) =>
         call.path === "/v1/sessions" && call.search === "?status=needs_input",

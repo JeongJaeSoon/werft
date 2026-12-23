@@ -27,7 +27,6 @@ import {
   createPostgresConversationCalls,
   createPostgresConversationReadToolStore,
   createPostgresConversationTurnQueue,
-  createPostgresCredentialBindingStore,
   createPostgresExtensionBundleStore,
   createPostgresGitHubAppManifestStore,
   createPostgresGitHubAppStore,
@@ -135,7 +134,6 @@ import {
   createCatalogRegistry,
   createConversationCalls,
   createConversationRuntimeTurns,
-  createCredentialBindingService,
   createDecisionsClient,
   createExtensionBundleService,
   createGitHubAppService,
@@ -207,6 +205,7 @@ import { wireEgressLedgers } from "../wiring/egress-ledgers.ts";
 import { executionSeatsOf } from "../wiring/execution-seats.ts";
 import { githubAgentContextOn } from "../wiring/github-agent-context.ts";
 import {
+  githubMcpLogs,
   wireAppBotUsers,
   wireGitHubAppDirectory,
   wireGitHubAppHookConfig,
@@ -239,7 +238,10 @@ import {
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
 import { startConfigReads } from "../wiring/werft-config-pass.ts";
-import { werftMcpStores } from "../wiring/werft-mcp-stores.ts";
+import {
+  werftMcpStores,
+  wireLookAroundTargetReader,
+} from "../wiring/werft-mcp-stores.ts";
 import { createAccountLinkCookies } from "./account-link-cookie.ts";
 import {
   createAddressPool,
@@ -387,7 +389,6 @@ import {
   registerAuthRoutes,
   registerPublicAuthRoutes,
 } from "./routes/access-control/auth.ts";
-import { registerCredentialBindingRoutes } from "./routes/access-control/credential-bindings.ts";
 import {
   registerInviteRoutes,
   registerPublicInviteRoutes,
@@ -591,7 +592,7 @@ await startupWait(
 );
 const databases = apiDatabases(databaseUrl, logger, pool);
 const { db, heartbeatDb, beats, storagePressure, rollouts } = databases;
-const installationConfigStore = installationConfigStoreOf(db, objectStoreUrl);
+const installationConfigStore = installationConfigStoreOf(db);
 const installationConfig = createInstallationConfigSource({
   store: installationConfigStore,
   warn: (message, fields) => logger.warn(message, fields ?? {}),
@@ -726,7 +727,6 @@ const checkpoints = createApiCheckpoints(
   checkpointGitMemoryBytes,
   () => installationConfig.get("checkpoint_workspace_limit_bytes"),
 );
-const credentialBindings = createPostgresCredentialBindingStore(db);
 const slackGuests = createPostgresSlackGuestSetting(db);
 const sessionShares = createPostgresSessionShareStore(db);
 const slackSecretStore = () => createPostgresSecretStore(db, secretKey);
@@ -772,7 +772,6 @@ const agents = createAgentService({
   authorization,
   store: agentStore,
   catalog,
-  credentials: credentialBindings,
   githubSettings: githubSettingsStore,
   repositoryCeiling: (id) => workspaceRepositoryCeiling(db, id),
   welcome: slackWelcome,
@@ -805,7 +804,6 @@ const sessions = createSessionService({
   releases: { ...agents, ...newSessionGitHubReaders(db) },
   extensions: extensionDeps,
   slackChannels: slackStartChannels,
-  credentials: credentialBindings,
   callerLimits: createPostgresCallerLimitGate(db, logger),
   launchable: (spec) => launchableKind(spec.runtime.kind),
   limits: installationConfig.sessionLimits,
@@ -871,16 +869,15 @@ const conversationConsole = conversationConsoleRoutes({
   catalog,
   postTexts: createThreadPostTexts({ threads: slackThreads, logger }),
 });
-const agentSettings = agentSettingRoutes(
-  {
-    db,
-    authorization,
-    agents: agentStore,
-    routineThreads: slackThreads,
-    channelMembers: slackChannelMembers,
-  },
+const agentSettings = agentSettingRoutes({
+  db,
+  authorization,
+  agents: agentStore,
+  routineThreads: slackThreads,
+  channelMembers: slackChannelMembers,
+  channelSharing: slackChannelKinds,
   logger,
-);
+});
 const slackInstructionsHead = createInstructionsHeadService({
   authorization,
   agents: agentStore,
@@ -917,7 +914,7 @@ const installationConfigAdmin = createInstallationConfigAdmin({
   source: installationConfig,
   store: installationConfigStore,
   sessionArchive: sessionArchiveStatusOf(checkpointStorage),
-  runtimeReport: () => conversationTurns.runtimeReport(),
+  liveRuntimes: () => runtimeEnrollment.live(),
 });
 const lostCheckpointNoticesAdmin = createLostCheckpointNoticesAdmin({
   authorization,
@@ -1006,10 +1003,6 @@ const slackSettingsAdmin = createSlackSettingsAdmin({
   consoleOrigin,
   resend: (slackAppIds, waitMs) =>
     slackApps.resendAgentAppEvents(slackAppIds, waitMs),
-});
-const credentialBindingService = createCredentialBindingService({
-  authorization,
-  store: credentialBindings,
 });
 for (const note of credentialListNotes(process.env)) logger.warn(note);
 // The egress proxy's authorizer, on a port of its own that no worker
@@ -1601,8 +1594,7 @@ const pullRequestsFor = (authorization: AuthorizationPolicy) =>
     logger,
   });
 const pullRequests = pullRequestsFor(authorization);
-// The built-in `github` MCP server: the same services as the session API,
-// each made with the authorization of the one session a grant names.
+// The built-in `github` MCP server: session API services per grant's session.
 const githubMcpStore = createPostgresGitHubMcpStore(db);
 const repositoryAttachmentStore = createPostgresRepositoryAttachments(db);
 const repositoryPinStore = createPostgresRepositoryPins(db);
@@ -1615,15 +1607,8 @@ const repositoryAttachments = createRepositoryAttachmentService({
 });
 const githubMcp = createGitHubMcpServer({
   store: githubMcpStore,
-  // The same fields the egress authorizer logs for a failed call: no message,
-  // which can carry a connection string or GitHub's text.
-  onInternalError: (error, { tool, sessionId, requestId }) =>
-    logger.error("GitHub MCP call failed", {
-      session_id: sessionId,
-      tool,
-      request_id: requestId,
-      error: error instanceof Error ? error.name : "error",
-    }),
+  authorization,
+  ...githubMcpLogs(logger),
   services: (bound) => ({
     pushRequests: pushRequestsFor(bound),
     pullRequests: pullRequestsFor(bound),
@@ -1695,6 +1680,18 @@ const achievementJudge = createAchievementJudge({
         },
       }),
 }).start();
+// What starts a task proposal, for a reply M1 read so and for a press.
+const proposalStarts = {
+  secrets: slackSecretStore,
+  botApi: slackBotApi,
+  authorization,
+  agents: slackIdentityStore,
+  bindings: surfaceBindingStore,
+  sessions,
+  outbox: createPostgresSlackOutboxStore(db),
+  consoleOrigin,
+  lookAroundTargets: wireLookAroundTargetReader(db, github),
+};
 // M1 judges unmentioned Slack posts; without it they wait for the disk's floor.
 const m1Judgments =
   judgeEgressUrl === null
@@ -1706,16 +1703,7 @@ const m1Judgments =
         catalog,
         egressUrl: judgeEgressUrl,
         logger,
-        proposals: {
-          secrets: slackSecretStore,
-          botApi: slackBotApi,
-          authorization,
-          agents: slackIdentityStore,
-          bindings: surfaceBindingStore,
-          sessions,
-          outbox: createPostgresSlackOutboxStore(db),
-          consoleOrigin,
-        },
+        proposals: proposalStarts,
       }).start();
 const interrupts = createInterruptService({
   authorization,
@@ -1740,7 +1728,7 @@ const githubMcpGrantKey =
 const werftVersion = werftVersionOf(process.env);
 const werftMcpServerParts = werftMcpParts(
   { version: werftVersion },
-  { ...werftMcpStores(db, installationConfig), authorization },
+  { ...werftMcpStores(db, installationConfig, github, logger), authorization },
 );
 const werftMcp = createWerftMcpServer({
   parts: werftMcpServerParts,
@@ -2168,19 +2156,14 @@ const auth = {
   logger,
 };
 const slackPresses = wireSlackPresses({
-  secrets: slackSecretStore,
+  ...proposalStarts,
+  sharing: slackChannelKinds,
   signingSecrets: slackSigningSecrets,
   gate: slackEventsGateOf(installationConfig),
-  botApi: slackBotApi,
-  authorization,
-  agents: slackIdentityStore,
   db,
-  bindings: surfaceBindingStore,
   pending: pendingRequests,
-  sessions,
   catalog,
   tasks: createTaskClose({ authorization, closes: taskCloses }),
-  consoleOrigin,
   logger,
 });
 const probePool = createProbePool(databaseUrl, logger);
@@ -2336,6 +2319,7 @@ const app = createApiApp({
       logger,
     });
     registerMemberRoutes(router, members, invites);
+    agentSettings(router);
     registerAgentRoutes(router, agents);
     registerAgentIdentityRoutes(router, { service: agentIdentities, logger });
     registerSlackBindingRoutes(router, {
@@ -2347,7 +2331,6 @@ const app = createApiApp({
     sessionCleanupRoutes({ db, authorization })(router);
     conversationConsole(router);
     slackPresses.proposalStartRoutes(router);
-    agentSettings(router);
     registerSlackInstructionsHeadRoutes(router, slackInstructionsHead);
     registerSlackChannelRoutes(router, { service: slackChannels, logger });
     registerSlackAppRoutes(router, {
@@ -2362,7 +2345,6 @@ const app = createApiApp({
     registerPermissionRoutes(router, access.permissions);
     registerAgentUsageRoutes(router, agentUsage);
     registerAgentCallerLimitsRoutes(router, agentCallerLimits);
-    registerCredentialBindingRoutes(router, credentialBindingService);
     registerWorkspaceMcpServerRoutes(router, workspaceMcp);
     egressDestinationRoutes({
       db,
@@ -2426,8 +2408,7 @@ const runtimeRoutes = await startupWait(
   () => runtimeEnrollment.routes(conversationTurns, conversationReads),
   isStorageUnavailable,
 );
-// Workers and the conversation runtime call /internal here, through the
-// egress proxy; the public listener above has no /internal route at all.
+// /internal, which the public listener above does not serve at all.
 const internalApp = createInternalApiApp({
   ...listener,
   registerInternalRoutes: (router) =>
@@ -2466,6 +2447,7 @@ const operatorTurns =
           agents: agentStore,
           catalog,
           runtimeKinds: installedRuntimeKinds,
+          liveRuntimes: () => runtimeEnrollment.live(),
         }),
         runtimeTokens: runtimeEnrollment.operator,
         logger,

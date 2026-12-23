@@ -587,6 +587,7 @@ describe("fake Slack interactivity, for a local stack", () => {
           blocks: [{ type: "section" }],
         },
       ],
+      deletions: [],
       viewUpdates: [],
       views: [{ triggerId: "t1", view: { type: "modal" } }],
     });
@@ -602,6 +603,26 @@ describe("fake Slack interactivity, for a local stack", () => {
         })
       ).status,
     ).toBe(400);
+  });
+
+  test("views.publish is recorded with the app and user, and /fake/homes reads it back", async () => {
+    await api.publishView?.(bot, {
+      userId: "U0HOME",
+      view: { type: "home", blocks: [{ type: "divider" }] },
+    });
+    expect(await (await fetch(`${root}/fake/homes`)).json()).toEqual({
+      ok: true,
+      homes: [
+        {
+          appId: "A0PRESS",
+          userId: "U0HOME",
+          view: { type: "home", blocks: [{ type: "divider" }] },
+        },
+      ],
+    });
+    await expect(
+      api.publishView?.("xoxb-unknown", { userId: "U0HOME", view: {} }),
+    ).rejects.toBeInstanceOf(SlackApiError);
   });
 });
 
@@ -716,6 +737,7 @@ describe("fake Slack takes a card with a folded container and its one-line settl
           ],
         },
       ],
+      deletions: [],
       viewUpdates: [],
       views: [],
     });

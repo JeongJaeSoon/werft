@@ -1,10 +1,16 @@
 import {
+  DEFAULT_USER_LOCALE,
+  type LookAroundSourceKind,
   type RoutineSchedule,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
   type SlackProposalValue,
   type UserLocale,
 } from "@werft-ai/contracts";
+import type {
+  SurfaceOutboxClaim,
+  SurfaceRoutineProposalCard,
+} from "@werft-ai/platform";
 import { button, escapeMrkdwn, mention, plain } from "./slack-prompts.ts";
 
 /**
@@ -24,7 +30,43 @@ export type SlackRoutineDraft = {
   /** The agent's routines on, and their runs within a day, this one counted. */
   counts: { on: number; runsWithinDay: number };
   runTokenMax: number | null;
+  /** The places a look-around watches; absent for a task. */
+  sources?: SurfaceRoutineProposalCard["sources"];
 };
+
+/** The draft an outbox row's routine card carries, as the card draws it. */
+export function slackRoutineDraftOf(
+  card: SurfaceRoutineProposalCard,
+): SlackRoutineDraft {
+  return {
+    name: card.name,
+    instructions: card.instructions,
+    schedule: card.schedule,
+    timeZone: card.time_zone,
+    nextRunAt: Date.parse(card.next_run_at),
+    threadTs: card.thread_ts,
+    counts: { on: card.on_count, runsWithinDay: card.runs_within_day },
+    runTokenMax: card.run_token_max,
+    sources: card.sources,
+  };
+}
+
+/**
+ * A `routine_proposal` outbox row's draft card with its [Start]; null for
+ * any other row, and for one that holds no draft.
+ */
+export function slackRoutineProposalRowBlocks(
+  claim: Pick<SurfaceOutboxClaim, "kind" | "body">,
+): unknown[] | null {
+  const card = claim.body.routine_proposal;
+  if (claim.kind !== "routine_proposal" || card === undefined) return null;
+  return slackRoutineProposalMessage({
+    locale: claim.body.locale ?? DEFAULT_USER_LOCALE,
+    proposalId: card.id,
+    text: claim.body.text,
+    draft: slackRoutineDraftOf(card),
+  }).blocks;
+}
 
 // Product copy of the draft card.
 const COPY: Readonly<
@@ -50,6 +92,14 @@ const COPY: Readonly<
       monthly: string;
       everyHours: string;
       daySeparator: string;
+      lookAround: {
+        title: string;
+        sources: string;
+        place: string;
+        placeChannel: string;
+        readsOnly: string;
+        source: Record<LookAroundSourceKind, string>;
+      };
     }
   >
 > = {
@@ -74,6 +124,21 @@ const COPY: Readonly<
     monthly: "매월 {day}일 {time}",
     everyHours: "{date} {time}부터 {hours}시간마다",
     daySeparator: ", ",
+    lookAround: {
+      title: "둘러보기 초안: {name}",
+      sources: "볼 곳",
+      place: "제안 자리",
+      placeChannel: "이 채널에, 할 만한 일을 찾았을 때만",
+      readsOnly:
+        "읽기만 해요. 찾은 일은 제안으로만 올리고, 사람이 [시작]을 눌러야 시작해요",
+      source: {
+        code: "{name}의 코드",
+        issues: "{name}의 이슈와 PR",
+        ci: "{name}의 CI 결과",
+        connector: "워크스페이스 MCP 서버 {name}",
+        past_tasks: "이 에이전트의 지난 작업",
+      },
+    },
   },
   ja: {
     title: "定期実行の下書き: {name}",
@@ -97,6 +162,21 @@ const COPY: Readonly<
     monthly: "毎月 {day}日 {time}",
     everyHours: "{date} {time} から {hours}時間ごと",
     daySeparator: "・",
+    lookAround: {
+      title: "見回りの下書き: {name}",
+      sources: "見る場所",
+      place: "提案の場所",
+      placeChannel: "このチャンネルに、やる価値のある作業を見つけたときだけ",
+      readsOnly:
+        "読み取りだけをします。見つけた作業は提案として出すだけで、人が［開始］を押すまで始めません",
+      source: {
+        code: "{name} のコード",
+        issues: "{name} の Issue と PR",
+        ci: "{name} の CI 結果",
+        connector: "ワークスペースの MCP サーバー {name}",
+        past_tasks: "このエージェントの過去の作業",
+      },
+    },
   },
   en: {
     title: "Scheduled run draft: {name}",
@@ -121,6 +201,21 @@ const COPY: Readonly<
     monthly: "Day {day} of each month at {time}",
     everyHours: "Every {hours} hours from {date} {time}",
     daySeparator: ", ",
+    lookAround: {
+      title: "Look-around draft: {name}",
+      sources: "Looks at",
+      place: "Proposals go to",
+      placeChannel: "This channel, only when it finds work worth doing",
+      readsOnly:
+        "It only reads. Work it finds is proposed, and starts only when someone presses [Start]",
+      source: {
+        code: "The code of {name}",
+        issues: "Issues and pull requests of {name}",
+        ci: "CI results of {name}",
+        connector: "Workspace MCP server {name}",
+        past_tasks: "This agent's past tasks",
+      },
+    },
   },
 };
 
@@ -206,8 +301,10 @@ function draftBlocks(
   draft: SlackRoutineDraft,
 ): unknown[] {
   const copy = COPY[locale];
+  const { lookAround } = copy;
   const tokens = new Intl.NumberFormat(locale);
   const lines = [
+    ...(draft.sources === undefined ? [] : [lookAround.readsOnly]),
     copy.noAskAgain,
     fill(copy.counts, {
       on: tokens.format(draft.counts.on),
@@ -228,12 +325,29 @@ function draftBlocks(
           `${routineScheduleWords(draft.schedule, locale)} (${draft.timeZone})`,
         ),
         field(copy.nextRun, routineLocalTime(draft.nextRunAt, draft.timeZone)),
-        field(
-          copy.place,
-          draft.threadTs === null ? copy.placeChannel : copy.placeThread,
-        ),
+        draft.sources === undefined
+          ? field(
+              copy.place,
+              draft.threadTs === null ? copy.placeChannel : copy.placeThread,
+            )
+          : field(lookAround.place, lookAround.placeChannel),
       ],
     },
+    ...(draft.sources === undefined
+      ? []
+      : [
+          {
+            type: "section",
+            text: plain(
+              [
+                lookAround.sources,
+                ...draft.sources.map((source) =>
+                  fill(lookAround.source[source.kind], { ...source }),
+                ),
+              ].join("\n"),
+            ),
+          },
+        ]),
     {
       type: "section",
       text: plain(`${copy.instructions}\n${draft.instructions}`),
@@ -242,8 +356,14 @@ function draftBlocks(
   ];
 }
 
-const fallbackOf = (locale: UserLocale, draft: SlackRoutineDraft) =>
-  escapeMrkdwn(fill(COPY[locale].title, { name: draft.name }));
+const fallbackOf = (locale: UserLocale, draft: SlackRoutineDraft) => {
+  const { title, lookAround } = COPY[locale];
+  return escapeMrkdwn(
+    fill(draft.sources === undefined ? title : lookAround.title, {
+      name: draft.name,
+    }),
+  );
+};
 
 /** The draft card a person turns the routine on from: its [Start] at the end. */
 export function slackRoutineProposalMessage(input: {

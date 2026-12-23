@@ -5,7 +5,6 @@ import { agentAccessKo } from "./agent-access.ts";
 import { agentAdminsKo } from "./agent-admins.ts";
 import { agentBudgetKo } from "./agent-budget.ts";
 import { agentConversationsKo } from "./agent-conversations.ts";
-import { agentCredentialsKo } from "./agent-credentials.ts";
 import { agentDockerKo } from "./agent-docker.ts";
 import { agentEmergencyStopKo } from "./agent-emergency-stop.ts";
 import { agentFollowUpsKo } from "./agent-follow-ups.ts";
@@ -15,6 +14,8 @@ import { agentListKo } from "./agent-list.ts";
 import { agentMemoryKo } from "./agent-memory.ts";
 import { agentNewKo } from "./agent-new.ts";
 import { agentOverviewKo } from "./agent-overview.ts";
+import { agentPackagesKo } from "./agent-packages.ts";
+import { agentProposalsKo } from "./agent-proposals.ts";
 import { agentReleasesKo } from "./agent-releases.ts";
 import { agentRoutinesKo } from "./agent-routines.ts";
 import { agentSettingsKo } from "./agent-settings.ts";
@@ -202,8 +203,6 @@ export const slackKo = {
   "slack.saved": "채널 사용 설정을 저장했습니다.",
   "slack.homeSaved": "홈 채널을 지정했습니다.",
   "slack.channelConnected": "채널을 연결했습니다.",
-  "slack.mentionOnlySavedOn": "@멘션했을 때만 반응합니다.",
-  "slack.mentionOnlySavedOff": "멘션 없이도 반응합니다.",
   "slack.home": "홈 채널",
   "slack.setHome": "홈 지정",
   "slack.homeStep": "홈 채널 지정",
@@ -229,38 +228,49 @@ export const slackKo = {
   "slack.appsEmpty": "이 에이전트의 Slack 앱이 아직 없습니다.",
   "slack.appName": "{name} 앱",
   "slack.appMenu": "Slack 앱 메뉴",
-  "slack.basicHint": "이 에이전트가 멘션에 반응하는 방식입니다.",
-  "slack.rolloutSection": "대화 스위치",
-  "slack.rollout": "대화 방식",
-  "slack.rolloutHint":
-    "부르면 답하기를 켜면 멘션에 대화 턴이 답하고, 작업 보고가 진행 메시지 하나로 바뀝니다.",
-  "slack.rollout.off": "끔",
-  "slack.rollout.shadow": "조용히 듣기",
-  "slack.rollout.on": "부르면 답하기",
-  "slack.rollout.onNeedsShadow":
-    "조용히 듣기를 먼저 켜야 부르면 답하기를 고를 수 있습니다.",
-  "slack.rollout.confirmTitle": "부르면 답하기를 켤까요?",
-  "slack.rollout.confirm": "켜기",
-  "slack.rollout.adminOnly": "워크스페이스 admin만 바꿀 수 있습니다.",
-  "slack.rollout.savedOn": "부르면 답하기를 켰습니다.",
-  "slack.rollout.savedShadow": "조용히 듣기로 바꿨습니다.",
-  "slack.rollout.savedOff": "대화 스위치를 껐습니다.",
+  "slack.basicHint": "이 에이전트가 Slack에서 답하는 봇을 정합니다.",
+  "slack.proactive": "먼저 제안하기",
+  "slack.proactive.sentence.mixed":
+    "이 에이전트는 {proposing}에서는 먼저 제안하고, {calling}에서는 부를 때만 답합니다.",
+  "slack.proactive.sentence.allProposing":
+    "이 에이전트는 연결된 모든 채널에서 먼저 제안합니다.",
+  "slack.proactive.sentence.allCalling":
+    "지금은 모든 채널에서 부를 때만 답합니다.",
+  "slack.proactive.sentence.noChannels":
+    "채널을 연결하면 그 채널에서 먼저 제안합니다.",
+  "slack.proactive.sentence.waiting":
+    "첫 채널에 들어가면 하루 동안 듣기만 하고, 그 뒤 저절로 먼저 제안합니다.",
+  "slack.proactive.sentence.listening":
+    "지금은 듣기만 합니다. {time}부터 저절로 먼저 제안합니다.",
+  "slack.proactive.sentence.off":
+    "이 에이전트는 어느 채널에서도 먼저 제안하지 않습니다. 부르면 그대로 답합니다.",
+  "slack.proactive.unavailable":
+    "이 설치에는 대화 실행기가 없어 먼저 제안하기를 켤 수 없습니다.",
+  "slack.proactive.more": "{names} 외 {count}개",
+  "slack.proactive.offNote":
+    "끄면 모든 채널이 '부를 때만 답'과 같아집니다. 이미 시작한 일과 기다리는 답은 그대로 이어집니다.",
+  "slack.proactive.listCap": "부를 때만 답하는 채널 {count}",
+  "slack.proactive.addNote": "채널은 Slack 제안 글의 단추로 더합니다.",
+  "slack.proactive.threadNote":
+    "이미 대화하던 스레드에서는 부르지 않아도 이어서 답합니다.",
+  "slack.proactive.revert": "되돌리기",
+  "slack.proactive.revertOf": "{channel} 되돌리기",
+  "slack.proactive.reverted": "그 채널에서 다시 먼저 제안합니다.",
+  "slack.proactive.revertFailed": "되돌리지 못했습니다: {channel}. {reason}",
+  "slack.proactive.shared": "다른 조직과 공유한 채널",
+  "slack.proactive.changedSlackBy": "{name} 님이 Slack에서 바꿈",
+  "slack.proactive.changedSlack": "Slack에서 바꿈",
+  "slack.proactive.changedWebBy": "{name} 님이 웹에서 바꿈",
+  "slack.proactive.changedWeb": "웹에서 바꿈",
+  "slack.proactive.savedOn": "먼저 제안하기를 켰습니다.",
+  "slack.proactive.savedOff": "먼저 제안하기를 껐습니다.",
+  "slack.proactive.confirmTitle": "먼저 제안하기를 켤까요?",
+  "slack.proactive.confirmBody":
+    "멘션에 답하는 길도 새 길로 바뀌고, 그 뒤로는 꺼도 되돌아가지 않습니다.",
+  "slack.proactive.confirm": "켜기",
   "slack.channelColumn": "채널",
   "slack.useColumn": "사용",
-  "slack.listenColumn": "듣기",
-  "slack.listen.free": "모든 글",
-  "slack.listen.mention": "멘션에만",
-  "slack.listen.off": "듣지 않음",
-  "slack.listenOf": "{channel} 듣기",
-  "slack.listenHint":
-    "듣기 설정은 에이전트의 대화 스위치를 켠 뒤부터 적용됩니다.",
-  "slack.listenSaved": "듣기 설정을 저장했습니다.",
-  "slack.listenSavedDropped":
-    "듣기 설정을 저장했습니다. 이 채널에 쌓인 판단 대기 글은 지웠습니다.",
   "slack.listenRefused": "저장 안 됨",
-  "slack.listenFailed": "{channel}의 듣기 설정을 저장하지 못했습니다. {reason}",
-  "slack.listenExternalShared":
-    "{channel}: 외부 조직과 공유한 채널은 멘션으로만 들을 수 있습니다. 멘션에만이나 듣지 않음으로 정하세요.",
   "slack.reportColumn": "보고 방식",
   "slack.report.notify_only": "알림만",
   "slack.report.progress": "진행 메시지 하나",
@@ -278,7 +288,7 @@ export const slackKo = {
   "slack.judgments.hintOn":
     "부르면 답하기가 켜져 있어, 끼어들기로 판단한 글에는 대화 턴이 답합니다(턴이 답하지 않기로 할 수도 있습니다).",
   "slack.judgments.knobs":
-    "판단이 너무 잦거나 드물면 채널의 듣기 설정, 저장소의 에이전트 지침(AGENTS.md)으로 맞춥니다. 판단 비용은 이 에이전트의 월 예산에서 나갑니다.",
+    "판단이 너무 잦거나 드물면 먼저 제안하기 설정, 저장소의 에이전트 지침(AGENTS.md)으로 맞춥니다. 판단 비용은 이 에이전트의 월 예산에서 나갑니다.",
   "slack.judgments.forbidden":
     "판단 기록은 워크스페이스 어드민과 이 에이전트의 관리자만 봅니다.",
   "slack.judgments.loading": "판단 기록을 불러오는 중입니다",
@@ -364,15 +374,12 @@ export const slackKo = {
   "slack.archivedChannel": "#{name} (보관됨)",
   "slack.channelsLoading": "채널을 불러오는 중입니다",
   "slack.botId": "봇 ID",
-  "slack.mentionOnlyHint":
-    "켜면 @멘션했을 때만, 끄면 멘션 없이 채널에 쓴 글에도 반응합니다. 어느 쪽이든 이미 대화 중인 스레드의 답글에는 멘션 없이도 답합니다.",
   "slack.dm": "다이렉트 메시지",
   "slack.public": "공개",
   "slack.private": "비공개",
   "slack.off": "꺼짐",
   "slack.on": "켜짐",
   "slack.inUseOf": "{channel}에서 사용",
-  "slack.mentionOnly": "멘션했을 때만 반응",
   "slack.bots": "답할 봇",
   "slack.botsHint":
     "고른 봇이 이 에이전트를 직접 @멘션하면 답합니다. 봇이 시작한 턴은 사람이 보낸 턴보다 뒤에 실행 자리를 받습니다. 봇이 연 대화는 개인 연결을 쓰지 않습니다.",
@@ -485,8 +492,8 @@ export const ko = {
   ...agentNewKo,
   ...agentSettingsKo,
   ...agentReleasesKo,
-  ...agentCredentialsKo,
   ...agentDockerKo,
+  ...agentPackagesKo,
   ...agentOverviewKo,
   ...agentAdminsKo,
   ...agentBudgetKo,
@@ -530,6 +537,7 @@ export const ko = {
   ...agentAccessKo,
   ...agentConversationsKo,
   ...agentFollowUpsKo,
+  ...agentProposalsKo,
   ...agentRoutinesKo,
   ...agentMemoryKo,
   ...memoryAccessKo,

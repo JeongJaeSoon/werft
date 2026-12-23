@@ -1,0 +1,122 @@
+import type {
+  ConversationDecision,
+  RoutineSchedule,
+  RoutineScheduleInput,
+  RoutineTimeZone,
+} from "@werft-ai/contracts";
+import { repositoryIdOf } from "../catalog/index.ts";
+import {
+  nextRunAt,
+  readRoutineSchedule,
+  routineCounts,
+} from "../routines/index.ts";
+import type { AgentRepositoriesOf } from "./conversation-tasks.ts";
+
+/**
+ * What a propose_routine turn keeps: the model's reading of the routine the
+ * person asked for, never the thread's text.
+ */
+export type ConversationRoutineDraft = {
+  name: string;
+  instructions: string;
+  schedule: RoutineScheduleInput;
+  timeZone: string;
+  runTokenMax: number | null;
+  /** The places a look-around watches; absent, the routine is a task. */
+  sources?: RoutineDraftSource[] | undefined;
+};
+
+/** A place a look-around draft watches, with the name its card shows. */
+export type RoutineDraftSource =
+  | { kind: "code" | "issues" | "ci"; repositoryId: string; name: string }
+  | { kind: "connector"; serverId: string; name: string }
+  | { kind: "past_tasks" };
+
+type NamedPlaces = NonNullable<
+  Extract<ConversationDecision, { tool: "propose_routine" }>["sources"]
+>;
+
+/**
+ * The places the model named, as the agent's own repositories and workspace
+ * MCP servers; a place named twice is watched once. A name that is none of
+ * them, or more than one, refuses the draft.
+ */
+export function routineDraftSources(
+  named: NamedPlaces,
+  usable: {
+    repositories: Awaited<ReturnType<AgentRepositoriesOf>>;
+    servers: readonly { serverId: string; name: string }[];
+  },
+): RoutineDraftSource[] | "unknown_repository" | "unknown_server" {
+  const places = new Map<string, RoutineDraftSource>();
+  for (const place of named) {
+    if (place.kind === "past_tasks") {
+      places.set(place.kind, place);
+    } else if (place.kind === "connector") {
+      const server = serverOf(place.server, usable.servers);
+      if (server === undefined) return "unknown_server";
+      const { serverId, name } = server;
+      places.set(`connector ${serverId}`, {
+        kind: place.kind,
+        serverId,
+        name,
+      });
+    } else {
+      const id = repositoryIdOf(place.repository, usable.repositories);
+      const found = usable.repositories.find((one) => one.id === id);
+      if (found === undefined) return "unknown_repository";
+      places.set(`${place.kind} ${found.id}`, {
+        kind: place.kind,
+        repositoryId: found.id,
+        name: `${found.repo.owner}/${found.repo.name}`,
+      });
+    }
+  }
+  return [...places.values()];
+}
+
+// Two servers' names may differ by case alone, so the name as written wins.
+function serverOf<S extends { name: string }>(
+  named: string,
+  servers: readonly S[],
+): S | undefined {
+  const wanted = named.toLowerCase();
+  const found = servers.filter(({ name }) => name.toLowerCase() === wanted);
+  return found.length === 1
+    ? found[0]
+    : found.find(({ name }) => name === named);
+}
+
+/**
+ * A routine draft as its card shows it, read when the card is written: its
+ * schedule, its next run, and the agent's routines on, with their runs
+ * within a day, counted with this one on. Null when it has no run left, or
+ * can no longer be read as one that runs.
+ */
+export function routineProposalCard(input: {
+  draft: ConversationRoutineDraft;
+  routines: readonly {
+    state: string;
+    schedule: RoutineSchedule;
+    timeZone: RoutineTimeZone;
+  }[];
+  nowMs: number;
+}): {
+  schedule: RoutineSchedule;
+  timeZone: RoutineTimeZone;
+  nextRunAt: number;
+  counts: { on: number; runsWithinDay: number };
+} | null {
+  const read = readRoutineSchedule(input.draft.schedule, input.draft.timeZone);
+  if ("problem" in read) return null;
+  const next = nextRunAt(read.schedule, read.timeZone, input.nowMs);
+  if (next === null) return null;
+  return {
+    ...read,
+    nextRunAt: next,
+    counts: routineCounts(
+      [...input.routines, { state: "on", ...read }],
+      input.nowMs,
+    ),
+  };
+}

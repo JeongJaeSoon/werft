@@ -45,7 +45,7 @@ body() { jq -nc --arg m "$1" --arg r "$REL" '{agent_release_id:$r, repository_id
 - **닫기.** 닫힌 세션은 다시 열리지 않고 제어도 `409 SESSION_CLOSED`라, 위 제어(⑨는 terminate 뒤 `abandon`·resume으로 같은 세션을 다시 쓴다)에 쓴 세션과 따로 한다. 위 생성 명령으로 새 세션을 만들고 turn 1이 `completed`가 된 뒤 그 `SID`로 `REV=$(ap_get "/v1/sessions/$SID" | head -1 | jq -r .revision)` → `ap_post "/v1/sessions/$SID/close" "$(jq -nc --argjson r "$REV" '{expected_revision:$r, reason:"verify close"}')"` → `202` `receipt_status: "accepted"`. 바로 읽으면 `admission_state: "closing"`(이때 메시지는 `409 SESSION_CLOSING`)이고, worker가 내려가면 몇 초 안에 `admission_state: "closed"`, `status: "stopped"`가 된다(`status`는 `closed`가 되지 않는다. `for i in $(seq 1 45); do [ "$(ap_get "/v1/sessions/$SID" | head -1 | jq -r .admission_state)" = closed ] && break; sleep 2; done`). 그 뒤 `ap_post "/v1/sessions/$SID/messages" '{"message":"again"}'` → `409 SESSION_CLOSED`.
 - **증거.** `| tee "$EVIDENCE/sessions.txt"`.
 
-다른 구성원의 세션. 웹 `/sessions`는 로그인한 사람이 볼 수 있는 세션을 보여 준다. 특정 구성원이 만든 세션이 필요하면 그 사람의 개인 key로 만든다. 웹 `/settings/api-keys`의 "개인 key 발급"이 보내는 것과 같은 `POST /v1/api-keys`를 `web-user.mjs key`가 그 사람의 cookie로 보내고, secret은 run 디렉터리의 `keys/<who>`(0600)에만 둔다.
+다른 구성원의 세션. 웹 `/sessions`는 로그인한 사람이 볼 수 있는 세션을 보여 준다. 특정 구성원이 만든 세션이 필요하면 그 사람의 개인 key로 만든다. 웹 `/account`의 "새 개인 키"가 보내는 것과 같은 `POST /v1/api-keys`를 `web-user.mjs key`가 그 사람의 cookie로 보내고, secret은 run 디렉터리의 `keys/<who>`(0600)에만 둔다.
 
 ```sh
 . scripts/verify/lib.sh <run id>
@@ -59,6 +59,15 @@ ap_web GET /v1/sessions | head -1 | jq -c '[.items[] | {id, status}]'   # member
 
 - 화면은 member로 로그인한 브라우저에서 `node scripts/verify/browser.mjs <run id> login member` 뒤 `open /sessions`. 제목 "세션" 아래 "답변 대기" 영역(없으면 "답을 기다리는 세션이 없습니다."), 그 아래 세션·상태·모델·저장소·최근 열의 행에 제목과 모델·저장소가 보인다. 완료된 행 상태는 "쉬는 중"이다. 권한 요청 대본으로 만든 세션이면 "답변 대기"에 "답을 기다리는 세션 1개", "권한 요청: Write"와 "요청 내용 보기"·"허용"·"거부"가 있고, 표의 작업 상태는 "답변 대기"다. `click 허용` 뒤 turn 1이 `completed`, 영역은 다시 비고 행은 "쉬는 중"이 된다. 사이드바 세션 항목의 답변 대기 배지은 없을 때 `aria-label` "답변 대기 없음"이다.
 - 개인 key의 scope는 그 사람의 지금 scope 안에서만 된다(member는 `recover` 없음, 넘으면 `403 SCOPE_NOT_GRANTABLE`).
+
+## 저장소가 막힌 채 worker에 종료 신호
+
+저장하지 못한 채 내려가는 길을 본다. 저장소가 막히면 엔진이 끊기에 끝을 내지 못한다.
+
+1. 턴 하나를 `completed`까지 돌린 세션에, 첫 도구가 45초쯤 걸리고 둘째 도구가 있는 GATE-SPEC을 보낸다. 엔진은 앞에 선 `sleep`을 거절하므로 `python3 -c "import time; time.sleep(45)"`처럼 쓴다. Slack 장면이면 `infra/compose.mock-slack.yml`로 띄우고, 음소거 스레드는 `slack-event … mention <channel> <seq> <parent> '!mute'`로 만든다.
+2. 도구가 도는 중에 `ap_compose stop localstack`, 이어서 `docker ps --filter "ancestor=werft-worker:verify-ap-<run id>" --format '{{.Names}}'`로 찾은 이 run의 worker에 `docker kill --signal=SIGTERM <name>`.
+3. 100초 안에 그 턴이 `failed`(`worker_gone`), 세션이 `active`가 되고 같은 요청의 새 턴이 `queued`다. `outcome_unknown`이나 `recovery_required`면 실패다. 음소거한 스레드에는 저장하지 못했다는 줄, 아닌 스레드에는 끊김 줄이 하나씩 간다.
+4. `ap_compose start localstack` 뒤 새 턴이 `completed`가 되고, 화면에는 "이어 감"이 없다.
 
 ## Gotchas
 

@@ -138,6 +138,7 @@ function harness(
   const forgeFor = (repository: string): GitHubApi => ({
     maxBodyLength: 65_536,
     getRepository: unused,
+    itemState: unused,
     getBranchHead: unused,
     readTree: unused,
     readBlob: unused,
@@ -148,6 +149,9 @@ function harness(
     listPullRequestFileStatuses: async () => {
       throw new Error("not used");
     },
+    listPullRequestFiles: unused,
+    listWorkflowRunJobs: unused,
+    readJobLog: unused,
     getPullRequest: async (number) => {
       calls.push(`read ${repository}#${number}`);
       const recorded = pullRequests.find(

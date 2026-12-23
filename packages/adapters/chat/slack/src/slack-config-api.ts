@@ -664,6 +664,11 @@ export interface SlackBotApi {
     botToken: string,
     input: { triggerId: string; view: Record<string, unknown> },
   ): Promise<{ viewId: string }>;
+  /** `views.publish`: the app's Home tab as one person sees it. */
+  publishView?(
+    botToken: string,
+    input: { userId: string; view: Record<string, unknown> },
+  ): Promise<void>;
   /** `views.update` of a modal this app opened. */
   updateView?(
     botToken: string,
@@ -731,6 +736,11 @@ export interface SlackBotSender {
   editMessage?(
     botToken: string,
     input: { channelId: string; ts: string; text: string; blocks?: unknown[] },
+  ): Promise<SlackSendResponse>;
+  /** `chat.delete` of a message the bot posted; answers as `editMessage`. */
+  deleteMessage?(
+    botToken: string,
+    input: { channelId: string; ts: string },
   ): Promise<SlackSendResponse>;
   /**
    * `reactions.add` (`reactions:write`) of `name` on a message. Answers
@@ -1272,6 +1282,14 @@ export function createSlackBotApi(
       return { viewId: view.id };
     },
 
+    async publishView(botToken, input) {
+      await call(
+        "views.publish",
+        { token: botToken, body: { user_id: input.userId, view: input.view } },
+        z.object({}),
+      );
+    },
+
     async updateView(botToken, input) {
       await call(
         "views.update",
@@ -1302,6 +1320,13 @@ export function createSlackBotApi(
         text: input.text,
         ...(input.blocks === undefined ? {} : { blocks: input.blocks }),
         link_names: false,
+      });
+    },
+
+    deleteMessage(botToken, input) {
+      return send("chat.delete", botToken, {
+        channel: input.channelId,
+        ts: input.ts,
       });
     },
 

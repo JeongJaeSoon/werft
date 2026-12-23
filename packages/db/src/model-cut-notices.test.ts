@@ -1,7 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import { WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE } from "@werft-ai/contracts";
+import {
+  WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
+  WORKSPACE_STASH_NOT_RESTORED_SUBTYPE,
+} from "@werft-ai/contracts";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
+import {
+  drainHeldNoticeText,
+  remoteBaseRefusedNoticeText,
+  workspaceReplacedNoticeText,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -36,9 +44,11 @@ import {
   warnNearTranscriptLimit,
 } from "./sessions/worker-unit-of-work.ts";
 import {
+  enqueueDrainHeldNotice,
   enqueueModelCutNotices,
   slackSessionThreadNotices,
 } from "./surface/model-cut-notices.ts";
+import { createPostgresSlackOutboxStore } from "./surface/slack-outbox.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { TEST_QUEUE } from "./testing/launches.ts";
 import {
@@ -440,6 +450,84 @@ describe("enqueueModelCutNotices", () => {
   });
 });
 
+test("a restore's replaced base and its repository's refusal are each posted once, in the thread's language", async () => {
+  const w = await world();
+  const creator = await w.person("creator", { locale: "en" });
+  await w.startSession(creator);
+  await w.thread(creator);
+  const replacedBase = {
+    conflicts: 0,
+    kept: 0,
+    staged: 1,
+    commits: 0,
+    branches: 0,
+    stashes: 0,
+  };
+
+  for (let i = 0; i < 2; i += 1) {
+    await slackSessionThreadNotices.enqueueWorkspaceReplacedNotices(db, {
+      sessionId: w.sessionId,
+      restoredRevision: 1,
+      replacedBase,
+    });
+    await slackSessionThreadNotices.enqueueRemoteBaseRefusedNotices(db, {
+      sessionId: w.sessionId,
+      checkpointRevision: 1,
+    });
+  }
+
+  expect(
+    (await w.outbox()).map((row) => (row.body as { text: string }).text).sort(),
+  ).toEqual(
+    [
+      workspaceReplacedNoticeText("en", replacedBase),
+      remoteBaseRefusedNoticeText("en"),
+    ].sort(),
+  );
+});
+
+test.each(["stash", "replaced", "refused"] as const)(
+  "a muted thread is sent the line saying what a restore did not bring back (%s)",
+  async (which) => {
+    const w = await world();
+    const creator = await w.person("creator", { locale: "en" });
+    await w.startSession(creator);
+    await w.thread(creator, { muted: true });
+    const at = { sessionId: w.sessionId, restoredRevision: 1 };
+    if (which === "stash") {
+      await slackSessionThreadNotices.enqueueCheckpointStashNotices(db, {
+        ...at,
+        stashLeftOut: { ignored: 1, overLimit: 0, skipped: 0 },
+      });
+    } else if (which === "replaced") {
+      await slackSessionThreadNotices.enqueueWorkspaceReplacedNotices(db, {
+        ...at,
+        replacedBase: {
+          conflicts: 0,
+          kept: 0,
+          staged: 1,
+          commits: 0,
+          branches: 0,
+          stashes: 0,
+        },
+      });
+    } else {
+      await slackSessionThreadNotices.enqueueRemoteBaseRefusedNotices(db, {
+        sessionId: w.sessionId,
+        checkpointRevision: 1,
+      });
+    }
+
+    const store = createPostgresSlackOutboxStore(db);
+    let sent = 0;
+    for (const claim of await store.claim({ limit: 10, leaseMs: 30_000 })) {
+      const begun = await store.beginSend(claim);
+      if (begun !== false && typeof begun !== "string") sent += 1;
+    }
+    expect(sent).toBe(1);
+  },
+);
+
 describe("a session held as runtime_retired", () => {
   const hold = (
     sessionId: string,
@@ -688,6 +776,7 @@ describe("a restore that left out paths .gitignore kept from its checkpoint", ()
     attemptId: string,
     restoredRevision: number,
     unrestoredPaths: typeof LEFT_OUT | null = LEFT_OUT,
+    stashLeftOut?: { ignored: number; overLimit: number; skipped: number },
   ) => {
     await db
       .update(sessions)
@@ -714,9 +803,13 @@ describe("a restore that left out paths .gitignore kept from its checkpoint", ()
       now: NOW,
       restoredRevision,
       ...(unrestoredPaths === null ? {} : { unrestoredPaths }),
+      ...(stashLeftOut === undefined ? {} : { stashLeftOut }),
     });
   };
-  const lines = (sessionId: string) =>
+  const lines = (
+    sessionId: string,
+    wanted: string = WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
+  ) =>
     db
       .select({ payload: events.payload })
       .from(events)
@@ -724,9 +817,7 @@ describe("a restore that left out paths .gitignore kept from its checkpoint", ()
       .then((rows) =>
         rows
           .map(({ payload }) => payload as Record<string, unknown>)
-          .filter(
-            ({ subtype }) => subtype === WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
-          ),
+          .filter(({ subtype }) => subtype === wanted),
       );
 
   test("leaves one timeline line and one thread notice for the revision, however often it is reported", async () => {
@@ -752,6 +843,68 @@ describe("a restore that left out paths .gitignore kept from its checkpoint", ()
     expect(rows[0]?.body.text).toContain("`dist/`, `node_modules/` 외 1개");
   });
 
+  test("stash entries left out leave their own timeline line and thread notice for the revision, once", async () => {
+    const w = await world();
+    const creator = await w.person("creator", { locale: "ko" });
+    await w.startSession(creator);
+    await w.thread(creator);
+    const stash = { ignored: 1, overLimit: 0, skipped: 2 };
+
+    await ready(w.sessionId, "att-1", 2, null, stash);
+    await ready(w.sessionId, "att-2", 2, null, stash);
+
+    expect(
+      await lines(w.sessionId, WORKSPACE_STASH_NOT_RESTORED_SUBTYPE),
+    ).toEqual([
+      expect.objectContaining({
+        restored_revision: 2,
+        attempt_id: "att-1",
+        ignored: 1,
+        over_limit: 0,
+        skipped: 2,
+      }),
+    ]);
+    expect(await lines(w.sessionId)).toEqual([]);
+    const rows = await w.outbox();
+    expect(posts(rows)).toHaveLength(1);
+    expect(rows[0]?.body.text).toContain("싣지 못한 stash가 3개");
+  });
+
+  test("another revision brought back tells the stash again", async () => {
+    const w = await world();
+    const creator = await w.person("creator");
+    await w.startSession(creator);
+    await w.thread(creator);
+    const stash = { ignored: 1, overLimit: 0, skipped: 0 };
+
+    await ready(w.sessionId, "att-1", 2, null, stash);
+    await ready(w.sessionId, "att-2", 3, null, stash);
+
+    expect(
+      await lines(w.sessionId, WORKSPACE_STASH_NOT_RESTORED_SUBTYPE),
+    ).toHaveLength(2);
+    expect(await w.outbox()).toHaveLength(2);
+  });
+
+  test("paths and stash entries left out in one report are told apart", async () => {
+    const w = await world();
+    const creator = await w.person("creator");
+    await w.startSession(creator);
+    await w.thread(creator);
+
+    await ready(w.sessionId, "att-1", 2, LEFT_OUT, {
+      ignored: 0,
+      overLimit: 1,
+      skipped: 0,
+    });
+
+    expect(await lines(w.sessionId)).toHaveLength(1);
+    expect(
+      await lines(w.sessionId, WORKSPACE_STASH_NOT_RESTORED_SUBTYPE),
+    ).toHaveLength(1);
+    expect(await w.outbox()).toHaveLength(2);
+  });
+
   test("another revision brought back tells again", async () => {
     const w = await world();
     const creator = await w.person("creator");
@@ -772,8 +925,16 @@ describe("a restore that left out paths .gitignore kept from its checkpoint", ()
     await w.thread(creator);
 
     await ready(w.sessionId, "att-1", 2, null);
+    await ready(w.sessionId, "att-2", 2, null, {
+      ignored: 0,
+      overLimit: 0,
+      skipped: 0,
+    });
 
     expect(await lines(w.sessionId)).toEqual([]);
+    expect(
+      await lines(w.sessionId, WORKSPACE_STASH_NOT_RESTORED_SUBTYPE),
+    ).toEqual([]);
     expect(await w.outbox()).toEqual([]);
   });
 
@@ -1323,7 +1484,7 @@ describe("a session stopped at a claim because its model left the list", () => {
       `모델 claude-sonnet-5이(가) 연결 ${TEST_CONNECTION_ID}의 사용할 모델에서 빠져 멈췄어요`,
     );
     expect(text).toContain(
-      "설정 > 연결·도구 > 모델 프로바이더에서 그 모델을 다시 켠 뒤, 메시지를 한 번 더 보내야 기다리던 메시지부터 이어서 돌아요",
+      "설정 > 시스템 설정 > AI 모델에서 그 모델을 다시 켠 뒤, 메시지를 한 번 더 보내야 기다리던 메시지부터 이어서 돌아요",
     );
     // The agent saved on another model goes on in the same session.
     expect(
@@ -1372,4 +1533,29 @@ describe("a session stopped at a claim because its model left the list", () => {
     await client.query("SELECT 1");
     expect(woken).toEqual(["outbox"]);
   });
+});
+
+describe("a session held after repeated drains", () => {
+  test.each([{}, { muted: true }, { reportMode: "none" as const }])(
+    "tells the thread once, a muted one and one that reports no turns too (%p)",
+    async (flags) => {
+      const w = await world();
+      const creator = await w.person("creator", { locale: "en" });
+      await w.startSession(creator);
+      await w.thread(creator, flags);
+      const input = { sessionId: w.sessionId, turnSequence: 4 };
+      await enqueueDrainHeldNotice(db, input);
+      await enqueueDrainHeldNotice(db, input);
+
+      const store = createPostgresSlackOutboxStore(db);
+      const sent: string[] = [];
+      for (const claim of await store.claim({ limit: 10, leaseMs: 30_000 })) {
+        const begun = await store.beginSend(claim);
+        if (begun !== false && typeof begun !== "string") {
+          sent.push(claim.body.text);
+        }
+      }
+      expect(sent).toEqual([drainHeldNoticeText("en")]);
+    },
+  );
 });

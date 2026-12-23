@@ -1,3 +1,6 @@
+import type { StashLeftOut } from "@werft-ai/contracts";
+import type { ReplacedWorkspace } from "./replaced-workspace.ts";
+
 /**
  * The line a restored session's first input starts with: the engine finds
  * these paths gone and nothing else tells it why. Its names are those the
@@ -13,4 +16,56 @@ export function unrestoredInputLine(unrestored: {
       ? `${unrestored.count === 1 ? "1 file" : `${unrestored.count} files`} with a name that cannot be shown`
       : `${unrestored.paths.join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
   return `This session's workspace was restored from its last checkpoint, which does not keep the paths .gitignore leaves out. These are not on disk now and may need to be made again (for example by installing dependencies or building again): ${named}.`;
+}
+
+/**
+ * The line that tells the engine its workspace is a fresh clone with its
+ * changes merged in, and what of them it has to look at.
+ */
+export function replacedBaseInputLine(replaced: ReplacedWorkspace): string {
+  const listed = (label: string, values: readonly string[]) =>
+    values.length === 0 ? [] : [`${label}: ${values.join(", ")}.`];
+  return [
+    "The commit this session started from is gone from the repository, so this workspace is a fresh clone of the branch as it is now, with your changes merged in and left uncommitted.",
+    ...(replaced.conflicts === 0
+      ? []
+      : [
+          `${replaced.conflicts} conflicts are marked in the files (<<<<<<< current / >>>>>>> checkpoint); resolve them.`,
+        ]),
+    ...listed(
+      "Kept as the branch has them, with your version beside each as .recovered where you had one",
+      replaced.kept,
+    ),
+    ...listed(
+      "Staged content that differed from the file, which is beside each as .staged",
+      replaced.staged,
+    ),
+    ...listed("Commits of yours that are now uncommitted", replaced.commits),
+    ...listed(
+      "Local branches whose commits were not carried",
+      replaced.branches,
+    ),
+    ...(replaced.stashes === 0
+      ? []
+      : [`${replaced.stashes} stash entries were not carried.`]),
+  ].join("\n");
+}
+
+/**
+ * The line that tells the engine its `git stash list` is shorter than it
+ * was, and why: some entries could not be carried, or git would not put
+ * them back.
+ */
+export function stashInputLine(left: StashLeftOut): string {
+  const why = [
+    [left.ignored, "hold files .gitignore leaves out"],
+    [
+      left.overLimit,
+      "were left out to keep the checkpoint under its size limit",
+    ],
+    [left.skipped, "were refused by git when put back"],
+  ]
+    .filter(([count]) => count !== 0)
+    .map(([count, reason]) => `${count} ${reason}`);
+  return `This session's workspace was restored from its last checkpoint, which could not bring back every git stash entry: ${why.join(", ")}. They are not in \`git stash list\` now and may need to be made again.`;
 }

@@ -52,6 +52,7 @@ import { createPostgresSessionFleet as createSessionFleetWith } from "./sessions
 import { createPostgresSessionStops as createSessionStopsWith } from "./sessions/stop-control.ts";
 import { createPostgresTaskCloses as createTaskClosesWith } from "./sessions/task-close.ts";
 import { createTimelineStoreWith } from "./sessions/timeline-events.ts";
+import { withStartingRoutines } from "./sessions/usage-record.ts";
 import { createPostgresWorkerUnitOfWork as createWorkerUnitOfWorkWith } from "./sessions/worker-unit-of-work.ts";
 import {
   createPostgresWorkspaceMcpEgressStore as createWorkspaceMcpEgressStoreWith,
@@ -86,7 +87,6 @@ export * from "./access-control/api-keys.ts";
 export * from "./access-control/audit-events.ts";
 export * from "./access-control/auth-attempts.ts";
 export * from "./access-control/authz-decisions.ts";
-export * from "./access-control/credential-bindings.ts";
 export { countUserVariables } from "./access-control/env-variables.ts";
 export * from "./access-control/identity.ts";
 export * from "./access-control/identity-reader.ts";
@@ -99,6 +99,7 @@ export * from "./access-control/login-sessions.ts";
 export * from "./access-control/login-settings.ts";
 export * from "./access-control/member-teams.ts";
 export { createPostgresPermissionStore } from "./access-control/permission-store.ts";
+export * from "./access-control/primary-owner.ts";
 export * from "./access-control/session-shares.ts";
 export * from "./access-control/view-marks.ts";
 export * from "./access-control/workspace-settings.ts";
@@ -139,11 +140,16 @@ export { createPostgresFollowUpStore } from "./conversations/follow-ups.ts";
 export { createPostgresJudgmentBatchStore } from "./conversations/judgment-batches.ts";
 export {
   createPostgresJudgmentBufferStore,
+  holdBufferedInput,
   JUDGMENT_BUFFER_TTL_MS,
   type JudgmentBufferPurge,
   purgeJudgmentBuffer,
 } from "./conversations/judgment-buffer.ts";
-export { createPostgresLookAroundProposals } from "./conversations/look-around-proposals.ts";
+export {
+  createPostgresLookAroundProposals,
+  lookAroundTargetOf,
+  lookAroundTaskSeen,
+} from "./conversations/look-around-proposals.ts";
 export { createPostgresMentionTurnStatuses } from "./conversations/mention-turn-statuses.ts";
 export { providerCallGradeOf } from "./conversations/provider-call-grade.ts";
 export { createProviderLine } from "./conversations/provider-line-ask.ts";
@@ -201,7 +207,11 @@ export * from "./memory/memory-store.ts";
 export * from "./memory/refusal-list.ts";
 export * from "./migration-head.ts";
 export * from "./queries.ts";
-export { createPostgresRoutineStore } from "./routines/index.ts";
+export {
+  createPostgresLookAroundStops,
+  createPostgresRoutineProposalStarts,
+  createPostgresRoutineStore,
+} from "./routines/index.ts";
 export * from "./scheduler/pass-lock.ts";
 export * from "./scheduler/scheduler-store.ts";
 export * from "./schema.ts";
@@ -418,14 +428,30 @@ export const createPostgresSessionReader = (
   db: Database,
   options?: Parameters<typeof createSessionReaderWith>[2],
 ): SessionReader => {
+  const sources = { ...sessionSources, readStartingRoutines };
   const reader = createSessionReaderWith(
     db,
-    { ...sessionSources, readStartingRoutines },
+    sources,
     options,
     slackSessionCloseParticipation,
   );
   return {
     ...reader,
+    async listTurns(ownerId, sessionId, query) {
+      const page = await reader.listTurns(ownerId, sessionId, query);
+      if (!page) return page;
+      const { items } = page;
+      return {
+        ...page,
+        items: await withStartingRoutines(db, ownerId, items, sources),
+      };
+    },
+    async getTurn(ownerId, sessionId, turnId) {
+      const turn = await reader.getTurn(ownerId, sessionId, turnId);
+      if (!turn) return turn;
+      const [asked] = await withStartingRoutines(db, ownerId, [turn], sources);
+      return asked ?? turn;
+    },
     async getSession(ownerId, sessionId, viewer) {
       const session = await reader.getSession(ownerId, sessionId, viewer);
       if (!session) return session;
@@ -542,6 +568,7 @@ export const createPostgresTimelineStore = (db: Database) =>
   createTimelineStoreWith(db, {
     linkedOutsidePublicChannel,
     conversationIsDm,
+    servedTitle: sessionSources.servedTitle,
     replies: timelineReplies,
   });
 
@@ -630,6 +657,8 @@ export const settleDeadUnknownBudget = (
 export * from "./agents/agent-budget.ts";
 export * from "./agents/agent-emergency-stop.ts";
 export * from "./agents/dm-enabled.ts";
+export * from "./agents/public-web-read.ts";
+export { activeAgentsMd } from "./agents/session-agents-md.ts";
 export * from "./agents/web-search.ts";
 export * from "./agents/workspace-emergency-stop.ts";
 export * from "./sessions/image-packages.ts";
@@ -661,6 +690,7 @@ export {
   sessionWorkspaceMcpOf,
 } from "./sessions/workspace-mcp-egress.ts";
 export { notDeleted } from "./soft-delete.ts";
+export * from "./surface/agent-proactive.ts";
 export * from "./surface/bot-talk-facts.ts";
 export * from "./surface/bound-replies.ts";
 export * from "./surface/channel-introduction-turns.ts";
@@ -676,12 +706,16 @@ export * from "./surface/conversation-tasks.ts";
 export * from "./surface/follow-up-notices.ts";
 export * from "./surface/judgment-review.ts";
 export * from "./surface/link-posting.ts";
+export * from "./surface/look-around-posts.ts";
 export * from "./surface/m1-judgments.ts";
 export * from "./surface/mention-turn-retries.ts";
+export * from "./surface/publish-dms.ts";
 export * from "./surface/publish-notices.ts";
 export * from "./surface/repository-docker-notices.ts";
+export * from "./surface/routine-proposals.ts";
 export * from "./surface/routine-run-notices.ts";
 export * from "./surface/session-links.ts";
+export * from "./surface/shadow-day-results.ts";
 export * from "./surface/slack-app-close.ts";
 export * from "./surface/slack-apps.ts";
 export * from "./surface/slack-channel-members.ts";
@@ -696,6 +730,7 @@ export * from "./surface/slack-settings.ts";
 export * from "./surface/slack-source-marks.ts";
 export * from "./surface/slack-thread-conversation.ts";
 export * from "./surface/slack-uninstall-purge.ts";
+export * from "./surface/surface-binding-listen.ts";
 export * from "./surface/surface-bindings.ts";
 export * from "./surface/task-proposal-messages.ts";
 export * from "./surface/thread-personal-sessions.ts";

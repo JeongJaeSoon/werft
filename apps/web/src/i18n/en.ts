@@ -5,7 +5,6 @@ import { agentAccessEn } from "./agent-access.ts";
 import { agentAdminsEn } from "./agent-admins.ts";
 import { agentBudgetEn } from "./agent-budget.ts";
 import { agentConversationsEn } from "./agent-conversations.ts";
-import { agentCredentialsEn } from "./agent-credentials.ts";
 import { agentDockerEn } from "./agent-docker.ts";
 import { agentEmergencyStopEn } from "./agent-emergency-stop.ts";
 import { agentFollowUpsEn } from "./agent-follow-ups.ts";
@@ -15,6 +14,8 @@ import { agentListEn } from "./agent-list.ts";
 import { agentMemoryEn } from "./agent-memory.ts";
 import { agentNewEn } from "./agent-new.ts";
 import { agentOverviewEn } from "./agent-overview.ts";
+import { agentPackagesEn } from "./agent-packages.ts";
+import { agentProposalsEn } from "./agent-proposals.ts";
 import { agentReleasesEn } from "./agent-releases.ts";
 import { agentRoutinesEn } from "./agent-routines.ts";
 import { agentSettingsEn } from "./agent-settings.ts";
@@ -196,8 +197,6 @@ export const slackEn = {
   "slack.saved": "Channel use saved.",
   "slack.homeSaved": "Home channel set.",
   "slack.channelConnected": "Channel connected.",
-  "slack.mentionOnlySavedOn": "Responds only when @mentioned.",
-  "slack.mentionOnlySavedOff": "Responds without a mention too.",
   "slack.home": "Home channel",
   "slack.setHome": "Set home",
   "slack.homeStep": "Set a home channel",
@@ -224,38 +223,50 @@ export const slackEn = {
   "slack.appsEmpty": "This agent has no Slack app yet.",
   "slack.appName": "{name} app",
   "slack.appMenu": "Slack app menu",
-  "slack.basicHint": "How this agent answers mentions.",
-  "slack.rolloutSection": "Conversation switch",
-  "slack.rollout": "Conversation mode",
-  "slack.rolloutHint":
-    "With Answer when called, a conversation turn replies to each mention, and work reports become a single progress message.",
-  "slack.rollout.off": "Off",
-  "slack.rollout.shadow": "Listen quietly",
-  "slack.rollout.on": "Answer when called",
-  "slack.rollout.onNeedsShadow":
-    "Turn on Listen quietly first to choose Answer when called.",
-  "slack.rollout.confirmTitle": "Turn on Answer when called?",
-  "slack.rollout.confirm": "Turn on",
-  "slack.rollout.adminOnly": "Only a workspace admin can change this.",
-  "slack.rollout.savedOn": "Answer when called is on.",
-  "slack.rollout.savedShadow": "Switched to Listen quietly.",
-  "slack.rollout.savedOff": "The conversation switch is off.",
+  "slack.basicHint": "Which bots this agent answers in Slack.",
+  "slack.proactive": "Propose first",
+  "slack.proactive.sentence.mixed":
+    "This agent proposes first in {proposing}, and answers only when called in {calling}.",
+  "slack.proactive.sentence.allProposing":
+    "This agent proposes first in every connected channel.",
+  "slack.proactive.sentence.allCalling":
+    "For now it answers only when called, in every channel.",
+  "slack.proactive.sentence.noChannels":
+    "Once you connect a channel, it proposes first there.",
+  "slack.proactive.sentence.waiting":
+    "When it joins its first channel it only listens for a day, then starts proposing first on its own.",
+  "slack.proactive.sentence.listening":
+    "For now it only listens. It starts proposing first on its own from {time}.",
+  "slack.proactive.sentence.off":
+    "This agent proposes first in no channel. When called, it still answers.",
+  "slack.proactive.unavailable":
+    "This install has no conversation runtime, so Propose first cannot be turned on.",
+  "slack.proactive.more": "{names} and {count} more",
+  "slack.proactive.offNote":
+    "Off makes every channel the same as 'answer only when called'. Work already started and answers being waited for carry on.",
+  "slack.proactive.listCap": "Channels that answer only when called: {count}",
+  "slack.proactive.addNote":
+    "Add a channel with the button on a Slack proposal.",
+  "slack.proactive.threadNote":
+    "In a thread it is already talking in, it keeps answering without being called.",
+  "slack.proactive.revert": "Undo",
+  "slack.proactive.revertOf": "Undo for {channel}",
+  "slack.proactive.reverted": "It proposes first in that channel again.",
+  "slack.proactive.revertFailed": "Could not undo: {channel}. {reason}",
+  "slack.proactive.shared": "Shared with another organization",
+  "slack.proactive.changedSlackBy": "Changed in Slack by {name}",
+  "slack.proactive.changedSlack": "Changed in Slack",
+  "slack.proactive.changedWebBy": "Changed on the web by {name}",
+  "slack.proactive.changedWeb": "Changed on the web",
+  "slack.proactive.savedOn": "Propose first is on.",
+  "slack.proactive.savedOff": "Propose first is off.",
+  "slack.proactive.confirmTitle": "Turn on Propose first?",
+  "slack.proactive.confirmBody":
+    "The way it answers mentions changes to the new one too, and turning this off later does not change it back.",
+  "slack.proactive.confirm": "Turn on",
   "slack.channelColumn": "Channel",
   "slack.useColumn": "In use",
-  "slack.listenColumn": "Listening",
-  "slack.listen.free": "All messages",
-  "slack.listen.mention": "Mentions only",
-  "slack.listen.off": "Not listening",
-  "slack.listenOf": "Listening in {channel}",
-  "slack.listenHint":
-    "Listening applies once the agent's conversation switch is turned on.",
-  "slack.listenSaved": "Listening saved.",
-  "slack.listenSavedDropped":
-    "Listening saved. Messages this channel held for judgment were deleted.",
   "slack.listenRefused": "Not saved",
-  "slack.listenFailed": "Could not save listening for {channel}. {reason}",
-  "slack.listenExternalShared":
-    "{channel} is shared with another organization, so it can listen to mentions only. Choose Mentions only or Not listening.",
   "slack.reportColumn": "Reports",
   "slack.report.notify_only": "Notifications only",
   "slack.report.progress": "One progress message",
@@ -273,7 +284,7 @@ export const slackEn = {
   "slack.judgments.hintOn":
     "Answer when called is on, so a conversation turn answers a message judged worth joining (a turn may decide not to answer).",
   "slack.judgments.knobs":
-    "If judgments come too often or too rarely, adjust the channel's listening or the agent instructions in the repository (AGENTS.md). The cost of judgments comes from this agent's monthly budget.",
+    "If judgments come too often or too rarely, adjust Propose first or the agent instructions in the repository (AGENTS.md). The cost of judgments comes from this agent's monthly budget.",
   "slack.judgments.forbidden":
     "Only workspace admins and this agent's admins see its judgments.",
   "slack.judgments.loading": "Loading judgments",
@@ -362,15 +373,12 @@ export const slackEn = {
   "slack.archivedChannel": "#{name} (archived)",
   "slack.channelsLoading": "Loading channels",
   "slack.botId": "Bot ID",
-  "slack.mentionOnlyHint":
-    "On: responds only when @mentioned. Off: responds to posts in the channel without a mention too. Either way, replies in a thread it is already talking in get an answer without a mention.",
   "slack.dm": "Direct messages",
   "slack.public": "Public",
   "slack.private": "Private",
   "slack.off": "Off",
   "slack.on": "On",
   "slack.inUseOf": "Use in {channel}",
-  "slack.mentionOnly": "Respond only when mentioned",
   "slack.bots": "Bots to answer",
   "slack.botsHint":
     "Answers when a chosen bot @mentions this agent directly. Turns a bot starts wait for an execution slot behind turns people send. Conversations a bot opens use no personal connections.",
@@ -484,8 +492,8 @@ export const en: Record<MessageKey, string> = {
   ...agentNewEn,
   ...agentSettingsEn,
   ...agentReleasesEn,
-  ...agentCredentialsEn,
   ...agentDockerEn,
+  ...agentPackagesEn,
   ...agentOverviewEn,
   ...agentAdminsEn,
   ...agentBudgetEn,
@@ -529,6 +537,7 @@ export const en: Record<MessageKey, string> = {
   ...agentAccessEn,
   ...agentConversationsEn,
   ...agentFollowUpsEn,
+  ...agentProposalsEn,
   ...agentRoutinesEn,
   ...agentMemoryEn,
   ...memoryAccessEn,

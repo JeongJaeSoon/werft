@@ -16,13 +16,14 @@ import {
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AuthPage, FormError } from "../components/auth-page.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { INVITE_FLOW_KEY } from "./invite.tsx";
 import { POST_LOGIN_PATH_KEY, safeRedirect } from "./login.tsx";
+import { LINK_FLOW_KEY } from "./login-methods.tsx";
 
 export interface ProviderCallbackSearch {
   readonly code?: string;
@@ -67,6 +68,19 @@ function refusalKey(error: ApiError, joining: boolean): MessageKey {
       ? "invite.provider.unavailable"
       : "login.provider.unavailable";
   return errorKey(error.code);
+}
+
+/** Why a link did not go through, for the sign-in methods it started from. */
+function linkRefusalKey(error: ApiError): MessageKey {
+  if (error.code === "ALREADY_EXISTS") return refusalKey(error, false);
+  if (error.code === "NOT_FOUND") return "loginMethods.error.providerOff";
+  if (reasonCode(error) === "session_too_old")
+    return "loginMethods.reason.stale";
+  // The provider's allowed domains hold for a link too: trying again changes
+  // nothing.
+  return error.code === "FORBIDDEN"
+    ? "loginMethods.callback.domain"
+    : "loginMethods.callback.failed";
 }
 
 type Finished =
@@ -196,13 +210,34 @@ export function ProviderCallbackScreen() {
   const sent = useRef(false);
   // Read once and forgotten: the next flow of this tab may be a sign-in.
   const [joining] = useState(() => flowStarted(INVITE_FLOW_KEY, state));
+  const [linking] = useState(() => flowStarted(LINK_FLOW_KEY, state));
   useEffect(() => {
     try {
       sessionStorage.removeItem(INVITE_FLOW_KEY);
+      sessionStorage.removeItem(LINK_FLOW_KEY);
     } catch {
       // Nothing to forget where nothing could be kept.
     }
   }, []);
+
+  // A link, gone through or not, ends on the screen it started from: the
+  // person is still signed in, and the login page would only send them on.
+  const backToLoginMethods = useCallback(
+    (refused?: MessageKey) =>
+      navigate({
+        to: "/account",
+        hash: "login-methods",
+        replace: true,
+        state: (previous) => ({
+          ...previous,
+          loginMethodLink: {
+            providerId,
+            ...(refused ? { refused } : {}),
+          },
+        }),
+      }),
+    [navigate, providerId],
+  );
 
   const finish = useMutation<Finished, ApiError>({
     meta: { public: true },
@@ -224,14 +259,12 @@ export function ProviderCallbackScreen() {
       // An admin's test signed nobody in: their session and what it has
       // read stand, and the answer is shown here.
       if (answer.outcome === "tested") return;
-      if (answer.outcome === "linked") {
-        // The console starts no link any more; one started through the API
-        // signed nobody in either, and the session it came from goes on.
-        await navigate({ to: "/", replace: true });
-        return;
-      }
+      if (answer.outcome === "linked") return backToLoginMethods();
       queryClient.clear();
       await navigate({ to: takePostLoginPath(), replace: true });
+    },
+    onError: async (error) => {
+      if (linking) await backToLoginMethods(linkRefusalKey(error));
     },
   });
   const tested = finish.data?.outcome === "tested" ? finish.data : null;
@@ -239,13 +272,20 @@ export function ProviderCallbackScreen() {
   // The code is single use: a second POST (a re-render, StrictMode) would be
   // refused and hide the first one's answer.
   useEffect(() => {
-    if (sent.current || !code || !state) return;
-    sent.current = true;
-    finish.mutate();
-  }, [code, state, finish]);
+    if (sent.current) return;
+    if (code && state) {
+      sent.current = true;
+      finish.mutate();
+    } else if (linking) {
+      // The provider sent the browser back with nothing to finish with.
+      sent.current = true;
+      void backToLoginMethods("loginMethods.callback.cancelled");
+    }
+  }, [code, state, finish, linking, backToLoginMethods]);
 
+  // A link given up says so on the screen it goes back to, not here.
   const failure =
-    code && state
+    (code && state) || linking
       ? null
       : joining
         ? "invite.provider.cancelled"

@@ -12,6 +12,7 @@ import {
   type Database,
   dropUnopenedSessionLink,
   findAgentSlackApp,
+  lookAroundTargetOf,
   recordProposalStart,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -21,7 +22,9 @@ import {
   type AuthorizationPolicy,
   createConsoleTaskProposalStart,
   createThreadSessionRouter,
+  type LookAroundTargetReader,
   lifecycleStopOf,
+  lookAroundTargetVerdict,
   type M1ProposalStarter,
   type ProposalStarterWords,
   type SecretStore,
@@ -32,6 +35,7 @@ import {
 } from "@werft-ai/platform";
 import {
   authorizeSlackInput,
+  classifySlackSendResult,
   type createSlackBotApi,
   type createSlackInteractionService,
   PROPOSAL_NOTICES,
@@ -51,7 +55,7 @@ export type SlackProposalStartDeps = {
   secrets: () => SecretStore;
   botApi: Pick<
     ReturnType<typeof createSlackBotApi>,
-    "userInfo" | "postEphemeral" | "threadReplies"
+    "userInfo" | "postEphemeral" | "threadReplies" | "postMessage"
   >;
   authorization: InteractionDeps["authorization"] & AuthorizationPolicy;
   agents: AgentIdentityStore;
@@ -62,6 +66,8 @@ export type SlackProposalStartDeps = {
   catalog: Pick<SessionCatalogView, "repositories">;
   outbox: InteractionDeps["outbox"];
   consoleOrigin: string | null;
+  /** A look-around proposal's target, read again at each press. */
+  lookAroundTargets: LookAroundTargetReader;
   logger: StructuredLogger;
 };
 
@@ -141,6 +147,14 @@ export function slackTaskProposalStarter(
         messages: createPostgresTaskProposalMessages(db),
         connectUrl,
         logger: deps.logger,
+        async lookAroundTarget(proposal) {
+          const of = await lookAroundTargetOf(db, proposal);
+          if (of === null) return { kind: "keep" };
+          return lookAroundTargetVerdict(
+            of.proposedState,
+            await deps.lookAroundTargets(of.scope, of.target),
+          );
+        },
         async readStarterReply(press, ts) {
           try {
             const bot = await token(pressed);
@@ -174,9 +188,11 @@ export function slackTaskProposalStarter(
           });
           return {
             rollout: place.rollout,
+            shadowListening: place.shadowListening,
             mode: live.mode,
             listen: live.listen,
             lifecycleStop: lifecycleStopOf(place, live),
+            emergencyStopped: live.emergencyStop != null,
           };
         },
         async judgePresser(press, proposal) {
@@ -207,6 +223,38 @@ export function slackTaskProposalStarter(
             : { status: "refused", reason: decision.decision.reason_code };
         },
         tellPresser: (press, notice) => tellPresser(pressed, press, notice),
+        async putUpStartPost(press, proposal) {
+          try {
+            const botToken = await token(pressed);
+            if (botToken === null) return null;
+            const locale =
+              (await deps.outbox.readerLocale({
+                workspaceId: press.workspaceId,
+                teamId: press.teamId,
+                surfaceUserId: press.slackUserId,
+                agentId: press.agentId,
+              })) ?? DEFAULT_USER_LOCALE;
+            const sent = await deps.botApi.postMessage(botToken, {
+              channelId: proposal.thread.channelId,
+              threadTs: "",
+              ...slackWerftNoticeEphemeral(
+                {
+                  text: SLACK_NOTICE_MESSAGES[locale].lookAroundStartPost,
+                  locale,
+                },
+                proposal.thread.channelId,
+              ),
+            });
+            const outcome = classifySlackSendResult({ ...sent, attempts: 1 });
+            return outcome.kind === "sent" ? outcome.ts : null;
+          } catch (error) {
+            deps.logger.warn("Look-around task's post not put up", {
+              proposal_id: press.proposalId,
+              error: error instanceof Error ? error.name : "error",
+            });
+            return null;
+          }
+        },
       },
       pressed,
       words,

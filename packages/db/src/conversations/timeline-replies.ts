@@ -64,6 +64,7 @@ export async function timelineReplies(
       at: new Date(row.at_text).toISOString(),
       agent: { id: row.agent_id, name: names.get(row.agent_id) ?? "" },
       session_id: null,
+      session_title: null,
       outcome: null,
       request_kind: null,
     },

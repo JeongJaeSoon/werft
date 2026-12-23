@@ -53,14 +53,14 @@ kubectl -n werft exec deploy/werft-api -c api -- \
 
 ### 3. 許可アドレス、MCP、キーを切る [#3-허용-주소-mcp-키-끊기]
 
-セッションが使った接続と資格を取り上げます。以下はすべて人のログインセッションで行い、API key ではできません。許可アドレスはワークスペースの owner と管理者、MCP サーバーとメンバーは管理者、キーの取り消しはその種類のキーを発行できる人が行います。コンソールでは、左メニューの **ワークスペース** グループにある **メンバー**（`/members`）と **ワークスペース設定**（`/settings/workspace`）を使い、個人キーは **個人設定** の **API キー**（`/settings/api-keys`）で取り消します。
+セッションが使った接続と資格を取り上げます。以下はすべて人のログインセッションで行い、API key ではできません。許可アドレスはワークスペースの owner と管理者、MCP サーバーとメンバーは管理者、キーの取り消しはその種類のキーを発行できる人が行います。コンソールでは、左メニューの **メンバー・チーム**（`/members`）と **ワークスペース設定**（`/settings/workspace`）を使い、個人キーは **アカウント** の **個人 API キー**（`/account`）で取り消します。
 
 | 切るもの | コンソール | 画面が呼ぶ経路（参考） | 効果 |
 | --- | --- | --- | --- |
-| 許可アドレス | 接続・ツール › **外部接続先** (`/settings/workspace/network-access`) | `DELETE /v1/workspace/egress-destinations/{id}` | 次の新しい接続から拒否（長くても 5 秒後）。すでに開いている接続は 30 秒ごとに問い直されて切れる |
-| ワークスペース MCP サーバーの資格 | 接続・ツール › **MCP サーバー** (`/settings/workspace/mcp-servers`) | `POST /v1/workspace/mcp-servers/{id}/disconnect` | 保存したトークンを消し、認可サーバーに取り消しを依頼。エージェントの次の呼び出しから拒否 |
+| 許可アドレス | システム設定 › **外部サイトへのアクセス** (`/settings/workspace/network-access`) | `DELETE /v1/workspace/egress-destinations/{id}` | 次の新しい接続から拒否（長くても 5 秒後）。すでに開いている接続は 30 秒ごとに問い直されて切れる |
+| ワークスペース MCP サーバーの資格 | 連携・ツール › **MCP サーバー** (`/settings/workspace/mcp-servers`) | `POST /v1/workspace/mcp-servers/{id}/disconnect` | 保存したトークンを消し、認可サーバーに取り消しを依頼。エージェントの次の呼び出しから拒否 |
 | MCP ツール 1 つ | 同じ画面 | `PUT /v1/workspace/mcp-servers/{id}/tools` | ブロックしたツールは動いているセッションでも次の `tools/call` から拒否（`tool_not_allowed`） |
-| API key | **API キー** または **組織管理キー** 画面の **取り消し** | `DELETE /v1/api-keys/{id}` | そのキーの次のリクエストから拒否。動いていたセッションは止まらないので手順 1・2 が先 |
+| API key | アカウントの **個人 API キー** または **組織 API キー** 画面の **取り消し** | `DELETE /v1/api-keys/{id}` | そのキーの次のリクエストから拒否。動いていたセッションは止まらないので手順 1・2 が先 |
 | 人 | **メンバー** 画面 | `POST /v1/members/{user_id}/disable` | その人のログイン、個人キー、Slack 連携を一度に取り上げる |
 
 セッションを始めたキーは、管理一覧 `GET /v1/admin/sessions` の `created_by_api_key_id` で探します（管理一覧の画面は準備中で、それまでは例外として admin のログインセッションで API を呼びます）。個人キーは作成者が、エージェントキーはワークスペースの管理者かそのエージェントの管理者が取り消します。個人キーの作成者が取り消せない場合は、管理者がそのメンバーを無効化します（[取り消しの連絡と実行権限](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)）。許可アドレスと MCP ツールの詳しい規則は [許可アドレス](/agents/network-access) と [ワークスペース MCP サーバー](/agents/permissions#workspace-mcp-servers) を見ます。
@@ -71,7 +71,7 @@ kubectl -n werft exec deploy/werft-api -c api -- \
 
 | 記録 | どこで | 残るもの |
 | --- | --- | --- |
-| 拒否された接続 | `GET /v1/sessions/{id}/egress-denials`、外部接続先の **拒否されたアドレス** タブ | proxy が拒否した host と port、turn。パスは残らない。ワークスペースの管理者かそのエージェントの管理者がログインセッションで読み、API key は拒否される |
+| 拒否された接続 | `GET /v1/sessions/{id}/egress-denials`、外部サイトへのアクセスの **拒否されたアドレス** タブ | proxy が拒否した host と port、turn。パスは残らない。ワークスペースの管理者かそのエージェントの管理者がログインセッションで読み、API key は拒否される |
 | ツール呼び出し | `GET /v1/sessions/{id}/turns`、`GET /v1/sessions/{id}/turns/{turn_id}/tool-calls` | turn ごとのツール名、種類、対象、失敗かどうか。`run` の対象はコマンド名だけ。`tool-calls` はログインセッションで読み、API キーは拒否される |
 | 許可された接続 | egress proxy ログの `Egress allowed` 行 | 接続が開いたあとの 1 行。host、port、接続したアドレスと `session_id`・`attempt_id`。持ち主を突き止められないと `session_id` はなく `identity_missing` だけが残る |
 | ワークスペースの許可で開いた接続 | `Egress allowed by the workspace` 行 | 許可アドレスで開いた接続にだけ加わる行。host、port、接続したアドレス、scope。`session_id` はないので、同じ接続の `Egress allowed` 行と時刻・host で合わせる |

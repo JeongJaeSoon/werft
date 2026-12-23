@@ -1,4 +1,8 @@
-import type { StartingRoutine, UsageDecision } from "@werft-ai/platform";
+import type {
+  StartingRoutine,
+  TurnRecord,
+  UsageDecision,
+} from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import type { Requester } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
@@ -69,6 +73,28 @@ type SessionRequester = Pick<
   typeof sessions.$inferSelect,
   "ownerId" | "requesterKind" | "requesterId"
 >;
+
+/** Each turn with the routine that opened it, for the service to judge. */
+export async function withStartingRoutines<T extends TurnRecord>(
+  db: Database,
+  ownerId: string,
+  turns: readonly T[],
+  sources: Parameters<typeof startingRoutinesOf>[2],
+): Promise<T[]> {
+  const askers = turns.map((turn) => ({
+    turn,
+    session: {
+      ownerId,
+      requesterKind: turn.requester?.kind ?? null,
+      requesterId: turn.requester?.id ?? null,
+    },
+  }));
+  const startingRoutineOf = await startingRoutinesOf(db, askers, sources);
+  return askers.map(({ turn, session }) => ({
+    ...turn,
+    ...startingRoutineOf(session),
+  }));
+}
 
 /** Starting routines for the sessions on one page from the same owner. */
 export async function startingRoutinesOf(

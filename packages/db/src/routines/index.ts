@@ -1,9 +1,14 @@
 import { routineScheduleText } from "@werft-ai/platform";
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
+import { isUuid } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { routines } from "./schema.ts";
 
-export { createPostgresRoutineStore } from "./routine-store.ts";
+export { createPostgresRoutineProposalStarts } from "./routine-proposal-starts.ts";
+export {
+  createPostgresLookAroundStops,
+  createPostgresRoutineStore,
+} from "./routine-store.ts";
 
 export async function readStartingRoutines(
   db: Database,
@@ -17,17 +22,19 @@ export async function readStartingRoutines(
       agentId: routines.agentId,
       schedule: routines.schedule,
       timeZone: routines.timeZone,
+      state: routines.state,
     })
     .from(routines)
     .where(
+      // A stored requester id is not always a routine's: only a uuid is.
       and(
         eq(routines.workspaceId, workspaceId),
-        inArray(routines.id, ids),
-        ne(routines.state, "deleted"),
+        inArray(routines.id, ids.filter(isUuid)),
       ),
     );
-  return rows.map(({ schedule, timeZone, ...routine }) => ({
+  return rows.map(({ schedule, timeZone, state, ...routine }) => ({
     ...routine,
+    deleted: state === "deleted",
     scheduleText: `${routineScheduleText(schedule)} (${timeZone})`,
   }));
 }

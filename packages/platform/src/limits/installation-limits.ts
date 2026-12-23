@@ -67,7 +67,7 @@ export class InstallationConfigUnavailableError extends Error {
     super(
       key === null
         ? "the installation settings could not be read"
-        : `${key} has no value this release accepts; save it in Settings > Workspace > Execution settings`,
+        : `${key} has no value this release accepts; save it in Settings > System > Session rules`,
     );
   }
 }

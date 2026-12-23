@@ -93,6 +93,31 @@ describe("the team page's head", () => {
     ).toBeNull();
   });
 
+  test("a member is told the admins by name under the note, a team manager is not", async () => {
+    const mine = () =>
+      json(200, {
+        items: [],
+        next_cursor: null,
+        workspace_admins: [
+          { display_name: "Ada", primary_owner: true },
+          { display_name: null, primary_owner: false },
+        ],
+      });
+    const member = renderAt("/teams", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/my-teams": mine,
+    });
+    expect(await screen.findByText(/관리자: Ada, 이름 없음/)).toBeDefined();
+    member.container.remove();
+
+    renderAt("/teams", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/my-teams": mine,
+    });
+    await screen.findByRole("link", { name: "관리에서 바꾸기" });
+    expect(screen.queryByText(/관리자: Ada/)).toBeNull();
+  });
+
   test("whoever manages teams gets an outlined button and a note that both lead to the admin side", async () => {
     renderAt("/teams", { "GET /v1/auth/me": () => json(200, me()) });
     const link = await screen.findByRole("link", { name: "관리에서 바꾸기" });
@@ -140,12 +165,10 @@ describe("the team page", () => {
         role: null,
         instructions: null,
         mcp_servers: [],
-        credential_refs: [],
       },
       connection_id: null,
       release_label: null,
       release_model: null,
-      bound_credential_refs: [],
       admins: [],
       needs_input_count: 0,
       parked_wait_count: 0,

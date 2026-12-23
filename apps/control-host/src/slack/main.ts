@@ -22,14 +22,15 @@ import {
   createPostgresConversationReactions,
   createPostgresConversationReplies,
   createPostgresConversationRoutes,
+  createPostgresConversationRoutineProposals,
   createPostgresConversationStore,
   createPostgresConversationTasks,
   createPostgresConversationTurnQueue,
-  createPostgresCredentialBindingStore,
   createPostgresInstallationSettingsStore,
   createPostgresJudgmentAnswers,
   createPostgresJudgmentBufferStore,
   createPostgresLinkedAccountStore,
+  createPostgresLookAroundPosts,
   createPostgresMentionTurnRetries,
   createPostgresMentionTurnStatuses,
   createPostgresRoutinePausedLines,
@@ -70,6 +71,7 @@ import {
   agentReleaseReaders,
   type ConversationRouteOutcome,
   type ConversationTaskOutcome,
+  channelSharingNow,
   createCatalogRegistry,
   createConversationCalls,
   createInterruptService,
@@ -118,6 +120,7 @@ import {
   createOutboxSlackNoticeSink,
   createSlackAudienceCache,
   createSlackBotApi,
+  createSlackChannelSharingReader,
   drainSlackInbox,
   drainSlackOutbox,
   SLACK_REACTION_SCOPE,
@@ -135,7 +138,7 @@ import {
   installationConfigOf,
 } from "../wiring/installation-config.ts";
 import { wireLookAroundWatch } from "../wiring/look-around-watch.ts";
-import { releaseStartableIn } from "../wiring/release-startable.ts";
+import { releaseStartRefusalIn } from "../wiring/release-startable.ts";
 import {
   slackApiOptions,
   wireSlackChannelMembers,
@@ -167,6 +170,7 @@ import {
 } from "./channel-kind-check.ts";
 import { slackFollowUpStep, slackFollowUpWakes } from "./follow-up-wakes.ts";
 import {
+  slackPublishDms,
   slackPublishNoticeStep,
   slackPublishNotices,
 } from "./publish-notices.ts";
@@ -487,18 +491,18 @@ export function slackSessionHandler(deps: {
         }),
     }),
     agentDetails: agentStore,
-    releaseRepositoryUnusable: async (workspaceId, releaseId) => {
+    releaseRepositoryRefusal: async (workspaceId, releaseId) => {
       const release = await agentStore.findRelease(workspaceId, releaseId);
-      return (
-        release !== null &&
-        !("unreadable" in release) &&
-        !(await releaseStartableIn(db, catalog, workspaceId, release))
-      );
+      return release === null || "unreadable" in release
+        ? null
+        : releaseStartRefusalIn(db, catalog, workspaceId, release);
     },
     notices: deps.notices,
     welcomeAgents: agentStore,
     welcomeApps: createPostgresSlackAppStore(db, secretKey),
     welcomeOutbox: createPostgresSlackOutboxStore(db),
+    homeAgents: createPostgresSlackAppStore(db, secretKey),
+    homeReaders: createPostgresSlackOutboxStore(db),
     introductions: createPostgresChannelIntroductionStore(db),
     cards: createPostgresSlackOutboxStore(db).cards,
     logger,
@@ -521,7 +525,6 @@ function slackSessionServices(deps: {
 }) {
   const { db, environment, logger, catalog } = deps;
   const send = deps.fetch === undefined ? {} : { fetch: deps.fetch };
-  const credentials = createPostgresCredentialBindingStore(db);
   // A press on a card outside the session's channel asks Slack.
   const { authorization, channelMembers } = wireAuthorization({
     db,
@@ -551,7 +554,6 @@ function slackSessionServices(deps: {
       ...newSessionGitHubReaders(db),
     },
     extensions: extensionDepsFor(db),
-    credentials,
     callerLimits: createPostgresCallerLimitGate(db, logger),
     limits: installationConfigOf(db, logger).sessionLimits,
     place: wireSlackSessionPlace({
@@ -703,6 +705,38 @@ export function slackConversationTasks(deps: {
   };
 }
 
+/** Whether another organization shares an agent's channel now. */
+function slackSharingNow(deps: {
+  db: Database;
+  secretKey: SecretKey;
+  slack: Parameters<typeof createSlackChannelSharingReader>[0]["slack"];
+}) {
+  const { db, secretKey, slack } = deps;
+  return channelSharingNow({
+    sharing: createSlackChannelSharingReader({
+      apps: createPostgresSlackAppStore(db, secretKey),
+      secrets: createPostgresSecretStore(db, secretKey),
+      slack,
+      bindings: createPostgresSurfaceBindingStore(db),
+    }),
+  });
+}
+
+/** The same of an outbox row's channel, from its live binding's last word. */
+export function slackOutboxSharing(
+  deps: Parameters<typeof slackSharingNow>[0],
+): Parameters<typeof drainSlackOutbox>[0]["sharingOf"] {
+  const sharingNow = slackSharingNow(deps);
+  const bindings = createPostgresSurfaceBindingStore(deps.db);
+  return async ({ workspaceId, agentId, installationId, channelId }) =>
+    sharingNow({
+      ...(await bindings.findLiveSlackChannel(installationId, channelId)),
+      workspaceId,
+      agentId,
+      channelId,
+    });
+}
+
 /**
  * The pass's step that opens routines' runs and reads the open ones for
  * their end. A run waits its turn in its thread's conversation line behind
@@ -730,6 +764,14 @@ export function slackRoutineRuns(deps: {
     sessions,
     conversations: createPostgresConversationStore(db),
   });
+  const botApi = createSlackBotApi(
+    slackApiOptions({
+      ...deps,
+      apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(deps.environment),
+    }),
+  );
+  const apps = createPostgresSlackAppStore(db, deps.secretKey);
+  const bindings = createPostgresSurfaceBindingStore(db);
   const pass: Parameters<typeof runRoutinePass>[0] = {
     store,
     threadFinder: wireSlackRoutineThreadFinder({
@@ -741,9 +783,9 @@ export function slackRoutineRuns(deps: {
     placeOf: routineRunPlaces({
       agents: createPostgresAgentStore(db),
       identities: createPostgresAgentIdentityStore(db),
-      bindings: createPostgresSurfaceBindingStore(db),
+      bindings,
       places: createPostgresJudgmentBufferStore(db),
-      apps: createPostgresSlackAppStore(db, deps.secretKey),
+      apps,
       thread: routineRunThreads({
         threads,
         work: createPostgresBoundReplyStore(db),
@@ -751,20 +793,21 @@ export function slackRoutineRuns(deps: {
         authorization,
       }),
       budgets: createPostgresAgentBudgetStore(db),
+      sharingOf: slackSharingNow({
+        db,
+        secretKey: deps.secretKey,
+        slack: botApi,
+      }),
     }),
     notice: createPostgresRoutineRunNotices(db, deps.outbox),
     serverDown: createPostgresRoutineRunDownLines(db, deps.outbox),
     members: channelMembers,
     pausedMissed: createPostgresRoutinePausedLines(db, deps.outbox),
+    postLookAroundProposals: createPostgresLookAroundPosts(db, deps.outbox),
     closeNotice: slackRoutineRunCloser({
       db,
       secrets: () => createPostgresSecretStore(db, deps.secretKey),
-      botApi: createSlackBotApi(
-        slackApiOptions({
-          ...deps,
-          apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(deps.environment),
-        }),
-      ),
+      botApi,
     }),
     turns: createPostgresRoutineRunTurns(db, deps.secretKey),
     threads,
@@ -853,6 +896,8 @@ export function slackMentionTurnEndings(deps: {
     retries,
     ...(deps.now === undefined ? {} : { now: deps.now }),
   });
+  // One value for both kinds of proposal, so neither can open for another time.
+  const openForMs = taskProposalOpenForMs(db, deps.logger);
   return endMentionTurns({
     statuses,
     queue,
@@ -864,9 +909,8 @@ export function slackMentionTurnEndings(deps: {
     replies: createPostgresConversationReplies(
       db,
       createPostgresSlackOutboxStore(db),
-      createPostgresConversationProposals(db, {
-        openForMs: taskProposalOpenForMs(db, deps.logger),
-      }),
+      createPostgresConversationProposals(db, { openForMs }),
+      createPostgresConversationRoutineProposals(db, { openForMs }),
     ),
     tasks: deps.tasks,
     calls,
@@ -1071,6 +1115,7 @@ export async function main(
           ...send,
           logger,
           claimMs: 2 * settings.passBudgetMs,
+          openForMs: taskProposalOpenForMs(db, logger),
         })({ limit: settings.batchSize, deadline }),
       logger,
     );
@@ -1083,13 +1128,20 @@ export async function main(
         slackPublishNotices({
           db,
           secretKey,
-          outbox,
           members,
           apiUrl: slackApiUrlFrom(environment),
           ...send,
           logger,
         })({ limit: settings.batchSize }),
       logger,
+    );
+    // A step of its own: a notice that fails or waits on a channel leaves the
+    // publisher's direct message its pass.
+    await slackPublishNoticeStep(
+      () =>
+        slackPublishDms({ db, outbox, logger })({ limit: settings.batchSize }),
+      logger,
+      "DMs",
     );
     // After the publish notices, before the outbox: a welcome it enqueues
     // goes out in this pass, so no welcome waits longer than one pass.
@@ -1142,6 +1194,7 @@ export async function main(
           delivery: tracedSlackDelivery(tracer, delivery),
           bindings: createPostgresSurfaceBindingStore(db),
           members,
+          sharingOf: slackOutboxSharing({ db, secretKey, slack: slackApi }),
           logger,
           consoleOrigin,
           deadline,

@@ -9,7 +9,11 @@ import {
   type TurnStatus,
 } from "@werft-ai/contracts";
 import {
+  LOOK_AROUND_CHANNEL_SHARED_CODE,
+  LOOK_AROUND_SHARING_UNCONFIRMED_CODE,
+  type LookAroundProposalStanding,
   type LookAroundRunMark,
+  type LookAroundStopStore,
   nextFailStreak,
   type RoutineCreateInput,
   type RoutinePausedReason,
@@ -116,7 +120,7 @@ const MOVE_OPERATIONS = {
   on: "resume_routine",
   deleted: "delete_routine",
 } as const satisfies Record<Exclude<RoutineState, "ended">, ReceiptOperation>;
-const CREATE_OPERATION = "create_routine" satisfies ReceiptOperation;
+export const CREATE_OPERATION = "create_routine" satisfies ReceiptOperation;
 
 const ms = (at: Instant) => new Date(at).getTime();
 const msOrNull = (at: Instant | null) => (at === null ? null : ms(at));
@@ -190,6 +194,7 @@ const resumedSet = (nextRunAt: number | null, makerChecked: boolean) =>
   sql`paused_reason = NULL,
     next_run_at = ${instant(nextRunAt)}::timestamptz,
     consecutive_misses = 0,
+    resumed_at = now(),
     maker_checked = maker_checked OR ${makerChecked}`;
 const deletedSet = sql`paused_reason = NULL, deleted_at = now()`;
 
@@ -256,7 +261,7 @@ async function recordResult(
   };
 }
 
-async function insertRoutine(
+export async function insertRoutine(
   executor: Database,
   input: RoutineCreateInput,
 ): Promise<RoutineRecord> {
@@ -593,12 +598,13 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
       return row?.refused === true;
     },
 
-    skipRun: (runId) =>
+    skipRun: (runId, reason) =>
       db.transaction(async (tx) => {
         const [row] = rowsOf<RunRow>(
           await tx.execute(sql`
-            UPDATE routine_runs SET state = 'skipped', reason = 'server_down',
-              missed_count = 1, ended_at = now()
+            UPDATE routine_runs SET state = 'skipped', reason = ${reason},
+              missed_count = ${reason === "server_down" ? 1 : 0},
+              ended_at = now()
             WHERE id = ${runId}::uuid
               AND state = ANY(${textArrayLiteral(RUN_MOVES.skipped)})
             RETURNING *`),
@@ -607,7 +613,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           throw new RoutineTransitionRefusedError("run", runId, "skipped");
         }
         // Not a miss (`countsTowardStop`), but it ends a one-time routine.
-        await recordResult(tx, row.routine_id, "server_down");
+        await recordResult(tx, row.routine_id, reason);
         return runOf(row);
       }),
 
@@ -635,11 +641,16 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         page.cursor === undefined
           ? sql``
           : sql`AND u.scheduled_at < ${decodeRoutineRunCursor(page.cursor).at}::timestamptz`;
+      // One still to be tried again keeps the code of its last try.
+      const failedAs = (code: string) =>
+        sql`coalesce(card.status, post.status) = 'failed'
+          AND coalesce(card.error_code, post.error_code) = ${code}`;
       const rows = rowsOf<
         RunRow & {
           session_tokens_now: Big | null;
           paused_for_tokens: boolean;
           paused_for_input: boolean;
+          proposals: RoutineRunRead["proposals"];
           cursor_at: string;
         }
       >(
@@ -661,6 +672,29 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
                   sql`(SELECT x.agent_id FROM routines x WHERE x.id = u.routine_id)`,
                 )})
                 AS paused_for_input,
+              (SELECT json_build_object(
+                  'open', count(*) FILTER (WHERE p.state = 'open'
+                    AND p.expires_at > now()),
+                  'started', count(*) FILTER (WHERE p.state = 'started'),
+                  'expired', count(*) FILTER (WHERE p.state = 'expired'
+                    OR (p.state = 'open' AND p.expires_at <= now())),
+                  'withdrawn', count(*) FILTER (WHERE p.state = 'withdrawn'),
+                  'unposted', count(*) FILTER (WHERE
+                    coalesce(card.status, post.status)
+                      NOT IN ('pending', 'sending', 'sent')
+                    OR (card.status IS NULL AND (p.state = 'expired'
+                      OR (p.state = 'open' AND p.expires_at <= now())))),
+                  'unposted_channel_shared', count(*) FILTER (WHERE
+                    ${failedAs(LOOK_AROUND_CHANNEL_SHARED_CODE)}),
+                  'unposted_sharing_unconfirmed', count(*) FILTER (WHERE
+                    ${failedAs(LOOK_AROUND_SHARING_UNCONFIRMED_CODE)}))
+                FROM task_proposals p
+                LEFT JOIN slack_outbox card
+                  ON card.dedupe_key = 'look_around_proposal:' || p.id::text
+                LEFT JOIN slack_outbox post
+                  ON post.dedupe_key = 'look_around_post:' || u.id::text
+                WHERE p.routine_run_id = u.id)
+                AS proposals,
               ${microsecondText(sql`u.scheduled_at`)} AS cursor_at
             FROM routine_runs u
             WHERE u.routine_id = ${routineId}::uuid ${before}
@@ -677,12 +711,45 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
             sessionTokensNow: numberOrNull(row.session_tokens_now),
             pausedForTokens: row.paused_for_tokens,
             pausedForInput: row.paused_for_input,
+            proposals: row.proposals,
           }),
         ),
         nextCursor:
           rows.length > page.size && last !== undefined
             ? encodeRoutineRunCursor({ at: last.cursor_at })
             : null,
+      };
+    },
+
+    async runSums(routineId, since) {
+      const [row] = rowsOf<{
+        runs: number;
+        proposals: number;
+        started: number;
+        cost_usd: string;
+      }>(
+        await db.execute(sql`
+          WITH ran AS (
+            SELECT id, session_id FROM routine_runs
+            WHERE routine_id = ${routineId}::uuid
+              AND scheduled_at >= ${instant(since)}::timestamptz
+          ), made AS (
+            SELECT p.state FROM task_proposals p
+            WHERE p.routine_run_id IN (SELECT id FROM ran)
+          )
+          SELECT (SELECT count(*)::int FROM ran) AS runs,
+            (SELECT count(*)::int FROM made) AS proposals,
+            (SELECT count(*)::int FROM made WHERE state = 'started')
+              AS started,
+            (SELECT coalesce(sum(s.cost_usd), 0)::text FROM sessions s
+              WHERE s.id IN (SELECT session_id FROM ran)) AS cost_usd`),
+      );
+      if (row === undefined) throw new Error("no sums");
+      return {
+        runs: row.runs,
+        proposals: row.proposals,
+        started: row.started,
+        costUsd: row.cost_usd,
       };
     },
 
@@ -780,5 +847,66 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         });
         return { routine, receiptId };
       }),
+  };
+}
+
+/**
+ * Where a look-around routine's runs stand since it last came on. An expired
+ * proposal was ignored, or left out when its card never went up in Slack for
+ * anyone to answer; one open, started or withdrawn stands as it is.
+ */
+export function createPostgresLookAroundStops(
+  db: Database,
+): LookAroundStopStore {
+  return {
+    async standingsOfRun(runId) {
+      const [held] = rowsOf<RoutineRow & { resumed_at: Instant | null }>(
+        await db.execute(sql`
+          SELECT ro.* FROM routines ro
+          JOIN routine_runs r ON r.routine_id = ro.id
+          WHERE r.id = ${runId}::uuid
+            AND ro.kind = 'look_around' AND ro.state = 'on'`),
+      );
+      if (held === undefined) return null;
+      const runs = rowsOf<RunRow & { standings: LookAroundProposalStanding[] }>(
+        await db.execute(sql`
+          SELECT r.*, coalesce(json_agg(
+              CASE WHEN p.state = 'expired' AND p.pressed_at IS NULL
+                THEN 'ignored' ELSE p.state END
+              ORDER BY p.id) FILTER (WHERE p.id IS NOT NULL), '[]'::json)
+            AS standings
+          FROM routine_runs r
+          LEFT JOIN task_proposals p ON p.routine_run_id = r.id
+            AND (p.state <> 'expired' OR EXISTS (SELECT 1 FROM slack_outbox card
+              WHERE card.dedupe_key = 'look_around_proposal:' || p.id::text
+                AND card.status = 'sent'))
+          WHERE r.routine_id = ${held.id}::uuid
+            AND (${held.resumed_at}::timestamptz IS NULL
+              OR r.created_at >= ${held.resumed_at}::timestamptz)
+          GROUP BY r.id
+          ORDER BY r.scheduled_at, r.created_at, r.id`),
+      );
+      return {
+        routine: routineOf(held),
+        resumedAt: msOrNull(held.resumed_at),
+        runs: runs.map(({ standings, ...run }) => ({
+          run: runOf(run),
+          standings,
+        })),
+      };
+    },
+
+    async pauseIgnored(routineId, resumedAt) {
+      const [row] = rowsOf<RoutineRow>(
+        await db.execute(sql`
+          UPDATE routines SET state = 'paused', ${pausedSet("ignored")}
+          WHERE id = ${routineId}::uuid
+            AND kind = 'look_around' AND state = 'on'
+            AND date_trunc('milliseconds', resumed_at)
+              IS NOT DISTINCT FROM ${instant(resumedAt)}::timestamptz
+          RETURNING *`),
+      );
+      return row === undefined ? null : routineOf(row);
+    },
   };
 }

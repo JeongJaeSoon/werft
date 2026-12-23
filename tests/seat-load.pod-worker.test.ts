@@ -61,6 +61,13 @@ function gatewayFetch(answer: (path: string) => Response) {
   return { sent, call };
 }
 
+/**
+ * The releases sent. Not read as the last request: the load worker beats
+ * until its release is answered, so a beat may go out after it.
+ */
+const releasesOf = (sent: Sent[]) =>
+  sent.filter((one) => one.url.endsWith("/internal/worker/release"));
+
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status });
 const claimAnswer = () =>
@@ -168,7 +175,7 @@ describe("runPodWorker", () => {
       },
     });
     // Idle past its timeout, it released the session and left.
-    expect(gateway.sent.at(-1)?.url).toEndWith("/internal/worker/release");
+    expect(releasesOf(gateway.sent)).toHaveLength(1);
     expect(JSON.parse(lines.at(-1) ?? "")).toMatchObject({
       end: "ended",
       counts: { claims: 1, workers_exited_idle: 1 },
@@ -237,9 +244,9 @@ describe("runPodWorker", () => {
     expect(JSON.parse(lines.at(-1) ?? "")).toMatchObject({
       counts: { turns_finalized: 2 },
     });
-    expect(gateway.sent.at(-1)?.body).toMatchObject({
-      reason: "pod worker done",
-    });
+    expect(releasesOf(gateway.sent).map((one) => one.body)).toMatchObject([
+      { reason: "pod worker done" },
+    ]);
   });
 });
 

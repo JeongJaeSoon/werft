@@ -436,6 +436,7 @@ describe("routineRunInput", () => {
       "no_agent_admin",
       "place_unreachable",
       "membership_unconfirmed",
+      "sharing_unconfirmed",
       "thread_work_stopped",
       "budget_refused",
     ];
@@ -444,7 +445,7 @@ describe("routineRunInput", () => {
       reasons.map((reason) => ({ reason, count: 1 })),
     );
     expect(text).toContain(`since the last run: ${reasons.length} (`);
-    expect(text.split(": 1").length - 1).toBe(reasons.length);
+    expect(text.match(/: 1[,)]/g)?.length).toBe(reasons.length);
   });
 });
 
@@ -553,6 +554,9 @@ function stage(
     pausedReasons: [] as (RoutineSkipReason | null)[],
     /** The cause each pause line was told, in order. */
     pausedCauses: [] as (string | undefined)[],
+    // How many proposals each pass asked to post; a pass where posting fails.
+    postsAsked: [] as number[],
+    postFails: false,
     /** What Slack's member list answers of the routine's maker. */
     member: "member" as Awaited<
       ReturnType<RoutinePassDeps["members"]["answerMembership"]>
@@ -670,13 +674,13 @@ function stage(
               providerTokens: tokens,
             };
       },
-      skipRun: async (runId) => {
+      skipRun: async (runId, reason) => {
         const run = world.runs.find((r) => r.id === runId);
         if (run === undefined || run.state !== "open") throw new Error("run");
         Object.assign(run, {
           state: "skipped",
-          reason: "server_down",
-          missedCount: 1,
+          reason,
+          missedCount: reason === "server_down" ? 1 : 0,
           endedAt: world.nowMs,
         });
         return { ...run };
@@ -740,6 +744,10 @@ function stage(
         world.membersAsked.push(input);
         return world.member;
       },
+    },
+    postLookAroundProposals: async (limit) => {
+      world.postsAsked.push(limit);
+      if (world.postFails) throw new Error("the outbox is down");
     },
     pausedMissed: async (paused, run, cause) => {
       world.pausedCauses.push(cause);
@@ -2358,11 +2366,11 @@ describe("lookAroundRunInput", () => {
         LOOK_AROUND_RUN_FIRST_LINE,
         "",
         "Places:",
-        "- the code of repository werft",
-        "- your own past tasks",
-        "- the CI runs of repository werft",
-        "- the issues and pull requests of repository werft",
-        "- the workspace MCP server linear",
+        "- s-code: the code of repository werft",
+        "- s-past: your own past tasks",
+        "- s-ci: the CI runs of repository werft",
+        "- s-issues: the issues and pull requests of repository werft",
+        "- s-linear: the workspace MCP server linear",
         "Scheduled times that did not run since the last run: 2 (nothing it watches had changed: 2).",
         "",
         "Find what is worth a fix.",
@@ -2372,6 +2380,17 @@ describe("lookAroundRunInput", () => {
 });
 
 describe("runRoutinePass, a look-around routine", () => {
+  test("each pass first asks for what look-around runs proposed to be posted, as many as its limit; one that fails to post leaves the runs to go on", async () => {
+    const { world, pass } = lookAround();
+    world.watched = marked(null);
+    world.postFails = true;
+    expect(await pass(7)).toEqual({ ...NOTHING, opened: 1, started: 1 });
+    expect(world.postsAsked).toEqual([7]);
+    world.postFails = false;
+    await pass(3);
+    expect(world.postsAsked).toEqual([7, 3]);
+  });
+
   test("in a private channel its run's session is the channel's members'", async () => {
     const { world, pass } = stage({
       routine: { kind: "look_around", sources: SOURCES },
@@ -2458,6 +2477,28 @@ describe("runRoutinePass, a look-around routine", () => {
       { sourceId: "s-past", mark: "2026-12-20" },
     ];
     world.watched = marked(null);
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+  });
+
+  test("a run that opened, then at its start cannot be told who shares its channel, is skipped for it, not failed: no session, no miss, and the next time opens one", async () => {
+    let down = true;
+    const { world, pass } = lookAround(() => {
+      if (down) throw new SessionServiceError("BACKEND_UNAVAILABLE", "wait");
+      return crypto.randomUUID();
+    });
+    world.watched = marked("abc");
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
+    down = false;
+    world.block = "sharing_unconfirmed";
+    expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+    expect(world.runs).toMatchObject([
+      { state: "skipped", reason: "sharing_unconfirmed", missedCount: 0 },
+    ]);
+    expect(world.created).toEqual([]);
+    expect(world.routine).toMatchObject({ state: "on", consecutiveMisses: 0 });
+
+    world.block = null;
+    world.nowMs = DUE + DAY;
     expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
   });
 

@@ -1,9 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type AgentGitHubSettingsRow,
   type ConversationRuntimeTurn,
   conversationIdSchema,
+  conversationRuntimeIdSchema,
   conversationTopicIdSchema,
   conversationTurnIdSchema,
   GITHUB_CEILING_NONE,
@@ -11,6 +13,12 @@ import {
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
+import {
+  activateRelease,
+  makeFixtureRelease,
+  releaseAgent,
+  TEST_MODEL,
+} from "@werft-ai/db/testing/spec-pins";
 import {
   type AgentRecord,
   type ConversationChannelBinding,
@@ -22,6 +30,7 @@ import {
   type SessionCatalog,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   PRESS_CATALOG,
@@ -42,6 +51,8 @@ const sha = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(20)), (byte) =>
     byte.toString(16).padStart(2, "0"),
   ).join("");
+const sha256 = (text: string) =>
+  createHash("sha256").update(text).digest("hex");
 const CATALOG = {
   connections: {},
   repositories: {
@@ -157,6 +168,8 @@ function wired() {
         places.push(place);
         return "recorded";
       },
+      closeRepositoryReads: async () => {},
+      repositoryReadsClosed: async () => false,
       tallyRepositoryRead: async () => {},
     },
     // The reader the API asks with: the agent's own app and bot token.
@@ -311,6 +324,162 @@ describe("wireConversationReads", () => {
     await client.close();
   });
 
+  test("a topic's turn is told its agent's active release's instructions: never a draft's, an earlier release's again after a rollback, and none in another workspace", async () => {
+    const workspaceId = crypto.randomUUID();
+    const first = await makeFixtureRelease(db, {
+      workspaceId,
+      card: { agents_md: "Answer in Korean." },
+    });
+    const { agentId } = await releaseAgent(db, first);
+    let last: unknown = null;
+    const { topicSessionChecks } = wireConversationReads({
+      db,
+      store: { previousTurn: () => Promise.resolve(last) },
+      logger: { warn() {} },
+    } as unknown as Parameters<typeof wireConversationReads>[0]);
+    const conversations = schema.createPostgresConversationStore(db);
+    const place = { teamId: "T1", channelId: "C1" };
+    const conversation = await conversations.findOrCreateConversation({
+      kind: "channel",
+      workspaceId,
+      agentId,
+      ...place,
+    });
+    const topic = await conversations.findOrCreateThreadTopic(conversation.id, {
+      ...place,
+      threadTs: "1792800000.000100",
+    });
+    const scope = {
+      workspace_id: workspaceId,
+      agent_id: agentId,
+      conversation_id: conversation.id,
+      topic_id: topic.id,
+    };
+    const told = async () => {
+      const turnId = conversationTurnIdSchema.parse(crypto.randomUUID());
+      const out = await topicSessionChecks.handOut(
+        {
+          turn_id: turnId,
+          scope,
+          input: { text: "hi" },
+          fresh_input: { text: "hi" },
+        } as ConversationRuntimeTurn,
+        conversationRuntimeIdSchema.parse(scope.topic_id),
+        true,
+      );
+      topicSessionChecks.ended(turnId, true);
+      last = { turnId, ended: true, sources: [], overflow: false };
+      return {
+        started: out.fresh_input.text,
+        notice: out.instructions_notice?.split("\n\n")[1],
+      };
+    };
+
+    expect((await told()).started).toContain("Answer in Korean.");
+
+    const [release] = await db
+      .select()
+      .from(schema.agentReleases)
+      .where(eq(schema.agentReleases.id, first));
+    if (release === undefined) throw new Error("release vanished");
+    const versionId = crypto.randomUUID();
+    await db.insert(schema.agentVersions).values({
+      id: versionId,
+      agentId,
+      versionNo: 2,
+      card: { model: TEST_MODEL, agents_md: "Answer in Japanese." },
+      contentSha256: sha256(versionId),
+    });
+    const draft = `sha256:${sha256("draft")}`;
+    await db
+      .insert(schema.agentReleases)
+      .values({ ...release, id: draft, versionId });
+    expect((await told()).notice).toBeUndefined();
+    await activateRelease(db, draft);
+    expect((await told()).notice).toBe("Answer in Japanese.");
+    await activateRelease(db, first);
+    expect((await told()).notice).toBe("Answer in Korean.");
+
+    expect(await schema.activeAgentsMd(db, crypto.randomUUID(), agentId)).toBe(
+      "",
+    );
+  });
+
+  test("the follow-up tool asks Slack whether the turn's channel is shared now, and refuses a shared one", async () => {
+    const stage = await proposalPressStage(db);
+    const asked: string[] = [];
+    const turn = {
+      turnId: stage.turnId,
+      workspaceId: stage.workspaceId,
+      agentId: stage.agentId,
+      requester: { kind: "slack_user", id: "U0ASKER" },
+      place: { kind: "channel" },
+    } as unknown as ConversationToolTurn;
+    const { followUpTool } = wireConversationReads({
+      db,
+      catalog: PRESS_CATALOG,
+      store: {
+        admit: async () => ({ outcome: "admitted", turn }),
+        channelBinding: async () => ({
+          channelId: "C1",
+          externalShared: false,
+          sharingObservedAt: null,
+        }),
+      },
+      sharing: {
+        sharingOf: async (_workspace: string, _agent: string, at: string) => {
+          asked.push(at);
+          return "external";
+        },
+      },
+    } as unknown as Parameters<typeof wireConversationReads>[0]);
+    expect(
+      await followUpTool.call({
+        args: { action: "set", after_minutes: 60, note: "look again" },
+      } as unknown as Parameters<typeof followUpTool.call>[0]),
+    ).toEqual({ outcome: "refused", reason: "external_shared_channel" });
+    expect(asked).toEqual(["C1"]);
+  });
+
+  test("the follow-up tool's cancel says so in the turn's thread", async () => {
+    const stage = await proposalPressStage(db);
+    const id = crypto.randomUUID();
+    const { rows } = await client.query<{ topic_id: string }>(
+      `INSERT INTO conversation_follow_ups (id, workspace_id, agent_id,
+         conversation_id, topic_id, armed_turn_id, asked_by_kind, asked_by_id,
+         source_ts, due_at, note, state)
+       SELECT $1, workspace_id, agent_id, conversation_id, topic_id, id,
+         'slack_user', 'U0ASKER', '1792800000.000200',
+         now() + interval '1 hour', 'look again', 'pending'
+       FROM conversation_turns WHERE id = $2
+       RETURNING topic_id`,
+      [id, stage.turnId],
+    );
+    const turn = {
+      turnId: stage.turnId,
+      workspaceId: stage.workspaceId,
+      agentId: stage.agentId,
+      topicId: rows[0]?.topic_id,
+      requester: { kind: "slack_user", id: "U0ASKER" },
+      place: { kind: "channel" },
+    } as unknown as ConversationToolTurn;
+    const { followUpTool } = wireConversationReads({
+      db,
+      catalog: PRESS_CATALOG,
+      store: { admit: async () => ({ outcome: "admitted", turn }) },
+    } as unknown as Parameters<typeof wireConversationReads>[0]);
+    expect(
+      await followUpTool.call({
+        args: { action: "cancel" },
+      } as unknown as Parameters<typeof followUpTool.call>[0]),
+    ).toEqual({ outcome: "cancelled" });
+    const lines = await client.query(
+      "SELECT 1 FROM slack_outbox WHERE dedupe_key = $1",
+      [`mention_retry_notice:follow-up-cancelled:${id}`],
+    );
+    expect(lines.rows).toHaveLength(1);
+  });
+
   test("a task's drafted repository is judged by the agent's own list over the database: written as its id, or refused", async () => {
     const stage = await proposalPressStage(db);
     const recorded: unknown[] = [];
@@ -355,6 +524,79 @@ describe("wireConversationReads", () => {
     });
     expect(recorded).toEqual([
       expect.objectContaining({ repository: "sandbox" }),
+    ]);
+  });
+
+  test("a look-around's places are the repositories and the workspace MCP servers the agent has on, over the database", async () => {
+    const stage = await proposalPressStage(db);
+    const scope = { workspaceId: stage.workspaceId, agentId: stage.agentId };
+    const [on, off] = [crypto.randomUUID(), crypto.randomUUID()];
+    await db.insert(schema.workspaceMcpServers).values(
+      [on, off].map((id) => ({
+        id,
+        workspaceId: stage.workspaceId,
+        name: id === on ? "tracker" : "wiki",
+        url: "https://mcp.example.com",
+        authKind: "none" as const,
+      })),
+    );
+    await db
+      .insert(schema.agentWorkspaceMcpServersOff)
+      .values({ ...scope, serverId: off });
+    const recorded: unknown[] = [];
+    const turn = {
+      ...scope,
+      requester: { kind: "user", id: crypto.randomUUID() },
+      installationId: stage.installationId,
+      place: { kind: "channel" },
+      thread: null,
+    } as unknown as ConversationToolTurn;
+    const { readTools } = wireConversationReads({
+      db,
+      catalog: PRESS_CATALOG,
+      store: {
+        admit: async () => ({ outcome: "admitted", turn }),
+        channelBinding: async () => ({
+          externalShared: false,
+          sharingObservedAt: new Date(),
+        }),
+        recordDecision: async ({ sources }: { sources: unknown }) => {
+          recorded.push(sources);
+          return { outcome: "recorded" };
+        },
+      },
+    } as unknown as Parameters<typeof wireConversationReads>[0]);
+    const watch = (server: string) =>
+      readTools.decide({
+        decision: {
+          tool: "propose_routine",
+          body: "b",
+          name: "n",
+          instructions: "i",
+          schedule: { kind: "daily", time: "09:00" },
+          time_zone: "Asia/Seoul",
+          sources: [
+            { kind: "code", repository: "acme/werft-sandbox" },
+            { kind: "connector", server },
+          ],
+          reason: "r",
+        },
+      } as unknown as Parameters<typeof readTools.decide>[0]);
+
+    expect(await watch("tracker")).toEqual({ outcome: "accepted" });
+    expect(await watch("wiki")).toEqual({
+      outcome: "refused",
+      reason: "unknown_server",
+    });
+    expect(recorded).toEqual([
+      [
+        {
+          kind: "code",
+          repositoryId: "sandbox",
+          name: "acme/werft-sandbox",
+        },
+        { kind: "connector", serverId: on, name: "tracker" },
+      ],
     ]);
   });
 });

@@ -10,7 +10,7 @@ import {
 } from "@werft-ai/contracts";
 import { formatTimestamp } from "@werft-ai/ui";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
-import { apiError, json, me } from "../test-support/fake-api.ts";
+import { apiError, coAdminMe, json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import {
   expectSectionsGap,
@@ -54,7 +54,7 @@ const DANA_NAMED = {
   emergency_admin: { ...owner(OTHER, "Dana"), eligible: true },
 };
 const LOCKED_OUT =
-  "아직 닫을 수 없습니다. 켜진 공급자가 내 계정에 연결되어 있지 않아, 닫으면 내가 다시 들어올 수 없습니다. 켜진 공급자로 한 번 로그인해 내 계정에 연결하세요. 공급자가 확인한 이메일이 내 계정의 이메일과 같으면 자동으로 연결됩니다.";
+  "아직 닫을 수 없습니다. 켜진 공급자가 내 계정에 연결되어 있지 않아, 닫으면 내가 다시 들어올 수 없습니다. 내 계정 > 로그인 수단에서 연결하세요. 공급자가 확인한 이메일이 내 계정의 이메일과 같으면 그 공급자로 한 번 로그인해도 연결됩니다.";
 
 const LIFETIMES: CredentialLifetimes = {
   web_session_max_days: 30,
@@ -100,6 +100,22 @@ const closedDialog = () =>
   waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
 
 describe("비밀번호 로그인 설정", () => {
+  test("프라이머리 오너가 아닌 admin은 읽기만 하고 바꾸는 버튼은 잠긴다", async () => {
+    renderAt(LIST_PAGE, {
+      ...routes(read({}, undefined, true)),
+      "GET /v1/auth/me": () => json(200, coAdminMe()),
+    });
+    const why = "프라이머리 오너만 바꿀 수 있습니다";
+    const change = await within(await section()).findByRole("button", {
+      name: "비상 관리자 바꾸기",
+    });
+    expect(withheld(change)).toBe(why);
+    expect(withheld(await closeButton())).toBe(why);
+    expect(withheld(screen.getByRole("button", { name: "공급자 추가" }))).toBe(
+      why,
+    );
+  });
+
   test("픽스처는 서버가 보낼 수 있는 모양이다", () => {
     for (const body of [
       read(),
@@ -649,7 +665,7 @@ describe("로그인·API 키 최대 수명", () => {
       "로그인 세션30일바꾸기",
       "개인 API 키365일바꾸기",
       "에이전트 키제한 없음바꾸기",
-      "조직 관리 키(아직 발급 안 됨)90일바꾸기",
+      "조직 API 키(아직 발급 안 됨)90일바꾸기",
     ]);
     // No operator key is issued any more, so its maximum is no row.
     expect(document.querySelectorAll("[data-lifetime]")).toHaveLength(4);
@@ -720,18 +736,18 @@ describe("로그인·API 키 최대 수명", () => {
     ]);
   });
 
-  test("조직 관리 키에는 제한 없음을 고를 수 없다", async () => {
+  test("조직 API 키에는 제한 없음을 고를 수 없다", async () => {
     renderAt(LIST_PAGE, routes(read()));
     const user = await setupUser();
     await user.click(
       await screen.findByRole("button", {
-        name: "조직 관리 키(아직 발급 안 됨) 최대 수명 바꾸기",
+        name: "조직 API 키(아직 발급 안 됨) 최대 수명 바꾸기",
       }),
     );
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).queryByRole("checkbox")).toBe(null);
     expect(dialog.textContent).toContain(
-      "조직 관리 키는 제한 없음을 고를 수 없습니다.",
+      "조직 API 키는 제한 없음을 고를 수 없습니다.",
     );
   });
 

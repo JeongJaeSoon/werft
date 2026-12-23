@@ -54,6 +54,7 @@ import {
   type Translate,
   useI18n,
 } from "../i18n/i18n.tsx";
+import { AuditRetention } from "./workspace-settings.tsx";
 
 /** Rows on one page of the list. */
 export const AUDIT_PAGE_SIZE = 50;
@@ -268,17 +269,26 @@ function auditActorsQuery(client: ApiClient) {
   };
 }
 
-/** Settings > Workspace > Audit log: the admins' alone, menu and address. */
+/**
+ * The audit log and how long it shows. A workspace manager denied the log
+ * still has the retention setting here, and no records.
+ */
 export function AuditLogScreen() {
   const { t } = useI18n();
   const search = auditLogSearch(useSearch({ strict: false }));
-  if (!useHasPermission("audit_log.read")) {
-    return <StatusScreen kind="not-found" />;
-  }
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const reads = useHasPermission("audit_log.read");
+  const manages = useHasPermission("workspace.manage");
+  if (!reads && !manages) return <StatusScreen kind="not-found" />;
   return (
-    <Page title={t("auditLog.title")} description={t("auditLog.description")}>
+    <Page
+      title={t("auditLog.title")}
+      description={t(reads ? "auditLog.description" : "auditLog.denied")}
+    >
       {/* Another link opens the list afresh with its own filters. */}
-      <AuditLog key={JSON.stringify(search)} search={search} />
+      {reads ? <AuditLog key={JSON.stringify(search)} search={search} /> : null}
+      <OutcomeLine outcome={outcome} />
+      <AuditRetention onOutcome={setOutcome} />
     </Page>
   );
 }
@@ -687,13 +697,29 @@ function AuditTable({
               <Line text={row.action} code={true} />
             </GridTableCell>
             <GridTableCell cardLabel={column.target} className="min-w-0">
-              <Line
-                text={
-                  row.target.id
-                    ? `${row.target.kind} ${short(row.target.id)}`
-                    : row.target.kind
-                }
-              />
+              {row.key_revocation ? (
+                // The cell lays its children out in a row.
+                <div className="min-w-0">
+                  <Line
+                    text={row.key_revocation.name ?? t("apiKeys.unnamed")}
+                  />
+                  {/* The admin's own words, whole: cut text would hide why. */}
+                  <Text
+                    variant="meta"
+                    className="whitespace-pre-wrap [overflow-wrap:anywhere]"
+                  >
+                    {row.key_revocation.reason}
+                  </Text>
+                </div>
+              ) : (
+                <Line
+                  text={
+                    row.target.id
+                      ? `${row.target.kind} ${short(row.target.id)}`
+                      : row.target.kind
+                  }
+                />
+              )}
             </GridTableCell>
             <GridTableCell
               cardLabel={row.mcp ? column.server : undefined}

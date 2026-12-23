@@ -131,7 +131,7 @@ describe("에이전트 지침 구역", () => {
     }).format(new Date(first.created_at));
     expect(
       [...found.querySelectorAll("tbody td")].map((cell) => cell.textContent),
-    ).toEqual(["콘솔 지침", "이 화면", `${day} (v1)`]);
+    ).toEqual(["콘솔 지침", "이 화면", day]);
   });
 
   test("지침을 지운 판에는 콘솔 지침 줄이 없다", async () => {
@@ -221,7 +221,7 @@ describe("에이전트 지침 구역", () => {
     );
     renderAt(SETTINGS, routes(server, patches));
     const found = await section();
-    expect(within(found).queryByText("지금 판 → 초안")).toBeNull();
+    expect(within(found).queryByText("지금 지침 → 초안")).toBeNull();
 
     const { field, user } = await openEditor();
     await user.type(field, " 짧게.");
@@ -244,27 +244,44 @@ describe("에이전트 지침 구역", () => {
     expect(within(found).getByText(warning)).toBeDefined();
   });
 
-  test("게시한 에이전트는 저장하면 적용하고, 초안으로 저장하면 activate: false로 보내 지금 판과의 줄 차이를 보인다", async () => {
+  test("게시한 에이전트는 저장만 있고 저장하면 적용한다", async () => {
     const patches: unknown[] = [];
     const server = agentServer();
     await published(server);
     renderAt(SETTINGS, routes(server, patches));
     const { found, field, user } = await openEditor();
-    const draftButton = () =>
-      within(found).getByRole("button", { name: "초안으로 저장" });
-    fireEvent.change(field, { target: { value: "a".repeat(MAX + 1) } });
-    expect(draftButton().hasAttribute("disabled")).toBe(true);
-    fireEvent.change(field, { target: { value: "" } });
+    expect(within(found).queryByRole("button", { name: /초안/ })).toBeNull();
     await user.type(field, "표로 답한다.");
     await user.click(within(found).getByRole("button", { name: "저장" }));
     await within(found).findByText(
       "저장했습니다. 새 세션은 바로, 끝나지 않은 세션은 다음 턴부터 이 설정을 씁니다.",
     );
-    await user.click(within(found).getByRole("button", { name: "고치기" }));
-    await user.type(within(found).getByLabelText("지침 (Markdown)"), " 짧게.");
-    await user.click(draftButton());
-    await waitFor(() => expect(patches).toHaveLength(2));
-    await within(found).findByText("지금 판 → 초안");
+    expect(patches).toEqual([
+      {
+        card: { ...CARD, agents_md: "표로 답한다." },
+        connection_id: "anthropic-main",
+      },
+    ]);
+  });
+
+  test("기다리는 초안이 지침을 바꾸면 지금 지침과의 줄 차이를 보인다", async () => {
+    const server = agentServer({
+      card: { ...CARD, agents_md: "표로 답한다." },
+    });
+    await published(server);
+    await server.routes[PATCH]?.(
+      new Request("https://console.test/", {
+        method: "PATCH",
+        body: JSON.stringify({
+          card: { ...CARD, agents_md: "표로 답한다. 짧게." },
+          connection_id: "anthropic-main",
+          activate: false,
+        }),
+      }),
+    );
+    renderAt(SETTINGS, routes(server, []));
+    const found = await section();
+    await within(found).findByText("지금 지침 → 초안");
     expect(
       [...found.querySelectorAll("[data-kind]")].map((line) => [
         line.getAttribute("data-kind"),
@@ -273,17 +290,6 @@ describe("에이전트 지침 구역", () => {
     ).toEqual([
       ["removed", "-삭제: 표로 답한다."],
       ["added", "+추가: 표로 답한다. 짧게."],
-    ]);
-    expect(patches).toEqual([
-      {
-        card: { ...CARD, agents_md: "표로 답한다." },
-        connection_id: "anthropic-main",
-      },
-      {
-        card: { ...CARD, agents_md: "표로 답한다. 짧게." },
-        connection_id: "anthropic-main",
-        activate: false,
-      },
     ]);
   });
 
@@ -295,7 +301,11 @@ describe("에이전트 지침 구역", () => {
         const saved = await (await server.routes[PATCH]?.(request))?.json();
         return json(200, {
           ...saved,
-          warnings: ["agents_md_long", "agents_md_secret_lines"],
+          warnings: [
+            "agents_md_long",
+            "agents_md_past_conversation_turn",
+            "agents_md_secret_lines",
+          ],
           agents_md_secret_lines: [2, 5],
         });
       }),
@@ -311,6 +321,11 @@ describe("에이전트 지침 구역", () => {
     expect(
       within(found).getByText(
         "40,000자를 넘는 지침입니다. 저장은 되지만 이 에이전트의 모든 실행이 그만큼 더 읽습니다.",
+      ),
+    ).toBeDefined();
+    expect(
+      within(found).getByText(
+        "대화 턴에 싣기에는 긴 지침입니다. 작업은 이 지침을 다 읽지만, 대화에서는 지침 없이 답합니다.",
       ),
     ).toBeDefined();
   });

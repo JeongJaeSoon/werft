@@ -268,13 +268,16 @@ const ADMIN_PERMISSIONS: AuthMeResponse["permissions"] = [
   "usage.installation_read",
   "usage.people_read",
 ];
-/** What the server's role table gives each role on its workspace. */
+/** What the server's role table gives each role on its workspace; the admin
+ * is also its primary owner. */
 export const PERMISSIONS: Record<WorkspaceRole, AuthMeResponse["permissions"]> =
   {
     member: MEMBER_PERMISSIONS,
     admin: [
       ...ADMIN_PERMISSIONS,
       "audit_retention.manage",
+      "login_method.manage",
+      "session_cleanup.manage",
       "audit_log.read",
       "agent.restore",
       "installation.settings.manage",
@@ -282,6 +285,20 @@ export const PERMISSIONS: Record<WorkspaceRole, AuthMeResponse["permissions"]> =
   };
 
 /** Only an admin may hold sessions:recover; the contract rejects it on others. */
+/** An admin who is not the primary owner. */
+export function coAdminMe(): AuthMeResponse {
+  const self = me();
+  const owners: AuthMeResponse["permissions"] = [
+    "audit_retention.manage",
+    "login_method.manage",
+    "session_cleanup.manage",
+  ];
+  return {
+    ...self,
+    permissions: self.permissions.filter((each) => !owners.includes(each)),
+  };
+}
+
 export function me(
   scopes?: AuthMeResponse["scopes"],
   role: WorkspaceRole = "admin",
@@ -320,6 +337,7 @@ export function me(
         web_fetch_preflight: false,
         web_search: true,
         web_search_domains: null,
+        public_web_read: false,
         personal_mcp_review_all: false,
         achievement_judge: {
           connection_id: null,
@@ -343,6 +361,19 @@ export function me(
 export function memberMe(): AuthMeResponse {
   return me(undefined, "member");
 }
+
+/**
+ * "My account" with nothing in it. Its sections read side by side, so a test of
+ * one answers the rest, or their failures show beside its own.
+ */
+export const EMPTY_ACCOUNT = {
+  "GET /v1/linked-accounts": () => json(200, { items: [] }),
+  "GET /v1/auth/me/login-methods": () =>
+    json(200, { methods: [], linkable: [], can_change: true }),
+  "GET /v1/auth/me/login-sessions": () => json(200, { sessions: [] }),
+  "GET /v1/api-keys": () => json(200, { items: [], next_cursor: null }),
+  "GET /v1/administered-agents": () => json(200, { items: [] }),
+};
 
 export const GITHUB_SETTINGS = `/v1/workspaces/${WORKSPACE_ID}/github-settings`;
 

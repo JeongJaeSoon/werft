@@ -1,6 +1,9 @@
 import { isIP } from "node:net";
 import { type EntryRule, entryRulesOf } from "@werft-ai/system/entry-rules";
-import { classifyAddress } from "@werft-ai/system/ip-address";
+import {
+  classifyAddress,
+  isCloudInternalAddress,
+} from "@werft-ai/system/ip-address";
 import type {
   addressKeys,
   addressMemory,
@@ -52,6 +55,8 @@ export type ForwardGrant = {
    * with the values of these headers (connection-request.ts).
    */
   connection?: { headers: string[] };
+  /** Public web read opened it, so no one named this destination. */
+  webRead?: true;
 };
 
 /**
@@ -188,6 +193,7 @@ export function forwardAnswerOf(
     reason,
     rules,
     connection,
+    web_read,
   } = body as Record<string, unknown>;
   if (decision === "deny") {
     return typeof reason === "string" && DENY_REASONS.has(reason)
@@ -197,6 +203,7 @@ export function forwardAnswerOf(
   if (decision !== "allow") return null;
   if (network !== "public" && network !== "private") return null;
   if (recheck !== undefined && recheck !== true) return null;
+  if (web_read !== undefined && web_read !== true) return null;
   const denied = denyOf(deny);
   // A list that names nothing is not one: the API always holds itself.
   if (denied === null || denied.length === 0) return null;
@@ -223,6 +230,7 @@ export function forwardAnswerOf(
       ...(connection === undefined
         ? {}
         : { connection: { headers: headers as string[] } }),
+      ...(web_read === true ? { webRead: true as const } : {}),
     },
   };
 }
@@ -476,6 +484,9 @@ export function createForwardAllow(options: {
             : rules.privateRefusal(address, installation)
           : rules.installationRefusal(question.host, [address], installation);
       if (own !== null) return own;
+      if (grant.webRead && isCloudInternalAddress(address)) {
+        return `${address} answers only inside a cloud`;
+      }
       if (grant.credentialHosts.includes(host)) {
         return `${question.host} is a credential route's host`;
       }

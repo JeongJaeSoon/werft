@@ -41,26 +41,22 @@ export type EgressDestinationServiceDeps = {
   /** The one judgment a model connection's endpoint has too. */
   network: EgressDestinationNetworkCheck;
   /**
-   * Whether host:port is one a credential is carried to (a model endpoint,
-   * a repository's Git host, the object store, an MCP server, a package
-   * registry): such an address is reached only through the credential route,
-   * with its checks, never directly.
+   * Which host:port pairs a credential is carried to for the workspace. An
+   * allowed address for one is saved and listed with `notice`
+   * `credential_route`: the credential route keeps serving it, and only a
+   * model connection's endpoint also opens for a session's own calls. Left
+   * out, none is marked.
    */
-  credentialRoute: (
+  routedHosts?: (
     workspaceId: string,
-    host: string,
-    port: number,
-  ) => Promise<boolean>;
-  /** The hosts a credential is carried to for the workspace, at `port`. */
-  credentialHosts: (workspaceId: string, port: number) => Promise<string[]>;
+  ) => Promise<(host: string, port: number) => boolean>;
   /**
-   * Whether host:port is one the credential routes serve for every
-   * workspace (a public package registry, GitHub Packages, the object
-   * store). An allowed address for it is saved and listed with `notice`
-   * `credential_route`: the egress proxy keeps sending it through that route,
-   * so the row does nothing. Left out, none is.
+   * Which of those a session may also call itself: its row is listed with
+   * `direct_calls`. Left out, none is.
    */
-  routedHost?: (host: string, port: number) => boolean;
+  directHosts?: (
+    workspaceId: string,
+  ) => Promise<(host: string, port: number) => boolean>;
   /**
    * The installation's package download hosts, `host:port` as saved: the
    * packages route alone follows a redirect there, so a worker never
@@ -86,7 +82,7 @@ const refused = (reasonCode: string, message: string) =>
 export const packagesRedirectHostRefused = () =>
   refused(
     "packages_redirect_host",
-    "This host:port is on the installation's package download hosts (Execution settings), which only the packages route follows a redirect to; it cannot also be an allowed address",
+    "This host:port is on the installation's package download hosts (Session rules), which only the packages route follows a redirect to; it cannot also be an allowed address",
   );
 
 const REFUSED: Record<EgressAddressRefusal, () => SessionServiceError> = {
@@ -100,11 +96,6 @@ const REFUSED: Record<EgressAddressRefusal, () => SessionServiceError> = {
       "trace_collector_host",
       "This is the trace collector's host. Agents send spans through the installation, never to the collector directly, so it cannot be an allowed address",
     ),
-  credential_route_host: () =>
-    refused(
-      "credential_route_host",
-      "A credential is carried to this address (a model endpoint, a repository's Git host, the object store, an MCP server or a package registry), so agents reach it only through that route; it cannot be an allowed address",
-    ),
   packages_redirect_host: packagesRedirectHostRefused,
   resolves_to_private: () =>
     refused(
@@ -116,98 +107,36 @@ const REFUSED: Record<EgressAddressRefusal, () => SessionServiceError> = {
 export type EgressAddressRefusal =
   | "host_invalid"
   | "trace_collector_host"
-  | "credential_route_host"
   | "packages_redirect_host"
   | "resolves_to_private";
 
 export type EgressAddressRules = Pick<
   EgressDestinationServiceDeps,
-  | "credentialRoute"
-  | "credentialHosts"
-  | "routedHost"
-  | "redirectHosts"
-  | "resolve"
-  | "collectorHost"
+  "redirectHosts" | "resolve" | "collectorHost"
 >;
 
 /**
- * Whether an address literal reaches a credential host at the same port: an
- * address the host's name answers, or the host itself when it is one, in
- * whatever form a connection to it arrives at. A host that does not resolve
- * answers nothing.
- */
-async function credentialAddress(
-  rules: EgressAddressRules,
-  workspaceId: string,
-  addresses: readonly string[],
-  port: number,
-): Promise<boolean> {
-  const hosts = await rules.credentialHosts(workspaceId, port);
-  const answers = await Promise.all(
-    hosts.map((host) =>
-      isIP(host) !== 0 ? [host] : rules.resolve(host).catch(() => []),
-    ),
-  );
-  const arrivals = new Set(
-    addresses.map((address) => egressArrivalOf(egressHostOf(address) ?? "")),
-  );
-  return answers.flat().some((answer) => {
-    const kept = egressHostOf(answer);
-    return kept !== null && arrivals.has(egressArrivalOf(kept));
-  });
-}
-
-/**
- * Why a name is refused by what it resolves to: an answer that is not public
- * and reaches a credential host at the port, as the proxy refuses it, or a
- * private answer, since only an address literal is allowed as private. A
- * public answer is left to the proxy's TLS name binding; a name that does
- * not resolve is left to the network judgment that follows.
+ * A name is refused when it answers a private address, since only an address
+ * literal is allowed as private. A name that does not resolve is left to the
+ * network judgment that follows.
  */
 async function nameRefusal(
   rules: EgressAddressRules,
-  workspaceId: string,
   host: string,
-  port: number,
 ): Promise<EgressAddressRefusal | null> {
   const answers = await rules.resolve(host).catch(() => null);
-  const hidden = (answers ?? []).filter(
-    (answer) => classifyAddress(answer) !== "public",
-  );
-  if (hidden.length === 0) return null;
-  if (await credentialAddress(rules, workspaceId, hidden, port)) {
-    return "credential_route_host";
-  }
-  return hidden.some((answer) => classifyAddress(answer) === "private")
+  return (answers ?? []).some((answer) => classifyAddress(answer) === "private")
     ? "resolves_to_private"
     : null;
 }
 
 /**
- * The address a connection to a kept address arrives at, as the proxy holds
- * it to the credential hosts: the IPv4 address an IPv4-mapped
- * (::ffff:0:0/96) or NAT64 (64:ff9b::/96) address carries, else the
- * address itself. Reads the spelling `egressHostOf` keeps.
- */
-export function egressArrivalOf(address: string): string {
-  const carried =
-    /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(address) ??
-    /^64:ff9b::(?:([0-9a-f]{1,4}):)?([0-9a-f]{1,4})?$/.exec(address);
-  if (carried === null) return address;
-  const high = Number.parseInt(carried[1] ?? "0", 16);
-  const low = Number.parseInt(carried[2] ?? "0", 16);
-  return [high >> 8, high & 0xff, low >> 8, low & 0xff].join(".");
-}
-
-/**
- * Every judgment an address of the workspace passes before the network it
- * resolves to, whoever allows it, the console or a carry of an old list: its
- * form, the trace collector, the credential routes, the package download
- * hosts, and a name's private answers.
+ * Every judgment an address passes before the network it resolves to,
+ * whoever allows it, the console or a carry of an old list: its form, the
+ * trace collector, the package download hosts, and a name's private answers.
  */
 export async function egressAddressRefusal(
   rules: EgressAddressRules,
-  workspaceId: string,
   text: string,
   port: number,
 ): Promise<{ host: string } | { refused: EgressAddressRefusal }> {
@@ -221,25 +150,13 @@ export async function egressAddressRefusal(
   const host = egressHostOf(text);
   if (host === null) return { refused: "host_invalid" };
   if (host === rules.collectorHost) return { refused: "trace_collector_host" };
-  // An address written out is held to the credential hosts' answers as
-  // well as to their names: the proxy would never open it. One every
-  // workspace's routes serve is saved, and only told it is open already.
-  if (
-    rules.routedHost?.(host, port) !== true &&
-    ((await rules.credentialRoute(workspaceId, host, port)) ||
-      (isIP(host) !== 0 &&
-        (await credentialAddress(rules, workspaceId, [host], port))))
-  ) {
-    return { refused: "credential_route_host" };
-  }
   if (
     redirectHostOverlaps(await rules.redirectHosts(), [{ host, port }]).length >
     0
   ) {
     return { refused: "packages_redirect_host" };
   }
-  const byAnswers =
-    isIP(host) === 0 ? await nameRefusal(rules, workspaceId, host, port) : null;
+  const byAnswers = isIP(host) === 0 ? await nameRefusal(rules, host) : null;
   return byAnswers === null ? { host } : { refused: byAnswers };
 }
 
@@ -332,7 +249,8 @@ export function addedRedirectHostOverlaps(
 
 const viewOf = (
   record: EgressDestinationRecord,
-  routedHost: EgressDestinationServiceDeps["routedHost"],
+  routed: ((host: string, port: number) => boolean) | undefined,
+  direct: ((host: string, port: number) => boolean) | undefined,
 ): EgressDestination => ({
   id: record.id,
   agent_id: record.agentId,
@@ -350,8 +268,11 @@ const viewOf = (
           display_name: record.createdBy.displayName,
         },
   created_at: record.createdAt.toISOString(),
-  ...(routedHost?.(record.host, record.port) === true
+  ...(routed?.(record.host, record.port) === true
     ? { notice: "credential_route" as const }
+    : {}),
+  ...(direct?.(record.host, record.port) === true
+    ? { direct_calls: true as const }
     : {}),
 });
 
@@ -438,12 +359,11 @@ export function createEgressDestinationService(
 
   /** Every judgment an address passes before it is allowed, and what it resolves to. */
   async function judge(
-    workspaceId: string,
     text: string,
     port: number,
     acknowledgedPrivate: boolean,
   ): Promise<{ host: string; network: "public" | "private" }> {
-    const rule = await egressAddressRefusal(deps, workspaceId, text, port);
+    const rule = await egressAddressRefusal(deps, text, port);
     if ("refused" in rule) {
       // A name no IP address of it could stand in for is told so first.
       const host = egressHostOf(text);
@@ -466,15 +386,22 @@ export function createEgressDestinationService(
     return { host: rule.host, network };
   }
 
+  /** A row as the API says it, with what the workspace's routes make of it now. */
+  async function viewer(workspaceId: string) {
+    const [routed, direct] = await Promise.all([
+      deps.routedHosts?.(workspaceId),
+      deps.directHosts?.(workspaceId),
+    ]);
+    return (record: EgressDestinationRecord) => viewOf(record, routed, direct);
+  }
+
   return {
     judge,
 
     async list(caller: Caller): Promise<EgressDestinationList> {
       const change = await manager(caller);
       const records = await store.list(change.workspaceId);
-      return {
-        items: records.map((record) => viewOf(record, deps.routedHost)),
-      };
+      return { items: records.map(await viewer(change.workspaceId)) };
     },
 
     /**
@@ -494,9 +421,7 @@ export function createEgressDestinationService(
       // A manager is allowed whatever the id names.
       const records = await store.listOfAgent(caller.ownerId, agentId);
       if (records === null) throw NOT_FOUND();
-      return {
-        items: records.map((record) => viewOf(record, deps.routedHost)),
-      };
+      return { items: records.map(await viewer(caller.ownerId)) };
     },
 
     async add(
@@ -507,7 +432,6 @@ export function createEgressDestinationService(
       const rules = egressEntryRulesOf(body);
       const port = body.port ?? EGRESS_DESTINATION_DEFAULT_PORT;
       const { host, network } = await judge(
-        change.workspaceId,
         body.host,
         port,
         body.acknowledge_private === true,
@@ -536,8 +460,9 @@ export function createEgressDestinationService(
           { reason_code: "agent_not_found" },
         );
       }
+      const view = await viewer(change.workspaceId);
       return {
-        destination: viewOf(added.record, deps.routedHost),
+        destination: view(added.record),
         created: added.outcome === "added",
       };
     },

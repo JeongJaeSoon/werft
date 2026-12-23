@@ -38,7 +38,10 @@ export const agentConversationsKo = {
   "agent.conversations.decision.spawn_task": "새 작업 세션 시작",
   "agent.conversations.decision.no_reply": "답하지 않음",
   "agent.conversations.decision.propose_task": "작업 제안",
+  "agent.conversations.decision.propose_routine": "정해진 시간 실행 초안",
   "agent.conversations.decision.introduce": "채널 소개",
+  "agent.conversations.waiting.retrying": "다시 시도하는 중",
+  "agent.conversations.waiting.late": "답이 늦어지는 중",
   "agent.conversations.state.running": "진행 중",
   "agent.conversations.state.decided": "결정함",
   "agent.conversations.state.no_decision": "결정 없이 끝남",
@@ -116,6 +119,9 @@ export const agentConversationsKo = {
     "부르면 답하기가 꺼져 있어 내지 않음",
   "agent.conversations.proposal.effect.no_thread":
     "올릴 스레드가 없어 내지 않음",
+  "agent.conversations.proposal.effect.channel_mention_only":
+    "채널 듣기가 '모든 글'이 아니어서 내지 않음",
+  "agent.conversations.proposal.effect.muted": "조용히 둔 스레드라 내지 않음",
   "agent.conversations.proposal.state.open": "열려 있음",
   "agent.conversations.proposal.state.withdrawn": "원문이 지워져 거둠",
   "agent.conversations.proposal.result.started": "시작됨",
@@ -187,7 +193,10 @@ export const agentConversationsEn: Record<
   "agent.conversations.decision.spawn_task": "Started a task session",
   "agent.conversations.decision.no_reply": "No reply",
   "agent.conversations.decision.propose_task": "Proposed a task",
+  "agent.conversations.decision.propose_routine": "Drafted a scheduled run",
   "agent.conversations.decision.introduce": "Introduced itself",
+  "agent.conversations.waiting.retrying": "Trying again",
+  "agent.conversations.waiting.late": "Answer running late",
   "agent.conversations.state.running": "Running",
   "agent.conversations.state.decided": "Decided",
   "agent.conversations.state.no_decision": "Ended without a decision",
@@ -265,6 +274,10 @@ export const agentConversationsEn: Record<
     "Not posted: answer when called is off",
   "agent.conversations.proposal.effect.no_thread":
     "Not posted: no thread to post in",
+  "agent.conversations.proposal.effect.channel_mention_only":
+    "Not posted: the channel does not listen to all messages",
+  "agent.conversations.proposal.effect.muted":
+    "Not posted: the thread is muted",
   "agent.conversations.proposal.state.open": "Open",
   "agent.conversations.proposal.state.withdrawn":
     "Withdrawn: its message was deleted",
@@ -338,7 +351,10 @@ export const agentConversationsJa: Record<
   "agent.conversations.decision.spawn_task": "作業セッションを開始",
   "agent.conversations.decision.no_reply": "返信しない",
   "agent.conversations.decision.propose_task": "作業を提案",
+  "agent.conversations.decision.propose_routine": "定期実行の下書き",
   "agent.conversations.decision.introduce": "チャンネルで自己紹介",
+  "agent.conversations.waiting.retrying": "再試行中",
+  "agent.conversations.waiting.late": "回答が遅れています",
   "agent.conversations.state.running": "実行中",
   "agent.conversations.state.decided": "決定済み",
   "agent.conversations.state.no_decision": "決定せずに終了",
@@ -415,6 +431,10 @@ export const agentConversationsJa: Record<
     "「呼ばれたら答える」がオフのため出さず",
   "agent.conversations.proposal.effect.no_thread":
     "投稿するスレッドがないため出さず",
+  "agent.conversations.proposal.effect.channel_mention_only":
+    "チャンネルの聞き取りが「すべての投稿」ではないため出さず",
+  "agent.conversations.proposal.effect.muted":
+    "ミュート中のスレッドのため出さず",
   "agent.conversations.proposal.state.open": "受付中",
   "agent.conversations.proposal.state.withdrawn": "元の投稿が削除され取り下げ",
   "agent.conversations.proposal.result.started": "開始済み",

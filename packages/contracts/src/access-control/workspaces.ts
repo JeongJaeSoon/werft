@@ -148,6 +148,12 @@ const workspaceSettingsFields = (
   web_search: z.boolean().default(false),
   web_search_domains: webSearchDomainsSchema.nullable().default(null),
   /**
+   * Whether every agent's sessions may read a public address that no allowed
+   * address lists: GET, HEAD and OPTIONS only, by name, never by IP address.
+   * One agent can be turned on while this is off.
+   */
+  public_web_read: z.boolean().default(false),
+  /**
    * Whether every result a personal MCP connection produced in a channel
    * waits for its owner's review before it is posted: [Allow] is no longer
    * offered.
@@ -231,6 +237,25 @@ export const agentWebSearchSchema = z
   .strict();
 export type AgentWebSearch = z.infer<typeof agentWebSearchSchema>;
 
+export const publicWebReadRequestSchema = z
+  .object({ public_web_read: z.boolean() })
+  .strict();
+export const publicWebReadResponseSchema = z
+  .object({ public_web_read: z.boolean(), receipt_id: receiptIdSchema })
+  .strict();
+
+/**
+ * Whether one agent's sessions may read unlisted public addresses: they may
+ * when the agent or its workspace has it on.
+ */
+export const agentPublicWebReadSchema = z
+  .object({
+    public_web_read: z.boolean(),
+    workspace_public_web_read: z.boolean(),
+  })
+  .strict();
+export type AgentPublicWebRead = z.infer<typeof agentPublicWebReadSchema>;
+
 /**
  * `details.reason_code` of every refusal an emergency stop of the whole
  * workspace makes while it holds: a new session, a session's input, resume
@@ -303,12 +328,14 @@ export const memberViewSchema = z
 
 /**
  * Why the caller may not do something to a member: the lower-cased error code
- * the write answers with, or `unchanged` when it would answer 200 and change
- * nothing. A list never says `last_admin`: only two admins demoting or
- * disabling each other at once reach it, and the write's row locks decide.
+ * the write answers with, `primary_owner` (the write's `REVISION_CONFLICT`
+ * reason), or `unchanged` when it would answer 200 and change nothing. A list
+ * never says `last_admin`: only two admins demoting or disabling each other at
+ * once reach it, and the write's row locks decide.
  */
 export const MEMBER_REFUSAL_VALUES = [
   "self_protected",
+  "primary_owner",
   "last_admin",
   "member_disabled",
   "account_disabled",

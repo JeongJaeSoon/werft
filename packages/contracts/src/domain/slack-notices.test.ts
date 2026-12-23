@@ -10,12 +10,16 @@ import { APPROVAL_PLACE_VALUES } from "../api/event.ts";
 import {
   approvalWaitText,
   cleanupNoticeText,
-  type RoutineNotice,
-  routineNoticeText,
+  listenChangedText,
+  listenUndoneText,
   SLACK_NOTICE_MESSAGES,
   slackNoticeFor,
   slackNoticeText,
 } from "./slack-notices.ts";
+import {
+  type RoutineNotice,
+  routineNoticeText,
+} from "./slack-routine-notice.ts";
 
 const links = { connectUrl: "https://app.example/settings/accounts" };
 const deny = (reason_code: AuthorizationReason) => ({
@@ -53,6 +57,18 @@ describe("slackNoticeFor", () => {
         "이 워크스페이스는 게스트의 에이전트 사용을 허용하지 않아요",
       membersOnly: "이 에이전트는 이 워크스페이스 구성원만 쓸 수 있어요",
     });
+  });
+
+  test("a mute's line says what still comes, in each language", () => {
+    expect(
+      (["ko", "en", "ja"] as const).map(
+        (locale) => SLACK_NOTICE_MESSAGES[locale].muteOn,
+      ),
+    ).toEqual([
+      "이 스레드에는 글을 올리지 않을게요. 일이 실패하거나 답이 필요할 때만 알려요.",
+      "I won't post in this thread. I'll only tell you if the work fails or needs your answer.",
+      "このスレッドには投稿しません。作業が失敗したときと、回答が必要なときだけお知らせします。",
+    ]);
   });
 
   test("a stop's lines are the wording decided for them, the count in each language", () => {
@@ -110,6 +126,21 @@ describe("slackNoticeFor", () => {
     }
     expect(SLACK_NOTICE_MESSAGES.en.connect).toMatch(/^[\x20-\x7e]+$/);
     expect(SLACK_NOTICE_MESSAGES.ja.connect).toMatch(/[ぁ-ん]/);
+  });
+
+  test("no notice speaks of a release: an agent has settings its admins save", () => {
+    for (const locale of USER_LOCALE_VALUES)
+      for (const text of Object.values(SLACK_NOTICE_MESSAGES[locale]))
+        expect(text).not.toMatch(/릴리스|リリース|\breleases?\b/i);
+    expect(SLACK_NOTICE_MESSAGES.ko.releaseUnavailable).toEndWith(
+      "에이전트 설정에서 쓸 수 있는 연결과 모델을 골라 저장해야 해요",
+    );
+    expect(SLACK_NOTICE_MESSAGES.en.releaseUnavailable).toEndWith(
+      "choose an available connection and model in the agent's settings in the web console and save",
+    );
+    expect(SLACK_NOTICE_MESSAGES.ja.releaseUnavailable).toEndWith(
+      "エージェント設定で、使える接続とモデルを選んで保存する必要があります",
+    );
   });
 
   test("every refusal reason has a notice; an allow or a redact has none", () => {
@@ -495,16 +526,16 @@ describe("cost notices send people to a workspace admin", () => {
 
   test("the session-limit notice says an admin raises the limits, in every locale", () => {
     expect(SLACK_NOTICE_MESSAGES.ko.sessionLimitSpend).toContain(
-      "워크스페이스 어드민이 실행 설정에서 닿은 한도를",
+      "워크스페이스 어드민이 세션 규칙에서 닿은 한도를",
     );
     expect(SLACK_NOTICE_MESSAGES.en.sessionLimitSpend).toContain(
       "It lifts when a workspace admin raises every limit reached",
     );
     expect(SLACK_NOTICE_MESSAGES.en.sessionLimitSpend).toContain(
-      "under Execution settings",
+      "under Session rules",
     );
     expect(SLACK_NOTICE_MESSAGES.ja.sessionLimitSpend).toContain(
-      "ワークスペースの管理者が「実行の設定」で",
+      "ワークスペースの管理者が「セッションルール」で",
     );
   });
 
@@ -751,5 +782,51 @@ describe("routineNoticeText", () => {
     ],
   ] satisfies [string, RoutineNotice][])("%s is refused", (_name, notice) => {
     expect(() => routineNoticeText("ko", notice)).toThrow(RangeError);
+  });
+});
+
+describe("the listen change lines", () => {
+  test.each(USER_LOCALE_VALUES)(
+    "%s: the change line names the person and the bot and leaves no placeholder",
+    (locale) => {
+      const text = listenChangedText(locale, {
+        person: "<@U0PERSON>",
+        bot: "<@U0BOT>",
+      });
+
+      expect(text).toContain("<@U0PERSON>");
+      expect(text).toContain("<@U0BOT>");
+      expect(text).not.toMatch(/\{(person|bot)\}/);
+    },
+  );
+
+  test.each(USER_LOCALE_VALUES)(
+    "%s: an undone line says who, and the agent-off form differs from the plain one",
+    (locale) => {
+      const plain = listenUndoneText(locale, {
+        person: "<@U0PERSON>",
+        agentOff: false,
+      });
+      const off = listenUndoneText(locale, {
+        person: "<@U0PERSON>",
+        agentOff: true,
+      });
+
+      expect(plain).toContain("<@U0PERSON>");
+      expect(off).toContain("<@U0PERSON>");
+      expect(off).not.toBe(plain);
+    },
+  );
+
+  test("the button words are the specified ones", () => {
+    expect(SLACK_NOTICE_MESSAGES.ko.listenMentionOnly).toBe(
+      "이 채널에서는 부를 때만 답",
+    );
+    expect(SLACK_NOTICE_MESSAGES.en.listenMentionOnly).toBe(
+      "Only answer when mentioned here",
+    );
+    expect(SLACK_NOTICE_MESSAGES.ja.listenMentionOnly).toBe(
+      "このチャンネルでは呼ばれた時だけ答える",
+    );
   });
 });

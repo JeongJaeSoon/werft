@@ -31,7 +31,8 @@ export type EgressForwardFinding =
       rules?: EgressEntryRule[];
       /**
        * The wildcard row's host (`*.example.com`) when no row for the
-       * exact host allowed it; absent otherwise.
+       * exact host allowed it, or `ALLOWED_BY_PUBLIC_WEB_READ` when no row
+       * did; absent otherwise.
        */
       allowedBy?: string;
       /**
@@ -39,6 +40,19 @@ export type EgressForwardFinding =
        * to a proxy that asks about each of its requests; absent with none.
        */
       connectionHeaders?: string[];
+      /**
+       * An API connection alone opened it: no row names it, so it opens no
+       * model connection's endpoint.
+       */
+      connectionOnly?: true;
+      /**
+       * What the exact host's allows open on their own, with no wildcard's
+       * allow added; present when both kinds of row allow the address.
+       */
+      exact?: {
+        network: EgressDestinationNetwork;
+        rules?: EgressEntryRule[];
+      };
     };
 
 /** An entry as the proxy judges a request by it. */

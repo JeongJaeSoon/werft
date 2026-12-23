@@ -23,7 +23,7 @@ Diagnose stalled sessions (restore failures, startup failures, or unknown turn o
 
 #### Run a one-shot reconciler inspection [#reconciler-1회-진단과-실행]
 
-To inspect reconciler candidates first, explicitly run one pass with `--dry-run`. To hold the recurring reconciler too, turn on "Reconciler dry run" in the console's execution settings. With "Reconciler dry run" off, the second command changes the database: run it only after reviewing the first command's results.
+To inspect reconciler candidates first, explicitly run one pass with `--dry-run`. To hold the recurring reconciler too, turn on "Reconciler dry run" in the console's session rules. With "Reconciler dry run" off, the second command changes the database: run it only after reviewing the first command's results.
 
 ```bash
 RECONCILER_CONTAINER='<this-installation-reconciler-container-id>'
@@ -112,7 +112,7 @@ Stdout starts with `closing` (draining), `closed`, or `already_closed` (exit cod
 
 ### 2. Sign-in recovery (SSO outage) [#2-로그인-복구-sso-장애]
 
-If the emergency admin knows their password, sign in via **Emergency admin sign-in** on `/login` and disable or fix the broken provider under **Settings > Workspace > Login**. Otherwise run `login-recovery.ts` inside the API container.
+If the emergency admin is also the [primary owner](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) and knows their password, sign in via **Emergency admin sign-in** on `/login` and disable or fix the broken provider under **Settings > Organization > Login**. Only the primary owner can change sign-in methods, so in every other case run `login-recovery.ts` inside the API container.
 
 1. Inspect the current sign-in state (`password_login`, `emergency_admin.eligible`, `providers`).
 
@@ -150,7 +150,22 @@ jq -n --arg token "$WERFT_RESET_TOKEN" --arg password "$WERFT_NEW_PASSWORD" '{to
 unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 ```
 
-5. Sign in, fix the IdP configuration, and re-enable it after test sign-in passes. To close password sign-in again, follow [Configure SSO sign-in](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자).
+5. Sign in, fix the IdP configuration, and re-enable it after test sign-in passes. Only the primary owner can fix and re-enable a provider. If the primary owner cannot sign in, name another admin with the command below. To close password sign-in again, follow [Configure SSO sign-in](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자).
+
+#### When the primary owner is gone [#프라이머리-오너가-사라졌을-때]
+
+If the [primary owner](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) has left or cannot sign in, the operator names another active admin as primary owner. The previous one stays an admin. If the person is not an admin yet, make them one first. This is not `bootstrap-owner`, which creates the first admin when no active admin exists.
+
+```bash
+docker exec "$API_CONTAINER" bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com
+```
+
+```bash
+kubectl -n werft exec deploy/werft-api -c api -- \
+  bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com
+```
+
+The output starts with `set`, or `unchanged` when that person already is the primary owner. If no active admin has the address (unknown address, member, or disabled), nothing changes and the command exits with code `3`. The audit log records a `set_primary_owner` receipt (`via: operator_cli`), and the container log gets a `primary_owner_set` line.
 
 ### 3. Change the master key [#3-마스터-키-바꾸기]
 
@@ -221,7 +236,7 @@ stdout gets one line of JSON: `at` (when it ended), per table `rewrapped`, `alre
 - While the api is stopped for the change, the following turns can end without running. Send them again. Apart from a skipped turn, it depends on whether the api was stopped longer than each time below.
   - A turn skipped because neither key opens it (`skipped_turn_ids`)
   - A turn past the time it can be used (column `usable_until`)
-  - A turn that ended `not_taken` because nothing took it in time. A turn a person sent waits 30 minutes; an overheard, operator, follow-up or routine turn waits 30 seconds.
+  - A turn that ended `not_taken` because nothing took it in time. A turn a person sent waits 2 minutes, counted again from the last time a runtime was there; an overheard, operator, follow-up or routine turn waits 30 seconds.
   - A turn that was running and ended `lease_expired` when its lease ran out
 - At the end it checks again that every row opens under the new key (skipped queue turns aside). If one does not, `stopped.reason` is `does_not_open_with_new_key` and the exit code is 1. Usually the api or slack was running.
 

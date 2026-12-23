@@ -1,0 +1,55 @@
+import { CONVERSATION_RUNTIME_STALE_MS } from "@werft-ai/contracts";
+import type { ConversationTurnQueue } from "../ports/conversation-turn-queue.ts";
+
+/** What a runtime's row says about whether it is there, and how big it is. */
+type RuntimeRow = {
+  readonly id: string;
+  readonly revokedAt: Date | null;
+  readonly reportedAt: Date | null;
+  readonly turnsAtOnce: number | null;
+};
+
+/**
+ * Whether a runtime is there: it was not taken back, and it asked for a turn
+ * lately or still holds a lease. A runtime whose turns all run long does not
+ * ask.
+ */
+export function isRuntimeAlive(
+  runtime: Pick<RuntimeRow, "revokedAt" | "reportedAt">,
+  leasesHeld: number,
+  now: Date,
+): boolean {
+  if (runtime.revokedAt !== null) return false;
+  if (leasesHeld > 0) return true;
+  return (
+    runtime.reportedAt !== null &&
+    now.getTime() - runtime.reportedAt.getTime() <=
+      CONVERSATION_RUNTIME_STALE_MS
+  );
+}
+
+/** What the runtimes that are there say, all together. */
+export async function liveRuntimes(deps: {
+  rows: { list(): Promise<readonly RuntimeRow[]> };
+  queue: Pick<ConversationTurnQueue, "heldByToken">;
+  now: Date;
+}): Promise<{
+  runtimes: number;
+  /** Null when none of them said how many it runs at once. */
+  turnsAtOnce: number | null;
+  /** When the latest of them asked; null when none ever did. */
+  reportedAt: Date | null;
+}> {
+  const held = await deps.queue.heldByToken(deps.now);
+  const alive = (await deps.rows.list()).filter((runtime) =>
+    isRuntimeAlive(runtime, held.get(runtime.id) ?? 0, deps.now),
+  );
+  const said = alive.flatMap((runtime) => runtime.turnsAtOnce ?? []);
+  const asked = alive.flatMap((runtime) => runtime.reportedAt?.getTime() ?? []);
+  return {
+    runtimes: alive.length,
+    turnsAtOnce:
+      said.length === 0 ? null : said.reduce((sum, turns) => sum + turns, 0),
+    reportedAt: asked.length === 0 ? null : new Date(Math.max(...asked)),
+  };
+}

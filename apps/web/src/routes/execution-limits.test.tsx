@@ -11,7 +11,7 @@ import {
   executionLimitsJa,
   executionLimitsKo,
 } from "../i18n/execution-limits.ts";
-import { apiError, json, me } from "../test-support/fake-api.ts";
+import { apiError, coAdminMe, json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import {
   ARCHIVE_DAYS,
@@ -126,7 +126,18 @@ const field = (area: HTMLElement, label = LABEL) =>
   within(area).getByRole("spinbutton", { name: label }) as HTMLInputElement;
 const saveButton = () => screen.getByRole("button", { name: "저장" });
 
-describe("설정 › 실행 설정의 응답 대기 시간", () => {
+test("설치된 프로그램 목록은 세션 규칙에서 연다", async () => {
+  renderAt(
+    PAGE,
+    routes(() => config(1800, false)),
+  );
+  const area = await screen.findByRole("region", { name: "설치된 프로그램" });
+  expect(
+    within(area).getByRole("link", { name: "목록 보기" }).getAttribute("href"),
+  ).toBe("/settings/workspace/runtime/packages");
+});
+
+describe("설정 › 세션 규칙의 응답 대기 시간", () => {
   test("저장한 값이 없으면 기본값을 보여 주고 그렇다고 적는다", async () => {
     renderAt(
       PAGE,
@@ -232,7 +243,7 @@ describe("설정 › 실행 설정의 응답 대기 시간", () => {
   });
 });
 
-describe("설정 › 실행 설정의 세션 한도", () => {
+describe("설정 › 세션 규칙의 세션 한도", () => {
   test("비용 한도는 소수 금액을 그 키만 보내 저장하고, 0은 보내지 않는다", async () => {
     let current = DEFAULTS;
     const { api } = renderAt(PAGE, {
@@ -361,7 +372,7 @@ describe("설정 › 실행 설정의 세션 한도", () => {
   });
 });
 
-describe("설정 › 실행 설정의 작업자 한도", () => {
+describe("설정 › 세션 규칙의 작업자 한도", () => {
   test("턴 시간과 재시도는 각각 그 키만 보내 저장하고, 재시도 0도 받는다", async () => {
     let current = DEFAULTS;
     const { api } = renderAt(PAGE, {
@@ -506,7 +517,7 @@ describe("설정 › 실행 설정의 작업자 한도", () => {
   });
 });
 
-describe("설정 › 실행 설정의 작업 공간 용량", () => {
+describe("설정 › 세션 규칙의 작업 공간 용량", () => {
   test("고른 동작을 그 키만 보내 저장한다", async () => {
     let current = DEFAULTS;
     const { api } = renderAt(PAGE, {
@@ -542,7 +553,7 @@ describe("설정 › 실행 설정의 작업 공간 용량", () => {
   });
 });
 
-describe("설정 › 실행 설정의 예산의 달 시간대", () => {
+describe("설정 › 세션 규칙의 예산의 달 시간대", () => {
   test("고른 시간대를 그 키만 보내 저장하고, 다음 달 1일부터라는 것과 그때까지의 기준을 보인다", async () => {
     let current = DEFAULTS;
     const { api } = renderAt(PAGE, {
@@ -607,7 +618,7 @@ describe("설정 › 실행 설정의 예산의 달 시간대", () => {
   });
 });
 
-describe("설정 › 실행 설정의 새 작업 공간 보호와 세 스위치", () => {
+describe("설정 › 세션 규칙의 새 작업 공간 보호와 세 스위치", () => {
   const SWITCHES = [
     {
       key: "checkpoint_gc_dry_run",
@@ -775,7 +786,7 @@ describe("설정 › 실행 설정의 새 작업 공간 보호와 세 스위치"
   });
 });
 
-describe("설정 › 실행 설정의 이벤트 다시 보내기와 트레이스", () => {
+describe("설정 › 세션 규칙의 이벤트 다시 보내기와 트레이스", () => {
   const SIZES = [
     {
       key: "event_replay_batch_bytes",
@@ -991,7 +1002,7 @@ describe("설정 › 실행 설정의 이벤트 다시 보내기와 트레이스
   });
 });
 
-describe("설정 › 실행 설정의 Slack 기다림과 패키지 보류", () => {
+describe("설정 › 세션 규칙의 Slack 기다림과 패키지 보류", () => {
   const WAITS = [
     {
       key: "slack_input_hold_sec",
@@ -1101,7 +1112,7 @@ describe("설정 › 실행 설정의 Slack 기다림과 패키지 보류", () =
   });
 });
 
-describe("설정 › 실행 설정의 턴 양보", () => {
+describe("설정 › 세션 규칙의 턴 양보", () => {
   const yieldSection = () => sectionOf("턴 양보");
   const toggle = (area: HTMLElement) =>
     within(area).getByRole("switch", { name: "오래 돈 턴에 양보 요청" });
@@ -1210,7 +1221,7 @@ describe("설정 › 실행 설정의 턴 양보", () => {
   });
 });
 
-describe("설정 › 실행 설정의 세션 기록 보관", () => {
+describe("설정 › 세션 규칙의 세션 기록 보관", () => {
   const archiveSection = () => sectionOf("세션 기록 보관");
   const days = (area: HTMLElement) =>
     within(area).getByRole("spinbutton", {
@@ -1381,7 +1392,7 @@ describe("설정 › 실행 설정의 세션 기록 보관", () => {
   });
 });
 
-describe("설정 › 실행 설정의 대화 턴", () => {
+describe("설정 › 세션 규칙의 대화 턴", () => {
   const REPORTED_AT = "2026-12-08T03:00:00.000Z";
   const turnsOf = (
     turns: number | null | undefined,
@@ -1416,6 +1427,19 @@ describe("설정 › 실행 설정의 대화 턴", () => {
     expect(
       screen.queryByRole("spinbutton", { name: "대화 칸 (개)" }),
     ).toBeNull();
+  });
+
+  test("런타임이 둘 이상이면 몇 개가 모두 몇 턴을 돌리는지 적는다", async () => {
+    renderAt(
+      PAGE,
+      routes(() => ({ ...turnsOf(16), conversation_runtimes: 2 })),
+    );
+    const area = await sectionOf("대화 턴");
+    await waitFor(() =>
+      expect(area.textContent).toContain(
+        "대화 런타임 2개가 저마다 메모리에 맞춰 대화 턴을 모두 16개 함께 돌립니다.",
+      ),
+    );
   });
 
   const unknownShown = async (turns: null | undefined) => {
@@ -1453,7 +1477,7 @@ describe("설정 › 실행 설정의 대화 턴", () => {
       const names = Object.keys(copy).filter((key) =>
         key.startsWith("limits.conversationTurns."),
       );
-      expect(names).toHaveLength(5);
+      expect(names).toHaveLength(6);
       for (const key of names) {
         const text = copy[key as keyof typeof copy].replace(/\{[a-z]+\}/g, "");
         expect(text).not.toMatch(capWords);
@@ -1469,7 +1493,7 @@ describe("설정 › 실행 설정의 대화 턴", () => {
   }
 });
 
-describe("설정 › 실행 설정의 한 번 저장", () => {
+describe("설정 › 세션 규칙의 한 번 저장", () => {
   const COST = "세션 비용 한도 (USD)";
   const COST_INVALID = "0보다 크고 1,000,000 이하인 금액(USD)을 적으세요.";
 
@@ -1609,7 +1633,7 @@ describe("설정 › 실행 설정의 한 번 저장", () => {
   });
 });
 
-describe("설정 › 실행 설정의 안 쓰는 세션 정리", () => {
+describe("설정 › 세션 규칙의 안 쓰는 세션 정리", () => {
   const CLEANUPS = "GET /v1/admin/session-cleanups";
   const withCleanup = (
     value: number,
@@ -1644,6 +1668,25 @@ describe("설정 › 실행 설정의 안 쓰는 세션 정리", () => {
     };
   };
 
+  test("프라이머리 오너가 아닌 admin에게는 기간 칸이 잠기고 까닭이 보인다", async () => {
+    renderAt(PAGE, {
+      ...routes(() => withCleanup(30)),
+      "GET /v1/auth/me": () => json(200, coAdminMe()),
+    });
+    const area = await cleanupSection();
+    expect(days(area).disabled).toBe(true);
+    // Read with the field, not only shown beside it.
+    const [first] = (days(area).getAttribute("aria-describedby") ?? "").split(
+      " ",
+    );
+    expect(document.getElementById(first ?? "")?.textContent).toBe(
+      "프라이머리 오너만 바꿀 수 있습니다",
+    );
+    expect(within(area).queryByRole("button")).toBeNull();
+    // The other limits stay an admin's.
+    expect(field(await section()).disabled).toBe(false);
+  });
+
   test("옛 API가 키 없이 답하면 칸이 없고, 다른 한도는 저장한다", async () => {
     const { session_cleanup_after_days: _, ...older } = DEFAULTS;
     // The client only warns on a missing key, as in production, where a
@@ -1673,6 +1716,8 @@ describe("설정 › 실행 설정의 안 쓰는 세션 정리", () => {
     newer(routes(() => withCleanup(0)));
     const area = await cleanupSection();
     expect(days(area).value).toBe("0");
+    // Nothing to reset while it holds the default.
+    expect(within(area).queryByRole("button")).toBeNull();
     expect(area.textContent).toContain(
       "저장한 값이 없어 기본값(정리하지 않음(0))을 씁니다.",
     );
@@ -1817,7 +1862,7 @@ describe("설정 › 실행 설정의 안 쓰는 세션 정리", () => {
   });
 });
 
-describe("설정 › 실행 설정의 패키지 다운로드 주소", () => {
+describe("설정 › 세션 규칙의 패키지 다운로드 주소", () => {
   const LABEL_HOSTS = "패키지 다운로드 주소 (한 줄에 호스트:포트 하나)";
   const withHosts = (
     value: string[],
@@ -2082,7 +2127,7 @@ describe("cleanupDaysOf", () => {
   });
 });
 
-describe("설정 › 실행 설정의 문구", () => {
+describe("설정 › 세션 규칙의 문구", () => {
   test("한국어 문구는 내부 이름이나 영어 용어 대신 우리말과 용어집의 말을 쓴다", () => {
     const english =
       /\b(control[- ]host|workers?|schedulers?|checkpoints?|object stores?|objects?|restore[sd]?|volumes?)\b/i;
@@ -2103,7 +2148,7 @@ describe("설정 › 실행 설정의 문구", () => {
 // here. What it can pin is the two things that decide it: the row's words are
 // the ones that match the scheduler's boundary, and nothing in the row opts
 // out of wrapping.
-describe("설정 › 실행 설정의 먼저 내주는 기준 줄", () => {
+describe("설정 › 세션 규칙의 먼저 내주는 기준 줄", () => {
   const checkRow = async (
     locale: "ko" | "en" | "ja",
     copy: Record<keyof typeof executionLimitsKo, string>,
@@ -2307,7 +2352,7 @@ describe("limitValueOf", () => {
   });
 });
 
-describe("설정 › 실행 설정의 지금 쓰는 값", () => {
+describe("설정 › 세션 규칙의 지금 쓰는 값", () => {
   const LIMITS = {
     scope: "installation",
     refreshed_at: "2026-10-24T12:40:00.000Z",

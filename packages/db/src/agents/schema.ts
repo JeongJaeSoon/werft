@@ -86,6 +86,24 @@ export const agents = pgTable(
     conversationShadowSince: timestamp("conversation_shadow_since", {
       withTimezone: true,
     }),
+    /**
+     * When the agent's own first day began and when the pass that raised it
+     * to `on` ended it, kept for the result the console shows afterwards.
+     * Written together, only by that pass: a person's choice writes neither,
+     * and agents from before the columns have none.
+     */
+    shadowDayStartedAt: timestamp("shadow_day_started_at", {
+      withTimezone: true,
+    }),
+    shadowDayEndedAt: timestamp("shadow_day_ended_at", {
+      withTimezone: true,
+    }),
+    /**
+     * Whether the agent speaks first in channels: judges messages no one
+     * addressed to it and proposes tasks. Off, every channel hears mentions
+     * alone, whatever its listen setting says; answers to a mention go on.
+     */
+    proactiveEnabled: boolean("proactive_enabled").notNull().default(true),
     /** Slack bot users whose direct mention the agent answers; empty for none. */
     slackAllowedBotUserIds: text("slack_allowed_bot_user_ids")
       .array()
@@ -121,6 +139,12 @@ export const agents = pgTable(
      * WebSearch off it changes nothing.
      */
     webSearchOff: boolean("web_search_off").notNull().default(false),
+    /**
+     * An admin lets this agent's sessions read unlisted public addresses.
+     * Read at every question the egress proxy asks, so it needs no release;
+     * the workspace can have it on for every agent instead.
+     */
+    publicWebRead: boolean("public_web_read").notNull().default(false),
     /**
      * `MEMORY_ACCESS_VALUES`: whether the agent's memory folder is mounted and
      * harvested. On the row like `name`, so a change mints no version.

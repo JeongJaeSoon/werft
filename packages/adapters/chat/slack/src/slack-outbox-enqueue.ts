@@ -2,6 +2,7 @@ import {
   BUDGET_ACCOUNT_NOTICE,
   costUsdSchema,
   DEFAULT_USER_LOCALE,
+  egressDeniedText,
   eventText,
   eventToolCall,
   inBudgetTimeZone,
@@ -42,7 +43,9 @@ import {
   slackOutboxGuard,
 } from "./slack-outbox-render.ts";
 import {
+  consoleLink,
   mention,
+  plain,
   slackOwnershipLostNotice,
   slackPromptMessage,
   slackStartFreshNotice,
@@ -333,7 +336,9 @@ export function createOutboxSlackNoticeSink(
           ...link,
           ...(notice.threadIfRefused ? { thread_if_refused: true } : {}),
         },
-        dedupeKey: `notice:${notice.onceKey}`,
+        dedupeKey: notice.unlessThreadLine
+          ? slackThreadNoticeDedupeKey(notice.onceKey)
+          : `notice:${notice.onceKey}`,
       });
     },
     async recordInThread(notice) {
@@ -359,6 +364,19 @@ export function slackThreadNoticeEntry(
     time: _time,
     ...link
   } = notice.notice;
+  const text = slackNoticeText(locale, notice.notice);
+  // A connect card: the words over [connectInConsole]. Without a link it is
+  // safe to show, the words go as the thread's line.
+  const [button] = notice.connectCard
+    ? consoleLink(SLACK_NOTICE_MESSAGES[locale].connectInConsole, link.link_url)
+    : [];
+  const card =
+    button === undefined
+      ? null
+      : [
+          { type: "section", text: plain(text) },
+          { type: "actions", elements: [button] },
+        ];
   return {
     workspaceId: notice.workspaceId,
     agentId: notice.agentId,
@@ -371,9 +389,10 @@ export function slackThreadNoticeEntry(
     sessionId: notice.sessionId,
     sessionLinkId: notice.sessionLinkId,
     body: {
-      text: slackNoticeText(locale, notice.notice),
+      text,
       locale,
       ...link,
+      ...(card === null ? {} : { blocks: card }),
       ...(notice.held === undefined
         ? {}
         : {
@@ -612,6 +631,16 @@ export async function enqueueSlackCapacityWaits(deps: {
   return waits.length;
 }
 
+// The agent's permissions tab, where its admin sees blocked addresses and
+// asks for them.
+const agentAccessUrl = (consoleOrigin: string | null, agentId: string) =>
+  consoleOrigin === null
+    ? undefined
+    : new URL(
+        `/agents/${encodeURIComponent(agentId)}?tab=permissions`,
+        consoleOrigin,
+      ).toString();
+
 /** Enqueues the reply or failure notice of turns that lack one. */
 export async function enqueueSlackTurnAnswers(deps: {
   outbox: Pick<SurfaceOutboxDue, "unansweredTurns"> &
@@ -637,7 +666,7 @@ export async function enqueueSlackTurnAnswers(deps: {
       turn.state === "completed" || ownershipLost || startFresh
         ? null
         : turn.budgetRefusal;
-    // One of the session's own limits: the owner's Execution settings lift it,
+    // One of the session's own limits: the owner's Session rules lift it,
     // not waiting, so it is told in place of "try again".
     const sessionLimit =
       turn.state === "completed" || ownershipLost || startFresh
@@ -716,6 +745,17 @@ export async function enqueueSlackTurnAnswers(deps: {
                 ? "workspaceToolsUnconfirmed"
                 : "workspaceToolsSharedChannel"
           ];
+    const denied =
+      !turn.egressDenied?.length || card !== null || retrying || alone !== null
+        ? null
+        : turn.egressWithheld
+          ? SLACK_NOTICE_MESSAGES[locale].egressDeniedWithheld
+          : egressDeniedText(
+              locale,
+              turn.egressDenied,
+              agentAccessUrl(deps.consoleOrigin, turn.agentId),
+            );
+    const below = [skipped, denied].filter((line) => line !== null);
     await deps.outbox.enqueue({
       workspaceId: turn.workspaceId,
       agentId: turn.agentId,
@@ -733,10 +773,11 @@ export async function enqueueSlackTurnAnswers(deps: {
       sessionId: turn.sessionId,
       sessionLinkId: turn.sessionLinkId,
       body: {
-        text: skipped === null ? text : `${text}\n\n${skipped}`,
+        text: [text, ...below].join("\n\n"),
         locale,
         ...(link_url === undefined ? {} : { link_url }),
         ...(card === null ? {} : { blocks: card.blocks }),
+        ...(retrying ? { progress_only: true as const } : {}),
         // Nothing is asked of whoever asked while the turn runs again.
         ...(turn.requesterSlackUserId === null || alone !== null || retrying
           ? {}

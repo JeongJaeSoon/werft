@@ -27,6 +27,11 @@ import {
 import type { Database } from "../queries.ts";
 import { closedTaskReasonOf } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import {
+  lookAroundPlace,
+  lookAroundStartable,
+  withdrawLookAroundForTarget,
+} from "./look-around-proposals.ts";
 import { threadWorkAdmission, threadWorkLinkedAt } from "./session-work.ts";
 
 /**
@@ -82,12 +87,19 @@ export async function noteProposalReply(
       AND ${at} > opened_at AND ${at} < expires_at`);
 }
 
-const closed = (row: ProposalRow): ClosedTaskProposal => ({
+type ClosedRow = Pick<ProposalRow, "id" | "workspace_id" | "agent_id"> & {
+  topic_id: ConversationTopicId | null;
+  turn_id: ConversationTurnId | null;
+  routine_run_id?: string | null;
+};
+
+const closed = (row: ClosedRow): ClosedTaskProposal => ({
   proposalId: row.id,
   workspaceId: row.workspace_id,
   agentId: row.agent_id,
   topicId: row.topic_id,
   turnId: row.turn_id,
+  routineRunId: row.routine_run_id ?? null,
 });
 
 /**
@@ -105,16 +117,96 @@ export async function withdrawForThreadWork(
       AND agent_id = ${input.agentId}::uuid AND state = 'open'`);
 }
 
+/**
+ * Opens the proposals of a channel introduction's turn, one for each task it
+ * offered, once its post has its ts: the post is the message they come from
+ * and the thread they are started in. Each takes its place in the turn as
+ * its `seq`; the same turn twice writes the same rows. A delete of the post,
+ * or of a message the turn read, withdraws them.
+ */
+export async function openIntroductionProposals(
+  tx: Database,
+  input: {
+    workspaceId: string;
+    agentId: string;
+    conversationId: ConversationId;
+    topicId: ConversationTopicId;
+    turnId: ConversationTurnId;
+    team: { teamId: string; channelId: string };
+    postTs: string;
+    proposals: { id: TaskProposalId; draft: ConversationTaskDraft }[];
+    sources: StoredSourceSet | null;
+    openForMs: number;
+  },
+): Promise<void> {
+  if (input.proposals.length === 0) return;
+  const rows = input.proposals.map(
+    ({ id, draft }, seq) => sql`(
+      ${id}::uuid, ${input.workspaceId}::uuid, ${input.agentId}::uuid,
+      ${input.conversationId}::uuid, ${input.topicId}::uuid,
+      ${input.turnId}::uuid, ${seq}, ${input.postTs},
+      ${JSON.stringify(draft)}::jsonb, 'open', now(),
+      now() + ${input.openForMs} * interval '1 millisecond',
+      ${input.sources?.overflow === true}, true)`,
+  );
+  await tx.execute(sql`
+    INSERT INTO task_proposals (
+      id, workspace_id, agent_id, conversation_id, topic_id, turn_id, seq,
+      source_ts, draft, state, opened_at, expires_at, sources_overflow,
+      replies_recorded
+    ) VALUES ${sql.join(rows, sql`, `)}
+    ON CONFLICT (turn_id, seq) DO NOTHING`);
+  const refs = [
+    {
+      team_id: input.team.teamId,
+      channel_id: input.team.channelId,
+      ts: input.postTs,
+    },
+    ...(input.sources?.direct ?? []),
+    ...(input.sources?.inherited ?? []),
+  ].flatMap((key) =>
+    key.team_id !== undefined &&
+    key.channel_id !== undefined &&
+    key.ts !== undefined
+      ? input.proposals.map(
+          ({ id }) =>
+            sql`(${id}::uuid, ${input.workspaceId}::uuid, ${key.team_id}, ${key.channel_id}, ${key.ts})`,
+        )
+      : [],
+  );
+  await tx.execute(sql`
+    INSERT INTO task_proposal_sources (
+      proposal_id, workspace_id, team_id, channel_id, ts
+    ) VALUES ${sql.join(refs, sql`, `)}
+    ON CONFLICT DO NOTHING`);
+}
+
 /** The state of the proposal a turn made, as a SQL value; null for none. */
 export const taskProposalStateOfTurn = (turnId: SQL) =>
   sql<TaskProposalState | null>`(
     SELECT p.state FROM task_proposals p WHERE p.turn_id = ${turnId})`;
 
-// A proposal `p` whose agent `a` is joined live, open and not past its
-// expiry, of an agent `userId` is inside: what a person's list may give.
+/** The state of the task or routine proposal a turn made; null for none. */
+export const proposalStateOfTurn = (turnId: SQL) =>
+  sql<TaskProposalState | null>`COALESCE(
+    ${taskProposalStateOfTurn(turnId)},
+    (SELECT rp.state FROM routine_proposals rp WHERE rp.turn_id = ${turnId}))`;
+
+// Every proposal `p` of a live agent `a`, a look-around one's place as `l`.
+// A function: the module of `lookAroundPlace` imports this one too, and may
+// still be loading as this one is read.
+const placedProposals = () => sql`
+  task_proposals p
+  JOIN agents a ON a.id = p.agent_id AND a.deleted_at IS NULL
+  LEFT JOIN LATERAL ${lookAroundPlace} l ON true`;
+
+// One of `placedProposals` open and not past its expiry, of an agent `userId`
+// is inside, and up in Slack, where a press of its [Start] finds it: what a
+// person's list may give.
 const listable = (db: Database, workspaceId: string, userId: string) => sql`
   p.workspace_id = ${workspaceId}::uuid
   AND p.state = 'open' AND p.expires_at > now()
+  AND (p.source_kind = 'conversation' OR l.conversation_id IS NOT NULL)
   AND ${insideAgent(db, workspaceId, userId, sql`p.agent_id`)}`;
 
 export function createPostgresTaskProposalStore(
@@ -257,7 +349,13 @@ export function createPostgresTaskProposalStore(
 
     startAtomic: (input) =>
       db.transaction(async (tx) => {
-        const [started] = rowsOf<ProposalRow>(
+        const [started] = rowsOf<
+          Omit<ProposalRow, "conversation_id" | "topic_id" | "turn_id"> & {
+            conversation_id: ConversationId | null;
+            topic_id: ConversationTopicId | null;
+            turn_id: ConversationTurnId | null;
+          }
+        >(
           await tx.execute(sql`
             UPDATE task_proposals
             SET state = 'started', started_by_user_id = ${input.starter}::uuid,
@@ -297,15 +395,12 @@ export function createPostgresTaskProposalStore(
       }),
 
     expireDue: async (input) => {
-      // A look-around proposal has no message of its own to close: past its
-      // expiry it reads as expired wherever it is judged.
       const due = sql`
         SELECT id FROM task_proposals
         WHERE state = 'open' AND expires_at <= now()
-          AND source_kind = 'conversation'
         ORDER BY expires_at, id
         LIMIT ${input.limit}`;
-      const rows = rowsOf<ProposalRow>(
+      const rows = rowsOf<ClosedRow & { expires_at: Date | string }>(
         await db.execute(
           input.dryRun
             ? sql`SELECT * FROM task_proposals WHERE id IN (${due})`
@@ -322,6 +417,8 @@ export function createPostgresTaskProposalStore(
       );
       return { expired: rows.map(closed) };
     },
+
+    withdrawForTarget: (input) => withdrawLookAroundForTarget(db, input),
 
     withdrawOfSource: async (input) => {
       const rows = rowsOf<ProposalRow>(
@@ -344,6 +441,7 @@ export function createPostgresTaskProposalStore(
           started_by_user_id: string | null;
           started_session_id: string | null;
           start_reply_ts: string | null;
+          sibling_session_id: string | null;
           sources_overflow: boolean;
           sources: StoredSourceSet | null;
           release_id: string | null;
@@ -358,6 +456,10 @@ export function createPostgresTaskProposalStore(
       >(
         await db.execute(sql`
           SELECT p.*, t.sources,
+            (SELECT q.started_session_id FROM task_proposals q
+              WHERE q.turn_id = p.turn_id AND q.id <> p.id
+                AND q.started_session_id IS NOT NULL
+              ORDER BY q.seq LIMIT 1) AS sibling_session_id,
             (SELECT coalesce(json_agg(json_build_object(
                 'kind', r.kind, 'repository', r.repository, 'path', r.path,
                 'number', r.number, 'commit', r.commit_sha)
@@ -383,8 +485,8 @@ export function createPostgresTaskProposalStore(
           WHERE p.id = ${input.proposalId}::uuid
             AND p.agent_id = ${input.agentId}::uuid`),
       );
+      if (row === undefined) return lookAroundStartable(db, input);
       if (
-        row === undefined ||
         row.installation_id === null ||
         row.team_id === null ||
         row.channel_id === null ||
@@ -399,11 +501,13 @@ export function createPostgresTaskProposalStore(
         conversationId: row.conversation_id,
         topicId: row.topic_id,
         turnId: row.turn_id,
+        lookAround: null,
         draft: row.draft,
         state: row.state,
         startedByUserId: row.started_by_user_id,
         startedSessionId: row.started_session_id,
         startReplyTs: row.start_reply_ts,
+        siblingSessionId: row.sibling_session_id,
         sourceTs: row.source_ts,
         sources: row.sources,
         sourcesOverflow: row.sources_overflow,
@@ -419,6 +523,13 @@ export function createPostgresTaskProposalStore(
         shareScope:
           row.surface_kind === "private_channel" ? "private_channel" : null,
       };
+    },
+
+    async notePress(input) {
+      await db.execute(sql`
+        UPDATE task_proposals SET pressed_at = now()
+        WHERE id = ${input.proposalId}::uuid
+          AND agent_id = ${input.agentId}::uuid AND state = 'open'`);
     },
 
     async expireOnPress(input) {
@@ -438,7 +549,8 @@ export function createPostgresTaskProposalStore(
           await tx.execute(sql`
             UPDATE task_proposals
             SET state = 'open', started_by_user_id = NULL, started_at = NULL,
-              start_reply_ts = NULL
+              start_reply_ts = NULL, start_post_ts = NULL,
+              start_post_claimed_at = NULL
             WHERE id = ${input.proposalId}::uuid
               AND agent_id = ${input.agentId}::uuid AND state = 'started'
               AND started_by_user_id = ${input.starter}::uuid
@@ -463,13 +575,44 @@ export function createPostgresTaskProposalStore(
       return rows.length > 0;
     },
 
+    async claimStartPost(input) {
+      // A claim a stopped process left ends by itself, well past the one
+      // Slack call it is held for.
+      const rows = rowsOf(
+        await db.execute(sql`
+          UPDATE task_proposals SET start_post_claimed_at = now()
+          WHERE id = ${input.proposalId}::uuid
+            AND agent_id = ${input.agentId}::uuid
+            AND started_by_user_id = ${input.starter}::uuid
+            AND start_post_ts IS NULL
+            AND (start_post_claimed_at IS NULL
+              OR start_post_claimed_at <= now() - interval '1 minute')
+          RETURNING id`),
+      );
+      return rows.length > 0;
+    },
+
+    async recordStartPost(input) {
+      const [row] = rowsOf<{ start_post_ts: string | null }>(
+        await db.execute(sql`
+          UPDATE task_proposals
+          SET start_post_ts = coalesce(start_post_ts, ${input.ts}),
+            start_post_claimed_at = NULL
+          WHERE id = ${input.proposalId}::uuid
+            AND agent_id = ${input.agentId}::uuid
+            AND source_kind = 'look_around' AND state = 'started'
+            AND started_by_user_id = ${input.starter}::uuid
+          RETURNING start_post_ts`),
+      );
+      return row?.start_post_ts ?? null;
+    },
+
     async skip(input) {
       const userId = input.userId.toLowerCase();
       const rows = rowsOf(
         await db.execute(sql`
           WITH listed AS (
-            SELECT p.id, p.workspace_id FROM task_proposals p
-            JOIN agents a ON a.id = p.agent_id AND a.deleted_at IS NULL
+            SELECT p.id, p.workspace_id FROM ${placedProposals()}
             WHERE p.id = ${input.proposalId}::uuid
               AND ${listable(db, input.workspaceId, userId)}
           ), skipped AS (
@@ -485,9 +628,21 @@ export function createPostgresTaskProposalStore(
     async openPage(input) {
       const cursor = input.cursor ? decodeCreatedAtCursor(input.cursor) : null;
       // A malformed id names nobody; it must not reach a uuid comparison.
-      if (!UUID.test(input.userId) || !UUID.test(input.workspaceId)) {
+      if (
+        !UUID.test(input.userId) ||
+        !UUID.test(input.workspaceId) ||
+        (input.agentId !== undefined && !UUID.test(input.agentId))
+      ) {
         return { items: [], nextCursor: null };
       }
+      const ofAgent =
+        input.agentId === undefined
+          ? sql`true`
+          : sql`p.agent_id = ${input.agentId}::uuid`;
+      const ofRoutine =
+        input.routineId === undefined
+          ? sql`true`
+          : sql`l.routine_id = ${input.routineId}::uuid`;
       const after =
         cursor === null
           ? sql`true`
@@ -501,6 +656,9 @@ export function createPostgresTaskProposalStore(
           team_id: string | null;
           channel_id: string | null;
           thread_ts: string | null;
+          place_id: ConversationId;
+          routine_id: string | null;
+          routine_name: string;
           repository_reads: (Omit<RepositoryReadLocation, "kind"> & {
             kind: string;
             read_at: string;
@@ -511,8 +669,13 @@ export function createPostgresTaskProposalStore(
           .execute(sql`
             SELECT p.*, p.opened_at::text AS cursor_at, a.name AS agent_name,
               t.answer_text, t.decision_reason,
-              tp.slack_team_id AS team_id, tp.slack_channel_id AS channel_id,
-              tp.slack_thread_ts AS thread_ts,
+              coalesce(p.conversation_id, l.conversation_id) AS place_id,
+              coalesce(tp.slack_team_id, l.team_id) AS team_id,
+              coalesce(tp.slack_channel_id, l.channel_id) AS channel_id,
+              coalesce(tp.slack_thread_ts, nullif(l.card_thread_ts, ''),
+                l.card_ts) AS thread_ts,
+              CASE WHEN l.routine_state <> 'deleted' THEN l.routine_id END
+                AS routine_id, l.routine_name,
               (SELECT coalesce(json_agg(json_build_object(
                   'kind', r.kind, 'repository', r.repository, 'path', r.path,
                   'number', r.number, 'commit', r.commit_sha,
@@ -521,14 +684,15 @@ export function createPostgresTaskProposalStore(
                   r.commit_sha), '[]'::json)
                 FROM conversation_turn_repository_reads r
                 WHERE r.turn_id = p.turn_id) AS repository_reads
-            FROM task_proposals p
-            JOIN agents a ON a.id = p.agent_id AND a.deleted_at IS NULL
-            JOIN conversation_turns t ON t.id = p.turn_id
-            JOIN conversation_topics tp ON tp.id = p.topic_id
+            FROM ${placedProposals()}
+            LEFT JOIN conversation_turns t ON t.id = p.turn_id
+            LEFT JOIN conversation_topics tp ON tp.id = p.topic_id
             WHERE ${listable(db, input.workspaceId, input.userId.toLowerCase())}
               AND NOT EXISTS (SELECT 1 FROM task_proposal_skips s
                 WHERE s.proposal_id = p.id
                   AND s.user_id = ${input.userId.toLowerCase()}::uuid)
+              AND ${ofAgent}
+              AND ${ofRoutine}
               AND ${after}
             ORDER BY p.opened_at, p.id
             LIMIT ${input.limit + 1}`)
@@ -541,7 +705,11 @@ export function createPostgresTaskProposalStore(
           proposalId: row.id,
           agentId: row.agent_id,
           agentName: row.agent_name,
-          conversationId: row.conversation_id,
+          routine:
+            row.routine_id === null
+              ? null
+              : { id: row.routine_id, name: row.routine_name },
+          conversationId: row.place_id,
           openedAt: new Date(row.opened_at),
           expiresAt: new Date(row.expires_at),
           draft: row.draft,

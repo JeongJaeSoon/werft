@@ -16,7 +16,6 @@ import {
   type PrincipalRef,
   type ReceiptActor,
   type SessionScope,
-  SLACK_SURFACE_ACTION_VALUES,
   type SlackUserKind,
   scopesForRole,
   type WebSessionId,
@@ -47,6 +46,10 @@ import {
 import { type AgentRelation, decideReach } from "./agent-reach.ts";
 import type { UsageDecision } from "./agent-usage-decision.ts";
 import { approves, approvesEach } from "./approvers.ts";
+import {
+  channelCeilingAdmits,
+  channelCeilingScopes,
+} from "./channel-ceiling.ts";
 import {
   ASSIGNABLE_ACTIONS,
   permissionEffect,
@@ -231,19 +234,6 @@ export const noAgentAuthority: AgentAuthority = {
   },
   async isAdmin() {
     return false;
-  },
-};
-
-/** The credential names a release needs that its agent has no binding for. */
-export interface CredentialCheck {
-  unboundRefs(workspaceId: string, releaseId: string): Promise<string[]>;
-}
-
-// Without a store nothing can show a release's credentials are bound, so a
-// session that names one is refused (fail-closed).
-export const noCredentialCheck: CredentialCheck = {
-  async unboundRefs() {
-    throw new Error("no credential binding store");
   },
 };
 
@@ -433,10 +423,6 @@ export function mustRecord(
   );
 }
 
-const SLACK_ACTIONS: ReadonlySet<AuthorizationAction> = new Set(
-  SLACK_SURFACE_ACTION_VALUES,
-);
-
 type Judgement = [
   AuthorizationReason,
   SessionScope[],
@@ -445,28 +431,11 @@ type Judgement = [
   cleanedUpAt?: Date,
 ];
 
-// Web and api add no ceiling of their own. On Slack the person acts through
-// the installation and the channel: the smallest of the three.
-function slackCeilingScopes(
-  subject: AuthorizationSubject,
-  surface: AuthorizationSurface,
-  scopes: readonly SessionScope[],
-): SessionScope[] {
-  const installation = new Set<SessionScope>(
-    subject.principal?.kind === "installation" ? subject.principal.scopes : [],
-  );
-  const channel = new Set(
-    (surface.ceiling?.actions ?? []).map((allowed) => ACTION_SCOPES[allowed]),
-  );
-  return scopes.filter((held) => installation.has(held) && channel.has(held));
-}
-
 export function createAuthorizationPolicy(
   deps: {
     identity?: IdentityReader;
     permissions?: PermissionReader;
     agents?: AgentAuthority;
-    credentials?: CredentialCheck;
     slackGuests?: SlackGuestSetting;
     sessions?: SessionAccess;
     /** Without it no one passes a private channel's door. */
@@ -493,7 +462,6 @@ export function createAuthorizationPolicy(
   const errorName = (error: unknown) =>
     error instanceof Error ? error.name : typeof error;
   const agents = deps.agents ?? noAgentAuthority;
-  const credentials = deps.credentials ?? noCredentialCheck;
   const slackGuests = deps.slackGuests ?? slackGuestsDisabled;
   const sessions = deps.sessions ?? workspaceWideSessions;
 
@@ -985,7 +953,7 @@ export function createAuthorizationPolicy(
         // Slack opens a start alone: seeing and posting stay the web's and
         // the API's. A start passes the ceiling a session start does.
         const start = scopeOf("session.submit");
-        scopes = slackCeilingScopes(subject, surface, scopes);
+        scopes = channelCeilingScopes(subject, surface, scopes);
         if (
           action !== "task.spawn" ||
           start === undefined ||
@@ -1134,12 +1102,8 @@ export function createAuthorizationPolicy(
     }
     let redact = false;
     if (surface.kind === "slack") {
-      scopes = slackCeilingScopes(subject, surface, scopes);
-      if (
-        !SLACK_ACTIONS.has(action) ||
-        scope === undefined ||
-        !scopes.includes(scope)
-      ) {
+      scopes = channelCeilingScopes(subject, surface, scopes);
+      if (!channelCeilingAdmits(action, scope, scopes)) {
         return ["surface_ceiling", scopes];
       }
       // One agent's app never reaches another agent's sessions, even in the
@@ -1179,8 +1143,7 @@ export function createAuthorizationPolicy(
       return ["error", []];
     }
     // Who may use a private agent and who may start one, after every refusal
-    // that is the same for a public one, and before the credential check,
-    // whose answer names the agent's admins. A workspace's session that is
+    // that is the same for a public one. A workspace's session that is
     // visible to the requester is judged for use too: the share does not make
     // the agent theirs.
     const judgesUse =
@@ -1218,27 +1181,19 @@ export function createAuthorizationPolicy(
         if (!reach.allowed) return [reach.reason, scopes];
       }
     }
-    // Re-read at every start: a binding revoked since activation stops the
-    // next session.
-    if (resource.release_id !== undefined) {
-      if (resource.kind !== "session") {
-        if (agents.agentOfRelease === undefined) return ["error", []];
-        const releaseAgent = await agents.agentOfRelease(
-          resource.owner_scope,
-          resource.release_id,
-        );
-        if (
-          releaseAgent === null ||
-          releaseAgent.toLowerCase() !== (await agentOfResource(resource))
-        ) {
-          return ["agent_ceiling", scopes];
-        }
-      }
-      const unbound = await credentials.unboundRefs(
+    // A start names a release of the agent it starts.
+    if (resource.release_id !== undefined && resource.kind !== "session") {
+      if (agents.agentOfRelease === undefined) return ["error", []];
+      const releaseAgent = await agents.agentOfRelease(
         resource.owner_scope,
         resource.release_id,
       );
-      if (unbound.length > 0) return ["credential_unbound", scopes];
+      if (
+        releaseAgent === null ||
+        releaseAgent.toLowerCase() !== (await agentOfResource(resource))
+      ) {
+        return ["agent_ceiling", scopes];
+      }
     }
     // A summary is still a ceiling: the reason names it.
     return redact ? ["surface_ceiling", scopes, true] : ["ok", scopes];

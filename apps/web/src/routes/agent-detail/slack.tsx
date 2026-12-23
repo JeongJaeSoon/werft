@@ -14,13 +14,12 @@ import {
   SlackDangerSection,
   SlackTokenSection,
 } from "./slack/app.tsx";
-import { SlackMentionOnly } from "./slack/basic.tsx";
 import { SlackAllowedBots } from "./slack/bots.tsx";
 import { SlackChannels } from "./slack/channels.tsx";
 import { SlackSkeleton } from "./slack/connect.tsx";
 import { SlackJudgments } from "./slack/judgments.tsx";
+import { SlackProactiveSection } from "./slack/proactive.tsx";
 import { unverifiedApp, useSlackBindings } from "./slack/queries.ts";
-import { SlackRolloutSection } from "./slack/rollout.tsx";
 import {
   SECTION,
   SECTION_LABEL,
@@ -103,8 +102,9 @@ export default function SlackTab({
   // revoke or delete. Before the first install there are no channels yet.
   const keys: readonly SectionKey[] = [
     "slack",
-    ...(connected ? (["rollout", "channels"] as const) : []),
-    ...(connected && !homeStep ? (["judgments", "basic"] as const) : []),
+    ...(connected ? (["proactive", "channels"] as const) : []),
+    ...(connected && !homeStep ? (["judgments"] as const) : []),
+    ...(installed && !homeStep ? (["basic"] as const) : []),
     ...(manages ? (["token"] as const) : []),
     // Before an app there is no address to put in it.
     ...(manages && eventUrl(slack) ? (["addresses"] as const) : []),
@@ -133,7 +133,7 @@ export default function SlackTab({
           dmEnabled={dmEnabled}
         />
         {connected ? (
-          <SlackRolloutSection agentId={agentId} notify={notify} />
+          <SlackProactiveSection agentId={agentId} notify={notify} />
         ) : null}
         {connected ? (
           <SlackChannels
@@ -156,7 +156,7 @@ export default function SlackTab({
             manages={manages}
           />
         ) : null}
-        {connected && !homeStep ? (
+        {installed && !homeStep ? (
           <SettingsSection
             id={SECTION.basic}
             tabIndex={-1}
@@ -164,14 +164,7 @@ export default function SlackTab({
             titleAs="h3"
             title={t("slack.basic")}
             description={t("slack.basicHint")}
-            rows={
-              <>
-                <SlackMentionOnly agentId={agentId} notify={notify} />
-                {installed ? (
-                  <SlackAllowedBots agentId={agentId} notify={notify} />
-                ) : null}
-              </>
-            }
+            rows={<SlackAllowedBots agentId={agentId} notify={notify} />}
           />
         ) : null}
         {/* What the workspace screen also has, then the danger zone. */}

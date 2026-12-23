@@ -21,10 +21,12 @@ import {
   desc,
   eq,
   exists,
+  gt,
   inArray,
   isNotNull,
   isNull,
   or,
+  type SQL,
   sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -36,7 +38,7 @@ import {
 } from "../cursors.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { agents, apiKeys, memberships, users } from "../schema.ts";
+import { agents, apiKeys, memberships, receipts, users } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { administers } from "./administers.ts";
@@ -163,6 +165,7 @@ async function writeReceipt(
     id: string;
     operation: "create_api_key" | "revoke_api_key";
     key: WorkspaceKey;
+    byAdmin?: { ownerUserId: string; reason: string } | undefined;
   },
 ) {
   await insertPrincipalReceipt(tx, principal, {
@@ -181,9 +184,29 @@ async function writeReceipt(
       name: input.key.name,
       agent_id: input.key.agentId,
       scopes: input.key.scopes,
+      // Who revoked it is the receipt's actor.
+      ...(input.byAdmin && {
+        by_admin: true,
+        owner_user_id: input.byAdmin.ownerUserId,
+        reason: input.byAdmin.reason,
+      }),
     },
   });
 }
+
+// The reason an admin gave, from the revoke's receipt. The receipt is stamped
+// at its transaction's start and `revoked_at` after it, so the two are matched
+// by the key, within a window the index can read.
+const adminRevocationReason = sql<
+  string | null
+>`CASE WHEN ${apiKeys.revokedAt} IS NOT NULL THEN (
+  SELECT r.result ->> 'reason' FROM ${receipts} r
+  WHERE r.owner_id = ${apiKeys.workspaceId}::text
+    AND r.created_at BETWEEN ${apiKeys.revokedAt} - interval '5 minutes' AND ${apiKeys.revokedAt}
+    AND r.operation = 'revoke_api_key'
+    AND r.result ->> 'by_admin' = 'true'
+    AND r.target_ref -> 'resource' ->> 'id' = ${apiKeys.id}::text
+  LIMIT 1) END`;
 
 export function createPostgresWorkspaceKeyStore(
   db: Database,
@@ -208,6 +231,49 @@ export function createPostgresWorkspaceKeyStore(
       .limit(1);
     const [row] = await (lock ? query.for("update", { of: apiKeys }) : query);
     return row ? keyOf(row, row.createdByDisplayName) : null;
+  }
+
+  // Newest first, one past the limit to know whether a page follows.
+  async function keyPage(
+    where: SQL | undefined,
+    page: {
+      limit: number;
+      cursor: ReturnType<typeof decodeCreatedAtCursor> | null;
+    },
+  ) {
+    const rows = await db
+      .select({
+        ...keyWithIssuerColumns,
+        adminReason: adminRevocationReason,
+        cursorAt: sql<string>`${apiKeys.createdAt}::text`,
+      })
+      .from(apiKeys)
+      .leftJoin(issuer, eq(issuer.id, apiKeys.createdByUserId))
+      .where(
+        and(
+          where,
+          page.cursor
+            ? sql`(${apiKeys.createdAt}, ${apiKeys.id}) < (${page.cursor.created_at}::timestamptz, ${page.cursor.id}::uuid)`
+            : undefined,
+        ),
+      )
+      .orderBy(desc(apiKeys.createdAt), desc(apiKeys.id))
+      .limit(page.limit + 1)
+      .catch(rethrowCursorCastError);
+    const shown = rows.slice(0, page.limit);
+    const last = shown[shown.length - 1];
+    return {
+      items: shown.map(({ cursorAt: _, adminReason, ...row }) => ({
+        ...keyOf(row, row.createdByDisplayName),
+        ...(adminReason !== null && {
+          adminRevocation: { reason: adminReason },
+        }),
+      })),
+      nextCursor:
+        rows.length > page.limit && last
+          ? encodeCreatedAtCursor({ created_at: last.cursorAt, id: last.id })
+          : null,
+    };
   }
 
   return {
@@ -330,36 +396,41 @@ export function createPostgresWorkspaceKeyStore(
         eq(apiKeys.kind, "agent"),
         or(seesEveryAgentKey, administered),
       );
-      const rows = await db
-        .select({
-          ...keyWithIssuerColumns,
-          cursorAt: sql<string>`${apiKeys.createdAt}::text`,
-        })
-        .from(apiKeys)
-        .leftJoin(issuer, eq(issuer.id, apiKeys.createdByUserId))
+      return keyPage(
+        and(eq(apiKeys.workspaceId, workspaceId), or(own, agentKey)),
+        {
+          limit: query.limit,
+          cursor,
+        },
+      );
+    },
+
+    async listOfMember(workspaceId, userId, query) {
+      if (!UUID.test(userId)) return null;
+      const cursor = query.cursor ? decodeCreatedAtCursor(query.cursor) : null;
+      const [member] = await db
+        .select({ displayName: users.displayName })
+        .from(memberships)
+        .innerJoin(users, eq(users.id, memberships.userId))
         .where(
           and(
-            eq(apiKeys.workspaceId, workspaceId),
-            or(own, agentKey),
-            cursor
-              ? sql`(${apiKeys.createdAt}, ${apiKeys.id}) < (${cursor.created_at}::timestamptz, ${cursor.id}::uuid)`
-              : undefined,
+            eq(memberships.workspaceId, workspaceId),
+            eq(memberships.userId, userId),
           ),
         )
-        .orderBy(desc(apiKeys.createdAt), desc(apiKeys.id))
-        .limit(query.limit + 1)
-        .catch(rethrowCursorCastError);
-      const page = rows.slice(0, query.limit);
-      const last = page[page.length - 1];
-      return {
-        items: page.map(({ cursorAt: _, ...row }) =>
-          keyOf(row, row.createdByDisplayName),
+        .limit(1);
+      if (!member) return null;
+      const page = await keyPage(
+        and(
+          eq(apiKeys.workspaceId, workspaceId),
+          eq(apiKeys.kind, "personal"),
+          eq(apiKeys.createdByUserId, userId),
+          isNull(apiKeys.revokedAt),
+          or(isNull(apiKeys.expiresAt), gt(apiKeys.expiresAt, DB_NOW)),
         ),
-        nextCursor:
-          rows.length > query.limit && last
-            ? encodeCreatedAtCursor({ created_at: last.cursorAt, id: last.id })
-            : null,
-      };
+        { limit: query.limit, cursor },
+      );
+      return { displayName: member.displayName, ...page };
     },
 
     revoke(input) {
@@ -376,7 +447,14 @@ export function createPostgresWorkspaceKeyStore(
             : await lockedRole(tx, input.workspaceId, userId);
         if (role === null || !userId) return { outcome: "actor_inactive" };
         const key = await find(tx, input.workspaceId, input.keyId, true);
-        if (!key) return { outcome: "not_found" };
+        if (
+          !key ||
+          (input.byAdmin &&
+            (key.kind !== "personal" ||
+              key.createdByUserId !== input.byAdmin.ownerUserId))
+        ) {
+          return { outcome: "not_found" };
+        }
         if (
           !(await holdsRight(tx, input.workspaceId, userId, {
             role,
@@ -400,6 +478,7 @@ export function createPostgresWorkspaceKeyStore(
           id: input.receiptId,
           operation: "revoke_api_key",
           key: revoked,
+          byAdmin: input.byAdmin,
         });
         return { outcome: "revoked", key: revoked };
       });

@@ -32,6 +32,7 @@ export {
 export * from "./secrets/schema.ts";
 export * from "./sessions/schema.ts";
 export * from "./sessions/schema-achievements.ts";
+export * from "./sessions/schema-approval-spends.ts";
 export * from "./sessions/schema-audit-exports.ts";
 export * from "./sessions/schema-cleanups.ts";
 export * from "./sessions/schema-executions.ts";
@@ -42,6 +43,7 @@ export * from "./sessions/schema-turn-settled-totals.ts";
 export * from "./surface/schema.ts";
 export * from "./surface/schema-introductions.ts";
 export * from "./surface/schema-slack-people.ts";
+export * from "./surface/schema-thread-personal-sessions.ts";
 export * from "./surface/schema-uninstall-purges.ts";
 export * from "./usage/schema.ts";
 export * from "./waits/schema.ts";

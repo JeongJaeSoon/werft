@@ -15,6 +15,8 @@ import type {
   AgentEmergencyStopService,
   AgentGitHubService,
   AgentIdentityService,
+  AgentProactiveService,
+  AgentPublicWebReadService,
   AgentPullRequestService,
   AgentService,
   AgentUsageService,
@@ -27,7 +29,6 @@ import type {
   ConsoleTaskProposalStart,
   ConversationFollowUpService,
   ConversationTurnListService,
-  CredentialBindingService,
   DirectMessageReadService,
   DirectMessageWriteService,
   DmSettingsService,
@@ -68,6 +69,7 @@ import type {
   SessionStops,
   SettingsConsoleService,
   SettingsDocumentService,
+  ShadowDayResultService,
   SkillRepositoryService,
   SkillService,
   SurfaceBindingService,
@@ -99,7 +101,6 @@ import {
   registerAuthRoutes,
   registerPublicAuthRoutes,
 } from "./routes/access-control/auth.ts";
-import { registerCredentialBindingRoutes } from "./routes/access-control/credential-bindings.ts";
 import {
   registerInviteRoutes,
   registerPublicInviteRoutes,
@@ -123,6 +124,7 @@ import { registerAgentBudgetRoutes } from "./routes/agents/agent-budget.ts";
 import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergency-stop.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
+import { registerAgentPublicWebReadRoutes } from "./routes/agents/public-web-read.ts";
 import { registerRoutineRoutes } from "./routes/agents/routines.ts";
 import { registerAgentWebSearchRoutes } from "./routes/agents/web-search.ts";
 import { registerApiConnectionRoutes } from "./routes/extensions/api-connections/routes.ts";
@@ -173,11 +175,13 @@ import { registerSessionCleanupRoutes } from "./routes/sessions/session-cleanups
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
 import { registerTurnToolCallRoutes } from "./routes/sessions/turn-tool-calls.ts";
+import { registerAgentProactiveRoutes } from "./routes/surface/agent-proactive.ts";
 import { registerConversationFollowUpRoutes } from "./routes/surface/conversation-follow-ups.ts";
 import type { ConversationRolloutAdmin } from "./routes/surface/conversation-rollout-admin.ts";
 import { registerConversationTurnRoutes } from "./routes/surface/conversation-turns.ts";
 import { registerDirectMessageWriteRoutes } from "./routes/surface/direct-message-writes.ts";
 import { registerDirectMessageRoutes } from "./routes/surface/direct-messages.ts";
+import { registerShadowDayResultRoutes } from "./routes/surface/shadow-day-results.ts";
 import { registerSlackAppRoutes } from "./routes/surface/slack-apps.ts";
 import { registerSlackBindingRoutes } from "./routes/surface/slack-bindings.ts";
 import { registerSlackChannelRoutes } from "./routes/surface/slack-channels.ts";
@@ -288,6 +292,9 @@ function apiApp() {
       registerMemoryAccessRoutes(router, {} as MemoryAccessService);
       registerDmSettingsRoutes(router, {} as DmSettingsService);
       registerAgentWebSearchRoutes(router, {} as AgentWebSearchService);
+      registerAgentPublicWebReadRoutes(router, {} as AgentPublicWebReadService);
+      registerAgentProactiveRoutes(router, {} as AgentProactiveService);
+      registerShadowDayResultRoutes(router, {} as ShadowDayResultService);
       registerRoutineRoutes(router, {} as RoutineService);
       registerAgentEmergencyStopRoutes(router, {
         service: {} as AgentEmergencyStopService,
@@ -319,7 +326,6 @@ function apiApp() {
       );
       registerAgentUsageRoutes(router, {} as AgentUsageService);
       registerAgentCallerLimitsRoutes(router, {} as AgentCallerLimitsService);
-      registerCredentialBindingRoutes(router, {} as CredentialBindingService);
       registerWorkspaceMcpServerRoutes(router, {} as WorkspaceMcpService);
       registerApiConnectionRoutes(router, {} as ApiConnectionService);
       registerEgressDestinationRoutes(router, {} as EgressDestinationService);
@@ -439,6 +445,16 @@ test("only the documentation UI routes are excluded from OpenAPI", () => {
     expect(served).toContain(route);
     expect(openApiRoutes()).not.toContain(route);
   }
+});
+
+// This file mounts routes in its own order, so the server's is read from source.
+test("the server mounts the fixed /v1/agents routes before /v1/agents/{id}", async () => {
+  const source = await Bun.file(`${import.meta.dir}/server.ts`).text();
+  const fixed = source.indexOf("agentSettings(router);");
+  expect(fixed).toBeGreaterThan(-1);
+  expect(fixed).toBeLessThan(
+    source.indexOf("registerAgentRoutes(router, agents);"),
+  );
 });
 
 test("the production OpenAPIHono registry contains every declared route", () => {

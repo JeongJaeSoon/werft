@@ -55,7 +55,7 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
   WORKER_OWNERSHIP_LOST:
     "작업이 중간에 끊겼습니다 — 마지막 저장 지점 뒤에 한 일을 확인한 뒤 새 메시지로 이어 가세요.",
   LOGIN_LINK_REQUIRED:
-    "이 공급자 계정을 같은 이메일의 콘솔 계정에 자동으로 연결할 수 없습니다 — 그 계정에 쓰던 수단으로 로그인하거나 어드민에게 요청하세요.",
+    "이 공급자 계정을 같은 이메일의 콘솔 계정에 자동으로 연결할 수 없습니다 — 그 계정에 쓰던 수단으로 로그인한 뒤 내 계정 > 로그인 수단에서 연결하세요. 그 수단으로 로그인할 수 없으면 어드민에게 요청하세요.",
   TAKEOVER_REQUIRED:
     "요청한 분이 떠나 어드민이 이어받을 때까지 멈춥니다 — 워크스페이스 어드민에게 인수를 요청하세요.",
   SOURCE_DELETED:
@@ -80,7 +80,7 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
   AGENT_NOT_RUNNABLE:
     "이 에이전트는 지금 새 세션을 시작할 수 없습니다(일시 정지·보관됐거나, 설정이 승인되지 않았습니다) — 에이전트 관리자나 워크스페이스 관리자에게 문의하세요.",
   CREDENTIAL_REF_IN_USE:
-    "이 자격 이름은 이미 다른 곳(에이전트 또는 Slack 앱 연결)에 묶여 있어 쓸 수 없습니다 — 다른 이름을 고르세요.",
+    "이 자격 이름은 이미 다른 에이전트의 Slack 앱 연결이 쓰고 있습니다 — 다른 이름을 고르세요.",
   SELF_PROTECTED:
     "자기 역할이나 접근은 직접 바꿀 수 없습니다 — 다른 어드민에게 요청하세요.",
   MEMBER_DISABLED:
@@ -214,7 +214,7 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
   WORKER_OWNERSHIP_LOST:
     "The work was cut off partway — check what it did after the last save point, then send a new message to continue.",
   LOGIN_LINK_REQUIRED:
-    "This provider account can't be connected to the console account with the same email — log in the way you used to, or ask an admin.",
+    "This provider account can't be connected to the console account with the same email — log in the way you used to, then connect it in My account > Sign-in methods. If you can't log in that way, ask an admin.",
   TAKEOVER_REQUIRED:
     "The requester has left, so this waits until an admin takes it over — ask a workspace admin or admin to take it over.",
   SOURCE_DELETED:
@@ -240,7 +240,7 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
   AGENT_NOT_RUNNABLE:
     "This agent can't start new sessions right now (paused, archived, or its settings were never approved) — contact the agent's administrator or a workspace admin.",
   CREDENTIAL_REF_IN_USE:
-    "This credential name is already bound elsewhere (an agent or a Slack app connection) — pick another name.",
+    "Another agent's Slack app connection already uses this credential name — pick another name.",
   SELF_PROTECTED:
     "You can't change your own role or access — ask another admin.",
   MEMBER_DISABLED:
@@ -393,7 +393,7 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
   WORKER_OWNERSHIP_LOST:
     "作業が途中で途切れました — 最後の保存地点より後に行ったことを確認してから、新しいメッセージで続けてください。",
   LOGIN_LINK_REQUIRED:
-    "このプロバイダーのアカウントを、同じメールアドレスのコンソールアカウントに自動で接続できません。そのアカウントで使っていた方法でログインするか、管理者に依頼してください。",
+    "このプロバイダーのアカウントを、同じメールアドレスのコンソールアカウントに自動で連携できません。そのアカウントで使っていた方法でログインしてから、アカウント > ログイン方法で連携してください。その方法でログインできない場合は、管理者に依頼してください。",
   TAKEOVER_REQUIRED:
     "依頼者が離れたため、管理者が引き継ぐまで止まります — ワークスペースの管理者に引き継ぎを依頼してください。",
   SOURCE_DELETED:
@@ -418,7 +418,7 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
   AGENT_NOT_RUNNABLE:
     "このエージェントは現在新しいセッションを開始できません(一時停止・アーカイブ済み、または設定が未承認) — エージェントの管理者かワークスペースの管理者に問い合わせてください。",
   CREDENTIAL_REF_IN_USE:
-    "この認証情報の名前はすでに別の場所(エージェントまたは Slack アプリの接続)に紐づいていて使えません — 別の名前を選んでください。",
+    "この認証情報の名前はすでに別のエージェントの Slack アプリの接続が使っています — 別の名前を選んでください。",
   SELF_PROTECTED:
     "自分のロールやアクセスは自分で変更できません — 他の管理者に依頼してください。",
   MEMBER_DISABLED:

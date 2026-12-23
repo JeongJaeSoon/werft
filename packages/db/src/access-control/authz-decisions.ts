@@ -356,11 +356,13 @@ export function createPostgresAuditRetention(
         const [before] = await tx
           .select({
             days: sql<unknown>`${workspaces.settings} -> 'audit_retention_days'`,
+            primaryOwnerUserId: workspaces.primaryOwnerUserId,
           })
           .from(workspaces)
           .where(eq(workspaces.id, workspaceId))
           .for("update");
-        if (!before) return false;
+        // The same row lock a transfer of the primary owner waits for.
+        if (before?.primaryOwnerUserId !== adminUserId) return false;
         await tx
           .update(workspaces)
           .set({

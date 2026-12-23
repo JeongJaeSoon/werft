@@ -13,8 +13,8 @@ import { parseTracingSettings } from "@werft-ai/observability";
 import {
   type AuthorizationPolicy,
   type Caller,
-  type ConversationRuntimeReport,
   egressHostOf,
+  type liveRuntimes,
   redirectHostOverlaps,
   requireSignInAdmin,
   SessionServiceError,
@@ -41,18 +41,13 @@ export function sessionArchiveStatusOf(
 
 /**
  * The installation settings' store, with what the settings warn of beside
- * it: saved allowed addresses the console would refuse now. `objectStoreUrl`
- * is where the object store route sends, null with checkpoints off; the
- * trace collector is read from this process's own settings, which server
- * startup has already parsed.
+ * it: saved allowed addresses the console would refuse now. The trace
+ * collector is read from this process's own settings, which server startup
+ * has already parsed.
  */
-export function installationConfigStoreOf(
-  db: Database,
-  objectStoreUrl: string | null,
-) {
+export function installationConfigStoreOf(db: Database) {
   const tracing = parseTracingSettings(process.env);
   const rules = {
-    objectStoreUrl,
     resolve: async (host: string) =>
       (await freshLookup(host)).map((answer) => answer.address),
     collectorHost:
@@ -77,14 +72,15 @@ export function createInstallationConfigAdmin(deps: {
     savedAddressRefusals(): Promise<SavedAddressRefusal[]>;
   };
   sessionArchive: SessionArchiveStatus;
-  /** What the conversation runtime last said when asking for a turn. */
-  runtimeReport: () => Promise<ConversationRuntimeReport | null>;
+  /** The conversation runtimes that are there, and what they say together. */
+  liveRuntimes: () => ReturnType<typeof liveRuntimes>;
 }) {
   const turnsAtOnce = async () => {
-    const report = await deps.runtimeReport();
+    const live = await deps.liveRuntimes();
     return {
-      conversation_turns_at_once: report?.turnsAtOnce ?? null,
-      conversation_turns_reported_at: report?.reportedAt.toISOString() ?? null,
+      conversation_runtimes: live.runtimes,
+      conversation_turns_at_once: live.turnsAtOnce,
+      conversation_turns_reported_at: live.reportedAt?.toISOString() ?? null,
     };
   };
   const answer = async (): Promise<InstallationConfig> => {
