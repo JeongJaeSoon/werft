@@ -10,7 +10,6 @@ import {
   memoryAccessSchema,
   type PendingRememberRule,
   type PermissionGrant,
-  RESPONSE_LANGUAGE_VALUES,
   rememberRuleSchema,
   sha256HexSchema,
   TURN_INPUT_WAIT_PARKED_REASON,
@@ -260,6 +259,7 @@ import {
   withRepositoryInstructions,
   withSessionEnvironment,
 } from "./repository-commands.ts";
+import { responseLanguageOf } from "./response-language.ts";
 import {
   boundedReason,
   noticeIfRefused,
@@ -1562,15 +1562,6 @@ async function releaseRunOf(
   };
 }
 
-// `follow-user`, a value this image does not know and a release made before
-// the field all ask for nothing, so no session is refused over a language.
-export function responseLanguageOf(
-  snapshot: unknown,
-): (typeof RESPONSE_LANGUAGE_VALUES)[number] | null {
-  const language = (snapshot as { language?: unknown } | undefined)?.language;
-  return RESPONSE_LANGUAGE_VALUES.find((value) => value === language) ?? null;
-}
-
 // Only for a turn not yet finished: a grant outlives nothing past the turn
 // it was left for. Each is marked as handed to the claiming attempt, which
 // is how nextInput knows an attempt claimed before a grant existed.
@@ -1806,7 +1797,6 @@ export function createPostgresWorkerUnitOfWork(
     secretKey?: SecretKey | null;
   } = {},
 ): WorkerUnitOfWork {
-  const secretKey = options.secretKey ?? null;
   const writeBeat = (options.beats ?? heartbeatLane(db, options)).beat;
   // First: it refuses the factory without its sources, before any statement.
   const confirmGone = confirmExecutionGone(db, sources, options);
@@ -1971,7 +1961,7 @@ export function createPostgresWorkerUnitOfWork(
                 tx,
                 input,
                 await bindingOf(tx, session, attempt, at, undefined),
-                secretKey,
+                options.secretKey ?? null,
               ),
               launch,
             ),
@@ -2173,7 +2163,7 @@ export function createPostgresWorkerUnitOfWork(
               tx,
               input,
               { ...binding, claimedAt },
-              secretKey,
+              options.secretKey ?? null,
             ),
             launch,
           ),
