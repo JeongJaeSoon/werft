@@ -318,6 +318,13 @@ export const authMeResponseSchema = z
       .object({ share_scope: newSessionShareScopeSchema })
       .strict()
       .exactOptional(),
+    /**
+     * Why the person's linked Slack account could not be checked, while the
+     * workspace's guest setting applies to them for it: `unconfirmed` for now,
+     * `unreadable` when Slack refuses the installed apps' tokens. Absent
+     * otherwise.
+     */
+    slack_account: z.enum(["unconfirmed", "unreadable"]).exactOptional(),
   })
   .strict()
   .superRefine((response, ctx) => {

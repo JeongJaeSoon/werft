@@ -68,6 +68,10 @@ export const shellKo = {
   "shell.lostCheckpoints":
     "시험 설치: 다시 켜서 세션 {count}개의 맥락을 잃었습니다",
   "shell.lostCheckpoints.close": "닫기",
+  "shell.slackAccount.unconfirmed":
+    "Slack에서 계정을 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.",
+  "shell.slackAccount.unreadable":
+    "Slack에서 계정을 확인하지 못했습니다. 워크스페이스 어드민에게 Slack 연결을 확인해 달라고 알려 주세요.",
   "shell.primaryOwner": "이 워크스페이스의 프라이머리 오너가 되었습니다.",
   "shell.primaryOwner.close": "닫기",
   "shell.lostCheckpoints.closeFailed": "닫지 못했습니다.",
@@ -150,6 +154,10 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
   "shell.lostCheckpoints":
     "Test installation: a restart lost the context of {count} sessions",
   "shell.lostCheckpoints.close": "Close",
+  "shell.slackAccount.unconfirmed":
+    "We couldn't check your account in Slack. Try again in a moment.",
+  "shell.slackAccount.unreadable":
+    "We couldn't check your account in Slack. Ask a workspace admin to check the Slack connection.",
   "shell.primaryOwner": "You are now the primary owner of this workspace.",
   "shell.primaryOwner.close": "Close",
   "shell.lostCheckpoints.closeFailed": "Could not close it.",
@@ -231,6 +239,10 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.lostCheckpoints":
     "試験インストール: 再起動でセッション{count}件のコンテキストを失いました",
   "shell.lostCheckpoints.close": "閉じる",
+  "shell.slackAccount.unconfirmed":
+    "Slackでアカウントを確認できませんでした。しばらくしてからもう一度お試しください。",
+  "shell.slackAccount.unreadable":
+    "Slackでアカウントを確認できませんでした。ワークスペースの管理者に、Slackの接続を確認するよう伝えてください。",
   "shell.primaryOwner":
     "このワークスペースのプライマリーオーナーになりました。",
   "shell.primaryOwner.close": "閉じる",

@@ -1,7 +1,7 @@
 // Test fixtures only.
 import { randomUUID } from "node:crypto";
 import type { RoutineLocalTime, RoutineTimeZone } from "@werft-ai/contracts";
-import type { RoutineCreateInput } from "@werft-ai/platform";
+import type { RoutineCreateInput, SessionViewer } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sessionLinks } from "../schema.ts";
@@ -30,6 +30,13 @@ export async function routineWorld(db: Database): Promise<RoutineWorld> {
   if (!link) throw new Error("routine world: no link");
   return { ...link, sessionId };
 }
+
+/** A reader of a routine's runs when which sessions it may open is not asked. */
+export const RUN_READER: SessionViewer = {
+  userId: null,
+  apiKeyId: null,
+  agentIds: [],
+};
 
 /** A daily routine posting in channel C1, due a minute ago unless told. */
 export const routineInput = (

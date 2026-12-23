@@ -338,7 +338,7 @@ integration("parked pending requests on PostgreSQL", () => {
     owner: ReturnType<typeof testCaller>,
     sessionId: string,
   ) {
-    const viewer = { userId: null, apiKeyId: null };
+    const viewer = { userId: null, apiKeyId: null, agentIds: [] };
     const detail = await reader().getSession(owner.ownerId, sessionId);
     const filtered = async (status: "needs_input" | "idle") =>
       (
@@ -1324,7 +1324,7 @@ integration("parked pending requests on PostgreSQL", () => {
   });
 
   test("detail, list and pending items say which stage the wait is in", async () => {
-    const viewer = { userId: null, apiKeyId: null };
+    const viewer = { userId: null, apiKeyId: null, agentIds: [] };
     const listed = async (owner: ReturnType<typeof testCaller>) =>
       (await reader().listSessions(owner.ownerId, { limit: 10 }, viewer))
         .items[0]?.input_wait;

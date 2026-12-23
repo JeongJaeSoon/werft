@@ -224,7 +224,8 @@ export function ownerlessNow(db: Database) {
 const managerRow = alias(memberships, "manager_membership");
 const publishedAgent = alias(agents, "published_agent");
 
-function workspaceManager(
+/** `userId` is an admin of `workspaceId`. */
+export function workspaceManager(
   db: Database,
   workspaceId: string | SQLWrapper,
   userId: string | SQLWrapper,
@@ -337,7 +338,7 @@ const usageMember = alias(memberTeamMembers, "usage_member");
 export function agentUsable(
   db: Database,
   workspaceId: string | SQLWrapper,
-  who: { userId: string | null; keyAgentId: string | null },
+  who: { userId: string | SQLWrapper | null; keyAgentId: string | null },
   agentId: string | SQLWrapper,
 ): SQL {
   const closed = exists(
@@ -357,8 +358,12 @@ export function agentUsable(
   if (who.keyAgentId !== null && UUID.test(who.keyAgentId)) {
     branches.push(sql`${agentId} = ${who.keyAgentId.toLowerCase()}::uuid`);
   }
-  if (who.userId !== null && UUID.test(who.userId)) {
-    const userId = who.userId.toLowerCase();
+  if (
+    who.userId !== null &&
+    (typeof who.userId !== "string" || UUID.test(who.userId))
+  ) {
+    const userId =
+      typeof who.userId === "string" ? who.userId.toLowerCase() : who.userId;
     const listed = exists(
       db
         .select({ one: sql`1` })
@@ -447,6 +452,25 @@ export function agentNamedInSession(
     reachable,
     and(held, liveMember(db, workspaceId, who.userId.toLowerCase())),
   ) as SQL;
+}
+
+/** Those of `agentIds` a session's reader sees by name. */
+export async function agentsNamedInSessions(
+  db: Database,
+  viewer: { userId: string | null; keyAgentId?: string | null },
+  agentIds: string[],
+): Promise<Set<string>> {
+  const who = { userId: viewer.userId, keyAgentId: viewer.keyAgentId ?? null };
+  const rows = await db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(
+      and(
+        inArray(agents.id, agentIds),
+        agentNamedInSession(db, agents.workspaceId, who, agents.id),
+      ),
+    );
+  return new Set(rows.map((row) => row.id));
 }
 
 /** True while `userId` is an enabled member of `workspaceId`: a disabled member administers nothing. */

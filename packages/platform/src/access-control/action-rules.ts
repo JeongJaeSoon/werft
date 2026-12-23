@@ -116,7 +116,8 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "usage.agent_read": { roles: MANAGERS, agentInside: true },
   "usage.people_read": { roles: MANAGERS },
   "judgment.read": { roles: MANAGERS, agentAdmin: true },
-  "conversation_turn.read": { roles: MANAGERS, agentAdmin: true },
+  // Opens the list; which turns are in it is conversation.view's.
+  "conversation_turn.read": { roles: MANAGERS, agentInside: true },
   "egress_denial.read": { roles: MANAGERS, agentAdmin: true },
   "egress_access.read": { roles: MANAGERS, agentAdmin: true },
   "launch_record.read": { roles: MANAGERS, agentAdmin: true },

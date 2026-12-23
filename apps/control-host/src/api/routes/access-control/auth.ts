@@ -1405,6 +1405,16 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
       const photoVersion = await storageMapped(
         async () => (await deps.profiles?.photoVersion(session.userId)) ?? null,
       );
+      const { subject } = context.get("caller");
+      // The same: the reads it explains are each refused on their own.
+      const slackAccount = await deps.authorization
+        ?.slackAccountOf?.(subject)
+        .catch((error: unknown) => {
+          deps.logger?.warn("Linked Slack account not read", {
+            error: messageOf(error),
+          });
+          return null;
+        });
       return jsonWithSchema(context, authMeResponseSchema, {
         principal,
         user: {
@@ -1423,6 +1433,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
         session_defaults: {
           share_scope: session.newSessionShareScope ?? "workspace",
         },
+        ...(slackAccount && { slack_account: slackAccount }),
       });
     }
     const workspaceId =

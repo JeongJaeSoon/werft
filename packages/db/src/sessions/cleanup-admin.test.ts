@@ -13,8 +13,6 @@ import {
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
-  conversations,
-  memberships,
   receipts,
   sessionShares,
   sessions,
@@ -22,8 +20,6 @@ import {
   workspaces,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { fixtureAgent } from "../testing/fixture-agent.ts";
-import { fixtureTeam } from "../testing/fixture-team.ts";
 import {
   type CleanupState,
   seedSessionCleanup,
@@ -44,6 +40,7 @@ afterEach(async () => {
 });
 
 const admin = () => createPostgresSessionCleanupAdmin(db);
+const VIEWER = { userId: null, apiKeyId: null, agentIds: [] };
 
 /** A session of a workspace of its own, in the cleanup's `state`. */
 async function sessionIn(state: CleanupState | null, purgeAfter?: Date) {
@@ -192,7 +189,7 @@ describe("an admin's restore of a session the cleanup hid", () => {
 describe("the session reads while the cleanup hides a session", () => {
   test("the list and its count leave it out, and show it again once restored", async () => {
     const at = await sessionIn(null);
-    const viewer = { userId: null, apiKeyId: null };
+    const viewer = { userId: null, apiKeyId: null, agentIds: [] };
     const reader = createPostgresSessionReader(db);
     const listed = async () =>
       (
@@ -270,7 +267,7 @@ describe("the admin's list of the cleanup", () => {
       WHERE session_id = ${purgingId}::uuid`);
 
     const page = (list: "notified" | "deleted" | "deferred", cursor?: string) =>
-      admin().list({ workspaceId, list, cursor, limit: 1 });
+      admin().list({ workspaceId, viewer: VIEWER, list, cursor, limit: 1 });
     const counts = {
       notified: 2,
       deleted: 1,
@@ -318,6 +315,7 @@ describe("the admin's list of the cleanup", () => {
       (
         await admin().list({
           workspaceId: randomUUID(),
+          viewer: VIEWER,
           list: "notified",
           cursor: undefined,
           limit: 10,
@@ -353,7 +351,13 @@ describe("the admin's list of the cleanup", () => {
     }
 
     const page = (cursor?: string) =>
-      admin().list({ workspaceId, list: "deferred", cursor, limit: 1 });
+      admin().list({
+        workspaceId,
+        viewer: VIEWER,
+        list: "deferred",
+        cursor,
+        limit: 1,
+      });
     const first = await page();
     expect(first.counts).toEqual({
       notified: 0,
@@ -380,7 +384,7 @@ describe("the admin's list of the cleanup", () => {
     for (const item of items) expect(item.deferredAt).toBeInstanceOf(Date);
   });
 
-  test("withholds the title of a session behind a private channel", async () => {
+  test("lists and counts a session its reader may not see, without its title and Slack link", async () => {
     const at = await sessionIn("notified");
     // Only a workspace's session is shared.
     await db.insert(workspaces).values({
@@ -396,75 +400,40 @@ describe("the admin's list of the cleanup", () => {
         titleSource: "user",
       })
       .where(eq(sessions.id, at.sessionId));
-    const title = async () =>
-      (
-        await admin().list({
-          workspaceId: at.workspaceId,
-          list: "notified",
-          cursor: undefined,
-          limit: 10,
-        })
-      ).items.map((item) => item.title);
-    expect(await title()).toEqual(["Quarterly plan"]);
+    const permalink = "https://example.slack.com/archives/C1/p1";
+    await db.execute(sql`
+      UPDATE turns SET slack_message = jsonb_build_object(
+        'permalink', ${permalink}::text)
+      WHERE session_id = ${at.sessionId}::uuid`);
+    const starter = randomUUID();
+    await db.insert(users).values({
+      id: starter,
+      email: `${starter}@example.invalid`,
+      displayName: "starter",
+    });
+    await db
+      .update(sessions)
+      .set({ createdByUserId: starter })
+      .where(eq(sessions.id, at.sessionId));
+    const named = async (userId: string) => {
+      const { counts, items } = await admin().list({
+        workspaceId: at.workspaceId,
+        viewer: { userId, apiKeyId: null, agentIds: [] },
+        list: "notified",
+        cursor: undefined,
+        limit: 10,
+      });
+      expect(counts.notified).toBe(1);
+      expect(items.map((item) => item.sessionId)).toEqual([at.sessionId]);
+      return items.map((item) => [item.title, item.slackPermalink]);
+    };
     await db.insert(sessionShares).values({
       sessionId: at.sessionId,
       ownerId: at.workspaceId,
       workspaceId: at.workspaceId,
-      scope: "private_channel",
+      scope: "private",
     });
-    expect(await title()).toEqual([null]);
-  });
-
-  test("withholds the title of a session started in a DM, on the told list and the deleted one", async () => {
-    const at = await sessionIn("notified");
-    const { workspaceId } = at;
-    await db
-      .insert(workspaces)
-      .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "ws" });
-    const person = randomUUID();
-    await db.insert(users).values({
-      id: person,
-      email: `${person}@example.invalid`,
-      passwordHash: "argon2id$placeholder",
-      displayName: "person",
-    });
-    await db
-      .insert(memberships)
-      .values({ workspaceId, userId: person, role: "member" });
-    const agentId = await fixtureAgent(db, {
-      id: randomUUID(),
-      workspaceId,
-      managingTeamId: await fixtureTeam(db, workspaceId),
-      slug: "dm-agent",
-      name: "dm agent",
-    });
-    const dm = randomUUID();
-    await db.insert(conversations).values({
-      id: dm,
-      workspaceId,
-      agentId,
-      kind: "dm",
-      personUserId: person,
-    });
-    await db
-      .update(sessions)
-      .set({ workspaceId, title: "Quarterly plan", titleSource: "user" })
-      .where(eq(sessions.id, at.sessionId));
-    const titles = async (list: "notified" | "deleted") =>
-      (
-        await admin().list({ workspaceId, list, cursor: undefined, limit: 10 })
-      ).items.map((item) => item.title);
-    expect(await titles("notified")).toEqual(["Quarterly plan"]);
-    await db
-      .update(sessions)
-      .set({ parentConversationId: dm })
-      .where(eq(sessions.id, at.sessionId));
-    expect(await titles("notified")).toEqual([null]);
-    await seedSessionCleanup(db, {
-      sessionId: at.sessionId,
-      workspaceId,
-      state: "deleted",
-    });
-    expect(await titles("deleted")).toEqual([null]);
+    expect(await named(starter)).toEqual([["Quarterly plan", permalink]]);
+    expect(await named(randomUUID())).toEqual([[null, null]]);
   });
 });

@@ -281,7 +281,9 @@ export const slackEn = {
   "slack.reportFailed": "Could not save reports for {channel}. {reason}",
   "slack.judgments": "Judgments",
   "slack.judgments.hint":
-    "What this agent decided about joining channel conversations in the last {days} days. Open a link to read the message in Slack. A private channel's records and counts are shown too.",
+    "What this agent decided about joining channel conversations in the last {days} days. Open a link to read the message in Slack.",
+  "slack.judgments.visibleOnly":
+    "A private channel's records are shown only to people in that channel, and the numbers count only the channels you can see.",
   "slack.judgments.hintQuiet": "Nothing is posted to Slack for now.",
   "slack.judgments.hintOn":
     "Answer when called is on, so a conversation turn answers a message judged worth joining (a turn may decide not to answer).",
