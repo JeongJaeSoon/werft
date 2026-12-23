@@ -45,6 +45,7 @@ import {
   memberships,
   memberTeamMembers,
   memberTeams,
+  userPhotos,
   users,
   workspaces,
 } from "../schema.ts";
@@ -803,6 +804,7 @@ export function createPostgresTeamStore(db: Database): TeamStore {
               userId: memberTeamMembers.userId,
               email: users.email,
               displayName: users.displayName,
+              photoVersion: userPhotos.version,
               role: sql<TeamMemberRole>`${memberTeamMembers.role}`,
               addedBy: memberTeamMembers.addedBy,
               addedAt: memberTeamMembers.addedAt,
@@ -811,6 +813,10 @@ export function createPostgresTeamStore(db: Database): TeamStore {
             })
             .from(memberTeamMembers)
             .innerJoin(users, eq(users.id, memberTeamMembers.userId))
+            .leftJoin(
+              userPhotos,
+              eq(userPhotos.userId, memberTeamMembers.userId),
+            )
             .leftJoin(
               memberships,
               and(

@@ -479,15 +479,9 @@ export function createPostgresConversationTurnListStore(
 
     async texts(input) {
       const inputs = await inputTexts(db, input.inputIds);
-      const answers =
-        input.turnId === null
-          ? new Map()
-          : await turnAnswerTexts(db, [input.turnId]);
-      return {
-        inputs,
-        answer:
-          input.turnId === null ? null : (answers.get(input.turnId) ?? null),
-      };
+      if (input.turnId === null) return { inputs, answer: null };
+      const answers = await turnAnswerTexts(db, [input.turnId]);
+      return { inputs, answer: answers.get(input.turnId)?.text ?? null };
     },
   };
 }

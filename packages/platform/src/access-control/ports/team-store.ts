@@ -30,6 +30,8 @@ export type TeamMember = {
   userId: string;
   email: string;
   displayName: string | null;
+  /** The version of the person's photo; null when they have none. */
+  photoVersion: string | null;
   role: TeamMemberRole;
   addedBy: string | null;
   addedAt: Date;

@@ -7,8 +7,8 @@ import type { ProxyAuthorization } from "./request.ts";
  * A worker's `POST /egress-bind`: its `egress_report` token, bound by the
  * authorizer to the address this proxy sees the worker at, before the
  * worker's engine holds the token. Nothing is dialled. 200 once bound, 409
- * when another address had bound it first and it is revoked now, 403 when
- * refused otherwise, 503 when the worker may ask again; the proxy writes it.
+ * when it is held to another address, which keeps it, 403 when refused
+ * otherwise, 503 when the worker may ask again; the proxy writes it.
  */
 export type BindReply = { status: number; message: string; head?: string };
 
@@ -39,10 +39,10 @@ export function createEgressBind(
       onBound(client);
       return { status: 200, message: "bound" };
     }
-    if (bound === "revoked") {
+    if (bound === "elsewhere") {
       return {
         status: 409,
-        message: "egress report token bound elsewhere first, and revoked",
+        message: "egress report token held to another address",
       };
     }
     if (bound === "refused") {

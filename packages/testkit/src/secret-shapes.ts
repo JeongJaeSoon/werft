@@ -71,6 +71,15 @@ export function fakeSecrets(): FakeSecret[] {
       nearMisses: [`${header.slice(0, 7)}.${claims}.${signature}`],
     },
     {
+      shape: "mcp_grant",
+      value: `v1.${claims}.${signature}`,
+      nearMisses: [
+        `v1.${claims.slice(0, 7)}.${signature}`,
+        `v1.${claims}.${signature.slice(0, 7)}`,
+        `v1.${signature}.${signature}`,
+      ],
+    },
+    {
       shape: "github_classic",
       value: `${classic}${drawn(word, 36)}`,
       nearMisses: [`${classic}${drawn(word, 15)}`],

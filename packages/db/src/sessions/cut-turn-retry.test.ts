@@ -709,29 +709,34 @@ describe("an attempt whose calls may have gone out without its token", () => {
     await notRunAgain(run.sessionId);
   });
 
-  test("an older worker's token, bound by its first /forward and not by the worker: no retry", async () => {
-    const worker = await claimedSession(db, gateway, owner);
-    expect(
-      await createPostgresEgressForwardBinding(db).bind({
-        tokenHash: await reportToken(worker.scope.attempt_id),
-        client: address(WORKER_ADDRESS),
-      }),
-    ).toEqual({ outcome: "held" });
+  test("a worker without a token: no retry", async () => {
+    const worker = await claimedSession(db, gateway, owner, {
+      capabilities: {},
+    });
     const next = await gateway.nextInput(worker.principal, worker.scope);
     if (!next.input) throw new Error("no input delivered");
     await cutOff(worker);
     await notRunAgain(worker.sessionId);
   });
 
-  test("the token revoked when another address used it, after the worker's bind: no retry", async () => {
+  /** The receipt an older release left when it revoked the attempt's token. */
+  const revokedByOlderRelease = (run: Run) =>
+    db.insert(receipts).values({
+      id: crypto.randomUUID(),
+      ownerId: owner.ownerId,
+      operation: "revoke_egress_token",
+      targetRef: { session_id: run.sessionId, turn_id: null, request_id: null },
+      status: "succeeded",
+      result: {
+        attempt_id: run.scope.attempt_id,
+        reason: "source_address_changed",
+        via: "start_bind",
+      },
+    });
+
+  test("a stored `revoke_egress_token` receipt: no retry", async () => {
     const run = await firstRun();
-    expect(
-      await createPostgresEgressForwardBinding(db).revoke({
-        tokenHash: await reportToken(run.scope.attempt_id),
-        first: address(WORKER_ADDRESS),
-        entrance: { via: "forward", host: "api.example.com", port: 443 },
-      }),
-    ).toMatchObject({ revoked: true });
+    await revokedByOlderRelease(run);
     await cutOff(run);
     await notRunAgain(run.sessionId);
   });
@@ -739,11 +744,7 @@ describe("an attempt whose calls may have gone out without its token", () => {
   test("another session's revoked token says nothing of this attempt's", async () => {
     const run = await firstRun();
     const other = await firstRun();
-    await createPostgresEgressForwardBinding(db).revoke({
-      tokenHash: await reportToken(other.scope.attempt_id),
-      first: address(WORKER_ADDRESS),
-      entrance: { via: "start_bind" },
-    });
+    await revokedByOlderRelease(other);
     await cutOff(run);
     expect(await turnsOf(run.sessionId)).toEqual([
       { ...first, status: FAILED },

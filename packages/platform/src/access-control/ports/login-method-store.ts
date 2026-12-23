@@ -94,6 +94,8 @@ export type LoginMethodRecord = {
   lastLoginAt: Date | null;
   /** Whether the user can sign in with it now. */
   usable: boolean;
+  /** Whether the user's photo came from this account. */
+  photoSource: boolean;
 };
 
 export type LoginMethodsRecord = {

@@ -315,6 +315,7 @@ describe("database schema", () => {
       "turn_settled_totals",
       "turns",
       "unassigned_sessions",
+      "user_photos",
       "users",
       "view_marks",
       "web_sessions",
