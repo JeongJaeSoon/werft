@@ -40,6 +40,8 @@ export * from "./slack-outbox-enqueue.ts";
 export * from "./slack-outbox-render.ts";
 export * from "./slack-presentation.ts";
 export * from "./slack-prompts.ts";
+export type { TaskProposalStarter } from "./slack-proposal-notice.ts";
+export { PROPOSAL_NOTICES } from "./slack-proposal-notice.ts";
 export * from "./slack-publish-notice.ts";
 export * from "./slack-reaction.ts";
 export {

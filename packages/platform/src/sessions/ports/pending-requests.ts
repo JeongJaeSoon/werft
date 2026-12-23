@@ -84,7 +84,7 @@ export type AnswerRequestResult =
       outcome: "invalid";
       reason: string;
       /** For refusals a client may explain in its own words. */
-      reasonCode?: "note_not_accepted" | "answer_too_long";
+      reasonCode?: "note_not_accepted" | "answer_too_long" | "session_shared";
     }
   // A parked request whose session could not be resumed from it: refused
   // before the answer is kept, so no group is left closed on a session

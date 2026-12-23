@@ -186,6 +186,7 @@ import {
 import { entry, rowOf } from "./slack-outbox-entry.ts";
 import {
   introductionCardOf,
+  pressedCardOf,
   promptCardOf,
   proposalCardOf,
 } from "./slack-prompt-card.ts";
@@ -1972,12 +1973,10 @@ export function createPostgresSlackOutboxStore(
       // slackPromptDedupeKey: `<prefix>:<link id>:<request id>`.
       const [, , ...rest] = row.dedupeKey.split(":");
       if (rest.join(":") !== input.requestId) return null;
-      const { conversationScope, ...card } = row;
-      const drawn = await promptCardOf(db, {
-        ...card,
+      return pressedCardOf(db, {
+        ...row,
         sessionId: input.sessionId.toLowerCase(),
       });
-      return drawn === null ? null : { ...drawn, conversationScope };
     },
 
     async progressLink(sessionId) {

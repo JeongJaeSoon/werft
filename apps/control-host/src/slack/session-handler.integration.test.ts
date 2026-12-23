@@ -28,6 +28,7 @@ import {
 } from "@werft-ai/chat-slack";
 import { createMemorySlackNoticeSink } from "@werft-ai/chat-slack/testing/slack";
 import {
+  type AuthorizationSurface,
   agentCardRequestSchema,
   BOT_SCOPES,
   CONVERSATION_TURN_BEAT_LEASE_MS,
@@ -7684,6 +7685,64 @@ describe.each(ENGINES)(
       await drain(handler().handle);
       expect(await taskTurns(task)).toHaveLength(2);
       expect(await others()).toEqual([["the second thing"]]);
+    });
+
+    test("a question answered from a DM is taken only by a session its person alone sees; a permission, and the web, as before", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      const task = await standaloneOf(fixture);
+      const [turn] = await db
+        .select({ id: schema.turns.id })
+        .from(schema.turns)
+        .where(eq(schema.turns.sessionId, task));
+      if (turn === undefined) throw new Error("no turn");
+      const answered = async (
+        kind: "question" | "permission",
+        surface: AuthorizationSurface,
+      ) => {
+        const requestId = randomUUID();
+        // Asked by a worker that is gone: past the share, `stale` answers it.
+        await db.insert(schema.pendingRequests).values({
+          requestId,
+          sessionId: task,
+          turnId: turn.id,
+          attemptId: randomUUID(),
+          kind,
+          payload: { kind, tool: "Bash", input: {}, questions: [] },
+          inputHash: randomUUID(),
+          expiresAt: new Date(Date.now() + 3_600_000),
+        });
+        const caller = { ...fixture.owner, requestId: randomUUID() };
+        const result = await schema
+          .createPostgresPendingRequests(db)
+          .answerAtomic({
+            principal: caller,
+            sessionId: task,
+            idempotencyKey: randomUUID(),
+            payloadHash: randomUUID(),
+            answer:
+              kind === "question"
+                ? { request_id: requestId, kind, answers: [] }
+                : { request_id: requestId, kind, decision: "allow" },
+            approval: { surface: surface.kind, decisionId: randomUUID() },
+            answererSubject: { ...caller.subject, surface },
+          });
+        return result.outcome === "invalid"
+          ? result.reasonCode
+          : result.outcome;
+      };
+      const dm = { kind: "slack", channel_id: "D0OWNER" } as const;
+      expect(await answered("question", dm)).toBe("stale");
+      for (const [scope, fromDm] of [
+        ["workspace", "session_shared"],
+        ["people", "session_shared"],
+        ["private", "stale"],
+        ["none", "session_shared"],
+      ] as const) {
+        await setShare(task, scope);
+        expect(await answered("question", dm)).toBe(fromDm);
+        expect(await answered("permission", dm)).toBe("stale");
+        expect(await answered("question", { kind: "web" })).toBe("stale");
+      }
     });
 
     test("no session.submit on the task (G5): the requester alone is told, nothing handed", async () => {

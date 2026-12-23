@@ -98,6 +98,7 @@ import {
   inputWaitBefore,
   recordInputWaitStage,
 } from "./session-events.ts";
+import { sharedToDm } from "./session-projections.ts";
 import {
   refuseWithoutSources,
   type SessionSourceParticipation,
@@ -1169,6 +1170,17 @@ export function createPostgresPendingRequests(
           (await lockApprover(tx, input.principal, requester, asked)) !== "ok"
         ) {
           return { outcome: "role" };
+        }
+        // An answer to a question is a message, held to the same rule.
+        if (
+          input.answer.kind === "question" &&
+          (await sharedToDm(tx, sessionId, input.answererSubject?.surface))
+        ) {
+          return {
+            outcome: "invalid",
+            reason: "Others see this session; answer it on the web",
+            reasonCode: "session_shared",
+          };
         }
         const [pending] = await tx
           .select()
