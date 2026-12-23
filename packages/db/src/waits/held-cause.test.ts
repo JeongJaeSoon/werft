@@ -125,7 +125,11 @@ test.each<[string, How[], string | null]>([
   ["failing first, the month twice", ["failed", BUDGET, BUDGET], "mixed"],
   ["failing alone", ["failed", "failed", "failed"], null],
   ["one that worked among them", [BUDGET, "worked", BUDGET], null],
-  ["fewer than stop a wait", [BUDGET, BUDGET], null],
+  ["checks failing a third time, after two", [BUDGET, BUDGET], "budget"],
+  ["two, one of them failing", [BUDGET, "failed"], "mixed"],
+  ["two, the first of which worked", ["worked", BUDGET], null],
+  ["one that worked before two", ["worked", LIMIT, LIMIT], "session_limit"],
+  ["one alone", [BUDGET], null],
   ["only the last three", ["worked", BUDGET, BUDGET, BUDGET], "budget"],
 ])("%s", async (_, hows, expected) => {
   for (const how of hows) await woken(how);
@@ -156,6 +160,28 @@ test("only a refusal that says of what, and the first of a turn's", async () => 
   for (const _ of [1, 2, 3]) await refused(await woken(BUDGET), LIMIT);
   await db.execute(`UPDATE agent_waits SET held_at = now()`);
   expect(await cause()).toBe("budget");
+});
+
+test("only turns since a person last wrote", async () => {
+  await woken(BUDGET);
+  await db.insert(turns).values({
+    sessionId: world.sessionId,
+    sequence: next++,
+    message: "try again",
+    status: "completed",
+    sentByPerson: true,
+  });
+  for (const _ of [1, 2]) await woken(LIMIT);
+  await hold();
+  expect(await cause()).toBe("session_limit");
+  await db.insert(turns).values({
+    sessionId: world.sessionId,
+    sequence: next++,
+    message: "try again",
+    status: "queued",
+    sentByPerson: true,
+  });
+  expect(await cause()).toBe("session_limit");
 });
 
 test("a wait held for the budget has none", async () => {

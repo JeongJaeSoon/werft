@@ -307,6 +307,23 @@ describe("a wait that goes no further", () => {
       expect(line?.text).not.toContain("$");
     });
 
+    test("with the checks still failing, the third failure stops it for that too", async () => {
+      await membersAlone();
+      const id = await armedWait(db, world);
+      for (const _ of [1, 2]) {
+        await read(id, checksSeen(["lint"]));
+        expect((await wake()).woken).toBe(1);
+        await refuseLast({ session_limit: "spend" });
+        await endLast("failed");
+        await wake();
+      }
+      await read(id, checksSeen(["lint"]));
+      expect((await wake()).held).toBe(1);
+      expect((await lines()).map(({ text }) => text)).toEqual([
+        expect.stringContaining(`The session's limit was reached, ${COUNTS}`),
+      ]);
+    });
+
     test("where who reads the channel is not known, it says so all the same: no one is known to be an outsider", async () => {
       await membersAlone();
       await db.delete(slackChannelMemberCache);

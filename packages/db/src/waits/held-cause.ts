@@ -8,17 +8,20 @@ import { type SQL, sql } from "drizzle-orm";
 
 /**
  * Why the woken turns of a `same_failure` hold did nothing, when the model
- * was refused to any of them: of the session's last ones up to `heldAt`, as
- * many as stop a wait. Null when one of them worked, when none was refused,
- * and for the same checks failing over and over.
+ * was refused to any of them: of the session's last ones up to `heldAt` and
+ * since a person last wrote, as many as stop a wait. The same checks failing
+ * stop it one turn sooner, with no turn for the last failure, so a turn that
+ * worked before those is passed over. Null when one of those worked, and
+ * when none was refused.
  */
 export const heldCauseOf = (
   sessionId: SQL,
   heldAt: SQL,
 ): SQL<WaitHeldCause | null> => sql<WaitHeldCause | null>`(
   SELECT CASE
-    WHEN count(*) < ${WAIT_SAME_FAILURE_TIMES}
-      OR bool_or(woken.cause IS NULL) OR bool_and(woken.cause = 'failed')
+    WHEN count(*) < ${WAIT_SAME_FAILURE_TIMES - 1}
+      OR bool_or(woken.cause IS NULL AND woken.back < ${WAIT_SAME_FAILURE_TIMES})
+      OR bool_and(woken.cause = 'failed')
       THEN NULL
     WHEN bool_or(woken.cause = 'failed') THEN 'mixed'
     WHEN count(DISTINCT woken.cause) = 1 THEN min(woken.cause)
@@ -28,7 +31,7 @@ export const heldCauseOf = (
     SELECT coalesce(refused.cause, CASE
       WHEN t.terminal_reason = ${TURN_BUDGET_EXCEEDED_REASON} THEN 'session_limit'
       WHEN t.status = 'failed' THEN 'failed'
-    END) AS cause
+    END) AS cause, row_number() OVER (ORDER BY t.sequence DESC) AS back
     FROM turns t
     LEFT JOIN LATERAL (
       SELECT CASE
@@ -46,6 +49,9 @@ export const heldCauseOf = (
     WHERE t.session_id = ${sessionId}
       AND t.requester_auth ->> 'method' = 'wait'
       AND t.created_at <= ${heldAt}
+      AND NOT EXISTS (SELECT 1 FROM turns p
+        WHERE p.session_id = t.session_id AND p.sequence > t.sequence
+          AND p.sent_by_person AND p.created_at <= ${heldAt})
     ORDER BY t.sequence DESC LIMIT ${WAIT_SAME_FAILURE_TIMES}) woken)`;
 
 /** The cause of the outer `w` while it is held for `same_failure`. */
