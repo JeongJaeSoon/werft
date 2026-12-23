@@ -7,9 +7,8 @@ import {
   slackUserKindOf,
 } from "../access-control/authorization.ts";
 import { APPROVAL_PLACE_VALUES } from "../api/event.ts";
+import { approvalWaitText, cleanupNoticeText } from "./slack-dated-notices.ts";
 import {
-  approvalWaitText,
-  cleanupNoticeText,
   listenChangedText,
   listenUndoneText,
   SLACK_NOTICE_MESSAGES,

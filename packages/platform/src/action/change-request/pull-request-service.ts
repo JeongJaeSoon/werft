@@ -69,6 +69,7 @@ import {
 } from "./pull-request-read.ts";
 import {
   pushRequestMarkerOf,
+  withoutPullRequestTail,
   withPullRequestTail,
 } from "./pull-request-tail.ts";
 import {
@@ -925,7 +926,7 @@ export function createPullRequestService(
       if (read.head !== pullRequest.head) {
         return await refuse("no_pull_request", fields);
       }
-      return pullRequestReadOf(read, redact);
+      return pullRequestReadOf(read, redact, withoutPullRequestTail(read.body));
     },
 
     async update(

@@ -1534,6 +1534,44 @@ describe("updating against the body that was read (94S-1453)", () => {
     expect(h.writes).toEqual([7]);
   });
 
+  test("a body read by number, closing lines and all, is sent back and has them once", async () => {
+    for (const eol of ["\n", "\r\n"]) {
+      for (const field of [
+        "body",
+        "summary",
+        "rationale",
+        "testing",
+        "notes",
+      ] as const) {
+        const h = await opened("Person's note");
+        const whole = `${h.bodies.get(7)}\n\nBelow`.replaceAll("\n", eol);
+        h.bodies.set(7, whole);
+        await h.service.update(actor, SESSION, PUSH, {
+          readBody: async () => ({ [field]: `${whole}${eol}Agent's line` }),
+          expectedBodySha256: bodySha256(whole),
+        });
+        const written = h.bodies.get(7) ?? "";
+        expect(written.endsWith(`\n\n${h.tail}`)).toBe(true);
+        expect(written.split("Opened in a Werft session")).toHaveLength(2);
+        for (const kept of ["Person's note", "Below", "Agent's line"])
+          expect(written).toContain(kept);
+      }
+    }
+  });
+
+  test("a body that only its closing lines take past the limit is not rewritten without its hash", async () => {
+    // What a read by number answers cut, so the end of it was not read.
+    const h = await opened("a".repeat(GET_PULL_REQUEST_BODY_MAX_BYTES));
+    expect(
+      await refusal(
+        h.service.update(actor, SESSION, PUSH, {
+          readBody: async () => ({ body: "Shorter" }),
+        }),
+      ),
+    ).toMatchObject({ details: { refusal: "body_unverified" } });
+    expect(h.writes).toEqual([]);
+  });
+
   test("a body edited after the read is refused as body_changed, with no write, the title's included", async () => {
     const h = await opened("Person's note");
     const read = await h.service.read(actor, SESSION, PUSH);

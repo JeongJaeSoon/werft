@@ -9,6 +9,7 @@ import {
   administeredAgentsQuery,
   agentSlackActionsQuery,
   answerablePendingRequestsQuery,
+  repositoryDockerNoticesQuery,
   SIDEBAR_SESSION_ROWS,
   sessionQuery,
   startedSessionCountsQuery,
@@ -260,6 +261,20 @@ function useSetupRead() {
   return { setups, known };
 }
 
+/** The repositories that turned docker on; the server answers for the reader alone. */
+export function useInboxDockerNotices() {
+  return useDockerNoticeRead().notices;
+}
+
+function useDockerNoticeRead() {
+  const { client } = useWerft();
+  const read = useQuery(repositoryDockerNoticesQuery(client));
+  return {
+    notices: read.isError ? [] : (read.data?.items ?? []),
+    known: read.isSuccess,
+  };
+}
+
 /** Every line the inbox lists: the requests the reader can answer and the setup asked of them. */
 export function useInboxCount() {
   const { client } = useWerft();
@@ -269,10 +284,12 @@ export function useInboxCount() {
     select: (page) => ({ count: page.items.length, more: page.more }),
     enabled: canRead,
   }).data;
-  const { setups, known } = useSetupRead();
+  const setup = useSetupRead();
+  const docker = useDockerNoticeRead();
+  const known = setup.known && docker.known;
   // The list shows no line until the requests are read, so neither does the badge.
   if (requests === undefined) return undefined;
-  const count = requests.count + setups.length;
+  const count = requests.count + setup.setups.length + docker.notices.length;
   // Nor does it say 0 while the setups are unread; a count stops short then.
   if (!known && count === 0) return undefined;
   return { count, more: requests.more || !known };

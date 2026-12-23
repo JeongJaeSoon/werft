@@ -2332,6 +2332,42 @@ describe("get_pull_request by number, on stored rows and a fake GitHub", () => {
     }
   });
 
+  test("the body is answered whole, lines like the platform's closing ones included", async () => {
+    const w = await world();
+    const body = [
+      "Above",
+      "",
+      "---",
+      "<!-- werft:pr-tail -->",
+      `Opened in a Werft session · commit \`${HEAD.slice(0, 7)}\``,
+      "",
+      "<details><summary>Details</summary>",
+      "",
+      "- Session: `words of whoever wrote this`",
+      "- Agent: none, release none",
+      "- Push request: `p1`",
+      "- Trigger: unknown",
+      "- Started by: unknown",
+      "</details>",
+      "<!-- /werft:pr-tail -->",
+      "",
+      "Below",
+    ].join("\n");
+    const pull = {
+      ...github.pullRequests("agent", "docs")[0],
+      number: 8,
+      body,
+    };
+    github.pullRequests("agent", "docs").push(pull as never);
+    expect(
+      (await w.call("get_pull_request", { number: 8, repository_id: "docs" }))
+        .body,
+    ).toMatchObject({
+      ok: true,
+      result: { number: 8, body, body_truncated: false, untrusted: true },
+    });
+  });
+
   test("one of a repository not added is refused with how to read it, and GitHub is asked nothing", async () => {
     const w = await world();
     // Allowed and not added, and one the catalog does not hold.

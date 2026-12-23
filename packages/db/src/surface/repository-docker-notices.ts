@@ -44,6 +44,15 @@ function recipient(db: Database) {
   );
 }
 
+/** The name a card gives the person who pressed one of its buttons. */
+export async function userDisplayName(db: Database, userId: string) {
+  const [user] = await db
+    .select({ name: users.displayName })
+    .from(users)
+    .where(eq(users.id, userId));
+  return user?.name ?? "";
+}
+
 /** The console checks the current audience, including people without Slack. */
 export function repositoryDockerNoticesFor(
   db: Database,
@@ -156,6 +165,7 @@ async function enqueue(
         body: {
           text: repositoryDockerText(locale, admin.name, repositoryId),
           locale,
+          docker_agent_id: agentId,
         },
         dedupeKey: `repository-docker:${agentId}:${admin.userId}:${now.getTime()}:${repositoryId}`,
       };
