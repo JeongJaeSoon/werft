@@ -33,7 +33,7 @@ const acceptCalls = (api: {
 describe("초대 수락", () => {
   test("처음이면 비밀번호와 이름을 넣어 수락하고, 수락하면 워크스페이스로 들어간다", async () => {
     let accepted = false;
-    const { api, history } = renderAt(`/invite/${TOKEN}`, {
+    const { api, history } = renderAt(`/invite#token=${TOKEN}`, {
       "GET /v1/auth/me": () => (accepted ? json(200, me()) : signedOut()),
       "POST /v1/invites/accept": () => {
         accepted = true;
@@ -57,7 +57,7 @@ describe("초대 수락", () => {
   });
 
   test("계정이 있으면 이름을 묻지 않고, 비밀번호만 보낸다", async () => {
-    const { api } = renderAt(`/invite/${TOKEN}`, {
+    const { api } = renderAt(`/invite#token=${TOKEN}`, {
       "GET /v1/auth/me": signedOut,
       "POST /v1/invites/accept": () => apiError(410, "INVITE_EXPIRED", "gone"),
     });
@@ -79,7 +79,7 @@ describe("초대 수락", () => {
   });
 
   test("처음이어도 이름을 비우거나 공백만 넣으면 보내지 않는다", async () => {
-    const { api } = renderAt(`/invite/${TOKEN}`, {
+    const { api } = renderAt(`/invite#token=${TOKEN}`, {
       "GET /v1/auth/me": signedOut,
       "POST /v1/invites/accept": () => apiError(410, "INVITE_EXPIRED", "gone"),
     });
@@ -92,7 +92,7 @@ describe("초대 수락", () => {
   });
 
   test("처음이면 이름 칸이 비밀번호 칸보다 먼저 나온다", async () => {
-    renderAt(`/invite/${TOKEN}`, { "GET /v1/auth/me": signedOut });
+    renderAt(`/invite#token=${TOKEN}`, { "GET /v1/auth/me": signedOut });
     const user = await setupUser();
     await user.click(
       await screen.findByRole("button", { name: "아니요, 처음입니다" }),
@@ -105,7 +105,7 @@ describe("초대 수락", () => {
   });
 
   test("단계가 URL에 남고, 이전으로 돌아가 계정 종류를 다시 고를 수 있다", async () => {
-    const { history } = renderAt(`/invite/${TOKEN}`, {
+    const { history } = renderAt(`/invite#token=${TOKEN}`, {
       "GET /v1/auth/me": signedOut,
     });
     const user = await setupUser();
@@ -118,11 +118,12 @@ describe("초대 수락", () => {
     expect(
       await screen.findByRole("button", { name: "네, 계정이 있습니다" }),
     ).toBeDefined();
-    expect(history.location.pathname).toBe(`/invite/${TOKEN}`);
+    expect(history.location.pathname).toBe("/invite");
+    expect(history.location.hash).toBe(`#token=${TOKEN}`);
   });
 
   test("비밀번호는 단계 기록(history.state)에 남지 않는다", async () => {
-    const { history } = renderAt(`/invite/${TOKEN}`, {
+    const { history } = renderAt(`/invite#token=${TOKEN}`, {
       "GET /v1/auth/me": signedOut,
     });
     const user = await setupUser();
@@ -139,7 +140,7 @@ describe("초대 수락", () => {
 
 describe("입력 검증(W24 규약)", () => {
   test("빈 비밀번호와 너무 긴 이름은 서버에 묻지 않고 각 칸에 이유를 붙인다", async () => {
-    const { api } = renderAt(`/invite/${TOKEN}`, {
+    const { api } = renderAt(`/invite#token=${TOKEN}`, {
       "GET /v1/auth/me": signedOut,
     });
     const user = await setupUser();
@@ -166,7 +167,7 @@ describe("입력 검증(W24 규약)", () => {
   });
 
   test("틀린 비밀번호(401)는 폼 위 한 줄로 보이고 로그인 화면으로 튕기지 않는다", async () => {
-    const { history } = renderAt(`/invite/${TOKEN}`, {
+    const { history } = renderAt(`/invite#token=${TOKEN}`, {
       "GET /v1/auth/me": signedOut,
       "POST /v1/invites/accept": () =>
         apiError(401, "UNAUTHORIZED", "Invite token or password is invalid"),
@@ -175,12 +176,13 @@ describe("입력 검증(W24 규약)", () => {
     const alerts = await screen.findAllByRole("alert");
     expect(alerts).toHaveLength(1);
     expect(alerts[0]?.textContent).toContain("SSO로만 로그인해 온 계정은");
-    expect(history.location.pathname).toBe(`/invite/${TOKEN}`);
+    expect(history.location.pathname).toBe("/invite");
+    expect(history.location.hash).toBe(`#token=${TOKEN}`);
     expect(screen.getByRole("button", { name: "초대 수락" })).toBeDefined();
   });
 
   test("그 밖의 서버 400은 서버 문구 대신 화면의 한 줄로 보인다", async () => {
-    renderAt(`/invite/${TOKEN}`, {
+    renderAt(`/invite#token=${TOKEN}`, {
       "GET /v1/auth/me": signedOut,
       "POST /v1/invites/accept": () =>
         apiError(400, "BAD_REQUEST", "body.password: too small"),
@@ -198,7 +200,7 @@ describe("입력 검증(W24 규약)", () => {
 
 describe("쓸 수 없는 초대", () => {
   test("만료·회수된 초대(410)는 폼 대신 새 링크를 요청하라고 하고, 로그인 화면으로 가는 길을 둔다", async () => {
-    const { history } = renderAt(`/invite/${TOKEN}`, {
+    const { history } = renderAt(`/invite#token=${TOKEN}`, {
       "GET /v1/auth/me": signedOut,
       "POST /v1/invites/accept": () =>
         apiError(410, "INVITE_EXPIRED", "This invite was revoked"),
@@ -213,7 +215,7 @@ describe("쓸 수 없는 초대", () => {
   });
 
   test("이미 쓴 초대(409)는 로그인으로 안내한다", async () => {
-    renderAt(`/invite/${TOKEN}`, {
+    renderAt(`/invite#token=${TOKEN}`, {
       "GET /v1/auth/me": signedOut,
       "POST /v1/invites/accept": () =>
         apiError(409, "INVITE_USED", "This invite was already used"),
@@ -228,7 +230,7 @@ describe("쓸 수 없는 초대", () => {
   });
 
   test("잘리거나 지어낸 링크는 서버에 묻지 않고 링크 전체를 다시 열라고 하고, 로그인 화면으로 가는 길을 둔다", async () => {
-    const { api, history } = renderAt(`/invite/${"t".repeat(10)}`, {
+    const { api, history } = renderAt(`/invite#token=${"t".repeat(10)}`, {
       "GET /v1/auth/me": signedOut,
     });
     const alert = await screen.findByRole("alert");
@@ -242,22 +244,44 @@ describe("쓸 수 없는 초대", () => {
   });
 
   test("다른 초대 링크로 옮기면 앞 초대의 결과를 들고 가지 않는다", async () => {
-    const { history } = renderAt(`/invite/${TOKEN}`, {
+    const { history } = renderAt(`/invite#token=${TOKEN}`, {
       "GET /v1/auth/me": signedOut,
       "POST /v1/invites/accept": () =>
         apiError(410, "INVITE_EXPIRED", "This invite was revoked"),
     });
     await accept();
     await screen.findByRole("alert");
-    history.push(`/invite/${"u".repeat(43)}`);
+    history.push(`/invite#token=${"u".repeat(43)}`);
     expect(
       await screen.findByRole("button", { name: "네, 계정이 있습니다" }),
     ).toBeDefined();
     expect(screen.queryByRole("alert")).toBeNull();
   });
+
+  test("이미 보낸 링크도 같은 화면을 보여 준다", async () => {
+    const { api, history } = renderAt(["", "invite", TOKEN].join("/"), {
+      "GET /v1/auth/me": signedOut,
+      "POST /v1/invites/accept": () => apiError(410, "INVITE_EXPIRED", "gone"),
+    });
+    await accept();
+    await screen.findByText("쓸 수 없는 초대입니다");
+    expect(history.location.pathname).toBe("/invite");
+    expect(history.location.hash).toBe(`#token=${TOKEN}`);
+    expect(acceptCalls(api)[0]?.body).toMatchObject({ token: TOKEN });
+    expect(
+      api.calls.filter((c) => `${c.path}${c.search}`.includes(TOKEN)),
+    ).toEqual([]);
+  });
+
+  test("토큰이 없는 주소는 링크가 올바르지 않다고 한다", async () => {
+    renderAt("/invite", { "GET /v1/auth/me": signedOut });
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "초대 링크가 올바르지 않습니다",
+    );
+  });
 });
 
-describe("invite token", () => {
+describe("invitetoken", () => {
   const logged: string[] = [];
   const originals = { ...console };
   beforeEach(() => {
@@ -279,7 +303,7 @@ describe("invite token", () => {
     [500, "INTERNAL"],
   ] as const) {
     test(`${status} ${code}에서도 로그와 화면 문구에 나오지 않는다`, async () => {
-      renderAt(`/invite/${TOKEN}`, {
+      renderAt(`/invite#token=${TOKEN}`, {
         "GET /v1/auth/me": signedOut,
         "POST /v1/invites/accept": () =>
           apiError(status, code, `rejected ${TOKEN}`),
@@ -295,7 +319,7 @@ describe("invite token", () => {
 describe("이미 로그인한 사람", () => {
   test("수락할 필요가 없다고 하고, 로그아웃하면 첫 단계를 보인다", async () => {
     let signedIn = true;
-    const { api } = renderAt(`/invite/${TOKEN}`, {
+    const { api } = renderAt(`/invite#token=${TOKEN}`, {
       "GET /v1/auth/me": () => (signedIn ? json(200, me()) : signedOut()),
       "POST /v1/auth/logout": () => {
         signedIn = false;
@@ -332,7 +356,7 @@ describe("이미 로그인한 사람", () => {
 
 describe("단계 이동", () => {
   test("단계를 옮길 때마다 포커스가 그 단계의 제목으로 간다", async () => {
-    renderAt(`/invite/${TOKEN}`, { "GET /v1/auth/me": signedOut });
+    renderAt(`/invite#token=${TOKEN}`, { "GET /v1/auth/me": signedOut });
     const user = await setupUser();
     const focusedHeading = (name: string) =>
       waitFor(() =>
@@ -366,7 +390,7 @@ describe("비밀번호 보존 범위", () => {
       .some((m) => JSON.stringify(m.state).includes(SECRET));
 
   test("틀린 비밀번호(401) 뒤 MutationCache에 비밀번호가 남지 않는다", async () => {
-    const { api, services } = renderAt(`/invite/${TOKEN}`, {
+    const { api, services } = renderAt(`/invite#token=${TOKEN}`, {
       "GET /v1/auth/me": signedOut,
       "POST /v1/invites/accept": () =>
         apiError(401, "UNAUTHORIZED", "Invite token or password is invalid"),
@@ -379,7 +403,7 @@ describe("비밀번호 보존 범위", () => {
   });
 
   test("쓸 수 없는 초대(410) 뒤에도 남지 않고, 안내는 그대로 보인다", async () => {
-    const { services } = renderAt(`/invite/${TOKEN}`, {
+    const { services } = renderAt(`/invite#token=${TOKEN}`, {
       "GET /v1/auth/me": signedOut,
       "POST /v1/invites/accept": () =>
         apiError(410, "INVITE_EXPIRED", "This invite was revoked"),
@@ -422,7 +446,7 @@ describe("공급자 계정으로 가입", () => {
 
   test("켜진 공급자마다 버튼이 있고, 누르면 초대를 그 흐름에 묶은 뒤 공급자 화면으로 간다", async () => {
     sessionStorage.setItem("ap.postLoginPath", "/members");
-    const { api, left, services } = renderAt(`/invite/${TOKEN}`, {
+    const { api, left, services } = renderAt(`/invite#token=${TOKEN}`, {
       ...on(KEYCLOAK, OKTA),
       [`POST ${START}`]: () => json(200, { authorization_url: AUTHORIZE }),
     });
@@ -454,7 +478,7 @@ describe("공급자 계정으로 가입", () => {
   });
 
   test("떠나는 동안에는 다시 시작하지 못하고, 뒤로 돌아오면 다시 할 수 있다", async () => {
-    const { api, left } = renderAt(`/invite/${TOKEN}`, {
+    const { api, left } = renderAt(`/invite#token=${TOKEN}`, {
       ...on(KEYCLOAK, OKTA),
       [`POST ${START}`]: () => json(200, { authorization_url: AUTHORIZE }),
     });
@@ -493,7 +517,7 @@ describe("공급자 계정으로 가입", () => {
 
   test("시작 요청이 나가 있는 동안 다른 단계로 갔다 와도 두 번째 시작은 없다", async () => {
     let answer: (response: Response) => void = () => {};
-    const { api, left, history } = renderAt(`/invite/${TOKEN}`, {
+    const { api, left, history } = renderAt(`/invite#token=${TOKEN}`, {
       ...on(KEYCLOAK),
       [`POST ${START}`]: () =>
         new Promise<Response>((resolve) => {
@@ -540,7 +564,7 @@ describe("공급자 계정으로 가입", () => {
     ],
   ] as const) {
     test(`${name} 비밀번호 단계만 있다`, async () => {
-      const { api, services } = renderAt(`/invite/${TOKEN}`, {
+      const { api, services } = renderAt(`/invite#token=${TOKEN}`, {
         "GET /v1/auth/me": signedOut,
         "GET /v1/auth/login-methods": methods,
       });
@@ -561,7 +585,7 @@ describe("공급자 계정으로 가입", () => {
     [409, "INVITE_USED", "이미 수락한 초대입니다"],
   ] as const) {
     test(`살아 있지 않은 초대(${code})는 비밀번호 수락과 같은 안내를 보여 주고 어디로도 가지 않는다`, async () => {
-      const { left } = renderAt(`/invite/${TOKEN}`, {
+      const { left } = renderAt(`/invite#token=${TOKEN}`, {
         ...on(KEYCLOAK),
         [`POST ${START}`]: () => apiError(status, code, "not live"),
       });
@@ -578,7 +602,7 @@ describe("공급자 계정으로 가입", () => {
   }
 
   test("그 밖의 거절은 까닭을 말하고 두 길을 그대로 둔다", async () => {
-    const { left } = renderAt(`/invite/${TOKEN}`, {
+    const { left } = renderAt(`/invite#token=${TOKEN}`, {
       ...on(KEYCLOAK),
       [`POST ${START}`]: () =>
         apiError(503, "BACKEND_UNAVAILABLE", "CONSOLE_ORIGIN is not set"),
@@ -599,7 +623,7 @@ describe("공급자 계정으로 가입", () => {
   });
 
   test("비밀번호 단계로 넘어가면 공급자 버튼은 없다", async () => {
-    renderAt(`/invite/${TOKEN}`, on(KEYCLOAK));
+    renderAt(`/invite#token=${TOKEN}`, on(KEYCLOAK));
     const user = await setupUser();
     await screen.findByRole("button", { name: "Keycloak 계정으로 가입" });
     await user.click(
@@ -639,7 +663,7 @@ describe("공급자 계정으로 가입", () => {
       });
 
     test("비밀번호 단계 없이 공급자 버튼만 보이고, 누르면 그 공급자로 가입을 시작한다", async () => {
-      const { api, left } = renderAt(`/invite/${TOKEN}`, {
+      const { api, left } = renderAt(`/invite#token=${TOKEN}`, {
         ...closed(KEYCLOAK, OKTA),
         [`POST ${START}`]: () => json(200, { authorization_url: AUTHORIZE }),
       });
@@ -663,7 +687,7 @@ describe("공급자 계정으로 가입", () => {
 
     test("닫힌 것을 모르고 보낸 비밀번호가 거절되면 다시 읽고, 비밀번호 단계가 공급자 버튼에 자리를 내준다", async () => {
       let answers = 0;
-      const { api } = renderAt(`/invite/${TOKEN}`, {
+      const { api } = renderAt(`/invite#token=${TOKEN}`, {
         "GET /v1/auth/me": signedOut,
         // Open when the page read it; closed by the time the password went.
         "GET /v1/auth/login-methods": () =>
@@ -685,7 +709,7 @@ describe("공급자 계정으로 가입", () => {
 
     test("답이 늦게 와 비밀번호를 쓰던 사람 밑에서 바뀌면, 제목이 포커스를 받고 까닭이 함께 읽힌다", async () => {
       let answer: (response: Response) => void = () => {};
-      const { api } = renderAt(`/invite/${TOKEN}`, {
+      const { api } = renderAt(`/invite#token=${TOKEN}`, {
         "GET /v1/auth/me": signedOut,
         "GET /v1/auth/login-methods": () =>
           new Promise<Response>((resolve) => {
@@ -709,7 +733,7 @@ describe("공급자 계정으로 가입", () => {
 
     test("닫혔는데 목록에 공급자가 없으면 그렇게 말하고, 다시 읽을 수 있다", async () => {
       let reads = 0;
-      renderAt(`/invite/${TOKEN}`, {
+      renderAt(`/invite#token=${TOKEN}`, {
         "GET /v1/auth/me": signedOut,
         // Read a moment behind the switch: the provider is in the next read.
         "GET /v1/auth/login-methods": () =>
@@ -739,7 +763,7 @@ describe("공급자 계정으로 가입", () => {
 
     test("다시 읽으니 비밀번호가 다시 열려 있으면 단계가 돌아오고, 그 제목이 포커스를 받는다", async () => {
       let reads = 0;
-      renderAt(`/invite/${TOKEN}`, {
+      renderAt(`/invite#token=${TOKEN}`, {
         "GET /v1/auth/me": signedOut,
         "GET /v1/auth/login-methods": () =>
           json(200, {
@@ -768,7 +792,7 @@ describe("공급자 계정으로 가입", () => {
     });
 
     test("다시 읽어도 공급자가 없으면 안내와 버튼이 남고, 포커스는 버튼에 그대로 있다", async () => {
-      const { api } = renderAt(`/invite/${TOKEN}`, closed());
+      const { api } = renderAt(`/invite#token=${TOKEN}`, closed());
       const user = await setupUser();
       const retry = await screen.findByRole("button", { name: "다시 시도" });
       await user.click(retry);
@@ -788,7 +812,7 @@ describe("공급자 계정으로 가입", () => {
     });
 
     test("목록을 다시 읽지 못하면 폼이 남고, 권한이 아니라 닫힌 것을 말한다", async () => {
-      renderAt(`/invite/${TOKEN}`, {
+      renderAt(`/invite#token=${TOKEN}`, {
         "GET /v1/auth/me": signedOut,
         "GET /v1/auth/login-methods": () =>
           apiError(503, "BACKEND_UNAVAILABLE", "storage down"),
@@ -803,7 +827,7 @@ describe("공급자 계정으로 가입", () => {
     });
 
     test("다른 까닭의 403은 닫힌 것으로 읽지 않는다", async () => {
-      const { api } = renderAt(`/invite/${TOKEN}`, {
+      const { api } = renderAt(`/invite#token=${TOKEN}`, {
         ...on(KEYCLOAK),
         "POST /v1/invites/accept": () =>
           apiError(403, "FORBIDDEN", "Not allowed"),
@@ -831,7 +855,7 @@ describe("공급자 가입의 잠금은 화면이 아니라 앱이 쥔다", () =
   test("시작 요청이 나가 있는 동안 화면이 오류로 바뀌었다 돌아와도 두 번째 시작은 없다", async () => {
     let answer: (response: Response) => void = () => {};
     let viewer = signedOut;
-    const { api, left, services } = renderAt(`/invite/${TOKEN}`, {
+    const { api, left, services } = renderAt(`/invite#token=${TOKEN}`, {
       "GET /v1/auth/me": () => viewer(),
       "GET /v1/auth/login-methods": () =>
         json(200, { password: "on", providers: [KEYCLOAK] }),
