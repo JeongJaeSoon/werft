@@ -76,7 +76,7 @@ deployed_values && next_workers control > control-phase.json \
 egress proxy の入れ替え中に処理していたリクエストは、**今動いている版**が扱います。
 
 - `v0.6.16` 以前から上げる場合: 古い proxy は停止と同時に接続を切るため、その瞬間に進行中だったターンは失敗することがあります。業務時間外に上げてください。
-- `v0.6.17` 以降から上げる場合: 停止する proxy は新しいリクエストを受けず、進行中のモデル呼び出しと設定済みリポジトリへの git 呼び出しを最大 `120` 秒待ちます。その後、CONNECT トンネル（設定にない host への git、パッケージのダウンロード、ワークスペースが許可したアドレス）と平文 HTTP の接続はさらに `10` 秒だけ残して切ります。`120` 秒を超える呼び出しも切られ、proxy は切った数をログに残します。古い Pod は最大 `140` 秒間 `Terminating` のまま残ります。
+- `v0.6.17` 以降から上げる場合: 停止する proxy は新しいリクエストを受けず、進行中のものを合わせて最大 `120` 秒待ちます。先にモデル呼び出しと設定済みリポジトリへの git 呼び出しを待ち、その後、CONNECT トンネル（設定にない host への git、パッケージのダウンロード、ワークスペースが許可したアドレス）と平文 HTTP の接続は残り時間の範囲で最大 `10` 秒だけ残して切ります。proxy は切った数をログに残します。上限内に終わった呼び出しだけが台帳の記録と使用量の報告まで済みます。上限で切られた呼び出しは実際の使用量が記録されないため、その費用は実際と異なることがあります。予約した金額は残り、`300` 秒後に終わりが分からない予約になり、終了したターンの分は `1` 時間後に推定で確定します（[storage リファレンス](/run-server/self-hosting/reference/storage)）。古い Pod は最大 `140` 秒間 `Terminating` のまま残ります。
 
 3. 制御領域を更新します。応答サーバーは停止しません。今のイメージのまま応答を続け、手順 `2` で新 worker イメージに切り替わるときに Pod が 1 台ずつ入れ替わります。`conversationRuntime.replicas` が `2` 以上なら入れ替え中も別のランタイムが応答し、`1` なら新しい Pod が Ready になるまでメンション・DM への応答が遅れます。
 
@@ -349,7 +349,7 @@ fi
 
 3. Job ログの `verdict`、既存セッション再開と checkpoint context、メトリクス規則（[指標収集](/run-server/self-hosting/collect-metrics#4-기존-규칙-갱신)）を確認し、開いていたコンソールタブを再読み込みします。
 
-worker がいなくなって途切れたターンのうち外に届いた痕跡のないものをプラットフォームが自動で再実行するのは([セッションのライフサイクル](/sessions/lifecycle))、`cut_turn_retry_since` の時刻より後に始まったターンだけです。値がなければ再試行は行われません。この時刻は `helm upgrade` のたびに hook Job `werft-cut-turn-retry-since` が書きます。Job は api、reconciler、egress-proxy と、有効にした scheduler・slack・metrics の Deployment の rollout がすべて終わり、古い Pod の `terminationGracePeriodSeconds` が過ぎてから書きます。`cutTurnRetrySince.waitSeconds`(既定 180 秒)のうちに rollout が終わらなければ何も書かずに `Cut-off turns are not run again by themselves yet` のログを一行残し、upgrade はそのまま成功します。ログ行の `pending` に終わっていない Deployment の名前が載ります。この場合は rollout が終わった後にコマンドを手で実行します。実行する前に、control-host の Deployment だけでなく egress-proxy の Deployment の rollout も終わったか確かめます。
+worker がいなくなって途切れたターンのうち外に届いた痕跡のないものをプラットフォームが自動で再実行するのは([セッションのライフサイクル](/sessions/lifecycle))、`cut_turn_retry_since` の時刻より後に始まったターンだけです。値がなければ再試行は行われません。この時刻は `helm upgrade` のたびに hook Job `werft-cut-turn-retry-since` が書きます。Job は api、reconciler、egress-proxy と、有効にした scheduler・slack・metrics の Deployment の rollout がすべて終わり、古い Pod の `terminationGracePeriodSeconds` が過ぎてから書きます。`cutTurnRetrySince.waitSeconds`(既定 120 秒。この値と一番長い猶予である egress proxy の 140 秒の合計が、`helm` の `--timeout`(既定 5 分)より小さい必要があります)のうちに rollout が終わらなければ何も書かずに `Cut-off turns are not run again by themselves yet` のログを一行残し、upgrade はそのまま成功します。ログ行の `pending` に終わっていない Deployment の名前が載ります。この場合は rollout が終わった後にコマンドを手で実行します。実行する前に、control-host の Deployment だけでなく egress-proxy の Deployment の rollout も終わったか確かめます。
 
 ```bash
 kubectl -n werft logs job/werft-cut-turn-retry-since

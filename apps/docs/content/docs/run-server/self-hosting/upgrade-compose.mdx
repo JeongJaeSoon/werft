@@ -48,7 +48,7 @@ protocol이나 [실행 전 게이트](#실행-전-게이트) 필드 변경이 �
 
 `control-host`를 먼저 올리면 새 `egress-proxy`가 호출하는 API 경로가 준비되어 `503` 구간을 피할 수 있고, `worker`를 마지막에 올리면 옛 API가 새 worker 필드를 거절하는 일을 막는다. `compose up`으로 한 번에 올리면 `egress-proxy`가 api보다 먼저 다시 뜰 수 있고, 그 사이 밖으로 나가는 요청이 잠깐 `503`을 받을 수 있다. 위 순서대로 올리면 생기지 않는다.
 
-compose의 `egress-proxy`는 하나뿐이고 worker의 heartbeat도 이 proxy를 지난다. 그래서 내려갈 때 진행 중인 호출은 3초만 기다린다(그보다 오래 걸려 멈추면 worker가 lease를 잃어 턴이 실패한다). 3초를 넘긴 호출은 끊기고 끊은 수가 로그에 남는다. 끊긴 모델 호출은 엔진이 다시 시도하지만, 진행 중이던 git 명령은 실패할 수 있다. 이 동작은 v0.6.17 이상의 proxy를 내릴 때부터다.
+compose의 `egress-proxy`는 하나뿐이고 worker의 heartbeat도 이 proxy를 지난다. 그래서 내려갈 때 진행 중인 호출은 3초만 기다린다(그보다 오래 걸려 멈추면 worker가 lease를 잃어 턴이 실패한다). 3초를 넘긴 호출은 끊기고 끊은 수가 로그에 남는다. 끊긴 모델 호출은 엔진이 다시 시도하지만, 진행 중이던 git 명령은 실패할 수 있다. 끊긴 모델 호출은 실제 사용량이 기록되지 않고 예약한 금액이 남아, 그 비용이 실제와 다를 수 있다([끝을 모르는 예산 예약](/run-server/self-hosting/reference/storage)). 이 동작은 v0.6.17 이상의 proxy를 내릴 때부터다.
 
 ### 3. upgrade와 영향 세션
 
