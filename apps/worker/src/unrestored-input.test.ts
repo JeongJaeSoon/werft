@@ -1,5 +1,25 @@
 import { expect, test } from "bun:test";
-import { unrestoredInputLine } from "./unrestored-input.ts";
+import { replacedBaseInputLine, unrestoredInputLine } from "./unrestored-input.ts";
+
+test("names at most twenty of each kind, and cuts a long one short", () => {
+  const many = (kind: string) =>
+    Array.from({ length: 22 }, (_, at) => `${kind}-${at}`);
+  const line = replacedBaseInputLine({
+    conflicts: 0,
+    kept: many("kept"),
+    staged: many("staged"),
+    commits: ["s".repeat(500), ...many("commit")],
+    branches: many("branch"),
+    stashes: 0,
+  });
+  expect(line).toContain("kept-19 and 2 more.");
+  expect(line).toContain("staged-19 and 2 more.");
+  expect(line).toContain(`${"s".repeat(200)}…, commit-0`);
+  expect(line).toContain("commit-18 and 3 more.");
+  expect(line).toContain("branch-19 and 2 more.");
+  expect(line).not.toContain("kept-20");
+  expect(line).not.toContain("s".repeat(201));
+});
 
 test("with no name to show, says only how many files", () => {
   expect(unrestoredInputLine({ count: 3, paths: [] })).toBe(
