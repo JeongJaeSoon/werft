@@ -744,13 +744,14 @@ describe("the unasked turn of a judgment that spoke (v1-b/U1)", () => {
     });
   }
 
-  test("its calls are the agent's own work on the agent's account: refused from 80% of its budget, under the 100% a mention is held to", async () => {
+  test("its calls are the agent's own work on the agent's account: refused from 80% of its budget, under the 100% a mention is held to, and at 0 for having none", async () => {
     const reserve = conversationCallReserve(LIMITS);
-    for (const [budgetUsd, outcome] of [
-      [reserve.costUsd * 100, "ok"],
+    for (const [budgetUsd, outcome, refusedBy] of [
+      [reserve.costUsd * 100, "ok", null],
       // One call's reserve is five sixths of the budget: past root none's
       // 80%, and under the whole of it.
-      [reserve.costUsd * 1.2, "refused"],
+      [reserve.costUsd * 1.2, "refused", "budget"],
+      [0, "refused", "budget_zero"],
     ] as const) {
       await fresh();
       const at = await place({ budgetUsd });
@@ -766,6 +767,10 @@ describe("the unasked turn of a judgment that spoke (v1-b/U1)", () => {
       if (granted.outcome === "refused") {
         expect(granted.rootKind).toBe("none");
       }
+      const permits = await client.query<{ refused_by: string | null }>(
+        "SELECT refused_by FROM conversation_turn_permits",
+      );
+      expect(permits.rows).toEqual([{ refused_by: refusedBy }]);
       const accounts = await client.query<{ kind: string; id: string }>(
         "SELECT owner_kind AS kind, owner_id AS id FROM budget_accounts",
       );

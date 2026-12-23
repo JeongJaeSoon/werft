@@ -284,3 +284,17 @@ describe("an approval wait's DM that carries its private channel", () => {
     expect(sent.posted).toEqual(["U0ADMIN"]);
   });
 });
+
+test("only a budget alert waits to learn who shares its channel", async () => {
+  const t = setup();
+  const channelId = t.inside.id;
+  const body = { text: "A line." };
+  const alert = await drain(t, dm({ kind: "budget_notice", channelId, body }));
+  expect(alert.posted).toEqual([]);
+  expect(alert.settlements).toMatchObject([
+    { status: "pending", errorCode: "sharing_unconfirmed" },
+  ]);
+  const other = await drain(t, dm({ kind: "routine_notice", channelId, body }));
+  expect(other.posted).toEqual([channelId]);
+  expect(other.settlements).toMatchObject([{ status: "sent" }]);
+});

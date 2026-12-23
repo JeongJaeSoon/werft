@@ -168,6 +168,21 @@ test("an owner kind the ledger does not know is an error, never no limit", async
   ).rejects.toThrow("budget limit of unknown subject: robot");
 });
 
+test("an amount that is no amount is not saved, and null takes the limit away", async () => {
+  const agent = { kind: "agent", agentId: randomUUID() } as const;
+  await saveBudgetLimit(db, workspaceId, agent, { costUsd: 5 });
+  for (const costUsd of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
+    await expect(
+      saveBudgetLimit(db, workspaceId, agent, { costUsd }),
+    ).rejects.toThrow(RangeError);
+  }
+  expect((await budgetLimitRowOf(db, workspaceId, agent))?.limit.costUsd).toBe(
+    5,
+  );
+  await saveBudgetLimit(db, workspaceId, agent, null);
+  expect(await budgetLimitRowOf(db, workspaceId, agent)).toBeNull();
+});
+
 test("an agent's limit row needs the agent's id, as a team's does", async () => {
   await expect(
     client.query(
