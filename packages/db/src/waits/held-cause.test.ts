@@ -162,25 +162,22 @@ test("only a refusal that says of what, and the first of a turn's", async () => 
   expect(await cause()).toBe("budget");
 });
 
-test("only turns since a person last wrote", async () => {
+test("only turns since a person last wrote there", async () => {
+  const wrote = (sessionId = world.sessionId) =>
+    db.insert(turns).values({
+      sessionId,
+      sequence: next++,
+      message: "try again",
+      status: "queued",
+      sentByPerson: true,
+    });
   await woken(BUDGET);
-  await db.insert(turns).values({
-    sessionId: world.sessionId,
-    sequence: next++,
-    message: "try again",
-    status: "completed",
-    sentByPerson: true,
-  });
+  await wrote();
   for (const _ of [1, 2]) await woken(LIMIT);
+  await wrote(await waitSession(db, world));
   await hold();
   expect(await cause()).toBe("session_limit");
-  await db.insert(turns).values({
-    sessionId: world.sessionId,
-    sequence: next++,
-    message: "try again",
-    status: "queued",
-    sentByPerson: true,
-  });
+  await wrote();
   expect(await cause()).toBe("session_limit");
 });
 
