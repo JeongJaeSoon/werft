@@ -13,8 +13,9 @@ export type LinkedSurfaceAccount = {
    */
   installs: readonly { installationId: string; agentId: string }[];
   /**
-   * Nothing is known, or it was told before the oldest of `installs` was
-   * verified: Slack is to be asked. Never with no install to ask through.
+   * Nothing is known, or it was told before the account was last linked or
+   * the oldest of `installs` verified: Slack is to be asked. Never with no
+   * install to ask through.
    */
   ask: boolean;
 };

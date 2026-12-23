@@ -133,6 +133,48 @@ test.each([1, 2])(
   60000,
 );
 
+test.each([
+  ["guest", false],
+  ["external", false],
+  ["member", true],
+] as const)(
+  "a queued Slack input goes by what Slack said of its sender: %s",
+  async (slackUserKind, handedOut) => {
+    const client = await migratedPGlite();
+    try {
+      const db = drizzle(client, { schema });
+      const stage = await slackAcceptanceStage(db);
+      const accepted = await createPostgresSessionUnitOfWork(
+        db,
+      ).acceptInputAtomic(slackStart(stage));
+      if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
+      const sessionId = accepted.response.session_id;
+      const gateway = testWorkerGateway(db, sampleAppCatalog([TEST_MODEL]));
+      const { worker } = await claimLaunch(db, gateway, sessionId);
+      const { turns } = schema;
+      const [kept] = await db
+        .select({ auth: turns.requesterAuth })
+        .from(turns)
+        .where(eq(turns.sessionId, sessionId));
+      expect(kept?.auth).toMatchObject({ method: "slack_link" });
+      await db
+        .update(turns)
+        .set({
+          requesterAuth: {
+            ...(kept?.auth as Record<string, unknown>),
+            slack_user_kind: slackUserKind,
+          },
+        })
+        .where(eq(turns.sessionId, sessionId));
+      const { input } = await gateway.nextInput(worker.principal, worker.scope);
+      expect(input !== null).toBe(handedOut);
+    } finally {
+      await client.close();
+    }
+  },
+  60000,
+);
+
 test("the guest setting is read again as a queued console turn is handed out, for whoever it holds by then", async () => {
   const client = await migratedPGlite();
   try {
@@ -217,6 +259,7 @@ test("the guest setting is read again as a queued console turn is handed out, fo
       const as = carrying(method);
       expect(await handedOut("guest", true, "member", as)).toBe(false);
       expect(await handedOut("external", true, "member", as)).toBe(false);
+      expect(await handedOut("external", true, "admin", as)).toBe(true);
       expect(await handedOut("member", true, "member", as)).toBe(true);
       expect(await handedOut("untold", true, "member", as)).toBe(true);
       expect(

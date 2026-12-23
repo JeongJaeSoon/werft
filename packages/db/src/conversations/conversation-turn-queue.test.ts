@@ -267,13 +267,21 @@ describe("the conversation turn queue in the database (0355)", () => {
     const queue = createPostgresConversationTurnQueue(db, key());
     const reminder = async (
       kind: "guest" | "member",
-      by: "arming turn" | "first asker",
+      by: "arming turn" | "first asker" | "first asker, who linked nothing",
     ) => {
       const armed = await fixture.turn();
       const { workspace_id: workspaceId, agent_id: agentId } = armed.scope;
       const userId = idOf(await person(db, workspaceId, "member"));
-      if (by === "first asker") {
+      let asker = { kind: "user", id: userId };
+      if (by !== "arming turn") {
         await linkSlackAccount(db, { workspaceId, agentId, userId, kind });
+      }
+      if (by === "first asker, who linked nothing") {
+        const { rows } = await client.query<{ external_user_id: string }>(
+          "DELETE FROM linked_accounts WHERE user_id = $1 RETURNING external_user_id",
+          [userId],
+        );
+        asker = { kind: "slack_user", id: rows[0]?.external_user_id as string };
       }
       await client.query(
         `UPDATE conversation_turns
@@ -303,10 +311,16 @@ describe("the conversation turn queue in the database (0355)", () => {
            conversation_id, topic_id, armed_turn_id, asked_by_kind,
            asked_by_id, source_ts, due_at, state, woken_turn_id, ended_at)
          SELECT $1, workspace_id, agent_id, conversation_id, topic_id, $2,
-           'user', $3, '1700000000.000001', now() + interval '1 minute',
+           $5, $3, '1700000000.000001', now() + interval '1 minute',
            'woken', id, now()
          FROM conversation_turns WHERE id = $4`,
-        [crypto.randomUUID(), armed.turn_id, userId, woken.turn_id],
+        [
+          crypto.randomUUID(),
+          armed.turn_id,
+          asker.id,
+          woken.turn_id,
+          asker.kind,
+        ],
       );
       await allowGuests(db, workspaceId, true);
       await queue.enqueue(woken, entry());
@@ -321,7 +335,11 @@ describe("the conversation turn queue in the database (0355)", () => {
         })
       )?.turn_id ?? null;
 
-    for (const by of ["arming turn", "first asker"] as const) {
+    for (const by of [
+      "arming turn",
+      "first asker",
+      "first asker, who linked nothing",
+    ] as const) {
       const guests = await reminder("guest", by);
       const members = await reminder("member", by);
       expect([await lease(), await lease()], by).toEqual([members, null]);

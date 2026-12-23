@@ -36,6 +36,8 @@ afterEach(() => client.close());
 interface Place {
   workspaceId?: string;
   teamId?: string;
+  /** When the account was linked: long before anything told, if not said. */
+  verifiedAt?: Date;
 }
 
 /** The team, or the workspace, that is not the account's. */
@@ -56,7 +58,11 @@ async function person(id: string, slackUserId: string, place: Place = {}) {
 const link = (
   id: string,
   slackUserId: string,
-  { workspaceId = ws, teamId = TEAM }: Place = {},
+  {
+    workspaceId = ws,
+    teamId = TEAM,
+    verifiedAt = new Date(Date.now() - 1_000 * HOUR),
+  }: Place = {},
 ) =>
   db.insert(schema.linkedAccounts).values({
     id: randomUUID(),
@@ -66,7 +72,7 @@ const link = (
     externalTenant: teamId,
     externalUserId: slackUserId,
     verifiedVia: "slack_oidc",
-    verifiedAt: new Date(),
+    verifiedAt,
   });
 
 const unlink = (
@@ -261,6 +267,54 @@ test("the same account linked again speaks for itself; a member's in another tea
     ["U0A", "member"],
     ["U0OTHER", null],
   ]);
+});
+
+test("an account linked again is asked about anew, and stands as it was told until Slack answers", async () => {
+  const { id } = await install(9);
+  await told(id, "guest", 2);
+  expect(await mine()).toMatchObject({ kind: "guest", ask: false });
+  await unlink(userId);
+  await link(userId, "U0A", { verifiedAt: new Date(Date.now() - HOUR) });
+  expect(await mine()).toMatchObject({ kind: "guest", ask: true });
+  expect(await due()).toEqual(["U0A"]);
+  expect(await heldRequesterKind(db, ws, { kind: "user", id: userId })).toBe(
+    "guest",
+  );
+  await createPostgresSlackPeopleKindStore(db).applyChange({
+    installationId: id,
+    slackUserId: "U0A",
+    kind: "member",
+    seenAt: new Date(),
+  });
+  expect(await mine()).toMatchObject({ kind: "member", ask: false });
+  expect(await due()).toEqual([]);
+  expect(
+    await heldRequesterKind(db, ws, { kind: "user", id: userId }),
+  ).toBeNull();
+});
+
+test("removing an app drops what it said, and nothing another team's or another live app did", async () => {
+  const revoke = (key: { appId: string; teamId: string }) =>
+    createPostgresSlackInstallStore(db).revokeInstallation(key, null);
+  const elsewhere = { teamId: "T0OTHER" };
+  await person(randomUUID(), "U0B", elsewhere);
+  const other = await install(1, elsewhere);
+  await told(other.id, "guest", 0, "U0B");
+  await revoke(other.key);
+  const live = await install(1);
+  await told(live.id, "member", 0, "U0C");
+  const removed = await install(1);
+  await told(removed.id, "member", 0, "U0D");
+  await revoke(removed.key);
+  const kept = await db.select().from(slackPeopleKinds);
+  expect(
+    kept.map((row) => [row.installationId, row.slackUserId]).sort(),
+  ).toEqual(
+    [
+      [other.id, "U0B"],
+      [live.id, "U0C"],
+    ].sort(),
+  );
 });
 
 test("a guest told before another account was confirmed a member's does not come back when the app that confirmed it goes", async () => {

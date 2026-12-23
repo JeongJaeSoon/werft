@@ -50,6 +50,10 @@ export const linkSpeaks = sql`(la.status <> 'revoked' OR NOT EXISTS (
     AND later.created_at > la.created_at
     AND (later.external_user_id = la.external_user_id OR said.kind = 'member')))`;
 
+/** Nothing is told of `la`'s account since it was linked and its apps verified. */
+const TOLD_BEFORE = sql`(told.seen_at IS NULL
+  OR told.seen_at < greatest(live.since, la.verified_at))`;
+
 /** What the people kinds say of each linked Slack account. */
 export function createPostgresLinkedSlackAccountStore(
   db: Database,
@@ -67,7 +71,7 @@ export function createPostgresLinkedSlackAccountStore(
         SELECT la.workspace_id, la.external_tenant AS team_id,
           la.external_user_id AS slack_user_id, told.kind, live.installs,
           (la.status <> 'revoked' AND live.since IS NOT NULL
-            AND (told.seen_at IS NULL OR told.seen_at < live.since)) AS ask
+            AND ${TOLD_BEFORE}) AS ask
         FROM ${linkedAccounts} la
         LEFT JOIN LATERAL ${toldOf(sql`la`)} told ON true
         LEFT JOIN LATERAL (
@@ -97,8 +101,7 @@ export function createPostgresLinkedSlackAccountStore(
     },
     due: (limit) =>
       read(sql`la.status <> 'revoked' AND live.since IS NOT NULL
-        AND (told.seen_at IS NULL OR told.seen_at < live.since
-          OR told.seen_at < statement_timestamp() - ${TOLD_FOR})
+        AND (${TOLD_BEFORE} OR told.seen_at < statement_timestamp() - ${TOLD_FOR})
         ORDER BY told.seen_at NULLS FIRST, la.id LIMIT ${limit}`),
   };
 }
@@ -117,16 +120,15 @@ export const guestTurnClosed = async (
   !(await createPostgresSlackGuestSetting(db).enabled(workspaceId));
 
 /**
- * What holds the person behind a requester to the guest setting, by what is
- * stored: Slack is not asked in the middle of a write. Null does not say
- * "member": it is for one the setting does not hold, an admin among them, and
- * for a requester no person stands behind.
+ * What is stored of the person behind a requester, and who they are when they
+ * have an account: Slack is not asked in the middle of a write. Null when no
+ * person stands behind it, or they are a member.
  */
-export async function heldRequesterKind(
+export async function storedRequester(
   db: Database,
   workspaceId: string,
   requester: { kind: string | null; id: string | null },
-): Promise<HeldKind | null> {
+): Promise<{ kind: HeldKind; userId: string | null } | null> {
   // One with no linked account, whose team the requester does not name.
   if (requester.kind === "slack_user") {
     const [told] = rowsOf<{ kind: SlackUserKind }>(
@@ -137,7 +139,9 @@ export async function heldRequesterKind(
           AND k.slack_user_id = ${requester.id}
         ORDER BY k.seen_at DESC, (k.kind = 'member') LIMIT 1`),
     );
-    return told?.kind === "member" ? null : (told?.kind ?? "unconfirmed");
+    return told?.kind === "member"
+      ? null
+      : { kind: told?.kind ?? "unconfirmed", userId: null };
   }
   let userId = requester.kind === "user" ? requester.id : null;
   // A turn from before a personal key's named its person names the key.
@@ -157,7 +161,24 @@ export async function heldRequesterKind(
       userId,
     ),
   );
-  return kind === "member"
-    ? null
-    : heldKindOf(kind, await findLiveRole(db, userId, workspaceId));
+  return kind === "member" ? null : { kind, userId };
+}
+
+/**
+ * What holds the person behind a requester to the guest setting. Null does
+ * not say "member": it is for one the setting does not hold, an admin among
+ * them, and for a requester no person stands behind.
+ */
+export async function heldRequesterKind(
+  db: Database,
+  workspaceId: string,
+  requester: { kind: string | null; id: string | null },
+): Promise<HeldKind | null> {
+  const stored = await storedRequester(db, workspaceId, requester);
+  if (stored === null) return null;
+  const { kind, userId } = stored;
+  return heldKindOf(
+    kind,
+    userId === null ? null : await findLiveRole(db, userId, workspaceId),
+  );
 }

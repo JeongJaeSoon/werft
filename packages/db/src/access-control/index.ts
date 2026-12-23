@@ -56,6 +56,7 @@ export {
   guestTurnClosed,
   heldRequesterKind,
   linkSpeaks,
+  storedRequester,
 } from "./linked-slack-accounts.ts";
 export {
   lockTeamsForRule,

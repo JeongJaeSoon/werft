@@ -279,14 +279,29 @@ describe("a turn asked for on the console or with a personal key", () => {
     expect((await read()).attemptRequesters).toBe("outside");
   });
 
-  test("an admin's counts only when they are known to be a guest", async () => {
-    for (const [told, together] of [
-      ["guest", "outside"],
-      ["external", "inside"],
-      ["untold", "inside"],
+  test("a person's turns in one attempt count each by the way it was asked", async () => {
+    const { web } = await asker("unlinked");
+    await turn(1, web);
+    expect((await read()).attemptRequesters).toBe("inside");
+    await turn(2, { ...web, requesterAuth: slackAuth("guest") });
+    expect((await read()).attemptRequesters).toBe("outside");
+  });
+
+  test("an admin's counts by what their linked account is known to be", async () => {
+    for (const [told, asRead, together] of [
+      ["guest", "guest", "outside"],
+      ["external", "external", "outside"],
+      ["untold", null, "inside"],
+      ["member", null, "inside"],
     ] as const) {
-      await turn(1, (await asker(told, "admin")).web);
-      expect((await read()).attemptRequesters).toBe(together);
+      const { web } = await asker(told, "admin");
+      for (const asked of [web, woken(web), pushDecided(web)]) {
+        await turn(1, { status: "running", ...asked });
+        expect(await read()).toMatchObject({
+          requesterSlackKind: asRead,
+          attemptRequesters: together,
+        });
+      }
     }
   });
 
