@@ -348,6 +348,7 @@ function TeamDetail({
                   <Avatar
                     initials={avatarInitials(name)}
                     tone={avatarTone(person.user_id)}
+                    photo={person.photo_url}
                   />
                   <span className="min-w-0 flex-1 truncate">
                     {name}

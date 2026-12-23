@@ -4036,6 +4036,85 @@ describe.each(ENGINES)(
       expect(await heldTs(fixture)).toEqual([]);
     });
 
+    const toldAlone = () =>
+      db
+        .select({
+          kind: schema.slackOutbox.kind,
+          to: schema.slackOutbox.slackUserId,
+          channelId: schema.slackOutbox.channelId,
+          threadTs: schema.slackOutbox.threadTs,
+          text: sql<string>`${schema.slackOutbox.body}->>'text'`,
+        })
+        .from(schema.slackOutbox)
+        .where(eq(schema.slackOutbox.slackUserId, PERSON));
+    const taskShared = (threadTs: string) => ({
+      kind: "notice" as const,
+      to: PERSON,
+      channelId: CHANNEL,
+      threadTs,
+      text: SLACK_NOTICE_MESSAGES.en.taskChannelShared,
+    });
+
+    test.each([
+      ["shared", { isExtShared: true }],
+      ["invited to be shared", { isPendingExtShared: true }],
+    ])(
+      "a task open when its channel is %s takes the next reply, and who asked for it is told once, alone",
+      async (_, sharing) => {
+        const fixture = await agentInSlack();
+        await deliver(fixture, mention("100.000100"));
+        await drain(handler().handle);
+        expect(await toldAlone()).toEqual([]);
+        // Shared, no longer, and shared again.
+        const steps = [sharing, sharing, {}, sharing];
+        for (const [step, now] of steps.entries()) {
+          slack.channels.set(CHANNEL, now);
+          const ts = `100.00020${step}`;
+          await deliver(fixture, message(ts, { thread_ts: "100.000100" }));
+          await drain(handler().handle);
+        }
+        const [session, ...others] = await sessionsOf(fixture);
+        expect(others).toEqual([]);
+        expect(await turnsOf(session?.id)).toHaveLength(5);
+        expect(await toldAlone()).toEqual([taskShared("100.000100")]);
+      },
+    );
+
+    test("no one is told of a task that ended or left its thread before the share, or began after it, nor while Slack does not say", async () => {
+      const fixture = await agentInSlack();
+      await deliver(fixture, mention("100.000100"));
+      await deliver(fixture, mention("150.000100"));
+      await deliver(fixture, mention("200.000100"));
+      await drain(handler().handle);
+      const ended = (await links()).find((l) => l.threadId === "100.000100");
+      await db
+        .update(sessions)
+        .set({ status: "stopped" })
+        .where(eq(sessions.id, ended?.sessionId ?? ""));
+      await db
+        .update(schema.sessionLinks)
+        .set({ closedAt: new Date(), closedReason: "completed" })
+        .where(eq(schema.sessionLinks.threadId, "150.000100"));
+      slack.failures.set("conversations.info", "internal_error");
+      await deliver(
+        fixture,
+        message("200.000200", { thread_ts: "200.000100" }),
+      );
+      await drain(handler().handle);
+      expect(await toldAlone()).toEqual([]);
+      slack.failures.delete("conversations.info");
+      slack.channels.set(CHANNEL, { isExtShared: true });
+      await deliver(fixture, mention("300.000100"));
+      await drain(handler().handle);
+      expect(await sessionsOf(fixture)).toHaveLength(4);
+      await deliver(
+        fixture,
+        message("300.000200", { thread_ts: "300.000100" }),
+      );
+      await drain(handler().handle);
+      expect(await toldAlone()).toEqual([taskShared("200.000100")]);
+    });
+
     test("with one cache across passes, a channel shared with no event is caught on the next post and its held posts go", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       const cache = createSlackAudienceCache();

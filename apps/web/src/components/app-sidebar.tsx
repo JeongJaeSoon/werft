@@ -17,7 +17,6 @@ import {
   AppNavSwitch,
   AppNavSwitchItem,
   AppNavTitle,
-  Avatar,
   cn,
   MenuItem,
   Text,
@@ -77,7 +76,7 @@ import {
   useI18n,
 } from "../i18n/i18n.tsx";
 import { menuTeams, TEAM_ROLE_LABEL } from "../routes/team-directory.tsx";
-import { personInitials } from "./agent-avatar.tsx";
+import { MyAvatar } from "./agent-avatar.tsx";
 import { useOwnerlessAttention } from "./agent-ownerless.tsx";
 import { useEgressRequestAttention } from "./egress-request-marker.tsx";
 import { MAIN_CONTENT_ID } from "./main.tsx";
@@ -1141,14 +1140,7 @@ function UserMenu({
           event.preventDefault();
           setOpen(true);
         }}
-        icon={
-          <Avatar
-            tone={2}
-            initials={personInitials(
-              me?.user?.display_name ?? me?.workspace?.name ?? "",
-            )}
-          />
-        }
+        icon={<MyAvatar />}
         end={
           roleLabel ? (
             <span className="text-subtle-foreground">

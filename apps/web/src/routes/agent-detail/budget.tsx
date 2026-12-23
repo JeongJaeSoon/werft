@@ -150,12 +150,20 @@ function Spent({
   );
 }
 
-/** What billed and unbilled calls took apart; null while nothing was converted. */
+/**
+ * Whether the workspace has converted cost this month, this agent's or
+ * another's. An API older than the field tells only this agent's.
+ */
+const splitsSpend = ({
+  cost_usd: { converted = 0, converted_in_workspace },
+}: AgentBudgetUsage) => converted_in_workspace ?? converted > 0;
+
+/** What billed and unbilled calls took apart, $0 included. */
 function SpendSplit({ usage }: { readonly usage: AgentBudgetUsage }) {
   const { t, locale } = useI18n();
   const { usd } = OPERATIONS_MESSAGES[locale].format;
   const { spent, billed, converted = 0 } = usage.cost_usd;
-  if (converted === 0) return null;
+  if (!splitsSpend(usage)) return null;
   return (
     <Text as="span" variant="meta" className="tabular-nums">
       {`${t("budgetSpend.billed")} ${usd(billed ?? spent - converted)} · ${t("budgetSpend.converted")} ${usd(converted)}`}
@@ -322,7 +330,7 @@ export function AgentBudget({
   const next = typed === budgetTextOf(saved) ? saved : budgetUsdOf(typed);
   const changed = next !== saved;
   const state = STATE[budgetStateOf(limit, usage)];
-  const { reserved, converted = 0 } = usage.cost_usd;
+  const { reserved } = usage.cost_usd;
   const figures = <Spent usage={usage} limit={saved} />;
 
   const store = (cost_usd: number) =>
@@ -459,11 +467,11 @@ export function AgentBudget({
       <Text as="p" variant="meta">
         {t("agentBudget.note", { percent: usage.agent_stop_percent })}
       </Text>
-      {converted === 0 ? null : (
+      {splitsSpend(usage) ? (
         <Text as="p" variant="meta">
           {t("budgetSpend.convertedNote")}
         </Text>
-      )}
+      ) : null}
       <ToZeroDialog
         agent={agent}
         open={toZero}

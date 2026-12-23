@@ -328,11 +328,11 @@ describe("app shell", () => {
     const user = await setupUser();
     await user.click(
       within(region).getByRole("button", {
-        name: "Owner · 멤버",
+        name: "Owner · 구성원",
       }),
     );
     const menu = screen.getByRole("menu", {
-      name: "Owner · 멤버",
+      name: "Owner · 구성원",
     });
     expect(
       within(menu)
@@ -1178,9 +1178,9 @@ describe("my teams in the account menu", () => {
     const { menu } = await openMenu();
     await waitFor(() =>
       expect(items(menu)).toEqual([
-        ["고객지원 팀 · 멤버", `/teams?team=${teams[0]?.id}`],
+        ["고객지원 팀 · 구성원", `/teams?team=${teams[0]?.id}`],
         ["문서 팀 · 리드", `/teams?team=${teams[1]?.id}`],
-        ["플랫폼 팀 · 멤버", `/teams?team=${teams[2]?.id}`],
+        ["플랫폼 팀 · 구성원", `/teams?team=${teams[2]?.id}`],
         ["내 팀 1개 더", "/teams"],
         ["모든 팀 보기", "/teams"],
         ...ACCOUNT_ITEMS,
@@ -1196,7 +1196,7 @@ describe("my teams in the account menu", () => {
     const read = () => api.calls.some((call) => call.path === "/v1/my-teams");
     expect(read()).toBe(false);
     const { menu } = await openMenu();
-    await within(menu).findByRole("menuitem", { name: "고객지원 팀 · 멤버" });
+    await within(menu).findByRole("menuitem", { name: "고객지원 팀 · 구성원" });
     expect(read()).toBe(true);
   });
 
@@ -1224,9 +1224,9 @@ describe("my teams in the account menu", () => {
     const { menu } = await openMenu();
     await waitFor(() =>
       expect(items(menu)).toEqual([
-        ["고객지원 팀 · 멤버", `/teams?team=${teams[0]?.id}`],
+        ["고객지원 팀 · 구성원", `/teams?team=${teams[0]?.id}`],
         ["문서 팀 · 리드", `/teams?team=${teams[1]?.id}`],
-        ["플랫폼 팀 · 멤버", `/teams?team=${teams[2]?.id}`],
+        ["플랫폼 팀 · 구성원", `/teams?team=${teams[2]?.id}`],
         ["모든 팀 보기 · 5", "/teams"],
         ...ACCOUNT_ITEMS,
       ]),
@@ -1250,9 +1250,9 @@ describe("my teams in the account menu", () => {
     const { menu } = await openMenu();
     await waitFor(() =>
       expect(items(menu).map(([text]) => text)).toEqual([
-        "고객지원 팀 · 멤버",
+        "고객지원 팀 · 구성원",
         "문서 팀 · 리드",
-        "플랫폼 팀 · 멤버",
+        "플랫폼 팀 · 구성원",
         "내 팀 1개 더",
         "모든 팀 보기",
         ...ACCOUNT_ITEMS.map(([text]) => text),
@@ -1265,7 +1265,9 @@ describe("my teams in the account menu", () => {
     const { history } = renderAt("/agents", withTeams(teams));
     const { user, menu } = await openMenu();
     await user.click(
-      await within(menu).findByRole("menuitem", { name: "고객지원 팀 · 멤버" }),
+      await within(menu).findByRole("menuitem", {
+        name: "고객지원 팀 · 구성원",
+      }),
     );
     expect(history.location.pathname).toBe("/teams");
     expect(history.location.search).toBe(`?team=${teams[0]?.id}`);

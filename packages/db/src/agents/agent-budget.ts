@@ -132,13 +132,8 @@ async function budgetIn(
   const target = { kind: "agent" as const, agentId: agent.id };
   const row = await budgetLimitRowOf(tx, workspaceId, target);
   const limit = agentBudgetOf(row?.limit ?? null);
-  const { costUsd, tokens, convertedCostUsd, ...usage } = await budgetUsageOf(
-    tx,
-    workspaceId,
-    target,
-    limit,
-    usageEstimated,
-  );
+  const { costUsd, tokens, convertedCostUsd, convertedInWorkspace, ...usage } =
+    await budgetUsageOf(tx, workspaceId, target, limit, usageEstimated);
   return {
     limit: { costUsd: limit.costUsd },
     revision: row?.revision ?? null,
@@ -152,6 +147,7 @@ async function budgetIn(
       costUsd: {
         spent: costUsd.spent,
         converted: convertedCostUsd,
+        convertedInWorkspace,
         reserved: costUsd.reserved,
         // Null is no limit, which an agent never has.
         agentStopped: costUsd.agentStopped !== false,

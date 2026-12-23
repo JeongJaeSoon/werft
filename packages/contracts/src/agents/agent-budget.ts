@@ -44,6 +44,10 @@ const agentBudgetCostUsageSchema = z
     converted: z.number().nonnegative().optional().meta({
       description: "What nobody bills for, counted at the model's price.",
     }),
+    converted_in_workspace: z.boolean().optional().meta({
+      description:
+        "Whether any agent of the workspace has `converted` this month.",
+    }),
     reserved: z.number().nonnegative().meta({
       description: "Held by running calls.",
     }),

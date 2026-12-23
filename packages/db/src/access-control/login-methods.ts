@@ -14,6 +14,7 @@ import {
   loginMethods,
   loginProviders,
   loginSettings,
+  userPhotos,
   users,
   webSessions,
 } from "../schema.ts";
@@ -24,6 +25,7 @@ import {
   passwordOpenTo,
   writeUserWorkspaceReceipt,
 } from "./login-settings.ts";
+import { deletePhotoFrom } from "./profiles.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
 /**
@@ -132,6 +134,10 @@ async function listLoginMethods(
     .from(loginMethods)
     .where(and(eq(loginMethods.userId, userId), notDeleted(loginMethods)))
     .orderBy(asc(loginMethods.createdAt), asc(loginMethods.id));
+  const [photo] = await db
+    .select({ loginMethodId: userPhotos.loginMethodId })
+    .from(userPhotos)
+    .where(eq(userPhotos.userId, userId));
   const byIssuer = new Map(providers.map((row) => [row.issuer, row]));
   const enabledIssuers = new Set(
     providers.filter((row) => row.enabled).map((row) => row.issuer),
@@ -165,6 +171,7 @@ async function listLoginMethods(
         createdAt: row.createdAt,
         lastLoginAt: row.lastLoginAt,
         usable: usable(row, hasPassword, enabledIssuers),
+        photoSource: row.id === photo?.loginMethodId,
       };
     }),
     linkable: providers
@@ -281,6 +288,7 @@ async function unlinkLoginMethod(
       .update(loginMethods)
       .set(deletedBy(input.userId))
       .where(eq(loginMethods.id, target.id));
+    await deletePhotoFrom(tx, target.id);
     await writeUserWorkspaceReceipt(tx, input, "unlink_login_method", {
       login_method_id: target.id,
       kind: target.kind,

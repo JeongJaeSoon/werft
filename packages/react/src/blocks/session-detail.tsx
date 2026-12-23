@@ -154,6 +154,12 @@ export interface SessionDetailProps extends SessionActionProps {
   /** The viewer may set that budget; anyone else is told to ask who may. */
   readonly setsBudget?: boolean | undefined;
   /**
+   * The host says in `notice` or `unavailable.send` that the agent's monthly
+   * budget is 0, so the failed turn and the line over the composer do not
+   * repeat it. Without it both say so.
+   */
+  readonly budgetZeroSaid?: boolean | undefined;
+  /**
    * The person viewing, by user id. A private session reads as theirs alone
    * only for the person who started it; anyone else who may see it (a key's
    * admin, one who took it over), or a host that does not say, reads it as
@@ -206,6 +212,7 @@ export function SessionDetail({
   routineSchedule,
   budgetLink,
   setsBudget = false,
+  budgetZeroSaid = false,
   viewerUserId,
   unavailable,
   refusal,
@@ -444,6 +451,7 @@ export function SessionDetail({
                 : undefined
             }
             working={working}
+            budgetZeroSaid={budgetZeroSaid}
             finishedAt={
               finished ? sessionEndedAt(detail, events.events) : undefined
             }
@@ -491,6 +499,7 @@ export function SessionDetail({
         attention={detail.attention}
         budgetLink={budgetLink}
         setsBudget={setsBudget}
+        budgetZeroSaid={budgetZeroSaid}
       />
       {/* Held at the screen's end while the page scrolls under it, its box
           16px above that end. */}
@@ -1022,11 +1031,13 @@ function BudgetExceeded({
   attention,
   budgetLink,
   setsBudget,
+  budgetZeroSaid,
 }: {
   readonly usage: SessionUsageResponse | undefined;
   readonly attention: SessionDetailData["attention"];
   readonly budgetLink: ReactNode;
   readonly setsBudget: boolean;
+  readonly budgetZeroSaid: boolean;
 }) {
   const { t, locale } = useBlockText();
   const refused = attention?.code === "BUDGET_EXCEEDED" ? attention : undefined;
@@ -1045,7 +1056,9 @@ function BudgetExceeded({
   const text = usage?.budget_exceeded
     ? t("session.usage.budgetExceeded")
     : refused?.budget_zero
-      ? t("session.event.error.agentBudgetZero")
+      ? budgetZeroSaid
+        ? null
+        : t("session.event.error.agentBudgetZero")
       : short
         ? reserve !== undefined && left !== undefined
           ? t(
