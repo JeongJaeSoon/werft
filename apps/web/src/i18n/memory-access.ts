@@ -18,7 +18,6 @@ export const memoryAccessKo = {
     "저장하면 다음 턴부터 어느 에이전트도 기억 폴더를 펴지 않습니다.",
   "memoryAccess.ceiling.lower.read_only":
     "저장하면 다음 턴부터 어느 에이전트도 기억에 쓰지 못하고 읽기만 합니다.",
-  "memoryAccess.ceiling.value": "지금 상한은 {value}입니다.",
   "memoryAccess.agent.title": "기억 설정",
   "memoryAccess.agent.hint":
     "턴은 이 설정, 워크스페이스 상한, 그 턴을 보낸 곳의 판정 가운데 가장 낮은 것으로 동작합니다.",
@@ -58,7 +57,6 @@ export const memoryAccessEn: Record<keyof typeof memoryAccessKo, string> = {
     "Once saved, no agent gets a memory folder from its next turn.",
   "memoryAccess.ceiling.lower.read_only":
     "Once saved, every agent only reads its memory from its next turn and keeps nothing.",
-  "memoryAccess.ceiling.value": "The ceiling is {value}.",
   "memoryAccess.agent.title": "Memory setting",
   "memoryAccess.agent.hint":
     "A turn works by the lowest of this setting, the workspace ceiling and what the place it came from allows.",
@@ -98,7 +96,6 @@ export const memoryAccessJa: Record<keyof typeof memoryAccessKo, string> = {
     "保存すると、次のターンからどのエージェントもメモリフォルダを置きません。",
   "memoryAccess.ceiling.lower.read_only":
     "保存すると、次のターンからどのエージェントもメモリを読むだけで、書き込めません。",
-  "memoryAccess.ceiling.value": "現在の上限は{value}です。",
   "memoryAccess.agent.title": "メモリ設定",
   "memoryAccess.agent.hint":
     "ターンは、この設定・ワークスペースの上限・そのターンを送った場所の判定のうち最も低いもので動きます。",

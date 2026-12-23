@@ -524,6 +524,7 @@ describe("OpenAPI document", () => {
         "/v1/installation/settings/connections/{id}/model-billing",
         "/v1/installation/settings/connections/{id}/models",
         "/v1/installation/settings/connections/{id}/models/discover",
+        "/v1/installation/settings/connections/{id}/retry",
         "/v1/installation/settings/export",
         "/v1/installation/settings/import",
         "/v1/installation/settings/model-prices",

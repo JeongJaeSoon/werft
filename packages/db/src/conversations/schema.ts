@@ -346,6 +346,10 @@ export const conversationTurns = pgTable(
       | ConversationProposalEffect
       | ConversationRoutineProposalEffect
     >(),
+    // A spawn_task effect's failed tries, and when the first of them failed:
+    // past a few, over a while, it is given up as `failed`.
+    taskFailures: integer("task_failures").notNull().default(0),
+    taskFailedAt: timestamp("task_failed_at", { withTimezone: true }),
     // The open task a route_to_task decision named, as its tool checked it;
     // set with that decision alone, and checked again by its effect.
     routedSessionId: uuid("routed_session_id"),

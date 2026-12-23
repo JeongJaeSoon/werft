@@ -64,9 +64,13 @@ describe("Settings > Runtime > Packages", () => {
     ]);
     expect(screen.getByText(`목록 digest ${NEWER.digest}`)).toBeTruthy();
     const nav = screen.getByRole("navigation", { name: "주요 메뉴" });
+    // No row of its own: the list opens from the session rules, whose row
+    // stays lit.
     expect(
-      within(nav).getByRole("link", { name: "패키지" }).getAttribute("href"),
-    ).toBe(PAGE);
+      within(nav)
+        .getByRole("link", { name: "세션 규칙" })
+        .getAttribute("aria-current"),
+    ).toBe("page");
   });
 
   test("choosing an older image shows its list", async () => {

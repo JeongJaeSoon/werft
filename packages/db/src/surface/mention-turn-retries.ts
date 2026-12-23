@@ -44,10 +44,11 @@ import {
   placeRefusedTry,
   releaseKeptTurnRequest,
 } from "../conversations/index.ts";
-import { budgetTimeZoneNow } from "../limits/index.ts";
+import { budgetTimeZoneNow, providerRefusalsOf } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
+import { removeMentionLines } from "./muted-lines.ts";
 import { turnNoticeLocale } from "./notice-locale.ts";
 import {
   MENTION_LATE_NOTICE_KEY_PREFIX,
@@ -172,6 +173,7 @@ export function createPostgresMentionTurnRetries(
         call_in_flight: boolean;
         waited_on_provider: boolean;
         call_too_large: boolean;
+        provider_refused: boolean;
         waited_out: boolean;
         outside_tries: number | string;
         first_tried_at: Date | string | null;
@@ -181,6 +183,10 @@ export function createPostgresMentionTurnRetries(
           SELECT q.input_id, q.attempt, q.ended_at,
             coalesce(cp.waited_on_provider, false) AS waited_on_provider,
             coalesce(cp.call_too_large, false) AS call_too_large,
+            EXISTS (SELECT 1 FROM conversation_calls c
+              WHERE c.conversation_turn_id = t.id
+                AND EXISTS (${providerRefusalsOf(sql`c.connection_id`, sql`c.model`)}
+                  AND pr.last_refused_at >= c.started_at)) AS provider_refused,
             ${countedTries(sql`q.input_id`, sql`q.attempt`)} AS counted,
             clock.outside_tries, clock.first_tried_at, clock.place_held_ms,
             (t.decision IS NOT NULL OR t.task_effect IS NOT NULL
@@ -257,6 +263,7 @@ export function createPostgresMentionTurnRetries(
         callInFlight: row.call_in_flight,
         waitedOnProvider: row.waited_on_provider,
         callTooLarge: row.call_too_large,
+        providerRefused: row.provider_refused,
         waitedOut: row.waited_out,
       };
     },
@@ -288,6 +295,7 @@ export function createPostgresMentionTurnRetries(
         caller_id: string | null;
         top_level: boolean;
         outsider: boolean;
+        members_only: boolean;
       }>(
         await db.execute(sql`
           SELECT t.workspace_id, t.agent_id, t.sources,
@@ -340,7 +348,29 @@ export function createPostgresMentionTurnRetries(
               -- The kind the turn was judged on: a guest may have no row yet.
               OR coalesce(t.slack_subject
                 #>> '{subject,surface,slack_user_kind}', 'member')
-                <> 'member') AS outsider
+                <> 'member') AS outsider,
+            -- A line everyone there reads, known to be members alone. In a
+            -- channel a sharing never heard, no list of who is in it (a void
+            -- empties the list) or a person of no kind is not that.
+            (coalesce(t.slack_subject
+                #>> '{subject,surface,slack_user_kind}' = 'member', false)
+              AND (left(tp.slack_channel_id, 1) = 'D' OR (EXISTS (
+                  SELECT 1 FROM surface_bindings b
+                  WHERE b.installation_id = t.slack_installation_id
+                    AND b.external_surface_id = tp.slack_channel_id
+                    AND b.revoked_at IS NULL
+                    AND b.external_shared_at IS NOT NULL)
+                AND EXISTS (SELECT 1 FROM slack_channel_member_cache mc
+                  WHERE mc.installation_id = t.slack_installation_id
+                    AND mc.channel_id = tp.slack_channel_id
+                    AND cardinality(mc.member_ids) > 0
+                    AND NOT EXISTS (
+                      SELECT 1 FROM unnest(mc.member_ids) AS m (id)
+                      LEFT JOIN slack_people_kinds k
+                        ON k.installation_id = mc.installation_id
+                        AND k.slack_user_id = m.id
+                      WHERE k.kind IS DISTINCT FROM 'member'))))
+            ) AS members_only
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id
           LEFT JOIN users u
@@ -405,21 +435,25 @@ export function createPostgresMentionTurnRetries(
                   ? "mentionFailed"
                   : line === "too_large"
                     ? "mentionTooLarge"
-                    : line === "expired"
-                      ? turn.outsider
-                        ? "mentionExpiredShort"
-                        : "mentionExpired"
-                      : line === "unfinished"
-                        ? "mentionUnfinished"
-                        : turn.refused_by === "unknown_price_tokens"
-                          ? "unknownPriceTokens"
-                          : reserveCost !== undefined
-                            ? turn.unasked_root
-                              ? "budgetReserveUnasked"
-                              : "budgetReserve"
-                            : turn.unknown_price_too
-                              ? "budgetAccountAgentAndUnknownPrice"
-                              : "budgetAccountAgent";
+                    : line === "provider_refused"
+                      ? turn.members_only && !turn.outsider
+                        ? "mentionProviderRefused"
+                        : "mentionExpiredShort"
+                      : line === "expired"
+                        ? turn.outsider
+                          ? "mentionExpiredShort"
+                          : "mentionExpired"
+                        : line === "unfinished"
+                          ? "mentionUnfinished"
+                          : turn.refused_by === "unknown_price_tokens"
+                            ? "unknownPriceTokens"
+                            : reserveCost !== undefined
+                              ? turn.unasked_root
+                                ? "budgetReserveUnasked"
+                                : "budgetReserve"
+                              : turn.unknown_price_too
+                                ? "budgetAccountAgentAndUnknownPrice"
+                                : "budgetAccountAgent";
       const locale = turn.locale ?? DEFAULT_USER_LOCALE;
       // A budget line lifts on the next 1st of the month under way.
       const lift = line === "budget" ? await budgetTimeZoneNow(db) : null;
@@ -478,6 +512,10 @@ export function createPostgresMentionTurnRetries(
                 : enqueue(createPostgresSlackOutboxStore(tx));
             })
           : await enqueue(createPostgresSlackOutboxStore(db));
+      // After its caller's line is written, so that does not wait on this.
+      if (line === "expired" && turn.input_id !== null) {
+        await removeMentionLines(db, turn.input_id);
+      }
       if (enqueued === "silent") return "silent";
       return enqueued === "enqueued" ? "enqueued" : "duplicate";
     },

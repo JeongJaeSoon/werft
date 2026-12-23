@@ -737,6 +737,11 @@ export interface SlackBotSender {
     botToken: string,
     input: { channelId: string; ts: string; text: string; blocks?: unknown[] },
   ): Promise<SlackSendResponse>;
+  /** `chat.delete` of a message the bot posted; answers as `editMessage`. */
+  deleteMessage?(
+    botToken: string,
+    input: { channelId: string; ts: string },
+  ): Promise<SlackSendResponse>;
   /**
    * `reactions.add` (`reactions:write`) of `name` on a message. Answers
    * what Slack said, whatever it was; throws `SlackApiError` only when no
@@ -1316,6 +1321,13 @@ export function createSlackBotApi(
         text: input.text,
         ...(input.blocks === undefined ? {} : { blocks: input.blocks }),
         link_names: false,
+      });
+    },
+
+    deleteMessage(botToken, input) {
+      return send("chat.delete", botToken, {
+        channel: input.channelId,
+        ts: input.ts,
       });
     },
 

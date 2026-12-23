@@ -75,6 +75,19 @@ describe("systemPromptAppend", () => {
     );
   });
 
+  test("with the github server, says to use its tools and not gh; with another server, nothing", () => {
+    expect(
+      systemPromptAppend({
+        appendSystemPrompt: "platform",
+        mcpServers: { github: {} },
+        agentInstructions: "be brief",
+      }),
+    ).toMatch(
+      /^platform\n\nThe `gh` command has no GitHub login here, .*`get_pull_request`.*\n\nYour instructions as this agent/,
+    );
+    expect(systemPromptAppend({ mcpServers: { werft: {} } })).toBeUndefined();
+  });
+
   test("an empty or missing file adds nothing", () => {
     expect(
       systemPromptAppend({ repositoryClaudeMd: { contents: null } }),

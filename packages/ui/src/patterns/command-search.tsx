@@ -28,6 +28,8 @@ export interface CommandSearchItem {
   readonly label: string;
   /** Quiet words after the label, e.g. the settings group a page is in. Searched. */
   readonly sub?: string | undefined;
+  /** Words it is also found by but that are not shown, e.g. a former name. */
+  readonly keywords?: string | undefined;
   /** A 16px icon (an `<svg>` itself) or an avatar before the label. */
   readonly icon?: ReactNode;
   /** After the label, e.g. a status dot with its name for screen readers. */
@@ -79,7 +81,10 @@ function filterCommandItems(
   return items.filter(
     (item) =>
       item.matched ||
-      normalize(`${item.label} ${item.sub ?? ""}`, locale).includes(needle),
+      normalize(
+        `${item.label} ${item.sub ?? ""} ${item.keywords ?? ""}`,
+        locale,
+      ).includes(needle),
   );
 }
 

@@ -507,7 +507,7 @@ describe("what a look-around run proposed, in its routine's channel", () => {
       {
         proposalId: id,
         agentId: world.agentId,
-        routine: { id: routineId, name },
+        routine: { id: routineId, name, runId },
         conversationId,
         draft: draftOf("fix the flaky test"),
         words: null,
@@ -536,7 +536,7 @@ describe("what a look-around run proposed, in its routine's channel", () => {
     // Its page is gone with the routine; the proposal is still up in Slack.
     await createPostgresRoutineStore(db).remove(other.routineId);
     expect((await listed(admin)).map((item) => item.routine)).toEqual([
-      { id: routineId, name },
+      { id: routineId, name, runId },
       null,
     ]);
     expect([await skip(), await ids(admin)]).toEqual([

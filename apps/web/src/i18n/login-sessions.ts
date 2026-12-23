@@ -1,10 +1,9 @@
-/** The signed-in person's own sign-ins, under personal settings. */
+/** The signed-in person's own sign-ins, a section of "My account". */
 export const loginSessionsKo = {
-  "loginSessions.title": "로그인 세션",
   "loginSessions.description":
     "이 계정으로 로그인된 브라우저입니다. 모르는 곳이 있으면 끊으세요. 접속 주소와 위치는 저장하지 않습니다.",
-  "loginSessions.listTitle": "로그인 세션 목록",
-  "loginSessions.empty": "로그인된 세션이 없습니다.",
+  "loginSessions.listTitle": "로그인한 기기 목록",
+  "loginSessions.empty": "로그인한 기기가 없습니다.",
   "loginSessions.current": "지금 이 기기",
   "loginSessions.unknownBrowser": "알 수 없는 브라우저",
   "loginSessions.browserOn": "{os}의 {browser}",
@@ -39,11 +38,10 @@ export const loginSessionsKo = {
 };
 
 export const loginSessionsEn: Record<keyof typeof loginSessionsKo, string> = {
-  "loginSessions.title": "Sign-in sessions",
   "loginSessions.description":
     "Browsers signed in to this account. End any you do not recognise. No address or location is stored.",
-  "loginSessions.listTitle": "Sign-in sessions",
-  "loginSessions.empty": "No sessions are signed in.",
+  "loginSessions.listTitle": "Signed-in devices",
+  "loginSessions.empty": "No devices are signed in.",
   "loginSessions.current": "This device",
   "loginSessions.unknownBrowser": "Unknown browser",
   "loginSessions.browserOn": "{browser} on {os}",
@@ -68,7 +66,7 @@ export const loginSessionsEn: Record<keyof typeof loginSessionsKo, string> = {
   "loginSessions.revoked": "Sign-in ended.",
   "loginSessions.alreadyGone":
     "That sign-in had already ended. The list has been read again.",
-  "loginSessions.revokeOthers": "End all other sessions",
+  "loginSessions.revokeOthers": "End all other sign-ins",
   "loginSessions.revokeOthersTitle": "End every sign-in but this device?",
   "loginSessions.revokeOthersConsequence":
     "Only the browser you are using now stays signed in. Others are signed out from their next request.",
@@ -78,11 +76,10 @@ export const loginSessionsEn: Record<keyof typeof loginSessionsKo, string> = {
 };
 
 export const loginSessionsJa: Record<keyof typeof loginSessionsKo, string> = {
-  "loginSessions.title": "ログインセッション",
   "loginSessions.description":
     "このアカウントでログインしているブラウザです。心当たりのないものは切断してください。接続元のアドレスや位置は保存しません。",
-  "loginSessions.listTitle": "ログインセッション一覧",
-  "loginSessions.empty": "ログイン中のセッションはありません。",
+  "loginSessions.listTitle": "ログイン中の端末一覧",
+  "loginSessions.empty": "ログイン中の端末はありません。",
   "loginSessions.current": "このデバイス",
   "loginSessions.unknownBrowser": "不明なブラウザ",
   "loginSessions.browserOn": "{os} の {browser}",

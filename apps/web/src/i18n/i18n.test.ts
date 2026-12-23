@@ -316,27 +316,27 @@ describe("i18n", () => {
     }
   });
 
-  test("the agent connections group and the guidance that names it read the same in each locale", () => {
+  test("the system settings group and the guidance that names it read the same in each locale", () => {
     // A key-set comparison passes when every locale drops or misspells a
     // value together, so the words themselves are pinned.
     const group = {
-      ko: "연결·도구",
-      en: "Connections & tools",
-      ja: "接続・ツール",
+      ko: "시스템 설정",
+      en: "System",
+      ja: "システム設定",
     };
     const row = {
-      ko: "모델 프로바이더",
-      en: "Model providers",
-      ja: "モデルプロバイダー",
+      ko: "AI 모델",
+      en: "AI models",
+      ja: "AI モデル",
     };
     const guidance = {
-      ko: "설정 > 연결·도구 > 모델 프로바이더",
-      en: "Settings > Connections & tools > Model providers",
-      ja: "設定 > 接続・ツール > モデルプロバイダー",
+      ko: "설정 > 시스템 설정 > AI 모델",
+      en: "Settings > System > AI models",
+      ja: "設定 > システム設定 > AI モデル",
     };
     for (const locale of LOCALES) {
       const catalog = catalogs[locale];
-      expect(catalog["shell.group.agentConnections"]).toBe(group[locale]);
+      expect(catalog["shell.group.system"]).toBe(group[locale]);
       expect(catalog["settings.connections.nav"]).toBe(row[locale]);
       expect(catalog["agentCard.connectionNone"]).toContain(guidance[locale]);
     }
@@ -350,7 +350,7 @@ describe("i18n", () => {
       const catalog = catalogs[locale];
       const text = catalog["error.LOGIN_LINK_REQUIRED"];
       expect(text).toContain(
-        `${catalog["nav.personalSettings"]} > ${catalog["nav.loginMethods"]}`,
+        `${catalog["nav.account"]} > ${catalog["nav.loginMethods"]}`,
       );
       expect([locale, password[locale].test(text)]).toEqual([locale, false]);
       // Someone who cannot sign in any way they had is told whom to ask.
@@ -371,7 +371,7 @@ describe("i18n", () => {
       key: "github.newApp.webhookFailedHintMember",
       ko: "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 어드민에게 설정 > 연결·도구 > 앱 연동 > GitHub의 웹훅 입구 주소를 비웠다가 다시 저장해 달라고 하세요.",
       en: "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an admin to clear and save again the webhook entrance in Settings > Connections & tools > App integrations > GitHub.",
-      ja: "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。管理者に 設定 > 接続・ツール > アプリ連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存するよう依頼してください。",
+      ja: "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。管理者に 設定 > 連携・ツール > アプリ連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存するよう依頼してください。",
     },
     {
       name: "the workspace memory ceiling hint names admins alone, in every locale",
@@ -419,7 +419,6 @@ describe("i18n", () => {
     "settings.connections",
     "ownerlessAgents",
     "integrations",
-    "sessionCleanups",
   ] as const)(
     "the %s page is titled with its sidebar row's name, in every locale",
     (page) => {
@@ -460,6 +459,7 @@ describe("i18n", () => {
     "session.release.unapplied.connectionMissing",
     "session.event.error.modelConnectionRemoved",
     "dm.notStarted.connection",
+    "agent.routines.run.reason.provider_refused",
     "workspace.webFetchHint",
     "networkAccess.error.credential_route_host",
     "networkAccess.notice.credentialRoute",
@@ -517,6 +517,13 @@ describe("i18n", () => {
     ["ko", "설정 > 워크스페이스 > 안 쓰는 세션 정리"],
     ["ko", "워크스페이스 > 안 쓰는 세션 정리에서 끕니다."],
     ["ko", "워크스페이스 > 안 쓰는 세션 정리 화면에서 끕니다."],
+    ["ko", "설정 › 워크스페이스 › 실행 설정"],
+    ["ko", "설정 > 연결·도구 > 모델 프로바이더"],
+    ["ko", "설정 > 연결·도구 > 외부 접속 주소"],
+    ["ko", "설정 > 연결·도구 > 패키지"],
+    ["ko", "조직 관리 키"],
+    ["ko", "개인 설정 > API 키"],
+    ["ko", "실효 권한"],
     ["en", "Settings > Agent connections > MCP servers"],
     ["en", "Back to Integrations > GitHub"],
     ["en", "Model connections"],
@@ -527,7 +534,7 @@ describe("i18n", () => {
     ],
     ["en", "Settings > Runtime > Packages: what the worker images can run"],
     ["en", "Pick the images under Settings > Runtime."],
-    ["en", "Workspace > Runtime > Packages"],
+    ["en", "Console > Runtime > Packages"],
     ["en", "Settings > Workspace > App integrations > Slack"],
     ["en", "Settings > Workspace > Model providers"],
     ["en", "Settings > Workspace > MCP servers"],
@@ -538,6 +545,12 @@ describe("i18n", () => {
     ["en", "Workspace > Unused session cleanup turns it off."],
     ["en", "Workspace > Packages lists the worker images."],
     ["en", "Workspace > Packages lists every worker image."],
+    ["en", "Settings › Workspace › Execution settings"],
+    ["en", "Settings > Connections & tools > Model providers"],
+    ["en", "Settings > Connections & tools > External addresses"],
+    ["en", "Settings > Connections & tools > Packages"],
+    ["en", "Organization admin keys"],
+    ["en", "Personal settings > API keys"],
     ["ja", "設定 > エージェント接続 > MCP サーバー"],
     ["ja", "連携 > GitHub に戻る"],
     ["ja", "ワークスペース設定 > 連携"],
@@ -568,6 +581,10 @@ describe("i18n", () => {
       "ja",
       "ワークスペース > 使われていないセッションの整理 画面でオフにします。",
     ],
+    ["ja", "設定 › ワークスペース › 実行の設定"],
+    ["ja", "設定 > 接続・ツール > モデルプロバイダー"],
+    ["ja", "組織管理キー"],
+    ["ja", "個人設定 > API キー"],
     ["ko", "작업 중"],
     ["en", "Working"],
     ["ja", "作業中"],

@@ -98,6 +98,8 @@ export type FakeSlackWebApi = {
   threads: Map<string, FakeSlackThreadPost[]>;
   /** Every chat.update accepted, in order, with its blocks parsed. */
   updates: { channelId: string; ts: string; text: string; blocks: unknown }[];
+  /** Every chat.delete accepted, in order. */
+  deletions: { channelId: string; ts: string }[];
   /** Every reactions.add accepted, in order, with the app that added it. */
   reactions: { appId: string; channelId: string; ts: string; name: string }[];
   /** Every views.open accepted, in order. */
@@ -282,6 +284,7 @@ export function createFakeSlackWebApi(
   const apps = new Map<string, FakeSlackApp>();
   const calls: FakeSlackCall[] = [];
   const updates: FakeSlackWebApi["updates"] = [];
+  const deletions: FakeSlackWebApi["deletions"] = [];
   const reactions: FakeSlackWebApi["reactions"] = [];
   const views: FakeSlackWebApi["views"] = [];
   const viewUpdates: FakeSlackWebApi["viewUpdates"] = [];
@@ -773,6 +776,14 @@ export function createFakeSlackWebApi(
       return { channel, ts };
     },
 
+    "chat.delete"(context) {
+      installedBot(context);
+      const { channel, ts } = context.params;
+      if (!channel || !ts) throw new SlackError("message_not_found");
+      deletions.push({ channelId: channel, ts });
+      return { channel, ts };
+    },
+
     // A token whose scopes are known needs reactions:write, as Slack's does;
     // the same reaction twice from one app is `already_reacted`.
     "reactions.add"(context) {
@@ -1050,6 +1061,7 @@ export function createFakeSlackWebApi(
     apps,
     calls,
     updates,
+    deletions,
     reactions,
     viewUpdates,
     homes,
@@ -1343,7 +1355,13 @@ export function createFakeSlackWebApi(
         return Response.json({ ok: true, homes });
       }
       if (url.pathname === "/fake/updates" && request.method === "GET") {
-        return Response.json({ ok: true, updates, views, viewUpdates });
+        return Response.json({
+          ok: true,
+          updates,
+          deletions,
+          views,
+          viewUpdates,
+        });
       }
       // For curl on the local stack: posts {payload} as Slack's signed
       // interactivity form, stamped with the app's id.

@@ -29,6 +29,7 @@ import { refusalText, useRole } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { useI18n } from "../i18n/i18n.tsx";
+import { sectionTarget } from "./integration-sections.tsx";
 import type { OnOutcome } from "./workspace-settings.tsx";
 import { eventsBaseOf } from "./workspace-slack-events.tsx";
 
@@ -180,16 +181,21 @@ export function GitHubWebhookSetting({
     },
   });
 
+  const section = {
+    ...sectionTarget("github-webhook"),
+    titleAs: "h3",
+    title: t("github.webhook.title"),
+  } as const;
   if (read.isPending) {
     return (
-      <SettingsSection titleAs="h3" title={t("github.webhook.title")} box>
+      <SettingsSection {...section} box>
         <Skeleton width="50%" label={t("status.loading.title")} />
       </SettingsSection>
     );
   }
   if (read.isError) {
     return (
-      <SettingsSection titleAs="h3" title={t("github.webhook.title")} box>
+      <SettingsSection {...section} box>
         <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
       </SettingsSection>
     );
@@ -216,12 +222,7 @@ export function GitHubWebhookSetting({
   };
 
   return (
-    <SettingsSection
-      titleAs="h3"
-      title={t("github.webhook.title")}
-      description={t("github.webhook.hint")}
-      box
-    >
+    <SettingsSection {...section} description={t("github.webhook.hint")} box>
       <form className="flex w-full flex-col gap-4" noValidate onSubmit={submit}>
         <Field>
           <FieldLabel>{t("github.webhook.label")}</FieldLabel>

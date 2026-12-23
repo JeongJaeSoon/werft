@@ -3,7 +3,11 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
-import { SLACK_INBOUND_MAX_ATTEMPTS } from "@werft-ai/contracts";
+import {
+  SLACK_CHANNEL_LIFECYCLE_EVENT_TYPES,
+  SLACK_CHANNEL_SHARING_EVENT_TYPES,
+  SLACK_INBOUND_MAX_ATTEMPTS,
+} from "@werft-ai/contracts";
 import type { SurfaceInboundEventStore } from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
@@ -330,7 +334,7 @@ describe("claiming the Slack inbox", () => {
     await expectTurns([stuck, reply]);
   });
 
-  test("a channel event behind a thread in backoff waits for it, and so does the channel behind the event", async () => {
+  test("a channel event does not wait for a thread in backoff, which goes on when its wait ends", async () => {
     await settle();
     const app = await agentApp();
     const stuck = await mention(app, { ts: "1792800000.001300", at: 100 });
@@ -341,9 +345,80 @@ describe("claiming the Slack inbox", () => {
     });
     const later = await mention(app, { ts: "1792800002.001400", at: 102 });
     await backOff(stuck);
-    expect(await inbox.claim({ limit: 10, ...LEASE })).toEqual([]);
+    await expectTurns([left, later]);
     await backoffOver(stuck);
-    await expectTurns([stuck, left, later]);
+    await expectTurns([stuck]);
+  });
+
+  test("a bot's leave and its join do not wait for a thread in backoff, and keep their order", async () => {
+    await settle();
+    const app = await agentApp();
+    const stuck = await mention(app, { ts: "1792800000.001500", at: 100 });
+    const left = await channelEvent(app, {
+      type: "member_left_channel",
+      event: { user: "U0BOT", channel: "C0MOCK" },
+      at: 101,
+    });
+    const joined = await channelEvent(app, {
+      type: "member_joined_channel",
+      event: { user: "U0BOT", channel: "C0MOCK" },
+      at: 102,
+    });
+    await backOff(stuck);
+    await expectTurns([left, joined]);
+  });
+
+  test("every kind of channel event passes a thread in backoff, in the order they came", async () => {
+    await settle();
+    const app = await agentApp();
+    const stuck = await mention(app, { ts: "1792800000.001700", at: 100 });
+    const sent: string[] = [];
+    const types = [
+      "member_joined_channel",
+      "member_left_channel",
+      "channel_left",
+      "group_left",
+      ...SLACK_CHANNEL_LIFECYCLE_EVENT_TYPES,
+      ...SLACK_CHANNEL_SHARING_EVENT_TYPES,
+    ];
+    for (const [index, type] of types.entries()) {
+      sent.push(
+        await channelEvent(app, {
+          type,
+          event: { user: "U0SOMEONE", channel: "C0MOCK" },
+          at: 101 + index,
+        }),
+      );
+    }
+    await backOff(stuck);
+    await expectTurns(sent);
+  });
+
+  test("a member's leave ends what they wrote before it and still waits, no one else's", async () => {
+    await settle();
+    const app = await agentApp();
+    const post = (user: string, ts: string, at: number) =>
+      channelEvent(app, {
+        type: "message",
+        event: { user, channel: "C0MOCK", ts, thread_ts: ts },
+        at,
+        conversationKey: `${app.slackAppId}:C0MOCK:${ts}`,
+      });
+    const theirs = await post("U0LEFT", "1792800000.001600", 100);
+    await backOff(theirs);
+    const others = await post("U0STAY", "1792800001.001600", 101);
+    await backOff(others);
+    const left = await channelEvent(app, {
+      type: "member_left_channel",
+      event: { user: "U0LEFT", channel: "C0MOCK" },
+      at: 102,
+    });
+    await expectTurns([left]);
+    expect(await row(theirs)).toMatchObject({
+      status: "processed",
+      payload: null,
+    });
+    expect(await row(others)).toMatchObject({ status: "received" });
   });
 
   test("a member leaving after a mention waits for it, in the mention's channel only", async () => {

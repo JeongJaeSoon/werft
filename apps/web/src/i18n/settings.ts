@@ -49,6 +49,18 @@ export const settingsKo = {
     "같은 정의의 다른 연결이 사용 중이라 켤 수 없습니다. 그 연결을 먼저 사용 중지하세요.",
   "settings.error.needs_value":
     "저장된 키가 없어 다시 켤 수 없습니다. 새 연결을 만드세요.",
+  "settings.connections.refused.key":
+    "프로바이더가 {id} 연결의 키를 거절하고 있습니다.",
+  "settings.connections.refused.models":
+    "프로바이더가 {id} 연결에서 이 모델을 거절하고 있습니다: {models}",
+  "settings.connections.refused.since": "{since}부터 거절되고 있습니다.",
+  "settings.connections.refused.stopped":
+    "에이전트가 스스로 하는 모델 호출(대화 요약, 끼어들기, 둘러보기, 루틴, 성과 판정)을 멈췄습니다. 사람이 부른 호출은 그대로 보냅니다. 새 키를 저장하면 바로 풀립니다. 키는 그대로 두고 프로바이더에서 고쳤다면 [다시 시도]를 누르세요.",
+  "settings.connections.refused.stoppedModels":
+    "에이전트가 스스로 하는 호출 가운데 이 모델을 쓰는 것만 멈췄습니다. 다른 모델은 그대로 씁니다. 프로바이더에서 이 키가 이 모델을 쓸 수 있는지 확인하고, 고친 뒤 [다시 시도]를 누르세요.",
+  "settings.connections.refused.retryFor": "{id} 다시 시도",
+  "settings.connections.refused.done":
+    "{id}의 멈춤을 풀었습니다. 다음 호출이 또 거절되면 다시 멈춥니다.",
   "settings.connections.impact.checking": "영향을 확인하는 중…",
   "settings.connections.impact.failed":
     "영향 수를 확인하지 못했습니다. 그래도 사용 중지할 수 있습니다.",
@@ -69,7 +81,7 @@ export const settingsKo = {
   "settings.error.disabled": "사용 중지된 항목입니다.",
   "settings.error.invalid_entry": "입력이 올바르지 않습니다: {detail}",
 
-  "settings.connections.title": "모델 프로바이더",
+  "settings.connections.title": "AI 모델",
   "settings.connections.description":
     "이 설치의 모든 워크스페이스가 쓰는, 에이전트가 모델을 부르는 주소와 키, 그리고 연결마다 사용할 모델입니다. 콘솔에서 넣은 키는 암호화해 저장하고 끝 네 글자만 보입니다.",
   "settings.connections.add": "연결 추가",
@@ -125,14 +137,13 @@ export const settingsKo = {
   "settings.connections.authKind.bearer": "Bearer 토큰",
   "settings.connections.key": "키 값",
 
-  "settings.connections.nav": "모델 프로바이더",
+  "settings.connections.nav": "AI 모델",
   "settings.mcp.nav": "MCP 서버",
   "settings.mcp.title": "MCP 서버",
 
   "home.setup.connection": "모델 연결 추가하기",
-  "home.setup.connectionHint":
-    "설정의 모델 프로바이더에서 엔드포인트와 키를 넣습니다.",
-  "home.setup.toConnections": "모델 프로바이더",
+  "home.setup.connectionHint": "설정의 AI 모델에서 엔드포인트와 키를 넣습니다.",
+  "home.setup.toConnections": "AI 모델",
   "settings.connections.models": "모델",
   "settings.connections.noModels": "모델 없음",
   "settings.models.set": "모델",
@@ -274,6 +285,18 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
     "Another connection in use is exactly what this one is, so it cannot be enabled. Disable that one first.",
   "settings.error.needs_value":
     "Its stored key is gone, so it cannot be enabled again. Make a new connection.",
+  "settings.connections.refused.key":
+    "The provider is refusing the key of connection {id}.",
+  "settings.connections.refused.models":
+    "The provider is refusing these models on connection {id}: {models}",
+  "settings.connections.refused.since": "First refused {since}.",
+  "settings.connections.refused.stopped":
+    "Model calls agents make on their own (conversation summaries, interjections, look-arounds, routines, achievement judgments) are stopped. Calls people ask for still go out. Saving a new key ends this at once. If you keep the key and fixed it at the provider, choose [Try again].",
+  "settings.connections.refused.stoppedModels":
+    "Only the calls agents make on their own with these models are stopped. Other models are used as before. Check at the provider whether this key may use these models, and once that is fixed, choose [Try again].",
+  "settings.connections.refused.retryFor": "Retry {id}",
+  "settings.connections.refused.done":
+    "{id} is no longer stopped. If the next call is refused too, it stops again.",
   "settings.connections.impact.checking": "Checking what this affects…",
   "settings.connections.impact.failed":
     "Could not check what this affects. You can still disable it.",
@@ -294,7 +317,7 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.error.disabled": "This entry is disabled.",
   "settings.error.invalid_entry": "The entry is invalid: {detail}",
 
-  "settings.connections.title": "Model providers",
+  "settings.connections.title": "AI models",
   "settings.connections.description":
     "Where agents reach a model, and with which key, for every workspace on this installation, and the models in use on each. A key entered here is stored encrypted; only its last four characters show.",
   "settings.connections.add": "Add connection",
@@ -351,14 +374,14 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.connections.authKind.bearer": "Bearer token",
   "settings.connections.key": "Key",
 
-  "settings.connections.nav": "Model providers",
+  "settings.connections.nav": "AI models",
   "settings.mcp.nav": "MCP servers",
   "settings.mcp.title": "MCP servers",
 
   "home.setup.connection": "Add a model connection",
   "home.setup.connectionHint":
-    "Enter an endpoint and a key under Model providers in Settings.",
-  "home.setup.toConnections": "Model providers",
+    "Enter an endpoint and a key under AI models in Settings.",
+  "home.setup.toConnections": "AI models",
   "settings.connections.models": "Models",
   "settings.connections.noModels": "No models",
   "settings.models.set": "Models",
@@ -501,6 +524,18 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
     "同じ定義の別の接続が使用中のため、有効にできません。先にその接続を使用停止してください。",
   "settings.error.needs_value":
     "保存したキーがないため、再び有効にできません。新しい接続を作成してください。",
+  "settings.connections.refused.key":
+    "プロバイダーが接続 {id} のキーを拒否しています。",
+  "settings.connections.refused.models":
+    "プロバイダーが接続 {id} で次のモデルを拒否しています: {models}",
+  "settings.connections.refused.since": "{since}から拒否されています。",
+  "settings.connections.refused.stopped":
+    "エージェントが自分から行うモデル呼び出し（会話の要約、会話への参加、見回り、ルーティン、成果の判定）を止めました。人が頼んだ呼び出しはそのまま送ります。新しいキーを保存するとすぐに解除されます。キーはそのままでプロバイダー側で直した場合は、[再試行]を押してください。",
+  "settings.connections.refused.stoppedModels":
+    "エージェントが自分から行う呼び出しのうち、このモデルを使うものだけを止めました。ほかのモデルはそのまま使います。このキーでこのモデルを使えるかをプロバイダー側で確認し、直してから[再試行]を押してください。",
+  "settings.connections.refused.retryFor": "{id} を再試行",
+  "settings.connections.refused.done":
+    "{id} の停止を解除しました。次の呼び出しも拒否されると、再び止まります。",
   "settings.connections.impact.checking": "影響を確認しています…",
   "settings.connections.impact.failed":
     "影響の数を確認できませんでした。それでも使用停止できます。",
@@ -521,7 +556,7 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.error.disabled": "使用停止した項目です。",
   "settings.error.invalid_entry": "入力が正しくありません: {detail}",
 
-  "settings.connections.title": "モデルプロバイダー",
+  "settings.connections.title": "AI モデル",
   "settings.connections.description":
     "このインストールのすべてのワークスペースが使う、エージェントがモデルを呼ぶアドレスとキー、そして接続ごとに使用するモデルです。コンソールで入れたキーは暗号化して保存し、末尾 4 文字だけ表示します。",
   "settings.connections.add": "接続を追加",
@@ -577,14 +612,14 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.connections.authKind.bearer": "Bearer トークン",
   "settings.connections.key": "キーの値",
 
-  "settings.connections.nav": "モデルプロバイダー",
+  "settings.connections.nav": "AI モデル",
   "settings.mcp.nav": "MCP サーバー",
   "settings.mcp.title": "MCP サーバー",
 
   "home.setup.connection": "モデル接続を追加する",
   "home.setup.connectionHint":
-    "設定のモデルプロバイダーで、エンドポイントとキーを入れます。",
-  "home.setup.toConnections": "モデルプロバイダー",
+    "設定の AI モデルで、エンドポイントとキーを入れます。",
+  "home.setup.toConnections": "AI モデル",
   "settings.connections.models": "モデル",
   "settings.connections.noModels": "モデルなし",
   "settings.models.set": "モデル",
