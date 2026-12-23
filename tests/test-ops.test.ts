@@ -1858,62 +1858,62 @@ exec "${bun}" "$@"
   // reopens the recorded release. compose creates any service with no
   // container yet (slack and maintenance on an installation an older start
   // made), so the reopen must hand compose the recorded images.
-  test.each([
-    [[]],
-    [["--no-conversation-runtime"]],
-  ])("an upgrade that stops short reopens on the recorded release's images, told %j", async (told) => {
-    const docker = await deployedSameWorker();
-    const manifest = JSON.parse(await readFile(EXAMPLE_MANIFEST, "utf8"));
-    const target = {
-      ...manifest,
-      images: {
-        ...manifest.images,
-        control_host: manifest.images.control_host.replace(
-          /1{64}/,
-          "5".repeat(64),
+  test.each([[[]], [["--no-conversation-runtime"]]])(
+    "an upgrade that stops short reopens on the recorded release's images, told %j",
+    async (told) => {
+      const docker = await deployedSameWorker();
+      const manifest = JSON.parse(await readFile(EXAMPLE_MANIFEST, "utf8"));
+      const target = {
+        ...manifest,
+        images: {
+          ...manifest.images,
+          control_host: manifest.images.control_host.replace(
+            /1{64}/,
+            "5".repeat(64),
+          ),
+          worker: manifest.images.worker.replace(/2{64}/, "6".repeat(64)),
+        },
+      };
+      await writeFile(join(dir, "release.json"), JSON.stringify(target));
+      const listed = join(dir, "listed");
+      await writeFile(
+        join(dir, "bin", "docker"),
+        docker
+          .replace('echo "$*" >> ', 'echo "API_IMAGE=$API_IMAGE $*" >> ')
+          .replace(
+            "esac\nexit 0",
+            // And a runtime container of another definition is running.
+            `esac\ncase "$*" in *" exec -T postgres psql"*) echo x >> "${listed}"; [ "$(grep -c . "${listed}")" -lt 3 ] || exit 1 ;; *" config --hash conversation-runtime") echo "conversation-runtime new" ;; *" ps -aq conversation-runtime") echo old1 ;; "ps -aq --filter label=com.docker.compose.project="*"service=conversation-runtime") echo old1 ;; "inspect --format"*) echo old ;; esac\nexit 0`,
+          ),
+        { mode: 0o755 },
+      );
+      const result = await run(
+        ["upgrade", join(dir, "release.json"), ...told],
+        env,
+      );
+      expect(result.stderr).toContain("could not list the sessions");
+      // What the refused upgrade was told is not kept.
+      expect(
+        await Bun.file(join(dir, "state", "no-conversation-runtime")).exists(),
+      ).toBe(false);
+      expect(result.exitCode).toBe(1);
+      const up = (await dockerCalls())
+        .split("\n")
+        .filter((line) => line.includes(" up -d"));
+      expect(up).toEqual([
+        expect.stringContaining("--no-recreate"),
+        expect.stringMatching(/--no-recreate conversation-runtime$/),
+      ]);
+      expect(up[0]).toStartWith(`API_IMAGE=${manifest.images.control_host} `);
+      // Reopening replaces nothing: the runtime that was answering stays.
+      expect(await dockerCalls()).not.toMatch(/ (stop|rm -v) old1$/m);
+      expect(
+        await readFile(join(dir, "state", "pending.json"), "utf8").catch(
+          () => null,
         ),
-        worker: manifest.images.worker.replace(/2{64}/, "6".repeat(64)),
-      },
-    };
-    await writeFile(join(dir, "release.json"), JSON.stringify(target));
-    const listed = join(dir, "listed");
-    await writeFile(
-      join(dir, "bin", "docker"),
-      docker
-        .replace('echo "$*" >> ', 'echo "API_IMAGE=$API_IMAGE $*" >> ')
-        .replace(
-          "esac\nexit 0",
-          // And a runtime container of another definition is running.
-          `esac\ncase "$*" in *" exec -T postgres psql"*) echo x >> "${listed}"; [ "$(grep -c . "${listed}")" -lt 3 ] || exit 1 ;; *" config --hash conversation-runtime") echo "conversation-runtime new" ;; *" ps -aq conversation-runtime") echo old1 ;; "ps -aq --filter label=com.docker.compose.project="*"service=conversation-runtime") echo old1 ;; "inspect --format"*) echo old ;; esac\nexit 0`,
-        ),
-      { mode: 0o755 },
-    );
-    const result = await run(
-      ["upgrade", join(dir, "release.json"), ...told],
-      env,
-    );
-    expect(result.stderr).toContain("could not list the sessions");
-    // What the refused upgrade was told is not kept.
-    expect(
-      await Bun.file(join(dir, "state", "no-conversation-runtime")).exists(),
-    ).toBe(false);
-    expect(result.exitCode).toBe(1);
-    const up = (await dockerCalls())
-      .split("\n")
-      .filter((line) => line.includes(" up -d"));
-    expect(up).toEqual([
-      expect.stringContaining("--no-recreate"),
-      expect.stringMatching(/--no-recreate conversation-runtime$/),
-    ]);
-    expect(up[0]).toStartWith(`API_IMAGE=${manifest.images.control_host} `);
-    // Reopening replaces nothing: the runtime that was answering stays.
-    expect(await dockerCalls()).not.toMatch(/ (stop|rm -v) old1$/m);
-    expect(
-      await readFile(join(dir, "state", "pending.json"), "utf8").catch(
-        () => null,
-      ),
-    ).toBeNull();
-  });
+      ).toBeNull();
+    },
+  );
 
   test("stop takes the containers down and never the volumes", async () => {
     await deployedSameWorker();
