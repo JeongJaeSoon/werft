@@ -5,7 +5,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
-import { memberSummariesQuery } from "@werft-ai/core";
+import { memberSummariesQuery, refetchWhilePending } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   Button,
@@ -108,6 +108,7 @@ function watchPagesQuery(
     getNextPageParam: (page) => page.next_cursor,
     enabled,
     retry: false,
+    refetchInterval: refetchWhilePending(),
   });
 }
 
@@ -122,8 +123,7 @@ const lineOf = (watch: Watch) =>
 /**
  * What the agent set for itself while working, open ones first: threads to
  * look at again and pull requests it waits on. The server lists only the
- * lines this reader may see and withholds what a private channel's is about;
- * the turn-off button shows only where the server would take it: the agent's
+ * lines this reader may see; the turn-off button shows only where the server would take it: the agent's
  * managers and the person who asked.
  */
 export function FollowUpsSection({
@@ -282,7 +282,7 @@ function TurnOffButton({
   const { t, locale } = useI18n();
   const name =
     watch.type === "wait"
-      ? (waitTitle(t, watch.wait) ?? t("waits.withheld"))
+      ? waitTitle(t, watch.wait)
       : (watch.follow_up.note ?? t("agent.followUps.look"));
   return (
     <Button
@@ -410,7 +410,7 @@ function WatchTable({
                     {status}
                     {when}
                   </NarrowLine>
-                  {isWait && watch.wait.target !== null ? null : (
+                  {isWait ? null : (
                     <NarrowLine>
                       {asker}
                       {thread}
@@ -463,11 +463,7 @@ function NarrowLine({ children }: { readonly children: ReactNode }) {
 
 function FollowUpNote({ followUp }: { readonly followUp: FollowUp }) {
   const { t } = useI18n();
-  return followUp.withheld ? (
-    <Text variant="sub" className="whitespace-normal">
-      {t("agent.followUps.withheld")}
-    </Text>
-  ) : (
+  return (
     <Text
       as="span"
       className="line-clamp-2 whitespace-normal wrap-anywhere"

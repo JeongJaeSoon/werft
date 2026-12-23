@@ -11,6 +11,7 @@ import type {
 import type { Principal } from "../../access-control/index.ts";
 import type { PageRow } from "../../conversations/ports/follow-up-store.ts";
 import type { InboundEvent } from "../../inbound/ports/inbound-event-store.ts";
+import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 import type { PullRequestWaitKind } from "../wait-github-read.ts";
 
 /** A session's wait as a list shows it, with what came in for it. */
@@ -49,6 +50,8 @@ export type WaitListScope = {
   askedBy: UserId | null;
   /** Null for any session's. */
   sessionId: SessionId | null;
+  /** Only those armed in a session this viewer sees, neither listed nor counted otherwise. */
+  viewer: SessionViewer;
 };
 
 /** Every call stays in the workspace it names, and tells of sessions' waits. */

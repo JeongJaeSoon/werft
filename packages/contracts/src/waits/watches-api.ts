@@ -3,6 +3,7 @@ import { followUpItemSchema } from "../conversations/follow-ups-api.ts";
 import {
   agentIdSchema,
   pageSchema,
+  privateChannelsPendingSchema,
   receiptIdSchema,
   sessionIdSchema,
   turnIdSchema,
@@ -63,7 +64,7 @@ export const waitItemSchema = z
     state: z.enum(WAIT_STATE_VALUES),
     held_reason: z.enum(WAIT_HELD_REASON_VALUES).nullable(),
     end_reason: z.enum(WAIT_END_REASON_VALUES).nullable(),
-    /** What it waits for; null when `withheld`. */
+    /** What it waits for. */
     target: z
       .object({
         kind: z.enum(WAIT_TARGET_KIND_VALUES),
@@ -72,8 +73,7 @@ export const waitItemSchema = z
         pull_request_number: z.number().int().positive(),
         url: z.url().nullable(),
       })
-      .strict()
-      .nullable(),
+      .strict(),
     asked_by: followUpItemSchema.shape.asked_by,
     created_at: timestampSchema,
     /** When it ends if nothing happens. */
@@ -81,11 +81,9 @@ export const waitItemSchema = z
     held_at: timestampSchema.nullable(),
     ended_at: timestampSchema.nullable(),
     slack_thread: followUpItemSchema.shape.slack_thread,
-    /** Null once it ended, or when `withheld`. */
+    /** Null once it ended. */
     note: z.string().nullable(),
-    /** The caller may not read the session it was armed in. */
-    withheld: z.boolean(),
-    /** The last 50, oldest first; empty when `withheld`. */
+    /** The last 50, oldest first. */
     events: z.array(waitEventSchema),
   })
   .strict();
@@ -95,12 +93,9 @@ export const watchItemSchema = z.discriminatedUnion("type", [
     .object({
       type: z.literal("follow_up"),
       agent_id: agentIdSchema,
-      /**
-       * The newest session of its Slack thread; null when it has none, or
-       * when the caller may not view the conversation.
-       */
+      /** The newest session of its Slack thread; null when it has none. */
       session_id: sessionIdSchema.nullable(),
-      follow_up: followUpItemSchema,
+      follow_up: followUpItemSchema.omit({ withheld: true }),
     })
     .strict(),
   z.object({ type: z.literal("wait"), wait: waitItemSchema }).strict(),
@@ -111,6 +106,7 @@ export const listWatchesResponseSchema = pageSchema(watchItemSchema)
     /** The rows this reader sees in each state, whatever the page holds. */
     open_count: countSchema,
     ended_count: countSchema,
+    private_channels_pending: privateChannelsPendingSchema,
   })
   .strict();
 

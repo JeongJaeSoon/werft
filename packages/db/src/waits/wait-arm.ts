@@ -63,7 +63,7 @@ async function askerOf(
   turn: { sessionId: string; sequence: number },
 ): Promise<WaitAsker | null> {
   const cause = await causeOfTurn(tx, { sessionId: turn.sessionId, turn });
-  if (cause === null || cause.id === null) return null;
+  if (!cause?.id) return null;
   if (cause.kind === "user") return { kind: "user", id: cause.id };
   if (cause.kind !== "routine") return null;
   const [routine] = await tx

@@ -71,7 +71,6 @@ function followUp(over: Partial<FollowUp> = {}): Watch {
       woken_turn_id: null,
       slack_thread: thread,
       note: "PR 리뷰가 달렸는지 본다",
-      withheld: false,
       ...over,
     },
   };
@@ -100,7 +99,6 @@ function wait(over: Partial<Wait> = {}): Watch & { type: "wait" } {
       ended_at: null,
       slack_thread: thread,
       note: "실패하면 고쳐서 다시 올리기",
-      withheld: false,
       events: [],
       ...over,
     },
@@ -366,37 +364,6 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     ).toBe(`/sessions/${SESSION_ID}`);
   });
 
-  test("a wait the reader may not see says so, names no pull request and does not open", async () => {
-    renderAt(
-      TAB,
-      adminRoutes(() =>
-        page([wait({ target: null, note: null, withheld: true })]),
-      ),
-    );
-    const [row] = await bodyRows(await table(), 1);
-    expect(row.textContent).toContain(
-      "볼 수 없는 대화에서 건 것이라 내용을 가렸습니다.",
-    );
-    expect(row.textContent).not.toContain("PR #");
-    // The turn-off alone: the server takes it from who manages the agent.
-    expect(
-      within(row)
-        .getAllByRole("button")
-        .map((button) => button.textContent),
-    ).toEqual(["끄기"]);
-  });
-
-  test("a private channel's note the reader may not see says so instead", async () => {
-    renderAt(
-      TAB,
-      adminRoutes(() => page([followUp({ note: null, withheld: true })])),
-    );
-    const [row] = await bodyRows(await table(), 1);
-    expect(row.textContent).toContain(
-      "비공개 채널의 메모라 그 채널에 있는 사람만 봅니다.",
-    );
-  });
-
   test("a value a later server adds still lists, as unknown", async () => {
     // Production only warns on an answer outside the contract.
     renderAt(
@@ -548,7 +515,7 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
           return json(200, {
             ...(watch.type === "wait"
               ? { wait: watch.wait }
-              : { follow_up: watch.follow_up }),
+              : { follow_up: { ...watch.follow_up, withheld: false } }),
             receipt_id: crypto.randomUUID(),
           });
         },
@@ -598,7 +565,7 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
           ? [cancelWait(watch.wait.id), { wait: watch.wait }]
           : [
               cancelFollowUp(watch.follow_up.id),
-              { follow_up: watch.follow_up },
+              { follow_up: { ...watch.follow_up, withheld: false } },
             ];
       renderAt(TAB, {
         ...adminRoutes(() => page([watch])),

@@ -313,11 +313,7 @@ describe("who reads an agent's follow-ups", () => {
       return {
         open: mine.open,
         ended: mine.ended,
-        rows: mine.rows.map(({ row }) => [
-          row.follow_up.id,
-          row.session_id,
-          row.follow_up.withheld,
-        ]),
+        rows: mine.rows.map(({ row }) => [row.follow_up.id, row.session_id]),
       };
     };
     const seenHere = asked(MEMBER, PUBLIC);
@@ -328,24 +324,38 @@ describe("who reads an agent's follow-ups", () => {
     expect(await read(MEMBER, rows, [view])).toEqual({
       open: 1,
       ended: 2,
-      rows: [[seenHere.id, SESSION, false]],
+      rows: [[seenHere.id, SESSION]],
     });
     const sees = `agent.read ${OTHER_AGENT} ${MEMBER}`;
     expect(await read(MEMBER, rows, [view, sees])).toEqual({
       open: 2,
       ended: 4,
       rows: [
-        [seenHere.id, SESSION, false],
-        [elsewhere.id, SESSION, false],
+        [seenHere.id, SESSION],
+        [elsewhere.id, SESSION],
       ],
     });
-    // An admin of the agent sees the line, not its note or its session.
-    const admins = asked(ADMIN, PRIVATE);
-    expect(await read(ADMIN, [admins])).toEqual({
-      open: 1,
-      ended: 2,
-      rows: [[admins.id, null, true]],
+    // An admin of the agent who left the channel is told nothing of it.
+    expect(await read(ADMIN, [asked(ADMIN, PRIVATE)])).toEqual({
+      open: 0,
+      ended: 0,
+      rows: [],
     });
+  });
+
+  test("of an agent, its admin gets no row, count or page of a closed conversation they may not view", async () => {
+    const { followUps, paged } = service(rows);
+    const its = { agentId: AGENT };
+    const read = await followUps.rows(person(ADMIN), its, PAGE);
+    expect(read.rows.map(({ row }) => row.follow_up.id)).toEqual([
+      open.id,
+      seen.id,
+    ]);
+    expect(read.open).toBe(3);
+    expect(paged.map((input) => input.conversationIds)).toEqual([
+      [PUBLIC, SEEN_PRIVATE],
+    ]);
+    expect(read.rows[0]?.row.follow_up).not.toHaveProperty("withheld");
   });
 
   test("a key asked for its own is refused", async () => {

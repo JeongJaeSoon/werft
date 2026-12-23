@@ -105,14 +105,12 @@ export function dayOf(value: string, locale: Locale): string {
   }).format(new Date(value));
 }
 
-/** "PR #491 · CI가 끝나면"; null when the reader may not know what it is on. */
-export function waitTitle(t: Translate, wait: Wait): string | null {
-  return wait.target
-    ? t("waits.title", {
-        number: wait.target.pull_request_number,
-        what: t(labelOf(TARGET_LABEL, wait.target.kind) ?? "waits.unknown"),
-      })
-    : null;
+/** "PR #491 · CI가 끝나면". */
+export function waitTitle(t: Translate, { target }: Wait): string {
+  return t("waits.title", {
+    number: target.pull_request_number,
+    what: t(labelOf(TARGET_LABEL, target.kind) ?? "waits.unknown"),
+  });
 }
 
 /** The row's name, a button that opens the details below it. */
@@ -128,14 +126,6 @@ export function WaitTitle({
   readonly onToggle: () => void;
 }) {
   const { t } = useI18n();
-  const title = waitTitle(t, wait);
-  if (title === null) {
-    return (
-      <Text variant="sub" className="whitespace-normal">
-        {t("waits.withheld")}
-      </Text>
-    );
-  }
   return (
     <Button
       type="button"
@@ -150,7 +140,7 @@ export function WaitTitle({
         data-open={open}
         className="size-4 text-muted-foreground transition-transform data-[open=true]:rotate-90 motion-reduce:transition-none"
       />
-      {title}
+      {waitTitle(t, wait)}
     </Button>
   );
 }
@@ -228,7 +218,7 @@ function nextOf(t: Translate, locale: Locale, wait: Wait): string | null {
     wait.state === "waiting" || wait.state === "waking"
       ? (`waits.next.${wait.state}` as const)
       : reason === "expired"
-        ? wait.target?.kind === "pr_review"
+        ? wait.target.kind === "pr_review"
           ? "waits.next.expiredReview"
           : "waits.next.expired"
         : reason && labelOf(NEXT_LABEL, reason);
@@ -254,7 +244,7 @@ export function WaitDetails({
   const { t, locale } = useI18n();
   const { target } = wait;
   const next = nextOf(t, locale, wait);
-  const name = target && `${target.repository} #${target.pull_request_number}`;
+  const name = `${target.repository} #${target.pull_request_number}`;
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-3 py-2">
       <div className="flex min-w-0 flex-col gap-2">
@@ -264,7 +254,7 @@ export function WaitDetails({
           items={[
             {
               label: t("waits.detail.pullRequest"),
-              value: target?.url ? (
+              value: target.url ? (
                 <Link href={target.url} target="_blank" rel="noreferrer">
                   {name}
                 </Link>

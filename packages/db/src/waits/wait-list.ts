@@ -12,6 +12,7 @@ import type {
   WaitListStore,
 } from "@werft-ai/platform";
 import { and, eq, type SQL, sql } from "drizzle-orm";
+import { sessionVisibleTo } from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
 import {
   decodeCreatedAtCursor,
@@ -66,10 +67,11 @@ const listedRows = (where: SQL, tail: SQL = sql``) => sql`
     AND ${where}
   ${tail}`;
 
-function inScope(scope: WaitListScope): SQL {
+function inScope(db: Database, scope: WaitListScope): SQL {
   return sql.join(
     [
       sql`w.workspace_id = ${scope.workspaceId}::uuid`,
+      sql`EXISTS (SELECT 1 FROM ${sessions} WHERE ${sessions.id} = w.session_id AND ${sessionVisibleTo(db, scope.viewer)})`,
       ...(scope.agentId === null
         ? []
         : [sql`w.agent_id = ${scope.agentId}::uuid`]),
@@ -164,7 +166,7 @@ export function createPostgresWaitListStore(db: Database): WaitListStore {
         await db
           .execute(
             listedRows(
-              sql`${inScope(input)}
+              sql`${inScope(db, input)}
                 AND ${input.state === "open" ? sql`w.state <> 'ended'` : sql`w.state = 'ended'`}
                 ${
                   cursor === null
@@ -185,7 +187,7 @@ export function createPostgresWaitListStore(db: Database): WaitListStore {
           SELECT count(*) FILTER (WHERE w.state <> 'ended') AS open,
             count(*) FILTER (WHERE w.state = 'ended') AS ended
           FROM agent_waits w
-          WHERE ${inScope(scope)} AND w.session_id IS NOT NULL
+          WHERE ${inScope(db, scope)} AND w.session_id IS NOT NULL
             AND w.target_kind <> 'slack_reply'`),
       );
       return { open: Number(row?.open ?? 0), ended: Number(row?.ended ?? 0) };

@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { AgentId, UserId, WaitId, WorkspaceId } from "@werft-ai/contracts";
-import { InvalidCursorError, type WaitListScope } from "@werft-ai/platform";
+import {
+  type Caller,
+  InvalidCursorError,
+  type WaitListScope,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -10,7 +14,16 @@ import { dbNow } from "../db-clock.ts";
 import { createPostgresInboundEventStore } from "../inbound/index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { agentWaits, receipts } from "../schema.ts";
+import {
+  agentWaits,
+  channelContexts,
+  conversations,
+  receipts,
+  sessionShares,
+  sessions,
+} from "../schema.ts";
+import { joinFixtureTeam } from "../testing/fixture-team.ts";
+import { idOf, person } from "../testing/people.ts";
 import {
   armedWait,
   type WaitWorld,
@@ -41,7 +54,13 @@ const scope = (overrides: Partial<WaitListScope> = {}): WaitListScope => ({
   agentId: world.agentId,
   askedBy: null,
   sessionId: null,
+  viewer: viewerOf(world.asker),
   ...overrides,
+});
+const viewerOf = (who: Caller, privateChannels: string[] = []) => ({
+  userId: idOf(who),
+  apiKeyId: null,
+  privateChannels,
 });
 const page = (
   overrides: Partial<Parameters<ReturnType<typeof store>["page"]>[0]> = {},
@@ -143,6 +162,97 @@ describe("the waits a scope lists", () => {
       expect((await store().counts(scope(none))).open).toBe(0);
     }
     expect(await store().find(other, id)).toBeNull();
+  });
+
+  describe("in a conversation that is not everyone's", () => {
+    /** An open and an ended wait in the session, shared as a DM or channel is. */
+    async function twoIn(scopeOf: "private" | "private_channel") {
+      const { sessionId, workspaceId } = world;
+      const ended = await armedWait(db, world, { target: target(1) });
+      await cancel(ended);
+      const open = await armedWait(db, world, { target: target(2) });
+      await db
+        .insert(sessionShares)
+        .values({
+          sessionId,
+          ownerId: workspaceId,
+          workspaceId,
+          scope: scopeOf,
+        })
+        .onConflictDoUpdate({
+          target: sessionShares.sessionId,
+          set: { scope: scopeOf },
+        });
+      return { open, ended };
+    }
+
+    /** What the viewer is told: rows of each state, the counts of both. */
+    const told = async (viewer: WaitListScope["viewer"]) => ({
+      open: ids(await page({ viewer })),
+      ended: ids(await page({ viewer, state: "ended" })),
+      counts: await store().counts(scope({ viewer })),
+    });
+    const NOTHING = { open: [], ended: [], counts: { open: 0, ended: 0 } };
+
+    /** Everyone whose role could open the door: none does. */
+    async function others() {
+      const inTeam = await person(db, world.workspaceId, "member");
+      await joinFixtureTeam(db, world.workspaceId, idOf(inTeam));
+      const admin = await person(db, world.workspaceId, "admin");
+      const member = await person(db, world.workspaceId, "member");
+      return { inTeam, admin, member };
+    }
+
+    test("a DM's are told to its person alone: no row or count to the agent's team, an admin or a member", async () => {
+      const { open, ended } = await twoIn("private");
+      expect(await told(viewerOf(world.asker))).toEqual({
+        open: [open],
+        ended: [ended],
+        counts: { open: 1, ended: 1 },
+      });
+      for (const who of Object.values(await others())) {
+        expect(await told(viewerOf(who))).toEqual(NOTHING);
+      }
+    });
+
+    test("a private channel's are told to its members of now alone: not to one who asked and left, nor to the agent's team or an admin", async () => {
+      const { open, ended } = await twoIn("private_channel");
+      const channel = randomUUID();
+      const { workspaceId, agentId } = world;
+      const place = { workspaceId, teamId: "T0WAIT", channelId: "C0WAIT" };
+      await db.insert(channelContexts).values({ id: randomUUID(), ...place });
+      await db
+        .insert(conversations)
+        .values({ id: channel, agentId, kind: "channel", ...place });
+      await db
+        .update(sessions)
+        .set({ parentConversationId: channel })
+        .where(eq(sessions.id, world.sessionId));
+      const { member, ...outside } = await others();
+      expect(await told(viewerOf(member, [channel]))).toEqual({
+        open: [open],
+        ended: [ended],
+        counts: { open: 1, ended: 1 },
+      });
+      for (const who of [world.asker, ...Object.values(outside)]) {
+        expect(await told(viewerOf(who))).toEqual(NOTHING);
+        expect(await told(viewerOf(who, [randomUUID()]))).toEqual(NOTHING);
+      }
+    });
+
+    test("a page of the rows seen ends where they end, whatever lies between them", async () => {
+      const shown = await armedWait(db, {
+        ...world,
+        sessionId: await waitSession(db, world),
+      });
+      await twoIn("private");
+      const { admin } = await others();
+      const [first, ...more] = await page({
+        viewer: viewerOf(admin),
+        limit: 2,
+      });
+      expect([first?.row.id, more.length]).toEqual([shown, 0]);
+    });
   });
 
   test("a row holds the pull request, who asked, and what came in for it, oldest first", async () => {

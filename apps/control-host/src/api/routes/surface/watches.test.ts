@@ -34,7 +34,12 @@ const ITEM: WaitItem = {
   state: "waiting",
   held_reason: null,
   end_reason: null,
-  target: null,
+  target: {
+    kind: "pr_checks",
+    repository: "acme/api",
+    pull_request_number: 491,
+    url: null,
+  },
   asked_by: { kind: "slack_user" },
   created_at: "2026-12-14T00:00:00.000Z",
   expires_at: "2026-12-21T00:00:00.000Z",
@@ -42,7 +47,6 @@ const ITEM: WaitItem = {
   ended_at: null,
   slack_thread: null,
   note: null,
-  withheld: true,
   events: [],
 };
 

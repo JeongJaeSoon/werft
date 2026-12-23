@@ -33,6 +33,8 @@ const ADMIN = crypto.randomUUID() as UserId;
 const READER = crypto.randomUUID() as UserId;
 const ASKER = crypto.randomUUID() as UserId;
 const MEMBER = crypto.randomUUID() as UserId;
+const STRANGER = crypto.randomUUID() as UserId;
+const CHANNEL = crypto.randomUUID();
 const RECEIPT = crypto.randomUUID();
 
 const person = (id: string): Caller =>
@@ -51,7 +53,9 @@ const person = (id: string): Caller =>
 const RULES = [
   ...[ADMIN, MEMBER].map((id) => `agent.read ${AGENT} ${id}`),
   `routine.manage ${AGENT} ${ADMIN}`,
-  ...[ADMIN, ASKER, MEMBER].map((id) => `session.read ${OPEN_SESSION} ${id}`),
+  ...[ADMIN, READER, ASKER, MEMBER].map(
+    (id) => `session.read ${OPEN_SESSION} ${id}`,
+  ),
 ];
 
 const authorization: AuthorizationPolicy = {
@@ -65,6 +69,11 @@ const authorization: AuthorizationPolicy = {
       reason_code: "role",
       effective_scopes: [],
     }) as unknown as AuthorizationDecision,
+  // The member is in one private channel, another's list is still being read.
+  privateChannelsOf: async ({ principal }) =>
+    principal?.id === MEMBER
+      ? { conversationIds: [CHANNEL], pending: true }
+      : { conversationIds: [], pending: false },
 };
 
 function event(overrides: Partial<InboundEvent>): InboundEvent {
@@ -128,7 +137,6 @@ const FOLLOW_UP: Extract<WatchItem, { type: "follow_up" }>["follow_up"] = {
   woken_turn_id: null,
   slack_thread: null,
   note: null,
-  withheld: false,
 };
 
 type Timed = Awaited<ReturnType<ConversationFollowUpService["rows"]>>;
@@ -244,7 +252,7 @@ describe("what a person sees watched", () => {
     await watches.list(person(MEMBER), QUERY);
     await watches.list(person(ADMIN), { state: "open", limit: 50 });
     const any = { workspaceId: WORKSPACE, sessionId: null };
-    expect(asked).toEqual([
+    expect(asked.map(({ viewer: _, ...scope }) => scope)).toEqual([
       { ...any, agentId: AGENT, askedBy: null },
       { ...any, agentId: AGENT, askedBy: MEMBER },
       { ...any, agentId: null, askedBy: ADMIN },
@@ -265,48 +273,22 @@ describe("what a person sees watched", () => {
       { ...its, askedBy: MEMBER },
     ]);
     expect(timedPages).toMatchObject([its, its]);
-    expect(await read(READER, OPEN_SESSION)).toBe("FORBIDDEN");
+    expect(await read(STRANGER, OPEN_SESSION)).toBe("FORBIDDEN");
     expect(await read(ADMIN, PRIVATE_SESSION)).toBe("FORBIDDEN");
     expect(asked).toHaveLength(2);
   });
 
-  test("a wait of an agent its asker no longer sees is listed without what it is on", async () => {
-    const { watches } = service([at("1", wait())]);
-    const { items } = await watches.list(person(ASKER), {
-      state: "open",
-      limit: 50,
+  test("waits are read as the reader sees sessions, with the private channels they are in now; the answer says when one is still being confirmed", async () => {
+    const { watches, asked } = service([]);
+    const list = (id: string) => watches.list(person(id), QUERY);
+    expect(await list(MEMBER)).toMatchObject({
+      private_channels_pending: true,
     });
-    expect(items).toMatchObject([
-      { wait: { withheld: true, target: null, note: null } },
+    expect(await list(ADMIN)).not.toHaveProperty("private_channels_pending");
+    expect(asked.map(({ viewer }) => viewer)).toEqual([
+      { userId: MEMBER, apiKeyId: null, privateChannels: [CHANNEL] },
+      { userId: ADMIN, apiKeyId: null, privateChannels: [] },
     ]);
-  });
-
-  test("a wait armed in a session the reader may not open is listed without its target, note or events", async () => {
-    const hidden = wait({
-      sessionId: PRIVATE_SESSION,
-      events: [event({ facts: { failed: ["unit"] } })],
-    });
-    const { watches } = service([at("2", hidden), at("1", wait())]);
-    const { items } = await watches.list(person(ADMIN), QUERY);
-    expect(items).toMatchObject([
-      {
-        wait: {
-          id: hidden.id,
-          withheld: true,
-          target: null,
-          note: null,
-          events: [],
-        },
-      },
-      {
-        wait: {
-          withheld: false,
-          target: { repository: "acme/api", pull_request_number: 491 },
-          note: "fix the failing test",
-        },
-      },
-    ]);
-    expect(JSON.stringify(items[0])).not.toContain("acme");
   });
 
   test("each thing that came in says what it was and what became of it", async () => {
@@ -362,6 +344,16 @@ describe("who turns a wait off", () => {
       wait: { id: row.id, state: "ended", end_reason: "cancelled_by_person" },
     });
     expect(cancelled).toEqual([row.id]);
+  });
+
+  test("one armed in a session they may not open is 404 to the agent's manager, and to the person who asked and left its channel", async () => {
+    const hidden = wait({ sessionId: PRIVATE_SESSION });
+    const { watches, cancelled } = service([at("1", hidden)]);
+    for (const id of [ADMIN, ASKER]) {
+      const answer = await codeOf(watches.cancel(person(id), hidden.id));
+      expect(answer).toBe("NOT_FOUND");
+    }
+    expect(cancelled).toEqual([]);
   });
 
   test("anyone else does not: 403 for one who sees it, 404 for one who does not, for another workspace's and for a key", async () => {

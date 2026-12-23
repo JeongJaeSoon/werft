@@ -155,12 +155,15 @@ export function createConversationFollowUpService(deps: {
   /**
    * An agent's follow-ups the caller may see, of one session when named; or
    * with no agent, those the caller asked for of the agents they see, by each
-   * agent's own rule. Each comes with where it stands in the list.
+   * agent's own rule. Each comes with where it stands in the list. `masked`:
+   * an agent's admins also get the lines of closed conversations they may not
+   * view, without the note; else no row or count tells of those.
    */
   async function rowsFor(
     caller: Caller,
     { agentId, sessionId }: Pick<FollowUpScope, "agentId" | "sessionId">,
     page: Page,
+    masked: boolean,
   ) {
     const askedBy = agentId === null ? watchReaderOf(caller) : undefined;
     if (agentId !== null) await seenAgent(caller, agentId);
@@ -181,13 +184,14 @@ export function createConversationFollowUpService(deps: {
       }
     }
     const listed = conversations.filter(
-      (conversation) => sight.get(conversation.conversationId)?.listed,
+      ({ conversationId }) =>
+        sight.get(conversationId)?.[masked ? "listed" : "noteShown"],
     );
     const rows = await store.page({
       ...page,
       ...scope,
       conversationIds:
-        agentId !== null && (await isAdmin(caller, agentId))
+        masked && agentId !== null && (await isAdmin(caller, agentId))
           ? null
           : listed.map((conversation) => conversation.conversationId),
     });
@@ -211,7 +215,22 @@ export function createConversationFollowUpService(deps: {
 
   return {
     isAdmin,
-    rows: rowsFor,
+
+    /** Only the lines of conversations the caller may view, none masked. */
+    async rows(
+      caller: Caller,
+      scope: Pick<FollowUpScope, "agentId" | "sessionId">,
+      page: Page,
+    ) {
+      const { rows, ...counts } = await rowsFor(caller, scope, page, false);
+      return {
+        ...counts,
+        rows: rows.map(({ row, ...at }) => {
+          const { withheld: _, ...follow_up } = row.follow_up;
+          return { ...at, row: { ...row, follow_up } };
+        }),
+      };
+    },
 
     async list(
       caller: Caller,
@@ -222,6 +241,7 @@ export function createConversationFollowUpService(deps: {
         caller,
         { agentId: rawAgentId.toLowerCase() },
         { state: state ?? null, cursor, limit: limit + 1 },
+        true,
       );
       const page = rows.slice(0, limit);
       return {

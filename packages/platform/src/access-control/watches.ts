@@ -13,7 +13,6 @@ import type {
   WaitItem,
   WatchItem,
 } from "@werft-ai/contracts/watches-api";
-import type { PageRow } from "../conversations/ports/follow-up-store.ts";
 import type { InboundEvent } from "../inbound/ports/inbound-event-store.ts";
 import type {
   WaitListed,
@@ -65,7 +64,7 @@ function eventItem({
   };
 }
 
-function waitItem(wait: WaitListed, withheld: boolean): WaitItem {
+function waitItem(wait: WaitListed): WaitItem {
   const { target, thread } = wait;
   return {
     id: wait.id,
@@ -74,14 +73,12 @@ function waitItem(wait: WaitListed, withheld: boolean): WaitItem {
     state: wait.state,
     held_reason: wait.heldReason,
     end_reason: wait.endReason,
-    target: withheld
-      ? null
-      : {
-          kind: target.kind,
-          repository: target.repository,
-          pull_request_number: target.pullRequestNumber,
-          url: target.url,
-        },
+    target: {
+      kind: target.kind,
+      repository: target.repository,
+      pull_request_number: target.pullRequestNumber,
+      url: target.url,
+    },
     asked_by:
       wait.askedBy.kind === "user"
         ? { kind: "user", user_id: wait.askedBy.id }
@@ -96,16 +93,15 @@ function waitItem(wait: WaitListed, withheld: boolean): WaitItem {
       thread_ts: thread.ts,
       url: slackMessageUrl(thread.channelId, thread.ts),
     },
-    note: withheld ? null : wait.note,
-    withheld,
-    events: withheld ? [] : wait.events.map(eventItem),
+    note: wait.note,
+    events: wait.events.map(eventItem),
   };
 }
 
 /** Newest first, as both stores order theirs. */
 const byNewest = (
-  a: PageRow<unknown> & { id: string },
-  b: PageRow<unknown> & { id: string },
+  a: { at: string; id: string },
+  b: { at: string; id: string },
 ) =>
   a.at === b.at
     ? Number(a.id < b.id) - Number(a.id > b.id)
@@ -114,10 +110,10 @@ const byNewest = (
 /**
  * What agents watch, in one list: the follow-ups set for a time, as their own
  * list shows them, and the waits set for something to happen. An agent's
- * admins read all its waits; anyone else those they asked for. One armed in a
- * session the reader may not open is listed without what it is on. Turning
- * one off is for those with `routine.manage` on the agent and for the person
- * who asked.
+ * admins read all its waits; anyone else those they asked for. A line of a DM
+ * is its person's alone, and one of a private channel its members': to anyone
+ * else, admins included, no row, count or page tells of it. Turning one off is
+ * for those with `routine.manage` on the agent and for the person who asked.
  */
 export function createWatchService(deps: {
   authorization: AuthorizationPolicy;
@@ -125,18 +121,6 @@ export function createWatchService(deps: {
   waits: WaitListStore;
 }) {
   const { authorization, followUps, waits } = deps;
-
-  const withheldFrom = async (caller: Caller, wait: WaitListed) =>
-    !(
-      (await wouldAllow(authorization, caller, "agent.read", {
-        kind: "agent",
-        id: wait.agentId,
-      })) &&
-      (await wouldAllow(authorization, caller, "session.read", {
-        kind: "session",
-        id: wait.sessionId,
-      }))
-    );
 
   /** The agent of a session the caller may read; 404 for any other. */
   async function agentOfRead(caller: Caller, sessionId: SessionId) {
@@ -170,6 +154,11 @@ export function createWatchService(deps: {
         { agentId, sessionId },
         { state: state === "open" ? "pending" : "ended", cursor, limit },
       );
+      const person = watchReaderOf(caller);
+      const channels = await authorization.privateChannelsOf?.(
+        caller.subject,
+        caller.ownerId,
+      );
       const scope = {
         workspaceId: caller.ownerId as WorkspaceId,
         agentId,
@@ -177,32 +166,37 @@ export function createWatchService(deps: {
         askedBy:
           agentId !== null && (await followUps.isAdmin(caller, agentId))
             ? null
-            : watchReaderOf(caller),
+            : person,
+        viewer: {
+          userId: person,
+          apiKeyId: null,
+          privateChannels: channels?.conversationIds ?? [],
+        },
       };
       const waiting = await waits.page({ ...scope, state, cursor, limit });
       const rows = [
         ...timed.rows.map(({ row, ...at }) => ({
           ...at,
           id: row.follow_up.id,
-          row: async (): Promise<WatchItem> => ({ type: "follow_up", ...row }),
+          item: { type: "follow_up", ...row } satisfies WatchItem,
         })),
         ...waiting.map(({ row, ...at }) => ({
           ...at,
           id: row.id,
-          row: async (): Promise<WatchItem> => ({
-            type: "wait",
-            wait: waitItem(row, await withheldFrom(caller, row)),
-          }),
+          item: { type: "wait", wait: waitItem(row) } satisfies WatchItem,
         })),
       ].sort(byNewest);
       const page = rows.slice(0, query.limit);
       const counts = await waits.counts(scope);
       return {
-        items: await Promise.all(page.map(({ row }) => row())),
+        items: page.map(({ item }) => item),
         next_cursor:
           rows.length > query.limit ? (page.at(-1)?.cursor ?? null) : null,
         open_count: timed.open + counts.open,
         ended_count: timed.ended + counts.ended,
+        ...(channels?.pending
+          ? { private_channels_pending: true as const }
+          : {}),
       };
     },
 
@@ -210,12 +204,20 @@ export function createWatchService(deps: {
       const person = watchReaderOf(caller);
       const workspaceId = caller.ownerId as WorkspaceId;
       const wait = await waits.find(workspaceId, id);
-      if (wait === null) throw NOT_FOUND();
+      // A line the list would not show this person is not theirs to end.
+      if (
+        wait === null ||
+        !(await wouldAllow(authorization, caller, "session.read", {
+          kind: "session",
+          id: wait.sessionId,
+        }))
+      ) {
+        throw NOT_FOUND();
+      }
       const asker =
         wait.askedBy.kind === "user" &&
         wait.askedBy.id.toLowerCase() === person.toLowerCase();
       if (!asker) {
-        // A line the list would not show this person is not theirs to end.
         if (!(await followUps.isAdmin(caller, wait.agentId))) throw NOT_FOUND();
         await requirePermitted(authorization, caller, "routine.manage", {
           kind: "agent",
@@ -228,7 +230,7 @@ export function createWatchService(deps: {
       );
       if (result === null) throw NOT_FOUND();
       return {
-        wait: waitItem(result.wait, await withheldFrom(caller, result.wait)),
+        wait: waitItem(result.wait),
         receipt_id: result.receiptId,
       };
     },

@@ -4981,7 +4981,7 @@ export interface paths {
         };
         /**
          * What agents are watching, newest first
-         * @description Two kinds of row in one list, told apart by `type`. A `follow_up` is a time an agent set to look at a Slack thread again, as GET /v1/agents/{id}/follow-ups returns it. A `wait` is something on GitHub a session waits for (`target`): the checks of a pull request, a review of it, or its merge. When it happens, the server starts the session's next turn. Newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100); pass `next_cursor` back as `cursor`, null on the last page, and a cursor that does not decode answers 400. `state` is `open` (the default) or `ended`. With `agent_id`, the list is that agent's: the agent's admins and the workspace's admins see every row, and anyone else who may see the agent sees the follow-ups of the conversations they may view and the waits they asked for. An agent the caller may not see answers 404. With `session_id`, it is that session's by the same rule: the waits armed in it, and the follow-ups of the Slack thread it is the newest session of. A session the caller may not read is refused as GET /v1/sessions/{id} refuses it, and one of an agent they may not see answers 404. `agent_id` and `session_id` together answer 400. With neither, the list is what the caller asked for, whichever the agent; follow-ups of an agent or a conversation they may no longer see are left out. Cancel a follow-up with POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel and a wait with POST /v1/waits/{wait_id}/cancel. A wait ends at `expires_at` if nothing happens. Its `note` is what the agent wrote it does next, kept only while open. Its `events` are the last 50 things that came in for it, oldest first, and what became of each: `delivered` started the turn `turn_id` of the session, `dropped` woke no one for its `drop_reason`, and `received` is kept until the wait goes on. An event carries `checks` (how many failed, and the names of the first 20), `review` (its author and its state as GitHub names it) or `merged` (false when the pull request was closed unmerged), by its `kind`. When the caller may not see the wait's agent or read the session it was armed in, such as one in a private channel they are not in, `withheld` is true, `target` and `note` are null and `events` is empty. `open_count` and `ended_count` count the rows the caller sees in each state, whatever the page holds. Signed in; API keys are refused. It changes nothing.
+         * @description Two kinds of row in one list, told apart by `type`. A `follow_up` is a time an agent set to look at a Slack thread again, with the fields of GET /v1/agents/{id}/follow-ups except `withheld`. A `wait` is something on GitHub a session waits for (`target`): the checks of a pull request, a review of it, or its merge. When it happens, the server starts the session's next turn. Newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100); pass `next_cursor` back as `cursor`, null on the last page, and a cursor that does not decode answers 400. `state` is `open` (the default) or `ended`. With `agent_id`, the list is that agent's: the agent's admins and the workspace's admins see what anyone asked for, and anyone else who may see the agent sees the follow-ups of the conversations they may view and the waits they asked for. Rows set in a direct message are listed only to its person, and rows set in a private channel only to its current members, whatever the caller's role. Any other row the caller may not see is left out the same way: it is not in the page, in the counts or behind a cursor. While Slack has yet to confirm a channel's members, its rows are left out and `private_channels_pending` is true, so read again shortly. An agent the caller may not see answers 404. With `session_id`, it is that session's by the same rule: the waits armed in it, and the follow-ups of the Slack thread it is the newest session of. A session the caller may not read is refused as GET /v1/sessions/{id} refuses it, and one of an agent they may not see answers 404. `agent_id` and `session_id` together answer 400. With neither, the list is what the caller asked for, whichever the agent; follow-ups of an agent or a conversation they may no longer see, and waits of a session they may no longer read, are left out. Cancel a follow-up with POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel and a wait with POST /v1/waits/{wait_id}/cancel. A wait ends at `expires_at` if nothing happens. Its `note` is what the agent wrote it does next, kept only while open. Its `events` are the last 50 things that came in for it, oldest first, and what became of each: `delivered` started the turn `turn_id` of the session, `dropped` woke no one for its `drop_reason`, and `received` is kept until the wait goes on. An event carries `checks` (how many failed, and the names of the first 20), `review` (its author and its state as GitHub names it) or `merged` (false when the pull request was closed unmerged), by its `kind`. `open_count` and `ended_count` count the rows the caller sees in each state, whatever the page holds. Signed in; API keys are refused. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -20363,7 +20363,6 @@ export interface components {
                         url: string;
                     } | null;
                     note: string | null;
-                    withheld: boolean;
                 };
             } | {
                 /** @constant */
@@ -20385,7 +20384,7 @@ export interface components {
                         repository: string;
                         pull_request_number: number;
                         url: string | null;
-                    } | null;
+                    };
                     asked_by: {
                         /** @constant */
                         kind: "user";
@@ -20409,7 +20408,6 @@ export interface components {
                         url: string;
                     } | null;
                     note: string | null;
-                    withheld: boolean;
                     events: {
                         /** Format: uuid */
                         id: string;
@@ -20436,6 +20434,11 @@ export interface components {
             next_cursor: string | null;
             open_count: number;
             ended_count: number;
+            /**
+             * @description Present and true while some private channel's members are still being confirmed: that channel's sessions are left out of this answer, which may hold more when read again shortly. No count is given.
+             * @constant
+             */
+            private_channels_pending?: true;
         };
         CancelWaitResponse: {
             wait: {
@@ -20455,7 +20458,7 @@ export interface components {
                     repository: string;
                     pull_request_number: number;
                     url: string | null;
-                } | null;
+                };
                 asked_by: {
                     /** @constant */
                     kind: "user";
@@ -20479,7 +20482,6 @@ export interface components {
                     url: string;
                 } | null;
                 note: string | null;
-                withheld: boolean;
                 events: {
                     /** Format: uuid */
                     id: string;
@@ -56690,7 +56692,6 @@ export interface operations {
                      *               "url": "https://slack.com/archives/C0123456/p1763942400000100"
                      *             },
                      *             "note": "Fix the failing test and push again",
-                     *             "withheld": false,
                      *             "events": [
                      *               {
                      *                 "id": "019a0000-0000-7000-8000-0000000000e2",
@@ -56845,7 +56846,6 @@ export interface operations {
                      *         "ended_at": "2026-12-14T06:00:00.000Z",
                      *         "slack_thread": null,
                      *         "note": null,
-                     *         "withheld": false,
                      *         "events": []
                      *       },
                      *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
