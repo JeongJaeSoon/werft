@@ -57,15 +57,24 @@ afterEach(async () => {
   await client.close();
 });
 
-/** A member of the workspace and of its team. */
+let joined = Date.now();
+
+/**
+ * A member of the workspace and of its team, a second after the last one: two
+ * who joined in the same millisecond are named in the order of their ids.
+ */
 async function person(name: string, role: "admin" | "member"): Promise<Caller> {
   const id = crypto.randomUUID();
+  joined += 1_000;
   await db
     .insert(users)
     .values({ id, email: `${id}@example.invalid`, displayName: name });
-  await db
-    .insert(memberships)
-    .values({ workspaceId: WORKSPACE, userId: id, role });
+  await db.insert(memberships).values({
+    workspaceId: WORKSPACE,
+    userId: id,
+    role,
+    createdAt: new Date(joined),
+  });
   await db.insert(memberTeamMembers).values({
     id: crypto.randomUUID(),
     workspaceId: WORKSPACE,
