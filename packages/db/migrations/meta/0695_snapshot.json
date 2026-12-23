@@ -1,11 +1,6 @@
 {
-<<<<<<<< HEAD:packages/db/migrations/meta/0693_snapshot.json
-  "id": "1a257373-8d88-4624-bbd7-63339881bcbd",
-  "prevId": "276ff9e8-9578-4a09-8eb9-29b057b28549",
-========
-  "id": "96bd1369-d0f1-403e-8d92-ccc4e7184523",
-  "prevId": "2f6e9a6f-7885-49cb-be58-4ad368edcee3",
->>>>>>>> origin/main:packages/db/migrations/meta/0694_snapshot.json
+  "id": "8e18cc03-feb4-4d1d-ae7a-5c3b46b2cdce",
+  "prevId": "96bd1369-d0f1-403e-8d92-ccc4e7184523",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -23407,6 +23402,12 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
+        },
+        "connection_id": {
+          "name": "connection_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "reserve": {
           "name": "reserve",
