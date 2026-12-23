@@ -1,6 +1,6 @@
 {
-  "id": "8e18cc03-feb4-4d1d-ae7a-5c3b46b2cdce",
-  "prevId": "96bd1369-d0f1-403e-8d92-ccc4e7184523",
+  "id": "76e27659-975c-4b2c-90e7-6887a491c4c3",
+  "prevId": "8e18cc03-feb4-4d1d-ae7a-5c3b46b2cdce",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -8007,6 +8007,58 @@
       },
       "isRLSEnabled": false
     },
+    "public.conversation_repository_read_tallies": {
+      "name": "conversation_repository_read_tallies",
+      "schema": "",
+      "columns": {
+        "tool": {
+          "name": "tool",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "count": {
+          "name": "count",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "conversation_repository_read_tallies_pk": {
+          "name": "conversation_repository_read_tallies_pk",
+          "columns": [
+            "tool",
+            "outcome"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "conversation_repository_read_tallies_tool_check": {
+          "name": "conversation_repository_read_tallies_tool_check",
+          "value": "\"conversation_repository_read_tallies\".\"tool\" IN ('list_repositories','read_repository_tree','read_repository_file','read_pull_request','read_pull_request_files','read_ci_status','read_ci_log')"
+        },
+        "conversation_repository_read_tallies_outcome_check": {
+          "name": "conversation_repository_read_tallies_outcome_check",
+          "value": "\"conversation_repository_read_tallies\".\"outcome\" IN ('read','tool_not_allowed','channel_not_bound','external_shared_channel','audience_unconfirmed','private_repository','blocked_path','repository_not_allowed','github_disabled','ci_read_disabled','not_found','unavailable')"
+        },
+        "conversation_repository_read_tallies_count_check": {
+          "name": "conversation_repository_read_tallies_count_check",
+          "value": "\"conversation_repository_read_tallies\".\"count\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.conversation_runtime_reports": {
       "name": "conversation_runtime_reports",
       "schema": "",
@@ -10336,7 +10388,7 @@
         },
         "conversation_follow_ups_end_reason_check": {
           "name": "conversation_follow_ups_end_reason_check",
-          "value": "\"conversation_follow_ups\".\"end_reason\" IS NULL OR \"conversation_follow_ups\".\"end_reason\" IN ('cancelled_by_person','cancelled_by_agent','arming_turn_unfinished','source_deleted','agent_stopped','no_admin','channel_unreachable','conversation_off','budget_refused','waits_for_person','server_down','thread_quiet')"
+          "value": "\"conversation_follow_ups\".\"end_reason\" IS NULL OR \"conversation_follow_ups\".\"end_reason\" IN ('cancelled_by_person','cancelled_by_agent','arming_turn_unfinished','source_deleted','agent_stopped','no_admin','channel_unreachable','channel_shared','sharing_unconfirmed','conversation_off','budget_refused','provider_refused','waits_for_person','server_down','thread_quiet')"
         },
         "conversation_follow_ups_asked_by_check": {
           "name": "conversation_follow_ups_asked_by_check",
@@ -11065,7 +11117,7 @@
         },
         "task_proposals_withdrawn_check": {
           "name": "task_proposals_withdrawn_check",
-          "value": "\"task_proposals\".\"withdrawn_reason\" IS NULL OR (\"task_proposals\".\"state\" = 'withdrawn' AND \"task_proposals\".\"withdrawn_reason\" IN ('source_deleted','thread_work','target_gone','target_closed'))"
+          "value": "\"task_proposals\".\"withdrawn_reason\" IS NULL OR (\"task_proposals\".\"state\" = 'withdrawn' AND \"task_proposals\".\"withdrawn_reason\" IN ('source_deleted','thread_work','target_gone','target_closed','unposted'))"
         },
         "task_proposals_source_check": {
           "name": "task_proposals_source_check",
@@ -18614,7 +18666,7 @@
         },
         "routine_runs_reason_check": {
           "name": "routine_runs_reason_check",
-          "value": "(\"routine_runs\".\"state\" <> 'skipped' OR \"routine_runs\".\"reason\" IS NOT NULL) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"state\" IN ('skipped', 'failed')) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"reason\" IN ('agent_stopped','awaited_input','budget_refused','budget_zero','failed','membership_unconfirmed','no_agent_admin','place_unreachable','previous_run_open','provider_refused','server_down','sharing_unconfirmed','source_unreadable','thread_work_stopped','unchanged'))"
+          "value": "(\"routine_runs\".\"state\" <> 'skipped' OR \"routine_runs\".\"reason\" IS NOT NULL) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"state\" IN ('skipped', 'failed')) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"reason\" IN ('agent_stopped','awaited_input','budget_refused','budget_zero','channel_shared','failed','membership_unconfirmed','no_agent_admin','place_unreachable','previous_run_open','provider_refused','server_down','sharing_unconfirmed','source_unreadable','thread_work_stopped','unchanged'))"
         },
         "routine_runs_missed_check": {
           "name": "routine_runs_missed_check",
@@ -34268,58 +34320,6 @@
         "agent_usage_targets_one_target_check": {
           "name": "agent_usage_targets_one_target_check",
           "value": "(\"agent_usage_targets\".\"user_id\" IS NULL) <> (\"agent_usage_targets\".\"team_id\" IS NULL)"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.conversation_repository_read_tallies": {
-      "name": "conversation_repository_read_tallies",
-      "schema": "",
-      "columns": {
-        "tool": {
-          "name": "tool",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "outcome": {
-          "name": "outcome",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "count": {
-          "name": "count",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "conversation_repository_read_tallies_pk": {
-          "name": "conversation_repository_read_tallies_pk",
-          "columns": [
-            "tool",
-            "outcome"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "conversation_repository_read_tallies_tool_check": {
-          "name": "conversation_repository_read_tallies_tool_check",
-          "value": "\"conversation_repository_read_tallies\".\"tool\" IN ('list_repositories','read_repository_tree','read_repository_file','read_pull_request','read_pull_request_files','read_ci_status','read_ci_log')"
-        },
-        "conversation_repository_read_tallies_outcome_check": {
-          "name": "conversation_repository_read_tallies_outcome_check",
-          "value": "\"conversation_repository_read_tallies\".\"outcome\" IN ('read','tool_not_allowed','channel_not_bound','external_shared_channel','audience_unconfirmed','private_repository','blocked_path','repository_not_allowed','github_disabled','ci_read_disabled','not_found','unavailable')"
-        },
-        "conversation_repository_read_tallies_count_check": {
-          "name": "conversation_repository_read_tallies_count_check",
-          "value": "\"conversation_repository_read_tallies\".\"count\" > 0"
         }
       },
       "isRLSEnabled": false
