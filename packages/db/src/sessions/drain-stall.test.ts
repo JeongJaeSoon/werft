@@ -367,7 +367,7 @@ describe("a turn drains cut before any tool finished", () => {
           await reader.listSessions(
             OWNER.ownerId,
             { limit: 10, last_turn_cut_off: value },
-            { userId: null, apiKeyId: OWNER.ownerId },
+            { userId: null, apiKeyId: OWNER.ownerId, agentIds: [] },
           )
         ).items.map((row) => row.id);
       const cut = await listed("true");

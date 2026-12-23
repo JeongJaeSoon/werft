@@ -45,7 +45,7 @@ test("a session and turns started in Slack say where, for the service to name; t
   const listed = await reader.listSessions(
     owner,
     { limit: 10 } as Parameters<typeof reader.listSessions>[1],
-    { userId: s.userId, apiKeyId: null },
+    { userId: s.userId, apiKeyId: null, agentIds: [s.agentId] },
   );
   expect(listed.items.map((item) => item.slackPlace)).toEqual([place]);
 

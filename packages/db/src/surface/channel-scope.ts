@@ -44,10 +44,11 @@ export type ChannelSessionRow = SessionScopeRow;
 const lower = (value: string) => value.toLowerCase();
 
 /**
- * The channels whose linked sessions a scope pass looks at, revoked and
- * closed links and bindings included, narrowed to one workspace or agent.
- * The one the daily check saw longest ago comes first, one it never saw
- * before any.
+ * The channels a scope pass looks at: those with linked sessions, and those
+ * an agent only has a conversation of, revoked and closed links and bindings
+ * included, narrowed to one workspace or agent. One Slack deleted is not
+ * among them: it stays the kind it was. The one the daily check saw longest
+ * ago comes first, one it never saw before any.
  */
 export async function channelSessionPlaces(
   db: Database,
@@ -64,20 +65,42 @@ export async function channelSessionPlaces(
     channel_id: string;
   }>(
     await db.execute(sql`
-      SELECT DISTINCT l.workspace_id, l.agent_id, l.installation_id,
-        i.team_id, l.channel_id, k.checked_at
-      FROM session_links l
-      JOIN surface_bindings b ON b.id = l.surface_binding_id
-      JOIN slack_installations i ON i.id = l.installation_id
+      SELECT p.workspace_id, p.agent_id, p.installation_id, p.team_id,
+        p.channel_id
+      FROM (
+        SELECT l.workspace_id, l.agent_id, l.installation_id, i.team_id,
+          l.channel_id
+        FROM session_links l
+        JOIN surface_bindings b ON b.id = l.surface_binding_id
+        JOIN slack_installations i ON i.id = l.installation_id
+        WHERE l.session_id IS NOT NULL
+          AND b.surface_kind IN ('public_channel', 'private_channel')
+        UNION
+        SELECT c.workspace_id, c.agent_id, held.installation_id, c.team_id,
+          c.channel_id
+        FROM conversations c
+        JOIN LATERAL (
+          SELECT b.installation_id
+          FROM surface_bindings b
+          JOIN slack_installations i ON i.id = b.installation_id
+          WHERE b.agent_id = c.agent_id AND i.team_id = c.team_id
+            AND b.external_surface_id = c.channel_id
+          ORDER BY b.revoked_at DESC NULLS FIRST, b.id
+          LIMIT 1
+        ) held ON true
+        WHERE c.kind = 'channel'
+      ) p
       LEFT JOIN slack_channel_kind_checks k
-        ON k.installation_id = l.installation_id
-        AND k.agent_id = l.agent_id AND k.channel_id = l.channel_id
-      WHERE l.session_id IS NOT NULL
-        AND b.surface_kind IN ('public_channel', 'private_channel')
-        ${filter.workspaceId === undefined ? sql`` : sql`AND l.workspace_id = ${lower(filter.workspaceId)}::uuid`}
-        ${filter.agentId === undefined ? sql`` : sql`AND l.agent_id = ${lower(filter.agentId)}::uuid`}
+        ON k.installation_id = p.installation_id
+        AND k.agent_id = p.agent_id AND k.channel_id = p.channel_id
+      WHERE NOT EXISTS (
+          SELECT 1 FROM conversations d
+          WHERE d.workspace_id = p.workspace_id AND d.team_id = p.team_id
+            AND d.channel_id = p.channel_id AND d.channel_state = 'deleted')
+        ${filter.workspaceId === undefined ? sql`` : sql`AND p.workspace_id = ${lower(filter.workspaceId)}::uuid`}
+        ${filter.agentId === undefined ? sql`` : sql`AND p.agent_id = ${lower(filter.agentId)}::uuid`}
       ORDER BY k.checked_at NULLS FIRST,
-        l.workspace_id, l.agent_id, l.channel_id, l.installation_id`),
+        p.workspace_id, p.agent_id, p.channel_id, p.installation_id`),
   );
   return rows.map((row) => ({
     workspaceId: row.workspace_id,
@@ -289,6 +312,39 @@ export async function readChannelScopePlan(
     rows,
     plan: planChannelScope(rows, kind, { usable, conversationId }),
   };
+}
+
+/** Holds the place's agent, once its sessions are held. */
+export async function lockPlaceAgent(
+  tx: Database,
+  place: ChannelSessionPlace,
+): Promise<void> {
+  if (!UUID.test(place.agentId)) return;
+  await tx.execute(sql`
+    SELECT id FROM agents WHERE id = ${lower(place.agentId)}::uuid FOR SHARE`);
+}
+
+/**
+ * Gives the channel's revoked bindings, whichever agent's, the kind it is now.
+ * Locked in id order: another agent's change of the channel takes them too.
+ */
+export async function moveRevokedBindings(
+  tx: Database,
+  place: ChannelSessionPlace,
+  kind: ChannelKindNow,
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE surface_bindings SET surface_kind = ${kind}, updated_at = now()
+    WHERE id IN (
+      SELECT b.id FROM surface_bindings b
+      JOIN slack_installations i ON i.id = b.installation_id
+      WHERE b.workspace_id = ${place.workspaceId}::uuid
+        AND i.team_id = ${place.teamId}
+        AND b.external_surface_id = ${place.channelId}
+        AND b.revoked_at IS NOT NULL
+        AND b.surface_kind IN ('public_channel', 'private_channel')
+        AND b.surface_kind <> ${kind}
+      ORDER BY b.id FOR UPDATE OF b)`);
 }
 
 /**
