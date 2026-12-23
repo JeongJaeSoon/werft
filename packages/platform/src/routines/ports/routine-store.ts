@@ -113,6 +113,11 @@ export type RoutineRunRecord = {
 export type RoutineRunRead = RoutineRunRecord & {
   /** Its session's provider tokens now; read only while the run is open. */
   sessionTokensNow: number | null;
+  /**
+   * What its session cost, as a decimal string; null with no session, or one
+   * another run or earlier work shares.
+   */
+  costUsd: string | null;
   /** The run is open and its session is paused, or pausing, for its tokens. */
   pausedForTokens: boolean;
   /**

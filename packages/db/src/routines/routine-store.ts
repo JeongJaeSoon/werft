@@ -654,6 +654,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
       const rows = rowsOf<
         RunRow & {
           session_tokens_now: Big | null;
+          cost_usd: string | null;
           paused_for_tokens: boolean;
           paused_for_input: boolean;
           proposals: RoutineRunRead["proposals"];
@@ -666,6 +667,12 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
               CASE WHEN u.state = 'open'
                 THEN ${sessionProviderTokens(sql`u.session_id`)}
               END AS session_tokens_now,
+              CASE WHEN coalesce(u.session_tokens_at_start, 0) = 0
+                AND NOT EXISTS (SELECT 1 FROM routine_runs x
+                  WHERE x.session_id = u.session_id AND x.id <> u.id)
+                THEN (SELECT s.cost_usd::text FROM sessions s
+                  WHERE s.id = u.session_id)
+              END AS cost_usd,
               u.state = 'open' AND EXISTS (
                 SELECT 1 FROM sessions s
                 WHERE s.id = u.session_id
@@ -720,6 +727,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           (row): RoutineRunRead => ({
             ...runOf(row),
             sessionTokensNow: numberOrNull(row.session_tokens_now),
+            costUsd: row.cost_usd,
             pausedForTokens: row.paused_for_tokens,
             pausedForInput: row.paused_for_input,
             proposals: row.proposals,

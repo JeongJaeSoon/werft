@@ -1753,6 +1753,7 @@ const EXAMPLE_SKILL_VERSION = {
   git: null,
   size_bytes: 4608,
   has_scripts: true,
+  description: "Writes release notes from the merged pull requests",
   review: "approved",
   registered_by: EXAMPLE_USER_ID,
   registered_at: "2026-11-20T09:00:00.000Z",
@@ -1931,10 +1932,16 @@ const EXAMPLE_AGENT_ADMINS = {
     {
       team_id: EXAMPLE_TEAM_ID,
       name: EXAMPLE_TEAM.name,
+      member_names: ["Ada Owner", "Grace Member"],
       created_by: EXAMPLE_USER_ID,
       created_at: "2026-10-24T09:00:00Z",
     },
   ],
+  managing_team: {
+    team_id: "4d7b1c9e-2f3a-4b8d-9c6e-1a5f7d3b8e20",
+    name: "Platform",
+    member_names: ["Ada Owner"],
+  },
 };
 const TEAM_PAGES =
   "By `name`, then `id`, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400; a cursor only positions the read, so one from another workspace shows nothing of it. A team renamed while the pages are read can show twice or not at all; every other team shows once.";
@@ -10129,7 +10136,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "getRoutine",
     tag: "Agents",
     summary: "A routine and its runs",
-    description: `The routine and its runs, newest scheduled time first, \`limit\` per page; pass \`next_cursor\` back as \`cursor\` for the next page. Each run's \`tokens_used\` is what its session used from the run's start: to now while it is \`open\`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. A \`skipped\` run with \`reason\` \`server_down\` stands for \`missed_count\` scheduled times the server was down for. One with \`reason\` \`budget_zero\` came while the agent's monthly budget was 0: it does not count toward the skips in a row that pause a routine. Nor does a \`look_around\` routine's run skipped as \`sharing_unconfirmed\` when Slack could not say whether another organization shares the channel: its next time asks again. A \`failed\` run says why in \`reason\` too: \`budget_refused\` when a budget refused its model call, what was in the way when that stopped it, else \`failed\`; null only on one that failed before reasons were kept. A \`look_around\` routine's runs count their \`proposals\` by how each stands, and \`this_month\` sums its calendar month so far in its own time zone; its \`cost_usd\` is null for a caller who may not read the agent's usage. Both are null for a \`task\` routine. A paused routine's \`next_run_at\` is null: it does not run until it is on again. ${ROUTINE_WHO_SEES} A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.`,
+    description: `The routine and its runs, newest scheduled time first, \`limit\` per page; pass \`next_cursor\` back as \`cursor\` for the next page. Each run's \`tokens_used\` is what its session used from the run's start: to now while it is \`open\`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. Its \`cost_usd\` is what its session cost, null when several runs share the session and for a caller who may not read the agent's usage. A \`skipped\` run with \`reason\` \`server_down\` stands for \`missed_count\` scheduled times the server was down for. One with \`reason\` \`budget_zero\` came while the agent's monthly budget was 0: it does not count toward the skips in a row that pause a routine. Nor does a \`look_around\` routine's run skipped as \`sharing_unconfirmed\` when Slack could not say whether another organization shares the channel: its next time asks again. A \`failed\` run says why in \`reason\` too: \`budget_refused\` when a budget refused its model call, what was in the way when that stopped it, else \`failed\`; null only on one that failed before reasons were kept. A \`look_around\` routine's runs count their \`proposals\` by how each stands, and \`this_month\` sums its calendar month so far in its own time zone; its \`cost_usd\` is null for a caller who may not read the agent's usage. Both are null for a \`task\` routine. A paused routine's \`next_run_at\` is null: it does not run until it is on again. ${ROUTINE_WHO_SEES} A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.`,
     auth: "session",
     query: "GetRoutineQuery",
     success: {
@@ -10147,6 +10154,7 @@ export const API_ROUTE_DECLARATIONS = [
             missed_count: 0,
             session_id: EXAMPLE_SESSION_ID,
             tokens_used: 48210,
+            cost_usd: "0.17",
             ended_at: "2026-12-14T00:03:12.000Z",
             proposals: null,
             github_write_blocked_at: null,
@@ -10976,7 +10984,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "The agent's latest GitHub receipts",
     description:
-      "Up to 20 receipts, newest first: `set_agent_github`, `set_agent_mcp` (a save of the agent's MCP settings, with the names before and after and no values), the `create_agent_release` and `activate_agent` receipts that changed the GitHub settings (`result.github_changed`), and for the agent's sessions `mint_github_token` (a refusal is `failed` with `result.reason_code`), `dispatch_workflow`, `rerun_workflow` and `review_pull_request`. Found by target, not by actor, so settings a person saved are listed. Session receipts come only from sessions the caller can see, filtered before the 20 are cut: an agent manager is not shown a private session nobody shared with them. Whoever manages the agent reads it, and so do the live members of its managing team.",
+      "Up to 20 receipts, newest first: `set_agent_github`, `set_agent_mcp` (a save of the agent's MCP settings, with the names before and after and no values), the `create_agent_release` and `activate_agent` receipts that changed the GitHub settings (`result.github_changed`), and for the agent's sessions a refused `mint_github_token` (`failed`, with `result.reason_code`; a token handed out is left out, since every clone and push writes one), `dispatch_workflow`, `rerun_workflow` and `review_pull_request`. Found by target, not by actor, so settings a person saved are listed. Session receipts come only from sessions the caller can see, filtered before the 20 are cut: an agent manager is not shown a private session nobody shared with them. Whoever manages the agent reads it, and so do the live members of its managing team.",
     auth: "session",
     success: {
       status: 200,
@@ -11838,7 +11846,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "The people and teams who administer an agent",
     description:
-      "Admins, the agent's own admins and the live members of its managing team (`agent.settings_read`).",
+      "Lists the people and the teams named the agent's admins. `managing_team` is the team that manages the agent. Each team has `member_names`: the display names of the active members who administer the agent through it, and nothing else about them. Read by admins, the agent's own admins and the live members of its managing team (`agent.settings_read`); to anyone else the agent does not exist (404).",
     auth: "session",
     success: {
       status: 200,

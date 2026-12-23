@@ -5549,7 +5549,7 @@ export interface paths {
         };
         /**
          * A routine and its runs
-         * @description The routine and its runs, newest scheduled time first, `limit` per page; pass `next_cursor` back as `cursor` for the next page. Each run's `tokens_used` is what its session used from the run's start: to now while it is `open`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. A `skipped` run with `reason` `server_down` stands for `missed_count` scheduled times the server was down for. One with `reason` `budget_zero` came while the agent's monthly budget was 0: it does not count toward the skips in a row that pause a routine. Nor does a `look_around` routine's run skipped as `sharing_unconfirmed` when Slack could not say whether another organization shares the channel: its next time asks again. A `failed` run says why in `reason` too: `budget_refused` when a budget refused its model call, what was in the way when that stopped it, else `failed`; null only on one that failed before reasons were kept. A `look_around` routine's runs count their `proposals` by how each stands, and `this_month` sums its calendar month so far in its own time zone; its `cost_usd` is null for a caller who may not read the agent's usage. Both are null for a `task` routine. A paused routine's `next_run_at` is null: it does not run until it is on again. Whoever may read the agent sees its routines, instructions and watched places included. Someone who may start work in the routine's channel, or who made the routine, but not read the agent gets `instructions` and `sources` null in the answer to stopping or making one. A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.
+         * @description The routine and its runs, newest scheduled time first, `limit` per page; pass `next_cursor` back as `cursor` for the next page. Each run's `tokens_used` is what its session used from the run's start: to now while it is `open`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. Its `cost_usd` is what its session cost, null when several runs share the session and for a caller who may not read the agent's usage. A `skipped` run with `reason` `server_down` stands for `missed_count` scheduled times the server was down for. One with `reason` `budget_zero` came while the agent's monthly budget was 0: it does not count toward the skips in a row that pause a routine. Nor does a `look_around` routine's run skipped as `sharing_unconfirmed` when Slack could not say whether another organization shares the channel: its next time asks again. A `failed` run says why in `reason` too: `budget_refused` when a budget refused its model call, what was in the way when that stopped it, else `failed`; null only on one that failed before reasons were kept. A `look_around` routine's runs count their `proposals` by how each stands, and `this_month` sums its calendar month so far in its own time zone; its `cost_usd` is null for a caller who may not read the agent's usage. Both are null for a `task` routine. A paused routine's `next_run_at` is null: it does not run until it is on again. Whoever may read the agent sees its routines, instructions and watched places included. Someone who may start work in the routine's channel, or who made the routine, but not read the agent gets `instructions` and `sources` null in the answer to stopping or making one. A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -6149,7 +6149,7 @@ export interface paths {
         };
         /**
          * The agent's latest GitHub receipts
-         * @description Up to 20 receipts, newest first: `set_agent_github`, `set_agent_mcp` (a save of the agent's MCP settings, with the names before and after and no values), the `create_agent_release` and `activate_agent` receipts that changed the GitHub settings (`result.github_changed`), and for the agent's sessions `mint_github_token` (a refusal is `failed` with `result.reason_code`), `dispatch_workflow`, `rerun_workflow` and `review_pull_request`. Found by target, not by actor, so settings a person saved are listed. Session receipts come only from sessions the caller can see, filtered before the 20 are cut: an agent manager is not shown a private session nobody shared with them. Whoever manages the agent reads it, and so do the live members of its managing team.
+         * @description Up to 20 receipts, newest first: `set_agent_github`, `set_agent_mcp` (a save of the agent's MCP settings, with the names before and after and no values), the `create_agent_release` and `activate_agent` receipts that changed the GitHub settings (`result.github_changed`), and for the agent's sessions a refused `mint_github_token` (`failed`, with `result.reason_code`; a token handed out is left out, since every clone and push writes one), `dispatch_workflow`, `rerun_workflow` and `review_pull_request`. Found by target, not by actor, so settings a person saved are listed. Session receipts come only from sessions the caller can see, filtered before the 20 are cut: an agent manager is not shown a private session nobody shared with them. Whoever manages the agent reads it, and so do the live members of its managing team.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -6681,7 +6681,7 @@ export interface paths {
         };
         /**
          * The people and teams who administer an agent
-         * @description Admins, the agent's own admins and the live members of its managing team (`agent.settings_read`).
+         * @description Lists the people and the teams named the agent's admins. `managing_team` is the team that manages the agent. Each team has `member_names`: the display names of the active members who administer the agent through it, and nothing else about them. Read by admins, the agent's own admins and the live members of its managing team (`agent.settings_read`); to anyone else the agent does not exist (404).
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -17340,10 +17340,20 @@ export interface components {
                 /** Format: uuid */
                 team_id: string;
                 name: string;
+                /** @description The display names of the team's active members who administer the agent through it; null for one who set no name. Names only, and a disabled member is left out. */
+                member_names?: (string | null)[];
                 created_by: string | null;
                 /** Format: date-time */
                 created_at: string;
             }[];
+            /** @description The agent's managing team and who administers the agent through it. In the holding team for agents that had none, only its leads do. Absent from a server older than the field. */
+            managing_team?: {
+                /** Format: uuid */
+                team_id: string;
+                name: string;
+                /** @description The display names of the team's active members who administer the agent through it; null for one who set no name. Names only, and a disabled member is left out. */
+                member_names: (string | null)[];
+            };
         };
         AgentAdminChangeResponse: {
             admins: components["schemas"]["AgentAdmins"];
@@ -18083,6 +18093,8 @@ export interface components {
                     } | null;
                     size_bytes: number;
                     has_scripts: boolean;
+                    /** @description What the skill does, from the `description` in its `SKILL.md`. Null on a version registered before the server kept it. */
+                    description?: string | null;
                     /**
                      * @description `superseded`: it was still `pending` when a newer version was approved or made current, so it no longer waits for review. A manager can still approve or reject it.
                      * @enum {string}
@@ -18148,6 +18160,8 @@ export interface components {
                 } | null;
                 size_bytes: number;
                 has_scripts: boolean;
+                /** @description What the skill does, from the `description` in its `SKILL.md`. Null on a version registered before the server kept it. */
+                description?: string | null;
                 /**
                  * @description `superseded`: it was still `pending` when a newer version was approved or made current, so it no longer waits for review. A manager can still approve or reject it.
                  * @enum {string}
@@ -19875,6 +19889,8 @@ export interface components {
                 } | null;
                 size_bytes: number;
                 has_scripts: boolean;
+                /** @description What the skill does, from the `description` in its `SKILL.md`. Null on a version registered before the server kept it. */
+                description?: string | null;
                 /**
                  * @description `superseded`: it was still `pending` when a newer version was approved or made current, so it no longer waits for review. A manager can still approve or reject it.
                  * @enum {string}
@@ -19914,6 +19930,8 @@ export interface components {
                 } | null;
                 size_bytes: number;
                 has_scripts: boolean;
+                /** @description What the skill does, from the `description` in its `SKILL.md`. Null on a version registered before the server kept it. */
+                description?: string | null;
                 /**
                  * @description `superseded`: it was still `pending` when a newer version was approved or made current, so it no longer waits for review. A manager can still approve or reject it.
                  * @enum {string}
@@ -19961,6 +19979,8 @@ export interface components {
                 } | null;
                 size_bytes: number;
                 has_scripts: boolean;
+                /** @description What the skill does, from the `description` in its `SKILL.md`. Null on a version registered before the server kept it. */
+                description?: string | null;
                 /**
                  * @description `superseded`: it was still `pending` when a newer version was approved or made current, so it no longer waits for review. A manager can still approve or reject it.
                  * @enum {string}
@@ -20000,6 +20020,8 @@ export interface components {
                 } | null;
                 size_bytes: number;
                 has_scripts: boolean;
+                /** @description What the skill does, from the `description` in its `SKILL.md`. Null on a version registered before the server kept it. */
+                description?: string | null;
                 /**
                  * @description `superseded`: it was still `pending` when a newer version was approved or made current, so it no longer waits for review. A manager can still approve or reject it.
                  * @enum {string}
@@ -20080,6 +20102,8 @@ export interface components {
                 } | null;
                 size_bytes: number;
                 has_scripts: boolean;
+                /** @description What the skill does, from the `description` in its `SKILL.md`. Null on a version registered before the server kept it. */
+                description?: string | null;
                 /**
                  * @description `superseded`: it was still `pending` when a newer version was approved or made current, so it no longer waits for review. A manager can still approve or reject it.
                  * @enum {string}
@@ -20169,6 +20193,8 @@ export interface components {
                     } | null;
                     size_bytes: number;
                     has_scripts: boolean;
+                    /** @description What the skill does, from the `description` in its `SKILL.md`. Null on a version registered before the server kept it. */
+                    description?: string | null;
                     /**
                      * @description `superseded`: it was still `pending` when a newer version was approved or made current, so it no longer waits for review. A manager can still approve or reject it.
                      * @enum {string}
@@ -21619,6 +21645,8 @@ export interface components {
                 missed_count: number;
                 session_id: string | null;
                 tokens_used: number | null;
+                /** @description What the run's own session cost so far, as `this_month.cost_usd` counts it. Null for a caller who may not read the agent's usage, for a run with no session, and for one that shares its session with other work (a routine that answers in a thread). Absent from a server older than the field. */
+                cost_usd?: string | null;
                 /** @description True while the run is open and its session is `pausing` or `paused` with `pause_reason` `heavy_token_use`: the run used the tokens its routine allows one run (`run_token_max`), or its session reached the heavy token use pause. A person's line in its thread carries it on. Absent from a server older than the field. */
                 paused_for_tokens?: boolean;
                 /** @description On an open run: true while its session is `pausing` or `paused` with `pause_reason` `awaiting_input`, because a request of the run (an approval or a question) went unanswered. Someone who may answer it, or a person's line in the session, carries the run on. On a skipped run (`previous_run_open` or `thread_work_stopped`): true when the work it would have joined was paused that way when its time came. Absent from a server older than the field. */
@@ -52320,6 +52348,7 @@ export interface operations {
                      *               "git": null,
                      *               "size_bytes": 4608,
                      *               "has_scripts": true,
+                     *               "description": "Writes release notes from the merged pull requests",
                      *               "review": "approved",
                      *               "registered_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *               "registered_at": "2026-11-20T09:00:00.000Z",
@@ -52440,6 +52469,7 @@ export interface operations {
                      *         "git": null,
                      *         "size_bytes": 4608,
                      *         "has_scripts": true,
+                     *         "description": "Writes release notes from the merged pull requests",
                      *         "review": "pending",
                      *         "registered_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "registered_at": "2026-11-20T09:00:00.000Z",
@@ -54287,6 +54317,7 @@ export interface operations {
                      *         "git": null,
                      *         "size_bytes": 4608,
                      *         "has_scripts": true,
+                     *         "description": "Writes release notes from the merged pull requests",
                      *         "review": "approved",
                      *         "registered_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "registered_at": "2026-11-20T09:00:00.000Z",
@@ -54304,6 +54335,7 @@ export interface operations {
                      *         "git": null,
                      *         "size_bytes": 4608,
                      *         "has_scripts": true,
+                     *         "description": "Writes release notes from the merged pull requests",
                      *         "review": "approved",
                      *         "registered_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "registered_at": "2026-11-20T09:00:00.000Z",
@@ -54442,6 +54474,7 @@ export interface operations {
                      *         "git": null,
                      *         "size_bytes": 4608,
                      *         "has_scripts": true,
+                     *         "description": "Writes release notes from the merged pull requests",
                      *         "review": "pending",
                      *         "registered_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "registered_at": "2026-11-20T09:00:00.000Z",
@@ -54575,6 +54608,7 @@ export interface operations {
                      *         "git": null,
                      *         "size_bytes": 4608,
                      *         "has_scripts": true,
+                     *         "description": "Writes release notes from the merged pull requests",
                      *         "review": "approved",
                      *         "registered_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "registered_at": "2026-11-20T09:00:00.000Z",
@@ -54746,6 +54780,7 @@ export interface operations {
                      *         "git": null,
                      *         "size_bytes": 4608,
                      *         "has_scripts": true,
+                     *         "description": "Writes release notes from the merged pull requests",
                      *         "review": "approved",
                      *         "registered_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "registered_at": "2026-11-20T09:00:00.000Z",
@@ -55310,6 +55345,7 @@ export interface operations {
                      *             "git": null,
                      *             "size_bytes": 4608,
                      *             "has_scripts": true,
+                     *             "description": "Writes release notes from the merged pull requests",
                      *             "review": "approved",
                      *             "registered_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *             "registered_at": "2026-11-20T09:00:00.000Z",
@@ -60812,6 +60848,7 @@ export interface operations {
                      *           "missed_count": 0,
                      *           "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
                      *           "tokens_used": 48210,
+                     *           "cost_usd": "0.17",
                      *           "ended_at": "2026-12-14T00:03:12.000Z",
                      *           "proposals": null,
                      *           "github_write_blocked_at": null
@@ -69583,10 +69620,21 @@ export interface operations {
                      *         {
                      *           "team_id": "019a0000-0000-7000-8000-00000000b0a1",
                      *           "name": "research admins",
+                     *           "member_names": [
+                     *             "Ada Owner",
+                     *             "Grace Member"
+                     *           ],
                      *           "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *           "created_at": "2026-10-24T09:00:00Z"
                      *         }
-                     *       ]
+                     *       ],
+                     *       "managing_team": {
+                     *         "team_id": "4d7b1c9e-2f3a-4b8d-9c6e-1a5f7d3b8e20",
+                     *         "name": "Platform",
+                     *         "member_names": [
+                     *           "Ada Owner"
+                     *         ]
+                     *       }
                      *     }
                      */
                     "application/json": components["schemas"]["AgentAdmins"];
@@ -69703,10 +69751,21 @@ export interface operations {
                      *           {
                      *             "team_id": "019a0000-0000-7000-8000-00000000b0a1",
                      *             "name": "research admins",
+                     *             "member_names": [
+                     *               "Ada Owner",
+                     *               "Grace Member"
+                     *             ],
                      *             "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *             "created_at": "2026-10-24T09:00:00Z"
                      *           }
-                     *         ]
+                     *         ],
+                     *         "managing_team": {
+                     *           "team_id": "4d7b1c9e-2f3a-4b8d-9c6e-1a5f7d3b8e20",
+                     *           "name": "Platform",
+                     *           "member_names": [
+                     *             "Ada Owner"
+                     *           ]
+                     *         }
                      *       },
                      *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                      *     }
@@ -69861,7 +69920,14 @@ export interface operations {
                      *             "created_at": "2026-10-23T09:00:00Z"
                      *           }
                      *         ],
-                     *         "teams": []
+                     *         "teams": [],
+                     *         "managing_team": {
+                     *           "team_id": "4d7b1c9e-2f3a-4b8d-9c6e-1a5f7d3b8e20",
+                     *           "name": "Platform",
+                     *           "member_names": [
+                     *             "Ada Owner"
+                     *           ]
+                     *         }
                      *       },
                      *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                      *     }
@@ -71078,10 +71144,21 @@ export interface operations {
                      *           {
                      *             "team_id": "019a0000-0000-7000-8000-00000000b0a1",
                      *             "name": "research admins",
+                     *             "member_names": [
+                     *               "Ada Owner",
+                     *               "Grace Member"
+                     *             ],
                      *             "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *             "created_at": "2026-10-24T09:00:00Z"
                      *           }
-                     *         ]
+                     *         ],
+                     *         "managing_team": {
+                     *           "team_id": "4d7b1c9e-2f3a-4b8d-9c6e-1a5f7d3b8e20",
+                     *           "name": "Platform",
+                     *           "member_names": [
+                     *             "Ada Owner"
+                     *           ]
+                     *         }
                      *       },
                      *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                      *     }

@@ -58,7 +58,13 @@ describe("allow-list", () => {
     expect(result.bundle.manifest).toEqual({
       schema: 1,
       slug: "acme",
-      skills: [{ name: "research", has_scripts: false }],
+      skills: [
+        {
+          name: "research",
+          has_scripts: false,
+          description: "Use for research",
+        },
+      ],
     });
     const plugin = result.bundle.files[0];
     expect(JSON.parse(new TextDecoder().decode(plugin?.bytes))).toEqual({

@@ -16,6 +16,7 @@ import {
 import type {
   AgentAdminStore,
   AgentAdminSubject,
+  AgentAdmins,
 } from "./ports/agent-admin-store.ts";
 import type { DecisionLog } from "./ports/decision-log.ts";
 import type {
@@ -44,6 +45,11 @@ const NO_OWNERLESS = {
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const AGENT = "019a0000-0000-7000-8000-00000000a0a1";
 const TEAM = "019a0000-0000-7000-8000-00000000b0a1";
+const NO_ADMINS: AgentAdmins = {
+  users: [],
+  teams: [],
+  managingTeam: { teamId: TEAM, name: "team", memberNames: [] },
+};
 const PAGE = { limit: 50 };
 const USERS = {
   owner: "019a0000-0000-7000-8000-0000000000c1",
@@ -486,7 +492,7 @@ test("the agent's last admin's removal is LAST_AGENT_ADMIN", async () => {
     authorization: createAuthorizationPolicy({ agents }),
     store: {
       async list() {
-        return { users: [], teams: [] };
+        return NO_ADMINS;
       },
       async add() {
         return { outcome: "not_found" };
@@ -533,15 +539,15 @@ describe("agent.admin.manage by role (design 4.1)", () => {
     const changed: AgentAdminSubject[] = [];
     const store: AgentAdminStore = {
       async list() {
-        return { users: [], teams: [] };
+        return NO_ADMINS;
       },
       async add(input) {
         changed.push(input.subject);
-        return { outcome: "added", admins: { users: [], teams: [] } };
+        return { outcome: "added", admins: NO_ADMINS };
       },
       async remove(input) {
         changed.push(input.subject);
-        return { outcome: "removed", admins: { users: [], teams: [] } };
+        return { outcome: "removed", admins: NO_ADMINS };
       },
       async setManagingTeam() {
         return { outcome: "not_found" };
@@ -596,13 +602,13 @@ describe("agent.admin.manage by role (design 4.1)", () => {
       authorization: createAuthorizationPolicy({ agents }),
       store: {
         async list() {
-          return { users: [], teams: [] };
+          return NO_ADMINS;
         },
         async add() {
           return { outcome: "team_not_allowed" };
         },
         async remove() {
-          return { outcome: "removed", admins: { users: [], teams: [] } };
+          return { outcome: "removed", admins: NO_ADMINS };
         },
         async setManagingTeam() {
           return { outcome: "not_found" };
@@ -842,14 +848,14 @@ describe("agent.ownerless.manage: the workspace's admins only", () => {
     assigned: Awaited<ReturnType<AgentAdminStore["assignOwnerless"]>> = {
       outcome: "assigned",
       agent: {} as never,
-      admins: { users: [], teams: [] },
+      admins: NO_ADMINS,
     },
   ) {
     const calls: AgentAdminSubject[] = [];
     let listed = 0;
     const store: AgentAdminStore = {
       async list() {
-        return { users: [], teams: [] };
+        return NO_ADMINS;
       },
       async add() {
         return { outcome: "not_found" };

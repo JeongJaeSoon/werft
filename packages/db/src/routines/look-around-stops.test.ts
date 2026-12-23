@@ -365,6 +365,38 @@ describe("look-around runs as the console reads them", () => {
     const { costUsd } = await store.runSums(routine.id, since);
     expect(Number(costUsd)).toBe(0.42);
   });
+
+  test("a run page says what a run's own session cost, and nothing for one it shares", async () => {
+    const routine = await lookAround();
+    const [first, second] = [await run(routine.id), await run(routine.id)];
+    await client.query("UPDATE sessions SET cost_usd = 0.42 WHERE id = $1", [
+      world.sessionId,
+    ]);
+    const setRun = (id: string, sessionId: string | null, tokens: number) =>
+      client.query(
+        "UPDATE routine_runs SET session_id = $2, session_tokens_at_start = $3 WHERE id = $1",
+        [id, sessionId, tokens],
+      );
+    const costs = async () => {
+      const { runs } = await createPostgresRoutineStore(db).runPage(
+        routine.id,
+        { size: 10 },
+      );
+      return [first, second].map((id) => {
+        const cost = runs.find((one) => one.id === id)?.costUsd;
+        return cost == null ? cost : Number(cost);
+      });
+    };
+    await setRun(first, world.sessionId, 0);
+    expect(await costs()).toEqual([0.42, null]);
+    // Work was in the session before the run.
+    await setRun(first, world.sessionId, 100);
+    expect(await costs()).toEqual([null, null]);
+    // Another run went on in the same session.
+    await setRun(first, world.sessionId, 0);
+    await setRun(second, world.sessionId, 500);
+    expect(await costs()).toEqual([null, null]);
+  });
 });
 
 describe("look-around standings", () => {
