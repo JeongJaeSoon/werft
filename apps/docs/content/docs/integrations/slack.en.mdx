@@ -59,7 +59,7 @@ In Slack, on the console and over the API, personal keys included, a guest canno
 - A session started on the console has no channel, so its share decides who sees it.
 - When Slack cannot confirm whether a linked account is a guest's, the person is treated as a guest until it is confirmed. A workspace admin is not blocked meanwhile.
 - A console user whose Slack account belongs to another company is treated as a guest too. A workspace admin is not blocked.
-- Someone confirmed as a guest, or as belonging to another company, stays so after disconnecting Slack. Linking again and being confirmed as a member clears it.
+- Someone confirmed as a guest, or as belonging to another company, stays so after disconnecting Slack. Linking again in the same Slack workspace and being confirmed as a member there clears it. Linking in another Slack workspace does not.
 - A console user who has never linked a Slack account is treated as a member.
 
 In work a guest asked for, the agent can fetch an allowed repository, read its code and try changes in its own copy. It does not use the GitHub tools (reading pull requests and CI results, push requests, opening or merging pull requests, reviews, workflow runs) or workspace MCP servers. When the work needs those, a workspace member asks for it.
