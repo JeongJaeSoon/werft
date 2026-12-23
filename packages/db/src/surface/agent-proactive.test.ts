@@ -9,7 +9,7 @@ import {
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { ConversationTopicId } from "@werft-ai/contracts";
-import { callerFor, MANAGEMENT_ROLES } from "@werft-ai/platform";
+import { callerFor } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
@@ -159,7 +159,6 @@ const set = (enabled: boolean, userId = admin) =>
       { kind: "web" },
       randomUUID(),
     ),
-    managerRoles: MANAGEMENT_ROLES["binding.manage"] ?? [],
   });
 
 async function row() {

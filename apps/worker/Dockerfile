@@ -186,7 +186,9 @@ ENV WERFT_ENGINE_GUARD=/usr/local/lib/werft-engine-guard.so
 # xfsprogs: not for the worker. The scheduler runs this image once more per
 # launch, as a short-lived helper that puts the inode ceiling on the session
 # volume (xfs_io, xfs_quota; packages/adapters/execution/local-docker
-# workspace-inodes.ts), so the daemon needs no second image for it.
+# workspace-inodes.ts), so the daemon needs no second image for it. On
+# Kubernetes a docker session's docker-disk init container runs it too, for
+# mkfs.xfs (packages/adapters/execution/kubernetes specs.ts).
 # python3 and poppler-utils (pdftotext, pdftoppm): the interpreter and tools
 # public skill repositories' scripts (pdf, xlsx, docx, pptx) run; their Python
 # packages come from the python-packages stage. gpg: poppler's libgpgme takes

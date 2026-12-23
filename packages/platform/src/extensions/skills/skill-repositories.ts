@@ -26,10 +26,7 @@ import {
 } from "../../access-control/index.ts";
 import type { GitHubAppCredential } from "../../github/ports/github-app-store.ts";
 import { GitHubAppCheckError } from "../../github/ports/github-app-store.ts";
-import {
-  type createExtensionBundleService,
-  EXTENSION_MANAGER_ROLES,
-} from "../bundles/bundle-service.ts";
+import type { createExtensionBundleService } from "../bundles/bundle-service.ts";
 import type {
   SkillRepository,
   SkillRepositoryStore,
@@ -343,7 +340,6 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
           ifMatch: sent,
           receiptId: newId(),
           principal: caller,
-          managerRoles: EXTENSION_MANAGER_ROLES,
         }),
       );
       switch (result.outcome) {
@@ -573,7 +569,6 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
           id: newId(),
           receiptId: newId(),
           principal: caller,
-          managerRoles: EXTENSION_MANAGER_ROLES,
           url: request.url,
           github: {
             repositoryId: listing.github.id,
@@ -612,7 +607,6 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
           id,
           receiptId: newId(),
           principal: caller,
-          managerRoles: EXTENSION_MANAGER_ROLES,
         }),
       );
       switch (result.outcome) {
@@ -725,7 +719,6 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
           ifMatch: sent,
           receiptId: newId(),
           principal: caller,
-          managerRoles: EXTENSION_MANAGER_ROLES,
         }),
       );
       switch (result.outcome) {
@@ -820,7 +813,6 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
           installationId: reading.installationId,
           receiptId: newId(),
           principal: caller,
-          managerRoles: EXTENSION_MANAGER_ROLES,
         }),
         {
           changed: () =>

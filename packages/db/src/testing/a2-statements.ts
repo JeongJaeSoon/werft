@@ -1945,7 +1945,12 @@ export async function a2Statements(
       delivered = (
         await deliveredTurnInput(
           tx as unknown as Database,
-          { turn: nextTurn, workspaceId: ws, redelivery: false },
+          {
+            turn: nextTurn,
+            attemptId: "the-next-attempt",
+            workspaceId: ws,
+            redelivery: false,
+          },
           conversationSessionSourceParticipation,
         )
       ).message;

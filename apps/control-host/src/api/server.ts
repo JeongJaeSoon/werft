@@ -313,7 +313,7 @@ import { extensionDepsFor, skillStoresFor } from "./extension-deps.ts";
 import {
   egressTrustSource,
   installationHostsHeldRecorder,
-  toolAuditLogger,
+  workerAnswerLogs,
   workerReportStores,
 } from "./gateway-wiring.ts";
 import {
@@ -1375,8 +1375,7 @@ const settingsConsole = createSettingsConsoleService({
   discovery: {
     connection: (id) => catalogRegistry.settings?.connections[id],
     urlProblem: connectionEndpointProblem,
-    // A connection from before its network was written down is held as a
-    // public one.
+    // A connection saved before its network was recorded counts as public.
     http: publicConnectionOutbound(installationOwn),
     publicHttp: publicConnectionOutbound(installationOwn),
     privateHttp: privateConnectionOutbound(installationHosts),
@@ -1943,7 +1942,7 @@ const workers = createWorkerGateway({
     logger.error("MCP refusal receipt not recorded", {
       error: error instanceof Error ? error.name : "error",
     }),
-  onToolAudit: toolAuditLogger(logger),
+  ...workerAnswerLogs(logger),
   onTurnStopped: (refused) =>
     logger.info("Egress refused: turn stopped", {
       session_id: refused.sessionId,
@@ -2165,6 +2164,7 @@ const slackPresses = wireSlackPresses({
   catalog,
   tasks: createTaskClose({ authorization, closes: taskCloses }),
   logger,
+  agentSettings: agents,
 });
 const probePool = createProbePool(databaseUrl, logger);
 const listener = { logger, tracer, storagePressure };

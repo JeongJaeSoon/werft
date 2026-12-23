@@ -6,6 +6,7 @@ import type {
 } from "@werft-ai/contracts/repository-reads";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+import { conversationRepositoryReadTallies } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 /** The places a turn read, first read first; none for a turn that read none. */
@@ -35,6 +36,14 @@ export async function turnRepositoryReads(
     commit: row.commit_sha,
     read_at: new Date(row.read_at).toISOString(),
   }));
+}
+
+export function readRepositoryReadTallies(db: Database) {
+  const { tool, outcome, count } = conversationRepositoryReadTallies;
+  return db
+    .select({ tool, outcome, count })
+    .from(conversationRepositoryReadTallies)
+    .orderBy(tool, outcome);
 }
 
 /** Counts one repository read by its tool and what it came to. */

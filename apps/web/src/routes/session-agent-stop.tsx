@@ -11,7 +11,7 @@ import {
 } from "@werft-ai/ui";
 import type { ReactNode } from "react";
 import { agentQuery } from "../api/queries.ts";
-import { useCan } from "../auth/guard.tsx";
+import { useScopeReason } from "../auth/guard.tsx";
 import { FormError } from "../components/auth-page.tsx";
 import { errorKey, isolatedLine, useI18n } from "../i18n/i18n.tsx";
 import { SessionStopBand } from "./session-stop-band.tsx";
@@ -67,27 +67,26 @@ function stopLine(t: Translate, stop: StopRecord, at: string) {
 function ResumeAction({
   id,
   revision,
-  canControl,
 }: {
   readonly id: string;
   readonly revision: number;
-  readonly canControl: boolean;
 }) {
   const { t } = useI18n();
+  const reason = useScopeReason("sessions:control");
   const control = useSessionControl(id);
   const whyId = `agent-on-why-${id}`;
   return (
     <>
-      {canControl ? null : (
+      {reason === undefined ? null : (
         <Text as="span" variant="meta" id={whyId}>
-          {t("guard.missingScope", { scope: "sessions:control" })}
+          {reason}
         </Text>
       )}
       <Button
         type="button"
         size="sm"
-        disabled={!canControl || control.isPending}
-        aria-describedby={canControl ? undefined : whyId}
+        disabled={reason !== undefined || control.isPending}
+        aria-describedby={reason === undefined ? undefined : whyId}
         onClick={() =>
           control.mutate({
             action: "resume",
@@ -123,7 +122,6 @@ export function useAgentStopOnSession(id: string): {
     enabled: agentId !== undefined,
   });
   const agent = agentRead.data;
-  const canControl = useCan("sessions:control");
   const state = agentStopOnSession(session, agent);
   const stop = agent?.agent.emergency_stop;
   const why = t("agent.estop.sessionWhy");
@@ -137,6 +135,22 @@ export function useAgentStopOnSession(id: string): {
     state === "held"
       ? t(paused ? "agent.estop.sessionOff" : "agent.estop.sessionOffOpen")
       : why;
+  if (session?.agent?.archived && !ENDED.has(session.admission_state)) {
+    const deleted = t("session.agentDeleted");
+    return {
+      notice: (
+        <Alert data-status="agent-deleted">
+          <AlertDescription>{deleted}</AlertDescription>
+        </Alert>
+      ),
+      unavailable: {
+        send: deleted,
+        pause: deleted,
+        restart: deleted,
+        resume: deleted,
+      },
+    };
+  }
   // The server's own read of the stop, of the agent or of it in a channel,
   // holds without the agent read. The server refuses a message, resume,
   // start_fresh and retry_restore while it holds; pause and restart it still
@@ -190,13 +204,7 @@ export function useAgentStopOnSession(id: string): {
             lifted,
             formatTableDateTime(lifted.stopped_at, locale),
           )}
-          action={
-            <ResumeAction
-              id={id}
-              revision={session.revision}
-              canControl={canControl}
-            />
-          }
+          action={<ResumeAction id={id} revision={session.revision} />}
         />
       ),
       // Said under the composer it leaves off until the session goes on.

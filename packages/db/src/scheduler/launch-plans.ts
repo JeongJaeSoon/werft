@@ -61,11 +61,9 @@ const planOf = (sessionId: SQLWrapper | string, outcome: "launch" | "hold") =>
         AND ${launchPlans.outcome} = ${outcome})`,
   );
 
-/** The session has an open plan to launch. */
 export const hasOpenLaunchPlan = (sessionId: SQLWrapper | string) =>
   planOf(sessionId, "launch");
 
-/** The session has an open plan that holds it. */
 export const heldByPlan = (sessionId: SQLWrapper | string) =>
   planOf(sessionId, "hold");
 

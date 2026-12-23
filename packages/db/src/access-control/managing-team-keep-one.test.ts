@@ -35,7 +35,6 @@ import { createPostgresTeamStore } from "./member-teams.ts";
 import { approverCandidatePages } from "./session-shares.ts";
 
 const REFUSED = /would be left with no admin/;
-const MANAGERS = ["admin", "admin"] as const;
 
 async function allCandidates(
   db: Database,
@@ -436,7 +435,6 @@ describe("an agent's managing team keeps an active member, who administers it", 
         receiptId: randomUUID(),
         agentId,
         teamId,
-        managerRoles: [...MANAGERS],
       });
     expect(await move(empty)).toEqual({
       outcome: "team_empty",
@@ -482,7 +480,7 @@ describe("an agent's managing team keeps an active member, who administers it", 
         workspaceId: w.ws,
         slug: `a-${randomUUID().slice(0, 8)}`,
         name: "agent",
-        managingTeam: { id: teamId, managerRoles: [...MANAGERS] },
+        managingTeam: { id: teamId },
         card: agentCardRequestSchema.parse({
           role: "재무 분석가",
           instructions: "x",

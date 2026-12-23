@@ -10,7 +10,7 @@ import * as schema from "../schema.ts";
 import { attempts, events, sessions, turns, users } from "../schema.ts";
 import { newPartitionedSession, queuedSession } from "../testing/sessions.ts";
 import { fixtureRelease } from "../testing/spec-pins.ts";
-import { deliveredTurnInput } from "./cut-off-input.ts";
+import { deliveredTurnInput, NEW_WORKER_LINE } from "./cut-off-input.ts";
 
 /*
  * The wakeup a session list row shows, read off the session's latest
@@ -425,13 +425,13 @@ describe("the first turn a new worker takes after the engine set wakeups", () =>
     turn: Awaited<ReturnType<typeof queued>>,
     redelivery = false,
   ) {
-    return (
-      await deliveredTurnInput(
-        db,
-        { turn, workspaceId: null, redelivery },
-        conversationSessionSourceParticipation,
-      )
-    ).message;
+    const { message } = await deliveredTurnInput(
+      db,
+      { turn, attemptId: "the-new-attempt", workspaceId: null, redelivery },
+      conversationSessionSourceParticipation,
+    );
+    // What a new worker is told ahead of an input is cut-off-input's to test.
+    return message.replace(`${NEW_WORKER_LINE}\n\n`, "");
   }
 
   test("starts with one line naming the wakeup that never ran", async () => {

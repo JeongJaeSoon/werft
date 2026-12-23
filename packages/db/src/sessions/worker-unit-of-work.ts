@@ -154,7 +154,6 @@ import {
   turns,
   unassignedSessions,
   workerCredentials,
-  workerImageRefusals,
   workerLaunches,
 } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
@@ -166,7 +165,7 @@ import {
   turnWroteEvents,
 } from "./attempt-stream.ts";
 import { carriedOnUnsaved, endTurnAtBoundary } from "./boundary-stop.ts";
-import { budgetEnded } from "./budget-ended.ts";
+import { turnEnded } from "./budget-ended.ts";
 import {
   checkpointChangeColumns,
   insertCheckpointFileChanges,
@@ -240,7 +239,7 @@ import { leaseRemainingMs } from "./heartbeat.ts";
 import { type BeatBatcher, heartbeatLane } from "./heartbeat-batch.ts";
 import { launchRuntimeOf, withLaunchRuntime } from "./launch-binding.ts";
 import { launchable, launchRefusal } from "./launch-gate.ts";
-import { recordLaunch } from "./launch-record-writes.ts";
+import { recordLaunch, refuseWorkerImage } from "./launch-record-writes.ts";
 import {
   claimedExtensionsOfSession,
   extensionPluginNamesOf,
@@ -256,6 +255,11 @@ import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { parkTurnRequests } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { followActiveRelease, leavesForRelease } from "./release-follow.ts";
+import {
+  finishTurnRepositoryCommands,
+  withRepositoryInstructions,
+  withSessionEnvironment,
+} from "./repository-commands.ts";
 import {
   boundedReason,
   noticeIfRefused,
@@ -292,8 +296,6 @@ import {
   sessionWorkspaceMcpOf,
   workspaceMcpUncarried,
 } from "./workspace-mcp-egress.ts";
-
-type ImageRuntime = NonNullable<WorkerBinding["launchRuntime"]>;
 
 // finalize never reports `cancelled`: that terminal comes from an operator
 // recovery decision, not from the worker.
@@ -1401,50 +1403,6 @@ async function giveUpOnCatalogMismatch(
   return "catalog_mismatch";
 }
 
-/**
- * Records the refusal and gives the launch's slot back the way a kill does:
- * the bootstrap door shut and the execution asked to go. Its failure count
- * is left alone, and so is the session, which stays waiting for a launch.
- */
-async function refuseWorkerImage(
-  tx: Database,
-  launch: typeof workerLaunches.$inferSelect,
-  assumed: ImageRuntime,
-  claimed: ImageRuntime,
-): Promise<void> {
-  const image = launch.image ?? "(unpinned)";
-  await tx
-    .insert(workerImageRefusals)
-    .values({
-      image,
-      assumedEngine: assumed.engine,
-      assumedSdkVersion: assumed.sdkVersion,
-      assumedCliVersion: assumed.cliVersion,
-      assumedProfileScheme: assumed.profileDigestScheme,
-      claimed,
-      executionId: launch.executionId,
-    })
-    .onConflictDoNothing();
-  await tx
-    .update(workerLaunches)
-    .set({
-      nonceHash: null,
-      launchRetryAt: null,
-      replacementReason: null,
-      lastLaunchError: `worker image ${image} runs ${JSON.stringify(claimed)}, not the configured ${JSON.stringify(assumed)}`,
-    })
-    .where(eq(workerLaunches.executionId, launch.executionId));
-  await tx
-    .update(executions)
-    .set({ desiredState: "terminated" })
-    .where(
-      and(
-        eq(executions.id, launch.executionId),
-        eq(executions.generation, launch.generation),
-      ),
-    );
-}
-
 // `at` is a database instant read after the worker sent its request, which
 // is what lets the worker count the remainder from its own send time.
 
@@ -2018,7 +1976,11 @@ export function createPostgresWorkerUnitOfWork(
           return {
             outcome: "replayed",
             binding: withLaunchRuntime(
-              await bindingOf(tx, session, attempt, at, undefined),
+              await withSessionEnvironment(
+                tx,
+                input,
+                await bindingOf(tx, session, attempt, at, undefined),
+              ),
               launch,
             ),
           };
@@ -2214,7 +2176,10 @@ export function createPostgresWorkerUnitOfWork(
         const claimedAt = claimed && new Date(Number(claimed.epochMs));
         return {
           outcome: "claimed",
-          binding: withLaunchRuntime({ ...binding, claimedAt }, launch),
+          binding: withLaunchRuntime(
+            await withSessionEnvironment(tx, input, { ...binding, claimedAt }),
+            launch,
+          ),
         };
       });
       return claim.then((result) => {
@@ -2520,7 +2485,12 @@ export function createPostgresWorkerUnitOfWork(
           input: {
             turnId: String(turn.sequence),
             inputId: String(message.id),
-            message: delivered.message,
+            message: await withRepositoryInstructions(
+              tx,
+              fence,
+              turn,
+              delivered,
+            ),
             deliveryStartedAt,
             actorId: turn.actorId,
             traceContext: turn.traceContext,
@@ -2925,7 +2895,7 @@ export function createPostgresWorkerUnitOfWork(
           checkpointRevision = advanced.revision;
         }
 
-        const ended = await budgetEnded(tx, input, fenced.session, turn.id);
+        const ended = await turnEnded(tx, input, fenced.session, turn.id);
         const unknownOutcome = input.terminal.status === "outcome_unknown";
         const [terminal] = await tx
           .update(turns)
@@ -3007,6 +2977,13 @@ export function createPostgresWorkerUnitOfWork(
             ? "succeeded"
             : RECEIPT_STATUS_BY_TERMINAL[input.terminal.status];
         const succeeded = receiptStatus === "succeeded";
+        // A turn that carries on later, or waits for a person after repeated
+        // drains, says nothing about the commands.
+        if (parked.length === 0 && boundary === null)
+          await finishTurnRepositoryCommands(tx, notices, fence, terminal, {
+            reason: ended.reason,
+            now,
+          });
         // `result` stays the acceptance response (receiptSchema.result); the
         // turn's own result is read through target_ref.turn_id.
         await tx

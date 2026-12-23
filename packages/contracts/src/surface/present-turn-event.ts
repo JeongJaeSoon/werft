@@ -1,3 +1,4 @@
+import type { WerftConfigFailureReason } from "../agents/werft-config.ts";
 import type {
   ApprovalCheckpointFailure,
   StatusEventPhase,
@@ -78,6 +79,9 @@ export type TurnEventMessageKey =
   | "session.event.configBlocked"
   | "session.event.configUnavailable"
   | "session.event.configTools"
+  | "session.event.commandsGiven"
+  | `session.event.commandResult.${WerftConfigFailureReason | "succeeded"}`
+  | "session.event.commandsStopped"
   | "session.event.checkpointRestoreFallback"
   | "session.event.workspacePathsNotRestored"
   | "session.event.workspacePathsNotRestoredUnnamed"
@@ -95,6 +99,8 @@ export type TurnEventMessageKey =
   | "session.event.inputWaitParked"
   | "session.event.inputWaitExpired"
   | "session.event.inputWaitHeld"
+  | "session.event.agentDeleted"
+  | "session.event.permissionRevoked"
   | "session.event.heavyTokenUsePaused"
   | "session.event.init"
   | "session.event.vcsChanged"
@@ -580,6 +586,35 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
           }),
         ],
       };
+    }
+    if (typeof data.repository === "string") {
+      const words = { repository: clip(data.repository) };
+      if (data.subtype === "repository_commands") {
+        return {
+          label,
+          summary: [message("session.event.commandsGiven", words)],
+        };
+      }
+      const results = {
+        succeeded: "session.event.commandResult.succeeded",
+        refused: "session.event.commandResult.refused",
+        command_failed: "session.event.commandResult.command_failed",
+        no_result: "session.event.commandResult.no_result",
+      } as const;
+      if (
+        data.subtype === "repository_command_result" &&
+        typeof data.outcome === "string" &&
+        Object.hasOwn(results, data.outcome)
+      ) {
+        const key = results[data.outcome as keyof typeof results];
+        return { label, summary: [message(key, words)] };
+      }
+      if (data.subtype === "repository_commands_stopped") {
+        return {
+          label,
+          summary: [message("session.event.commandsStopped", words)],
+        };
+      }
     }
     if (
       data.subtype === "repository_restore_failed" &&

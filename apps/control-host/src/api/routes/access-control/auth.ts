@@ -41,6 +41,7 @@ import {
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  ASSIGNABLE_ACTIONS,
   type AuthorizationPolicy,
   callerFor,
   passwordClosedTo as closedToPassword,
@@ -1318,6 +1319,9 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
         );
       }
       const primaryOwner = workspace.primaryOwnerUserId === session.userId;
+      const restricted = [...ASSIGNABLE_ACTIONS].filter(
+        (action) => permissionEffect(action, sources) === "deny",
+      );
       // For the console's notice alone: a read that fails leaves it out.
       const namedAt = primaryOwner
         ? await deps.identity
@@ -1346,6 +1350,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
         workspace: workspaceView(workspace),
         scopes,
         permissions: permissionsOf(principal.role, primaryOwner, sources),
+        ...(restricted.length > 0 ? { restricted } : {}),
         session_defaults: {
           share_scope: session.newSessionShareScope ?? "workspace",
         },

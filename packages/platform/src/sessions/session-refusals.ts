@@ -1,4 +1,8 @@
-import { type AdmissionState, type ApiErrorCode } from "@werft-ai/contracts";
+import {
+  type AdmissionState,
+  type ApiErrorCode,
+  TURN_AGENT_DELETED_REASON,
+} from "@werft-ai/contracts";
 import {
   ACTOR_INACTIVE,
   ADMIN_TERMINATED,
@@ -134,6 +138,15 @@ export function callerLimitedError(
   );
 }
 
+/** 403 as for a stop, but for good: no one turns a deleted agent on again. */
+export const agentDeletedError = () =>
+  new SessionServiceError(
+    "FORBIDDEN",
+    "The agent of this session was deleted; the session takes no input and cannot go on",
+    undefined,
+    { reason_code: TURN_AGENT_DELETED_REASON },
+  );
+
 /** The errors a session write's refusals become, in the host's words. */
 export function sessionRefusals(
   deps: Pick<SessionServiceDeps, "originWording">,
@@ -225,6 +238,7 @@ export function sessionRefusals(
         "TAKEOVER_REQUIRED",
         "The person who asked for this session has left; it takes no messages until an owner takes it over",
       ),
+    agent_deleted: agentDeletedError,
     emergency_stopped: sessionEmergencyStopped,
     source_deleted: sessionSourceDeleted,
     actor_inactive: ACTOR_INACTIVE,

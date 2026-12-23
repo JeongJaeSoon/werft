@@ -1,4 +1,3 @@
-import type { WorkspaceRole } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 import type { ProactiveState } from "../proactive.ts";
 
@@ -40,7 +39,6 @@ export interface AgentProactiveStore {
       /** The signed-in person making the change. */
       userId: string;
       principal: Principal;
-      managerRoles: readonly WorkspaceRole[];
     },
   ): Promise<SetAgentProactiveResult>;
 }

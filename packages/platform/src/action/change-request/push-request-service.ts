@@ -3,6 +3,7 @@ import {
   type CreatePushRequestRequest,
   type ListPushRequestsResponse,
   type PushIntentRefusal,
+  type PushReasonCode,
   type PushRefusal,
   type PushRequest,
   type PushRequestSnapshot,
@@ -76,8 +77,12 @@ export function createPushRequestService(deps: {
     const repositoryId = body.repository_id ?? session.repositoryId;
     const refusedWith = (
       refusal: PushRefusal,
-      fields: { repository_id?: string } = {},
+      fields: { repository_id?: string; reason_code?: PushReasonCode } = {},
     ) => ({ status: "refused" as const, refusal, fields });
+    // Said here, before the stop the deletion left; the gate refuses the push.
+    if (!fromIntent && session.agentDeleted) {
+      return refusedWith("github_refused", { reason_code: "agent_deleted" });
+    }
     if (!fromIntent && session.stopped) return refusedWith("session_stopped");
     if (repositoryId === null) return refusedWith("no_repository");
     const repository = { repository_id: repositoryId };
@@ -292,6 +297,7 @@ export function createPushRequestService(deps: {
           repository_id?: string;
           mismatches?: AttributionMismatchDetail[];
           checkpoint_revision?: number;
+          reason_code?: PushReasonCode;
         } = {},
       ) =>
         refused(
@@ -315,11 +321,13 @@ export function createPushRequestService(deps: {
               ...(fields.mismatches === undefined
                 ? {}
                 : { mismatches: fields.mismatches }),
+              reason_code: fields.reason_code,
             },
           }),
           fields.mismatches,
           undefined,
           fields.checkpoint_revision,
+          fields.reason_code,
         );
       const judged = await judgeTarget(actor.ownerId, sessionId, body);
       if (

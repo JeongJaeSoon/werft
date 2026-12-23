@@ -43,8 +43,6 @@ import { createPostgresSurfaceBindingStore } from "./surface-bindings.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
-
 async function refusal(query: PromiseLike<unknown>): Promise<string> {
   try {
     await query;
@@ -127,7 +125,6 @@ integration("surface bindings on PostgreSQL", () => {
       agentId,
       key,
       credentialRef: `slack-bot-${agentId.slice(0, 8)}`,
-      managerRoles: MANAGERS,
     });
     if (linked.outcome !== "linked") throw new Error(linked.outcome);
     return {
@@ -165,7 +162,6 @@ integration("surface bindings on PostgreSQL", () => {
         : { reportMode: channel.reportMode }),
       home: channel.home ?? false,
       ceiling: DEFAULT_SURFACE_CEILING,
-      managerRoles: MANAGERS,
     });
 
   test("a new binding listens to every message, even for an agent that waits for a mention", async () => {
@@ -523,7 +519,6 @@ integration("surface bindings on PostgreSQL", () => {
       workspaceId: owner.ownerId,
       agentId: first.agentId,
       identityId: first.identityId,
-      managerRoles: MANAGERS,
     });
     expect(
       await store().resolveSlackChannel(first.installationId, "C0X"),
@@ -544,7 +539,6 @@ integration("surface bindings on PostgreSQL", () => {
       agentId: next,
       key: first.key,
       credentialRef: `slack-bot-${next.slice(0, 8)}`,
-      managerRoles: MANAGERS,
     });
     expect(relinked.outcome).toBe("linked");
     const set = await setAs(owner, next, { channelId: "C0X", mode: "off" });
@@ -644,7 +638,6 @@ integration("surface bindings on PostgreSQL", () => {
       agentId,
       key: secondKey,
       credentialRef: `slack-bot-two-${agentId.slice(0, 8)}`,
-      managerRoles: MANAGERS,
     });
     if (linked.outcome !== "linked") throw new Error(linked.outcome);
     const narrowedCeiling = {
@@ -660,7 +653,6 @@ integration("surface bindings on PostgreSQL", () => {
       mode: "on",
       home: false,
       ceiling: narrowedCeiling,
-      managerRoles: MANAGERS,
     });
     if (narrowed.outcome !== "set") throw new Error(narrowed.outcome);
     expect(narrowed.binding.id).not.toBe(first.binding.id);
@@ -670,7 +662,6 @@ integration("surface bindings on PostgreSQL", () => {
       agentId,
       bindingId: first.binding.id,
       reason: "a leak suspected",
-      managerRoles: MANAGERS,
     });
     expect(stopped.outcome).toBe("stopped");
     const rows = () =>
@@ -700,7 +691,6 @@ integration("surface bindings on PostgreSQL", () => {
       agentId,
       bindingId: first.binding.id,
       reason: "checked it",
-      managerRoles: ["admin", "member"],
     });
     expect(ended).toMatchObject({
       outcome: "ended",
@@ -748,7 +738,6 @@ integration("surface bindings on PostgreSQL", () => {
       agentId,
       bindingId,
       reason: "a leak suspected",
-      managerRoles: MANAGERS,
     });
     expect(stopped.outcome).toBe("stopped");
     const on = await store().set({
@@ -760,7 +749,6 @@ integration("surface bindings on PostgreSQL", () => {
       mode: "on",
       home: false,
       ceiling: DEFAULT_SURFACE_CEILING,
-      managerRoles: MANAGERS,
       reason: "checked it",
     });
     expect(on.outcome).toBe("set");
@@ -787,7 +775,6 @@ integration("surface bindings on PostgreSQL", () => {
       agentId,
       bindingId,
       reason: "checked it",
-      managerRoles: ["admin", "member"],
     });
     expect(ended.outcome).toBe("ended");
     expect(await row()).toEqual({ mode: "off", stopped: null, prior: null });
