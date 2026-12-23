@@ -343,6 +343,9 @@ slack:
 # source address from connection to connection and revokes healthy tokens.
 egressProxy:
   replicas: 2
+  # A stopping proxy lets the calls under way finish, for up to 120s. The
+  # preStop sleep (5s) plus that, and 15s to spare.
+  terminationGracePeriodSeconds: 140
   # The proxy solves its request body rooms from this memory at start,
   # leaving 512 MiB of headroom: the three rooms first, to 512 + 512 + 128
   # MiB; then one eighth of what they leave to the connections and the

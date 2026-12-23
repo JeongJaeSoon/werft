@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { packageChart } from "../../.github/scripts/chart-package.ts";
+import { DEFAULT_DRAIN_CAP_MS } from "../../apps/egress-proxy/src/drain.ts";
 import {
   REFUSED,
   RUNTIME_CLASS_NAME_CASES,
@@ -35,6 +36,7 @@ import {
 // shows as a failed check.
 const PRE_STOP_SECONDS = 5;
 const API_GRACE_SECONDS = 55;
+const EGRESS_PROXY_GRACE_SECONDS = 140;
 
 const dir = import.meta.dir;
 
@@ -7010,6 +7012,31 @@ function checkApiStop(): string[] {
   return found;
 }
 errors.push(...checkApiStop());
+
+/** A stopping egress proxy is given longer than it waits for its calls. */
+function checkEgressProxyStop(): string[] {
+  const proxy = render(["-f", ciDigests]).find(
+    (m) => m.kind === "Deployment" && componentOf(m) === "egress-proxy",
+  );
+  if (proxy === undefined) return ["egress proxy stop: no Deployment"];
+  const pod = podSpecOf(proxy);
+  const preStop = pod.containers[0].lifecycle?.preStop?.exec?.command;
+  const grace = pod.terminationGracePeriodSeconds;
+  const need = PRE_STOP_SECONDS + DEFAULT_DRAIN_CAP_MS / 1000;
+  const found: string[] = [];
+  if (JSON.stringify(preStop) !== `["sleep","${PRE_STOP_SECONDS}"]`) {
+    found.push(
+      `egress proxy stop: the preStop is ${JSON.stringify(preStop)}, not sleep ${PRE_STOP_SECONDS}`,
+    );
+  }
+  if (grace !== EGRESS_PROXY_GRACE_SECONDS || !(need < grace)) {
+    found.push(
+      `egress proxy stop: the grace period is ${grace}s, not ${EGRESS_PROXY_GRACE_SECONDS}s above the ${need}s the stop takes`,
+    );
+  }
+  return found;
+}
+errors.push(...checkEgressProxyStop());
 
 /**
  * The api's grace period is one value: the cut-turn-retry-since hook waits it

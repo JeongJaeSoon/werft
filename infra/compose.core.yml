@@ -259,8 +259,10 @@ services:
     # Every worker's only way out: one that dies comes back as the same
     # container, still on the worker networks it was on.
     restart: unless-stopped
+    # A stopping proxy lets the calls under way finish, for up to 120s.
+    stop_grace_period: 140s
     # The proxy solves its request body rooms from this memory at start
-    # (bodyRoomsFor, apps/egress-proxy/src/request-bodies.ts), so the sum
+    # (bodyRoomsFor,apps/egress-proxy/src/request-bodies.ts), so the sum
     # below stays 512 MiB of headroom under it (BODY_ROOM_HEADROOM_MIB).
     # Memory is filled in this order, after the response queues, Bun and the
     # headroom: the three rooms to their defaults; one eighth of what they

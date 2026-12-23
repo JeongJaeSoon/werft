@@ -37,6 +37,7 @@ import {
 } from "../apps/control-host/src/api/shutdown.ts";
 import { PASS_LOOP_ROLES } from "../apps/control-host/src/pass-loop/loop.ts";
 import { DEFAULT_MAX_BODY_BYTES_IN_FLIGHT } from "../apps/egress-proxy/src/credential.ts";
+import { DEFAULT_DRAIN_CAP_MS } from "../apps/egress-proxy/src/drain.ts";
 import {
   bodyRoomsFor,
   DEFAULT_OTHER_BODY_BYTES_IN_FLIGHT,
@@ -638,6 +639,13 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     expect(graceSeconds * 1000).toBeGreaterThan(
       SHUTDOWN_FAREWELL_MS + SHUTDOWN_DRAIN_MS + SHUTDOWN_CLOSE_MS,
     );
+  });
+
+  test("compose gives the egress proxy longer to stop than it waits for its calls", () => {
+    const graceSeconds = Number(
+      localStack()["egress-proxy"]?.stop_grace_period?.match(/^(\d+)s$/)?.[1],
+    );
+    expect(graceSeconds * 1000).toBeGreaterThan(DEFAULT_DRAIN_CAP_MS);
   });
 
   test("the workflow, the chart and compose name the same images", () => {
