@@ -83,6 +83,7 @@ import {
   isLiveConflict,
   type LockedBinding,
   recordOf,
+  savedOver,
   webListenChange,
   writeReceipt,
 } from "./surface-binding-record.ts";
@@ -153,19 +154,9 @@ async function set(
       const stop = scope?.bindings.find(
         (binding) => binding.emergencyStoppedAt !== null,
       );
+
       const [current] = await tx
-        .select({
-          id: surfaceBindings.id,
-          agentId: surfaceBindings.agentId,
-          status: surfaceBindings.status,
-          surfaceKind: surfaceBindings.surfaceKind,
-          listen: surfaceBindings.listen,
-          home: surfaceBindings.home,
-          emergencyStoppedAt: surfaceBindings.emergencyStoppedAt,
-          emergencyStoppedBy: surfaceBindings.emergencyStoppedBy,
-          emergencyStopReason: surfaceBindings.emergencyStopReason,
-          externalShared: surfaceBindings.externalShared,
-        })
+        .select(savedOver)
         .from(surfaceBindings)
         .where(channelOf(installationId, input.channelId))
         .limit(1)

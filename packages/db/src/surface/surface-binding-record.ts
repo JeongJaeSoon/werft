@@ -18,6 +18,20 @@ import { bindingModeRead } from "./dm-rows.ts";
 // waiting, one the bot left. A revoked, gone or legacy row stays.
 export const ACTIVE_OR_LEFT = new Set(["ready", "pending_approval", "left"]);
 
+/** What a save reads of the binding it writes over. */
+export const savedOver = {
+  id: surfaceBindings.id,
+  agentId: surfaceBindings.agentId,
+  status: surfaceBindings.status,
+  surfaceKind: surfaceBindings.surfaceKind,
+  listen: surfaceBindings.listen,
+  home: surfaceBindings.home,
+  emergencyStoppedAt: surfaceBindings.emergencyStoppedAt,
+  emergencyStoppedBy: surfaceBindings.emergencyStoppedBy,
+  emergencyStopReason: surfaceBindings.emergencyStopReason,
+  externalShared: surfaceBindings.externalShared,
+};
+
 /** The live binding of an install's channel, or its DM row (`null`). */
 export function channelOf(installationId: string, channelId: string | null) {
   return and(

@@ -17,7 +17,6 @@ import {
   createPostgresAgentIdentityStore,
   createPostgresAgentStore,
   createPostgresAgentUsageStore,
-  createPostgresAgentWorkspaceMcpStore,
   createPostgresAuditLogReader,
   createPostgresAuditRetention,
   createPostgresAuthAttemptStore,
@@ -85,7 +84,6 @@ import {
   createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
   createPostgresWorkspaceKeyStore,
-  createPostgresWorkspaceMcpEgressStore,
   createPostgresWorkspaceMcpStore,
   createRepositoryNetworkCarry,
   DatabaseIdentityStore,
@@ -128,7 +126,6 @@ import {
   createAgentPullRequestService,
   createAgentService,
   createAgentUsageService,
-  createAgentWorkspaceMcpService,
   createApiKeyService,
   createAuditLogService,
   createCatalogRegistry,
@@ -242,6 +239,7 @@ import {
   werftMcpStores,
   wireLookAroundTargetReader,
 } from "../wiring/werft-mcp-stores.ts";
+import { wireAgentMcp, wireMcpEgress } from "../wiring/workspace-mcp.ts";
 import { createAccountLinkCookies } from "./account-link-cookie.ts";
 import {
   createAddressPool,
@@ -1562,11 +1560,7 @@ const agentGitHub = createAgentGitHubService({
   selection: githubRepositories.selection,
   pinned: { apps: githubAppStore, pins: githubPins },
 });
-const agentWorkspaceMcp = createAgentWorkspaceMcpService({
-  authorization,
-  store: createPostgresAgentWorkspaceMcpStore(db),
-  connections: workspaceMcpStore,
-});
+const agentWorkspaceMcp = wireAgentMcp(db, authorization, workspaceMcpStore);
 const agentPullRequest = createAgentPullRequestService({
   authorization,
   agents: agentStore,
@@ -1922,20 +1916,12 @@ const workers = createWorkerGateway({
     },
   },
   mcp: createPostgresMcpEgressStore(db),
-  workspaceMcp: {
-    store: createPostgresWorkspaceMcpEgressStore(db),
+  workspaceMcp: wireMcpEgress(db, logger, {
+    access,
     credentialFor: workspaceMcp.credentialFor,
-    publicUpstream: { judge: publicUpstreamJudge(connectionNetwork) },
+    judge: publicUpstreamJudge(connectionNetwork),
     observePlace: sessionPlace,
-    agentAccount: {
-      guestsIn: access.channelGuests.guestsIn,
-      pause: access.guestPauses.pause,
-    },
-    onPauseError: (error) =>
-      logger.error("Channel agent account not paused for a guest", {
-        error: error instanceof Error ? error.name : "error",
-      }),
-  },
+  }),
   privateUpstream: {
     deny: installationHosts,
   },
