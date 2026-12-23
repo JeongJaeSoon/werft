@@ -78,6 +78,20 @@ spec:
               value: {{ . | quote }}
             - name: EXECUTION_K8S_DOCKER_POLICY_DIGEST
               value: {{ include "ap.dockerPolicyDigest" $ | quote }}
+            - name: EXECUTION_K8S_DOCKER_IMAGE
+              value: {{ include "ap.dockerImage" $ | quote }}
+            - name: EXECUTION_K8S_DOCKER_START_CONFIGMAP
+              value: {{ include "ap.dockerStartConfigMap" $ | quote }}
+            - name: EXECUTION_K8S_DOCKER_DISK_MB
+              value: {{ $.Values.worker.vm.docker.diskMb | quote }}
+            - name: EXECUTION_K8S_DOCKER_MEMORY_MB
+              value: {{ $.Values.worker.vm.docker.memoryMb | quote }}
+            - name: EXECUTION_K8S_DOCKER_CPUS
+              value: {{ $.Values.worker.vm.docker.cpus | quote }}
+            {{- with $.Values.worker.vm.docker.storageClass }}
+            - name: EXECUTION_K8S_DOCKER_STORAGE_CLASS
+              value: {{ . | quote }}
+            {{- end }}
             {{- end }}
             {{- with $docker.previous }}
             - name: EXECUTION_K8S_PREVIOUS_DOCKER_NAMESPACE
