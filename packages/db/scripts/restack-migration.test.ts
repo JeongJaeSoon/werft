@@ -13,6 +13,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -33,6 +34,12 @@ const packageDir = join(import.meta.dir, "..");
 const repoRoot = join(packageDir, "../..");
 const TIMEOUT_MS = 180_000;
 const STATEMENTS = "tests/fixtures/golden/db/a2-statements.json";
+// Written only in the scratch repository. A whole path in one string says that
+// the test reads the repository's own file (.github/scripts/reach.ts), and CI
+// would run the db domain for every change to these.
+const scratch = (folder: string, path: string) => `${folder}/${path}`;
+const OPENAPI = scratch("docs", "openapi.json");
+const CLIENT_SCHEMA = scratch("packages", "client/src/schema.gen.ts");
 
 let root: string;
 let pkg: string;
@@ -183,9 +190,9 @@ beforeAll(() => {
 
   write("api.txt", "a\nb\nc\nd\ne\n");
   for (const path of [
-    "docs/api/index.html",
-    "docs/api/scalar.js",
-    "packages/core/src/schemas/responses.gen.ts",
+    scratch("docs", "api/index.html"),
+    scratch("docs", "api/scalar.js"),
+    scratch("packages", "core/src/schemas/responses.gen.ts"),
   ]) {
     write(path, "generated\n");
   }
@@ -194,13 +201,13 @@ beforeAll(() => {
     '{"scripts":{"openapi:generate":"bun run scripts/generate-openapi.ts"}}\n',
   );
   write(
-    "apps/control-host/scripts/generate-openapi.ts",
+    scratch("apps", "control-host/scripts/generate-openapi.ts"),
     `import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 const root = join(import.meta.dir, "../../..");
 export const generatedOutputs = () => [
   {
-    path: join(root, "docs/openapi.json"),
+    path: join(root, "${OPENAPI}"),
     content: readFileSync(join(root, "api.txt"), "utf8").replaceAll("\\n", ";"),
   },
 ];
@@ -215,18 +222,18 @@ if (import.meta.main) {
   );
   // Reads what the generator before it wrote, as the real one does.
   write(
-    "packages/client/scripts/generate-api.ts",
+    scratch("packages", "client/scripts/generate-api.ts"),
     `import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 const root = join(import.meta.dir, "../../..");
-export const GENERATED_SCHEMA = join(root, "packages/client/src/schema.gen.ts");
+export const GENERATED_SCHEMA = join(root, "${CLIENT_SCHEMA}");
 export const generateApiSchema = async () =>
-  "// " + readFileSync(join(root, "docs/openapi.json"), "utf8");
+  "// " + readFileSync(join(root, "${OPENAPI}"), "utf8");
 if (import.meta.main) writeFileSync(GENERATED_SCHEMA, await generateApiSchema());
 `,
   );
-  write("packages/client/src/schema.gen.ts", "// a;b;c;d;e;");
-  write("docs/openapi.json", "a;b;c;d;e;");
+  write(CLIENT_SCHEMA, "// a;b;c;d;e;");
+  write(OPENAPI, "a;b;c;d;e;");
   write(
     "packages/db/scripts/generate-a2-statements.ts",
     `import { readFileSync, writeFileSync } from "node:fs";
@@ -269,14 +276,14 @@ describe("db:restack", () => {
             "-- by hand: '\u00e9'\nINSERT INTO restack_branch VALUES ('one');\n\n",
           );
           write("api.txt", "a\nb\nc\nd\nbranch\n");
-          write("docs/openapi.json", "a;b;c;d;branch;");
-          write("packages/client/src/schema.gen.ts", "// a;b;c;d;branch;");
+          write(OPENAPI, "a;b;c;d;branch;");
+          write(CLIENT_SCHEMA, "// a;b;c;d;branch;");
         },
         () => {
           landTable("restack_main");
           write("api.txt", "main\nb\nc\nd\ne\n");
-          write("docs/openapi.json", "main;b;c;d;e;");
-          write("packages/client/src/schema.gen.ts", "// main;b;c;d;e;");
+          write(OPENAPI, "main;b;c;d;e;");
+          write(CLIENT_SCHEMA, "// main;b;c;d;e;");
         },
       );
       const sqlOn = (ref: string, file: string) =>
@@ -338,10 +345,8 @@ describe("db:restack", () => {
         "public.restack_branch",
       ]);
       expect(await problems()).toEqual([]);
-      expect(read("docs/openapi.json")).toBe("main;b;c;d;branch;");
-      expect(read("packages/client/src/schema.gen.ts")).toBe(
-        "// main;b;c;d;branch;",
-      );
+      expect(read(OPENAPI)).toBe("main;b;c;d;branch;");
+      expect(read(CLIENT_SCHEMA)).toBe("// main;b;c;d;branch;");
       expect(git("rev-parse", "HEAD^2")).toBe(
         git("rev-parse", "collision-main"),
       );
@@ -361,12 +366,13 @@ describe("db:restack", () => {
   );
 
   test(
-    "a conflict in code is named and nothing is touched; the same call finishes once it is resolved, and shows the golden's lines",
+    "a conflict in code is named and nothing is touched; the same call finishes once it is resolved, also after a run cut off between two renames, and shows the golden's lines",
     () => {
       mergeMain(
         "code",
         () => {
           landTable("restack_code");
+          generate("restack_after", "--custom");
           write("statements.txt", "branch\n");
           write(STATEMENTS, "branch\n");
         },
@@ -386,11 +392,21 @@ describe("db:restack", () => {
 
       write("statements.txt", "main and branch\n");
       git("add", "statements.txt");
+      // The two share a number now, and by name the second would come first.
+      renameSync(
+        join(migrations, `${tag(next, "restack_code")}.sql`),
+        join(migrations, `${tag(next + 1, "restack_code")}.sql`),
+      );
       const result = restack();
       expect(result.status, result.output).toBe(0);
-      expect(readJournal(migrations).at(-1)?.tag).toBe(
+      expect(
+        readJournal(migrations)
+          .slice(-2)
+          .map((entry) => entry.tag),
+      ).toEqual([
         tag(next + 1, "restack_code"),
-      );
+        tag(next + 2, "restack_after"),
+      ]);
       expect(read(STATEMENTS)).toBe("main and branch\n");
       expect(result.stdout).toContain("\n1x +and branch\n");
       expect(result.stdout).toContain("FAIL");
@@ -469,11 +485,11 @@ describe("db:restack", () => {
         "api-only",
         () => {
           write("api.txt", "a\nb\nc\nd\nbranch\n");
-          write("docs/openapi.json", "a;b;c;d;branch;");
+          write(OPENAPI, "a;b;c;d;branch;");
         },
         () => {
           landTable("restack_main_api");
-          write("docs/openapi.json", "a;b;c;d;e;f;");
+          write(OPENAPI, "a;b;c;d;e;f;");
         },
       );
       const result = restack();
@@ -481,7 +497,7 @@ describe("db:restack", () => {
       expect(
         git("diff", "api-only-main", "HEAD", "--", "packages/db/migrations"),
       ).toBe("");
-      expect(read("docs/openapi.json")).toBe("a;b;c;d;branch;");
+      expect(read(OPENAPI)).toBe("a;b;c;d;branch;");
     },
     TIMEOUT_MS,
   );

@@ -20,7 +20,7 @@ import { basename, dirname, join, relative } from "node:path";
 import {
   movedSnapshotChange,
   type Snapshot,
-} from "../packages/db/src/snapshot-change.ts";
+} from "../packages/db/scripts/snapshot-change.ts";
 
 export const MIGRATIONS = "packages/db/migrations";
 

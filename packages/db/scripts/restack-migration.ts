@@ -33,7 +33,7 @@ import {
   MIGRATIONS_FOLDER,
   snapshotFile,
 } from "../src/migration-journal.ts";
-import { movedSnapshotChange, type Snapshot } from "../src/snapshot-change.ts";
+import { movedSnapshotChange, type Snapshot } from "./snapshot-change.ts";
 
 const MIGRATIONS = "packages/db/migrations";
 const META = `${MIGRATIONS}/meta`;
@@ -184,7 +184,15 @@ async function restack(sqlFitsMain: boolean): Promise<void> {
     );
   }
 
-  const own = ownTags(main);
+  // In the order the branch had them: a run cut off between two renames leaves
+  // one file with its new number beside others with their old ones.
+  const before = new Map(
+    journalOn(branch).entries.map(({ tag }) => [nameOf(tag), tag]),
+  );
+  const numberedBefore = (tag: string) => before.get(nameOf(tag)) ?? tag;
+  const own = ownTags(main).sort((a, b) =>
+    numberedBefore(a) < numberedBefore(b) ? -1 : 1,
+  );
   const journal = journalOn(main);
   const last = newestOf(journal);
   const added = own.map((tag, index) => {
