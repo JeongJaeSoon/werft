@@ -280,6 +280,34 @@ describe("look-around runs as the console reads them", () => {
     ]);
   });
 
+  test("the next run compares with no marks when Slack did not take one of the latest run's proposals: not with an older run's, nor for longer than that run is the latest", async () => {
+    const routine = await lookAround();
+    const lastMarks = () =>
+      createPostgresRoutineStore(db).lastMarks(routine.id);
+    const runMarked = async (mark: string) => {
+      const runId = await run(routine.id);
+      const marks = [{ sourceId: "s", mark }];
+      await client.query("UPDATE routine_runs SET marks = $2 WHERE id = $1", [
+        runId,
+        JSON.stringify(marks),
+      ]);
+      return { runId, marks };
+    };
+    await runMarked("older");
+    const latest = await runMarked("latest");
+    await propose(latest.runId, "open", "sent");
+    const other = await propose(latest.runId, "withdrawn", "failed");
+    // Taken back for another reason, it asks for nothing.
+    expect(await lastMarks()).toEqual(latest.marks);
+    await client.query(
+      "UPDATE task_proposals SET withdrawn_reason = 'unposted' WHERE id = $1",
+      [other],
+    );
+    expect(await lastMarks()).toBeNull();
+    const next = await runMarked("next");
+    expect(await lastMarks()).toEqual(next.marks);
+  });
+
   test("the sums take the routine's runs from the time told, their proposals, and each of their sessions' cost once", async () => {
     const routine = await lookAround();
     const before = await run(routine.id);

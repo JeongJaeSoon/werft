@@ -589,6 +589,25 @@ describe("a look-around proposal's target, read again", () => {
     );
   });
 
+  test("one a person started holds back a new proposal of that target until it changes after the start", async () => {
+    const { routineId, runId } = await routineRun();
+    const startedAt = Date.now() - 3_600_000;
+    await insert(runId, 7, {
+      state: "started",
+      startedByUserId: await person(),
+      startedAt: new Date(startedAt),
+    });
+    const attemptId = crypto.randomUUID();
+    await turn("running", attemptId, { kind: "routine", id: routineId });
+    const again = (changedAt: number) =>
+      store().propose(callOf(attemptId), proposal({ changedAt }));
+    expect(await again(startedAt - 1)).toEqual({
+      outcome: "skipped",
+      reason: "started_without_change",
+    });
+    expect((await again(startedAt + 1)).outcome).toBe("opened");
+  });
+
   test("a call looks at a few of its routine's other open proposals, the longest unlooked-at first, and the next call at the rest", async () => {
     const { routineId, runId } = await routineRun();
     const routine = { workspaceId: world.workspaceId, routineId };

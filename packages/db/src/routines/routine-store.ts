@@ -476,12 +476,17 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
     },
 
     async lastMarks(routineId) {
-      const [row] = rowsOf<{ marks: LookAroundRunMark[] }>(
+      const [row] = rowsOf<{ marks: LookAroundRunMark[] | null }>(
         await db.execute(sql`
-          SELECT marks FROM routine_runs
-          WHERE routine_id = ${routineId}::uuid AND state = 'ended'
-            AND marks IS NOT NULL
-          ORDER BY scheduled_at DESC
+          SELECT CASE WHEN NOT EXISTS (
+              SELECT 1 FROM task_proposals p
+              WHERE p.routine_run_id = u.id
+                AND p.withdrawn_reason = 'unposted')
+            THEN u.marks END AS marks
+          FROM routine_runs u
+          WHERE u.routine_id = ${routineId}::uuid AND u.state = 'ended'
+            AND u.marks IS NOT NULL
+          ORDER BY u.scheduled_at DESC
           LIMIT 1`),
       );
       return row?.marks ?? null;

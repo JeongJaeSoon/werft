@@ -267,7 +267,8 @@ export interface RoutineStore {
   /**
    * The marks of the routine's latest run that ended, as it kept them; null
    * before one ended with marks. A run that failed read nothing, so the next
-   * one does not compare with it.
+   * one does not compare with it. Null too while Slack did not take a proposal
+   * of that latest run: nobody saw it, so the next run looks again.
    */
   lastMarks(routineId: string): Promise<LookAroundRunMark[] | null>;
   /**

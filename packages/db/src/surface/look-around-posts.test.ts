@@ -58,11 +58,13 @@ describe("what a look-around run proposed, in its routine's channel", () => {
     kind: "issues",
     repositoryId: randomUUID(),
   };
+  const MARKS = [{ sourceId: SOURCE.id, mark: "2026-12-20" }];
 
   const startDue = ({ routine }: ClaimedRoutine) => ({
     start: routine.nextRunAt ?? Date.now(),
     skipped: null,
     nextRunAt: (routine.nextRunAt ?? Date.now()) + DAY,
+    marks: MARKS,
   });
 
   /** A look-around routine's run, over and in channel C1 unless told. */
@@ -308,6 +310,9 @@ describe("what a look-around run proposed, in its routine's channel", () => {
         [runId],
       )
     ).rows.map((row) => [row.state, row.withdrawn_reason]);
+  /** What the routine's next run compares its places with; null opens it. */
+  const lastMarks = (routineId: string) =>
+    createPostgresRoutineStore(db).lastMarks(routineId);
   const failed = (key: string, code: string | null, status = "failed") =>
     client.query(
       "UPDATE slack_outbox SET status = $2, error_code = $3 WHERE dedupe_key = $1",
@@ -328,9 +333,9 @@ describe("what a look-around run proposed, in its routine's channel", () => {
     ],
     ["it is still to go out", "pending", null, false],
   ])(
-    "a proposal whose card did not go up is taken back when Slack did not take it, and only then: %s",
+    "a proposal whose card did not go up is taken back when Slack did not take it, and only then does the next run look again at places that did not change: %s",
     async (_, status, code, taken) => {
-      const { runId } = await run();
+      const { runId, routineId } = await run();
       const id = await proposal(runId, "fix the flaky test");
       await post();
       await failed(lookAroundProposalKey(id), code, status);
@@ -338,6 +343,7 @@ describe("what a look-around run proposed, in its routine's channel", () => {
       expect(await statesOf(runId)).toEqual([
         taken ? ["withdrawn", "unposted"] : ["open", null],
       ]);
+      expect(await lastMarks(routineId)).toEqual(taken ? null : MARKS);
       expect(await rows()).toHaveLength(1);
     },
   );
@@ -370,6 +376,8 @@ describe("what a look-around run proposed, in its routine's channel", () => {
       ["expired", null],
       ["open", null],
     ]);
+    // One of its three was enough for the next run to look again.
+    expect(await lastMarks(listed.routineId)).toBeNull();
   });
 
   /** The agent's in the routine's channel, made after its likes elsewhere. */

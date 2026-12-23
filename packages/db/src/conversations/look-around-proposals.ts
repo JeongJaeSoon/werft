@@ -279,10 +279,11 @@ export function createPostgresLookAroundProposals(
           target_key: LookAroundTargetKey;
           state: TaskProposalState;
           expires_at: Date | string;
+          started_at: Date | string | null;
           now: Date | string;
         }>(
           await tx.execute(sql`
-            SELECT p.target_key, p.state, p.expires_at, n.now
+            SELECT p.target_key, p.state, p.expires_at, p.started_at, n.now
             FROM (SELECT now() AS now) n
             LEFT JOIN task_proposals p
               ON p.workspace_id = ${run.workspaceId}::uuid
@@ -303,6 +304,10 @@ export function createPostgresLookAroundProposals(
                     target: row.target_key,
                     state: row.state,
                     expiresAt: new Date(row.expires_at).getTime(),
+                    startedAt:
+                      row.started_at === null
+                        ? null
+                        : new Date(row.started_at).getTime(),
                   },
                 ],
           ),

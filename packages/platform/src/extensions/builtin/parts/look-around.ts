@@ -163,6 +163,8 @@ const SKIPPED: Record<LookAroundProposalSkip, string> = {
     "Not proposed: work about this item is already running. Do not propose it again in this run.",
   expired_without_change:
     "Not proposed: an earlier proposal about this item expired and the item has not changed since. Propose it again only after it changes.",
+  started_without_change:
+    "Not proposed: a person already started a task about this item and the item has not changed since. Propose it again only after it changes.",
 };
 
 const REFUSED: Record<
@@ -180,7 +182,7 @@ const REFUSED: Record<
 const DESCRIPTION = [
   "Proposes one task about one item found in a place this look-around routine watches. A person starts it, or it expires; nothing runs until then.",
   "It writes only the proposal in Werft and nothing outside it. Call it once per item worth a task, with the place's id, the item, when the item last changed, what you offer the channel, what the task would do, and how much it matters beside the run's others.",
-  "The answer says whether it was proposed, or why not: a proposal or work about the item is already open, or an earlier one expired with no change since.",
+  "The answer says whether it was proposed, or why not: a proposal or work about the item is already open, or an earlier one expired or was started with no change since.",
 ].join(" ");
 
 /**
