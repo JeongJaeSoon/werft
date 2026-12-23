@@ -19,6 +19,10 @@ import { useManagesAgent } from "../../../components/agent-access.tsx";
 import { LoadFailure } from "../../../components/load-failure.tsx";
 import type { Notify } from "../../../components/toast.tsx";
 import {
+  responseServersKey,
+  UnansweredAgentsNotice,
+} from "../../../components/unanswered-agents.tsx";
+import {
   type Locale,
   type MessageKey,
   type Translate,
@@ -156,6 +160,7 @@ export function SlackProactiveSection({
       );
       // Turning it on may have raised the conversation switch too.
       void cache.invalidateQueries({ queryKey: [...key, "notice"] });
+      void cache.invalidateQueries({ queryKey: responseServersKey(client) });
     },
     onError: () => setConfirming(false),
     // A read started during the save may hold the old value; drop it and
@@ -292,6 +297,7 @@ export function SlackProactiveSection({
                                     channel: nameOf(row),
                                   })}
                                   aria-disabled={revert.isPending}
+                                  once={true}
                                   onClick={() => {
                                     if (!revert.isPending) revert.mutate(row);
                                   }}
@@ -313,6 +319,7 @@ export function SlackProactiveSection({
                     ) : null}
                     <Text variant="sub">{t("slack.proactive.addNote")}</Text>
                     <Text variant="sub">{t("slack.proactive.threadNote")}</Text>
+                    <UnansweredAgentsNotice agentId={agentId} />
                   </>
                 )}
                 {toggle.error ? (

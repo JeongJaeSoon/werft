@@ -3088,7 +3088,7 @@ describe("사용량·한도", () => {
     const table = await screen.findByRole("table", { name: "한도" });
     // Wait on a figure from the response: the row labels render while loading.
     expect(await within(table).findByText("7 / 10")).toBeTruthy();
-    const tokens = within(table).getByText("세션 토큰").closest("[role=row]");
+    const tokens = within(table).getByText("세션 토큰").closest("tr");
     expect(tokens?.textContent).toContain("한도 없음");
   });
 
@@ -3111,16 +3111,15 @@ describe("사용량·한도", () => {
       });
       const table = await screen.findByRole("table", { name: "한도" });
       await within(table).findByText("$25.00");
-      const rows = [...table.querySelectorAll("[role=row]")]
+      const rows = [...table.querySelectorAll("tr")]
         .slice(1)
         .map((row) =>
-          [...row.querySelectorAll("[role=cell]")]
+          [...row.querySelectorAll("td")]
             .slice(0, 3)
             .map((cell) => cell.textContent),
         );
       expect(rows).toEqual([
         ["구성원당 동시 실행 슬롯", "—제공 안 됨", "설정 안 됨"],
-        ["구성원당 월 비용", "—제공 안 됨", "설정 안 됨"],
         ["구성원당 성과물 저장", "미계측", "한도 없음"],
         ["세션 비용", "세션마다 셉니다", "$25.00"],
         ["세션 토큰", "세션마다 셉니다", "한도 없음"],

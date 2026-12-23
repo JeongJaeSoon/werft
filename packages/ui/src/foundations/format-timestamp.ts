@@ -211,6 +211,33 @@ export function formatTableDateTime(
   }
 }
 
+// The server names a saved setting by its Seoul second, `-2` and on for a tie.
+const SETTING_LABEL = /^(\d{4}-\d{2}-\d{2})_(\d{2}:\d{2}:\d{2})(?:-(\d+))?$/;
+
+/**
+ * The server's name for a saved setting, read as when it was saved. `others`
+ * are names shown beside it: one saved in the same minute at another second
+ * makes it say the second.
+ */
+export function formatSettingLabel(
+  label: string,
+  locale: TimestampLocale = "ko",
+  others: readonly string[] = [],
+): string {
+  const [, day, time = "", tie] = SETTING_LABEL.exec(label) ?? [];
+  if (day === undefined) return label;
+  let at = formatTableDateTime(`${day}T${time}+09:00`, locale);
+  const second = `${day}_${time}`;
+  const minute = second.slice(0, -2);
+  if (
+    others.some(
+      (other) => other.startsWith(minute) && !other.startsWith(second),
+    )
+  )
+    at = at.replace(/:\d{2}/, `$&:${time.slice(-2)}`);
+  return tie === undefined ? at : `${at} (${tie})`;
+}
+
 const DURATION_WORDS: Record<
   TimestampLocale,
   {

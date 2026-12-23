@@ -273,10 +273,12 @@ describe("the proxy's question about a destination", () => {
       network: "public",
       exact: { network: "public" },
     });
+    // A wildcard block names no network: the table takes it as it is.
     await row({ workspaceId, host: "*.example.com", kind: "block" });
     expect(await find()).toEqual({ outcome: "unlisted" });
     expect(await find("api.example.com", 443, undefined, true)).toEqual({
       outcome: "unlisted",
+      blocked: true,
     });
   });
 
@@ -546,6 +548,7 @@ describe("the proxy's question about a destination", () => {
     await row({ workspaceId, agentId, kind: "block" });
     expect(await find("api.example.com", 443, undefined, true)).toEqual({
       outcome: "unlisted",
+      blocked: true,
     });
   });
 

@@ -43,5 +43,8 @@ test("server.ts awaits a dependency before it listens only through startupWait",
     "startupWait",
     "startupWait",
     "startupWait",
+    // Its own calls to the object store go through startupWait
+    // (deletion-records.test.ts).
+    "deletionRecordsAtStart",
   ]);
 });

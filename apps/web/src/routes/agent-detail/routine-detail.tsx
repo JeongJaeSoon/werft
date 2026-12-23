@@ -27,11 +27,6 @@ import {
   DangerZoneRow,
   EmptyState,
   FieldError,
-  GridTable,
-  GridTableCell,
-  GridTableColumnHeader,
-  GridTableHeader,
-  GridTableRow,
   ItemCount,
   KeyValueList,
   Link,
@@ -44,6 +39,13 @@ import {
   Section,
   Skeleton,
   StatusText,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
   TableTime,
   Text,
 } from "@werft-ai/ui";
@@ -52,6 +54,7 @@ import { useRole } from "../../auth/guard.tsx";
 import { useAgentAccess } from "../../components/agent-access.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { PagedListFooter } from "../../components/paged-list-footer.tsx";
+import { PHONE_LINE, PHONE_ROW } from "../../components/stacked-cells.ts";
 import {
   errorKey,
   type MessageKey,
@@ -108,8 +111,10 @@ const RUN_REASON = {
   place_unreachable: "agent.routines.run.reason.place_unreachable",
   thread_work_stopped: "agent.routines.run.reason.thread_work_stopped",
   budget_refused: "agent.routines.run.reason.budget_refused",
+  budget_zero: "agent.routines.run.reason.budget_zero",
   provider_refused: "agent.routines.run.reason.provider_refused",
   membership_unconfirmed: "agent.routines.run.reason.membership_unconfirmed",
+  channel_shared: "agent.routines.run.reason.channel_shared",
   sharing_unconfirmed: "agent.routines.run.reason.sharing_unconfirmed",
   unchanged: "agent.routines.run.reason.unchanged",
   source_unreadable: "agent.routines.run.reason.source_unreadable",
@@ -365,6 +370,7 @@ function RoutineView({
             type="button"
             variant="outline"
             aria-disabled={act.isPending || undefined}
+            once={true}
             onClick={() => {
               if (!act.isPending) act.mutate(toggle);
             }}
@@ -436,9 +442,11 @@ function RoutineView({
                       ...(month.cost_usd === null
                         ? []
                         : [
-                            OPERATIONS_MESSAGES[locale].format.usd(
-                              month.cost_usd,
-                            ),
+                            t("agent.routines.month.cost", {
+                              cost: OPERATIONS_MESSAGES[locale].format.usd(
+                                month.cost_usd,
+                              ),
+                            }),
                           ]),
                     ].join(" · "),
                   },
@@ -700,6 +708,7 @@ function ProposalRow({
             size="sm"
             variant="outline"
             aria-disabled={skip.isPending || undefined}
+            once={true}
             onClick={() => {
               if (!skip.isPending) skip.mutate();
             }}
@@ -755,7 +764,6 @@ const countWithParts = (
     .join(" · ");
 
 // Scheduled for | result | tokens used | session.
-const RUN_COLUMNS = "max-content minmax(0,1fr) max-content max-content";
 
 function RunTable({ runs }: { readonly runs: readonly RoutineRun[] }) {
   const { t, locale } = useI18n();
@@ -766,112 +774,134 @@ function RunTable({ runs }: { readonly runs: readonly RoutineRun[] }) {
     session: t("agent.routines.run.column.session"),
   };
   return (
-    <GridTable
-      aria-label={t("agent.routines.runs")}
-      columns={RUN_COLUMNS}
-      align={["start", "start", "end", "start"]}
-      narrowAt={640}
-      narrowCards={true}
-    >
-      <GridTableHeader>
-        <GridTableColumnHeader>{column.scheduled}</GridTableColumnHeader>
-        <GridTableColumnHeader>{column.result}</GridTableColumnHeader>
-        <GridTableColumnHeader>{column.tokens}</GridTableColumnHeader>
-        <GridTableColumnHeader>{column.session}</GridTableColumnHeader>
-      </GridTableHeader>
-      {runs.map((run) => {
-        const reason = labelOf(RUN_REASON, run.reason);
-        const state = Object.hasOwn(RUN_STATE, run.state)
-          ? RUN_STATE[run.state]
-          : RUN_STATE_UNKNOWN;
-        // A skip said whole in one line: the server's one row for the times it
-        // was down, and a look-around with nothing new to look at.
-        const whole =
-          run.state === "skipped" &&
-          (run.reason === "server_down" || run.reason === "unchanged");
-        // None on a `task` routine's run, nor from an older server.
-        const made = run.proposals
-          ? proposalsMade(t, run.proposals)
-          : undefined;
-        const ended = run.state === "ended" ? made : undefined;
-        return (
-          <GridTableRow key={run.id} data-state={run.state}>
-            <GridTableCell>
-              <TableTime value={run.scheduled_at} locale={locale} />
-            </GridTableCell>
-            <GridTableCell cardLabel={column.result} className="min-w-0">
-              <RowLines>
-                <StatusText
-                  status={ended?.dot ?? state.dot}
-                  className="whitespace-normal"
+    <TableContainer label={t("agent.routines.runs")}>
+      <Table aria-label={t("agent.routines.runs")} stackOnPhone>
+        <TableHeader>
+          <TableRow>
+            <TableHead scope="col" ratio={0}>
+              {column.scheduled}
+            </TableHead>
+            <TableHead scope="col" ratio={1}>
+              {column.result}
+            </TableHead>
+            <TableHead scope="col" ratio={0} variant="numeric">
+              {column.tokens}
+            </TableHead>
+            <TableHead scope="col" ratio={0}>
+              {column.session}
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {runs.map((run) => {
+            const reason = labelOf(RUN_REASON, run.reason);
+            const state = Object.hasOwn(RUN_STATE, run.state)
+              ? RUN_STATE[run.state]
+              : RUN_STATE_UNKNOWN;
+            // A skip said whole in one line: the server's one row for the times it
+            // was down, and a look-around with nothing new to look at.
+            const whole =
+              run.state === "skipped" &&
+              (run.reason === "server_down" || run.reason === "unchanged");
+            // None on a `task` routine's run, nor from an older server.
+            const made = run.proposals
+              ? proposalsMade(t, run.proposals)
+              : undefined;
+            const ended = run.state === "ended" ? made : undefined;
+            return (
+              <TableRow
+                key={run.id}
+                data-state={run.state}
+                className={PHONE_ROW}
+              >
+                <TableCell className={PHONE_LINE}>
+                  <TableTime value={run.scheduled_at} locale={locale} />
+                </TableCell>
+                <TableCell keepOnPhone className={PHONE_LINE}>
+                  <RowLines>
+                    <StatusText
+                      status={ended?.dot ?? state.dot}
+                      className="whitespace-normal"
+                    >
+                      {ended
+                        ? ended.text
+                        : whole && reason
+                          ? t(reason, { count: run.missed_count })
+                          : t(state.label)}
+                    </StatusText>
+                    {reason && !whole ? (
+                      <Text variant="meta" className="whitespace-normal">
+                        {t(reason)}
+                      </Text>
+                    ) : null}
+                    {run.state === "failed" && made && made.count > 0 ? (
+                      <Text variant="meta" className="whitespace-normal">
+                        {made.text}
+                      </Text>
+                    ) : null}
+                    {run.proposals && run.proposals.unposted > 0 ? (
+                      <Text variant="meta" className="whitespace-normal">
+                        {countWithParts(t, [
+                          [
+                            "agent.routines.run.unposted",
+                            run.proposals.unposted,
+                          ],
+                          [
+                            "agent.routines.run.unposted.channelShared",
+                            run.proposals.unposted_channel_shared,
+                          ],
+                          [
+                            "agent.routines.run.unposted.sharingUnconfirmed",
+                            run.proposals.unposted_sharing_unconfirmed,
+                          ],
+                          [
+                            "agent.routines.run.unposted.refused",
+                            run.proposals.unposted_refused ?? 0,
+                          ],
+                        ])}
+                      </Text>
+                    ) : null}
+                    {run.paused_for_input === true ? (
+                      <Text variant="meta" className="whitespace-normal">
+                        {run.state === "open"
+                          ? t("agent.routines.run.pausedForInput")
+                          : t("agent.routines.run.skippedBehindInput")}
+                      </Text>
+                    ) : null}
+                    {run.paused_for_tokens === true ? (
+                      <Text variant="meta" className="whitespace-normal">
+                        {t("agent.routines.run.pausedForTokens")}
+                      </Text>
+                    ) : null}
+                  </RowLines>
+                </TableCell>
+                <TableCell
+                  keepOnPhone
+                  variant="numeric"
+                  className={`${PHONE_LINE} max-md:text-left`}
+                  data-label={column.tokens}
                 >
-                  {ended
-                    ? ended.text
-                    : whole && reason
-                      ? t(reason, { count: run.missed_count })
-                      : t(state.label)}
-                </StatusText>
-                {reason && !whole ? (
-                  <Text variant="meta" className="whitespace-normal">
-                    {t(reason)}
-                  </Text>
-                ) : null}
-                {run.state === "failed" && made && made.count > 0 ? (
-                  <Text variant="meta" className="whitespace-normal">
-                    {made.text}
-                  </Text>
-                ) : null}
-                {run.proposals && run.proposals.unposted > 0 ? (
-                  <Text variant="meta" className="whitespace-normal">
-                    {countWithParts(t, [
-                      ["agent.routines.run.unposted", run.proposals.unposted],
-                      [
-                        "agent.routines.run.unposted.channelShared",
-                        run.proposals.unposted_channel_shared,
-                      ],
-                      [
-                        "agent.routines.run.unposted.sharingUnconfirmed",
-                        run.proposals.unposted_sharing_unconfirmed,
-                      ],
-                    ])}
-                  </Text>
-                ) : null}
-                {run.paused_for_input === true ? (
-                  <Text variant="meta" className="whitespace-normal">
-                    {run.state === "open"
-                      ? t("agent.routines.run.pausedForInput")
-                      : t("agent.routines.run.skippedBehindInput")}
-                  </Text>
-                ) : null}
-                {run.paused_for_tokens === true ? (
-                  <Text variant="meta" className="whitespace-normal">
-                    {t("agent.routines.run.pausedForTokens")}
-                  </Text>
-                ) : null}
-              </RowLines>
-            </GridTableCell>
-            <GridTableCell cardLabel={column.tokens}>
-              {run.tokens_used === null
-                ? "—"
-                : run.tokens_used.toLocaleString(locale)}
-            </GridTableCell>
-            <GridTableCell
-              cardLabel={run.session_id ? column.session : undefined}
-            >
-              {run.session_id ? (
-                <Link asChild variant="table">
-                  <RouterLink
-                    to="/sessions/$id"
-                    params={{ id: run.session_id }}
-                  >
-                    {t("agent.routines.run.openSession")}
-                  </RouterLink>
-                </Link>
-              ) : null}
-            </GridTableCell>
-          </GridTableRow>
-        );
-      })}
-    </GridTable>
+                  {run.tokens_used === null
+                    ? "—"
+                    : run.tokens_used.toLocaleString(locale)}
+                </TableCell>
+                <TableCell keepOnPhone className={PHONE_LINE}>
+                  {run.session_id ? (
+                    <Link asChild variant="table">
+                      <RouterLink
+                        to="/sessions/$id"
+                        params={{ id: run.session_id }}
+                      >
+                        {t("agent.routines.run.openSession")}
+                      </RouterLink>
+                    </Link>
+                  ) : null}
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
+    </TableContainer>
   );
 }

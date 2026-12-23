@@ -43,7 +43,7 @@ export function useAgentAccess(agent: Agent): AgentAccess {
  * writes, which the page shows as any refusal.
  */
 export function useAgentAdmin(
-  agent: Agent,
+  agent: Pick<Agent, "id" | "managing_team_id">,
   enabled = true,
 ): "admin" | "read" | "pending" {
   const { client } = useWerft();

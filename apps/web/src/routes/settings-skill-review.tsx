@@ -585,6 +585,7 @@ function ReviewActions({
             <Button
               type="button"
               disabled={review.isPending}
+              once={true}
               onClick={() => review.mutate("approved")}
             >
               {review.isPending && review.variables === "approved"

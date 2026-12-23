@@ -24,6 +24,7 @@ const { cleanup, renderAt, screen, waitFor, act, within, fireEvent } =
   await appHarness();
 // After the harness: the screen's kit has to see the DOM when it loads.
 const { withSessionsFilter } = await import("./sessions.tsx");
+const { formatSettingLabel } = await import("@werft-ai/ui");
 
 const SESSION_ID = "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01";
 const OTHER_ID = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
@@ -2479,28 +2480,89 @@ describe("session detail", () => {
     }
   });
 
-  test("a budget account's refusal only the call's reserve made names that cost, not the limit reached", async () => {
-    const refused = {
-      ...detail,
-      attention: {
-        code: "BUDGET_EXCEEDED",
-        reason: "The requester's monthly budget account refused a model call",
-        budget_owner: "user",
-        budget_reserve_cost_usd: "2.867200",
-      },
+  test("a refusal only the call's reserve made tells the amounts it was given, with a link to the agent's budget; with none it tells a member whom to ask", async () => {
+    const MEMBER_WORDS =
+      "이 에이전트의 이번 달 예산이 모자라 모델을 부르지 않았습니다. 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요.";
+    const AMOUNTS = {
+      budget_short: true,
+      budget_reserve_cost_usd: "2.867200",
+      budget_left_usd: "0.994000",
     };
+    for (const [viewer, amounts, words, link] of [
+      [
+        me(),
+        AMOUNTS,
+        "이번 호출의 최대 예상 비용($2.87)이 남은 예산($0.99)보다 커서 모델을 부르지 않았습니다. 이 에이전트의 월 예산을 올리면 이어서 쓸 수 있습니다.",
+        "예산 바꾸기",
+      ],
+      // The agent's own admin reads the budget and may not set it.
+      [
+        memberMe(),
+        AMOUNTS,
+        "이번 호출의 최대 예상 비용($2.87)이 남은 예산($0.99)보다 커서 모델을 부르지 않았습니다. 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요.",
+        "예산 보기",
+      ],
+      [memberMe(), { budget_short: true }, MEMBER_WORDS, null],
+      // An older refusal, or an older API: the cost alone.
+      [
+        memberMe(),
+        { budget_reserve_cost_usd: "2.867200" },
+        MEMBER_WORDS,
+        "예산 보기",
+      ],
+    ] as const) {
+      const refused = {
+        ...detail,
+        agent: { id: OTHER_ID, name: "코드 리뷰", release_version_no: 1 },
+        attention: {
+          code: "BUDGET_EXCEEDED",
+          reason: "The agent's monthly budget account refused a model call",
+          budget_owner: "agent",
+          ...amounts,
+        },
+      };
+      renderAt(`/sessions/${SESSION_ID}`, {
+        ...detailRoutes,
+        "GET /v1/auth/me": () => json(200, viewer),
+        [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, refused),
+        [`GET /v1/sessions/${SESSION_ID}/usage`]: () =>
+          json(200, { ...usage, budget_exceeded: false }),
+      });
+      const box = (await screen.findByText(words, { exact: false })).closest(
+        "output",
+      );
+      expect(box?.textContent).toBe(link ? `${words} ${link}` : words);
+      expect(box?.querySelector("a")?.getAttribute("href") ?? null).toBe(
+        link ? `/agents/${OTHER_ID}?tab=settings#set-budget` : null,
+      );
+      expect(screen.queryByText(/이번 달 예산 한도/) === null).toBe(true);
+      cleanup();
+    }
+  });
+
+  test("a session past its own limit says that alone, with no link to the agent's budget, though a call was refused for too little of it", async () => {
     renderAt(`/sessions/${SESSION_ID}`, {
       ...detailRoutes,
-      [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, refused),
+      [`GET /v1/sessions/${SESSION_ID}`]: () =>
+        json(200, {
+          ...detail,
+          agent: { id: OTHER_ID, name: "코드 리뷰", release_version_no: 1 },
+          attention: {
+            code: "BUDGET_EXCEEDED",
+            reason: "The agent's monthly budget account refused a model call",
+            budget_owner: "agent",
+            budget_short: true,
+            budget_reserve_cost_usd: "2.867200",
+          },
+        }),
       [`GET /v1/sessions/${SESSION_ID}/usage`]: () =>
-        json(200, { ...usage, budget_exceeded: false }),
+        json(200, { ...usage, budget_exceeded: true }),
     });
-    expect(
-      await screen.findByText(
-        "이번 호출의 최대 예상 비용($2.87)이 남은 예산 기준을 넘어 모델을 부르지 않았습니다.",
-      ),
-    ).toBeTruthy();
-    expect(screen.queryByText(/이번 달 예산 한도/)).toBeNull();
+    const words = "한도에 도달해 새 턴을 시작하지 않습니다.";
+    const box = (await screen.findByText(words, { exact: false })).closest(
+      "output",
+    );
+    expect(box?.textContent).toBe(words);
   });
 
   for (const [session_limit, words] of [
@@ -6285,11 +6347,13 @@ describe("세션 상세 레이아웃", () => {
       },
       "루틴 · every Wednesday at 14:00 (Asia/Tokyo)에서 시작",
       "루틴 “주간 문의 요약”이 시작했습니다",
+      false,
     ],
-    [{ withheld: true }, "루틴에서 시작", "루틴이 시작했습니다"],
+    [{ withheld: true }, "루틴에서 시작", "루틴이 시작했습니다", false],
+    [{ withheld: true }, "루틴에서 시작", "삭제된 루틴이 시작했습니다", true],
   ] as const)(
     "a routine-opened session names its routine and opens with a centred start line, not the instruction text (%o)",
-    async (routine_source, from, started) => {
+    async (routine_source, from, started, deleted) => {
       const turn = (turn_id: string, message: string, person: boolean) => ({
         turn_id,
         session_id: SESSION_ID,
@@ -6312,6 +6376,7 @@ describe("세션 상세 레이아웃", () => {
           // Named or not, the routine is who asked.
           created_by: { user_id: USER_ID, display_name: "정서윤" },
           routine_source,
+          ...(deleted ? { routine_deleted: true } : {}),
         }),
         [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
           json(200, {
@@ -6350,7 +6415,9 @@ describe("세션 상세 레이아웃", () => {
       const meta = document.querySelector(
         "[data-slot='session-meta']",
       ) as HTMLElement;
-      expect(meta.textContent).toContain("요청 루틴");
+      expect(meta.textContent).toContain(
+        deleted ? "요청 삭제된 루틴" : "요청 루틴",
+      );
       expect(meta.textContent).not.toContain("정서윤");
       expect(meta.textContent).toContain(from);
       expect(meta.textContent).not.toContain("API에서 시작");
@@ -7566,17 +7633,13 @@ describe("세션의 릴리스", () => {
   };
 
   test.each([
-    [{}, "2026-10-30_14:30:28-2", "2026-10-30_14:30:28-2"],
+    [{}, "10월 30일 14:30 (2)", "10월 30일 14:30 (2)"],
     [
       { release_is_active: false },
-      "2026-10-30_14:30:28-2 · 지금 설정 아님",
-      "2026-10-30_14:30:28-2 지금 설정 아님",
+      "10월 30일 14:30 (2) · 지금 설정 아님",
+      "10월 30일 14:30 (2) 지금 설정 아님",
     ],
-    [
-      { release_is_active: null },
-      "2026-10-30_14:30:28-2",
-      "2026-10-30_14:30:28-2",
-    ],
+    [{ release_is_active: null }, "10월 30일 14:30 (2)", "10월 30일 14:30 (2)"],
   ])(
     "그 세션이 쓰는 릴리스는 상세 탭의 접힌 더 보기에 있고, 활성이 아니라고 할 때만 그렇게 적는다: %o",
     async (over, text, said) => {
@@ -7634,7 +7697,7 @@ describe("세션의 릴리스", () => {
       );
       await agentPiece();
       expect(release()?.textContent).toBe(
-        `이 세션이 쓰는 설정: 2026-10-30_14:30:28-2 · 새 설정을 적용하지 못함: ${why}`,
+        `이 세션이 쓰는 설정: 10월 30일 14:30 (2) · 새 설정을 적용하지 못함: ${why}`,
       );
     },
   );
@@ -7652,7 +7715,7 @@ describe("세션의 릴리스", () => {
     );
     await agentPiece();
     expect(release()?.textContent).toBe(
-      "이 세션이 쓰는 설정: 2026-10-30_14:30:28-2 · 새 설정을 적용하지 못함: 스킬을 실을 수 없음",
+      "이 세션이 쓰는 설정: 10월 30일 14:30 (2) · 새 설정을 적용하지 못함: 스킬을 실을 수 없음",
     );
   });
 
@@ -7674,7 +7737,7 @@ describe("세션의 릴리스", () => {
       );
       await agentPiece();
       expect(release()?.textContent).toBe(
-        "이 세션이 쓰는 설정: 2026-10-30_14:30:28-2",
+        "이 세션이 쓰는 설정: 10월 30일 14:30 (2)",
       );
     },
   );
@@ -7694,7 +7757,7 @@ describe("세션의 릴리스", () => {
     );
     await agentPiece();
     expect(release()?.textContent).toBe(
-      "이 세션이 쓰는 설정: 2026-10-30_14:30:28-2 · 지금 설정 아님",
+      "이 세션이 쓰는 설정: 10월 30일 14:30 (2) · 지금 설정 아님",
     );
   });
 
@@ -7717,10 +7780,10 @@ describe("세션의 릴리스", () => {
     expect(within(meta).getByText("Release helper")).toBeTruthy();
     const shown = release() as HTMLElement;
     expect(shown.textContent).toBe(
-      "이 세션이 쓰는 설정: 2026-10-30_14:30:28-2 · 지금 설정 아님",
+      "이 세션이 쓰는 설정: 10월 30일 14:30 (2) · 지금 설정 아님",
     );
     expect(spoken(shown)).toBe(
-      "이 세션이 쓰는 설정: 2026-10-30_14:30:28-2 지금 설정 아님",
+      "이 세션이 쓰는 설정: 10월 30일 14:30 (2) 지금 설정 아님",
     );
     expectMetaParts(shown);
   });
@@ -7750,7 +7813,9 @@ describe("세션의 릴리스", () => {
         (child) => child.getAttribute("data-slot") ?? child.tagName,
       );
       expect(order.indexOf("badge")).toBe(order.indexOf("A") + 1);
-      expect(release()?.textContent).toContain("2026-10-30_14:30:28-2");
+      expect(release()?.textContent).toContain(
+        formatSettingLabel(AGENT.release_label, locale),
+      );
     },
   );
 

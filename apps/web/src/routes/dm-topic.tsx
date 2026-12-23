@@ -26,6 +26,8 @@ import {
 } from "@werft-ai/ui";
 import { useEffect, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
+import { useHasPermission } from "../auth/guard.tsx";
+import { AgentBudgetLink } from "../components/budget-zero.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { DmComposer } from "./dm-composer.tsx";
@@ -54,11 +56,13 @@ export function DmTopicPane({
   agentId,
   topicId,
   agentName,
+  budgetZero,
 }: {
   readonly agentId: string;
   readonly topicId: string;
   /** Null until the agent list is read. */
   readonly agentName: string | null;
+  readonly budgetZero: boolean;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -211,6 +215,7 @@ export function DmTopicPane({
         topicId={topicId}
         off={!on}
         notOn={!rolloutOn(data.pages[0])}
+        budgetZero={budgetZero}
       />
     </div>
   );
@@ -305,7 +310,7 @@ function Messages({
         } else {
           items.push(
             <li key={`n-${key}`}>
-              <OutcomeNote outcome={outcome} now={now} />
+              <OutcomeNote agentId={agentId} outcome={outcome} now={now} />
             </li>,
           );
         }
@@ -316,13 +321,16 @@ function Messages({
 }
 
 function OutcomeNote({
+  agentId,
   outcome,
   now,
 }: {
+  readonly agentId: string;
   readonly outcome: Exclude<Outcome, { kind: "reply" }>;
   readonly now: number;
 }) {
   const { t, locale } = useI18n();
+  const setsBudget = useHasPermission("agent.budget.manage");
   if (outcome.kind === "none") return null;
   if (outcome.kind === "answering") {
     const line = waitLine(outcome, now);
@@ -350,6 +358,8 @@ function OutcomeNote({
         : outcome.kind === "notStarted"
           ? [notStartedKey(outcome.reason), outcome.reason !== "can_start"]
           : [endedKey(outcome.reason), outcome.reason !== "dm_turned_off"];
+  const short = outcome.kind === "ended" ? outcome.short : undefined;
+  const { usd } = OPERATIONS_MESSAGES[locale].format;
   return (
     // The words say it failed; the dot only repeats it.
     <Text
@@ -361,11 +371,23 @@ function OutcomeNote({
     >
       {failed ? <StatusDot status="failed" className="shrink-0" /> : null}
       <span>
-        {outcome.kind === "ended" && outcome.reserveCost !== undefined
-          ? t("dm.ended.budgetReserve", {
-              cost: OPERATIONS_MESSAGES[locale].format.usd(outcome.reserveCost),
-            })
-          : t(key)}
+        {short === undefined
+          ? t(key)
+          : short.cost !== null && short.left !== null
+            ? t(
+                setsBudget
+                  ? "dm.ended.budgetReserve"
+                  : "dm.ended.budgetReserveAsk",
+                { cost: usd(short.cost), left: usd(short.left) },
+              )
+            : t("dm.ended.budgetShort")}
+        {/* Only who may read the budget is told the cost. */}
+        {short !== undefined && short.cost !== null ? (
+          <>
+            {" "}
+            <AgentBudgetLink agentId={agentId} />
+          </>
+        ) : null}
       </span>
     </Text>
   );
@@ -453,6 +475,7 @@ function MirrorResend({
         size="sm"
         className="h-auto p-0 text-caption"
         disabled={busy}
+        once={true}
         onClick={() => void resend()}
       >
         {t("dm.mirror.resend")}

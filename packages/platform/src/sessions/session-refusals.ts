@@ -15,7 +15,7 @@ import {
 } from "../access-control/index.ts";
 import type { CallerLimitDimension } from "../access-control/ports/agent-caller-limits-store.ts";
 import type { ExtensionRefusal } from "../extensions/index.ts";
-import { workspaceStoppedError } from "./not-runnable.ts";
+import { agentBudgetZeroError, workspaceStoppedError } from "./not-runnable.ts";
 import { PLAIN_ORIGIN_WORDS } from "./plain-origin-words.ts";
 import type { OriginRefusal } from "./ports/origin-wording.ts";
 import type { SessionServiceDeps } from "./session-service-deps.ts";
@@ -219,6 +219,7 @@ export function sessionRefusals(
       return new SessionServiceError(rejection.code, rejection.message);
     },
     agent_private: agentPrivateError,
+    agent_budget_zero: agentBudgetZeroError,
     agent_use_refused: NOT_FOUND,
     caller_limited: (result: { dimension: CallerLimitDimension }) =>
       callerLimitedError(result.dimension),

@@ -190,7 +190,20 @@ describe("a settings document's model_rates", () => {
     });
   });
 
-  test("refuses rates for a model the price tables price, a model not listed, a model set to none, and on the judge's connection", () => {
+  test("a model set to none keeps its rates through an export and an import", () => {
+    const entry = {
+      model_billing: { [UNLISTED]: "none" },
+      model_rates: { [UNLISTED]: RATES },
+    };
+    const parsed = parseSettingsDocument(documentOf({ relay: relay(entry) }));
+    const exported = settingsDocumentOf(parsed, new Map());
+    expect(exported.connections.relay).toMatchObject(entry);
+    expect(
+      settingsDocumentOf(parseSettingsDocument(exported), new Map()),
+    ).toEqual(exported);
+  });
+
+  test("refuses rates for a model the price tables price, a model not listed, and on the judge's connection", () => {
     expect(
       parseError(relay({ model_rates: { "claude-sonnet-5": RATES } })),
     ).toBe(
@@ -198,16 +211,6 @@ describe("a settings document's model_rates", () => {
     );
     expect(parseError(relay({ model_rates: { "gpt-5": RATES } }))).toBe(
       `${PATH}.gpt-5: not one of the connection's models`,
-    );
-    expect(
-      parseError(
-        relay({
-          model_billing: { [UNLISTED]: "none" },
-          model_rates: { [UNLISTED]: RATES },
-        }),
-      ),
-    ).toBe(
-      `The settings document is invalid: connections.relay.model_billing.${UNLISTED}: rates need billing per_token`,
     );
     expect(
       parseError({

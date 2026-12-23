@@ -21,6 +21,7 @@ export type RuntimeProfileInput = {
     | "disallowedTools"
     | "gitEnvironment"
     | "sessionEnvironment"
+    | "shellEnvironment"
     | "localTranscriptResume"
     | "maxBudgetUsd"
     | "mode"

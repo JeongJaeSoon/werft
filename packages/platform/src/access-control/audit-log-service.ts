@@ -7,6 +7,7 @@ import {
   type ListAuditEventsQuery,
   type ListAuditEventsResponse,
 } from "@werft-ai/contracts";
+import { maskSecretShapes } from "@werft-ai/system";
 import type { AuthorizationPolicy, Caller } from "./policy.ts";
 import type {
   AuditLogFilter,
@@ -40,6 +41,18 @@ export interface AuditLogService {
   actors(caller: Caller): Promise<ListAuditActorsResponse>;
 }
 
+// Reasons stored before request bodies were masked still hold what was pasted.
+const masked = (page: AuditLogPage): AuditLogPage => ({
+  ...page,
+  items: page.items.map((item) => ({
+    ...item,
+    justification: item.justification && maskSecretShapes(item.justification),
+    justification_reference:
+      item.justification_reference &&
+      maskSecretShapes(item.justification_reference),
+  })),
+});
+
 const capped = (rows: number) => ({
   count: Math.min(rows, AUDIT_COUNT_CAP),
   more: rows > AUDIT_COUNT_CAP,
@@ -61,11 +74,8 @@ export function createAuditLogService(deps: {
     async list(caller, query) {
       await requireReader(caller);
       const { cursor, limit, ...filter } = query;
-      const { cursors: _cursors, ...page } = await reader.page(
-        caller.ownerId,
-        filter,
-        cursor,
-        limit,
+      const { cursors: _cursors, ...page } = masked(
+        await reader.page(caller.ownerId, filter, cursor, limit),
       );
       return page;
     },
@@ -120,7 +130,9 @@ export function createAuditLogService(deps: {
               { reason_code: decision?.reason_code ?? "error" },
             );
           }
-          return reader.page(caller.ownerId, filter, cursor, limit);
+          return masked(
+            await reader.page(caller.ownerId, filter, cursor, limit),
+          );
         },
       };
     },

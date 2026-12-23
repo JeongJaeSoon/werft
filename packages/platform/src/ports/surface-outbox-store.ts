@@ -1,6 +1,8 @@
 import type {
   AdmissionState,
+  AgentBudgetAlertLine,
   BudgetOwnerKind,
+  BudgetZeroReader,
   ConversationInputId,
   ConversationKind,
   ConversationTurnId,
@@ -116,6 +118,10 @@ import type {
  * it is published, in their direct message with the agent (`channelId` is
  * their Slack user id, `threadTs` ""), with no session. Keyed once per agent
  * (`publishDmKey`). Ends with the AI line.
+ * `budget_notice`: Werft's own line that the agent reached a line of its
+ * monthly budget, once per agent, month and line, at the top of its home
+ * channel (`threadTs` ""), with no session. It goes only while the agent
+ * still stands at that line and no other organization shares the channel.
  */
 export const SURFACE_OUTBOX_KIND_VALUES = [
   "instruction",
@@ -144,6 +150,7 @@ export const SURFACE_OUTBOX_KIND_VALUES = [
   "publish_dm",
   "look_around_post",
   "look_around_proposal",
+  "budget_notice",
 ] as const;
 export type SurfaceOutboxKind = (typeof SURFACE_OUTBOX_KIND_VALUES)[number];
 
@@ -185,6 +192,7 @@ export const SURFACE_OUTBOX_KIND_TABLE = {
   publish_dm: { send: "direct", aiLabelled: true, look: "answer" },
   look_around_post: { send: "direct", aiLabelled: true, look: "answer" },
   look_around_proposal: { send: "direct", aiLabelled: true, look: "answer" },
+  budget_notice: { send: "direct", aiLabelled: false, look: "notice" },
 } as const satisfies SurfaceOutboxKindTable;
 
 /** Every kind's row of the table; a kind missing any column does not compile. */
@@ -358,6 +366,11 @@ export type SurfaceOutboxBody = {
   remove_post?: true;
   /** On a `task_proposal` or `look_around_proposal`: the proposal its [Start] names. */
   proposal_id?: TaskProposalId;
+  /**
+   * On the same: what its card says pressing [Start] opens. `changes` as the
+   * draft has it; `new_thread` when its task works under a post of its own.
+   */
+  starts?: { changes?: boolean | undefined; new_thread: boolean };
   /**
    * On a `routine_proposal`: the draft its card shows, as the server read it
    * when the card was written, and the proposal its [Start] names.
@@ -583,7 +596,9 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
    * reserve took the account over its line; null when it spent to the line,
    * or an older image kept the refusal. `timeZone`: the budget time zone its
    * month lifts in; absent when an older image kept it, which lifts in UTC.
-   * `liftsOn`: the day it lifts on there, absent likewise.
+   * `liftsOn`: the day it lifts on there, absent likewise. `zero`: the agent
+   * has no budget at all, told each time to the person who asked alone,
+   * except in a direct message.
    * Null or absent otherwise.
    */
   budgetRefusal?: {
@@ -592,7 +607,19 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
     reserveCost?: string | null;
     timeZone?: string | null;
     liftsOn?: string | null;
+    zero?: true;
   } | null;
+  /**
+   * What the person who asked is to the agent, read when `budgetRefusal.zero`;
+   * null for a guest, for someone who left, and in a channel shared with
+   * another organization.
+   */
+  budgetZeroReader?: BudgetZeroReader | null;
+  /**
+   * Whether the thread may be told that too little of the budget is left:
+   * only the workspace reads it, and no guest asked. Absent is no.
+   */
+  budgetTellable?: boolean;
   /**
    * Which of the session's own limits refused a call of the turn, as
    * recordSessionLimitRefusal kept it on the turn; null or absent when none
@@ -600,8 +627,8 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
    */
   sessionLimit?: SessionRefusedLimit | null;
   /**
-   * Why the turn did not use the workspace's MCP servers, said under its
-   * answer: `shared_channel`, its place is shared with another organization;
+   * Why the turn did not use the workspace's MCP servers, said to whoever
+   * asked for it: `shared_channel`, its place is shared with another organization;
    * `requester`, a Slack guest or a person of another organization asked
    * for it; `unconfirmed`, Slack could not tell either. Null or absent when
    * none of its exchanges was refused so.
@@ -664,6 +691,22 @@ export type SurfaceChannelNoticeTarget = {
   channelId: string;
   noticeVersion: SlackNoticeVersion;
   attempt: number;
+};
+
+/**
+ * The line of its monthly budget an agent stands at, which its home channel
+ * has not been told of (`slackBudgetNoticeDedupeKey`). `locale`: the language
+ * of the agent's active release, null for none.
+ */
+export type SurfaceBudgetNoticeTarget = {
+  workspaceId: string;
+  agentId: string;
+  slackAppId: string;
+  installationId: string;
+  channelId: string;
+  accountId: string;
+  line: AgentBudgetAlertLine;
+  locale: UserLocale | null;
 };
 
 /**
@@ -985,6 +1028,8 @@ export type SurfaceCardProposal = {
   sessionId: string | null;
   /** Its starter's linked Slack account in the post's team, if any. */
   starterSlackUserId: string | null;
+  /** The post its task works under, when that is not the card's thread. */
+  startPostTs?: string | undefined;
 };
 
 /** One task a channel introduction's card offers, as its redraw reads it. */
@@ -1239,6 +1284,8 @@ export interface SurfaceOutboxStore {
    * under the current notice (`slackChannelNoticeDedupeKey`).
    */
   unnoticedChannels?(limit: number): Promise<SurfaceChannelNoticeTarget[]>;
+  /** Budget lines agents stand at whose home channel was not told yet. */
+  untoldBudgetAlerts?(limit: number): Promise<SurfaceBudgetNoticeTarget[]>;
   /**
    * The card posted as that message for that request, or null when no
    * `input_notice` row of the session sent it.
@@ -1340,6 +1387,7 @@ export type SurfaceOutboxDue = Pick<
   | "progressDue"
   | "workReportsDue"
   | "unnoticedChannels"
+  | "untoldBudgetAlerts"
   | "unpostedInstructions"
   | "unmirroredInputs"
   | "unpromptedRequests"

@@ -45,6 +45,10 @@ import { isRestricted, useMe, useScopeReason } from "../../auth/guard.tsx";
 import { MESSAGE_MAX_BYTES } from "../../auth/limits.ts";
 import { ReasonButton } from "../../auth/reason-button.tsx";
 import { FormError } from "../../components/auth-page.tsx";
+import {
+  budgetZeroRefusal,
+  useBudgetZeroReason,
+} from "../../components/budget-zero.tsx";
 import { runsModel } from "../../components/connection-options.tsx";
 import { reasonCode } from "../../components/refusal.ts";
 import { releaseLine } from "../../components/release-id.tsx";
@@ -115,6 +119,7 @@ export function useNewSessionStart(detail: AgentDetail): NewSessionStart {
     enabled: release !== null,
   });
   const stopped = consolePolicyBlock(detail.agent);
+  const budgetZero = useBudgetZeroReason(detail.agent);
   const unreadable = unreadableActiveRelease(detail);
   const releaseId = unreadable === null ? (release?.id ?? null) : null;
   const blocked = (reason: string | undefined) => ({
@@ -126,6 +131,8 @@ export function useNewSessionStart(detail: AgentDetail): NewSessionStart {
   // One reason at a time, in this order: the next shows once it is lifted.
   if (scopeReason !== undefined) return blocked(scopeReason);
   if (stopped !== null) return blocked(t(AGENT_REASONS[stopped]));
+  // The agent's page says why in its banner, so no line repeats it.
+  if (budgetZero !== null) return { ...blocked(budgetZero), line: undefined };
   if (unreadable !== null) {
     const say = (copy: boolean) =>
       releaseLine(
@@ -309,6 +316,7 @@ export function newSessionRefusal(
       (vars) => t("newSession.releaseUnreadable", vars),
       unreadable,
     );
+  if (reasonCode(error) === "agent_budget_zero") return budgetZeroRefusal(t);
   const key = errorKey(error.code);
   return key === "error.UNKNOWN"
     ? (guidanceFor(error.code, locale) ?? t(key))

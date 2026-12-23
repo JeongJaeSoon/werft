@@ -489,6 +489,36 @@ describe("Slack first-suggestion line", () => {
     expect(document.body.textContent).not.toContain("internal message");
   });
 
+  test("an agent that is on with no response server says so, and only its own", async () => {
+    const TITLE = "응답 서버가 없어 답하지 못하는 에이전트";
+    const unanswered = (id: string) => ({
+      "GET /v1/conversation-runtime-tokens": () =>
+        json(200, {
+          tokens: [],
+          unanswered: { since: null, agents: [{ id, name: "Helper" }] },
+        }),
+    });
+    renderAt(DETAIL, routes({ extra: unanswered(AGENT_ID) }), "ko", "warn");
+    expect(await screen.findByText(TITLE)).toBeDefined();
+
+    cleanup();
+    const other = renderAt(
+      DETAIL,
+      routes({ extra: unanswered(crypto.randomUUID()) }),
+      "ko",
+      "warn",
+    );
+    await screen.findByRole("switch");
+    await waitFor(() =>
+      expect(
+        other.api.calls.some(
+          (call) => call.path === "/v1/conversation-runtime-tokens",
+        ),
+      ).toBe(true),
+    );
+    expect(screen.queryByText(TITLE) === null).toBe(true);
+  });
+
   test("a turn on refused for want of a conversation runtime says so", async () => {
     renderAt(
       DETAIL,
@@ -842,7 +872,7 @@ describe("Slack first-suggestion line", () => {
       }),
     );
     const box = await line();
-    await within(box).findByText("다른 조직과 공유한 채널");
+    await within(box).findByText("다른 조직에 공유했거나 초대 중인 채널");
     expect(
       within(box).queryByRole("button", { name: "#dev 되돌리기" }),
     ).toBeNull();
@@ -874,7 +904,7 @@ describe("Slack first-suggestion line", () => {
     await user.click(
       await within(box).findByRole("button", { name: "#dev 되돌리기" }),
     );
-    await within(box).findByText("다른 조직과 공유한 채널");
+    await within(box).findByText("다른 조직에 공유했거나 초대 중인 채널");
     expect(
       within(box).queryByRole("button", { name: "#dev 되돌리기" }),
     ).toBeNull();

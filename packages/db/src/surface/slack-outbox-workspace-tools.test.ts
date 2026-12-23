@@ -4,15 +4,16 @@ import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresSessionReader } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { sessions } from "../schema.ts";
 import { sessionPinColumns } from "../testing/spec-pins.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
-// The line a thread's answer carries when the turn left the workspace's MCP
-// servers unused for where it ran or who asked: read from the egress's
-// refusal receipts of that turn.
+// Why a turn left the workspace's MCP servers unused, for where it ran or who
+// asked: read from the egress's refusal receipts of that turn, for its thread
+// and for its session's record.
 
 const WORKSPACE = "00000000-0000-4000-8000-0000000000b1";
 const OTHER_WORKSPACE = "00000000-0000-4000-8000-0000000000b2";
@@ -169,32 +170,50 @@ beforeAll(async () => {
 
 afterAll(() => client.close());
 
-test("a turn's answer says why it left the workspace's MCP servers unused: the place, or who asked", async () => {
-  const rows = await createPostgresSlackOutboxStore(db).unansweredTurns(100);
-  const said = Object.fromEntries(
-    [...sessionOf].map(([name, sessionId]) => [
-      name,
-      rows
-        .filter((row) => row.sessionId === sessionId)
-        .map((row) => row.workspaceToolsSkipped ?? null),
-    ]),
-  );
-  expect(said).toEqual({
-    "no refusal": [null],
-    "a shared channel": ["shared_channel"],
-    "a guest asked": ["requester"],
-    "a push decision following a person of another organization": ["requester"],
-    "unconfirmed only": ["unconfirmed"],
-    "a member's turn bundling a post whose author Slack did not tell about": [
-      "unconfirmed",
-    ],
-    "unconfirmed, then shared": ["shared_channel"],
-    "a channel shared from the start, refused as the worker started": [
-      "shared_channel",
-    ],
-    "another attempt's refusal naming no turn": [null],
-    "a refusal naming no turn after the turn ended": [null],
-    "another turn's refusal": [null],
-    "another workspace's receipt": [null],
-  });
-});
+const reader = () => createPostgresSessionReader(db);
+type Read = (sessionId: string) => Promise<(string | null)[]>;
+const READS: Record<string, Read> = {
+  "its answer in Slack": async (sessionId) =>
+    (await createPostgresSlackOutboxStore(db).unansweredTurns(100))
+      .filter((row) => row.sessionId === sessionId)
+      .map((row) => row.workspaceToolsSkipped ?? null),
+  "the session's list of turns": async (sessionId) =>
+    (
+      (await reader().listTurns(WORKSPACE, sessionId, { limit: 10 }))?.items ??
+      []
+    ).map((turn) => turn.workspace_tools_skipped ?? null),
+  "the turn read alone": async (sessionId) => {
+    const turn = await reader().getTurn(WORKSPACE, sessionId, "1");
+    return [turn?.workspace_tools_skipped ?? null];
+  },
+};
+
+test.each(Object.keys(READS))(
+  "%s says why a turn left the workspace's MCP servers unused: the place, or who asked",
+  async (read) => {
+    const said: Record<string, unknown> = {};
+    for (const [name, sessionId] of sessionOf) {
+      said[name] = await READS[read]?.(sessionId);
+    }
+    expect(said).toEqual({
+      "no refusal": [null],
+      "a shared channel": ["shared_channel"],
+      "a guest asked": ["requester"],
+      "a push decision following a person of another organization": [
+        "requester",
+      ],
+      "unconfirmed only": ["unconfirmed"],
+      "a member's turn bundling a post whose author Slack did not tell about": [
+        "unconfirmed",
+      ],
+      "unconfirmed, then shared": ["shared_channel"],
+      "a channel shared from the start, refused as the worker started": [
+        "shared_channel",
+      ],
+      "another attempt's refusal naming no turn": [null],
+      "a refusal naming no turn after the turn ended": [null],
+      "another turn's refusal": [null],
+      "another workspace's receipt": [null],
+    });
+  },
+);

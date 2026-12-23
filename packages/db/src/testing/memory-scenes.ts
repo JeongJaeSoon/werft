@@ -46,7 +46,7 @@ const put = (
  * A new agent with memory on. `session` makes it a session whose one
  * attempt was handed the folder, and whose `turn` is its next turn.
  */
-async function agentOf(h: MemorySceneHarness) {
+export async function agentOf(h: MemorySceneHarness) {
   const releaseId = await makeFixtureRelease(h.db, {
     workspaceId: h.workspaceId,
   });
@@ -595,7 +595,7 @@ function eraseScene(person: () => Principal): MemoryScene {
         ["merged.md", 3],
         ["kept.md", 2],
       ] as const) {
-        const done = await eraseMemoryRevision(h.db, {
+        const done = await eraseMemoryRevision(h.db, "disabled", {
           principal: person(),
           workspaceId: h.workspaceId,
           agentId: agent.agentId,
@@ -670,7 +670,7 @@ function erasedBaseScene(person: () => Principal): MemoryScene {
       await h.memory.harvest(await b.turn(), [
         put("plan.md", "# Plan\n- b\n", 1),
       ]);
-      await eraseMemoryRevision(h.db, {
+      await eraseMemoryRevision(h.db, "disabled", {
         principal: person(),
         workspaceId: h.workspaceId,
         agentId: agent.agentId,

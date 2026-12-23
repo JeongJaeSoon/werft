@@ -12,9 +12,10 @@ export type RoutineRunResult = "succeeded" | RoutineSkipReason;
 /**
  * Whether a skip counts toward stopping the routine. A server that was down,
  * a Slack that could not say who is in a channel or whether another
- * organization shares it, or a provider that refuses the connection's key is
- * not the routine's fault, and a look-around run with nothing changed to look
- * at did not fail: these neither count nor clear the streak.
+ * organization shares it, an agent no admin has given a budget, or a provider
+ * that refuses the connection's key is not the routine's fault, and a
+ * look-around run with nothing changed to look at did not fail: these neither
+ * count nor clear the streak.
  */
 export function countsTowardStop(reason: RoutineSkipReason): boolean {
   switch (reason) {
@@ -25,9 +26,11 @@ export function countsTowardStop(reason: RoutineSkipReason): boolean {
     case "place_unreachable":
     case "thread_work_stopped":
     case "budget_refused":
+    case "channel_shared":
     case "source_unreadable":
     case "awaited_input":
       return true;
+    case "budget_zero":
     case "provider_refused":
     case "server_down":
     case "membership_unconfirmed":

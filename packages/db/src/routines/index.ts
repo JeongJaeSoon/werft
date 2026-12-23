@@ -4,7 +4,10 @@ import { isUuid } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { routines } from "./schema.ts";
 
-export { createPostgresRoutineProposalStarts } from "./routine-proposal-starts.ts";
+export {
+  createPostgresRoutineProposalStarts,
+  openRoutineProposal,
+} from "./routine-proposal-starts.ts";
 export {
   createPostgresLookAroundStops,
   createPostgresRoutineStore,

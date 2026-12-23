@@ -35,10 +35,6 @@ import {
   Field,
   FieldError,
   FieldLabel,
-  GridTableCell,
-  GridTableColumnHeader,
-  GridTableRow,
-  GridTableRowOpener,
   Heading,
   Input,
   RemoveButton,
@@ -48,6 +44,9 @@ import {
   SegmentedControlItem,
   SettingsSection,
   StatusText,
+  TableCell,
+  TableHead,
+  TableRow,
   TableTime,
   Text,
   Link as TextLink,
@@ -69,7 +68,7 @@ import {
 } from "../auth/guard.tsx";
 import { INACTIVE_ROW_CLASS } from "../components/inactive-member.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { MemberTableFrame } from "../components/member-table.tsx";
+import { MemberTableFrame, SummaryDot } from "../components/member-table.tsx";
 import { MyTeams } from "../components/my-teams.tsx";
 import { PagedListFooter } from "../components/paged-list-footer.tsx";
 import {
@@ -80,7 +79,6 @@ import {
 import { StatusScreen } from "../components/status-screen.tsx";
 import { useNotify } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
-import { TeamBudget } from "./team-budget.tsx";
 import { TeamChannel } from "./team-channel.tsx";
 
 type TeamMember = TeamDetail["members"][number];
@@ -185,63 +183,64 @@ export function TeamsScreen() {
   );
 }
 
-// The same frame as the 구성원 table; the count and its arrow share the
-// second track at its end, as wide as its widest cell, so every row's arrow
-// closes the row and the counts end at one x.
-const TEAM_COLUMNS = "minmax(0,1fr) max-content";
-const TEAM_NARROW_COLUMNS = TEAM_COLUMNS;
-
 function TeamTable({
   items,
 }: {
   readonly items: readonly { id: string; name: string; member_count: number }[];
 }) {
   const { t } = useI18n();
+  const navigate = useNavigate();
   return (
     <MemberTableFrame
       label={t("teams.listLabel")}
-      layout={{
-        columns: TEAM_COLUMNS,
-        narrowColumns: TEAM_NARROW_COLUMNS,
-        narrowAt: 640,
-        align: ["start", "end"],
-        headers: (
-          <>
-            <GridTableColumnHeader>
-              {t("teams.column.team")}
-            </GridTableColumnHeader>
-            {/* pr-6 is the arrow and its gap, so the header ends where
-                the count does. */}
-            <GridTableColumnHeader className="pr-6">
-              {t("teams.column.members")}
-            </GridTableColumnHeader>
-          </>
-        ),
-      }}
+      headers={
+        <>
+          <TableHead scope="col">{t("teams.column.team")}</TableHead>
+          {/* pr-6 is the arrow and its gap, so the header ends where the
+              count does. */}
+          <TableHead scope="col" variant="numeric" className="pr-6">
+            {t("teams.column.members")}
+          </TableHead>
+        </>
+      }
     >
       {items.map((team) => (
-        <GridTableRow key={team.id}>
-          <GridTableCell>
-            <GridTableRowOpener
-              asChild
+        <TableRow
+          key={team.id}
+          className="cursor-pointer"
+          onClick={(event) => {
+            // The link goes there itself. A modified click asks for a new
+            // tab, which only the link can give.
+            if ((event.target as HTMLElement).closest("a")) return;
+            if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+            void navigate({
+              to: "/members/teams/$teamId",
+              params: { teamId: team.id },
+            });
+          }}
+        >
+          <TableCell>
+            <Link
+              to="/members/teams/$teamId"
+              params={{ teamId: team.id }}
               aria-label={t("teams.open", { name: team.name })}
+              className="font-medium text-foreground"
             >
-              <Link to="/members/teams/$teamId" params={{ teamId: team.id }} />
-            </GridTableRowOpener>
-            <Text as="span" weight="medium" truncate title={team.name}>
               {team.name}
-            </Text>
-          </GridTableCell>
-          <GridTableCell>
-            <Text as="span" variant="meta" numeric truncate>
-              {t("teams.memberCount", { count: team.member_count })}
-            </Text>
-            <ChevronRight
-              aria-hidden="true"
-              className="size-4 shrink-0 text-subtle-foreground"
-            />
-          </GridTableCell>
-        </GridTableRow>
+            </Link>
+          </TableCell>
+          <TableCell variant="numeric" keepOnPhone={true}>
+            <span className="inline-flex items-center gap-2">
+              <Text as="span" variant="meta" numeric>
+                {t("teams.memberCount", { count: team.member_count })}
+              </Text>
+              <ChevronRight
+                aria-hidden="true"
+                className="size-4 shrink-0 text-subtle-foreground"
+              />
+            </span>
+          </TableCell>
+        </TableRow>
       ))}
     </MemberTableFrame>
   );
@@ -282,7 +281,6 @@ function TeamPage({ id }: { readonly id: string }) {
         <>
           <TeamMembers team={team.data} manages={manages} />
           <TeamChannel team={team.data} canSet={manages || inTeam} />
-          {manages && <TeamBudget teamId={team.data.id} />}
           {manages && <TeamDangerZone team={team.data} />}
         </>
       )}
@@ -659,26 +657,6 @@ function TeamMembers({
     roleFilter === "all"
       ? found
       : found.filter((member) => member.role === roleFilter);
-  // The members table's tracks, with the team role and the date added; the
-  // short ones as wide as their widest cell. Below 820px the name keeps what
-  // the team role and the ⋯ button leave, and carries the status itself.
-  const columns = [
-    "minmax(0,1.3fr)",
-    "minmax(0,1.5fr)",
-    "max-content",
-    "max-content",
-    "max-content",
-    manages && "max-content",
-  ]
-    .filter(Boolean)
-    .join(" ");
-  const narrowColumns = [
-    "minmax(0,1fr)",
-    "max-content",
-    manages && "max-content",
-  ]
-    .filter(Boolean)
-    .join(" ");
   const clear = () => {
     setQuery("");
     search.current?.focus();
@@ -751,43 +729,28 @@ function TeamMembers({
           ) : (
             <MemberTableFrame
               label={t("teams.tableLabel")}
-              layout={{
-                columns,
-                narrowColumns,
-                narrowAt: 820,
-                align: [
-                  "start",
-                  "start",
-                  "start",
-                  "start",
-                  "start",
-                  ...(manages ? ["action" as const] : []),
-                ],
-                headers: (
-                  <>
-                    <GridTableColumnHeader>
-                      {t("members.column.name")}
-                    </GridTableColumnHeader>
-                    <GridTableColumnHeader hideNarrow={true}>
-                      {t("members.column.email")}
-                    </GridTableColumnHeader>
-                    <GridTableColumnHeader>
-                      {t("teams.column.teamRole")}
-                    </GridTableColumnHeader>
-                    <GridTableColumnHeader hideNarrow={true}>
-                      {t("members.column.status")}
-                    </GridTableColumnHeader>
-                    <GridTableColumnHeader hideNarrow={true}>
-                      {t("teams.column.addedAt")}
-                    </GridTableColumnHeader>
-                    {manages && (
-                      <GridTableColumnHeader>
+              headers={
+                <>
+                  <TableHead scope="col">{t("members.column.name")}</TableHead>
+                  <TableHead scope="col">{t("members.column.email")}</TableHead>
+                  <TableHead scope="col">
+                    {t("teams.column.teamRole")}
+                  </TableHead>
+                  <TableHead scope="col">
+                    {t("members.column.status")}
+                  </TableHead>
+                  <TableHead scope="col" variant="nowrap">
+                    {t("teams.column.addedAt")}
+                  </TableHead>
+                  {manages && (
+                    <TableHead scope="col" variant="actions">
+                      <span className="sr-only">
                         {t("members.column.actions")}
-                      </GridTableColumnHeader>
-                    )}
-                  </>
-                ),
-              }}
+                      </span>
+                    </TableHead>
+                  )}
+                </>
+              }
             >
               {shown.map((member) => {
                 const name = member.display_name ?? member.email;
@@ -805,49 +768,47 @@ function TeamMembers({
                 // would close the first's confirmation and unlock its menu.
                 const busy = changeRole.isPending || remove.isPending;
                 return (
-                  <GridTableRow
+                  <TableRow
                     key={member.user_id}
                     // Not `inactive`, as on 구성원: the status says it.
                     className={inactive ? INACTIVE_ROW_CLASS : undefined}
                     data-disabled={inactive}
                     data-member-id={member.user_id}
                   >
-                    <GridTableCell>
-                      <span className="flex min-w-0 items-center gap-2">
-                        <Text as="span" weight="medium" truncate title={name}>
-                          {name}
-                        </Text>
-                        {/* Narrow, the status column is gone: a suspended
-                            member says so beside the name. */}
-                        {inactive ? (
-                          <span className="hidden shrink-0 [@container(max-width:820px)]:inline-flex">
-                            {status}
-                          </span>
-                        ) : null}
-                      </span>
-                    </GridTableCell>
-                    <GridTableCell hideNarrow={true}>
-                      <Text
-                        as="span"
-                        truncate
-                        title={member.email}
-                        className="text-muted-foreground"
-                      >
-                        {member.email}
+                    <TableCell
+                      summary={
+                        <>
+                          <TeamRoleBadge role={member.role} />
+                          <SummaryDot />
+                          {t(
+                            inactive
+                              ? "members.state.suspended"
+                              : "members.state.active",
+                          )}
+                          <SummaryDot />
+                          {member.email}
+                        </>
+                      }
+                    >
+                      <Text as="span" weight="medium">
+                        {name}
                       </Text>
-                    </GridTableCell>
-                    <GridTableCell>
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {member.email}
+                    </TableCell>
+                    <TableCell>
                       <TeamRoleBadge role={member.role} />
-                    </GridTableCell>
-                    <GridTableCell hideNarrow={true}>{status}</GridTableCell>
-                    <GridTableCell
-                      hideNarrow={true}
+                    </TableCell>
+                    <TableCell>{status}</TableCell>
+                    <TableCell
+                      variant="nowrap"
                       className="text-caption text-muted-foreground tabular-nums"
                     >
                       <TableTime value={member.added_at} locale={locale} />
-                    </GridTableCell>
+                    </TableCell>
                     {manages && (
-                      <GridTableCell raised={true}>
+                      <TableCell variant="actions" keepOnPhone={true}>
                         {/* The server refuses a role change or a removal on a
                             suspended member: its ⋯ stays, named and
                             focusable, but does not open. */}
@@ -888,9 +849,9 @@ function TeamMembers({
                             </>
                           )}
                         </RowMenu>
-                      </GridTableCell>
+                      </TableCell>
                     )}
-                  </GridTableRow>
+                  </TableRow>
                 );
               })}
             </MemberTableFrame>

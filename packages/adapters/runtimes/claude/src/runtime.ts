@@ -17,9 +17,11 @@ import type {
 } from "@werft-ai/runtime-core";
 import {
   allowedNote,
+  CARRIED,
   ClassifierGrants,
   classifierOf,
   heldAsk,
+  refusedAtLimit,
 } from "./classifier-grants.ts";
 import type { ClaudeRuntimeConfig } from "./config.ts";
 import type { DriverRun, RuntimeHooks } from "./driver.ts";
@@ -111,6 +113,36 @@ export function devModsDenyRules(
   return rules;
 }
 
+function shellEnvironmentPath(
+  config: Pick<ClaudeRuntimeConfig, "claudeConfigDir">,
+): string {
+  return join(config.claudeConfigDir, "shell-environment.sh");
+}
+
+/**
+ * Writes `shellEnvironment` as the file the engine runs before each Bash
+ * command and returns the engine environment that names it. The file is
+ * sourced after the engine's own variables, so a name already among them is
+ * left out. Rewritten like the settings file, on every start.
+ */
+export function shellEnvironmentFile(
+  config: Pick<ClaudeRuntimeConfig, "claudeConfigDir" | "shellEnvironment">,
+  engine: Readonly<Record<string, string | undefined>>,
+): Record<string, string> {
+  const path = shellEnvironmentPath(config);
+  rmSync(path, { force: true });
+  const lines = Object.entries(config.shellEnvironment ?? {})
+    .filter(([name]) => engine[name] === undefined)
+    .map(([name, value]) => {
+      const quoted = value.replaceAll("'", "'\\''");
+      return `export ${name}='${quoted}'\n`;
+    });
+  if (lines.length === 0) return {};
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  writeFileSync(path, lines.join(""), { flag: "wx", mode: 0o600 });
+  return { CLAUDE_ENV_FILE: path };
+}
+
 /**
  * Writes the settings to a fresh file and returns its path for the engine's
  * `--settings`. Rewritten on every start, so an edit made during a session
@@ -119,7 +151,10 @@ export function devModsDenyRules(
  * followed.
  */
 export function writeEngineSettings(
-  config: Pick<ClaudeRuntimeConfig, "claudeConfigDir" | "home">,
+  config: Pick<
+    ClaudeRuntimeConfig,
+    "claudeConfigDir" | "home" | "shellEnvironment"
+  >,
   settings: Record<string, unknown>,
 ): string {
   const path = engineSettingsPath(config);
@@ -132,6 +167,9 @@ export function writeEngineSettings(
       deny: [
         ...(permissions.deny ?? []),
         ...settingsFileDenyRules(path, config.home),
+        ...(config.shellEnvironment === undefined
+          ? []
+          : settingsFileDenyRules(shellEnvironmentPath(config), config.home)),
         ...devModsDenyRules(config),
       ],
     },
@@ -174,6 +212,25 @@ const CLASSIFIER_ALLOW_REASON =
 // The longest a request may wait (pending_request_ttl_sec, 7 days), with room
 // for its registration.
 const CLASSIFIER_HOOK_TIMEOUT_SEC = 7 * 24 * 60 * 60 + 10 * 60;
+
+// How long a refusal set aside for a park is held for the interrupt that
+// cuts its turn; past it the refusal goes to the model as the engine gave it.
+const PARK_CUT_HOLD_MS = 10_000;
+
+function abortedWithin(signal: AbortSignal, ms: number): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      { once: true },
+    );
+  });
+}
 
 function recordOf(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -218,6 +275,10 @@ export class ClaudeSdkRuntime {
       prompt: input,
       options: {
         ...options,
+        env: {
+          ...options.env,
+          ...shellEnvironmentFile(launched, options.env ?? {}),
+        },
         settings: writeEngineSettings(
           launched,
           options.settings as Record<string, unknown>,
@@ -414,17 +475,14 @@ export function buildSdkOptions(
   // Calls a person allowed whose batch has not reached the model yet.
   const untold = new Set<string>();
   ledger.onResult(() => {
-    grants.turnEnded();
+    grants.turnEnded({ unprompted: ledger.endedUnprompted() });
     untold.clear();
   });
   ledger.onUnpromptedStart(() => hooks.unpromptedAnswerBegan?.());
-  const settleRefused: HookCallback = async (input, _toolUseId, { signal }) => {
-    if (!("tool_use_id" in input)) return {};
-    if (notes.delete(input.tool_use_id)) {
-      hooks.noteSettled?.(input.tool_use_id, false);
-    }
-    ledger.toolSettled(input.tool_use_id);
-    decisions.refusedByEngine(input.tool_use_id);
+  if (config.classifierApproval === true) {
+    ledger.carryAnswers = (answers) => grants.carry(answers);
+  }
+  const askOfRefusal: HookCallback = async (input, _toolUseId, { signal }) => {
     if (
       config.classifierApproval !== true ||
       input.hook_event_name !== "PermissionDenied"
@@ -441,7 +499,8 @@ export function buildSdkOptions(
       return {};
     }
     // The engine holds the refusal until this returns, and the model hears
-    // of it only then.
+    // of it only then: until then the call waits on a person.
+    ledger.refusalWaiting(input.tool_use_id, input.agent_id);
     const decision = await hooks.onPermission({
       input: toolInput,
       requestId: `permission-denied:${input.tool_use_id}`,
@@ -450,6 +509,13 @@ export function buildSdkOptions(
       toolUseId: input.tool_use_id,
       classifier: classifierOf(input.reason),
     });
+    if (decision.behavior === "deny" && decision.interrupt === true) {
+      // Set aside for a park, not refused by anyone. The refusal is held
+      // until the interrupt that comes beside it aborts this hook, so the
+      // model is asked for no next step in between.
+      await abortedWithin(signal, PARK_CUT_HOLD_MS);
+      return {};
+    }
     if (decision.behavior !== "allow" || decision.approval === undefined) {
       grants.refuse(key);
       return {};
@@ -462,6 +528,19 @@ export function buildSdkOptions(
         retry: true,
       },
     };
+  };
+  const settleRefused: HookCallback = async (input, toolUseId, options) => {
+    if (!("tool_use_id" in input)) return {};
+    if (notes.delete(input.tool_use_id)) {
+      hooks.noteSettled?.(input.tool_use_id, false);
+    }
+    decisions.refusedByEngine(input.tool_use_id);
+    try {
+      return await askOfRefusal(input, toolUseId, options);
+    } finally {
+      ledger.permissionSettled(input.tool_use_id);
+      ledger.toolSettled(input.tool_use_id);
+    }
   };
   // The engine's retry note leaves the retry to whether the user asked for
   // the call; the model hears from this that a person allowed it.
@@ -504,11 +583,9 @@ export function buildSdkOptions(
       }
       // The call PreToolUse handed a person's allow to, after auto mode
       // refused the same call.
-      const granted = grants.take(
-        options.toolUseID,
-        grants.keyOf(tool, toolInput, options.agentID),
-      );
-      if (granted !== undefined) {
+      const key = grants.keyOf(tool, toolInput, options.agentID);
+      const granted = grants.take(options.toolUseID, key);
+      if (granted !== undefined && granted !== CARRIED) {
         decisions.decide({
           toolUseId: options.toolUseID,
           tool,
@@ -521,18 +598,27 @@ export function buildSdkOptions(
       }
       // Every permission prompt the engine raises goes to a person: what the
       // engine and its auto classifier did not let through is not judged here.
-      const admission = ledger.permissionStarting(options.toolUseID);
+      const admission = ledger.permissionStarting(
+        options.toolUseID,
+        options.agentID,
+      );
       if (!admission.allowed) return deny(admission.message, "hook_deny");
       decisions.answeredElsewhere(options.toolUseID);
       let allowed = false;
       try {
         // The engine says a rule would grant more than this ask's own verb.
-        const suggestedRules = options.suppressAlwaysAllowRule
-          ? []
-          : offerableRules(options.suggestions, permittedTools, {
-              tool,
-              input: toolInput,
-            });
+        // An allow carried for a refused call is for that call alone.
+        const suggestedRules =
+          options.suppressAlwaysAllowRule || granted === CARRIED
+            ? []
+            : offerableRules(options.suggestions, permittedTools, {
+                tool,
+                input: toolInput,
+              });
+        const classifier =
+          config.classifierApproval === true
+            ? refusedAtLimit(options)
+            : undefined;
         const decision = await hooks.onPermission({
           input: toolInput,
           requestId: options.requestId,
@@ -540,13 +626,26 @@ export function buildSdkOptions(
           tool,
           toolUseId: options.toolUseID,
           ...(suggestedRules.length === 0 ? {} : { suggestedRules }),
+          ...(classifier === undefined ? {} : { classifier }),
           ...(heldAsk(options) ? { held: true as const } : {}),
+          ...(granted === CARRIED ? { refusedBefore: true as const } : {}),
         });
         allowed = decision.behavior === "allow";
         if (decision.behavior === "allow") {
+          // Handed out only for a call whose key is this one.
+          if (granted === CARRIED) grants.confirmed(key as string);
           const { note, ...engine } = decision;
           if (note !== undefined) notes.set(options.toolUseID, note);
           return { ...engine, toolUseID: options.toolUseID };
+        }
+        // As a refusal the hook put to a person: only one set aside for a
+        // park is nobody's.
+        if (
+          classifier !== undefined &&
+          key !== null &&
+          decision.interrupt !== true
+        ) {
+          grants.refuse(key);
         }
         return { ...decision, toolUseID: options.toolUseID };
       } finally {
@@ -643,6 +742,10 @@ export function buildSdkOptions(
                   return deny(ADMISSION_GUARD_REFUSED, "hook_deny");
                 }
                 passed = guard;
+              }
+              // Again: the same call may have taken the grant meanwhile.
+              if (grantKey !== null && grants.wasRefused(grantKey)) {
+                return deny(CLASSIFIER_REFUSAL_STANDS, "hook_deny");
               }
               const admission = ledger.toolStarting(input.tool_use_id);
               if (!admission.allowed)

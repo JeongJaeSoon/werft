@@ -103,7 +103,7 @@ integration("conversation turn calls on PostgreSQL", () => {
       db,
       workspaceId,
       { kind: "agent", agentId },
-      { costUsd: null, tokens: RESERVE.tokens * 1_000 },
+      { costUsd: RESERVE.costUsd * 1_000 },
     );
     conversationId = crypto.randomUUID();
     await pool.query(

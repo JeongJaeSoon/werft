@@ -33,11 +33,6 @@ import {
   Field,
   FieldDescription,
   FieldLabel,
-  GridTable,
-  GridTableCell,
-  GridTableColumnHeader,
-  GridTableHeader,
-  GridTableRow,
   Heading,
   Input,
   Page,
@@ -48,6 +43,8 @@ import {
   SettingsSection,
   Skeleton,
   Switch,
+  TableCell,
+  TableRow,
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
@@ -65,6 +62,7 @@ import {
 import { useHasPermission, useRole } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import { PHONE_LINE, PHONE_ROW } from "../components/stacked-cells.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { useAppServices } from "../services.tsx";
@@ -75,9 +73,9 @@ import {
   ACCESS_LABEL,
   APPROVAL_REFUSAL,
   awaitingApproval,
+  checkLines,
   checkOfOtherVersion,
   discoveryText,
-  gateRuleText,
   issueReasons,
   noticeFindingText,
   REPOSITORY_WAIT,
@@ -99,6 +97,7 @@ import {
   updateHeld,
 } from "./skill-repositories-data.ts";
 import { RepositoryInstallHelp } from "./skill-repository-install-help.tsx";
+import { RepositorySkillsTable } from "./skill-repository-skills-table.tsx";
 import {
   digestShort,
   skillRepositoriesKey,
@@ -108,6 +107,8 @@ import {
 } from "./skills-data.ts";
 
 const SKILLS = "/settings/workspace/skills";
+
+const TOP = `${PHONE_LINE} whitespace-normal py-2 align-top max-md:text-left`;
 
 /**
  * How long the page keeps reading again, and for what. A first check shows
@@ -1154,6 +1155,10 @@ function RepositoryInfo({
       typeof sentAccessAt === "number" ? sentAccessAt + 1 : sentAccessAt,
     );
   const busy = checking || changingRef || changingAccess;
+  const current = () => ({
+    seen: lastSyncAt(repository),
+    generation: repository.generation,
+  });
   return (
     <SettingsSection
       title={t("skills.repos.info.title")}
@@ -1240,12 +1245,9 @@ function RepositoryInfo({
                   // Held, not disabled: a disabled button drops the focus a
                   // keyboard press gave it, and nothing hands it back.
                   aria-disabled={busy || undefined}
+                  once={true}
                   onClick={() => {
-                    if (!busy)
-                      check.mutate({
-                        seen: lastSyncAt(repository),
-                        generation: repository.generation,
-                      });
+                    if (!busy) check.mutate(current());
                   }}
                 >
                   {checking
@@ -1277,12 +1279,9 @@ function RepositoryInfo({
                   variant="outline"
                   size="sm"
                   aria-disabled={busy || undefined}
+                  once={true}
                   onClick={() => {
-                    if (!busy)
-                      setAccess.mutate({
-                        seen: lastSyncAt(repository),
-                        generation: repository.generation,
-                      });
+                    if (!busy) setAccess.mutate(current());
                   }}
                 >
                   {changingAccess
@@ -1726,29 +1725,9 @@ function RepositorySkills({
                   {heading}
                 </Heading>
               )}
-              <GridTable
-                className="[--werft-row-padding-x:var(--werft-space-4)]"
-                aria-label={heading ?? t("skills.repos.skills.title")}
-                columns="minmax(0,1.2fr) minmax(0,0.8fr) minmax(0,1.3fr) max-content"
-                align={["start", "start", "start", "end"]}
-                narrowAt={640}
-                narrowCards
-                framed
+              <RepositorySkillsTable
+                label={heading ?? t("skills.repos.skills.title")}
               >
-                <GridTableHeader>
-                  <GridTableColumnHeader>
-                    {t("skills.repos.skills.column.skill")}
-                  </GridTableColumnHeader>
-                  <GridTableColumnHeader>
-                    {t("skills.repos.skills.column.content")}
-                  </GridTableColumnHeader>
-                  <GridTableColumnHeader>
-                    {t("skills.repos.skills.column.status")}
-                  </GridTableColumnHeader>
-                  <GridTableColumnHeader>
-                    {t("skills.repos.skills.column.use")}
-                  </GridTableColumnHeader>
-                </GridTableHeader>
                 {group.skills.map((skill) => (
                   <SkillRow
                     key={skill.id}
@@ -1790,7 +1769,7 @@ function RepositorySkills({
                     }}
                   />
                 ))}
-              </GridTable>
+              </RepositorySkillsTable>
             </div>
           );
         })
@@ -2004,9 +1983,9 @@ function SkillRow({
   // Removed, the repository's skills are withdrawn whatever their switches
   // say; bringing it back starts every one off.
   const reasons = removed ? [] : skillReasons(t, skill);
-  const warnings =
+  const checked =
     !removed && skill.enabled && skill.last_check && !checkOfOtherVersion(skill)
-      ? skill.last_check.warnings
+      ? checkLines(t, skill.last_check)
       : [];
   const locked = removed || switchLocked(skill);
   // Locked by what a read brought, the switch lets go of the keyboard; a
@@ -2051,8 +2030,8 @@ function SkillRow({
       onLockedFocus();
   }, [lockedHere, onLockedFocus]);
   return (
-    <GridTableRow className="items-start">
-      <GridTableCell>
+    <TableRow className={PHONE_ROW}>
+      <TableCell className={TOP}>
         <div className="flex min-w-0 flex-col items-start gap-[var(--werft-row-line-gap)]">
           {libraryName !== undefined ? (
             <TextLink asChild variant="table" className="wrap-anywhere">
@@ -2092,8 +2071,12 @@ function SkillRow({
             </Text>
           ) : null}
         </div>
-      </GridTableCell>
-      <GridTableCell cardLabel={t("skills.repos.skills.column.content")}>
+      </TableCell>
+      <TableCell
+        keepOnPhone
+        className={TOP}
+        data-label={t("skills.repos.skills.column.content")}
+      >
         <div className="flex min-w-0 flex-col items-start gap-[var(--werft-row-line-gap)]">
           <Text as="span" variant="meta" className="wrap-anywhere">
             {skill.license
@@ -2112,8 +2095,12 @@ function SkillRow({
             </Text>
           ) : null}
         </div>
-      </GridTableCell>
-      <GridTableCell cardLabel={t("skills.repos.skills.column.status")}>
+      </TableCell>
+      <TableCell
+        keepOnPhone
+        className={TOP}
+        data-label={t("skills.repos.skills.column.status")}
+      >
         <div className="flex min-w-0 flex-col items-start gap-[var(--werft-row-line-gap)]">
           {removed ? (
             <Badge variant="gray">{t("skills.repos.status.withdrawn")}</Badge>
@@ -2151,19 +2138,19 @@ function SkillRow({
               ))}
             </ul>
           ) : null}
-          {warnings.length > 0 ? (
-            <Text as="span" variant="meta" className="wrap-anywhere">
-              {t("skills.repos.skills.warnings", {
-                count: warnings.length,
-                rules: warnings
-                  .map((finding) => gateRuleText(t, finding.rule))
-                  .join(", "),
-              })}
+          {checked.map((line) => (
+            <Text key={line} as="span" variant="meta" className="wrap-anywhere">
+              {line}
             </Text>
-          ) : null}
+          ))}
         </div>
-      </GridTableCell>
-      <GridTableCell cardLabel={t("skills.repos.skills.column.use")}>
+      </TableCell>
+      <TableCell
+        keepOnPhone
+        variant="switch"
+        className={TOP}
+        data-label={t("skills.repos.skills.column.use")}
+      >
         <Switch
           ref={switchRef}
           aria-label={ambiguous ? `${name} (${path})` : name}
@@ -2187,8 +2174,8 @@ function SkillRow({
             if (!busy) onFlip(next);
           }}
         />
-      </GridTableCell>
-    </GridTableRow>
+      </TableCell>
+    </TableRow>
   );
 }
 

@@ -566,6 +566,8 @@ export const conversationTurnPermits = pgTable(
     toolCalls: integer("tool_calls").notNull().default(0),
     threadReads: integer("thread_reads").notNull().default(0),
     readTools: text("read_tools").array().default(sql`'{}'::text[]`),
+    // One of its tools read what only an internal channel's turn is given.
+    readInternal: boolean("read_internal").notNull().default(false),
     // When GitHub refused one of its repository reads for its rate limit:
     // GitHub is not asked again in the turn. Null: not refused so.
     repositoryReadsClosedAt: timestamp("repository_reads_closed_at", {
@@ -584,6 +586,12 @@ export const conversationTurnPermits = pgTable(
     // only that reserve took the account over its line, not what it spent.
     // Null: it spent to the line, it bills nothing, or an older image wrote it.
     refusedReserveCostUsd: numeric("refused_reserve_cost_usd", {
+      precision: 14,
+      scale: 6,
+      mode: "number",
+    }),
+    // Beside that cost, what was left of the budget. Null as the cost is.
+    refusedBudgetLeftUsd: numeric("refused_budget_left_usd", {
       precision: 14,
       scale: 6,
       mode: "number",

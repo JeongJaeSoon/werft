@@ -181,6 +181,7 @@ function scripted(script: Script) {
     findVersion: async () => version,
     findRelease: async () => null,
     agentStatus: async () => "active",
+    budgetZeroReader: async () => null,
     releaseSuperseded: async () => false,
     create: async () =>
       script.created === true

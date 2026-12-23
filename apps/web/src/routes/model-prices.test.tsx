@@ -114,6 +114,16 @@ describe("model price names", () => {
 });
 
 describe("model prices table", () => {
+  test("a click on a rate opens that model's detail", async () => {
+    const { user, table } = await open();
+    const [, , opus] = within(table).getAllByRole("row");
+    const [, rate] = within(opus as HTMLElement).getAllByRole("cell");
+    await user.click(rate as HTMLElement);
+    expect(
+      await screen.findByRole("complementary", { name: "claude-opus-5-5" }),
+    ).toBeDefined();
+  });
+
   test("rows show the provider's mark and the table's rates, 25 a page", async () => {
     const { user, table } = await open();
     const [, , opus] = within(table).getAllByRole("row");
@@ -123,12 +133,19 @@ describe("model prices table", () => {
         .map((cell) => cell.textContent),
     ).toEqual([
       "Aclaude-opus-5-5",
-      "입력$2/M",
-      "출력$10/M",
-      "캐시 읽기$0.2/M",
-      "단기 쓰기$2.5/M",
-      "장기 쓰기$4/M",
+      "$2/M",
+      "$10/M",
+      "$0.2/M",
+      "$2.5/M",
+      "$4/M",
     ]);
+    // A phone draws each rate's column name before it.
+    expect(
+      within(opus as HTMLElement)
+        .getAllByRole("cell")
+        .slice(1)
+        .map((cell) => cell.dataset.label),
+    ).toEqual(["입력", "출력", "캐시 읽기", "단기 쓰기", "장기 쓰기"]);
     expect(
       within(opus as HTMLElement)
         .getByRole("img")
@@ -142,9 +159,11 @@ describe("model prices table", () => {
   test("an operator rate of zero shows $0/M with the operator tag", async () => {
     const { table } = await open();
     const [, own, opus] = within(table).getAllByRole("row");
-    expect(own?.textContent).toContain("hanbit/internal-small운영자 단가");
-    expect(own?.textContent).toContain("입력$0/M출력$0/M캐시 읽기—");
-    expect(opus?.textContent).not.toContain("운영자 단가");
+    expect(own?.textContent).toContain(
+      "hanbit/internal-small어드민이 적은 단가",
+    );
+    expect(own?.textContent).toContain("$0/M$0/M—");
+    expect(opus?.textContent).not.toContain("어드민이 적은 단가");
   });
 
   test("prices are filtered by provider and series", async () => {

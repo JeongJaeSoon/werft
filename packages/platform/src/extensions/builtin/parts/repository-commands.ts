@@ -4,6 +4,12 @@ import type { WerftMcpCall, WerftMcpPart } from "../part.ts";
 const report = z.strictObject({
   repository: z.string().min(1).max(512),
   outcome: z.enum(["succeeded", "failed", "refused"]),
+  reason: z
+    .string()
+    .optional()
+    .describe(
+      "With refused only: why you left a command out, in one short sentence in the person's language. No command output and no secret values.",
+    ),
 });
 
 type Report = z.infer<typeof report>;
@@ -22,7 +28,7 @@ export function repositoryCommandsPart(
       {
         name: "report_repository_commands",
         description:
-          "Report the outcome of this turn's setup and start commands once per repository. Use its exact name from the instructions. If permission was denied, report refused. Never send command output. The first outcome stands.",
+          "Report the outcome of this turn's setup and start commands once per repository. Use its exact name from the instructions. If permission was denied, report refused. When commands of one repository ended differently, report the worst: failed before refused. Never send command output. The first outcome stands.",
         inputSchema: z.toJSONSchema(report, { io: "input" }),
         writes: true,
         availableTo: (grant) => store.available(grant),

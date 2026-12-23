@@ -32,16 +32,18 @@ export type RoutineWeekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
  * is out of the channel; `thread_work_stopped`, the work in its thread waits
  * on a person or is stopped; `budget_refused`, the agent's budget takes
  * no more of the agent's own work, or a budget, its account's or a limit of
- * the run's session, refused the run's model call; `provider_refused`, the
+ * the run's session, refused the run's model call; `budget_zero`, no admin
+ * has given the agent a budget, so nothing of it runs; `provider_refused`, the
  * agent's model connection stands refused by its provider, its key or its
  * model, until an admin puts it right;
  * `membership_unconfirmed` is only on runs an earlier release recorded, which
  * asked Slack before each run whether the routine's maker was in its private
  * channel.
  *
- * Only a look-around routine's runs have the last four: `sharing_unconfirmed`,
- * Slack would not say whether another organization shares its channel, asked
- * again at its next time; `unchanged`, no
+ * Only a look-around routine's runs have the last five: `channel_shared`,
+ * another organization shares its channel or is invited to;
+ * `sharing_unconfirmed`, Slack would not say whether one does, asked again at
+ * its next time; `unchanged`, no
  * place it watches changed since its last run that went through, so no run
  * opened; `source_unreadable`, a place it watches is no longer one the agent
  * may read; `awaited_input`, its run asked a person something, which a run
@@ -56,8 +58,10 @@ export type RoutineSkipReason =
   | "place_unreachable"
   | "thread_work_stopped"
   | "budget_refused"
+  | "budget_zero"
   | "provider_refused"
   | "membership_unconfirmed"
+  | "channel_shared"
   | "sharing_unconfirmed"
   | "unchanged"
   | "source_unreadable"

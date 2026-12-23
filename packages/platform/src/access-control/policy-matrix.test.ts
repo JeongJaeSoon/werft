@@ -95,6 +95,8 @@ const MATRIX: Record<AuthorizationAction, [Target, string]> = {
   "installation.settings.manage": [onWorkspace, MANAGERS],
   "login_method.manage": [onWorkspace, PRIMARY_OWNER],
   "session_cleanup.manage": [onWorkspace, PRIMARY_OWNER],
+  "audit_target.list": [on("user"), PRIMARY_OWNER],
+  "audit_slack_text.manage": [onWorkspace, PRIMARY_OWNER],
   "primary_owner.transfer": [onWorkspace, PRIMARY_OWNER],
   "achievement_rule.manage": [onWorkspace, MANAGERS],
   "achievement.review": [onAgent, AGENT_ADMINS],

@@ -93,10 +93,12 @@ export {
 export { lockSessionWriter, type SessionWrite } from "./session-writer.ts";
 export { requesterAuthOf, turnSubmitter } from "./turn-submission.ts";
 export { userDisplayName } from "./user-names.ts";
-export { lockManager } from "./workspace-settings.ts";
+export { budgetZeroReader, namedWorkspaceAdmins } from "./workspace-admins.ts";
+export { lockManager, setJudgeIfUnset } from "./workspace-settings.ts";
 export {
   recordEgressStopRefusal,
   recordWorkspaceStopRefusal,
+  setWorkspaceStopped,
   workspaceStopHolds,
   workspaceStopped,
   workspaceStoppedOf,

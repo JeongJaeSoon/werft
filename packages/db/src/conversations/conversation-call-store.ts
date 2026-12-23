@@ -62,14 +62,14 @@ import {
 } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { conversationReplyDedupeKey, heardListen } from "../surface/index.ts";
+import {
+  conversationReplyDedupeKey,
+  heardListen,
+  takeJudgmentForTurn,
+} from "../surface/index.ts";
 import { TxSignal } from "../tx-abort.ts";
 import { tellPlaceFreed } from "./conversation-turn-queue.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
-import {
-  CLOSED_WORK_ADMISSION_STATES,
-  threadWorkAdmission,
-} from "./session-work.ts";
 
 const CALL_LIMITS = {
   values: CONVERSATION_CALL_LIMIT_VALUES,
@@ -916,37 +916,6 @@ export function createPostgresConversationCalls(
               FOR SHARE OF b`),
           );
           if (binding === undefined) return { outcome: "no_binding" };
-          const untaken = sql`NOT EXISTS (
-            SELECT 1 FROM conversation_inputs i
-            WHERE i.agent_id = ${input.agentId}::uuid
-              AND i.slack_team_id = ${input.teamId}
-              AND i.slack_channel_id = ${input.channelId}
-              AND i.slack_ts = conversation_judgments.target_ts
-              AND i.turn_id IS NOT NULL)`;
-          // The admission of the work the reply was held for (its session as
-          // the receive path read it; on a record from before that was kept,
-          // the thread's latest link by the time it was held), read unlocked:
-          // should a close fail back to open work after this, a session taking
-          // the reply then is refused by its answered judgment
-          // (takeSlackTurnInput). The receive path waits out a closing, so a
-          // close failing back before this leaves the reply to the work. No
-          // session there is closed work, as sessionWorkClosed reads it.
-          const workClosed = sql`COALESCE(CASE
-            WHEN conversation_judgments.work_session_id IS NOT NULL THEN (
-              SELECT s.admission_state FROM sessions s
-              WHERE s.id = conversation_judgments.work_session_id)
-            ELSE ${threadWorkAdmission(
-              sql`${input.agentId}::uuid`,
-              sql`${input.topicId}::uuid`,
-              sql`(SELECT i.received_at FROM conversation_inputs i
-                WHERE i.agent_id = ${input.agentId}::uuid
-                  AND i.slack_team_id = ${input.teamId}
-                  AND i.slack_channel_id = ${input.channelId}
-                  AND i.slack_ts = conversation_judgments.target_ts)`,
-            )} END, 'closed') IN (${sql.join(
-              CLOSED_WORK_ADMISSION_STATES.map((state) => sql`${state}`),
-              sql`, `,
-            )})`;
           await tx.insert(conversationTurns).values({
             id: input.turnId,
             workspaceId: input.workspaceId,
@@ -964,43 +933,7 @@ export function createPostgresConversationCalls(
             // Its writer's until queued: no pass ends it in between.
             slackStatusClaimedAt: sql`now()`,
           });
-          const taken = rowsOf(
-            await tx.execute(sql`
-              UPDATE conversation_judgments SET turn_id = ${input.turnId}::uuid
-              WHERE id = ${input.judgmentId}::uuid
-                AND agent_id = ${input.agentId}::uuid
-                -- A post a session's turn took already is the session's to
-                -- answer: of a bound thread, only a reply of work done that
-                -- none took (v1-b/U1 B), one of work going on that none
-                -- took and whose work closed while it waited (94S-2506), or
-                -- one of work going on that none took and that only asks
-                -- (By The Way), never another of work still going on. A session that takes
-                -- the post after this turn is refused by the answered
-                -- judgment (takeSlackTurnInput), and the receive path sends
-                -- no answered hold to the work.
-                AND (grade IN ('buffer_m1', 'm1_engaged')
-                  OR (grade = 'm1' AND ${untaken})
-                  OR (grade = 'm1_to_task' AND ${untaken}
-                    AND (task_reply_kind = 'btw' OR ${workClosed})))
-                AND decision = 'speak' AND target_ts IS NOT NULL
-                -- A try again moves the judgment off the try it follows,
-                -- once: a second pass finds it moved.
-                AND turn_id IS NOT DISTINCT FROM ${retryOf ?? null}::uuid
-                AND answer IS NULL
-                -- One unasked turn a reply: the same post held again (a
-                -- second event of it) is not answered twice. The post's
-                -- mark, locked above, orders two such issues.
-                AND NOT (grade IN ('m1', 'm1_engaged', 'm1_to_task') AND EXISTS (
-                  SELECT 1 FROM conversation_judgments o
-                  WHERE o.agent_id = ${input.agentId}::uuid
-                    AND o.slack_team_id = ${input.teamId}
-                    AND o.slack_channel_id = ${input.channelId}
-                    AND o.target_ts = conversation_judgments.target_ts
-                    AND o.grade IN ('m1', 'm1_engaged', 'm1_to_task')
-                    AND o.turn_id IS NOT NULL
-                    AND o.id <> conversation_judgments.id))
-              RETURNING id`),
-          );
+          const taken = await takeJudgmentForTurn(tx, input);
           if (taken.length === 0) throw judgmentTaken.abort();
           const permit = await insertTurnPermitIn(tx, input, { kind: "none" });
           return permit.outcome === "issued"
@@ -1128,6 +1061,7 @@ export function createPostgresConversationCalls(
             refusedBy: ConversationCallRefusedBy | null = null,
             unknownPriceToo: boolean | null = null,
             refusedReserveCostUsd: number | null = null,
+            refusedBudgetLeftUsd: number | null = null,
           ) =>
             tx
               .update(p)
@@ -1136,6 +1070,7 @@ export function createPostgresConversationCalls(
                 refusedBy,
                 unknownPriceToo,
                 refusedReserveCostUsd,
+                refusedBudgetLeftUsd,
               })
               .where(eq(p.turnId, permit.turnId));
           const limited = await holdConversationCallLimitsIn(
@@ -1185,13 +1120,16 @@ export function createPostgresConversationCalls(
             // Kept as a budget refusal: the permit's refusal values are
             // what an older image reads and its CHECK holds. What refused
             // it goes beside, for the thread's notice and the turn list.
+            const short =
+              reserved.limitBy?.reason === "reserve" ? reserved.limitBy : null;
             await refuse(
               "budget",
-              reserved.by ?? "budget",
+              reserved.limitBy?.reason === "zero"
+                ? "budget_zero"
+                : (reserved.by ?? "budget"),
               reserved.alsoBy === "unknown_price_tokens",
-              reserved.limitBy?.reason === "reserve"
-                ? reserved.limitBy.reserveCostUsd
-                : null,
+              short?.reserveCostUsd,
+              short?.leftUsd,
             );
             return {
               outcome: "refused",

@@ -151,6 +151,7 @@ describe("newList", () => {
       "tests/docker-slot.test.ts",
       "tests/e2e/real-model.test.ts",
       "tests/e2e/shared-network.test.ts",
+      "tests/eks-probe.test.ts",
       "tests/images.test.ts",
       "tests/kata-docker-check.test.ts",
       "tests/local-sh.test.ts",

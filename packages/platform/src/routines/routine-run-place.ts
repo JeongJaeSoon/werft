@@ -129,8 +129,8 @@ export function routineRunPlaces(deps: {
     if (routine.kind === "look_around") {
       const sharing = await deps.sharingOf({ ...live, channelId });
       if (sharing === null) return { block: "sharing_unconfirmed" };
-      // Shared with another organization since it was made.
-      if (sharing === "external") return { block: "place_unreachable" };
+      // Shared with another organization, or one invited, since it was made.
+      if (sharing === "external") return { block: "channel_shared" };
     }
     const at: RoutineRunPlace = {
       bindingId: live.id,
@@ -145,9 +145,9 @@ export function routineRunPlaces(deps: {
         ? null
         : await deps.thread(routine, routine.threadTs, at);
     if (inThread !== null) return { block: inThread };
-    if (!budgetTakesAgentWork(await deps.budgets.get(workspaceId, agentId))) {
-      return { block: "budget_refused" };
-    }
+    const budget = await deps.budgets.get(workspaceId, agentId);
+    if (budget?.limit.costUsd === 0) return { block: "budget_zero" };
+    if (!budgetTakesAgentWork(budget)) return { block: "budget_refused" };
     const { model } = release.runtime_config_snapshot;
     if (
       await deps.providerRefused({

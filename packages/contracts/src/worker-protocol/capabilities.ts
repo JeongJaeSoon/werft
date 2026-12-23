@@ -26,6 +26,11 @@ export const workerCapabilitiesSchema = z
     /** Per-attempt values, separate from the runtime fingerprint. */
     session_environment: z.literal(true).optional(),
     /**
+     * The worker gives a `repository_file` entry to the agent's commands
+     * alone. Without it the server sends none.
+     */
+    session_shell_environment: z.literal(true).optional(),
+    /**
      * `runtime_config` may carry `disallowed_tools`, the deny rules the engine
      * is started with in every permission mode.
      */
@@ -112,6 +117,13 @@ export const workerCapabilitiesSchema = z
      * a run whose permission policy has that digest.
      */
     grant_policy: z.literal(true).optional(),
+    /**
+     * `runtime_config` may carry `classifier_park`: the worker then parks a
+     * turn that waits on a person for a call auto mode refused, and the turn
+     * that carries it on spends the allow (a grant with `refused_call`) on
+     * its next same call. A worker without the key is sent neither.
+     */
+    classifier_park: z.literal(true).optional(),
     /**
      * `runtime_config.project_settings` may name its switch
      * `repository_instructions` in place of the engine's `claude_md`.

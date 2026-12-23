@@ -32,8 +32,10 @@ import {
   pendingRequests,
   permissionGrants,
   sessions,
+  turnContinuations,
   turns,
 } from "./schema.ts";
+import { carriedRefusals } from "./sessions/unspent-grants.ts";
 import { joinFixtureTeam } from "./testing/fixture-team.ts";
 import { testWorkerGateway, workerOf } from "./testing/gateway.ts";
 import { launchSession } from "./testing/launches.ts";
@@ -171,8 +173,13 @@ async function allowedRequest(
     inWorkspace = false,
     anotherAdminAnswers = false,
     managingMemberAnswers = false,
+    refusedCall = false,
+    decision = "allow",
     channelId,
   }: {
+    /** The request is about a call auto mode refused. */
+    refusedCall?: boolean;
+    decision?: "allow" | "deny";
     inWorkspace?: boolean;
     anotherAdminAnswers?: boolean;
     /** A plain member of the agent's managing team answers. */
@@ -210,6 +217,9 @@ async function allowedRequest(
       kind: "permission",
       tool: "Bash",
       input: { command: "git status" },
+      ...(refusedCall
+        ? { classifier: { verdict: "blocked" as const, reason: "Risky" } }
+        : {}),
       ...(remember
         ? {
             remember_offer: [
@@ -232,7 +242,7 @@ async function allowedRequest(
     body: {
       request_id: requestId,
       kind: "permission",
-      decision: "allow",
+      decision,
       ...(remember ? { remember } : {}),
     },
   });
@@ -245,6 +255,10 @@ async function allowedRequest(
       tool_call_id: "toolu_later",
       input_hash: inputHash,
     });
+  // The answer as the worker that still waits for it is handed it.
+  const answered = async () =>
+    (await judging.pendingControl(principal, { ...scope, answers_after: 0 }))
+      .answers[0]?.answer;
   // The same allow kept for the session, as an older worker asks for it.
   const older = () =>
     judging.sessionAllow(principal, {
@@ -290,8 +304,24 @@ async function allowedRequest(
       .update(pendingRequests)
       .set({ allowSubject: subject })
       .where(eq(pendingRequests.requestId, requestId));
-  return { sessionId, requestId, by, check, older, grantIt, giverIs, limit };
+  return {
+    sessionId,
+    requestId,
+    by,
+    check,
+    older,
+    answered,
+    grantIt,
+    giverIs,
+    limit,
+  };
 }
+
+const demote = (caller: Caller) =>
+  db
+    .update(memberships)
+    .set({ role: "member" })
+    .where(eq(memberships.userId, caller.actor?.userId ?? ""));
 
 const subjectOf = (value: unknown) => JSON.parse(JSON.stringify(value));
 
@@ -352,11 +382,50 @@ describe("a grant judged again on /allow-check", () => {
     });
     await grantIt();
     expect(await check("grant")).toEqual({ allowed: true });
-    await db
-      .update(memberships)
-      .set({ role: "member" })
-      .where(eq(memberships.userId, by.actor?.userId ?? ""));
+    await demote(by);
     expect(await check("grant")).toEqual({ allowed: false });
+  });
+
+  test("an allow of a call auto mode refused goes the same way, carried on by a park or handed to the worker that waits", async () => {
+    const { by, check, grantIt, answered } = await allowedRequest(undefined, {
+      anotherAdminAnswers: true,
+      refusedCall: true,
+    });
+    await grantIt();
+    expect(await check("grant")).toEqual({ allowed: true });
+    expect(await answered()).toMatchObject({ decision: "allow" });
+    await demote(by);
+    expect(await check("grant")).toEqual({ allowed: false });
+    expect(await answered()).toMatchObject({ decision: "deny" });
+  });
+
+  test("a denial of such a call stays one for the turn that carries it on, whoever gave it", async () => {
+    const { by, sessionId } = await allowedRequest(undefined, {
+      anotherAdminAnswers: true,
+      refusedCall: true,
+      decision: "deny",
+    });
+    const [parked] = await db
+      .select({ id: turns.id })
+      .from(turns)
+      .where(eq(turns.sessionId, sessionId));
+    const [carrying] = await db
+      .insert(turns)
+      .values({
+        sessionId,
+        sequence: 2,
+        message: "carries it on",
+        status: "queued",
+      })
+      .returning({ id: turns.id });
+    if (!parked || !carrying) throw new Error("no turn");
+    await db
+      .insert(turnContinuations)
+      .values({ turnId: carrying.id, parkedTurnId: parked.id });
+    await demote(by);
+    expect(await carriedRefusals(db, { id: carrying.id, sessionId })).toEqual([
+      { input_hash: HASH },
+    ]);
   });
 
   test("a plain member of the agent's managing team who answered stands until they leave the team", async () => {
