@@ -156,6 +156,7 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
     notices: deps.notices,
     logger: deps.logger,
     connectUrl: slackConnectUrl(deps.consoleOrigin),
+    consoleOrigin: deps.consoleOrigin,
     agentsUrl: slackAgentsUrl(deps.consoleOrigin),
     githubSetupUrls: slackGitHubSetupUrls(deps.consoleOrigin),
   });

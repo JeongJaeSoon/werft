@@ -78,6 +78,8 @@ export function lineOnceADay(
     message: SlackNoticeMessage;
     alone?: { reason: string; linkUrl?: string };
     inReaderLocale?: true;
+    /** See `SlackNoticeRecord`; only an `alone` line has it. */
+    aloneInChannel?: true;
   },
 ): Promise<void> {
   const day = new Date(Number(line.ts) * 1000).toISOString().slice(0, 10);
@@ -97,6 +99,7 @@ export function lineOnceADay(
       ...place,
       slackUserId: line.slackUserId,
       reason,
+      ...(line.aloneInChannel ? { aloneInChannel: true as const } : {}),
       notice: {
         message: line.message,
         ...(linkUrl === undefined ? {} : { link_url: linkUrl }),
