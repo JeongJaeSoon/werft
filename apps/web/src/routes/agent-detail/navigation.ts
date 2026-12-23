@@ -17,7 +17,6 @@ export const AGENT_TABS = [
   "slack",
   "github",
   "conversations",
-  "proposals",
 ] as const;
 export type AgentTab = (typeof AGENT_TABS)[number];
 

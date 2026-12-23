@@ -963,6 +963,20 @@ describe("대화 턴의 판단 까닭과 상세", () => {
       expect(screen.getByRole("dialog", { name: "대화 자세히" })).toBeDefined();
     });
 
+    test("a press refused because the conversation is withheld says only its viewers may start it", async () => {
+      serve([proposing], withProposal(open), "strict", {
+        [START]: () =>
+          apiError(403, "FORBIDDEN", "forbidden", false, {
+            reason_code: "conversation_withheld",
+          }),
+      });
+      const { user, part } = await openDetail();
+      await user.click(within(part).getByRole("button", { name: "시작" }));
+      expect((await within(part).findByRole("alert")).textContent).toBe(
+        "이 대화를 볼 수 있는 사람만 시작할 수 있습니다.",
+      );
+    });
+
     test("a person with no Slack link is told to link it, with the way there", async () => {
       serve([proposing], withProposal(open), "strict", {
         [START]: () => json(200, { result: "refused", reason: "unlinked" }),

@@ -76,7 +76,7 @@ const sessionCounts = (running: number, needs_input: number) => ({
 });
 
 describe("에이전트 상세 탭", () => {
-  test("탭 열이 시안 순서(개요·설정·권한·기억·루틴·연결·Slack·GitHub·대화 기록·제안)이고, 화살표로 옮기면 주소의 tab이 따라간다", async () => {
+  test("탭 열이 시안 순서(개요·설정·권한·기억·루틴·연결·Slack·GitHub·대화 기록)이고, 화살표로 옮기면 주소의 tab이 따라간다", async () => {
     const user = await setupUser();
     const { history } = renderAt(DETAIL, {
       ...meOk,
@@ -97,7 +97,6 @@ describe("에이전트 상세 탭", () => {
       "Slack",
       "GitHub",
       "대화 기록",
-      "제안",
     ]);
     expect(selected()).toBe("개요");
     expect(tabIn(history)).toBeNull();
@@ -116,9 +115,6 @@ describe("에이전트 상세 탭", () => {
     await waitFor(() => expect(selected()).toBe("기억"));
     expect(tabIn(history)).toBe("memory");
     await user.keyboard("{End}");
-    await waitFor(() => expect(selected()).toBe("제안"));
-    expect(tabIn(history)).toBe("proposals");
-    await user.keyboard("{ArrowLeft}");
     await waitFor(() => expect(selected()).toBe("대화 기록"));
     expect(tabIn(history)).toBe("conversations");
     await user.keyboard("{ArrowLeft}");
