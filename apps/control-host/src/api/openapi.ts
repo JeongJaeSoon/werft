@@ -2713,11 +2713,10 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "setAuditSlackText",
     tag: "Workspace settings",
     summary:
-      "Hide or show what people wrote in Slack in audit reads (primary owner only)",
+      "Hide or show what people wrote in Slack in Audit view (primary owner only)",
     description:
       "Off by default. While on, an audit read of a conversation or a session leaves out the text a person wrote in Slack and keeps the link to it in Slack. Text written on the web, the agent's answers and the rest of the session record still show, and so does any of the Slack text that an answer or a summary repeats. Everyone's own reads of their conversations and sessions do not change. A change writes a `set_audit_slack_text` receipt in the same transaction. The current value is `workspace.settings.audit_slack_text_hidden` in GET /v1/auth/me.",
     auth: "session",
-    screenPending: true,
     body: "AuditSlackTextRequest",
     requestExample: { audit_slack_text_hidden: true },
     success: {
@@ -5342,7 +5341,6 @@ export const API_ROUTE_DECLARATIONS = [
     method: "post",
     path: "/v1/sessions/{id}/audit-read",
     operationId: "auditReadSession",
-    screenPending: true,
     tag: "Admin",
     summary: "Read a session outside its share, with a reason",
     description:
@@ -5370,9 +5368,8 @@ export const API_ROUTE_DECLARATIONS = [
     method: "get",
     path: "/v1/admin/audit-targets",
     operationId: "listAuditTargets",
-    screenPending: true,
     tag: "Admin",
-    summary: "What an audit read of one person can open, metadata only",
+    summary: "What Audit view can open for one person, metadata only",
     description:
       "The primary owner, signed in. Lists the DM conversations of the person named by `user_id`, the private channel conversations they asked something in, and the sessions they started that are frozen or that your own sharing does not reach. Newest activity first. Each row holds ids, the kind, the agent, the last activity and either the turn count or the session's status and share scope. It holds no text, title or summary, and nothing can be searched by content. Sessions hidden by the unused-session cleanup are left out. A person of another workspace lists nothing. Opening a row is a separate audit read with a reason.",
     auth: "session",
@@ -9235,7 +9232,6 @@ export const API_ROUTE_DECLARATIONS = [
     method: "post",
     path: "/v1/conversations/{conversation_id}/audit-read",
     operationId: "auditReadConversation",
-    screenPending: true,
     tag: "Admin",
     summary: "Read a DM or private channel conversation, with a reason",
     description:
