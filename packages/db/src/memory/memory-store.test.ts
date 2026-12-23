@@ -1586,15 +1586,16 @@ describe("an agent's memory folder in the database", () => {
               "memory_revisions_body_check",
             ].find((name) => error.message?.includes(name)) ?? error.message,
         );
-    // Emptied with no one named, named with the text kept, or erased with
-    // anything else of the revision changed: each is refused.
+    // Emptied with no time, erased with the text kept, or erased with anything
+    // else of the revision changed: each is refused. Erased with no one named
+    // is not: a deletion made again after a restore (deletion-records.test.ts).
     expect(await update("body = ''")).toBe("immutable");
-    expect(await update("erased_at = now(), erased_by = $2")).toBe(
-      "memory_revisions_erased_check",
-    );
-    expect(await update("erased_at = now(), body = ''")).toBe(
-      "memory_revisions_erased_check",
-    );
+    expect(await update("erased_by = $2, body = ''")).toBe("immutable");
+    for (const by of ["$2", "NULL"]) {
+      expect(await update(`erased_at = now(), erased_by = ${by}`)).toBe(
+        "memory_revisions_erased_check",
+      );
+    }
     expect(
       await update(
         "erased_at = now(), erased_by = $2, body = '', scan_status = 'quarantined'",

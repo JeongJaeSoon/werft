@@ -88,16 +88,17 @@ export async function deletionRecordsAtStart(deps: {
     return "disabled";
   }
   const records = deletionRecordStore(objects, logger);
-  const keys = await deps.startupWait(
-    "object store",
-    records.list,
-    isObjectStoreUnreachable,
-  );
-  const applied = await applyDeletionRecords(db, records, keys, (key) =>
-    logger.warn(
-      "A deletion record could not be read by this release and was not applied; what it deleted may be back",
-      { key },
-    ),
+  const wait = <T>(step: () => Promise<T>) =>
+    deps.startupWait("object store", step, isObjectStoreUnreachable);
+  const applied = await applyDeletionRecords(
+    db,
+    { read: (key) => wait(() => records.read(key)) },
+    await wait(records.list),
+    (key) =>
+      logger.warn(
+        "A deletion record could not be read by this release and was not applied; what it deleted may be back",
+        { key },
+      ),
   );
   if (applied > 0) {
     logger.warn(
