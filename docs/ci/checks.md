@@ -272,6 +272,21 @@ bun run check:fast
 - PR을 열기 전에는 commit한 뒤 `bun scripts/pre-pr.ts`를 돌린다. `origin/main`을 받고, `test:changed`, lint, baseline ratchet, 바뀐 시험 파일이 도는 integration 잡, main 병합 충돌, migration을 바꿨으면 `db:restack --check`를 차례로 보고, 처음 실패한 단계에서 1로 끝난다. 시험을 CI에 맡겼으면 나머지 검사를 마치고 3으로 끝난다.
 - 로컬의 typecheck, lint, 시험 전체는 `bun run check`다.
 
+### main을 받을 때 생성 파일의 충돌
+
+migration이 있는 브랜치는 다른 migration이 main에 들어올 때마다 migration 번호, `packages/db/migrations/meta/`, `docs/openapi.json`, `packages/client/src/schema.gen.ts`, `tests/fixtures/golden/db/a2-statements.json` 같은 생성 파일에서 충돌한다. 이 파일들은 손으로 풀지 않는다.
+
+```bash
+git fetch origin main && git merge --no-commit --no-ff origin/main
+bun run --cwd packages/db db:restack
+```
+
+- 코드에도 충돌이 있으면 아무것도 바꾸지 않고 그 파일 이름을 말하며 1로 끝난다. 코드를 풀어 `git add`한 뒤 같은 명령을 다시 부른다.
+- 브랜치의 migration은 여럿이어도 순서와 SQL을 그대로 두고 main의 다음 번호로 옮긴다. main의 migration과 journal 줄은 바꾸지 않는다. 나머지 생성 파일은 생성 명령으로 다시 쓰고 merge를 commit한다. push는 하지 않는다.
+- 합친 `schema.ts`가 main과 다른 만큼이 브랜치의 snapshot이 전에 바꾼 만큼과 다르면 멈추고 다른 곳을 말한다. migration 없이 `schema.ts`를 바꿨거나, main이 같은 표나 CHECK를 바꿔 브랜치의 SQL이 맞지 않는 경우다. SQL을 main의 것과 견줘 고친 뒤 `--sql-fits-main`을 붙여 다시 부른다.
+- `a2-statements.json`에서 브랜치가 main과 다르게 하는 줄을 찍는다. 사람이 읽는다.
+- 끝에 `scripts/regen-only-check.ts`의 판정을 찍는다. PASS면 앞 head에서 바뀐 것이 생성 파일과 번호뿐이다. FAIL이면 적힌 파일을 다시 읽는다. FAIL이어도 merge는 끝난 것이라 명령은 0으로 끝난다.
+
 ## 규칙
 
 ### 필수 이름
