@@ -62,8 +62,7 @@ export const passesMute = (row: SQL) => sql`(${cleanupNoticeRow(row)} OR (
  */
 export const mutedWorkTakes = (row: SQL) => sql`(
   ${row}.kind = 'input_notice'
-  OR (${row}.kind = 'notice' AND (${row}.dedupe_key LIKE 'failure:%'
-    OR ${row}.dedupe_key LIKE 'outside_stop:%'))
+  OR (${row}.kind = 'notice' AND ${row}.dedupe_key LIKE 'failure:%')
   OR (${row}.kind = 'model_notice' AND (
     ${row}.dedupe_key LIKE 'checkpoint-fallback:%'
     OR ${row}.dedupe_key LIKE 'checkpoint-unrestored:%'
@@ -72,6 +71,7 @@ export const mutedWorkTakes = (row: SQL) => sql`(
   OR (${row}.kind = 'failure_notice'
     AND (${row}.dedupe_key LIKE 'needs_person:%'
       OR ${row}.dedupe_key LIKE 'no_approver:%'
+      OR ${row}.dedupe_key LIKE 'outside_stop:%'
       OR (${row}.dedupe_key LIKE 'failure:%'
         AND ${row}.body ->> 'progress_only' IS NULL
         AND NOT EXISTS (

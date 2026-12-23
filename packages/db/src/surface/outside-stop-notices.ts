@@ -78,7 +78,8 @@ async function enqueueOutsideStopNotice(
       agentId: link.agentId,
       slackAppId: link.slackAppId,
       installationId: link.installationId,
-      kind: "notice",
+      // A `notice` is for one person; this line is for the thread.
+      kind: "failure_notice",
       channelId: link.channelId,
       threadTs: link.threadTs,
       slackUserId: null,

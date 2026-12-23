@@ -46,7 +46,7 @@ export async function companyOnlyThread(
           ON mc.installation_id = ${sessionLinks.installationId}
           AND mc.channel_id = ${sessionLinks.channelId}
         WHERE sb.id = ${sessionLinks.surfaceBindingId}
-          AND (sb.surface_kind = 'dm' OR mc.member_ids IS NOT NULL)))`,
+          AND (sb.surface_kind = 'dm' OR mc.fetched_at IS NOT NULL)))`,
     })
     .from(sessionLinks)
     .innerJoin(turns, eq(turns.sessionId, sessionLinks.sessionId))

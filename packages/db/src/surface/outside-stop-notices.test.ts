@@ -98,8 +98,8 @@ beforeEach(async () => {
   );
   await client.query(
     `INSERT INTO slack_channel_member_cache (installation_id, channel_id,
-       member_ids, fetched_at, checked_at)
-     VALUES ($1, 'C1', ARRAY['U1'], now(), now())`,
+       member_ids, fetched_at)
+     VALUES ($1, 'C1', ARRAY['U1'], now())`,
     [INSTALLATION],
   );
   await client.query(
@@ -110,7 +110,6 @@ beforeEach(async () => {
        '900.000100', $7, 'rel-1', now() - interval '1 hour')`,
     [LINK, WORKSPACE, ownerId, sessionId, INSTALLATION, BINDING, AGENT],
   );
-  await client.exec("SET session_replication_role = origin");
 }, 60_000);
 
 afterEach(async () => {
@@ -135,7 +134,7 @@ const said = (
   message: Parameters<typeof slackNoticeText>[1]["message"],
   name?: string,
 ) =>
-  slackNoticeText("ko", { message }).replace("{name}", () => name ?? "{name}");
+  slackNoticeText("en", { message }).replace("{name}", () => name ?? "{name}");
 const NAME = "Kim &lt;!channel&gt;";
 
 async function control() {
@@ -188,16 +187,15 @@ test("a terminate is told as ended, and one of a session already stopping is not
 
 test("a close is told as ended", async () => {
   await db.update(turns).set({ status: "completed", endedAt: new Date() });
-  await client.exec("SET session_replication_role = replica");
   await db
     .update(sessions)
     .set({
       admissionState: "paused",
       executionId: null,
+      podId: null,
       checkpointRevision: 0,
     })
     .where(eq(sessions.id, sessionId));
-  await client.exec("SET session_replication_role = origin");
   const result = await createPostgresSessionControl(db).closeAtomic(
     await control(),
   );
@@ -241,6 +239,10 @@ for (const [place, change] of [
   [
     "a channel whose members were never read",
     "DELETE FROM slack_channel_member_cache",
+  ],
+  [
+    "a channel whose member list was voided before any read",
+    "UPDATE slack_channel_member_cache SET fetched_at = NULL, invalidated_at = now()",
   ],
   [
     "a channel with a guest",

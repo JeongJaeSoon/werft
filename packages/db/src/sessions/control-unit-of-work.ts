@@ -710,10 +710,11 @@ export function createPostgresSessionControl(
           receipt_id: receiptId,
           receipt_status: pendingKill ? "accepted" : "succeeded",
         };
-        // One already stopping or stopped was ended before this asked.
+        // One already on its way out was ended before this asked.
         if (
-          session.admissionState !== "stopping" &&
-          session.admissionState !== "stopped"
+          !["closing", "closed", "stopping", "stopped"].includes(
+            session.admissionState,
+          )
         ) {
           await hold.stoppedOutside(tx, {
             sessionId,
