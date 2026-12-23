@@ -56,7 +56,7 @@ async function person(id: string, slackUserId: string, place: Place = {}) {
 const link = (
   id: string,
   slackUserId: string,
-  { workspaceId = ws, teamId = TEAM }: Place,
+  { workspaceId = ws, teamId = TEAM }: Place = {},
 ) =>
   db.insert(schema.linkedAccounts).values({
     id: randomUUID(),
@@ -68,6 +68,15 @@ const link = (
     verifiedVia: "slack_oidc",
     verifiedAt: new Date(),
   });
+
+const unlink = (
+  id: string,
+  revokedReason: "unlinked" | "offboarded" = "unlinked",
+) =>
+  db
+    .update(schema.linkedAccounts)
+    .set({ status: "revoked", revokedReason, revokedAt: new Date() })
+    .where(eq(schema.linkedAccounts.userId, id));
 
 /** An agent's app, verified in the team `hoursAgo`. */
 async function install(
@@ -163,6 +172,111 @@ test("the latest word of any install answers", async () => {
     .where(eq(slackPeopleKinds.installationId, first.id));
   expect(await mine()).toMatchObject({ kind: "guest", ask: false });
   expect(await due()).toEqual([]);
+});
+
+const saidOf = async (id = userId) =>
+  (await store().accountsOf(ws, id)).map((one) => [one.slackUserId, one.kind]);
+
+test("a guest or one of another organization stays so with the link taken off, by themselves or as they left; a member's link goes", async () => {
+  const { id } = await install(1);
+  for (const reason of ["unlinked", "offboarded"] as const) {
+    for (const [kind, expected] of [
+      ["guest", [["U0A", "guest"]]],
+      ["external", [["U0A", "external"]]],
+      ["member", []],
+    ] as const) {
+      await db.delete(slackPeopleKinds);
+      await told(id, kind, 2);
+      await unlink(userId, reason);
+      expect(await saidOf()).toEqual(expected.map((one) => [...one]));
+      // Told before the install was verified, and still not asked of again.
+      expect(await store().accountsOf(ws, userId)).not.toMatchObject([
+        { ask: true },
+      ]);
+    }
+  }
+  await db.delete(slackPeopleKinds);
+  expect(await saidOf()).toEqual([]);
+  expect(await due()).toEqual([]);
+});
+
+test("a later link clears it once its account is told to be a member's, and not before", async () => {
+  const { id } = await install(1);
+  await told(id, "guest");
+  await unlink(userId);
+  await link(userId, "U0NEW");
+  expect((await saidOf()).sort()).toEqual([
+    ["U0A", "guest"],
+    ["U0NEW", null],
+  ]);
+  await told(id, "member", 0, "U0NEW");
+  expect(await saidOf()).toEqual([["U0NEW", "member"]]);
+  // And stays cleared with that link taken off in its turn.
+  await unlink(userId);
+  expect(await saidOf()).toEqual([]);
+});
+
+test("a member's account linked before it clears nothing", async () => {
+  const { id } = await install(1);
+  await told(id, "member");
+  await unlink(userId);
+  await link(userId, "U0NEW");
+  await told(id, "guest", 0, "U0NEW");
+  await unlink(userId);
+  expect(await saidOf()).toEqual([["U0NEW", "guest"]]);
+});
+
+test("nor does a later member's in another team or workspace, or another person's", async () => {
+  await told((await install(1)).id, "guest");
+  await unlink(userId);
+  for (const what of ["team", "workspace"] as const) {
+    const place = await another(what);
+    await link(userId, "U0NEW", place);
+    await told((await install(1, place)).id, "member", 0, "U0NEW");
+  }
+  await person(randomUUID(), "U0B");
+  await told((await install(1)).id, "member", 0, "U0B");
+  expect((await saidOf()).sort()).toEqual([
+    ["U0A", "guest"],
+    ["U0NEW", "member"],
+  ]);
+});
+
+test("the same account linked again speaks for itself; a member's in another team clears nothing", async () => {
+  const { id } = await install(1);
+  await told(id, "guest");
+  await unlink(userId);
+  await link(userId, "U0OTHER", { teamId: "T0OTHER" });
+  expect((await saidOf()).sort()).toEqual([
+    ["U0A", "guest"],
+    ["U0OTHER", null],
+  ]);
+  await link(userId, "U0A");
+  expect((await saidOf()).sort()).toEqual([
+    ["U0A", "guest"],
+    ["U0OTHER", null],
+  ]);
+  await db.update(slackPeopleKinds).set({ kind: "member" });
+  expect((await saidOf()).sort()).toEqual([
+    ["U0A", "member"],
+    ["U0OTHER", null],
+  ]);
+});
+
+test("a guest told before another account was confirmed a member's does not come back when the app that confirmed it goes", async () => {
+  const revoke = (key: { appId: string; teamId: string }) =>
+    createPostgresSlackInstallStore(db).revokeInstallation(key, null);
+  const first = await install(1);
+  await told(first.id, "guest");
+  await unlink(userId);
+  await revoke(first.key);
+  expect(await saidOf()).toEqual([["U0A", "guest"]]);
+  const second = await install(1);
+  await link(userId, "U0NEW");
+  await told(second.id, "member", 0, "U0NEW");
+  await revoke(second.key);
+  expect(await db.select().from(slackPeopleKinds)).toEqual([]);
+  expect(await saidOf()).toEqual([["U0NEW", null]]);
 });
 
 test.each(["team", "workspace"] as const)(
@@ -264,7 +378,6 @@ test("a requester is held by what is stored of the person behind them", async ()
   expect(await held()).toEqual(["guest", "guest"]);
   for (const requester of [
     { kind: "agent", id: userId },
-    { kind: "slack_user", id: "U0A" },
     { kind: "api_key", id: agentKeyId },
     { kind: null, id: null },
   ]) {
@@ -274,38 +387,55 @@ test("a requester is held by what is stored of the person behind them", async ()
   expect(await held()).toEqual([null, null]);
 });
 
-test("a linked guest outlives the app that said so; a member and one nobody linked do not", async () => {
+test("a Slack person nobody linked is held by the latest word of the workspace's own apps", async () => {
+  const held = () =>
+    heldRequesterKind(db, ws, { kind: "slack_user", id: "U0LOOSE" });
+  const elsewhere = await install(9, await another("workspace"));
+  await told(elsewhere.id, "guest", 0, "U0LOOSE");
+  const [older, newer] = [await install(9), await install(9)];
+  await told(older.id, "guest", 0, "U0ELSE");
+  expect(await held()).toBe("unconfirmed");
+  await told(older.id, "member", 2, "U0LOOSE");
+  expect(await held()).toBeNull();
+  for (const kind of ["guest", "external"] as const) {
+    await db.delete(slackPeopleKinds);
+    await told(older.id, "member", 2, "U0LOOSE");
+    await told(newer.id, kind, 1, "U0LOOSE");
+    expect(await held()).toBe(kind);
+    // Said at once by both, it is not the member's.
+    await db.update(slackPeopleKinds).set({ seenAt: new Date() });
+    expect(await held()).toBe(kind);
+  }
+});
+
+test("whoever linked a guest's or another organization's account outlives the app that said so; a member and one nobody linked do not", async () => {
   const { id, key } = await install(1);
   const member = randomUUID();
   await person(member, "U0B");
   const unlinked = randomUUID();
   await person(unlinked, "U0C");
-  await db
-    .update(schema.linkedAccounts)
-    .set({
-      status: "revoked",
-      revokedReason: "unlinked",
-      revokedAt: new Date(),
-    })
-    .where(eq(schema.linkedAccounts.userId, unlinked));
+  await unlink(unlinked);
+  await person(randomUUID(), "U0D");
   await told(id, "guest");
   await told(id, "member", 0, "U0B");
   await told(id, "guest", 0, "U0C");
+  await told(id, "external", 0, "U0D");
   await told(id, "guest", 0, "U0NOBODY");
   expect(
     await createPostgresSlackInstallStore(db).revokeInstallation(key, null),
   ).toBe("revoked");
-  expect(
-    await db
-      .select({ who: slackPeopleKinds.slackUserId })
-      .from(slackPeopleKinds),
-  ).toEqual([{ who: "U0A" }]);
+  const kept = await db.select().from(slackPeopleKinds);
+  expect(kept.map((row) => row.slackUserId).sort()).toEqual([
+    "U0A",
+    "U0C",
+    "U0D",
+  ]);
   expect(await mine()).toMatchObject({ kind: "guest", ask: false });
   expect((await store().accountsOf(ws, member))[0]).toMatchObject({
     kind: null,
     ask: false,
   });
-  expect(await store().accountsOf(ws, unlinked)).toEqual([]);
+  expect(await saidOf(unlinked)).toEqual([["U0C", "guest"]]);
 
   // Installed again: whoever was held a member for want of a word, and the
   // guest, are asked about anew.

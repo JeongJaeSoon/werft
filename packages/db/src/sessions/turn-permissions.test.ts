@@ -11,6 +11,11 @@ import {
 import * as schema from "../schema.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
+import {
+  allowGuests,
+  linkSlackAccount,
+  withGuestUseOpen,
+} from "../testing/linked-slack.ts";
 import { acting, idOf, joinTeam, newTeam, person } from "../testing/people.ts";
 import {
   claimLaunch,
@@ -127,6 +132,57 @@ test.each([1, 2])(
   },
   60000,
 );
+
+test("the guest setting is read again as a queued console turn is handed out, for whoever it holds by then", async () => {
+  const client = await migratedPGlite();
+  try {
+    const db = drizzle(client, { schema });
+    const gateway = testWorkerGateway(db, sampleAppCatalog([TEST_MODEL]));
+    const workspaceId = crypto.randomUUID();
+    await db
+      .insert(schema.workspaces)
+      .values({ id: workspaceId, slug: "test", name: "Test" });
+    const agentReleaseId = await fixtureRelease(db, workspaceId);
+    const [release] = await db
+      .select({ agentId: schema.agentReleases.agentId })
+      .from(schema.agentReleases)
+      .where(eq(schema.agentReleases.id, agentReleaseId));
+    const agentId = release?.agentId as string;
+    const admin = await person(db, workspaceId, "admin");
+    const teamId = await fixtureTeam(db, workspaceId);
+    const handedOut = async (
+      kind: Parameters<typeof linkSlackAccount>[1]["kind"],
+      enabled: boolean,
+      role: "member" | "admin" = "member",
+    ) => {
+      const principal = await person(db, workspaceId, role);
+      await joinTeam(db, admin, teamId, principal);
+      await allowGuests(db, workspaceId, true);
+      const sessionId = await queuedSession(db, { principal, agentReleaseId });
+      const { worker } = await claimLaunch(db, gateway, sessionId);
+      const userId = idOf(principal);
+      await linkSlackAccount(db, { workspaceId, agentId, userId, kind });
+      await allowGuests(db, workspaceId, enabled);
+      const { input } = await gateway.nextInput(worker.principal, worker.scope);
+      return input !== null;
+    };
+    await withGuestUseOpen(async () => {
+      expect(await handedOut("guest", false)).toBe(false);
+      expect(await handedOut("guest", true)).toBe(true);
+      expect(await handedOut("external", false)).toBe(false);
+      expect(await handedOut("external", true)).toBe(true);
+    });
+    // As shipped, a stored true counts for nothing.
+    expect(await handedOut("guest", true)).toBe(false);
+    expect(await handedOut("external", true)).toBe(false);
+    expect(await handedOut("external", false, "admin")).toBe(true);
+    expect(await handedOut("member", false)).toBe(true);
+    // Not a word on them yet: not dropped for it.
+    expect(await handedOut("untold", false)).toBe(true);
+  } finally {
+    await client.close();
+  }
+}, 60000);
 
 test.each(["submission permission", "session share"])(
   "revoking the first requester's %s after claim cancels only that queued turn and hands out the next person's input",
