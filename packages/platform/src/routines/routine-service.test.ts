@@ -1525,12 +1525,12 @@ describe("a routine's runs", () => {
     expect(plain.this_month).toBeNull();
   });
 
-  test("what the month and each run cost is said to those who read the agent's usage alone", async () => {
+  test("what the month cost is said to those who read the agent's usage alone", async () => {
     const watching = routine({
       kind: "look_around",
       sources: [{ id: crypto.randomUUID(), kind: "past_tasks" }],
     });
-    const { service, runs } = world(
+    const { service } = world(
       [
         readAgent(READER),
         readAgent(MANAGER),
@@ -1538,14 +1538,12 @@ describe("a routine's runs", () => {
       ],
       [watching],
     );
-    runs.push(run({ costUsd: "0.17" }));
-    const costFor = async (who: string) => {
-      const detail = await service.get(person(who), watching.id, { limit: 20 });
-      return [detail.this_month?.cost_usd, detail.runs[0]?.cost_usd];
-    };
+    const costFor = async (who: string) =>
+      (await service.get(person(who), watching.id, { limit: 20 })).this_month
+        ?.cost_usd;
     expect([await costFor(READER), await costFor(MANAGER)]).toEqual([
-      [null, null],
-      ["0.42", "0.17"],
+      null,
+      "0.42",
     ]);
   });
 

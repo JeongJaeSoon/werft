@@ -29,7 +29,11 @@ import {
   receiptActorOf,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { sessionVisibleTo, userDisplayName } from "../access-control/index.ts";
+import {
+  sessionCostSeenBy,
+  sessionVisibleTo,
+  userDisplayName,
+} from "../access-control/index.ts";
 import {
   findIdempotent,
   lockIdempotencyScope,
@@ -675,8 +679,10 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
               CASE WHEN coalesce(u.session_tokens_at_start, 0) = 0
                 AND NOT EXISTS (SELECT 1 FROM routine_runs x
                   WHERE x.session_id = u.session_id AND x.id <> u.id)
-                THEN (SELECT s.cost_usd::text FROM sessions s
-                  WHERE s.id = u.session_id)
+                THEN (SELECT ${sessions.costUsd}::text FROM ${sessions}
+                  WHERE ${sessions.id} = u.session_id
+                    AND ${sessionVisibleTo(db, page.viewer)}
+                    AND ${sessionCostSeenBy(db, page.viewer)})
               END AS cost_usd,
               u.state = 'open' AND EXISTS (
                 SELECT 1 FROM sessions s

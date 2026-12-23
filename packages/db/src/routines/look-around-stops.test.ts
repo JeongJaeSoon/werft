@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import type { TaskProposalId } from "@werft-ai/contracts";
-import type { ClaimedRoutine } from "@werft-ai/platform";
+import type { ClaimedRoutine, SessionViewer } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresTaskProposalStore } from "../conversations/task-proposals.ts";
@@ -374,7 +374,7 @@ describe("look-around runs as the console reads them", () => {
     expect(Number(costUsd)).toBe(0.42);
   });
 
-  test("a run page says what a run's own session cost, and nothing for one it shares", async () => {
+  test("a run page says what a run's own session cost to who is told that session's cost, and nothing for one it shares", async () => {
     const routine = await lookAround();
     const [first, second] = [await run(routine.id), await run(routine.id)];
     await client.query("UPDATE sessions SET cost_usd = 0.42 WHERE id = $1", [
@@ -385,10 +385,16 @@ describe("look-around runs as the console reads them", () => {
         "UPDATE routine_runs SET session_id = $2, session_tokens_at_start = $3 WHERE id = $1",
         [id, sessionId, tokens],
       );
-    const costs = async () => {
+    // A session of no workspace tells its cost to anyone.
+    await client.query("UPDATE sessions SET workspace_id = $2 WHERE id = $1", [
+      world.sessionId,
+      world.workspaceId,
+    ]);
+    const inside = { ...RUN_READER, keyAgentId: world.agentId };
+    const costs = async (viewer: SessionViewer = inside) => {
       const { runs } = await createPostgresRoutineStore(db).runPage(
         routine.id,
-        { size: 10 },
+        { viewer, size: 10 },
       );
       return [first, second].map((id) => {
         const cost = runs.find((one) => one.id === id)?.costUsd;
@@ -397,12 +403,22 @@ describe("look-around runs as the console reads them", () => {
     };
     await setRun(first, world.sessionId, 0);
     expect(await costs()).toEqual([0.42, null]);
+    // Outside the agent, the session is seen and its cost is not.
+    expect(await costs(RUN_READER)).toEqual([null, null]);
     // Work was in the session before the run.
     await setRun(first, world.sessionId, 100);
     expect(await costs()).toEqual([null, null]);
     // Another run went on in the same session.
     await setRun(first, world.sessionId, 0);
     await setRun(second, world.sessionId, 500);
+    expect(await costs()).toEqual([null, null]);
+    // Shared with people named alone, the session is not the reader's to see.
+    await setRun(second, null, 0);
+    expect(await costs()).toEqual([0.42, null]);
+    await client.query(
+      "INSERT INTO session_shares (session_id, owner_id, workspace_id, scope) SELECT id, owner_id, workspace_id, 'people' FROM sessions WHERE id = $1",
+      [world.sessionId],
+    );
     expect(await costs()).toEqual([null, null]);
   });
 });

@@ -219,7 +219,7 @@ export const routineRunSchema = z
     tokens_used: z.int().min(0).nullable(),
     cost_usd: costUsdSchema.nullable().optional().meta({
       description:
-        "What the run's own session cost so far, as `this_month.cost_usd` counts it. Null for a caller who may not read the agent's usage, for a run with no session, and for one that shares its session with other work (a routine that answers in a thread). Absent from a server older than the field.",
+        "What the run's own session cost so far, as `this_month.cost_usd` counts it. Null for a session the caller may not see or whose own `cost_usd` they are not told, for a run with no session, and for one that shares its session with other work (a routine that answers in a thread). Absent from a server older than the field.",
     }),
     paused_for_tokens: z.boolean().optional().meta({
       description:

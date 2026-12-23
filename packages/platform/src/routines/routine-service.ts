@@ -536,20 +536,25 @@ export function createRoutineService(deps: {
   };
 
   /**
-   * The routine's calendar month so far, by its own clock.
+   * The routine's calendar month so far, by its own clock. What it cost is for
+   * those who read the agent's usage, as the agent's own cost is.
    */
-  const monthOf = async (routine: RoutineRecord, readsCost: boolean) => {
+  const monthOf = async (caller: Caller, routine: RoutineRecord) => {
     const { year, month } = localDateTimeAt(routine.timeZone, now());
     const first = { year, month, day: 1, hour: 0, minute: 0 };
     const sums = await store.runSums(
       routine.id,
       instantOf(routine.timeZone, first),
     );
+    const costs = await wouldAllow(authorization, caller, "usage.agent_read", {
+      kind: "agent",
+      id: routine.agentId,
+    });
     return {
       runs: sums.runs,
       proposals: sums.proposals,
       started: sums.started,
-      cost_usd: readsCost ? sums.costUsd : null,
+      cost_usd: costs ? sums.costUsd : null,
     };
   };
 
@@ -701,14 +706,6 @@ export function createRoutineService(deps: {
       const view = await viewFor(caller, routine.agentId);
       const allowed = await allowedFor(caller, routine.agentId);
       const lookAround = routine.kind === "look_around";
-      // What a run or a month cost is for those who read the agent's usage,
-      // as the agent's own cost is.
-      const readsCost = await wouldAllow(
-        authorization,
-        caller,
-        "usage.agent_read",
-        { kind: "agent", id: routine.agentId },
-      );
       return {
         routine: { ...view(routine), allowed: await allowed(routine) },
         runs: page.runs.map((run) => ({
@@ -724,7 +721,7 @@ export function createRoutineService(deps: {
             endTokens: run.sessionTokensAtEnd,
             nowTokens: run.sessionTokensNow,
           }),
-          cost_usd: readsCost ? run.costUsd : null,
+          cost_usd: run.costUsd,
           paused_for_tokens: run.pausedForTokens,
           paused_for_input: run.pausedForInput,
           ended_at: run.endedAt === null ? null : iso(run.endedAt),
@@ -732,7 +729,7 @@ export function createRoutineService(deps: {
           github_write_blocked_at: null,
         })),
         next_cursor: page.nextCursor,
-        this_month: lookAround ? await monthOf(routine, readsCost) : null,
+        this_month: lookAround ? await monthOf(caller, routine) : null,
       };
     },
 
