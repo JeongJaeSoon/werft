@@ -234,7 +234,7 @@ If an admin puts an LLM service address (`api.anthropic.com`, `api.openai.com` a
 - A name with `www` is a different name. Add `example.com` and `www.example.com` separately.
 - A read-only row is enough.
 - WebFetch and `curl` inside a session use the same allowed address table. There is no way to open an address for only one of them.
-- The **WebFetch pre-check** makes WebFetch send the host name to `api.anthropic.com` before it reads an address. It is off by default and is turned on under **Settings > General**, "Check the domain with Anthropic before WebFetch". [Outbound traffic](/run-server/self-hosting/explanation/outbound-traffic#model) says when it fails once it is on.
+- The **WebFetch pre-check** makes WebFetch send the host name to `api.anthropic.com` before it reads an address. It is off by default and is turned on under **Settings > Organization > General**, "Check the domain with Anthropic before WebFetch". [Outbound traffic](/run-server/self-hosting/explanation/outbound-traffic#model) says when it fails once it is on.
 
 ## Public web reading [#public-web-read]
 
