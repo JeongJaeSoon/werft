@@ -203,9 +203,15 @@ describe("which turn ends the refusals before it", () => {
   });
 
   test("the turn that carries a parked one on does not, though a person's answer brought it", async () => {
+    // Asked before the turn that parked, so not found by what is carried on.
     await asked(first.id);
-    const turn = await nextTurn({ sentByPerson: true });
-    await carries(turn.id, first.id);
+    const parked = await nextTurn();
+    const turn = await nextTurn({
+      sequence: first.sequence + 2,
+      sentByPerson: true,
+      deliveryStartedAt: at(20),
+    });
+    await carries(turn.id, parked.id);
     expect(await standingRefusals(db, turn)).toEqual(DENIED);
   });
 
