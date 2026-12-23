@@ -156,6 +156,8 @@ export const sessionsKo = {
   "session.blocked.noWorkerImage":
     "이 엔진의 작업 이미지가 모두 내려져 실행할 수 없습니다.",
   "session.blocked.restoreFailed": "체크포인트에서 복원하지 못했습니다.",
+  "session.blocked.remoteBaseRefused":
+    "저장소에 접근할 수 없어서 복원하지 못했습니다. 바꾼 파일은 체크포인트에 그대로 있습니다.",
   "session.blocked.startupFailed": "작업 환경을 시작하지 못했습니다.",
   "session.blocked.retrying": "잠시 뒤 다시 시도합니다.",
   "session.blocked.reopening":
@@ -445,6 +447,10 @@ export const sessionsKo = {
     "체크포인트에서 작업 공간을 되살리면서 .gitignore로 빠진 경로는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: 보일 수 없는 이름의 파일 {count}개",
   "session.event.workspacePathsNotRestoredUnnamed.one":
     "체크포인트에서 작업 공간을 되살리면서 .gitignore로 빠진 경로는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: 보일 수 없는 이름의 파일 {count}개",
+  "session.event.workspaceBaseMissing":
+    "세션이 시작한 커밋이 저장소에서 사라져 브랜치의 지금 코드에 바꾼 것을 합쳤습니다. 충돌 {conflicts}곳, 브랜치의 것을 둔 파일 {kept}개입니다.",
+  "session.event.workspaceStashNotRestored":
+    "체크포인트에 싣지 못한 stash {count}개는 되살리지 못했습니다. .gitignore로 빠지는 파일이 든 것 {ignored}개, 크기 한도 때문에 뺀 것 {overLimit}개, git이 받지 않은 것 {skipped}개입니다. 필요하면 다시 만들어야 합니다.",
   "session.event.phase.interrupting": "멈추는 중",
   "session.event.phase.engine_stopped": "엔진이 멈춤",
   "session.event.approvalCheckpointFailed.capture_failed":
@@ -632,6 +638,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Every worker image for this engine was withdrawn, so it cannot run.",
   "session.blocked.restoreFailed":
     "The session could not be restored from its checkpoint.",
+  "session.blocked.remoteBaseRefused":
+    "The session could not be restored because its repository cannot be reached. The changed files are still in the checkpoint.",
   "session.blocked.startupFailed": "The work environment could not start.",
   "session.blocked.retrying": "It will try again shortly.",
   "session.blocked.reopening":
@@ -929,6 +937,10 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The workspace was restored from its checkpoint without the paths .gitignore leaves out. Make them again if they are needed: {count} files with a name that cannot be shown",
   "session.event.workspacePathsNotRestoredUnnamed.one":
     "The workspace was restored from its checkpoint without the paths .gitignore leaves out. Make them again if they are needed: {count} file with a name that cannot be shown",
+  "session.event.workspaceBaseMissing":
+    "The commit the session started from is gone from the repository, so its changes were merged onto the branch as it is now. Conflicts: {conflicts}. Files kept as the branch has them: {kept}.",
+  "session.event.workspaceStashNotRestored":
+    "{count} stash entries the checkpoint did not carry could not be brought back: {ignored} hold files .gitignore leaves out, {overLimit} were left out to keep the checkpoint under its size limit, {skipped} were refused by git. Make them again if they are needed.",
   "session.event.phase.interrupting": "Stopping",
   "session.event.phase.engine_stopped": "Engine stopped",
   "session.event.approvalCheckpointFailed.capture_failed":
@@ -1114,6 +1126,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.blocked.noWorkerImage":
     "このエンジンのワーカーイメージがすべて取り下げられたため、実行できません。",
   "session.blocked.restoreFailed": "チェックポイントから復元できませんでした。",
+  "session.blocked.remoteBaseRefused":
+    "リポジトリにアクセスできないため復元できませんでした。変更したファイルはチェックポイントに残っています。",
   "session.blocked.startupFailed": "作業環境を起動できませんでした。",
   "session.blocked.retrying": "しばらくしてから再試行します。",
   "session.blocked.reopening":
@@ -1403,6 +1417,10 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "チェックポイントから作業スペースを戻す際、.gitignore で除外されたパスは戻していません。必要なら作り直してください: 表示できない名前のファイル {count} 件",
   "session.event.workspacePathsNotRestoredUnnamed.one":
     "チェックポイントから作業スペースを戻す際、.gitignore で除外されたパスは戻していません。必要なら作り直してください: 表示できない名前のファイル {count} 件",
+  "session.event.workspaceBaseMissing":
+    "セッションが始まったコミットがリポジトリになくなったため、ブランチの今のコードに変更を合わせました。競合 {conflicts} か所、ブランチの内容のままのファイル {kept} 件です。",
+  "session.event.workspaceStashNotRestored":
+    "チェックポイントに載せられなかった stash {count} 件は戻せていません。.gitignore で除外されるファイルを含むもの {ignored} 件、サイズ上限のため外したもの {overLimit} 件、git が受け付けなかったもの {skipped} 件です。必要なら作り直してください。",
   "session.event.phase.interrupting": "停止中",
   "session.event.phase.engine_stopped": "エンジン停止",
   "session.event.approvalCheckpointFailed.capture_failed":
