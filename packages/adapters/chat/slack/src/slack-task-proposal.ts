@@ -58,15 +58,13 @@ function startsLine(
   { changes, new_thread }: NonNullable<SurfaceOutboxBody["starts"]>,
 ) {
   const copy = PROPOSAL_STARTS[locale];
-  const where = new_thread ? copy.newThread : copy.thisThread;
   return {
     type: "context",
     elements: [
-      plain(
-        changes === undefined
-          ? where
-          : `${changes ? copy.changes : copy.reads} ${where}`,
-      ),
+      ...(changes === undefined
+        ? []
+        : [plain(changes ? copy.changes : copy.reads)]),
+      plain(new_thread ? copy.newThread : copy.thisThread),
     ],
   };
 }
