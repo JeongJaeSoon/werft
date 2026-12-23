@@ -89,14 +89,11 @@ describe("ci-services.sh", () => {
     expect(calls()).toContain(
       "run --detach --name ci-postgres --publish 5432:5432 --env POSTGRES_DB=sessions",
     );
-    // Server options only for the database, which the job throws away.
-    expect(calls()).toContain(
-      "mirror/postgres@sha256:2 -c fsync=off -c synchronous_commit=off -c full_page_writes=off\n",
-    );
-    expect(calls()).toContain("mirror/localstack@sha256:1\n");
+    expect(calls()).toContain("mirror/postgres@sha256:2");
     expect(calls()).toContain(
       "run --detach --name ci-localstack --publish 4566:4566 --env SERVICES=s3 --env",
     );
+    expect(calls()).toContain("mirror/localstack@sha256:1");
   });
 
   test("starts nothing a job does not use", () => {

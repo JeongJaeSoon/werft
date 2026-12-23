@@ -87,13 +87,8 @@ enabled() {
 # Same ports, variables and probes the `services:` blocks had.
 launch() {
   local service=$1
-  # What the container runs with, after its image.
-  local server=()
   case "$service" in
   postgres)
-    # The database goes away with the job, so nothing has to survive a crash.
-    # No test here stops the server; a scene that does runs its own.
-    server=(-c fsync=off -c synchronous_commit=off -c full_page_writes=off)
     set -- --publish 5432:5432 \
       --env POSTGRES_DB=sessions \
       --env POSTGRES_PASSWORD=dev \
@@ -112,8 +107,7 @@ launch() {
   echo "image pull" >"$dir/$service.step"
   fetch_retried "$dir/$service.pull" pull_cut "$dir/$service.pulling" "${!#}"
   echo "docker run" >"$dir/$service.step"
-  # The guard is for macOS's bash 3.2, which calls an empty array unbound.
-  "$docker" run --detach --name "ci-$service" "$@" ${server[@]+"${server[@]}"}
+  "$docker" run --detach --name "ci-$service" "$@"
 }
 
 probe() {
