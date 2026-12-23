@@ -21,6 +21,8 @@ import {
   checkpointTranscriptNearFullNoticeText,
   checkpointUnrestoredDedupeKey,
   checkpointUnrestoredNoticeText,
+  drainHeldDedupeKey,
+  drainHeldNoticeText,
   modelCutDedupeKey,
   modelCutEventMessage,
   modelCutNoticeText,
@@ -31,6 +33,8 @@ import {
   repositoryStopText,
   runtimeRetiredDedupeKey,
   runtimeRetiredNoticeText,
+  seatStopDedupeKey,
+  seatStopNoticeText,
   unsavedDrainDedupeKey,
   unsavedDrainNoticeText,
   workerImageReplacedDedupeKey,
@@ -314,6 +318,18 @@ export function enqueueCheckpointUnrestoredNotices(
   });
 }
 
+/** The thread hears that background work was stopped to hand the slot on. */
+export function enqueueSeatStopNotices(
+  tx: Database,
+  input: { sessionId: string; attemptId: string },
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    text: seatStopNoticeText,
+    dedupeKey: (workspaceId, linkId) =>
+      seatStopDedupeKey(workspaceId, input.sessionId, input.attemptId, linkId),
+  });
+}
+
 /**
  * The thread hears how many stash entries a restore did not bring back and
  * why; once per revision brought back.
@@ -327,6 +343,7 @@ export function enqueueCheckpointStashNotices(
   },
 ): Promise<number> {
   return enqueueThreadNotice(tx, input.sessionId, {
+    throughMute: true,
     text: (locale) => checkpointStashNoticeText(locale, input.stashLeftOut),
     dedupeKey: (workspaceId, linkId) =>
       checkpointStashDedupeKey(
@@ -351,6 +368,7 @@ export function enqueueWorkspaceReplacedNotices(
   },
 ): Promise<number> {
   return enqueueThreadNotice(tx, input.sessionId, {
+    throughMute: true,
     text: (locale) => workspaceReplacedNoticeText(locale, input.replacedBase),
     dedupeKey: (workspaceId, linkId) =>
       workspaceReplacedDedupeKey(
@@ -371,6 +389,7 @@ export function enqueueRemoteBaseRefusedNotices(
   input: { sessionId: string; checkpointRevision: number },
 ): Promise<number> {
   return enqueueThreadNotice(tx, input.sessionId, {
+    throughMute: true,
     text: remoteBaseRefusedNoticeText,
     dedupeKey: (workspaceId, linkId) =>
       remoteBaseRefusedDedupeKey(
@@ -422,17 +441,39 @@ export const slackSessionThreadNotices: SessionThreadNotices = {
   enqueueCheckpointRefusalNotices,
   enqueueTranscriptNearFullNotices,
   enqueueCheckpointUnrestoredNotices,
+  enqueueSeatStopNotices,
   enqueueCheckpointStashNotices,
   enqueueWorkspaceReplacedNotices,
   enqueueRemoteBaseRefusedNotices,
   enqueueMutedUnsavedDrainNotice,
+  enqueueDrainHeldNotice,
 };
+
+/** The thread hears that the session waits for a person after repeated drains. */
+export function enqueueDrainHeldNotice(
+  tx: Database,
+  input: { sessionId: string; turnSequence: number },
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    everyReportMode: true,
+    text: drainHeldNoticeText,
+    dedupeKey: (workspaceId, linkId) =>
+      drainHeldDedupeKey(
+        workspaceId,
+        input.sessionId,
+        input.turnSequence,
+        linkId,
+      ),
+  });
+}
 
 async function enqueueThreadNotice(
   tx: Database,
   sessionId: string,
   notice: {
     mutedOnly?: true;
+    /** Told whatever the thread reports, and when it is muted. */
+    everyReportMode?: true;
     /** A muted thread takes it too (mutedWorkTakes). */
     throughMute?: true;
     text: (locale: UserLocale | null, agent: string) => string;
@@ -442,7 +483,7 @@ async function enqueueThreadNotice(
   const link = await sessionNoticeThread(
     tx,
     sessionId,
-    notice.mutedOnly
+    notice.mutedOnly || notice.everyReportMode
       ? "any"
       : notice.throughMute
         ? "through_mute"

@@ -167,6 +167,8 @@ export function sessionStart(
          * `body.message` says by the time it is sent again.
          */
         fork?: { id: string; linkId?: string };
+        /** As `AcceptSessionInput.threadLinkId`. */
+        threadLinkId?: string;
       },
     ): Promise<CreateSessionResponse> {
       if (
@@ -404,6 +406,9 @@ export function sessionStart(
           ? {}
           : { permissionWait: input.body.permission_wait }),
         ...(input.task === undefined ? {} : { task: input.task }),
+        ...(input.threadLinkId === undefined
+          ? {}
+          : { threadLinkId: input.threadLinkId }),
         message: input.body.message,
         limits: await inputLimits(),
       });

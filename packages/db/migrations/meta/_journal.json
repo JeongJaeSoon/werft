@@ -3631,8 +3631,15 @@
     {
       "idx": 693,
       "version": "7",
-      "when": 1797998975773,
-      "tag": "0693_provider_refusals",
+      "when": 1797998988164,
+      "tag": "0693_session_task_closed_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 694,
+      "version": "7",
+      "when": 1798004056804,
+      "tag": "0694_conversation_task_failures",
       "breakpoints": true
     }
   ]

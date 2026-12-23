@@ -129,6 +129,9 @@ export type AcceptSessionInput = {
   agentPrivate?: true;
   callerLimited?: CallerLimitDimension;
   callerSubject?: AuthorizationSubject;
+  // The chat thread's link the session is made for. Gone, no session is made
+  // (`conflict`): its reservation was given up on.
+  threadLinkId?: string;
   // The pinned agent is paused or archived, or the release never approved:
   // only a replay of an earlier acceptance goes through.
   notRunnableReason?: "agent_inactive" | "release_unapproved";
@@ -279,6 +282,7 @@ export type StartingRoutine = {
   name: string;
   agentId: string;
   scheduleText: string;
+  deleted: boolean;
 };
 
 export type SessionRecord = Omit<
@@ -292,8 +296,10 @@ export type SessionRecord = Omit<
   // for the viewer. Never exposed.
   slackPlace?: StartPlace | null;
 };
-// A turn as stored; `slackPlace` as on SessionRecord, never exposed.
+// A turn as stored; `slackPlace` and `startingRoutine` as on SessionRecord,
+// never exposed.
 export type TurnRecord<T extends TurnSummary = TurnSummary> = T & {
+  startingRoutine?: StartingRoutine | null;
   slackPlace?: StartPlace | null;
 };
 export type SessionDetailRecord = Omit<

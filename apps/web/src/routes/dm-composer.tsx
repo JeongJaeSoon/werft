@@ -310,7 +310,7 @@ function SlackUnlinked() {
     >
       {t("dm.composer.slackUnlinked")}{" "}
       <Link asChild underline="always">
-        <RouterLink to="/settings/linked-accounts">
+        <RouterLink to="/account" hash="linked-accounts">
           {t("dm.composer.slackLink")}
         </RouterLink>
       </Link>

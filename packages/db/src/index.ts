@@ -51,6 +51,7 @@ import { createPostgresSessionFleet as createSessionFleetWith } from "./sessions
 import { createPostgresSessionStops as createSessionStopsWith } from "./sessions/stop-control.ts";
 import { createPostgresTaskCloses as createTaskClosesWith } from "./sessions/task-close.ts";
 import { createTimelineStoreWith } from "./sessions/timeline-events.ts";
+import { withStartingRoutines } from "./sessions/usage-record.ts";
 import { createPostgresWorkerUnitOfWork as createWorkerUnitOfWorkWith } from "./sessions/worker-unit-of-work.ts";
 import {
   createPostgresWorkspaceMcpEgressStore as createWorkspaceMcpEgressStoreWith,
@@ -430,14 +431,30 @@ export const createPostgresSessionReader = (
   db: Database,
   options?: Parameters<typeof createSessionReaderWith>[2],
 ): SessionReader => {
+  const sources = { ...sessionSources, readStartingRoutines };
   const reader = createSessionReaderWith(
     db,
-    { ...sessionSources, readStartingRoutines },
+    sources,
     options,
     slackSessionCloseParticipation,
   );
   return {
     ...reader,
+    async listTurns(ownerId, sessionId, query) {
+      const page = await reader.listTurns(ownerId, sessionId, query);
+      if (!page) return page;
+      const { items } = page;
+      return {
+        ...page,
+        items: await withStartingRoutines(db, ownerId, items, sources),
+      };
+    },
+    async getTurn(ownerId, sessionId, turnId) {
+      const turn = await reader.getTurn(ownerId, sessionId, turnId);
+      if (!turn) return turn;
+      const [asked] = await withStartingRoutines(db, ownerId, [turn], sources);
+      return asked ?? turn;
+    },
     async getSession(ownerId, sessionId, viewer) {
       const session = await reader.getSession(ownerId, sessionId, viewer);
       if (!session) return session;

@@ -409,11 +409,8 @@ export function useHomeTodos(now: number, live = true) {
           {index > 0 ? " · " : null}
           <TextLink asChild>
             <Link
-              to={
-                key.kind === "personal"
-                  ? "/settings/api-keys"
-                  : "/settings/api-keys/agents"
-              }
+              to="/account"
+              hash={key.kind === "personal" ? "api-keys" : "agent-keys"}
             >
               {keyName(key)}
             </Link>
@@ -431,7 +428,11 @@ export function useHomeTodos(now: number, live = true) {
           )}
         </Fragment>
       )),
-      link: <Link to="/settings/api-keys">{t("home.todo.toKeys")}</Link>,
+      link: (
+        <Link to="/account" hash="api-keys">
+          {t("home.todo.toKeys")}
+        </Link>
+      ),
     });
   }
 

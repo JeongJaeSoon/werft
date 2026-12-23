@@ -220,7 +220,7 @@ test("a run that cannot read the cleanup's setting touches no object or row, wri
       message: "Session purge refused: its setting cannot be read",
       fields: {
         error:
-          "session_cleanup_after_days has no value this release accepts; save it in Settings > Workspace > Execution settings",
+          "session_cleanup_after_days has no value this release accepts; save it in Settings > System > Session rules",
         setting: "session_cleanup_after_days",
       },
     },

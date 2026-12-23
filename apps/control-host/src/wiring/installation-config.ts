@@ -32,7 +32,7 @@ import {
   type WorkspaceTtls,
 } from "@werft-ai/platform";
 
-export const SETTINGS_PAGE = "Settings > Workspace > Execution settings";
+export const SETTINGS_PAGE = "Settings > System > Session rules";
 
 /** Every role reads on the same clock, so a save reaches them all alike. */
 export const INSTALLATION_CONFIG_TIMING = {
