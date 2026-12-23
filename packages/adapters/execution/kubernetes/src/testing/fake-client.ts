@@ -58,7 +58,11 @@ export class FakeKubernetes {
     );
   }
 
-  async list(namespace: string, kind: Kind, selector?: Record<string, string>) {
+  async list(
+    namespace: string,
+    kind: Kind,
+    selector?: Record<string, string | null>,
+  ) {
     this.calls.push({ kind, verb: "list" });
     return [...this.objects.entries()]
       .filter(([key]) => key.startsWith(`${namespace}/${kind}/`))
@@ -66,9 +70,9 @@ export class FakeKubernetes {
       .filter((object) =>
         Object.entries(selector ?? {}).every(
           ([k, v]) =>
-            (object.metadata.labels as Record<string, string> | undefined)?.[
+            ((object.metadata.labels as Record<string, string> | undefined)?.[
               k
-            ] === v,
+            ] ?? null) === v,
         ),
       )
       .map((object) => structuredClone(object));

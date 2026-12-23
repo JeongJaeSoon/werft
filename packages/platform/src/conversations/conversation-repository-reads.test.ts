@@ -3,6 +3,7 @@ import {
   conversationIdSchema,
   conversationTopicIdSchema,
   conversationTurnIdSchema,
+  SLACK_CHANNEL_INTERNAL_FRESH_MS,
   type SlackChannelSharing,
 } from "@werft-ai/contracts";
 import type {
@@ -29,7 +30,6 @@ import { MASKED } from "../text-checks.ts";
 import { READ_TOOL_DATA_NOTE } from "./conversation-read-tools.ts";
 import {
   createConversationRepositoryReads,
-  REPOSITORY_READ_SHARING_FRESH_MS,
   REPOSITORY_READ_TALLY_FAILED_EVENT,
 } from "./conversation-repository-reads.ts";
 import type {
@@ -828,7 +828,7 @@ describe("only the agent's own turn in a channel reads", () => {
 
 describe("the channel is judged again at every read", () => {
   test("the sharing window is five minutes", () => {
-    expect(REPOSITORY_READ_SHARING_FRESH_MS).toBe(300_000);
+    expect(SLACK_CHANNEL_INTERNAL_FRESH_MS).toBe(300_000);
   });
 
   test("Slack's word from 4 minutes 59 seconds ago stands: Slack is not asked", async () => {

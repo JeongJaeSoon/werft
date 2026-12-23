@@ -17,7 +17,6 @@ import {
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
   createPostgresAgentStore,
-  createPostgresCredentialBindingStore,
   createPostgresDecisionLog,
   createPostgresSessionShareStore,
   createPostgresWorkspaceKeyStore,
@@ -75,11 +74,9 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
     pool = new Pool({ connectionString: database.url, max: 8 });
     db = drizzle(pool, { schema });
     ({ send } = testApiApp(db, ({ db }) => {
-      const credentials = createPostgresCredentialBindingStore(db);
       const authorization = createAuthorizationPolicy({
         identity: createDatabaseIdentityReader(db),
         agents: createDatabaseAgentAuthority(db),
-        credentials,
         decisions: createPostgresDecisionLog(db),
         sessions: createPostgresSessionShareStore(db),
       });
@@ -87,7 +84,6 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
         authorization,
         store: createPostgresAgentStore(db),
         catalog,
-        credentials,
         runtimes: TEST_RUNTIMES,
       });
       const service = createSessionService({
@@ -95,7 +91,6 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
         authorization,
         catalog,
         releases: { ...agents, ...newSessionGitHubReaders(db) },
-        credentials,
       });
       const keys = createApiKeyService({
         authorization,

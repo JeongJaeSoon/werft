@@ -208,8 +208,6 @@ beforeEach(async () => {
     authorization,
     store: createPostgresEgressDestinationStore(db),
     network: unused,
-    credentialRoute: unused,
-    credentialHosts: unused,
     redirectHosts: unused,
     resolve: unused,
   });

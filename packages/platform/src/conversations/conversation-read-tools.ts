@@ -30,7 +30,10 @@ import type {
 } from "../surface/ports/channel-member-checkable.ts";
 import { maskSecrets } from "../text-checks.ts";
 import { type TopicTurnContexts, truncatePost } from "./context-assembler.ts";
-import type { ConversationRepositoryReads } from "./conversation-repository-reads.ts";
+import type {
+  ConversationRepositoryReads,
+  turnChannelSharingNow,
+} from "./conversation-repository-reads.ts";
 import type { AgentRepositoriesOf } from "./conversation-tasks.ts";
 import type {
   ConversationReadToolStore,
@@ -216,6 +219,8 @@ export function createConversationReadTools(deps: {
     workspaceId: string,
     agentId: string,
   ) => Promise<readonly { serverId: string; name: string }[]>;
+  /** Whether another organization shares the turn's channel, as of now. */
+  sharingOf: ReturnType<typeof turnChannelSharingNow>;
   now?: () => Date;
 }) {
   const now = deps.now ?? (() => new Date());
@@ -618,9 +623,15 @@ export function createConversationReadTools(deps: {
           return { outcome: "refused", reason: "bad_schedule" };
         }
         if (decision.sources !== undefined) {
-          const binding = await deps.store.channelBinding(turn);
-          if (binding === null || binding.externalShared) {
-            return { outcome: "refused", reason: "look_around_not_here" };
+          const sharing = await deps.sharingOf(turn);
+          if (sharing !== "internal") {
+            return {
+              outcome: "refused",
+              reason:
+                sharing === null
+                  ? "sharing_unconfirmed"
+                  : "look_around_not_here",
+            };
           }
           const [repositories, servers] = await Promise.all([
             deps.repositoriesOf?.(turn.workspaceId, turn.agentId) ?? [],

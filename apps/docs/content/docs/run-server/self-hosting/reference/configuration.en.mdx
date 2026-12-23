@@ -197,6 +197,15 @@ Overdue passes receive SIGTERM followed `10`s later by SIGKILL; reaching the con
 | `EXECUTION_K8S_WORKER_TOLERATIONS` | None | JSON array tolerations |
 | `EXECUTION_K8S_WORKER_RUNTIME_CLASS` | None | `runtimeClassName` of standard-level worker Pods (values `worker.runtimeClassName`, [stronger isolation](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)) |
 | `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` | None | `runtimeClassName` of Dedicated VM worker Pods (values `worker.vm.runtimeClassName`). When empty, no worker of that level is started, and a lower level never runs in its place |
+| `EXECUTION_K8S_DOCKER_NAMESPACE` | None | Namespace of docker session Pods (values `worker.vm.docker`, [where docker sessions run](/run-server/self-hosting/kubernetes#8-docker-세션-자리선택)). When empty, the docker values below are not read. When set, `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` must be set too |
+| `EXECUTION_K8S_PREVIOUS_DOCKER_NAMESPACE` | None | The namespace left after docker was turned off or renamed; its workers and workspaces are still read and reclaimed |
+| `EXECUTION_K8S_DOCKER_IMAGE` | None | Docker slot image, `<image>@sha256:<digest>` (values `worker.vm.docker.image`) |
+| `EXECUTION_K8S_DOCKER_START_CONFIGMAP` | None | Name of the docker slot's start script ConfigMap, which the chart names with a hash of its content. A change replaces running docker Pods |
+| `EXECUTION_K8S_DOCKER_POLICY_DIGEST` | None | Hash of the docker admission rules the chart drew; a change replaces running docker Pods |
+| `EXECUTION_K8S_DOCKER_DISK_MB` | `8192` | Docker disk size (MiB, values `worker.vm.docker.diskMb`) |
+| `EXECUTION_K8S_DOCKER_STORAGE_CLASS` | Cluster default | Docker disk StorageClass |
+| `EXECUTION_K8S_DOCKER_MEMORY_MB` | `2048` | Docker slot memory requests and limits (MiB) |
+| `EXECUTION_K8S_DOCKER_CPUS` | `1` | Docker slot CPU requests and limits |
 | `EXECUTION_WORKER_LOWEST_ISOLATION` | `reduced` | Strictly `reduced`, `standard`, or `highest`; read by the api and scheduler (values `worker.lowestIsolation`). The lowest level a worker starts at. Agents below it start at this level, and sessions wait when this level's runtime is missing. A request for a level below it is refused with `isolation_level_below_lowest` ([isolation](/run-server/self-hosting/explanation/isolation)) |
 | `EXECUTION_K8S_WORKER_USER_NAMESPACE` | `false` | Strictly `true` or `false`; `true` sets `hostUsers: false` on worker Pods (values `worker.userNamespace`, [user namespace](/run-server/self-hosting/kubernetes#7-user-namespace선택)) |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `1024` | Worker ephemeral-storage requests and limits (MiB) |
@@ -339,12 +348,13 @@ Sessions without an explicit title start with the first `80` characters of the i
 
 ## Conversation runtime [#대화-런타임]
 
-Conversation runtime (`apps/worker/src/conversation/main.ts`) is a single process handling Slack mention/DM turns (when rollout is `on`) and operator CLI (`conversation-turn.ts`) turns. On Helm it is on by default, and `conversationRuntime.enabled: false` turns it off. On Compose it is off by default, and `infra/compose.conversation-runtime.yml` turns it on (on a single-server installation, `--conversation-runtime` of `scripts/test-ops.sh`).
+Conversation runtime (`apps/worker/src/conversation/main.ts`) is a single process handling Slack mention/DM turns (when rollout is `on`) and operator CLI (`conversation-turn.ts`) turns. On Helm it is on by default, and `conversationRuntime.enabled: false` turns it off. A single-server installation (`scripts/test-ops.sh`) has it on by default too, and `--no-conversation-runtime` turns it off. On a Compose stack you run yourself it is off by default, and `infra/compose.conversation-runtime.yml` turns it on.
 
 | Variable | Readers | Default | Description |
 | --- | --- | --- | --- |
 | `CONVERSATION_RUNTIME_TOKEN` | api, conversation runtime | None | Optional. A `>= 32`-char bearer for `/internal/conversation-runtime/*` only. Without it, an installation where the runtime can enrol (Kubernetes, or Compose with the enrolment socket) still opens the runtime routes, and only bearers obtained by enrolling work. The runtime uses this one only against an api that does not know enrolment |
 | `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` | api | None | Previous bearer during rotation (remove after rollout). Once the api starts again, a value in neither variable is refused; put it back and start again to accept it |
+| `CONVERSATION_RUNTIME_REPLICAS` | Compose | `1` | Number of conversation runtime containers, each using `2560m` of memory. `upgrade` and `start` of `scripts/test-ops.sh` replace changed containers one at a time |
 | `CONVERSATION_TURN_SOCKET` | api | `/tmp/werft-conversation-turns.sock` | Unix socket path for operator CLI |
 | `CONVERSATION_TOPICS_DIR` | conversation runtime | `/conversation` | tmpfs path for per-topic temp dirs (required) |
 | `CONVERSATION_STATUS_FILE` | conversation runtime | `/tmp/conversation-runtime-status.json` | Healthcheck status file (unhealthy past `200`s) |

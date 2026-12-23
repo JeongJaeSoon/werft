@@ -6,7 +6,6 @@ import {
   type LookAroundRunVerdict,
   type LookAroundSourceMark,
   lookAroundIgnoredStreak,
-  lookAroundPlaceAllowed,
   lookAroundRunVerdict,
   lookAroundShouldOpen,
 } from "./look-around-rules.ts";
@@ -205,23 +204,5 @@ describe("lookAroundShouldOpen", () => {
         ],
       }),
     ).toBe(true);
-  });
-});
-
-describe("lookAroundPlaceAllowed", () => {
-  test("only a channel of the workspace's own organization, literally", () => {
-    expect([
-      lookAroundPlaceAllowed({
-        kind: "channel",
-        channel: { is_ext_shared: false },
-      }),
-      lookAroundPlaceAllowed({
-        kind: "channel",
-        channel: { is_ext_shared: true },
-      }),
-      lookAroundPlaceAllowed({ kind: "channel", channel: {} }),
-      lookAroundPlaceAllowed({ kind: "direct_message" }),
-      lookAroundPlaceAllowed({ kind: "thread" }),
-    ]).toEqual([true, false, false, false, false]);
   });
 });

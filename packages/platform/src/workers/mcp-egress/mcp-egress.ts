@@ -234,7 +234,7 @@ export function createMcpEgress(deps: {
   ): Promise<McpEgressDecision> {
     const state = await store.sessionState(fenced);
     if (state === null || state.server === null) {
-      return forbidden("The session's release names no MCP server");
+      return forbidden("This session's settings name no MCP server");
     }
     if (request.server !== state.server) {
       return forbidden("The egress token is for another MCP server");

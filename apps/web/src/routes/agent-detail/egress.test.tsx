@@ -179,7 +179,7 @@ describe("an agent's allowed and refused addresses", () => {
       "GET /v1/auth/me": () => json(200, me(undefined, "member")),
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     });
-    await screen.findByRole("heading", { name: "자격 증명 연결" });
+    await screen.findByRole("heading", { name: "담당 팀" });
     expect(screen.queryByRole("heading", { name: "막힌 주소" })).toBeNull();
     expect(
       api.calls.filter(

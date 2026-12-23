@@ -148,7 +148,7 @@ SID=$(echo "$created" | jq -r .session_id)
 - `model`을 넣으면 에이전트 카드의 모델 대신 그 모델을 쓴다.
 - 일할 자리가 비지 않으면 거절하지 않고 `queued`로 기다린다.
 - 다른 워크스페이스의 에이전트, 쓸 수 없는 비공개 에이전트, 아직 게시하지 않은 에이전트는 없는 에이전트와 같이 `404 NOT_FOUND`다.
-- 예전의 `agent_release_id`도 한 릴리스 동안 받는다. 이 필드로 만든 세션의 `201` 응답에는 `Deprecation: true` 헤더가 붙고 다음 릴리스에서 빠지므로 `agent_id`로 옮긴다. 두 필드를 함께 보내거나 둘 다 빼면 `400 BAD_REQUEST`다. 미리보기(`preview: true`)만은 시험할 release를 `agent_release_id`로 정한다.
+- 예전의 `agent_release_id`도 한 릴리스 동안 받는다. 이 필드로 만든 세션의 `201` 응답에는 `Deprecation: true` 헤더가 붙고 다음 릴리스에서 빠지므로 `agent_id`로 옮긴다. 두 필드를 함께 보내거나 둘 다 빼면 `400 BAD_REQUEST`다. 게시하기 전의 미리보기(`preview: true`)만은 시험할 설정을 `agent_release_id`로 정한다.
 
 흔한 오류:
 

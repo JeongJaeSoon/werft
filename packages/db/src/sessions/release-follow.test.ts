@@ -46,6 +46,7 @@ import {
   TEST_MODEL,
   TEST_RUNTIME_VERSION,
 } from "../testing/spec-pins.ts";
+import { createPostgresRepositoryAttachments } from "./repository-attachments.ts";
 
 /**
  * A session runs its agent's settings as they are when each turn starts: the
@@ -111,6 +112,11 @@ async function pinned(sessionId: string) {
   return row;
 }
 
+/** Whether a refused `attach_repository` says the next turn takes the release. */
+const saidToFollow = async (sessionId: string) =>
+  (await createPostgresRepositoryAttachments(db).activeRelease(sessionId))
+    ?.follows;
+
 /** Each turn's status and the release of the attempt that ran it. */
 async function turnsOf(sessionId: string) {
   return db
@@ -162,6 +168,7 @@ describe("a session whose agent's settings changed while its worker ran a turn",
     const relB = await activated(relA, { model: OPUS });
     // Mid-turn the pin stays: the turn ends as it began.
     expect(await pinned(sessionId)).toMatchObject({ release: relA });
+    expect(await saidToFollow(sessionId)).toBe(true);
     await finish(first.worker, held.input?.turn_id ?? "");
     await send(sessionId, "second input");
 
@@ -768,6 +775,7 @@ describe("a turn boundary that leaves the pin as it is", () => {
       .where(eq(schema.sessions.id, sessionId));
     await activated(relA, { model: OPUS });
 
+    expect(await saidToFollow(sessionId)).toBe(false);
     expect((await poll(worker)).input?.message).toBe("second input");
     expect(await pinned(sessionId)).toMatchObject({
       release: relA,
@@ -868,6 +876,7 @@ describe("a session that cannot run its agent's active release", () => {
       unapplied: relB,
       reason: "model_removed",
     });
+    expect(await saidToFollow(sessionId)).toBe(false);
     expect(await told(sessionId)).toEqual([key(relB)]);
 
     await finish(worker, "2");
@@ -1064,7 +1073,7 @@ describe("a session that cannot run its agent's active release", () => {
     });
   });
 
-  test("keeps its release when the active one's card names a credential not bound to the agent", async () => {
+  test("follows a release whose stored card still names a credential", async () => {
     const relA = await makeFixtureRelease(db);
     const sessionId = await queuedSession(relA);
     const { worker } = await claim(sessionId);
@@ -1086,11 +1095,11 @@ describe("a session that cannot run its agent's active release", () => {
     const relB = await activated(relA, { model: OPUS }, { versionId });
     await send(sessionId, "second input");
 
-    expect((await poll(worker)).input?.message).toBe("second input");
+    expect(await poll(worker)).toMatchObject(DRAINING);
     expect(await pinned(sessionId)).toMatchObject({
-      release: relA,
-      unapplied: relB,
-      reason: "credential_unbound",
+      release: relB,
+      unapplied: null,
+      reason: null,
     });
   });
 
