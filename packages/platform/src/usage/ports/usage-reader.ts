@@ -1,4 +1,5 @@
 import type {
+  SessionStatus,
   UsageBreakdownBy,
   UsageSeriesTopKind,
   UsageSeriesUnit,
@@ -33,6 +34,18 @@ export type SessionUsageRecord = {
    * its own cost; null when no turn opened it.
    */
   openingTurn: { costUsd: string; incompleteCallCount: number } | null;
+};
+
+/** A session that holds an execution slot now. */
+export type SeatSessionRecord = {
+  sessionId: string;
+  /** Null for none, or withheld. */
+  title: string | null;
+  agent: { id: string; name: string } | null;
+  /** Null when no person started it. */
+  createdBy: { userId: string; displayName: string } | null;
+  status: SessionStatus;
+  heldSince: Date;
 };
 
 /**
@@ -519,6 +532,14 @@ export interface UsageReader extends LimitsReader {
     filter: UsageSummaryFilter,
     tools: UsageToolsFilter,
   ): Promise<UsageToolFindingRecord[]>;
+  /**
+   * The owner's sessions holding an execution slot that `viewer` may read,
+   * the slot held longest first.
+   */
+  seatSessions(
+    ownerId: string,
+    viewer: SessionViewer,
+  ): Promise<SeatSessionRecord[]>;
   usageToolCalls(
     filter: UsageSummaryFilter,
     calls: UsageToolCallsFilter,

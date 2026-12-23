@@ -3,10 +3,10 @@ import { type JSX, type ReactNode, useId } from "react";
 
 /**
  * The first big time chart of a usage tab (cost, tool calls, budget) is the
- * one card that switches between its chart and its table; every other card
- * has one view and no switch.
+ * one card that switches between its chart and its table, and the seats card
+ * switches between its spans; every other card has one view and no switch.
  */
-export type UsageViewCardId = "cost" | "toolCalls" | "budget";
+export type UsageViewCardId = "cost" | "toolCalls" | "budget" | "seats";
 
 export type UsageCardId =
   | UsageViewCardId
@@ -18,7 +18,11 @@ export type UsageCardId =
   | "tokenMix"
   | "initiator"
   | "outcomes"
-  | "adminZeroed";
+  | "adminZeroed"
+  | "line"
+  | "seatSessions"
+  | "storage"
+  | "agentsNow";
 
 type UsageCardViews =
   | { readonly card: UsageViewCardId; readonly views?: ReactNode | undefined }

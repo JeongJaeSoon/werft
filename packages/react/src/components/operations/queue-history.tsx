@@ -1,31 +1,46 @@
 import type { ExecutionQueueFlow } from "@werft-ai/contracts/execution-queue";
-import { Card, CardContent, Section } from "@werft-ai/ui";
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+  StatValue,
+} from "@werft-ai/ui";
 import type { JSX } from "react";
 
 import { useWerft } from "../../provider.tsx";
 import { OPERATIONS_MESSAGES } from "./messages.ts";
-import { Box } from "./placeholders.tsx";
+import { Box, Value } from "./placeholders.tsx";
 import {
   QUEUE_HISTORY_MESSAGES,
   type QueueHistoryMessages,
+  type QueueHistorySpan,
 } from "./queue-history-messages.ts";
+import { UsageCard } from "./usage-card.tsx";
+import { axisScale } from "./usage-trend.tsx";
 
 export type QueueHistory = NonNullable<ExecutionQueueFlow["history"]>;
 type Series = readonly (number | null)[];
 
-// The plot is one unit a minute wide and PLOT_HEIGHT tall, stretched to its
-// box; the top keeps a tenth of it above the highest value.
 const PLOT_HEIGHT = 100;
 const CHART_HEIGHT = "10rem";
-const MINUTES_AN_HOUR = 60;
+
+/** The minutes each span of the seats chart draws. */
+export const SEAT_SPAN_MINUTES: Readonly<Record<QueueHistorySpan, number>> = {
+  hour: 60,
+  day: 1440,
+};
+/** The minutes one row of its table covers. */
+const ROW_MINUTES: Readonly<Record<QueueHistorySpan, number>> = {
+  hour: 10,
+  day: 60,
+};
 
 const present = (series: Series) =>
   series.filter((value): value is number => value !== null);
 
-/** The top of the y axis: the highest value with a tenth more, at least 1. */
-export function plotTop(...series: Series[]): number {
-  return Math.max(1, Math.ceil(Math.max(0, ...series.flatMap(present)) * 1.1));
-}
+const highest = (series: Series) => {
+  const known = present(series);
+  return known.length === 0 ? null : Math.max(...known);
+};
 
 /**
  * The line through `series` at x = minute + 0.5. A null ends it, so a minute
@@ -47,74 +62,171 @@ export function seriesPath(series: Series, top: number): string {
   return steps.join("");
 }
 
-/** Each hour from `from`: its highest wait, its last slot count, its gaps. */
-export function hourRows(history: QueueHistory) {
-  const hours = Math.ceil(history.sessions_in_line.length / MINUTES_AN_HOUR);
+/** The history's last `minutes`, or all of it when it is shorter. */
+export function lastMinutes(
+  history: QueueHistory,
+  minutes: number,
+): QueueHistory {
+  const dropped = Math.max(0, history.sessions_in_line.length - minutes);
+  return {
+    ...history,
+    from: new Date(
+      Date.parse(history.from) + dropped * history.minute_sec * 1000,
+    ).toISOString(),
+    sessions_in_line: history.sessions_in_line.slice(dropped),
+    execution_slots_used: history.execution_slots_used.slice(dropped),
+    execution_slot_limit: history.execution_slot_limit.slice(dropped),
+  };
+}
+
+/**
+ * The history in rows of `minutes`: the most seats used, the longest line,
+ * the last seat count, and the minutes with no sample.
+ */
+export function historyRows(history: QueueHistory, minutes: number) {
   const start = Date.parse(history.from);
-  return Array.from({ length: hours }, (_, hour) => {
-    const slice = (series: Series) =>
-      series.slice(hour * MINUTES_AN_HOUR, (hour + 1) * MINUTES_AN_HOUR);
-    const inLine = slice(history.sessions_in_line);
-    const waits = present(inLine);
-    return {
-      at: new Date(
-        start + hour * MINUTES_AN_HOUR * history.minute_sec * 1000,
-      ).toISOString(),
-      highest: waits.length === 0 ? null : Math.max(...waits),
-      slots: present(slice(history.execution_slot_limit)).at(-1) ?? null,
-      unrecorded: inLine.length - waits.length,
-    };
-  });
+  return Array.from(
+    { length: Math.ceil(history.sessions_in_line.length / minutes) },
+    (_, row) => {
+      const slice = (series: Series) =>
+        series.slice(row * minutes, (row + 1) * minutes);
+      const inLine = slice(history.sessions_in_line);
+      return {
+        at: new Date(
+          start + row * minutes * history.minute_sec * 1000,
+        ).toISOString(),
+        used: highest(slice(history.execution_slots_used)),
+        inLine: highest(inLine),
+        limit: present(slice(history.execution_slot_limit)).at(-1) ?? null,
+        unrecorded: inLine.length - present(inLine).length,
+      };
+    },
+  );
 }
 
 export interface QueueHistoryChartProps {
   /** `GET /v1/execution-queue` `history`; undefined while it is read. */
   readonly history: QueueHistory | undefined;
+  /** The seats in use now of all of them; undefined while they are read. */
+  readonly seats: { readonly used: number; readonly limit: number } | undefined;
+  readonly span: QueueHistorySpan;
+  readonly onSpanChange: (span: QueueHistorySpan) => void;
   readonly messages?: Partial<QueueHistoryMessages> | undefined;
 }
 
 /**
- * Sessions waiting for a slot each minute over the last day, under the
- * concurrent slots line. A minute the scheduler did not record is a gap,
- * never filled in.
+ * The installation's execution seats in use and the sessions in line for one,
+ * minute by minute over the last hour or the last 24. A minute the scheduler
+ * did not record is a gap, never filled in.
  */
 export function QueueHistoryChart({
   history,
+  seats,
+  span,
+  onSpanChange,
   messages: override,
 }: QueueHistoryChartProps): JSX.Element {
   const { locale } = useWerft();
   const messages = { ...QUEUE_HISTORY_MESSAGES[locale], ...override };
   const { format } = OPERATIONS_MESSAGES[locale];
+  const shown = history && lastMinutes(history, SEAT_SPAN_MINUTES[span]);
+  const count = (value: number | null | undefined) =>
+    value == null ? messages.none : format.count(value);
   return (
-    <Section title={messages.title} description={messages.description}>
-      <Card>
-        <CardContent>
-          {history === undefined ? (
-            <Box chart height={CHART_HEIGHT} />
-          ) : present(history.sessions_in_line).length === 0 ? (
-            <p className="text-muted-foreground text-sm">{messages.empty}</p>
-          ) : (
-            <Plot history={history} messages={messages} format={format} />
-          )}
-        </CardContent>
-      </Card>
-    </Section>
+    <UsageCard
+      card="seats"
+      title={messages.title}
+      views={
+        <SegmentedControl
+          aria-label={messages.span}
+          size="sm"
+          value={span}
+          onValueChange={(value) => onSpanChange(value as QueueHistorySpan)}
+        >
+          {(["hour", "day"] as const).map((id) => (
+            <SegmentedControlItem key={id} value={id}>
+              {messages.spans[id]}
+            </SegmentedControlItem>
+          ))}
+        </SegmentedControl>
+      }
+    >
+      <div
+        data-slot="queue-history"
+        className="flex min-w-0 flex-col gap-2 px-4"
+      >
+        <div className="flex flex-wrap items-baseline gap-x-2">
+          <StatValue>
+            <Value loading={seats === undefined} width="6ch">
+              {seats &&
+                `${format.count(seats.used)} / ${format.count(seats.limit)}`}
+            </Value>
+          </StatValue>
+          <span className="text-control text-muted-foreground">
+            {messages.figure}
+          </span>
+        </div>
+        {shown === undefined ? (
+          <Box chart height={CHART_HEIGHT} />
+        ) : highest(shown.execution_slots_used) === null ? (
+          <p className="m-0 text-control text-muted-foreground">
+            {messages.empty}
+          </p>
+        ) : (
+          <>
+            <Plot
+              history={shown}
+              label={messages.summary(
+                messages.spans[span],
+                count(shown.execution_slots_used.at(-1)),
+                count(shown.sessions_in_line.at(-1)),
+                count(highest(shown.sessions_in_line)),
+              )}
+              format={format}
+            />
+            <Legend messages={messages} />
+            <HistoryTable
+              history={shown}
+              minutes={ROW_MINUTES[span]}
+              messages={messages}
+              count={count}
+              clock={format.clock}
+            />
+          </>
+        )}
+        <p className="m-0 text-caption text-subtle-foreground">
+          {messages.note}
+        </p>
+      </div>
+    </UsageCard>
   );
 }
 
+const SEATS_LINE = "stroke-chart-mark";
+const WAITS_LINE = "stroke-foreground";
+// Dashed, so it reads apart from the seats without its colour.
+const WAITS_DASH = "4 5";
+
 function Legend({ messages }: { readonly messages: QueueHistoryMessages }) {
+  const key = (className: string, dash?: string) => (
+    <svg aria-hidden="true" viewBox="0 0 16 2" className="h-0.5 w-4">
+      <path
+        d="M0 1H16"
+        className={className}
+        strokeWidth={2}
+        strokeDasharray={dash}
+      />
+    </svg>
+  );
   return (
-    <ul className="flex flex-wrap gap-x-3 gap-y-1 text-caption text-muted-foreground">
+    <ul className="m-0 flex list-none flex-wrap gap-x-3 gap-y-1 p-0 text-caption text-muted-foreground">
       <li className="flex items-center gap-1.5">
-        <span aria-hidden="true" className="h-0.5 w-4 bg-chart-mark" />
-        {messages.inLine}
+        {key(SEATS_LINE)}
+        {messages.used}
       </li>
       <li className="flex items-center gap-1.5">
-        <span
-          aria-hidden="true"
-          className="h-0 w-4 border-foreground border-t-2 border-dashed"
-        />
-        {messages.slots}
+        {key(WAITS_LINE, WAITS_DASH)}
+        {messages.inLine}
       </li>
       <li>{messages.unrecorded}</li>
     </ul>
@@ -123,28 +235,29 @@ function Legend({ messages }: { readonly messages: QueueHistoryMessages }) {
 
 function Plot({
   history,
-  messages,
+  label,
   format,
 }: {
   readonly history: QueueHistory;
-  readonly messages: QueueHistoryMessages;
+  readonly label: string;
   readonly format: (typeof OPERATIONS_MESSAGES)["ko"]["format"];
 }) {
+  const used = history.execution_slots_used;
   const inLine = history.sessions_in_line;
-  const slots = history.execution_slot_limit;
-  const top = plotTop(inLine, slots);
-  const minutes = inLine.length;
-  const latest = inLine.at(-1);
-  const latestSlots = present(slots).at(-1);
-  const label = messages.summary(
-    latest == null ? messages.none : format.count(latest),
-    Math.max(...present(inLine)),
-    latestSlots === undefined ? messages.none : format.count(latestSlots),
+  const { step, intervals } = axisScale(
+    Math.max(highest(used) ?? 0, highest(inLine) ?? 0),
+    true,
   );
-  const hours = Math.round((minutes * history.minute_sec) / 3600);
+  const top = step * intervals;
+  const minutes = inLine.length;
+  const at = (minute: number) =>
+    format.clock(
+      new Date(
+        Date.parse(history.from) + minute * history.minute_sec * 1000,
+      ).toISOString(),
+    );
   return (
-    <div data-slot="queue-history" className="flex flex-col gap-2">
-      <Legend messages={messages} />
+    <div className="flex flex-col gap-1">
       <div className="flex gap-2">
         <div
           aria-hidden="true"
@@ -163,17 +276,18 @@ function Plot({
           style={{ height: CHART_HEIGHT }}
         >
           <path
-            data-series="slots"
-            d={seriesPath(slots, top)}
-            className="fill-none stroke-2 stroke-foreground"
-            strokeDasharray="4 3"
+            data-series="used"
+            d={seriesPath(used, top)}
+            className={`fill-none stroke-2 ${SEATS_LINE}`}
+            strokeLinejoin="round"
             strokeLinecap="round"
             vectorEffect="non-scaling-stroke"
           />
           <path
             data-series="in-line"
             d={seriesPath(inLine, top)}
-            className="fill-none stroke-2 stroke-chart-mark"
+            className={`fill-none stroke-2 ${WAITS_LINE}`}
+            strokeDasharray={WAITS_DASH}
             strokeLinejoin="round"
             strokeLinecap="round"
             vectorEffect="non-scaling-stroke"
@@ -184,43 +298,56 @@ function Plot({
         aria-hidden="true"
         className="flex justify-between text-caption text-subtle-foreground tabular-nums"
       >
-        <span>{messages.hoursAgo(hours)}</span>
-        <span>{messages.hoursAgo(Math.round(hours / 2))}</span>
-        <span>{messages.now}</span>
+        <span>{at(0)}</span>
+        <span>{at(Math.floor(minutes / 2))}</span>
+        <span>{at(minutes - 1)}</span>
       </div>
-      <details className="text-sm">
-        <summary className="cursor-pointer text-muted-foreground">
-          {messages.table}
-        </summary>
-        <table className="mt-2 w-full text-left text-caption tabular-nums">
-          <thead>
-            <tr>
-              <th scope="col">{messages.hour}</th>
-              <th scope="col">{messages.highestInLine}</th>
-              <th scope="col">{messages.slots}</th>
-              <th scope="col">{messages.unrecordedMinutes}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {hourRows(history).map((row) => (
-              <tr key={row.at}>
-                <th scope="row" className="font-normal">
-                  {format.clock(row.at)}
-                </th>
-                <td>
-                  {row.highest === null
-                    ? messages.none
-                    : format.count(row.highest)}
-                </td>
-                <td>
-                  {row.slots === null ? messages.none : format.count(row.slots)}
-                </td>
-                <td>{format.count(row.unrecorded)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </details>
     </div>
+  );
+}
+
+function HistoryTable({
+  history,
+  minutes,
+  messages,
+  count,
+  clock,
+}: {
+  readonly history: QueueHistory;
+  readonly minutes: number;
+  readonly messages: QueueHistoryMessages;
+  readonly count: (value: number | null) => string;
+  readonly clock: (iso: string) => string;
+}) {
+  return (
+    <details className="text-sm">
+      <summary className="cursor-pointer text-muted-foreground">
+        {messages.table}
+      </summary>
+      <table className="mt-2 w-full text-left text-caption tabular-nums">
+        <thead>
+          <tr>
+            <th scope="col">{messages.time}</th>
+            <th scope="col">{messages.highestUsed}</th>
+            <th scope="col">{messages.limit}</th>
+            <th scope="col">{messages.highestInLine}</th>
+            <th scope="col">{messages.unrecordedMinutes}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {historyRows(history, minutes).map((row) => (
+            <tr key={row.at}>
+              <th scope="row" className="font-normal">
+                {clock(row.at)}
+              </th>
+              <td>{count(row.used)}</td>
+              <td>{count(row.limit)}</td>
+              <td>{count(row.inLine)}</td>
+              <td>{count(row.unrecorded)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </details>
   );
 }

@@ -1,6 +1,13 @@
 import { z } from "zod";
 
-import { timestampSchema } from "../shared/index.ts";
+import {
+  agentIdSchema,
+  privateChannelsPendingSchema,
+  sessionIdSchema,
+  timestampSchema,
+  userIdSchema,
+} from "../shared/index.ts";
+import { sessionStatusSchema } from "./session.ts";
 
 /** How far back GET /v1/execution-queue looks, in seconds. */
 export const EXECUTION_QUEUE_WINDOW_SEC = 3600;
@@ -35,26 +42,59 @@ const agentLineWaitSchema = z
   })
   .strict();
 
+/** One agent's sessions in each live status now, whoever may read them. */
+const agentSessionCountsSchema = z
+  .object({
+    running: z.number().int().nonnegative(),
+    needs_input: z.number().int().nonnegative(),
+    idle: z.number().int().nonnegative(),
+  })
+  .strict();
+
 /**
- * One agent's sessions waiting in the scheduler's line now, and its model
- * calls waiting in a provider's line; null where none waits. `agent` is null
- * for what no agent runs.
+ * One agent's sessions now, its sessions waiting in the scheduler's line, and
+ * its model calls waiting in a provider's line; a line is null where none
+ * waits. `agent` is null for what no agent runs.
  */
 const executionQueueAgentSchema = z
   .object({
     agent: z
       .object({
-        id: z.uuid(),
+        id: agentIdSchema,
         slug: z.string().min(1),
         name: z.string(),
       })
       .strict()
       .nullable(),
+    /** Absent from an older server. */
+    sessions: agentSessionCountsSchema.optional(),
     seat_line: agentLineWaitSchema.nullable(),
     model_line: agentLineWaitSchema.nullable(),
   })
   .strict();
 export type ExecutionQueueAgent = z.infer<typeof executionQueueAgentSchema>;
+
+/** A session that holds an execution slot now, one the caller may read. */
+const seatSessionSchema = z
+  .object({
+    session_id: sessionIdSchema,
+    /** Null for a session with no title, or whose title was withheld. */
+    title: z.string().nullable(),
+    agent: z
+      .object({ id: agentIdSchema, name: z.string() })
+      .strict()
+      .nullable(),
+    /** Null when no person started it, as a routine's run. */
+    created_by: z
+      .object({ user_id: userIdSchema, display_name: z.string() })
+      .strict()
+      .nullable(),
+    status: sessionStatusSchema,
+    /** When it took the slot it holds. */
+    held_since: timestampSchema,
+  })
+  .strict();
+export type SeatSession = z.infer<typeof seatSessionSchema>;
 
 /**
  * GET /v1/execution-queue: how the execution queue moved over the last
@@ -73,10 +113,19 @@ export const executionQueueFlowSchema = z
     claim_wait_p95_ms: z.number().int().nonnegative().nullable(),
     history: executionQueueHistorySchema.optional(),
     /**
-     * Only agents with something waiting in either line, the longest wait
-     * first. Absent from an older server.
+     * Every agent with a session running, waiting for an answer or idle, or
+     * with something waiting in either line. The longest wait comes first,
+     * then the most sessions running or waiting for an answer. Absent from an
+     * older server; one from before `sessions` lists the waiting agents only.
      */
     agents: z.array(executionQueueAgentSchema).optional(),
+    /**
+     * The sessions holding a slot that the caller may read, the one that has
+     * held its slot longest first. It never says that others were left out.
+     * Absent from an older server.
+     */
+    seat_sessions: z.array(seatSessionSchema).optional(),
+    private_channels_pending: privateChannelsPendingSchema,
   })
   .strict();
 export type ExecutionQueueFlow = z.infer<typeof executionQueueFlowSchema>;

@@ -51,6 +51,9 @@ const app = createApiApp({
           executionQueueFlow: async () => {
             throw new Error("not read in these tests");
           },
+          seatSessions: async () => {
+            throw new Error("not read in these tests");
+          },
           agentExists: async () => false,
           // Every id asked is the owner's agent that spent a dollar.
           agentCosts: async (_owner, agentIds) =>

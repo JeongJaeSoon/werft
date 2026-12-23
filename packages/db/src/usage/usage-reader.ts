@@ -48,13 +48,13 @@ import {
   INSTALLATION_STORAGE_SCOPE,
   installationSessionCounts,
   lineCounts,
+  seatSessions,
   sessionCleanedUp,
   toolCallDays,
   toolCallFindings,
   toolCallPage,
   toolCallTotals,
   toolDescriptionsOf,
-  withModelLine,
 } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -739,10 +739,17 @@ function counted(condition: SQL | undefined) {
 export function createPostgresUsageReader(db: Database): UsageReader {
   return {
     async executionQueueFlow(windowSec, budget) {
-      const flow = await executionQueueFlow(db, windowSec, budget);
-      const model = await readProviderLineAgentWaits(db);
-      return { ...flow, agents: withModelLine(flow.agents, model) };
+      return executionQueueFlow(
+        db,
+        windowSec,
+        budget,
+        await readProviderLineAgentWaits(db),
+      );
     },
+
+    seatSessions: (ownerId, viewer) =>
+      seatSessions(db, ownerId, viewer, { servedTitle }),
+
     async installationUsage(budget) {
       const [row] = await db
         .select({

@@ -34,12 +34,31 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { useInstallationLimits } from "./execution-now.tsx";
 import { failedRead, useAgentCosts, useWaits } from "./home-todos.tsx";
+import { SEATS_ID } from "./operations-search.ts";
 import { usagePeriod, usageSummaryQuery } from "./usage.tsx";
 
 const TOP_AGENTS = 4;
 
-/** The sessions running, waiting and idle now, and the slots in use. */
 export function HomeNow({ now }: { readonly now: number }) {
+  const { t } = useI18n();
+  return (
+    <Section className="min-w-0" title={t("home.now.title")}>
+      <NowFigures now={now} />
+    </Section>
+  );
+}
+
+/**
+ * The sessions running, waiting and idle now, and the slots in use. With
+ * `line`, the sessions in line for a slot are a figure of their own.
+ */
+export function NowFigures({
+  now,
+  line: apart = false,
+}: {
+  readonly now: number;
+  readonly line?: boolean;
+}) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const operator = useHasPermission("usage.installation_read");
@@ -96,8 +115,14 @@ export function HomeNow({ now }: { readonly now: number }) {
     waiting,
     ...waits.reads.slice(1),
   ].filter(failedRead);
+  const lineNote =
+    line === undefined
+      ? undefined
+      : line === 0
+        ? t("home.now.seatsFree")
+        : t("home.now.seatsLine", { count: line });
   return (
-    <Section className="@container min-w-0" title={t("home.now.title")}>
+    <div className="@container min-w-0">
       <ul className="m-0 grid list-none grid-cols-2 gap-2 p-0 @3xl:grid-cols-[repeat(auto-fit,minmax(--spacing(40),1fr))] @3xl:gap-3">
         <Stat
           label={t("home.now.running")}
@@ -141,13 +166,27 @@ export function HomeNow({ now }: { readonly now: number }) {
                 : t("home.overview.unknown")
             }
             note={
-              line === undefined
-                ? undefined
-                : line === 0
-                  ? t("home.now.seatsFree")
-                  : t("home.now.seatsLine", { count: line })
+              !apart
+                ? lineNote
+                : slots &&
+                  t("operations.now.seatsLeft", {
+                    count: Math.max(
+                      0,
+                      slots.limits.execution_slot_limit -
+                        slots.usage.execution_slots_used,
+                    ),
+                  })
             }
-            link={<Link to="/operations" />}
+            link={<Link to="/operations" hash={SEATS_ID} />}
+          />
+        ) : null}
+        {operator && apart ? (
+          <Stat
+            label={t("operations.now.inLine")}
+            value={figure(line)}
+            note={line === 0 ? t("operations.now.lineEmpty") : undefined}
+            wrap={true}
+            link={<Link to="/operations" hash={SEATS_ID} />}
           />
         ) : null}
       </ul>
@@ -164,7 +203,7 @@ export function HomeNow({ now }: { readonly now: number }) {
           }}
         />
       ) : null}
-    </Section>
+    </div>
   );
 }
 

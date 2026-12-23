@@ -66,28 +66,29 @@ export {
   type OperationsHeadProps,
 } from "./operations/operations-head.tsx";
 export {
-  QueueAgents,
-  type QueueAgentsProps,
-} from "./operations/queue-agents.tsx";
-export type { QueueAgentsMessages } from "./operations/queue-agents-messages.ts";
-export {
-  QueueFlow,
-  type QueueFlowFigures,
-  type QueueFlowProps,
-} from "./operations/queue-flow.tsx";
-export {
   type QueueHistory,
   QueueHistoryChart,
   type QueueHistoryChartProps,
 } from "./operations/queue-history.tsx";
-export type { QueueHistoryMessages } from "./operations/queue-history-messages.ts";
+export type {
+  QueueHistoryMessages,
+  QueueHistorySpan,
+} from "./operations/queue-history-messages.ts";
+export {
+  AgentsNowCard,
+  type AgentsNowCardProps,
+  QueueLineCard,
+  type QueueLineCardProps,
+  SeatSessionsCard,
+  type SeatSessionsCardProps,
+  StorageCard,
+  type StorageCardProps,
+} from "./operations/running-now.tsx";
 export {
   piledCountText,
   SESSION_COUNT_MORE,
-  SessionCounts,
-  type SessionCountsProps,
   viewerSessionCounts,
-} from "./operations/session-counts.tsx";
+} from "./operations/session-counts.ts";
 export {
   SlotUse,
   type SlotUseFigures,

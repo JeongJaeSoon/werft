@@ -55,6 +55,7 @@ import type {
 } from "../limits/ports/limits-reader.ts";
 import type {
   AdminZeroedUsageRecord,
+  SeatSessionRecord,
   SessionUsageRecord,
   UsageNarrow,
   UsageToolCallsFilter,
@@ -156,6 +157,8 @@ let queueFlow: ExecutionQueueFlowRecord = {
   agents: [],
 };
 const queueFlowAsked: number[] = [];
+let heldSeats: SeatSessionRecord[] = [];
+const seatsAsked: unknown[] = [];
 const noSessions = (): InstallationSessionCounts => ({
   queued: 0,
   running: 0,
@@ -194,6 +197,10 @@ function service(
       executionQueueFlow: async (windowSec) => {
         queueFlowAsked.push(windowSec);
         return queueFlow;
+      },
+      seatSessions: async (ownerId, viewer) => {
+        seatsAsked.push({ ownerId, viewer });
+        return heldSeats;
       },
       agentExists: async (ownerId, agentId) =>
         ownerId === WORKSPACE && agentId === AGENT,
@@ -660,6 +667,7 @@ describe("usage service", () => {
       asked.length = 0;
       askedDays.length = 0;
       queueFlowAsked.length = 0;
+      seatsAsked.length = 0;
       for (const read of [
         () => service().getInstallationLimits(caller),
         () => service().getExecutionQueueFlow(caller),
@@ -679,6 +687,7 @@ describe("usage service", () => {
       expect(asked).toEqual([]);
       expect(askedDays).toEqual([]);
       expect(queueFlowAsked).toEqual([]);
+      expect(seatsAsked).toEqual([]);
     }
     asked.length = 0;
     await service().getUsageSummary(user("admin"), query("installation"));
@@ -737,9 +746,62 @@ describe("usage service", () => {
     });
   });
 
-  test("the execution queue carries each agent waiting in the line as read, in its order", async () => {
+  test("the sessions holding a seat are read as the caller sees them, and one without a title, an agent or a person says so", async () => {
+    seatsAsked.length = 0;
+    const session = {
+      sessionId: crypto.randomUUID(),
+      title: "Weekly summary",
+      agent: { id: AGENT, name: "Reviewer" },
+      createdBy: { userId: USER, displayName: "Person" },
+      status: "needs_input" as const,
+      heldSince: readAt,
+    };
+    const bare = {
+      ...session,
+      sessionId: crypto.randomUUID(),
+      title: null,
+      agent: null,
+      createdBy: null,
+      status: "running" as const,
+    };
+    heldSeats = [session, bare];
+    const body = await service().getExecutionQueueFlow(user("admin"));
+    heldSeats = [];
+    expect(executionQueueFlowSchema.parse(body).seat_sessions).toEqual([
+      {
+        session_id: session.sessionId,
+        title: "Weekly summary",
+        agent: { id: AGENT, name: "Reviewer" },
+        created_by: { user_id: USER, display_name: "Person" },
+        status: "needs_input",
+        held_since: readAt.toISOString(),
+      },
+      {
+        session_id: bare.sessionId,
+        title: null,
+        agent: null,
+        created_by: null,
+        status: "running",
+        held_since: readAt.toISOString(),
+      },
+    ]);
+    expect(seatsAsked).toEqual([
+      {
+        ownerId: WORKSPACE,
+        viewer: {
+          userId: USER,
+          apiKeyId: null,
+          keyAgentId: null,
+          privateChannels: [],
+        },
+      },
+    ]);
+  });
+
+  test("the execution queue carries each agent's sessions and lines as read, in its order", async () => {
     const agent = { id: AGENT, slug: "reviewer", name: "Reviewer" };
     const triage = { id: crypto.randomUUID(), slug: "triage", name: "Triage" };
+    const none = { running: 0, needsInput: 0, idle: 0 };
     queueFlow = {
       readAt,
       endedTurns: 0,
@@ -748,16 +810,19 @@ describe("usage service", () => {
       agents: [
         {
           agent,
+          sessions: { running: 1, needsInput: 2, idle: 3 },
           seatLine: { waiting: 3, oldestWaitSec: 420 },
           modelLine: { waiting: 7, oldestWaitSec: 95 },
         },
         {
           agent: null,
+          sessions: none,
           seatLine: null,
           modelLine: { waiting: 1, oldestWaitSec: 0 },
         },
         {
           agent: triage,
+          sessions: none,
           seatLine: { waiting: 2, oldestWaitSec: 30 },
           modelLine: null,
         },
@@ -767,16 +832,19 @@ describe("usage service", () => {
     expect(executionQueueFlowSchema.parse(body).agents).toEqual([
       {
         agent,
+        sessions: { running: 1, needs_input: 2, idle: 3 },
         seat_line: { waiting: 3, oldest_wait_sec: 420 },
         model_line: { waiting: 7, oldest_wait_sec: 95 },
       },
       {
         agent: null,
+        sessions: { running: 0, needs_input: 0, idle: 0 },
         seat_line: null,
         model_line: { waiting: 1, oldest_wait_sec: 0 },
       },
       {
         agent: triage,
+        sessions: { running: 0, needs_input: 0, idle: 0 },
         seat_line: { waiting: 2, oldest_wait_sec: 30 },
         model_line: null,
       },
@@ -1081,6 +1149,9 @@ describe("usage service", () => {
           throw new Error("not read");
         },
         executionQueueFlow: async () => {
+          throw new Error("not read");
+        },
+        seatSessions: async () => {
           throw new Error("not read");
         },
         agentExists: async () => false,
@@ -1429,6 +1500,9 @@ describe("usage service", () => {
         executionQueueFlow: async () => {
           throw new Error("not read");
         },
+        seatSessions: async () => {
+          throw new Error("not read");
+        },
         agentExists: async () => false,
         agentCosts: async () => new Map(),
         sessionUsage: async () => null,
@@ -1542,6 +1616,7 @@ describe("usage service", () => {
           reader: {
             installationUsage: notRead,
             executionQueueFlow: notRead,
+            seatSessions: notRead,
             agentExists: async () => false,
             agentCosts: async () => new Map(),
             sessionUsage: async () => null,
@@ -1652,6 +1727,7 @@ describe("usage service", () => {
       reader: {
         installationUsage: notRead,
         executionQueueFlow: notRead,
+        seatSessions: notRead,
         agentExists: async () => false,
         agentCosts: async () => new Map(),
         sessionUsage: async () => null,
@@ -1927,6 +2003,7 @@ describe("usage service", () => {
       reader: {
         installationUsage: notRead,
         executionQueueFlow: notRead,
+        seatSessions: notRead,
         agentExists: async () => false,
         agentCosts: async () => new Map(),
         sessionUsage: async () => null,
