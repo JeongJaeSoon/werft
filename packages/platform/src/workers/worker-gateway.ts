@@ -536,6 +536,7 @@ export function createWorkerGateway(deps: {
     observePlace?: SessionPlaceObserver;
   };
   onMcpReceiptError?: (error: unknown) => void;
+  onAnswerJudgeError?: Parameters<typeof standingAnswers>[3];
   // Called when the note on why a model was cut could not be written; the
   // cut stands either way, and a lost note is not retried by a later regrant.
   onModelCutError?: (
@@ -2985,6 +2986,7 @@ export function createWorkerGateway(deps: {
         deps.authorization,
         fence.sessionId,
         result.answers,
+        deps.onAnswerJudgeError,
       );
       return pendingControlResponseOf(
         { ...result, answers },

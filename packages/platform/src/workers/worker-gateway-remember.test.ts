@@ -108,6 +108,7 @@ function wired(
   } = {},
 ) {
   const reads: { allow: string; grantRequestId: string }[] = [];
+  const unjudged: unknown[] = [];
   const stored: PostSessionAnswerRequest = options.stored ?? {
     request_id: "req_1",
     kind: "permission",
@@ -215,6 +216,7 @@ function wired(
     pending,
     checkpoints: acceptAllCheckpoints,
     ...(options.authorization === false ? {} : { authorization }),
+    onAnswerJudgeError: (...told) => unjudged.push(told),
     options: {
       sessionBudget: { costUsd: 1_000, tokens: null },
       leaseTtlMs: 30_000,
@@ -253,7 +255,7 @@ function wired(
       tool_call_id: "toolu_2",
       input_hash: HASH,
     });
-  return { claim, poll, check, allowCheck, asked, reads };
+  return { claim, poll, check, allowCheck, asked, reads, unjudged };
 }
 
 describe("an answer remembered for the session, across worker versions", () => {
@@ -300,15 +302,19 @@ describe("an answer remembered for the session, across worker versions", () => {
   });
 
   test.each([
-    ["the policy says no", { outcome: "deny" }],
-    ["the policy cannot be read", { failure: new Error("storage") }],
-    ["there is no policy to ask", { authorization: false }],
+    ["the policy says no", { outcome: "deny" }, []],
+    [
+      "the policy cannot be read, which is told apart",
+      { failure: new Error("storage") },
+      [[new Error("storage"), { sessionId: SESSION, requestId: "req_1" }]],
+    ],
+    ["there is no policy to ask", { authorization: false }, []],
   ] as const)(
     "an allow goes out as a denial that asks for a new one when %s",
-    async (_when, options) => {
-      const response = pendingControlResponseSchema.parse(
-        await wired(options).poll(BOUND),
-      );
+    async (_when, options, told) => {
+      const { poll, unjudged } = wired(options);
+      const response = pendingControlResponseSchema.parse(await poll(BOUND));
+      expect(unjudged).toEqual([...told]);
       expect(response.answers.map(({ answer }) => answer)).toEqual([
         {
           request_id: "req_1",

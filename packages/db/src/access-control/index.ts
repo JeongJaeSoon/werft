@@ -84,7 +84,7 @@ export {
   sessionRelationIs,
   sessionVisibilityBranches,
   sessionVisibleTo,
-  submittedTurnInShare,
+  submittedSessionsInShare,
   turnPlace,
   turnPlacesWithoutChannels,
   turnRowPlace,

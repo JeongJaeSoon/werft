@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
-import type { PostSessionMessageResponse } from "@werft-ai/contracts";
+import {
+  type PostSessionMessageResponse,
+  requesterAuthSchema,
+} from "@werft-ai/contracts";
 import { launchRetryDelayMs, payloadHash } from "@werft-ai/platform";
 import { and, arrayContains, eq, gt, max, ne, sql } from "drizzle-orm";
 import {
-  submittedTurnInShare,
+  submittedSessionsInShare,
   turnSubmitter,
 } from "../access-control/index.ts";
 import { findIdempotent, type IdempotencyScope } from "../control-shared.ts";
@@ -365,14 +368,49 @@ export async function requesterStands(
  */
 export async function submitterStands(
   tx: Database,
-  session: Pick<SessionRow, "id" | "workspaceId">,
+  { id: sessionId, workspaceId }: Pick<SessionRow, "id" | "workspaceId">,
   agentId: string | null,
-  turn: Pick<
-    TurnRow,
-    "actorId" | "requesterKind" | "requesterId" | "requesterAuth"
-  >,
+  turn: SubmittedTurn,
 ): Promise<boolean> {
-  const { workspaceId } = session;
+  const standing = await submitterStandsIn(tx, workspaceId, turn, [
+    { sessionId, agentId },
+  ]);
+  return standing.has(sessionId);
+}
+
+export type SubmittedTurn = Pick<
+  TurnRow,
+  "actorId" | "requesterKind" | "requesterId" | "requesterAuth"
+>;
+
+/**
+ * The same for turns `submitterStandsIn` judges as one submitter's: it leaves
+ * out what a credential holds of its own turn, which no judgement reads.
+ */
+export function submitterKey(workspaceId: string | null, turn: SubmittedTurn) {
+  const auth = requesterAuthSchema.safeParse(turn.requesterAuth).data;
+  return JSON.stringify([
+    workspaceId,
+    turn.requesterKind,
+    turn.requesterId ?? turn.actorId,
+    auth
+      ? {
+          ...auth,
+          carried_from: undefined,
+          via: undefined,
+          web_session_id: undefined,
+        }
+      : turn.requesterAuth,
+  ]);
+}
+
+/** Which of one submitter's sessions they stand in, each fact read once. */
+export async function submitterStandsIn(
+  tx: Database,
+  workspaceId: string | null,
+  turn: SubmittedTurn,
+  asked: ReadonlyArray<{ sessionId: string; agentId: string | null }>,
+): Promise<Set<string>> {
   const byKey = turn.requesterKind === "api_key";
   const who = await turnSubmitter(
     tx,
@@ -381,10 +419,21 @@ export async function submitterStands(
     byKey ? turn.requesterId : null,
     turn.requesterAuth,
   );
-  if (!who || (who.keyAgentId && who.keyAgentId !== agentId)) return false;
-  if (workspaceId === null) return true;
-  if (!(await submittedTurnInShare(tx, session.id, who))) return false;
-  if (agentId === null) return true;
-  const usage = await usageOf(tx, { workspaceId, agentId, who, lock: false });
-  return usage.allowed;
+  if (!who) return new Set();
+  const own = asked.filter(
+    ({ agentId }) => !who.keyAgentId || who.keyAgentId === agentId,
+  );
+  const ids = own.map(({ sessionId }) => sessionId);
+  if (workspaceId === null || ids.length === 0) return new Set(ids);
+  const standing = await submittedSessionsInShare(tx, ids, who);
+  const shared = own.filter(({ sessionId }) => standing.has(sessionId));
+  for (const agentId of new Set(shared.map((one) => one.agentId))) {
+    if (agentId === null) continue;
+    const usage = await usageOf(tx, { workspaceId, agentId, who, lock: false });
+    if (usage.allowed) continue;
+    for (const one of shared) {
+      if (one.agentId === agentId) standing.delete(one.sessionId);
+    }
+  }
+  return standing;
 }

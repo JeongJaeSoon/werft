@@ -1951,6 +1951,12 @@ const workers = createWorkerGateway({
       purpose: refused.purpose,
       reason_code: EGRESS_TURN_STOPPED_REASON,
     }),
+  onAnswerJudgeError: (error, answer) =>
+    logger.warn("An approval could not be judged, so it was not used", {
+      session_id: answer.sessionId,
+      request_id: answer.requestId,
+      error: error instanceof Error ? error.name : "error",
+    }),
   onModelCutError: (error, cut) =>
     logger.error("Model cut note not recorded", {
       session_id: cut.sessionId,
