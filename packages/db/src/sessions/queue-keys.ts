@@ -109,9 +109,12 @@ export const personWaitsOnTurn = or(
  * worker for its seat, or it would wait out that worker's background work. A
  * look-around run can wait.
  */
-export const routineAsksForSeat = sql<boolean>`(
-  ${turns.requesterKind} = 'routine'
-  AND NOT ${isLookAroundRoutine(turns.requesterKind, turns.requesterId)})`;
+export function routineAsksForSeat() {
+  // Built at use: github and sessions import each other.
+  return sql<boolean>`(
+    ${turns.requesterKind} = 'routine'
+    AND NOT ${isLookAroundRoutine(turns.requesterKind, turns.requesterId)})`;
+}
 
 /**
  * turnPersonFlags of the turn the attempt runs now, and whose share of the

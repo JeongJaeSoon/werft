@@ -235,7 +235,7 @@ export function lineEntries(
         SELECT 1 FROM ${turns}
         WHERE ${turns.sessionId} = ${sessions.id}
           AND ${turns.status} = 'queued'
-          AND ${routineAsksForSeat})`
+          AND ${routineAsksForSeat()})`
           : sql`false`
       } AS routine_waits`
       }

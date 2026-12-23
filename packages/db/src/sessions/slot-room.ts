@@ -271,7 +271,7 @@ export function seatHandoverStore(
         .where(
           and(
             eq(turns.status, "queued"),
-            or(personWaitsOnTurn, routineAsksForSeat),
+            or(personWaitsOnTurn, routineAsksForSeat()),
             // Reserved a slot and not claimed yet: no longer in line.
             sql`NOT EXISTS (
               SELECT 1 FROM ${workerLaunches}
