@@ -14,12 +14,13 @@ import {
   slackNoticeFor,
   slackUserKindOf,
 } from "@werft-ai/contracts";
-import type {
-  AgentIdentityStore,
-  AuthorizationPolicy,
-  Caller,
-  LinkedAccountStore,
-  SurfaceBindingLookup,
+import {
+  type AgentIdentityStore,
+  type AuthorizationPolicy,
+  type Caller,
+  type LinkedAccountStore,
+  SessionServiceError,
+  type SurfaceBindingLookup,
 } from "@werft-ai/platform";
 
 /**
@@ -121,6 +122,20 @@ export type SlackDecision =
 export function reasonCodeOf(details: unknown): string | undefined {
   const reason = (details as { reason_code?: unknown } | null)?.reason_code;
   return typeof reason === "string" ? reason : undefined;
+}
+
+/**
+ * What to say of a refused [Continue] whose message Slack edited or deleted
+ * since; null for any other error.
+ */
+export function continueRefusedFor(
+  error: unknown,
+): "continueEdited" | "continueDeleted" | null {
+  if (!(error instanceof SessionServiceError)) return null;
+  if (error.code === "SOURCE_DELETED") return "continueDeleted";
+  return reasonCodeOf(error.details) === "source_edited"
+    ? "continueEdited"
+    : null;
 }
 
 /**

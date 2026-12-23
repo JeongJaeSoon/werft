@@ -5975,6 +5975,8 @@ export const API_ROUTE_DECLARATIONS = [
       413: ["PAYLOAD_TOO_LARGE", "STORAGE_LIMIT_EXCEEDED"],
     },
     errorNotes: {
+      REQUEST_STALE:
+        "`details.reason_code` says why the turn's input is not run again: `source_edited`, its Slack message was edited since; `writer_unnamed`, asked for on the console, of a turn with no `created_by`. Nothing is queued: send what is needed as a new message.",
       NOT_FOUND:
         "Also when `turn_id` names no turn of the session that its worker's lost lease ended.",
       CONTROL_SUPERSEDED:

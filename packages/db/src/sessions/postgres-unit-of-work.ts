@@ -7,7 +7,6 @@ import {
   type CountSessionsQuery,
   type CountSessionsResponse,
   type CreateSessionResponse,
-  CUT_OFF_TURN_REASONS,
   checkpointBlockReasonSchema,
   executionObservationSchema,
   type InputWait,
@@ -73,7 +72,6 @@ import {
   isNotNull,
   isNull,
   max,
-  ne,
   not,
   or,
   sql,
@@ -149,8 +147,9 @@ import {
   type SessionCloseParticipation,
 } from "./close-participation.ts";
 import { contextGapAttention } from "./context-gap.ts";
-import { givenUpContext } from "./context-restart.ts";
+import { continuedTurn } from "./continued-turn.ts";
 import { answeredCreate } from "./create-session-replay.ts";
+import { cutOffInputEdited } from "./cut-off-input.ts";
 import { drainAttention } from "./drain.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import {
@@ -984,47 +983,15 @@ export function createPostgresSessionUnitOfWork(
         if (session.status === "failed" && pinRefusesLive(session)) {
           return { outcome: "pin_required" };
         }
-        // A continuation carries the input of the turn it goes on from, read
-        // where that turn keeps it. Only a cut-off turn (its worker's lost
-        // lease, or an emergency stop of its channel) has one to give: any
-        // other turn's end already said what it came to.
-        const [lost] =
+        const lost =
           input.continueTurn === undefined
-            ? []
-            : await tx
-                .select({ message: turns.message })
-                .from(turns)
-                .where(
-                  and(
-                    eq(turns.sessionId, sessionId),
-                    eq(turns.sequence, input.continueTurn),
-                    eq(turns.status, "failed"),
-                    inArray(turns.terminalReason, [...CUT_OFF_TURN_REASONS]),
-                  ),
-                )
-                .limit(1);
-        if (input.continueTurn !== undefined && !lost) {
-          return { outcome: "not_found" };
-        }
-        // A turn after the lost one already goes on from it: a message sent
-        // since, or one that waited behind it. The button goes with it. One
-        // cancelled before it ran (an emergency stop's) goes on from nothing.
-        if (input.continueTurn !== undefined) {
-          const [later] = await tx
-            .select({ sequence: turns.sequence })
-            .from(turns)
-            .where(
-              and(
-                eq(turns.sessionId, sessionId),
-                gt(turns.sequence, input.continueTurn),
-                ne(turns.status, "cancelled"),
-              ),
-            )
-            .limit(1);
-          if (later || givenUpContext(session, input.continueTurn))
-            return { outcome: "superseded" };
-        }
-        const message = lost?.message ?? input.message;
+            ? { message: input.message }
+            : await continuedTurn(tx, session, {
+                sequence: input.continueTurn,
+                onWeb: input.channel === "web",
+              });
+        if ("outcome" in lost) return lost;
+        const { message } = lost;
         // The sources the turn would carry, its own and those of the turns
         // before it; one of them gone refuses it.
         const carried = await participation.inputSources(tx, {

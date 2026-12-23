@@ -1471,6 +1471,30 @@ describe("the continue button on the notice of a turn its worker's lost lease en
     expect(called("update")).toEqual([]);
     expect(called("ephemeral")).toHaveLength(1);
   });
+
+  test("a turn whose message changed since leaves the notice as it is and tells the presser which", async () => {
+    for (const [error, result, text] of [
+      [
+        new SessionServiceError("REQUEST_STALE", "edited", undefined, {
+          reason_code: "source_edited",
+        }),
+        "refused:continueEdited",
+        "The original message was edited",
+      ],
+      [
+        new SessionServiceError("SOURCE_DELETED", "deleted"),
+        "refused:continueDeleted",
+        "The original message was deleted",
+      ],
+    ] as const) {
+      continueError = error;
+      const outcome = await send(pressContinue("3"));
+      expect((outcome as { result: string }).result).toBe(result);
+      expect(JSON.stringify(called("ephemeral").at(-1))).toContain(text);
+    }
+    expect(called("ephemeral")).toHaveLength(2);
+    expect(called("update")).toEqual([]);
+  });
 });
 
 describe("the start-fresh button on the notice of a turn of unknown outcome with no save point", () => {

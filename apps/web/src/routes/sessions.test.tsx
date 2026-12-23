@@ -4048,7 +4048,7 @@ describe("a turn its worker's lost lease cut off", () => {
     status: "failed",
     message: "열 단계를 돌려 줘",
     channel: "web",
-    created_by: null,
+    created_by: { user_id: OTHER_ID, display_name: "김하나" },
     slack_permalink: null,
     terminal_reason: "worker_ownership_lost",
     checkpoint_revision: null,
@@ -4230,6 +4230,44 @@ describe("a turn its worker's lost lease cut off", () => {
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(screen.getByRole("button", CONTINUE)).toBeTruthy();
   });
+
+  test("the words it goes on from, and whose they are, stand above the button", async () => {
+    render(() => [lost]);
+    const button = await screen.findByRole("button", CONTINUE);
+    const words = screen
+      .getAllByText(lost.message)
+      .map((line) => line.closest("[data-slot='chat-message']"))
+      .find((message) => message !== null) as HTMLElement;
+    expect(words.textContent).toContain("김하나");
+    expect(
+      words.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  test("words that name no one have no button to press", async () => {
+    render(() => [{ ...lost, created_by: null }]);
+    expect(await screen.findByText(CUT)).toBeTruthy();
+    expect(screen.queryByRole("button", CONTINUE)).toBeNull();
+  });
+
+  test.each([
+    ["source_edited", "원래 글이 바뀌어 이어서 할 수 없습니다."],
+    ["writer_unnamed", "누가 쓴 글인지 알 수 없어 이어서 할 수 없습니다."],
+  ])(
+    "a press refused for %s says so in its own words",
+    async (reason, words) => {
+      const user = await setupUser();
+      render(
+        () => [lost],
+        () =>
+          apiError(409, "REQUEST_STALE", "stale", false, {
+            reason_code: reason,
+          }),
+      );
+      await user.click(await screen.findByRole("button", CONTINUE));
+      expect((await screen.findByRole("alert")).textContent).toContain(words);
+    },
+  );
 
   test("a turn server shutdowns held says by the input that a reply goes on from there", async () => {
     render(() => [
@@ -8571,7 +8609,10 @@ describe("session steps", () => {
       [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
         json(200, {
           items: [
-            turn("1", "failed", { terminal_reason: "worker_ownership_lost" }),
+            turn("1", "failed", {
+              terminal_reason: "worker_ownership_lost",
+              created_by: { user_id: OTHER_ID, display_name: "김하나" },
+            }),
           ],
           next_cursor: null,
         }),
@@ -8583,11 +8624,21 @@ describe("session steps", () => {
         "작업자가 세션을 놓쳐 이 단계가 중간에 끊겼습니다.",
       ),
     ).toBeTruthy();
-    expect(
-      within(only as HTMLElement).getByRole("button", {
-        name: "이 단계 이어서 하기",
-      }),
-    ).toBeTruthy();
+    const button = within(only as HTMLElement).getByRole("button", {
+      name: "이 단계 이어서 하기",
+    });
+    // All of the words, not one cut line of them, and whose they were.
+    const words = within(only as HTMLElement).getByText("지시 1");
+    expect(words.className).not.toContain("truncate");
+    for (const above of [
+      words,
+      within(only as HTMLElement).getByText("김하나"),
+    ]) {
+      expect(
+        above.compareDocumentPosition(button) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
     expect(
       within(only as HTMLElement).queryByText(
         "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.",
@@ -8607,7 +8658,12 @@ describe("session steps", () => {
         json(200, { answerable: true, items: [] }),
       [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
         json(200, {
-          items: [turn("1", "failed", { terminal_reason: "worker_gone" })],
+          items: [
+            turn("1", "failed", {
+              terminal_reason: "worker_gone",
+              created_by: { user_id: OTHER_ID, display_name: "김하나" },
+            }),
+          ],
           next_cursor: null,
         }),
     });

@@ -15,12 +15,15 @@ import {
   createPostgresSessionReader,
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
+  createPostgresSessionUnitOfWork as createSurfaceSessionUnitOfWork,
 } from "../index.ts";
 import * as schema from "../schema.ts";
 import {
   agentReleases,
+  agents,
   attempts,
   deletedSources,
+  editedSources,
   installationConfig,
   sessions,
   turns,
@@ -28,9 +31,14 @@ import {
 } from "../schema.ts";
 import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
 import { launchSession } from "../testing/launches.ts";
+import { person } from "../testing/people.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
-import { CUT_OFF_INPUT_LINE, NEW_WORKER_LINE } from "./cut-off-input.ts";
+import {
+  CUT_OFF_INPUT_LINE,
+  EDITED_INPUT_LINE,
+  NEW_WORKER_LINE,
+} from "./cut-off-input.ts";
 import { CUT_TURN_RETRY_SINCE_KEY } from "./cut-turn-retry-since.ts";
 
 /**
@@ -142,9 +150,9 @@ async function delivered(worker: Awaited<ReturnType<typeof nextWorker>>) {
   return { ...next.input, message };
 }
 
-const send = async (sessionId: string, message: string) => {
+const send = async (sessionId: string, message: string, principal = OWNER) => {
   const appended = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
-    principal: OWNER,
+    principal,
     sessionId,
     idempotencyKey: crypto.randomUUID(),
     payloadHash: crypto.randomUUID(),
@@ -538,5 +546,136 @@ describe("a cut-off input that cannot be given again", () => {
       skipped: "unreadable_web_input",
     });
     expect((await delivered(next)).message).toBe("second input");
+  });
+});
+
+describe("a cut-off input whose message was edited", () => {
+  const LEFT_OUT = `${EDITED_INPUT_LINE}\n\nThe new request:\n\nsecond input`;
+  const markEdited = (workspaceId: string, markedAt?: Date) =>
+    db.insert(editedSources).values({
+      workspaceId,
+      teamId: PLACE.team_id,
+      channelId: PLACE.channel_id,
+      ts: PLACE.ts,
+      editedAt: new Date(),
+      ...(markedAt === undefined ? {} : { markedAt }),
+    });
+
+  let asker: typeof OWNER;
+
+  /**
+   * A session in its agent's workspace, which `asker` may send to, whose
+   * cut-off first turn came from PLACE.
+   */
+  async function cutOffFromPlace() {
+    const worker = await runningTurn();
+    const { sessionId } = worker;
+    const [agent] = await db
+      .select({ workspaceId: agents.workspaceId })
+      .from(sessions)
+      .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
+      .innerJoin(agents, eq(agents.id, agentReleases.agentId))
+      .where(eq(sessions.id, sessionId));
+    if (!agent) throw new Error("the session names no agent");
+    const { workspaceId } = agent;
+    await db
+      .update(sessions)
+      .set({ workspaceId })
+      .where(eq(sessions.id, sessionId));
+    asker = {
+      ...(await person(db, workspaceId, "admin")),
+      ownerId: OWNER.ownerId,
+    };
+    await sourceOfFirstTurn(sessionId, PLACE);
+    await cutOff(worker);
+    return { sessionId, workspaceId };
+  }
+
+  const continueOf = async (
+    sessionId: string,
+    continueTurn: number,
+    channel?: "web" | "slack",
+  ) => {
+    const { outcome } = await createSurfaceSessionUnitOfWork(
+      db,
+    ).appendInputAtomic({
+      principal: { ...asker, requestId: crypto.randomUUID() },
+      sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: `continue:${continueTurn}`,
+      message: "",
+      continueTurn,
+      limits: LIMITS,
+      ...(channel === undefined ? {} : { channel }),
+    });
+    return outcome;
+  };
+
+  test("the next turn is told it was left out, with neither text, on every delivery", async () => {
+    const { sessionId, workspaceId } = await cutOffFromPlace();
+    await markEdited(workspaceId);
+    await send(sessionId, "second input", asker);
+    const next = await nextWorker(sessionId);
+
+    expect((await delivered(next)).message).toBe(LEFT_OUT);
+    expect(await recordOf(sessionId, 2)).toMatchObject({
+      turn: 1,
+      skipped: "edited_source",
+    });
+    expect((await delivered(next)).message).toBe(LEFT_OUT);
+  });
+
+  test("edited after the first delivery: a redelivery leaves it out, the record stays", async () => {
+    const { sessionId, workspaceId } = await cutOffFromPlace();
+    await send(sessionId, "second input", asker);
+    const next = await nextWorker(sessionId);
+    expect((await delivered(next)).message).toBe(PREPENDED);
+
+    await markEdited(workspaceId);
+    expect((await delivered(next)).message).toBe(LEFT_OUT);
+    expect(await recordOf(sessionId, 2)).toMatchObject({
+      turn: 1,
+      skipped: null,
+    });
+  });
+
+  test("edited before the turn took it: that text goes on", async () => {
+    const { sessionId, workspaceId } = await cutOffFromPlace();
+    await markEdited(workspaceId, new Date(Date.now() - 3_600_000));
+    expect(await continueOf(sessionId, 1)).toBe("accepted");
+  });
+
+  test("[Continue] is refused, and with no edit it is not", async () => {
+    const { sessionId, workspaceId } = await cutOffFromPlace();
+    await markEdited(workspaceId);
+    expect(await continueOf(sessionId, 1)).toBe("source_edited");
+    await db.delete(editedSources);
+    expect(await continueOf(sessionId, 1)).toBe("accepted");
+  });
+
+  for (const ranAgainBy of ["continuation", "retry"] as const) {
+    test(`a ${ranAgainBy} cut off in its turn is judged by the message it ran again`, async () => {
+      const { sessionId, workspaceId } = await cutOffFromPlace();
+      expect(await continueOf(sessionId, 1)).toBe("accepted");
+      await db
+        .update(turns)
+        .set({
+          status: "failed",
+          terminalReason: "worker_ownership_lost",
+          prependSkipReason: ranAgainBy,
+          endedAt: new Date(),
+        })
+        .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 2)));
+      await markEdited(workspaceId);
+      expect(await continueOf(sessionId, 2)).toBe("source_edited");
+      await db.delete(editedSources);
+      expect(await continueOf(sessionId, 2)).toBe("accepted");
+    });
+  }
+
+  test("on the web a turn that names no one is not gone on from", async () => {
+    const { sessionId } = await cutOffFromPlace();
+    expect(await continueOf(sessionId, 1, "web")).toBe("writer_unnamed");
+    expect(await continueOf(sessionId, 1)).toBe("accepted");
   });
 });

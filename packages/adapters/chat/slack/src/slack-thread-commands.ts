@@ -26,6 +26,7 @@ import {
 import type { SlackBotApi } from "./slack-config-api.ts";
 import {
   authorizeSlackInput,
+  continueRefusedFor,
   type SlackInput,
   slackCallerOf,
 } from "./slack-decision.ts";
@@ -598,7 +599,9 @@ export async function continueOnMention(
           ids: asked.ids,
         })
       : null;
-  if (went === "failed") await asked.notice("failed", { message: "failed" });
+  if (went !== null && went !== "continued" && went !== "superseded") {
+    await asked.notice("failed", { message: went });
+  }
   deps.logger.info(
     went === null
       ? "Slack message has no text to send; ignored"
@@ -612,8 +615,8 @@ export async function continueOnMention(
  * [Continue] on that turn's notice, pressed by whoever mentioned, and the
  * notice is redrawn as the press redraws it. Null where the session's last
  * turn is no such turn, or the session is not active: a bare mention there
- * stays ignored, and resumes no stopped work. `failed`: the session refused
- * it, which its writer is told.
+ * stays ignored, and resumes no stopped work. `failed`, and what
+ * continueRefusedFor says: the session refused it, which its writer is told.
  */
 async function continueCutTurn(
   deps: MentionContinueDeps,
@@ -626,7 +629,9 @@ async function continueCutTurn(
     botToken: string;
     ids: Record<string, unknown>;
   },
-): Promise<"continued" | "superseded" | "failed" | null> {
+): Promise<
+  "continued" | "superseded" | "failed" | ReturnType<typeof continueRefusedFor>
+> {
   const { sessionId } = asked;
   const cut = await deps.sessionLinks.cutOffTurn({
     id: asked.linkId,
@@ -651,10 +656,12 @@ async function continueCutTurn(
           ...asked.ids,
           code: error.code,
         });
-        return "failed" as const;
+        return continueRefusedFor(error) ?? ("failed" as const);
       },
     );
-  if (went === "failed" || cut.notice === null) return went;
+  if ((went !== "continued" && went !== "superseded") || cut.notice === null) {
+    return went;
+  }
   const { ts, locale } = cut.notice;
   try {
     // "" with no console: the notice is redrawn with no link.

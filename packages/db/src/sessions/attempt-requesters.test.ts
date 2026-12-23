@@ -464,6 +464,7 @@ describe("a turn given an earlier turn's input before its own", () => {
       "retry",
       "left_trace",
       "deleted_source",
+      "edited_source",
       "unreadable_web_input",
       "emergency_stopped",
     ] as const) {

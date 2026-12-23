@@ -1,6 +1,6 @@
 {
-  "id": "c6be8981-71ed-47de-b5e0-3426a83fee48",
-  "prevId": "61aff45b-25a9-4614-a631-a682f4a1bc31",
+  "id": "2d81d5c0-c277-4329-93b1-0b4a07fecc55",
+  "prevId": "c6be8981-71ed-47de-b5e0-3426a83fee48",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -23517,7 +23517,7 @@
         },
         "turns_prepend_skip_reason_check": {
           "name": "turns_prepend_skip_reason_check",
-          "value": "\"turns\".\"prepend_skip_reason\" IS NULL OR (\"turns\".\"prepended_turn\" IS NOT NULL AND \"turns\".\"prepend_skip_reason\" IN ('continuation','deleted_source','unreadable_web_input','emergency_stopped','retry','left_trace'))"
+          "value": "\"turns\".\"prepend_skip_reason\" IS NULL OR (\"turns\".\"prepended_turn\" IS NOT NULL AND \"turns\".\"prepend_skip_reason\" IN ('continuation','deleted_source','unreadable_web_input','emergency_stopped','retry','left_trace','edited_source'))"
         }
       },
       "isRLSEnabled": false

@@ -32,6 +32,10 @@ const SLACK_NOTICE_MESSAGES_KO = {
   credentialUnbound:
     "연결 설정이 바뀌어 시작하지 못했어요. 에이전트 관리자에게 문의하세요",
   failed: "지금은 요청을 처리하지 못했어요. 잠시 뒤 다시 시도해 주세요",
+  continueEdited:
+    "원래 글이 바뀌어 이어서 할 수 없어요. 필요한 내용을 새로 적어 주세요.",
+  continueDeleted:
+    "원래 글이 지워져 이어서 할 수 없어요. 필요한 내용을 새로 적어 주세요.",
   capacityWait: "서버에 빈 곳을 기다리는 중이에요. 빈 곳이 나면 바로 시작해요",
   progressQueued: "곧 시작해요",
   progressRunning: "작업하고 있어요",
@@ -478,6 +482,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "接続設定が変更されたため、開始できませんでした。エージェントの管理者にお問い合わせください",
     failed:
       "現在リクエストを処理できませんでした。しばらくしてからもう一度お試しください",
+    continueEdited:
+      "元のメッセージが編集されたため、続けられません。必要な内容を新しく送ってください。",
+    continueDeleted:
+      "元のメッセージが削除されたため、続けられません。必要な内容を新しく送ってください。",
     capacityWait: "サーバーの空きを待っています。空きが出しだい始めます",
     progressQueued: "まもなく始めます",
     progressRunning: "作業しています",
@@ -803,6 +811,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     credentialUnbound:
       "The connection settings changed, so the agent couldn't start. Contact the agent's admin",
     failed: "We couldn't process the request right now. Try again shortly",
+    continueEdited:
+      "The original message was edited, so it can't be continued. Send what you need as a new message.",
+    continueDeleted:
+      "The original message was deleted, so it can't be continued. Send what you need as a new message.",
     capacityWait:
       "Waiting for free server capacity. It starts as soon as capacity frees up",
     progressQueued: "Starting soon",
