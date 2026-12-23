@@ -5,7 +5,6 @@ import { agentAccessKo } from "./agent-access.ts";
 import { agentAdminsKo } from "./agent-admins.ts";
 import { agentBudgetKo } from "./agent-budget.ts";
 import { agentConversationsKo } from "./agent-conversations.ts";
-import { agentCredentialsKo } from "./agent-credentials.ts";
 import { agentDockerKo } from "./agent-docker.ts";
 import { agentEmergencyStopKo } from "./agent-emergency-stop.ts";
 import { agentFollowUpsKo } from "./agent-follow-ups.ts";
@@ -15,6 +14,7 @@ import { agentListKo } from "./agent-list.ts";
 import { agentMemoryKo } from "./agent-memory.ts";
 import { agentNewKo } from "./agent-new.ts";
 import { agentOverviewKo } from "./agent-overview.ts";
+import { agentPackagesKo } from "./agent-packages.ts";
 import { agentProposalsKo } from "./agent-proposals.ts";
 import { agentReleasesKo } from "./agent-releases.ts";
 import { agentRoutinesKo } from "./agent-routines.ts";
@@ -492,8 +492,8 @@ export const ko = {
   ...agentNewKo,
   ...agentSettingsKo,
   ...agentReleasesKo,
-  ...agentCredentialsKo,
   ...agentDockerKo,
+  ...agentPackagesKo,
   ...agentOverviewKo,
   ...agentAdminsKo,
   ...agentBudgetKo,

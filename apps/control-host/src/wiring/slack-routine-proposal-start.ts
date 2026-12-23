@@ -7,7 +7,10 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AgentIdentityStore,
   type AuthorizationPolicy,
+  type ChannelSharingReadable,
+  channelSharingNow,
   type LinkedAccountStore,
+  type RoutineProposalStartResult,
   type SecretStore,
   type SurfaceBindingStore,
   startRoutineProposal,
@@ -36,9 +39,10 @@ export function slackRoutineProposalStarter(deps: {
   agents: AgentIdentityStore;
   links: Pick<LinkedAccountStore, "resolveLinkedSubject">;
   bindings: SurfaceBindingStore;
+  sharing: ChannelSharingReadable;
   consoleOrigin: string | null;
   logger: StructuredLogger;
-}): TaskProposalStarter {
+}): TaskProposalStarter<RoutineProposalStartResult> {
   return {
     start: (pressed) =>
       startRoutineProposal(
@@ -46,6 +50,7 @@ export function slackRoutineProposalStarter(deps: {
           store: createPostgresRoutineProposalStarts(deps.db),
           messages: createPostgresRoutineProposalMessages(deps.db),
           logger: deps.logger,
+          sharingOf: channelSharingNow(deps),
           async judgePresser(press) {
             const botToken = await slackBotToken(
               deps.secrets(),

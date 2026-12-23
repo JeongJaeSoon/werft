@@ -1,0 +1,357 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import { type ConversationTurnId, scopesForRole } from "@werft-ai/contracts";
+import type { Database } from "@werft-ai/db";
+import * as schema from "@werft-ai/db";
+import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
+import { makeFixtureRelease } from "@werft-ai/db/testing/spec-pins";
+import {
+  callerFor,
+  createAuthorizationPolicy,
+  createConversationFollowUpService,
+  createConversationTurnListService,
+  createTaskProposalListService,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+
+// The real policy and stores over one channel two agents' apps are bound to,
+// read path by path as the channel's kind changes.
+
+const ws = randomUUID();
+const TEAM = "T0KIND";
+const CHANNEL = "C0KIND";
+const THREAD = "1764000000.000100";
+const conversationId = randomUUID();
+const sessionId = randomUUID();
+const replied = randomUUID() as ConversationTurnId;
+const proposed = randomUUID() as ConversationTurnId;
+const users = {
+  admin: randomUUID(),
+  agentAdmin: randomUUID(),
+  teammate: randomUUID(),
+};
+type Who = keyof typeof users;
+const PEOPLE = Object.keys(users) as Who[];
+const installs = { first: randomUUID(), second: randomUUID() };
+const firstBinding = randomUUID();
+
+let client: PGlite;
+let db: Database;
+let agentId: string;
+let secondAgentId: string;
+let inChannel = false;
+
+const membership = () =>
+  inChannel ? ("member" as const) : ("not_member" as const);
+const channelMembers = {
+  isMember: async () => inChannel,
+  membership: async () => membership(),
+  cachedMembership: async () => membership(),
+  answerMembership: async () => membership(),
+};
+
+const policy = () =>
+  createAuthorizationPolicy({
+    identity: schema.createDatabaseIdentityReader(db),
+    agents: schema.createDatabaseAgentAuthority(db),
+    credentials: schema.createPostgresCredentialBindingStore(db),
+    sessions: schema.createPostgresSessionShareStore(db),
+    channelMembers,
+    conversations: schema.createPostgresConversationAccess(db, {
+      members: { subject: async () => ({}) as never },
+      channelMembers,
+    }),
+    bindings: schema.createPostgresSurfaceBindingStore(db),
+  });
+
+const caller = (who: Who) => {
+  const role = who === "admin" ? "admin" : "member";
+  return callerFor(
+    {
+      kind: "user",
+      id: users[who],
+      workspace_id: ws,
+      role,
+      scopes: [...scopesForRole(role)],
+    },
+    { kind: "web" },
+    randomUUID(),
+  );
+};
+
+const agents = { get: async () => ({}) as never };
+
+const decides = async (
+  who: Who,
+  action: "conversation.view" | "session.read",
+  resource: { kind: "conversation" | "session"; id: string },
+) => {
+  const asked = caller(who);
+  const decision = await policy().authorize({
+    subject: asked.subject,
+    action,
+    resource: { ...resource, owner_scope: ws },
+    request_id: asked.requestId,
+  });
+  return decision.outcome === "allow";
+};
+
+const turns = () =>
+  createConversationTurnListService({
+    authorization: policy(),
+    agents,
+    store: schema.createPostgresConversationTurnListStore(db),
+    postTexts: { texts: async () => new Map() },
+  });
+
+/** Whether the path shows `who` what was said in the channel. */
+const PATHS: Record<string, (who: Who) => Promise<boolean>> = {
+  "the view decision": (who) =>
+    decides(who, "conversation.view", {
+      kind: "conversation",
+      id: conversationId,
+    }),
+  "a session": (who) =>
+    decides(who, "session.read", { kind: "session", id: sessionId }),
+  "the turn list": async (who) =>
+    JSON.stringify(
+      await turns().listConversationTurns(caller(who), agentId, { limit: 10 }),
+    ).includes("said why"),
+  "a turn's answer": async (who) =>
+    JSON.stringify(
+      await turns().readConversationTurn(caller(who), agentId, replied),
+    ).includes("said this"),
+  "the follow-ups": async (who) =>
+    JSON.stringify(
+      await createConversationFollowUpService({
+        authorization: policy(),
+        agents,
+        store: schema.createPostgresFollowUpStore(db),
+      }).list(caller(who), agentId, { limit: 10 }),
+    ).includes("said later"),
+  "the task proposals": async (who) =>
+    JSON.stringify(
+      await createTaskProposalListService({
+        authorization: policy(),
+        proposals: schema.createPostgresTaskProposalStore(db),
+      }).list(caller(who), { limit: 10 }),
+    ).includes("said to do"),
+};
+// Only these people read an agent's turns at all.
+const TURN_PATHS = ["the turn list", "a turn's answer"];
+const readersOf = (path: string) =>
+  TURN_PATHS.includes(path)
+    ? PEOPLE.filter((who) => who !== "teammate")
+    : PEOPLE;
+
+async function shownTo(path: string) {
+  const shown: Who[] = [];
+  for (const who of readersOf(path)) {
+    if (await PATHS[path]?.(who)) shown.push(who);
+  }
+  return shown;
+}
+
+async function publishedAgent() {
+  const releaseId = await makeFixtureRelease(db, { workspaceId: ws });
+  const { rows } = await client.query<{ agent_id: string }>(
+    "SELECT agent_id FROM agent_releases WHERE id = $1",
+    [releaseId],
+  );
+  return { releaseId, agentId: rows[0]?.agent_id as string };
+}
+
+beforeAll(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+  const first = await publishedAgent();
+  agentId = first.agentId;
+  secondAgentId = (await publishedAgent()).agentId;
+  for (const who of PEOPLE) {
+    await client.query(
+      "INSERT INTO users (id, email, display_name) VALUES ($1, $2, 'u')",
+      [users[who], `${users[who]}@example.invalid`],
+    );
+    await client.query(
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, $3)",
+      [ws, users[who], who === "admin" ? "admin" : "member"],
+    );
+  }
+  await joinFixtureTeam(db, ws, users.teammate);
+  await db
+    .insert(schema.agentAdmins)
+    .values({ workspaceId: ws, agentId, userId: users.agentAdmin });
+  for (const [id, installationId, agent, appId] of [
+    [firstBinding, installs.first, agentId, "A0FIRST"],
+    [randomUUID(), installs.second, secondAgentId, "A0SECOND"],
+  ] as const) {
+    await db.insert(schema.slackInstallations).values({
+      id: installationId,
+      workspaceId: ws,
+      appId,
+      teamId: TEAM,
+    });
+    await db.insert(schema.surfaceBindings).values({
+      id,
+      workspaceId: ws,
+      agentId: agent,
+      surface: "slack",
+      installationId,
+      externalSurfaceId: CHANNEL,
+      surfaceKind: "public_channel",
+      membership: "joined",
+      mode: "on",
+      ceilingActions: ["session.read", "session.submit"],
+      ceilingDisclosure: "full",
+    });
+  }
+  await db.insert(schema.channelContexts).values({
+    id: randomUUID(),
+    workspaceId: ws,
+    teamId: TEAM,
+    channelId: CHANNEL,
+  });
+  await db.insert(schema.conversations).values({
+    id: conversationId,
+    workspaceId: ws,
+    agentId,
+    kind: "channel",
+    teamId: TEAM,
+    channelId: CHANNEL,
+  });
+  const topicId = randomUUID();
+  await client.query(
+    `INSERT INTO conversation_topics (id, workspace_id, agent_id, conversation_id,
+       conversation_kind, slack_team_id, slack_channel_id, slack_thread_ts)
+     VALUES ($1, $2, $3, $4, 'channel', $5, $6, $7)`,
+    [topicId, ws, agentId, conversationId, TEAM, CHANNEL, THREAD],
+  );
+  for (const [id, decision] of [
+    [replied, "reply"],
+    [proposed, "propose_task"],
+  ]) {
+    await client.query(
+      `INSERT INTO conversation_turns (id, workspace_id, agent_id, conversation_id,
+         topic_id, origin, state, requester_kind, requester_id, decision,
+         answer_text, decision_reason, ended_at)
+       VALUES ($1, $2, $3, $4, $5, 'm2', 'decided', 'slack_user', 'U0ASKER',
+         $6, 'said this', 'said why', now())`,
+      [id, ws, agentId, conversationId, topicId, decision],
+    );
+  }
+  await client.query(
+    `INSERT INTO conversation_follow_ups (id, workspace_id, agent_id,
+       conversation_id, topic_id, armed_turn_id, asked_by_kind, asked_by_id,
+       source_ts, due_at, note, state)
+     VALUES ($1, $2, $3, $4, $5, $6, 'slack_user', 'U0ASKER', $7,
+       now() + interval '1 hour', 'said later', 'pending')`,
+    [randomUUID(), ws, agentId, conversationId, topicId, replied, THREAD],
+  );
+  await client.query(
+    `INSERT INTO task_proposals (id, workspace_id, agent_id, conversation_id,
+       topic_id, turn_id, source_ts, draft, state, opened_at, expires_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'open', now(),
+       now() + interval '1 day')`,
+    [
+      randomUUID(),
+      ws,
+      agentId,
+      conversationId,
+      topicId,
+      proposed,
+      THREAD,
+      JSON.stringify({
+        goal: "said to do",
+        doneWhen: "it is done",
+        repository: null,
+      }),
+    ],
+  );
+  await db.insert(schema.sessions).values({
+    id: sessionId,
+    ownerId: ws,
+    workspaceId: ws,
+    repoUrl: "https://example.invalid/repo.git",
+    branch: "main",
+    parentConversationId: conversationId,
+    agentReleaseId: first.releaseId,
+    // A live session needs a spec pin; no decision reads the status.
+    status: "stopped",
+  });
+}, 60_000);
+
+afterAll(async () => {
+  await client.close();
+});
+
+const bindings = () => schema.createPostgresSurfaceBindingStore(db);
+
+describe("a public channel", () => {
+  test.each(Object.keys(PATHS))("%s shows it", async (path) => {
+    expect(await shownTo(path)).toEqual(readersOf(path));
+  });
+});
+
+const closedToOutsiders = () => {
+  test.each(Object.keys(PATHS))("%s is its members' alone", async (path) => {
+    inChannel = false;
+    expect(await shownTo(path)).toEqual([]);
+    inChannel = true;
+    expect(await shownTo(path)).toEqual(readersOf(path));
+  });
+};
+
+describe("a channel made private", () => {
+  beforeAll(async () => {
+    await bindings().botLeft(installs.first, CHANNEL, 1);
+    const changed = await bindings().channelKindChanged(
+      {
+        workspaceId: ws,
+        agentId: secondAgentId,
+        installationId: installs.second,
+        teamId: TEAM,
+        channelId: CHANNEL,
+      },
+      async () => "private_channel",
+    );
+    expect(changed?.binding).toBe("now_private");
+  });
+  closedToOutsiders();
+});
+
+describe("a private channel after an app's delete", () => {
+  beforeAll(async () => {
+    const closed = await db.transaction((tx) =>
+      schema.closeSlackApp(tx, {
+        workspaceId: ws,
+        slackAppId: randomUUID(),
+        appId: "A0SECOND",
+        agentId: secondAgentId,
+        closedBy: null,
+      }),
+    );
+    expect(closed.bindings).toBe(1);
+  });
+  closedToOutsiders();
+});
+
+describe("a channel an app joins as public again", () => {
+  beforeAll(async () => {
+    inChannel = false;
+    await bindings().observeLifecycle(installs.first, CHANNEL, 2);
+    expect(
+      await bindings().recordJoin(
+        installs.first,
+        CHANNEL,
+        firstBinding,
+        2,
+        "public_channel",
+      ),
+    ).toBe(true);
+  });
+  test.each(Object.keys(PATHS))("%s shows it", async (path) => {
+    expect(await shownTo(path)).toEqual(readersOf(path));
+  });
+});

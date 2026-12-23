@@ -159,19 +159,6 @@ export const agentCapabilitiesSchema = z
      */
     tool_policy: cardToolPolicySchema.optional(),
     /**
-     * The credentials the agent runs with, by name. Optional for the same
-     * reason as `tool_policy`. Each must be bound to the agent before a
-     * release of this version activates or starts a session.
-     */
-    credential_refs: z
-      .array(credentialRefSchema)
-      .max(32)
-      .refine(
-        (refs) => new Set(refs).size === refs.length,
-        "credential_refs must not repeat a name",
-      )
-      .optional(),
-    /**
      * Retired user variables: the names a saved card declared. Nothing acts on
      * them, but removing the field would refuse those cards, since this object
      * is strict.
@@ -203,7 +190,7 @@ export const agentCardSchema = z
       .optional(),
     /** No default, so a card written before it keeps its content hash. */
     agents_md: agentsMdSchema.optional().meta({
-      description: `The agent's own instructions in Markdown, written like a CLAUDE.md: who it is, its role and tone, the work it takes on and what it must not do. Refused past ${REPOSITORY_INSTRUCTIONS_MAX_BYTES} UTF-8 bytes; past ${REPOSITORY_INSTRUCTIONS_WARN_LENGTH} characters it is stored and the save answers \`warnings: ["agents_md_long"]\`. Changing it alone makes a new release. No session or judgment reads it yet.`,
+      description: `The agent's own instructions in Markdown, written like a CLAUDE.md: who it is, its role and tone, the work it takes on and what it must not do. Refused past ${REPOSITORY_INSTRUCTIONS_MAX_BYTES} UTF-8 bytes; past ${REPOSITORY_INSTRUCTIONS_WARN_LENGTH} characters it is stored and the save answers \`warnings: ["agents_md_long"]\`. Changing it alone makes a new release. The agent's work sessions, conversation turns and conversation judgments read the current settings' instructions, from the next turn on.`,
     }),
     language: z.enum(AGENT_CARD_LANGUAGE_VALUES).default("follow-user"),
     /** Must be one of the models the release's connection offers. */
@@ -224,16 +211,17 @@ const isMcpTool = (name: unknown) =>
 
 /**
  * Capabilities as an older client or an older stored card wrote them, without
- * what no longer exists: `tools`, `forbidden`, built-in names in
- * `tool_policy.per_tool`, and `tool_policy.default`. None of them was read
- * when a release is made, so they are dropped rather than refused. MCP
- * `per_tool` entries pass through.
+ * what no longer exists: `tools`, `forbidden`, `credential_refs`, built-in
+ * names in `tool_policy.per_tool`, and `tool_policy.default`. Nothing acts on
+ * them, so they are dropped rather than refused. MCP `per_tool` entries pass
+ * through.
  */
 function withoutRetiredToolFields(capabilities: unknown): unknown {
   if (!isRecord(capabilities)) return capabilities;
   const {
     tools: _tools,
     forbidden: _forbidden,
+    credential_refs: _credentialRefs,
     tool_policy: policy,
     ...rest
   } = capabilities;
@@ -290,12 +278,6 @@ export const agentCardRequestSchema = z.preprocess((card, ctx) => {
     });
   return withoutRetiredCardFields(card);
 }, agentCardSchema);
-
-/** `capabilities` of a stored card, read by the agent list's summaries. */
-export const storedAgentCapabilitiesSchema = z.preprocess(
-  withoutRetiredToolFields,
-  agentCapabilitiesSchema,
-);
 
 /**
  * A card as stored. Cards written before `tone` was dropped still

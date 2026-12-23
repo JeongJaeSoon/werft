@@ -644,7 +644,7 @@ export function createGitHubRepositoryService(deps: {
     if ((await installedCeiling(workspaceId, agentId)) !== null) {
       throw refused(
         "repository_not_allowed",
-        "The active release's ceiling does not run on the App's repositories",
+        "The ceiling in the agent's settings does not run on the App's repositories",
       );
     }
     const apps = await credentials(workspaceId);

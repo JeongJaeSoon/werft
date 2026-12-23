@@ -16,8 +16,10 @@ import {
   WorkspaceClaimError,
 } from "./backend.ts";
 import { KubernetesApiError } from "./client.ts";
+import type { KubernetesBackendConfig } from "./config.ts";
 import {
   ANNOTATIONS,
+  DockerPodError,
   isolationStampFor,
   LABELS,
   podNameFor,
@@ -1305,5 +1307,215 @@ describe("moved to another namespace", () => {
     expect(await backend.listManaged()).toEqual([]);
     expect((await backend.inspect(old)).found).toBe(false);
     expect(await backend.listWorkspaces()).toEqual([]);
+  });
+});
+
+describe("docker sessions", () => {
+  const DOCKER_NS = "agents-docker";
+  const docker = {
+    cpus: 1,
+    diskBytes: 8 * 1024 ** 3,
+    image: `registry.local:5000/docker-slot@sha256:${"d".repeat(64)}`,
+    memoryBytes: 2 * 1024 ** 3,
+    namespace: DOCKER_NS,
+    policyDigest: "e".repeat(64),
+    startConfigMap: "werft-docker-start-0123456789abcdef",
+    storageClass: null,
+  };
+  const dockerConfig = {
+    ...testConfig(NS, INSTALLATION),
+    docker,
+    vmRuntimeClassName: "kata-qemu",
+  };
+  function dockerSetup(config: KubernetesBackendConfig = dockerConfig) {
+    const api = new FakeKubernetes();
+    return {
+      api,
+      backend: new KubernetesBackend(config, api.asClient(), testResolver),
+    };
+  }
+  const claimOf = (sessionId: string) =>
+    workspaceClaimNameFor(sessionId, CLAIM_NAMING);
+  const names = async (
+    api: FakeKubernetes,
+    namespace: string,
+    kind: "pods" | "persistentvolumeclaims",
+  ) => (await api.list(namespace, kind)).map((o) => o.metadata.name).sort();
+
+  test("a docker launch runs in the docker namespace with its workspace there, and is seen, current and stopped there", async () => {
+    const { api, backend } = dockerSetup();
+    const { intent } = intentFor({ docker: true });
+    expect((await backend.ensureExecution(intent)).created).toBe(true);
+    expect(await names(api, DOCKER_NS, "pods")).toEqual([podName]);
+    expect(await names(api, DOCKER_NS, "persistentvolumeclaims")).toEqual([
+      claimOf(intent.sessionId),
+    ]);
+    expect(await names(api, NS, "pods")).toEqual([]);
+    expect(await names(api, NS, "persistentvolumeclaims")).toEqual([]);
+    api.setPhase(DOCKER_NS, podName, "Running");
+    expect(await backend.listManaged()).toMatchObject([
+      { current: true, executionId: intent.executionId, state: "running" },
+    ]);
+    const seen = await backend.inspect(intent);
+    expect(seen).toMatchObject({ found: true, state: "running" });
+    expect("stale" in seen).toBe(false);
+    // Ensured again, the same Pod binds.
+    expect((await backend.ensureExecution(intent)).created).toBe(false);
+    expect((await backend.terminate(intent)).outcome).toBe("terminated");
+    expect(await api.list(DOCKER_NS, "pods")).toEqual([]);
+  });
+
+  test("a launch without docker stays in the worker namespace and reads nothing of docker", async () => {
+    const { api, backend } = dockerSetup();
+    const { intent } = intentFor();
+    await backend.ensureExecution(intent);
+    expect(await names(api, NS, "pods")).toEqual([podName]);
+    expect(await names(api, DOCKER_NS, "pods")).toEqual([]);
+    expect(await names(api, DOCKER_NS, "persistentvolumeclaims")).toEqual([]);
+  });
+
+  test("an installation without docker refuses a docker launch before it makes anything", async () => {
+    const { api, backend } = dockerSetup({
+      ...testConfig(NS, INSTALLATION),
+      vmRuntimeClassName: "kata-qemu",
+    });
+    const { intent, issued } = intentFor({ docker: true });
+    await expect(backend.ensureExecution(intent)).rejects.toThrow(
+      DockerPodError,
+    );
+    await expect(backend.assertReplaceable(intent)).rejects.toThrow(
+      DockerPodError,
+    );
+    expect(issued).toEqual([]);
+    expect(await api.list(NS, "persistentvolumeclaims")).toEqual([]);
+    expect(await api.list(NS, "pods")).toEqual([]);
+  });
+
+  test("a session that moves between docker and not gets a new claim on the other side, keeps the old one, and goes back to it", async () => {
+    const { api, backend } = dockerSetup();
+    const first = intentFor().intent;
+    await backend.ensureExecution(first);
+    await backend.terminate(first);
+    const claim = claimOf(first.sessionId);
+    const second = { ...first, docker: true, generation: 2 };
+    await backend.ensureExecution(second);
+    await backend.terminate(second);
+    // Never removed by a launch: what the old one holds past the last
+    // checkpoint is not known to be anywhere else.
+    expect(await names(api, NS, "persistentvolumeclaims")).toEqual([claim]);
+    expect(await names(api, DOCKER_NS, "persistentvolumeclaims")).toEqual([
+      claim,
+    ]);
+    const third = { ...first, generation: 3 };
+    await backend.ensureExecution(third);
+    expect(await names(api, NS, "pods")).toEqual([
+      podNameFor(third, INSTALLATION),
+    ]);
+    expect(await names(api, NS, "persistentvolumeclaims")).toEqual([claim]);
+    expect(await names(api, DOCKER_NS, "persistentvolumeclaims")).toEqual([
+      claim,
+    ]);
+  });
+
+  test("the workspace reclaim sees a moved session's claims on both sides and removes each once the session leaves them", async () => {
+    const { api, backend } = dockerSetup();
+    const first = intentFor().intent;
+    await backend.ensureExecution(first);
+    await backend.terminate(first);
+    const second = { ...first, docker: true, generation: 2 };
+    await backend.ensureExecution(second);
+    const claim = claimOf(first.sessionId);
+    const listed = await backend.listWorkspaces();
+    expect(listed.map(({ id, sessionId }) => ({ id, sessionId }))).toEqual([
+      { id: claim, sessionId: first.sessionId },
+      { id: `${DOCKER_NS}/${claim}`, sessionId: first.sessionId },
+    ]);
+    // As the reclaim asks once the session is stopped: by id and owner.
+    const owner = { sessionId: first.sessionId };
+    expect(
+      await backend.removeWorkspace(`${DOCKER_NS}/${claim}`, owner),
+    ).toEqual({ outcome: "in_use" });
+    await backend.terminate(second);
+    for (const { id } of listed) {
+      expect(await backend.removeWorkspace(id, owner)).toEqual({
+        outcome: "removed",
+      });
+    }
+    expect(await api.list(NS, "persistentvolumeclaims")).toEqual([]);
+    expect(await api.list(DOCKER_NS, "persistentvolumeclaims")).toEqual([]);
+  });
+
+  test("a workspace in the docker namespace is listed under it and removed there", async () => {
+    const { backend } = dockerSetup();
+    const { intent } = intentFor({ docker: true });
+    await backend.ensureExecution(intent);
+    const id = `${DOCKER_NS}/${claimOf(intent.sessionId)}`;
+    expect((await backend.listWorkspaces()).map((w) => w.id)).toEqual([id]);
+    expect(await backend.removeWorkspace(id)).toEqual({ outcome: "in_use" });
+    await backend.terminate(intent);
+    expect(await backend.removeWorkspace(id)).toEqual({ outcome: "removed" });
+    expect(await backend.removeWorkspace(`elsewhere/${claimOf("x")}`)).toEqual({
+      outcome: "not_ours",
+    });
+  });
+
+  test("the docker gate's check Pods are no session's worker: not listed, not a sibling generation, not keeping the previous namespace read", async () => {
+    const { api, backend } = dockerSetup({
+      ...dockerConfig,
+      previousNamespace: "werft",
+    });
+    const gatePod = (namespace: string) =>
+      api.create(namespace, "pods", {
+        metadata: {
+          labels: {
+            ...selectorFor("worker", INSTALLATION, {
+              [LABELS.executionId]: "exec-1",
+              [LABELS.generation]: "7",
+            }),
+            [LABELS.gate]: "docker",
+          },
+          name: `gate-${namespace}`,
+        },
+      });
+    for (const namespace of [DOCKER_NS, NS, "werft"]) await gatePod(namespace);
+    expect(await backend.listManaged()).toEqual([]);
+    expect(
+      await backend.terminate({ executionId: "exec-1", generation: 1 }),
+    ).toEqual({ outcome: "absent" });
+    // The previous namespace was let go: a worker made there now is unseen.
+    await api.create("werft", "pods", {
+      metadata: {
+        labels: selectorFor("worker", INSTALLATION, {
+          [LABELS.executionId]: "exec-2",
+          [LABELS.generation]: "1",
+        }),
+        name: "late",
+      },
+    });
+    expect(await backend.listManaged()).toEqual([]);
+  });
+
+  test("with docker turned off, a worker left in the old docker namespace is still seen and stopped", async () => {
+    const { api, backend: before } = dockerSetup();
+    const { intent } = intentFor({ docker: true });
+    await before.ensureExecution(intent);
+    api.setPhase(DOCKER_NS, podName, "Running");
+    const after = new KubernetesBackend(
+      {
+        ...testConfig(NS, INSTALLATION),
+        previousDockerNamespace: DOCKER_NS,
+        vmRuntimeClassName: "kata-qemu",
+      },
+      api.asClient(),
+      testResolver,
+    );
+    expect(await after.listManaged()).toMatchObject([
+      { current: false, executionId: intent.executionId },
+    ]);
+    expect((await after.inspect(intent)).found).toBe(true);
+    expect((await after.terminate(intent)).outcome).toBe("terminated");
+    const id = `${DOCKER_NS}/${claimOf(intent.sessionId)}`;
+    expect((await after.listWorkspaces()).map((w) => w.id)).toEqual([id]);
+    expect(await after.removeWorkspace(id)).toEqual({ outcome: "removed" });
   });
 });

@@ -16,6 +16,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import {
   lookAroundCardStage,
   PROPOSAL_DRAFT,
+  PROPOSAL_MESSAGE,
   type ProposalPressStage,
   proposalPost,
   proposalPressStage,
@@ -58,9 +59,9 @@ describe("a proposal's [Start] through the API role's interactions", () => {
     expect(wired.created).toHaveLength(1);
     const [made] = wired.created;
     expect(made?.input).toMatchObject({
-      body: { message: PROPOSAL_DRAFT.goal },
+      body: { message: PROPOSAL_MESSAGE },
       task: {
-        requestText: PROPOSAL_DRAFT.goal,
+        requestText: PROPOSAL_MESSAGE,
         interpretation: {
           goal: PROPOSAL_DRAFT.goal,
           doneWhen: PROPOSAL_DRAFT.doneWhen,
@@ -565,7 +566,7 @@ describe("a reply read as starting the proposal, through the M1 runner's starter
     );
     expect(wired.created).toHaveLength(1);
     const [made] = wired.created;
-    const message = `${PROPOSAL_DRAFT.goal}\n\n${STARTER_WORDS_LABEL}\ngo ahead, look at the cache`;
+    const message = `${PROPOSAL_MESSAGE}\n\n${STARTER_WORDS_LABEL}\ngo ahead, look at the cache`;
     expect(made?.input).toMatchObject({
       body: { message },
       task: {
@@ -640,7 +641,7 @@ describe("a reply read as starting the proposal, through the M1 runner's starter
     await wired.press(slackUserId);
     await wired.results(1);
     expect(wired.created).toHaveLength(1);
-    const message = `${PROPOSAL_DRAFT.goal}\n\n${STARTER_WORDS_LABEL}\ngo ahead, look at the cache & the lockfile`;
+    const message = `${PROPOSAL_MESSAGE}\n\n${STARTER_WORDS_LABEL}\ngo ahead, look at the cache & the lockfile`;
     expect(wired.created[0]?.input).toMatchObject({
       body: { message },
       task: { requestText: message },
@@ -674,7 +675,7 @@ describe("a reply read as starting the proposal, through the M1 runner's starter
     await wired.results(1);
     expect(wired.created).toHaveLength(1);
     expect(wired.created[0]?.input).toMatchObject({
-      body: { message: PROPOSAL_DRAFT.goal },
+      body: { message: PROPOSAL_MESSAGE },
     });
     expect(JSON.stringify(wired.created[0]?.input)).not.toContain(
       "not the starter's words",

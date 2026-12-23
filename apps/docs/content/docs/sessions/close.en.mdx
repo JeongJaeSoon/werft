@@ -78,7 +78,7 @@ While draining, `admission_state` is `closing`. Open permission requests or ques
 
 ```ts
 const runaway = await werft.sessions.create({
-  agent_release_id: process.env.WERFT_AGENT_RELEASE_ID ?? "",
+  agent_id: process.env.WERFT_AGENT_ID ?? "",
   repository_id: "sample-app",
   message:
     'GATE-SPEC {"id":"runaway","steps":[],"final":"never","finalDelayMs":300000}',
@@ -108,7 +108,7 @@ created=$(curl -sS "$API/v1/sessions" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
   -d "$(jq -nc --arg m 'GATE-SPEC {"id":"runaway","steps":[],"final":"never","finalDelayMs":300000}' \
-    '{agent_release_id: env.WERFT_AGENT_RELEASE_ID, repository_id: "sample-app", message: $m}')")
+    '{agent_id: env.WERFT_AGENT_ID, repository_id: "sample-app", message: $m}')")
 TID=$(echo "$created" | jq -r .session_id)
 until [ "$(curl -sS "$API/v1/sessions/$TID/turns/1" -H "Authorization: Bearer $KEY" | jq -r .status)" = running ]; do
   sleep 1

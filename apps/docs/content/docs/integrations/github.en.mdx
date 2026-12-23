@@ -152,7 +152,7 @@ For tools that need a person's approval, such as a merge, a review approval or a
 | `approval_missing` | No approval matches this call. An approval a person gave for the session also gives this code when the person who gave it can no longer approve | The agent asks for the same call again, and someone who can approve now answers the card |
 | `approval_changed` | The call had a one-time allow, but the person who gave it can no longer approve. That allow counts as used | The same. Once approved again, the call runs |
 
-A call that already ran is not undone. A permission check that ends in an error counts as "cannot approve", and the call is refused. The server logs one warning line so operators can tell it apart from a storage fault (it carries only the session id and request id).
+A call that already ran is not undone. A permission check that ends in an error counts as "cannot approve", and the call is refused. The server logs one warning line so operators can tell it apart from a storage fault (it carries the session id, request id and error name, never the error message).
 
 <a id="push가-거절되는-경우" />
 ## When a push is refused
@@ -192,7 +192,7 @@ Sessions for agents with GitHub configured start without a repository and attach
 
 - Attached repositories are added as a `<repository_id>` git remote with `<repository_id>/<branch>`. Create a working branch with `git switch -c <branch> <repository_id>/<branch>` before committing.
 - Fetches are capped at **300 seconds** and **2 GiB** (`fetch_timeout` or `fetch_too_large` on breach). While fetching, the tool returns `pending` (`final: false`); pass `wait_seconds` (0–7) to wait for completion.
-- Each attachment writes an `attach_repository` [receipt](/approvals/request#receipts). Transient connection errors (502/503) are safe to retry; `repository_not_allowed` and `allowed_in_newer_release` require configuration changes or a new session.
+- Each attachment writes an `attach_repository` [receipt](/approvals/request#receipts). Transient connection errors (502/503) are safe to retry; `repository_not_allowed` requires a settings change. `allowed_in_newer_release` means the agent's changed settings already allow the repository. A session uses the changed settings from its next turn, so the repository can be attached after the next message. Only a preview session, or a session the changed settings could not be applied to, needs a new session.
 - When a session restores on another worker, remotes re-attach at the originally fetched commit. If that commit no longer exists upstream, a `repository_restore_failed` event is recorded and the repository becomes `failed` (`restore_failed`).
 
 ## Repositories read before a proposal

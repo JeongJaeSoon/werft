@@ -7,7 +7,6 @@ export type Place =
   | "card"
   | "workspaceMcp"
   | "skills"
-  | "credentials"
   | "releases"
   | "admins";
 

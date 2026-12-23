@@ -202,16 +202,12 @@ function memoryStore(
 function serviceOver(
   store: AgentStore,
   connection: CatalogConnection = CONNECTION,
-  unbound: Record<string, string[]> = {},
   releaseInstructions?: ReleaseInstructionsSource,
 ) {
   return createAgentService({
     authorization: createAuthorizationPolicy(),
     store,
     catalog: catalogOf(connection),
-    credentials: {
-      unboundRefs: async (_workspaceId, releaseId) => unbound[releaseId] ?? [],
-    },
     runtimes: TEST_RUNTIMES,
     ...(releaseInstructions === undefined ? {} : { releaseInstructions }),
   });
@@ -389,7 +385,6 @@ describe("agent service", () => {
         authorization: createAuthorizationPolicy(),
         store: recording,
         catalog: catalogOf(),
-        credentials: { unboundRefs: async () => [] },
         runtimes: TEST_RUNTIMES,
         ...(installed === undefined
           ? {}
@@ -445,12 +440,10 @@ describe("agent service", () => {
         role: "r",
         instructions: "i",
         mcp_servers: [],
-        credential_refs: [],
       },
       connection_id: null,
       release_label: null,
       release_model: null,
-      bound_credential_refs: [],
       admins: [],
       needs_input_count: 0,
       running_count: 0,
@@ -506,7 +499,6 @@ describe("agent service", () => {
     const service = serviceOver(
       memoryStore().store,
       CONNECTION,
-      {},
       branchAt(branch),
     );
     const first = await service.createRelease(owner, AGENT, release);
@@ -562,7 +554,6 @@ describe("agent service", () => {
     const made = await serviceOver(
       memoryStore().store,
       CONNECTION,
-      {},
       branchAt(branch),
     ).createRelease(owner, AGENT, release);
     expect(made.created).toBe(true);
@@ -610,7 +601,6 @@ describe("agent service", () => {
         }),
       },
       CONNECTION,
-      {},
       branchAt(branch),
     ).updateAgent(owner, AGENT, { card, connection_id: "conn-1" });
     expect(saved.release.status).toBe("applied");
@@ -782,7 +772,6 @@ describe("agent service", () => {
       authorization: createAuthorizationPolicy(),
       store: memory.store,
       catalog: { ...catalogOf(), connections: {} },
-      credentials: { unboundRefs: async () => [] },
       runtimes: TEST_RUNTIMES,
     });
     expect(
@@ -881,7 +870,6 @@ describe("agent service", () => {
       authorization: createAuthorizationPolicy(),
       store: memory.store,
       catalog: { ...catalogOf(), connections: {} },
-      credentials: { unboundRefs: async () => [] },
       runtimes: TEST_RUNTIMES,
     });
     const refused = (releaseId: string) =>
@@ -894,13 +882,13 @@ describe("agent service", () => {
     expect(await refused(legacy.id)).toMatchObject({
       code: "RELEASE_SPEC_UNAVAILABLE",
       message:
-        "Connection conn-1 of this release is disabled or not in this host's settings (it ran the Codex engine, which has been removed); release the version again on an enabled connection",
+        "Connection conn-1 of these settings is disabled or not in this host's settings (it ran the Codex engine, which has been removed); choose an enabled connection in the agent's settings and save",
       details: { reason_code: "connection_missing", connection_id: "conn-1" },
     });
     expect(await refused(made.id)).toMatchObject({
       code: "RELEASE_SPEC_UNAVAILABLE",
       message:
-        "Connection conn-1 of this release is disabled or not in this host's settings; release the version again on an enabled connection",
+        "Connection conn-1 of these settings is disabled or not in this host's settings; choose an enabled connection in the agent's settings and save",
     });
     expect(memory.activations()).toBe(0);
   });
@@ -980,33 +968,6 @@ describe("agent service", () => {
     expect(memory.activations()).toBe(0);
   });
 
-  test("activation names the credentials not bound to the agent, without reaching the store", async () => {
-    const memory = memoryStore();
-    const { release: made } = await serviceOver(memory.store).createRelease(
-      owner,
-      AGENT,
-      release,
-    );
-    const refused = await serviceOver(memory.store, CONNECTION, {
-      [made.id]: ["mcp-notion", "slack_bot_token"],
-    })
-      .activateAgent(owner, AGENT, {
-        release_id: made.id,
-        expected_revision: -1,
-      })
-      .catch((error: unknown) => error);
-    expect(refused).toBeInstanceOf(SessionServiceError);
-    expect(refused).toMatchObject({
-      code: "CREDENTIAL_UNBOUND",
-      details: {
-        reason_code: "credential_unbound",
-        missing: ["mcp-notion", "slack_bot_token"],
-      },
-    });
-    expect((refused as Error).message).toContain("mcp-notion, slack_bot_token");
-    expect(memory.activations()).toBe(0);
-  });
-
   test("a lost compare-and-swap is REVISION_CONFLICT", async () => {
     const memory = memoryStore();
     const service = serviceOver(memory.store);
@@ -1037,7 +998,6 @@ describe("agent service", () => {
       authorization: createAuthorizationPolicy(),
       store: memory.store,
       catalog: catalogOf(),
-      credentials: { unboundRefs: async () => [] },
       runtimes: TEST_RUNTIMES,
       welcome: {
         activated: async (...args) => {
@@ -1117,7 +1077,6 @@ describe("a release's GitHub settings", () => {
       authorization: createAuthorizationPolicy(),
       store,
       catalog,
-      credentials: { unboundRefs: async () => [] },
       runtimes: TEST_RUNTIMES,
       githubSettings: { get: async () => ({ ceiling, revision: 1 }) },
       repositoryCeiling: async () => repositoryCeiling,
@@ -1521,7 +1480,6 @@ describe("activation and the agent's extension bundles", () => {
       authorization: createAuthorizationPolicy(),
       store,
       catalog: catalogOf(connection, tools),
-      credentials: { unboundRefs: async () => [] },
       runtimes: TEST_RUNTIMES,
       extensions,
     });
@@ -2165,7 +2123,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       answers("insertRelease", { outcome: "github_settings_exist" }),
       error(
         "ALREADY_EXISTS",
-        "github: this agent's GitHub settings are saved with PUT /v1/agents/{id}/github/settings, not in a release",
+        "github: this agent's GitHub settings are saved with PUT /v1/agents/{id}/github/settings, not with this request",
         409,
         { field: "github", reason_code: "github_settings_exist" },
       ),
@@ -2228,7 +2186,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       answers("activate", { outcome: "runtime_unsupported" }),
       error(
         "RELEASE_SPEC_UNAVAILABLE",
-        "Connection conn-1 of this release ran a runtime this build does not run; release the version again on an enabled connection",
+        "Connection conn-1 of these settings ran a runtime this build does not run; choose an enabled connection in the agent's settings and save",
         409,
         { reason_code: "connection_missing", connection_id: "conn-1" },
       ),
@@ -2392,7 +2350,6 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
         },
       },
       catalog: catalogOf(),
-      credentials: { unboundRefs: async () => [] },
       runtimes: TEST_RUNTIMES,
       welcome: {
         activated: async (_workspaceId, _agentId, releaseId) => {

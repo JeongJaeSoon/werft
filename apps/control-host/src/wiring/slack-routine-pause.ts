@@ -92,6 +92,7 @@ export function slackRoutinePauser(deps: {
           userId === inChannel ? "member" : "unconfirmed",
         cachedMembership: async () => "unconfirmed",
       },
+      sharingOf: async () => null,
     });
   const routineOf = async (pressed: RoutinePress) => {
     const routine = await store.find(pressed.workspaceId, pressed.routineId);

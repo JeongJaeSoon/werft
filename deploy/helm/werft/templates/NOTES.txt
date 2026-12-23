@@ -78,8 +78,9 @@ Docker sessions
 {{- end }}
 {{- end }}
 {{- with $docker.previous }}
-  Docker sessions that were running in {{ . }} end there; it is labelled restricted and
-  stays under the docker rules. Once it holds no worker or workspace, upgrade again.
+  A docker session whose workspace is still in {{ . }} starts its next worker there,
+  which the namespace's restricted label refuses; it stays under the docker rules.
+  Once it holds no worker or workspace, upgrade again.
 {{- end }}
 {{- end }}
 {{- if and .Values.scheduler.enabled .Values.isolationCheck.enabled }}
