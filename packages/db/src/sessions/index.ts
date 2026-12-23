@@ -5,6 +5,7 @@ export { spendCallApproval } from "./approval-spends.ts";
 export { attemptRequestersOf } from "./attempt-requesters.ts";
 export { auditSlackTextHidden } from "./audit-reads.ts";
 export { parentRevisionOf } from "./checkpoint-changes.ts";
+export { readCheckpointPointer } from "./checkpoint-pointer.ts";
 export { sessionCleanedUp, sessionCleanedUpAt } from "./cleanup-hidden.ts";
 export type { SessionPurgeParticipation } from "./cleanup-purge.ts";
 export type { SessionCleanupNotices } from "./cleanup-sweep.ts";
@@ -346,7 +347,6 @@ export {
 } from "./worker-startup-totals.ts";
 export {
   confirmExecutionGone,
-  readCheckpointPointer,
   type WorkerSources,
 } from "./worker-unit-of-work.ts";
 export type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";

@@ -32,13 +32,13 @@ import {
   sessionForks,
   sessions,
 } from "../schema.ts";
+import { readCheckpointPointer } from "./checkpoint-pointer.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { earlierConfigs } from "./legacy-configs.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
 import { actionableOfSession } from "./pending-status.ts";
 import { agentIsDeleted } from "./runnable-gates.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
-import { readCheckpointPointer } from "./worker-unit-of-work.ts";
 
 const WAITING_ON_COPY: SessionForkStatus[] = ["requested", "copying"];
 // As a finalize writes them: one statement for a manifest's whole list would

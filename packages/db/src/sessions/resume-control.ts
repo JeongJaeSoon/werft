@@ -358,9 +358,18 @@ export async function moveToResuming(
       `session ${session.id} cannot resume while its workspace is being reclaimed`,
     );
   }
+  const stamp = session.workspaceStamp;
+  // Coming back from a park is not a stop: a seal nothing else moved past
+  // follows the revision this resume takes.
+  const carried =
+    session.pauseReason === "awaiting_input" &&
+    stamp?.sessionRevision === session.revision
+      ? { workspaceStamp: { ...stamp, sessionRevision: session.revision + 1 } }
+      : {};
   await tx
     .update(sessions)
     .set({
+      ...carried,
       revision: sql`${sessions.revision} + 1`,
       leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
       admissionState: "resuming",
