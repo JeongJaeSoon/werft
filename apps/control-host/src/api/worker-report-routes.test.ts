@@ -106,24 +106,51 @@ test("serves the runtime package lists to a member", async () => {
   expect(await response.json()).toEqual({ items: [] });
 });
 
-test("the skill gate reads the modules of the newest list, and none from a list that names no modules", async () => {
+test("the skill gate reads the modules of the image that started last, one rolled back to as well, and none when its list names none or is not kept", async () => {
   const db = drizzle(pool, { schema }) as unknown as schema.Database;
   const modules = skillGateModules(db);
-  const keep = (day: number, python_modules?: string[]) =>
-    db.insert(schema.workerImagePackages).values({
-      digest: createHash("sha256").update(crypto.randomUUID()).digest("hex"),
+  const image = async (python_modules?: string[]) => {
+    const digest = createHash("sha256")
+      .update(crypto.randomUUID())
+      .digest("hex");
+    await db.insert(schema.workerImagePackages).values({
+      digest,
       packages: { python: {}, system: {}, commands: [], python_modules },
-      reportedAt: new Date(Date.UTC(2026, 11, day)),
     });
+    return digest;
+  };
+  let day = 0;
+  const starts = (digest: string | null) => {
+    day += 1;
+    return pool.query(
+      "INSERT INTO attempts (id, session_id, execution_id, lease_epoch, execution_generation, auth_revision, state, lease_expires_at, started_at, image_packages_digest) VALUES ($1, $2, 'exe', 1, 1, 0, 'running', now(), $3, $4)",
+      [
+        `att_${crypto.randomUUID()}`,
+        sessionId,
+        new Date(Date.UTC(2026, 11, day)).toISOString(),
+        digest,
+      ],
+    );
+  };
+
+  const first = await image(["json", "pandas"]);
   expect(await modules()).toBeNull();
-  await keep(1, ["json"]);
-  await keep(2, ["json", "docx"]);
-  expect(await modules()).toEqual(new Set(["json", "docx"]));
-  await keep(3);
-  expect(await modules()).toBeNull();
+  await starts(first);
+  expect(await modules()).toEqual(new Set(["json", "pandas"]));
+  await starts(await image(["json"]));
+  expect(await modules()).toEqual(new Set(["json"]));
+  await starts(first);
+  expect(await modules()).toEqual(new Set(["json", "pandas"]));
+
+  for (const unnamed of [await image(), "f".repeat(64), null]) {
+    await starts(unnamed);
+    expect(await modules()).toBeNull();
+    await starts(first);
+    expect(await modules()).not.toBeNull();
+  }
 });
 
-test("serves a session's refused destinations:a member may not read them", async () => {
+test("serves a session's refused destinations: a member may not read them", async () => {
   const response = await read(`/v1/sessions/${sessionId}/egress-denials`);
   // The service's own refusal, not a missing route's 404.
   expect(response.status).toBe(403);

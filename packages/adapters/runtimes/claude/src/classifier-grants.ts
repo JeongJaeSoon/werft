@@ -19,8 +19,9 @@ export const CARRIED = "carried";
  * good for one later call of the same tool with the same arguments from the
  * same agent, in the same turn; the call it went to is fixed in PreToolUse
  * and checked again in canUseTool. What a turn did not spend ends with it,
- * and a call a person did not allow is refused for the rest of the turn
- * without asking the engine's check again.
+ * and a call a person did not allow, or whose carried allow the host no
+ * longer honours, is refused for the rest of the turn without asking the
+ * engine's check again.
  */
 export class ClassifierGrants {
   private readonly grants = new Map<string, Grant>();
@@ -57,12 +58,22 @@ export class ClassifierGrants {
     return this.refused.has(key);
   }
 
-  /** Hands the grant for `key` to one call; false when there is none to hand. */
+  /**
+   * Hands the grant for `key` to one call; false when there is none to hand.
+   * A carried one may no longer count: from here the call stays refused
+   * until the host says it does (`confirmed`), whatever ends the ask.
+   */
   reserve(key: string, toolUseId: string): boolean {
     const grant = this.grants.get(key);
     if (grant === undefined || grant.reservedFor !== undefined) return false;
     grant.reservedFor = toolUseId;
+    if (grant.approval === undefined) this.refused.add(key);
     return true;
+  }
+
+  /** The host let the carried grant's call run: later ones are judged anew. */
+  confirmed(key: string): void {
+    this.refused.delete(key);
   }
 
   /**

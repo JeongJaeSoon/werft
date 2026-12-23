@@ -600,18 +600,19 @@ export class TurnApprovals {
 
   /**
    * What the engine is started with: the calls it is to ask about in auto
-   * mode's place. One allowed under another policy is left to auto mode,
-   * whose refusal puts it to a person again.
+   * mode's place. One allowed under another policy is among them: no grant
+   * answers its ask, so the refusal stands instead of auto mode judging the
+   * call afresh.
    */
   refusedCallAllows(): { refusedCallAllows?: string[] } {
     const hashes = this.grants
-      .filter((grant) => grant.refused_call === true && this.underPolicy(grant))
+      .filter((grant) => grant.refused_call === true)
       .map((grant) => grant.input_hash);
     return hashes.length === 0 ? {} : { refusedCallAllows: hashes };
   }
 
   // Answered under another policy, or under none this worker can compare:
-  // the person is asked again.
+  // no call spends it.
   private underPolicy(grant: PermissionGrant): boolean {
     return (
       this.policyDigest === undefined ||

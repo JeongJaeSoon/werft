@@ -60,8 +60,8 @@ export type SkillGateInput = {
    */
   repositoryRootFiles: readonly string[];
   /**
-   * The top-level names `import` finds in the worker image's Python, from the
-   * newest package list a worker reported; null while no list names them.
+   * The top-level names `import` finds in the Python of the worker image that
+   * started last; null while no list of that image names them.
    */
   pythonModules: ReadonlySet<string> | null;
 };
@@ -347,33 +347,32 @@ const NOTICE_RULES: readonly SkillGateRule[] = [
 const PYTHON_SCRIPT = /^skills\/[^/]+\/scripts\/.+\.py$/;
 const MODULE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const IMPORT_LINE = /^import\s+(.+)$/;
-const FROM_LINE = /^from\s+([A-Za-z_][A-Za-z0-9_]*)[\s.]/;
-const TRIPLE_QUOTE = /"""|'''/;
+const FROM_LINE = /^from\s+([A-Za-z_][A-Za-z0-9_]*)[\w.]*\s+import\b/;
+/**
+ * A comment or a string of a Python script, whichever starts first; a group
+ * holds a string's closing quotes. Every branch also ends without them, so an
+ * unclosed string is one match and never a second scan.
+ */
+const PYTHON_TEXT =
+  /#[^\n]*|"""(?:[^"\\]+|\\[\s\S]|"(?!""))*(""")?|'''(?:[^'\\]+|\\[\s\S]|'(?!''))*(''')?|"(?:[^"\\\n]+|\\[\s\S])*(")?|'(?:[^'\\\n]+|\\[\s\S])*(')?/g;
 
 /**
  * The top-level modules a Python script imports, read line by line: `import
  * a.b, c as d` and `from a.b import x`, wherever they are indented. Relative
- * imports, comments and triple-quoted text are left out; an import built at
- * run time is not seen.
+ * imports, comments and strings are left out; an import built at run time is
+ * not seen. Null when a string never closes: what is code cannot be told.
  */
-function pythonImports(text: string): Set<string> {
+function pythonImports(text: string): Set<string> | null {
+  let unclosed = false;
+  const source = text.replace(PYTHON_TEXT, (found, ...groups) => {
+    if (found.startsWith("#")) return "";
+    unclosed ||= groups.slice(0, 4).every((quote) => quote === undefined);
+    return '""';
+  });
+  if (unclosed) return null;
   const names = new Set<string>();
-  let quote: string | null = null;
-  for (const raw of text.split("\n")) {
-    let line = raw;
-    if (quote !== null) {
-      if (line.includes(quote)) quote = null;
-      continue;
-    }
-    const opens = TRIPLE_QUOTE.exec(line);
-    if (opens !== null) {
-      if (!line.slice(opens.index + 3).includes(opens[0])) quote = opens[0];
-      line = line.slice(0, opens.index);
-    }
-    const hash = line.indexOf("#");
-    for (const statement of (hash === -1 ? line : line.slice(0, hash)).split(
-      ";",
-    )) {
+  for (const line of source.split("\n")) {
+    for (const statement of line.split(";")) {
       const code = statement.trim();
       const from = FROM_LINE.exec(code)?.[1];
       if (from !== undefined) names.add(from);
@@ -639,9 +638,11 @@ export function gateSkillVersion(input: SkillGateInput): SkillGateResult {
       continue;
     const own = owned.get(skill) ?? ownModules(files, skill);
     owned.set(skill, own);
-    const outside = [...pythonImports(text)].filter((name) => !own.has(name));
-    if (input.pythonModules === null) {
-      if (outside.length > 0) flag("modules_unjudged", file.path);
+    const imports = pythonImports(text);
+    const outside = [...(imports ?? [])].filter((name) => !own.has(name));
+    if (imports === null || input.pythonModules === null) {
+      if (imports === null || outside.length > 0)
+        flag("modules_unjudged", file.path);
       continue;
     }
     for (const name of outside) {

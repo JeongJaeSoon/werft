@@ -294,7 +294,61 @@ describe("WorkerHost: a call auto mode refused", () => {
     }
   });
 
-  test("the engine is started with the refused calls it is to ask about again: those allowed under this run's policy, and no other grant", async () => {
+  test.each<[string, (gateway: FakeWorkerGateway) => void, string]>([
+    [
+      "the person who gave it may not allow the call now",
+      (gateway) => {
+        gateway.allowed = () => false;
+      },
+      "no allow for it is left",
+    ],
+    [
+      "a limit on the caller refuses the tool now",
+      (gateway) => {
+        gateway.callerLimited = () => "tool";
+      },
+      "does not allow this tool",
+    ],
+    [
+      "the check fails",
+      (gateway) => {
+        gateway.allowCheckFailure = () => new Error("connection reset");
+      },
+      "no allow for it is left",
+    ],
+    [
+      "the policy changed while the turn was parked",
+      (gateway) => {
+        gateway.grants = [{ ...CARRIED_ALLOW, policy_digest: "b".repeat(64) }];
+      },
+      "no allow for it is left",
+    ],
+  ])(
+    "a carried allow runs nothing and asks nobody when %s: the refusal stands and the allow is reported unused",
+    async (_when, voided, message) => {
+      const gateway = new FakeWorkerGateway({ runtimeConfig: PARKS });
+      gateway.grants = [{ ...CARRIED_ALLOW, policy_digest: DIGEST }];
+      voided(gateway);
+      const { host, launches, runtime } = harness(
+        [{ ...CURL, refusedBefore: true }],
+        gateway,
+      );
+      gateway.enqueue("carry on");
+      await host.runLoop();
+
+      // The engine is told of the call, or auto mode would judge it afresh.
+      expect(launches[0]?.refusedCallAllows).toEqual([HASH]);
+      expect(runtime.permissionDecisions).toEqual([
+        { behavior: "deny", message: expect.stringContaining(message) },
+      ]);
+      expect(gateway.registrations).toEqual([]);
+      expect(gateway.delivered).toEqual([
+        { request_id: "req_parked_curl", outcome: "grant_unused" },
+      ]);
+    },
+  );
+
+  test("the engine is started with every refused call an allow was carried for, one under another policy too, and no other grant", async () => {
     const gateway = new FakeWorkerGateway({ runtimeConfig: PARKS });
     const other = approvalInputHash("Bash", { command: "ls" });
     gateway.grants = [
@@ -309,7 +363,7 @@ describe("WorkerHost: a call auto mode refused", () => {
         request_id: "req_plain",
         turn_id: "1",
         tool: "Bash",
-        input_hash: other,
+        input_hash: approvalInputHash("Bash", { command: "pwd" }),
         policy_digest: DIGEST,
       },
     ];
@@ -318,7 +372,7 @@ describe("WorkerHost: a call auto mode refused", () => {
     await host.runLoop();
 
     expect(launches.map((launch) => launch.refusedCallAllows)).toEqual([
-      [HASH],
+      [HASH, other],
     ]);
   });
 

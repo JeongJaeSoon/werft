@@ -1,6 +1,39 @@
 import { describe, expect, test } from "bun:test";
 import { ADMISSION_STATE_VALUES } from "@werft-ai/contracts";
-import { type ParkExpiryFacts, parkExpiryOutcome } from "./parked-group.ts";
+import {
+  continuationMessage,
+  type ParkExpiryFacts,
+  parkExpiryOutcome,
+} from "./parked-group.ts";
+
+describe("continuationMessage, a call auto mode refused", () => {
+  const told = (answer: object | null) =>
+    continuationMessage([
+      {
+        payload: {
+          kind: "permission",
+          tool: "Bash",
+          classifier: { verdict: "blocked", reason: "Reads outside the repo" },
+        },
+        answer,
+      },
+    ] as Parameters<typeof continuationMessage>[0]);
+
+  test("an allow is told as an answer the server checks when the same call is made again, never as a permission", () => {
+    const message = told({ kind: "permission", decision: "allow" });
+    expect(message).toContain("auto mode refused: a person has answered");
+    expect(message).toContain("make the same call again");
+    expect(message).toContain("the server checks the answer right before");
+    expect(message).not.toMatch(/allow|permit|approv/i);
+  });
+
+  test("a denial and an expiry are told as they are", () => {
+    expect(
+      told({ kind: "permission", decision: "deny", reason: "not this" }),
+    ).toContain("Your Bash call: denied. Reason: not this");
+    expect(told(null)).toContain("expired, so it is denied.");
+  });
+});
 
 function* everyFact(): Generator<ParkExpiryFacts> {
   for (const admission of ADMISSION_STATE_VALUES)

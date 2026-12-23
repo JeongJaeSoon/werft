@@ -1043,7 +1043,7 @@ describe("스킬 저장소 상세", () => {
     expect(pdf.textContent).toContain("실행 환경에 없는 모듈: reportlab");
     expect(pdf.textContent).not.toContain("라이선스 변경");
     expect((await rowOf("docx")).textContent).toContain(
-      "실행 환경의 패키지 목록이 아직 없어 모듈을 판정하지 않음",
+      "실행 환경의 패키지 목록이 없거나 스크립트를 읽을 수 없어 모듈을 판정하지 않음",
     );
     const xlsx = await rowOf("xlsx");
     expect(xlsx.textContent).not.toContain("실행 환경");
@@ -4536,7 +4536,7 @@ describe("승인 대기", () => {
       "실행 환경에 없는 모듈: reportlab, pandas",
     );
     expect(card("docx").textContent).toContain(
-      "실행 환경의 패키지 목록이 아직 없어 모듈을 판정하지 않음",
+      "실행 환경의 패키지 목록이 없거나 스크립트를 읽을 수 없어 모듈을 판정하지 않음",
     );
     expect(card("xlsx").textContent).toContain(
       "자동 검사가 알릴 변화를 찾지 못했습니다.",

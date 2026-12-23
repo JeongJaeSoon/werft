@@ -544,10 +544,8 @@ export function buildSdkOptions(
       }
       // The call PreToolUse handed a person's allow to, after auto mode
       // refused the same call.
-      const granted = grants.take(
-        options.toolUseID,
-        grants.keyOf(tool, toolInput, options.agentID),
-      );
+      const key = grants.keyOf(tool, toolInput, options.agentID);
+      const granted = grants.take(options.toolUseID, key);
       if (granted !== undefined && granted !== CARRIED) {
         decisions.decide({
           toolUseId: options.toolUseID,
@@ -587,6 +585,7 @@ export function buildSdkOptions(
         });
         allowed = decision.behavior === "allow";
         if (decision.behavior === "allow") {
+          if (granted === CARRIED && key !== null) grants.confirmed(key);
           const { note, ...engine } = decision;
           if (note !== undefined) notes.set(options.toolUseID, note);
           return { ...engine, toolUseID: options.toolUseID };
@@ -686,6 +685,10 @@ export function buildSdkOptions(
                   return deny(ADMISSION_GUARD_REFUSED, "hook_deny");
                 }
                 passed = guard;
+              }
+              // Again: the same call may have taken the grant meanwhile.
+              if (grantKey !== null && grants.wasRefused(grantKey)) {
+                return deny(CLASSIFIER_REFUSAL_STANDS, "hook_deny");
               }
               const admission = ledger.toolStarting(input.tool_use_id);
               if (!admission.allowed)

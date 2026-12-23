@@ -609,6 +609,62 @@ describe("modules a script imports (notices, whole version)", () => {
     ]);
   });
 
+  test.each([
+    [
+      "triple quotes in a comment",
+      '# wrap it in """ quotes\n"""Reads\nfrom the first page to the last.\n"""\n',
+    ],
+    [
+      "triple quotes in a string",
+      'Q = \'"""\'\n"""\nimport pages from a file\n"""\n',
+    ],
+    [
+      "one triple-quoted string closed and another opened on a line",
+      'A = """a""" + """\nimport nothere\n"""\n',
+    ],
+    ["a semicolon in a string", 'print("a; import foo now")\n'],
+    ["a string continued on the next line", 'A = "abc \\\nfrom the start"\n'],
+    ["an escaped quote", 'A = "\\"; import foo; \\""\n'],
+    ["a raise continued on the next line", "raise A() \\\n  from error\n"],
+  ])("words that are no code are no import: %s", (_what, before) => {
+    const script = text(
+      "skills/pdf/scripts/words.py",
+      `${before}import pandas\n`,
+    );
+    expect(
+      gate({
+        after: [...licensed("pdf"), script],
+        pythonModules: new Set(["json"]),
+      }).notices,
+    ).toEqual([
+      {
+        rule: "module_missing",
+        paths: ["skills/pdf/scripts/words.py"],
+        samples: ["pandas"],
+      },
+    ]);
+  });
+
+  test("a script with a string that never closes is not judged, and is said so", () => {
+    for (const open of ['A = """a\n', "A = '''a\n", 'A = "a\n', "A = 'a\n"]) {
+      expect(
+        gate({
+          after: [
+            ...licensed("pdf"),
+            text("skills/pdf/scripts/open.py", `import pandas\n${open}`),
+          ],
+          pythonModules: new Set(["json"]),
+        }).notices,
+      ).toEqual([
+        {
+          rule: "modules_unjudged",
+          paths: ["skills/pdf/scripts/open.py"],
+          samples: [],
+        },
+      ]);
+    }
+  });
+
   test("a script that is not text is no script to judge", () => {
     const latin1 = raw(
       "skills/pdf/scripts/latin1.py",

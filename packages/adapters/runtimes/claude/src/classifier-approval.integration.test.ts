@@ -778,10 +778,11 @@ test("a new engine started with the allow carried for a refused call asks the ho
   expect(await parked.effects()).toBe(1);
 }, 120_000);
 
-test("a call the host does not allow in a refusal's place is not run", async () => {
+test("a call the host does not allow in a refusal's place is not run, nor is the same call made again that auto mode would let through", async () => {
   const parked = await cutWhileRefused([
     [BLOCKED],
-    [{ ...BLOCKED, id: "again" }],
+    [{ id: "again", name: "Bash", input: EFFECT }],
+    [{ id: "third", name: "Bash", input: EFFECT }],
   ]);
   const asked: PermissionRequest[] = [];
   await carryOn(
@@ -806,5 +807,6 @@ test("a call the host does not allow in a refusal's place is not run", async () 
     asked.map((request) => [request.toolUseId, request.refusedBefore]),
   ).toEqual([["toolu_again", true]]);
   expect(parked.errored.has("toolu_again")).toBe(true);
+  expect(parked.errored.has("toolu_third")).toBe(true);
   expect(await parked.effects()).toBe(0);
 }, 120_000);

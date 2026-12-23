@@ -186,7 +186,7 @@ export const skillRepositorySkillsKo = {
   "skills.repos.rule.binary_added": "이진 파일 추가",
   "skills.repos.rule.module_missing": "실행 환경에 없는 모듈",
   "skills.repos.rule.modules_unjudged":
-    "실행 환경의 패키지 목록이 아직 없어 모듈을 판정하지 않음",
+    "실행 환경의 패키지 목록이 없거나 스크립트를 읽을 수 없어 모듈을 판정하지 않음",
 } as const;
 
 export const skillRepositorySkillsEn = {
@@ -382,7 +382,7 @@ export const skillRepositorySkillsEn = {
   "skills.repos.rule.binary_added": "Binary file added",
   "skills.repos.rule.module_missing": "Modules missing from the runtime",
   "skills.repos.rule.modules_unjudged":
-    "Modules not checked: no runtime package list yet",
+    "Modules not checked: no runtime package list, or a script that cannot be read",
 } as const satisfies Record<keyof typeof skillRepositorySkillsKo, string>;
 
 export const skillRepositorySkillsJa = {
@@ -578,5 +578,5 @@ export const skillRepositorySkillsJa = {
   "skills.repos.rule.binary_added": "バイナリファイルの追加",
   "skills.repos.rule.module_missing": "実行環境にないモジュール",
   "skills.repos.rule.modules_unjudged":
-    "実行環境のパッケージ一覧がまだないため、モジュールを判定していません",
+    "実行環境のパッケージ一覧がないか、スクリプトを読み取れないため、モジュールを判定していません",
 } as const satisfies Record<keyof typeof skillRepositorySkillsKo, string>;

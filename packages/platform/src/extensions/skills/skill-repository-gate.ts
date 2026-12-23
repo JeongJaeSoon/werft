@@ -15,8 +15,8 @@ export type RepositorySkillGate = {
   /** The hosts the skill's workspace lets its agents reach, read for each run. */
   allowedHosts: (workspaceId: string) => Promise<ReadonlySet<string>>;
   /**
-   * The modules the worker image's Python imports, from the newest package
-   * list a worker reported; null while none names them.
+   * The modules the Python of the worker image that started last imports;
+   * null while no list of that image names them.
    */
   pythonModules: () => Promise<ReadonlySet<string> | null>;
 };
