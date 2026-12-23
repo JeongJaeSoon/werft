@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { SessionSummary } from "@werft-ai/contracts";
-import { setViewport } from "@werft-ai/ui/test-support/dom";
+import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
 import { json, me } from "../test-support/fake-api.ts";
 import { workSession } from "../test-support/fake-work.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 import { mySessionsSearch } from "./my-sessions.tsx";
 
-const { renderAt, screen, setupUser, waitFor, within } = await appHarness();
+const { renderAt, screen, waitFor, within } = await appHarness();
 
 const realResizeObserver = globalThis.ResizeObserver;
 afterEach(() => {

@@ -791,14 +791,14 @@ export function SessionDetail({
               )
             : null}
         </header>
-        <div className="mt-4 flex min-w-0 flex-col gap-2 empty:hidden">
+        <div className="mt-4 flex min-w-0 flex-col gap-2 empty:hidden md:mt-6">
           {notice?.(detail)}
         </div>
         <DetailLayout
           beside="chat"
           // The conversation takes the height left under the head, so only
           // it scrolls and the composer stays on screen.
-          className="mt-6 min-h-0 flex-1 *:h-full lg:*:grid-rows-[minmax(0,1fr)]"
+          className="mt-6 min-h-0 flex-1 *:h-full lg:*:grid-rows-[minmax(0,1fr)] [:not(:empty)+&]:mt-4"
         >
           {chat}
           <DetailPanel

@@ -322,8 +322,12 @@ function ReasonForm({
     write.mutate(trimmed);
   };
   return (
-    <form onSubmit={submit} className="grid min-w-0 gap-4" noValidate>
-      <DialogHeader>
+    <form
+      onSubmit={submit}
+      className="grid min-w-0 grid-cols-1 gap-4"
+      noValidate
+    >
+      <DialogHeader className="text-left">
         <DialogTitle className="[overflow-wrap:anywhere]">
           {t(stop ? "agent.estop.title" : "agent.estop.resumeTitle", {
             agent: agent.name,

@@ -270,12 +270,17 @@ export function NewConversation({
           document.getElementById(textId)?.focus();
         }}
       >
-        <form onSubmit={submit} className="grid min-w-0 gap-4" noValidate>
-          <DialogHeader>
+        <form
+          onSubmit={submit}
+          className="grid min-w-0 grid-cols-1 gap-4"
+          noValidate
+        >
+          <DialogHeader className="text-left">
             <DialogTitle>{name}</DialogTitle>
             <DialogDescription>{t("shell.start.lead")}</DialogDescription>
           </DialogHeader>
-          <FieldSet>
+          {/* A fieldset is as wide as its longest line unless told otherwise. */}
+          <FieldSet className="min-w-0">
             <FieldLegend id={legendId} variant="label">
               {t("shell.start.agent")}
             </FieldLegend>
@@ -383,7 +388,7 @@ export function NewConversation({
             <FormError>{t("shell.start.needAgent")}</FormError>
           ) : null}
           {error ? <FormError>{error}</FormError> : null}
-          <DialogFooter>
+          <DialogFooter className="flex-row justify-end">
             <DialogClose asChild>
               <Button
                 type="button"

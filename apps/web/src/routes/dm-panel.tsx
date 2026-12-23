@@ -293,7 +293,9 @@ function PanelRow({
       </span>
       {/* Plain text: a focusable time inside the link would nest one control in another. */}
       <Text as="span" variant="meta">
-        <time dateTime={at}>{formatRelativeTime(at, locale)}</time>
+        <time dateTime={at}>
+          {formatRelativeTime(at, locale, undefined, { tableForm: true })}
+        </time>
       </Text>
     </span>
   );

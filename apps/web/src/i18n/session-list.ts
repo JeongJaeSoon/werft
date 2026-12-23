@@ -62,9 +62,9 @@ export const sessionListKo = {
   "sessionList.adminStop": "관리자 종료",
   "sessionList.adminStop.label": "관리자 종료: {name}",
   "session.adminStop.what":
-    "이 세션을 바로 멈춥니다. 도는 턴이 있으면 실패로 끝나고, 기다리던 승인과 질문은 취소됩니다. 바깥에 이미 한 일은 되돌리지 않습니다.",
+    "이 세션을 바로 멈춥니다. 하던 일이 있으면 실패로 끝나고, 기다리던 승인과 질문은 취소됩니다. 바깥에 이미 한 일은 되돌리지 않습니다.",
   "session.adminStop.undo":
-    "요청자는 멈춘 세션을 재개할 수 없고, 이어서 하려면 이 에이전트로 새 세션을 엽니다.",
+    "요청자는 멈춘 세션을 재개할 수 없고, 이어서 하려면 이 에이전트와 새 세션을 엽니다.",
   "session.adminStop.who": "워크스페이스 어드민만 할 수 있습니다.",
   "session.adminStop.preview": "세션 요청자에게 보이는 글",
   "session.adminStop.reason": "이유",

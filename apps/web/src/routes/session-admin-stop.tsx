@@ -113,8 +113,9 @@ function AdminStopDialog({ session }: { readonly session: SessionSummary }) {
         cancelLabel={t("session.adminStop.cancel")}
         tone="danger"
         role="alertdialog"
-        // The two buttons stay side by side on a phone, as the design draws them.
-        className="[&_[data-slot=dialog-footer]]:flex-row [&_[data-slot=dialog-footer]]:justify-end"
+        // Marked important: the shared dialog's own size is not a utility. The
+        // two buttons stay side by side on a phone, as the design draws them.
+        className="w-[min(32.5rem,calc(100%-2rem))]! p-6! sm:max-w-[32.5rem] [&_[data-slot=dialog-footer]]:flex-row [&_[data-slot=dialog-footer]]:justify-end"
         busy={stop.isPending}
         onConfirm={confirm}
       >
@@ -125,6 +126,7 @@ function AdminStopDialog({ session }: { readonly session: SessionSummary }) {
           <Textarea
             id={fieldId}
             rows={3}
+            className="min-h-21"
             value={reason}
             readOnly={stop.isPending}
             required={true}

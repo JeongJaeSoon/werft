@@ -112,7 +112,7 @@ const activeSessions = (agent: AgentListItem) =>
  * and 4px; these classes name the same variants LinkTab's own classes use, so
  * they replace them.
  */
-const TABS_CLASS = "[&_ul]:gap-5";
+const TABS_CLASS = "[&_ul]:gap-5 max-md:-mx-4 max-md:px-4";
 const TAB_CLASS = [
   "-mb-px gap-1.5",
   "group-data-[variant=line]/tabs-list:h-9.5",

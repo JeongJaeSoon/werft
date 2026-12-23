@@ -8,8 +8,6 @@ import type { AgentListItem } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import { CHAT_FRAME } from "@werft-ai/react/components";
 import {
-  Alert,
-  AlertDescription,
   Avatar,
   avatarInitials,
   Button,
@@ -171,13 +169,16 @@ function AgentConversation({
               )
             : null}
         </header>
-        <div className="mt-4 flex min-w-0 flex-col gap-2 empty:hidden">
+        <div className="mt-4 flex min-w-0 flex-col gap-2 empty:hidden md:mt-6">
           {stop ? (
-            <Alert variant="red" role="status" data-slot="stop-line">
-              <AlertDescription className="[overflow-wrap:anywhere]">
-                {emergencyStopLine(t, locale, stop)}
-              </AlertDescription>
-            </Alert>
+            <Text
+              as="p"
+              role="status"
+              data-slot="stop-line"
+              className="m-0 rounded-control border border-(color:--werft-tone-danger-border) px-3 py-2.5 [overflow-wrap:anywhere]"
+            >
+              {emergencyStopLine(t, locale, stop)}
+            </Text>
           ) : (
             <BudgetZeroBanner agent={agent} />
           )}
@@ -186,7 +187,7 @@ function AgentConversation({
           beside="chat"
           // The conversation takes the height left under the head, so only
           // it scrolls and the composer stays on screen.
-          className="mt-6 min-h-0 flex-1 *:h-full lg:*:grid-rows-[minmax(0,1fr)]"
+          className="mt-6 min-h-0 flex-1 *:h-full lg:*:grid-rows-[minmax(0,1fr)] [:not(:empty)+&]:mt-4"
         >
           <DmConversation
             // The pane's own state starts afresh per topic; drafts live in
