@@ -5,6 +5,9 @@ import { migrateDatabase } from "@werft-ai/db/migrate";
 import { Pool } from "pg";
 import { DEFAULT_AGENT_BUDGETS_SQL } from "./agent-budgets.ts";
 
+/** For a test that migrates its database itself. */
+export { DEFAULT_AGENT_BUDGETS_SQL };
+
 export type TempDatabase = {
   /** Drops the database. Safe to call more than once. */
   drop(): Promise<void>;
