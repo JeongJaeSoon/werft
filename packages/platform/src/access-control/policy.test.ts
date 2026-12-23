@@ -736,89 +736,11 @@ describe("personal and service keys", () => {
   });
 });
 
-describe("credentials a starting session needs", () => {
-  const web = callerFor(member, { kind: "web" }, "req-cred");
-  const AGENT = "019a0000-0000-7000-8000-00000000b0c1";
-  const starting = (release_id = "rel-1") =>
-    request(web, {
-      action: "session.submit",
-      resource: {
-        kind: "session",
-        id: null,
-        owner_scope: web.ownerId,
-        agent_id: AGENT,
-        release_id,
-      },
-    });
-  // The starter is on the agent's managing team: only the bindings decide.
-  const onTeam = { ...noAgentAuthority, isInside: async () => true };
-
-  function withBindings(unbound: Record<string, string[]>) {
-    const entries: Parameters<DecisionLog["record"]>[0][] = [];
-    const asked: [string, string][] = [];
-    return {
-      entries,
-      asked,
-      policy: createAuthorizationPolicy({
-        agents: onTeam,
-        credentials: {
-          async unboundRefs(workspaceId, releaseId) {
-            asked.push([workspaceId, releaseId]);
-            return unbound[releaseId] ?? [];
-          },
-        },
-        decisions: {
-          async record(entry) {
-            entries.push(entry);
-          },
-        },
-      }),
-    };
-  }
-
-  test("a release whose credentials are all bound starts", async () => {
-    const { policy: using, asked } = withBindings({});
-    expect(await decide(starting(), using)).toMatchObject({
-      outcome: "allow",
-      reason_code: "ok",
-    });
-    expect(asked).toEqual([[WORKSPACE_A, "rel-1"]]);
-  });
-
-  test("an unbound credential refuses the start, and the refusal is kept", async () => {
-    const { policy: using, entries } = withBindings({ "rel-1": ["mcp-x"] });
-    const decision = await decide(starting(), using);
-    expect(decision).toMatchObject({
-      outcome: "deny",
-      reason_code: "credential_unbound",
-    });
-    expect(entries.map((entry) => entry.decision)).toEqual([decision]);
-  });
-
-  test("the role is judged before the bindings are read", async () => {
-    const { policy: using, asked } = withBindings({ "rel-1": ["mcp-x"] });
-    const reader = callerFor(
-      { ...member, scopes: ["sessions:read"] },
-      { kind: "web" },
-      "req-reader",
-    );
-    expect(
-      await decide({ ...starting(), subject: reader.subject }, using),
-    ).toMatchObject({ reason_code: "role" });
-    expect(asked).toEqual([]);
-  });
-
-  test("with no binding store a release cannot be shown bound", async () => {
-    expect(
-      await decide(starting(), createAuthorizationPolicy({ agents: onTeam })),
-    ).toMatchObject({
-      outcome: "deny",
-      reason_code: "error",
-    });
-  });
+describe("naming a release", () => {
+  const web = callerFor(member, { kind: "web" }, "req-release");
 
   test("a release is named only on a session about to start", async () => {
-    const { policy: using } = withBindings({});
+    const using = createAuthorizationPolicy();
     expect(
       await decide(
         request(web, {
@@ -845,6 +767,39 @@ describe("credentials a starting session needs", () => {
         using,
       ),
     ).toMatchObject({ reason_code: "error" });
+  });
+
+  test("a start on a channel binding takes only a release of that agent", async () => {
+    const agentId = "019a0000-0000-7000-8000-00000000b0c1";
+    const onTeam = { ...noAgentAuthority, isInside: async () => true };
+    const answer = async (owner: string | null | undefined) =>
+      (
+        await decide(
+          request(web, {
+            action: "session.submit",
+            resource: {
+              kind: "surface_binding",
+              id: null,
+              owner_scope: web.ownerId,
+              agent_id: agentId,
+              release_id: "rel-1",
+            },
+          }),
+          createAuthorizationPolicy({
+            agents:
+              owner === undefined
+                ? onTeam
+                : { ...onTeam, agentOfRelease: async () => owner },
+          }),
+        )
+      ).reason_code;
+
+    expect(await answer(agentId.toUpperCase())).toBe("ok");
+    expect(await answer("019a0000-0000-7000-8000-00000000b0c2")).toBe(
+      "agent_ceiling",
+    );
+    expect(await answer(null)).toBe("agent_ceiling");
+    expect(await answer(undefined)).toBe("error");
   });
 });
 

@@ -43,7 +43,6 @@ import {
   createPostgresAgentStore,
   createPostgresConversationReadToolStore,
   createPostgresConversationTurnQueue,
-  createPostgresCredentialBindingStore,
   createPostgresSecretStore,
   createPostgresSlackAppStore,
   createPostgresSlackInboundEventStore,
@@ -241,7 +240,6 @@ async function agentInSlack(
     catalog: (options.releasedUnder ?? ((same) => same))(
       await settingsCatalog(db),
     ),
-    credentials: createPostgresCredentialBindingStore(db),
     runtimes: TEST_RUNTIMES,
   });
   const managingTeamId = randomUUID();
@@ -569,6 +567,7 @@ describe.each(ENGINES)("Slack DM turns opening tasks on %s", (engine) => {
         botToken,
         consoleOrigin: null,
       }),
+      sharingOf: async () => null,
       logger,
       consoleOrigin: null,
       batchSize: 10,

@@ -21,7 +21,6 @@ const BASE: AgentCard = {
   capabilities: {
     mcp: null,
     tool_policy: { per_tool: { mcp__docs__search: "ask" } },
-    credential_refs: ["github/app", "slack:bot"],
   },
   rules: [{ id: "r1", text: "Hand refunds to a person.", source: "user" }],
 };
@@ -135,10 +134,6 @@ describe("the card step keeps what its base has", () => {
   test("the form's inputs win over the base", () => {
     const card = agentCardStep(BASE).parse({ ...DRAFT, language: "ko" });
     expect(card.language).toBe("ko");
-    expect(card.capabilities.credential_refs).toEqual([
-      "github/app",
-      "slack:bot",
-    ]);
     expect(card.capabilities.tool_policy).toEqual(
       BASE.capabilities.tool_policy,
     );
@@ -157,31 +152,6 @@ describe("the card step keeps what its base has", () => {
     };
     const card = agentCardStep(base).parse(DRAFT);
     expect<unknown>(card.capabilities.mcp).toEqual([{ server: "docs" }]);
-  });
-
-  test("the MCP server and the credential names are agent settings: a card edit keeps both as they were", () => {
-    const base: AgentCard = {
-      ...BASE,
-      capabilities: {
-        ...BASE.capabilities,
-        mcp: [{ server: "docs" }],
-        credential_refs: ["docs-key", "wiki-key"],
-      },
-    };
-    const saved = agentCardStep(base).parse({
-      ...DRAFT,
-      model: "claude-opus-5",
-    });
-    expect<unknown>(saved.capabilities.mcp).toEqual([{ server: "docs" }]);
-    expect(saved.capabilities.credential_refs).toEqual([
-      "docs-key",
-      "wiki-key",
-    ]);
-    const again = agentCardStep(saved).parse({
-      ...DRAFT,
-      model: "claude-opus-5",
-    });
-    expect<unknown>(again).toEqual(saved);
   });
 
   test("without a base the contract's defaults fill in", () => {

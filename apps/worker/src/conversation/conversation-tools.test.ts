@@ -313,7 +313,11 @@ describe("ConversationTools", () => {
   });
 
   test("a look-around the control host refuses is not the turn's decision, and sends the model back to the person", async () => {
-    for (const reason of ["unknown_server", "look_around_not_here"] as const) {
+    for (const reason of [
+      "unknown_server",
+      "look_around_not_here",
+      "sharing_unconfirmed",
+    ] as const) {
       const { t, decisions } = tools(
         () => ({ outcome: "read", text: "{}" }),
         () => ({ outcome: "refused", reason }),
@@ -334,7 +338,7 @@ describe("ConversationTools", () => {
       };
       const answer = await callOf(t, "key-1", "propose_routine", routine);
       expect(answer.isError).toBe(true);
-      expect(answer.text).toContain("Reply to say so");
+      expect(answer.text).toContain("Reply to say");
       expect(decisions).toEqual([
         { turn, decision: { tool: "propose_routine", ...routine } },
       ] as never);

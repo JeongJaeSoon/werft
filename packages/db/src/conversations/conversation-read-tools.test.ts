@@ -1253,6 +1253,7 @@ describe("the read tools' store on PostgreSQL", () => {
       door: {} as never,
       contexts: {} as never,
       events: {} as never,
+      sharingOf: {} as never,
     });
   const FOUR: ConversationDecision[] = [
     { tool: "reply", body: "답", reason: "asked" },

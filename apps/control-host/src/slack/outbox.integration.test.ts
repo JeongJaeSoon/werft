@@ -51,7 +51,6 @@ import {
   createDatabaseIdentityReader,
   createPostgresAgentIdentityStore,
   createPostgresAgentStore,
-  createPostgresCredentialBindingStore,
   createPostgresPendingRequests,
   createPostgresPullRequestDrain,
   createPostgresPushRequests,
@@ -250,7 +249,6 @@ async function agentInSlack({
     }),
     store: createPostgresAgentStore(db),
     catalog: await settingsCatalog(db),
-    credentials: createPostgresCredentialBindingStore(db),
     runtimes: TEST_RUNTIMES,
   });
   const managingTeamId = randomUUID();
@@ -462,6 +460,7 @@ function outboxPass(
     outbox: createPostgresSlackOutboxStore(db),
     slack: slackApi,
     botToken,
+    sharingOf: async () => null,
     logger,
     consoleOrigin: CONSOLE,
     batchSize: 10,

@@ -83,12 +83,17 @@ export const egressDestinationSchema = z
     /** Regular expressions a request's path must match one of; none: every path. */
     path_patterns: z.array(z.string()).optional(),
     /**
-     * `credential_route`: Werft's credential routes already serve this
-     * address for every workspace (a public package registry, GitHub
-     * Packages, the object store), so the row does nothing; requests to it
-     * keep going through that route. Absent otherwise.
+     * `credential_route`: a credential is carried to this address for the
+     * workspace, and requests Werft carries it on keep going through that
+     * route. Absent otherwise.
      */
     notice: z.literal("credential_route").optional(),
+    /**
+     * A model connection's endpoint no other route holds: the session's code
+     * may also call it itself, without the installation's key, and those
+     * calls are not counted in its usage or cost. Absent otherwise.
+     */
+    direct_calls: z.literal(true).optional(),
     created_by: z
       .object({ user_id: userIdSchema, display_name: displayNameSchema })
       .strict()

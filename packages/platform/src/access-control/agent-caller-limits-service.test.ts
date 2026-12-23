@@ -24,7 +24,6 @@ const LIMITS: AgentCallerLimits = {
       tools_deny: ["shell"],
       repositories: [],
       mcp_servers: null,
-      credentials_deny: [],
     },
   ],
   revision: 2,

@@ -34,7 +34,6 @@ import {
   createPostgresAgentIdentityStore,
   createPostgresAgentStore,
   createPostgresChannelMemberStore,
-  createPostgresCredentialBindingStore,
   createPostgresSecretStore,
   createPostgresSlackAppStore,
   createPostgresSlackInboundEventStore,
@@ -236,7 +235,6 @@ async function installedAgent(
     authorization,
     store: agentStore,
     catalog: await settingsCatalog(db),
-    credentials: createPostgresCredentialBindingStore(db),
     runtimes: TEST_RUNTIMES,
     welcome,
   });
@@ -379,6 +377,7 @@ function outboxPass() {
       botToken,
       consoleOrigin: null,
     }),
+    sharingOf: async () => null,
     logger,
     consoleOrigin: null,
     batchSize: 10,

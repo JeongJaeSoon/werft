@@ -122,10 +122,6 @@ export type AcceptSessionInput = {
   unmetered?: boolean;
   // The agent release the session belongs to and runs the spec of.
   agentReleaseId: string;
-  // The policy found a name the release uses unbound: only a replay of an
-  // earlier acceptance goes through. Without it, the names are rechecked
-  // under lock against a concurrent unbind.
-  credentialsUnbound?: true;
   // The policy found the agent private and the requester outside it:
   // only a replay of an earlier acceptance goes through. Without
   // it the write still judges the requester over locked rows. Carries the
@@ -134,8 +130,7 @@ export type AcceptSessionInput = {
   callerLimited?: CallerLimitDimension;
   callerSubject?: AuthorizationSubject;
   // The pinned agent is paused or archived, or the release never approved:
-  // only a replay of an earlier acceptance goes through, and the check runs
-  // before the unbound one.
+  // only a replay of an earlier acceptance goes through.
   notRunnableReason?: "agent_inactive" | "release_unapproved";
   // A session started in a direct message is seen by its creator alone;
   // left out, by the whole workspace.
@@ -186,7 +181,6 @@ export type AcceptSessionResult =
       /** `workspace_stopped`: the whole workspace is emergency-stopped. */
       reason: "agent_inactive" | "release_unapproved" | "workspace_stopped";
     }
-  | { outcome: "credential_unbound"; receiptId: string }
   /** A source the input came from was deleted; no session was created. */
   | { outcome: "source_deleted" }
   /** An admin emergency-stopped the agent where the input came from. */
@@ -270,7 +264,6 @@ export type AppendMessageResult =
   | EmergencyStoppedRefusal
   | AgentDeletedRefusal
   | { outcome: "actor_inactive" }
-  | { outcome: "credential_unbound"; agentId: string; receiptId: string }
   // The input would revive a failed session that has no spec pin on its own
   // model, which an authoritative pin refuses; nothing is recorded.
   | { outcome: "pin_required" }

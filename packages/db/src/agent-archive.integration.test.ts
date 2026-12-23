@@ -25,7 +25,6 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createPostgresAgentAdminStore } from "./access-control/agent-admins.ts";
 import { createPostgresWorkspaceKeyStore } from "./access-control/api-keys.ts";
-import { createPostgresCredentialBindingStore } from "./access-control/credential-bindings.ts";
 import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
 import { agentDeleted, createPostgresAgentStore } from "./agents/agents.ts";
 import { createPostgresSessionReader } from "./index.ts";
@@ -96,7 +95,6 @@ integration("deleting an agent on PostgreSQL", () => {
         ...testSessionCatalog(),
         tool_catalogs: testToolCatalogs(["Read"]),
       } as SessionCatalog,
-      credentials: createPostgresCredentialBindingStore(db),
       runtimes: TEST_RUNTIMES,
     });
   }

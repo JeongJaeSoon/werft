@@ -86,12 +86,10 @@ const listed = (
       role: "결제 문의 담당",
       instructions: "결제 문의에 답한다",
       mcp_servers: [],
-      credential_refs: [],
     },
     connection_id: null,
     release_label: null,
     release_model: null,
-    bound_credential_refs: [],
     admins: ["Owner"],
     slack_action: null,
     pending_channel_count: 0,
@@ -241,7 +239,7 @@ describe("에이전트 상세 탭", () => {
     expect(selected()).toBe("개요");
   });
 
-  test("설정 탭은 옛 상세 설정·접근(MCP·스킬·패키지)·변경 이력을, 권한 탭은 옛 관리자·접근(주소·자격 증명)을 시안 구역 순서로 그린다", async () => {
+  test("설정 탭은 옛 상세 설정·접근(MCP·스킬·패키지)·변경 이력을, 권한 탭은 옛 관리자·접근(주소)을 시안 구역 순서로 그린다", async () => {
     const server = agentServer();
     await released(server);
     renderAt(`${DETAIL}?tab=settings`, {
@@ -274,9 +272,7 @@ describe("에이전트 상세 탭", () => {
       "위험 구역",
     ]);
     await user.click(screen.getByRole("tab", { name: "권한" }));
-    await within(visiblePanel()).findByRole("heading", {
-      name: "자격 증명 연결",
-    });
+    await within(visiblePanel()).findByRole("heading", { name: "웹 검색" });
     expect(await headings()).toEqual([
       "담당 팀",
       "에이전트 관리자",
@@ -284,7 +280,6 @@ describe("에이전트 상세 탭", () => {
       "공개 웹 읽기",
       "막힌 주소",
       "웹 검색",
-      "자격 증명 연결",
     ]);
   });
 
@@ -425,7 +420,6 @@ describe("에이전트 상세 탭", () => {
       "식별자",
       "지금 설정",
       "설명",
-      "자격 증명",
       "모델",
       "판단 모델",
       "답변 언어",
@@ -1433,9 +1427,6 @@ describe("에이전트 상세 탭", () => {
         .getAllByRole("heading", { level: 2 })
         .map((heading) => heading.textContent),
     ).toEqual(["변경 이력"]);
-    expect(
-      within(visiblePanel()).queryByRole("heading", { name: "자격 증명 연결" }),
-    ).toBeNull();
   });
 
   test("구성원 목록은 설정 탭을 열 때 읽고, 다른 탭을 볼 때는 읽지 않는다", async () => {

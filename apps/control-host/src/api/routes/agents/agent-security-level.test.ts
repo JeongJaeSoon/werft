@@ -126,7 +126,6 @@ const serviceFor = (
     }),
     store,
     catalog: testCatalog(),
-    credentials: { unboundRefs: async () => [] },
     installedIsolation: () => installed,
     runtimes: TEST_RUNTIMES,
   });

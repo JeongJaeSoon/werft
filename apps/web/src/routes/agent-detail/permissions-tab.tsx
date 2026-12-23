@@ -1,11 +1,9 @@
 import type { AgentDetail } from "@werft-ai/contracts";
-import type { RefObject } from "react";
 import { AgentAdmins } from "../../components/agent-admins.tsx";
 import { ManagingTeam } from "../../components/managing-team.tsx";
 import type { Outcome } from "../../components/outcome.tsx";
 import { useToast } from "../../components/toast.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
-import { Credentials } from "./credentials.tsx";
 import { AgentEgress } from "./egress.tsx";
 import {
   type Place,
@@ -26,15 +24,11 @@ export function PermissionsTab({
   manages,
   placed,
   outcomeAt,
-  unbound,
-  credentialsTitle,
 }: {
   readonly detail: AgentDetail;
   readonly manages: boolean;
   readonly placed: Placed | null;
   readonly outcomeAt: (at: Place) => (outcome: Outcome | null) => void;
-  readonly unbound: readonly string[] | null;
-  readonly credentialsTitle: RefObject<HTMLHeadingElement | null>;
 }) {
   const { t } = useI18n();
   const { notify, toast } = useToast(t("common.dismiss"));
@@ -60,13 +54,6 @@ export function PermissionsTab({
       </TabSection>
       <AgentEgress agentId={agent.id} />
       <AgentWebSearch agentId={agent.id} />
-      <Credentials
-        detail={detail}
-        missing={unbound ?? []}
-        titleRef={credentialsTitle}
-        result={<PlacedOutcome placed={placed} at="credentials" />}
-        onOutcome={outcomeAt("credentials")}
-      />
     </>
   );
 }

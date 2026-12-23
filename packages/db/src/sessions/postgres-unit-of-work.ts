@@ -89,12 +89,10 @@ import {
   lockPreviewManager,
   lockRequester,
   lockSessionReach,
-  lockUnboundRefs,
   lockWritePermission,
   NO_REQUESTER,
   pinnedLimitOf,
   recordCallerLimited,
-  recordUnboundRefusal,
   requesterAuthOf,
   sessionReach,
   sessionVisibilityBranches,
@@ -405,21 +403,9 @@ export function createPostgresSessionUnitOfWork(
         const from: StartFrom = originOf(participation, input, {
           handedOn: input.task !== undefined,
         });
-        const unbound = async (releaseId: string) => {
-          const { receiptId } = await recordUnboundRefusal(tx, {
-            ownerId: scope.principal,
-            actor: scope.actor,
-            requestId: scope.requestId,
-            operation: CREATE_SESSION,
-            releaseId,
-            sessionId: null,
-          });
-          return { outcome: "credential_unbound" as const, receiptId };
-        };
         // Who asks is judged first, so every refusal below (a paused agent,
-        // an unbound credential, a repository the catalog lost) is said only to
-        // someone who may still use the agent: it names the agent's admins
-        // or its state.
+        // a repository the catalog lost) is said only to someone who may
+        // still use the agent: it names the agent's admins or its state.
         const requester = await lockRequester(
           tx,
           input.principal,
@@ -521,11 +507,6 @@ export function createPostgresSessionUnitOfWork(
             reason: input.notRunnableReason,
           };
         }
-        if (input.credentialsUnbound && input.agentReleaseId !== undefined) {
-          const reason = await lockedNotRunnable(tx, input.agentReleaseId);
-          if (reason !== null) return { outcome: "not_runnable", reason };
-          return unbound(input.agentReleaseId);
-        }
         if (input.repository === null || input.extensionsRefused) {
           return { outcome: "unsupported" };
         }
@@ -545,8 +526,7 @@ export function createPostgresSessionUnitOfWork(
               );
         // The same merge and the same coverage check as the service made,
         // over the rows locked above: when a rule moved since, this answer
-        // wins. Before the unbound check, which would hide a limit that
-        // keeps the caller from the card's credentials at all.
+        // wins.
         if (
           callerLimit !== null &&
           input.agentReleaseId !== undefined &&
@@ -578,17 +558,6 @@ export function createPostgresSessionUnitOfWork(
             }
             return { outcome: "caller_limited", dimension };
           }
-        }
-        if (
-          input.agentReleaseId !== undefined &&
-          (
-            await lockUnboundRefs(tx, {
-              workspaceId: scope.principal,
-              releaseId: input.agentReleaseId,
-            })
-          ).length > 0
-        ) {
-          return unbound(input.agentReleaseId);
         }
         // What the input's surface refuses it for, with the locks it takes
         // for that: after every lock taken above, and before the task
@@ -1016,26 +985,6 @@ export function createPostgresSessionUnitOfWork(
           storedPendingReasonHoldsWork(pendingReason)
         ) {
           return { outcome: "checkpoint_unavailable", reason: pendingReason };
-        }
-        if (
-          session.agentReleaseId !== null &&
-          (
-            await lockUnboundRefs(tx, {
-              workspaceId: scope.principal,
-              releaseId: session.agentReleaseId,
-              sessionId,
-            })
-          ).length > 0
-        ) {
-          const refusal = await recordUnboundRefusal(tx, {
-            ownerId: scope.principal,
-            actor: scope.actor,
-            requestId: scope.requestId,
-            operation: APPEND_MESSAGE,
-            releaseId: session.agentReleaseId,
-            sessionId,
-          });
-          return { outcome: "credential_unbound", ...refusal };
         }
         // This input revives a failed session, which an authoritative spec
         // pin refuses unless the session has one on its own model.

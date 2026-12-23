@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import { normalizeSessionTitle } from "@werft-ai/contracts";
+import {
+  conversationInputIdSchema,
+  normalizeSessionTitle,
+} from "@werft-ai/contracts";
 import {
   callerFor,
   createAuthorizationPolicy,
@@ -442,6 +445,39 @@ describe("generated titles (94S-1005)", () => {
         ttlMs: 60_000,
       }),
     ).toEqual({ outcome: "skipped" });
+  });
+
+  test("a task's title, cut from its request or its goal and not its longer first message, is replaced too; a renamed one is not", async () => {
+    const inputId = conversationInputIdSchema.parse(crypto.randomUUID());
+    const limits = { turns: 40, hours: 2 };
+    for (const [title, outcome] of [
+      ["the build is red", "issued"],
+      ["fix the build", "issued"],
+      ["Renamed early", "skipped"],
+    ] as const) {
+      const { sessionId, attemptId } = await firstTurnDone({
+        message: "the build is red\n\nHow the conversation read it",
+      });
+      await db
+        .update(sessions)
+        .set({
+          title,
+          taskRequest: { inputId, text: "the build is red" },
+          taskInterpretation: {
+            goal: "fix the build",
+            doneWhen: "it passes",
+            limits,
+          },
+        })
+        .where(eq(sessions.id, sessionId));
+      const issued = await titles().issueAtomic({
+        sessionId,
+        attemptId,
+        tokenHash: hash(title),
+        ttlMs: 60_000,
+      });
+      expect(issued.outcome).toBe(outcome);
+    }
   });
 
   test("a title the user gave is never asked about", async () => {
