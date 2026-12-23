@@ -36,12 +36,17 @@ describe("runsStartLine", () => {
   ])("%s is the agent's own work", (command) => {
     expect(runsStartLine(command, LINES)).toBe(false);
   });
+
+  test("reads no redirect inside quotes a command ends on", () => {
+    expect(runsStartLine('sh -c "x > b"', ['sh -c "x > a"'])).toBe(false);
+  });
 });
 
 function runWith(tasks: (string | null)[]) {
   const stopped: string[] = [];
   const run = {
-    backgroundTaskCommands: () => tasks,
+    backgroundTasks: () =>
+      tasks.map((command, index) => ({ id: `t${index}`, command })),
     stopShellTasks: async (only: (command: string) => boolean) => {
       for (const command of [...tasks]) {
         if (command === null || !only(command)) continue;
@@ -74,7 +79,7 @@ describe("start servers among background tasks", () => {
     const { run, stopped } = runWith(["bun dev"]);
     let scans = 0;
     const left = () => (++scans < 3 ? [10] : []);
-    expect(await stopStartServers(run, LINES, host(left))).toBe(true);
+    expect(await stopStartServers(run, LINES, host(left))).toEqual(["bun dev"]);
     expect(stopped).toEqual(["bun dev"]);
     expect(scans).toBe(3);
   });
@@ -88,9 +93,19 @@ describe("start servers among background tasks", () => {
         LINES,
         host(() => [++scans]),
       ),
-    ).toBe(true);
+    ).toEqual(["bun dev"]);
     expect(stopped).toEqual(["bun dev"]);
     expect(scans).toBe(0);
+  });
+
+  test("does not wait past its deadline for a scan that never answers", async () => {
+    const { run } = runWith(["bun dev"]);
+    const stopped = await stopStartServers(run, LINES, {
+      ...host(() => []),
+      waitMs: 50,
+      running: () => new Promise<number[]>(() => {}),
+    });
+    expect(stopped).toEqual(["bun dev"]);
   });
 
   test("does nothing when none runs", async () => {
@@ -101,7 +116,7 @@ describe("start servers among background tasks", () => {
         LINES,
         host(() => []),
       ),
-    ).toBe(false);
+    ).toEqual([]);
     expect(stopped).toEqual([]);
   });
 });

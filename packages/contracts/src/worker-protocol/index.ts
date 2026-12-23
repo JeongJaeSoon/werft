@@ -781,8 +781,8 @@ export const nextInputResponseSchema = z.object({
   // when it is not its own drain. Optional so older workers still parse it.
   draining: z.boolean().optional(),
   reason: z.enum(["BUDGET_EXCEEDED"]).optional(),
-  stop_background: z.literal(true).optional(), // a person waits for the slot
-  start_commands: z.array(z.string()).optional(), // repository `start` lines
+  stop_background: z.literal(true).optional(), // a turn waits for the slot
+  start_commands: z.array(z.string()).optional(), // `start` lines a resume runs
 });
 
 // The worker's view of its transcript mirror, reported with each heartbeat.

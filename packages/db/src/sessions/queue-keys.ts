@@ -5,8 +5,8 @@ import {
 } from "@werft-ai/contracts/queue-keys";
 import { and, desc, eq, isNotNull, or, type SQL, sql } from "drizzle-orm";
 import { agentIdOfRelease } from "../agents/index.ts";
+import { isLookAroundRoutine } from "../github/index.ts";
 import type { Database } from "../queries.ts";
-import { routines } from "../routines/schema.ts";
 import { sessions, turns } from "../schema.ts";
 
 type Requester = {
@@ -110,10 +110,8 @@ export const personWaitsOnTurn = or(
  * look-around run can wait.
  */
 export const routineAsksForSeat = sql<boolean>`(
-  ${turns.requesterKind} = 'routine' AND NOT EXISTS (
-    SELECT 1 FROM ${routines}
-    WHERE ${routines.id}::text = ${turns.requesterId}
-      AND ${routines.kind} = 'look_around'))`;
+  ${turns.requesterKind} = 'routine'
+  AND NOT ${isLookAroundRoutine(turns.requesterKind, turns.requesterId)})`;
 
 /**
  * turnPersonFlags of the turn the attempt runs now, and whose share of the

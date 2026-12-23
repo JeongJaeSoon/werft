@@ -679,6 +679,25 @@ describe("whether a person waits on a session in line", () => {
     expect(await seatHandoverStore(db).seatAskerInLine()).toBe(false);
   });
 
+  test("a routine's turn that has ended asks for no seat for the turns behind it", async () => {
+    const session = await queuedFrom(
+      { kind: "api_key", method: "api_key" },
+      "key:k1",
+    );
+    await db.insert(turns).values({
+      sessionId: session.sessionId,
+      sequence: 2,
+      message: "scheduled",
+      status: "completed",
+      ...asWritten({ kind: "routine" }),
+    });
+
+    const line = await lineRead(3, 1);
+    expect(line.waiting).toHaveLength(1);
+    expect(line.waiting[0]?.awaitedByRoutine).toBeFalsy();
+    expect(await seatHandoverStore(db).seatAskerInLine()).toBe(false);
+  });
+
   test("a seat is asked for only while a session in line has a queued turn that asks", async () => {
     const inLine = () => seatHandoverStore(db).seatAskerInLine();
     expect(await inLine()).toBe(false);

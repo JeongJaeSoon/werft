@@ -294,11 +294,12 @@ export class TurnLedger {
     return this.backgroundTasks.map((task) => task.description);
   }
 
-  /** For each live background task the command of its shell; null for none. */
-  backgroundTaskCommands(): (string | null)[] {
-    return this.backgroundTasks.map((task) =>
-      task.shell ? this.commands.of(task.id) : null,
-    );
+  /** Each live background task, with its shell's command; null for none. */
+  liveBackgroundTasks(): { id: string; command: string | null }[] {
+    return this.backgroundTasks.map(({ id, shell }) => ({
+      id,
+      command: shell ? this.commands.of(id) : null,
+    }));
   }
 
   /** The live background tasks that are shell commands, not subagents. */

@@ -16,7 +16,12 @@ import type { CaptureRefusal, WorkerCheckpointPort } from "./checkpoint.ts";
 import type { WorkerLogger } from "./console-logger.ts";
 import type { EventPublisher } from "./event-publisher.ts";
 import { messageOf as describe } from "./message-of.ts";
-import { onlyStartServers, stopStartServers } from "./start-servers.ts";
+import {
+  restartStartServers,
+  startServerProcesses,
+  startServersAlone,
+  stopStartServers,
+} from "./start-servers.ts";
 import { settledWithin } from "./waits.ts";
 import {
   type Captured,
@@ -63,10 +68,10 @@ export type OwedCaptureDeps = {
   withRetry<T>(call: () => Promise<T>, giveUp?: () => boolean): Promise<T>;
 };
 
-/** Why an idle worker goes: handed over to a waiting person, or idleness. */
+/** Why an idle worker goes: handed over to a waiting turn, or idleness. */
 export function idleStopReason(handover: boolean, idleMs: number): string {
   return handover
-    ? "Background work stopped to give the slot to a waiting person"
+    ? "Background work stopped to give the slot to a waiting turn"
     : `No input for ${Math.round(idleMs / 1000)}s`;
 }
 
@@ -95,6 +100,8 @@ export class OwedCapture {
   private cutShortCommands: string[] = [];
   /** The `start` lines of the session's repositories, as last told. */
   startLines: readonly string[] = [];
+  /** Start servers stopped here that no turn has been told of yet. */
+  private stoppedStarts: string[] = [];
   /** The last capture was given up for an answer the engine began during it. */
   private captureCutInto = false;
   /**
@@ -633,7 +640,11 @@ export class OwedCapture {
     this.oweForOutput();
     if (this.uncoveredTurn() === undefined) return "exit";
     // A start server is no work to wait for.
-    if (onlyStartServers(run, this.startLines)) {
+    const alone = await startServersAlone(run, this.startLines, {
+      running: () => this.descendantsNow(),
+      outside: (pids, tasks) => this.outsideOf(pids, tasks),
+    });
+    if (alone) {
       await this.stopStart(run);
       await this.untilQuiet(run);
       if (this.deps.stopping !== undefined) return "exit";
@@ -722,14 +733,36 @@ export class OwedCapture {
     return this.owed;
   }
 
-  private stopStart(run: AgentRun): Promise<boolean> {
-    return stopStartServers(run, this.startLines, {
+  /** Undefined when the watch cannot say, or did not answer in time. */
+  private outsideOf(
+    pids: number[],
+    tasks: string[],
+  ): Promise<number[] | undefined> | undefined {
+    const outside = this.deps.options.engines?.outsideTasks?.(pids, tasks);
+    return outside && this.deps.untilAbandoned(outside);
+  }
+
+  private async stopStart(run: AgentRun): Promise<boolean> {
+    const stopped = await stopStartServers(run, this.startLines, {
       waitMs: this.outsideTurn.stopSignalWaitMs,
       pollMs: CHECKPOINT_PROCESS_POLL_MS,
       sleep: (ms) => this.deps.sleep(ms),
       halted: () => this.halted,
       running: () => this.descendantsNow(),
     });
+    this.stoppedStarts = [...new Set([...this.stoppedStarts, ...stopped])];
+    return stopped.length > 0;
+  }
+
+  /** The line a turn on this worker opens with after its start servers went. */
+  restartLine(): string | undefined {
+    return this.stoppedStarts.length === 0
+      ? undefined
+      : restartStartServers(this.stoppedStarts);
+  }
+
+  restartLineSent(): void {
+    this.stoppedStarts = [];
   }
 
   /**
@@ -744,10 +777,16 @@ export class OwedCapture {
   ): Promise<void> {
     const engines = this.deps.options.engines;
     const config = this.outsideTurn;
-    // Gone first, so the notice names only what the agent loses.
+    // Told apart while they run, then stopped and left out: the notice names
+    // only what the agent loses.
+    const theirs = await startServerProcesses(
+      run,
+      this.startLines,
+      below,
+      (pids, tasks) => this.outsideOf(pids, tasks),
+    );
     if (await this.stopStart(run)) {
-      const by = performance.now() + config.stopSignalWaitMs;
-      below = (await this.descendantsNow(by)) ?? below;
+      below = below.filter((pid) => !theirs.has(pid));
     }
     const naming = engines?.commands?.(below);
     const commands =

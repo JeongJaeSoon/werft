@@ -54,7 +54,7 @@ describe("runtime-core contracts", () => {
       ready: true,
       send: true,
       stopShellTasks: true,
-      backgroundTaskCommands: true,
+      backgroundTasks: true,
     } satisfies Record<keyof AgentRun, true>;
     expect(Object.keys(runtimeMembers)).toHaveLength(2);
     expect(Object.keys(runMethods)).toHaveLength(16);

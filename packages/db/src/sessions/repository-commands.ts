@@ -143,8 +143,11 @@ export async function sessionStartCommands(db: Database, sessionId: string) {
     .from(sessions)
     .where(and(eq(sessions.id, sessionId), mayHaveRepositories));
   if (!repositories) return [];
+  // Only what a resume runs again is safe to stop without a word.
   return (await sources(db, sessionId)).flatMap(({ config }) =>
-    config.start.map(({ run }) => run),
+    config.start.flatMap(({ run, when }) =>
+      when !== "on_request" && when.includes("resume") ? [run] : [],
+    ),
   );
 }
 

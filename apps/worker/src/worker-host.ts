@@ -1414,8 +1414,7 @@ export class WorkerHost {
     let unwatch: (() => void) | undefined;
     let settledAs: Settlement | undefined;
     try {
-      // Asked before the slow stages, so an interrupt, a pause or the
-      // deadline arriving during them already knows nothing was sent.
+      // Asked first: an interrupt during the slow stages knows nothing was sent.
       const checking = this.checkInput(run, turn);
       checking.catch(() => {});
       unwatch = await this.armQuota(run, turn);
@@ -1424,6 +1423,7 @@ export class WorkerHost {
         this.startup.unrestoredLine,
         this.unmergedLine,
         this.wakeups.droppedLine(),
+        this.owedCapture.restartLine(),
         droppedInputLine(unsaid.paths, unsaid.more),
         this.startup.memoryDirectory === undefined
           ? undefined
@@ -1439,15 +1439,15 @@ export class WorkerHost {
       if (turn.sent) {
         this.wakeups.lineSent();
         this.options.memory?.noticeSent();
+        this.owedCapture.restartLineSent();
         this.startup.unrestoredLine = undefined;
         this.unmergedLine = undefined;
         this.startup.earlierDropped = undefined;
         this.earlierUnsent = false;
         this.turnDropped = [];
       } else if (unsaid.paths.length > 0 || unsaid.more > 0) {
-        // The turn ends without the engine having seen them, and its
-        // finalize drops the server's copy: they stay for the next turn, and
-        // for the release when this attempt ends first.
+        // Unseen by the engine, and the finalize drops the server's copy: kept
+        // for the next turn, or for the release when this attempt ends first.
         this.startup.earlierDropped = unsaid;
         this.earlierUnsent = true;
         this.turnDropped = [];

@@ -1,8 +1,9 @@
 import type { AgentRun } from "@werft-ai/runtime-core";
 
 // What a model puts after a command when it starts it: redirections and `&`.
+// A command that ends on a quote is left whole: what it quotes is not read.
 const TRAILING =
-  /(?:\s*(?<![&|>])&|\s+(?:\d?>>?|&>>?)\s*(?:&\d|[^\s;&|<>()]+))$/;
+  /(?:\s*(?<![&|>])&|\s+(?:\d?>>?|&>>?)\s*(?:&\d|[^\s;&|<>()'"]+))$/;
 const INTO_FOLDER = /^cd\s+[^\s;&|<>()$`]+\s*&&\s*/;
 
 function withoutTrailing(command: string): string {
@@ -33,17 +34,45 @@ export function onlyStartServers(
   run: AgentRun,
   lines: readonly string[],
 ): boolean {
-  const live = run.backgroundTaskCommands?.() ?? [];
+  const live = run.backgroundTasks?.() ?? [];
   return (
     live.length > 0 &&
-    live.every((command) => command !== null && runsStartLine(command, lines))
+    live.every(
+      ({ command }) => command !== null && runsStartLine(command, lines),
+    )
   );
 }
 
 /**
- * Has the engine stop the start servers among its background shells; false
- * when it runs none. Nothing of the agent's is lost with them: a later worker
- * starts them again.
+ * Whether the start servers are all that runs: a process left outside their
+ * shells (`nohup`, `&`) is work of the agent's that may use them. A process
+ * that cannot be told apart counts as such work.
+ */
+export async function startServersAlone(
+  run: AgentRun,
+  lines: readonly string[],
+  host: {
+    /** The processes under the run; undefined when the scan gave no answer. */
+    running(): Promise<number[] | undefined>;
+    /** Which of `pids` belong to none of `tasks`; absent when it cannot say. */
+    outside?(
+      pids: number[],
+      tasks: string[],
+    ): Promise<number[] | undefined> | undefined;
+  },
+): Promise<boolean> {
+  if (!onlyStartServers(run, lines)) return false;
+  const below = await host.running();
+  if (below === undefined) return false;
+  if (below.length === 0) return true;
+  const tasks = (run.backgroundTasks?.() ?? []).map(({ id }) => id);
+  return (await host.outside?.(below, tasks))?.length === 0;
+}
+
+/**
+ * Has the engine stop the start servers among its background shells, and
+ * answers the commands it was told to stop. Nothing of the agent's is lost
+ * with them: they can be started again.
  */
 export async function stopStartServers(
   run: AgentRun,
@@ -56,26 +85,63 @@ export async function stopStartServers(
     /** The processes under the run; undefined when the scan gave no answer. */
     running(): Promise<number[] | undefined>;
   },
-): Promise<boolean> {
+): Promise<string[]> {
   const starts = (command: string) => runsStartLine(command, lines);
-  const live = run.backgroundTaskCommands?.() ?? [];
-  if (!run.stopShellTasks || !live.some((c) => c !== null && starts(c))) {
-    return false;
-  }
+  const stopping = (run.backgroundTasks?.() ?? []).flatMap(({ command }) =>
+    command !== null && starts(command) ? [command] : [],
+  );
+  if (!run.stopShellTasks || stopping.length === 0) return [];
   const only = onlyStartServers(run, lines);
   const deadline = performance.now() + host.waitMs;
   await Promise.race([
     run.stopShellTasks(starts).catch(() => {}),
     host.sleep(host.waitMs),
   ]);
-  // The engine answers before the processes are gone.
+  // The engine answers before the processes are gone. A scan that never
+  // answers is not waited for past the deadline.
+  const scan = () =>
+    Promise.race([
+      host.running(),
+      host.sleep(deadline - performance.now()).then(() => undefined),
+    ]);
   do {
     await host.sleep(host.pollMs);
   } while (
     only &&
     !host.halted() &&
     performance.now() < deadline &&
-    (await host.running())?.length
+    (await scan())?.length
   );
-  return true;
+  return stopping;
+}
+
+/**
+ * The processes of the start servers' own shells among `pids`, so that one
+ * still dying is not named as work the agent loses. Empty when none can be
+ * told apart.
+ */
+export async function startServerProcesses(
+  run: AgentRun,
+  lines: readonly string[],
+  pids: number[],
+  outside: (
+    pids: number[],
+    tasks: string[],
+  ) => Promise<number[] | undefined> | undefined,
+): Promise<Set<number>> {
+  const tasks = (run.backgroundTasks?.() ?? []).flatMap(({ id, command }) =>
+    command !== null && runsStartLine(command, lines) ? [id] : [],
+  );
+  if (tasks.length === 0) return new Set();
+  const others = await outside(pids, tasks);
+  if (others === undefined) return new Set();
+  return new Set(pids.filter((pid) => !others.includes(pid)));
+}
+
+/** What the next turn is told once after a stop on a worker that stayed. */
+export function restartStartServers(commands: readonly string[]): string {
+  return [
+    "The repository's start servers were stopped while this session was idle, and nothing else starts them again. Start each in a background shell of its own (run_in_background), with the command exactly as written and from the folder it ran in before:",
+    ...commands.map((command) => `- ${command}`),
+  ].join("\n");
 }

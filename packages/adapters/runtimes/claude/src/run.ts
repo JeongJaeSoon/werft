@@ -321,8 +321,8 @@ export class ClaudeSdkRun implements DriverRun {
     );
   }
 
-  backgroundTaskCommands(): (string | null)[] {
-    return this.ledger.backgroundTaskCommands();
+  backgroundTasks(): { id: string; command: string | null }[] {
+    return this.ledger.liveBackgroundTasks();
   }
 
   async interrupt(): Promise<{ stillQueued: string[] }> {

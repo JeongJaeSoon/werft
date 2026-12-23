@@ -65,8 +65,8 @@ export interface AgentRun {
    * With `only`, just those whose command it accepts.
    */
   stopShellTasks?(only?: (command: string) => boolean): Promise<void>;
-  /** One per live background task: its shell's command, or null for none. */
-  backgroundTaskCommands?(): readonly (string | null)[];
+  /** The live background tasks; `command` is its shell's, or null for none. */
+  backgroundTasks?(): readonly { id: string; command: string | null }[];
   /**
    * Present on a run whose descriptor offers `approval_park`. A run without
    * it cannot be cut where it waits on a person; the host reads that as

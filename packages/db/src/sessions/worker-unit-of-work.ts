@@ -248,12 +248,8 @@ import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { parkTurnRequests } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { followActiveRelease, leavesForRelease } from "./release-follow.ts";
-import {
-  finishTurnRepositoryCommands,
-  sessionStartCommands,
-  withRepositoryInstructions,
-  withSessionEnvironment,
-} from "./repository-commands.ts";
+import * as repo from "./repository-commands.ts";
+import { finishTurnRepositoryCommands } from "./repository-commands.ts";
 import {
   boundedReason,
   noticeIfRefused,
@@ -1854,7 +1850,7 @@ export function createPostgresWorkerUnitOfWork(
           return {
             outcome: "replayed",
             binding: withLaunchRuntime(
-              await withSessionEnvironment(
+              await repo.withSessionEnvironment(
                 tx,
                 input,
                 await bindingOf(tx, session, attempt, at, undefined),
@@ -2055,7 +2051,10 @@ export function createPostgresWorkerUnitOfWork(
         return {
           outcome: "claimed",
           binding: withLaunchRuntime(
-            await withSessionEnvironment(tx, input, { ...binding, claimedAt }),
+            await repo.withSessionEnvironment(tx, input, {
+              ...binding,
+              claimedAt,
+            }),
             launch,
           ),
         };
@@ -2172,8 +2171,7 @@ export function createPostgresWorkerUnitOfWork(
     ): Promise<ProviderUsageResult> {
       return db.transaction((tx) => recordProviderUsageIn(tx, input));
     },
-
-    startCommands: (sessionId) => sessionStartCommands(db, sessionId),
+    startCommands: (id) => repo.sessionStartCommands(db, id),
     nextInputAtomic(input: NextInputInput): Promise<NextInputResult> {
       const { fence, now } = input;
       return db.transaction(async (tx) => {
@@ -2189,8 +2187,9 @@ export function createPostgresWorkerUnitOfWork(
         // stops the way an idle timeout stops it, its room free for another.
         const asks = await launchAsks(tx, fenced.attempt);
         const draining = fenced.attempt.state === "draining" || asks.drain;
-        // The model left its connection's list after this attempt claimed: it
-        // finishes what it holds; the next claim stops it, the queue kept.
+        // The session's model left its connection's list after this attempt
+        // claimed it: it finishes what it holds and goes, and the session's
+        // next claim stops it with the reason, its queue kept.
         const modelGone =
           input.runnable !== undefined &&
           placementRefusal(placementOf(fenced.session), input.runnable) ===
@@ -2214,9 +2213,10 @@ export function createPostgresWorkerUnitOfWork(
         // owns, which is the one thing the fence exists to prevent.
         const at = await dbNow(tx);
         if (!leaseHeld(fenced.attempt, at)) return { outcome: "lease_expired" };
-        // A worker of any version asks for input only once it has started up:
-        // its later exit is not a failed startup, and earlier ones no longer
-        // count. Only an answered poll says so; a refused one may be its last.
+        // A worker asks for input only once it has started up, restore or
+        // not, and every worker version does: its later exit is not
+        // a failed startup, and the ones before it no longer count. Only an
+        // answered poll says so; one refused here may be the last it sends.
         if (fenced.session.restoreAttemptId === fence.attemptId) {
           await tx
             .update(sessions)
@@ -2362,7 +2362,7 @@ export function createPostgresWorkerUnitOfWork(
           input: {
             turnId: String(turn.sequence),
             inputId: String(message.id),
-            message: await withRepositoryInstructions(
+            message: await repo.withRepositoryInstructions(
               tx,
               fence,
               turn,

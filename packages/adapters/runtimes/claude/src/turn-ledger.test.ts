@@ -442,11 +442,11 @@ describe("checkpoint quiescence", () => {
       ],
     });
 
-    expect(ledger.backgroundTaskCommands()).toEqual([
-      "bun dev",
-      "bun test",
-      null,
-      null,
+    expect(ledger.liveBackgroundTasks()).toEqual([
+      { id: "a", command: "bun dev" },
+      { id: "b", command: "bun test" },
+      { id: "c", command: null },
+      { id: "d", command: null },
     ]);
     expect(ledger.backgroundShellTaskIds((c) => c === "bun dev")).toEqual([
       "a",
