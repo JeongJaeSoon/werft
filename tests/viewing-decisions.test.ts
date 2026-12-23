@@ -101,6 +101,8 @@ const READS: Record<string, readonly Call[] | string> = {
   ],
   "/v1/agents/{id}/routines":
     "agent.read: where a routine posts is the agent's setting",
+  "/v1/agents/{id}/emergency-stop":
+    "agent.emergency_stop: totals only, of every session the stop would reach",
 };
 
 const NAMES = new Set([
@@ -112,6 +114,7 @@ const NAMES = new Set([
   "channel_id",
   "conversation_id",
   "messages",
+  "open_sessions",
 ]);
 
 const schemas = spec.components.schemas as Record<string, unknown>;

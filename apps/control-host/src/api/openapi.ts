@@ -31,6 +31,7 @@ import {
   agentCallerLimitsSchema,
   agentDetailSchema,
   agentDmSettingsSchema,
+  agentEmergencyStopPreviewSchema,
   agentEmergencyStopRequestSchema,
   agentEmergencyStopResponseSchema,
   agentGitHubActivityResponseSchema,
@@ -1151,6 +1152,7 @@ const responseComponents = {
   AgentMemoryAccessResponse: agentMemoryAccessResponseSchema,
   AgentDmSettings: agentDmSettingsSchema,
   AgentWebSearch: agentWebSearchSchema,
+  AgentEmergencyStopPreview: agentEmergencyStopPreviewSchema,
   AgentEmergencyStopResponse: agentEmergencyStopResponseSchema,
   ReenableAgentResponse: reenableAgentResponseSchema,
   AgentBudgetLimitResponse: agentBudgetLimitResponseSchema,
@@ -9943,6 +9945,27 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errors: [400, 401, 403, 404, 413, 503],
     idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/emergency-stop",
+    operationId: "previewAgentEmergencyStop",
+    tag: "Agents",
+    summary: "Count what an emergency stop of the agent would stop",
+    description:
+      "How many of the agent's sessions have not ended (`open_sessions`), and how many of its turns, in sessions and conversations, are under way (`running_turns`), as of this read. The counts cover sessions the caller may not see, since the stop reaches them too, and name none of them. For whoever may stop the agent: admins and the agent's admins, signed in; anyone else is 403, API keys too. An id that is no agent of this workspace, or a deleted one, is 404. Changes nothing.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "AgentEmergencyStopPreview",
+      description: "The counts now; more may start before the stop.",
+      example: {
+        agent_id: "019a0000-0000-7000-8000-0000000000b1",
+        open_sessions: 6,
+        running_turns: 1,
+      },
+    },
+    errors: [401, 403, 404, 503],
   },
   {
     method: "post",

@@ -5395,7 +5395,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Count what an emergency stop of the agent would stop
+         * @description How many of the agent's sessions have not ended (`open_sessions`), and how many of its turns, in sessions and conversations, are under way (`running_turns`), as of this read. The counts cover sessions the caller may not see, since the stop reaches them too, and name none of them. For whoever may stop the agent: admins and the agent's admins, signed in; anyone else is 403, API keys too. An id that is no agent of this workspace, or a deleted one, is 404. Changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["previewAgentEmergencyStop"];
         put?: never;
         /**
          * Stop all of the agent's work at once
@@ -9918,6 +9924,8 @@ export interface components {
                 at: string;
                 reason: string;
             } | null;
+            /** @description Why the platform paused the session: `awaiting_input` while it is `pausing` or `paused` because its turn was parked on requests nobody answered; `emergency_stopped` when an admin emergency-stopped its agent, or its agent in its Slack channel (it resumes only once the agent, or the channel, is on again); `heavy_token_use` when a session that counts no cost (its model's calls are unmetered) used another 10,000,000 provider tokens since it was last paused for it, or when a routine run open in the session used the tokens its routine allows one run (`run_token_max`) since the later of the run's start and that last pause, between turns: a person's message (on the web, on Slack or on their own personal key) or a resume carries it on, while a bot's or an agent key's message is only queued; past the session token limit only an admin raising the limit lets it carry on. Null for a pause someone asked for, including one that took a park over, and for every other admission state. Absent from a server older than the field. */
+            pause_reason?: ("awaiting_input" | "emergency_stopped" | "heavy_token_use") | null;
             /** @description The conversation whose turn opened the session as a task, or null. Absent from a server older than the field. */
             parent_conversation_id?: string | null;
             /** @description What the session has cost so far. Told to whoever started it, its agent's admins and managing team, and workspace admins; absent for anyone else, and from a server older than the field. */
@@ -10164,6 +10172,8 @@ export interface components {
                 at: string;
                 reason: string;
             } | null;
+            /** @description Why the platform paused the session: `awaiting_input` while it is `pausing` or `paused` because its turn was parked on requests nobody answered; `emergency_stopped` when an admin emergency-stopped its agent, or its agent in its Slack channel (it resumes only once the agent, or the channel, is on again); `heavy_token_use` when a session that counts no cost (its model's calls are unmetered) used another 10,000,000 provider tokens since it was last paused for it, or when a routine run open in the session used the tokens its routine allows one run (`run_token_max`) since the later of the run's start and that last pause, between turns: a person's message (on the web, on Slack or on their own personal key) or a resume carries it on, while a bot's or an agent key's message is only queued; past the session token limit only an admin raising the limit lets it carry on. Null for a pause someone asked for, including one that took a park over, and for every other admission state. Absent from a server older than the field. */
+            pause_reason?: ("awaiting_input" | "emergency_stopped" | "heavy_token_use") | null;
             /** @description The conversation whose turn opened the session as a task, or null. Absent from a server older than the field. */
             parent_conversation_id?: string | null;
             /** @description What the session has cost so far. Told to whoever started it, its agent's admins and managing team, and workspace admins; absent for anyone else, and from a server older than the field. */
@@ -10228,8 +10238,6 @@ export interface components {
                 observed_at: string | null;
             } | null;
             checkpoint_revision: number | null;
-            /** @description Why the platform paused the session: `awaiting_input` while it is `pausing` or `paused` because its turn was parked on requests nobody answered; `emergency_stopped` when its Slack channel's agent was stopped in an emergency (it resumes only once the channel is on again); `heavy_token_use` when a session that counts no cost (its model's calls are unmetered) used another 10,000,000 provider tokens since it was last paused for it, or when a routine run open in the session used the tokens its routine allows one run (`run_token_max`) since the later of the run's start and that last pause, between turns: a person's message (on the web, on Slack or on their own personal key) or a resume carries it on, while a bot's or an agent key's message is only queued; past the session token limit only an admin raising the limit lets it carry on. Null for a pause someone asked for, including one that took a park over, and for every other admission state. Absent from a server older than the field. */
-            pause_reason?: ("awaiting_input" | "emergency_stopped" | "heavy_token_use") | null;
             /** @description The Slack binding whose emergency stop holds the session's channel, for POST /v1/agents/{id}/slack-bindings/{binding_id}/reenable. Null when none does. */
             emergency_stop_binding_id?: string | null;
             /** @description True while an emergency stop holds the session, of its agent or of its agent in a Slack channel it works in, whatever its `admission_state`: it then takes no message, resume, `start_fresh` or `retry_restore` (403), and `start_fresh_available` is false. Absent from a server older than the field. */
@@ -15942,6 +15950,7 @@ export interface components {
                     connection_id: string | null;
                     release_label: string | null;
                     release_model: string | null;
+                    draft_model?: string | null;
                     admins: string[];
                     needs_input_count: number;
                     running_count: number;
@@ -21145,6 +21154,12 @@ export interface components {
         AgentWebSearch: {
             web_search_off: boolean;
             workspace_web_search: boolean;
+        };
+        AgentEmergencyStopPreview: {
+            /** Format: uuid */
+            agent_id: string;
+            open_sessions: number;
+            running_turns: number;
         };
         AgentEmergencyStopResponse: {
             /** Format: uuid */
@@ -59817,6 +59832,99 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "PAYLOAD_TOO_LARGE";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    previewAgentEmergencyStop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The agent's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The counts now; more may start before the stop. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "agent_id": "019a0000-0000-7000-8000-0000000000b1",
+                     *       "open_sessions": 6,
+                     *       "running_turns": 1
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AgentEmergencyStopPreview"];
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
                         };
                     };
                 };

@@ -181,7 +181,7 @@ export function AdminStopNotice({
       role="status"
       title={t("session.adminStop.notice", { reason: stop.reason })}
       meta={t("session.adminStop.meta", {
-        at: formatTableDateTime(stop.at, locale),
+        at: formatTableDateTime(stop.at, locale, { now: Date.now() }),
       })}
       action={
         session.agent ? <NewSessionWith agentId={session.agent.id} /> : null
@@ -202,6 +202,7 @@ function NewSessionFrom({ detail }: { readonly detail: AgentDetail }) {
     <NewSessionButton
       start={useNewSessionStart(detail)}
       audienceLimited={detail.agent.audience_limited}
+      inBand={true}
     />
   );
 }

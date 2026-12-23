@@ -271,11 +271,12 @@ export function SessionOverviewRow({
   const name = session.title ?? withheld ?? session.id;
   const shownWait = useShownWait(session);
   const waitWords = shownWait ? messages.wait?.(shownWait) : undefined;
-  const admission = QUIET_ADMISSION.has(session.admission_state)
-    ? null
-    : session.admission_state;
-  const atWork = AT_WORK.has(session.status);
   const state = sessionStateName(session);
+  const admission =
+    state === "stopped" || QUIET_ADMISSION.has(session.admission_state)
+      ? null
+      : session.admission_state;
+  const atWork = AT_WORK.has(session.status);
   // A session at work is "not finished"; otherwise its finished turns' run
   // time, so idle, paused and answer-waiting time between turns is not counted.
   const duration = atWork

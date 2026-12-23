@@ -473,7 +473,11 @@ function AgentPanel({
         </Text>
       </div>
       {stop ? (
-        <Text variant="sub" data-slot="stop-line">
+        <Text
+          variant="meta"
+          data-slot="stop-line"
+          className="text-muted-foreground"
+        >
           {emergencyStopLine(t, locale, stop)}
         </Text>
       ) : null}

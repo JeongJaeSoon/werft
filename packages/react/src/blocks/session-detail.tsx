@@ -725,8 +725,11 @@ export function SessionDetail({
                   // The kit's dot and words sit as close as StatusText's.
                   className="min-w-0 gap-1.5 text-control"
                 />
-                {/* A paused session otherwise reads the same as an idle one. */}
-                {detail.admission_state === "active" || finished ? null : (
+                {/* A paused session otherwise reads the same as an idle one;
+                    a stopped or finished one has said it already. */}
+                {detail.admission_state === "active" ||
+                finished ||
+                state === "stopped" ? null : (
                   <StatusLabel
                     axis="admission"
                     state={detail.admission_state}

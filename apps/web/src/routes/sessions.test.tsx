@@ -4705,7 +4705,7 @@ describe("a session waiting on a recovery decision", () => {
     );
     // The head reads the stopped session and takes a resume again.
     const head = await screen.findByRole("heading", { level: 1 });
-    await waitFor(() => expect(head.textContent).toContain("종료됨"));
+    await waitFor(() => expect(head.textContent).toContain("멈춤"));
     expect(screen.getByRole("button", { name: "다시 시작" })).toBeTruthy();
   });
 
@@ -5905,8 +5905,14 @@ describe("session runtime", () => {
     renderAt(`/sessions/${SESSION_ID}`, pausedRoutes(null));
     expect((await messageField()).disabled).toBe(true);
     expect(
-      screen.getByText("끝나지 않은 세션만 메시지를 받습니다."),
+      screen.getByText(
+        "세션이 멈춰 있어 메시지를 받지 않습니다. 세션이 다시 이어지면 쓸 수 있습니다.",
+      ),
     ).toBeTruthy();
+    // It has not ended, so it is not told apart from one that has.
+    expect(
+      screen.queryByText("끝나지 않은 세션만 메시지를 받습니다."),
+    ).toBeNull();
   });
 
   test("a stopped session offers resume and takes no message", async () => {
@@ -6642,6 +6648,22 @@ describe("세션 상세 레이아웃", () => {
       ),
     ).toBeTruthy();
   });
+  test("기다리는 요청이 없으면 답할 수 없다는 말도 없다", async () => {
+    const { api } = renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
+        json(200, { answerable: false, items: [] }),
+    });
+    await screen.findByRole("textbox", { name: "다음 지시" });
+    await waitFor(() =>
+      expect(
+        api.calls.some((call) => call.path.endsWith("/pending-requests")),
+      ).toBe(true),
+    );
+    await act(async () => {});
+    expect(document.body.textContent).not.toContain("만 답할 수 있습니다");
+  });
+
   test("작성 중인 다음 지시는 요청이 생기고 사라져도 남는다", async () => {
     const user = await setupUser();
     let open: ListPendingRequestsResponse["items"] = [];

@@ -301,6 +301,26 @@ describe("the work side's rows", () => {
     expect(sessionRows()).toHaveLength(6);
   });
 
+  test("a session an admin stopped, with its agent or on its own, reads as stopped and not as resting", async () => {
+    const held = {
+      ...workSession("긴급 정지", "idle"),
+      admission_state: "paused",
+      pause_reason: "emergency_stopped",
+    } as SessionSummary;
+    const ended = {
+      ...workSession("관리자 종료", "idle"),
+      admission_state: "stopped",
+      admin_termination: { at: held.created_at, reason: "a leak" },
+    } as SessionSummary;
+    renderAt("/inbox", {
+      ...signedIn,
+      ...workRoutes({ sessions: [held, ended] }),
+    });
+    await waitFor(() => expect(sessionRows()).toHaveLength(2));
+    expect(within(group("세션")).getAllByText(", 멈춤")).toHaveLength(2);
+    expect(within(group("세션")).queryByText(", 쉬는 중")).toBeNull();
+  });
+
   test("a status this build has not learned reads as unknown; the screen still draws", async () => {
     // The production client only warns on a contract mismatch, so the value
     // reaches the screen as the server sent it.

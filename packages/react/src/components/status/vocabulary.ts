@@ -205,12 +205,25 @@ export type SessionStateFields = Pick<
   SessionSummary,
   "status" | "admission_state"
 > &
-  Partial<Pick<SessionSummary, "last_turn_cut_off" | "awaiting">>;
+  Partial<
+    Pick<
+      SessionSummary,
+      "last_turn_cut_off" | "awaiting" | "pause_reason" | "admin_termination"
+    >
+  >;
 
 export function sessionStateName(
   session: SessionStateFields,
 ): SessionStateName {
   const { status } = session;
+  // An admin's stop outlasts whatever the work was at when it came, and a
+  // stopped session at rest is not one waiting for the next message.
+  if (
+    session.pause_reason === "emergency_stopped" ||
+    session.admin_termination ||
+    (session.admission_state === "stopped" && status === "idle")
+  )
+    return "stopped";
   if (session.admission_state === "closed" && status !== "failed")
     return "finished";
   if (status === "idle" && session.last_turn_cut_off) return "cut_off";

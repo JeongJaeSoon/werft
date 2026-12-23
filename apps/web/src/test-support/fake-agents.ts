@@ -359,6 +359,8 @@ export function agentServer({
       });
     },
     [`GET ${path}`]: () => json(200, detail()),
+    [`GET ${path}/emergency-stop`]: () =>
+      json(200, { agent_id: AGENT_ID, open_sessions: 6, running_turns: 1 }),
     [`POST ${path}/emergency-stop`]: async (request: Request) => {
       const { reason } = (await request.json()) as { reason: string };
       if (stop) return apiError(409, "REVISION_CONFLICT", "Stopped already");

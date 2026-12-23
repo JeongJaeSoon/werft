@@ -1515,6 +1515,9 @@ export function createPostgresSessionReader(
         last_turn_cut_off: cutOff.has(row.id),
         wakeup: wakeups.get(row.id) ?? null,
         admin_termination: row.adminStop,
+        pause_reason:
+          PAUSE_REASON_VALUES.find((value) => value === row.pauseReason) ??
+          null,
         parent_conversation_id:
           row.parentConversationId as ConversationId | null,
         // numeric(14, 6) read as a number: toFixed(6) gives back its digits.
@@ -1738,9 +1741,6 @@ export function createPostgresSessionReader(
             checkpoint_revision: row.checkpointRevision,
             input_wait:
               (await readInputWaits(tx, [row], read.readAt)).get(row.id) ??
-              null,
-            pause_reason:
-              PAUSE_REASON_VALUES.find((value) => value === row.pauseReason) ??
               null,
             pending_request_count: read.pendingCount,
             wait_position: await waitPosition(tx, summary, line),

@@ -132,10 +132,14 @@ export function useAgentStopOnSession(id: string): {
   const paused =
     session?.admission_state === "paused" ||
     session?.admission_state === "pausing";
+  // The agent's own stop, which the session names to a reader who may not read
+  // the agent; not a channel's, which has other words for the way on.
+  const told = session?.agent_emergency_stop;
   const off =
-    state === "held"
+    state === "held" || (told && !agent)
       ? t(paused ? "agent.estop.sessionOff" : "agent.estop.sessionOffOpen")
       : why;
+  const now = Date.now();
   if (session?.agent?.archived && !ENDED.has(session.admission_state)) {
     const deleted = t("session.agentDeleted");
     return {
@@ -163,7 +167,7 @@ export function useAgentStopOnSession(id: string): {
       ? { send: off, pause: why, restart: why, resume: why }
       : {};
   if (state === "held" && stop && session) {
-    const at = formatTableDateTime(stop.stopped_at, locale);
+    const at = formatTableDateTime(stop.stopped_at, locale, { now });
     const whyId = `agent-stop-why-${id}`;
     return {
       notice: (
@@ -174,13 +178,19 @@ export function useAgentStopOnSession(id: string): {
           // The one way on, shown off until the agent is on again.
           action={
             <>
-              <Text as="span" variant="meta" id={whyId}>
+              <Text
+                as="span"
+                variant="meta"
+                id={whyId}
+                className="text-muted-foreground"
+              >
                 {why}
               </Text>
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
+                className="border-border-strong"
                 disabled={true}
                 aria-describedby={whyId}
               >
@@ -193,8 +203,7 @@ export function useAgentStopOnSession(id: string): {
       unavailable: refused,
     };
   }
-  const lifted = session?.agent_emergency_stop;
-  if (state === "lifted" && lifted && session) {
+  if (state === "lifted" && told && session) {
     return {
       notice: (
         <SessionStopBand
@@ -202,8 +211,8 @@ export function useAgentStopOnSession(id: string): {
           title={t("agent.estop.noticeText")}
           meta={stopLine(
             t,
-            lifted,
-            formatTableDateTime(lifted.stopped_at, locale),
+            told,
+            formatTableDateTime(told.stopped_at, locale, { now }),
           )}
           action={<ResumeAction id={id} revision={session.revision} />}
         />
@@ -222,17 +231,27 @@ export function useAgentStopOnSession(id: string): {
       unavailable: {},
     };
   }
-  const told = session?.agent_emergency_stop;
   if (told && (agentId === undefined || agentRead.isError)) {
+    // Read off the session, as the agent is not theirs to read. A server
+    // older than the field says neither, and the band claims neither.
+    const onAgain =
+      session?.admission_state === "paused" &&
+      session.emergency_stopped === false;
     return {
       notice: (
         <SessionStopBand
           data-status="agent-stop-told"
-          title={t("agent.estop.noticeText")}
-          meta={stopLine(t, told, formatTableDateTime(told.stopped_at, locale))}
+          title={t(onAgain ? "agent.estop.onAgain" : "agent.estop.noticeText")}
+          meta={stopLine(
+            t,
+            told,
+            formatTableDateTime(told.stopped_at, locale, { now }),
+          )}
         />
       ),
-      unavailable: refused,
+      unavailable: onAgain
+        ? { send: t("agent.estop.sessionOffTold") }
+        : refused,
     };
   }
   return { notice: null, unavailable: refused };

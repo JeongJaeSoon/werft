@@ -623,16 +623,13 @@ export function PendingAnswers({
   const reasonFor = (request: PendingRequest) =>
     unavailable?.answer ??
     ((request.answerable ?? answerable) ? undefined : notAnswerer);
-  // Said once above the list when it holds for every request.
+  // Said once above the list when it holds for every request; with none
+  // waiting there is nothing to be kept from.
   const reason =
-    unavailable?.answer ??
-    (items.length === 0
-      ? answerable
-        ? undefined
-        : notAnswerer
-      : items.every((request) => reasonFor(request) !== undefined)
-        ? notAnswerer
-        : undefined);
+    items.length > 0 &&
+    items.every((request) => reasonFor(request) !== undefined)
+      ? (unavailable?.answer ?? notAnswerer)
+      : undefined;
   // A list line has no room above it; why the reader may not answer joins
   // the line instead.
   const metaFor = (request: PendingRequest) => {
@@ -1078,6 +1075,13 @@ const MOVING: ReadonlySet<SessionDetailData["admission_state"]> = new Set([
   "stopping",
 ]);
 
+const ENDED: ReadonlySet<SessionDetailData["admission_state"]> = new Set([
+  "stopping",
+  "stopped",
+  "closing",
+  "closed",
+]);
+
 /**
  * The commands an admission state takes. Recovery decisions are their own
  * screen; a closed or stopping session takes nothing here.
@@ -1371,7 +1375,11 @@ export function SessionComposer({
     (session.admin_termination
       ? t("session.composer.adminStopped")
       : inactive
-        ? t("session.composer.inactive")
+        ? t(
+            ENDED.has(session.admission_state)
+              ? "session.composer.inactive"
+              : "session.composer.held",
+          )
         : undefined);
   const rootRef = useRef<HTMLDivElement>(null);
   const noticeRef = useRef<HTMLOutputElement>(null);

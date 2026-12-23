@@ -184,9 +184,11 @@ export function useSessionRowStatus(session: SessionSummary, now: number) {
   const shownWait = useShownWait(session);
   const waitWords = shownWait ? messages.wait?.(shownWait) : undefined;
   const { dot, label } = sessionState(session);
-  const admission = QUIET_ADMISSION.has(session.admission_state)
-    ? null
-    : messages.admission(session.admission_state);
+  const admission =
+    label === "sessions.status.stopped" ||
+    QUIET_ADMISSION.has(session.admission_state)
+      ? null
+      : messages.admission(session.admission_state);
   const reminder = sessionReminderOf(session);
   const detail = [
     admission,

@@ -270,6 +270,38 @@ describe("상태 어휘", () => {
     [{ status: "needs_input", awaiting: ["question"] }, "needs_input", "wait"],
     // An older server sends no `awaiting`.
     [{ status: "needs_input" }, "needs_input", "wait"],
+    // An emergency stop holds it paused, whatever its work was at.
+    [
+      {
+        status: "idle",
+        admission_state: "paused",
+        pause_reason: "emergency_stopped",
+        last_turn_cut_off: true,
+      },
+      "stopped",
+      "idle",
+    ],
+    [
+      {
+        status: "idle",
+        admission_state: "paused",
+        pause_reason: "awaiting_input",
+      },
+      "idle",
+      "idle",
+    ],
+    [
+      {
+        status: "idle",
+        admission_state: "closed",
+        admin_termination: { at: "2026-12-16T05:00:00.000Z", reason: "a leak" },
+      },
+      "stopped",
+      "idle",
+    ],
+    [{ status: "idle", admission_state: "stopped" }, "stopped", "idle"],
+    [{ status: "failed", admission_state: "stopped" }, "failed", "failed"],
+    [{ status: "running", admission_state: "stopping" }, "running", "run"],
   ] as const)("세션 %j의 상태는 %s이고 점은 %s이다", (fields, name, dot) => {
     const session = {
       admission_state: "active",
