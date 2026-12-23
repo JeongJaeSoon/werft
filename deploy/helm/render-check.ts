@@ -7031,7 +7031,8 @@ function checkEgressProxyStop(): string[] {
   const job = render(["-f", ciDigests]).find(
     (m) => m.kind === "Job" && componentOf(m) === CUT_TURN_RETRY_SINCE,
   );
-  const args: string[] = job === undefined ? [] : podSpecOf(job).containers[0].args;
+  const args: string[] =
+    job === undefined ? [] : podSpecOf(job).containers[0].args;
   const waited = Number(args[args.indexOf("--grace-seconds") + 1]);
   const wait = Number(args[args.indexOf("--wait-seconds") + 1]);
   // Helm waits its --timeout on a hook, five minutes unless one is given.

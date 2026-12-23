@@ -247,18 +247,19 @@ test("a proxy waiting for its calls still says its addresses, and says it stoppe
   // stop, so they go on for as long as the drain does.
   let rechecking = true;
   const make = forwardAllowModule.createForwardAllow;
-  const spy = spyOn(forwardAllowModule, "createForwardAllow").mockImplementation(
-    (options) => {
-      const made = make(options);
-      return {
-        ...made,
-        stop() {
-          rechecking = false;
-          made.stop();
-        },
-      };
-    },
-  );
+  const spy = spyOn(
+    forwardAllowModule,
+    "createForwardAllow",
+  ).mockImplementation((options) => {
+    const made = make(options);
+    return {
+      ...made,
+      stop() {
+        rechecking = false;
+        made.stop();
+      },
+    };
+  });
   cleanups.push(() => spy.mockRestore());
   const server = await main({
     WORKER_GATEWAY_URL: `http://127.0.0.1:${freePort()}`,
