@@ -27,6 +27,7 @@ import { authKo } from "./auth.ts";
 import { budgetTimeZoneKo } from "./budget-time-zone.ts";
 import { budgetZeroKo } from "./budget-zero.ts";
 import { commonKo } from "./common.ts";
+import { conversationRuntimesKo } from "./conversation-runtimes.ts";
 import { dmKo } from "./dm.ts";
 import { errorsKo } from "./errors.ts";
 import { executionLimitsKo } from "./execution-limits.ts";
@@ -480,6 +481,7 @@ export const slackKo = {
 export const ko = {
   ...slackKo,
   ...commonKo,
+  ...conversationRuntimesKo,
   ...shellKo,
   ...authKo,
   ...homeKo,
