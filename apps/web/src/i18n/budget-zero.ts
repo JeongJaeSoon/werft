@@ -16,7 +16,6 @@ export const budgetZeroKo = {
   "budgetZero.filterAll": "모든 예산",
   "budgetZero.filterZero": "예산 0 ({count})",
   "budgetZero.filterEmpty": "예산이 0인 에이전트가 없습니다.",
-  "budgetSpend.used": "쓴 예산",
   "budgetSpend.billed": "청구된 비용",
   "budgetSpend.converted": "환산한 비용",
   "budgetSpend.convertedNote":
@@ -48,7 +47,6 @@ export const budgetZeroEn: Record<keyof typeof budgetZeroKo, string> = {
   "budgetZero.filterAll": "Any budget",
   "budgetZero.filterZero": "Budget 0 ({count})",
   "budgetZero.filterEmpty": "No agent has a budget of 0.",
-  "budgetSpend.used": "Budget used",
   "budgetSpend.billed": "Billed",
   "budgetSpend.converted": "Converted",
   "budgetSpend.convertedNote":
@@ -80,7 +78,6 @@ export const budgetZeroJa: Record<keyof typeof budgetZeroKo, string> = {
   "budgetZero.filterAll": "すべての予算",
   "budgetZero.filterZero": "予算 0（{count}）",
   "budgetZero.filterEmpty": "予算が0のエージェントはありません。",
-  "budgetSpend.used": "使った予算",
   "budgetSpend.billed": "請求された費用",
   "budgetSpend.converted": "換算した費用",
   "budgetSpend.convertedNote":
