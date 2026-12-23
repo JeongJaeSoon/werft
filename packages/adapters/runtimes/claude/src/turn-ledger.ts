@@ -355,7 +355,10 @@ export class TurnLedger {
   permissionSettled(toolUseId: string): void {
     const index = this.asking.indexOf(toolUseId);
     if (index !== -1) this.asking.splice(index, 1);
-    this.askingInSubagent.delete(toolUseId);
+    // Another callback for the same call may still be open.
+    if (!this.asking.includes(toolUseId)) {
+      this.askingInSubagent.delete(toolUseId);
+    }
   }
 
   private waits(toolUseId: string, agentId: string | undefined): void {

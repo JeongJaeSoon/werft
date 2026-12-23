@@ -72,7 +72,6 @@ import {
 } from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
-  AuthorizationUndecidedError,
   type CallerLimitDimension,
   callerLimitedMessage,
 } from "../access-control/index.ts";
@@ -82,7 +81,6 @@ import {
   type JudgeConnections,
   type JudgmentEgressStore,
 } from "../achievements/index.ts";
-import { judgeGiver } from "../action/index.ts";
 import type { CommitAttributionLedger } from "../action/ports/commit-attributions.ts";
 import { repoRefOf } from "../action/ports/forge.ts";
 import type {
@@ -176,7 +174,11 @@ import {
 } from "../titles/index.ts";
 import type { SessionTitleStore } from "../titles/ports/session-title-store.ts";
 import { hashToken } from "../token-hash.ts";
-import { standingAnswers } from "./answer-recheck.ts";
+import {
+  judgeHeldAllow,
+  standingAnswers,
+  withdrawAllow,
+} from "./answer-recheck.ts";
 import { forgeUnavailable, moved } from "./catalog-refusals.ts";
 import { claimCapabilitiesOf, UNCARRIED_CLAIMS } from "./claim-carry.ts";
 import { claimGrantsOf, refusedCallConfigOf } from "./claim-grants.ts";
@@ -1670,25 +1672,11 @@ export function createWorkerGateway(deps: {
       return { allowed: false };
     }
     const { ownerScope, subject } = before.grant;
-    const judged = await judgeGiver(deps.authorization, {
+    const judged = await judgeHeldAllow(deps.authorization, {
       sessionId: fence.sessionId,
       ownerScope,
       allow: { requestId: request.request_id, subject },
       requestId: request.tool_call_id,
-    }).catch((error: unknown) => {
-      // Neither yes nor no: the worker asks again rather than a person.
-      if (error instanceof AuthorizationUndecidedError) {
-        throw new WorkerGatewayError(
-          503,
-          "BACKEND_UNAVAILABLE",
-          "The allow could not be checked: storage is unavailable",
-          true,
-          undefined,
-          undefined,
-          error.retry?.afterSeconds,
-        );
-      }
-      throw error;
     });
     // The lease or the session may have moved while the policy was asked,
     // and a limit set meanwhile refuses the call even when the policy says
@@ -1696,22 +1684,10 @@ export function createWorkerGateway(deps: {
     const after = await read();
     if (after.outcome !== "ok") return rejected(after);
     if (judged === "refused" && request.allow === "grant") {
-      await withdrawAllow(fence, request.request_id);
+      await withdrawAllow(requirePending(), fence, request.request_id);
     }
     if (after.callerLimited !== undefined) return limited(after.callerLimited);
     return { allowed: judged === "allowed" && after.grant !== null };
-  }
-
-  /** Before the no goes out: a worker that hears it has it on record. */
-  async function withdrawAllow(
-    fence: WorkerFence,
-    requestId: string,
-  ): Promise<void> {
-    const written = await requirePending().withdrawAllowAtomic({
-      fence,
-      requestId,
-    });
-    if (written.outcome !== "ok") rejected(written);
   }
 
   const imagePackages = imagePackagesCalls(deps.imagePackages);
@@ -2976,7 +2952,7 @@ export function createWorkerGateway(deps: {
         deps.authorization,
         fence.sessionId,
         result.answers,
-        (requestId) => withdrawAllow(fence, requestId),
+        (requestId) => withdrawAllow(requirePending(), fence, requestId),
         deps.onAnswerJudgeError,
       );
       return pendingControlResponseOf(
