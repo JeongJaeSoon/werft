@@ -231,7 +231,9 @@ describe("a stopping proxy", () => {
     const proxy = credentialProxy(up.port);
     const kept = connect(proxy.server.port, "127.0.0.1");
     stops.push(() => kept.destroy());
-    const closed = new Promise<void>((done) => kept.once("close", () => done()));
+    const closed = new Promise<void>((done) =>
+      kept.once("close", () => done()),
+    );
     kept.on("error", () => undefined);
     kept.write("GET /healthz HTTP/1.1\r\nhost: proxy\r\n\r\n");
     await new Promise((done) => kept.once("data", done));
