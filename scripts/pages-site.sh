@@ -26,6 +26,9 @@ fi
 
 mkdir -p "$site"
 cp -R "$docs"/. "$site"/
+# Next writes each page's index.txt a second time under this name (~68 MB in
+# all), and its client never asks for it.
+find "$site" -name '__next._full.txt' -delete
 
 # The docs build owns the root; a docs page at /api would be silently merged
 # with or replaced by the reference below.
