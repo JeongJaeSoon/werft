@@ -58,7 +58,7 @@ echo '{"images": {"worker": {"runtime": null}}}' > worker-reset.json
 echo '{"images": {"workerPrevious": {"runtime": null}}}' > worker-previous-reset.json
 ```
 
-2. Replace only the egress proxy image first (if your values set custom `images.controlHost` and `images.egressProxy`, update them to the target digests first). The egress proxy does not start without `WORKER_GATEWAY_URL`. The chart passes it the scheduler's value, so do not leave it empty through `scheduler.extraEnv` or `config.limits`. The private addresses of the old `config.egress.privateAllowlist` are carried into the allowed addresses when the api starts in step `4`, and are refused until then ([Release where the egress proxy drops both forward lists](/run-server/self-hosting/upgrade-compose#egress-proxy가-forward-목록-둘을-버리는-릴리스)). This proxy reads no credential list either, so a credential grant the old api gives with no mark is refused until step `4` as well ([Release where the egress proxy drops both credential lists](/run-server/self-hosting/upgrade-compose#egress-proxy가-credential-목록-둘을-버리는-릴리스)). The chart does not pass `credentialAllowlist` to the api, so a host that was on both lists is also carried as private in step `4`. Only a row that resolves to private addresses is carried, and it is held to the private address rules, so nothing more is opened.
+2. Replace only the egress proxy image first (if your values set custom `images.controlHost` and `images.egressProxy`, update them to the target digests first). The egress proxy does not start without `WORKER_GATEWAY_URL`. The chart passes it the scheduler's value, so do not leave it empty through `scheduler.extraEnv` or `config.limits`. The private addresses of the old `config.egress.privateAllowlist` are carried into the allowed addresses when the api starts in step `3`, and are refused until then ([Release where the egress proxy drops both forward lists](/run-server/self-hosting/upgrade-compose#egress-proxy가-forward-목록-둘을-버리는-릴리스)). This proxy reads no credential list either, so a credential grant the old api gives with no mark is refused until step `3` as well ([Release where the egress proxy drops both credential lists](/run-server/self-hosting/upgrade-compose#egress-proxy가-credential-목록-둘을-버리는-릴리스)). The chart does not pass `credentialAllowlist` to the api, so a host that was on both lists is also carried as private in step `3`. Only a row that resolves to private addresses is carried, and it is held to the private address rules, so nothing more is opened.
 
 ```bash
 KNOWN='{}'
@@ -73,14 +73,7 @@ deployed_values && next_workers control > control-phase.json \
   && kubectl -n werft rollout status deploy/werft-egress-proxy --timeout=600s
 ```
 
-3. If a conversation runtime is running now, scale it down and wait for pods to exit (up to `165` seconds) before upgrading the control plane.
-
-```bash
-kubectl -n werft scale deploy/werft-conversation-runtime --replicas=0 \
-  && kubectl -n werft wait --for=delete pod -l app.kubernetes.io/instance=werft,app.kubernetes.io/component=conversation-runtime --timeout=180s
-```
-
-4. Upgrade the control plane. Leave the conversation runtime out here (`--set conversationRuntime.enabled=false`), and step `2` starts it on the new worker image.
+3. Upgrade the control plane. Do not take the conversation runtime down: it keeps answering on its current image, and its Pods are replaced one at a time when step `2` moves it to the new worker image. With `conversationRuntime.replicas` at `2` or more another runtime answers during the replacement; with `1`, answers to mentions and DMs are late until the new Pod is Ready.
 
 ```bash
 KNOWN='{}'
@@ -88,7 +81,6 @@ deployed_values && next_workers control > control-phase.json \
   && helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
     --namespace werft -f values-<installation>.yaml \
     -f worker-reset.json -f worker-previous-reset.json -f control-phase.json \
-    --set conversationRuntime.enabled=false \
     --set-json 'upgrade.approvedSessions=[]' --timeout 10m \
   && kubectl -n werft rollout status deploy/werft-api --timeout=600s
 ```
@@ -251,7 +243,7 @@ In a Helm install an api rollout takes no Pod down first (`maxUnavailable: 0`, `
 
 ### Release where the conversation runtime is on by default [#대화-런타임이-기본으로-켜지는-릴리스]
 
-`conversationRuntime.enabled` now defaults to `true`. An installation that does not set it gets a new conversation runtime Pod when it upgrades. The runtime enrols with the api as it starts and gets a bearer of its own ([Enrolment in the configuration reference](/run-server/self-hosting/reference/configuration#대화-런타임)). The step order above already upgrades the api (the control plane) before the runtime.
+`conversationRuntime.enabled` now defaults to `true`. An installation that does not set it gets a new conversation runtime Pod when it upgrades. The runtime enrols with the api as it starts and gets a bearer of its own ([Enrolment in the configuration reference](/run-server/self-hosting/reference/configuration#대화-런타임)). Upgrading in the step order above changes the runtime's image after the api (the control plane).
 
 - The memory requested grows by the runtime's share (`2560Mi` by default). With no room for it the runtime Pod stays Pending. If the namespace's ResourceQuota or LimitRange rejects it, the Pod is not created and `helm --wait` can fail.
 - There is nothing to add to the Secret. `CONVERSATION_RUNTIME_TOKEN` is now optional, and an installation that already has it keeps working.

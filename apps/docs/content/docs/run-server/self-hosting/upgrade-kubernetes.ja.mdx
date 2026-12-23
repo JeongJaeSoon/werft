@@ -58,7 +58,7 @@ echo '{"images": {"worker": {"runtime": null}}}' > worker-reset.json
 echo '{"images": {"workerPrevious": {"runtime": null}}}' > worker-previous-reset.json
 ```
 
-2. まず egress proxy のみ対象イメージへ入れ替えます（独自イメージを使う場合は先に環境別 values の `images.controlHost`・`images.egressProxy` を対象 digest へ更新します）。egress proxy は `WORKER_GATEWAY_URL` がないと起動しません。chart が scheduler と同じ値を渡すため、`scheduler.extraEnv`・`config.limits` で空にしないでください。古い `config.egress.privateAllowlist` のプライベートアドレスは `4` で api が起動するときに許可するアドレスへ移るため、それまでは拒否されます（[egress proxy が forward 一覧の二つを捨てるリリース](/run-server/self-hosting/upgrade-compose#egress-proxy가-forward-목록-둘을-버리는-릴리스)）。この proxy は credential 一覧も読まないため、古い api が表示なしで出した credential grant も `4` まで拒否されます（[egress proxy が credential 一覧の二つを捨てるリリース](/run-server/self-hosting/upgrade-compose#egress-proxy가-credential-목록-둘을-버리는-릴리스)）。chart は `credentialAllowlist` を api に渡さないため、二つの一覧の両方にあった host も `4` でプライベートとして移ります。プライベートアドレスに解決される行だけが移り、プライベートアドレスの規則で判定されるため、開く先は広がりません。
+2. まず egress proxy のみ対象イメージへ入れ替えます（独自イメージを使う場合は先に環境別 values の `images.controlHost`・`images.egressProxy` を対象 digest へ更新します）。egress proxy は `WORKER_GATEWAY_URL` がないと起動しません。chart が scheduler と同じ値を渡すため、`scheduler.extraEnv`・`config.limits` で空にしないでください。古い `config.egress.privateAllowlist` のプライベートアドレスは `3` で api が起動するときに許可するアドレスへ移るため、それまでは拒否されます（[egress proxy が forward 一覧の二つを捨てるリリース](/run-server/self-hosting/upgrade-compose#egress-proxy가-forward-목록-둘을-버리는-릴리스)）。この proxy は credential 一覧も読まないため、古い api が表示なしで出した credential grant も `3` まで拒否されます（[egress proxy が credential 一覧の二つを捨てるリリース](/run-server/self-hosting/upgrade-compose#egress-proxy가-credential-목록-둘을-버리는-릴리스)）。chart は `credentialAllowlist` を api に渡さないため、二つの一覧の両方にあった host も `3` でプライベートとして移ります。プライベートアドレスに解決される行だけが移り、プライベートアドレスの規則で判定されるため、開く先は広がりません。
 
 ```bash
 KNOWN='{}'
@@ -73,14 +73,7 @@ deployed_values && next_workers control > control-phase.json \
   && kubectl -n werft rollout status deploy/werft-egress-proxy --timeout=600s
 ```
 
-3. 会話ランタイムが今動いている場合は、制御領域更新前に停止して終了を待ちます（最大 `165` 秒）。
-
-```bash
-kubectl -n werft scale deploy/werft-conversation-runtime --replicas=0 \
-  && kubectl -n werft wait --for=delete pod -l app.kubernetes.io/instance=werft,app.kubernetes.io/component=conversation-runtime --timeout=180s
-```
-
-4. 制御領域を更新します。ここでは会話ランタイムを置かず（`--set conversationRuntime.enabled=false`）、手順 `2` で新 worker イメージで起動します。
+3. 制御領域を更新します。会話ランタイムは停止しません。今のイメージのまま応答を続け、手順 `2` で新 worker イメージに切り替わるときに Pod が 1 台ずつ入れ替わります。`conversationRuntime.replicas` が `2` 以上なら入れ替え中も別のランタイムが応答し、`1` なら新しい Pod が Ready になるまでメンション・DM への応答が遅れます。
 
 ```bash
 KNOWN='{}'
@@ -88,7 +81,6 @@ deployed_values && next_workers control > control-phase.json \
   && helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
     --namespace werft -f values-<installation>.yaml \
     -f worker-reset.json -f worker-previous-reset.json -f control-phase.json \
-    --set conversationRuntime.enabled=false \
     --set-json 'upgrade.approvedSessions=[]' --timeout 10m \
   && kubectl -n werft rollout status deploy/werft-api --timeout=600s
 ```
@@ -251,7 +243,7 @@ Helm のインストールでは、api の rolling はどの Pod も先に落と
 
 ### 会話ランタイムが既定で有効になるリリース [#대화-런타임이-기본으로-켜지는-릴리스]
 
-`conversationRuntime.enabled` の既定値が `true` になった。値を指定していない設置は、アップグレードすると会話ランタイムの Pod が新しく起動する。ランタイムは起動時に api へ登録して自分用の bearer を受け取る（[設定リファレンスの登録](/run-server/self-hosting/reference/configuration#대화-런타임)）。上の手順の順序が、すでに api（制御プレーン）をランタイムより先に上げる。
+`conversationRuntime.enabled` の既定値が `true` になった。値を指定していない設置は、アップグレードすると会話ランタイムの Pod が新しく起動する。ランタイムは起動時に api へ登録して自分用の bearer を受け取る（[設定リファレンスの登録](/run-server/self-hosting/reference/configuration#대화-런타임)）。上の手順の順に上げると、ランタイムのイメージは api（制御プレーン）より後に切り替わる。
 
 - 要求するメモリがランタイムの分だけ増える（既定 `2560Mi`）。空きがないとランタイムの Pod は Pending のままになる。ネームスペースの ResourceQuota や LimitRange に引っかかると Pod の作成が拒否され、`helm --wait` が失敗することがある。
 - Secret に入れる値はない。`CONVERSATION_RUNTIME_TOKEN` は任意になり、すでに入れてある設置はそのまま動く。
