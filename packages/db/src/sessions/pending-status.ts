@@ -1,5 +1,13 @@
-import type { SessionStatus, SessionSummary } from "@werft-ai/contracts";
-import { AWAITABLE_STATUSES, IN_FLIGHT_STATUSES } from "@werft-ai/platform";
+import {
+  PAUSE_REASON_VALUES,
+  type SessionStatus,
+  type SessionSummary,
+} from "@werft-ai/contracts";
+import {
+  AWAITABLE_STATUSES,
+  IN_FLIGHT_STATUSES,
+  publicStatus,
+} from "@werft-ai/platform";
 import {
   and,
   eq,
@@ -128,6 +136,20 @@ export function awaitingOfSession(db: Database) {
     )
     .orderBy(pendingRequests.kind);
   return sql<NonNullable<SessionSummary["awaiting"]>>`ARRAY(${kinds})`;
+}
+
+/** What a session's row says it is doing, given the kinds of request it waits on. */
+export function sessionStanding(
+  row: typeof sessions.$inferSelect,
+  awaiting: NonNullable<SessionSummary["awaiting"]>,
+) {
+  const status = publicStatus(row.status, awaiting.length > 0);
+  return {
+    status,
+    awaiting: status === "needs_input" ? awaiting : [],
+    pause_reason:
+      PAUSE_REASON_VALUES.find((value) => value === row.pauseReason) ?? null,
+  };
 }
 
 /**

@@ -14,7 +14,6 @@ import {
   knownSurface,
   type ListSessionsQuery,
   type ListTurnsQuery,
-  PAUSE_REASON_VALUES,
   type PostSessionMessageResponse,
   postSessionMessageResponseSchema,
   type ReceiptRead,
@@ -57,7 +56,6 @@ import {
   callerLimitRefusal,
   InvalidCursorError,
   projectDurability,
-  publicStatus,
   receiptActorOf,
   sessionRepositoryOf,
   storedPendingReasonHoldsWork,
@@ -179,6 +177,7 @@ import {
   actionableOfTurn,
   awaitingOfSession,
   READ_AT,
+  sessionStanding,
 } from "./pending-status.ts";
 import { newTurnQueue, turnPersonFlags } from "./queue-keys.ts";
 import { receiptReadFromRow } from "./receipt-reads.ts";
@@ -1461,7 +1460,6 @@ export function createPostgresSessionReader(
     const costSeen = viewer && (await sessionCostsSeen(executor, viewer, ids));
     const wakeups = await sessionWakeups(executor, ids);
     return rows.map(({ session: row, awaiting, lastEventAt }) => {
-      const status = publicStatus(row.status, awaiting.length > 0);
       const mine = openTurns.filter((turn) => turn.sessionId === row.id);
       const current = mine
         .filter((turn) => turn.status !== "queued")
@@ -1497,8 +1495,7 @@ export function createPostgresSessionReader(
         slackPlace: slackPlaceOf(release?.id, firstTurnOf(row)?.slackMessage),
         revision: row.revision,
         admission_state: row.admissionState,
-        status,
-        awaiting: status === "needs_input" ? awaiting : [],
+        ...sessionStanding(row, awaiting),
         input_wait: summaryWait(inputWaits.get(row.id) ?? null),
         wait_reason: waits.get(row.id)?.reason ?? null,
         waiting_since: waits.get(row.id)?.since.toISOString() ?? null,
@@ -1515,9 +1512,6 @@ export function createPostgresSessionReader(
         last_turn_cut_off: cutOff.has(row.id),
         wakeup: wakeups.get(row.id) ?? null,
         admin_termination: row.adminStop,
-        pause_reason:
-          PAUSE_REASON_VALUES.find((value) => value === row.pauseReason) ??
-          null,
         parent_conversation_id:
           row.parentConversationId as ConversationId | null,
         // numeric(14, 6) read as a number: toFixed(6) gives back its digits.
