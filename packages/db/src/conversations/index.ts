@@ -36,6 +36,7 @@ export {
   conversationKindOf,
   createPostgresConversationStore,
   markConversationRecordsDeleted,
+  markConversationRecordsDeletedAgain,
 } from "./conversation-store.ts";
 export { listedTurns } from "./conversation-turn-list.ts";
 export {

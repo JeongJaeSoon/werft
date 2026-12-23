@@ -291,6 +291,7 @@ function Editor({
               </Button>
               <Button
                 disabled={!preview.changes.length}
+                once={true}
                 onClick={() => save.mutate(preview)}
               >
                 {t("workspace.save")}
@@ -328,13 +329,18 @@ function Editor({
               {stage === "import" ? (
                 <Button
                   disabled={!documentText.trim()}
+                  once={true}
                   onClick={() => review.mutate(documentText)}
                 >
                   {t("permissions.review")}
                 </Button>
               ) : (
                 (["json", "yaml"] as const).map((format) => (
-                  <Button key={format} onClick={() => download.mutate(format)}>
+                  <Button
+                    key={format}
+                    once={true}
+                    onClick={() => download.mutate(format)}
+                  >
                     {format.toUpperCase()}
                   </Button>
                 ))
@@ -375,7 +381,7 @@ function Editor({
                 <Button variant="outline" onClick={reset}>
                   {t("permissions.reset")}
                 </Button>
-                <Button onClick={() => review.mutate(policy)}>
+                <Button once={true} onClick={() => review.mutate(policy)}>
                   {t("permissions.review")}
                 </Button>
               </div>

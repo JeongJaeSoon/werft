@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  type DeletionRecords,
   SESSION_PURGE_CLAIM_MS,
   SESSION_PURGE_ROWS_PER_STATEMENT,
   SESSION_PURGES_PER_RUN,
@@ -11,6 +12,10 @@ import { type SQL, sql } from "drizzle-orm";
 import { purgeSessionPushes } from "../action/index.ts";
 import { purgeSessionCheckpoints } from "../checkpoints/index.ts";
 import { transactionWithBindingRetry } from "../control-shared.ts";
+import {
+  deletionRecordNotWritten,
+  recordDeletion,
+} from "../deletion-records.ts";
 import { forgetMountsOf } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
@@ -22,6 +27,7 @@ import {
   SESSION_SKELETON,
   TURN_SKELETON,
 } from "./cleanup-skeleton.ts";
+import { cleanupLapsed } from "./cleanup-sweep.ts";
 import type { SESSION_TABLES_ON_PURGE } from "./cleanup-tables.ts";
 import { INACTIVE_CLEANUP } from "./close-control.ts";
 import {
@@ -129,6 +135,7 @@ const iso = (value: Date | string) => new Date(value).toISOString();
  */
 export function createPostgresSessionPurge(
   db: Database,
+  records: DeletionRecords,
   close: SessionCloseParticipation,
   surface: SessionPurgeParticipation,
 ): SessionPurge {
@@ -151,7 +158,8 @@ export function createPostgresSessionPurge(
    * Takes a session for this run, judged under its lock. A deleted one must
    * be closed, with nothing keeping it and its workspace given up; one
    * already being purged is taken over once its claim is old, whatever
-   * else, as there is no way back from there.
+   * else, as there is no way back from there. Recorded either way: one an
+   * uninstall left here, or an older release began, has no record yet.
    */
   function claimOne(sessionId: string) {
     return transactionWithBindingRetry(db, async (tx, attempt) => {
@@ -189,7 +197,12 @@ export function createPostgresSessionPurge(
           WHERE session_id = ${sessionId}::uuid AND state = ${row.state}
           RETURNING session_id`),
       );
-      return claimed.length === 0 ? null : { sessionId, takenOver };
+      if (claimed.length === 0) return null;
+      await recordDeletion(tx, records, {
+        kind: "session_purged",
+        session_id: sessionId,
+      });
+      return { sessionId, takenOver };
     });
   }
 
@@ -199,7 +212,8 @@ export function createPostgresSessionPurge(
         await db.execute(sql`
           SELECT c.session_id AS id FROM session_cleanups c
           WHERE c.state IN ('deleted', 'purging') AND c.purge_after <= now()
-            AND (c.state = 'deleted' OR c.purge_claimed_at <= now()
+            AND ((c.state = 'deleted' AND NOT ${cleanupLapsed})
+              OR c.purge_claimed_at <= now()
               - make_interval(secs => ${SESSION_PURGE_CLAIM_MS / 1000}::int))
           ORDER BY random() LIMIT ${SESSION_PURGES_PER_RUN}`),
       );
@@ -213,6 +227,8 @@ export function createPostgresSessionPurge(
           else if (taken !== null) claimed.push(taken);
         } catch (error) {
           onFailure?.(error);
+          // The store would keep each of the rest waiting as long.
+          if (deletionRecordNotWritten(error)) break;
         }
       }
       return { claimed, waiting };

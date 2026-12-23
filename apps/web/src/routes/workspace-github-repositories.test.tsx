@@ -13,7 +13,7 @@ import {
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { renderAt, screen, waitFor, within, fireEvent } = await appHarness();
 
 const PATH = "/settings/workspace/integrations/github";
 const BASE = `/v1/workspaces/${WORKSPACE_ID}`;
@@ -390,6 +390,33 @@ describe("GitHub 연결 › 저장소 시트", () => {
         api.calls.filter((call) => call.method === "PATCH").map((c) => c.body),
       ).toEqual([{ branch: "develop", version: 3 }]),
     );
+  });
+
+  test("기본 브랜치의 저장을 두 번 눌러도 한 번만 보낸다", async () => {
+    const { api } = renderAt(
+      PATH,
+      routes({ [`PATCH ${LIST}/api`]: () => json(500, {}) }),
+    );
+    const { user, sheet } = await openSheet();
+    await user.click(
+      await within(sheet).findByRole("button", { name: "acme/api 메뉴" }),
+    );
+    await user.click(
+      await screen.findByRole("menuitem", { name: "기본 브랜치 바꾸기" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "acme/api의 기본 브랜치",
+    });
+    const input = within(dialog).getByLabelText("기본 브랜치");
+    await user.clear(input);
+    await user.type(input, "develop");
+    // Both clicks in one tick, before the busy state can reach the button.
+    const button = within(dialog).getByRole("button", { name: "저장" });
+    fireEvent.click(button, { detail: 1 });
+    fireEvent.click(button, { detail: 2 });
+    // A second request would reach the fake API a few ticks later.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(api.calls.filter((call) => call.method === "PATCH")).toHaveLength(1);
   });
 
   test("맡을 App을 바꾸면 바뀐 역할만 보낸다", async () => {

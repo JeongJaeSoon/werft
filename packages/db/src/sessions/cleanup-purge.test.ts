@@ -65,7 +65,13 @@ afterEach(async () => {
 
 const purge = (
   surface: SessionPurgeParticipation = slackSessionPurgeParticipation,
-) => createPostgresSessionPurge(db, slackSessionCloseParticipation, surface);
+) =>
+  createPostgresSessionPurge(
+    db,
+    "disabled",
+    slackSessionCloseParticipation,
+    surface,
+  );
 
 type Seeded = {
   sessionId: string;
@@ -763,6 +769,7 @@ describe("claiming a deleted session for its purge", () => {
     expect(() =>
       createPostgresSessionPurge(
         db,
+        "disabled",
         slackSessionCloseParticipation,
         undefined as unknown as SessionPurgeParticipation,
       ),

@@ -23,7 +23,7 @@ import {
   createGitBundle,
   createGitBundleChain,
 } from "@werft-ai/testkit/git-bundle";
-import { DELETION_RECORDS_PREFIX } from "../memory/ports/deletion-records.ts";
+import { DELETION_RECORDS_PREFIX } from "../ports/deletion-records.ts";
 import {
   type CommitCheckpointInput,
   type CommitCheckpointResult,
