@@ -195,6 +195,8 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
   holdUntil: string | undefined;
   /** Handed with every input when set, as the installation setting is. */
   stallAfterSec: number | undefined;
+  /** The repositories' `start` lines, told with every poll. */
+  startCommands: string[] = [];
   /** Set to answer every poll, and record each finalize, the way the gateway does for a session past its cost limit. */
   overBudget = false;
   private draining = false;
@@ -528,6 +530,7 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
     return {
       ...(stopBackground ? { stop_background: true as const } : {}),
       ...(this.holdUntil === undefined ? {} : { hold_until: this.holdUntil }),
+      start_commands: this.startCommands,
       input:
         next === undefined
           ? null
