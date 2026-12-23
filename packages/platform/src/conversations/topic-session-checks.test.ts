@@ -629,7 +629,7 @@ describe("createTopicSessionChecks", () => {
   });
 
   describe("a turn handed out while its channel was not internal", () => {
-    /** Turns that each read the summary, judged by the sharing set as they go. */
+    /** Turns that each ask for the summary, unless told to ask for nothing. */
     function scene(sharing: SlackChannelSharing | null) {
       const state = { sharing };
       let last: ConversationTopicTurn | null = null;
@@ -657,7 +657,7 @@ describe("createTopicSessionChecks", () => {
         turns: { previousTurn: async () => last },
         instructions: async () => "",
       });
-      async function serve(during = state.sharing) {
+      async function serve(during = state.sharing, asks = true) {
         const turn = turnOf();
         const out = await checks.handOut(turn, runtimeA, true);
         const row = {
@@ -686,13 +686,15 @@ describe("createTopicSessionChecks", () => {
           },
         } as unknown as Parameters<typeof createConversationReadTools>[0]);
         state.sharing = during;
-        const read = await tools.call({
-          runtimeId: runtimeA,
-          turnId: turn.turn_id,
-          leaseId: turn.lease_id,
-          tool: "read_channel_summary",
-        });
-        expect(read.outcome).toBe(during === "internal" ? "read" : "refused");
+        if (asks) {
+          const read = await tools.call({
+            runtimeId: runtimeA,
+            turnId: turn.turn_id,
+            leaseId: turn.lease_id,
+            tool: "read_channel_summary",
+          });
+          expect(read.outcome).toBe(during === "internal" ? "read" : "refused");
+        }
         checks.ended(turn.turn_id, true);
         last = row;
         return out.topic_session;
@@ -712,7 +714,7 @@ describe("createTopicSessionChecks", () => {
     );
 
     test.each(["external", null] as const)(
-      "%p, and at no read since: the next turn goes on",
+      "%p, nor at its read: the next turn goes on",
       async (sharing) => {
         const s = scene(sharing);
         await s.serve();
@@ -720,11 +722,11 @@ describe("createTopicSessionChecks", () => {
       },
     );
 
-    test("turns that go on while it is internal hold that read still: the first after it is shared starts anew", async () => {
+    test("turns that go on while it is internal and read nothing hold that read still: the first after it is shared starts anew", async () => {
       const s = scene("external");
       await s.serve("internal");
-      expect(await s.serve()).toBe("keep");
-      expect(await s.serve()).toBe("keep");
+      expect(await s.serve("internal", false)).toBe("keep");
+      expect(await s.serve("internal", false)).toBe("keep");
       s.state.sharing = "external";
       expect(await s.serve()).toBe("drop");
     });
