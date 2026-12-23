@@ -1352,7 +1352,13 @@ export function createFakeSlackWebApi(
         return Response.json({ ok: true, homes });
       }
       if (url.pathname === "/fake/updates" && request.method === "GET") {
-        return Response.json({ ok: true, updates, deletions, views, viewUpdates });
+        return Response.json({
+          ok: true,
+          updates,
+          deletions,
+          views,
+          viewUpdates,
+        });
       }
       // For curl on the local stack: posts {payload} as Slack's signed
       // interactivity form, stamped with the app's id.
