@@ -40,6 +40,7 @@ export const SESSION_TABLES_ON_PURGE = {
   conversation_turns: "keep",
   // An audit of what the session reached; never deleted (no code removes audit rows).
   egress_accesses: "keep",
+  egress_requests: "keep",
   // A refusal is a record of what the session tried; never deleted (no code
   // removes audit rows, the workspace's audit retention only sets a listing window).
   egress_denials: "keep",

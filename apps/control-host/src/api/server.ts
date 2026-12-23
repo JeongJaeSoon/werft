@@ -744,8 +744,7 @@ const {
   members: slackChannelMembers,
   logger,
 });
-// Asked for every turn a session takes, from the web, a key or Slack, and
-// by its MCP calls once Slack's word on a channel has grown old.
+// Asked for every turn, and by MCP calls and keys once Slack's word is old.
 const sessionPlace = wireSlackSessionPlace({
   ...outbound.slack,
   appStore: slackStores.apps,
@@ -1863,7 +1862,7 @@ const conversationTurns = createConversationRuntimeTurns({
 const notifier = new PostgresSessionNotifier(databaseUrl, logger);
 void notifier.start();
 const workers = createWorkerGateway({
-  work: createPostgresWorkerUnitOfWork(db, { logger, beats }),
+  work: createPostgresWorkerUnitOfWork(db, { logger, beats, secretKey }),
   ...installedGatewayRuntimes,
   wakeup: notifier,
   holdUntil: waitWorkerHold(db),
@@ -2023,6 +2022,7 @@ const authorizerListener =
                 db,
                 logger,
                 installationHosts: () => installationHosts(),
+                observePlace: sessionPlace,
                 objectStoreUrl,
                 token: egressAuthorizer.token,
               },

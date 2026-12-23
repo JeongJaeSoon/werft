@@ -179,6 +179,7 @@ describe("database schema", () => {
       "egress_bundles",
       "egress_cas",
       "egress_denials",
+      "egress_requests",
       "env_variable_grants",
       "env_variables",
       "events",
