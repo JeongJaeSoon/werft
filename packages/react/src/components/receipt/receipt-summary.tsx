@@ -152,6 +152,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   delete_login_provider: "로그인 공급자 삭제",
   link_login_method: "로그인 수단 연결",
   unlink_login_method: "로그인 수단 끊기",
+  rename_self: "자기 이름 변경",
   set_password_login: "비밀번호 로그인 설정",
   set_emergency_admin: "비상 관리자 지정",
   set_credential_lifetimes: "로그인·API 키 최대 수명 변경",

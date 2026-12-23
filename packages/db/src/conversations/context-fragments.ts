@@ -325,7 +325,8 @@ export function createPostgresContextFragmentSource(
               scope: scopeOfRow(row),
               sources: [...set.direct, ...set.inherited],
               turnId: row.turn_id,
-              answer,
+              answer: answer.text,
+              posted: answer.posted,
               endedAt: new Date(row.ended_at),
             });
           }

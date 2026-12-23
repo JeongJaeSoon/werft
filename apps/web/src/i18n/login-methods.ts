@@ -40,6 +40,7 @@ export const loginMethodsKo = {
   "loginMethods.unlinkTitle.password": "비밀번호 로그인을 연결 해제할까요?",
   "loginMethods.unlinkConsequence":
     "해제하면 이 로그인으로는 이 계정에 들어올 수 없습니다. 이 로그인으로 들어온 세션은 모두 로그아웃되고, 지금 세션이 그중 하나면 함께 로그아웃됩니다. 나중에 다시 연결할 수 있습니다.",
+  "loginMethods.unlinkPhoto": "Google에서 읽어 온 사진도 지워집니다.",
   "loginMethods.unlinkConsequence.password":
     "비밀번호가 지워지고, 다시 정할 수 없습니다. 비밀번호로 로그인한 세션은 모두 로그아웃되고, 지금 세션이 그중 하나면 함께 로그아웃됩니다.",
   "loginMethods.done.unlinked":
@@ -96,6 +97,7 @@ export const loginMethodsEn: Record<keyof typeof loginMethodsKo, string> = {
   "loginMethods.unlinkTitle.password": "Disconnect password sign-in?",
   "loginMethods.unlinkConsequence":
     "You can no longer sign in to this account with this login. Every session signed in with it is logged out, this one included if it is one of them. You can connect it again later.",
+  "loginMethods.unlinkPhoto": "The photo read from Google is deleted too.",
   "loginMethods.unlinkConsequence.password":
     "Your password is erased and cannot be set again. Every session signed in with the password is logged out, this one included if it is one of them.",
   "loginMethods.done.unlinked":
@@ -153,6 +155,7 @@ export const loginMethodsJa: Record<keyof typeof loginMethodsKo, string> = {
   "loginMethods.unlinkTitle.password": "パスワードログインを解除しますか？",
   "loginMethods.unlinkConsequence":
     "解除すると、このログインではこのアカウントに入れなくなります。このログインで入ったセッションはすべてログアウトされ、現在のセッションもその一つなら同じくログアウトされます。あとでまた連携できます。",
+  "loginMethods.unlinkPhoto": "Googleから読み込んだ写真も削除されます。",
   "loginMethods.unlinkConsequence.password":
     "パスワードは消去され、設定し直すことはできません。パスワードでログインしたセッションはすべてログアウトされ、現在のセッションがその一つであれば一緒にログアウトされます。",
   "loginMethods.done.unlinked":

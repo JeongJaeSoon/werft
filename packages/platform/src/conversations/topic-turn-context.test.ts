@@ -9,6 +9,7 @@ import {
   conversationInstructions,
   type SlackChannelSharing,
   scopeKeyOf,
+  type TaskProposalId,
 } from "@werft-ai/contracts";
 import type {
   ContextFragment,
@@ -59,12 +60,13 @@ const line: ContextFragment = {
   writtenByAgentId: A,
   writtenAt: at(1),
 };
-const answer = (n: number, minute: number): ContextFragment => ({
+const answer = (n: number, minute: number, posted = true): ContextFragment => ({
   kind: "conversation_turn",
   scope: own,
   sources: [{ inputId: null, place: place(`2.${n}`) }],
   turnId: `00000000-0000-4000-8000-00000000002${n}` as ConversationTurnId,
   answer: `answer ${n}`,
+  posted,
   endedAt: at(minute),
 });
 const now = {
@@ -340,9 +342,9 @@ describe("topicTurnContexts", () => {
   });
 
   test.each(["external", null] as const)(
-    "a channel whose sharing is %p gives no summary line, and the topic's earlier answers as before",
+    "the summary and the topic's earlier answers of a channel whose sharing is %p",
     async (sharing) => {
-      const { source } = sourceOf([line, answer(1, 3)]);
+      const { source } = sourceOf([line, answer(1, 3), answer(2, 4, false)]);
       expect(
         await contextsOf(source, sharing).assemble(topic, {
           instructions: "",
@@ -358,6 +360,34 @@ describe("topicTurnContexts", () => {
         instructionsLeftOut: false,
         internal: false,
       });
+    },
+  );
+
+  test.each([
+    [
+      "internal",
+      "| [message] kept post\n| [open proposal] goal: the goal | done when: the end",
+    ],
+    ["external", "| [open proposal] your proposal in this thread"],
+    [null, "| [open proposal] your proposal in this thread"],
+  ] as const)(
+    "the kept posts and the open proposal of a channel whose sharing is %p",
+    async (sharing, pieces) => {
+      const proposal: ContextFragment = {
+        kind: "open_proposal",
+        scope: own,
+        sources: [{ inputId: null, place: place("4.1") }],
+        proposalId: crypto.randomUUID() as TaskProposalId,
+        draft: { goal: "the goal", doneWhen: "the end", repository: null },
+        openedAt: at(4),
+      };
+      const { source } = sourceOf([said(10, "kept post"), proposal]);
+      expect(
+        await contextsOf(source, sharing).assemble(topic, {
+          instructions: "",
+          current: now,
+        }),
+      ).toMatchObject({ outcome: "assembled", text: fenced(pieces) });
     },
   );
 
