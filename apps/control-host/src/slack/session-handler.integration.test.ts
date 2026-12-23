@@ -5262,6 +5262,9 @@ describe.each(ENGINES)(
           ).map((row) => row.message),
         ),
       );
+    /** The task's first turn: the asking post, then `spawnDecided`'s draft. */
+    const TASK_INPUT =
+      "summarize the thread\n\nHow the conversation read the request above. The person's own words win wherever this differs from them:\n<<<DATA\n| Goal: Summarize the thread for the release notes.\n| Done when: The summary is posted in the thread.\nDATA>>>";
     /** Every session insert fails until the returned function is called. */
     const failSessionInserts = async () => {
       await db.execute(sql`
@@ -5310,7 +5313,7 @@ describe.each(ENGINES)(
         { stopWord: true },
       );
       await drain(handler().handle);
-      expect(await sessionInputs(fixture)).toEqual([["summarize the thread"]]);
+      expect(await sessionInputs(fixture)).toEqual([[TASK_INPUT]]);
     });
 
     test("control 94S-2343: a mention reply taken before any effect ran is a conversation turn too", async () => {
@@ -5325,7 +5328,7 @@ describe.each(ENGINES)(
       await drain(handler().handle);
       await endings();
       expect((await mentionTurnsOf(fixture)).length).toBe(2);
-      expect(await sessionInputs(fixture)).toEqual([["summarize the thread"]]);
+      expect(await sessionInputs(fixture)).toEqual([[TASK_INPUT]]);
     });
 
     test("a reply between a failed task effect and its retry waits, then is the task's input", async () => {
@@ -5347,7 +5350,7 @@ describe.each(ENGINES)(
         links: (await links()).map((link) => link.openedByTs),
         lines: (await conversationRepliesOf(fixture)).length,
       }).toEqual({
-        inputs: [["summarize the thread", "and the next step"]],
+        inputs: [[TASK_INPUT, "and the next step"]],
         effect: "opened",
         links: ["100.000100"],
         lines: 0,
@@ -5369,7 +5372,7 @@ describe.each(ENGINES)(
         inputs: await sessionInputs(fixture),
         conversationTurns: (await mentionTurnsOf(fixture)).length,
       }).toEqual({
-        inputs: [["summarize the thread", "summarize the thread"]],
+        inputs: [[TASK_INPUT, "summarize the thread"]],
         conversationTurns: 1,
       });
     });
@@ -5383,7 +5386,7 @@ describe.each(ENGINES)(
       );
       await drain(meanwhile(retried).handle);
       await rechecked();
-      expect(await sessionInputs(fixture)).toEqual([["summarize the thread"]]);
+      expect(await sessionInputs(fixture)).toEqual([[TASK_INPUT]]);
       expect(await sessionsOf(fixture)).toMatchObject([
         { admissionState: "closed" },
       ]);
@@ -5399,7 +5402,7 @@ describe.each(ENGINES)(
       expect(await drain(handler().handle)).toMatchObject({ deferred: 1 });
       await retried();
       await rechecked();
-      expect(await sessionInputs(fixture)).toEqual([["summarize the thread"]]);
+      expect(await sessionInputs(fixture)).toEqual([[TASK_INPUT]]);
       expect(await sessionsOf(fixture)).toMatchObject([
         { admissionState: "closed" },
       ]);
@@ -5434,26 +5437,41 @@ describe.each(ENGINES)(
       expect((await mentionTurnsOf(fixture)).length).toBe(2);
     });
 
-    test("a task whose session was made before its effect was recorded takes that session on the next try", async () => {
-      const fixture = await agentInSlack("main", { rollout: "on" });
-      await deliver(fixture, mention("100.000100"));
-      await drain(handler().handle);
-      const turn = await spawnDecided();
-      await db.execute(sql`
+    test.each([false, true])(
+      "a task whose session was made before its effect was recorded takes that session on the next try, asking post deleted meanwhile: %p",
+      async (deleted) => {
+        const fixture = await agentInSlack("main", { rollout: "on" });
+        await deliver(fixture, mention("100.000100"));
+        await drain(handler().handle);
+        const turn = await spawnDecided();
+        await db.execute(sql`
         CREATE OR REPLACE FUNCTION unrecorded() RETURNS trigger
         LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'repro'; END $$`);
-      await db.execute(sql`
+        await db.execute(sql`
         CREATE TRIGGER unrecorded BEFORE UPDATE OF task_effect
         ON conversation_turns FOR EACH ROW EXECUTE FUNCTION unrecorded()`);
-      await endings().catch(() => {});
-      await db.execute(sql`DROP TRIGGER unrecorded ON conversation_turns`);
-      const made = await sessionsOf(fixture);
-      expect(made).toHaveLength(1);
-      await retried();
-      expect((await taskOfTurn(turn.turn_id))?.effect).toBe("opened");
-      expect(await sessionsOf(fixture)).toEqual(made);
-      expect(await links()).toMatchObject([{ sessionId: made[0]?.id }]);
-    });
+        await endings().catch(() => {});
+        await db.execute(sql`DROP TRIGGER unrecorded ON conversation_turns`);
+        const made = await sessionsOf(fixture);
+        expect(made).toHaveLength(1);
+        if (deleted) {
+          await schema.createPostgresSlackSourceMarkStore(db).markDeleted({
+            workspaceId: fixture.workspaceId,
+            teamId: TEAM,
+            channelId: CHANNEL,
+            ts: "100.000100",
+            at: new Date(),
+          });
+        }
+        await retried();
+        expect((await taskOfTurn(turn.turn_id))?.effect).toBe("opened");
+        // A deletion pauses the session; it is still the one made.
+        expect((await sessionsOf(fixture)).map(({ id }) => id)).toEqual(
+          made.map(({ id }) => id),
+        );
+        expect(await links()).toMatchObject([{ sessionId: made[0]?.id }]);
+      },
+    );
 
     test("a try that outlived its reservation's release makes no session", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
@@ -5650,7 +5668,7 @@ describe.each(ENGINES)(
       ).toBeNull();
       await retried();
       await rechecked();
-      expect(await sessionInputs(fixture)).toEqual([["summarize the thread"]]);
+      expect(await sessionInputs(fixture)).toEqual([[TASK_INPUT]]);
     });
 
     test("only the installation and channel of the asking post hold its reservation", async () => {

@@ -247,24 +247,26 @@ async function openPendingTask(
 ): Promise<ConversationTaskOutcome> {
   const ids = { turn_id: turnId, agent_id: task.agentId };
   const requestId = deps.newRequestId?.() ?? crypto.randomUUID();
+  // Records an effect that opens nothing. Not recorded, say because another
+  // pass made the session meanwhile, leaves the turn for the next pass.
+  const record = async (
+    effect: Exclude<ConversationTaskEffect, "opened">,
+    line: SlackNotice | null,
+  ): Promise<void> => {
+    if (!(await deps.store.settle(task, { effect }, line))) {
+      throw new Error("Conversation task effect not recorded");
+    }
+  };
   const told = async (
     effect: Exclude<ConversationTaskEffect, "opened">,
     line: SlackNoticeMessage | null,
     reason: string,
   ): Promise<ConversationTaskOutcome> => {
     deps.logger.info("Conversation task not started", { ...ids, reason });
-    await deps.store.settle(
-      task,
-      { effect },
-      line === null ? null : { message: line },
-    );
+    await record(effect, line === null ? null : { message: line });
     return effect;
   };
 
-  // Deleted before the task: nothing is made, and nothing is said of it.
-  if (await deps.store.sourceDeleted(task)) {
-    return told("voided", null, "source_deleted");
-  }
   // Made before a crash: it is the task, whatever the request or the right
   // since, and its link may be closed by now.
   const made = await deps.store.madeSession(task);
@@ -282,6 +284,10 @@ async function openPendingTask(
       null,
     );
     return "opened";
+  }
+  // Deleted before the task: nothing is made, and nothing is said of it.
+  if (await deps.store.sourceDeleted(task)) {
+    return told("voided", null, "source_deleted");
   }
   const { thread, subject } = task;
   if (
@@ -338,11 +344,10 @@ async function openPendingTask(
           { message: "connect", link_url: deps.connectUrl },
           decision.reason_code,
         );
-        await deps.store.settle(task, { effect: "refused" }, null);
+        await record("refused", null);
       } else {
-        await deps.store.settle(
-          task,
-          { effect: "refused" },
+        await record(
+          "refused",
           taskRefusalNotice(decision.reason_code, deps.connectUrl),
         );
       }
@@ -350,11 +355,7 @@ async function openPendingTask(
     }
     const notice = taskRefusalNotice(decision.reason_code, deps.connectUrl);
     const heard = await deps.tellRequester(task, notice);
-    await deps.store.settle(
-      task,
-      { effect: "refused" },
-      heard ? null : { message: "taskFailed" },
-    );
+    await record("refused", heard ? null : { message: "taskFailed" });
     return "refused";
   }
 

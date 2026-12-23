@@ -1376,11 +1376,6 @@ export function listenChangedText(
     .replaceAll("{bot}", () => who.bot);
 }
 
-/**
- * What is added to that line once it is undone. `agentOff`: the agent's
- * speaking first is off, so the channel hears every message again but no
- * suggestion will go out.
- */
 export function replyUndeliveredText(
   locale: UserLocale,
   people: readonly string[],
@@ -1391,6 +1386,11 @@ export function replyUndeliveredText(
   );
 }
 
+/**
+ * What is added to that line once it is undone. `agentOff`: the agent's
+ * speaking first is off, so the channel hears every message again but no
+ * suggestion will go out.
+ */
 export function listenUndoneText(
   locale: UserLocale,
   input: { person: string; agentOff: boolean },
