@@ -637,7 +637,7 @@ scene_n12() {
     row N12 "compose container, proxy, example.com (allowed)" compose answered "$(last_line "$out")"
   fi
   # The proxy's own status line, not wget's account of it.
-  out="$(net net sh -c "printf 'GET http://example.org/ HTTP/1.0\r\nHost: example.org\r\n\r\n' | nc -w 10 ${PROXY} 3128 | head -n 1")"
+  out="$(net net sh -c "printf 'GET http://example.org/ HTTP/1.0\r\nHost: example.org\r\n\r\n' | nc -w 10 ${PROXY} 3128 | sed -n 1p")"
   echo "$out" >"$OUT_DIR/n12-example-org.txt"
   kubectl -n "$RELEASE" exec proxy -c squid -- grep 'example.org' /var/log/squid/access.log >>"$OUT_DIR/n12-example-org.txt" 2>&1
   case "$out" in
