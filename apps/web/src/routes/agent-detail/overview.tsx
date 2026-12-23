@@ -39,7 +39,7 @@ import { releaseLine } from "../../components/release-id.tsx";
 import { withNodes } from "../../components/with-nodes.tsx";
 import { type Locale, useI18n } from "../../i18n/i18n.tsx";
 import { usagePeriod, usageSummaryQuery } from "../usage.tsx";
-import { budgetShareOf, useAgentBudget } from "./budget.tsx";
+import { budgetPercentOf, useAgentBudget } from "./budget.tsx";
 import { ModelRemovedAlert } from "./model-removed.tsx";
 import { unreadableActiveRelease } from "./new-session.tsx";
 import { shownVersion } from "./versions.tsx";
@@ -120,7 +120,9 @@ function WeekCost({ agentId }: { readonly agentId: string }) {
   const { data, error } = summary;
   // Readers of the budget only; anyone else keeps the plain note.
   const budget = useAgentBudget(agentId).data;
-  const share = budget ? budgetShareOf(budget.limit, budget.usage) : null;
+  const share = budget
+    ? budgetPercentOf(budget.usage.cost_usd.spent, budget.limit.cost_usd)
+    : null;
   return (
     <Figure
       label={t("agent.glance.cost")}

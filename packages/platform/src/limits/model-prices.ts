@@ -172,8 +172,10 @@ export type ModelRateBook = Readonly<Record<string, OperatorRates>>;
 
 /**
  * A connection row's operator rates as calls read them, from the stored
- * `{ <model>: { billing: "per_token", rates, changed_at } }`. An entry
- * without valid rates, or set to anything but `per_token`, gives none.
+ * `{ <model>: { billing, rates, changed_at } }`. An entry without valid
+ * rates, or of a billing this version does not know, gives none. Rates on a
+ * `none` model charge nothing: they are what its calls count for in an
+ * agent's monthly budget.
  */
 export function storedModelRates(stored: unknown): ModelRateBook {
   if (stored === null || typeof stored !== "object") return {};
@@ -184,7 +186,9 @@ export function storedModelRates(stored: unknown): ModelRateBook {
         rates?: unknown;
         changed_at?: unknown;
       } | null;
-      if (entry?.billing !== "per_token") return [];
+      if (entry?.billing !== "per_token" && entry?.billing !== "none") {
+        return [];
+      }
       const parsed = modelRatesSchema.safeParse(entry.rates);
       if (!parsed.success) return [];
       const rates = parsed.data;
@@ -486,6 +490,18 @@ export function hasListPrice(model: string): boolean {
 }
 
 /**
+ * Whether anything prices `model` on a connection: the platform's tables or
+ * the operator's `rates`. A call of one nothing prices takes nothing from
+ * its agent's monthly budget.
+ */
+export function modelHasPrice(
+  model: string,
+  rates: ModelRateBook | undefined,
+): boolean {
+  return priceProviderUsage(probeOf(model), rates).pricedBy !== "unknown";
+}
+
+/**
  * Whether the operator's word makes a call of `model` cost nothing: the
  * model's own setting, else the definition's `billing`. What chargedOn takes
  * as `unmetered`.
@@ -502,10 +518,10 @@ export function operatorUnmetered(
 }
 
 /**
- * The models of `models` the tables price, or the operator's rates on the
- * connection (`rates`, as they were before the write) did, that the
- * operator's word makes cost nothing on the connection: what a write that
- * leaves them so warns of and records.
+ * The models of `models` the tables price, or the operator's `rates` did,
+ * that the operator's word makes cost nothing on the connection: what a
+ * write that leaves them so warns of and records. `rates` are those that
+ * charged before the write, not rates on a model already `none`.
  */
 export function paidModelsZeroed(
   models: readonly string[],
@@ -525,8 +541,9 @@ export function paidModelsZeroed(
  * Why `model` may not be set to `billing` on a connection on `network`, or
  * null when it may: nothing outside the operator's network is free, and a
  * model the price data does not price has no rates to charge per token
- * unless the operator gives its own. A model the tables price keeps the
- * tables' rates: one typed lower would let calls past a cost limit.
+ * unless the operator gives its own. A `none` model may have rates too,
+ * which only an agent's monthly budget reads. A model the tables price keeps
+ * the tables' rates: one typed lower would let calls past a cost limit.
  */
 export function modelBillingRefusal(
   model: string,
@@ -538,7 +555,6 @@ export function modelBillingRefusal(
     return "billing none needs an endpoint on the internal network";
   }
   if (hasRates) {
-    if (billing !== "per_token") return "rates need billing per_token";
     if (hasListPrice(model)) {
       return "rates are refused for a model the price tables price";
     }
@@ -618,7 +634,12 @@ export function priceSettledUsage(
   );
 }
 
-/** A reported call's charge on its connection: see chargedOn. */
+/**
+ * A reported call's charge on its connection: see chargedOn. A call the
+ * operator's word makes free is charged nothing, and `convertedUsd` is what
+ * it counts for in its agent's monthly budget: the price it would have, by
+ * the tables or the operator's rates. A model neither prices counts for 0.
+ */
 export function chargeSettledUsage(
   usage: ProviderUsage,
   call: {
@@ -627,9 +648,17 @@ export function chargeSettledUsage(
     requestModel: string | null;
     rates?: ModelRateBook | undefined;
   },
-): Charged {
+): Charged & { convertedUsd?: number } {
   return call.unmetered
-    ? UNMETERED
+    ? {
+        ...UNMETERED,
+        convertedUsd: priceSettledUsage(
+          usage,
+          call.requestModel,
+          "private",
+          call.rates,
+        ).costUsd,
+      }
     : priceSettledUsage(usage, call.requestModel, call.network, call.rates);
 }
 

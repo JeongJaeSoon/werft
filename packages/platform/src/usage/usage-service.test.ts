@@ -1935,7 +1935,7 @@ describe("usage service", () => {
       "week",
     ]);
   });
-  test("a recent achievement names its session, titles, link and file changes, never as a hidden row", async () => {
+  test("a recent achievement names its session, titles, link and file changes, never as a hidden row; the judge's estimated calls pass through", async () => {
     const notRead = async () => {
       throw new Error("not read");
     };
@@ -1992,8 +1992,9 @@ describe("usage service", () => {
           needsReviewCount: 0,
           rejectedCount: 0,
           judgmentCount: 0,
-          judgeCalls: 0,
+          judgeCalls: 3,
           judgeCostUsd: "0",
+          judgeEstimatedCalls: 2,
           costPerAchievementUsd: "0.500000",
           byCategory: [],
           byType: [],
@@ -2009,7 +2010,7 @@ describe("usage service", () => {
         }),
       },
     });
-    const { recent } = usageAchievementsResponseSchema.parse(
+    const body = usageAchievementsResponseSchema.parse(
       await bound.getUsageAchievements(
         user("admin"),
         usageAchievementsQuerySchema.parse({
@@ -2018,7 +2019,8 @@ describe("usage service", () => {
         }),
       ),
     );
-    expect(recent).toMatchObject([
+    expect([body.judge_calls, body.judge_estimated_call_count]).toEqual([3, 2]);
+    expect(body.recent).toMatchObject([
       {
         hidden: false,
         session_id: shown.sessionId,

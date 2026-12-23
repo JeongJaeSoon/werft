@@ -35,10 +35,16 @@ export const openTaskProposalSchema = z
     agent_name: z.string(),
     /**
      * The look-around routine whose run proposed it; null for a thread's
-     * proposal, and for a reader who may not read that routine.
+     * proposal, and for a reader who may not read that routine and its runs.
+     * `run_id` is that run, as GET /v1/routines/{id} lists it; an older API
+     * leaves it out.
      */
     routine: z
-      .object({ id: z.uuid(), name: z.string() })
+      .object({
+        id: z.uuid(),
+        name: z.string(),
+        run_id: z.uuid().nullable().default(null),
+      })
       .strict()
       .nullable()
       .default(null),

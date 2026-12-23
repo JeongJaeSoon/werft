@@ -1,21 +1,40 @@
 import {
   agentIdParamsSchema,
+  auditedConversationParamsSchema,
+  auditReadRequestSchema,
+  conversationAuditReadResponseSchema,
   conversationTurnParamsSchema,
   listConversationTurnsQuerySchema,
   listConversationTurnsResponseSchema,
   readConversationTurnResponseSchema,
 } from "@werft-ai/contracts";
 import type { ConversationTurnListService } from "@werft-ai/platform";
-import { type ApiRouter, apiRoute, jsonWithSchema } from "../../app.ts";
+import {
+  type ApiRouter,
+  apiRoute,
+  jsonWithSchema,
+  parseJsonBody,
+} from "../../app.ts";
 import { requireParams, requireQuery } from "../errors.ts";
 
 export function registerConversationTurnRoutes(
   router: ApiRouter,
   service: Pick<
     ConversationTurnListService,
-    "listConversationTurns" | "readConversationTurn"
+    "listConversationTurns" | "readConversationTurn" | "auditReadConversation"
   >,
 ) {
+  apiRoute(router, "auditReadConversation", async (context) => {
+    const params = requireParams(context, auditedConversationParamsSchema);
+    const body = await parseJsonBody(context, auditReadRequestSchema);
+    const read = await service.auditReadConversation(
+      context.get("caller"),
+      params.conversation_id,
+      body,
+    );
+    return jsonWithSchema(context, conversationAuditReadResponseSchema, read);
+  });
+
   apiRoute(router, "listConversationTurns", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
     const query = requireQuery(context, listConversationTurnsQuerySchema);

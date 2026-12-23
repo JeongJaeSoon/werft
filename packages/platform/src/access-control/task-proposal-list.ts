@@ -24,7 +24,14 @@ function itemOf(
     id: row.proposalId,
     agent_id: row.agentId,
     agent_name: row.agentName,
-    routine: routineShown ? row.routine : null,
+    routine:
+      routineShown && row.routine !== null
+        ? {
+            id: row.routine.id,
+            name: row.routine.name,
+            run_id: row.routine.runId,
+          }
+        : null,
     opened_at: row.openedAt.toISOString(),
     expires_at: row.expiresAt.toISOString(),
     title: row.draft.goal.split("\n", 1)[0] ?? "",

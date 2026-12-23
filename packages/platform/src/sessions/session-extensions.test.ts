@@ -202,6 +202,9 @@ function setup(options: {
       getTurn: unreached,
       getReceipt: unreached,
       hiddenAgentRefs: unreached,
+      auditHiddenTitles: unreached,
+      auditDeletedTexts: unreached,
+      auditAnsweredInSlack: unreached,
       readEvents: unreached,
     },
     limits: {

@@ -142,6 +142,7 @@ import {
   users,
   workerLaunches,
 } from "../schema.ts";
+import { auditReads, withheldTitle } from "./audit-reads.ts";
 import {
   closeWithoutSurface,
   type SessionCloseParticipation,
@@ -185,6 +186,7 @@ import { releaseStanding } from "./release-follow.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
 import { resultParts } from "./result-parts.ts";
 import {
+  agentBudgetRefusesSession,
   agentIsDeleted,
   lockedNotRunnable,
   workspaceStopRefusesInput,
@@ -944,12 +946,7 @@ export function createPostgresSessionUnitOfWork(
         if (session.sourceDeletedAt !== null) {
           return { outcome: "source_deleted", sessionStopped: true };
         }
-        const stopReceipt = await workspaceStopRefusesInput(
-          tx,
-          scope,
-          sessionId,
-          session.workspaceId,
-        );
+        const stopReceipt = await workspaceStopRefusesInput(tx, scope, session);
         if (stopReceipt !== null) {
           return {
             outcome: "emergency_stopped",
@@ -967,6 +964,9 @@ export function createPostgresSessionUnitOfWork(
             outcome: "rejected",
             admissionState: session.admissionState,
           };
+        }
+        if (await agentBudgetRefusesSession(tx, session)) {
+          return { outcome: "agent_budget_zero" };
         }
         // A turn accepted now would run on a transcript the platform cannot
         // read back; it could never be reported as durably finished. An
@@ -1178,17 +1178,6 @@ const turnSourceDeletedAt = (sources: ReaderSources) =>
   sql<Date | null>`${sources.directSourceDeletedAt(sql`${turns.sources}`, turnWorkspace)}`.mapWith(
     (value: string | Date | null) => (value === null ? null : new Date(value)),
   );
-
-/** A title cut or made from a deleted first message reads as none. */
-function withheldTitle(
-  row: Pick<SessionRow, "title" | "titleSource">,
-  firstDeletedAt: Date | null,
-): { title: string | null; title_deleted_at: string | null } {
-  return firstDeletedAt !== null &&
-    (row.titleSource === "derived" || row.titleSource === "generated")
-    ? { title: null, title_deleted_at: firstDeletedAt.toISOString() }
-    : { title: row.title, title_deleted_at: null };
-}
 
 const byteLength = (value: unknown) =>
   Buffer.byteLength(JSON.stringify(value) ?? "");
@@ -1847,6 +1836,8 @@ export function createPostgresSessionReader(
         { isolationLevel: "repeatable read", accessMode: "read only" },
       );
     },
+
+    ...auditReads(db),
 
     async listTurns(ownerId: string, sessionId: string, query: ListTurnsQuery) {
       const cursor = query.cursor ? decodeTurnCursor(query.cursor) : null;

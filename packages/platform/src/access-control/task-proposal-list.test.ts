@@ -223,11 +223,14 @@ describe("open task proposals, as the list shows them", () => {
     ]);
   });
 
-  test("a look-around proposal's routine is named to a reader of its agent alone", async () => {
-    const routine = { id: crypto.randomUUID(), name: "advisories" };
+  test("a look-around proposal's routine and run are named to a reader of its agent alone", async () => {
+    const id = crypto.randomUUID();
+    const runId = crypto.randomUUID();
+    const kept = { id, name: "advisories", runId };
+    const routine = { id, name: "advisories", run_id: runId };
     const listed = async (readable?: string) => {
       const { authorization } = policy(readable);
-      const { proposals } = store([{ ...row(SEEN), routine }]);
+      const { proposals } = store([{ ...row(SEEN), routine: kept }]);
       const page = await createTaskProposalListService({
         authorization,
         proposals,

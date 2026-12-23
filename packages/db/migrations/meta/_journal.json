@@ -3641,6 +3641,20 @@
       "when": 1798004056804,
       "tag": "0694_conversation_task_failures",
       "breakpoints": true
+    },
+    {
+      "idx": 695,
+      "version": "7",
+      "when": 1798008492382,
+      "tag": "0695_provider_refusals",
+      "breakpoints": true
+    },
+    {
+      "idx": 696,
+      "version": "7",
+      "when": 1798017913253,
+      "tag": "0696_agent_budget_rest",
+      "breakpoints": true
     }
   ]
 }

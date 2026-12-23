@@ -26,6 +26,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresConversationTurnQueue } from "../conversations/conversation-turn-queue.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { insertInstallationManager } from "../testing/installation-manager.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
 import { followUpCancelledKey } from "./follow-up-notices.ts";
 import {
@@ -329,35 +330,179 @@ test("a waiting line is told of a try waiting in its queue; of one handed out or
   expect(rows).toEqual([{ kind: "conversation_reply", look: "notice" }]);
 });
 
-test("a try that ended on a call larger than all its provider gives is told so as the turn's own last line, though its mention was already told it is tried again", async () => {
+/** A member whose mentions a budget refuses. */
+async function refusedMentions() {
   const topic = await threadOf();
+  await insertInstallationManager(db, WORKSPACE, randomUUID());
+  await client.query(
+    "INSERT INTO users (id, email, display_name, locale) VALUES ($1, 'asker@example.invalid', 'Asker', 'en')",
+    [PERSON],
+  );
+  await client.query(
+    "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+    [WORKSPACE, PERSON],
+  );
   const retries = createPostgresMentionTurnRetries(
     db,
     SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
   );
-  const ended = await tryOf({
-    ageMs: 30_000,
-    topic,
-    state: "ended",
-    line: MENTION_RETRY_NOTICE_KEY_PREFIX,
-  });
+  // Connected by a build that heard nothing of its sharing.
+  const connect = () =>
+    client.query(
+      `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+         installation_id, external_surface_id, surface_kind, mode,
+         ceiling_actions, ceiling_disclosure, status)
+       VALUES ($1, $2, $3, 'slack', $4, 'C1', 'public_channel', 'on', '{}',
+         'full', 'ready')`,
+      [randomUUID(), WORKSPACE, AGENT, INSTALLATION],
+    );
+  const hear = (shared: boolean) =>
+    client.query(
+      "UPDATE surface_bindings SET external_shared = $1, external_shared_at = now()",
+      [shared],
+    );
+  const refused = async (
+    by: "budget_zero" | "budget",
+    slackUserKind?: "guest",
+  ) => {
+    const { turn } = await tryOf({ ageMs: 1_000, topic, state: "ended" });
+    await client.query(
+      `INSERT INTO conversation_turn_permits (turn_id, token_hash, root_kind,
+         connection_id, path, model, max_tokens, max_request_bytes, call_key,
+         expires_at, refusal, refused_by, refused_reserve_cost_usd)
+       VALUES ($1, $2, 'user', 'main', '/v1/messages', 'claude-sonnet-5', 1, 1,
+         $3, now(), 'budget', $4, $5)`,
+      [
+        turn,
+        randomBytes(32),
+        `turn-${turn}:m2`,
+        by,
+        by === "budget" ? 2.8672 : null,
+      ],
+    );
+    await client.query(
+      "UPDATE conversation_turns SET slack_subject = $2 WHERE id = $1",
+      [
+        turn,
+        JSON.stringify({
+          slackUserId: "U0ASKER",
+          subject: { surface: { slack_user_kind: slackUserKind ?? "member" } },
+        }),
+      ],
+    );
+    return turn;
+  };
+  const told = async () =>
+    (
+      await client.query<Record<string, string | null>>(
+        `SELECT kind, slack_user_id AS "to", body->>'text' AS text
+         FROM slack_outbox ORDER BY created_at`,
+      )
+    ).rows;
+  return { retries, connect, hear, refused, told };
+}
 
-  expect(await retries.tell(ended.turn, "too_large")).toBe("enqueued");
-  const { rows } = await client.query<{ own: boolean; text: string }>(
-    `SELECT dedupe_key NOT LIKE $2 AS own, body->>'text' AS text
-     FROM slack_outbox WHERE conversation_turn_id = $1 AND body <> '{}'`,
-    [ended.turn, `${MENTION_RETRY_NOTICE_KEY_PREFIX}%`],
+test("a turn refused over a budget of 0 is told once, to whoever asked alone: whom to ask to a member, nothing of why to a guest or where the channel is shared or not known", async () => {
+  const { retries, connect, hear, refused, told } = await refusedMentions();
+  await connect();
+  expect(await retries.tell(await refused("budget_zero"), "budget")).toBe(
+    "enqueued",
   );
-  expect(rows).toEqual([
+  await hear(false);
+  const member = await refused("budget_zero");
+  expect(await retries.tell(member, "budget")).toBe("enqueued");
+  expect(await retries.tell(member, "budget")).toBe("duplicate");
+  expect(
+    await retries.tell(await refused("budget_zero", "guest"), "budget"),
+  ).toBe("enqueued");
+  await hear(true);
+  expect(await retries.tell(await refused("budget_zero"), "budget")).toBe(
+    "enqueued",
+  );
+
+  const alone = { kind: "notice", to: "U0ASKER" };
+  expect(await told()).toEqual([
+    { ...alone, text: "Not available right now." },
     {
-      own: true,
-      text: SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE].mentionTooLarge,
+      ...alone,
+      text: "It has no monthly budget, so it does not run now. You can use it once a workspace admin (Admin) sets one.",
     },
+    { ...alone, text: "Not available right now." },
+    { ...alone, text: "Not available right now." },
   ]);
-  // Said once for the turn, and something of the try: no try again follows.
-  expect(await retries.tell(ended.turn, "too_large")).toBe("duplicate");
-  expect((await retries.attemptOf(ended.turn))?.wentOut).toBe(true);
 });
+
+test("a mention refused with too little of the budget left is told so in its thread with no amount, and no reason to a guest, to a Slack account linked to no one or where the channel is shared or not known", async () => {
+  const { retries, connect, hear, refused, told } = await refusedMentions();
+  const tell = async (kind?: "guest" | "unlinked") => {
+    const turn = await refused("budget", kind === "guest" ? kind : undefined);
+    if (kind === "unlinked") {
+      await client.query(
+        "UPDATE conversation_turns SET requester_kind = 'slack_user', requester_id = 'U0ASKER' WHERE id = $1",
+        [turn],
+      );
+    }
+    expect(await retries.tell(turn, "budget")).toBe("enqueued");
+    return (await told()).at(-1);
+  };
+  const line = (text: string) => ({
+    kind: "conversation_reply",
+    to: null,
+    text,
+  });
+  const noReason = line(SLACK_NOTICE_MESSAGES.en.mentionExpiredShort);
+
+  // Its channel is connected to no agent any more.
+  expect(await tell()).toEqual(noReason);
+  await connect();
+  expect(await tell()).toEqual(noReason);
+  await hear(false);
+  expect(await tell()).toEqual(
+    line(
+      "What is left of this agent's budget for this month is too little, so the model was not called. Ask a workspace admin to raise its monthly budget",
+    ),
+  );
+  expect(await tell("guest")).toEqual(noReason);
+  expect(await tell("unlinked")).toEqual(noReason);
+  await hear(true);
+  expect(await tell()).toEqual(noReason);
+});
+
+test.each([
+  ["larger than all its provider gives", "too_large", "mentionTooLarge"],
+  ["its provider refused", "provider_refused", "mentionExpiredShort"],
+] as const)(
+  "a try that ended on a call %s is told so as the turn's own last line, though its mention was already told it is tried again",
+  async (_, why, notice) => {
+    const topic = await threadOf();
+    const retries = createPostgresMentionTurnRetries(
+      db,
+      SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+    );
+    const ended = await tryOf({
+      ageMs: 30_000,
+      topic,
+      state: "ended",
+      line: MENTION_RETRY_NOTICE_KEY_PREFIX,
+    });
+
+    expect(await retries.tell(ended.turn, why)).toBe("enqueued");
+    const { rows } = await client.query<{ own: boolean; text: string }>(
+      `SELECT dedupe_key NOT LIKE $2 AS own, body->>'text' AS text
+     FROM slack_outbox WHERE conversation_turn_id = $1 AND body <> '{}'`,
+      [ended.turn, `${MENTION_RETRY_NOTICE_KEY_PREFIX}%`],
+    );
+    expect(rows).toEqual([
+      {
+        own: true,
+        text: SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE][notice],
+      },
+    ]);
+    // Said once for the turn, and something of the try: no try again follows.
+    expect(await retries.tell(ended.turn, why)).toBe("duplicate");
+    expect((await retries.attemptOf(ended.turn))?.wentOut).toBe(true);
+  },
+);
 
 test("only a mention or DM waiting in its queue is named: not a reply in a thread the agent is in, an overheard post, an operator's turn, or a try out to a runtime", async () => {
   await tryOf({ ageMs: 30_000, engagement: "reply", priorityClass: "engaged" });
@@ -492,7 +637,7 @@ async function endedTry(c: {
   /** Who posted the mention in Slack; a turn with no subject otherwise. */
   slackUser?: string;
   /** The kind the turn's subject was judged on; a member's by default. */
-  judged?: "guest" | "external";
+  judged?: "member" | "guest" | "external";
   /** The mention's own ts; a reply's, not the thread's, by default. */
   ts?: string;
 }) {
@@ -784,6 +929,126 @@ test("a member is not taken for an outsider, nor their channel for a shared one,
     },
   ]);
 });
+
+test.each([
+  { name: "a member in a channel with members alone in it", full: true },
+  {
+    name: "a member in a one-to-one conversation, which has no sharing or list",
+    full: true,
+    channel: "D1",
+    sharing: "none",
+    list: "none",
+  },
+  { name: "a guest", judged: "guest" },
+  { name: "someone of another company", judged: "external" },
+  { name: "a person of no kind known", judged: null },
+  { name: "a member since known for a guest", now: "guest" },
+  { name: "a channel shared with another company", sharing: "shared" },
+  { name: "a channel whose sharing is not known", sharing: "unknown" },
+  { name: "a channel the agent has left", sharing: "revoked" },
+  { name: "a channel a guest is a member of", others: "guest" },
+  { name: "a channel with someone of no kind known in it", others: null },
+  { name: "a channel whose members were never read", list: "none" },
+  { name: "a channel someone joined since its list was read", list: "void" },
+] as const)(
+  "a refused model connection is named only where members alone read it: $name",
+  async (c: {
+    full?: boolean;
+    channel?: string;
+    judged?: "guest" | "external" | null;
+    now?: string;
+    sharing?: "shared" | "unknown" | "revoked" | "none";
+    others?: string | null;
+    list?: "none" | "void";
+  }) => {
+    const topic = await threadOf();
+    const channel = c.channel ?? "C1";
+    await client.query(
+      "UPDATE conversation_topics SET slack_channel_id = $2 WHERE id = $1",
+      [topic, channel],
+    );
+    const others = c.others === undefined ? "member" : c.others;
+    // Another install, channel or person says members alone in every case.
+    const other = randomUUID();
+    await client.query(
+      `INSERT INTO slack_installations (id, workspace_id, app_id, team_id)
+       VALUES ($1, $2, 'A0OTHER', 'T2')`,
+      [other, WORKSPACE],
+    );
+    for (const [install, at, sharing] of [
+      [other, channel, "heard"],
+      [INSTALLATION, "C2", "heard"],
+      [INSTALLATION, channel, c.sharing ?? "heard"],
+    ] as const) {
+      if (sharing === "none") continue;
+      await client.query(
+        `INSERT INTO surface_bindings (id, workspace_id, agent_id,
+           installation_id, external_surface_id, surface_kind, mode,
+           ceiling_actions, ceiling_disclosure, external_shared,
+           external_shared_at, status, revoked_at)
+         VALUES ($1, $2, $3, $4, $5, 'public_channel', 'on', '{}',
+           'summary', $6, $7, $8, $9)`,
+        [
+          randomUUID(),
+          WORKSPACE,
+          AGENT,
+          install,
+          at,
+          sharing === "shared",
+          sharing === "unknown" ? null : AT,
+          sharing === "revoked" ? "revoked" : "ready",
+          sharing === "revoked" ? AT : null,
+        ],
+      );
+    }
+    for (const [install, user, kind] of [
+      [other, "U0OTHER", "member"],
+      [INSTALLATION, "U0ELSE", "member"],
+      [INSTALLATION, "U0OTHER", others],
+      [INSTALLATION, "U0CALLER", c.now ?? null],
+    ]) {
+      if (kind === null) continue;
+      await client.query(
+        `INSERT INTO slack_people_kinds (installation_id, slack_user_id, kind,
+           seen_at) VALUES ($1, $2, $3, now())`,
+        [install, user, kind],
+      );
+    }
+    for (const [install, at, list] of [
+      [other, channel, "read"],
+      [INSTALLATION, "C2", "read"],
+      [INSTALLATION, channel, c.list ?? "read"],
+    ] as const) {
+      if (list === "none") continue;
+      await client.query(
+        `INSERT INTO slack_channel_member_cache (installation_id, channel_id,
+           member_ids, fetched_at, invalidated_at)
+         VALUES ($1, $2, $3, now(), $4)`,
+        list === "void"
+          ? [install, at, [], new Date()]
+          : [install, at, ["U0OTHER"], null],
+      );
+    }
+    const turn = await endedTry({
+      takeMs: PERSON_TURN_TAKE_MS,
+      reason: "engine_failed",
+      topic,
+      slackUser: "U0CALLER",
+      ...(c.judged === null ? {} : { judged: c.judged ?? "member" }),
+    });
+
+    expect(await retriesOf().tell(turn, "provider_refused")).toBe("enqueued");
+    const words = SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE];
+    const { rows } = await client.query(
+      "SELECT body ->> 'text' AS text FROM slack_outbox",
+    );
+    expect(rows).toEqual([
+      {
+        text: c.full ? words.mentionProviderRefused : words.mentionExpiredShort,
+      },
+    ]);
+  },
+);
 
 test("in a channel, a turn that holds no Slack poster waits out its longer wait and is told nothing: there is no one to show the line to", async () => {
   const topic = await threadOf();

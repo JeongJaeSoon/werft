@@ -8,11 +8,14 @@ import {
   CONVERSATION_TURN_END_REASON_VALUES,
   CONVERSATION_TURN_LIMIT_SIDE_VALUES,
   CONVERSATION_TURN_LIMIT_VALUES,
+  conversationIdSchema,
   conversationInputIdSchema,
+  conversationKindSchema,
 } from "../domain/conversation.ts";
 import { costUsdSchema } from "../domain/cost.ts";
 import {
   agentIdSchema,
+  opaqueCursorSchema,
   pageSchema,
   paginationQuerySchema,
   sessionIdSchema,
@@ -131,6 +134,8 @@ export const conversationTurnItemSchema = z
      * Null otherwise; absent from an older server.
      */
     refusal_reserve_cost_usd: costUsdSchema.nullable().optional(),
+    /** Beside it: what was left of the budget; null for an older refusal. */
+    budget_left_usd: costUsdSchema.nullable().optional(),
     /**
      * Why a `no_decision` turn ended: its runtime's report, the queue's own
      * end, or a call its permit refused. Null for any other turn, and for one
@@ -193,6 +198,10 @@ export const listConversationTurnsResponseSchema = pageSchema(
 export const conversationTurnParamsSchema = z.object({
   id: agentIdSchema,
   turn_id: conversationTurnIdSchema,
+});
+
+export const auditedConversationParamsSchema = z.object({
+  conversation_id: conversationIdSchema,
 });
 
 /** Where a message was written. */
@@ -286,6 +295,68 @@ export const readConversationTurnResponseSchema = z
       .optional(),
   })
   .strict();
+
+// The route's description says what the two added values mean.
+const auditedBodyStateSchema = z.enum([
+  ...CONVERSATION_TURN_BODY_STATE_VALUES,
+  "hidden",
+  "no_access",
+]);
+
+/**
+ * One turn as an audit read shows it: the turn's own read, never withheld,
+ * with the sessions its thread opened.
+ */
+export const auditedConversationTurnSchema = readConversationTurnResponseSchema
+  .omit({ slack_only: true })
+  .extend({
+    messages: z.array(
+      readConversationTurnResponseSchema.shape.messages.element
+        .extend({ body_state: auditedBodyStateSchema.nullable() })
+        .strict(),
+    ),
+    /**
+     * A Slack message whose record Werft has let go, read from its place in
+     * Slack; null for any other turn.
+     */
+    slack_only: z
+      .object({
+        slack: z
+          .object({ ts: slackTsSchema, url: z.string().url() })
+          .strict()
+          .nullable(),
+        body: z.string().nullable(),
+        /** Null exactly when `body` is there. */
+        body_state: auditedBodyStateSchema.nullable(),
+      })
+      .strict()
+      .nullable(),
+    session_ids: z.array(sessionIdSchema).meta({
+      description: "Sessions this turn's thread opened or messaged.",
+    }),
+  })
+  .strict();
+
+export const conversationAuditReadResponseSchema = z
+  .object({
+    conversation: z
+      .object({
+        id: conversationIdSchema,
+        kind: conversationKindSchema,
+        agent_id: agentIdSchema,
+      })
+      .strict(),
+    items: z.array(auditedConversationTurnSchema),
+    next_cursor: opaqueCursorSchema.nullable(),
+  })
+  .strict();
+
+export type AuditedConversationTurn = z.infer<
+  typeof auditedConversationTurnSchema
+>;
+export type ConversationAuditReadResponse = z.infer<
+  typeof conversationAuditReadResponseSchema
+>;
 
 export type ConversationTurnPlace =
   (typeof CONVERSATION_TURN_PLACE_VALUES)[number];

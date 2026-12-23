@@ -1,6 +1,7 @@
 import type {
   AdmissionState,
   APPROVAL_PLACE_VALUES,
+  ListAuditTargetsResponse,
   SessionShareScope,
   SessionStatus,
   WorkspaceRole,
@@ -212,4 +213,17 @@ export interface SessionShareStore {
   set(input: SetSessionShareInput): Promise<SetSessionShareResult>;
   /** Newest first, whatever each session's share. */
   listForAdmin(ownerId: string, limit: number): Promise<AdminSessionRow[]>;
+  /**
+   * A person's DM conversations, the private channel conversations they
+   * asked in, and their frozen sessions or those the viewer's share does
+   * not reach. Newest activity first; no content.
+   */
+  auditTargets(input: {
+    ownerId: string;
+    workspaceId: string;
+    userId: string;
+    viewerUserId: string;
+    cursor?: string;
+    limit: number;
+  }): Promise<ListAuditTargetsResponse>;
 }

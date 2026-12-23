@@ -523,7 +523,7 @@ export function createAgentService(deps: {
 
   async function onWorkspace(
     caller: Caller,
-    action: "agent.read" | "agent.create",
+    action: "agent.read" | "agent.create" | "agent.budget.manage",
   ): Promise<string> {
     await requirePermitted(authorization, caller, action, {
       kind: "workspace",
@@ -1165,6 +1165,9 @@ export function createAgentService(deps: {
     ): Promise<SaveAgentResponse> {
       // The store makes the creator the agent's admin.
       const userId = await onWorkspace(caller, "agent.create");
+      if (request.monthly_budget_usd !== undefined) {
+        await onWorkspace(caller, "agent.budget.manage");
+      }
       assertCardWritable(request.card);
       const card = request.card;
       const result = await store.create({
@@ -1176,6 +1179,9 @@ export function createAgentService(deps: {
           ? {}
           : { description: request.description }),
         managingTeam: { id: request.managing_team_id },
+        ...(request.monthly_budget_usd === undefined
+          ? {}
+          : { monthlyBudget: { costUsd: request.monthly_budget_usd } }),
         card,
         contentSha256: cardContentSha256(card),
         createdBy: userId,

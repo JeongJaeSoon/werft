@@ -26,10 +26,7 @@ import {
 } from "../testing/routines.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { createPostgresRoutineStore } from "./routine-store.ts";
-import {
-  ROUTINE_SKIP_REASON_VALUES,
-  ROUTINE_SKIP_REASONS_TO_COME,
-} from "./schema.ts";
+import { ROUTINE_SKIP_REASON_VALUES } from "./schema.ts";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -401,9 +398,7 @@ describe("routine store", () => {
     const allowed = [...list.matchAll(/'([a-z_]+)'::text/g)].map(
       (m) => m[1] ?? "",
     );
-    expect(allowed).toEqual(
-      [...ROUTINE_SKIP_REASON_VALUES, ...ROUTINE_SKIP_REASONS_TO_COME].sort(),
-    );
+    expect(allowed).toEqual([...ROUTINE_SKIP_REASON_VALUES].sort());
   });
 
   test("each routine move on the state table goes through", async () => {

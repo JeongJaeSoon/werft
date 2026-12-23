@@ -674,6 +674,60 @@ describe("approval-wait checkpoint", () => {
     expect(ledger.toolStarting("toolu_next").allowed).toBe(true);
   });
 
+  test("a refused call put to a person waits as a permission callback does: checkpointable and parkable, and owed no result until its hook returns", () => {
+    const ledger = new TurnLedger("s1");
+    ledger.queued("a");
+    ledger.toolStarting("toolu_refused");
+    expect(ledger.parkable()).toEqual({ ok: false, reason: "tool_executing" });
+
+    ledger.refusalWaiting("toolu_refused");
+    expect(ledger.prepareCheckpoint("approval_wait")).toEqual(ready);
+    expect(ledger.parkable()).toEqual({ ok: true, resume: "s1" });
+    expect(ledger.awaitingIds()).toEqual(["toolu_refused"]);
+    // The engine writes its result only after the hook: none is owed yet.
+    expect(ledger.unmirroredResults(new Set())).toEqual([]);
+
+    ledger.permissionSettled("toolu_refused");
+    ledger.toolSettled("toolu_refused");
+    expect(ledger.awaitingIds()).toEqual([]);
+    expect(ledger.unmirroredResults(new Set())).toEqual(["toolu_refused"]);
+  });
+
+  test("a refused call inside a subagent never parks, so its allow is never carried to the main thread: the call that runs the subagent is still executing", () => {
+    const ledger = new TurnLedger("s1");
+    ledger.queued("a");
+    ledger.toolStarting("toolu_agent");
+    ledger.toolStarting("toolu_inner");
+    ledger.refusalWaiting("toolu_inner");
+    expect(ledger.parkable()).toEqual({ ok: false, reason: "tool_executing" });
+  });
+
+  test.each(["refusalWaiting", "permissionStarting"] as const)(
+    "a subagent's call that waits (%s) neither parks nor is checkpointed though the engine lists no task, until it is answered",
+    (waits) => {
+      const ledger = new TurnLedger("s1");
+      ledger.queued("a");
+      ledger.toolStarting("toolu_main");
+      ledger[waits]("toolu_main");
+      expect(ledger.parkable()).toEqual({ ok: true, resume: "s1" });
+      ledger.toolStarting("toolu_inner");
+      ledger[waits]("toolu_inner", "agent_1");
+      expect(ledger.parkable()).toEqual({
+        ok: false,
+        reason: "tool_executing",
+        background: true,
+      });
+      expect(ledger.prepareCheckpoint("approval_wait")).toMatchObject({
+        status: "rejected",
+        reason: "background_writer",
+      });
+      ledger.permissionSettled("toolu_inner");
+      ledger.toolSettled("toolu_inner");
+      expect(ledger.parkable()).toEqual({ ok: true, resume: "s1" });
+      expect(ledger.prepareCheckpoint("approval_wait").status).toBe("ready");
+    },
+  );
+
   test("names the settled calls whose results the mirror does not hold, until it does", () => {
     const ledger = new TurnLedger("s1");
     ledger.toolStarting("toolu_1");

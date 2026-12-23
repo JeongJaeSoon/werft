@@ -6,6 +6,7 @@ import type {
   AgentStatus,
   AgentSummary,
   AgentVersion,
+  BudgetZeroReader,
   CountAgentsResponse,
   DockerPolicy,
   ListAgentsQuery,
@@ -60,6 +61,8 @@ export type CreateAgentResult =
         | "team_not_found"
         | "team_not_allowed"
         | "team_holding"
+        /** A budget was given by someone who may set none. */
+        | "outranked"
         /** The team has no active member: the agent would have no admin through it. */
         | "team_empty";
     }
@@ -200,6 +203,15 @@ export interface AgentStore {
     agentId: string,
   ): Promise<AgentStatus | null>;
   /**
+   * What `userId` is to an agent with no budget and whom to ask for one; null
+   * when they are no live member of the workspace.
+   */
+  budgetZeroReader(
+    workspaceId: string,
+    agentId: string,
+    userId: string,
+  ): Promise<BudgetZeroReader | null>;
+  /**
    * Whether a release of the agent made after this one has ever been
    * activated: going back to this one is then a rollback.
    */
@@ -220,6 +232,8 @@ export interface AgentStore {
      * they are in, re-read under share locks.
      */
     managingTeam: { id: string };
+    /** Left out, the agent starts at 0. Who manages budgets alone may set one. */
+    monthlyBudget?: { costUsd: number };
     card: AgentCard;
     contentSha256: string;
     createdBy: string;

@@ -52,9 +52,9 @@ Werft サーバーは API（Webコンソール含む）、scheduler、reconciler
 
 ### エージェントの月間予算 [#팀-월-예산-한도]
 
-エージェント設定（`/agents/<agent-id>?tab=settings`）の月間予算は、そのエージェントのモデル呼び出しに適用されます。自ら開く作業（routine、見守り項目、チャンネルでの最初の紹介、メンションのない投稿の判定）は、エージェントの予算がないか 80% に達すると開始しません。チーム予算はこの判定に使いません。
+エージェント設定（`/agents/<agent-id>?tab=settings`）の月間予算は、そのエージェントのモデル呼び出しに適用されます。管理者が設定するまでは $0 で、$0 のエージェントは誰が呼び出しても動きません。自ら始める作業（routine、見守り項目、チャンネルでの最初の紹介、メンションのない投稿の判定）は、80% に達すると開始しません。
 
-人が Web・連携済み Slack アカウント・API key から開始した作業や他ボットのメンションも同じエージェントの予算に数え、予算があれば 100% で停止します。予算アカウントで拒否された場合、Slack に案内が 1 行残り自動再試行はしません。
+人が Web・連携済み Slack アカウント・API key から開始した作業や他ボットのメンションも同じエージェントの予算に数え、100% で停止します。予算アカウントで拒否された場合、Slack に案内が 1 行残り自動再試行はしません。
 
 ## 検証インストールのチェックリスト [#validation-checklist]
 
@@ -62,15 +62,13 @@ Werft サーバーは API（Webコンソール含む）、scheduler、reconciler
 
 | 確認すること | 確認方法 | 正常 |
 | --- | --- | --- |
-| モデル接続は社内の LiteLLM 一つだけです。成果判定の接続（`openai_decisions`）は[下](#decisions-connection)を参照します | `bun run settings:k8s export` の結果の `connections` を確認します（[モデル接続](/run-server/self-hosting/model-connections)） | エージェントの接続は `kind` が `litellm` の一つ。`openai_decisions` 接続はないか、無効か、`endpoint` が社内の LiteLLM |
-| LiteLLM を経由した Claude セッションで auto mode の判定が出ます | [下](#auto-mode-check) | 確認済み（オーナー実測） |
-| 許可アドレスに LLM サービスのアドレスと GitHub API のアドレスがありません | 設定の **外部サイトへのアクセス** 画面、または `GET /v1/workspace/egress-destinations`（[許可アドレス](/agents/network-access)） | `api.anthropic.com`、`api.openai.com`、`api.github.com` がない |
-| WebFetch の事前ドメイン確認がオフです | `GET /v1/auth/me` の `workspace.settings.web_fetch_preflight`。画面では **WebFetch の事前ドメイン確認(Anthropic)** | `false`（既定値） |
-| GitHub の個人接続用 App（ロール `personal`）を登録しません | `/settings/workspace/integrations/github` の App 一覧（[GitHub](/integrations/github)） | 個人接続用の App がない。このバージョンの App ロールは `author` と `reviewer` だけ |
-| worker 隔離確認 Job の判定 | `kubectl -n werft-workers logs job/werft-isolation-check`（[確認](/run-server/self-hosting/kubernetes#확인)） | `isolated` |
-| worker ノードの点検 | [worker ノードの点検](/run-server/self-hosting/worker-nodes#node-check) | すべての項目が正常 |
-
-MCP の個人接続の行はオーナーの決定待ち（セキュリティ質問 2）で、決まり次第この表に追加します。
+| モデル接続は社内の LiteLLM 一つだけです。成果判定の接続（`openai_decisions`）は[下](#decisions-connection)を参照します | `bun run settings:k8s export` の結果の `connections` を確認します（[モデル接続](/run-server/self-hosting/model-connections)）。インストールしたバージョンの checkout、Bun、`kubectl` が必要です。結果には保存したキーの末尾 4 文字（`last4`）が含まれるため、チケットやチャットに貼りません | `openai_decisions` を除く接続は、`kind` が `litellm` で `endpoint` が社内の LiteLLM の一つだけです。ほかに有効な接続があれば、使うエージェントがなくても異なります。`openai_decisions` 接続はないか、`endpoint` が社内の LiteLLM です（`endpoint` がなければ `api.openai.com` になるため異なります）。無効化した接続は結果に出ません |
+| LiteLLM を経由した Claude セッションで auto mode の判定が出ます | [下](#auto-mode-check) | `/status` の `Auto mode server` が `Enabled` |
+| 許可アドレスに LLM サービスのアドレスと GitHub API のアドレスがなく、公開 Web の読み取りがオフです | **設定 > システム設定 > 外部サイトへのアクセス** 画面、または `GET /v1/workspace/egress-destinations`（ログインセッションのみで API キーは拒否されます）を確認します（[許可アドレス](/agents/network-access)）。公開 Web の読み取りは、その画面と各エージェントの **権限** タブの **公開 Web の読み取り** を確認します | ワークスペースとエージェントのどの行にも LLM サービスのアドレス（`api.anthropic.com`、`api.openai.com`、組織が使うほかのサービス）と `api.github.com` がなく、それらを含む `*.` の行（例: `*.anthropic.com`）もない。公開 Web の読み取りはすべてオフ |
+| WebFetch の事前ドメイン確認がオフです | ワークスペースごとに、**設定 > 組織設定 > 一般** の **WebFetch の事前ドメイン確認(Anthropic)**、または `GET /v1/auth/me` の `workspace.settings.web_fetch_preflight` を確認します | オフ（`false`、既定値） |
+| GitHub の個人接続用 App（ロール `personal`）を登録しません | `/settings/workspace/integrations/github` の App 一覧（[GitHub](/integrations/github)） | 個人接続用の App がない。このバージョンの App ロールは `author`（画面では **作成用**）と `reviewer`（**レビュー承認用**）だけ。**メンバーの GitHub アカウント連携** が有効でも、この行には関係ありません |
+| worker 隔離確認 Job の判定 | `kubectl -n werft-workers logs job/werft-isolation-check` を確認します。worker が release namespace にあるインストールは `-n werft` です。`worker.vm.runtimeClassName` を設定したインストールは `job/werft-isolation-check-vm` も確認します（[確認](/run-server/self-hosting/kubernetes#확인)、[ノードのポートの行を読む](/run-server/self-hosting/kubernetes#node-ports)） | 各 Job の最後の行が `isolated` で、`node port` の行に `WARNING` も `UNKNOWN` もない。`isolated` でもそのような行があれば「異なる」と記録し、理由を書きます |
+| worker ノードの点検 | [worker ノードの点検](/run-server/self-hosting/worker-nodes#node-check)と[確認](/run-server/self-hosting/kubernetes#확인)の手順 4 | IMDS の `HttpTokens` が `required` で hop limit が `1`（EC2）、worker 専用ノードプールに taint があり、そのノードには worker と DaemonSet の Pod だけがある、worker ノードに node-local-dns がない、kubelet の `podPidsLimit` が設定されている |
 
 LLM サービスのアドレスを許可アドレスに追加しても、アプリはブロックしません。その呼び出しは社内の LiteLLM を経由せず、使用量と費用に記録されないため、このチェックリストで存在しないことを確認します。
 
@@ -85,7 +83,7 @@ LLM サービスのアドレスを許可アドレスに追加しても、アプ�
 
 `litellm` 接続でモデル ID が Claude の Claude セッションは `auto` で動きます。判定する分類器も同じ接続で呼ぶ Claude モデルのため、LiteLLM はエンジンの審査リクエスト（beta）とその結果を通す必要があります。gateway が原因コードのない `403` を返すと、エンジンは審査 beta が拒否されたと解釈し、そのプロセスはサーバー判定を要求しなくなります。
 
-LiteLLM は、リクエストの `anthropic-beta` ヘッダーと `safeguards` 本文、レスポンスの `safeguard_results` を通す必要があります。egress proxy はこの三つを削除も変更もしません（コードで確認）。社内の LiteLLM を経由した Claude モデルのセッションで auto mode が動くことは、**確認済み（オーナー実測）**です。LiteLLM を変更または更新した後は、次の手順で再度確認します。
+LiteLLM は、リクエストの `anthropic-beta` ヘッダーと `safeguards` 本文、レスポンスの `safeguard_results` を通す必要があります。egress proxy はこの三つを削除も変更もしません（コードで確認）。参考として、社内の LiteLLM を経由した Claude モデルのセッションで auto mode が動くことは、オーナーが実測したことがあります。インストールごとの確認と、LiteLLM を変更または更新した後の確認は、次の手順で行います。この手順は Claude Code を LiteLLM に直接接続するため、Werft のセッションと egress proxy を通る経路は確認しません。
 
 1. LiteLLM のキーを持つ人が Claude Code `2.1.345` 以上を社内の LiteLLM に接続し、`claude --permission-mode auto` で起動します。
 2. シェルコマンドを一つ実行させ、応答の後で `/status` の `Auto mode server` が `Enabled` かを確認します。

@@ -39,7 +39,10 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { ScreenTabs } from "../components/screen-tabs.tsx";
 import { SelectFilter } from "../components/select-filter.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
-import { ACHIEVEMENT_STATE_STATUS } from "./session-achievements.tsx";
+import {
+  ACHIEVEMENT_STATE_STATUS,
+  EstimatedCalls,
+} from "./session-achievements.tsx";
 
 const DAY_MS = 86_400_000;
 
@@ -262,10 +265,14 @@ export function AchievementsScreen() {
                 label={t("achievements.judgeCost")}
                 value={value((d) => format.usd(d.judge_cost_usd))}
                 description={
-                  data &&
-                  t("achievements.judgeCostNote", {
-                    judgments: format.count(data.judgment_count),
-                  })
+                  data && (
+                    <>
+                      {t("achievements.judgeCostNote", {
+                        judgments: format.count(data.judgment_count),
+                      })}
+                      <EstimatedCalls count={data.judge_estimated_call_count} />
+                    </>
+                  )
                 }
               />
               <StatCard

@@ -258,7 +258,7 @@ describe("에이전트 상세의 대화 목록", () => {
     expect(plain.textContent).not.toContain("모델을 부르지 못함");
   });
 
-  test("a turn only its call's reserve refused names that cost, not the limit reached; an older api's row keeps the limit's line", async () => {
+  test("a turn only its call's reserve refused names that cost and what was left, with no amount where only the cost was kept; an older api's row keeps the limit's line", async () => {
     renderAt(TAB, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
@@ -272,6 +272,15 @@ describe("에이전트 상세의 대화 목록", () => {
               decision: null,
               refusal: "budget",
               refusal_reserve_cost_usd: "2.867200",
+              budget_left_usd: "0.994000",
+              models: [],
+            }),
+            turn(4, {
+              state: "no_decision",
+              decision: null,
+              refusal: "budget",
+              refusal_reserve_cost_usd: "2.867200",
+              budget_left_usd: null,
               models: [],
             }),
             turn(2, {
@@ -295,16 +304,20 @@ describe("에이전트 상세의 대화 목록", () => {
     const list = await table();
     const rows = await waitFor(() => {
       const found = within(list).getAllByRole("row").slice(1);
-      expect(found.length).toBe(3);
+      expect(found.length).toBe(4);
       return found;
     });
-    const [reserve, spent, older] = rows as [
+    const [reserve, costOnly, spent, older] = rows as [
+      HTMLElement,
       HTMLElement,
       HTMLElement,
       HTMLElement,
     ];
     expect(reserve.textContent).toContain(
-      "이번 호출의 최대 예상 비용($2.87)이 남은 예산 기준을 넘어 모델을 부르지 않음",
+      "이번 호출의 최대 예상 비용($2.87)이 남은 예산($0.99)보다 커서 모델을 부르지 않음",
+    );
+    expect(costOnly.textContent).toContain(
+      "이번 달 예산이 모자라 모델을 부르지 않음",
     );
     expect(reserve.textContent).not.toContain("예산 한도에 닿아");
     for (const row of [spent, older]) {

@@ -21,11 +21,13 @@ import {
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
+  agentAdmins,
   agentReleases,
   attempts,
   events,
   installationConfig,
   linkedAccounts,
+  memberships,
   memberTeams,
   sessionLinks,
   sessions,
@@ -309,6 +311,9 @@ async function refusedFor(who: { sessionId: string; attemptId: string }) {
     ...(opened.reserveCostUsd === undefined
       ? {}
       : { reserveCostUsd: opened.reserveCostUsd }),
+    ...(opened.budgetLeftUsd === undefined
+      ? {}
+      : { budgetLeftUsd: opened.budgetLeftUsd }),
   });
 }
 
@@ -324,6 +329,96 @@ const refuse = (
     turnId,
     owner,
   });
+
+test("a turn refused over a budget of 0 is owed an answer with what the person is to the agent and whom to ask; a guest, someone who left and a channel shared or not known to be the workspace's alone get none of it", async () => {
+  const who = await threaded();
+  await db
+    .insert(memberships)
+    .values({ workspaceId: WORKSPACE, userId: who.userId, role: "member" });
+  await who.run();
+  expect(
+    await recordBudgetAccountRefusal(db, {
+      ...who,
+      turnId: "1",
+      owner: "agent",
+      budgetZero: true,
+    }),
+  ).toBe("recorded");
+  await who.run();
+  const read = async () => {
+    const [turn] = (
+      await createPostgresSlackOutboxStore(db).unansweredTurns(50)
+    ).filter((owedTurn) => owedTurn.turnId === 1);
+    expect(turn?.budgetRefusal?.zero).toBe(true);
+    tellable = turn?.budgetTellable;
+    return turn?.budgetZeroReader;
+  };
+  // Beside it, whether the thread may be told that too little is left.
+  let tellable: boolean | undefined;
+  const member = { admins: ["Admin"], more_admins: 0, role: "member" };
+  const sharing = (shared: boolean) =>
+    client.query(
+      "UPDATE surface_bindings SET external_shared = $1, external_shared_at = now()",
+      [shared],
+    );
+  // Connected, its sharing never heard.
+  await client.query(
+    `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+       installation_id, external_surface_id, surface_kind, mode,
+       ceiling_actions, ceiling_disclosure, status)
+     SELECT gen_random_uuid(), workspace_id, agent_id, 'slack', installation_id,
+       channel_id, 'public_channel', 'on', '{}', 'full', 'ready'
+     FROM session_links`,
+  );
+  expect(await read()).toBeNull();
+  expect(tellable).toBe(false);
+  await sharing(false);
+  expect(await read()).toEqual(member as never);
+
+  await db.insert(agentAdmins).values({
+    workspaceId: WORKSPACE,
+    agentId: who.agentId,
+    userId: who.userId,
+  });
+  expect(await read()).toEqual({ ...member, role: "agent_admin" } as never);
+
+  const setKind = (kind: string) =>
+    client.query(
+      "UPDATE turns SET requester_auth = jsonb_set(requester_auth, '{slack_user_kind}', to_jsonb($1::text))",
+      [kind],
+    );
+  await setKind("guest");
+  expect(await read()).toBeNull();
+  await setKind("member");
+  expect(await read()).not.toBeNull();
+
+  await sharing(true);
+  expect(await read()).toBeNull();
+  expect(tellable).toBe(false);
+  await sharing(false);
+  expect(await read()).not.toBeNull();
+  expect(tellable).toBe(true);
+  await setKind("guest");
+  await read();
+  expect(tellable).toBe(false);
+  await setKind("member");
+  // Connected to the agent no more: who reads the channel is not known.
+  await client.query(
+    "UPDATE surface_bindings SET status = 'revoked', revoked_at = now()",
+  );
+  expect(await read()).toBeNull();
+  expect(tellable).toBe(false);
+  // A DM with the bot is connected by none.
+  await client.query("UPDATE session_links SET channel_id = 'D1'");
+  expect(await read()).not.toBeNull();
+  expect(tellable).toBe(true);
+
+  await db
+    .update(memberships)
+    .set({ disabledAt: new Date() })
+    .where(eq(memberships.userId, who.userId));
+  expect(await read()).toBeNull();
+});
 
 describe("a budget account's refusal on its session", () => {
   test("a person's call the agent's budget refused names the agent's account, on the turn the call was chosen for, once", async () => {
@@ -381,6 +476,7 @@ describe("a budget account's refusal on its session", () => {
       accountId: expect.any(String),
       owner: "agent",
       reserveCostUsd: 0.99804,
+      budgetLeftUsd: 0.01,
     });
     expect(await refusedFor(who)).toBe("recorded");
     const recorded = await refusalEvents(who.sessionId);
@@ -390,9 +486,11 @@ describe("a budget account's refusal on its session", () => {
         payload: {
           code: "BUDGET_EXCEEDED",
           message:
-            "This call's highest expected cost ($1.00) goes past what is left of the budget, so the model was not called",
+            "What is left of this agent's budget for this month is too little, so the model was not called. Ask a workspace admin to raise its monthly budget",
           budget_owner: "agent",
+          budget_short: "true",
           reserve_cost_usd: "0.998040",
+          budget_left_usd: "0.010000",
           budget_time_zone: "UTC",
           budget_lifts_on: NEXT_UTC_FIRST,
         },
@@ -407,8 +505,10 @@ describe("a budget account's refusal on its session", () => {
     expect(await budgetAccountRefused(db, who.sessionId)).toEqual({
       owner: "agent",
       reserveCostUsd: 0.99804,
+      budgetLeftUsd: 0.01,
       timeZone: "UTC",
       liftsOn: NEXT_UTC_FIRST,
+      zero: false,
     });
     await who.run();
     expect(await owed(who.sessionId)).toEqual([
@@ -448,8 +548,10 @@ describe("a budget account's refusal on its session", () => {
       expect(await budgetAccountRefused(db, who.sessionId)).toEqual({
         owner: read,
         reserveCostUsd: null,
+        budgetLeftUsd: null,
         timeZone: "UTC",
         liftsOn: NEXT_UTC_FIRST,
+        zero: false,
       });
     }
   });
@@ -470,8 +572,10 @@ describe("a budget account's refusal on its session", () => {
     expect(await budgetAccountRefused(db, who.sessionId)).toEqual({
       owner: "agent",
       reserveCostUsd: null,
+      budgetLeftUsd: null,
       timeZone: "UTC",
       liftsOn: NEXT_UTC_FIRST,
+      zero: false,
     });
     await who.run();
     expect(await owed(who.sessionId)).toEqual([
@@ -511,8 +615,10 @@ describe("a budget account's refusal on its session", () => {
     expect(await budgetAccountRefused(db, who.sessionId)).toEqual({
       owner: "team",
       reserveCostUsd: null,
+      budgetLeftUsd: null,
       timeZone: "Asia/Seoul",
       liftsOn,
+      zero: false,
     });
     expect((await owed(who.sessionId))[0]?.budgetRefusal).toEqual({
       owner: "team",
@@ -897,8 +1003,10 @@ describe("budgetAccountRefused", () => {
     expect(await budgetAccountRefused(db, who.sessionId)).toEqual({
       owner: "user",
       reserveCostUsd: null,
+      budgetLeftUsd: null,
       timeZone: "UTC",
       liftsOn: NEXT_UTC_FIRST,
+      zero: false,
     });
     // The refused turn ends failed; the next one is still before any
     // completion, so the refusal still shows.
@@ -910,8 +1018,10 @@ describe("budgetAccountRefused", () => {
     expect(await budgetAccountRefused(db, who.sessionId)).toEqual({
       owner: "user",
       reserveCostUsd: null,
+      budgetLeftUsd: null,
       timeZone: "UTC",
       liftsOn: NEXT_UTC_FIRST,
+      zero: false,
     });
     // That turn's calls went through: its events follow the refusal.
     await db.insert(events).values({
@@ -948,8 +1058,10 @@ describe("budgetAccountRefused", () => {
     expect(await budgetAccountRefused(db, who.sessionId)).toEqual({
       owner: "user",
       reserveCostUsd: null,
+      budgetLeftUsd: null,
       timeZone: "UTC",
       liftsOn: NEXT_UTC_FIRST,
+      zero: false,
     });
   });
 

@@ -153,14 +153,14 @@ export const sessionRuntimeSchema = z.object({
   version: z.string().min(1),
   connection_id: z.string().min(1).meta({
     description:
-      "The provider connection the session's model is called through, as its agent release named it.",
+      "The provider connection the session's model is called through, as its agent settings named it.",
   }),
 });
 // The worker protocol carries the model in runtime_config instead.
 export const sessionRuntimeViewSchema = sessionRuntimeSchema.extend({
   model: z.string().min(1).meta({
     description:
-      "The model the session runs: the one named at create, or its agent release's card model.",
+      "The model the session runs: the one named at create, or its agent settings' card model.",
   }),
   // Fixed with the session's spec: a later release does not change it.
   permission_mode: permissionModeSchema,
@@ -244,18 +244,24 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
   // token limit), or the call named a model of unknown price, or an earlier
   // answer of the session did (`unknown_price_tokens`), so the call was
   // refused at its open. Either is told until a turn of the session
-  // completes after it. With budget_reserve_cost_usd beside budget_owner,
-  // what the account spent was under its line: only that call's reserved
-  // cost took it over. budget_time_zone, beside budget_owner, is the
+  // completes after it. With budget_short beside budget_owner, what the
+  // account spent was under its line: only that call's reserved cost
+  // (budget_reserve_cost_usd) went past what was left (budget_left_usd),
+  // both amounts there only for who may read the agent's budget, the second
+  // absent for an older refusal. budget_time_zone, beside budget_owner, is the
   // installation's budget time zone whose next 1st lifts the refusal;
   // absent for a refusal kept before it was recorded, which lifts in UTC.
   // budget_lifts_on is that 1st, as a date in budget_time_zone; absent for
-  // a refusal kept before it was recorded.
+  // a refusal kept before it was recorded. With budget_zero, the agent has
+  // no budget at all: no month lifts it, only an admin setting one.
   z.object({
     code: z.literal("BUDGET_EXCEEDED"),
     reason: z.string().min(1),
+    budget_zero: z.literal(true).optional(),
     budget_owner: z.enum(BUDGET_OWNER_KIND_VALUES).optional(),
+    budget_short: z.literal(true).optional(),
     budget_reserve_cost_usd: costUsdSchema.optional(),
+    budget_left_usd: costUsdSchema.optional(),
     budget_time_zone: z.string().min(1).optional(),
     budget_lifts_on: z.iso.date().optional(),
     session_limit: z.enum(SESSION_REFUSED_LIMIT_VALUES).optional(),
@@ -606,11 +612,11 @@ export const sessionSummarySchema = z.object({
     .default(null)
     .meta({
       description:
-        "The agent the session was created for and the release it is pinned to: `release_version_no` is the card version that release runs, `release_label` the release's label (the Asia/Seoul second it was made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for a later release of the agent in the same second), `release_is_active` whether that release is the agent's active release when read (false while it has none; a session not started as a preview is pinned to the active release at its next turn), `release_unapplied_reason` why the session's last turn boundary could not pin it to the active release and its skills, so it keeps the release and skills it holds (null when nothing held it back; `skills_unresolved` may come while `release_is_active` is true), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for a session created without `agent_release_id`.",
+        "The agent the session was created for and the settings it is pinned to: `release_version_no` is the card version those settings run, `release_label` their label (the Asia/Seoul second they were made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for later settings of the agent in the same second), `release_is_active` whether they are the agent's active settings when read (false while it has none; a session not started as a preview is pinned to the active settings at its next turn), `release_unapplied_reason` why the session's last turn boundary could not pin it to the active settings and their skills, so it keeps the settings and skills it holds (null when nothing held it back; `skills_unresolved` may come while `release_is_active` is true), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for a session created without `agent_release_id`.",
     }),
   preview: z.boolean().default(false).meta({
     description:
-      "True for a preview session: started with `preview: true` by an agent's admin to try a release before publishing it. Fixed at create. False from a server older than the field.",
+      "True for a preview session: started with `preview: true` by an agent's admin to try settings before publishing them. Fixed at create. False from a server older than the field.",
   }),
   agent_hidden: z.boolean().default(false).meta({
     description:
@@ -658,7 +664,7 @@ export const sessionSummarySchema = z.object({
   runtime: sessionRuntimeViewSchema.nullable(),
   model: z.string().min(1).nullable().meta({
     description:
-      "The model the session was created to run: the one named at create, else the agent release's card model. Null for a session from before the field.",
+      "The model the session was created to run: the one named at create, else the agent settings' card model. Null for a session from before the field.",
   }),
   // Catalog key only. Sessions created before the catalog existed (M0
   // legacy rows) carry no key and surface null; the stored repo URL is
@@ -675,14 +681,14 @@ export const sessionSummarySchema = z.object({
     .optional()
     .meta({
       description:
-        "The catalog repositories besides `repository_id` the session works on: those it was created with (`attached_repository_ids` at create) and those its agent attached since with `attach_repository`. The session reaches only those of them its agent release's GitHub settings still list. Null on a session that attaches none (no agent release), and on one created before an omitted list meant `[]`: every repository the release lists, besides its own, is reachable. Absent from a server older than the field.",
+        "The catalog repositories besides `repository_id` the session works on: those it was created with (`attached_repository_ids` at create) and those its agent attached since with `attach_repository`. The session reaches only those of them its agent settings' GitHub settings still list. Null on a session that attaches none (no agent settings), and on one created before an omitted list meant `[]`: every repository those settings list, besides its own, is reachable. Absent from a server older than the field.",
     }),
   attached_repositories: z
     .array(sessionAttachedRepositorySchema)
     .optional()
     .meta({
       description:
-        "`attached_repository_ids` with a name for each, in id order. `[]` is a session confirmed to attach none; absent when the server cannot tell (a server older than the field, or a session whose `attached_repository_ids` is null, where the repositories of its agent release may be reachable).",
+        "`attached_repository_ids` with a name for each, in id order. `[]` is a session confirmed to attach none; absent when the server cannot tell (a server older than the field, or a session whose `attached_repository_ids` is null, where the repositories of its agent settings may be reachable).",
     }),
   extensions: z.array(sessionExtensionSchema).nullable().optional().meta({
     description:
@@ -897,7 +903,7 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   }),
   worker_runtime: sessionWorkerRuntimeSchema.optional().meta({
     description:
-      "What the session's worker images ran, as recorded at launch and checkpoint; `runtime.version` is instead the version its agent release pinned. Absent from a server older than the field.",
+      "What the session's worker images ran, as recorded at launch and checkpoint; `runtime.version` is instead the version its agent settings pinned. Absent from a server older than the field.",
   }),
   forked_from: sessionForkedFromSchema.nullable().optional().meta({
     description:
@@ -982,7 +988,7 @@ export const createSessionRequestSchema = z
       })
       .optional()
       .meta({
-        description: `Catalog repositories besides the session's own that it may fetch, push to and open pull requests on. Each one has to be listed in the agent release's GitHub settings (\`github.repositories\`), inside the workspace ceiling, and other than the session's repository; otherwise 403 \`GITHUB_REFUSED\` with \`repository_not_allowed\`, as is any list sent for an agent with no GitHub settings. A session started without a repository works on these alone, and names one in each push request. Omitted, the same as \`[]\`: the session starts with none besides its own, and its agent attaches others the release lists with the built-in MCP tool \`attach_repository\` when it needs them.`,
+        description: `Catalog repositories besides the session's own that it may fetch, push to and open pull requests on. Each one has to be listed in the agent settings' GitHub settings (\`github.repositories\`), inside the workspace ceiling, and other than the session's repository; otherwise 403 \`GITHUB_REFUSED\` with \`repository_not_allowed\`, as is any list sent for an agent with no GitHub settings. A session started without a repository works on these alone, and names one in each push request. Omitted, the same as \`[]\`: the session starts with none besides its own, and its agent attaches others those settings list with the built-in MCP tool \`attach_repository\` when it needs them.`,
       }),
     extensions: z
       .object({
@@ -998,20 +1004,20 @@ export const createSessionRequestSchema = z
     message: messageInputSchema,
     agent_id: agentIdSchema.optional().meta({
       description:
-        "The agent the session runs, as `id` from `GET /v1/agents`. The session starts on the agent's settings as they are now, the last saved; a save made later reaches it from its next turn. Send this or `agent_release_id`, not both (400). An agent in another workspace, one the caller may not use, one not there, or one with no settings in use yet answers 404, as a release that is not there does.",
+        "The agent the session runs, as `id` from `GET /v1/agents`. The session starts on the agent's settings as they are now, the last saved; a save made later reaches it from its next turn. Send this or `agent_release_id`, not both (400). An agent in another workspace, one the caller may not use, one not there, or one with no settings in use yet answers 404, as settings that are not there do.",
     }),
     agent_release_id: agentReleaseIdSchema.optional().meta({
       deprecated: true,
       description:
-        "Deprecated: send `agent_id`; this field is removed in the next release, and a session created with it answers with a `Deprecation` header. Names the agent by any release of it; the session runs the agent's settings as they are now, whichever release is sent. A preview is the exception: it needs this field and runs the release named. An agent with no settings in use is judged on the release named. Send this or `agent_id`, not both (400).",
+        "Deprecated: send `agent_id`; this field is removed in the next release, and a session created with it answers with a `Deprecation` header. Names the agent by the id of any of its settings; the session runs the agent's settings as they are now, whichever id is sent. A preview is the exception: it needs this field and runs the settings named. An agent with no settings in use is judged on the settings named. Send this or `agent_id`, not both (400).",
     }),
     model: z.string().min(1).optional().meta({
       description:
-        "One of the models the release's connection offers. Omitted, the model of the agent release's card.",
+        "One of the models the settings' connection offers. Omitted, the model of the agent settings' card.",
     }),
     preview: z.boolean().optional().meta({
       description:
-        "Starts a preview: the agent's admin tries the release `agent_release_id` names before the agent is published; sent with `agent_id` instead, 400. For a published agent, 400 with `details.reason_code` `agent_published`: its sessions run the settings as saved. Only a person signed in to the console may send it (400 for an API key or Slack), and only one who manages the release's agent (403 `FORBIDDEN` with `reason_code: role`; someone who cannot see the agent gets 404 as for a release that is not there). The session is shared with its creator alone and cannot be widened (409), every later message and answer needs the sender to still manage the agent, and it counts toward no achievement. Omitted, false.",
+        "Starts a preview: the agent's admin tries the settings `agent_release_id` names before the agent is published; sent with `agent_id` instead, 400. For a published agent, 400 with `details.reason_code` `agent_published`: its sessions run the settings as saved. Only a person signed in to the console may send it (400 for an API key or Slack), and only one who manages the settings' agent (403 `FORBIDDEN` with `reason_code: role`; someone who cannot see the agent gets 404 as for settings that are not there). The session is shared with its creator alone and cannot be widened (409), every later message and answer needs the sender to still manage the agent, and it counts toward no achievement. Omitted, false.",
     }),
     share_scope: newSessionShareScopeSchema.optional().meta({
       description:
@@ -1082,7 +1088,7 @@ const sessionFilterQuerySchema = z.object({
   }),
   agent_id: agentIdSchema.optional().meta({
     description:
-      "Keeps the sessions created for this agent, whichever of its releases they are pinned to. An agent with no session the caller can read, or no such agent, gives an empty page and zero counts.",
+      "Keeps the sessions created for this agent, whichever of its settings they are pinned to. An agent with no session the caller can read, or no such agent, gives an empty page and zero counts.",
   }),
   q: z.string().trim().min(1).max(SESSION_SEARCH_MAX_CHARS).optional().meta({
     description:

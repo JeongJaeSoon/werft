@@ -57,6 +57,7 @@ import {
   endShadowDays,
   getSlackAppSettings,
   newSessionGitHubReaders,
+  providerRefused,
   rolloutOf,
   sendNoticesAfterCommit,
   takeMentionCarried,
@@ -798,6 +799,7 @@ export function slackRoutineRuns(deps: {
         authorization,
       }),
       budgets: createPostgresAgentBudgetStore(db),
+      providerRefused: (call) => providerRefused(db, call),
       sharingOf: slackSharingNow({
         db,
         secretKey: deps.secretKey,

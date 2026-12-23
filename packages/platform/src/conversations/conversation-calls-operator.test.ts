@@ -37,6 +37,7 @@ function calls() {
   const written: ConversationCallIssueInput[] = [];
   const permits: ConversationTurnPermitInput[] = [];
   const store = {
+    providerRefused: async () => false,
     issueAtomic: async (input: ConversationCallIssueInput) => {
       written.push(input);
       return { outcome: "issued", expiresAt: new Date() };

@@ -149,9 +149,10 @@ const missing = [
   ...["pypdf", "reportlab", "openpyxl", "pdfplumber"].filter((name) => !(name in list.python)),
   ...["git", "poppler-utils", "python3"].filter((name) => !(name in list.system)),
   ...["bun", "claude", "gh", "git", "pdftotext", "python3"].filter((name) => !list.commands.includes(name)),
+  ...["os", "sys", "pypdf", "reportlab", "openpyxl", "pdfplumber", "docx", "pptx", "PIL"].filter((name) => !(list.python_modules ?? []).includes(name)),
 ];
 if (missing.length > 0) throw new Error("the list leaves out " + missing.join(", "));
-console.log(`image packages: ${Object.keys(list.python).length} Python, ${Object.keys(list.system).length} Debian, ${list.commands.length} commands, ${read.text.length} bytes, digest ${read.digest}`);
+console.log(`image packages: ${Object.keys(list.python).length} Python, ${Object.keys(list.system).length} Debian, ${list.commands.length} commands, ${list.python_modules.length} Python modules, ${read.text.length} bytes, digest ${read.digest}`);
 '
 
 skill_gate_probe='

@@ -53,6 +53,7 @@ function service(allow = true, exists = true) {
         return { items: [], nextCursor: "next" };
       },
       turn: async () => null,
+      conversationPage: async () => null,
       texts: async () => ({ inputs: new Map(), answer: null }),
       repositoryReads: async () => [],
     },
@@ -224,6 +225,7 @@ function world() {
   const placeReads: ConversationTurnId[] = [];
   const recorded: { action: string; outcome: string }[] = [];
   const store: ConversationTurnListStore = {
+    conversationPage: async () => null,
     page: async ({ viewer }) => ({
       items: [...rows.values()]
         .filter(({ conversationId }) => {
@@ -548,6 +550,7 @@ describe("a turn's message as Slack or Werft gives it", () => {
       agents: { get: async () => ({ id: AGENT }) as unknown as AgentRecord },
       store: {
         page: async () => ({ items: [], nextCursor: null }),
+        conversationPage: async () => null,
         turn: async () => row,
         texts: async () => ({
           inputs: texts.inputs ?? new Map(),
@@ -636,6 +639,7 @@ describe("a turn's message as Slack or Werft gives it", () => {
         agents: { get: async () => ({ id: AGENT }) as unknown as AgentRecord },
         store: {
           page: async () => ({ items: [], nextCursor: null }),
+          conversationPage: async () => null,
           turn: async () => row,
           texts: async () => ({ inputs: new Map(), answer: "답" }),
           repositoryReads: async () => [],
