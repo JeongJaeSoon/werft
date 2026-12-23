@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { WaitId } from "@werft-ai/contracts";
+import { SLACK_NOTICE_MESSAGES, type WaitId } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -271,8 +271,7 @@ describe("a wait that goes no further", () => {
 
   describe("whose woken turns were refused the model", () => {
     const COUNTS = "so work on PR #412 could not carry on and has stopped.";
-    const UNTOLD =
-      "I can't answer right now. Please tell whoever manages this agent.";
+    const UNTOLD = SLACK_NOTICE_MESSAGES.en.budgetUntold;
 
     test.each([
       [

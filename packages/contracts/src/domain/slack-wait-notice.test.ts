@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { USER_LOCALE_VALUES } from "../access-control/auth.ts";
+import { SLACK_NOTICE_MESSAGES } from "./slack-notices.ts";
 import {
   type WaitNotice,
   type WaitNoticeSubject,
@@ -61,11 +62,6 @@ const LINES: [WaitNoticeSubject["kind"], WaitNotice, string][] = [
     "pr_checks",
     { is: "held", reason: "same_failure", cause: "mixed" },
     `PR #412 일을 이어 가지 못해 멈췄어요. 예산이나 한도에 닿은 때도 있고, 다른 까닭으로 실패한 때도 있어요. 예산이나 한도를 확인한 뒤 이 스레드에서 다시 부르면 ${UNTIL}까지 이어서 해요.`,
-  ],
-  [
-    "pr_checks",
-    { is: "held", reason: "same_failure", cause: "withheld" },
-    "지금은 답할 수 없습니다. 잠시 뒤 다시 불러 주세요.",
   ],
   [
     "pr_checks",
@@ -157,6 +153,23 @@ test.each(LINES)("%s %o reads as written", (kind, notice, text) => {
     );
   }
 });
+
+test.each([...USER_LOCALE_VALUES])(
+  "where the reason is withheld, it is the line any refusal of the budget gets there: %s",
+  (locale) => {
+    expect(
+      waitNoticeText(
+        locale,
+        {
+          kind: "pr_checks",
+          pullRequestNumber: 412,
+          expiresAt: day("2026-10-10"),
+        },
+        { is: "held", reason: "same_failure", cause: "withheld" },
+      ),
+    ).toBe(SLACK_NOTICE_MESSAGES[locale].budgetUntold);
+  },
+);
 
 test("a pull request not opened yet is named as the new one, and past the end date the line says it was not opened", () => {
   const subject = {
