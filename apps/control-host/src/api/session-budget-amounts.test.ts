@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { WEB_SESSION_COOKIE_NAME } from "@werft-ai/contracts";
@@ -22,6 +22,7 @@ import { createApiApp } from "./app.ts";
 import { generateWebSessionToken, hashWebSessionToken } from "./auth.ts";
 import { DatabaseApiKeyStore, generateApiKey, hashApiKey } from "./keys.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
+import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 
 // What a refused call would have cost and what was left of the agent's budget
@@ -34,8 +35,19 @@ const LEFT = "0.991000";
 const WHO = {
   admin: { role: "admin", sees: true },
   agentAdmin: { role: "member", sees: true },
+  teammate: { role: "member", sees: false },
   member: { role: "member", sees: false },
 } as const;
+
+// The second as the image that still had a token budget wrote it.
+const RECEIPTS = {
+  create_agent: { default_skills: [], monthly_budget_usd: 731.5 },
+  set_agent_budget_limit: {
+    from: { cost_usd: 731.5, tokens: null },
+    to: { cost_usd: 842.5, tokens: null },
+  },
+};
+const receiptIds = new Map<string, string>();
 
 const auth = new Map<string, Record<string, string>>();
 let client: PGlite;
@@ -54,6 +66,12 @@ beforeAll(async () => {
     )
     .where(eq(schema.agentReleases.id, releaseId));
   if (!agent?.team) throw new Error("no agent");
+  // The team of agents no team took: its members read an agent's settings, and
+  // only a lead administers it.
+  await db
+    .update(schema.memberTeams)
+    .set({ holdsUnassigned: true })
+    .where(eq(schema.memberTeams.id, agent.team));
   // A member outside the agent, who reads the session as the one who began it.
   let starter: string | null = null;
   const signedIn = new Map<string, { userId: string; role: string }>();
@@ -66,6 +84,11 @@ beforeAll(async () => {
     });
     await db.insert(schema.memberships).values({ workspaceId, userId, role });
     if (who === "agentAdmin") {
+      await db
+        .insert(schema.agentAdmins)
+        .values({ workspaceId, agentId: agent.id, userId });
+    }
+    if (who === "agentAdmin" || who === "teammate") {
       await db.insert(schema.memberTeamMembers).values({
         id: randomUUID(),
         workspaceId,
@@ -122,6 +145,22 @@ beforeAll(async () => {
     );
   }
 
+  for (const [operation, result] of Object.entries(RECEIPTS)) {
+    const id = randomUUID();
+    receiptIds.set(operation, id);
+    await db.insert(schema.receipts).values({
+      id,
+      ownerId: workspaceId,
+      operation,
+      targetRef: {
+        workspace_id: workspaceId,
+        resource: { kind: "agent", id: agent.id },
+      },
+      status: "succeeded",
+      result,
+    } as typeof schema.receipts.$inferInsert);
+  }
+
   const catalog = testCatalog({ repositories: {} });
   const service = createSessionService({
     place: { observe: async () => {} },
@@ -162,6 +201,7 @@ beforeAll(async () => {
     } as unknown as IdentityStore,
     registerRoutes: (router) => {
       registerSessionRoutes(router, service);
+      registerReceiptRoutes(router, service);
       registerEventRoutes(router, service, {
         wakeup: { wait: () => new Promise<void>(() => {}) },
       });
@@ -229,6 +269,37 @@ test.each(readers)(
     }).toEqual({ cost: sees, left: sees, words: sees });
     // Said without them, a reader still tells it from a limit reached.
     expect(text.split('"budget_short":"true"')).toHaveLength(sees ? 2 : 3);
+  },
+);
+
+describe.each(Object.entries(RECEIPTS))(
+  "the receipt of %s",
+  (operation, whole) => {
+    const receipt = (who: string) =>
+      app.request(`/v1/receipts/${receiptIds.get(operation)}`, {
+        headers: auth.get(who) ?? {},
+      });
+
+    test.each([
+      ["admin", whole],
+      ["agentAdmin", whole],
+      ["teammate", operation === "create_agent" ? { default_skills: [] } : {}],
+    ] as const)("%s reads", async (who, result) => {
+      const response = await receipt(who);
+      expect(response.status, await errorOf(response)).toBe(200);
+      expect((await response.json()).result).toEqual(result);
+    });
+
+    test.each([
+      ["admin's key", 403],
+      ["agentAdmin's key", 403],
+      ["teammate's key", 403],
+      // The agent itself is not there for who may not use it.
+      ["member", 404],
+      ["member's key", 404],
+    ])("%s is refused", async (who, status) => {
+      expect((await receipt(who)).status).toBe(status);
+    });
   },
 );
 

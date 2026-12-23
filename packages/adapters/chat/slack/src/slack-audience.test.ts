@@ -20,7 +20,7 @@ function audienceWith(
   user: () => Promise<Partial<SlackUser>> = async () => ({}),
 ) {
   let clock = 0;
-  let accepts = true;
+  let newer: SlackChannelSharing | null = null;
   const calls: string[] = [];
   const recorded: [string, boolean, number][] = [];
   const audience = createSlackAudience({
@@ -37,7 +37,7 @@ function audienceWith(
     bindings: {
       recordExternalShared: async (_installation, channelId, shared, at) => {
         recorded.push([channelId, shared, at.getTime()]);
-        return accepts;
+        return newer ?? (shared ? "external" : "internal");
       },
     },
     logger: { warn: () => {} },
@@ -48,8 +48,9 @@ function audienceWith(
     audience,
     calls,
     recorded,
-    accept: (value: boolean) => {
-      accepts = value;
+    /** What the binding heard after Slack was asked; null for nothing. */
+    hears: (value: SlackChannelSharing | null) => {
+      newer = value;
     },
     tick: (ms: number) => {
       clock += ms;
@@ -209,18 +210,17 @@ describe("createSlackAudience", () => {
     expect(recorded.at(-1)).toEqual(["C0OPS", false, 4]);
   });
 
-  test("an answer the binding refuses as older is not kept", async () => {
-    const { audience, calls, accept } = audienceWith(async () => "external");
-    accept(false);
+  test("a word the binding heard while Slack was asked wins over the older answer: only a share is kept", async () => {
+    let answer: SlackChannelSharing = "external";
+    const { audience, calls, hears } = audienceWith(async () => answer);
+    hears("internal");
+    expect(await audience.channelSharing(question)).toBe("internal");
+    expect(await audience.channelSharing(question)).toBe("internal");
+    expect(calls).toHaveLength(2);
+    answer = "internal";
+    hears("external");
     expect(await audience.channelSharing(question)).toBe("external");
-    await audience.channelSharing(question);
-    expect(calls).toEqual([
-      "conversations.info C0OPS",
-      "conversations.info C0OPS",
-    ]);
-    accept(true);
-    await audience.channelSharing(question);
-    await audience.channelSharing(question);
+    expect(await audience.channelSharing(question)).toBe("external");
     expect(calls).toHaveLength(3);
   });
 });

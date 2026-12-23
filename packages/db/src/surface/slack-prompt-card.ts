@@ -117,6 +117,7 @@ export async function proposalCardOf(
         state: item.state,
         sessionId: item.sessionId,
         starterSlackUserId: item.starterSlackUserId,
+        startPostTs: item.startPostTs,
       };
 }
 
@@ -137,9 +138,11 @@ async function proposalsOfCard(
     state: TaskProposalState;
     session_id: string | null;
     starter_slack_user_id: string | null;
+    start_post_ts: string | null;
   }>(
     await db.execute(sql`
       SELECT p.id, p.state, p.started_session_id::text AS session_id,
+        p.start_post_ts,
         (SELECT la.external_user_id FROM linked_accounts la
           JOIN slack_installations si ON si.id = o.installation_id
           WHERE la.workspace_id = o.workspace_id
@@ -150,17 +153,18 @@ async function proposalsOfCard(
       FROM slack_outbox o
       JOIN LATERAL (
         SELECT tp.id, tp.state, tp.started_session_id, tp.started_by_user_id,
-          tp.seq
+          tp.start_post_ts, tp.seq
         FROM task_proposals tp
         WHERE tp.turn_id = o.conversation_turn_id
         UNION ALL
         SELECT lp.id, lp.state, lp.started_session_id, lp.started_by_user_id,
-          lp.seq
+          lp.start_post_ts, lp.seq
         FROM task_proposals lp
         WHERE o.kind = 'look_around_proposal' AND lp.agent_id = o.agent_id
           AND lp.id = (o.body ->> 'proposal_id')::uuid
         UNION ALL
-        SELECT rp.id, rp.state, NULL::uuid, rp.started_by_user_id, 0
+        SELECT rp.id, rp.state, NULL::uuid, rp.started_by_user_id,
+          NULL::text, 0
         FROM routine_proposals rp
         WHERE rp.turn_id = o.conversation_turn_id
       ) p ON true
@@ -172,5 +176,6 @@ async function proposalsOfCard(
     state: row.state,
     sessionId: row.session_id ?? null,
     starterSlackUserId: row.starter_slack_user_id ?? null,
+    startPostTs: row.start_post_ts ?? undefined,
   }));
 }

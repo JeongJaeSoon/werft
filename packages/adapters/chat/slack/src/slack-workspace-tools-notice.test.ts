@@ -45,14 +45,18 @@ async function textsFor(turns: SurfaceUnansweredTurn[]) {
     consoleOrigin: "https://console.example",
     limit: 10,
   });
-  return rows.map(({ kind, body }) => ({ kind, text: body.text }));
+  return rows.map(({ kind, body, surfaceUserId }) => ({
+    kind,
+    text: body.text,
+    to: surfaceUserId,
+  }));
 }
 
-test("a turn whose workspace tools went unused for its place says why once, under its answer, in the thread's language", async () => {
-  const [plain] = await textsFor([turn(1, {})]);
-  const said = plain?.text ?? "";
-  const [plainJa] = await textsFor([turn(1, { locale: "ja" })]);
-  const saidJa = plainJa?.text ?? "";
+const { ko, en, ja } = SLACK_NOTICE_MESSAGES;
+const answer = async (locale: "ko" | "ja" = "ko") =>
+  (await textsFor([turn(1, { locale })]))[0]?.text ?? "";
+
+test("a turn whose workspace tools went unused for its place tells whoever asked for it why, alone and in the thread's language, and its answer says nothing of it", async () => {
   expect(
     await textsFor([
       turn(1, {}),
@@ -69,33 +73,43 @@ test("a turn whose workspace tools went unused for its place says why once, unde
       turn(7, { workspaceToolsSkipped: "earlier_requester", locale: "ja" }),
     ]),
   ).toEqual([
-    { kind: "reply", text: said },
+    { kind: "reply", text: await answer(), to: null },
+    { kind: "reply", text: await answer(), to: null },
+    { kind: "notice", text: ko.workspaceToolsSharedChannel, to: "U0ASKER" },
+    { kind: "reply", text: await answer("ja"), to: null },
+    { kind: "notice", text: ja.workspaceToolsRequester, to: "U0ASKER" },
+    { kind: "failure_notice", text: en.failed, to: null },
+    { kind: "notice", text: en.workspaceToolsSharedChannel, to: "U0ASKER" },
+    { kind: "reply", text: await answer(), to: null },
+    { kind: "notice", text: ko.workspaceToolsUnconfirmed, to: "U0ASKER" },
+    { kind: "reply", text: await answer(), to: null },
+    {
+      kind: "notice",
+      text: "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 연결된 도구를 잠시 쓸 수 없어요. 잠시 뒤 다시 부르거나 새 작업으로 시작하세요",
+      to: "U0ASKER",
+    },
+    { kind: "reply", text: await answer("ja"), to: null },
+    { kind: "notice", text: ja.workspaceToolsEarlierRequester, to: "U0ASKER" },
+  ]);
+});
+
+test("a turn no one in Slack asked for says nothing of it in the channel, and one in a direct message says it under its answer", async () => {
+  expect(
+    await textsFor([
+      turn(1, {
+        requesterSlackUserId: null,
+        workspaceToolsSkipped: "shared_channel",
+      }),
+      turn(2, { channelId: "D0ASKER", workspaceToolsSkipped: "requester" }),
+    ]),
+  ).toEqual([
+    { kind: "reply", text: await answer(), to: null },
     {
       kind: "reply",
-      text: `${said}\n\n${SLACK_NOTICE_MESSAGES.ko.workspaceToolsSharedChannel}`,
-    },
-    {
-      kind: "reply",
-      text: `${saidJa}\n\n${SLACK_NOTICE_MESSAGES.ja.workspaceToolsRequester}`,
-    },
-    {
-      kind: "failure_notice",
-      text: `${SLACK_NOTICE_MESSAGES.en.failed}\n\n${SLACK_NOTICE_MESSAGES.en.workspaceToolsSharedChannel}`,
-    },
-    {
-      kind: "reply",
-      text: `${said}\n\n${SLACK_NOTICE_MESSAGES.ko.workspaceToolsUnconfirmed}`,
-    },
-    {
-      kind: "reply",
-      text: `${said}\n\n이 작업에 게스트이거나 확인되지 않은 사람이 참여해 연결된 도구를 잠시 쓸 수 없어요. 잠시 뒤 다시 부르거나 새 작업으로 시작하세요`,
-    },
-    {
-      kind: "reply",
-      text: `${saidJa}\n\n${SLACK_NOTICE_MESSAGES.ja.workspaceToolsEarlierRequester}`,
+      text: `${await answer()}\n\n${ko.workspaceToolsRequester}`,
+      to: null,
     },
   ]);
-  expect(said).not.toBe("");
 });
 
 test("a line said to the person who asked alone carries no such line", async () => {
@@ -108,7 +122,5 @@ test("a line said to the person who asked alone carries no such line", async () 
         workspaceToolsSkipped: "shared_channel",
       }),
     ]),
-  ).toEqual([
-    { kind: "notice", text: SLACK_NOTICE_MESSAGES.ko.budgetAccountUser },
-  ]);
+  ).toEqual([{ kind: "notice", text: ko.budgetAccountUser, to: "U0ASKER" }]);
 });

@@ -263,7 +263,7 @@ API는 `GET /v1/agents/{id}/usage`와 `PUT /v1/agents/{id}/usage`다(`If-Match` 
 
 | 자리 | 사유(`reason`) |
 | --- | --- |
-| 외부 조직과 공유된 Slack 채널, 또는 Slack 게스트가 요청한 턴 | `mcp_place_external` |
+| 외부 조직과 공유했거나 초대 중인 Slack 채널, 또는 Slack 게스트가 요청한 턴 | `mcp_place_external` |
 | 외부 공유 여부나 요청자를 Slack에서 아직 확인하지 못한 자리 | `mcp_place_unconfirmed` |
 | 게스트이거나 확인되지 않은 사람이 참여한 작업. 그 작업을 하던 실행이 끝날 때까지 | `attempt_outside_requester` |
 | 첫 턴이 시작되기 전의 도구 호출(연결과 도구 목록 읽기는 된다) | `attempt_no_turn` |

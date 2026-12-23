@@ -41,7 +41,7 @@ function handlerWith(answer: SlackChannelSharing | null) {
     bindings: {
       recordExternalShared: async (_installation, channelId, shared, at) => {
         recorded.push([channelId, shared, at.getTime()]);
-        return true;
+        return shared ? "external" : "internal";
       },
     },
     botToken: async () => "bot-token-1",

@@ -8,6 +8,7 @@ import {
   createPostgresTopicTurnContexts,
 } from "@werft-ai/db";
 import {
+  channelSharingNow,
   createConversationReadTools,
   createConversationRepositoryReads,
   createFollowUpTool,
@@ -59,7 +60,10 @@ export function wireConversationReads(
 ) {
   const { store } = deps;
   const repositories = wireConversationRepositoryReads(deps);
-  const contexts = createPostgresTopicTurnContexts(deps.db);
+  const contexts = createPostgresTopicTurnContexts(
+    deps.db,
+    channelSharingNow({ sharing: deps.sharing }),
+  );
   const workspaceMcp = createPostgresAgentWorkspaceMcpStore(deps.db);
   const sharingOf = turnChannelSharingNow({ store, sharing: deps.sharing });
   return {

@@ -13,9 +13,9 @@ import type {
   QueuedConversationTurn,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
-import { requestReplyJudgment } from "../conversations/conversation-judgments.ts";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import type { Database } from "../queries.ts";
+import { requestReplyJudgment } from "../surface/m1-judgments.ts";
 import { fixtureAgent } from "./fixture-agent.ts";
 import { fixtureTeam } from "./fixture-team.ts";
 

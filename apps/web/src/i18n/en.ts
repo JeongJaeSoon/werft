@@ -27,6 +27,7 @@ import { authEn } from "./auth.ts";
 import { budgetTimeZoneEn } from "./budget-time-zone.ts";
 import { budgetZeroEn } from "./budget-zero.ts";
 import { commonEn } from "./common.ts";
+import { conversationRuntimesEn } from "./conversation-runtimes.ts";
 import { dmEn } from "./dm.ts";
 import { errorsEn } from "./errors.ts";
 import { executionLimitsEn } from "./execution-limits.ts";
@@ -253,7 +254,8 @@ export const slackEn = {
   "slack.proactive.revertOf": "Undo for {channel}",
   "slack.proactive.reverted": "It proposes first in that channel again.",
   "slack.proactive.revertFailed": "Could not undo: {channel}. {reason}",
-  "slack.proactive.shared": "Shared with another organization",
+  "slack.proactive.shared":
+    "Shared with another organization, or an invitation is pending",
   "slack.proactive.changedSlackBy": "Changed in Slack by {name}",
   "slack.proactive.changedSlack": "Changed in Slack",
   "slack.proactive.changedWebBy": "Changed on the web by {name}",
@@ -480,6 +482,7 @@ export const slackEn = {
 export const en: Record<MessageKey, string> = {
   ...slackEn,
   ...commonEn,
+  ...conversationRuntimesEn,
   ...shellEn,
   ...authEn,
   ...homeEn,

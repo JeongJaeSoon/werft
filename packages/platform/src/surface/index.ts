@@ -3,6 +3,7 @@
 export {
   type ChannelSharingNow,
   channelSharingNow,
+  type HeardChannel,
 } from "./channel-sharing-now.ts";
 export {
   type InboundContext,

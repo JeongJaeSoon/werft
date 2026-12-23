@@ -7,14 +7,15 @@ import {
   type ConversationTurnId,
   conversationRuntimeIdSchema,
   conversationRuntimeTurnSchema,
+  type SlackChannelSharing,
   type TaskProposalId,
 } from "@werft-ai/contracts";
 import {
   type ConversationKey,
+  channelSharingNow,
   createTopicSessionChecks,
   placeSource,
   storedSourceSet,
-  topicTurnContexts,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -24,7 +25,11 @@ import { deleteConversationRecords } from "../surface/conversation-records.ts";
 import { endedConversationTurn } from "../testing/conversation-turn-ends.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
-import { createPostgresContextFragmentSource } from "./context-fragments.ts";
+import { createPostgresChannelSummaryStore } from "./channel-summaries.ts";
+import {
+  createPostgresContextFragmentSource,
+  createPostgresTopicTurnContexts,
+} from "./context-fragments.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
 import { beginConversationTurn } from "./conversation-turns.ts";
 
@@ -55,6 +60,21 @@ describe("topic turn fragments", () => {
   });
   const store = () => createPostgresConversationStore(db);
   const source = () => createPostgresContextFragmentSource(db);
+  /** The contexts as they are wired, Slack answering `said` when asked. */
+  const contexts = (said: SlackChannelSharing | null = null) =>
+    createPostgresTopicTurnContexts(
+      db,
+      channelSharingNow({ sharing: { sharingOf: async () => said } }),
+    );
+  const asked = {
+    instructions: "",
+    current: {
+      inputId: null,
+      body: "when was it?",
+      sources: [],
+      receivedAt: new Date(),
+    },
+  };
   const channelKey = (channel = CHANNEL) => ({
     kind: "channel" as const,
     workspaceId,
@@ -363,21 +383,70 @@ describe("topic turn fragments", () => {
 
   test("after its session is gone, a topic's turn starts from a context holding its earlier answer", async () => {
     await answered({ answer: "the deploy is at five" });
-    const assembled = await topicTurnContexts(source()).assemble(ref(), {
-      instructions: "",
-      current: {
-        inputId: null,
-        body: "when was it?",
-        sources: [],
-        receivedAt: new Date(),
-      },
-    });
-    expect(assembled).toMatchObject({
+    expect(await contexts().assemble(ref(), asked)).toMatchObject({
       outcome: "assembled",
       text: expect.stringMatching(
         /\n\| \[your earlier answer\] the deploy is at five\nDATA>>>\n\n\[now\] when was it\?$/,
       ),
     });
+  });
+
+  test("a summary made while the channel was internal is in no turn once the channel is shared, invited or not known, and is there again when it is internal; the topic goes on all the while", async () => {
+    const installationId = randomUUID();
+    await client.query(
+      `INSERT INTO slack_installations (id, workspace_id, app_id, team_id, status, bot_user_id, verified_at)
+       VALUES ($1, $2, 'A0TOPIC', $3, 'verified', 'U0BOT', now())`,
+      [installationId, workspaceId, TEAM],
+    );
+    await client.query(
+      `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+        installation_id, external_surface_id, surface_kind, mode, listen,
+        ceiling_actions, ceiling_disclosure, status, external_shared,
+        external_shared_at)
+       VALUES ($1, $2, $3, 'slack', $4, $5, 'public_channel', 'on', 'mention',
+        '{}', 'full', 'ready', false, now())`,
+      [randomUUID(), workspaceId, agentId, installationId, CHANNEL],
+    );
+    const heard = (set: string) =>
+      client.query(`UPDATE surface_bindings SET ${set}`);
+    const written = await createPostgresChannelSummaryStore(db).append({
+      place: { workspaceId, teamId: TEAM, channelId: CHANNEL },
+      agentId,
+      expectedVersion: 0,
+      lines: [{ text: "the summary", sources: [placeSource(place(ts()))] }],
+    });
+    expect(written.outcome).toBe("written");
+    await answered({ answer: "the deploy is at five" });
+
+    const readIn = async (said: SlackChannelSharing | null) => {
+      const assembled = await contexts(said).assemble(ref(), asked);
+      return "text" in assembled
+        ? assembled.text.split("\n").filter((line) => line.startsWith("| "))
+        : assembled.outcome;
+    };
+    const without = ["| [your earlier answer] the deploy is at five"];
+    const withSummary = ["| [channel summary] the summary", ...without];
+    // What the binding heard just now stands; Slack is not asked.
+    expect(await readIn("external")).toEqual(withSummary);
+    await heard("external_shared = true");
+    expect(await readIn("internal")).toEqual(without);
+    // Heard long ago, it is Slack's word that counts.
+    await heard(
+      "external_shared = false, external_shared_at = now() - interval '1 hour'",
+    );
+    expect(await readIn("external")).toEqual(without);
+    expect(await readIn(null)).toEqual(without);
+    expect(await readIn("internal")).toEqual(withSummary);
+    // Nor is a binding since taken back one to go by.
+    await heard("status = 'revoked', revoked_at = now()");
+    expect(await readIn("internal")).toEqual(without);
+    await heard("status = 'ready', revoked_at = NULL");
+    expect(await readIn("internal")).toEqual(withSummary);
+    // An install that is not verified holds no binding to go by.
+    await client.query(
+      "UPDATE slack_installations SET status = 'pending', verified_at = NULL",
+    );
+    expect(await readIn("internal")).toEqual(without);
   });
 
   test("knows the agent's conversation by its id, and no other agent's", async () => {
@@ -400,12 +469,18 @@ describe("topic turn fragments", () => {
     // The turns are not rows here: the one served last is the topic's last.
     let last: ConversationTurnId | null = null;
     const checks = createTopicSessionChecks({
-      contexts: topicTurnContexts(source()),
+      contexts: contexts(),
       turns: {
         async previousTurn() {
           return last === null
             ? null
-            : { turnId: last, ended: true, sources: [], overflow: false };
+            : {
+                turnId: last,
+                ended: true,
+                sources: [],
+                overflow: false,
+                readInternal: false,
+              };
         },
       },
       instructions: () => Promise.resolve(""),
