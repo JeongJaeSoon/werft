@@ -1,6 +1,6 @@
 {
-  "id": "9e4bacbe-088d-4bef-a503-628bc6d5bce4",
-  "prevId": "9b79b3f1-166d-4a73-9c9d-88846970e62e",
+  "id": "bc201df6-abc2-4b83-be8e-33282f244963",
+  "prevId": "9e4bacbe-088d-4bef-a503-628bc6d5bce4",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -16511,6 +16511,62 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.provider_refusals": {
+      "name": "provider_refusals",
+      "schema": "",
+      "columns": {
+        "connection_id": {
+          "name": "connection_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "first_refused_at": {
+          "name": "first_refused_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_refused_at": {
+          "name": "last_refused_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "provider_refusals_connection_id_model_pk": {
+          "name": "provider_refusals_connection_id_model_pk",
+          "columns": [
+            "connection_id",
+            "model"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "provider_refusals_status_check": {
+          "name": "provider_refusals_status_check",
+          "value": "(\"provider_refusals\".\"status\" = 401 AND \"provider_refusals\".\"model\" = '') OR (\"provider_refusals\".\"status\" = 403 AND \"provider_refusals\".\"model\" <> '')"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.provider_throttles": {
       "name": "provider_throttles",
       "schema": "",
@@ -18545,7 +18601,7 @@
         },
         "routine_runs_reason_check": {
           "name": "routine_runs_reason_check",
-          "value": "(\"routine_runs\".\"state\" <> 'skipped' OR \"routine_runs\".\"reason\" IS NOT NULL) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"state\" IN ('skipped', 'failed')) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"reason\" IN ('previous_run_open','server_down','failed','agent_stopped','no_agent_admin','place_unreachable','thread_work_stopped','budget_refused','membership_unconfirmed','unchanged','source_unreadable','awaited_input'))"
+          "value": "(\"routine_runs\".\"state\" <> 'skipped' OR \"routine_runs\".\"reason\" IS NOT NULL) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"state\" IN ('skipped', 'failed')) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"reason\" IN ('previous_run_open','server_down','failed','agent_stopped','no_agent_admin','place_unreachable','thread_work_stopped','budget_refused','provider_refused','membership_unconfirmed','unchanged','source_unreadable','awaited_input'))"
         },
         "routine_runs_missed_check": {
           "name": "routine_runs_missed_check",
