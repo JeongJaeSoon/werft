@@ -17,7 +17,7 @@ export function registerMemberPhotoRoute(
 ) {
   apiRoute(router, "getMemberPhoto", async (context) => {
     const session = context.get("webSession");
-    if (context.get("principal").kind !== "user" || !session) {
+    if (!session) {
       throw new SessionServiceError(
         "FORBIDDEN",
         "A member's photo is read from a web session only",
