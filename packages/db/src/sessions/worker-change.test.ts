@@ -9,9 +9,11 @@ import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { createPostgresGitHubMcpStore } from "../github/mcp-egress.ts";
 import { createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork } from "../index.ts";
 import * as schema from "../schema.ts";
-import { attempts, routines, sessions, turns } from "../schema.ts";
+import { agents, attempts, routines, sessions, turns } from "../schema.ts";
 import { type TestWorker, testWorkerGateway } from "../testing/gateway.ts";
 import { confirmExecutionGone } from "../testing/launches.ts";
+import { linkedPerson, type ToldOfPerson } from "../testing/linked-person.ts";
+import { type RoutineWorld, routineWorld } from "../testing/routines.ts";
 import { claimedSession, claimLaunch } from "../testing/sessions.ts";
 import {
   RELEASE_SPEC_SQL_COLUMNS,
@@ -24,7 +26,6 @@ import { attemptRequestersOf } from "./attempt-requesters.ts";
 // turn with fewer limits than its attempt has.
 
 const OWNER = testCaller("00000000-0000-4000-8000-00000000000a");
-const AGENT = randomUUID();
 const CATALOG: SessionCatalog = testSessionCatalog({
   provider: {
     kind: "litellm",
@@ -50,6 +51,7 @@ let db: PgliteDatabase<typeof schema>;
 let gateway: WorkerGateway;
 let worker: TestWorker & { sessionId: string };
 let routineIds: { look_around: string; task: string };
+let world: RoutineWorld;
 
 beforeEach(async () => {
   client = await migratedPGlite();
@@ -58,14 +60,19 @@ beforeEach(async () => {
   db = drizzle(client, { schema });
   gateway = testWorkerGateway(db, CATALOG);
   worker = await claimedSession(db, gateway, OWNER);
+  world = await routineWorld(db);
   const releaseId = `rel-${randomUUID()}`;
   await client.query(
     `INSERT INTO agent_releases (id, agent_id, version_id, card_sha256,
        runtime_config_snapshot, effective_tools, policy_pins,
        ${RELEASE_SPEC_SQL_COLUMNS})
      VALUES ($1, $2, $3, $4, '{}', '{}', '{}', ${releaseSpecSqlValues()})`,
-    [releaseId, AGENT, randomUUID(), "0".repeat(64)],
+    [releaseId, world.agentId, randomUUID(), "0".repeat(64)],
   );
+  await db
+    .update(agents)
+    .set({ activeReleaseId: releaseId })
+    .where(eq(agents.id, world.agentId));
   await db
     .update(sessions)
     .set({ agentReleaseId: releaseId })
@@ -79,7 +86,7 @@ beforeEach(async () => {
     await db.insert(routines).values({
       id,
       workspaceId: randomUUID(),
-      agentId: AGENT,
+      agentId: world.agentId,
       name: kind,
       instructions: "look",
       kind,
@@ -110,7 +117,7 @@ const slack = (kind?: string) => ({
 /** A turn a wait woke, carrying on the request of `root`. */
 const woken = (root: ReturnType<typeof slack>) => ({
   requesterKind: "agent",
-  requesterId: AGENT,
+  requesterId: world.agentId,
   requesterAuth: {
     method: "wait",
     wait_id: randomUUID(),
@@ -126,15 +133,27 @@ type Requester = Pick<
   typeof turns.$inferInsert,
   "requesterKind" | "requesterId" | "requesterAuth"
 >;
+/** A person whose turn names no Slack account: the one they linked is read. */
+const onConsole = async (told: ToldOfPerson) => ({
+  requesterKind: "user",
+  requesterId: await linkedPerson(db, world, told),
+  requesterAuth: { method: "web_session", web_session_id: randomUUID() },
+});
+const byKey = async (told: ToldOfPerson) => ({
+  requesterKind: "user",
+  requesterId: await linkedPerson(db, world, told),
+  requesterAuth: { method: "personal_key", api_key_id: randomUUID() },
+});
 const REQUESTERS = {
   guest: () => slack("guest"),
   member: () => slack("member"),
   unconfirmed: () => slack(),
-  console: () => ({
-    requesterKind: "user",
-    requesterId: randomUUID(),
-    requesterAuth: { method: "web_session", web_session_id: randomUUID() },
-  }),
+  "a member on the console": () => onConsole("member"),
+  "a guest on the console": () => onConsole("guest"),
+  "someone unconfirmed on the console": () => onConsole("unconfirmed"),
+  "a member with a personal key": () => byKey("member"),
+  "a guest with a personal key": () => byKey("guest"),
+  "someone unconfirmed with a personal key": () => byKey("unconfirmed"),
   "look-around": () => ({
     requesterKind: "routine",
     requesterId: routineIds.look_around,
@@ -147,12 +166,12 @@ const REQUESTERS = {
   }),
   "the agent": () => ({
     requesterKind: "agent",
-    requesterId: AGENT,
+    requesterId: world.agentId,
     requesterAuth: null,
   }),
   "a guest's wait": () => woken(slack("guest")),
   "a member's wait": () => woken(slack("member")),
-} satisfies Record<string, () => Requester>;
+} satisfies Record<string, () => Requester | Promise<Requester>>;
 type Asker = keyof typeof REQUESTERS;
 
 let sequence = 0;
@@ -178,7 +197,7 @@ async function queue(by: Asker) {
   }
   await db
     .update(turns)
-    .set(REQUESTERS[by]())
+    .set(await REQUESTERS[by]())
     .where(
       and(eq(turns.sessionId, worker.sessionId), eq(turns.sequence, sequence)),
     );
@@ -231,7 +250,16 @@ const ASKED = {
 describe("a turn with fewer limits than the attempt", () => {
   for (const [before, next] of [
     [["guest"], "member"],
-    [["guest"], "console"],
+    [["guest"], "a member on the console"],
+    [["guest"], "a member with a personal key"],
+    [["a guest on the console"], "member"],
+    [["a guest on the console"], "a member on the console"],
+    [["a guest with a personal key"], "member"],
+    [["a guest with a personal key"], "a member with a personal key"],
+    [["someone unconfirmed on the console"], "member"],
+    [["someone unconfirmed with a personal key"], "member"],
+    [["look-around"], "a guest on the console"],
+    [["look-around"], "a guest with a personal key"],
     [["guest"], "routine"],
     [["unconfirmed"], "member"],
     [["guest", "the agent"], "member"],
@@ -269,6 +297,15 @@ describe("a turn with every limit the attempt has", () => {
   for (const [before, next] of [
     [["guest"], "guest"],
     [["guest"], "unconfirmed"],
+    [["guest"], "a guest on the console"],
+    [["guest"], "a guest with a personal key"],
+    [["guest"], "someone unconfirmed on the console"],
+    [["guest"], "someone unconfirmed with a personal key"],
+    [["a guest on the console"], "guest"],
+    [["a guest with a personal key"], "a guest on the console"],
+    [["someone unconfirmed on the console"], "unconfirmed"],
+    [["a member on the console"], "a guest on the console"],
+    [["a member with a personal key"], "a guest with a personal key"],
     [["guest"], "the agent"],
     [["member"], "guest"],
     [["member"], "member"],

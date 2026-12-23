@@ -121,15 +121,16 @@ function namingPort(
  * them no process.
  */
 function withTaskStop(
-  told: (which: { subagents: boolean }) => void,
+  told: (which: "shells" | "subagents") => void,
   subagents = 0,
 ): (run: AgentRun) => AgentRun {
   return (run) =>
     new Proxy(run, {
       get(target, key, receiver) {
-        if (key === "stopBackgroundTasks") {
-          return async (which: { subagents: boolean }) => {
-            told(which);
+        if (key === "stopShellTasks") return async () => told("shells");
+        if (key === "stopSubagents") {
+          return async () => {
+            told("subagents");
             return subagents;
           };
         }
@@ -2275,6 +2276,32 @@ describe("WorkerHost with a repository's start servers running", () => {
     expect(notices(gateway)).toEqual([]);
   });
 
+  test.each([
+    ["only they run", ["bun dev"], []],
+    [
+      "the agent's own work runs too",
+      ["bun dev", "bun test"],
+      [{ commands: ["bun test"], reason: "worker_change" }],
+    ],
+  ] as const)(
+    "go for a new worker as for a seat, unnamed, when %s",
+    async (_when, commands, named) => {
+      const work = shells(...commands);
+      const { gateway, host } = started(work, {
+        timeouts: { idleTimeoutMs: 60_000 },
+      });
+      const loop = host.runLoop();
+      await eventually(() => gateway.finalized.length === 1);
+
+      gateway.askBackgroundStop({ stop_background_for: "worker_change" });
+
+      expect((await loop).reason).toContain("new worker");
+      expect(work.stopped).toEqual([...commands]);
+      expect(notices(gateway)).toHaveLength(named.length);
+      expect(notices(gateway)).toMatchObject([...named]);
+    },
+  );
+
   test("stays on when the capture after the stop fails, and goes once one lands", async () => {
     const work = shells("bun dev");
     const { gateway, host, log } = started(work, { failures: [REFUSED] });
@@ -2538,7 +2565,7 @@ describe("WorkerHost asked to stop its background work for a person waiting for 
     const { captures, gateway, host } = harness(oneTurn, {
       ...unhurried,
       engines: work.engines,
-      wrapRun: withTaskStop(() => work.signals.push("told")),
+      wrapRun: withTaskStop((which) => work.signals.push(which)),
     });
     gateway.enqueue("start a dev server and leave it");
     const loop = host.runLoop();
@@ -2549,7 +2576,7 @@ describe("WorkerHost asked to stop its background work for a person waiting for 
 
     expect(summary.outcome).toBe("idle");
     expect(summary.reason).toContain("new worker");
-    expect(work.signals).toEqual(["told", "SIGTERM"]);
+    expect(work.signals).toEqual(["shells", "subagents", "SIGTERM"]);
     expect(stoppedNotices(gateway).map((notice) => notice.reason)).toEqual([
       "worker_change",
     ]);
@@ -2563,18 +2590,17 @@ describe("WorkerHost asked to stop its background work for a person waiting for 
     [
       "a new worker",
       { stop_background_for: "worker_change" },
-      { subagents: true },
-      1,
+      ["shells", "subagents"],
       [["subagent"]],
     ],
-    ["someone waiting", undefined, { subagents: false }, 0, []],
+    ["someone waiting", undefined, ["shells"], []],
   ] as const)(
     "asked to go for %s, which of the engine's tasks it is told to stop",
-    async (_for, asked, which, count, named) => {
-      const told: unknown[] = [];
+    async (_for, asked, which, named) => {
+      const told: string[] = [];
       const { captures, gateway, host } = harness(backgroundTurn(150), {
         ...unhurried,
-        wrapRun: withTaskStop((what) => told.push(what), count),
+        wrapRun: withTaskStop((what) => told.push(what), 1),
       });
       gateway.enqueue("have a helper look around");
       const loop = host.runLoop();
@@ -2583,7 +2609,7 @@ describe("WorkerHost asked to stop its background work for a person waiting for 
       gateway.askBackgroundStop(asked);
       expect((await loop).outcome).toBe("idle");
 
-      expect(told).toEqual([which]);
+      expect(told).toEqual([...which]);
       expect(stoppedNotices(gateway).map(({ commands }) => commands)).toEqual(
         named.map((names) => [...names]),
       );
