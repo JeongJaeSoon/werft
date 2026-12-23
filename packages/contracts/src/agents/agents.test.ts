@@ -6,7 +6,7 @@ import {
   CONVERSATION_TOPIC_SESSION_MAX_BYTES,
   CONVERSATION_TURN_FRESH_TEXT_MAX,
   canonicalJson,
-  conversationInstructions,
+  conversationFreshTextExcess,
 } from "../shared/index.ts";
 import {
   AGENT_SUMMARY_INSTRUCTIONS_MAX,
@@ -501,18 +501,31 @@ describe("agents_md", () => {
   });
 
   test("warns when a conversation turn cannot carry them, by length and by escaped bytes", () => {
-    const heading = conversationInstructions("").length;
-    const warned: ReturnType<typeof agentsMdWarnings> = [
-      "agents_md_past_conversation_turn",
-    ];
-    const ascii = "a".repeat(CONVERSATION_TURN_FRESH_TEXT_MAX - heading);
-    expect(agentsMdWarnings(ascii)).toEqual([]);
-    expect(agentsMdWarnings(`${ascii}a`)).toEqual(warned);
-    // Two quotes around the text, and each line break of the heading is two.
-    const room = CONVERSATION_TOPIC_SESSION_MAX_BYTES / 2 - 2 - heading - 2;
-    const korean = "가".repeat(Math.floor(room / 3)) + "a".repeat(room % 3);
+    const past = "agents_md_past_conversation_turn";
+    const korean = "가".repeat(40_000);
     expect(agentsMdWarnings(korean)).toEqual([]);
-    expect(agentsMdWarnings(`${korean}a`)).toEqual(warned);
+    expect(agentsMdWarnings(`${korean}a`)).toContain(past);
+    const ascii = "a".repeat(120_000);
+    expect(agentsMdWarnings(ascii)).not.toContain(past);
+    expect(agentsMdWarnings(`${ascii}a`)).toContain(past);
+    // A line break and a quote are two bytes each in a request.
+    const escaped = '\n"'.repeat(30_000);
+    expect(agentsMdWarnings(escaped)).not.toContain(past);
+    expect(agentsMdWarnings(`${escaped}a`)).toContain(past);
+  });
+
+  test("what a turn may start from is its own bound and its instructions' bytes, by length and by escaped bytes", () => {
+    const ascii = "a".repeat(CONVERSATION_TURN_FRESH_TEXT_MAX);
+    expect(conversationFreshTextExcess(ascii)).toBe(0);
+    expect(conversationFreshTextExcess(`${ascii}ab`)).toBe(2);
+    expect(conversationFreshTextExcess(`${ascii}ab`, 2)).toBe(0);
+    // Two quotes around the text.
+    const korean = "가".repeat(
+      CONVERSATION_TOPIC_SESSION_MAX_BYTES / 2 / 3 - 1,
+    );
+    expect(conversationFreshTextExcess(`${korean}a`)).toBe(0);
+    expect(conversationFreshTextExcess(`${korean}a가`)).toBe(3);
+    expect(conversationFreshTextExcess(`${korean}a가`, 3)).toBe(0);
   });
 
   test("a save answer's warnings are absent or name at least one known warning", () => {

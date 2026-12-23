@@ -208,6 +208,35 @@ describe("claudeEventCodec", () => {
     });
   });
 
+  test("the lines about a repository's commands are the platform's", () => {
+    for (const subtype of [
+      "repository_commands",
+      "repository_command_result",
+      "repository_commands_stopped",
+    ]) {
+      expect(
+        neutral("system", { type: "system", subtype, repository: "web" })
+          .engine_event,
+      ).toBeUndefined();
+    }
+  });
+
+  test("the control plane's lines about a session's settings are the platform's", () => {
+    for (const subtype of [
+      "repository_environment",
+      "repository_attachment_config",
+      "repository_docker_no_recipient",
+      "isolation_lowered",
+      "worker_image_replaced",
+      "agent_release_changed",
+      "model_migrated",
+    ]) {
+      expect(
+        neutral("system", { type: "system", subtype }).engine_event,
+      ).toBeUndefined();
+    }
+  });
+
   test("fields already there are kept and nothing more is added", () => {
     const event = sessionEventPayloadSchema.parse({
       event: "assistant",

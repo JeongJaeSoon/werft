@@ -477,11 +477,11 @@ describe("conversation turns over the memory queue", () => {
     );
   });
 
-  test("the topic session check is told whether the runtime takes an instructions notice", async () => {
-    const told: boolean[] = [];
+  test("the topic session check is told whether the runtime takes an instructions notice, and their size", async () => {
+    const told: unknown[] = [];
     const h = harness({
-      handOut: async (turn, _runtimeId, takesInstructionsNotice) => {
-        told.push(takesInstructionsNotice);
+      handOut: async (turn, _runtimeId, takesNotice, takesBytes) => {
+        told.push([takesNotice, takesBytes]);
         return turn;
       },
       ended() {},
@@ -490,6 +490,7 @@ describe("conversation turns over the memory queue", () => {
       undefined,
       ["reads_first"],
       ["reads_first", "instructions_notice"],
+      ["instructions_notice", "instructions_bytes"],
     ]) {
       await h.enqueue();
       await h.turns.nextTurn({
@@ -498,7 +499,12 @@ describe("conversation turns over the memory queue", () => {
         ...(takes === undefined ? {} : { takes }),
       });
     }
-    expect(told).toEqual([false, false, true]);
+    expect(told).toEqual([
+      [false, false],
+      [false, false],
+      [true, false],
+      [true, true],
+    ]);
   });
 
   test("a turn is handed out through the topic session check, which learns how it ended", async () => {

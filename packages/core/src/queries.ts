@@ -27,6 +27,7 @@ import type {
   ListMyTeamsResponse,
   ListPendingRequestsResponse,
   ListPushRequestsResponse,
+  ListRepositoryDockerNoticesResponse,
   ListSessionCheckpointsResponse,
   ListSessionEgressDenialsResponse,
   ListSessionOutcomesResponse,
@@ -238,6 +239,8 @@ export function queryKeysOf(client: ApiClient) {
     agentSummaries: (ids: readonly string[]) =>
       [s, "agents", { ids: [...ids].sort() }] as const,
     agentSlackActions: [s, "agents", { slackActions: true }] as const,
+    // Under "agents": saving an agent's docker policy reads it again.
+    repositoryDockerNotices: [s, "agents", { dockerNotices: true }] as const,
     // Under "agents", so a change to an agent's speaking first refreshes it.
     shadowDayResults: [s, "agents", { shadowDayResults: true }] as const,
     agent: (id: string) => [s, "agents", id] as const,
@@ -593,6 +596,17 @@ export function agentPagesQuery(
       gcTime: 0,
       refetchInterval: refetchWhilePending(),
     },
+  );
+}
+
+/** The repositories whose files turned docker on for the reader's agents. */
+export function repositoryDockerNoticesQuery(client: ApiClient) {
+  return queryOptions(
+    queryKeysOf(client).repositoryDockerNotices,
+    () =>
+      unwrap(
+        client.GET("/v1/repository-docker-notices"),
+      ) as Promise<ListRepositoryDockerNoticesResponse>,
   );
 }
 

@@ -1202,9 +1202,8 @@ export function createMemorySlackInboundEventStore(
         [...lease.values()].filter((r) => waiting(r) && leased(r)).map(laneOf),
       );
       // A thread whose row waits out its backoff steps aside from there on;
-      // a channel event behind it keeps its place, and its channel waits.
+      // the rest of its channel, channel events included, goes on.
       const asideThreads = new Set<string>();
-      const asideLanes = new Set<string>();
       for (const row of lease.values()) {
         if (out.length >= limit) break;
         if (row.state !== "received" || row.status === "dropped") continue;
@@ -1217,11 +1216,9 @@ export function createMemorySlackInboundEventStore(
             (asideThreads.has(thread) || backingOff(row))
           ) {
             asideThreads.add(thread);
-            asideLanes.add(lane);
             continue;
           }
           taken.add(lane);
-          if (thread === null && asideLanes.has(lane)) continue;
         }
         if (leased(row)) continue;
         if (row.nextAttemptAt !== null && row.nextAttemptAt > now()) continue;
@@ -1281,6 +1278,13 @@ export function createMemorySlackInboundEventStore(
       release(row, spent ? "failed" : "received");
       row.nextAttemptAt = spent ? null : now() + retryInMs;
       return spent ? "failed" : "retry";
+    },
+    // Ends the fenced row alone; no line is kept here.
+    async expire(fence) {
+      const row = held(fence);
+      if (row === undefined) return false;
+      release(row, "processed");
+      return true;
     },
     async defer(fence, { retryInMs }) {
       const row = held(fence);

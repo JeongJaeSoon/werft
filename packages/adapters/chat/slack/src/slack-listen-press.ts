@@ -9,6 +9,7 @@ import {
 } from "@werft-ai/contracts";
 import type { SlackInteractionOutcome } from "./slack-interactions.ts";
 import { slackListenUndone } from "./slack-listen-undone.ts";
+import type { PressApp, PressHost, PressPlace } from "./slack-press-host.ts";
 
 export type ListenPress =
   /** The second button of a proposal's post. */
@@ -52,16 +53,6 @@ export type ListenChanger = {
   }): Promise<ListenPressResult>;
 };
 
-type App = { workspaceId: string; slackAppId: string; appId: string };
-type Place = {
-  teamId: string;
-  userId: string;
-  channelId: string;
-  threadTs: string;
-};
-type Pressed = Place &
-  App & { agentId: string; botToken: string; locale: UserLocale };
-
 const UNAVAILABLE: ListenPressResult = {
   kind: "told",
   message: "listenUnavailable",
@@ -73,24 +64,19 @@ const UNAVAILABLE: ListenPressResult = {
  * made by the changer, and what came of it told to the presser alone, or
  * the line the press was on shown again as the change was undone.
  */
-export function createListenPress(host: {
-  changer: ListenChanger | undefined;
-  ok(result: string): SlackInteractionOutcome;
-  defer(work: () => Promise<void>): void;
-  botToken(workspaceId: string, slackAppId: string): Promise<string | null>;
-  localeOf(agentId: string, app: App, input: Place): Promise<UserLocale>;
-  channelLeftFor(agentId: string, app: App, input: Place): Promise<boolean>;
-  tell(pressed: Pressed, text: string, linkUrl?: string): Promise<void>;
-  edit(
-    botToken: string,
-    message: { channelId: string; ts: string; text: string; blocks: unknown[] },
-  ): Promise<unknown>;
-  failed(pressed: Pressed, error: unknown): void;
-  handled(agentId: string, outcome: SlackInteractionOutcome): void;
-}) {
+export function createListenPress(
+  host: PressHost & {
+    changer: ListenChanger | undefined;
+    channelLeftFor(
+      agentId: string,
+      app: PressApp,
+      input: PressPlace,
+    ): Promise<boolean>;
+  },
+) {
   return async function pressListen(
     agentId: string,
-    app: App,
+    app: PressApp,
     payload: SlackBlockActionsPayload,
     action: { action_id: string; value?: string | undefined },
   ): Promise<SlackInteractionOutcome> {

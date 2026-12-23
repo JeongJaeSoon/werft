@@ -18,6 +18,7 @@ import {
 import type { WorkerTimeouts } from "./config.ts";
 import {
   deferredInputLine,
+  droppedInputLine,
   indexInputLine,
   sessionMemoryFolder,
 } from "./memory-folder.ts";
@@ -873,31 +874,44 @@ describe("a turn's preface", () => {
     ]);
   });
 
-  // A known limit: the server recorded the change when it handed the turn
-  // out, so the next turn carries none and the engine keeps the earlier
-  // instructions until an attempt's claim puts the new ones in its prompt.
-  test("a preface whose turn ended before its input was sent is not carried to the next turn", async () => {
+  test("a turn that ended before its input was sent leaves its lines to the next one, which carries the files not merged, the changes not saved, the folder line and the instructions once each, in that order, ahead of its input", async () => {
     let checks = 0;
     const holder: { gateway?: FakeWorkerGateway } = {};
     const { gateway, worker, seen } = setup({
+      agentMemory: true,
+      notice: (turnId) => (turnId === "1" ? "b.md was not merged." : undefined),
+      dropped: ["a.md"],
+      folderNotice: () => "The index is long.",
       holds: () => {
         checks += 1;
-        if (checks !== 1) return Promise.resolve(false);
-        holder.gateway?.interrupt("1");
+        if (checks !== 2) return Promise.resolve(false);
+        holder.gateway?.interrupt("2");
         return new Promise((resolve) => setTimeout(() => resolve(false), 100));
       },
     });
     holder.gateway = gateway;
-    gateway.enqueue("one", { preface: { agents_md: "Be thorough." } });
-    gateway.enqueue("two");
+    // The server hands the instructions again: no turn that ran carried them.
+    const preface = { agents_md: "Be thorough." };
+    gateway.enqueue("one", { memoryAccess: "read_write" });
+    gateway.enqueue("two", { memoryAccess: "read_write", preface });
+    gateway.enqueue("three", { memoryAccess: "read_write", preface });
     const summary = await worker.runLoop();
 
     expect(summary.turns.map((turn) => turn.status)).toEqual([
+      "completed",
       "interrupted",
       "completed",
     ]);
     expect(seen.filter((line) => line.startsWith("input "))).toEqual([
-      "input two",
+      "input The index is long.\n\none",
+      `input ${[
+        "b.md was not merged.",
+        droppedInputLine(["a.md"]),
+        "The index is long.",
+        "Your instructions as this agent changed. These replace the ones you were given before:",
+        "Be thorough.",
+        "three",
+      ].join("\n\n")}`,
     ]);
   });
 });
