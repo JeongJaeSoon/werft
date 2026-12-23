@@ -46,6 +46,7 @@ const DRAFT = {
   goal: "find why the nightly build fails",
   doneWhen: "the cause is written up in the thread",
   repository: null,
+  changes: false,
 };
 const WORDS = "The nightly build keeps failing. I can look into it.";
 
@@ -261,7 +262,12 @@ describe("an agent's own turn's propose_task decision", () => {
       session_id: null,
       session_link_id: null,
       dedupe_key: taskProposalDedupeKey(turnId),
-      body: { text: WORDS, proposal_id: opened[0]?.id },
+      body: {
+        text: WORDS,
+        proposal_id: opened[0]?.id,
+        // Its task goes on in this thread.
+        starts: { changes: false, new_thread: false },
+      },
     });
     expect(await effectOf(turnId)).toMatchObject({
       decision: "propose_task",

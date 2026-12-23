@@ -96,13 +96,13 @@ export function createSlackChannelSharingReader(deps: {
       } catch {
         return null;
       }
-      await deps.bindings.recordExternalShared(
+      const held = await deps.bindings.recordExternalShared(
         agentId,
         channelId,
         sharing === "external",
         askedAt,
       );
-      return sharing;
+      return held ?? sharing;
     },
   };
 }

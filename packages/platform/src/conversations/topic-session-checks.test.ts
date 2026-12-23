@@ -10,12 +10,15 @@ import {
   conversationRuntimeIdSchema,
   conversationRuntimeTurnSchema,
   conversationTopicIdSchema,
+  type SlackChannelSharing,
 } from "@werft-ai/contracts";
-import type {
-  TopicRef,
-  TopicTurnContext,
-  TopicTurnContexts,
+import {
+  type TopicRef,
+  type TopicTurnContext,
+  type TopicTurnContexts,
+  topicTurnContexts,
 } from "./context-assembler.ts";
+import { createConversationReadTools } from "./conversation-read-tools.ts";
 import type { ConversationTopicTurn } from "./ports/conversation-read-tool-store.ts";
 import { SOURCE_SET_LIMIT, type SourceKey } from "./source-sets.ts";
 import {
@@ -60,6 +63,7 @@ function contexts() {
   const state = {
     sources: [place("1.1")] as SourceKey[],
     overflow: false,
+    internal: true,
     deleted: new Set<string>(),
     assembled: [] as TopicRef[],
     instructions: [] as string[],
@@ -84,6 +88,7 @@ function contexts() {
         text: `assembled: ${input.current.body}`,
         sources: { keys: state.sources, overflow: state.overflow },
         instructionsLeftOut: state.leftOut,
+        internal: state.internal,
       };
     },
     async recordsDeletedAt() {
@@ -165,6 +170,7 @@ function setup(options: { repositoryReads?: false } = {}) {
       ended: false,
       sources: [],
       overflow: false,
+      readInternal: false,
     });
   return {
     ...c,
@@ -608,6 +614,132 @@ describe("createTopicSessionChecks", () => {
     expect((await s.serve()).topic_session).toBe("keep");
     s.state.overflow = true;
     expect((await s.serve()).topic_session).toBe("drop");
+  });
+
+  test("drops on the first turn after the channel is no longer known to be internal, goes on from the next, and goes on once it is internal again", async () => {
+    const s = setup();
+    await s.serve();
+    s.state.internal = false;
+    expect((await s.serve()).topic_session).toBe("drop");
+    expect((await s.serve()).topic_session).toBe("keep");
+    s.state.internal = true;
+    expect((await s.serve()).topic_session).toBe("keep");
+    s.state.internal = false;
+    expect((await s.serve()).topic_session).toBe("drop");
+  });
+
+  describe("a turn handed out while its channel was not internal", () => {
+    /** Turns that each ask for the summary, unless told to ask for nothing. */
+    function scene(sharing: SlackChannelSharing | null) {
+      const state = { sharing };
+      let last: ConversationTopicTurn | null = null;
+      const contexts = topicTurnContexts(
+        {
+          read: async () => ({ fragments: [], unreadable: 0 }),
+          conversationOf: async () => ({
+            kind: "channel",
+            workspaceId: scope.workspace_id,
+            agentId: scope.agent_id,
+            teamId: "T1",
+            channelId: "C1",
+          }),
+          channelHeard: async () => ({
+            externalShared: false,
+            sharingObservedAt: null,
+          }),
+          recordsDeletedAt: async () => null,
+          anyDeleted: async () => false,
+        },
+        async () => state.sharing,
+      );
+      const checks = createTopicSessionChecks({
+        contexts,
+        turns: { previousTurn: async () => last },
+        instructions: async () => "",
+      });
+      async function serve(during = state.sharing, asks = true) {
+        const turn = turnOf();
+        const out = await checks.handOut(turn, runtimeA, true);
+        const row = {
+          turnId: turn.turn_id,
+          ended: true,
+          sources: [],
+          overflow: false,
+          readInternal: false,
+        };
+        const tools = createConversationReadTools({
+          contexts,
+          store: {
+            admit: async () => ({
+              outcome: "admitted",
+              turn: {
+                turnId: turn.turn_id,
+                conversationId: scope.conversation_id,
+                requester: { kind: "agent" },
+                place: { kind: "channel", private: false },
+              },
+            }),
+            markInternalRead: async () => {
+              row.readInternal = true;
+              return true;
+            },
+          },
+        } as unknown as Parameters<typeof createConversationReadTools>[0]);
+        state.sharing = during;
+        if (asks) {
+          const read = await tools.call({
+            runtimeId: runtimeA,
+            turnId: turn.turn_id,
+            leaseId: turn.lease_id,
+            tool: "read_channel_summary",
+          });
+          expect(read.outcome).toBe(during === "internal" ? "read" : "refused");
+        }
+        checks.ended(turn.turn_id, true);
+        last = row;
+        return out.topic_session;
+      }
+      return { state, serve };
+    }
+
+    test.each(["external", null] as const)(
+      "%p, that read as in an internal one: the next turn, once it is shared, starts anew, and the one after goes on",
+      async (sharing) => {
+        const s = scene(sharing);
+        await s.serve("internal");
+        s.state.sharing = "external";
+        expect(await s.serve()).toBe("drop");
+        expect(await s.serve()).toBe("keep");
+      },
+    );
+
+    test.each(["external", null] as const)(
+      "%p, nor at its read: the next turn goes on",
+      async (sharing) => {
+        const s = scene(sharing);
+        await s.serve();
+        expect(await s.serve()).toBe("keep");
+      },
+    );
+
+    test("turns that go on while it is internal and read nothing hold that read still: the first after it is shared starts anew", async () => {
+      const s = scene("external");
+      await s.serve("internal");
+      expect(await s.serve("internal", false)).toBe("keep");
+      expect(await s.serve("internal", false)).toBe("keep");
+      s.state.sharing = "external";
+      expect(await s.serve()).toBe("drop");
+    });
+  });
+
+  test("a turn whose context was not assembled may have read as in an internal channel: the next one in a shared channel starts anew", async () => {
+    const s = setup();
+    s.state.result = "throw";
+    await s.serve();
+    s.state.result = null;
+    s.state.internal = false;
+    expect((await s.serve()).topic_session).toBe("drop");
+    expect((await s.serve()).topic_session).toBe("keep");
   });
 
   test("drops once an admin deleted the conversation's records, or that cannot be read", async () => {
