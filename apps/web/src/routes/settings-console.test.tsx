@@ -1369,7 +1369,7 @@ describe("모델 연결", () => {
           disabled_at: AT,
         }),
       );
-      await screen.findByRole("table", { name: "모델 프로바이더" });
+      await screen.findByRole("table", { name: "AI 모델" });
       expect(alerts()).toEqual([]);
     });
   });
