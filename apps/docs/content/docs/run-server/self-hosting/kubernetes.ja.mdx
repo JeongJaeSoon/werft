@@ -372,7 +372,7 @@ Docker Compose の設置にはこの値がありません。Docker の user name
 
 - **worker が起動しない場合**: 上の条件のどれかを満たさないと、worker Pod は `Pending` のままになるか作成に失敗し、セッションが始まりません。Werft は条件を事前に確認せず、コンソールにも表示しないため、有効にする前にテストクラスターで実際のリポジトリに対してセッションを一度実行します。
 - **隔離の範囲**: ノード上の権限を下げるだけで、egress 規則の代わりにはなりません。worker の隔離は引き続き NetworkPolicy を強制する CNI に依存します。
-- **確認範囲**: この値が worker Pod に `hostUsers: false` として載るところまでは Werft のテストで確認しています。実際の user namespace 上で worker のターンが動くこと、および gVisor と併用した場合はまだ実測していません。
+- **確認範囲**: この値が worker Pod に `hostUsers: false` として載ることは Werft のテストで確認しています。また、`hostUsers: false` の Pod が起動し、その root がノードの root ではない uid にマップされることは、CI が kind（containerd のランタイムは crun）で確認します。実際の user namespace 上で worker のターンが動くこと、gVisor と併用した場合、EKS や GKE などの実際のクラスターはまだ実測していません。
 
 ### 8. docker セッションの場所（任意） [#8-docker-세션-자리선택]
 

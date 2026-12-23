@@ -372,7 +372,7 @@ Docker Compose 설치에는 이 값이 없다. Docker의 user namespace(`userns-
 
 - **worker가 뜨지 않는 경우**: 위 조건 중 하나라도 맞지 않으면 worker Pod가 `Pending`이나 생성 실패로 남고 세션이 시작되지 않는다. Werft는 조건을 미리 확인하거나 콘솔에 알리지 않으므로, 켜기 전에 시험 클러스터에서 실제 저장소로 세션을 한 번 돌려 본다.
 - **격리 범위**: 노드에서 권한을 줄일 뿐 egress 규칙을 대신하지 않는다. worker 격리는 여전히 NetworkPolicy를 강제하는 CNI에 기댄다.
-- **실측 범위**: 이 값이 worker Pod에 `hostUsers: false`로 실리는 것까지는 Werft 시험으로 확인했다. 실제 user namespace 위에서 worker 턴이 도는 것과 gVisor와 함께 켠 경우는 아직 실측하지 않았다.
+- **실측 범위**: 이 값이 worker Pod에 `hostUsers: false`로 실리는 것는 Werft 시험으로 확인했고, `hostUsers: false` Pod가 떠서 Pod의 root가 노드의 root가 아닌 uid로 매핑되는 것은 CI가 kind(containerd 런타임 crun)에서 확인한다. 실제 user namespace 위에서 worker 턴이 도는 것, gVisor와 함께 켠 경우, EKS·GKE 같은 실제 클러스터는 아직 실측하지 않았다.
 
 ### 8. docker 세션 자리(선택) [#8-docker-세션-자리선택]
 
