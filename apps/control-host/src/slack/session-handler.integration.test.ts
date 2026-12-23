@@ -5422,6 +5422,27 @@ describe.each(ENGINES)(
       expect((await mentionTurnsOf(fixture)).length).toBe(2);
     });
 
+    test("a task whose session was made before its effect was recorded takes that session on the next try", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await deliver(fixture, mention("100.000100"));
+      await drain(handler().handle);
+      const turn = await spawnDecided();
+      await db.execute(sql`
+        CREATE OR REPLACE FUNCTION unrecorded() RETURNS trigger
+        LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'repro'; END $$`);
+      await db.execute(sql`
+        CREATE TRIGGER unrecorded BEFORE UPDATE OF task_effect
+        ON conversation_turns FOR EACH ROW EXECUTE FUNCTION unrecorded()`);
+      await endings().catch(() => {});
+      await db.execute(sql`DROP TRIGGER unrecorded ON conversation_turns`);
+      const made = await sessionsOf(fixture);
+      expect(made).toHaveLength(1);
+      await retried();
+      expect((await taskOfTurn(turn.turn_id))?.effect).toBe("opened");
+      expect(await sessionsOf(fixture)).toEqual(made);
+      expect(await links()).toMatchObject([{ sessionId: made[0]?.id }]);
+    });
+
     test("a try that outlived its reservation's release makes no session", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
