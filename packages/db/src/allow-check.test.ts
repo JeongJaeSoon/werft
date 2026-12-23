@@ -274,7 +274,7 @@ async function allowedRequest(
         },
       ],
     });
-  const withdraw = (stale: Partial<WorkerFence> = {}) =>
+  const withdraw = (stale: Partial<WorkerFence> = {}, named = requestId) =>
     createPostgresWorkerPendingStore(db).withdrawAllowAtomic({
       fence: {
         sessionId,
@@ -284,7 +284,7 @@ async function allowedRequest(
         authRevision: scope.auth_revision,
         ...stale,
       },
-      requestId,
+      requestId: named,
     });
   // The same allow kept for the session, as an older worker asks for it.
   const older = () =>
@@ -530,6 +530,40 @@ describe("a grant judged again on /allow-check", () => {
       expect(await withdraw()).toEqual({ outcome: "ok" });
       expect(await stored(requestId)).toEqual(before);
       expect(await standing(requestId)).toBeUndefined();
+    });
+
+    test("is written on nothing but an open allow of a call auto mode refused", async () => {
+      const reasonAfter = async (
+        request: Awaited<ReturnType<typeof allowedRequest>>,
+      ) => {
+        expect(await request.withdraw()).toEqual({ outcome: "ok" });
+        return (await stored(request.requestId)).reason;
+      };
+      const ordinary = await allowedRequest(undefined, {
+        anotherAdminAnswers: true,
+      });
+      expect(await reasonAfter(ordinary)).toBeNull();
+
+      const denied = await allowedRequest(undefined, {
+        ...byAnotherAdmin,
+        decision: "deny",
+      });
+      expect(await reasonAfter(denied)).toBeNull();
+
+      const ending = await allowedRequest(undefined, byAnotherAdmin);
+      await db
+        .update(pendingRequests)
+        .set({ settledReason: "interrupt" })
+        .where(eq(pendingRequests.requestId, ending.requestId));
+      expect(await reasonAfter(ending)).toBe("interrupt");
+
+      // Another session's worker names the request.
+      const own = await allowedRequest(undefined, byAnotherAdmin);
+      const other = await allowedRequest(undefined, byAnotherAdmin);
+      expect(await own.withdraw({}, other.requestId)).toEqual({
+        outcome: "ok",
+      });
+      expect((await stored(other.requestId)).reason).toBeNull();
     });
 
     test("outlives the worker's report of the denial it became", async () => {

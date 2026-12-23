@@ -14,7 +14,7 @@ type Grant = {
 /**
  * What ends a refusal: an input that brings none (`input`), the end of
  * whatever the engine answers (`turn`), or, for a carried allow that no
- * longer counts, an input after the turn whose input brought it (`carried`).
+ * longer counts, an input after the one that brought it (`carried`).
  */
 type Refusal = { until: "input" | "turn" | "carried"; message: string };
 
@@ -179,7 +179,8 @@ export class ClassifierGrants {
     this.release();
     for (const [key, refusal] of this.refused) {
       if (refusal.until === "turn") this.refused.delete(key);
-      if (refusal.until === "carried" && !unprompted) refusal.until = "input";
+      // Only now: the input that brought the allow must not end it above.
+      else refusal.until = "input";
     }
   }
 }
