@@ -12,6 +12,8 @@ import {
 import type { BudgetOwnerKind } from "./budget.ts";
 import { noticeUsd } from "./cost.ts";
 
+import { SLACK_THREAD_NOTICES } from "./slack-thread-notices.ts";
+
 // What the person a Slack decision refused sees, only them and once per
 // thread. Product copy: plain words, no internal module names.
 const SLACK_NOTICE_MESSAGES_KO = {
@@ -126,72 +128,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션의 MCP 서버를 쓸 수 없어요",
   callerLimitedTool:
     "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션이 쓰는 도구를 쓸 수 없어요",
-  // A stop asked for in the work's thread (handling table row 12); `{count}`
-  // is the number of waiting messages it cancelled.
-  sessionStopped:
-    "요청하신 대로 작업을 멈췄어요. 이어서 하려면 이 스레드에 다시 써 주세요.",
-  sessionStoppedQueued:
-    "요청하신 대로 작업을 멈췄어요. 기다리던 글 {count}개도 처리하지 않았어요. 이어서 하려면 이 스레드에 다시 써 주세요.",
-  // The stop closed a task before its first turn: nothing to carry on.
-  // `{count}` is the messages waiting after the task's request.
-  taskStoppedBeforeStart:
-    "요청하신 대로 작업을 시작하기 전에 멈추고 닫았어요. 다시 하려면 새로 맡겨 주세요.",
-  taskStoppedBeforeStartQueued:
-    "요청하신 대로 작업을 시작하기 전에 멈추고 닫았어요. 기다리던 글 {count}개도 처리하지 않았어요. 다시 하려면 새로 맡겨 주세요.",
-  nothingToStop: "지금 멈출 작업이 없어요.",
-  // `!help`, to its writer alone: only the commands there are now. The stop
-  // line is for an agent whose rollout is on, the only one that hears a stop.
-  commandHelp:
-    "쓸 수 있는 명령이에요. 저를 멘션하고 명령만 써 주세요.\n• `!help` 쓸 수 있는 명령 보기(나에게만 보여요)\n• `!status` 지금 무엇을 하는지 보기(나에게만 보여요)\n• `!mute` / `!unmute` 이 스레드에서 조용히 있기 / 다시 답하기\n• 끊긴 일 이어 가기: 하던 턴이 끊긴 작업 스레드에서 저를 멘션만 하기",
-  commandHelpStop:
-    "쓸 수 있는 명령이에요. 저를 멘션하고 명령만 써 주세요.\n• `!help` 쓸 수 있는 명령 보기(나에게만 보여요)\n• `!status` 지금 무엇을 하는지 보기(나에게만 보여요)\n• `!mute` / `!unmute` 이 스레드에서 조용히 있기 / 다시 답하기\n• 끊긴 일 이어 가기: 하던 턴이 끊긴 작업 스레드에서 저를 멘션만 하기\n• 멈추기: 작업을 맡긴 사람이 작업 스레드에 `그만`, `멈춰`, `stop` 가운데 하나만 쓰기",
-  // A `!` word alone that names no command: no turn is made of it.
-  commandUnknown:
-    "모르는 명령이에요. `!help`로 쓸 수 있는 명령을 볼 수 있어요.",
-  // `!status`: its writer alone reads it, one line after another.
-  statusRunning: "일하는 중이에요. 이번 턴 {count}분째예요.",
-  statusStarting: "곧 시작해요.",
-  statusQueued: "기다리는 글 {count}개.",
-  // The platform's own run again of a cut-off turn: the request's `{count}`th run.
-  statusRetrying: "다시 시도하는 중이에요({count}번째).",
-  statusNeedsInput:
-    "승인을 기다리고 있어요({count}건). 이 스레드의 카드나 웹에서 답해 주세요.",
-  statusCutOff:
-    "하던 턴이 끊겨 있어요. 저를 멘션만 하면 마지막 저장 지점에서 이어서 해요.",
-  statusHeld: "하던 턴이 끊겨 있어요. 답하면 하던 곳에서 이어 갑니다.",
-  statusIdle: "도는 일이 없어요. 마지막 턴은 {time}에 끝났어요.",
-  statusNothing: "도는 일이 없어요.",
-  statusAnswering: "지금 답을 만들고 있어요.",
-  statusWaitingTurn: "차례를 기다리고 있어요({count}초째).",
-  statusMuted: "이 스레드는 음소거돼 있어요.",
-  statusLate: "답이 늦어지고 있어요.",
-  statusNoRead: "이 작업의 상태를 볼 수 없어요.",
-  // What a progress line or message already out is edited into as its thread
-  // is muted: the work goes on, only its guidance stops.
-  mentionMuted:
-    "음소거해서 진행 안내를 멈췄어요. 지금 상태는 !status로 볼 수 있어요.",
-  // `!mute` / `!unmute`: the first two said in the thread, the rest to the
-  // writer alone.
-  muteOn:
-    "이 스레드에는 글을 올리지 않을게요. 일이 실패하거나 답이 필요할 때만 알려요.",
-  muteOff: "다시 답할게요.",
-  muteAlready: "이미 조용히 있어요.",
-  unmuteAlready: "지금도 답하고 있어요.",
-  muteNotPermitted: "이 스레드를 음소거할 수 없어요.",
-  // A DM thread with no work and no conversation yet.
-  muteNothing: "이 스레드에는 아직 조용히 할 글이 없어요.",
-  // A bot's mention in a thread where bot talk repeated itself or made no
-  // progress with no person in it: no turn until a person writes there.
-  botTalkWaitsForPerson:
-    "사람 없이 봇과 같은 말을 되풀이하거나 진전 없이 주고받고 있어 여기서 기다려요. 사람이 이 스레드에 글을 쓰면 이어 가요",
-  stopNotPermitted: "작업을 맡긴 사람만 멈출 수 있어요",
-  // The session refused the stop for good. Input queued before the refused
-  // interrupt may already be cancelled, so the line does not promise either way.
-  stopFailed:
-    "작업을 멈추지 못했어요. 기다리던 글은 취소됐을 수 있어요. 웹의 세션에서 확인해 주세요",
-  // Every try of the stop failed in a way that may clear later.
-  stopGaveUp:
-    "작업을 멈추지 못했어요. 기다리던 글은 취소됐을 수 있어요. 잠시 뒤 다시 말해 주세요",
+  ...SLACK_THREAD_NOTICES.ko,
   taskCloseNotPermitted: "이 작업을 닫을 권한이 없어요",
   // A press whose value is not of the message pressed (surface_mismatch).
   pressMismatch: "이 메시지에서는 그 요청을 처리할 수 없어요",
@@ -454,6 +391,12 @@ const SLACK_NOTICE_MESSAGES_KO = {
   routineProposalSharingUnconfirmed:
     "채널이 다른 조직과 공유됐는지 확인하지 못했어요. 잠시 뒤 다시 해 주세요",
   routinePauseRunOver: "이미 끝난 회차예요",
+  // [Block] on the notice that a repository file turned Docker on.
+  dockerBlock: "막기",
+  dockerBlockAlready: "이미 막혀 있습니다",
+  dockerBlockNoRight: "이 에이전트의 docker를 막을 권한이 없어요",
+  dockerBlockUnavailable:
+    "지금은 docker를 막지 못했어요. 잠시 뒤 다시 눌러 주세요",
   // What the presser of [Turn back on] alone is told.
   routineResumed: "정해진 시간 실행을 다시 켰어요",
   routineAlreadyOn: "이 정해진 시간 실행은 이미 켜져 있어요",
@@ -592,55 +535,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "このエージェントを使う人に設定された制限のため、このセッションのMCPサーバーは使えません",
     callerLimitedTool:
       "このエージェントを使う人に設定された制限のため、このセッションが使うツールは使えません",
-    sessionStopped:
-      "ご依頼どおり作業を止めました。続けるにはこのスレッドにもう一度書いてください。",
-    sessionStoppedQueued:
-      "ご依頼どおり作業を止めました。待っていた{count}件のメッセージも処理していません。続けるにはこのスレッドにもう一度書いてください。",
-    taskStoppedBeforeStart:
-      "ご依頼どおり、作業を始める前に止めて閉じました。もう一度行うには、新しく依頼してください。",
-    taskStoppedBeforeStartQueued:
-      "ご依頼どおり、作業を始める前に止めて閉じました。待っていた{count}件のメッセージも処理していません。もう一度行うには、新しく依頼してください。",
-    nothingToStop: "今止める作業はありません。",
-    commandHelp:
-      "使えるコマンドです。私をメンションして、コマンドだけを書いてください。\n• `!help` 使えるコマンドを見る（自分にだけ表示されます）\n• `!status` 今何をしているかを見る（自分にだけ表示されます）\n• `!mute` / `!unmute` このスレッドで静かにする / また答える\n• 途切れた作業を続ける: ターンが途切れた作業スレッドで、私をメンションだけする",
-    commandHelpStop:
-      "使えるコマンドです。私をメンションして、コマンドだけを書いてください。\n• `!help` 使えるコマンドを見る（自分にだけ表示されます）\n• `!status` 今何をしているかを見る（自分にだけ表示されます）\n• `!mute` / `!unmute` このスレッドで静かにする / また答える\n• 途切れた作業を続ける: ターンが途切れた作業スレッドで、私をメンションだけする\n• 止める: 作業を依頼した人が、作業スレッドに `止めて`、`やめて`、`stop` のどれかだけを書く",
-    commandUnknown:
-      "知らないコマンドです。`!help`で使えるコマンドを見られます。",
-    statusRunning: "実行中です。このターンは{count}分目です。",
-    statusStarting: "まもなく始めます。",
-    statusQueued: "待っているメッセージ{count}件。",
-    statusRetrying: "もう一度試しています（{count}回目）。",
-    statusNeedsInput:
-      "承認を待っています（{count}件）。このスレッドのカードかWebで答えてください。",
-    statusCutOff:
-      "途中のターンが途切れています。私をメンションだけすると、最後の保存地点から続けます。",
-    statusHeld:
-      "途中のターンが途切れています。返信すると中断したところから続けます。",
-    statusIdle:
-      "動いている作業はありません。最後のターンは{time}に終わりました。",
-    statusNothing: "動いている作業はありません。",
-    statusAnswering: "今、答えを作っています。",
-    statusWaitingTurn: "順番を待っています（{count}秒目）。",
-    statusMuted: "このスレッドはミュートされています。",
-    statusLate: "回答が遅れています。",
-    statusNoRead: "この作業の状態は見られません。",
-    mentionMuted:
-      "ミュートしたため、進み具合のお知らせを止めました。今の状態は !status で確認できます。",
-    muteOn:
-      "このスレッドには投稿しません。作業が失敗したときと、回答が必要なときだけお知らせします。",
-    muteOff: "また答えます。",
-    muteAlready: "すでに静かにしています。",
-    unmuteAlready: "今も答えています。",
-    muteNotPermitted: "このスレッドをミュートすることはできません。",
-    muteNothing: "このスレッドには、まだ静かにするメッセージがありません。",
-    botTalkWaitsForPerson:
-      "人を挟まずにボットと同じやり取りを繰り返しているか、進展のないやり取りが続いているため、ここで待ちます。人がこのスレッドに書き込むと続けます",
-    stopNotPermitted: "作業を依頼した人だけが止められます",
-    stopFailed:
-      "作業を止められませんでした。待っていたメッセージは取り消された可能性があります。Webのセッションで確認してください",
-    stopGaveUp:
-      "作業を止められませんでした。待っていたメッセージは取り消された可能性があります。しばらくしてからもう一度伝えてください",
+    ...SLACK_THREAD_NOTICES.ja,
     taskCloseNotPermitted: "この作業を閉じる権限がありません",
     pressMismatch: "このメッセージからはその操作はできません",
     pressEarlierCard:
@@ -820,6 +715,12 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineProposalSharingUnconfirmed:
       "チャンネルが他の組織と共有されているか確認できませんでした。しばらくしてからもう一度お試しください",
     routinePauseRunOver: "この回はすでに終了しています",
+    dockerBlock: "ブロック",
+    dockerBlockAlready: "すでにブロックされています",
+    dockerBlockNoRight:
+      "このエージェントのDockerをブロックする権限がありません",
+    dockerBlockUnavailable:
+      "今はDockerをブロックできませんでした。しばらくしてからもう一度押してください",
     routineResumed: "定期実行を再開しました",
     routineAlreadyOn: "この定期実行はすでに動いています",
     routineResumeNoRight: "この定期実行を再開する権限がありません",
@@ -946,54 +847,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "A limit set on the people who use this agent doesn't allow this session's MCP server",
     callerLimitedTool:
       "A limit set on the people who use this agent doesn't allow a tool this session uses",
-    sessionStopped:
-      "Stopped the task as you asked. Write in this thread again to carry on.",
-    sessionStoppedQueued:
-      "Stopped the task as you asked. {count} waiting messages were not processed either. Write in this thread again to carry on.",
-    taskStoppedBeforeStart:
-      "Stopped and closed the task before it started, as you asked. To do it again, ask for it as a new task.",
-    taskStoppedBeforeStartQueued:
-      "Stopped and closed the task before it started, as you asked. {count} waiting messages were not processed either. To do it again, ask for it as a new task.",
-    nothingToStop: "There's nothing to stop right now.",
-    commandHelp:
-      "Here are the commands you can use. Mention me and write only the command.\n• `!help` See the commands you can use (only you see this)\n• `!status` See what I'm doing now (only you see this)\n• `!mute` / `!unmute` Keep quiet in this thread / answer again\n• Continue cut-off work: in a task's thread whose turn was cut off, mention me with nothing else",
-    commandHelpStop:
-      "Here are the commands you can use. Mention me and write only the command.\n• `!help` See the commands you can use (only you see this)\n• `!status` See what I'm doing now (only you see this)\n• `!mute` / `!unmute` Keep quiet in this thread / answer again\n• Continue cut-off work: in a task's thread whose turn was cut off, mention me with nothing else\n• Stop: the person who asked for a task writes only `stop` in its thread",
-    commandUnknown:
-      "I don't know that command. Write `!help` to see the commands you can use.",
-    statusRunning: "Working on it. This turn has run {count} min.",
-    statusStarting: "Starting soon.",
-    statusQueued: "{count} messages waiting.",
-    statusRetrying: "Trying again (run {count}).",
-    statusNeedsInput:
-      "Waiting for approval ({count}). Answer on the card in this thread or on the web.",
-    statusCutOff:
-      "The turn I was on was cut off. Mention me with nothing else and I'll go on from the last save point.",
-    statusHeld:
-      "The turn I was on was cut off. Reply and I'll go on from where I was.",
-    statusIdle: "Nothing is running. The last turn ended at {time}.",
-    statusNothing: "Nothing is running.",
-    statusAnswering: "Writing an answer now.",
-    statusWaitingTurn: "Waiting for my turn ({count}s so far).",
-    statusMuted: "This thread is muted.",
-    statusLate: "The answer is running late.",
-    statusNoRead: "You can't see the status of this task.",
-    mentionMuted:
-      "Progress updates are off because this thread is muted. Use !status to see where things stand.",
-    muteOn:
-      "I won't post in this thread. I'll only tell you if the work fails or needs your answer.",
-    muteOff: "I'll answer here again.",
-    muteAlready: "I'm already quiet here.",
-    unmuteAlready: "I'm already answering here.",
-    muteNotPermitted: "You can't mute this thread.",
-    muteNothing: "There's nothing to keep quiet in this thread yet.",
-    botTalkWaitsForPerson:
-      "A bot and I have been repeating ourselves or talking with no progress and no person in between, so I'll wait here. I'll carry on once a person writes in this thread",
-    stopNotPermitted: "Only the person who asked for this task can stop it",
-    stopFailed:
-      "I couldn't stop the task. Waiting messages may have been cancelled. Check its session on the web",
-    stopGaveUp:
-      "I couldn't stop the task. Waiting messages may have been cancelled. Ask again in a moment",
+    ...SLACK_THREAD_NOTICES.en,
     taskCloseNotPermitted: "You don't have permission to close this task",
     pressMismatch: "That request can't be made from this message",
     pressEarlierCard:
@@ -1173,6 +1027,12 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineProposalSharingUnconfirmed:
       "Couldn't check whether another organization shares this channel. Try again in a moment",
     routinePauseRunOver: "This run is already over",
+    dockerBlock: "Block",
+    dockerBlockAlready: "Docker is already blocked",
+    dockerBlockNoRight:
+      "You don't have permission to block Docker for this agent",
+    dockerBlockUnavailable:
+      "Docker couldn't be blocked right now. Press again in a moment",
     routineResumed: "The scheduled run is back on",
     routineAlreadyOn: "This scheduled run is already on",
     routineResumeNoRight:

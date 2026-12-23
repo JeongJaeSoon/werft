@@ -244,7 +244,7 @@ export function createConversationTurnRunner(deps: {
     );
   }
   const limitMs = deps.limitMs ?? CONVERSATION_TURN_LIMIT_MS;
-  const maxBytes = deps.maxBytes ?? CONVERSATION_TOPIC_SESSION_MAX_BYTES;
+  const baseBytes = deps.maxBytes ?? CONVERSATION_TOPIC_SESSION_MAX_BYTES;
   const modelCallLimit =
     deps.modelCallLimit ?? CONVERSATION_TURN_MODEL_CALL_LIMIT;
   const toolCallLimit = deps.toolCallLimit ?? CONVERSATION_TURN_TOOL_CALL_LIMIT;
@@ -256,6 +256,7 @@ export function createConversationTurnRunner(deps: {
     async run(turn, stop) {
       const topicId = turn.scope.topic_id;
       const live = await sessions.get(topicId);
+      const maxBytes = baseBytes + (turn.instructions_bytes ?? 0);
       const continued = goesOn(live, turn, maxBytes);
       const start = (
         directory: TopicSession["directory"],

@@ -234,7 +234,7 @@ ap_compose exec -T postgres psql -U postgres -d sessions -At -c "select payload-
 
 - R4의 `result.body`는 R1의 사람 글이고(꼬리와 그 위 `---` 없이, CRLF·주석 그대로), `body_sha256`은 `jq -j .body | shasum -a 256`과 같고, `untrusted: true`다.
 - R5는 `{"ok":false,"refusal":{"code":"body_changed","by":"platform","retryable":false,…}}`이고 receipt `update_pull_request` failed `refusal: body_changed`가 남는다. GitHub의 본문과 제목은 바뀌지 않는다.
-- R7은 제목, 상태, 본문을 답하고, 붙이지 않은 저장소는 `github_refused`(`reason_code: repository_not_allowed`)와 `attach_repository`를 말하는 `hint`다.
+- R7은 제목, 상태, 본문(꼬리까지 GitHub에 있는 그대로)을 답하고, 붙이지 않은 저장소는 `github_refused`(`reason_code: repository_not_allowed`)와 `attach_repository`를 말하는 `hint`다.
 - 토큰 receipt `mint_github_token`(`purpose: pull_request_read`, `permissions: {"pull_requests": "read"}`)는 새로 발급할 때만 남는다. 같은 저장소의 `outcome_refresh`가 같은 권한 조합의 토큰을 먼저 캐시에 두므로, 보려면 `ap_compose restart api`(Gotchas의 주소 갱신) 직후 R4를 부른다.
 - 에이전트 GitHub 스위치를 끄면(`PUT /v1/agents/{id}/github/enabled {"enabled":false}`) 읽기는 MCP 허가에서 막혀 `tool_result`가 `egress token refused`다. 게이트까지 가지 않으므로 receipt가 없다.
 
