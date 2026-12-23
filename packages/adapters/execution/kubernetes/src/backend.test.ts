@@ -21,9 +21,11 @@ import {
   ANNOTATIONS,
   DockerPodError,
   isolationStampFor,
+  KEEP_NODE_ANNOTATIONS,
   LABELS,
   podNameFor,
   selectorFor,
+  workspaceClaimFor,
   workspaceClaimNameFor,
 } from "./specs.ts";
 import { FakeKubernetes } from "./testing/fake-client.ts";
@@ -1307,6 +1309,113 @@ describe("moved to another namespace", () => {
     expect(await backend.listManaged()).toEqual([]);
     expect((await backend.inspect(old)).found).toBe(false);
     expect(await backend.listWorkspaces()).toEqual([]);
+  });
+});
+
+describe("a worker started ahead of any session", () => {
+  const warmName = podNameFor(
+    { executionId: "exec-1", generation: 0 },
+    INSTALLATION,
+  );
+  const SESSION = "6c1f8d0e-0000-4000-8000-000000000001";
+
+  async function started(over: Partial<KubernetesBackendConfig> = {}) {
+    const api = new FakeKubernetes();
+    const backend = new KubernetesBackend(
+      { ...testConfig(NS, INSTALLATION), ...over },
+      api.asClient(),
+      testResolver,
+    );
+    const { intent } = intentFor({ generation: 0 });
+    const warm = { ...intent, sessionId: null, warm: true } as const;
+    await backend.ensureWarm(warm);
+    api.setPhase(NS, warmName, "Running");
+    const pod = async () => {
+      const found = await api.get(NS, "pods", warmName);
+      if (found === null) throw new Error("no pod");
+      return found;
+    };
+    return { api, backend, intent, pod, warm };
+  }
+
+  test("its workspace is its own and goes with it, and nothing on it names a session or holds its node", async () => {
+    const { api, backend, pod } = await started();
+    const { metadata, spec } = (await pod()) as unknown as {
+      metadata: { annotations: object; labels: object };
+      spec: {
+        containers: Array<{ env: Array<{ name: string }> }>;
+        volumes: unknown[];
+      };
+    };
+    expect(spec.volumes).toContainEqual({
+      ephemeral: {
+        volumeClaimTemplate: {
+          spec: workspaceClaimFor(testConfig(NS, INSTALLATION), SESSION).spec,
+        },
+      },
+      name: "workspace",
+    });
+    expect(api.calls.map((call) => call.kind)).not.toContain(
+      "persistentvolumeclaims",
+    );
+    expect(metadata.labels).not.toHaveProperty([LABELS.sessionId]);
+    for (const key of Object.keys(KEEP_NODE_ANNOTATIONS)) {
+      expect(metadata.annotations).not.toHaveProperty([key]);
+    }
+    expect(spec.containers[0]?.env.map((entry) => entry.name)).not.toContain(
+      "WORKER_OBJECT_PREFIX",
+    );
+    expect(await backend.listManaged()).toMatchObject([
+      { current: true, generation: 0, sessionId: null, state: "running" },
+    ]);
+  });
+
+  test("given a session, the same Pod carries what a session's Pod does", async () => {
+    const { backend, pod } = await started();
+    const before = await pod();
+
+    await backend.markWarmGiven(
+      { executionId: "exec-1", generation: 0 },
+      SESSION,
+    );
+
+    const after = await pod();
+    expect(after.metadata.uid).toBe(before.metadata.uid);
+    expect(after).toMatchObject(before);
+    expect(after.metadata.labels).toMatchObject({
+      [LABELS.sessionId]: SESSION,
+    });
+    expect(after.metadata.annotations).toMatchObject(KEEP_NODE_ANNOTATIONS);
+    expect(await backend.listManaged()).toMatchObject([
+      { current: true, sessionId: SESSION },
+    ]);
+  });
+
+  test("rebuilt after it was given, it is the session's from its start, still on a volume of its own", async () => {
+    const { api, backend, intent, pod, warm } = await started({
+      previousNamespace: "werft",
+    });
+    await backend.terminate(warm);
+    // One of its own waits in the previous namespace; this launch mounts none.
+    await api.create(
+      "werft",
+      "persistentvolumeclaims",
+      workspaceClaimFor(
+        testConfig("werft", INSTALLATION),
+        SESSION,
+      ) as Parameters<typeof api.create>[2],
+    );
+    const given = { ...intent, sessionId: SESSION, warm: true };
+
+    expect((await backend.ensureExecution(given)).created).toBe(true);
+
+    expect((await pod()).metadata.labels).toMatchObject({
+      [LABELS.sessionId]: SESSION,
+    });
+    expect((await pod()).metadata.annotations).toMatchObject(
+      KEEP_NODE_ANNOTATIONS,
+    );
+    expect(await api.list(NS, "persistentvolumeclaims")).toEqual([]);
   });
 });
 

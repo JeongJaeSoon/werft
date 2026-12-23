@@ -11,6 +11,7 @@ import {
   type LaunchIntent,
   launchNonceFingerprint,
   launchRuntimeOf,
+  type WarmLaunchIntent,
   WORKER_LIMITS_PINNED,
   type WorkerLimits,
   workerEnvironmentHead,
@@ -424,7 +425,7 @@ export function memoryRequestOf(
  */
 export function podFor(
   config: KubernetesBackendConfig,
-  intent: LaunchIntent,
+  intent: LaunchIntent | WarmLaunchIntent,
   secretName: string,
   bootstrapFingerprint: string,
   proxyAddress: string,
@@ -465,6 +466,10 @@ export function podFor(
     cpu: cpuQuantity(docker.cpus),
     memory: String(docker.memoryBytes),
   };
+  // A worker no session was given holds no node: with no work on it the
+  // autoscaler may empty the node under it.
+  const given =
+    intent.sessionId === null ? null : sessionMetadataOf(intent.sessionId);
   const workerEnv = workerEnvironmentFor(
     config,
     intent,
@@ -493,13 +498,13 @@ export function podFor(
         [ANNOTATIONS.operationId]: intent.operationId,
         [ANNOTATIONS.runtime]: runtime,
         ...(docker === null ? {} : { [ANNOTATIONS.docker]: "true" }),
-        ...KEEP_NODE_ANNOTATIONS,
+        ...given?.annotations,
       },
       labels: {
         ...baseLabels("worker", config.installationId),
         [LABELS.executionId]: intent.executionId,
         [LABELS.generation]: String(intent.generation),
-        [LABELS.sessionId]: intent.sessionId,
+        ...given?.labels,
         ...MESH_EXCLUDED_LABELS,
       },
       name: podNameFor(intent, config.installationId),
@@ -644,9 +649,19 @@ export function podFor(
       volumes: [
         {
           name: "workspace",
-          persistentVolumeClaim: {
-            claimName: workspaceClaimNameFor(intent.sessionId, config),
-          },
+          // A Pod's volumes are fixed when it is made: one made before its
+          // session has a claim of its own, which the cluster deletes with it.
+          ...(intent.warm === true
+            ? {
+                ephemeral: {
+                  volumeClaimTemplate: { spec: workspaceClaimSpecOf(config) },
+                },
+              }
+            : {
+                persistentVolumeClaim: {
+                  claimName: workspaceClaimNameFor(intent.sessionId, config),
+                },
+              }),
         },
         { emptyDir: tmpfs, name: "tmp" },
         { emptyDir: tmpfs, name: "home" },
@@ -737,14 +752,28 @@ export function workspaceClaimFor(
       name: workspaceClaimNameFor(sessionId, config),
       namespace: config.namespace,
     },
-    spec: {
-      accessModes: ["ReadWriteOnce"],
-      resources: { requests: { storage: String(config.workspaceSizeBytes) } },
-      ...(config.storageClass === null
-        ? {}
-        : { storageClassName: config.storageClass }),
-      volumeMode: "Filesystem",
-    },
+    spec: workspaceClaimSpecOf(config),
+  };
+}
+
+function workspaceClaimSpecOf(
+  config: KubernetesBackendConfig,
+): Record<string, unknown> {
+  return {
+    accessModes: ["ReadWriteOnce"],
+    resources: { requests: { storage: String(config.workspaceSizeBytes) } },
+    ...(config.storageClass === null
+      ? {}
+      : { storageClassName: config.storageClass }),
+    volumeMode: "Filesystem",
+  };
+}
+
+/** What a worker Pod carries once it is a session's: from its start, or when it is given one. */
+export function sessionMetadataOf(sessionId: string) {
+  return {
+    annotations: KEEP_NODE_ANNOTATIONS,
+    labels: { [LABELS.sessionId]: sessionId },
   };
 }
 
@@ -768,12 +797,7 @@ type EnvVar =
 /** What a worker Pod is told; the same contract as the Docker backend's env. */
 export function workerEnvironmentFor(
   config: KubernetesBackendConfig,
-  intent: Pick<
-    LaunchIntent,
-    "executionId" | "generation" | "sessionId" | "idleTimeoutSeconds"
-  > & {
-    resources?: Pick<LaunchIntent["resources"], "workerLimits">;
-  },
+  intent: Parameters<typeof workerEnvironmentHead>[1],
   secretName: string,
   pvcCapacityBytes?: number,
 ): EnvVar[] {
