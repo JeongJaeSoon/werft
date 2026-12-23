@@ -473,6 +473,23 @@ describe("사용량", () => {
     expect(search()).toEqual({});
   });
 
+  const toolRows = () => [
+    ...document.querySelectorAll('[data-card="tools"] tbody tr'),
+  ];
+  /** The tool table's names, in the order shown. */
+  const toolNames = () =>
+    toolRows().map((row) => row.querySelector("button")?.textContent);
+
+  /** Opens a tool's panel from the table. */
+  const openTool = async (name: string) => {
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name }));
+    return {
+      user,
+      detail: await screen.findByRole("complementary", { name }),
+    };
+  };
+
   // An older server lists a nameless row for a session the reader cannot see.
   test("도구 활동 탭: 볼 수 없는 세션의 호출이 있든 없든 화면이 같고 합계 안내가 늘 나온다", async () => {
     setSystemTime(NOW);
@@ -490,10 +507,9 @@ describe("사용량", () => {
         "ko",
         "warn",
       );
-      await screen.findByText("Bash 리뷰");
-      screens.push(
-        screen.getByRole("region", { name: "선택한 도구 Bash" }).textContent,
-      );
+      const { detail } = await openTool("Bash");
+      await within(detail).findByText("Bash 리뷰");
+      screens.push(detail.textContent);
       cleanup();
     }
     expect(screens[0]).toContain(
@@ -502,26 +518,25 @@ describe("사용량", () => {
     expect(screens[1]).toBe(screens[0] as string);
   });
 
-  test("도구 활동 탭: 표와 그 아래 고른 도구, 결과 모름·시간 없음·에이전트 없음을 그대로 쓴다", async () => {
+  test("도구 활동 탭: 카드 셋과 표가 서고, 도구를 누르면 실패한 호출이 세션과 함께 옆에 열린다", async () => {
     setSystemTime(NOW);
     const { api } = renderAt("/operations/tools", {
       "GET /v1/auth/me": () => json(200, me()),
       ...usageRoutes,
     });
-    const table = await screen.findByRole("table", { name: "도구와 명령" });
-    await waitFor(() =>
-      expect(
-        within(table)
-          .getAllByRole("row")
-          .slice(1)
-          .map((row) => row.textContent),
-      ).toEqual([
-        "Bash셸 명령1,8403시간 42분3.1초21",
-        "Read파일을 읽는다1,20418분0.4초2",
-        "Edit파일 일부를 고친다70227분0.9초12",
-        "WebFetch웹 페이지를 가져온다2141시간 6분12.4초1",
-      ]),
-    );
+    await screen.findByRole("button", { name: "Bash" });
+    expect(
+      [
+        ...document.querySelectorAll(
+          "[data-slot=findings] [data-slot=stat-card]",
+        ),
+      ].map((card) => card.textContent),
+    ).toEqual([
+      "시간을 가장 많이 쓴 도구Bash합친 시간 3시간 42분",
+      "자주 실패하는 도구Edit실패율 1.7%",
+      "가장 느린 도구WebFetch중앙값 12.4초",
+    ]);
+    expect(toolNames()).toEqual(["Bash", "Read", "Edit", "WebFetch"]);
     const tabs = screen.getByRole("navigation", { name: "사용량 탭" });
     expect(
       within(tabs)
@@ -530,40 +545,19 @@ describe("사용량", () => {
     ).toBe("page");
     expect(document.querySelector("[data-slot=page-flush]")).toBeNull();
     expect(screen.queryByRole("complementary")).toBeNull();
-    const detail = screen.getByRole("region", { name: "선택한 도구 Bash" });
-    // The heading is read on screen, not only by name, and it sits outside
-    // the section so it can stick to the screen's bottom over a long table.
-    const heading = screen.getByRole("heading", {
-      level: 2,
-      name: "선택한 도구 Bash",
-    });
-    expect(detail.getAttribute("aria-labelledby")).toBe(heading.id);
-    expect(heading.querySelector(".sr-only")).toBeNull();
-    const head = heading.closest("[data-slot=tool-detail-head]");
-    expect(head?.className).toContain("sticky");
-    // On a phone it stands on the tab line, not under it.
-    expect(head?.className).toContain("bottom-(--werft-shell-foot)");
-    // It sticks over the table in their shared box, and keeps its own space
-    // from it: nothing pulls the section up under it, whatever the box's gap.
-    expect(head?.parentElement?.contains(table)).toBe(true);
-    expect(head?.className).toContain("mt-8");
-    expect(detail.className).not.toMatch(/(^|\s)-m[ty]?-/);
-    // The first row is shown by default; nothing is said for it.
-    expect(head?.querySelector("output")?.textContent).toBe("");
-    expect(
-      within(table)
-        .getAllByRole("button", { name: /자세히 보기$/ })
-        .map((opener) => opener.getAttribute("aria-controls")),
-    ).toEqual([detail.id, detail.id, detail.id, detail.id]);
-    expect(
-      table.compareDocumentPosition(detail) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    const toolCallReads = () =>
+      api.calls
+        .filter((call) => call.path.startsWith("/v1/usage/tools/"))
+        .map((call) => `${call.path}${call.search}`);
+    expect(toolCallReads()).toEqual([]);
+
+    const { user, detail } = await openTool("Bash");
+    expect(within(detail).getByText("셸 명령")).toBeTruthy();
     const items = await within(detail).findAllByRole("listitem");
     // The reader's zone, Asia/Seoul in tests.
-    expect(items.map((item) => item.textContent)).toEqual([
-      "Bash 리뷰리뷰 봇 · 21:39—결과 모름",
-      "에이전트 없는 세션21:313.4초실패",
-    ]);
+    expect(
+      items.map((item) => item.querySelector("time")?.textContent),
+    ).toEqual(["오늘 21:39", "오늘 21:31"]);
     expect(
       within(detail)
         .getAllByRole("link")
@@ -577,72 +571,68 @@ describe("사용량", () => {
         .getByRole("img", { name: /^Bash 일자별 호출/ })
         .getAttribute("aria-label"),
     ).toBe("Bash 일자별 호출, 최근 14일, 합계 329번, 가장 많은 날 10/24 30번");
-    expect(
-      api.calls
-        .filter((call) => call.path.startsWith("/v1/usage/tools"))
-        .map((call) => `${call.path}${call.search}`),
-    ).toEqual([
-      "/v1/usage/tools?scope=installation&since=2026-09-25T00%3A00%3A00.000Z&until=2026-10-25T00%3A00%3A00.000Z",
-      "/v1/usage/tools/Bash/calls?scope=installation&since=2026-09-25T00%3A00%3A00.000Z&until=2026-10-25T00%3A00%3A00.000Z&sort=recent&limit=7",
-    ]);
+    const PERIOD_QUERY =
+      "scope=installation&since=2026-09-25T00%3A00%3A00.000Z&until=2026-10-25T00%3A00%3A00.000Z";
+    await user.click(within(detail).getByRole("button", { name: "전체" }));
+    await waitFor(() =>
+      expect(toolCallReads()).toEqual([
+        `/v1/usage/tools/Bash/calls?${PERIOD_QUERY}&sort=recent&limit=20&outcome=failed`,
+        `/v1/usage/tools/Bash/calls?${PERIOD_QUERY}&sort=recent&limit=20`,
+      ]),
+    );
+    // The page stays usable beside the panel, and closing it asks nothing.
+    await user.click(within(detail).getByRole("button", { name: "닫기" }));
+    await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+    expect(toolCallReads()).toHaveLength(2);
   });
 
-  test("도구 활동 탭: 다른 도구를 고르면 그 도구의 호출을 한 번 읽고, 정렬·검색은 다시 읽지 않는다", async () => {
+  test("도구 활동 탭: 정렬과 검색은 다시 읽지 않고, 정렬은 실패율로도 한다", async () => {
     setSystemTime(NOW);
     const { api } = renderAt("/operations/tools", {
       "GET /v1/auth/me": () => json(200, me()),
       ...usageRoutes,
     });
-    const table = await screen.findByRole("table", { name: "도구와 명령" });
+    await screen.findByRole("button", { name: "Bash" });
     const user = await setupUser();
-    const pick = await within(table).findByRole("button", {
-      name: "Edit 자세히 보기",
-    });
-    await user.click(pick);
-    const detail = await screen.findByRole("region", {
-      name: "선택한 도구 Edit",
-    });
-    await waitFor(() =>
-      expect(within(detail).getByText("Edit 리뷰")).toBeTruthy(),
-    );
-    // The section fills in under the table; the keyboard stays on the row,
-    // and the pick is said once in the heading's words.
-    expect(document.activeElement === pick).toBe(true);
-    expect(
-      document.querySelector("[data-slot=tool-detail-head] output")
-        ?.textContent,
-    ).toBe("선택한 도구 Edit");
-    const callsOf = (name: string) =>
-      api.calls.filter((call) => call.path === `/v1/usage/tools/${name}/calls`);
-    expect(callsOf("Edit")).toHaveLength(1);
-
     const before = api.calls.length;
-    await user.click(
-      within(screen.getByRole("group", { name: "정렬" })).getByRole("button", {
-        name: "느린 순",
-      }),
+    const sort = screen.getByRole("combobox", { name: "정렬" });
+    await user.selectOptions(sort, "느린 순");
+    expect(toolNames()).toEqual(["WebFetch", "Bash", "Edit", "Read"]);
+    await user.selectOptions(sort, "실패율이 높은 순");
+    expect(toolNames()).toEqual(["Edit", "Bash", "WebFetch", "Read"]);
+    await user.type(
+      screen.getByRole("searchbox", { name: "도구 이름으로 찾기" }),
+      "ed",
     );
-    await waitFor(() =>
-      expect(
-        within(table)
-          .getAllByRole("row")
-          .slice(1)
-          .map((row) => row.querySelector(".font-mono")?.textContent),
-      ).toEqual(["WebFetch", "Bash", "Edit", "Read"]),
-    );
-    await user.type(screen.getByRole("searchbox", { name: "도구 찾기" }), "ed");
-    expect(within(table).getAllByRole("row")).toHaveLength(5);
-    await waitFor(() =>
-      expect(
-        screen
-          .getByRole("table", { name: "도구와 명령" })
-          .querySelectorAll("[role=row]"),
-      ).toHaveLength(2),
-    );
+    await waitFor(() => expect(toolNames()).toEqual(["Edit"]));
     expect(api.calls.length).toBe(before);
   });
 
-  test("도구 활동 탭: MCP 도구는 API의 설명을, 모르는 도구는 설명 줄 없이 쓴다", async () => {
+  test("도구 활동 탭: 전체로 바꾸는 동안 앞의 실패 목록이나 없다는 말을 새 목록인 듯 두지 않고, 그래프는 남는다", async () => {
+    setSystemTime(NOW);
+    renderAt("/operations/tools", {
+      "GET /v1/auth/me": () => json(200, me()),
+      ...usageRoutes,
+      "GET /v1/usage/tools/Bash/calls": (request: Request) =>
+        new URL(request.url).searchParams.has("outcome")
+          ? json(200, { ...toolCalls("Bash"), calls: [] })
+          : new Promise<Response>(() => {}),
+    });
+    const { user, detail } = await openTool("Bash");
+    await within(detail).findByText(
+      "이 기간에 볼 수 있는 실패한 호출이 없습니다.",
+    );
+    await user.click(within(detail).getByRole("button", { name: "전체" }));
+    await waitFor(() =>
+      expect(detail.querySelector("[data-slot=tool-calls] li")).not.toBeNull(),
+    );
+    expect(within(detail).queryByText(/호출이 없습니다/)).toBeNull();
+    expect(
+      within(detail).getByRole("img", { name: /^Bash 일자별 호출/ }),
+    ).toBeTruthy();
+  });
+
+  test("도구 활동 탭: MCP 도구는 API의 설명을 쓰고, 모르는 도구의 소개는 비워 둔다", async () => {
     setSystemTime(NOW);
     const mcp = {
       ...TOOLS.tools[0],
@@ -656,289 +646,64 @@ describe("사용량", () => {
       "GET /v1/usage/tools": () =>
         json(200, { tools: [mcp, unknown], findings: [] }),
     });
-    const table = await screen.findByRole("table", { name: "도구와 명령" });
-    await waitFor(() =>
-      expect(
-        within(table)
-          .getAllByRole("row")
-          .slice(1)
-          .map((row) => row.textContent),
-      ).toEqual([
-        "mcp__docs__findFinds a page in the docs1,8403시간 42분3.1초21",
-        "Mystery1,8403시간 42분3.1초21",
-      ]),
-    );
+    await screen.findByRole("button", { name: "Mystery" });
+    expect(toolRows().map((row) => row.lastElementChild?.textContent)).toEqual([
+      "Finds a page in the docs",
+      "",
+    ]);
   });
 
-  describe("도구 활동 탭: 고른 도구가 기간을 바꿔 목록에서 빠지면", () => {
-    const daysOf = (request: Request) => {
+  describe("도구 활동 탭: 판을 연 채 기간을 바꾸면", () => {
+    const isWeek = (request: Request) => {
       const params = new URL(request.url).searchParams;
       const since = Date.parse(params.get("since") ?? "");
-      return (Date.parse(params.get("until") ?? "") - since) / 86_400_000;
+      return Date.parse(params.get("until") ?? "") - since === 7 * DAY_MS;
     };
-    /** Edit is not in the 7-day list; the lists and its calls answer by days. */
-    const leavingEdit = (
-      editCalls: (days: number) => Response | Promise<Response>,
-      list: (days: number) => Response | Promise<Response> = (days) =>
-        json(200, {
-          ...TOOLS,
-          tools:
-            days === 7
-              ? TOOLS.tools.filter(({ name }) => name !== "Edit")
-              : TOOLS.tools,
-        }),
-    ) => ({
-      "GET /v1/auth/me": () => json(200, me()),
-      ...usageRoutes,
-      "GET /v1/usage/tools": (request: Request) => list(daysOf(request)),
-      "GET /v1/usage/tools/Edit/calls": (request: Request) =>
-        editCalls(daysOf(request)),
-    });
-    /** No calls in the last 7 days, as the API answers: every date, 0. */
-    const noCalls = {
-      calls: [],
-      next_cursor: null,
-      per_day: Array.from({ length: 7 }, (_, i) => ({
-        date: new Date(Date.UTC(2026, 9, 18 + i)).toISOString().slice(0, 10),
-        calls: 0,
-      })),
-    };
-    const said = () =>
-      document.querySelector("[data-slot=tool-detail-head] output")
-        ?.textContent;
-    const pickEditThenWeek = async () => {
-      const table = await screen.findByRole("table", { name: "도구와 명령" });
-      const user = await setupUser();
-      await user.click(
-        await within(table).findByRole("button", { name: "Edit 자세히 보기" }),
-      );
-      await waitFor(() => expect(said()).toBe("선택한 도구 Edit"));
-      const week = screen.getByRole("button", { name: "7일" });
-      await user.click(week);
-      await waitFor(() =>
-        expect(
-          within(table).queryByRole("button", { name: "Edit 자세히 보기" }) ===
-            null,
-        ).toBe(true),
-      );
-      return { table, user, week: week.textContent ?? "" };
-    };
-    /** The figures only the list's row has; none may stand in for it. */
-    const rowFigures = ["호출", "총 시간", "보통", "실패"];
-    /** A count or a rate drawn anywhere in the section. */
-    const COUNTED = /\d+번|%/;
-    /** The line under the heading that says the tool went uncalled. */
-    const QUIET = "[data-slot=tool-detail-quiet]";
-    const quietLine = async () => {
-      await waitFor(() =>
-        expect(document.querySelector(QUIET) === null).toBe(false),
-      );
-      return document.querySelector(QUIET) as HTMLElement;
-    };
-    const noQuietLine = () =>
-      expect(document.querySelector(QUIET) === null).toBe(true);
-    const terms = (detail: HTMLElement) =>
-      [...detail.querySelectorAll("dt")].map((term) => term.textContent);
 
-    test("상세는 그 도구로 남아 서버가 준 0을 그리고, 행에만 있는 값은 그리지 않으며, 알림 글은 그대로다", async () => {
+    test("그 기간에 부르지 않은 도구의 판은 닫히고, 그 호출은 묻지 않는다", async () => {
       setSystemTime(NOW);
-      renderAt(
-        "/operations/tools",
-        leavingEdit((days) =>
-          json(200, days === 7 ? noCalls : toolCalls("Edit")),
-        ),
-      );
-      const { table, user, week } = await pickEditThenWeek();
-      const detail = await screen.findByRole("region", {
-        name: "선택한 도구 Edit",
+      const { api } = renderAt("/operations/tools", {
+        "GET /v1/auth/me": () => json(200, me()),
+        ...usageRoutes,
+        "GET /v1/usage/tools": (request: Request) =>
+          json(200, {
+            ...TOOLS,
+            tools: TOOLS.tools.filter(
+              ({ name }) => name !== "Edit" || !isWeek(request),
+            ),
+          }),
       });
-      expect(said()).toBe("선택한 도구 Edit");
-      expect(table.querySelector("[data-selected]") === null).toBe(true);
-      // Said in the period picker's own word, and describes the section.
-      const quiet = await quietLine();
-      expect(quiet.textContent).toBe(`최근 ${week} 동안 부르지 않았습니다.`);
-      expect(detail.getAttribute("aria-describedby")).toBe(quiet.id);
-      expect(
-        terms(detail).filter((term) => rowFigures.includes(term ?? "")),
-      ).toEqual([]);
-      expect(
-        (
-          await within(detail).findByRole("img", { name: /^Edit 일자별 호출/ })
-        ).getAttribute("aria-label"),
-      ).toBe("Edit 일자별 호출, 최근 7일, 합계 0번, 가장 많은 날 10/18 0번");
-      expect(within(detail).queryAllByRole("listitem")).toHaveLength(0);
-      // The chart's own label says 0 calls; no row figure does.
-      expect((detail.textContent ?? "").includes("%")).toBe(false);
-
-      // Back to 30 days: the row and its figures return, and nothing is said again.
-      await user.click(screen.getByRole("button", { name: "30일" }));
-      await within(table).findByRole("button", { name: "Edit 자세히 보기" });
-      await waitFor(() =>
-        expect(
-          terms(detail).filter((term) => rowFigures.includes(term ?? "")),
-        ).toEqual(rowFigures),
-      );
-      expect(said()).toBe("선택한 도구 Edit");
-      expect(
-        table.querySelector("[data-selected]")?.querySelector(".font-mono")
-          ?.textContent,
-      ).toBe("Edit");
-    });
-
-    test("호출을 읽는 동안에는 0이 아니라 읽는 중을 그린다", async () => {
-      setSystemTime(NOW);
-      renderAt(
-        "/operations/tools",
-        leavingEdit((days) =>
-          days === 7
-            ? new Promise<Response>(() => {})
-            : json(200, toolCalls("Edit")),
-        ),
-      );
-      await pickEditThenWeek();
-      const detail = await screen.findByRole("region", {
-        name: "선택한 도구 Edit",
-      });
-      await waitFor(() =>
-        expect(terms(detail).some((t) => rowFigures.includes(t ?? ""))).toBe(
-          false,
-        ),
-      );
-      expect(within(detail).queryByRole("img") === null).toBe(true);
-      expect(detail.querySelector(".werft-skeleton") === null).toBe(false);
-      expect(COUNTED.test(detail.textContent ?? "")).toBe(false);
-      // Not said before the period's calls answered.
-      noQuietLine();
-    });
-
-    test("호출 읽기가 실패하면 0이 아니라 실패를 그린다", async () => {
-      setSystemTime(NOW);
-      renderAt(
-        "/operations/tools",
-        leavingEdit((days) =>
-          days === 7
-            ? apiError(503, "BACKEND_UNAVAILABLE", "down")
-            : json(200, toolCalls("Edit")),
-        ),
-      );
-      await pickEditThenWeek();
-      const detail = await screen.findByRole("region", {
-        name: "선택한 도구 Edit",
-      });
-      await within(detail).findByRole("button", { name: "다시 시도" });
-      expect(within(detail).queryByRole("img") === null).toBe(true);
-      expect(within(detail).queryAllByRole("listitem")).toHaveLength(0);
-      expect(COUNTED.test(detail.textContent ?? "")).toBe(false);
-      noQuietLine();
-    });
-
-    test("아직 읽지 않은 기간의 목록을 기다리는 동안에는 부르지 않았다고 말하지 않는다", async () => {
-      setSystemTime(NOW);
-      renderAt(
-        "/operations/tools",
-        leavingEdit(
-          (days) => json(200, days === 7 ? noCalls : toolCalls("Edit")),
-          (days) =>
-            days === 90
-              ? new Promise<Response>(() => {})
-              : json(200, {
-                  ...TOOLS,
-                  tools:
-                    days === 7
-                      ? TOOLS.tools.filter(({ name }) => name !== "Edit")
-                      : TOOLS.tools,
-                }),
-        ),
-      );
-      const { user } = await pickEditThenWeek();
-      await quietLine();
-      await user.click(screen.getByRole("button", { name: "90일" }));
-      // The 7-day list stands in while the 90-day one is read; it cannot say
-      // that Edit went uncalled in 90 days.
-      await waitFor(noQuietLine);
-      const detail = screen.getByRole("region", { name: "선택한 도구 Edit" });
-      // Its figures are being read, not left out.
-      expect(terms(detail)).toEqual(rowFigures);
-      expect(detail.querySelector("dd .werft-skeleton") === null).toBe(false);
-      expect(COUNTED.test(detail.textContent ?? "")).toBe(false);
-    });
-
-    test("목록에 없어도 호출이 있으면 부르지 않았다고 말하지 않는다", async () => {
-      setSystemTime(NOW);
-      // A tool cut off a long list: absent from it, yet called.
-      renderAt(
-        "/operations/tools",
-        leavingEdit(() => json(200, toolCalls("Edit"))),
-      );
-      await pickEditThenWeek();
-      const detail = await screen.findByRole("region", {
-        name: "선택한 도구 Edit",
-      });
-      await within(detail).findByRole("img", { name: /^Edit 일자별 호출/ });
-      expect(within(detail).getAllByRole("listitem").length).toBeGreaterThan(0);
-      noQuietLine();
-      expect(
-        terms(detail).filter((term) => rowFigures.includes(term ?? "")),
-      ).toEqual([]);
-    });
-
-    test("새 기간의 목록이 비면 상세를 그리지 않고, 목록이 있는 기간으로 돌아오면 고른 도구가 선다", async () => {
-      setSystemTime(NOW);
-      const { api } = renderAt(
-        "/operations/tools",
-        leavingEdit(
-          () => json(200, toolCalls("Edit")),
-          (days) => json(200, days === 7 ? { ...TOOLS, tools: [] } : TOOLS),
-        ),
-      );
-      const table = await screen.findByRole("table", { name: "도구와 명령" });
-      const user = await setupUser();
-      await user.click(
-        await within(table).findByRole("button", { name: "Edit 자세히 보기" }),
-      );
-      await waitFor(() => expect(said()).toBe("선택한 도구 Edit"));
+      const { user, detail } = await openTool("Edit");
+      await within(detail).findByText("Edit 리뷰");
+      const asked = () =>
+        api.calls.filter((call) => call.path === "/v1/usage/tools/Edit/calls")
+          .length;
+      const before = asked();
       await user.click(screen.getByRole("button", { name: "7일" }));
       await waitFor(() =>
-        expect(
-          screen.queryByRole("region", { name: /^선택한 도구/ }) === null,
-        ).toBe(true),
+        expect(screen.queryByRole("complementary")).toBeNull(),
       );
-      // No calls are asked for a period that lists no tool.
-      expect(
-        api.calls.some(
-          (call) =>
-            call.path === "/v1/usage/tools/Edit/calls" &&
-            new URLSearchParams(call.search)
-              .get("since")
-              ?.startsWith("2026-10-18"),
-        ),
-      ).toBe(false);
-      await user.click(screen.getByRole("button", { name: "30일" }));
-      expect(
-        await screen.findByRole("region", { name: "선택한 도구 Edit" }),
-      ).toBeTruthy();
+      expect(asked()).toBe(before);
     });
 
-    test("목록에 있는 도구도 기간을 옮기면 앞 기간의 그래프를 새 기간에 세우지 않는다", async () => {
+    test("앞 기간의 그래프와 호출을 새 기간의 것으로 두지 않고, 읽지 못하면 다시 시도를 둔다", async () => {
       setSystemTime(NOW);
+      const answer = Promise.withResolvers<Response>();
       renderAt("/operations/tools", {
         "GET /v1/auth/me": () => json(200, me()),
         ...usageRoutes,
         "GET /v1/usage/tools/Bash/calls": (request: Request) =>
-          daysOf(request) === 7
-            ? new Promise<Response>(() => {})
-            : json(200, toolCalls("Bash")),
+          isWeek(request) ? answer.promise : json(200, toolCalls("Bash")),
       });
-      const detail = await screen.findByRole("region", {
-        name: "선택한 도구 Bash",
-      });
+      const { user, detail } = await openTool("Bash");
       await within(detail).findByRole("img", { name: /^Bash 일자별 호출/ });
-      const user = await setupUser();
       await user.click(screen.getByRole("button", { name: "7일" }));
-      await waitFor(() =>
-        expect(within(detail).queryByRole("img") === null).toBe(true),
-      );
-      expect(detail.querySelector(".werft-skeleton") === null).toBe(false);
+      await waitFor(() => expect(within(detail).queryByRole("img")).toBeNull());
+      expect(within(detail).queryByText("Bash 리뷰")).toBeNull();
+      answer.resolve(apiError(503, "BACKEND_UNAVAILABLE", "down"));
+      await within(detail).findByRole("button", { name: "다시 시도" });
+      // The figures come from the table's row, which was read.
+      expect(within(detail).getByText("1,840번")).toBeTruthy();
     });
   });
 
@@ -1067,39 +832,12 @@ describe("사용량", () => {
       ).toEqual(["4", "3", "2", "1", "0"]);
     });
 
-    test("도구 표의 막대도 사용량 화면의 한 가지 막대다", async () => {
-      setSystemTime(NOW);
-      renderAt("/operations/tools", {
-        "GET /v1/auth/me": () => json(200, me()),
-        ...usageRoutes,
-        "GET /v1/usage/tools": withDays,
-      });
-      const table = await screen.findByRole("table", { name: "도구와 명령" });
-      await waitFor(() =>
-        expect(within(table).getAllByRole("meter")).toHaveLength(4),
-      );
-      expect(
-        within(table)
-          .getAllByRole("meter")
-          .map((meter) => [
-            meter.getAttribute("data-size"),
-            [...meter.classList].filter((name) => name.startsWith("h-")),
-          ]),
-      ).toEqual([
-        ["share", ["h-(--werft-space-1-5)"]],
-        ["share", ["h-(--werft-space-1-5)"]],
-        ["share", ["h-(--werft-space-1-5)"]],
-        ["share", ["h-(--werft-space-1-5)"]],
-      ]);
-    });
-
     test("per_day가 없는 옛 API면 카드 대신 지금의 요약 문장을 둔다", async () => {
       setSystemTime(NOW);
       renderAt("/operations/tools", {
         "GET /v1/auth/me": () => json(200, me()),
         ...usageRoutes,
       });
-      await screen.findByRole("region", { name: "선택한 도구 Bash" });
       await waitFor(() =>
         expect(
           document.querySelector("[data-slot=tools-summary]")?.textContent,
@@ -1118,7 +856,7 @@ describe("사용량", () => {
       "GET /v1/auth/me": () => json(200, memberMe()),
       ...usageRoutes,
     });
-    await screen.findByRole("region", { name: "선택한 도구 Bash" });
+    await openTool("Bash");
     await waitFor(() =>
       expect(
         api.calls.filter((call) => call.path.startsWith("/v1/usage/tools")),
@@ -1253,7 +991,7 @@ describe("사용량", () => {
       "GET /v1/auth/me": () => json(200, me()),
       ...usageRoutes,
     });
-    await screen.findByRole("region", { name: "선택한 도구 Bash" });
+    await openTool("Bash");
     // Before a tool is picked, the calls query holds an empty name: leave it
     // out and look for the keys that carry the picked one.
     const calls = ["usage-tool-calls", "Bash", "installation", ...PERIOD];
@@ -1261,6 +999,7 @@ describe("사용량", () => {
       expect(cachedKeys(services, "usage-tool-calls")).toContainEqual([
         ...calls,
         null,
+        "failed",
         "recent",
       ]),
     );
@@ -1276,7 +1015,7 @@ describe("사용량", () => {
       "GET /v1/auth/me": () => json(200, memberMe()),
       ...usageRoutes,
     });
-    await screen.findByRole("region", { name: "선택한 도구 Bash" });
+    await openTool("Bash");
     await waitFor(() =>
       expect(cachedKeys(services, "usage-tool-calls")).toContainEqual([
         "usage-tool-calls",
@@ -1284,6 +1023,7 @@ describe("사용량", () => {
         "me",
         ...PERIOD,
         agent,
+        "failed",
         "recent",
       ]),
     );

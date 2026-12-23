@@ -39,7 +39,6 @@ export const commonKo = {
   "nav.agents": "에이전트 관리",
   "nav.operations": "사용량",
   "operations.recent": "최근 {days}일",
-  "operations.tools": "도구와 명령",
   "operations.usageEmpty": "이 기간에 시작한 세션이 없습니다.",
 
   "role.admin": "어드민",
@@ -136,7 +135,6 @@ export const commonEn: Record<keyof typeof commonKo, string> = {
   "nav.agents": "Manage agents",
   "nav.operations": "Usage",
   "operations.recent": "Last {days} days",
-  "operations.tools": "Tools and commands",
   "operations.usageEmpty": "No sessions started in this period.",
 
   "role.admin": "Admin",
@@ -234,7 +232,6 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
   "nav.agents": "エージェント管理",
   "nav.operations": "利用状況",
   "operations.recent": "直近{days}日",
-  "operations.tools": "ツールとコマンド",
   "operations.usageEmpty": "この期間に開始したセッションはありません。",
 
   "role.admin": "管理者",

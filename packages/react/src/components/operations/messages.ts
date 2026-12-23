@@ -1,6 +1,7 @@
 import type { SessionStatus, UsageSeriesUnit } from "@werft-ai/contracts";
 
 import type { Locale } from "../../messages/index.ts";
+import type { UsageToolFindingKind } from "./tools.ts";
 import {
   USAGE_FILTERS_MESSAGES,
   type UsageFiltersMessages,
@@ -294,27 +295,27 @@ export interface FindingsMessages {
   readonly most_time: string;
   readonly fails_often: string;
   readonly slowest: string;
-  readonly mostTimeDetail: (total: string, share: number) => string;
-  readonly failsOftenDetail: (
-    calls: string,
-    failed: string,
-    rate: string,
-  ) => string;
-  readonly slowestDetail: (median: string, calls: string) => string;
-  readonly empty: string;
+  /** The figure that made the tool stand out, in words. */
+  readonly detail: Readonly<
+    Record<UsageToolFindingKind, (figure: string) => string>
+  >;
+  /** In place of a tool's name when none stands out. */
+  readonly none: string;
 }
 
 export interface ToolTableMessages {
+  readonly title: string;
   readonly name: string;
   readonly calls: string;
-  readonly total: string;
-  readonly median: string;
   readonly failed: string;
-  readonly open: (name: string) => string;
-  readonly callsMeter: (name: string) => string;
+  readonly failureRate: string;
+  readonly median: string;
+  readonly max: string;
+  readonly total: string;
+  readonly about: string;
+  readonly note: string;
   readonly empty: string;
   readonly noMatch: string;
-  readonly loading: string;
 }
 
 export interface ToolsSummaryMessages {
@@ -341,28 +342,30 @@ export interface ToolCallsMessages {
   };
   readonly none: string;
   readonly empty: string;
+  /** No call to show when only the failed ones were asked for. */
+  readonly noFailed: string;
 }
 
-export type ToolSort = "calls" | "time" | "slow" | "failed";
+export type ToolSort = "calls" | "failed" | "time" | "slow";
 
 export interface ToolsFilterMessages {
   readonly sort: string;
   readonly by: Readonly<Record<ToolSort, string>>;
   readonly search: string;
-  readonly placeholder: string;
   readonly agent: string;
   readonly allAgents: string;
   readonly unlistedAgent: string;
 }
 
 export type ToolCallSort = "recent" | "slowest";
+/** Which of a tool's calls are listed: the failed ones, or all of them. */
+export type ToolCallPick = "failed" | "all";
 
 export interface ToolDetailMessages {
-  /** Read before the tool's name in its heading. */
-  readonly label: string;
   readonly calls: string;
   readonly total: string;
   readonly median: string;
+  readonly max: string;
   readonly failed: string;
   readonly callsValue: (calls: string) => string;
   readonly failedValue: (failed: string, rate: string) => string;
@@ -378,10 +381,8 @@ export interface ToolDetailMessages {
   readonly recent: string;
   readonly callSort: string;
   readonly callSortBy: Readonly<Record<ToolCallSort, string>>;
-  /** Names the section's heading while the tools are read. */
-  readonly loading: string;
-  /** The tool was not called in the period, such as "7일". */
-  readonly quiet: (period: string) => string;
+  readonly callPick: string;
+  readonly callPicks: Readonly<Record<ToolCallPick, string>>;
 }
 
 export interface OperationsMessages {
@@ -516,27 +517,29 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           `슬롯을 기다리는 세션 ${inLine} · 그중 슬롯을 넘겨주고 다시 기다리는 세션 ${afterReturn}`,
       },
       findings: {
-        most_time: "가장 오래 걸리는 도구: ",
-        fails_often: "자주 실패하는 도구: ",
-        slowest: "가장 느린 도구: ",
-        mostTimeDetail: (total, share) =>
-          `${total} · 전체 도구 시간의 ${share}%`,
-        failsOftenDetail: (calls, failed, rate) =>
-          `${calls}번 중 ${failed}번 실패 (${rate})`,
-        slowestDetail: (median, calls) => `보통 ${median} · 호출 ${calls}번`,
-        empty: "이 기간에 살펴볼 도구가 없습니다.",
+        most_time: "시간을 가장 많이 쓴 도구",
+        fails_often: "자주 실패하는 도구",
+        slowest: "가장 느린 도구",
+        detail: {
+          most_time: (total) => `합친 시간 ${total}`,
+          fails_often: (rate) => `실패율 ${rate}`,
+          slowest: (median) => `중앙값 ${median}`,
+        },
+        none: "없음",
       },
       toolTable: {
-        name: "이름",
+        title: "도구별",
+        name: "도구",
         calls: "호출",
-        total: "총 시간",
-        median: "보통",
         failed: "실패",
-        open: (name) => `${name} 자세히 보기`,
-        callsMeter: (name) => `${name} 호출 비율`,
+        failureRate: "실패율",
+        median: "중앙값",
+        max: "최대",
+        total: "합친 시간",
+        about: "소개",
+        note: "걸린 시간은 중앙값과 최대값입니다. 결과가 아직 없는 호출은 호출 수에만 셉니다. 이름을 누르면 실패한 호출과 그 세션이 나옵니다.",
         empty: "이 기간에 불린 도구가 없습니다.",
-        noMatch: "찾는 이름의 도구가 없습니다.",
-        loading: "도구 목록을 읽는 중",
+        noMatch: "조건에 맞는 도구가 없습니다.",
       },
       toolsSummary: {
         sentence: ({ period, calls, time, failed, rate }) => [
@@ -555,26 +558,26 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         outcome: { ok: "완료", failed: "실패", unknown: "결과 모름" },
         none: "—",
         empty: "이 기간에 볼 수 있는 호출이 없습니다.",
+        noFailed: "이 기간에 볼 수 있는 실패한 호출이 없습니다.",
       },
       toolsFilter: {
         sort: "정렬",
         by: {
-          calls: "많이 쓴 순",
-          time: "오래 걸린 순",
+          calls: "호출이 많은 순",
+          failed: "실패율이 높은 순",
+          time: "합친 시간이 긴 순",
           slow: "느린 순",
-          failed: "실패",
         },
-        search: "도구 찾기",
-        placeholder: "도구나 명령 찾기",
+        search: "도구 이름으로 찾기",
         agent: "에이전트",
         allAgents: "모든 에이전트",
         unlistedAgent: "목록에 없는 에이전트",
       },
       toolDetail: {
-        label: "선택한 도구",
         calls: "호출",
-        total: "총 시간",
-        median: "보통",
+        total: "합친 시간",
+        median: "중앙값",
+        max: "최대",
         failed: "실패",
         callsValue: (calls) => `${calls}번`,
         failedValue: (failed, rate) => `${failed}번 (${rate})`,
@@ -585,8 +588,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         recent: "최근 호출",
         callSort: "호출 정렬",
         callSortBy: { recent: "최근", slowest: "느린 순" },
-        loading: "도구 목록을 읽는 중",
-        quiet: (period) => `최근 ${period} 동안 부르지 않았습니다.`,
+        callPick: "보일 호출",
+        callPicks: { failed: "실패만", all: "전체" },
       },
       head: {
         title: "사용량",
@@ -768,28 +771,29 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           `スロットを待つセッション ${inLine} · うちスロットを譲って再び待つセッション ${afterReturn}`,
       },
       findings: {
-        most_time: "最も時間がかかるツール: ",
-        fails_often: "よく失敗するツール: ",
-        slowest: "最も遅いツール: ",
-        mostTimeDetail: (total, share) =>
-          `${total} · ツール時間全体の${share}%`,
-        failsOftenDetail: (calls, failed, rate) =>
-          `${calls}回中${failed}回失敗 (${rate})`,
-        slowestDetail: (median, calls) =>
-          `中央値 ${median} · 呼び出し${calls}回`,
-        empty: "この期間に確認するツールはありません。",
+        most_time: "最も時間を使ったツール",
+        fails_often: "失敗が多いツール",
+        slowest: "最も遅いツール",
+        detail: {
+          most_time: (total) => `合計時間 ${total}`,
+          fails_often: (rate) => `失敗率 ${rate}`,
+          slowest: (median) => `中央値 ${median}`,
+        },
+        none: "なし",
       },
       toolTable: {
-        name: "名前",
+        title: "ツール別",
+        name: "ツール",
         calls: "呼び出し",
-        total: "合計時間",
-        median: "中央値",
         failed: "失敗",
-        open: (name) => `${name} の詳細を見る`,
-        callsMeter: (name) => `${name} の呼び出し比率`,
+        failureRate: "失敗率",
+        median: "中央値",
+        max: "最大",
+        total: "合計時間",
+        about: "紹介",
+        note: "所要時間は中央値と最大値です。結果がまだない呼び出しは、呼び出し数にのみ数えます。名前を押すと、失敗した呼び出しとそのセッションが表示されます。",
         empty: "この期間に呼ばれたツールはありません。",
-        noMatch: "その名前のツールはありません。",
-        loading: "ツール一覧を読み込み中",
+        noMatch: "条件に合うツールはありません。",
       },
       toolsSummary: {
         sentence: ({ period, calls, time, failed, rate }) => [
@@ -807,26 +811,26 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         outcome: { ok: "完了", failed: "失敗", unknown: "結果不明" },
         none: "—",
         empty: "この期間に閲覧できる呼び出しはありません。",
+        noFailed: "この期間に閲覧できる失敗した呼び出しはありません。",
       },
       toolsFilter: {
         sort: "並べ替え",
         by: {
-          calls: "呼び出し回数が多い順",
-          time: "合計時間順",
+          calls: "呼び出しが多い順",
+          failed: "失敗率が高い順",
+          time: "合計時間が長い順",
           slow: "遅い順",
-          failed: "失敗",
         },
-        search: "ツールを検索",
-        placeholder: "ツールやコマンドを検索",
+        search: "ツール名で検索",
         agent: "エージェント",
         allAgents: "すべてのエージェント",
         unlistedAgent: "一覧にないエージェント",
       },
       toolDetail: {
-        label: "選択したツール",
         calls: "呼び出し",
         total: "合計時間",
         median: "中央値",
+        max: "最大",
         failed: "失敗",
         callsValue: (calls) => `${calls}回`,
         failedValue: (failed, rate) => `${failed}回 (${rate})`,
@@ -837,8 +841,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         recent: "最近の呼び出し",
         callSort: "呼び出しの並べ替え",
         callSortBy: { recent: "最近", slowest: "遅い順" },
-        loading: "ツール一覧を読み込み中",
-        quiet: (period) => `${period}のあいだ呼ばれていません。`,
+        callPick: "表示する呼び出し",
+        callPicks: { failed: "失敗のみ", all: "すべて" },
       },
       head: {
         title: "利用状況",
@@ -1025,27 +1029,29 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           `Sessions waiting for a slot: ${inLine} · of them, waiting again after giving one up: ${afterReturn}`,
       },
       findings: {
-        most_time: "Takes the most time: ",
-        fails_often: "Fails often: ",
-        slowest: "Slowest: ",
-        mostTimeDetail: (total, share) =>
-          `${total} · ${share}% of all tool time`,
-        failsOftenDetail: (calls, failed, rate) =>
-          `${failed} of ${calls} calls failed (${rate})`,
-        slowestDetail: (median, calls) => `Median ${median} · ${calls} calls`,
-        empty: "Nothing to look at in this period.",
+        most_time: "Most time spent",
+        fails_often: "Fails most often",
+        slowest: "Slowest",
+        detail: {
+          most_time: (total) => `Total time ${total}`,
+          fails_often: (rate) => `Failure rate ${rate}`,
+          slowest: (median) => `Median ${median}`,
+        },
+        none: "None",
       },
       toolTable: {
-        name: "Name",
+        title: "By tool",
+        name: "Tool",
         calls: "Calls",
-        total: "Total",
-        median: "Median",
         failed: "Failed",
-        open: (name) => `Show ${name}`,
-        callsMeter: (name) => `${name} share of calls`,
+        failureRate: "Failure rate",
+        median: "Median",
+        max: "Max",
+        total: "Total time",
+        about: "About",
+        note: "Durations are the median and the maximum. A call with no result yet counts in calls only. Open a name to see its failed calls and their sessions.",
         empty: "No tools were called in this period.",
-        noMatch: "No tool has that name.",
-        loading: "Loading tools",
+        noMatch: "No tools match.",
       },
       toolsSummary: {
         sentence: ({ period, calls, time, failed, rate }) => [
@@ -1063,26 +1069,26 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         outcome: { ok: "Done", failed: "Failed", unknown: "Unknown" },
         none: "—",
         empty: "No calls you can see in this period.",
+        noFailed: "No failed calls you can see in this period.",
       },
       toolsFilter: {
         sort: "Sort",
         by: {
-          calls: "Most used",
-          time: "Most time",
+          calls: "Most calls",
+          failed: "Highest failure rate",
+          time: "Longest total time",
           slow: "Slowest",
-          failed: "Failed",
         },
-        search: "Find a tool",
-        placeholder: "Find a tool or command",
+        search: "Find a tool by name",
         agent: "Agent",
         allAgents: "All agents",
         unlistedAgent: "Agent not in the list",
       },
       toolDetail: {
-        label: "Selected tool",
         calls: "Calls",
-        total: "Total",
+        total: "Total time",
         median: "Median",
+        max: "Max",
         failed: "Failed",
         callsValue: (calls) => calls,
         failedValue: (failed, rate) => `${failed} (${rate})`,
@@ -1093,8 +1099,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         recent: "Recent calls",
         callSort: "Sort calls",
         callSortBy: { recent: "Recent", slowest: "Slowest" },
-        loading: "Loading tools",
-        quiet: (period) => `Not called in the last ${period}.`,
+        callPick: "Calls shown",
+        callPicks: { failed: "Failed only", all: "All" },
       },
       head: {
         title: "Usage",

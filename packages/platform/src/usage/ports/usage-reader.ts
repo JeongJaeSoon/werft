@@ -439,6 +439,8 @@ export type UsageToolCallRecord = {
 export type UsageToolCallsFilter = UsageToolsFilter & {
   name: string;
   sort: "recent" | "slowest";
+  /** Only the calls that ended so; every call without it. */
+  outcome?: UsageToolCallRecord["outcome"];
   limit: number;
   /** Opaque; a malformed one is InvalidCursorError. */
   cursor?: string;

@@ -42,6 +42,7 @@ export {
   type OperationsMessages,
   type OperationsTab,
   type SessionCountsMessages,
+  type ToolCallPick,
   type ToolCallSort,
   type ToolCallsMessages,
   type ToolDetailMessages,

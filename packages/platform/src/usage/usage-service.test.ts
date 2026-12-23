@@ -986,6 +986,11 @@ describe("usage service", () => {
         },
       },
     ]);
+    await service().getUsageToolCalls(user("member"), "Bash", {
+      ...callsQuery("me"),
+      outcome: "failed",
+    });
+    expect(askedCalls.at(-1)).toMatchObject({ outcome: "failed" });
   });
 
   test("scope=me sums what the person started; a caller that is no person is refused", async () => {

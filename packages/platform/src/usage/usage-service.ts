@@ -862,6 +862,7 @@ export function createUsageService(deps: {
         ...tools,
         name,
         sort: query.sort,
+        ...(query.outcome === undefined ? {} : { outcome: query.outcome }),
         limit: query.limit,
         ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
         ownerId: actor.ownerId,

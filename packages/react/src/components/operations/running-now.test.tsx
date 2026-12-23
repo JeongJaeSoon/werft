@@ -208,13 +208,13 @@ describe("SeatSessionsCard", () => {
       "Writer",
       "Alice",
       "1시간 32분",
-      "진행 중",
+      "작업: 진행 중",
     ]);
     expect(text[1]?.slice(1)).toEqual([
       "에이전트 없음",
       "에이전트 스스로",
       "0.0초",
-      "답변 대기",
+      "작업: 답변 대기",
     ]);
     expect(
       view.getAllByRole("link").map((link) => link.getAttribute("href")),

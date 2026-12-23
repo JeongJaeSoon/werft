@@ -22,7 +22,8 @@ export type UsageCardId =
   | "line"
   | "seatSessions"
   | "storage"
-  | "agentsNow";
+  | "agentsNow"
+  | "tools";
 
 type UsageCardViews =
   | { readonly card: UsageViewCardId; readonly views?: ReactNode | undefined }

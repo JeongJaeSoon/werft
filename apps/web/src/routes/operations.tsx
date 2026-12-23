@@ -26,13 +26,14 @@ import type {
 import { readOnceMore, scopedKey, teamsQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
+  Findings,
   findTools,
   InstallationLimits,
-  OPERATIONS_MESSAGES,
   OperationsHead,
   type OperationsTab,
   sortTools,
   TOOL_DETAIL_CALLS,
+  type ToolCallPick,
   type ToolCallSort,
   ToolDetail,
   type ToolSort,
@@ -61,14 +62,15 @@ import {
   type UsageTrendKind,
 } from "@werft-ai/react/components";
 import {
-  Badge,
+  APP_NAV_BESIDE,
   Card,
   EmptyState,
   linkVariants,
-  Section,
-  Skeleton,
+  Sheet,
+  SheetContent,
+  useMediaQuery,
 } from "@werft-ai/ui";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
@@ -400,6 +402,7 @@ function usageToolCallsQuery(
   since: string,
   until: string,
   agentId: string | undefined,
+  pick: ToolCallPick,
   sort: ToolCallSort,
 ) {
   return queryOptions({
@@ -411,6 +414,7 @@ function usageToolCallsQuery(
       since,
       until,
       agentId ?? null,
+      pick,
       sort,
     ),
     queryFn: async () => {
@@ -424,6 +428,7 @@ function usageToolCallsQuery(
               until,
               sort,
               limit: TOOL_DETAIL_CALLS,
+              ...(pick === "failed" ? { outcome: "failed" as const } : {}),
               ...(agentId ? { agent_id: agentId } : {}),
             },
           },
@@ -873,74 +878,38 @@ export function OperationsToolsScreen() {
   const [sort, setSort] = useState<ToolSort>("calls");
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<string>();
+  const [callPick, setCallPick] = useState<ToolCallPick>("failed");
   const [callSort, setCallSort] = useState<ToolCallSort>("recent");
-  const detailId = useId();
+  const beside = useMediaQuery(APP_NAV_BESIDE, true);
   const rows = tools.data?.tools;
-  // A pick that left this period's list stays: its calls answer for it.
-  const tool =
-    picked === undefined ? rows?.[0] : rows?.find((row) => row.name === picked);
-  const name = rows && (picked ?? tool?.name);
-  // Another period's list cannot say the pick is missing from this one.
-  const unlisted =
-    name !== undefined && tool === undefined && !tools.isPlaceholderData;
+  // A period or an agent without the picked tool closes its panel.
+  const tool = rows?.find((row) => row.name === picked);
   const callsQuery = usageToolCallsQuery(
     client,
-    name ?? "",
+    tool?.name ?? "",
     filters.scope,
     since,
     until,
     agentId,
+    callPick,
     callSort,
   );
   const calls = useQuery({
     ...callsQuery,
-    // Asked once the period's own list came and holds a tool.
-    enabled:
-      name !== undefined && !tools.isPlaceholderData && rows?.length !== 0,
-    // Only a sort change keeps the old answer: it is the same tool and days.
+    // Asked once the period's own list came and holds the tool.
+    enabled: tool !== undefined && !tools.isPlaceholderData,
+    // The same tool and days keep their chart; which calls are listed, and
+    // in what order, are the key's last two.
     placeholderData: (previous, previousQuery) =>
-      previousQuery?.queryKey.slice(0, -1).join("\n") ===
-      callsQuery.queryKey.slice(0, -1).join("\n")
+      previousQuery?.queryKey.slice(0, -2).join("\n") ===
+      callsQuery.queryKey.slice(0, -2).join("\n")
         ? previous
         : undefined,
     staleTime: USAGE_STALE_MS,
   });
-  // Said only once this period's calls answered with none: a tool cut off a
-  // long list was still called.
-  const quiet =
-    unlisted &&
-    calls.data !== undefined &&
-    calls.data.per_day.every((day) => day.calls === 0);
-  const shown = rows && findTools(sortTools(rows, sort), query);
-  const detail =
-    tools.isError || rows?.length === 0 ? undefined : (
-      <ToolDetail
-        id={detailId}
-        // Said only for the reader's own pick, not the first row shown by
-        // default; the words stay while the pick leaves the list and returns.
-        announce={picked !== undefined}
-        listed={!unlisted}
-        quietPeriod={
-          quiet
-            ? OPERATIONS_MESSAGES[locale].usageFilters.days(filters.days)
-            : undefined
-        }
-        name={name}
-        tool={tool}
-        perDay={calls.data?.per_day}
-        calls={calls.data?.calls}
-        callSort={callSort}
-        onCallSortChange={setCallSort}
-        error={
-          calls.isError ? (
-            <LoadFailure
-              error={calls.error}
-              onRetry={() => void calls.refetch()}
-            />
-          ) : undefined
-        }
-      />
-    );
+  const describe = (name: string) =>
+    rows?.find((row) => row.name === name)?.description ??
+    builtinToolNote(locale, name);
   return (
     <>
       <UsageFilters
@@ -952,9 +921,12 @@ export function OperationsToolsScreen() {
       />
       <div
         aria-busy={tools.isPending || undefined}
-        className="@container flex min-w-0 flex-col gap-8"
+        className="@container flex min-w-0 flex-col gap-4"
       >
-        {tools.isError ? null : rows?.length === 0 ? null : tools.data &&
+        {tools.isError || rows?.length === 0 ? null : (
+          <Findings data={tools.data} />
+        )}
+        {tools.isError || rows?.length === 0 ? null : tools.data &&
           tools.data.per_day === undefined ? (
           // An API from before per_day: its sentence over the listed tools.
           <ToolsSummary
@@ -964,27 +936,17 @@ export function OperationsToolsScreen() {
         ) : (
           <UsageToolCallsCard perDay={tools.data?.per_day} />
         )}
-        {/* No gap of its own: the picked tool keeps its space from the
-            table, and its heading sticks over the table in this box. */}
-        <div className="flex min-w-0 flex-col">
-          <Section
-            title={t("operations.tools")}
-            badge={
-              <Badge>
-                {rows ? (
-                  rows.length
-                ) : (
-                  <Skeleton
-                    inline
-                    decorative
-                    width="0.75rem"
-                    height="1lh"
-                    className="justify-center"
-                  />
-                )}
-              </Badge>
-            }
-          >
+        <ToolTable
+          tools={rows && findTools(sortTools(rows, sort), query)}
+          sort={sort}
+          onOpen={(name) => {
+            setPicked(name);
+            setCallPick("failed");
+            setCallSort("recent");
+          }}
+          describe={describe}
+          searched={query !== ""}
+          filter={
             <ToolsFilter
               sort={sort}
               onSortChange={setSort}
@@ -1002,31 +964,53 @@ export function OperationsToolsScreen() {
                   }),
               }}
             />
-            {tools.isError ? (
-              <Card className="py-0">
-                <LoadFailure
-                  error={tools.error}
-                  onRetry={() => void tools.refetch()}
-                />
-              </Card>
-            ) : (
-              <ToolTable
-                tools={shown}
-                label={t("operations.tools")}
-                selected={tool?.name}
-                onSelect={setPicked}
-                controls={detail ? detailId : undefined}
-                describe={(name) =>
-                  rows?.find((row) => row.name === name)?.description ??
-                  builtinToolNote(locale, name)
-                }
-                searched={query !== ""}
+          }
+          error={
+            tools.isError ? (
+              <LoadFailure
+                error={tools.error}
+                onRetry={() => void tools.refetch()}
               />
-            )}
-          </Section>
-          {detail}
-        </div>
+            ) : undefined
+          }
+        />
       </div>
+      <Sheet
+        // The page stays usable beside the panel; a phone's covers it.
+        modal={!beside}
+        open={tool !== undefined}
+        onOpenChange={(open) => {
+          if (!open) setPicked(undefined);
+        }}
+      >
+        {tool === undefined ? null : (
+          <SheetContent
+            side={beside ? "right" : "bottom"}
+            title={tool.name}
+            closeLabel={t("common.close")}
+            className={beside ? "w-110" : undefined}
+          >
+            <ToolDetail
+              tool={tool}
+              note={describe(tool.name)}
+              perDay={calls.data?.per_day}
+              calls={calls.isPlaceholderData ? undefined : calls.data?.calls}
+              callPick={callPick}
+              onCallPickChange={setCallPick}
+              callSort={callSort}
+              onCallSortChange={setCallSort}
+              error={
+                calls.isError ? (
+                  <LoadFailure
+                    error={calls.error}
+                    onRetry={() => void calls.refetch()}
+                  />
+                ) : undefined
+              }
+            />
+          </SheetContent>
+        )}
+      </Sheet>
     </>
   );
 }

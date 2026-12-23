@@ -616,6 +616,8 @@ export const usageToolCallsQuerySchema = usagePeriodQuerySchema
   .extend({
     agent_id: agentIdSchema.optional(),
     sort: z.enum(USAGE_TOOL_CALLS_SORT_VALUES).default("recent"),
+    // Omitted: every call, whatever its outcome.
+    outcome: z.enum(USAGE_TOOL_CALL_OUTCOME_VALUES).optional(),
     limit: z.coerce
       .number()
       .int()
@@ -642,7 +644,8 @@ export const usageToolCallsQuerySchema = usagePeriodQuerySchema
 
 /**
  * `calls` are those of the sessions the caller may read; `per_day` counts
- * every session's, on every UTC date the period touches, zeros included.
+ * every session's, on every UTC date the period touches, zeros included, and
+ * is the same whatever `outcome` asks for.
  * `title` is null for an untitled session, `agent` for one made without one.
  */
 export const usageToolCallsResponseSchema = z
