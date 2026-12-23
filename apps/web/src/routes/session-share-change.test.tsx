@@ -180,7 +180,7 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
     const row = screen.getByText("공개 범위", { selector: "dt" });
     await waitFor(() =>
       expect(row.nextElementSibling?.textContent).toBe(
-        "팀이 보기(워크스페이스 모두)바꾸기",
+        "팀이 보기(워크스페이스 모두)변경",
       ),
     );
     const { user, dialog } = await openChange();

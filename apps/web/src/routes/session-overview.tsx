@@ -12,6 +12,7 @@ import {
   sessionState,
   sessionWaitMessage,
   shortSessionId,
+  stopSaysAdmission,
   useMinute,
   useShownWait,
 } from "@werft-ai/react/components";
@@ -189,8 +190,7 @@ export function useSessionRowStatus(session: SessionSummary, now: number) {
   const waitWords = shownWait ? messages.wait?.(shownWait) : undefined;
   const { dot, label } = sessionState(session);
   const admission =
-    label === "sessions.status.stopped" ||
-    QUIET_ADMISSION.has(session.admission_state)
+    stopSaysAdmission(session) || QUIET_ADMISSION.has(session.admission_state)
       ? null
       : messages.admission(session.admission_state);
   const reminder = sessionReminderOf(session);

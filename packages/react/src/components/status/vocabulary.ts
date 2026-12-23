@@ -233,6 +233,19 @@ export function sessionStateName(
 }
 
 /**
+ * Whether the state "stopped" has said the session's admission already. A
+ * stopped session may still owe a recovery decision, or be paused by a person.
+ */
+export function stopSaysAdmission(session: SessionStateFields): boolean {
+  return (
+    sessionStateName(session) === "stopped" &&
+    (session.admission_state === "stopped" ||
+      session.pause_reason === "emergency_stopped" ||
+      Boolean(session.admin_termination))
+  );
+}
+
+/**
  * A session's dot and the message its state reads as. The message is null for
  * a status this build does not know: it comes from the server, and the
  * sidebar is on every screen.

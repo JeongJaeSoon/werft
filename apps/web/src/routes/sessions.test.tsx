@@ -504,7 +504,7 @@ describe("sessions list", () => {
     ).toEqual(["?limit=12", "?cursor=next-1&limit=12"]);
   });
 
-  test("shows 12 sessions a page,steps through the pages and keeps the page in the address", async () => {
+  test("shows 12 sessions a page, steps through the pages and keeps the page in the address", async () => {
     const user = await setupUser();
     const { api, history } = renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
@@ -645,10 +645,15 @@ describe("sessions list", () => {
     async (locale, many, one, range, intro) => {
       const hidden = { ...sessionCounts(1).counts, idle: 4, cut_off: 2 };
       const user = await setupUser();
+      const admin = me();
       renderAt(
         "/sessions",
         {
-          "GET /v1/auth/me": () => json(200, me()),
+          "GET /v1/auth/me": () =>
+            json(200, {
+              ...admin,
+              permissions: [...admin.permissions, "session.admin_list"],
+            }),
           "GET /v1/sessions": sessionPages(20),
           "GET /v1/sessions/counts": () =>
             json(200, { ...sessionCounts(20), out_of_view: hidden }),
@@ -1167,7 +1172,8 @@ describe("sessions list", () => {
     // not guesses.
     // The agent cell and its own part of the phone's line.
     expect(within(bare).getAllByText("에이전트 없음")).toHaveLength(2);
-    expect(within(bare).getAllByText("—")).toHaveLength(3);
+    // The requester, the time, the cost and the phone line's cost.
+    expect(within(bare).getAllByText("—")).toHaveLength(4);
   });
 
   test("a row shows its agent, who asked, where it started, its id, time and cost", async () => {
@@ -3682,8 +3688,7 @@ describe("session detail", () => {
         { name: "내 세션" },
       ),
     );
-    // The person's own list, filtered, so its empty words are the filter's.
-    await screen.findByText("조건에 맞는 세션이 없습니다");
+    await screen.findByRole("heading", { level: 1, name: "내 세션" });
     expect(stream.closed).toBe(true);
   });
 
@@ -4218,9 +4223,10 @@ describe("a session waiting on a recovery decision", () => {
     },
   } as SessionDetail;
   const ABANDON = { name: "그 일은 두고 이어 가기" };
-  const FRESH = { name: "새로 시작" };
   const ABANDON_HINT = "마지막 저장 지점 뒤에 한 일은 확인이 필요합니다.";
   const FRESH_HINT = "이전 대화 문맥이 빠집니다.";
+  // The details tab's own control has the same name and no such hint.
+  const FRESH = { name: "새로 시작", description: FRESH_HINT };
   const SENT = "요청을 보냈습니다. 바뀐 상태는 제목 옆에 보입니다.";
   const decisionPath = `/v1/sessions/${SESSION_ID}/recovery-decisions`;
   const resumePath = `/v1/sessions/${SESSION_ID}/resume`;
@@ -5328,7 +5334,12 @@ describe("session runtime", () => {
     const user = await setupUser();
     const { api } = renderAt(`/sessions/${SESSION_ID}`, {
       ...detailRoutes,
-      [`POST /v1/sessions/${SESSION_ID}/messages`]: receiptAccepted,
+      [`POST /v1/sessions/${SESSION_ID}/messages`]: () =>
+        json(202, {
+          turn_id: "2",
+          receipt_id: RECEIPT_ID,
+          receipt_status: "accepted",
+        }),
     });
     await screen.findByRole("button", STOP);
     expect(screen.queryByRole("button", { name: "보내기" })).toBeNull();
@@ -6589,6 +6600,7 @@ describe("세션 상세 레이아웃", () => {
       ]),
     ).toEqual([
       ["일시 정지", true],
+      ["새로 시작", true],
       ["세션 끝내기", true],
     ]);
 

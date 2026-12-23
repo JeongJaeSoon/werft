@@ -211,7 +211,7 @@ export function DmConversation({
         aria-label={t("dm.messages.title")}
         // A keyboard needs a stop to scroll it once it overflows.
         tabIndex={follow.scrollable ? 0 : -1}
-        className="flex min-h-64 min-w-0 flex-[1_1_0px] flex-col gap-4 overflow-y-auto py-2 pr-1 [overflow-anchor:none]"
+        className="flex min-h-64 min-w-0 grow basis-0 flex-col gap-4 overflow-y-auto py-2 pr-1 [overflow-anchor:none]"
       >
         {read.hasNextPage ? (
           <Button
@@ -445,7 +445,7 @@ function StartedSession({
     <Card
       variant="inset"
       data-slot="dm-session"
-      className="w-full max-w-[680px] bg-surface p-4"
+      className="w-full max-w-170 bg-surface p-4"
     >
       <Text>{t("dm.session.started", { agent: agentName })}</Text>
       <Text weight="medium" className="[overflow-wrap:anywhere]">

@@ -132,7 +132,7 @@ async function sessionAt(
       backend: "local_docker",
       generation: 0,
       desiredState: "stopped",
-      observedState: "stopped",
+      observedState: "terminated",
     });
     await db.insert(attempts).values({
       id: attemptId,

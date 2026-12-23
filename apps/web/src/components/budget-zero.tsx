@@ -150,7 +150,7 @@ export function BudgetZeroBanner({
     <Alert variant="amber" icon={null} role="status" data-status="budget-zero">
       {/* The button ends the line; where the words keep no 240px it goes under them. */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <AlertDescription className="min-w-0 flex-[1_1_240px]">
+        <AlertDescription className="min-w-0 grow basis-60">
           {reason}
         </AlertDescription>
         {sets && !here ? (

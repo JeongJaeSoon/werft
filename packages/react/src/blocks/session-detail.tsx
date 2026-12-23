@@ -51,7 +51,10 @@ import {
 } from "../components/index.ts";
 import { CHAT_FRAME, useFollowEnd } from "../components/session/follow-end.ts";
 import { useMinute } from "../components/session/use-minute.ts";
-import { sessionStateName } from "../components/status/vocabulary.ts";
+import {
+  sessionStateName,
+  stopSaysAdmission,
+} from "../components/status/vocabulary.ts";
 import { useKeptFailure } from "../kept-failure.ts";
 import {
   EVENT_WINDOW,
@@ -729,7 +732,7 @@ export function SessionDetail({
                     a stopped or finished one has said it already. */}
                 {detail.admission_state === "active" ||
                 finished ||
-                state === "stopped" ? null : (
+                stopSaysAdmission(detail) ? null : (
                   <StatusLabel
                     axis="admission"
                     state={detail.admission_state}

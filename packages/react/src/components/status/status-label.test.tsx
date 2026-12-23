@@ -19,6 +19,7 @@ import {
   sessionStateName,
   statusDot,
   statusLabel,
+  stopSaysAdmission,
 } from "./vocabulary.ts";
 
 // Queries come from `render()`, never from `screen`: the DOM is registered
@@ -313,6 +314,34 @@ describe("상태 어휘", () => {
       label: `sessions.status.${name}`,
     });
   });
+
+  test.each([
+    [{ status: "stopped", admission_state: "recovery_required" }, false],
+    [{ status: "stopped", admission_state: "paused" }, false],
+    [{ status: "idle", admission_state: "stopped" }, true],
+    [{ status: "failed", admission_state: "stopped" }, false],
+    [
+      {
+        status: "idle",
+        admission_state: "paused",
+        pause_reason: "emergency_stopped",
+      },
+      true,
+    ],
+    [
+      {
+        status: "idle",
+        admission_state: "closing",
+        admin_termination: { at: "2026-12-16T05:00:00.000Z", reason: "a leak" },
+      },
+      true,
+    ],
+  ] as const)(
+    "whether 멈춤 says the admission of %j already: %p",
+    (session, said) => {
+      expect(stopSaysAdmission(session as SessionStateFields)).toBe(said);
+    },
+  );
 
   test("모르는 세션 상태는 쉬는 점이고 글이 없다", () => {
     for (const status of ["teleported", "__proto__", "constructor"]) {

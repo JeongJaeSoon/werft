@@ -82,8 +82,10 @@ export function SessionShareAction({
 
 function ContinueInTeam({ agentId }: { readonly agentId: string }) {
   const { client } = useWerft();
-  // An agent the viewer cannot read leaves no way to start one from here.
-  const agent = useQuery(agentQuery(client, agentId));
+  // The session's screen reads it; drawn once the share is known, this would
+  // ask a second time. An agent the viewer cannot read leaves no way to start
+  // one from here.
+  const agent = useQuery({ ...agentQuery(client, agentId), enabled: false });
   return agent.data ? <ContinueFrom detail={agent.data} /> : null;
 }
 

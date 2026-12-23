@@ -312,4 +312,5 @@ export {
   statusAxisLabel,
   statusDot,
   statusLabel,
+  stopSaysAdmission,
 } from "./status/vocabulary.ts";

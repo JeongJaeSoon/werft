@@ -381,10 +381,8 @@ describe("the work side's rows", () => {
         awaiting.length - 1,
       );
       expect(
-        document.querySelector(
-          "[data-slot=page-header] [data-slot=status-text]",
-        )?.textContent,
-      ).toBe(words);
+        document.querySelector("main header [data-axis=session]")?.textContent,
+      ).toBe(`작업 상태: ${words}`);
       expect(within(group("세션")).getByText(`, ${words}`).isConnected).toBe(
         true,
       );

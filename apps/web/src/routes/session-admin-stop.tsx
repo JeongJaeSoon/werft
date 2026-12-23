@@ -100,9 +100,9 @@ function AdminStopDialog({ session }: { readonly session: SessionSummary }) {
         consequence={
           // Spans, as the description is a paragraph itself.
           <span className="flex flex-col gap-2">
-            {(["what", "undo", "who"] as const).map((line) => (
-              <span key={line}>{t(`session.adminStop.${line}`)}</span>
-            ))}
+            <span>{t("session.adminStop.what")}</span>
+            <span>{t("session.adminStop.undo")}</span>
+            <span>{t("session.adminStop.who")}</span>
           </span>
         }
         confirmLabel={t(
@@ -115,7 +115,7 @@ function AdminStopDialog({ session }: { readonly session: SessionSummary }) {
         role="alertdialog"
         // Marked important: the shared dialog's own size is not a utility. The
         // two buttons stay side by side on a phone, as the design draws them.
-        className="w-[min(32.5rem,calc(100%-2rem))]! p-6! sm:max-w-[32.5rem] [&_[data-slot=dialog-footer]]:flex-row [&_[data-slot=dialog-footer]]:justify-end"
+        className="w-full! p-6! sm:max-w-130 [&_[data-slot=dialog-footer]]:flex-row [&_[data-slot=dialog-footer]]:justify-end"
         busy={stop.isPending}
         onConfirm={confirm}
       >

@@ -29,6 +29,7 @@ import {
   type SessionStateName,
   sessionStateName,
   statusDot,
+  stopSaysAdmission,
 } from "../status/vocabulary.ts";
 import { type SessionRowLink, SessionRowOpener } from "./session-row.tsx";
 import {
@@ -273,7 +274,7 @@ export function SessionOverviewRow({
   const waitWords = shownWait ? messages.wait?.(shownWait) : undefined;
   const state = sessionStateName(session);
   const admission =
-    state === "stopped" || QUIET_ADMISSION.has(session.admission_state)
+    stopSaysAdmission(session) || QUIET_ADMISSION.has(session.admission_state)
       ? null
       : session.admission_state;
   const atWork = AT_WORK.has(session.status);

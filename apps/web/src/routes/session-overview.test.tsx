@@ -63,7 +63,7 @@ function show(
 /** The row of a session, found by the link its title (or id) names. */
 async function rowOf(session: SessionSummary): Promise<HTMLElement> {
   const link = await screen.findByRole("link", {
-    name: new RegExp(`${session.title ?? session.id}$`),
+    name: new RegExp(`: ${session.title ?? session.id}$`),
   });
   return link.closest("tr") as HTMLElement;
 }
