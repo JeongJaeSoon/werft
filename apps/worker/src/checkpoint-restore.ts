@@ -13,6 +13,7 @@ import {
   runtimeFor,
 } from "@werft-ai/runtime-core";
 import { required } from "./capture-checks.ts";
+import { restoreStashes } from "./checkpoint-stash.ts";
 import {
   type CommittedInstructions,
   check,
@@ -99,6 +100,8 @@ export async function stageCheckpointBundle(input: {
   gitCommit: string;
   repository: string;
   signal: AbortSignal;
+  /** Brings into the repository what the bundles need and do not carry. */
+  prerequisites?: (repository: string) => Promise<void>;
 }): Promise<StagedCheckpoint> {
   const { repository, signal } = input;
   const git = localGit(dirname(repository), signal, { GIT_DIR: repository });
@@ -106,6 +109,7 @@ export async function stageCheckpointBundle(input: {
     git(["init", "--quiet", "--bare", "--template=", repository]),
     "init",
   );
+  await input.prerequisites?.(repository);
   const fetch = (bundle: string, refspec: string) =>
     check(
       git([
@@ -150,6 +154,19 @@ export async function stageCheckpointBundle(input: {
   const refs = await listed(input.bundle);
   tips.push(...refs.values());
   await fetch(input.bundle, `refs/*:${STAGED}*`);
+  return {
+    ...(await stagedRefs(git, refs, input.gitCommit)),
+    repository,
+    tips,
+  };
+}
+
+/** The checkpoint's refs, fetched under `refs/bundle/`, read and checked. */
+export async function stagedRefs(
+  git: Git,
+  refs: ReadonlyMap<string, string>,
+  gitCommit: string,
+): Promise<CheckpointBundleRefs> {
   const staged = peeledCommits(
     await required(
       git(["for-each-ref", `--format=${PEELED_REF_FORMAT}`, STAGED]),
@@ -165,7 +182,7 @@ export async function stageCheckpointBundle(input: {
     : null;
   const checked = checkpointBundleRefs(
     [...refs.keys()].map((name) => [name, stagedAs(name)]),
-    input.gitCommit,
+    gitCommit,
     indexCommit === null
       ? undefined
       : (await required(git(["rev-parse", `${indexCommit}^@`]), "rev-parse"))
@@ -175,7 +192,7 @@ export async function stageCheckpointBundle(input: {
   if (checked.status === "invalid") {
     throw new CheckpointBundleRefused(checked.reason);
   }
-  return { ...checked.refs, repository, tips };
+  return checked.refs;
 }
 
 /**
@@ -232,7 +249,12 @@ export async function restoreCheckpointTree(input: {
   signal: AbortSignal;
   staged: StagedCheckpoint;
   keep?: string;
-}): Promise<{ kept?: string; staged: StagedCheckpoint }> {
+}): Promise<{
+  kept?: string;
+  staged: StagedCheckpoint;
+  /** Stash entries git would not put back; the restore went on without them. */
+  stashesSkipped: string[];
+}> {
   const { root, signal } = input;
   let { staged } = input;
   const keep = input.keep === undefined ? undefined : resolve(input.keep);
@@ -313,6 +335,9 @@ export async function restoreCheckpointTree(input: {
     "reset",
   );
   if (staged.index !== null) await putHead();
+  const stashesSkipped = await restoreStashes(staged.stashes, (env) =>
+    localGit(root, signal, env),
+  );
   const upstream =
     staged.branch === null || staged.upstream === null || input.origin === null
       ? null
@@ -352,7 +377,7 @@ export async function restoreCheckpointTree(input: {
       );
     }
   }
-  return kept === undefined ? { staged } : { kept, staged };
+  return { ...(kept === undefined ? {} : { kept }), staged, stashesSkipped };
 }
 
 /**
@@ -431,7 +456,7 @@ export async function clearWorkspace(
  * limits: one that runs out throws `GitResourceLimitError`, which fails the
  * restore like any other git failure.
  */
-function localGit(
+export function localGit(
   cwd: string,
   signal: AbortSignal,
   env: Record<string, string>,
