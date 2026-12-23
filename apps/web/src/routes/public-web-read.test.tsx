@@ -141,7 +141,7 @@ describe("[보안] public web reading in the console", () => {
       AGENT_TAB,
       agentRoutes({ public_web_read: true, workspace_public_web_read: false }),
     );
-    const lines = await screen.findByRole("list", { name: "막힌 주소" });
+    const lines = await screen.findByRole("list", { name: "막힌 기록" });
     // Once, for the address written as an IP, not for the name beside it.
     expect(
       lines.textContent?.split(

@@ -1,6 +1,7 @@
 import { CLAUDE_AGENT_SDK_VERSION } from "@werft-ai/runtime-claude-codec";
 import type {
   AdmissionHold,
+  CarriedAnswers,
   CheckpointLeaseGrant,
   CheckpointPoint,
   CheckpointPreparation,
@@ -50,6 +51,11 @@ export class TurnLedger {
   private readonly pending = new Set<string>();
   /** Tools whose permission callback is open, one entry per callback. */
   private readonly asking: string[] = [];
+  /**
+   * Those of them a subagent made. An answer that outlives the turn goes to
+   * the main thread, so none may park, whatever the engine lists as running.
+   */
+  private readonly askingInSubagent = new Set<string>();
   /** Every uuid that reached the engine on this run, settled or not. */
   private readonly sent = new Set<string>();
   private sessionId: string | undefined;
@@ -92,6 +98,8 @@ export class TurnLedger {
   #startConfirmed: Promise<boolean> = Promise.resolve(true);
   readonly #resultListeners: (() => void)[] = [];
   readonly #unpromptedListeners: (() => void)[] = [];
+  /** Takes the answers an input brings for its own turn, as it is sent. */
+  carryAnswers: ((answers: CarriedAnswers) => void) | undefined;
 
   constructor(resume?: string) {
     this.sessionId = resume;
@@ -155,9 +163,11 @@ export class TurnLedger {
           (message.type === "system" && message.subtype === "init")) &&
           message.parent_tool_use_id == null) ||
           // An ambient task's notification (one kept out of the transcript,
-          // a live-update watcher) is not put to the model.
+          // a live-update watcher) is not put to the model, nor is that of
+          // a task the engine was asked to stop.
           (message.type === "system" &&
             message.subtype === "task_notification" &&
+            message.status !== "stopped" &&
             message.ambient !== true &&
             message.skip_transcript !== true))
       ) {
@@ -281,6 +291,13 @@ export class TurnLedger {
     return this.backgroundTasks.map((task) => task.description);
   }
 
+  /** The live background tasks that are shell commands, not subagents. */
+  backgroundShellTaskIds(): string[] {
+    return this.backgroundTasks.flatMap((task) =>
+      task.shell ? [task.id] : [],
+    );
+  }
+
   /** What PreToolUse awaits before it admits a call, while a host holds one. */
   get admissionGuard(): ((toolUseId: string) => Promise<void>) | undefined {
     return this.#admissionGuard;
@@ -324,15 +341,31 @@ export class TurnLedger {
   }
 
   /** A permission callback opened; pair an admitted one with permissionSettled(). */
-  permissionStarting(toolUseId: string): ToolAdmission {
+  permissionStarting(toolUseId: string, agentId?: string): ToolAdmission {
     if (this.lease !== undefined) return leasedAdmission;
-    this.asking.push(toolUseId);
+    this.waits(toolUseId, agentId);
     return { allowed: true };
   }
 
   permissionSettled(toolUseId: string): void {
     const index = this.asking.indexOf(toolUseId);
     if (index !== -1) this.asking.splice(index, 1);
+    this.askingInSubagent.delete(toolUseId);
+  }
+
+  private waits(toolUseId: string, agentId: string | undefined): void {
+    this.asking.push(toolUseId);
+    if (agentId !== undefined) this.askingInSubagent.add(toolUseId);
+  }
+
+  /**
+   * PermissionDenied put the refused call to a person: until
+   * permissionSettled() it waits on them as a permission callback does,
+   * its tool_use written and no result yet, and nothing of it runs.
+   */
+  refusalWaiting(toolUseId: string, agentId?: string): void {
+    this.toolsInFlight.delete(toolUseId);
+    this.waits(toolUseId, agentId);
   }
 
   /**
@@ -352,7 +385,7 @@ export class TurnLedger {
       (id) => !this.asking.includes(id),
     );
     if (executing.length > 0) return { ok: false, reason: "tool_executing" };
-    if (this.backgroundTasks.length > 0) {
+    if (this.backgroundTasks.length > 0 || this.askingInSubagent.size > 0) {
       return { ok: false, reason: "tool_executing", background: true };
     }
     if (this.sessionId === undefined) {
@@ -432,6 +465,13 @@ export class TurnLedger {
         status: "rejected",
         reason: "tool_in_flight",
         detail: `${executing.length} tool call(s) still running`,
+      };
+    }
+    if (this.askingInSubagent.size > 0) {
+      return {
+        status: "rejected",
+        reason: "background_writer",
+        detail: "A subagent's call waits on a person",
       };
     }
     return this.readyOrBackground();
@@ -523,17 +563,21 @@ function mirrorErrorDetail(message: NativeSdkMessage): string {
 }
 
 /** Replace semantics: the level signal names every live task after a change. */
-type LiveTask = { id: string; description: string };
+type LiveTask = { id: string; description: string; shell: boolean };
 
 function liveTasks(message: NativeSdkMessage): LiveTask[] {
   if (!Array.isArray(message.tasks)) return [];
   return message.tasks.flatMap((task: unknown) => {
-    const fields = task as { task_id?: unknown; description?: unknown } | null;
+    const fields = task as {
+      task_id?: unknown;
+      task_type?: unknown;
+      description?: unknown;
+    } | null;
     const id = fields?.task_id;
     if (typeof id !== "string") return [];
     const description =
       typeof fields?.description === "string" ? fields.description : "";
-    return [{ id, description }];
+    return [{ id, description, shell: fields?.task_type === "local_bash" }];
   });
 }
 

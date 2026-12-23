@@ -15,6 +15,7 @@ import { and, asc, desc, eq, exists, inArray, isNull, sql } from "drizzle-orm";
 import {
   agentOf,
   audienceLimited,
+  awaitingBudget,
   emergencyStopperName,
   managingTeamName,
 } from "../agents/index.ts";
@@ -291,6 +292,7 @@ async function agentRow(tx: Database, agentId: string) {
       teamName: managingTeamName,
       audienceLimited,
       stopperName: emergencyStopperName,
+      awaitingBudget: awaitingBudget(),
       ownerless: ownerlessNow(tx),
     })
     .from(agents)
@@ -302,6 +304,7 @@ async function agentRow(tx: Database, agentId: string) {
     row.ownerless,
     row.audienceLimited,
     row.stopperName,
+    row.awaitingBudget,
   );
 }
 
@@ -805,6 +808,7 @@ async function listOwnerless(
       teamName: managingTeamName,
       audienceLimited,
       stopperName: emergencyStopperName,
+      awaitingBudget: awaitingBudget(),
       hasRows,
       count: sql<number>`(count(*) over ())::int`,
     })
@@ -820,6 +824,7 @@ async function listOwnerless(
         true,
         row.audienceLimited,
         row.stopperName,
+        row.awaitingBudget,
       ),
       reason: row.hasRows
         ? ("admins_inactive" as const)
@@ -870,6 +875,7 @@ export function createPostgresAgentAdminStore(db: Database): AgentAdminStore {
           teamName: managingTeamName,
           audienceLimited,
           stopperName: emergencyStopperName,
+          awaitingBudget: awaitingBudget(),
           ownerless: ownerlessNow(db),
         })
         .from(agents)
@@ -890,6 +896,7 @@ export function createPostgresAgentAdminStore(db: Database): AgentAdminStore {
           row.ownerless,
           row.audienceLimited,
           row.stopperName,
+          row.awaitingBudget,
         ),
       );
     },

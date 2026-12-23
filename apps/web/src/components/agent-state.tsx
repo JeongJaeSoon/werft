@@ -8,21 +8,30 @@ import {
 } from "@werft-ai/ui";
 import { useI18n } from "../i18n/i18n.tsx";
 
-type AgentState = "draft" | "emergencyStopped" | Agent["status"];
+type AgentState =
+  | "draft"
+  | "emergencyStopped"
+  | "awaitingBudget"
+  | Agent["status"];
 type AgentSummary = Pick<
   Agent,
-  "status" | "active_release_id" | "emergency_stop"
+  "status" | "active_release_id" | "emergency_stop" | "awaiting_budget"
 >;
 type ListedAgent = Pick<
   AgentListItem,
-  "status" | "activation" | "emergency_stop"
+  "status" | "activation" | "emergency_stop" | "awaiting_budget"
 >;
+
+/** Switched on, an agent with a monthly budget of 0 still runs for no one. */
+const switchedOn = (agent: Pick<Agent, "awaiting_budget">): AgentState =>
+  agent.awaiting_budget ? "awaitingBudget" : "active";
 
 /** An agent never released is a draft, whatever its status; archived wins. */
 export function agentState(agent: AgentSummary): AgentState {
   if (agent.status === "archived") return "archived";
   if (agent.emergency_stop) return "emergencyStopped";
-  return agent.active_release_id === null ? "draft" : agent.status;
+  if (agent.active_release_id === null) return "draft";
+  return agent.status === "active" ? switchedOn(agent) : agent.status;
 }
 
 /**
@@ -33,7 +42,7 @@ export function agentState(agent: AgentSummary): AgentState {
 export function listedAgentState(agent: ListedAgent): AgentState {
   if (agent.status !== "archived" && agent.emergency_stop)
     return "emergencyStopped";
-  if (agent.activation === "active") return "active";
+  if (agent.activation === "active") return switchedOn(agent);
   if (agent.activation === "draft") return "draft";
   return agent.status === "active" ? "paused" : agent.status;
 }
@@ -59,6 +68,7 @@ const STATE_VARIANT = {
   draft: "blue",
   active: "green",
   paused: "amber",
+  awaitingBudget: "amber",
   emergencyStopped: "red",
   archived: "gray",
 } as const satisfies Record<AgentState, BadgeProps["variant"]>;
@@ -66,6 +76,7 @@ const STATE_VARIANT = {
 const STATE_LABEL = {
   draft: "agents.state.draft",
   active: "agents.state.released",
+  awaitingBudget: "budgetZero.state",
   paused: "agents.status.paused",
   archived: "agents.status.archived",
 } as const;
@@ -98,6 +109,7 @@ export function AgentStateBadge({
 const STATE_DOT = {
   draft: "idle",
   active: "done",
+  awaitingBudget: "wait",
   paused: "idle",
   emergencyStopped: "failed",
   archived: "idle",
@@ -106,6 +118,7 @@ const STATE_DOT = {
 const STATE_TEXT = {
   draft: "agents.status.draft",
   active: "agents.status.on",
+  awaitingBudget: "budgetZero.state",
   paused: "agents.status.paused",
   archived: "agents.status.archived",
 } as const;

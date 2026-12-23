@@ -62,6 +62,7 @@ export type ApprovalRequested = {
       /**
        * Auto mode already refused the call. An allow lets the same call
        * through once if the model makes it again; nothing else answers it.
+       * With `held`, the call itself waits and an allow runs it.
        */
       classifier?: PermissionClassifier;
       /**
@@ -69,6 +70,13 @@ export type ApprovalRequested = {
        * session allow a host holds may answer it.
        */
       held?: true;
+      /**
+       * Auto mode refused this same call in a parked turn, and the run asks
+       * in its place because the host carried an allow for it
+       * (`refusedCallAllows`): only that allow answers, and without it the
+       * refusal stands.
+       */
+      refusedBefore?: true;
     }
   | {
       kind: "question";

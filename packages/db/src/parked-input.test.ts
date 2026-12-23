@@ -106,12 +106,22 @@ function gateway() {
 }
 
 /** A running turn that asked a person, its request due to park. */
-async function asking() {
-  return ask(await claimedSession(db, gateway(), OWNER));
+async function asking(call?: AskedCall) {
+  return ask(await claimedSession(db, gateway(), OWNER), 0, call);
 }
 
+/** What the request is about; an ordinary card's without `classifier`. */
+type AskedCall = {
+  classifier?: { verdict: "blocked"; reason: string };
+  inputHash?: string;
+};
+
 /** The worker's next turn asks a person, its request due to park. */
-async function ask(worker: TestWorker & { sessionId: string }, revision = 0) {
+async function ask(
+  worker: TestWorker & { sessionId: string },
+  revision = 0,
+  { inputHash = "a".repeat(64), ...refused }: AskedCall = {},
+) {
   const next = await gateway().nextInput(worker.principal, worker.scope);
   if (!next.input) throw new Error("no input delivered");
   const scope = { ...worker.scope, turn_id: next.input.turn_id };
@@ -119,8 +129,13 @@ async function ask(worker: TestWorker & { sessionId: string }, revision = 0) {
   const body: RegisterPendingRequest = {
     ...scope,
     request_id: requestId,
-    input_hash: "a".repeat(64),
-    request: { kind: "permission", tool: "Bash", input: { command: "ls" } },
+    input_hash: inputHash,
+    request: {
+      kind: "permission",
+      tool: "Bash",
+      input: { command: "ls" },
+      ...refused,
+    },
     announce: { tool_use_id: `toolu_${requestId}`, tool: "Bash" },
     checkpoint: {
       revision,
@@ -139,15 +154,15 @@ async function ask(worker: TestWorker & { sessionId: string }, revision = 0) {
 }
 
 /** The park opened and still draining: the worker has not cut its turn. */
-async function parking() {
-  const turn = await asking();
+async function parking(call?: AskedCall) {
+  const turn = await asking(call);
   await parkDueRequests(db, PASS);
   return turn;
 }
 
 /** The park settled: the worker gone, the session paused for the answer. */
-async function parked() {
-  const turn = await parking();
+async function parked(call?: AskedCall) {
+  const turn = await parking(call);
   await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
     executionId: turn.executionId,
     now: new Date(),
@@ -562,6 +577,96 @@ describe("a drain park, whose session stays active", () => {
       [2, "queued", "said after the drain park"],
       [3, "queued", "carries the answer"],
     ]);
+  });
+});
+
+describe("what the turn that carries a park on is told stays refused", () => {
+  const classifier = { verdict: "blocked" as const, reason: "Looks risky" };
+  const HASH_A = "a".repeat(64);
+  const HASH_B = "b".repeat(64);
+
+  async function nextOf(worker: Awaited<ReturnType<typeof resumedWorker>>) {
+    const { input } = await gateway().nextInput(worker.principal, worker.scope);
+    if (!input) throw new Error("no input");
+    return input;
+  }
+
+  async function finish(
+    worker: Awaited<ReturnType<typeof resumedWorker>>,
+    turnId: string,
+  ) {
+    await gateway().finalize(worker.principal, {
+      ...worker.scope,
+      turn_id: turnId,
+      finalize_key: `${worker.scope.attempt_id}:${turnId}`,
+      final_source_sequence: 0,
+      terminal: {
+        status: "completed",
+        reason: null,
+        result: null,
+        usage: null,
+      },
+      checkpoint: null,
+    });
+  }
+
+  test("a call auto mode refused that a person then denied, in that turn and not in the next", async () => {
+    const turn = await parked({ classifier });
+    await send(turn.sessionId, "and one more thing");
+    await answerCode(turn.sessionId, turn.requestId, "deny");
+    const worker = await resumedWorker(turn.sessionId);
+
+    const carrying = await nextOf(worker);
+    expect(carrying.refused_calls).toEqual([{ input_hash: HASH_A }]);
+    await finish(worker, carrying.turn_id);
+    expect((await nextOf(worker)).refused_calls).toBeUndefined();
+  });
+
+  test("one that expired unanswered", async () => {
+    const turn = await parked({ classifier });
+    await lapse(turn.requestId);
+    await expireParkedGroups(db, EXPIRY_PASS);
+    await sendAs(await person(), turn.sessionId, "go on");
+    const worker = await resumedWorker(turn.sessionId);
+    expect((await nextOf(worker)).refused_calls).toEqual([
+      { input_hash: HASH_A },
+    ]);
+  });
+
+  test("not one that expired and a person then allowed", async () => {
+    const turn = await parked({ classifier });
+    await lapse(turn.requestId);
+    await expireParkedGroups(db, EXPIRY_PASS);
+    await allow(turn.sessionId, turn.requestId);
+    const worker = await resumedWorker(turn.sessionId);
+    expect((await nextOf(worker)).refused_calls).toBeUndefined();
+  });
+
+  test.each([
+    ["one a person allowed", { classifier }, "allow"],
+    ["an ordinary card's denial", {}, "deny"],
+  ] as const)("not %s", async (_, call, decision) => {
+    const turn = await parked(call);
+    await answerCode(turn.sessionId, turn.requestId, decision);
+    const worker = await resumedWorker(turn.sessionId);
+    expect((await nextOf(worker)).refused_calls).toBeUndefined();
+  });
+
+  test("the carrying turn parked again: the refusals of both, whichever park they came from", async () => {
+    const turn = await parked({ classifier });
+    await answerCode(turn.sessionId, turn.requestId, "deny");
+    const worker = await resumedWorker(turn.sessionId);
+    const again = await ask(worker, 1, { classifier, inputHash: HASH_B });
+    await parkDueRequests(db, PASS);
+    await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
+      executionId: worker.executionId,
+      now: new Date(),
+    });
+    await answerCode(turn.sessionId, again.requestId, "deny");
+
+    expect(
+      (await nextOf(await resumedWorker(turn.sessionId))).refused_calls,
+    ).toEqual([{ input_hash: HASH_A }, { input_hash: HASH_B }]);
   });
 });
 

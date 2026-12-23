@@ -22,6 +22,12 @@ export const imagePackagesSchema = z
     python: z.record(nameSchema, nameSchema),
     system: z.record(nameSchema, nameSchema),
     commands: z.array(nameSchema),
+    /**
+     * The top-level names `import` finds in the image's Python, standard
+     * library included. `python` names distributions, which import under
+     * other names (python-docx as docx). Absent in a list from an older image.
+     */
+    python_modules: z.array(nameSchema).optional(),
   })
   .strict();
 export type ImagePackages = z.infer<typeof imagePackagesSchema>;

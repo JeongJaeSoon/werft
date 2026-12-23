@@ -136,6 +136,65 @@ SDK が上がるとイメージ搭載のランタイムバージョンが変わ�
 <a id="v0616-다음-판으로-올릴-때" />
 ### `v0.6.16` より後の版へ上げるとき
 
+<a id="예산을-정하지-않은-에이전트가-멈추는-릴리스" />
+#### 予算を設定していないエージェントが止まるリリース
+
+このリリースから、すべてのエージェントに USD の月間予算があり、設定しなければ $0 です。**月間費用予算を設定していないエージェントは、アップグレード後は誰が呼び出しても動きません。** 月間トークン予算はなくなったため、トークン予算だけを設定したエージェントも止まります（[エージェントの月間予算](/usage-and-limits)）。
+
+1. アップグレードの前に、止まるエージェントを確認します。次のコマンドは対象リリースの control-host イメージで現在のデータベースを読み取るだけなので、前のリリースが動いている間に実行できます。エージェントごとに名前、管理者、直近 30 日の費用を、費用の大きい順に表示します。
+2. 使い続けるエージェントの **設定** › **月間費用予算 (USD)** に金額を入力します。前のリリースで設定した金額はそのまま引き継がれます。
+3. アップグレードします。漏れたエージェントは、アップグレード後もエージェント一覧の**予算**フィルターで見つけて設定でき、すぐに動きます。
+
+Compose の場合:
+
+```bash
+export DATABASE_URL="$(docker exec "$API_CONTAINER" printenv DATABASE_URL)"
+docker run --rm --network "container:$API_CONTAINER" -e DATABASE_URL \
+  "$TARGET_CONTROL_HOST_IMAGE" \
+  bun run apps/control-host/src/cli/agents-without-budget.ts
+unset DATABASE_URL
+```
+
+Kubernetes の場合は、次の Job を適用し、`kubectl -n werft logs job/agents-without-budget` で結果を読んでから Job を削除します。`secretKeyRef.name` には chart values の `secrets.name`（既定は `werft`）を書きます。
+
+```yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: agents-without-budget
+  namespace: werft
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: agents-without-budget
+          image: <target-control-host-image>
+          args: ["bun", "run", "apps/control-host/src/cli/agents-without-budget.ts"]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: werft
+                  key: APP_DATABASE_URL
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+```
+
+アップグレード後は、`billing: none` 接続の呼び出しもモデルの単価で換算し、同じ予算から差し引きます。サブスクリプションや社内モデルをよく使うエージェントでは、予算を決めるときに考慮してください。アップグレード前の呼び出しは換算しません。
+
+前のリリースに戻すと、$0 の予算と換算した費用は前のリリースの規則で読まれます。**予算を一度も設定せず $0 のエージェントは、前のリリースでは人が呼び出す分に上限がありません。**戻す前に金額を設定してください。換算した費用がある月は、前のリリースもその金額を使った予算として数えます。
+
 <a id="권한-판정이-달라지는-릴리스" />
 #### 権限の判定が変わるリリース
 

@@ -97,6 +97,7 @@ import {
   budgetTimeZoneJa,
   budgetTimeZoneKo,
 } from "./budget-time-zone.ts";
+import { budgetZeroEn, budgetZeroJa, budgetZeroKo } from "./budget-zero.ts";
 import { commonEn, commonJa, commonKo } from "./common.ts";
 import {
   conversationRuntimesEn,
@@ -211,7 +212,6 @@ import {
   slackChannelKindCheckJa,
   slackChannelKindCheckKo,
 } from "./slack-channel-kind-check.ts";
-import { teamBudgetEn, teamBudgetJa, teamBudgetKo } from "./team-budget.ts";
 import { teamsEn, teamsJa, teamsKo } from "./teams.ts";
 import { usageEn, usageJa, usageKo } from "./usage.ts";
 import { workspaceEn, workspaceJa, workspaceKo } from "./workspace.ts";
@@ -464,6 +464,7 @@ describe("i18n", () => {
     "session.release.unapplied.connectionMissing",
     "session.event.error.modelConnectionRemoved",
     "dm.notStarted.connection",
+    "agent.routines.run.reason.provider_refused",
     "workspace.webFetchHint",
     "networkAccess.error.credential_route_host",
     "networkAccess.notice.credentialRoute",
@@ -782,7 +783,6 @@ describe("i18n", () => {
         inboxKo,
         membersKo,
         teamsKo,
-        teamBudgetKo,
         agentListKo,
         agentNewKo,
         agentSettingsKo,
@@ -792,6 +792,7 @@ describe("i18n", () => {
         agentOverviewKo,
         agentAdminsKo,
         agentBudgetKo,
+        budgetZeroKo,
         permissionsKo,
         agentUsageKo,
         modelsKo,
@@ -854,7 +855,6 @@ describe("i18n", () => {
         inboxJa,
         membersJa,
         teamsJa,
-        teamBudgetJa,
         agentListJa,
         agentNewJa,
         agentSettingsJa,
@@ -864,6 +864,7 @@ describe("i18n", () => {
         agentOverviewJa,
         agentAdminsJa,
         agentBudgetJa,
+        budgetZeroJa,
         permissionsJa,
         agentUsageJa,
         modelsJa,
@@ -926,7 +927,6 @@ describe("i18n", () => {
         inboxEn,
         membersEn,
         teamsEn,
-        teamBudgetEn,
         agentListEn,
         agentNewEn,
         agentSettingsEn,
@@ -936,6 +936,7 @@ describe("i18n", () => {
         agentOverviewEn,
         agentAdminsEn,
         agentBudgetEn,
+        budgetZeroEn,
         permissionsEn,
         agentUsageEn,
         modelsEn,

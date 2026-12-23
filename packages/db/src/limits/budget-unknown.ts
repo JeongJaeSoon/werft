@@ -32,6 +32,7 @@ import { TxSignal } from "../tx-abort.ts";
 import {
   conversationCallOf,
   lockBudgetCall,
+  spentIncrease,
   toStoredCost,
 } from "./budget-accounts.ts";
 import {
@@ -449,8 +450,7 @@ async function closeUnknownIn(
           .set({
             reservedCostUsd: sql`${budgetAccounts.reservedCostUsd} - ${held.costUsd}`,
             reservedTokens: sql`${budgetAccounts.reservedTokens} - ${held.tokens}`,
-            spentCostUsd: sql`${budgetAccounts.spentCostUsd} + ${charged.costUsd}`,
-            spentTokens: sql`${budgetAccounts.spentTokens} + ${charged.tokens}`,
+            ...spentIncrease(row, charged),
           })
           .where(eq(budgetAccounts.id, row.accountId))
           .returning({
@@ -702,7 +702,7 @@ async function deadChargeOf(
     rates: sized.rates,
   });
   return {
-    costUsd: toStoredCost(priced.costUsd),
+    costUsd: toStoredCost(priced.convertedUsd ?? priced.costUsd),
     tokens: reservationTokens(usage),
   };
 }

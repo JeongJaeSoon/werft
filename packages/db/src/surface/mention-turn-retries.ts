@@ -1,4 +1,7 @@
 import {
+  type BudgetZeroReader,
+  budgetReserveNotice,
+  budgetZeroNotice,
   type ConversationCallRefusedBy,
   type ConversationId,
   type ConversationInputId,
@@ -33,6 +36,7 @@ import {
   PERSON_TURN_TAKE_MS,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { budgetZeroReader } from "../access-control/index.ts";
 import {
   countedTries,
   createPostgresConversationRuntimeTokenStore,
@@ -46,7 +50,7 @@ import {
   releaseKeptTurnRequest,
   turnsHeldByToken,
 } from "../conversations/index.ts";
-import { budgetTimeZoneNow } from "../limits/index.ts";
+import { budgetTimeZoneNow, providerRefusalsOf } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
@@ -60,6 +64,7 @@ import {
   mentionOf,
   receivedAt,
 } from "./ports/mentions-waiting.ts";
+import { channelInside } from "./slack-channel-left.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 export {
@@ -196,6 +201,7 @@ export function createPostgresMentionTurnRetries(
         call_in_flight: boolean;
         waited_on_provider: boolean;
         call_too_large: boolean;
+        provider_refused: boolean;
         waited_out: boolean;
         outside_tries: number | string;
         first_tried_at: Date | string | null;
@@ -205,6 +211,10 @@ export function createPostgresMentionTurnRetries(
           SELECT q.input_id, q.attempt, q.ended_at,
             coalesce(cp.waited_on_provider, false) AS waited_on_provider,
             coalesce(cp.call_too_large, false) AS call_too_large,
+            EXISTS (SELECT 1 FROM conversation_calls c
+              WHERE c.conversation_turn_id = t.id
+                AND EXISTS (${providerRefusalsOf(sql`c.connection_id`, sql`c.model`)}
+                  AND pr.last_refused_at >= c.started_at)) AS provider_refused,
             ${countedTries(sql`q.input_id`, sql`q.attempt`)} AS counted,
             clock.outside_tries, clock.first_tried_at, clock.place_held_ms,
             (t.decision IS NOT NULL OR t.task_effect IS NOT NULL
@@ -281,6 +291,7 @@ export function createPostgresMentionTurnRetries(
         callInFlight: row.call_in_flight,
         waitedOnProvider: row.waited_on_provider,
         callTooLarge: row.call_too_large,
+        providerRefused: row.provider_refused,
         waitedOut: row.waited_out,
       };
     },
@@ -301,8 +312,10 @@ export function createPostgresMentionTurnRetries(
         input_id: ConversationInputId | null;
         refused_by: ConversationCallRefusedBy | null;
         unknown_price_too: boolean;
-        reserve_cost_usd: string | null;
+        budget_short: boolean;
         unasked_root: boolean;
+        budget_zero_reader: BudgetZeroReader | null;
+        budget_tellable: boolean;
         stopped: boolean;
         engaged: boolean;
         engaged_reply: boolean;
@@ -312,6 +325,7 @@ export function createPostgresMentionTurnRetries(
         caller_id: string | null;
         top_level: boolean;
         outsider: boolean;
+        members_only: boolean;
       }>(
         await db.execute(sql`
           SELECT t.workspace_id, t.agent_id, t.sources,
@@ -327,9 +341,25 @@ export function createPostgresMentionTurnRetries(
             CASE WHEN p.refusal = 'budget' THEN p.refused_by END AS refused_by,
             coalesce(p.refusal = 'budget' AND p.unknown_price_too, false)
               AS unknown_price_too,
-            CASE WHEN p.refusal = 'budget' AND p.refused_by = 'budget'
-              THEN p.refused_reserve_cost_usd::text END AS reserve_cost_usd,
+            coalesce(p.refusal = 'budget' AND p.refused_by = 'budget'
+              AND p.refused_reserve_cost_usd IS NOT NULL, false)
+              AS budget_short,
             coalesce(p.root_kind = 'none', false) AS unasked_root,
+            CASE WHEN p.refused_by = 'budget_zero'
+              AND t.requester_kind = 'user'
+            THEN ${budgetZeroReader(
+              db,
+              sql`t.workspace_id`,
+              sql`t.agent_id`,
+              sql`u.id`,
+            )} END AS budget_zero_reader,
+            -- Why a budget refused is said only where the workspace alone
+            -- reads, to a turn someone asked: the agent's own turn has no one.
+            (${channelInside(
+              sql`t.slack_installation_id`,
+              sql`tp.slack_channel_id`,
+            )}
+              AND t.requester_kind <> 'slack_user') AS budget_tellable,
             (coalesce(q.outcome ->> 'reason' = 'emergency_stopped', false)
               -- Or the channel stopped since the try ended (the stop's
               -- notice stays after it is on again), its line not yet written.
@@ -364,7 +394,28 @@ export function createPostgresMentionTurnRetries(
               -- The kind the turn was judged on: a guest may have no row yet.
               OR coalesce(t.slack_subject
                 #>> '{subject,surface,slack_user_kind}', 'member')
-                <> 'member') AS outsider
+                <> 'member') AS outsider,
+            -- A line everyone there reads, known to be members alone. In a
+            -- channel a sharing never heard, no list of who is in it (a void
+            -- empties the list) or a person of no kind is not that.
+            (coalesce(t.slack_subject
+                #>> '{subject,surface,slack_user_kind}' = 'member', false)
+              AND ${channelInside(
+                sql`t.slack_installation_id`,
+                sql`tp.slack_channel_id`,
+              )}
+              AND (tp.slack_channel_id LIKE 'D%'
+                OR EXISTS (SELECT 1 FROM slack_channel_member_cache mc
+                  WHERE mc.installation_id = t.slack_installation_id
+                    AND mc.channel_id = tp.slack_channel_id
+                    AND cardinality(mc.member_ids) > 0
+                    AND NOT EXISTS (
+                      SELECT 1 FROM unnest(mc.member_ids) AS m (id)
+                      LEFT JOIN slack_people_kinds k
+                        ON k.installation_id = mc.installation_id
+                        AND k.slack_user_id = m.id
+                      WHERE k.kind IS DISTINCT FROM 'member')))
+            ) AS members_only
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id
           LEFT JOIN users u
@@ -402,20 +453,27 @@ export function createPostgresMentionTurnRetries(
       ) {
         return "silent";
       }
+      const zeroNotice =
+        line === "budget" && turn.refused_by === "budget_zero"
+          ? budgetZeroNotice(
+              turn.budget_tellable && !turn.outsider
+                ? turn.budget_zero_reader
+                : null,
+            )
+          : null;
+      // In a channel, that it cannot be answered, or has no budget at all, is
+      // its caller's alone to see; in a DM no one else is there. A bot reads
+      // no such message.
+      const toCaller =
+        (line === "expired" || zeroNotice !== null) &&
+        !turn.channel_id.startsWith("D");
+      if (toCaller && turn.caller_id === null) return "silent";
       // A model of unknown price, which no budget limit lifts, else the
       // call's reserve alone when only that took the account over its line,
       // else the agent's account, which every call is held on, with the
       // unknown price beside it when it refused the call too.
-      const reserveCost =
-        line === "budget" &&
-        turn.reserve_cost_usd !== null &&
-        !turn.unknown_price_too
-          ? Number(turn.reserve_cost_usd)
-          : undefined;
-      // In a channel, that it cannot be answered is its caller's alone to
-      // see; in a DM no one else is there. A bot reads no such message.
-      const toCaller = line === "expired" && !turn.channel_id.startsWith("D");
-      if (toCaller && turn.caller_id === null) return "silent";
+      const short =
+        line === "budget" && turn.budget_short && !turn.unknown_price_too;
       const text: SlackNoticeMessage =
         line === "waiting"
           ? "mentionWaiting"
@@ -429,21 +487,28 @@ export function createPostgresMentionTurnRetries(
                   ? "mentionFailed"
                   : line === "too_large"
                     ? "mentionTooLarge"
-                    : line === "expired"
-                      ? turn.outsider
-                        ? "mentionExpiredShort"
-                        : "mentionExpired"
-                      : line === "unfinished"
-                        ? "mentionUnfinished"
-                        : turn.refused_by === "unknown_price_tokens"
-                          ? "unknownPriceTokens"
-                          : reserveCost !== undefined
-                            ? turn.unasked_root
-                              ? "budgetReserveUnasked"
-                              : "budgetReserve"
-                            : turn.unknown_price_too
-                              ? "budgetAccountAgentAndUnknownPrice"
-                              : "budgetAccountAgent";
+                    : line === "provider_refused"
+                      ? turn.members_only && !turn.outsider
+                        ? "mentionProviderRefused"
+                        : "mentionExpiredShort"
+                      : line === "expired"
+                        ? turn.outsider
+                          ? "mentionExpiredShort"
+                          : "mentionExpired"
+                        : line === "unfinished"
+                          ? "mentionUnfinished"
+                          : zeroNotice
+                            ? zeroNotice.message
+                            : turn.refused_by === "unknown_price_tokens"
+                              ? "unknownPriceTokens"
+                              : short
+                                ? budgetReserveNotice(
+                                    turn.budget_tellable && !turn.outsider,
+                                    turn.unasked_root,
+                                  )
+                                : turn.unknown_price_too
+                                  ? "budgetAccountAgentAndUnknownPrice"
+                                  : "budgetAccountAgent";
       const locale = turn.locale ?? DEFAULT_USER_LOCALE;
       // A budget line lifts on the next 1st of the month under way.
       const lift = line === "budget" ? await budgetTimeZoneNow(db) : null;
@@ -467,8 +532,8 @@ export function createPostgresMentionTurnRetries(
           body: asWerftNotice({
             text: inBudgetTimeZone(
               slackNoticeText(locale, {
+                ...zeroNotice,
                 message: text,
-                ...(reserveCost === undefined ? {} : { cost: reserveCost }),
               }),
               lift?.timeZone,
               lift?.liftsOn,

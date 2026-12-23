@@ -477,6 +477,7 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal
    - release namespace から worker namespace へ移した設置では、移す前の Job が release namespace に残ります。その Pod は worker として数えないため移行を止めず、削除してかまいません。
    - hook はアップグレードごとに最大で約 54 秒（メタデータアドレスとノードのポートが塞がれている場合です。`imds_open` ではさらに長くなります）を加えてアップグレードを長くするため、その間に答えのない権限リクエストは park 時間（`pending_request_park_after_sec`、既定 300 秒）を、入力なしで待つ worker は idle 時間（`worker_idle_sec`、既定 120 秒）を超えやすくなります。park されたリクエストは答えると再開し、idle で終わった worker のセッションは次の入力で新しい worker に引き継がれます。
    - 判定は、worker namespace を分けた設置（新しい設置）では下の 1 行目で、worker が release namespace にある設置では 2 行目で読みます。`-vm` Job の判定は、同じコマンドで Job 名だけを `werft-isolation-check-vm` に変えて読みます。
+   - `-vm` Job は、release namespace の hook Job `werft-isolation-vm` が標準の Job を複製して起動し、そのログを helm の出力にも残します。RuntimeClass の handler がノードにない場合は、240 秒を待たずに設置・アップグレードを失敗で終え、helm の出力に `FAIL     the handler of RuntimeClass <名前> is not on node <ノード>` 行が残ります。worker が起動するノードにその runtime を入れるか、`worker.vm.runtimeClassName` を直してから、手順 4 のコマンドを再実行します。別の理由で 240 秒以内に終わらない場合は、`did not finish:` の後に Pod の最後の警告イベントが残ります。この hook Pod も `kubernetes.default`（API サーバー）に届く必要があり、届かないと `unproven` になります。
 
 ```bash
 kubectl -n werft-workers logs job/werft-isolation-check

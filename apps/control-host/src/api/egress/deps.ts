@@ -20,6 +20,12 @@ export type ProviderLineAsker =
   | { turnPermitTokenHash: Uint8Array }
   | { conversationCallTokenHash: Uint8Array };
 
+/** A model call its report ends, by the ids the report names it with. */
+export type EndedProviderCall =
+  | { conversationCallId: string }
+  | { exchangeId: string; sessionId: string }
+  | { exchangeId: string; judgmentId: string };
+
 export type EgressAuthorizerDeps = {
   gateway: Pick<
     WorkerGateway,
@@ -55,6 +61,13 @@ export type EgressAuthorizerDeps = {
     askedAgain: boolean;
     minuteInputTokens: number | undefined;
   }) => Promise<unknown>;
+  /** Keeps that the provider refused the call's key, or its model to it. */
+  recordRefusal?: (refusal: {
+    call: EndedProviderCall;
+    status: 401 | 403;
+  }) => Promise<unknown>;
+  /** The provider answered the call: a refusal from before it is over. */
+  providerCallWorked?: (call: EndedProviderCall) => Promise<unknown>;
   /** A conversation call its provider answered was too large for it (413). */
   callTooLarge?: (conversationCallId: string) => Promise<unknown>;
   /**

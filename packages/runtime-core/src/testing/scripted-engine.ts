@@ -15,6 +15,8 @@ export type ScriptedPermission = {
   classifier?: PermissionClassifier;
   /** An ask no grant or session allow may answer. */
   held?: true;
+  /** Asked in auto mode's place, for an allow carried from a parked turn. */
+  refusedBefore?: true;
 };
 
 /** What the engine's own permission gate answered a scripted request. */

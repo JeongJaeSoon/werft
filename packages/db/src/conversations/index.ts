@@ -21,8 +21,10 @@ export {
   shareAgentRow,
 } from "./conversation-call-store.ts";
 export {
+  clearUnconfirmedMirror,
   dropInputMirror,
   expireUnmirroredInputs,
+  markMirrorUnconfirmed,
   replyAwaitsMirror,
   threadTopicInputs,
   unmirroredWebInputs,
@@ -34,6 +36,7 @@ export {
   conversationKindOf,
   createPostgresConversationStore,
 } from "./conversation-store.ts";
+export { listedTurns } from "./conversation-turn-list.ts";
 export {
   conversationRuntimeReport,
   countedTries,
@@ -78,7 +81,7 @@ export {
   followUpSourceOfTurn,
 } from "./follow-up-wake.ts";
 export { createPostgresFollowUpStore } from "./follow-ups.ts";
-export { linkInputAlias } from "./input-aliases.ts";
+export { linkInputAlias, linkIntroductionThread } from "./input-aliases.ts";
 export { inputTexts } from "./input-texts.ts";
 export { batchWaitingUntil } from "./judgment-batches.ts";
 export {
@@ -126,6 +129,7 @@ export {
   turnProposal,
   withdrawForThreadWork,
 } from "./task-proposals.ts";
+export { readRepositoryReadTallies } from "./turn-repository-reads.ts";
 export { recordOpenedSession, turnsOpening } from "./turn-sessions.ts";
 export {
   newTurnSources,

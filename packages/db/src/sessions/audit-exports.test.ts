@@ -510,6 +510,22 @@ describe("the mark of an audit row", () => {
   });
 });
 
+test("an exported decision line holds its justification, category and reference", async () => {
+  await startAuditExport(db);
+  const id = await row("authz_decisions", null);
+  await client.query("DELETE FROM authz_decisions");
+  await client.query(
+    "INSERT INTO authz_decisions (id, owner_id, surface, action, resource_kind, outcome, reason_code, policy_version, request_id, justification, justification_category, justification_reference) VALUES ($1, 'owner', '{\"kind\":\"web\"}', 'session.audit_read', 'session', 'allow', 'ok', 'v1', 'req', 'Checking a leak', 'security_incident', 'SEC-12')",
+    [id],
+  );
+  const bundle = await pick("authz_decisions");
+  expect(JSON.parse(bundle?.rows[0]?.line ?? "{}").row).toMatchObject({
+    justification: "Checking a leak",
+    justification_category: "security_incident",
+    justification_reference: "SEC-12",
+  });
+});
+
 describe("the mark of an egress access", () => {
   beforeEach(() => startAuditExport(db));
 

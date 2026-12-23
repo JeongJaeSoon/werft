@@ -18,7 +18,7 @@ import { boundedTurns, runBounded } from "./bounded-process.ts";
  */
 export const SKILL_GATE_TIMEOUT_MS = 11_000;
 export const SKILL_GATE_MAX_CONCURRENT = 2;
-/** The result as JSON: eleven rules of at most 20 paths and 20 samples. */
+/** The result as JSON: thirteen rules of at most 20 paths and 20 samples. */
 export const SKILL_GATE_REPORT_LIMIT_BYTES = 1024 * 1024;
 
 export type SkillGateProcessOptions = {

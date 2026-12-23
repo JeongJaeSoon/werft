@@ -9,6 +9,7 @@ import {
   CSRF_HEADER_NAME,
   CSRF_HEADER_VALUE,
   closeSessionRequestSchema,
+  conversationAuditReadResponseSchema,
   createEgressAllowRequestSchema,
   decideEgressAllowRequestSchema,
   emergencyStopSlackBindingRequestSchema,
@@ -31,6 +32,7 @@ import type { z } from "zod";
 import { fakeWebSessions } from "../testing/web-session.ts";
 import { createApiApp, parseJsonBody, WRITTEN_REASON_FIELDS } from "./app.ts";
 import { generateApiKey } from "./keys.ts";
+import { registerConversationTurnRoutes } from "./routes/surface/conversation-turns.ts";
 
 // A key of the platform's own shape, new each run.
 const PASTED = generateApiKey();
@@ -51,6 +53,10 @@ const revision = { expected_revision: 1 };
 const RECOVERY = [
   "POST /v1/admin/sessions/{id}/recovery-decisions",
   "POST /v1/sessions/{id}/recovery-decisions",
+];
+const AUDIT_READ = [
+  "POST /v1/sessions/{id}/audit-read",
+  "POST /v1/conversations/{conversation_id}/audit-read",
 ];
 
 // Every field of a request body in which a person writes why.
@@ -154,13 +160,13 @@ const CASES: readonly Case[] = [
     body: {},
   },
   {
-    routes: ["POST /v1/sessions/{id}/audit-read"],
+    routes: AUDIT_READ,
     field: "justification",
     schema: auditReadRequestSchema,
     body: {},
   },
   {
-    routes: ["POST /v1/sessions/{id}/audit-read"],
+    routes: AUDIT_READ,
     field: "justification_reference",
     schema: auditReadRequestSchema,
     body: {},
@@ -249,10 +255,23 @@ function documentedFields(): string[] {
 const sink = new MemoryLogSink();
 const web = fakeWebSessions(id());
 const cookie = web.cookieFor("admin");
+const conversationReads: unknown[] = [];
 const app = createApiApp({
   identity: web.identity,
   logger: new StructuredLogger({ sinks: [sink] }),
   registerRoutes(router) {
+    registerConversationTurnRoutes(router, {
+      async auditReadConversation(_caller, conversationId, body) {
+        conversationReads.push(body);
+        return conversationAuditReadResponseSchema.parse({
+          conversation: { id: conversationId, kind: "dm", agent_id: id() },
+          items: [],
+          next_cursor: null,
+        });
+      },
+      listConversationTurns: () => Promise.reject(new Error("not called")),
+      readConversationTurn: () => Promise.reject(new Error("not called")),
+    });
     for (const [index, one] of CASES.entries()) {
       router.post(`/written/${index}`, async (context) =>
         context.json(
@@ -284,6 +303,26 @@ describe("a key pasted into a field a person writes why in", () => {
         ),
       ].sort(),
     ).toEqual(documentedFields());
+  });
+
+  test("the conversation audit read is handed the reason already masked", async () => {
+    const response = await app.request(`/v1/conversations/${id()}/audit-read`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: cookie,
+        [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+      },
+      body: JSON.stringify({
+        justification_category: "security_incident",
+        justification: WRITTEN,
+        justification_reference: WRITTEN,
+      }),
+    });
+    expect(response.status).toBe(200);
+    expect(conversationReads).toMatchObject([
+      { justification: SHOWN, justification_reference: SHOWN },
+    ]);
   });
 
   test("a body that is `null` is refused as any other wrong body", async () => {

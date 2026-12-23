@@ -64,10 +64,15 @@ export type PermissionRequest = {
    * the session, already filtered; empty when there are none.
    */
   suggestedRules?: readonly EngineRule[];
-  /** Auto mode refused the call already; an allow lets it through once more. */
+  /**
+   * Auto mode refused the call already; an allow lets it through once more,
+   * or, with `held`, runs the call that waits.
+   */
   classifier?: PermissionClassifier;
   /** No grant or session allow may answer it (`heldAsk`). */
   held?: true;
+  /** Asked in place of auto mode, for an allow carried from a parked turn. */
+  refusedBefore?: true;
 };
 
 export type PermissionDecision =
@@ -127,6 +132,7 @@ export interface DriverRun extends AsyncIterable<AgentFrame> {
   holdsInput(uuid: string): Promise<boolean>;
   ready(): Promise<void>;
   interrupt(): Promise<{ stillQueued: string[] }>;
+  stopShellTasks?(): Promise<void>;
   leaseCheckpoint(point?: CheckpointPoint): Promise<CheckpointLeaseGrant>;
   /** Nothing runs but tools waiting on a permission callback. */
   parkable(): ParkReadiness;

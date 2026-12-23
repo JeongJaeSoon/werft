@@ -48,7 +48,7 @@ import { routineInput } from "../testing/routines.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
-import { CUT_OFF_INPUT_LINE } from "./cut-off-input.ts";
+import { CUT_OFF_INPUT_LINE, NEW_WORKER_LINE } from "./cut-off-input.ts";
 import { CUT_TURN_RUNS } from "./cut-turn-retry.ts";
 import {
   CUT_TURN_RETRY_SINCE_KEY,
@@ -678,7 +678,7 @@ describe("input that waited behind the cut-off turn", () => {
     const worker = workerOf(claimed, launch.executionId);
     const next = await gateway.nextInput(worker.principal, worker.scope);
     expect(next.input?.turn_id).toBe("2");
-    expect(next.input?.message).toBe("second input");
+    expect(next.input?.message).toBe(`${NEW_WORKER_LINE}\n\nsecond input`);
     expect(next.input?.message).not.toContain(CUT_OFF_INPUT_LINE);
     const [delivered] = await db
       .select({

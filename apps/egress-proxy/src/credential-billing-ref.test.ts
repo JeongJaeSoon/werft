@@ -50,6 +50,7 @@ const answered = () =>
 type Report = {
   path: string;
   status: string | null;
+  errorType: string | null;
   body: Record<string, unknown>;
 };
 
@@ -68,6 +69,7 @@ function authorizer(grant: (port: number) => Record<string, unknown>) {
         reports.push({
           path,
           status: request.headers.get("x-werft-provider-status"),
+          errorType: request.headers.get("x-werft-provider-error-type"),
           body,
         });
         return path === "/usage"
@@ -335,6 +337,26 @@ describe("a proxy granted by a billing ref", () => {
     expect(auth.reports[1]?.body).toMatchObject({
       billing_ref: "ref-of-one-attempt",
       exchange_id: auth.reports[0]?.body.exchange_id,
+    });
+  });
+
+  test("ledger: a judgment's call its provider answers 403 is released with the error type the body names", async () => {
+    const up = upstream(() =>
+      Response.json({ error: { type: "permission_error" } }, { status: 403 }),
+    );
+    const auth = authorizer((port) => ({
+      billing_ref: REF,
+      ledger: true,
+      purpose: "judgment",
+      upstream: upstreamOf(port),
+    }));
+    const server = proxy(auth, up);
+    expect((await decide(server.port)).status).toBe(403);
+    await until(() => auth.reports.length === 2);
+    expect(auth.reports[1]).toMatchObject({
+      status: "403",
+      errorType: "permission_error",
+      body: { op: "release" },
     });
   });
 

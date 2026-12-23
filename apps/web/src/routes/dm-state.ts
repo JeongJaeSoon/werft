@@ -68,15 +68,18 @@ export function retryWaitMs(error: unknown): number {
 /**
  * What a failed send means for the next one. `retry`: it may have been kept
  * (the connection dropped, a timeout, the server down), so it is sent again
- * as it was, under the same key. `dmOff` and `refused`: nothing was kept and
- * the same send gets the same answer.
+ * as it was, under the same key. The others: nothing was kept and the same
+ * send gets the same answer, until the agent's setting changes for `dmOff`
+ * and `budgetZero`.
  */
-export type SendFailure = "retry" | "dmOff" | "refused";
+export type SendFailure = "retry" | "dmOff" | "budgetZero" | "refused";
 
 export function sendFailure(error: unknown): SendFailure {
   if (!(error instanceof ApiError)) return "retry";
-  if (error.code === "AGENT_NOT_RUNNABLE" && reasonCode(error) === "dm_off") {
-    return "dmOff";
+  if (error.code === "AGENT_NOT_RUNNABLE") {
+    const reason = reasonCode(error);
+    if (reason === "dm_off") return "dmOff";
+    if (reason === "agent_budget_zero") return "budgetZero";
   }
   return error.code === "NETWORK_ERROR" ||
     error.status === 408 ||
@@ -134,6 +137,7 @@ export const END_REASON: Readonly<
 > = {
   deleted: "dm.ended.deleted",
   budget: "dm.ended.budget",
+  budget_zero: "dm.ended.budgetZero",
   unknown_price_tokens: "dm.ended.unknownPrice",
   model_call_limit: "dm.ended.modelCalls",
   tool_call_limit: "dm.ended.toolCalls",
@@ -185,8 +189,14 @@ export type Outcome =
   | {
       readonly kind: "ended";
       readonly reason: Exclude<DmTurnEndReason, "decided">;
-      /** A `budget` end the call's reserve alone caused: what it reserved. */
-      readonly reserveCost?: string;
+      /**
+       * A `budget` end the call's reserve alone caused: what it reserved and
+       * what was left, each null when the reader is not told.
+       */
+      readonly short?: {
+        readonly cost: string | null;
+        readonly left: string | null;
+      };
     }
   | { readonly kind: "notStarted"; readonly reason: DmNotStartedReason }
   | { readonly kind: "none" };
@@ -219,10 +229,15 @@ export function outcomeOf(
     if (turn.decision !== null) return { kind: "handedToTask" };
     return { kind: "ended", reason: "failed" };
   }
-  // An older server leaves the reserve out: the turn reads as limit reached.
-  const reserveCost = turn.refusal_reserve_cost_usd;
-  return turn.end_reason === "budget" && reserveCost != null
-    ? { kind: "ended", reason: "budget", reserveCost }
+  // An older server tells the cost alone, or neither: then the turn reads as
+  // limit reached.
+  const cost = turn.refusal_reserve_cost_usd ?? null;
+  return turn.end_reason === "budget" && (turn.budget_short || cost !== null)
+    ? {
+        kind: "ended",
+        reason: "budget",
+        short: { cost, left: turn.budget_left_usd ?? null },
+      }
     : { kind: "ended", reason: turn.end_reason };
 }
 

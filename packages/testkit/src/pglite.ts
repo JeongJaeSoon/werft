@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
 import { migrate } from "@werft-ai/db/migrate";
 import { drizzle } from "drizzle-orm/pglite";
+import { DEFAULT_AGENT_BUDGETS_SQL } from "./agent-budgets.ts";
 
 const migrationsFolder = join(import.meta.dir, "..", "..", "db", "migrations");
 
@@ -130,10 +131,19 @@ export async function migratedDataDir(
  * machine; loading a migrated data directory costs a tenth of it. The
  * migrations therefore run once per set of migrations, the data directory
  * is kept in the temp directory, and every caller gets its own copy.
+ *
+ * Agents inserted into it get a monthly budget (DEFAULT_AGENT_BUDGETS_SQL);
+ * `agentBudgets: false` leaves the schema as the migrations made it, with
+ * every agent at the product's own budget of 0.
  */
-export async function migratedPGlite(): Promise<PGlite> {
+export async function migratedPGlite(
+  options: { agentBudgets?: boolean } = {},
+): Promise<PGlite> {
   migrated ??= migratedDataDir();
   const client = new PGlite({ loadDataDir: await migrated });
   await client.waitReady;
+  if (options.agentBudgets !== false) {
+    await client.exec(DEFAULT_AGENT_BUDGETS_SQL);
+  }
   return client;
 }

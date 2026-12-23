@@ -24,6 +24,7 @@ import { findPgError } from "../control-shared.ts";
 import {
   createPostgresConversationStore,
   insertTurnPermitIn,
+  linkIntroductionThread,
   lockedDeletedSource,
   openIntroductionProposals,
   shareAgentRow,
@@ -537,14 +538,13 @@ export function createPostgresChannelIntroductionTurns(
         // Its topic takes the post as its thread, unless a reply to it was
         // taken first under a topic of its own, which then holds it.
         try {
-          await tx.transaction(async (sp) => {
-            await sp.execute(sql`
-              UPDATE conversation_topics SET
-                slack_team_id = ${intro.teamId},
-                slack_channel_id = ${intro.channelId},
-                slack_thread_ts = ${post.slack_ts}
-              WHERE id = ${intro.topicId}::uuid AND slack_thread_ts IS NULL`);
-          });
+          const placement = {
+            topicId: intro.topicId,
+            teamId: intro.teamId,
+            channelId: intro.channelId,
+            ts: post.slack_ts,
+          };
+          await tx.transaction((sp) => linkIntroductionThread(sp, placement));
         } catch (error) {
           if (!findPgError(error, "23505")) throw error;
         }
