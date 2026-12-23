@@ -30,6 +30,7 @@ If your installation previously used environment-variable Google sign-in, read [
 | `PLATFORM_SECRET_KEY` | Key sealing client secrets (already configured on your installation) |
 | `https` IdP | Issuer and all endpoints on `https` (`http` allowed only when both IdP and origin are `localhost` or `127.0.0.1`) |
 | API-to-IdP network | API server can reach discovery, token, JWKS, and UserInfo (private addresses work; link-local `169.254.0.0/16` refused) |
+| API-to-Google photos (optional) | To show the photos of people who sign in with Google, the API server can reach `lh3` through `lh6` under `.googleusercontent.com:443`. When this is blocked, sign-in works as before and only the photos are missing |
 | IdP admin rights | Permission to create an app (client) and register a redirect URI |
 
 `CONSOLE_ORIGIN` is required to build the redirect URI; without it, no provider can be created (set it in the [env file](/run-server/self-hosting/single-server#2-비밀과-설정-문서) on a single server or `api.extraEnv` in Kubernetes values). Always open the console at `CONSOLE_ORIGIN` because sign-in uses a `__Host-` cookie. Changing or losing `PLATFORM_SECRET_KEY` makes stored client secrets unreadable.

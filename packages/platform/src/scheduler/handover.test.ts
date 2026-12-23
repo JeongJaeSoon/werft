@@ -104,7 +104,15 @@ describe("seatHandoversWanted", () => {
     expect(verdict.withdraw).toEqual([]);
   });
 
-  test("asks nothing for a key's, a routine's or a bot's session, however many wait", () => {
+  test("a session with a routine's turn waiting asks as a person's does", () => {
+    const waiting = [waits("agent:r", 11, { awaitedByRoutine: true })];
+    const verdict = seatHandoversWanted(
+      facts({ waiting, workers: [worker("a", 600)] }),
+    );
+    expect(verdict.ask).toHaveLength(1);
+  });
+
+  test("asks nothing for a key's, a look-around run's or a bot's session, however many wait", () => {
     const workers = [worker("a", 600), worker("b", 300)];
     for (const waiting of [
       [waits("agent:key", 600)],

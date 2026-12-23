@@ -1,6 +1,6 @@
 {
-  "id": "822381bb-d33b-4f1d-b6e9-36ac17cc92d3",
-  "prevId": "beee5413-7ec2-48b3-a717-90e2b8804d9f",
+  "id": "75f25f22-1630-47d5-9e42-7056c6d1723c",
+  "prevId": "61aff45b-25a9-4614-a631-a682f4a1bc31",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3724,6 +3724,104 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.user_photos": {
+      "name": "user_photos",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "login_method_id": {
+          "name": "login_method_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "content_type": {
+          "name": "content_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "bytes": {
+          "name": "bytes",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "user_photos_login_method_idx": {
+          "name": "user_photos_login_method_idx",
+          "columns": [
+            {
+              "expression": "login_method_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "user_photos_user_id_users_id_fk": {
+          "name": "user_photos_user_id_users_id_fk",
+          "tableFrom": "user_photos",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "user_photos_login_method_id_login_methods_id_fk": {
+          "name": "user_photos_login_method_id_login_methods_id_fk",
+          "tableFrom": "user_photos",
+          "tableTo": "login_methods",
+          "columnsFrom": [
+            "login_method_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "user_photos_content_type_check": {
+          "name": "user_photos_content_type_check",
+          "value": "\"user_photos\".\"content_type\" IN ('image/jpeg', 'image/png', 'image/webp')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.users": {
@@ -16415,6 +16513,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "attempt_id": {
+          "name": "attempt_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "turn_sequence": {
+          "name": "turn_sequence",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "model": {
           "name": "model",
           "type": "text",
@@ -16435,6 +16545,12 @@
         },
         "stream_error": {
           "name": "stream_error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "provider_request_id": {
+          "name": "provider_request_id",
           "type": "text",
           "primaryKey": false,
           "notNull": false

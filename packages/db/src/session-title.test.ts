@@ -447,12 +447,12 @@ describe("generated titles (94S-1005)", () => {
     ).toEqual({ outcome: "skipped" });
   });
 
-  test("a task's title, cut from its request or its goal and not its longer first message, is replaced too; a renamed one is not", async () => {
+  test("a task's title, cut from its request and not its longer first message, is replaced too; any other is not", async () => {
     const inputId = conversationInputIdSchema.parse(crypto.randomUUID());
     const limits = { turns: 40, hours: 2 };
     for (const [title, outcome] of [
       ["the build is red", "issued"],
-      ["fix the build", "issued"],
+      ["fix the build", "skipped"],
       ["Renamed early", "skipped"],
     ] as const) {
       const { sessionId, attemptId } = await firstTurnDone({

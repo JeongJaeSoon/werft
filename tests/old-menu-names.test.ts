@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   OLD_ISOLATION_NAMES,
+  OLD_MEMBER_NAME_KO,
   OLD_MENU_NAMES,
 } from "../apps/web/src/test-support/old-menu-names.ts";
 
@@ -91,7 +92,7 @@ test("no source outside the catalogs names a settings menu by its old name", () 
 }, 60_000);
 
 // The one place the test above leaves out: the session messages.
-test("the session messages do not say security level", () => {
+test("the session messages say neither security level nor the old member word", () => {
   const tracked = Bun.spawnSync(
     ["git", "ls-files", "packages/react/src/messages"],
     { cwd: root },
@@ -102,7 +103,9 @@ test("the session messages do not say security level", () => {
   expect(tracked).toContain("packages/react/src/messages/sessions.ts");
   const stale = tracked.filter((path) => {
     const text = readFileSync(join(root, path), "utf8");
-    return Object.values(OLD_ISOLATION_NAMES).some((old) => old.test(text));
+    return [...Object.values(OLD_ISOLATION_NAMES), OLD_MEMBER_NAME_KO].some(
+      (old) => old.test(text),
+    );
   });
   expect(stale).toEqual([]);
 });

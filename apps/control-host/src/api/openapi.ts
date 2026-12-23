@@ -294,6 +294,7 @@ import {
   memberApiKeyParamsSchema,
   memberLimitsResponseSchema,
   memberParamsSchema,
+  memberPhotoQuerySchema,
   memberUserParamsSchema,
   memberViewSchema,
   memoryCeilingSchema,
@@ -304,6 +305,7 @@ import {
   openPullRequestQuerySchema,
   openPullRequestRequestSchema,
   openPullRequestResponseSchema,
+  PHOTO_CONTENT_TYPE_VALUES,
   passwordResetRequestSchema,
   passwordResetResponseSchema,
   patchGitHubRepositoryRequestSchema,
@@ -648,6 +650,7 @@ const requestComponents = {
   ListMemoryHeldRevisionsQuery: listMemoryHeldRevisionsQuerySchema,
   ListMyTeamsQuery: listMyTeamsQuerySchema,
   ListMembersQuery: listMembersQuerySchema,
+  MemberPhotoQuery: memberPhotoQuerySchema,
   ListTakeoversQuery: listTakeoversQuerySchema,
   ListSessionCleanupsQuery: listSessionCleanupsQuerySchema,
   AuditTargetsQuery: auditTargetsQuerySchema,
@@ -1365,6 +1368,8 @@ export type RouteDeclaration = {
       }
     // A file download: the body is the file's bytes, not JSON.
     | { status: 200; download: true; description: string }
+    // A picture a page draws: the body is its bytes, in one of these formats.
+    | { status: 200; image: readonly string[]; description: string }
     | { status: 204; description?: string }
     // A retired route: it answers only its errors, so no success is listed.
     | { status: 204; never: true; description?: undefined };
@@ -4898,16 +4903,17 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/auth/me",
     operationId: "updateAuthMe",
     tag: "Auth",
-    summary: "Save the signed-in user's language",
+    summary: "Change the signed-in user's own name and language",
     description:
-      "Saves `locale` (`ko`, `ja` or `en`) on the signed-in user: what `user.locale` in GET /v1/auth/me returns and the language the user's Slack notices are written in. Slack's ephemeral notices follow the reader's language; a thread's replies and notices follow the language of whoever started the session. A user who never saved one reads English.",
+      "Changes the fields that are sent, at least one, on the signed-in user and nobody else. `display_name` is the name every member of the workspace sees: 1 to 64 characters once trimmed, of visible text on one line, without control characters or characters that reorder or hide text. A name that changes writes a `rename_self` receipt with the old and the new one, and records written before keep the name they were written with. `locale` (`ko`, `ja` or `en`) is what `user.locale` in GET /v1/auth/me returns and the language the user's Slack notices are written in. Slack's ephemeral notices follow the reader's language; a thread's replies and notices follow the language of whoever started the session. A user who never saved one reads English.",
     auth: "session",
     body: "UpdateAuthMeRequest",
-    requestExample: { locale: "en" },
-    success: { status: 204, description: "The language is saved." },
+    requestExample: { display_name: "Ada Lovelace", locale: "en" },
+    success: { status: 204, description: "What was sent is saved." },
     errors: [400, 401, 403, 413, 503],
     errorNotes: {
-      FORBIDDEN: "Also when the caller is not a cookie session (an API key).",
+      FORBIDDEN:
+        "Also when the caller is not a cookie session (an API key), or has just lost their membership.",
     },
     idempotent: false,
   },
@@ -7215,6 +7221,26 @@ export const API_ROUTE_DECLARATIONS = [
       REVISION_CONFLICT: KEPT_ADMIN_NOTE,
     },
     idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/members/{user_id}/photo",
+    operationId: "getMemberPhoto",
+    tag: "Members",
+    summary: "A member's photo",
+    description:
+      "Any signed-in person of the same workspace. The photo the member's Google account gave when they last signed in with it, as Werft stored it: a browser is never sent to Google. Read the path from a member's `photo_url`, which changes when the photo does. Only the reader's own browser may keep it, and it asks again before each use (`Cache-Control: private, no-cache` with an `ETag`; 304 when it is unchanged). A member without a photo, an unknown person and a member of another workspace all answer the same 404.",
+    auth: "session",
+    query: "MemberPhotoQuery",
+    success: {
+      status: 200,
+      image: PHOTO_CONTENT_TYPE_VALUES,
+      description: "The photo's bytes.",
+    },
+    errors: [400, 401, 403, 404, 503],
+    errorNotes: {
+      FORBIDDEN: "The caller is not a cookie session (an API key).",
+    },
   },
   {
     method: "get",
@@ -14109,31 +14135,42 @@ function createApiRouteConfig(route: RouteDeclaration): ApiRouteConfig {
                 },
               },
             }
-          : {
-              description:
-                success.description ??
-                (success.sse ? "Event stream" : "Success"),
-              headers: responseHeaders(),
-              content: success.sse
-                ? {
-                    "text/event-stream": {
-                      schema: ref(success.schema),
-                      ...(success.example === undefined
+          : "image" in success
+            ? {
+                description: success.description,
+                headers: responseHeaders(),
+                content: Object.fromEntries(
+                  success.image.map((contentMediaType) => [
+                    contentMediaType,
+                    { schema: { type: "string", contentMediaType } },
+                  ]),
+                ),
+              }
+            : {
+                description:
+                  success.description ??
+                  (success.sse ? "Event stream" : "Success"),
+                headers: responseHeaders(),
+                content: success.sse
+                  ? {
+                      "text/event-stream": {
+                        schema: ref(success.schema),
+                        ...(success.example === undefined
+                          ? {}
+                          : { example: success.example }),
+                      },
+                    }
+                  : {
+                      ...jsonContent(success.schema, success.example),
+                      ...(success.ndjson === undefined
                         ? {}
-                        : { example: success.example }),
+                        : {
+                            "application/x-ndjson": {
+                              schema: ref(success.ndjson),
+                            },
+                          }),
                     },
-                  }
-                : {
-                    ...jsonContent(success.schema, success.example),
-                    ...(success.ndjson === undefined
-                      ? {}
-                      : {
-                          "application/x-ndjson": {
-                            schema: ref(success.ndjson),
-                          },
-                        }),
-                  },
-            },
+              },
   };
   if ("never" in success) delete responses[success.status];
   if (route.alsoSucceeds !== undefined) {

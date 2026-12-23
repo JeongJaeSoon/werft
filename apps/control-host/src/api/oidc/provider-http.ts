@@ -107,9 +107,15 @@ export type ProviderRequestInit = {
   body?: string;
   /** Ten seconds when absent. */
   timeoutMs?: number;
+  /** 1 MiB when absent. A longer body is not read to its end. */
+  maxBodyBytes?: number;
 };
 export type ProviderResponse = { status: number; text: string };
-export type PinnedResponse = ProviderResponse & { headers: Headers };
+export type PinnedResponse = ProviderResponse & {
+  headers: Headers;
+  /** The body as it came; `text` is the same bytes read as UTF-8. */
+  bytes: Uint8Array;
+};
 export type PinnedRequest = (
   url: string,
   init: ProviderRequestInit,
@@ -135,22 +141,25 @@ const REFUSED_CLASSES: readonly (AddressClass | null)[] = [
   "unspecified",
 ];
 
-async function readCapped(response: Response): Promise<string> {
+async function readCapped(
+  response: Response,
+  maxBytes: number,
+): Promise<Buffer> {
   const reader = response.body?.getReader();
-  if (!reader) return "";
+  if (!reader) return Buffer.alloc(0);
   const chunks: Uint8Array[] = [];
   let size = 0;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
     size += value.byteLength;
-    if (size > MAX_BODY_BYTES) {
+    if (size > maxBytes) {
       await reader.cancel();
       throw new Error("response body is too large");
     }
     chunks.push(value);
   }
-  return Buffer.concat(chunks).toString("utf8");
+  return Buffer.concat(chunks);
 }
 
 /**
@@ -530,13 +539,14 @@ export function createProviderRequest(
     // Read once the server has answered, and never retried on another
     // address: the request was delivered, and sending it again could run it
     // twice. A body that fails keeps an error answer's status.
-    let text = "";
+    let bytes: Buffer = Buffer.alloc(0);
     let unread: unknown = null;
     try {
-      text = await readCapped(response);
+      bytes = await readCapped(response, init.maxBodyBytes ?? MAX_BODY_BYTES);
     } catch (error) {
       unread = error;
     }
+    const text = bytes.toString("utf8");
     if (response.status >= 500) {
       throw new OidcUnavailableError(
         "answered",
@@ -551,7 +561,7 @@ export function createProviderRequest(
         { timedOut: deadline.aborted },
       );
     }
-    return { status: response.status, text, headers: response.headers };
+    return { status: response.status, text, bytes, headers: response.headers };
   };
 }
 

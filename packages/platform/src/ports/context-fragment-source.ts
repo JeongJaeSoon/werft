@@ -44,13 +44,16 @@ export type ContextFragment = { scope: ScopeKey; sources: SourceKey[] } & (
       kind: "conversation_turn";
       turnId: ConversationTurnId;
       answer: string;
+      /** Slack took it: the topic's thread shows it. */
+      posted: boolean;
       endedAt: Date;
     }
   | {
       /** The agent's proposal open in the topic: what its [Start] starts. */
       kind: "open_proposal";
       proposalId: TaskProposalId;
-      draft: ConversationTaskDraft;
+      /** Null where its instructions are not told: only that one is open. */
+      draft: ConversationTaskDraft | null;
       openedAt: Date;
     }
   | {
