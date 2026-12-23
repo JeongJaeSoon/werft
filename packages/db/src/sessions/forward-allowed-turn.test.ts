@@ -25,10 +25,8 @@ import { testWorkerGateway } from "../testing/gateway.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { recordEgressAccess } from "./egress-accesses.ts";
-import {
-  createPostgresEgressForwardBinding,
-  createPostgresEgressForwardRead,
-} from "./egress-forward.ts";
+import { createPostgresEgressForwardRead } from "./egress-forward.ts";
+import { createPostgresEgressForwardBinding } from "./egress-token-address.ts";
 import { createPostgresEgressForwardMark } from "./forward-allowed-turn.ts";
 
 const CATALOG: SessionCatalog = testSessionCatalog({
@@ -368,6 +366,10 @@ describe("the proxy's question, with the mark's store behind it (PGlite)", () =>
     if (!credential) throw new Error("no egress_report credential");
     const client = egressClientAddressOf("10.0.3.2");
     if (client === null) throw new Error("no address");
+    await createPostgresEgressForwardBinding(db).start({
+      tokenHash: credential.tokenHash,
+      client,
+    });
     const service = (mark = createPostgresEgressForwardMark(db)) =>
       createEgressForwardService({
         read: createPostgresEgressForwardRead(db),
@@ -380,7 +382,7 @@ describe("the proxy's question, with the mark's store behind it (PGlite)", () =>
             route: "forward",
             routeRef: null,
           }),
-        revoked: () => {},
+        shownElsewhere: () => {},
         credentialRoute: async () => false,
         modelEndpoint: async () => false,
         credentialHosts: async () => [],

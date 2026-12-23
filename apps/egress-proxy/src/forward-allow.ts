@@ -84,10 +84,10 @@ export type ForwardRules = {
 export type ForwardBindQuestion = { token: string; client: string };
 
 /**
- * `revoked`: another address had bound it first, and the bind revoked it.
+ * `elsewhere`: it is held to another address, which bound it first.
  * `unread`: no answer that can be acted on, so the worker may ask again.
  */
-export type ForwardBound = "bound" | "refused" | "revoked" | "unread";
+export type ForwardBound = "bound" | "refused" | "elsewhere" | "unread";
 
 /**
  * A destination on the proxy's own lists, asked about for whose request it
@@ -611,7 +611,7 @@ export function createForwardAllow(options: {
         const said = body as { bound?: unknown; elsewhere?: unknown } | null;
         if (said?.bound === true) bound = "bound";
         else if (said?.bound === false) {
-          bound = said.elsewhere === true ? "revoked" : "refused";
+          bound = said.elsewhere === true ? "elsewhere" : "refused";
         }
       } else {
         await response.body?.cancel();

@@ -1,11 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import type { WorkerCapabilities } from "@werft-ai/contracts";
 import {
   createEgressForwardService,
   type EgressClientAddress,
   type EgressForwardFinding,
-  type EgressForwardMove,
+  type EgressTokenElsewhere,
   egressClientAddressOf,
   forwardHostOf,
   type SessionCatalog,
@@ -37,10 +36,8 @@ import {
   insertEgressBundleEntries,
   placedBundle,
 } from "./egress-destinations.ts";
-import {
-  createPostgresEgressForwardBinding,
-  createPostgresEgressForwardRead,
-} from "./egress-forward.ts";
+import { createPostgresEgressForwardRead } from "./egress-forward.ts";
+import { createPostgresEgressForwardBinding } from "./egress-token-address.ts";
 import { createPostgresEgressForwardMark } from "./forward-allowed-turn.ts";
 
 const OWNER = testCaller(crypto.randomUUID());
@@ -82,13 +79,8 @@ afterEach(async () => {
  * A claimed attempt whose session is its agent's workspace's, and what the
  * proxy's question finds with its `egress_report` token.
  */
-async function asking(capabilities?: WorkerCapabilities) {
-  const worker = await claimedSession(
-    db,
-    gateway,
-    OWNER,
-    capabilities === undefined ? {} : { capabilities },
-  );
+async function asking() {
+  const worker = await claimedSession(db, gateway, OWNER);
   const attemptId = worker.scope.attempt_id;
   const [agent] = await db
     .select({ id: agents.id, workspaceId: agents.workspaceId })
@@ -684,7 +676,7 @@ describe("the proxy's question about a destination", () => {
 });
 
 const WORKER = "10.0.3.2";
-const THIEF = "10.0.9.9";
+const OTHER = "10.0.9.9";
 
 function peer(text: string): EgressClientAddress {
   const parsed = egressClientAddressOf(text);
@@ -694,19 +686,20 @@ function peer(text: string): EgressClientAddress {
 
 /**
  * The API's answer to the proxy, with this database behind it, for a claimed
- * attempt whose workspace allows api.example.com:443.
+ * attempt whose workspace allows api.example.com:443; with `bindAt`, its
+ * token bound there by its worker.
  */
-async function forwarding(capabilities?: WorkerCapabilities) {
-  const asked = await asking(capabilities);
+async function forwarding(bindAt?: string) {
+  const asked = await asking();
   await row({ workspaceId: asked.workspaceId });
   const tokenHash = await asked.tokenOf("egress_report");
-  const moves: EgressForwardMove[] = [];
+  const elsewhere: EgressTokenElsewhere[] = [];
   const service = createEgressForwardService({
     read: createPostgresEgressForwardRead(db),
     binding: createPostgresEgressForwardBinding(db),
     mark: createPostgresEgressForwardMark(db),
     recordAccess: async () => {},
-    revoked: (move) => moves.push(move),
+    shownElsewhere: (shown) => elsewhere.push(shown),
     credentialRoute: async () => false,
     modelEndpoint: async () => false,
     credentialHosts: async () => [],
@@ -751,13 +744,7 @@ async function forwarding(capabilities?: WorkerCapabilities) {
       .orderBy(workerCredentials.purpose);
   const revocations = () =>
     db
-      .select({
-        ownerId: receipts.ownerId,
-        targetRef: receipts.targetRef,
-        status: receipts.status,
-        result: receipts.result,
-        actor: receipts.actor,
-      })
+      .select({ targetRef: receipts.targetRef })
       .from(receipts)
       .where(eq(receipts.operation, "revoke_egress_token"));
   const refusals = () =>
@@ -765,10 +752,13 @@ async function forwarding(capabilities?: WorkerCapabilities) {
       .select({ host: egressDenials.host, port: egressDenials.port })
       .from(egressDenials)
       .where(eq(egressDenials.attemptId, asked.attemptId));
+  if (bindAt !== undefined) {
+    expect(await start(bindAt)).toEqual({ bound: true });
+  }
   return {
     ...asked,
     tokenHash,
-    moves,
+    elsewhere,
     answer,
     start,
     listed,
@@ -781,15 +771,10 @@ async function forwarding(capabilities?: WorkerCapabilities) {
 
 /**
  * A forwarding attempt running turn 1, the marks it holds, and its trace;
- * with `bindAt`, its token bound there by its worker before the turn.
+ * its token bound at `bindAt` by its worker before the turn.
  */
-async function runningTurn(bindAt?: string) {
-  const asked = await forwarding(
-    bindAt === undefined ? undefined : { egress_start_bind: true },
-  );
-  if (bindAt !== undefined) {
-    expect(await asked.start(bindAt)).toEqual({ bound: true });
-  }
+async function runningTurn(bindAt = WORKER) {
+  const asked = await forwarding(bindAt);
   const next = await gateway.nextInput(
     asked.worker.principal,
     asked.worker.scope,
@@ -853,186 +838,74 @@ describe("a destination on the proxy's own lists asked about with a token", () =
   });
 });
 
-describe("the forward token held to the address that first asked", () => {
-  test("the same address asks again and again and nothing is revoked", async () => {
-    const { answer, credentials, revocations, moves } = await forwarding();
-    for (let i = 0; i < 5; i += 1) expect(await answer(WORKER)).toBe("allow");
+describe("the forward token held to the address its worker bound", () => {
+  const HELD = {
+    purpose: "egress_report",
+    binding: WORKER,
+    revoked: false,
+  } as const;
+  const report = async ({
+    credentials,
+  }: Pick<Awaited<ReturnType<typeof forwarding>>, "credentials">) =>
+    (await credentials()).find((one) => one.purpose === "egress_report");
+
+  test("the same address asks again and again and stays held", async () => {
+    const held = await forwarding(WORKER);
+    for (let i = 0; i < 5; i += 1) {
+      expect(await held.answer(WORKER)).toBe("allow");
+    }
     // The same peer as a proxy listening on `::` sees it.
-    expect(await answer(`::ffff:${WORKER}`)).toBe("allow");
-    const report = (await credentials()).find(
-      (one) => one.purpose === "egress_report",
-    );
-    expect(report).toEqual({
-      purpose: "egress_report",
-      binding: WORKER,
-      revoked: false,
-    });
-    expect(await revocations()).toEqual([]);
-    expect(moves).toEqual([]);
+    expect(await held.answer(`::ffff:${WORKER}`)).toBe("allow");
+    expect(await report(held)).toEqual(HELD);
+    expect(held.elsewhere).toEqual([]);
   });
 
-  test("the worker first: the thief's question revokes the token for both", async () => {
-    const {
-      worker,
-      attemptId,
-      answer,
-      credentials,
-      revocations,
-      refusals,
-      moves,
-    } = await forwarding();
-    expect(await answer(WORKER)).toBe("allow");
-    expect(await answer(THIEF, "other.example.com")).toBe("stale");
-    expect(await answer(WORKER)).toBe("stale");
-    expect(await answer(THIEF)).toBe("stale");
-    const held = await credentials();
-    expect(held.filter((one) => one.revoked).map((one) => one.purpose)).toEqual(
-      ["egress_report"],
-    );
-    expect(held.find((one) => one.purpose === "egress_report")?.binding).toBe(
-      WORKER,
-    );
-    const [session] = await db
-      .select({ ownerId: sessions.ownerId })
-      .from(sessions)
-      .where(eq(sessions.id, worker.sessionId));
-    expect(await revocations()).toEqual([
+  test("the token works at the address its worker bound", async () => {
+    const held = await forwarding(WORKER);
+    expect(await held.answer(OTHER)).toBe("stale");
+    expect(await held.answer(OTHER, "unlisted.example.com")).toBe("stale");
+    expect(await held.start(OTHER)).toEqual({ bound: false, elsewhere: true });
+    expect(await held.listed(OTHER)).toBe("none");
+    expect(await held.answer(WORKER)).toBe("allow");
+    expect(await held.listed(WORKER)).toBe("token");
+    expect(await report(held)).toEqual(HELD);
+    // Told to the operator once, and nowhere on the session's own records.
+    expect(held.elsewhere).toEqual([
       {
-        ownerId: session?.ownerId ?? "",
-        targetRef: {
-          session_id: worker.sessionId,
-          turn_id: null,
-          request_id: null,
-        },
-        status: "succeeded",
-        result: {
-          attempt_id: attemptId,
-          reason: "source_address_changed",
-          via: "forward",
-          host: "other.example.com",
-          port: 443,
-        },
-        actor: null,
+        attemptId: held.attemptId,
+        boundAddress: peer(WORKER),
+        askingAddress: peer(OTHER),
       },
     ]);
-    expect(await refusals()).toEqual([
-      { host: "other.example.com", port: 443 },
-    ]);
-    expect(moves).toEqual([
-      {
-        attemptId,
-        sessionId: worker.sessionId,
-        firstAddress: peer(WORKER),
-        otherAddress: peer(THIEF),
-        via: "forward",
-        host: "other.example.com",
-        port: 443,
-      },
-    ]);
+    expect(await held.revocations()).toEqual([]);
+    expect(await held.refusals()).toEqual([]);
   });
 
-  test("the thief first: the worker's question revokes the token the thief holds", async () => {
-    const { attemptId, answer, credentials, revocations, moves } =
-      await forwarding();
-    expect(await answer(THIEF)).toBe("allow");
-    expect(await answer(WORKER)).toBe("stale");
-    expect(await answer(THIEF)).toBe("stale");
+  test("questions from two proxies at once are each answered by their own address", async () => {
+    const held = await forwarding(WORKER);
     expect(
-      (await credentials()).find((one) => one.purpose === "egress_report"),
-    ).toEqual({ purpose: "egress_report", binding: THIEF, revoked: true });
-    expect(await revocations()).toHaveLength(1);
-    expect(moves.map((move) => [move.attemptId, move.firstAddress])).toEqual([
-      [attemptId, THIEF],
-    ]);
-  });
-
-  test("a revoking question about a name longer than DNS allows keeps its refusal, cut to 253 characters and marked, with no reason", async () => {
-    const { attemptId, answer } = await forwarding();
-    const long = Array.from({ length: 6 }, () => "a".repeat(60)).join(".");
-    expect(await answer(WORKER)).toBe("allow");
-    expect(await answer(THIEF, long)).toBe("stale");
-    expect(
-      await db
-        .select({
-          host: egressDenials.host,
-          hostTruncated: egressDenials.hostTruncated,
-          reason: egressDenials.reason,
-        })
-        .from(egressDenials)
-        .where(eq(egressDenials.attemptId, attemptId)),
-    ).toEqual([
-      { host: long.slice(0, 253), hostTruncated: true, reason: null },
-    ]);
-  });
-
-  test("a revoking question's refusal is kept however many the attempt already holds, counted on the row a report of it already made", async () => {
-    const { worker, attemptId, answer } = await forwarding();
-    expect(await answer(WORKER)).toBe("allow");
-    await db.insert(egressDenials).values(
-      [
-        "other.example.com",
-        ...Array.from({ length: 50 }, (_, n) => `h${n}.example.com`),
-      ].map((host) => ({
-        id: crypto.randomUUID(),
-        sessionId: worker.sessionId,
-        attemptId,
-        turnId: null,
-        host,
-        port: 443,
-      })),
-    );
-    expect(await answer(THIEF, "other.example.com")).toBe("stale");
-    const kept = await db
-      .select({ host: egressDenials.host, count: egressDenials.count })
-      .from(egressDenials)
-      .where(eq(egressDenials.attemptId, attemptId));
-    expect(kept).toHaveLength(51);
-    expect(kept.filter((row) => row.count !== 1)).toEqual([
-      { host: "other.example.com", count: 2 },
-    ]);
-  });
-
-  test("questions from two proxies at once bind one address and revoke once", async () => {
-    const { answer, credentials, revocations, moves } = await forwarding();
-    const answers = await Promise.all([
-      answer(WORKER),
-      answer(THIEF),
-      answer(WORKER),
-      answer(THIEF),
-    ]);
-    const report = (await credentials()).find(
-      (one) => one.purpose === "egress_report",
-    );
-    expect(report?.revoked).toBe(true);
-    expect([WORKER, THIEF]).toContain(report?.binding ?? "");
-    expect(answers.filter((one) => one === "allow").length).toBeLessThanOrEqual(
-      2,
-    );
-    expect(answers.filter((one) => one === "stale").length).toBeGreaterThan(0);
-    expect(await revocations()).toHaveLength(1);
-    expect(moves).toHaveLength(1);
-    expect(await answer(WORKER)).toBe("stale");
-  });
-
-  test("questions from two proxies at once from one address are both held", async () => {
-    const { answer, credentials, revocations } = await forwarding();
-    expect(
-      await Promise.all([answer(WORKER), answer(WORKER), answer(WORKER)]),
-    ).toEqual(["allow", "allow", "allow"]);
-    expect(
-      (await credentials()).find((one) => one.purpose === "egress_report"),
-    ).toEqual({ purpose: "egress_report", binding: WORKER, revoked: false });
-    expect(await revocations()).toEqual([]);
+      await Promise.all([
+        held.answer(WORKER),
+        held.answer(OTHER),
+        held.answer(WORKER),
+        held.answer(OTHER),
+      ]),
+    ).toEqual(["allow", "stale", "allow", "stale"]);
+    expect(await report(held)).toEqual(HELD);
+    expect(held.elsewhere).toHaveLength(1);
   });
 
   test("a heartbeat does not bring a revoked token back", async () => {
-    const { worker, answer, credentials } = await forwarding();
-    expect(await answer(WORKER)).toBe("allow");
-    expect(await answer(THIEF)).toBe("stale");
+    const { worker, attemptId, answer, credentials, tokenHash } =
+      await forwarding(WORKER);
+    await db
+      .update(workerCredentials)
+      .set({ revokedAt: new Date() })
+      .where(eq(workerCredentials.tokenHash, tokenHash));
     await db
       .update(workerCredentials)
       .set({ expiresAt: new Date(Date.now() + 1_000) })
-      .where(eq(workerCredentials.attemptId, worker.scope.attempt_id));
+      .where(eq(workerCredentials.attemptId, attemptId));
     await gateway.heartbeat(worker.token, {
       ...worker.scope,
       attempt_state: "running",
@@ -1057,60 +930,41 @@ describe("the forward token held to the address that first asked", () => {
 });
 
 describe("the forward token its worker binds at the attempt's start", () => {
-  const BINDS = { egress_start_bind: true } as const;
   const reportOf = async (
     credentials: () => Promise<
       Array<{ purpose: string; binding: string | null; revoked: boolean }>
     >,
   ) => (await credentials()).find((one) => one.purpose === "egress_report");
 
-  test("a worker without the key gets a token the first question binds", async () => {
-    const { answer, credentials, worker } = await forwarding();
-    expect((await reportOf(credentials))?.binding).toBe(worker.sessionId);
-    expect(await answer(THIEF)).toBe("allow");
-    expect((await reportOf(credentials))?.binding).toBe(THIEF);
+  test("the token is issued to a worker that announces the bind", async () => {
+    const worker = await claimedSession(db, gateway, OWNER, {
+      capabilities: {},
+    });
+    const purposes = await db
+      .select({ purpose: workerCredentials.purpose })
+      .from(workerCredentials)
+      .where(eq(workerCredentials.attemptId, worker.scope.attempt_id));
+    expect(purposes.map((one) => one.purpose)).toContain("gateway");
+    expect(purposes.map((one) => one.purpose)).not.toContain("egress_report");
   });
 
-  test("issued waiting: a question opens nothing, binds nothing, revokes nothing", async () => {
-    const { answer, credentials, revocations, refusals, moves } =
-      await forwarding(BINDS);
-    expect(await reportOf(credentials)).toEqual({
+  test("an issued token waits for its worker's bind", async () => {
+    const { answer, credentials, refusals, elsewhere } = await forwarding();
+    const waiting = {
       purpose: "egress_report",
       binding: "start_bind_pending",
       revoked: false,
-    });
-    expect(await answer(THIEF)).toBe("stale");
-    expect(await answer(THIEF, "unlisted.example.com")).toBe("stale");
-    expect(await reportOf(credentials)).toEqual({
-      purpose: "egress_report",
-      binding: "start_bind_pending",
-      revoked: false,
-    });
-    expect(await revocations()).toEqual([]);
-    expect(await refusals()).toEqual([]);
-    expect(moves).toEqual([]);
-  });
-
-  test("after the worker's bind, the thief's first question revokes the token", async () => {
-    const { start, answer, credentials, revocations, moves } =
-      await forwarding(BINDS);
-    expect(await start(WORKER)).toEqual({ bound: true });
-    expect(await answer(THIEF)).toBe("stale");
-    expect(await reportOf(credentials)).toEqual({
-      purpose: "egress_report",
-      binding: WORKER,
-      revoked: true,
-    });
-    expect(await revocations()).toHaveLength(1);
-    expect(moves).toMatchObject([
-      { firstAddress: WORKER, otherAddress: peer(THIEF) },
-    ]);
+    };
+    expect(await reportOf(credentials)).toEqual(waiting);
     expect(await answer(WORKER)).toBe("stale");
+    expect(await answer(OTHER, "unlisted.example.com")).toBe("stale");
+    expect(await reportOf(credentials)).toEqual(waiting);
+    expect(await refusals()).toEqual([]);
+    expect(elsewhere).toEqual([]);
   });
 
-  test("the worker's bind, sent again from its address, holds and revokes nothing", async () => {
-    const { start, answer, credentials, revocations, moves } =
-      await forwarding(BINDS);
+  test("the worker's bind, sent again from its address, holds", async () => {
+    const { start, answer, credentials, elsewhere } = await forwarding();
     expect(await start(WORKER)).toEqual({ bound: true });
     expect(await start(`::ffff:${WORKER}`)).toEqual({ bound: true });
     expect(await reportOf(credentials)).toEqual({
@@ -1118,12 +972,20 @@ describe("the forward token its worker binds at the attempt's start", () => {
       binding: WORKER,
       revoked: false,
     });
-    expect(await revocations()).toEqual([]);
-    expect(moves).toEqual([]);
+    expect(elsewhere).toEqual([]);
     expect(await answer(WORKER)).toBe("allow");
   });
 
-  test("the worker's bind writes when it held the token, once; a question's bind writes none", async () => {
+  test("binds at once hold the token to one address", async () => {
+    const { start, credentials } = await forwarding();
+    const answers = await Promise.all([start(WORKER), start(OTHER)]);
+    const winner = answers[0]?.bound ? WORKER : OTHER;
+    expect(answers).toContainEqual({ bound: true });
+    expect(answers).toContainEqual({ bound: false, elsewhere: true });
+    expect((await reportOf(credentials))?.binding).toBe(winner);
+  });
+
+  test("the worker's bind writes when it held the token, once", async () => {
     const boundAt = async (attemptId: string) => {
       const [row] = await db
         .select({
@@ -1138,82 +1000,25 @@ describe("the forward token its worker binds at the attempt's start", () => {
         );
       return row?.at;
     };
-    const binds = await forwarding(BINDS);
+    const binds = await forwarding();
     expect(await boundAt(binds.attemptId)).toBeNull();
     expect(await binds.start(WORKER)).toEqual({ bound: true });
     const at = await boundAt(binds.attemptId);
     expect(at).not.toBeNull();
     expect(await binds.start(WORKER)).toEqual({ bound: true });
     expect(await boundAt(binds.attemptId)).toBe(at);
-
-    const legacy = await forwarding();
-    expect(await legacy.answer(WORKER)).toBe("allow");
-    expect(await boundAt(legacy.attemptId)).toBeNull();
   });
 
-  test("the worker's bind after a thief's revokes the token: one receipt, one audit line, no refused row", async () => {
-    const {
-      attemptId,
-      start,
-      answer,
-      credentials,
-      revocations,
-      refusals,
-      moves,
-      worker,
-    } = await forwarding(BINDS);
-    expect(await start(THIEF)).toEqual({ bound: true });
-    expect(await start(WORKER)).toEqual({ bound: false, elsewhere: true });
-    expect(await reportOf(credentials)).toEqual({
-      purpose: "egress_report",
-      binding: THIEF,
-      revoked: true,
-    });
-    expect(
-      (await revocations()).map(({ targetRef, result }) => ({
-        targetRef,
-        result,
-      })),
-    ).toEqual([
-      {
-        targetRef: {
-          session_id: worker.sessionId,
-          turn_id: null,
-          request_id: null,
-        },
-        result: {
-          attempt_id: attemptId,
-          reason: "source_address_changed",
-          via: "start_bind",
-        },
-      },
-    ]);
-    // The bind asked about no destination, so the session's list gets none.
-    expect(await refusals()).toEqual([]);
-    expect(moves).toEqual([
-      {
-        attemptId,
-        sessionId: worker.sessionId,
-        firstAddress: peer(THIEF),
-        otherAddress: peer(WORKER),
-        via: "start_bind",
-      },
-    ]);
-    // Whoever bound it first asks again: stale, and nothing more is revoked.
-    expect(await answer(THIEF)).toBe("stale");
-    expect(await start(THIEF)).toEqual({ bound: false, elsewhere: false });
-    expect(await revocations()).toHaveLength(1);
-    expect(moves).toHaveLength(1);
-  });
-
-  test("a bind takes no token the first question binds", async () => {
-    const legacy = await forwarding();
-    expect(await legacy.start(WORKER)).toEqual({
-      bound: false,
-      elsewhere: false,
-    });
-    expect((await reportOf(legacy.credentials))?.binding).toBe(
-      legacy.worker.sessionId,
+  test("a row of an older release is read", async () => {
+    const old = await forwarding();
+    await db
+      .update(workerCredentials)
+      .set({ binding: old.worker.sessionId })
+      .where(eq(workerCredentials.tokenHash, old.tokenHash));
+    expect(await old.answer(WORKER)).toBe("stale");
+    expect(await old.start(WORKER)).toEqual({ bound: false, elsewhere: false });
+    expect((await reportOf(old.credentials))?.binding).toBe(
+      old.worker.sessionId,
     );
   });
 
@@ -1315,7 +1120,7 @@ describe("the forward token its worker binds at the attempt's start", () => {
   });
 
   test("a bind takes no dead token", async () => {
-    const late = await forwarding(BINDS);
+    const late = await forwarding();
     await db
       .update(workerCredentials)
       .set({ revokedAt: new Date() })
@@ -1328,21 +1133,16 @@ describe("the forward token its worker binds at the attempt's start", () => {
 });
 
 describe("the attempts bound to the address a request without a token came from", () => {
-  const BINDS = { egress_start_bind: true } as const;
   const boundAt = (client: string) =>
     createPostgresEgressForwardRead(db).boundAt({ client: peer(client) });
-  const bound = async () => {
-    const one = await forwarding(BINDS);
-    expect(await one.start(WORKER)).toEqual({ bound: true });
-    return one;
-  };
+  const bound = () => forwarding(WORKER);
 
   test("an address finds the live attempt whose token is bound to it", async () => {
     const { worker, attemptId } = await bound();
     expect(await boundAt(WORKER)).toEqual([
       { sessionId: worker.sessionId, attemptId, holds: true },
     ]);
-    expect(await boundAt(THIEF)).toEqual([]);
+    expect(await boundAt(OTHER)).toEqual([]);
   });
 
   test("two live tokens bound to one address are both found", async () => {
@@ -1391,7 +1191,7 @@ describe("the attempts bound to the address a request without a token came from"
   });
 
   test("a token still waiting for its worker's bind is found by no address", async () => {
-    const { credentials } = await forwarding(BINDS);
+    const { credentials } = await forwarding();
     expect(
       (await credentials()).find((one) => one.purpose === "egress_report")
         ?.binding,
@@ -1432,10 +1232,8 @@ describe("the attempts bound to the address a request without a token came from"
   test("a request without a token is seen as the one attempt's at its address and marks no one, refused at an address two share", async () => {
     const old = await bound();
     const next = await bound();
-    const alone = await forwarding(BINDS);
-    expect(await alone.start("10.0.3.7")).toEqual({ bound: true });
-    const dead = await forwarding(BINDS);
-    expect(await dead.start("10.0.3.8")).toEqual({ bound: true });
+    const alone = await forwarding("10.0.3.7");
+    const dead = await forwarding("10.0.3.8");
     await db
       .update(attempts)
       .set({ leaseExpiresAt: new Date(Date.now() - 1_000) })
@@ -1445,7 +1243,7 @@ describe("the attempts bound to the address a request without a token came from"
       binding: createPostgresEgressForwardBinding(db),
       mark: createPostgresEgressForwardMark(db),
       recordAccess: async () => {},
-      revoked: () => {},
+      shownElsewhere: () => {},
       credentialRoute: async () => false,
       modelEndpoint: async () => false,
       credentialHosts: async () => [],
@@ -1464,7 +1262,7 @@ describe("the attempts bound to the address a request without a token came from"
       await service.markAt({ client: peer(WORKER) }),
       await service.markAt({ client: peer("10.0.3.7") }),
       await service.markAt({ client: peer("10.0.3.8") }),
-      await service.markAt({ client: peer(THIEF) }),
+      await service.markAt({ client: peer(OTHER) }),
     ]).toEqual(["shared_address", "address", "stale", "none"]);
     expect(await markedOf(old.attemptId)).toBeNull();
     expect(await markedOf(next.attemptId)).toBeNull();
@@ -1474,6 +1272,7 @@ describe("the attempts bound to the address a request without a token came from"
 
   test("a request without a token asked about at a running turn's address marks neither the attempt nor its turn, which a cut leaves to be run again", async () => {
     const running = await runningTurn("10.0.3.6");
+
     expect(await running.listedAt("10.0.3.6")).toBe("address");
     expect(await running.listedAt("10.0.3.6")).toBe("address");
     expect(await running.marks()).toEqual({ attempt: null, turn: null });
@@ -1484,7 +1283,7 @@ describe("the attempts bound to the address a request without a token came from"
   });
 
   test("a row of another purpose with the same binding text is not found", async () => {
-    const { attemptId, tokenOf } = await forwarding(BINDS);
+    const { attemptId, tokenOf } = await forwarding();
     const tokenHash = await tokenOf("provider");
     await db
       .update(workerCredentials)
