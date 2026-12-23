@@ -199,7 +199,7 @@ function Inbox() {
   const proposalRows: Row[] = proposals.items.map((proposal) => ({
     id: `proposal:${proposal.id}`,
     kind: "suggestion",
-    title: proposal.title ?? t("agent.proposals.withheld"),
+    title: proposal.title ?? "",
     agent: proposal.agent_name,
     since: null,
     proposal,

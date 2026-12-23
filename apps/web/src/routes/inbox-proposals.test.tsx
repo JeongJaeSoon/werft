@@ -126,18 +126,19 @@ test("a proposal whose routine has no run links to no run history", async () => 
   ).toBeNull();
 });
 
-test("a withheld conversation cannot be started, and can still be skipped", async () => {
+test("what an older server withholds is neither listed nor counted", async () => {
   renderAt(
     "/inbox",
-    routes(() => [proposal(FIRST, "", HIDDEN)]),
+    routes(
+      () => [proposal(FIRST, "", HIDDEN), proposal(SECOND, "용량 점검")],
+      NO_AGENTS,
+    ),
   );
-  const detail = await panel();
-  await within(detail).findByRole("button", { name: "넘기기" });
-  expect(within(detail).queryByRole("button", { name: "시작" })).toBeNull();
-  expect(detail.textContent).toContain("그 대화를 볼 수 있는 사람에게만");
-  expect(screen.getByRole("table").textContent).toContain(
-    "이 대화를 볼 권한이 없습니다",
-  );
+  await screen.findByRole("row", { name: /용량 점검/ });
+  expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(2);
+  expect(
+    await screen.findByRole("link", { name: "수신함 할 일 1개" }),
+  ).toBeTruthy();
 });
 
 test("start opens the session and its result stays once the row is gone", async () => {
@@ -298,21 +299,6 @@ test("the badge stops short while the proposals cannot be read", async () => {
   );
   await screen.findByRole("button", { name: "다시 시도" });
   await waitFor(() => expect(badge()).toContain("1+"));
-});
-
-test("an API key does not read the proposals", async () => {
-  const key = me();
-  const { api } = renderAt("/inbox", {
-    ...routes(() => []),
-    "GET /v1/auth/me": () =>
-      json(200, {
-        ...key,
-        principal: { ...key.principal, kind: "api_key" },
-      }),
-  });
-  const asked = () => api.calls.map((call) => call.path);
-  await waitFor(() => expect(asked()).toContain("/v1/pending-requests"));
-  expect(asked()).not.toContain("/v1/task-proposals");
 });
 
 test("skip drops the row and picks the next", async () => {

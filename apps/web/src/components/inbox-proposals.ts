@@ -24,7 +24,8 @@ export function useInboxProposals() {
   const read = useQuery({ ...inboxProposalsQuery(client), enabled });
   // A failed read again leaves what was read before.
   return {
-    items: read.data?.items ?? [],
+    // An older server lists what the reader may not view, with nothing in it.
+    items: (read.data?.items ?? []).filter((item) => !item.withheld),
     more: Boolean(read.data?.next_cursor),
     error: read.error,
     retry: () => void read.refetch(),
