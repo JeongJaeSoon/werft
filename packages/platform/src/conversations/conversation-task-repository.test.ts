@@ -87,6 +87,24 @@ describe("a spawn_task's task", () => {
     return opened[0];
   }
 
+  test("an end that was not recorded leaves the turn for another try", async () => {
+    const deps = {
+      store: {
+        pending: async () => ({ thread: {} }),
+        madeSession: async () => null,
+        sourceDeleted: async () => true,
+        // Another pass made the session since it was looked for.
+        settle: async () => false,
+        giveUp: async () => false,
+      },
+      logger: { info() {}, warn() {} },
+    } as unknown as Parameters<typeof spawnConversationTask>[0];
+
+    await expect(
+      spawnConversationTask(deps, crypto.randomUUID() as ConversationTurnId),
+    ).rejects.toThrow("not recorded");
+  });
+
   test("opens on the id of the repository its draft names", async () => {
     expect((await openingOf("the build is red"))?.repositoryId).toBe("sandbox");
   });
