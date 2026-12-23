@@ -54,9 +54,13 @@ export {
   withdrawUntakenTurn,
 } from "./conversation-turn-queue.ts";
 export {
+  countTaskOpenFailure,
+  deleteRuntimeTurns,
   lockedTurnReadDeleted,
   markTurnGaveUp,
   proposalEffectWriter,
+  recordRouteEffect,
+  recordTaskEffect,
   turnThreads,
 } from "./conversation-turns.ts";
 export {

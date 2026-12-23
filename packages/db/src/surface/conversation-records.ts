@@ -3,12 +3,12 @@ import {
   type ConversationId,
   WORKSPACE_MANAGER_ROLES,
 } from "@werft-ai/contracts";
-import type { StoredSourceSet } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import {
   conversationSessionSourceParticipation,
   deleteChannelEngagements,
   deleteChannelSummary,
+  deleteRuntimeTurns,
   dropBufferedInputs,
   leaveMentionThreadResets,
   lockSlackChannelMarks,
@@ -336,12 +336,7 @@ export async function deleteConversationRecords(
           // its row gone and writes no result; its calls stay, unlinked.
           // A turn begun since names messages under the locks it took, which
           // need not be these: one not seen starts again.
-          const gone = rowsOf<{ sources: StoredSourceSet | null }>(
-            await tx.execute(sql`
-            DELETE FROM conversation_turns
-            WHERE conversation_id = ${conversation.id}::uuid AND origin = 'm2'
-            RETURNING sources`),
-          );
+          const gone = await deleteRuntimeTurns(tx, conversation.id);
           const turns = gone.length;
           const turnTs = gone.flatMap(({ sources }) =>
             (sources?.direct ?? []).flatMap((s) =>

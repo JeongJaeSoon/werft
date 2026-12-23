@@ -22,6 +22,7 @@ import {
   handOffClosing,
   keptTurnRequest,
   lockedDeletedSource,
+  recordRouteEffect,
   releaseKeptTurnRequest,
   standaloneTaskOf,
 } from "../conversations/index.ts";
@@ -458,14 +459,11 @@ export function createPostgresConversationRoutes(
         if (effect !== "routed" && dmPersonOf(route) !== null) {
           await dropOwnBind(tx, route);
         }
-        const written = rowsOf(
-          await tx.execute(sql`
-            UPDATE conversation_turns SET task_effect = ${effect}
-            WHERE id = ${route.turnId}::uuid AND decision = 'route_to_task'
-              AND task_effect IS NULL
-              AND (${effect} = 'routed' OR NOT ${handedInput(route)})
-              -- No other end for a turn whose input its task took.
-            RETURNING id`),
+        const written = await recordRouteEffect(
+          tx,
+          route.turnId,
+          effect,
+          handedInput(route),
         );
         await releaseKeptTurnRequest(tx, route.turnId);
         if (written.length === 0) return false;
