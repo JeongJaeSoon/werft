@@ -137,7 +137,7 @@ export interface AuthRouteDeps {
   /** Absent: nobody renames themselves, and nobody has a photo. */
   profiles?: ProfileStore;
   /** Started after a Google sign-in, which does not wait for it. */
-  syncGooglePhoto?: ReturnType<typeof createGooglePhotoSync>;
+  syncPhoto?:ReturnType<typeof createGooglePhotoSync>;
 }
 
 /**
@@ -706,7 +706,7 @@ export function registerPublicAuthRoutes(
     person: { userId: string; workspaceId: string },
   ) => {
     if (identity.issuer !== GOOGLE_ISSUER) return;
-    void deps.syncGooglePhoto?.(person.userId, identity);
+    void deps.syncPhoto?.(person.userId, identity);
     const displayName = clampDisplayName(identity.name ?? "");
     if (!displayName) return;
     await deps.profiles

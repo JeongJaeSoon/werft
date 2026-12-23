@@ -2135,11 +2135,7 @@ const loginSettingsAdmin = createLoginSettingsAdmin({
 const profiles = createPostgresProfileStore(db);
 const auth = {
   profiles,
-  syncGooglePhoto: createGooglePhotoSync({
-    profiles,
-    request: outbound.oidc.request,
-    logger,
-  }),
+  syncPhoto: createGooglePhotoSync({ profiles, logger, ...outbound.oidc }),
   identity,
   permissionReader: access.permissionReader,
   authorization,
@@ -2208,13 +2204,7 @@ const app = createApiApp({
       }),
       logger,
     });
-    registerPublicInviteRoutes(router, {
-      invites: inviteStore,
-      identity,
-      loginSettings: loginSettingsStore,
-      passwords,
-      logger,
-    });
+    registerPublicInviteRoutes(router, { ...auth, invites: inviteStore });
   },
   registerRoutes: (router) => {
     refuseDeletedAgents(router, (workspaceId, agentId) =>

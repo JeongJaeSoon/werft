@@ -172,6 +172,32 @@ describe("changing one's own name", () => {
     expect(sent()).toHaveLength(2);
   });
 
+  test("while a name is being saved, the dialog stays and sends nothing more", async () => {
+    const answer = Promise.withResolvers<Response>();
+    const { api } = renderAt("/account", {
+      ...server().routes,
+      "PATCH /v1/auth/me": () => answer.promise,
+    });
+    const user = await setupUser();
+    const { dialog, input } = await openRename(user);
+    const disabled = () =>
+      within(dialog)
+        .getAllByRole("button", { name: /^(취소|저장|저장하는 중…)$/ })
+        .map((button) => button.getAttribute("aria-disabled"));
+    expect(disabled()).toEqual([null, null]);
+    await user.type(input, "!");
+    await save(user, dialog);
+    await waitFor(() => expect(disabled()).toEqual(["true", "true"]));
+    fireEvent.submit(dialog.querySelector("form") as HTMLFormElement);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog") === dialog).toBe(true);
+    expect(api.calls.filter((call) => call.method === "PATCH")).toHaveLength(1);
+    answer.resolve(new Response(null, { status: 204 }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog") === null).toBe(true),
+    );
+  });
+
   test("the same name closes the dialog and sends nothing", async () => {
     const { api } = renderAt("/account", server().routes);
     const user = await setupUser();

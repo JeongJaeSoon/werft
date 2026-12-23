@@ -163,7 +163,7 @@ function harness(
     } as unknown as LoginMethodStore,
     passwords: new PasswordChecks(),
     profiles,
-    syncGooglePhoto: (...args: Parameters<typeof sync>) => {
+    syncPhoto: (...args: Parameters<typeof sync>) => {
       const run = sync(...args);
       syncs.push(run);
       return run;
