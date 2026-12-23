@@ -73,6 +73,11 @@ deployed_values && next_workers control > control-phase.json \
   && kubectl -n werft rollout status deploy/werft-egress-proxy --timeout=600s
 ```
 
+Requests under way while the egress proxy is replaced are handled by **the version running now**.
+
+- Upgrading from `v0.6.16` or earlier: the old proxy cuts its connections as it stops, so a turn under way at that moment can fail. Upgrade outside working hours.
+- Upgrading from `v0.6.17` or later: a stopping proxy takes no new request and waits up to `120` seconds for the model calls and the git calls to configured repositories under way. CONNECT tunnels (git to hosts that are not configured, package downloads, addresses the workspace allows) and plain HTTP connections then get `10` more seconds before they are cut. A call longer than `120` seconds is cut too, and the proxy logs how many it cut. An old Pod stays `Terminating` for up to `140` seconds.
+
 3. Upgrade the control plane. Do not take the response server down: it keeps answering on its current image, and its Pods are replaced one at a time when step `2` moves it to the new worker image. With `conversationRuntime.replicas` at `2` or more another runtime answers during the replacement; with `1`, answers to mentions and DMs are late until the new Pod is Ready.
 
 ```bash

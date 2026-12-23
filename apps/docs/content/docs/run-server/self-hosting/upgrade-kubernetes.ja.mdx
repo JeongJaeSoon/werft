@@ -73,6 +73,11 @@ deployed_values && next_workers control > control-phase.json \
   && kubectl -n werft rollout status deploy/werft-egress-proxy --timeout=600s
 ```
 
+egress proxy の入れ替え中に処理していたリクエストは、**今動いている版**が扱います。
+
+- `v0.6.16` 以前から上げる場合: 古い proxy は停止と同時に接続を切るため、その瞬間に進行中だったターンは失敗することがあります。業務時間外に上げてください。
+- `v0.6.17` 以降から上げる場合: 停止する proxy は新しいリクエストを受けず、進行中のモデル呼び出しと設定済みリポジトリへの git 呼び出しを最大 `120` 秒待ちます。その後、CONNECT トンネル（設定にない host への git、パッケージのダウンロード、ワークスペースが許可したアドレス）と平文 HTTP の接続はさらに `10` 秒だけ残して切ります。`120` 秒を超える呼び出しも切られ、proxy は切った数をログに残します。古い Pod は最大 `140` 秒間 `Terminating` のまま残ります。
+
 3. 制御領域を更新します。応答サーバーは停止しません。今のイメージのまま応答を続け、手順 `2` で新 worker イメージに切り替わるときに Pod が 1 台ずつ入れ替わります。`conversationRuntime.replicas` が `2` 以上なら入れ替え中も別のランタイムが応答し、`1` なら新しい Pod が Ready になるまでメンション・DM への応答が遅れます。
 
 ```bash
