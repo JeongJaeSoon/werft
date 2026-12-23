@@ -5,7 +5,6 @@ import {
 } from "@werft-ai/contracts";
 import { maskSecrets } from "../../text-checks.ts";
 import type { ForgePullRequestDetail } from "../ports/forge.ts";
-import { withoutPullRequestTail } from "./pull-request-tail.ts";
 import { lineRedactor } from "./pull-request-text.ts";
 
 /** The hash `get_pull_request` answers and `update_pull_request` compares. */
@@ -31,12 +30,16 @@ export function readablePullRequestText(
   );
 }
 
-/** What `get_pull_request` answers of a pull request as the forge holds it. */
+/**
+ * What `get_pull_request` answers of a pull request as the forge holds it.
+ * `shown` is the text of its body to answer, the whole unless given.
+ */
 export function pullRequestReadOf(
   read: ForgePullRequestDetail,
   redact: (line: string) => string,
+  shown: string = read.body,
 ): PullRequestRead {
-  const { body, truncated } = readablePullRequestBody(read.body, redact);
+  const { body, truncated } = readablePullRequestBody(shown, redact);
   return {
     number: read.number,
     url: read.url,
@@ -52,15 +55,14 @@ export function pullRequestReadOf(
 }
 
 /**
- * A body as the model may read it: the platform's tail left out, each line
- * redacted, and at most `GET_PULL_REQUEST_BODY_MAX_BYTES` UTF-8 bytes, cut
- * between characters.
+ * A body as the model may read it: each line redacted, and at most
+ * `GET_PULL_REQUEST_BODY_MAX_BYTES` UTF-8 bytes, cut between characters.
  */
 export function readablePullRequestBody(
   raw: string,
   redact: (line: string) => string,
 ): { body: string; truncated: boolean } {
-  const text = readablePullRequestText(withoutPullRequestTail(raw), redact);
+  const text = readablePullRequestText(raw, redact);
   const bytes = new TextEncoder().encode(text);
   if (bytes.length <= GET_PULL_REQUEST_BODY_MAX_BYTES) {
     return { body: text, truncated: false };

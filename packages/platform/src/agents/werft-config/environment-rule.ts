@@ -85,8 +85,42 @@ export function environmentStopped(
 export interface RepositoryCommands {
   readonly name: string;
   readonly moment: WerftConfigMoment;
+  /**
+   * A session start told again on a restored session, because the earlier
+   * one is not known to have finished.
+   */
+  readonly restored?: boolean;
   readonly setup: readonly WerftConfigCommand[];
   readonly start: readonly WerftConfigCommand[];
+}
+
+/**
+ * Text from a repository file as a JSON string, so it cannot end its line or
+ * reorder what is around it.
+ */
+export function quoted(value: unknown): string {
+  return JSON.stringify(value).replace(
+    /[\p{Cf}\p{Zl}\p{Zp}\u007f-\u009f]/gu,
+    (found) =>
+      found
+        .split("")
+        .map((unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`)
+        .join(""),
+  );
+}
+
+function dueAt(
+  commands: readonly WerftConfigCommand[],
+  moment: WerftConfigMoment,
+) {
+  return commands.filter(
+    ({ when }) => when !== "on_request" && when.includes(moment),
+  );
+}
+
+/** Whether any line runs by itself at this moment, so a result is expected. */
+export function hasDueCommands({ setup, start, moment }: RepositoryCommands) {
+  return dueAt(setup, moment).length + dueAt(start, moment).length > 0;
 }
 
 const MOMENT_INTRO: Record<WerftConfigMoment, string> = {
@@ -97,29 +131,23 @@ const MOMENT_INTRO: Record<WerftConfigMoment, string> = {
 };
 
 function commandList(commands: readonly WerftConfigCommand[]): string {
-  return (
-    commands
-      // The line breaks a command may hold; the file's reading refuses others.
-      .map(({ run }) => `- ${run.replaceAll(/[\n\u2028\u2029]/g, "$&  ")}`)
-      .join("\n")
-  );
+  return commands.map(({ run }) => `- ${quoted(run)}`).join("\n");
 }
 
 function repositoryPart(repository: RepositoryCommands): string | null {
-  const { moment } = repository;
-  const due = (commands: readonly WerftConfigCommand[]) =>
-    commands.filter(
-      ({ when }) => when !== "on_request" && when.includes(moment),
-    );
-  const setup = due(repository.setup);
-  const start = due(repository.start);
+  const { moment, restored } = repository;
+  const setup = dueAt(repository.setup, moment);
+  const start = dueAt(repository.start, moment);
   const onRequest = [...repository.setup, ...repository.start].filter(
     ({ when }) => when === "on_request",
   );
-  const parts = [`Repository "${repository.name}": ${MOMENT_INTRO[moment]}`];
+  const intro = MOMENT_INTRO[restored ? "resume" : moment];
+  const parts = [`Repository ${quoted(repository.name)}: ${intro}`];
   if (setup.length > 0) {
     const skip =
-      moment === "resume" ? ", skipping whatever is already done" : "";
+      restored || moment === "resume"
+        ? ", skipping whatever is already done"
+        : "";
     parts.push(
       `Run this repository's setup commands one after another${skip}:\n${commandList(setup)}`,
     );

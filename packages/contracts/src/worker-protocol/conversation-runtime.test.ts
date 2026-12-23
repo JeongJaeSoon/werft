@@ -6,6 +6,10 @@ import {
 } from "../conversations/repository-reads.ts";
 import { CONVERSATION_TURN_DECISION_VALUES } from "../domain/conversation.ts";
 import {
+  CONVERSATION_INSTRUCTIONS_MAX_BYTES,
+  CONVERSATION_TURN_FRESH_TEXT_MAX,
+} from "../shared/conversation-bounds.ts";
+import {
   CONVERSATION_DECISION_TOOL_NAMES,
   CONVERSATION_PROPOSAL_EVIDENCE_MAX,
   CONVERSATION_READ_TOOL_REFUSAL_VALUES,
@@ -370,6 +374,7 @@ describe("what a runtime says it knows when it asks for a turn", () => {
       "repository_read_tools",
       "follow_up_tools",
       "instructions_notice",
+      "instructions_bytes",
       "later_field",
     ]);
     for (const takes of ["reads_first", [""], [7]]) {
@@ -576,7 +581,26 @@ describe("the repository read tools a conversation turn carries", () => {
       "repository_read_tools",
       "follow_up_tools",
       "instructions_notice",
+      "instructions_bytes",
     ]);
+  });
+});
+
+describe("the instructions a conversation turn carries", () => {
+  test("a turn holds the longest instructions a control host hands out beside a full context, and no more than that", () => {
+    const most =
+      CONVERSATION_TURN_FRESH_TEXT_MAX + CONVERSATION_INSTRUCTIONS_MAX_BYTES;
+    const carries = (length: number, instructions_bytes: number) =>
+      conversationRuntimeTurnSchema.safeParse({
+        ...turn,
+        fresh_input: { ...turn.fresh_input, text: "a".repeat(length) },
+        instructions_notice: "a".repeat(length),
+        instructions_bytes,
+      }).success;
+    expect(carries(most, CONVERSATION_INSTRUCTIONS_MAX_BYTES)).toBe(true);
+    expect(carries(most + 1, CONVERSATION_INSTRUCTIONS_MAX_BYTES)).toBe(false);
+    expect(carries(1, CONVERSATION_INSTRUCTIONS_MAX_BYTES + 1)).toBe(false);
+    expect(carries(1, 0)).toBe(false);
   });
 });
 
