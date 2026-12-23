@@ -832,6 +832,7 @@ const SHARED_PLATFORM_PORTS = [
   "action-notice.ts",
   "context-fragment-source.ts",
   "conversation-turn-queue.ts",
+  "deletion-records.ts",
   "outbound-http.ts",
   "surface-outbox-store.ts",
 ];

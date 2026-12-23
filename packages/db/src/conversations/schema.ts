@@ -147,7 +147,11 @@ export const conversations = pgTable(
     /** The name of the last rename seen; null until a channel is renamed. */
     channelName: text("channel_name"),
     channelNameUs: bigint("channel_name_us", { mode: "number" }),
-    /** The last admin delete of the conversation's records: when, and who. */
+    /**
+     * The last admin delete of the conversation's records: when, and who.
+     * Null for who when it was carried out again after a restore from an
+     * older backup: not known.
+     */
     recordsDeletedAt: timestamp("records_deleted_at", { withTimezone: true }),
     recordsDeletedByUserId: uuid("records_deleted_by_user_id"),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -182,7 +186,7 @@ export const conversations = pgTable(
     }),
     check(
       "conversations_records_deleted_check",
-      sql`(${table.recordsDeletedAt} IS NULL) = (${table.recordsDeletedByUserId} IS NULL)`,
+      sql`${table.recordsDeletedByUserId} IS NULL OR ${table.recordsDeletedAt} IS NOT NULL`,
     ),
     // Nulls are distinct, so each unique holds only for its own kind.
     unique("conversations_channel_uniq").on(
