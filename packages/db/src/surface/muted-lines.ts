@@ -22,7 +22,7 @@ import {
   MENTION_RESUMED_NOTICE_KEY_PREFIX,
   MENTION_RETRY_NOTICE_KEY_PREFIX,
   MENTION_WAIT_NOTICE_KEY_PREFIX,
-} from "./mention-turn-retries.ts";
+} from "./ports/mentions-waiting.ts";
 import { cleanupNoticeRow } from "./session-cleanup-notice.ts";
 import { rowOf } from "./slack-outbox-entry.ts";
 import { released } from "./slack-shared.ts";

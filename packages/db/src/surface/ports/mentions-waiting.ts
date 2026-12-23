@@ -6,6 +6,15 @@ import { type SQL, sql } from "drizzle-orm";
 
 /** A mention's "trying again" line: one per input, however many tries. */
 export const MENTION_RETRY_NOTICE_KEY_PREFIX = "mention_retry_notice:";
+/**
+ * A mention's "answered after what came first" line: one per input. Under
+ * the retry line's prefix, so every slack role, an older one too, reads it
+ * as a line about the try, not one of it; as are the lines below.
+ */
+export const MENTION_WAIT_NOTICE_KEY_PREFIX = `${MENTION_RETRY_NOTICE_KEY_PREFIX}wait:`;
+/** A mention's "running late" line, then its "picked up" line: one each per input. */
+export const MENTION_LATE_NOTICE_KEY_PREFIX = `${MENTION_RETRY_NOTICE_KEY_PREFIX}late:`;
+export const MENTION_RESUMED_NOTICE_KEY_PREFIX = `${MENTION_RETRY_NOTICE_KEY_PREFIX}resumed:`;
 
 /** Whether the input's "trying again" line was written, sent or not. */
 export const retryLineWritten = (inputId: SQL) =>

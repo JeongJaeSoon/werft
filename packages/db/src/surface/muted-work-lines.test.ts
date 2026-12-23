@@ -8,8 +8,6 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-// First: imported alone, the notices' modules loop into an uninitialized one.
-import "./slack-outbox.ts";
 import { slackSessionThreadNotices } from "./model-cut-notices.ts";
 import { createPostgresSessionLinkStore } from "./session-links.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
