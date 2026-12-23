@@ -104,10 +104,10 @@ export const networkAccessKo = {
     "{address}을(를) 뺐습니다. 다음 새 연결부터 막히고, 열린 연결은 30초 안에 끊깁니다.",
   "networkAccess.form.title": "주소 더하기",
   "networkAccess.form.body":
-    "정확한 이름이나 IP 주소 하나와 포트를 적습니다. 와일드카드, scheme, 경로는 받지 않습니다.",
+    "이름이나 IP 주소 하나와 포트를 적습니다. scheme과 경로는 받지 않습니다.",
   "networkAccess.form.host": "주소",
   "networkAccess.form.hostHint":
-    "예: api.example.com. *.docs.example.com은 docs.example.com 아래의 모든 이름을 엽니다(docs.example.com 자신은 아님).",
+    "예: api.example.com. *.docs.example.com은 docs.example.com 아래의 모든 이름입니다(docs.example.com 자신은 아님).",
   "networkAccess.form.port": "포트",
   "networkAccess.form.portHint": "비우면 443입니다.",
   "networkAccess.form.scope": "적용 범위",
@@ -403,10 +403,10 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
     "Removed {address}. New connections are blocked from the next one, and open connections close within 30 seconds.",
   "networkAccess.form.title": "Add address",
   "networkAccess.form.body":
-    "Enter one exact name or IP address and a port. Wildcards, schemes and paths are not accepted.",
+    "Enter one name or IP address and a port. Schemes and paths are not accepted.",
   "networkAccess.form.host": "Address",
   "networkAccess.form.hostHint":
-    "For example: api.example.com. *.docs.example.com opens every name under docs.example.com (not docs.example.com itself).",
+    "For example: api.example.com. *.docs.example.com is every name under docs.example.com (not docs.example.com itself).",
   "networkAccess.form.port": "Port",
   "networkAccess.form.portHint": "Left empty, it is 443.",
   "networkAccess.form.scope": "Applies to",
@@ -707,10 +707,10 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
     "{address} を外しました。次の新しい接続から遮断され、開いている接続は30秒以内に切れます。",
   "networkAccess.form.title": "アドレスを追加",
   "networkAccess.form.body":
-    "正確な名前か IP アドレス1つとポートを入力します。ワイルドカード、scheme、パスは受け付けません。",
+    "名前か IP アドレス1つとポートを入力します。scheme とパスは受け付けません。",
   "networkAccess.form.host": "アドレス",
   "networkAccess.form.hostHint":
-    "例: api.example.com。*.docs.example.com は docs.example.com の下のすべての名前を開きます（docs.example.com 自体は含みません）。",
+    "例: api.example.com。*.docs.example.com は docs.example.com の下のすべての名前です（docs.example.com 自体は含みません）。",
   "networkAccess.form.port": "ポート",
   "networkAccess.form.portHint": "空欄なら443です。",
   "networkAccess.form.scope": "適用範囲",
