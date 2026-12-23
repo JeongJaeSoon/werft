@@ -1170,7 +1170,6 @@ export async function main(
       }),
       logger,
     );
-    const bindings = createPostgresSurfaceBindingStore(db);
     // A routines' step that fails is logged and leaves the answers their pass.
     await slackRoutinesThenOutbox(
       config,
@@ -1193,7 +1192,7 @@ export async function main(
           slack: slackApi,
           botToken,
           delivery: tracedSlackDelivery(tracer, delivery),
-          bindings,
+          bindings: createPostgresSurfaceBindingStore(db),
           members,
           sharingOf: slackOutboxSharing({ db, secretKey, slack: slackApi }),
           logger,
