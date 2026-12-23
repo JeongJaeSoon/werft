@@ -122,6 +122,20 @@ export function createCheckpointObjectStore(
       : { sha256: digest, version: found.version };
   }
 
+  /** What the key holds once the store turned a write away for it. */
+  async function holder(key: string) {
+    try {
+      return await stored(key);
+    } catch (error) {
+      // The write was a request before this one: a store that lets nobody
+      // read the key has not said that it holds nothing of the write.
+      const metadata = (error as { $metadata?: { attempts?: number } })
+        .$metadata;
+      if (metadata?.attempts !== undefined) metadata.attempts += 1;
+      throw error;
+    }
+  }
+
   function compare(
     found: { sha256: string; version?: string },
     expected: string,
@@ -352,7 +366,7 @@ export function createCheckpointObjectStore(
             : { outcome: "created", version };
         } catch (error) {
           if (isPreconditionFailed(error)) {
-            const found = await stored(key);
+            const found = await holder(key);
             // Rejected, yet nothing is stored: a lifecycle rule or a delete,
             // not a second writer. Refuse rather than retry; the caller keeps
             // its pointer.
@@ -364,7 +378,7 @@ export function createCheckpointObjectStore(
           // 409 says the write overlapped another conditional write, not that
           // this one lost. If the winner already stored something, that is the
           // answer; otherwise nobody holds the key yet and the retry stands.
-          const found = await stored(key);
+          const found = await holder(key);
           if (found !== undefined) return compare(found, expected);
         }
       }

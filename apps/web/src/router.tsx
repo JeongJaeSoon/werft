@@ -176,8 +176,22 @@ const providerCallback = createRoute({
 // Public: whoever opens an invite link may not have an account yet.
 const invite = createRoute({
   getParentRoute: () => root,
-  path: "/invite/$token",
+  path: "/invite",
   component: InviteScreen,
+});
+
+// An invite link sent before the token moved to the fragment. Such a link
+// lives seven days at most: remove this in v0.7.0.
+const inviteByPath = createRoute({
+  getParentRoute: () => root,
+  path: "/invite/$token",
+  beforeLoad: ({ params }) => {
+    throw redirect({
+      to: "/invite",
+      hash: `token=${encodeURIComponent(params.token)}`,
+      replace: true,
+    });
+  },
 });
 
 const authed = createRoute({
@@ -662,6 +676,7 @@ const routeTree = root.addChildren([
   providerCallback,
   workspaceMcpCallback,
   invite,
+  inviteByPath,
   authed.addChildren([
     home,
     inbox,

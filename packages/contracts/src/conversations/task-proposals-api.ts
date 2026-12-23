@@ -25,7 +25,7 @@ export const skipTaskProposalParamsSchema = z.object({
   proposal_id: z.uuid(),
 });
 
-// Null when `withheld`.
+// Null when an older server withheld it.
 const said = z.string().nullable();
 
 export const openTaskProposalSchema = z
@@ -62,10 +62,7 @@ export const openTaskProposalSchema = z
     repository_reads:
       readConversationTurnResponseSchema.shape.repository_reads.unwrap(),
     slack_thread: conversationTurnItemSchema.shape.slack_thread,
-    /**
-     * The conversation is not this reader's to view: nothing it said is
-     * returned, and its [Start] refuses them.
-     */
+    /** Always false: kept for a console older than the server. */
     withheld: z.boolean(),
   })
   .strict();

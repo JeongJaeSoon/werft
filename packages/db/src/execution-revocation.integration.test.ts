@@ -117,6 +117,7 @@ integration("execution Grant revocation on PostgreSQL", () => {
     generation: number;
   }) {
     return gateway.bootstrapClaim(bootstrap, {
+      capabilities: { egress_start_bind: true },
       execution_id: l.executionId,
       execution_generation: l.generation,
       credential: { kind: "launch_nonce", nonce: l.nonce },

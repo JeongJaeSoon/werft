@@ -12,7 +12,7 @@ import type {
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 
-/** A Slack channel some agent's linked sessions came from. */
+/** A Slack channel an agent has sessions or a conversation of. */
 export type ChannelSessionPlace = {
   workspaceId: string;
   agentId: string;
@@ -419,8 +419,10 @@ export interface SurfaceBindingStore {
    * when `kindNow` cannot tell: nothing changes. In one transaction: a live
    * binding still of the other kind follows, a public one turned private waiting for
    * approval (reason `channel_now_private`), a private one turned public
-   * ready (a `left` one stays, its kind checked by the table); then the
-   * channel's sessions follow (`ChannelScopePlan`). Running it again with
+   * ready (a `left` one stays, its kind checked by the table); the channel's
+   * revoked bindings, of any agent, take the kind, as reads of the channel go
+   * by them once none is live; then the channel's sessions follow
+   * (`ChannelScopePlan`). Running it again with
    * the same kind changes nothing. A failed receipt write undoes it all.
    */
   channelKindChanged(

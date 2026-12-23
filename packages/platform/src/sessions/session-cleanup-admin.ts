@@ -14,6 +14,7 @@ import type {
   SessionCleanupAdminStore,
   SessionCleanupRow,
 } from "./ports/session-cleanup-admin.ts";
+import { viewerFor } from "./session-viewer.ts";
 
 const iso = (at: Date | null) => at?.toISOString() ?? null;
 
@@ -63,6 +64,7 @@ export function createSessionCleanupAdminService(deps: {
       );
       const page = await store.list({
         workspaceId: caller.ownerId,
+        ...(await viewerFor(authorization, caller)),
         list: query.state,
         cursor: query.cursor,
         limit: query.limit,

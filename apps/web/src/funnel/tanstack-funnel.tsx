@@ -65,6 +65,10 @@ const tanstackRouterOver =
           ...prev,
           [historyKey]: next,
         }),
+        // An invite's token is in the fragment. Moving a step is no visit to
+        // it, so the page does not scroll to an element it may name.
+        hash: true,
+        hashScrollIntoView: false,
         replace,
       } as unknown as Parameters<typeof navigate>[0]);
 

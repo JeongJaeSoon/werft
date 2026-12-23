@@ -366,9 +366,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // ids) or returned (with the reason) a request; `all_open` when returned
   // with every other open request at once.
   "decide_egress_request",
-  // An attempt's egress token asked about or bound from a second source
-  // address and revoked: its allowed addresses are closed for the rest of the
-  // attempt. The attempt, why (`source_address_changed`) and where (`via`:
+  // No longer written; kept to read the receipts of older releases. An
+  // attempt's egress token asked about or bound from a second source address
+  // and revoked for the rest of the attempt. The attempt, why (`source_address_changed`) and where (`via`:
   // `forward` with the host:port asked, or the worker's `start_bind`).
   "revoke_egress_token",
   // The installation's certificate authority for inspected HTTPS was made,
@@ -422,6 +422,10 @@ export const RECEIPT_OPERATION_VALUES = [
   // An earlier revision's text erased by a person: the file's id and the
   // revision, nothing of what it said.
   "erase_memory_revision",
+  // A deletion of agent memory the API carried out from its deletion record as
+  // it started, with no actor: the record names no person. The file's id, the
+  // kind of deletion and when it was first made, never its text or path.
+  "delete_memory_again",
   // A session long unused deleted by the cleanup, with no actor: hidden and
   // kept whole until its purge time. The period, the times, how its notice
   // went and the admission state it was hidden in; no title or text.

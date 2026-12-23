@@ -211,6 +211,41 @@ describe("storage S3 client request bounds", () => {
     expect(isObjectStoreRefusal(once(400, "InvalidRequest"))).toBe(true);
   }, 20_000);
 
+  test.each([
+    [412, "PreconditionFailed"],
+    [409, "ConditionalRequestConflict"],
+  ])(
+    "a create-only write turned away with %d is not refused for sure when what the key holds cannot be read: it may be this write's",
+    async (status, code) => {
+      const methods: string[] = [];
+      const server = createHttpServer((request, response) => {
+        request.resume();
+        methods.push(request.method ?? "");
+        const [answer, name] =
+          request.method === "PUT" ? [status, code] : [403, "AccessDenied"];
+        response.writeHead(answer, { "content-type": "application/xml" });
+        response.end(`<Error><Code>${name}</Code></Error>`);
+      });
+      const client = createStorageS3Client(configFor(await listen(server)));
+      const failure = await createCheckpointObjectStore({
+        bucket: "bucket",
+        client,
+      })
+        .putImmutable("k", new TextEncoder().encode("b"), {
+          contentAddressed: true,
+        })
+        .then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+      client.destroy();
+      await new Promise((resolve) => server.close(resolve));
+      expect(methods).toEqual(["PUT", "GET"]);
+      expect((failure as Error).name).toBe("AccessDenied");
+      expect(isObjectStoreRefusal(failure)).toBe(false);
+    },
+  );
+
   test("lets a slow but advancing upload finish", async () => {
     // Why the client's bound is measured in minutes: it covers the upload
     // itself. Here the peer drains 64 KiB at a time, so the PUT takes far

@@ -264,12 +264,13 @@ async function capture(name, full = false) {
   writeFileSync(shotPath(name), Buffer.from(r.data, "base64"));
   return shotPath(name);
 }
-// The invite token is a path segment and OAuth callbacks carry code/state in
-// the query; never print them.
+// An invite link carries its token in the fragment (in the path, when it was
+// made before v0.6.17) and OAuth callbacks carry code/state in the query;
+// never print them.
 const masked = (text) =>
   String(text)
     .replace(/\/invite\/[^/?#\s|]+/g, "/invite/(token)")
-    .replace(/([?&](?:code|state)=)[^&#\s|]+/g, "$1(hidden)")
+    .replace(/([?&](?:code|state)=|#token=)[^&#\s|]+/g, "$1(hidden)")
     .replace(
       /((?:code|state)%((?:25)*)3D)[\s\S]*?(?=%(?:\2)(?:26|23)|[&#\s|]|$)/gi,
       "$1(hidden)",
@@ -396,7 +397,7 @@ switch (cmd) {
       await reportCaptures();
       process.exit(1);
     };
-    await navigate(`/invite/${token}`);
+    await navigate(`/invite#token=${token}`);
     // Step 1 asks whether the account exists; the second button is "new".
     const picked = await evaluate(`(() => {
       const b = document.querySelector('main section[aria-labelledby] button:last-of-type');
@@ -417,7 +418,7 @@ switch (cmd) {
     // Only opens <who>'s invite page, for what `accept` does not walk (the
     // provider buttons). The token stays off the command line.
     const token = readFileSync(`${userFile(args[0])}.invite`, "utf8");
-    await navigate(`/invite/${token}`);
+    await navigate(`/invite#token=${token}`);
     console.log(`invite ${args[0]} -> ${await here()}`);
     break;
   }

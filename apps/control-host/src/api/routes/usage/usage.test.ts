@@ -56,6 +56,7 @@ const app = createApiApp({
           agentCosts: async (_owner, agentIds) =>
             new Map(agentIds.map((id) => [id, 1_000_000])),
           sessionUsage: async () => null,
+          sessionCostSeen: async () => true,
           usageSummary: async () => {
             throw new Error("not read in these tests");
           },
