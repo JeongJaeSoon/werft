@@ -28,6 +28,7 @@ const people = {
   stranger: randomUUID(),
 };
 const agentIds = { a: "", b: "", held: "" };
+const INSTALL = randomUUID();
 const NOW = new Date();
 const DAY_MS = 86_400_000;
 
@@ -71,9 +72,15 @@ const adminKey = (): Caller =>
 
 /** The channels the signed-in person is in, by the cached list. */
 let inChannels = new Set<string>();
-const members: Pick<ChannelMemberCheckable, "cachedMembership"> = {
-  cachedMembership: async (question) =>
-    inChannels.has(question.channelId) ? "member" : "not_member",
+const membership = async (question: { channelId: string }) =>
+  inChannels.has(question.channelId)
+    ? ("member" as const)
+    : ("not_member" as const);
+const channelMembers: ChannelMemberCheckable = {
+  isMember: async (question) => inChannels.has(question.channelId),
+  membership,
+  cachedMembership: membership,
+  answerMembership: membership,
 };
 
 let service: ReturnType<typeof createShadowDayResultService>;
@@ -114,6 +121,15 @@ async function speak(
     (agent.rows[0]?.started.getTime() ?? 0) + minute * 60_000,
   );
   await client.query(
+    `INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id)
+     VALUES ($1, $2, $3, 'channel', 'T0DAY', $4) ON CONFLICT DO NOTHING`,
+    [randomUUID(), workspaceId, agentId, channel],
+  );
+  const conversation = await client.query<{ id: string }>(
+    "SELECT id FROM conversations WHERE agent_id = $1 AND channel_id = $2",
+    [agentId, channel],
+  );
+  await client.query(
     `INSERT INTO conversation_judgments (id, workspace_id, agent_id,
       conversation_id, grade, slack_team_id, slack_channel_id, refs,
       prompt_version, outcome, decision, reason, judged_at, target_ts)
@@ -123,7 +139,7 @@ async function speak(
       randomUUID(),
       workspaceId,
       agentId,
-      randomUUID(),
+      conversation.rows[0]?.id,
       channel,
       [ts],
       judgedAt,
@@ -139,7 +155,7 @@ async function bind(agentId: string, channel: string, kind: string) {
       ceiling_actions, ceiling_disclosure, status)
      VALUES ($1, $2, $3, 'slack', $4, $5, $6, 'on', 'free', '{}', 'full',
       'ready')`,
-    [randomUUID(), workspaceId, agentId, randomUUID(), channel, kind],
+    [randomUUID(), workspaceId, agentId, INSTALL, channel, kind],
   );
 }
 
@@ -204,10 +220,18 @@ beforeAll(async () => {
     authorization: createAuthorizationPolicy({
       identity: schema.createDatabaseIdentityReader(db),
       agents: schema.createDatabaseAgentAuthority(db),
+      channelMembers,
+      conversations: schema.createPostgresConversationAccess(db, {
+        members: { subject: async () => null },
+        channelMembers,
+      }),
     }),
     store: schema.createPostgresShadowDayResultStore(db),
-    members,
   });
+  await client.query(
+    "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, 'A0DAY', 'T0DAY')",
+    [INSTALL, workspaceId],
+  );
 }, 60_000);
 
 afterAll(async () => {
@@ -310,7 +334,7 @@ describe("what a result says", () => {
     );
   });
 
-  test("a private channel's message is listed only for a person who is in the channel now, and a channel nothing says the kind of is left out", async () => {
+  test("a private channel's messages are listed and counted only for a person who is in the channel now, and a channel nothing says the kind of is left out", async () => {
     await dayOf(agentIds.a, 1_000, "", "A");
     await client.query("DELETE FROM conversation_judgments");
     await client.query("DELETE FROM surface_bindings");
@@ -319,18 +343,16 @@ describe("what a result says", () => {
     await speak(agentIds.a, "G0SECRET", "1766380320.000100", 1);
     await speak(agentIds.a, "C0UNBOUND", "1766380380.000100", 2);
     await speak(agentIds.a, "C0OPEN", "1766380440.000100", 3);
-    const urlsFor = async (caller: Caller) =>
-      (await service.list(caller)).items
-        .find((item) => item.agent_id === agentIds.a)
-        ?.examples.map((e) => e.channel_id);
+    const shown = async () => {
+      const { items } = await service.list(web(people.admin, "admin"));
+      const item = items.find((each) => each.agent_id === agentIds.a);
+      return [item?.judged, item?.examples.map((e) => e.channel_id)];
+    };
 
     inChannels = new Set();
-    expect(await urlsFor(web(people.admin, "admin"))).toEqual(["C0OPEN"]);
+    expect(await shown()).toEqual([1, ["C0OPEN"]]);
     inChannels = new Set(["G0SECRET"]);
-    expect(await urlsFor(web(people.admin, "admin"))).toEqual([
-      "C0OPEN",
-      "G0SECRET",
-    ]);
+    expect(await shown()).toEqual([2, ["C0OPEN", "G0SECRET"]]);
     inChannels = new Set();
   });
 });

@@ -32,3 +32,14 @@ export function conversationSeenBy(
       OR (${uuidIn(sql`${conversation}.agent_id`, viewer.agentIds)}
         AND ${channelKindOf(conversation)} = 'public_channel'))))`;
 }
+
+/** The ids of an agent's conversations the viewer may see, as a subquery. */
+export const conversationsSeenBy = (of: {
+  workspaceId: string;
+  agentId: string;
+  viewer: ConversationViewer;
+}): SQL =>
+  sql`(SELECT c.id FROM conversations c
+    WHERE c.workspace_id = ${of.workspaceId}::uuid
+      AND c.agent_id = ${of.agentId}::uuid
+      AND ${conversationSeenBy(of.viewer, sql`c`)})`;
