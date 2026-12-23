@@ -20,6 +20,8 @@ describe("SelectFilter", () => {
       />,
     );
     const classes = container.firstElementChild?.className.split(" ") ?? [];
+    // The design's toolbar stops a filter at 220.
+    expect(classes).toContain("max-w-55");
     expect(classes).not.toContain("min-w-35");
     expect(classes).not.toContain("flex-[1_1_140px]");
   });

@@ -244,6 +244,8 @@ describe("status-filtered session lists (94S-2279)", () => {
     );
     for (const id of [lapsed, plain, stopped])
       expect(listed.get(id)).toEqual([]);
+    // One filter holds them all: it does not split approvals from questions.
+    expect(await ids({ status: "needs_input" })).toEqual([both]);
 
     // The approval is answered: what is left is the question.
     await db

@@ -312,6 +312,8 @@ export function SessionsScreen() {
   const counts = useSessionCounts(narrowed);
   const listed = counts.data && tabCount(counts.data, tab);
   const hidden = counts.data ? hiddenCount(counts.data, tab) : 0;
+  // Everyone else's counts are of the sessions they can see.
+  const countsAll = useHasPermission("session.admin_list");
   // A new filter leaves `page` out, so it opens on the first page.
   const go = (next: SessionsSearch) =>
     void navigate({
@@ -348,7 +350,10 @@ export function SessionsScreen() {
     search.current?.focus();
   };
   return (
-    <Page title={t("sessionList.adminTitle")} description={t("sessions.intro")}>
+    <Page
+      title={t("sessionList.adminTitle")}
+      description={t(countsAll ? "sessionList.adminIntro" : "sessions.intro")}
+    >
       <div className="flex flex-col gap-[var(--werft-space-block)]">
         <div className="flex min-w-0 flex-col gap-4">
           <SessionTabs

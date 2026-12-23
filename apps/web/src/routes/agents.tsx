@@ -80,6 +80,7 @@ import {
   useCursorPage,
 } from "../components/list-pages.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { SummaryDot } from "../components/member-table.tsx";
 import { NewAgentFlow } from "../components/new-agent-flow.tsx";
 import { TABLE_ROW_LINK } from "../components/row-link.ts";
 import { ScreenTabs } from "../components/screen-tabs.tsx";
@@ -548,11 +549,6 @@ function AgentsIn({
     );
   }
   return <AgentTable agents={agents} />;
-}
-
-/** The phone line's separator: a 6px gap on each side, as the design draws it. */
-function SummaryDot() {
-  return <span className="mx-1.5">·</span>;
 }
 
 /**

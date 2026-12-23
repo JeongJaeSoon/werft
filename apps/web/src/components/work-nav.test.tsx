@@ -321,6 +321,76 @@ describe("the work side's rows", () => {
     expect(within(group("세션")).queryByText(", 쉬는 중")).toBeNull();
   });
 
+  for (const [awaiting, words] of [
+    [["question", "permission"], "승인 대기"],
+    // The approval is answered and the question is left.
+    [["question"], "답변 대기"],
+  ] as const) {
+    test(`waiting on ${awaiting.join(" and ")}: the head and the sidebar both say ${words}, and each request has its card`, async () => {
+      const waiting = {
+        ...workSession("배포 점검", "needs_input"),
+        awaiting: [...awaiting],
+      } as SessionSummary;
+      const at = new Date().toISOString();
+      const asked = {
+        turn_id: "1",
+        attempt_id: "att_1",
+        created_at: at,
+        expires_at: new Date(Date.now() + 600_000).toISOString(),
+      };
+      const requests = {
+        permission: {
+          ...asked,
+          kind: "permission",
+          request_id: "req_p",
+          tool: "Bash",
+          input: { command: "ls" },
+        },
+        question: {
+          ...asked,
+          kind: "question",
+          request_id: "req_q",
+          questions: [
+            {
+              question_id: "q1",
+              prompt: "어느 브랜치에 올릴까요?",
+              options: [{ option_id: "main", label: "main" }],
+              multi_select: false,
+              allow_free_text: false,
+            },
+          ],
+        },
+      };
+      renderAt(`/sessions/${waiting.id}`, {
+        ...signedIn,
+        ...workRoutes({ sessions: [waiting] }),
+        [`GET /v1/sessions/${waiting.id}`]: () =>
+          json(200, {
+            ...workSessionDetail(waiting),
+            pending_request_count: awaiting.length,
+          }),
+        [`GET /v1/sessions/${waiting.id}/pending-requests`]: () =>
+          json(200, {
+            answerable: true,
+            items: awaiting.map((kind) => requests[kind]),
+          }),
+      });
+      const option = await screen.findByRole("button", { name: "main" });
+      expect(option.isConnected).toBe(true);
+      expect(screen.queryAllByRole("button", { name: /^허용/ })).toHaveLength(
+        awaiting.length - 1,
+      );
+      expect(
+        document.querySelector(
+          "[data-slot=page-header] [data-slot=status-text]",
+        )?.textContent,
+      ).toBe(words);
+      expect(within(group("세션")).getByText(`, ${words}`).isConnected).toBe(
+        true,
+      );
+    });
+  }
+
   test("a status this build has not learned reads as unknown; the screen still draws", async () => {
     // The production client only warns on a contract mismatch, so the value
     // reaches the screen as the server sent it.

@@ -515,7 +515,7 @@ describe("sessions list", () => {
     expect(listedTitles()).toHaveLength(12);
     expect(listedTitles().at(-1)).toBe("세션 12");
     const nav = screen.getByRole("navigation", { name: "페이지 이동" });
-    expect(screen.getByText("1–12 / 20")).toBeTruthy();
+    expect(screen.getByText("20개 가운데 1–12")).toBeTruthy();
     expect(
       within(nav)
         .getByRole("button", { name: "1페이지" })
@@ -540,7 +540,7 @@ describe("sessions list", () => {
       "세션 20",
     ]);
     expect(history.location.search).toBe("?page=2");
-    expect(screen.getByText("13–20 / 20")).toBeTruthy();
+    expect(screen.getByText("20개 가운데 13–20")).toBeTruthy();
     expect(
       screen
         .getByRole("button", { name: "2페이지" })
@@ -596,7 +596,7 @@ describe("sessions list", () => {
       ]),
     );
     expect(screen.getByText("1–12")).toBeTruthy();
-    expect(screen.queryByText(/\/ 4007$/)).toBeNull();
+    expect(screen.queryByText(/^4007개/)).toBeNull();
   });
 
   test("a list that fits on one page shows no page links", async () => {
@@ -606,6 +606,9 @@ describe("sessions list", () => {
       "GET /v1/sessions/counts": () => json(200, sessionCounts(12)),
     });
     await screen.findByRole("link", { name: opener("세션 12") });
+    // A member's counts are of the sessions they can see: the line about the
+    // whole workspace is the admin's.
+    expect(screen.queryByText(/^수는 워크스페이스의/)).toBeNull();
     expect(listedTitles()).toHaveLength(12);
     expect(
       screen.queryByRole("navigation", { name: "페이지 이동" }),
@@ -620,20 +623,26 @@ describe("sessions list", () => {
       "ko",
       "볼 수 없는 세션 5개: 남의 DM과 비공개 세션, 내가 들어가 있지 않은 비공개 채널의 세션",
       "볼 수 없는 세션 1개: 남의 DM이나 비공개 세션, 또는 내가 들어가 있지 않은 비공개 채널의 세션",
+      "20개 가운데 1–12",
+      "수는 워크스페이스의 모든 세션, 목록은 내가 볼 수 있는 세션입니다.",
     ],
     [
       "en",
       "5 sessions you can't see: others' DMs and private sessions, and sessions in private channels you are not in",
       "1 session you can't see: another person's DM or private session, or one in a private channel you are not in",
+      "1–12 of 20",
+      "Counts cover every session in the workspace; the list shows the sessions you can see.",
     ],
     [
       "ja",
       "見られないセッション 5件: 他の人のDMと非公開セッション、参加していない非公開チャンネルのセッション",
       "見られないセッション 1件: 他の人のDMか非公開セッション、または参加していない非公開チャンネルのセッション",
+      "20件中 1–12",
+      "件数はワークスペースのすべてのセッション、一覧はあなたが見られるセッションです。",
     ],
   ] as const)(
-    "%s: an admin's tabs count the whole workspace, the pages the sessions listed, and a line under them the rest",
-    async (locale, many, one) => {
+    "%s: admin sessions page by twelve with the total, and a tab names how many sessions the reader cannot see",
+    async (locale, many, one, range, intro) => {
       const hidden = { ...sessionCounts(1).counts, idle: 4, cut_off: 2 };
       const user = await setupUser();
       renderAt(
@@ -653,7 +662,8 @@ describe("sessions list", () => {
           .map((tab) => tab.textContent?.match(/\d+$/)?.[0]);
       // All, needs input, running, idle with the cut-off among them, failed.
       expect(numbers().slice(0, 5)).toEqual(["25", "0", "21", "4", "0"]);
-      expect(screen.getByText("1–12 / 20")).toBeTruthy();
+      expect(screen.getByText(range)).toBeTruthy();
+      expect(screen.getByText(intro)).toBeTruthy();
       await user.click(screen.getAllByRole("tab")[2] as HTMLElement);
       expect(await screen.findByText(one)).toBeTruthy();
       // None of this status is out of view: no line at all.
@@ -731,7 +741,7 @@ describe("sessions list", () => {
     });
     await screen.findByRole("link", { name: opener("세션 25") });
     expect(listedTitles()).toHaveLength(12);
-    expect(screen.getByText("25–36 / 40")).toBeTruthy();
+    expect(screen.getByText("40개 가운데 25–36")).toBeTruthy();
     expect(listReads(api.calls)).toEqual([
       "?limit=12",
       "?cursor=c12&limit=12",
@@ -761,7 +771,7 @@ describe("sessions list", () => {
     expect(listedTitles()).toHaveLength(6);
     expect(history.location.search).toBe("?page=3");
     // The list's own end, not the count, says how many there are.
-    expect(screen.getByText("25–30 / 30")).toBeTruthy();
+    expect(screen.getByText("30개 가운데 25–30")).toBeTruthy();
   });
 
   test("rows that left between reads leave no empty last page behind", async () => {
@@ -789,7 +799,7 @@ describe("sessions list", () => {
     });
     await screen.findByRole("link", { name: opener("세션 13") });
     await waitFor(() => expect(history.location.search).toBe("?page=2"));
-    expect(screen.getByText("13–20 / 20")).toBeTruthy();
+    expect(screen.getByText("20개 가운데 13–20")).toBeTruthy();
   });
 
   test("a new status, relation or search opens on the first page", async () => {
@@ -6412,6 +6422,37 @@ describe("세션 상세 레이아웃", () => {
       });
       expect(meta.textContent).toContain(
         `루틴 · ${words} (Asia/Tokyo)에서 시작`,
+      );
+    },
+  );
+
+  const once = { kind: "once", date: "2026-12-24", time: "01:42" };
+  const weekly = { kind: "weekly", days: [3], time: "14:00" };
+  test.each([
+    ["en", once, "Once on 2026-12-24 at 01:42 (Asia/Tokyo)"],
+    ["en", weekly, "Every Wed at 14:00 (Asia/Tokyo)"],
+    ["ja", once, "2026-12-24 01:42 に1回（Asia/Tokyo）"],
+    ["ja", weekly, "毎週 水 14:00（Asia/Tokyo）"],
+  ] as const)(
+    "the head words a routine's repeating and one-time schedule in %s (%o)",
+    async (locale, schedule, words) => {
+      renderAt(
+        `/sessions/${SESSION_ID}`,
+        detailWith({
+          channel: "api",
+          routine_source: {
+            id: crypto.randomUUID(),
+            name: "주간 문의 요약",
+            schedule_text: "Runs on a schedule",
+          },
+          routine_schedule: { schedule, time_zone: "Asia/Tokyo" },
+        }),
+        locale,
+      );
+      await waitFor(() =>
+        expect(
+          document.querySelector("[data-slot='session-meta']")?.textContent,
+        ).toContain(words),
       );
     },
   );

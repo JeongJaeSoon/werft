@@ -2,6 +2,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link as RouterLink } from "@tanstack/react-router";
 import { unwrap } from "@werft-ai/client";
 import type {
+  AgentListItem,
   ListAchievementCategoriesResponse,
   UsageAchievementsResponse,
 } from "@werft-ai/contracts";
@@ -32,10 +33,11 @@ import {
   TableTime,
   Text,
 } from "@werft-ai/ui";
-import { type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { agentsQuery, scopedKey } from "../api/queries.ts";
 import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { SummaryDot } from "../components/member-table.tsx";
 import { ScreenTabs } from "../components/screen-tabs.tsx";
 import { SelectFilter } from "../components/select-filter.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
@@ -88,11 +90,21 @@ const STATE_LABEL = {
 
 // A stacked phone row's line under its first cell: the hidden cells it
 // stands for, each after its column's name; an empty one ("—") is left out.
-function phoneLine(cells: ReadonlyArray<readonly [string, string]>): string {
+function phoneLine(cells: ReadonlyArray<readonly [string, string]>): ReactNode {
   return cells
     .filter(([, value]) => value !== "—")
-    .map(([column, value]) => `${column} ${value}`)
-    .join(" · ");
+    .map(([column, value], index) => (
+      <Fragment key={column}>
+        {index === 0 ? null : <SummaryDot />}
+        {`${column} ${value}`}
+      </Fragment>
+    ));
+}
+
+/** The API's order, with the agents not published yet after the rest. */
+function draftsLast(agents: readonly AgentListItem[]): AgentListItem[] {
+  const draft = (agent: AgentListItem) => agent.activation === "draft";
+  return [...agents.filter((agent) => !draft(agent)), ...agents.filter(draft)];
 }
 
 /** The figures and the rules they are counted by, which every member reads. */
@@ -205,7 +217,7 @@ export function AchievementsScreen() {
             onChange={setAgentId}
             options={[
               ["", t("achievements.filter.allAgents")],
-              ...(agents.data?.items ?? []).map(
+              ...draftsLast(agents.data?.items ?? []).map(
                 (agent) => [agent.id, agent.name] as const,
               ),
             ]}
@@ -234,7 +246,7 @@ export function AchievementsScreen() {
             aria-busy={figures.isFetching || undefined}
             className="flex min-w-0 flex-col gap-[var(--werft-space-section)]"
           >
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2 md:grid-cols-4 md:gap-3">
               <StatCard
                 label={t("achievements.counted")}
                 value={value((d) => format.count(d.achievement_count))}
@@ -520,11 +532,13 @@ function RecentRow({ row }: { readonly row: Recent }) {
         variant="nowrap"
         summary={
           <>
-            {status} · <SessionName row={row} />
+            {status}
+            <SummaryDot />
+            <SessionName row={row} />
           </>
         }
       >
-        <TableTime value={row.created_at} locale={locale} />
+        <TableTime value={row.created_at} locale={locale} dateAlone />
       </TableCell>
       <TableCell>
         {row.agent_name ?? OPERATIONS_MESSAGES[locale].usageCostTable.noAgent}

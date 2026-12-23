@@ -1614,7 +1614,7 @@ describe("에이전트 목록 페이지", () => {
     });
     await screen.findByRole("link", { name: "에이전트 15" });
     expect(listedNames()).toEqual(range(1, 15));
-    expect(screen.getByText("1–15 / 40")).toBeDefined();
+    expect(screen.getByText("40개 가운데 1–15")).toBeDefined();
     expect(
       screen
         .getByRole("button", { name: "1페이지" })
@@ -1625,7 +1625,7 @@ describe("에이전트 목록 페이지", () => {
     await screen.findByRole("link", { name: "에이전트 30" });
     expect(listedNames()).toEqual(range(16, 30));
     expect(history.location.search).toBe("?page=2");
-    expect(screen.getByText("16–30 / 40")).toBeDefined();
+    expect(screen.getByText("40개 가운데 16–30")).toBeDefined();
 
     await user.click(screen.getByRole("button", { name: "3페이지" }));
     await screen.findByRole("link", { name: "에이전트 40" });
@@ -1725,11 +1725,11 @@ describe("에이전트 목록 페이지", () => {
     });
     await showList(user, "관리하는 에이전트 20");
     await waitFor(() => expect(listedNames()).toEqual(range(1, 15)));
-    expect(screen.getByText("1–15 / 20")).toBeDefined();
+    expect(screen.getByText("20개 가운데 1–15")).toBeDefined();
     await user.click(screen.getByRole("button", { name: "다음 페이지" }));
     await waitFor(() => expect(listedNames()).toEqual(range(16, 20)));
     expect(history.location.search).toBe("?page=2");
-    expect(screen.getByText("16–20 / 20")).toBeDefined();
+    expect(screen.getByText("20개 가운데 16–20")).toBeDefined();
   });
 });
 
