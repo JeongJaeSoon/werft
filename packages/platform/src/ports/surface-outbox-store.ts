@@ -362,7 +362,7 @@ export type SurfaceOutboxBody = {
    * On the same: what its card says pressing [Start] opens. `changes` as the
    * draft has it; `new_thread` when its task works under a post of its own.
    */
-  starts?: { changes?: boolean; new_thread: boolean };
+  starts?: { changes?: boolean | undefined; new_thread: boolean };
   /**
    * On a `routine_proposal`: the draft its card shows, as the server read it
    * when the card was written, and the proposal its [Start] names.

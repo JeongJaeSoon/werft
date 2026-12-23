@@ -35,7 +35,7 @@ export const startsOf = (
   { changes }: ConversationTaskDraft,
   newThread: boolean,
 ): NonNullable<SurfaceOutboxBody["starts"]> => ({
-  ...(changes === undefined ? {} : { changes }),
+  changes,
   new_thread: newThread,
 });
 

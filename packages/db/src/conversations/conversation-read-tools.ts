@@ -60,9 +60,7 @@ const taskDraftOf = (
   goal: decision.goal,
   doneWhen: decision.done_when,
   repository: decision.repository ?? null,
-  ...(decision.tool === "propose_task" && decision.changes !== undefined
-    ? { changes: decision.changes }
-    : {}),
+  ...(decision.tool === "propose_task" ? { changes: decision.changes } : {}),
 });
 
 const routineDraftOf = (

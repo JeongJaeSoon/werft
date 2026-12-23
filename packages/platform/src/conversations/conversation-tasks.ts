@@ -53,7 +53,7 @@ export type ConversationTaskDraft = {
    * Whether a proposed task would change files, GitHub or another service, as
    * the model says: its card tells whoever may start it. Absent when unsaid.
    */
-  changes?: boolean;
+  changes?: boolean | undefined;
 };
 
 /**
