@@ -59,6 +59,18 @@ describe("slackNoticeFor", () => {
     });
   });
 
+  test("a mute's line says what still comes, in each language", () => {
+    expect(
+      (["ko", "en", "ja"] as const).map(
+        (locale) => SLACK_NOTICE_MESSAGES[locale].muteOn,
+      ),
+    ).toEqual([
+      "이 스레드에는 글을 올리지 않을게요. 일이 실패하거나 답이 필요할 때만 알려요.",
+      "I won't post in this thread. I'll only tell you if the work fails or needs your answer.",
+      "このスレッドには投稿しません。作業が失敗したときと、回答が必要なときだけお知らせします。",
+    ]);
+  });
+
   test("a stop's lines are the wording decided for them, the count in each language", () => {
     expect(SLACK_NOTICE_MESSAGES.ko).toMatchObject({
       sessionStopped:
@@ -114,6 +126,21 @@ describe("slackNoticeFor", () => {
     }
     expect(SLACK_NOTICE_MESSAGES.en.connect).toMatch(/^[\x20-\x7e]+$/);
     expect(SLACK_NOTICE_MESSAGES.ja.connect).toMatch(/[ぁ-ん]/);
+  });
+
+  test("no notice speaks of a release: an agent has settings its admins save", () => {
+    for (const locale of USER_LOCALE_VALUES)
+      for (const text of Object.values(SLACK_NOTICE_MESSAGES[locale]))
+        expect(text).not.toMatch(/릴리스|リリース|\breleases?\b/i);
+    expect(SLACK_NOTICE_MESSAGES.ko.releaseUnavailable).toEndWith(
+      "에이전트 설정에서 쓸 수 있는 연결과 모델을 골라 저장해야 해요",
+    );
+    expect(SLACK_NOTICE_MESSAGES.en.releaseUnavailable).toEndWith(
+      "choose an available connection and model in the agent's settings in the web console and save",
+    );
+    expect(SLACK_NOTICE_MESSAGES.ja.releaseUnavailable).toEndWith(
+      "エージェント設定で、使える接続とモデルを選んで保存する必要があります",
+    );
   });
 
   test("every refusal reason has a notice; an allow or a redact has none", () => {

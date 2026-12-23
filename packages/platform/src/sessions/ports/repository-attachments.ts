@@ -77,12 +77,15 @@ export interface RepositoryAttachmentStore {
   /**
    * The GitHub settings of the active release of the agent
    * whose release the session runs, in one read; null without one. Read
-   * only to tell a repository allowed in a newer release apart: the session
-   * keeps its own.
+   * only to tell a repository allowed in a newer release apart: this turn
+   * keeps the session's own. `follows` is whether the session takes the
+   * active release at its next turn: a preview never does, nor does a session
+   * this release could not be applied to.
    */
   activeRelease(sessionId: string): Promise<{
     id: string;
     github: AgentGitHub | "invalid" | null;
+    follows: boolean;
   } | null>;
   /** The session's pending rows, oldest first. */
   pending(sessionId: string): Promise<RepositoryAttachmentRow[]>;

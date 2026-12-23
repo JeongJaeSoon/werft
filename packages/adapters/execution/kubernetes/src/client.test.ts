@@ -128,6 +128,10 @@ describe("KubernetesClient", () => {
     expect(listing.requests[0]?.url).toBe(
       "https://k8s/api/v1/namespaces/ns/secrets?labelSelector=a%3D1%2Cb%3D2",
     );
+    await listing.client.list("ns", "pods", { a: "1", gone: null });
+    expect(listing.requests[1]?.url).toBe(
+      "https://k8s/api/v1/namespaces/ns/pods?labelSelector=a%3D1%2C!gone",
+    );
     expect(requests).toHaveLength(1);
   });
 

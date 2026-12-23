@@ -382,6 +382,7 @@ describe("the proxy's question, with the mark's store behind it (PGlite)", () =>
           }),
         revoked: () => {},
         credentialRoute: async () => false,
+        modelEndpoint: async () => false,
         credentialHosts: async () => [],
         installationHosts: async () => ["db.internal"],
         recordDenial: async () => {},

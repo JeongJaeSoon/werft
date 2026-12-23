@@ -42,7 +42,6 @@ import {
   createPostgresChannelMemberStore,
   createPostgresConversationStore,
   createPostgresConversationTurnQueue,
-  createPostgresCredentialBindingStore,
   createPostgresLinkedAccountStore,
   createPostgresRoutineRunTurns,
   createPostgresRoutineStore,
@@ -232,7 +231,6 @@ async function agentInSlack(
     }),
     store: createPostgresAgentStore(db),
     catalog: await settingsCatalog(db),
-    credentials: createPostgresCredentialBindingStore(db),
     runtimes: TEST_RUNTIMES,
   });
   const teamId = randomUUID();

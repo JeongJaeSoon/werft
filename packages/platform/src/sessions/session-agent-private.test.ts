@@ -245,7 +245,6 @@ describe("a start of a private agent by someone outside it", () => {
       agentReleaseId: "rel-1",
       idempotencyKey: "key-1",
     });
-    expect(accepted[0]?.credentialsUnbound).toBeUndefined();
     expect(accepted[0]?.notRunnableReason).toBeUndefined();
   });
 

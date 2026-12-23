@@ -101,7 +101,6 @@ describe("useAgentTabs", () => {
       ["card", "settings"],
       ["workspaceMcp", "settings"],
       ["skills", "settings"],
-      ["credentials", "permissions"],
       ["releases", "settings"],
       ["admins", "permissions"],
     ]);

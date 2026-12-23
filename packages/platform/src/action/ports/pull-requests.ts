@@ -16,8 +16,7 @@ export const GITHUB_SETTINGS_UNSUPPORTED: {
   message: string;
 } = {
   code: "GITHUB_REFUSED",
-  message:
-    "The session's release has GitHub settings this server cannot apply yet",
+  message: "The agent has GitHub settings this server cannot apply yet",
 };
 
 /** What every refused pull request operation answers, and its receipt records. */

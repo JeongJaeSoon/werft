@@ -27,7 +27,6 @@ import {
   type AgentCard,
   agentCardRequestSchema,
   agentCardSchema,
-  credentialRefSchema,
   mcpServerIdSchema,
 } from "./card.ts";
 import { agentGitHubInputSchema } from "./github-policy.ts";
@@ -395,7 +394,6 @@ export const agentSummarySchema = z
           .max(AGENT_SUMMARY_INSTRUCTIONS_MAX)
           .nullable(),
         mcp_servers: z.array(mcpServerIdSchema),
-        credential_refs: z.array(credentialRefSchema),
       })
       .strict(),
     /** The active release's connection, or null before any activation. */
@@ -408,8 +406,6 @@ export const agentSummarySchema = z
      * model has left it.
      */
     release_model: z.string().min(1).nullable(),
-    /** Names with a live binding on the agent. */
-    bound_credential_refs: z.array(credentialRefSchema),
     /** Admins by display name (email when unset), then admin teams by name. */
     admins: z.array(z.string()),
     /**
@@ -606,7 +602,7 @@ export const countAgentsResponseSchema = z.object({
 
 const saveActivateSchema = z.boolean().optional().meta({
   description:
-    "Whether a save that changes what the agent does activates the release it makes. Omitted, true. With false the release is made but not activated (`release.status: saved`): the agent's draft keeps the change, a preview session (`POST /v1/sessions` with `preview: true`) can try it, and `POST /v1/agents/{id}/activate` publishes it. An agent with no active release is unpublished: only its admins and the workspace's admins see it.",
+    "Whether a save that changes what the agent does activates the release it makes. Omitted, true. False is for an agent not published yet, one with no active release, which only its admins and the workspace's admins see: the release is made but not activated (`release.status: saved`), the agent's draft keeps the change, a preview session (`POST /v1/sessions` with `preview: true`) can try it, and `POST /v1/agents/{id}/activate` publishes it. A published agent runs what is saved, so false answers 400 with `details.reason_code` `agent_published` and nothing is saved.",
 });
 
 /** Creates the agent and its first version; nothing is released. */

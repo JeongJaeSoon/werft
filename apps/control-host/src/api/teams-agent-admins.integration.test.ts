@@ -12,7 +12,6 @@ import {
   createPostgresAgentAdminStore,
   createPostgresAgentStore,
   createPostgresAgentUsageStore,
-  createPostgresCredentialBindingStore,
   createPostgresDecisionLog,
   createPostgresTeamStore,
   memberships,
@@ -82,7 +81,6 @@ integration("teams and agent admins refuse every API key over HTTP", () => {
               authorization,
               store: createPostgresAgentStore(db),
               catalog,
-              credentials: createPostgresCredentialBindingStore(db),
               runtimes: TEST_RUNTIMES,
             }),
           );

@@ -485,9 +485,24 @@ const TOOL_TRUST =
 const SERVICE_ADDRESSES =
   "a fact of the host, not a behavior switch: the Service addresses the kubelet fills in as variables when the chart's isolation-check-targets hook Pod starts, which the chart hands to that Pod's command by these names so the command can pass them to the isolation check. No operator sets it, and no setting can hold it, since the address is not known before the Pod starts";
 
+const DOCKER_SESSIONS =
+  "an installation setting, not a behavior switch: the chart's `worker.vm.docker` values (the namespace and the one it left, the slot image and start script ConfigMap, disk, memory and CPUs, the digest of the rules it drew) reach the scheduler Pod through it, by the path EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS takes, because where and how docker session Pods run is the cluster operator's install-time choice, made with the admission rules that must name the same values, and is read before any setting is. Only the chart sets it";
+
+const DOCKER_SLOT =
+  "a fact of the Pod, not a behavior switch: the scheduler writes it into the docker slot of a docker session Pod from the values above and the worker's group, and only the slot's start script (deploy/helm/werft/files/docker-start.sh) reads it. No service reads it and no operator sets it";
+
 /** Each name added since, with why it cannot be a setting or a code constant. */
 const ADDED: Readonly<Record<string, string>> = {
   CURL_CA_BUNDLE: TOOL_TRUST,
+  EXECUTION_K8S_DOCKER_CPUS: DOCKER_SESSIONS,
+  EXECUTION_K8S_DOCKER_DISK_MB: DOCKER_SESSIONS,
+  EXECUTION_K8S_DOCKER_IMAGE: DOCKER_SESSIONS,
+  EXECUTION_K8S_DOCKER_MEMORY_MB: DOCKER_SESSIONS,
+  EXECUTION_K8S_DOCKER_NAMESPACE: DOCKER_SESSIONS,
+  EXECUTION_K8S_DOCKER_POLICY_DIGEST: DOCKER_SESSIONS,
+  EXECUTION_K8S_DOCKER_START_CONFIGMAP: DOCKER_SESSIONS,
+  EXECUTION_K8S_DOCKER_STORAGE_CLASS: DOCKER_SESSIONS,
+  EXECUTION_K8S_PREVIOUS_DOCKER_NAMESPACE: DOCKER_SESSIONS,
   EXECUTION_K8S_WORKER_MEMORY_REQUEST_MB:
     "an installation setting, not a behavior switch: the chart's `worker.memoryRequestMb` value reaches the scheduler Pod through it, by the path WORKER_MEMORY_MB takes, because how much of a node a worker Pod reserves is the cluster operator's install-time sizing and is read before any setting is. Only the chart sets it",
   EXECUTION_K8S_WORKER_PRIORITY_CLASS_BACKGROUND:
@@ -507,6 +522,8 @@ const ADDED: Readonly<Record<string, string>> = {
     "pg's own variable, which the driver sends when DATABASE_URL names no password. The api reads it only to refuse compose.core.yml's public app password, as it does the one in the URL; it sets nothing of Werft's",
   REQUESTS_CA_BUNDLE: TOOL_TRUST,
   SSL_CERT_FILE: TOOL_TRUST,
+  WERFT_DOCKER_DISK_BYTES: DOCKER_SLOT,
+  WERFT_DOCKER_SOCKET_GID: DOCKER_SLOT,
   WERFT_HANDOFF_CLOSED: SERVICE_ADDRESSES,
   WERFT_HANDOFF_PROXY: SERVICE_ADDRESSES,
 };
