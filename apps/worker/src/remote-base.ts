@@ -6,7 +6,6 @@ import { OutsideError } from "@werft-ai/runtime-core";
 import {
   check,
   type Git,
-  type GitResult,
   redactor,
   routed,
   runGit,

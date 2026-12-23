@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
-import { replacedBaseInputLine, unrestoredInputLine } from "./unrestored-input.ts";
+import {
+  replacedBaseInputLine,
+  unrestoredInputLine,
+} from "./unrestored-input.ts";
 
 test("names at most twenty of each kind, and cuts a long one short", () => {
   const many = (kind: string) =>

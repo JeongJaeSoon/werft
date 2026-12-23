@@ -28,13 +28,13 @@ export function replacedBaseInputLine(replaced: ReplacedWorkspace): string {
   const listed = (label: string, values: readonly string[]) => {
     const named = values
       .slice(0, 20)
-      .map((value) =>
-        value.length > 200 ? `${value.slice(0, 200)}…` : value,
-      );
+      .map((value) => (value.length > 200 ? `${value.slice(0, 200)}…` : value));
     const more = values.length - named.length;
     return values.length === 0
       ? []
-      : [`${label}: ${named.join(", ")}${more > 0 ? ` and ${more} more` : ""}.`];
+      : [
+          `${label}: ${named.join(", ")}${more > 0 ? ` and ${more} more` : ""}.`,
+        ];
   };
   return [
     "The commit this session started from is gone from the repository, so this workspace is a fresh clone of the branch as it is now, with your changes merged in and left uncommitted.",
