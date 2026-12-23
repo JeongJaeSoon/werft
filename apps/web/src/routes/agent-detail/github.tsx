@@ -32,11 +32,6 @@ import {
   Field,
   FieldError,
   FieldLabel,
-  GridTable,
-  GridTableCell,
-  GridTableColumnHeader,
-  GridTableHeader,
-  GridTableRow,
   Input,
   IntegrationHeader,
   Link,
@@ -49,6 +44,13 @@ import {
   SettingsSection,
   Skeleton,
   Switch,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
   Text,
 } from "@werft-ai/ui";
 import { Plus } from "lucide-react";
@@ -182,11 +184,6 @@ const ALLOWLIST_ID = "github-allowlist";
 type SectionKey = keyof typeof SECTION;
 const MANAGE_KEYS: readonly SectionKey[] = ["activity", "danger"];
 // Workflow | ref pattern | remove; narrow, the ref moves under the workflow.
-const ALLOW_COLUMNS = "minmax(0,1fr) minmax(0,1fr) max-content";
-const ALLOW_COLUMNS_READ = "minmax(0,1fr) minmax(0,1fr)";
-const ALLOW_NARROW = "minmax(0,1fr) max-content";
-const ALLOW_NARROW_READ = "minmax(0,1fr)";
-const WIDE_ONLY_480 = "[@container(min-width:480px)]:hidden";
 const FOCUS_TARGET = "scroll-mt-4 outline-none";
 // Workflow edits first, then the three that start off: running workflows,
 // approving reviews, merging. `checks` is saved with `workflows`; issues has
@@ -302,8 +299,8 @@ function ReceiptRow({
       </Text>
     ) : null;
   return (
-    <GridTableRow>
-      <GridTableCell>
+    <TableRow>
+      <TableCell className="whitespace-normal py-2">
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <Text as="span" weight="medium">
@@ -315,15 +312,15 @@ function ReceiptRow({
           </div>
           {detailLine}
         </div>
-      </GridTableCell>
-      <GridTableCell>
+      </TableCell>
+      <TableCell variant="nowrap">
         <RelativeTime
           value={receipt.created_at}
           locale={locale}
           className="whitespace-nowrap text-caption text-muted-foreground"
         />
-      </GridTableCell>
-    </GridTableRow>
+      </TableCell>
+    </TableRow>
   );
 }
 
@@ -368,28 +365,30 @@ function Activity({
         ) : activity.data.items.length === 0 ? (
           <EmptyState framed size="sm" title={t("agentGitHub.activityEmpty")} />
         ) : (
-          <GridTable
-            aria-label={t("agentGitHub.section.activity")}
-            columns="minmax(0,1fr) max-content"
-            framed
-          >
-            <GridTableHeader>
-              <GridTableColumnHeader>
-                {t("agentGitHub.table.receipt")}
-              </GridTableColumnHeader>
-              <GridTableColumnHeader>
-                {t("agentGitHub.table.at")}
-              </GridTableColumnHeader>
-            </GridTableHeader>
-            {activity.data.items.map((receipt) => (
-              <ReceiptRow
-                key={receipt.id}
-                receipt={receipt}
-                detail={detail}
-                repository={repositories.get(receipt.id)}
-              />
-            ))}
-          </GridTable>
+          <TableContainer label={t("agentGitHub.section.activity")} framed>
+            <Table aria-label={t("agentGitHub.section.activity")}>
+              <TableHeader>
+                <TableRow>
+                  <TableHead scope="col">
+                    {t("agentGitHub.table.receipt")}
+                  </TableHead>
+                  <TableHead scope="col" variant="nowrap">
+                    {t("agentGitHub.table.at")}
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {activity.data.items.map((receipt) => (
+                  <ReceiptRow
+                    key={receipt.id}
+                    receipt={receipt}
+                    detail={detail}
+                    repository={repositories.get(receipt.id)}
+                  />
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
         )}
       </SettingsSection>
     </div>
@@ -1007,93 +1006,101 @@ function GitHubSettings({
                       title={t("agentGitHub.allowlistEmpty")}
                     />
                   ) : (
-                    <GridTable
-                      aria-label={t("agentGitHub.section.allowlist")}
-                      columns={manages ? ALLOW_COLUMNS : ALLOW_COLUMNS_READ}
-                      narrowAt={480}
-                      narrowColumns={manages ? ALLOW_NARROW : ALLOW_NARROW_READ}
-                      align={["start", "start", "action"]}
+                    <TableContainer
+                      label={t("agentGitHub.section.allowlist")}
                       framed
                     >
-                      <GridTableHeader>
-                        <GridTableColumnHeader>
-                          {t("agentGitHub.table.workflow")}
-                        </GridTableColumnHeader>
-                        <GridTableColumnHeader hideNarrow>
-                          {t("agentGitHub.table.ref")}
-                        </GridTableColumnHeader>
-                        {manages ? (
-                          <GridTableColumnHeader>
-                            {t("agentGitHub.table.remove")}
-                          </GridTableColumnHeader>
-                        ) : null}
-                      </GridTableHeader>
-                      {settings.actions_allow.map((entry) => {
-                        const refText =
-                          entry.ref === undefined
-                            ? t("agentGitHub.refDefault")
-                            : t("agentGitHub.refPattern", { ref: entry.ref });
-                        return (
-                          <GridTableRow
-                            key={`${entry.workflow}@${entry.ref ?? ""}`}
-                          >
-                            <GridTableCell>
-                              <div className="flex min-w-0 flex-col gap-1">
-                                <div className="flex min-w-0 flex-wrap items-center gap-2">
-                                  <Code className="font-medium text-control [overflow-wrap:anywhere]">
-                                    {entry.workflow}
-                                  </Code>
-                                  {base?.actions_allow.some((held) =>
-                                    sameEntry(held, entry),
-                                  ) ? null : (
-                                    <Badge variant="blue">
-                                      {t("agentGitHub.badge.unsaved")}
-                                    </Badge>
-                                  )}
-                                </div>
-                                <Text
-                                  as="span"
-                                  variant="meta"
-                                  className={WIDE_ONLY_480}
-                                >
-                                  {refText}
-                                </Text>
-                              </div>
-                            </GridTableCell>
-                            <GridTableCell hideNarrow>
-                              <Text
-                                as="span"
-                                variant="sub"
-                                className="[overflow-wrap:anywhere]"
-                              >
-                                {refText}
-                              </Text>
-                            </GridTableCell>
+                      <Table aria-label={t("agentGitHub.section.allowlist")}>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead scope="col" ratio={1}>
+                              {t("agentGitHub.table.workflow")}
+                            </TableHead>
+                            <TableHead
+                              scope="col"
+                              ratio={1}
+                              className="max-md:hidden"
+                            >
+                              {t("agentGitHub.table.ref")}
+                            </TableHead>
                             {manages ? (
-                              <GridTableCell>
-                                <RowAction
-                                  disabled={readOnly}
-                                  aria-label={t("agentGitHub.removeLabel", {
-                                    workflow: entry.workflow,
-                                  })}
-                                  onClick={() =>
-                                    edit((current) => ({
-                                      ...current,
-                                      actions_allow:
-                                        current.actions_allow.filter(
-                                          (held) => !sameEntry(held, entry),
-                                        ),
-                                    }))
-                                  }
-                                >
-                                  {t("agentGitHub.remove")}
-                                </RowAction>
-                              </GridTableCell>
+                              <TableHead scope="col" variant="actions">
+                                {t("agentGitHub.table.remove")}
+                              </TableHead>
                             ) : null}
-                          </GridTableRow>
-                        );
-                      })}
-                    </GridTable>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {settings.actions_allow.map((entry) => {
+                            const refText =
+                              entry.ref === undefined
+                                ? t("agentGitHub.refDefault")
+                                : t("agentGitHub.refPattern", {
+                                    ref: entry.ref,
+                                  });
+                            return (
+                              <TableRow
+                                key={`${entry.workflow}@${entry.ref ?? ""}`}
+                              >
+                                <TableCell className="whitespace-normal py-2">
+                                  <div className="flex min-w-0 flex-col gap-1">
+                                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                                      <Code className="font-medium text-control [overflow-wrap:anywhere]">
+                                        {entry.workflow}
+                                      </Code>
+                                      {base?.actions_allow.some((held) =>
+                                        sameEntry(held, entry),
+                                      ) ? null : (
+                                        <Badge variant="blue">
+                                          {t("agentGitHub.badge.unsaved")}
+                                        </Badge>
+                                      )}
+                                    </div>
+                                    <Text
+                                      as="span"
+                                      variant="meta"
+                                      className="md:hidden"
+                                    >
+                                      {refText}
+                                    </Text>
+                                  </div>
+                                </TableCell>
+                                <TableCell className="whitespace-normal max-md:hidden">
+                                  <Text
+                                    as="span"
+                                    variant="sub"
+                                    className="[overflow-wrap:anywhere]"
+                                  >
+                                    {refText}
+                                  </Text>
+                                </TableCell>
+                                {manages ? (
+                                  <TableCell variant="actions">
+                                    <RowAction
+                                      disabled={readOnly}
+                                      aria-label={t("agentGitHub.removeLabel", {
+                                        workflow: entry.workflow,
+                                      })}
+                                      onClick={() =>
+                                        edit((current) => ({
+                                          ...current,
+                                          actions_allow:
+                                            current.actions_allow.filter(
+                                              (held) => !sameEntry(held, entry),
+                                            ),
+                                        }))
+                                      }
+                                    >
+                                      {t("agentGitHub.remove")}
+                                    </RowAction>
+                                  </TableCell>
+                                ) : null}
+                              </TableRow>
+                            );
+                          })}
+                        </TableBody>
+                      </Table>
+                    </TableContainer>
                   )}
                   <Alert>
                     <AlertDescription>

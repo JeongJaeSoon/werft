@@ -315,7 +315,9 @@ describe("에이전트 GitHub 탭", () => {
     expect(api77.getAttribute("aria-checked")).toBe("false");
     expect(
       within(
-        repoSwitch("werft-sandbox").closest('[role="row"], tr, li') as HTMLElement,
+        repoSwitch("werft-sandbox").closest(
+          '[role="row"], tr, li',
+        ) as HTMLElement,
       ).getByText("비공개"),
     ).toBeTruthy();
     expect(
@@ -738,22 +740,17 @@ describe("에이전트 GitHub 탭", () => {
     const table = screen.getByRole("table", { name: "최근 기록" });
     // 시각 is as wide as the longest relative time, unwrapped; 기록 takes
     // the rest, and each part of its detail line wraps whole.
-    expect(table.style.getPropertyValue("--grid-table-columns")).toBe(
-      "minmax(0,1fr) max-content",
-    );
+    expect(
+      [...table.querySelectorAll("th")].map((head) => head.dataset.variant),
+    ).toEqual(["default", "nowrap"]);
     expect(table.querySelector("time")?.className).toContain(
       "whitespace-nowrap",
     );
     expect(screen.getByText("에이전트 관리자가 변경").className).toContain(
       "inline-block",
     );
-    for (const cell of table.querySelectorAll<HTMLElement>(
-      "[role=columnheader], [role=cell]",
-    ))
-      expect(
-        cell.dataset.align === "start" &&
-          !/\b(justify-end|text-end|text-right)\b/.test(cell.className),
-      ).toBe(true);
+    for (const cell of table.querySelectorAll<HTMLElement>("th, td"))
+      expect(/\b(text-end|text-right)\b/.test(cell.className)).toBe(false);
     expect(
       api.calls.filter((c) => c.path === `${PATH}/github/activity`),
     ).toHaveLength(1);
@@ -1470,7 +1467,9 @@ describe("에이전트 GitHub 탭", () => {
     expect(repoSwitch("docs-site").getAttribute("aria-checked")).toBe("false");
     expect(
       within(
-        repoSwitch("werft-sandbox").closest('[role="row"], tr, li') as HTMLElement,
+        repoSwitch("werft-sandbox").closest(
+          '[role="row"], tr, li',
+        ) as HTMLElement,
       ).queryByText(/저장소를 바꾸지 못했습니다/),
     ).toBeNull();
     // The refusal stays reachable from the switch after the alert is read.
