@@ -3,6 +3,7 @@ import type {
   TimelineItem,
   TimelineOutcome,
 } from "@werft-ai/contracts";
+import type { ConversationViewer } from "../../access-control/ports/conversation-access.ts";
 import type { SessionViewer } from "./session-share-store.ts";
 
 /**
@@ -45,11 +46,16 @@ export interface TimelineStore {
     window: TimelineWindow & { viewer: SessionViewer },
   ): Promise<TimelineEvent[]>;
   /**
-   * Conversation turns that replied: every agent's with `everyAgent`, else
-   * those of agents `userId` administers.
+   * Conversation turns that replied, of the conversations `viewer` sees:
+   * every agent's with `everyAgent`, else those of agents `userId`
+   * administers.
    */
   conversationReplies(
-    window: TimelineWindow & { userId: string; everyAgent: boolean },
+    window: TimelineWindow & {
+      viewer: ConversationViewer;
+      userId: string;
+      everyAgent: boolean;
+    },
   ): Promise<TimelineEvent[]>;
   cursorOf(position: TimelinePosition): string;
 }

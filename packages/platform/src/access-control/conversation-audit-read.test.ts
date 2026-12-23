@@ -42,7 +42,6 @@ function turnRow(
 ): StoredConversationTurnDetail & { sessionIds: string[] } {
   return {
     conversationId: CONVERSATION,
-    closed: true,
     item: {
       id: conversationTurnIdSchema.parse(randomUUID()),
       started_at: "2026-12-07T05:00:00.000Z",

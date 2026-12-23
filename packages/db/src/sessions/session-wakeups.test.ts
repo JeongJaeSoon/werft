@@ -91,7 +91,7 @@ describe("a session list row's wakeup", () => {
     const page = await reader().listSessions(
       ownerId,
       { limit: 50 },
-      { userId: null, apiKeyId: null },
+      { userId: null, apiKeyId: null, agentIds: [] },
     );
     return page.items.map((item) => ({
       id: item.id,
@@ -314,7 +314,7 @@ describe("when a wakeup was set and who asked", () => {
     const page = await createPostgresSessionReader(db).listSessions(
       s.ownerId,
       { limit: 50 },
-      { userId: null, apiKeyId: null },
+      { userId: null, apiKeyId: null, agentIds: [] },
     );
     expect(page.items[0]?.wakeup).toEqual(detail?.wakeup);
     return detail?.wakeup;

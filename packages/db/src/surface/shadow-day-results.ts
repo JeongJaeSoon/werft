@@ -2,21 +2,22 @@ import type {
   ShadowDayAgent,
   ShadowDayExample,
   ShadowDayResultStore,
+  ShadowDaySeen,
 } from "@werft-ai/platform";
 import { and, desc, eq, gt, sql } from "drizzle-orm";
+import { conversationsSeenBy } from "../access-control/index.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agents } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
 
-type Span = Parameters<ShadowDayResultStore["tally"]>[0];
-
 // The judgments with a result of the span, as the judgment review counts them:
 // a voided record has no decision, and one waiting for its judge no result.
-const judgedIn = (span: Span) => sql`
+const judgedIn = (span: ShadowDaySeen) => sql`
   j.workspace_id = ${span.workspaceId}::uuid
   AND j.agent_id = ${span.agentId}::uuid
+  AND j.conversation_id IN ${conversationsSeenBy(span)}
   AND j.outcome IS NOT NULL AND j.outcome <> 'voided'
   AND j.judged_at >= ${span.startedAt.toISOString()}::timestamptz
   AND j.judged_at < ${span.endedAt.toISOString()}::timestamptz`;
@@ -77,32 +78,20 @@ export function createPostgresShadowDayResultStore(
     async examples(input): Promise<ShadowDayExample[]> {
       const rows = rowsOf<{
         channel_id: string;
-        kind: ShadowDayExample["channelKind"];
         ts: string;
         judged_at: Date | string;
       }>(
         await db.execute(sql`
-          SELECT j.slack_channel_id AS channel_id, b.surface_kind AS kind,
+          SELECT j.slack_channel_id AS channel_id,
             coalesce(j.target_ts, j.refs[cardinality(j.refs)]) AS ts,
             j.judged_at
           FROM conversation_judgments j
-          LEFT JOIN LATERAL (
-            SELECT sb.surface_kind
-            FROM surface_bindings sb
-            WHERE sb.workspace_id = j.workspace_id
-              AND sb.agent_id = j.agent_id AND sb.surface = 'slack'
-              AND sb.revoked_at IS NULL
-              AND sb.external_surface_id = j.slack_channel_id
-            -- The newest live binding, as the judgment review reads it.
-            ORDER BY sb.created_at DESC LIMIT 1
-          ) b ON true
           WHERE ${judgedIn(input)} AND j.decision = 'speak'
           ORDER BY j.judged_at DESC, j.id DESC
           LIMIT ${input.limit}`),
       );
       return rows.map((row) => ({
         channelId: row.channel_id,
-        channelKind: row.kind,
         ts: row.ts,
         judgedAt: new Date(row.judged_at),
       }));
