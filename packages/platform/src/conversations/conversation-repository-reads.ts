@@ -12,6 +12,7 @@ import {
   repositoryReadLocationSchema,
 } from "@werft-ai/contracts/repository-reads";
 import { OutsideError } from "@werft-ai/runtime-core";
+import { readablePullRequestText } from "../action/change-request/pull-request-read.ts";
 import {
   GITHUB_PAGE_ITEMS,
   type GitHubApi,
@@ -408,7 +409,7 @@ export function createConversationRepositoryReads(deps: {
           number: args.number,
           url: found.url,
           title: truncatePost(
-            maskSecrets(found.title),
+            readablePullRequestText(found.title),
             PULL_REQUEST_TITLE_CHARS,
           ),
           state: found.mergedAt === null ? found.state : "merged",
@@ -418,7 +419,7 @@ export function createConversationRepositoryReads(deps: {
           changed_files: found.changedFiles,
         },
         "body_lines",
-        linesOf(maskSecrets(found.body)),
+        linesOf(readablePullRequestText(found.body)),
         dropLast,
       ),
       place: {

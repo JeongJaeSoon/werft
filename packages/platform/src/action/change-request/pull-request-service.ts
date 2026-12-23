@@ -63,7 +63,11 @@ import {
 } from "../ports/pull-requests.ts";
 import type { SessionAttributionStore } from "../ports/session-attribution.ts";
 import { renderPullRequestBody } from "./pull-request-body.ts";
-import { bodySha256, readablePullRequestBody } from "./pull-request-read.ts";
+import {
+  bodySha256,
+  pullRequestReadOf,
+  readablePullRequestBody,
+} from "./pull-request-read.ts";
 import {
   pullRequestTail,
   pushRequestMarkerOf,
@@ -78,7 +82,6 @@ import {
 import {
   cleanBody,
   cleanTitle,
-  lineRedactor,
   stripEngineSignatures,
 } from "./pull-request-text.ts";
 import { mayDecidePush, type PushActor, receiptBy } from "./push-decision.ts";
@@ -1051,19 +1054,7 @@ export function createPullRequestService(deps: {
       if (read.head !== pullRequest.head) {
         return await refuse("no_pull_request", fields);
       }
-      const { body, truncated } = readablePullRequestBody(read.body, redact);
-      return {
-        number: read.number,
-        url: read.url,
-        state: read.mergedAt !== null ? "merged" : read.state,
-        title: lineRedactor(redact)(read.title),
-        body,
-        body_truncated: truncated,
-        body_sha256: truncated ? null : bodySha256(read.body),
-        head_sha: read.headSha,
-        base: read.base,
-        untrusted: true,
-      };
+      return pullRequestReadOf(read, redact);
     },
 
     async update(

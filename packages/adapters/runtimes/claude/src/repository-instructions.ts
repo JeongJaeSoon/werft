@@ -7,20 +7,32 @@ export function instructionText(part: InstructionPart): string {
   return part.text;
 }
 
+/** The engine's own Bash tool tells the model to use `gh` for GitHub. */
+export const GITHUB_TOOLS_NOT_GH =
+  "The `gh` command has no GitHub login here, so for GitHub use the `github` MCP server's tools: `get_pull_request`, for one, reads any pull request of this session's repositories by its number.";
+
 /**
  * The text appended to the engine's preset system prompt: the caller's own
- * addition first, then the agent's instructions and the repository's, each
+ * addition first, then the word on `gh`, then the agent's instructions and the repository's, each
  * under a heading that says where it came from.
  */
 export function systemPromptAppend(
   config: Pick<
     ClaudeRuntimeConfig,
-    "agentInstructions" | "appendSystemPrompt" | "repositoryClaudeMd"
+    | "agentInstructions"
+    | "appendSystemPrompt"
+    | "mcpServers"
+    | "repositoryClaudeMd"
   >,
 ): string | undefined {
   const instructions = config.repositoryClaudeMd?.contents ?? null;
   const parts = [
     config.appendSystemPrompt,
+    // Not part of `appendSystemPrompt`: a checkpoint is bound to that text.
+    config.mcpServers !== undefined &&
+    Object.hasOwn(config.mcpServers, "github")
+      ? GITHUB_TOOLS_NOT_GH
+      : undefined,
     config.agentInstructions === undefined
       ? undefined
       : `Your instructions as this agent (who you are, your role and tone, the work you take on and what you must not do):\n\n${config.agentInstructions}`,
