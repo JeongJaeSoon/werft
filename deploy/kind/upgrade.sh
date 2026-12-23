@@ -25,6 +25,11 @@
 #                        through, with as many session and checkpoint rows,
 #                        and run on. The rollback and list steps need one
 #                        release on both sides and run only without it.
+#                        Web DM turns are sent all through the upgrade, and
+#                        each must be answered once.
+#   UPGRADE_RUNTIME_REPLICAS
+#                        conversation runtimes that upgrade ends on (2); 1 has
+#                        a gap while the one is replaced
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -56,6 +61,11 @@ if [ -n "$FROM_RELEASE" ] && ! [[ "$FROM_RELEASE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]
   echo "FROM_RELEASE must be a release tag vX.Y.Z, not '${FROM_RELEASE}'" >&2
   exit 1
 fi
+RUNTIME_REPLICAS="${UPGRADE_RUNTIME_REPLICAS:-2}"
+if ! [[ "$RUNTIME_REPLICAS" =~ ^[1-9]$ ]]; then
+  echo "UPGRADE_RUNTIME_REPLICAS must be 1 to 9, not '${RUNTIME_REPLICAS}'" >&2
+  exit 1
+fi
 
 # shellcheck source=lib.sh
 . "$here/lib.sh"
@@ -65,6 +75,7 @@ kind_claim_cluster
 
 forward_pid=""
 follow_pids=""
+traffic_pid=""
 auth="$STATE_DIR/upgrade-auth-header"
 work="$STATE_DIR/upgrade-work"
 # follow_logs <tag> <component>...: keeps what those components' Pods log from
@@ -96,7 +107,7 @@ finish() {
   local status=$?
   local pid
   [ -z "$forward_pid" ] || kill "$forward_pid" 2>/dev/null || true
-  for pid in $follow_pids; do kill "$pid" 2>/dev/null || true; done
+  for pid in $follow_pids $traffic_pid; do kill "$pid" 2>/dev/null || true; done
   rm -f "$auth" "$auth.approve"
   if [ "$status" != 0 ] && [ -f "$KUBECONFIG" ]; then
     echo "== k8s-upgrade: state after the failure" >&2
@@ -132,6 +143,8 @@ rm -rf "${work:?}"
 mkdir -p "$work"
 printf 'worker:\n  namespace:\n    name: %s\n' "$NAMESPACE" >"$work/legacy-values.yaml"
 if [ -n "$FROM_RELEASE" ]; then
+  # A release with one runtime alone reads no replicas.
+  printf 'conversationRuntime:\n  replicas: %s\n' "$RUNTIME_REPLICAS" >>"$work/legacy-values.yaml"
   helm pull oci://ghcr.io/jeongjaesoon/werft --version "${FROM_RELEASE#v}" --destination "$work"
   export CHART_PACKAGE="$work/werft-${FROM_RELEASE#v}.tgz"
 fi
@@ -372,6 +385,49 @@ if [ -n "$FROM_RELEASE" ]; then
     echo "$verdict" | jq -e '.verdict == "proceed" and .affected == []' >/dev/null ||
       fail "upgrade-check did not say proceed with nothing to approve"
   }
+  # console <method> <path> [body]: as the signed-in first owner.
+  console() {
+    curl -sS --fail-with-body --max-time 10 -X "$1" "http://127.0.0.1:${console_port:-$API_PORT}$2" -H @"${auth}.approve" \
+      -H "Idempotency-Key: $(openssl rand -hex 16)" ${3:+-H 'Content-Type: application/json' -d "$3"}
+  }
+  agent="$(console GET /v1/agents | jq -r --arg r "$KIND_RELEASE_ID" '.. | objects | select(.active_release_id? == $r) | .id')"
+  [[ "$agent" =~ ^[0-9a-f-]{36}$ ]] || fail "the checks' agent was not found: '${agent}'"
+  console PUT "/v1/agents/${agent}/dm/settings" '{"dm_enabled":true}' >/dev/null
+  console POST "/v1/agents/${agent}/slack/notice/rollout" '{"rollout":"on"}' >/dev/null
+  runtime_pods() {
+    k get pods -l app.kubernetes.io/component=conversation-runtime -o json |
+      jq -r '.items[] | select(.metadata.deletionTimestamp == null) | "\(.metadata.name) \(.spec.containers[0].image)"' | sort
+  }
+  k rollout status "deploy/${fullname}-conversation-runtime" --timeout=600s
+  runtimes_before="$(runtime_pods)"
+  # One DM turn a topic until dm-stop, over a forward of its own that is put up
+  # again when a rollout ends its Pod. Each turn is 8 s in the fake model, so
+  # some are running whenever a runtime goes.
+  send_dms() {
+    local n=0 pid="" tries body sent
+    console_port=$((API_PORT + 1))
+    trap '[ -z "$pid" ] || kill "$pid" 2>/dev/null || true' EXIT
+    trap 'exit 1' TERM
+    while [ ! -e "$work/dm-stop" ]; do
+      n=$((n + 1))
+      body="$(jq -nc --arg n "$n" '{topic_id: null, client_message_id: "upgrade-\($n)", body: ("GATE-SPEC " + ({id: "upgrade-dm-\($n)", steps: [{delayMs: 8000, tool: "mcp__conversation__reply", input: {body: "answer \($n)", reason: "asked"}}], final: "done"} | tojson))}')"
+      tries=0
+      # The same key sends it once, however often the answer was lost.
+      until sent="$(console POST "/v1/agents/${agent}/dm/messages" "$body" 2>/dev/null)"; do
+        tries=$((tries + 1))
+        [ "$tries" -lt 150 ] || { echo "DM ${n} was never taken" >"$work/dm-failed"; return; }
+        [ -z "$pid" ] || kill "$pid" 2>/dev/null || true
+        kubectl -n "$NAMESPACE" port-forward --address 127.0.0.1 "svc/${fullname}-api" "${console_port}:3000" >/dev/null 2>&1 &
+        pid=$!
+        sleep 2
+      done
+      jq -c '{id, topic_id, not_started}' <<<"$sent" >>"$work/dm-sent.jsonl"
+      sleep 3
+    done
+  }
+  send_dms &
+  traffic_pid=$!
+
   old_api="$(image_of api)"
   old_proxy="$(image_of egress-proxy)"
   old_workers="$(env_of scheduler WORKER_IMAGES)"
@@ -439,6 +495,38 @@ if [ -n "$FROM_RELEASE" ]; then
   wait_turn "$s2" 2
   [ "$(pod_image "$s2")" = "${image_repo}-worker@${worker_new}" ] || fail "S2 runs $(pod_image "$s2"), not this checkout's worker"
   echo "S2 resumed from ${FROM_RELEASE}'s checkpoint revision ${restored} and ran turn 2 on this checkout's worker"
+  pass
+
+  step "DM turns are answered while the conversation runtimes roll one by one"
+  touch "$work/dm-stop"
+  wait "$traffic_pid" || fail "the DM sender stopped early"
+  traffic_pid=""
+  [ ! -e "$work/dm-failed" ] || fail "$(cat "$work/dm-failed")"
+  runtimes_after="$(runtime_pods)"
+  printf 'runtimes on %s:\n%s\nruntimes now:\n%s\n' "$FROM_RELEASE" "$runtimes_before" "$runtimes_after"
+  [ "$(grep -c "${image_repo}-worker@${worker_new}" <<<"$runtimes_after")" = "$RUNTIME_REPLICAS" ] ||
+    fail "not ${RUNTIME_REPLICAS} runtimes on this checkout's worker image"
+  # dm_turns: what became of each message sent, one JSON line each.
+  dm_turns() {
+    local message
+    while read -r message; do
+      console GET "/v1/agents/${agent}/dm/topics/$(jq -r .topic_id <<<"$message")" |
+        jq -c --argjson m "$message" '{not_started: $m.not_started, turns: [.messages[] | select(.id == $m.id) | .turns[] | {state, decision, end_reason}]}'
+    done <"$work/dm-sent.jsonl"
+  }
+  for _ in $(seq 1 30); do
+    dm_turns >"$work/dm-turns.jsonl"
+    jq -es 'all(.[]; (.turns | length > 0) and all(.turns[]; .state == "ended"))' "$work/dm-turns.jsonl" >/dev/null && break
+    sleep 10
+  done
+  tally="$(jq -sc 'def replies: [.turns[] | select(.decision == "reply")] | length;
+    {sent: length, answered_once: map(select(replies == 1)) | length, answered_twice: map(select(replies > 1)) | length,
+     not_started: map(select(.not_started != null)) | length,
+     ends: ([.[].turns[] | .end_reason // .state] | group_by(.) | map({(.[0]): length}) | add)}' "$work/dm-turns.jsonl")"
+  echo "DM turns: ${tally}"
+  jq -e '.sent >= 10 and .answered_once == .sent and .answered_twice == 0 and .not_started == 0
+    and (.ends.lease_expired // 0) == 0' <<<"$tally" >/dev/null ||
+    fail "a DM sent during the upgrade was not answered exactly once: ${tally}"
   pass
   exit 0
 fi
