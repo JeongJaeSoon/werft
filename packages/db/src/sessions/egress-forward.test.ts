@@ -342,14 +342,14 @@ describe("the proxy's question about a destination", () => {
   test("[보안] an agent's wildcard over the workspace's exact row is told, with what the exact row opens beside it", async () => {
     const { workspaceId, agentId, find } = await asking();
     await row({ workspaceId, agentId, host: "*.example.com" });
-    await row({ workspaceId, host: "api.example.com" });
+    await row({ workspaceId, host: "api.example.com", network: "private" });
     for (const entryRules of [false, true]) {
       expect(await find(undefined, undefined, undefined, entryRules)).toEqual({
         outcome: "listed",
         workspaceId,
         network: "public",
         allowedBy: "*.example.com",
-        exact: { network: "public" },
+        exact: { network: "private" },
       });
     }
   });
