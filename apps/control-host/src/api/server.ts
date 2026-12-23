@@ -1564,6 +1564,7 @@ const agentGitHub = createAgentGitHubService({
 const agentWorkspaceMcp = createAgentWorkspaceMcpService({
   authorization,
   store: createPostgresAgentWorkspaceMcpStore(db),
+  connections: workspaceMcpStore,
 });
 const agentPullRequest = createAgentPullRequestService({
   authorization,
@@ -2247,7 +2248,7 @@ const app = createApiApp({
     registerGitHubSettingsRoutes(router, githubSettings);
     registerGitHubPackagesRoutes(router, githubPackages);
     registerAgentGitHubRoutes(router, agentGitHub);
-    registerAgentWorkspaceMcpRoutes(router, agentWorkspaceMcp);
+    registerAgentWorkspaceMcpRoutes(router, agentWorkspaceMcp, workspaceMcp);
     registerAgentPullRequestRoutes(router, agentPullRequest);
     registerSessionRoutes(router, sessions);
     registerSessionOutputRoutes(router, sessionOutputs);

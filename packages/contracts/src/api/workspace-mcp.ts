@@ -604,11 +604,18 @@ export type DeleteWorkspaceMcpServerResponse = z.infer<
 /**
  * The agent's own connection to a workspace server, apart from the
  * workspace's: an agent manager puts in a token or signs in for this agent
- * alone. `auth_kind` is the server's, which says how.
+ * alone.
  */
 export const agentMcpConnectionSchema = z
   .object({
-    auth_kind: workspaceMcpServerAuthKindSchema,
+    /** False when the server's `connection_layers` leave out `agent`. */
+    allowed: z.boolean(),
+    /** The kinds of sign-in the server takes; the manager picks one. */
+    accepted_auth_kinds: z.array(workspaceMcpServerAuthKindSchema),
+    /** How the agent's connection signs in; null when there is none. */
+    auth_kind: workspaceMcpServerAuthKindSchema.nullable(),
+    /** Last four characters of the agent's static token, if that is how. */
+    bearer_last4: z.string().nullable(),
     state: workspaceMcpConnectionStateSchema,
     reauth_reason: workspaceMcpReauthReasonSchema.nullable(),
     connected_by: personSchema.nullable(),
