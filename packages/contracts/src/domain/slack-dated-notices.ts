@@ -1,6 +1,6 @@
 import type { UserLocale } from "../access-control/auth.ts";
 import type { ApprovalPlace } from "../api/event.ts";
-import { SLACK_NOTICE_MESSAGES } from "./slack-notices.ts";
+import { SLACK_NOTICE_MESSAGES, slackDateTime } from "./slack-notices.ts";
 
 // Where a request asked in Slack was asked has a thread to go on in; one
 // asked on the web, through the API or by a schedule has its session.
@@ -9,13 +9,6 @@ const SLACK_PLACES: ReadonlySet<ApprovalPlace> = new Set([
   "private_channel",
   "dm",
 ]);
-
-/** A Slack date each reader sees in their own time zone, UTC where Slack cannot. */
-function slackDateTime(at: Date): string {
-  const seconds = Math.floor(at.getTime() / 1000);
-  const fallback = `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
-  return `<!date^${seconds}^{date_short_pretty} {time}|${fallback}>`;
-}
 
 /**
  * A parked turn's approval wait line for its stage: when its group lapses,

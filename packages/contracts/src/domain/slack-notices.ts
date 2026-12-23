@@ -1321,6 +1321,13 @@ export function slackCutOffWords(
   return undefined;
 }
 
+/** A Slack date each reader sees in their own time zone, UTC where Slack cannot. */
+export function slackDateTime(at: Date): string {
+  const seconds = Math.floor(at.getTime() / 1000);
+  const fallback = `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+  return `<!date^${seconds}^{date_short_pretty} {time}|${fallback}>`;
+}
+
 /** A notice's words in one language, its `{count}`, `{time}` and `{cost}` filled in. */
 export function slackNoticeText(
   locale: UserLocale,
