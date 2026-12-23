@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
-import { AGENT_ID } from "../test-support/fake-agents.ts";
+import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import {
+  apiError,
   json,
   me,
   memberPage,
@@ -133,6 +134,13 @@ const conversationRead = () =>
 const routes = (who = primary()) => ({
   "GET /v1/auth/me": () => json(200, who),
   "GET /v1/members": members,
+  "GET /v1/agents": () =>
+    json(200, {
+      items: [
+        { ...agentServer().detail().agent, id: AGENT_ID, name: "배포 지기" },
+      ],
+      next_cursor: null,
+    }),
   "GET /v1/admin/audit-targets": targets,
   [SESSION_READ]: sessionRead,
   [`POST /v1/conversations/${CONVERSATION}/audit-read`]: conversationRead,
@@ -197,7 +205,14 @@ test("a read needs all three parts of the reason, sends them, and asks again aft
   const user = await setupUser();
   // Only the other person can be picked.
   await pickMate(user);
-  await user.click(await screen.findByRole("button", { name: "세션 열람" }));
+  // The list says which agent and what state, never a title or text.
+  const list = await screen.findByRole("table", { name: "대상" });
+  await waitFor(() => expect(list.textContent).toContain("세션배포 지기"));
+  expect(list.textContent).toContain("얼림");
+  expect(list.textContent).not.toContain("비밀 작업");
+  await user.click(
+    screen.getByRole("button", { name: "세션, 배포 지기 열람" }),
+  );
   await giveReason(user);
 
   expect(await screen.findByText("에이전트의 답")).toBeTruthy();
@@ -216,7 +231,9 @@ test("a read needs all three parts of the reason, sends them, and asks again aft
 
   await user.click(screen.getByRole("button", { name: "열람 끝내기" }));
   expect(screen.queryByText("에이전트의 답")).toBeNull();
-  await user.click(await screen.findByRole("button", { name: "세션 열람" }));
+  await user.click(
+    await screen.findByRole("button", { name: "세션, 배포 지기 열람" }),
+  );
   const again = await screen.findByRole("dialog");
   expect(
     (
@@ -233,7 +250,7 @@ test("a conversation says why text is missing and asks a reason for its session"
   const user = await setupUser();
   await pickMate(user);
   await user.click(
-    await screen.findByRole("button", { name: "개인 대화 열람" }),
+    await screen.findByRole("button", { name: /^개인 대화, .+ 열람$/ }),
   );
   await giveReason(user);
 
@@ -265,4 +282,28 @@ test("hiding Slack originals is confirmed first", async () => {
       { audit_slack_text_hidden: true },
     ]),
   );
+});
+
+test("a switch that could not be saved keeps its value and says why", async () => {
+  renderAt(
+    "/audit-log/view",
+    {
+      ...routes(),
+      [`POST ${SLACK_SWITCH}`]: () => apiError(403, "FORBIDDEN", "no"),
+    },
+    "ko",
+    "warn",
+  );
+  const user = await setupUser();
+  const toggle = await screen.findByRole("switch", {
+    name: "열람할 때 Slack 원문 보이기",
+  });
+  await user.click(toggle);
+  await user.click(
+    within(await screen.findByRole("dialog")).getByRole("button", {
+      name: "가리기",
+    }),
+  );
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
 });

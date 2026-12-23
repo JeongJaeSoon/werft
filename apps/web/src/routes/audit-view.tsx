@@ -33,14 +33,22 @@ import {
   SettingRow,
   SettingsSection,
   Switch,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
   Text,
   Textarea,
   Link as TextLink,
 } from "@werft-ai/ui";
 import { type ReactNode, useRef, useState } from "react";
-import { queryKeys, scopedKey } from "../api/queries.ts";
+import { agentsQuery, queryKeys, scopedKey } from "../api/queries.ts";
 import { useMe } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { PHONE_LINE, PHONE_ROW } from "../components/stacked-cells.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 
@@ -255,6 +263,13 @@ function FindPerson({ onPick }: { readonly onPick: (person: Person) => void }) {
   );
 }
 
+const TARGET_COLUMNS = [
+  "auditView.column.kind",
+  "auditView.column.agent",
+  "auditView.column.last",
+  "auditView.column.status",
+] as const satisfies readonly MessageKey[];
+
 function Targets({
   person,
   onBack,
@@ -284,6 +299,7 @@ function Targets({
     getNextPageParam: (page) => page.next_cursor ?? undefined,
   });
   const items = listed.data?.pages.flatMap((page) => page.items) ?? [];
+  const agents = useQuery(agentsQuery(client));
   return (
     <SettingsSection
       title={t("auditView.targets")}
@@ -305,37 +321,85 @@ function Targets({
           ) : items.length === 0 ? (
             <EmptyState title={t("auditView.none")} />
           ) : (
-            <RowList variant="joined" aria-label={t("auditView.targets")}>
-              {items.map((item) => {
-                const target = targetOf(item);
-                const kind = t(target.label);
-                return (
-                  <SettingRow
-                    key={`${item.kind}:${item.id}`}
-                    title={kind}
-                    badge={
-                      item.kind === "session" && item.frozen ? (
-                        <Badge>{t("auditView.frozen")}</Badge>
-                      ) : undefined
-                    }
-                    description={t("auditView.lastActivity", {
-                      at: formatTimestamp(item.last_activity_at, locale),
-                    })}
-                    actions={
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        aria-label={t("auditView.readOf", { kind })}
-                        onClick={() => onRead(target)}
+            <TableContainer label={t("auditView.targets")} framed>
+              <Table aria-label={t("auditView.targets")} stackOnPhone>
+                <TableHeader>
+                  <TableRow>
+                    {TARGET_COLUMNS.map((column) => (
+                      <TableHead key={column} scope="col">
+                        {t(column)}
+                      </TableHead>
+                    ))}
+                    <TableHead scope="col">
+                      <span className="sr-only">{t("auditView.read")}</span>
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {items.map((item) => {
+                    const target = targetOf(item);
+                    const agent =
+                      agents.data?.items.find(({ id }) => id === item.agent_id)
+                        ?.name ?? "—";
+                    const [kindColumn, agentColumn, lastColumn, statusColumn] =
+                      TARGET_COLUMNS;
+                    return (
+                      <TableRow
+                        key={`${item.kind}:${item.id}`}
+                        className={PHONE_ROW}
                       >
-                        {t("auditView.read")}
-                      </Button>
-                    }
-                  />
-                );
-              })}
-            </RowList>
+                        <TableCell
+                          className={PHONE_LINE}
+                          data-label={t(kindColumn)}
+                        >
+                          {t(target.label)}
+                        </TableCell>
+                        <TableCell
+                          keepOnPhone
+                          className={PHONE_LINE}
+                          data-label={t(agentColumn)}
+                        >
+                          {agent}
+                        </TableCell>
+                        <TableCell
+                          keepOnPhone
+                          className={PHONE_LINE}
+                          data-label={t(lastColumn)}
+                        >
+                          {formatTimestamp(item.last_activity_at, locale)}
+                        </TableCell>
+                        <TableCell
+                          keepOnPhone
+                          className={PHONE_LINE}
+                          data-label={t(statusColumn)}
+                        >
+                          {item.kind !== "session" ? (
+                            "—"
+                          ) : item.frozen ? (
+                            <Badge>{t("auditView.frozen")}</Badge>
+                          ) : (
+                            t(`sessions.status.${item.status}`)
+                          )}
+                        </TableCell>
+                        <TableCell keepOnPhone className={PHONE_LINE}>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            aria-label={t("auditView.readOf", {
+                              kind: `${t(target.label)}, ${agent}`,
+                            })}
+                            onClick={() => onRead(target)}
+                          >
+                            {t("auditView.read")}
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </TableContainer>
           )}
           {listed.hasNextPage ? (
             <div>
