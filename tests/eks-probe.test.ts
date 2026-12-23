@@ -269,3 +269,31 @@ test("measure.sh finds its Pod and the pins it takes from deploy/kata-check", ()
   };
   expect(pod.spec.containers.map((c) => c.name)).toEqual(["worker", "docker"]);
 });
+
+describe("session.yaml", () => {
+  const pod = Bun.YAML.parse(
+    readFileSync(join(dir, "session.yaml"), "utf8"),
+  ) as {
+    spec: Record<string, unknown> & {
+      containers: { securityContext?: { privileged?: boolean } }[];
+      volumes?: Record<string, unknown>[];
+    };
+  };
+
+  test("has no privileged container and no host namespace", () => {
+    for (const c of pod.spec.containers) {
+      expect(c.securityContext?.privileged).not.toBe(true);
+    }
+    for (const key of ["hostNetwork", "hostPID", "hostIPC"]) {
+      expect(pod.spec[key]).toBeUndefined();
+    }
+  });
+
+  test("mounts no host path", () => {
+    const volumes = pod.spec.volumes ?? [];
+    expect(volumes.length).toBeGreaterThan(0);
+    for (const volume of volumes) {
+      expect(volume.hostPath).toBeUndefined();
+    }
+  });
+});
