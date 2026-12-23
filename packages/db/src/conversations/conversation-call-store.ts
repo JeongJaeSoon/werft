@@ -1008,10 +1008,11 @@ export function createPostgresConversationCalls(
         .where(
           and(
             eq(conversationTurnPermits.tokenHash, input.tokenHash),
-            // No call goes out for a turn of an emergency-stopped workspace.
+            // No call goes out for a turn of an emergency-stopped workspace,
+            // or of a deleted agent.
             sql`NOT EXISTS (SELECT 1 FROM conversation_turns ct
               WHERE ct.id = ${conversationTurnPermits.turnId}
-                AND ${workspaceStoppedOf(sql`ct.workspace_id`)})`,
+                AND ${workspaceStoppedOf(sql`ct.workspace_id`, sql`ct.agent_id`)})`,
           ),
         )
         .limit(1);
@@ -1055,13 +1056,24 @@ export function createPostgresConversationCalls(
           // Its own statement: a turn ended while this waited on the permit
           // reads as running in the statement that took it.
           const [turn] = await tx
-            .select({ state: t.state })
+            .select({
+              state: t.state,
+              stopped: workspaceStoppedOf(
+                sql`${t.workspaceId}`,
+                sql`${t.agentId}`,
+              ),
+            })
             .from(t)
             .where(eq(t.id, permit.turnId));
           // A decided turn's engine still closes it: its provider calls only,
-          // as a tool call on it is refused (admit), and none once it ends,
-          // a regrant of one under way included (an emergency stop ends it).
-          if (turn?.state !== "running" && turn?.state !== "decided") {
+          // as a tool call on it is refused (admit), and none once it ends or
+          // its agent is deleted, a regrant of one under way included (an
+          // emergency stop ends it).
+          if (
+            turn === undefined ||
+            turn.stopped ||
+            (turn.state !== "running" && turn.state !== "decided")
+          ) {
             return { outcome: "invalid_token" };
           }
           // The proxy's regrant of a call already made on the permit.

@@ -313,6 +313,7 @@ const addressed = (
     JOIN slack_installations bi ON bi.id = b.installation_id
     WHERE ${stopCovers(row)} AND b.emergency_stopped_at IS NOT NULL
   ))
+  AND NOT ${ofDeletedAgentsTurn(row)}
   AND (${row}.kind <> 'channel_notice' OR ${channelNoticeCurrent(row, noticeVersions)})
   -- A line to an agent's admin has no session on its row: an image from
   -- before it closes every row with a session and no link in the thread.
@@ -343,6 +344,13 @@ const stopCovers = (row: SQL) => sql`(
   AND coalesce(bi.team_id, bi.id::text) = (
     SELECT coalesce(ri.team_id, ri.id::text) FROM slack_installations ri
     WHERE ri.id = ${row}.installation_id))`;
+
+// Row `row` is what a conversation turn of a since deleted agent says: its
+// answer, or a line about it. The delete leaves the install as it was.
+const ofDeletedAgentsTurn = (row: SQL) => sql`(
+  ${row}.conversation_turn_id IS NOT NULL AND EXISTS (
+    SELECT 1 FROM agents da
+    WHERE da.id = ${row}.agent_id AND da.deleted_at IS NOT NULL))`;
 
 // The rate limits Slack's 429s set (slack_outbox_rate_blocks) that still
 // cover row `row`: its channel's posts (a reaction: the install's reactions.add) and,
@@ -2413,6 +2421,8 @@ export function createPostgresSlackOutboxStore(
               fenced(fence),
               eq(t.status, "pending"),
               sql`${t.leaseExpiresAt} > now()`,
+              // Deleted since the claim: left for closeUnaddressed to end.
+              sql`NOT ${ofDeletedAgentsTurn(outboxRow('"slack_outbox"'))}`,
             ),
           )
           .for("update");
