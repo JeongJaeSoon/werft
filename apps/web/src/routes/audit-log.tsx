@@ -789,6 +789,11 @@ function AuditTable({
                             : row.target.kind
                         }
                       />
+                      {row.turn_id === undefined ? null : (
+                        <Text variant="meta">
+                          {t("auditLog.turn", { turn: String(row.turn_id) })}
+                        </Text>
+                      )}
                       <Reason row={row} />
                     </div>
                   )}

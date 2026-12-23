@@ -481,3 +481,51 @@ test("a moved answer and a turn without one read differently, and an older api c
     1,
   );
 });
+
+test("a turn's tool calls are read when first unfolded, with the reason, and not again", async () => {
+  const path = `POST /v1/sessions/${SESSION}/turns/1/audit-tool-calls`;
+  const { api } = renderAt(
+    "/audit-log/view",
+    {
+      ...routes(),
+      [path]: () =>
+        json(200, {
+          calls: [
+            {
+              tool_call_id: "a",
+              name: "Bash",
+              input: { command: "ls" },
+              result: { is_error: true, text: "no such file" },
+            },
+          ],
+          withheld: false,
+          truncated: false,
+        }),
+    },
+    "ko",
+    "warn",
+  );
+  const user = await setupUser();
+  await pickMate(user);
+  await user.click(
+    await screen.findByRole("button", { name: "세션, 배포 지기 열람" }),
+  );
+  await giveReason(user);
+
+  const summary = await screen.findByText("도구 호출 내용 보기");
+  const toolReads = () =>
+    api.calls.filter((call) => call.path.endsWith("/audit-tool-calls"));
+  expect(toolReads()).toHaveLength(0);
+  await user.click(summary);
+  expect(await screen.findByText("no such file")).toBeTruthy();
+  expect(screen.getByText("결과 (오류)")).toBeTruthy();
+  await user.click(summary);
+  await user.click(summary);
+  expect(toolReads().map((call) => call.body)).toEqual([
+    {
+      justification_category: "security_incident",
+      justification: "유출",
+      justification_reference: "SEC-1",
+    },
+  ]);
+});
