@@ -227,7 +227,6 @@ function Seats() {
           {tokens.map((token) => (
             <li
               key={token.id}
-              data-state={token.revoked_at === null ? "live" : "revoked"}
               className="flex min-h-12 flex-col items-start gap-2 px-[var(--werft-row-padding-x)] py-3 sm:flex-row sm:items-center sm:gap-3"
             >
               <div className="flex min-w-0 flex-1 flex-col gap-1">

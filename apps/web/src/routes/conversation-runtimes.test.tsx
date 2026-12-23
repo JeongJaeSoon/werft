@@ -248,6 +248,10 @@ describe("응답 서버", () => {
     expect(next.getByText("마지막으로 요청한 때: 아직 없음")).toBeDefined();
     expect(next.getByText("동시 턴 수: 아직 알리지 않음")).toBeDefined();
     expect(next.getByText("처리 중인 턴: 0")).toBeDefined();
+    // The env notice is for env tokens only, not for any live server.
+    expect(
+      screen.queryByText(/env 값으로 연결한 응답 서버가 있습니다/) === null,
+    ).toBe(true);
     // Neither the token's text nor its hash is ever on the page.
     expect(document.body.textContent?.includes(pod.id)).toBe(false);
   });
@@ -453,12 +457,17 @@ describe("응답 서버", () => {
   });
 
   test("서버가 연결 끊기를 403으로 거절하면 필요한 권한을 말하고 아무것도 바꾸지 않는다", async () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const user = await setupUser();
     const target = tokenOf({ seat: "runtime-a" });
     renderAt(
       PAGE,
       tokenServer([target], {
-        revoke: () => apiError(403, "FORBIDDEN", "Not allowed"),
+        revoke: () =>
+          held.then(() =>apiError(403, "FORBIDDEN", "Not allowed")) as unknown as Response,
       }).routes,
     );
     await list();
@@ -468,10 +477,27 @@ describe("응답 서버", () => {
     const dialog = await screen.findByRole("dialog", {
       name: "이 응답 서버의 연결을 끊을까요?",
     });
+    await user.click(
+      within(dialog).getByRole("button", { name: "연결 끊기" }),
+    );
+    // Until the server answers, the dialog stays and the row takes no second ask.
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog") === null).toBe(false);
+    const behind = screen.getByRole("button", {
+      name: "runtime-a 연결 끊기",
+      hidden: true,
+    }) as HTMLButtonElement;
+    expect(behind.disabled).toBe(true);
+    setTimeout(release, 50);
     await user.click(within(dialog).getByRole("button", { name: "연결 끊기" }));
     expect(await toastSaid()).toBe(
       "설치 설정 관리 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
     );
+    await user.click(
+      screen.getByRole("button", { name: "runtime-a 연결 끊기" }),
+    );
+    await user.click(screen.getByRole("button", { name: "취소" }));
+    expect(screen.queryByRole("dialog") === null).toBe(true);
     const [row] = await rows();
     expect(within(row as HTMLElement).getByText("연결됨")).toBeDefined();
   });
