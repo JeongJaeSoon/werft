@@ -14,7 +14,7 @@ For day-to-day team usage (mentions, DMs, stopping work, and approval cards), se
 Use the agent's **Slack** tab (or the **Connect channel** step when creating an agent) to install the app and connect channels.
 
 1. **Save the App Configuration Token**: A workspace admin saves a Slack App Configuration Token under **Settings > Connections & tools > App integrations > Slack**. If events arrive at a different host than the console, also save the **Events entrance URL**.
-2. **Create and install the app**: Enable the agent, click **Create and install Slack app** in the **Slack** tab, and finish consent in Slack. When scopes or events change, click **Reinstall** or **Reauthorize** on the app row under **Slack apps created automatically**.
+2. **Create and install the app**: Enable the agent, click **Create and install Slack app** in the **Slack** tab, and finish consent in Slack. When a new feature needs more permissions, [approve the app again](#approve-app-permissions-again).
 3. **Pick a home channel**: Choose a home channel in **Pick home channel** right after installation. When the agent is first published, an [introduction](/integrations/slack-use#channel-introduction) is posted there once. If it ends without a post (nothing to say, the day passed, a guest is present, or a person turned the conversation mode off), the first greeting is posted once instead (when the home channel is also the managing channel of the responsible team, the [publish notice card](/integrations/slack-use#publish-notice) takes the greeting's place). Nothing is posted while the channel has a guest or someone from another organization, or while that cannot be told yet; the first greeting is posted once none is confirmed. Replies to mentions are unchanged.
 4. **Add channels and defaults**: In **Connected channels**, click **Add channel**, search by prefix, and connect. Configure **Use in this channel** (`mode`) and **Report mode** (`report_mode`) per channel. Whether the agent proposes first on messages no one addressed to it is one **Propose first** switch; under it, a sentence and a list show which channels it proposes in and which answer only when called. Set **Default response for new channels** under **Defaults**. Toggle Slack DMs from **One-to-one conversations** at the top of the agent's **Conversations** tab.
 5. **Invite and approve private channels**: For public channels, the bot joins automatically when enabled. For private channels, run `/invite @<agent-slug>` in Slack, then have an admin of that agent click **Approve** on the row (workspace admins who are not admins of that agent cannot approve). After approval, when someone calls the agent in a thread, it also reads that thread's earlier messages, including those posted before the approval.
@@ -27,6 +27,20 @@ When the bot cannot join a channel, the row shows a tag and retry guidance based
 | `awaiting_invite` | **/invite needed** | Invite the bot in the private channel with `/invite @<agent-slug>` |
 | `join_failed` | **Join failed** | Channel is archived or workspace policy blocked joining; fix it, then toggle **Use** off and on |
 | `config_error` | **Check channel setup** | Slack refused the token or scopes; reinstall the Slack app |
+
+### Approve app permissions again
+
+When a new feature needs more Slack permissions after a Werft upgrade, approve each agent's Slack app once more in Slack. Until then only that feature is off. The agent keeps reading and answering as before.
+
+1. Open **Manage agents > Slack app approvals**. While an app needs approval, **Overview > To do**, the **Inbox**, and the agent's **Slack** tab say so too.
+2. Click **Approve in Slack** on the app and allow it in Slack. You come back to the same screen.
+3. Click **Next: app name** to go on with the apps left. You can stop at any time. Approved apps stay approved, and another admin can continue.
+
+Click a feature's name to see what happens until it is approved and which Slack permissions it needs. An app whose approval was closed or has not finished shows **Not finished in Slack**. Click **Approve again** to restart it.
+
+- **Who can approve**: Workspace admins see and approve every app. Agent admins see and approve only the apps of the agents they manage.
+- **A Slack admin's permission**: If your company's Slack requires admin approval to install apps, a Slack admin has to allow it too. If the app still shows **Not finished in Slack** after that, click **Approve again**.
+- **When the button is disabled**: The Slack App Configuration Token is missing or stopped working. A workspace admin enters one under **Settings > Connections & tools > App integrations > Slack**.
 
 ### Events URL checks, action notices, and removal
 

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { BOT_SCOPES } from "@werft-ai/contracts";
+import { BOT_SCOPES, SLACK_FEATURES } from "@werft-ai/contracts";
 import {
   FRAGMENT_DIR,
   fragmentNames,
@@ -59,6 +59,24 @@ test("every bot scope asked for since v0.6.16 has an upgrade note about approvin
   expect(
     withoutNotice(BOT_SCOPES, [...entriesOf(read("CHANGELOG.md")), ...pending]),
   ).toEqual([]);
+});
+
+test("the architecture doc's table lists every feature with exactly its scopes", () => {
+  const doc = readFileSync(
+    join(repo, "docs/architecture/slack-app-permissions.md"),
+    "utf8",
+  );
+  const table = doc.split(/<!-- features:(?:begin|end) -->/)[1] ?? "";
+  const named = (cell = "") =>
+    [...cell.matchAll(/`([^`]+)`/g)].map((match) => match[1]);
+  const rows = table
+    .split("\n")
+    .filter((line) => line.startsWith("| `"))
+    .map((line) => line.split("|"))
+    .map((cells) => [named(cells[1])[0], named(cells[3])]);
+  expect(rows).toEqual(
+    Object.entries(SLACK_FEATURES).map(([id, { scopes }]) => [id, [...scopes]]),
+  );
 });
 
 test("a note counts only when one entry names the scope and the approval", () => {
