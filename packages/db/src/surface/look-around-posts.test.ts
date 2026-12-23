@@ -9,7 +9,11 @@ import {
   type UserId,
   type UserLocale,
 } from "@werft-ai/contracts";
-import type { ClaimedRoutine } from "@werft-ai/platform";
+import {
+  type ClaimedRoutine,
+  LOOK_AROUND_CHANNEL_SHARED_CODE,
+  LOOK_AROUND_SHARING_UNCONFIRMED_CODE,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
@@ -274,6 +278,77 @@ describe("what a look-around run proposed, in its routine's channel", () => {
       ]);
     },
   );
+
+  const statesOf = async (runId: string) =>
+    (
+      await client.query<{ state: string; withdrawn_reason: string | null }>(
+        "SELECT state, withdrawn_reason FROM task_proposals WHERE routine_run_id = $1 ORDER BY opened_at",
+        [runId],
+      )
+    ).rows.map((row) => [row.state, row.withdrawn_reason]);
+  const failed = (key: string, code: string | null, status = "failed") =>
+    client.query(
+      "UPDATE slack_outbox SET status = $2, error_code = $3 WHERE dedupe_key = $1",
+      [key, status, code],
+    );
+
+  test.each([
+    ["Slack refused it", "failed", "channel_not_found", true],
+    ["it was given up with no code", "failed", null, true],
+    ["Slack took it without naming its post", "failed", "missing_ts", false],
+    ["its answer alone was lost", "uncertain", null, false],
+    ["the channel is shared", "failed", LOOK_AROUND_CHANNEL_SHARED_CODE, false],
+    [
+      "nobody could say whether the channel is shared",
+      "failed",
+      LOOK_AROUND_SHARING_UNCONFIRMED_CODE,
+      false,
+    ],
+    ["it is still to go out", "pending", null, false],
+  ])(
+    "a proposal whose card did not go up is taken back when Slack did not take it, and only then: %s",
+    async (_, status, code, taken) => {
+      const { runId } = await run();
+      const id = await proposal(runId, "fix the flaky test");
+      await post();
+      await failed(lookAroundProposalKey(id), code, status);
+      await post();
+      expect(await statesOf(runId)).toEqual([
+        taken ? ["withdrawn", "unposted"] : ["open", null],
+      ]);
+      expect(await rows()).toHaveLength(1);
+    },
+  );
+
+  test("the post a run's cards go under not going up takes all of them back; one card of a post that did, that one alone, and never one already over", async () => {
+    const unlisted = await run();
+    await proposal(unlisted.runId, "one");
+    await proposal(unlisted.runId, "two");
+    const listed = await run();
+    const refused = await proposal(listed.runId, "three");
+    const started = await proposal(listed.runId, "four");
+    await proposal(listed.runId, "five");
+    await post();
+    await failed(lookAroundPostKey(unlisted.runId), "channel_not_found");
+    await sent(lookAroundPostKey(listed.runId), "100.000200");
+    await post();
+    await failed(lookAroundProposalKey(refused), "channel_not_found");
+    await failed(lookAroundProposalKey(started), "channel_not_found");
+    await client.query(
+      "UPDATE task_proposals SET state = 'expired', ended_at = now() WHERE id = $1",
+      [started],
+    );
+    await post();
+    expect(await statesOf(unlisted.runId)).toEqual([
+      ["withdrawn", "unposted"],
+      ["withdrawn", "unposted"],
+    ]);
+    expect(await statesOf(listed.runId)).toEqual([
+      ["withdrawn", "unposted"],
+      ["expired", null],
+      ["open", null],
+    ]);
+  });
 
   /** The agent's in the routine's channel, made after its likes elsewhere. */
   const channelConversation = async () => {

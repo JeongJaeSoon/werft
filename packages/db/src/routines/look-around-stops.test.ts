@@ -256,6 +256,30 @@ describe("look-around runs as the console reads them", () => {
     expect(last?.proposals.unposted).toBe(2);
   });
 
+  test("a run counts apart the proposals taken back because Slack did not take them: they went to nobody, whatever took back the rest", async () => {
+    const routine = await lookAround();
+    const runId = await run(routine.id);
+    await propose(runId, "withdrawn", "sent");
+    const refused = await propose(runId, "withdrawn", "failed");
+    await client.query(
+      "UPDATE task_proposals SET withdrawn_reason = 'unposted' WHERE id = $1",
+      [refused],
+    );
+    const page = await createPostgresRoutineStore(db).runPage(routine.id, {
+      size: 1,
+    });
+    expect(page.runs[0]?.proposals).toMatchObject({
+      withdrawn: 2,
+      unposted: 1,
+      unposted_refused: 1,
+    });
+    const standing =
+      await createPostgresLookAroundStops(db).standingsOfRun(runId);
+    expect(standing?.runs.map((r) => r.standings)).toEqual([
+      ["withdrawn", "withdrawn"],
+    ]);
+  });
+
   test("the sums take the routine's runs from the time told, their proposals, and each of their sessions' cost once", async () => {
     const routine = await lookAround();
     const before = await run(routine.id);
