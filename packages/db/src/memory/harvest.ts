@@ -250,8 +250,7 @@ async function judgedTurn(
     sessionAgentId: row.agentId as AgentId | null,
     agentAccess: (levels?.agent_access ?? "off") as MemoryAccess,
     ceiling: (levels?.ceiling ?? "read_write") as MemoryAccess,
-    // Handed out read-write by an image that did not read the turn's origin,
-    // it still writes nothing.
+    // Whatever the turn's row says, where it was written is read again.
     turnAccess: turnMemoryAccess({
       ...OPEN_MEMORY_PLACE,
       agentAccess: (row.memoryAccess ?? "off") as MemoryAccess,

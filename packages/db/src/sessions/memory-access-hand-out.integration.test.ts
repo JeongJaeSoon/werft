@@ -407,7 +407,7 @@ describe(`the memory access a turn is handed out with (${ENGINE})`, () => {
     const { turn_id } = await handOut(gateway, worker);
     expect(await judged(worker.sessionId)).toEqual(["read_only", null]);
     await finish(gateway, worker, turn_id);
-    // As an API from before DM turns were told apart left the row.
+    // Whatever the first turn's row says, the next is judged by the table.
     await db
       .update(turns)
       .set({ memoryAccess: "read_write" })
@@ -787,7 +787,7 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
       const worker = await mountedSession(gateway, 2);
       await finish(gateway, worker, (await handOut(gateway, worker)).turn_id);
       const turnId = await ended(gateway, worker);
-      // Handed out by an API from before DM turns were told apart.
+      // Whatever the turn's row says, where it was written is read again.
       await fromSlack(worker.sessionId, from, channelId);
       expect(await judged(worker.sessionId)).toEqual([
         "read_write",

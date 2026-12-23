@@ -143,7 +143,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 카드는 이전 판에서 올라와 처리할 수 없어요. 웹 콘솔에서 답하거나 새 요청을 기다려 주세요",
   // A question pressed in a DM, of a session more than its person sees.
   sharedAnswerOnWeb:
-    "이 세션은 다른 사람도 볼 수 있어 DM에서는 답을 받지 않습니다. 웹에서 답해 주세요.",
+    "이 세션은 다른 사람도 볼 수 있어 DM에서는 답을 받지 않아요. 웹에서 답해 주세요",
   // An allow-with-instruction button on a card posted before it was retired.
   noteRetired:
     "지시와 함께 허용은 더 이상 제공하지 않아요. 카드의 허용이나 거부를 눌러 주세요",
