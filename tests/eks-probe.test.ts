@@ -213,3 +213,18 @@ describe("down.sh", () => {
     expect(exit).toBe(1);
   });
 });
+
+test("measure.sh finds the Pod and the pins it takes from deploy/kata-check", () => {
+  const script = readFileSync(join(dir, "measure.sh"), "utf8");
+  const names = [...script.matchAll(/\$\(pin (\w+)\)/g)].map((m) => m[1]);
+  expect(names.length).toBe(4);
+  const kata = join(dir, "../kata-check");
+  const pins = readFileSync(join(kata, "run.sh"), "utf8");
+  for (const name of names) {
+    expect(pins).toMatch(new RegExp(`^${name}="[^"]+"$`, "m"));
+  }
+  const pod = Bun.YAML.parse(readFileSync(join(kata, "pod.yaml"), "utf8")) as {
+    spec: { containers: { name: string }[] };
+  };
+  expect(pod.spec.containers.map((c) => c.name)).toEqual(["worker", "docker"]);
+});
