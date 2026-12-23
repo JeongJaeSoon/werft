@@ -69,7 +69,7 @@ const DEFAULTS: InstallationConfig = {
   checkpoint_gc_dry_run: entry(false),
   reconciler_dry_run: entry(false),
   slack_close_links: entry(true),
-  workspace_reuse: entry(false),
+  workspace_reuse: entry(true),
   checkpoint_workspace_limit_bytes: entry(10_737_418_240),
   pending_request_park_after_sec: entry(300),
   parked_request_ttl_sec: entry(604_800),
@@ -656,7 +656,7 @@ describe("설정 › 세션 규칙의 새 작업 공간 보호와 세 스위치"
       env: undefined,
       saved: "작업 폴더 설정을 저장했습니다.",
       refused: "작업 폴더를 그대로 쓰지 않습니다.",
-      shown: "꺼짐",
+      shown: "켜짐",
     },
   ] as const;
 

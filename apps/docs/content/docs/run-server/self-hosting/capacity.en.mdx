@@ -64,7 +64,7 @@ With a dedicated worker node group (`worker.nodeSelector`, `worker.tolerations`)
 | **4608 (current)** | **6** |
 | 6144 | 5 |
 
-Compute CPU the same way (`worker.cpus`, default 1). Memory usually fills first. Each session also has a workspace PVC (`worker.workspace.quotaMb`, default 4096MiB). Restored transcripts (up to 512MiB) share that space with the working tree, git objects, and restore spool.
+Compute CPU the same way (`worker.cpus`, default 1). Memory usually fills first. Each session also has a workspace PVC (`worker.workspace.quotaMb`, default 4096MiB). Restored transcripts (up to 512MiB) share that space with the working tree, git objects, and restore spool. Using the workspace left behind as it is (`workspace_reuse`) adds no PVC, size, or lifetime. The files git ignores are not emptied, so they keep counting against the quota after the session starts again.
 
 On local Docker, `EXECUTION_SLOT_LIMIT` workers (default 10) share one machine's memory. Limits are cgroup ceilings rather than reservations, so overcommit can run if workers do not all fill them simultaneously. OOM still occurs if slots × 4608MiB greatly exceeds machine memory.
 

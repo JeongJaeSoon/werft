@@ -62,7 +62,7 @@ const CONFIG: InstallationConfig = {
   slack_events_agent_per_minute: unsaved(600),
   slack_events_bot_per_minute: unsaved(120),
   slack_close_links: unsaved(true),
-  workspace_reuse: unsaved(false),
+  workspace_reuse: unsaved(true),
   turn_stall_after_sec: unsaved(1800),
   queue_owner_share_percent: unsaved(25),
   queue_slot_hold_sec: unsaved(90),

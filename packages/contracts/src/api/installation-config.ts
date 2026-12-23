@@ -331,7 +331,7 @@ export const INSTALLATION_CONFIG = {
    */
   workspace_reuse: {
     schema: z.boolean(),
-    default: false,
+    default: true,
   },
   /**
    * A turn that goes this long with no model request and no tool output is

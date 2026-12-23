@@ -32738,8 +32738,8 @@ export interface operations {
                      *         "blocked": false
                      *       },
                      *       "workspace_reuse": {
-                     *         "value": false,
-                     *         "default": false,
+                     *         "value": true,
+                     *         "default": true,
                      *         "saved": false,
                      *         "blocked": false
                      *       },
@@ -33116,8 +33116,8 @@ export interface operations {
                      *         "blocked": false
                      *       },
                      *       "workspace_reuse": {
-                     *         "value": false,
-                     *         "default": false,
+                     *         "value": true,
+                     *         "default": true,
                      *         "saved": false,
                      *         "blocked": false
                      *       },
