@@ -310,6 +310,7 @@ export function GitHubWebhookSetting({
                       type="button"
                       variant="outline"
                       aria-disabled={busy || undefined}
+                      once={true}
                       onClick={() => {
                         if (!busy) {
                           retry.mutate(failed.map((one) => one.app_id));

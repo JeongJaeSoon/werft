@@ -87,6 +87,7 @@ function ResumeAction({
         size="sm"
         disabled={reason !== undefined || control.isPending}
         aria-describedby={reason === undefined ? undefined : whyId}
+        once={true}
         onClick={() =>
           control.mutate({
             action: "resume",
