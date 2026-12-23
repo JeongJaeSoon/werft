@@ -73,6 +73,7 @@ import {
 import { GitWorkspace, type WorkspacePreparer } from "./workspace.ts";
 import type { WorkspaceObserver } from "./workspace-observer.ts";
 import type { WorkspaceQuotaLimits } from "./workspace-quota.ts";
+import { WORKSPACE_REUSE } from "./workspace-reuse.ts";
 
 export type WorkerComposition = {
   checkpoints?: WorkerCheckpointPort;
@@ -216,6 +217,7 @@ export function createWorkerHost(
         runtime,
       }),
     engines,
+    ...(WORKSPACE_REUSE ? { sealRoot: config.runtime.cwd } : {}),
     execution: {
       bootstrapNonce: config.bootstrapNonce,
       generation: config.executionGeneration,

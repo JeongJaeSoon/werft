@@ -87,6 +87,7 @@ import {
 import { messageOf as describe } from "./message-of.ts";
 import { isObjectStoreOutage } from "./object-store.ts";
 import {
+  fetchCommitAlone,
   fetchRemoteBase,
   RemoteBaseRefused,
   RemoteBaseUnreachable,
@@ -124,6 +125,7 @@ import {
   type UntrackedCapture,
   type WorkspaceCaptureLimits,
   type WorkspaceCaptureResult,
+  workspaceFingerprint,
   workspaceRefusal,
 } from "./workspace-capture.ts";
 import {
@@ -132,6 +134,7 @@ import {
   type OutputIndex,
   type OutputLimits,
 } from "./workspace-outputs.ts";
+import { openSealedDisk, removePlacedInstructions } from "./workspace-reuse.ts";
 
 const UPLOAD_CONCURRENCY = 8;
 /** One read of an untracked part on its way to the store. */
@@ -243,6 +246,8 @@ type BundleChain = {
 type PublishedCheckpoint = BundleChain & {
   untracked: readonly WorkspaceArtifact[];
   outputs: readonly StoredOutput[];
+  /** Set on one this run published; see `workspaceSeal`. */
+  seal?: WorkerCheckpointPort["workspaceSeal"];
 };
 
 /**
@@ -631,6 +636,23 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       light !== undefined &&
       !(await remoteHolds(access, light.commits, signal));
     signal.throwIfAborted();
+    const seal = claim.workspace_reuse;
+    if (seal && !replaced && !workspaceOnly && restoring === pointer) {
+      const reused = await this.#reuse(
+        claim,
+        seal,
+        {
+          runtime,
+          restoring,
+          manifest,
+          store,
+          untracked: manifest.workspace.untracked.map(pinned),
+          remote: light?.commits ?? [],
+        },
+        signal,
+      );
+      if (reused !== undefined) return reused;
+    }
     await clearWorkspace(workspaceRoot, signal);
     if (replaced) await remote?.clone(claim.workspace, signal);
     signal.throwIfAborted();
@@ -842,6 +864,121 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         await rm(spool, { force: true, recursive: true });
       }
     }
+  }
+
+  /**
+   * The volume as it is, where it is still what the sealed checkpoint was
+   * captured from; undefined to restore over it. Nothing the disk says is
+   * believed beyond that: the instructions commit is the seal's, fetched
+   * again, and the next bundle builds on no earlier one.
+   */
+  async #reuse(
+    claim: BootstrapClaimResponse,
+    seal: NonNullable<BootstrapClaimResponse["workspace_reuse"]>,
+    from: {
+      runtime: RuntimeFingerprint;
+      restoring: CheckpointRef;
+      manifest: CheckpointManifest;
+      store: TranscriptStore;
+      untracked: readonly WorkspaceArtifact[];
+      remote: readonly string[];
+    },
+    signal: AbortSignal,
+  ): Promise<RuntimeResumePlan | undefined> {
+    const { instructionFiles, logger, workspaceRoot: root } = this.#options;
+    const { repository } = claim.workspace;
+    const { manifest, restoring, store } = from;
+    const declined = (reason: string) => {
+      logger.info("worker.workspace.reuse_declined", { reason });
+      return undefined;
+    };
+    const refused = await openSealedDisk({
+      root,
+      nonce: seal.nonce,
+      repository,
+      signal,
+    });
+    if (refused !== undefined) return declined(refused);
+    let current: Awaited<ReturnType<typeof currentInstructions>> | undefined;
+    const commit = seal.instructions_commit;
+    if (repository !== null) {
+      const { remoteBase } = this.#options;
+      const access = remoteBase && repositoryAccess(remoteBase, claim);
+      if (access === undefined || commit === undefined) {
+        return declined("the instructions commit cannot be fetched");
+      }
+      const into = await mkdtemp(join(root, ".git", "werft-instructions-"));
+      const fetched = await fetchCommitAlone(
+        access,
+        into,
+        commit,
+        signal,
+      ).catch((error: unknown) => {
+        if (signal.aborted) throw error;
+        return false;
+      });
+      if (!fetched) return declined("the instructions commit was not fetched");
+      current = await currentInstructions(
+        this.#options,
+        { instructions: commit, repository: into },
+        claim.workspace,
+        signal,
+      );
+    }
+    const limits = this.#options.limits;
+    const now = await workspaceFingerprint({
+      root,
+      signal,
+      ...(limits === undefined ? {} : { limits }),
+      ...(current?.pins.pin === undefined
+        ? {}
+        : { instructions: current.pins.pin }),
+      ...(repository === null ? { markNewFiles: true } : {}),
+      keepBranches: true,
+      instructionFiles,
+    });
+    if (now.status !== "captured" || now.fingerprint !== seal.fingerprint) {
+      return declined("the workspace changed since it was sealed");
+    }
+    await removePlacedInstructions({
+      root,
+      files: instructionFiles,
+      carried: new Set(from.untracked.map((file) => file.path)),
+      signal,
+    });
+    const projects = await this.#transcriptsDirectory();
+    if (projects !== undefined) await store.materialize(projects, signal);
+    signal.throwIfAborted();
+    this.#bound = {
+      claim,
+      instructions: current?.pins ?? InstructionsPins.of(undefined),
+      runtime: from.runtime,
+      store,
+      remote: commit === undefined ? from.remote : [commit, ...from.remote],
+      committed: {
+        revision: restoring.revision,
+        links: [],
+        tips: [],
+        untracked: from.untracked,
+        outputs: storedOutputs(manifest.outputs),
+      },
+    };
+    logger.info("worker.checkpoint.restored", {
+      revision: restoring.revision,
+      manifest_ref: restoring.manifest_ref,
+      reused: true,
+    });
+    const file = current?.file;
+    return {
+      mode: "resume",
+      resume: manifest.resume,
+      ...(store.mirror === undefined ? {} : { sessionStore: store.mirror }),
+      ...(file && {
+        committedInstructions: () => committedInstructionsOf(file),
+      }),
+      ...(current?.changed ? { instructionsChanged: true as const } : {}),
+      restoredRevision: restoring.revision,
+    };
   }
 
   #remoteOptions(claim: BootstrapClaimResponse): RemoteBaseOptions {
@@ -1198,6 +1335,11 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     });
   }
 
+  async workspaceSeal() {
+    const last = this.#bound?.published ?? this.#bound?.committed;
+    return await last?.seal?.();
+  }
+
   async finalizeRefused(detail: string, scope: WorkerScope): Promise<void> {
     if (this.#bound !== undefined) this.#bound.published = undefined;
     await this.#report(
@@ -1449,6 +1591,8 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       previous?.links.reduce((total, link) => total + link.bytes, 0) ?? 0;
     let captured: WorkspaceCaptureResult;
     let bundle: ObjectRef;
+    // Whether the workspace still reads as this capture took it.
+    let stillReads: () => Promise<boolean>;
     try {
       const workspaceCapture =
         this.#options.captureWorkspace ?? captureWorkspace;
@@ -1488,6 +1632,21 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           ? new WorkspaceLimitReached(captured.reason)
           : new PublishFailure("workspace", captured.reason);
       }
+      const { fingerprint } = captured.capture;
+      stillReads = async () => {
+        const now = await capture({
+          fingerprintOnly: true,
+          // Never written; the spool is gone by then.
+          bundlePath: join(
+            this.#options.workspaceRoot,
+            ".git",
+            "werft-unwritten.bundle",
+          ),
+        });
+        return (
+          now.status === "captured" && now.capture.fingerprint === fingerprint
+        );
+      };
       const { bytes, path, sha256: digest } = captured.capture.bundle;
       // Before anything is uploaded: what finalize holds the checkpoint to.
       const pinned =
@@ -1823,6 +1982,16 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       ...(capture.remoteBase && { carried: capture.remoteBase.carried }),
       untracked: manifest.workspace.untracked,
       outputs: storedOutputs(outputs),
+      seal: async () => {
+        if (!(await stillReads())) return undefined;
+        const commit = bound.instructions.pin?.commit;
+        return {
+          revision: request.revision,
+          manifest_sha256: encoded.sha256,
+          fingerprint: capture.fingerprint,
+          ...(commit === undefined ? {} : { instructions_commit: commit }),
+        };
+      },
     };
     this.#captureLogger(context).info("worker.checkpoint.published", {
       revision: request.revision,

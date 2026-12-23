@@ -11,7 +11,14 @@ const FRESH_CONFIG = `[core]
 `;
 
 /** Read or written through by the steps below, so none may be a link. */
-const OWN_DIRECTORIES = ["", "hooks", "info", "objects", "objects/info", "refs"];
+const OWN_DIRECTORIES = [
+  "",
+  "hooks",
+  "info",
+  "objects",
+  "objects/info",
+  "refs",
+];
 const OWN_FILES = ["config", "packed-refs"];
 
 /** Entries a restore never makes, under which git reads other than what is here. */

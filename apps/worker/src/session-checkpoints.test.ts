@@ -1147,6 +1147,7 @@ describe("a publish that fails for a reason other than the mirror", () => {
             sha256: sha256(bundle),
             tips: [],
           },
+          fingerprint: "f".repeat(64),
           gitCommit: "c".repeat(40),
           headCommit: "c".repeat(40),
           ignored,

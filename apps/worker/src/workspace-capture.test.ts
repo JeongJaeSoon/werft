@@ -127,8 +127,8 @@ async function capture(
   } = {},
 ) {
   return captureWorkspace({
-    writeIndex: options.writeIndex,
-    writeStash: options.writeStash,
+    writeIndex: options.writeIndex ?? false,
+    writeStash: options.writeStash ?? false,
     root,
     bundlePath: bundlePath(),
     signal: new AbortController().signal,

@@ -21,6 +21,8 @@ export type EngineExitWatch = {
   usage?(pids: readonly number[]): Promise<Map<number, ProcessUsage>>;
   /** Signals what `descendants` named; one already gone is passed over. */
   signal?(pids: readonly number[], signal: "SIGTERM" | "SIGKILL"): void;
+  /** Whether nothing but this process and its ancestors is left running. */
+  alone?(): Promise<boolean>;
   /** Resolves true once every spawned engine has exited, false on timeout. */
   exited(timeoutMs: number): Promise<boolean>;
   /** Engines that have not exited yet. */

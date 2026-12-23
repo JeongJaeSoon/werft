@@ -109,6 +109,7 @@ import {
 } from "./worker-host-types.ts";
 import { WakeupNotices } from "./worker-host-wakeups.ts";
 import { WorkspaceQuota } from "./workspace-quota.ts";
+import { sealWorkspaceOnExit } from "./workspace-reuse.ts";
 import { captureBudgetMs } from "./yield-preflight.ts";
 
 export type { WorkerLogger };
@@ -3009,6 +3010,8 @@ export class WorkerHost {
       });
     }
     const releasable = await this.settleBeforeRelease();
+    // Under the lease still: the server seals nothing for an attempt without.
+    if (releasable && !this.ownerLost) await this.sealWorkspace();
     // Beating until here, not only until the engine is gone: the event tail
     // and the pending flush can outlast the lease, and one that lapses
     // meanwhile is fenced by the reconciler with the turn unknown.
@@ -3063,6 +3066,28 @@ export class WorkerHost {
     // After the release, never before: an ingest that has stalled costs the
     // spans still queued, not the session's hand-back.
     await this.tracing?.shutdown(TELEMETRY_SHUTDOWN_MS);
+  }
+
+  /** A volume left unsealed is restored over, as it was before seals. */
+  private async sealWorkspace(): Promise<void> {
+    const { sealRoot: root, engines, gateway, checkpoints } = this.options;
+    if (root === undefined || engines === undefined || this.released) return;
+    const scope = this.scope;
+    const sealing = sealWorkspaceOnExit({
+      root,
+      scope,
+      gateway,
+      checkpoints,
+      engines,
+    }).catch((error: unknown) => {
+      this.logger.warn("worker.workspace.unsealed", {
+        reason: describe(error),
+      });
+    });
+    await settledWithin(
+      sealing,
+      this.withinGrace(this.options.timeouts.requestTimeoutMs),
+    );
   }
 
   /**

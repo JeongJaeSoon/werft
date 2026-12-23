@@ -3,6 +3,7 @@ import type {
   CheckpointRef,
   StashLeftOut,
   WorkerScope,
+  WorkspaceStampRequest,
 } from "@werft-ai/contracts";
 import type {
   CheckpointBlockReason,
@@ -175,6 +176,13 @@ export interface WorkerCheckpointPort {
    * writing to it (workspace-capture.ts `workspaceRefusal`).
    */
   workspaceRefused?(): Promise<string | undefined>;
+  /**
+   * What the volume may be sealed as on the way out: the last checkpoint this
+   * run published, while the workspace still reads as it did then.
+   */
+  workspaceSeal?(): Promise<
+    Omit<WorkspaceStampRequest, keyof WorkerScope> | undefined
+  >;
   /**
    * When the transcript mirror last took a write, for the heartbeat; absent
    * while no mirror is bound.

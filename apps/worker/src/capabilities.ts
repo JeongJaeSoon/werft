@@ -1,4 +1,5 @@
 import type { WorkerCapabilities } from "@werft-ai/contracts";
+import { WORKSPACE_REUSE } from "./workspace-reuse.ts";
 
 /**
  * What this image parses beyond the protocol's first version, announced on
@@ -71,4 +72,7 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   // session-checkpoints.ts fetches what a light checkpoint leaves out before
   // it opens the bundles, or merges its changes onto a fresh clone.
   remote_base_restore: true,
+  // worker-host-startup.ts takes a sealed volume as it is, where the claim
+  // hands its seal and the disk answers to it.
+  ...(WORKSPACE_REUSE ? { workspace_reuse: true as const } : {}),
 };

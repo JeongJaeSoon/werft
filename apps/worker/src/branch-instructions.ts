@@ -139,7 +139,7 @@ export async function currentInstructions(
     logger: WorkerLogger;
     instructionFiles: readonly string[];
   },
-  staged: StagedCheckpoint,
+  staged: Pick<StagedCheckpoint, "repository" | "instructions">,
   descriptor: WorkspaceDescriptor,
   signal: AbortSignal,
 ): Promise<{

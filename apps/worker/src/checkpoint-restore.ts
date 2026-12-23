@@ -202,7 +202,7 @@ export async function stagedRefs(
  * so a run that wants the file fails instead of resuming without it.
  */
 export async function stagedInstructions(
-  staged: StagedCheckpoint,
+  staged: Pick<StagedCheckpoint, "repository" | "instructions">,
   files: readonly string[],
   signal: AbortSignal,
 ): Promise<CommittedInstructions> {
