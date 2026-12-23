@@ -80,6 +80,7 @@ function modelOf(value: unknown): string | undefined {
 function messageIdOf(value: unknown): string | null {
   return typeof value === "string" && MESSAGE_ID.test(value) ? value : null;
 }
+
 /** Longer than any speed's or geo's name; what the API's report schema accepts. */
 const MAX_NAME_LENGTH = 64;
 
