@@ -255,10 +255,10 @@ describe("a stopping proxy", () => {
   });
 
   test("does not wait with nothing under way, kept connections included", async () => {
-    const up = upstream(true);
+    const up = upstream();
     const proxy = credentialProxy(up.port);
     const forward = await forwardProxy(up.port);
-    expect(await (await forward.get("/short")).text()).toBe("short");
+    expect(await (await forward.get("/short", "http")).text()).toBe("short");
     expect(forward.server.open()).toBe(1);
     const took = await timed(
       drainThenStop({

@@ -445,7 +445,7 @@ export function startCredentialProxy(
   // What is being told to the authorizer, for a drain to wait for: a call that
   // ends while the proxy drains is still counted.
   const sending = new Set<Promise<void>>();
-  function tracked<A extends unknown[]>(send: (...args: A) => Promise<void>) {
+  function awaited<A extends unknown[]>(send: (...args: A) => Promise<void>) {
     return (...args: A): Promise<void> => {
       const sent = send(...args);
       sending.add(sent);
@@ -453,8 +453,8 @@ export function startCredentialProxy(
       return sent;
     };
   }
-  const reportUsage = tracked(sendUsage);
-  const toLedger = tracked(sendLedger);
+  const reportUsage = awaited(sendUsage);
+  const toLedger = awaited(sendLedger);
   const releaseTimes = new ReleaseTimes();
   const bodyRooms = {
     stored: DEFAULT_MAX_BODY_BYTES_IN_FLIGHT,
