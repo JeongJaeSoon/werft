@@ -16,7 +16,7 @@ import type {
   WatchItem,
 } from "@werft-ai/contracts/watches-api";
 import type { InboundEvent } from "../inbound/ports/inbound-event-store.ts";
-import { viewerFor } from "../sessions/session-viewer.ts";
+import type { SessionViewer } from "../sessions/ports/session-share-store.ts";
 import type {
   StoppedWaitStore,
   WaitListed,
@@ -117,6 +117,24 @@ const byNewest = (
     ? Number(a.id < b.id) - Number(a.id > b.id)
     : Number(a.at < b.at) - Number(a.at > b.at);
 
+/** The sessions the person sees, by the doors the policy finds open to them. */
+async function viewerOf(
+  authorization: AuthorizationPolicy,
+  caller: Caller,
+): Promise<SessionViewer> {
+  const found = await authorization.privateChannelsOf?.(
+    caller.subject,
+    caller.ownerId,
+  );
+  return {
+    userId: watchReaderOf(caller),
+    apiKeyId: null,
+    agentIds: found?.agentIds ?? [],
+    privateChannels: found?.conversationIds ?? [],
+    ...(found?.guest && { guest: found.guest }),
+  };
+}
+
 /** The stopped waits a person's inbox lists, until they open each. */
 export function createStoppedWaitService({
   authorization,
@@ -131,7 +149,7 @@ export function createStoppedWaitService({
       const waits = await stopped.list({
         workspaceId: caller.ownerId as WorkspaceId,
         askedBy,
-        ...(await viewerFor(authorization, caller)),
+        viewer: await viewerOf(authorization, caller),
         limit: ANSWERABLE_PENDING_REQUESTS_MAX,
       });
       return waits.map((wait) => ({
@@ -271,7 +289,7 @@ export function createWatchService(deps: {
           agentId !== null && (await followUps.isInside(caller, agentId))
             ? null
             : person,
-        ...(await viewerFor(authorization, caller)),
+        viewer: await viewerOf(authorization, caller),
       };
       const waiting = await waits.page({ ...scope, state, cursor, limit });
       const rows = [

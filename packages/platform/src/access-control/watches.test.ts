@@ -37,6 +37,7 @@ const MEMBER = crypto.randomUUID() as UserId;
 const STRANGER = crypto.randomUUID() as UserId;
 const CHANNEL = crypto.randomUUID();
 const RECEIPT = crypto.randomUUID();
+const GUEST = { publicIn: [], dms: false };
 
 const person = (id: string): Caller =>
   callerFor(
@@ -71,10 +72,16 @@ const authorization: AuthorizationPolicy = {
       reason_code: "role",
       effective_scopes: [],
     }) as unknown as AuthorizationDecision,
-  // The member is in one private channel, another's list is still being read.
+  // The member is a guest in one private channel; another's list is still
+  // being read.
   privateChannelsOf: async ({ principal }) =>
     principal?.id === MEMBER
-      ? { conversationIds: [CHANNEL], agentIds: [AGENT], pending: true }
+      ? {
+          conversationIds: [CHANNEL],
+          agentIds: [AGENT],
+          guest: GUEST,
+          pending: true,
+        }
       : { conversationIds: [], agentIds: [], pending: false },
 };
 
@@ -302,9 +309,15 @@ describe("what a person sees watched", () => {
     const { watches, asked } = service([]);
     const list = (id: string) => watches.list(person(id), QUERY);
     expect(await list(MEMBER)).toStrictEqual(await list(ADMIN));
-    expect(asked.map(({ viewer }) => viewer)).toMatchObject([
-      { userId: MEMBER, agentIds: [AGENT], privateChannels: [CHANNEL] },
-      { userId: ADMIN, agentIds: [], privateChannels: [] },
+    expect(asked.map(({ viewer }) => viewer)).toEqual([
+      {
+        userId: MEMBER,
+        apiKeyId: null,
+        agentIds: [AGENT],
+        privateChannels: [CHANNEL],
+        guest: GUEST,
+      },
+      { userId: ADMIN, apiKeyId: null, agentIds: [], privateChannels: [] },
     ]);
   });
 
@@ -425,7 +438,13 @@ describe("the stopped waits of a person's inbox", () => {
       {
         workspaceId: WORKSPACE,
         askedBy: MEMBER,
-        viewer: { userId: MEMBER, apiKeyId: null, privateChannels: [CHANNEL] },
+        viewer: {
+          userId: MEMBER,
+          apiKeyId: null,
+          agentIds: [AGENT],
+          privateChannels: [CHANNEL],
+          guest: GUEST,
+        },
         limit: 100,
       },
     ]);
