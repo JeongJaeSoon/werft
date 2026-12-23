@@ -7,7 +7,7 @@ import {
   NativeSelectOption,
 } from "@werft-ai/ui";
 import { useId } from "react";
-import { retriedByClient } from "../api/retry.ts";
+import { worthAsking } from "../api/retry.ts";
 import { reasonCode } from "../components/refusal.ts";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 
@@ -32,9 +32,8 @@ export const installationUnusable = (error: unknown) =>
     (error.code === "NOT_FOUND" &&
       reasonCode(error) === "installation_not_found"));
 
-/** react-query's default three retries, none for an unusable installation. */
 export const retryUnlessUnusable = (failures: number, error: unknown) =>
-  !installationUnusable(error) && !retriedByClient(error) && failures < 3;
+  !installationUnusable(error) && worthAsking(failures, error);
 
 export function installedUnavailableKey(
   unavailable: string | null,

@@ -39,7 +39,7 @@ export function LinkTabs({
       data-slot="link-tabs"
       data-orientation="horizontal"
       className={cn(
-        "group/tabs -my-1 -ml-1 overflow-x-auto py-1 pl-1",
+        "group/tabs -my-1 -ml-1 overflow-x-auto py-1 pl-1 [scrollbar-width:none]",
         className,
       )}
       {...props}
