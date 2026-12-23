@@ -138,6 +138,7 @@ function harness(
     gateway?: FakeWorkerGateway;
     outsideTurnCheckpoint?: Partial<OutsideTurnCheckpoint>;
     port?: (gateway: FakeWorkerGateway) => WorkerCheckpointPort;
+    sealRoot?: string;
     sleep?: (ms: number) => Promise<void>;
     timeouts?: Partial<WorkerTimeouts>;
     wrapRun?: (run: AgentRun) => AgentRun;
@@ -187,6 +188,9 @@ function harness(
     },
     ...(overrides.engines === undefined ? {} : { engines: overrides.engines }),
     ...(overrides.sleep === undefined ? {} : { sleep: overrides.sleep }),
+    ...(overrides.sealRoot === undefined
+      ? {}
+      : { sealRoot: overrides.sealRoot }),
   });
   return { ...checkpoints, entries, gateway, host, log, runtime };
 }
@@ -2404,6 +2408,59 @@ describe("WorkerHost with a repository's start servers running", () => {
     expect(runtime.inputs).toHaveLength(1);
     expect(gateway.releases).toHaveLength(1);
   });
+
+  test.each([
+    ["has ended", 0, "seal-nonce"],
+    ["will not die", 30_000, undefined],
+  ])(
+    "leaves its disk stamped on the way out only once a stopped server %s",
+    async (_, lingerMs, stamped) => {
+      const root = await mkdtemp(join(tmpdir(), "seal-start-"));
+      await mkdir(join(root, ".git"));
+      const work = shells("bun dev");
+      work.slow.lingerMs = lingerMs;
+      const gateway = new FakeWorkerGateway();
+      Object.assign(gateway, {
+        workspaceStamp: async () => ({ nonce: "seal-nonce" }),
+      });
+      try {
+        const { host } = started(work, {
+          engines: {
+            ...work.engines,
+            alone: async () =>
+              (await work.engines.descendants?.())?.length === 0,
+          },
+          gateway,
+          outsideTurnCheckpoint: { stopSignalWaitMs: 20 },
+          timeouts: { idleTimeoutMs: 60_000 },
+          port: (held) => ({
+            ...namingPort(held).port,
+            workspaceSeal: async () => ({
+              revision: 0,
+              manifest_sha256: "a".repeat(64),
+              fingerprint: "d".repeat(64),
+            }),
+          }),
+          sealRoot: root,
+        });
+
+        const loop = host.runLoop();
+        await eventually(() => gateway.finalized.length === 1);
+        host.drain("received SIGTERM");
+
+        expect((await loop).outcome).toBe("drained");
+        expect(work.stopped).toEqual(["bun dev"]);
+        expect(
+          await readFile(
+            join(root, ".git", "werft-workspace-stamp"),
+            "utf8",
+          ).catch(() => undefined),
+        ).toBe(stamped);
+      } finally {
+        await rm(root, { force: true, recursive: true });
+      }
+    },
+  );
 
   test("a command no start line names keeps the grace", async () => {
     const work = shells("bun dev && bun test");
