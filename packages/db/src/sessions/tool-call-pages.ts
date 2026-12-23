@@ -68,8 +68,7 @@ export async function toolCallPage(
       WHERE c.name = ${options.name}
         AND c.created_at >= ${stamp(options.period.since)}
         AND c.created_at < ${stamp(options.until)}
-        AND ${options.outcome === undefined ? sql`true` : sql`c.outcome = ${options.outcome}`}
-        AND ${scope.sessions}
+        AND ${scope.sessions}${options.outcome === undefined ? sql`` : sql` AND c.outcome = ${options.outcome}`}
         AND ${after(cursor)}
         AND EXISTS (
           SELECT 1 FROM sessions

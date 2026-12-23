@@ -90,7 +90,7 @@ export function CostReviewCard({
         <div className="px-4">{error}</div>
       ) : found === 0 ? (
         <p className="m-0 px-4 text-control text-muted-foreground">
-          <Value loading={summary === undefined} width="12rem">
+          <Value loading={summary === undefined} width="60%">
             {messages.none}
           </Value>
         </p>
@@ -150,9 +150,7 @@ export function SessionLimitsCard({
   const { format } = OPERATIONS_MESSAGES[locale];
   const tokens = limits?.session_token_limit ?? null;
   const value = (text: string) => (
-    <Value loading={limits === undefined} width="4rem">
-      {text}
-    </Value>
+    <Value loading={limits === undefined}>{text}</Value>
   );
   return (
     <UsageCard card="sessionLimits" title={messages.title}>
@@ -218,7 +216,7 @@ function SeatHours({
   const { locale } = useWerft();
   const hours = useSeatHours();
   return (
-    <span className="grid min-w-40 grid-cols-[minmax(3rem,1fr)_4.5rem] items-center gap-2">
+    <span className="grid min-w-40 grid-cols-[minmax(--spacing(12),1fr)_--spacing(18)] items-center gap-2">
       <UsageMeter
         value={seconds}
         max={whole || 1}

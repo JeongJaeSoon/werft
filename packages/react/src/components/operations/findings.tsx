@@ -53,7 +53,7 @@ export function Findings({
             label={messages[kind]}
             muted={data !== undefined && figure === undefined}
             value={
-              <Value loading={data === undefined} width="6rem">
+              <Value loading={data === undefined}>
                 {finding === undefined || figure === undefined ? (
                   messages.none
                 ) : (
@@ -67,7 +67,7 @@ export function Findings({
               </Value>
             }
             description={
-              <Value loading={data === undefined} width="7rem">
+              <Value loading={data === undefined}>
                 {figure === undefined ? "" : messages.detail[kind](figure)}
               </Value>
             }

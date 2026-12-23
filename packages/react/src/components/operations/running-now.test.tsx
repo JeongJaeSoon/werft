@@ -336,7 +336,7 @@ describe("AgentsNowCard", () => {
     for (const [locale, words] of [
       ["ko", "지금 일하거나 기다리는 에이전트가 없습니다."],
       ["en", "No agent is working or waiting now."],
-      ["ja", "現在作業中または待機中のエージェントはありません。"],
+      ["ja", "現在動いている、または待機中のエージェントはありません。"],
     ] as const) {
       const view = withPlatform(card([]), locale);
       expect(within(view.getByRole("table")).getByText(words)).toBeTruthy();

@@ -229,7 +229,7 @@ export const RUNNING_NOW_MESSAGES: Readonly<
       modelLine: (oldest) => `モデル呼び出し · 最長 ${oldest}`,
       noAgent: "エージェントなし",
       unknown: "不明",
-      empty: "現在作業中または待機中のエージェントはありません。",
+      empty: "現在動いている、または待機中のエージェントはありません。",
       note: "現時点の数です。合計は一番上の数字と同じです。",
     },
   },

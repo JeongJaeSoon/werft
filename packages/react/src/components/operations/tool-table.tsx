@@ -82,7 +82,7 @@ export function ToolTable({
           {messages.title}
           {error ? null : (
             <Badge>
-              <Value loading={tools === undefined} width="0.75rem">
+              <Value loading={tools === undefined} width="1ch">
                 {tools?.length}
               </Value>
             </Badge>

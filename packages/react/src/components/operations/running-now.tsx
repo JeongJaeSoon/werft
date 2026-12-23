@@ -81,9 +81,7 @@ export function QueueLineCard({
   const wait = flow?.claim_wait_p95_ms ?? null;
   const ended = flow?.ended_turns ?? null;
   const shown = (loading: boolean, value: string) => (
-    <Value loading={loading} width="5rem">
-      {value}
-    </Value>
+    <Value loading={loading}>{value}</Value>
   );
   return (
     <UsageCard card="line" title={messages.title}>
@@ -251,7 +249,7 @@ export function StorageCard({ limits }: StorageCardProps): JSX.Element {
             label={messages.inputMeter}
           />
           <span className="text-muted-foreground tabular-nums">
-            <Value loading={loading} width="6rem">
+            <Value loading={loading}>
               {`${format.bytes(used ?? 0)} / ${format.bytes(most ?? 0)}`}
             </Value>
           </span>
@@ -261,7 +259,7 @@ export function StorageCard({ limits }: StorageCardProps): JSX.Element {
             {
               label: messages.outputs,
               value: (
-                <Value loading={loading} width="4rem">
+                <Value loading={loading}>
                   {outputs?.complete === false
                     ? messages.atLeast(format.bytes(outputs.used_bytes))
                     : format.bytes(outputs?.used_bytes ?? 0)}
