@@ -560,43 +560,44 @@ describe("agent waits", () => {
     });
 
     test("a move the state does not allow writes nothing", async () => {
-      const wait = await armed();
-      const refused = [
-        // waiting to waiting
-        await moveWait(db, world.workspaceId, wait.id, {
-          to: "waiting",
-          nextCheckAt: null,
-        }),
-      ];
-      await moveWait(db, world.workspaceId, wait.id, {
-        to: "held",
-        reason: "same_failure",
-        now: NOW,
-        nextCheckAt: null,
-      });
-      // held to waking: a held wait is judged again before it wakes
-      refused.push(
-        await moveWait(db, world.workspaceId, wait.id, {
-          to: "waking",
+      const moves = {
+        waiting: { to: "waiting", nextCheckAt: later(MINUTE) },
+        waking: { to: "waking", now: later(MINUTE) },
+        held: {
+          to: "held",
+          reason: "same_failure",
           now: later(MINUTE),
-        }),
-      );
-      await cancelWait(db, world.workspaceId, wait.id, "person", NOW);
-      // ended to anything
-      refused.push(
-        await moveWait(db, world.workspaceId, wait.id, {
-          to: "waiting",
           nextCheckAt: null,
-        }),
-        await cancelWait(db, world.workspaceId, wait.id, "agent", later(DAY)),
-      );
-      expect(refused).toEqual([null, null, null, null]);
-      expect(await getWait(db, world.workspaceId, wait.id)).toMatchObject({
-        state: "ended",
-        endReason: "cancelled_by_person",
-        endedAt: NOW,
-        wakeCount: 0,
-      });
+        },
+        ended: { to: "ended", reason: "expired", now: later(MINUTE) },
+      } as const;
+      const refused: string[] = [];
+      for (const from of WAIT_STATE_VALUES) {
+        for (const to of WAIT_STATE_VALUES) {
+          const { id } = await armed();
+          if (from !== "waiting") {
+            await moveWait(db, world.workspaceId, id, moves[from]);
+          }
+          const before = await getWait(db, world.workspaceId, id);
+          expect(before?.state).toBe(from);
+          if ((await moveWait(db, world.workspaceId, id, moves[to])) === null) {
+            refused.push(`${from} to ${to}`);
+            expect(await getWait(db, world.workspaceId, id)).toEqual(before);
+          }
+          await cancelWait(db, world.workspaceId, id, "person", NOW);
+        }
+      }
+      expect(refused).toEqual([
+        "waiting to waiting",
+        "waking to waking",
+        // A held wait is judged again before it wakes.
+        "held to waking",
+        "held to held",
+        "ended to waiting",
+        "ended to waking",
+        "ended to held",
+        "ended to ended",
+      ]);
     });
 
     test("another workspace's move writes nothing", async () => {
