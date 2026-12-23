@@ -5513,6 +5513,35 @@ describe.each(ENGINES)(
       });
     });
 
+    test("a task whose asking post was deleted lets its thread go, and the held reply goes to the conversation", async () => {
+      const { fixture, turn } = await reservedNotCommitted();
+      await deliver(
+        fixture,
+        mention("100.000200", { thread_ts: "100.000100" }),
+      );
+      expect(await drain(handler().handle)).toMatchObject({ deferred: 1 });
+      await schema.createPostgresSlackSourceMarkStore(db).markDeleted({
+        workspaceId: fixture.workspaceId,
+        teamId: TEAM,
+        channelId: CHANNEL,
+        ts: "100.000100",
+        at: new Date(),
+      });
+      await retried();
+      await rechecked();
+      expect({
+        effect: (await taskOfTurn(turn.turn_id))?.effect,
+        sessions: (await sessionsOf(fixture)).length,
+        links: await links(),
+        conversationTurns: (await mentionTurnsOf(fixture)).length,
+      }).toEqual({
+        effect: "voided",
+        sessions: 0,
+        links: [],
+        conversationTurns: 2,
+      });
+    });
+
     test("a task another pass gave up before this one reserved the thread makes no session", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));

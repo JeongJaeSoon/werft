@@ -188,52 +188,61 @@ export function createPostgresConversationTasks(
       if (!tried?.spent) return false;
       // Another try made its session meanwhile: the next one adopts it.
       if ((await this.madeSession(task)) !== null) return false;
-      return db.transaction(async (tx) => {
-        const { thread } = task;
-        // Held against a session create for the task, which shares it.
-        await tx.execute(sql`
-          SELECT 1 FROM conversation_turns
-          WHERE id = ${task.turnId}::uuid FOR UPDATE`);
-        // Linked or not: a session made since the look above is found by it.
-        const [link] = rowsOf<{ id: string; workspace_id: string }>(
-          await tx.execute(sql`
-            SELECT id, workspace_id FROM session_links
-            WHERE installation_id = ${thread.installationId}::uuid
-              AND channel_id = ${thread.channelId}
-              AND thread_id = ${thread.threadTs}
-              AND opened_by_ts = ${thread.messageTs}`),
-        );
-        // Its session was made after all: the next try adopts it.
-        if (
-          link !== undefined &&
-          !(await releaseReservation(tx, {
-            id: link.id,
-            workspaceId: link.workspace_id,
-            openedByTs: thread.messageTs,
-          }))
-        ) {
-          return false;
-        }
-        return settleIn(
-          tx,
-          task,
-          { effect: "failed" },
-          { message: "taskFailed" },
-        );
-      });
+      return db.transaction((tx) =>
+        settleIn(tx, task, { effect: "failed" }, { message: "taskFailed" }),
+      );
     },
 
     dropUnopenedLink: (link) => dropUnopenedSessionLink(db, link),
   };
 }
 
-/** Records the effect and its line, within `tx`; false when recorded already. */
+/**
+ * Lets the thread's reservation go, so that what waits for the task goes on
+ * to the conversation. False when its session was made after all: the next
+ * try adopts it.
+ */
+async function releaseTaskLink(
+  tx: Database,
+  task: PendingConversationTask,
+): Promise<boolean> {
+  const { thread } = task;
+  // Held against a session create for the task, which shares it.
+  await tx.execute(sql`
+    SELECT 1 FROM conversation_turns
+    WHERE id = ${task.turnId}::uuid FOR UPDATE`);
+  // Linked or not: a session made since the caller looked is found by it.
+  const [link] = rowsOf<{ id: string; workspace_id: string }>(
+    await tx.execute(sql`
+      SELECT id, workspace_id FROM session_links
+      WHERE installation_id = ${thread.installationId}::uuid
+        AND channel_id = ${thread.channelId}
+        AND thread_id = ${thread.threadTs}
+        AND opened_by_ts = ${thread.messageTs}`),
+  );
+  return (
+    link === undefined ||
+    releaseReservation(tx, {
+      id: link.id,
+      workspaceId: link.workspace_id,
+      openedByTs: thread.messageTs,
+    })
+  );
+}
+
+/**
+ * Records the effect and its line, within `tx`; false when recorded already,
+ * or when an effect that opens nothing finds the task's session made.
+ */
 async function settleIn(
   tx: Database,
   task: PendingConversationTask,
   settled: SettledConversationTask,
   line: SlackNotice | null,
 ): Promise<boolean> {
+  if (settled.effect !== "opened" && !(await releaseTaskLink(tx, task))) {
+    return false;
+  }
   const written = rowsOf(
     await tx.execute(sql`
       UPDATE conversation_turns SET task_effect = ${settled.effect}
