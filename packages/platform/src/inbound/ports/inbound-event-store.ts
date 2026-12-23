@@ -71,12 +71,6 @@ export interface InboundEventStore {
     workspaceId: WorkspaceId,
     waitId: WaitId,
   ): Promise<{ open: InboundEvent | null; ended: number }>;
-  /** Newest first. */
-  listOfAgent(
-    workspaceId: WorkspaceId,
-    agentId: AgentId,
-    limit: number,
-  ): Promise<InboundEvent[]>;
   /** Newest first, `limit` at most for each wait. */
   listOfWaits(
     workspaceId: WorkspaceId,

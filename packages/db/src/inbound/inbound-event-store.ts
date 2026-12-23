@@ -135,15 +135,6 @@ export function createPostgresInboundEventStore(
       };
     },
 
-    listOfAgent: (workspaceId, agentId, limit) =>
-      newest(
-        and(
-          eq(inboundEvents.workspaceId, workspaceId),
-          eq(inboundEvents.agentId, agentId),
-        ),
-        limit,
-      ),
-
     async listOfWaits(workspaceId, waitIds, limit) {
       const ranked = db
         .select({

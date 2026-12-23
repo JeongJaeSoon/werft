@@ -59,7 +59,12 @@ describe("the inbound event store", () => {
     return event;
   };
 
-  const all = () => store.listOfAgent(workspaceId, agentId, 100);
+  const all = async () =>
+    (
+      await client.query<{ id: string; state: string; settled_at: Date }>(
+        "SELECT id, state, settled_at FROM inbound_events",
+      )
+    ).rows;
 
   test("an event is written as received, with nothing about an end", async () => {
     const { now, ...written } = input();
@@ -111,7 +116,6 @@ describe("the inbound event store", () => {
   test("another workspace neither sees a row nor ends it", async () => {
     const event = await recorded();
     expect(await store.record(input({ workspaceId: elsewhere }))).toBeNull();
-    expect(await store.listOfAgent(elsewhere, agentId, 100)).toEqual([]);
     expect(await store.listOfWaits(elsewhere, [waitId], 100)).toEqual([]);
     expect(
       await store.settle(elsewhere, event.id, {
@@ -120,7 +124,9 @@ describe("the inbound event store", () => {
         now: NOW,
       }),
     ).toBeNull();
-    expect(await all()).toEqual([event]);
+    expect(await store.listOfWaits(workspaceId, [waitId], 100)).toEqual([
+      event,
+    ]);
   });
 
   const sessionTurn = { sessionId: randomUUID() as SessionId, sequence: 3 };
@@ -158,33 +164,25 @@ describe("the inbound event store", () => {
       }),
     ).toBeNull();
     expect(await all()).toMatchObject([
-      { state: end.state, settledAt: later(1) },
+      { state: end.state, settled_at: later(1) },
     ]);
   });
 
-  test("events are listed newest first, by agent or by wait, up to the limit", async () => {
+  test("the events of waits are listed newest first, up to the limit", async () => {
     const old = await recorded({ dedupeKey: "a" });
     const recent = await recorded({ dedupeKey: "b", now: later(1000) });
-    const unwaited = await recorded({
+    await recorded({
       dedupeKey: "c",
       target: { kind: "none" },
       now: later(2000),
     });
-    await recorded({ dedupeKey: "d", agentId: randomUUID() as AgentId });
     const ids = (events: { id: string }[]) => events.map((e) => e.id);
-    expect(ids(await all())).toEqual([unwaited.id, recent.id, old.id]);
-    expect(ids(await store.listOfAgent(workspaceId, agentId, 1))).toEqual([
-      unwaited.id,
-    ]);
     const other = randomUUID() as WaitId;
     const target = { kind: "wait" as const, id: other };
     const theirs = await recorded({ dedupeKey: "e", target, now: later(500) });
     const ofWaits = async (waits: WaitId[], limit: number) =>
       ids(await store.listOfWaits(workspaceId, waits, limit));
-    const ofOne = await ofWaits([waitId], 100);
-    expect(ofOne).toContain(recent.id);
-    expect(ofOne).not.toContain(unwaited.id);
-    expect(ofOne).not.toContain(theirs.id);
+    expect(await ofWaits([waitId], 100)).toEqual([recent.id, old.id]);
     // The limit is each wait's own.
     expect(await ofWaits([waitId, other], 1)).toEqual([recent.id, theirs.id]);
     expect(await ofWaits([], 1)).toEqual([]);
