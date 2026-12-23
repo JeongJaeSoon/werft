@@ -143,6 +143,11 @@ export type RuntimeStartConfig = RuntimeMode & {
    */
   responseLanguage?: "ko" | "en" | "ja";
   /**
+   * The release chose to follow the person's language: the adapter says so in
+   * the system prompt. Never part of a checkpoint's fingerprint.
+   */
+  followUserLanguage?: boolean;
+  /**
    * The agent's instructions (`runtime_config.agents_md`), for the system
    * prompt between the platform's parts and the repository's file. Never
    * part of a checkpoint's fingerprint: a change reaches a live session as a

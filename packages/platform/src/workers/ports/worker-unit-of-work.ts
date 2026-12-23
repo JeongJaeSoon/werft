@@ -138,6 +138,9 @@ export type WorkerBinding = {
   // only ko, en or ja. Null, or absent, for `follow-user`, a release made
   // before the field, and a session without a release.
   releaseLanguage?: "ko" | "en" | "ja" | null;
+  // True when the release says `follow-user`; a release made before the field
+  // and a session without one say nothing.
+  followsUserLanguage?: boolean;
   // True when the session's workspace turned the engine's WebFetch host
   // check off, read at every claim. Absent or false: the check stays on.
   skipWebFetchPreflight?: boolean;

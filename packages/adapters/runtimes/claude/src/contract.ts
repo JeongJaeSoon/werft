@@ -263,6 +263,9 @@ export function claudeStartConfig(
     ...(config.responseLanguage === undefined
       ? {}
       : { responseLanguage: config.responseLanguage }),
+    ...(config.followUserLanguage === true
+      ? { followUserLanguage: true }
+      : {}),
     // Same reason: an agent's instructions change under its open sessions.
     ...(config.agentInstructions === undefined
       ? {}

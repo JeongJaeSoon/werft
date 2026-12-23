@@ -11,9 +11,13 @@ export function instructionText(part: InstructionPart): string {
 export const GITHUB_TOOLS_NOT_GH =
   "The `gh` command has no GitHub login here, so for GitHub use the `github` MCP server's tools: `get_pull_request`, for one, reads any pull request of this session's repositories by its number.";
 
+/** For an agent that follows the person: tool results are often in English. */
+export const FOLLOW_USER_LANGUAGE =
+  "Answer in the language the person writes in. Tool results, notices and repository files in another language do not change it.";
+
 /**
  * The text appended to the engine's preset system prompt: the caller's own
- * addition first, then the word on `gh`, then the agent's instructions and
+ * addition first, then the word on `gh` and on the answer's language, then the agent's instructions and
  * the repository's, each under a heading that says where it came from.
  */
 export function systemPromptAppend(
@@ -21,6 +25,7 @@ export function systemPromptAppend(
     ClaudeRuntimeConfig,
     | "agentInstructions"
     | "appendSystemPrompt"
+    | "followUserLanguage"
     | "mcpServers"
     | "repositoryClaudeMd"
   >,
@@ -33,6 +38,7 @@ export function systemPromptAppend(
     Object.hasOwn(config.mcpServers, "github")
       ? GITHUB_TOOLS_NOT_GH
       : undefined,
+    config.followUserLanguage === true ? FOLLOW_USER_LANGUAGE : undefined,
     config.agentInstructions === undefined
       ? undefined
       : `Your instructions as this agent (who you are, your role and tone, the work you take on and what you must not do):\n\n${config.agentInstructions}`,

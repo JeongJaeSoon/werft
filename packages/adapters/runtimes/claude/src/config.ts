@@ -82,6 +82,11 @@ export type ClaudeRuntimeConfig = DriverConfig & {
    */
   responseLanguage?: "ko" | "en" | "ja";
   /**
+   * Appends the follow-the-person's-language sentence to the system prompt.
+   * Not part of the checkpoint fingerprint.
+   */
+  followUserLanguage?: boolean;
+  /**
    * The agent's instructions, appended to the system prompt after
    * `appendSystemPrompt` and before the repository's. Not part of the
    * checkpoint fingerprint. A resumed run replays the system prompt it

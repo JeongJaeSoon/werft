@@ -1544,7 +1544,12 @@ function sessionSpecOf(
 async function releaseRunOf(
   tx: Database,
   session: SessionRow,
-): Promise<Pick<WorkerBinding, "releaseLanguage" | "callerToolsDeny">> {
+): Promise<
+  Pick<
+    WorkerBinding,
+    "releaseLanguage" | "followsUserLanguage" | "callerToolsDeny"
+  >
+> {
   const callerToolsDeny = builtinToolsDenyOf(session.callerLimit);
   if (session.agentReleaseId === null) {
     return { callerToolsDeny, releaseLanguage: null };
@@ -1557,6 +1562,9 @@ async function releaseRunOf(
   return {
     callerToolsDeny,
     releaseLanguage: responseLanguageOf(release?.snapshot),
+    followsUserLanguage:
+      (release?.snapshot as { language?: unknown } | undefined)?.language ===
+      "follow-user",
   };
 }
 

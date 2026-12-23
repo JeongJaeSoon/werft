@@ -1895,6 +1895,10 @@ export function createWorkerGateway(deps: {
                 request.capabilities?.response_language === true
                   ? { response_language: binding.releaseLanguage }
                   : {}),
+                ...(binding.followsUserLanguage === true &&
+                request.capabilities?.follow_user_language === true
+                  ? { follow_user_language: true as const }
+                  : {}),
                 // An older worker refuses the field; it runs without them.
                 ...(binding.agentsMd != null &&
                 request.capabilities?.agents_md === true

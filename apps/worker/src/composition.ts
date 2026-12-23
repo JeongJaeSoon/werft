@@ -372,6 +372,9 @@ export function runtimeStart(
       ...(launch.runtimeConfig.response_language === undefined
         ? {}
         : { responseLanguage: launch.runtimeConfig.response_language }),
+      ...(launch.runtimeConfig.follow_user_language === true
+        ? { followUserLanguage: true }
+        : {}),
       ...(launch.runtimeConfig.agents_md === undefined
         ? {}
         : { agentInstructions: launch.runtimeConfig.agents_md }),

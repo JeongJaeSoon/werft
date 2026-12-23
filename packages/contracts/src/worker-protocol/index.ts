@@ -430,6 +430,10 @@ export const runtimeConfigSchema = z
     // a worker that announced `response_language`, and not part of any
     // fingerprint: a session must resume whichever worker built it.
     response_language: z.enum(RESPONSE_LANGUAGE_VALUES).optional(),
+    // The release chose `follow-user`; a release made before the field sends
+    // nothing. Only sent to a worker that announced `follow_user_language`,
+    // and not part of any fingerprint.
+    follow_user_language: z.literal(true).optional(),
     agents_md: claimAgentsMdSchema,
     // Present when the workspace turned off the engine's WebFetch host check
     // (`workspace.settings.web_fetch_preflight`). Only sent to a worker that

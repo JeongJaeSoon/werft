@@ -48,6 +48,11 @@ export const workerCapabilitiesSchema = z
      */
     response_language: z.literal(true).optional(),
     /**
+     * `runtime_config` may carry `follow_user_language`: the engine is told
+     * to answer in the language the person writes in.
+     */
+    follow_user_language: z.literal(true).optional(),
+    /**
      * `runtime_config` may carry `skip_web_fetch_preflight`, which turns off
      * the engine's check of a WebFetch host with Anthropic.
      */
