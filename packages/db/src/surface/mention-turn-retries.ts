@@ -348,23 +348,28 @@ export function createPostgresMentionTurnRetries(
               OR coalesce(t.slack_subject
                 #>> '{subject,surface,slack_user_kind}', 'member')
                 <> 'member') AS outsider,
-            -- A line everyone there reads: only members, as far as is known.
-            -- A sharing never heard, or a person of no kind, is not that.
+            -- A line everyone there reads, known to be members alone. In a
+            -- channel a sharing never heard, no list of who is in it (a void
+            -- empties the list) or a person of no kind is not that.
             (coalesce(t.slack_subject
                 #>> '{subject,surface,slack_user_kind}' = 'member', false)
-              AND (left(tp.slack_channel_id, 1) = 'D' OR EXISTS (
-                SELECT 1 FROM surface_bindings b
-                WHERE b.installation_id = t.slack_installation_id
-                  AND b.external_surface_id = tp.slack_channel_id
-                  AND b.revoked_at IS NULL
-                  AND b.external_shared_at IS NOT NULL))
-              AND NOT EXISTS (SELECT 1 FROM slack_channel_member_cache mc
-                JOIN slack_people_kinds k
-                  ON k.installation_id = mc.installation_id
-                  AND k.slack_user_id = ANY(mc.member_ids)
-                WHERE mc.installation_id = t.slack_installation_id
-                  AND mc.channel_id = tp.slack_channel_id
-                  AND k.kind <> 'member')) AS members_only
+              AND (left(tp.slack_channel_id, 1) = 'D' OR (EXISTS (
+                  SELECT 1 FROM surface_bindings b
+                  WHERE b.installation_id = t.slack_installation_id
+                    AND b.external_surface_id = tp.slack_channel_id
+                    AND b.revoked_at IS NULL
+                    AND b.external_shared_at IS NOT NULL)
+                AND EXISTS (SELECT 1 FROM slack_channel_member_cache mc
+                  WHERE mc.installation_id = t.slack_installation_id
+                    AND mc.channel_id = tp.slack_channel_id
+                    AND cardinality(mc.member_ids) > 0
+                    AND NOT EXISTS (
+                      SELECT 1 FROM unnest(mc.member_ids) AS m (id)
+                      LEFT JOIN slack_people_kinds k
+                        ON k.installation_id = mc.installation_id
+                        AND k.slack_user_id = m.id
+                      WHERE k.kind IS DISTINCT FROM 'member'))))
+            ) AS members_only
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id
           LEFT JOIN users u

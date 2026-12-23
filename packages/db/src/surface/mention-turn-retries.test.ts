@@ -792,12 +792,13 @@ test("a member is not taken for an outsider, nor their channel for a shared one,
 });
 
 test.each([
-  { name: "a member in a channel not shared", full: true },
+  { name: "a member in a channel with members alone in it", full: true },
   {
-    name: "a member in a one-to-one conversation, which has no sharing",
+    name: "a member in a one-to-one conversation, which has no sharing or list",
     full: true,
     channel: "D1",
     sharing: "none",
+    list: "none",
   },
   { name: "a guest", judged: "guest" },
   { name: "someone of another company", judged: "external" },
@@ -807,11 +808,9 @@ test.each([
   { name: "a channel whose sharing is not known", sharing: "unknown" },
   { name: "a channel the agent has left", sharing: "revoked" },
   { name: "a channel a guest is a member of", others: "guest" },
-  {
-    name: "a channel with members alone in it",
-    full: true,
-    others: "member",
-  },
+  { name: "a channel with someone of no kind known in it", others: null },
+  { name: "a channel whose members were never read", list: "none" },
+  { name: "a channel someone joined since its list was read", list: "void" },
 ] as const)(
   "a refused model connection is named only where members alone read it: $name",
   async (c: {
@@ -820,7 +819,8 @@ test.each([
     judged?: "guest" | "external" | null;
     now?: string;
     sharing?: "shared" | "unknown" | "revoked" | "none";
-    others?: string;
+    others?: string | null;
+    list?: "none" | "void";
   }) => {
     const topic = await threadOf();
     const channel = c.channel ?? "C1";
@@ -828,46 +828,68 @@ test.each([
       "UPDATE conversation_topics SET slack_channel_id = $2 WHERE id = $1",
       [topic, channel],
     );
-    if (c.sharing !== "none") {
+    const others = c.others === undefined ? "member" : c.others;
+    // Another install, channel or person says members alone in every case.
+    const other = randomUUID();
+    await client.query(
+      `INSERT INTO slack_installations (id, workspace_id, app_id, team_id)
+       VALUES ($1, $2, 'A0OTHER', 'T2')`,
+      [other, WORKSPACE],
+    );
+    for (const [install, at, sharing] of [
+      [other, channel, "heard"],
+      [INSTALLATION, "C2", "heard"],
+      [INSTALLATION, channel, c.sharing ?? "heard"],
+    ] as const) {
+      if (sharing === "none") continue;
       await client.query(
         `INSERT INTO surface_bindings (id, workspace_id, agent_id,
            installation_id, external_surface_id, surface_kind, mode,
            ceiling_actions, ceiling_disclosure, external_shared,
-           external_shared_at)
+           external_shared_at, status, revoked_at)
          VALUES ($1, $2, $3, $4, $5, 'public_channel', 'on', '{}',
-           'summary', $6, $7)`,
+           'summary', $6, $7, $8, $9)`,
         [
           randomUUID(),
           WORKSPACE,
           AGENT,
-          INSTALLATION,
-          channel,
-          c.sharing === "shared",
-          c.sharing === "unknown" ? null : AT,
+          install,
+          at,
+          sharing === "shared",
+          sharing === "unknown" ? null : AT,
+          sharing === "revoked" ? "revoked" : "ready",
+          sharing === "revoked" ? AT : null,
         ],
       );
     }
-    if (c.sharing === "revoked") {
-      await client.query(
-        "UPDATE surface_bindings SET revoked_at = now(), status = 'revoked'",
-      );
-    }
-    for (const [user, kind] of [
-      ["U0CALLER", c.now],
-      ["U0OTHER", c.others],
+    for (const [install, user, kind] of [
+      [other, "U0OTHER", "member"],
+      [INSTALLATION, "U0ELSE", "member"],
+      [INSTALLATION, "U0OTHER", others],
+      [INSTALLATION, "U0CALLER", c.now ?? null],
     ]) {
-      if (kind === undefined) continue;
+      if (kind === null) continue;
       await client.query(
         `INSERT INTO slack_people_kinds (installation_id, slack_user_id, kind,
            seen_at) VALUES ($1, $2, $3, now())`,
-        [INSTALLATION, user, kind],
+        [install, user, kind],
       );
     }
-    await client.query(
-      `INSERT INTO slack_channel_member_cache (installation_id, channel_id,
-         member_ids, fetched_at) VALUES ($1, $2, '{U0OTHER}', now())`,
-      [INSTALLATION, channel],
-    );
+    for (const [install, at, list] of [
+      [other, channel, "read"],
+      [INSTALLATION, "C2", "read"],
+      [INSTALLATION, channel, c.list ?? "read"],
+    ] as const) {
+      if (list === "none") continue;
+      await client.query(
+        `INSERT INTO slack_channel_member_cache (installation_id, channel_id,
+           member_ids, fetched_at, invalidated_at)
+         VALUES ($1, $2, $3, now(), $4)`,
+        list === "void"
+          ? [install, at, [], new Date()]
+          : [install, at, ["U0OTHER"], null],
+      );
+    }
     const turn = await endedTry({
       takeMs: PERSON_TURN_TAKE_MS,
       reason: "engine_failed",
