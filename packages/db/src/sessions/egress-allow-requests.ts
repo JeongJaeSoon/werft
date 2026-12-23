@@ -490,8 +490,12 @@ export function createPostgresEgressAllowRequestStore(
             }
           }
           // A block is added under the lock taken above, so none lands between
-          // this and the rows.
-          for (const agentId of rowsFor) {
+          // this and the rows. A workspace row opens nothing for an asking
+          // agent's own block either.
+          for (const agentId of new Set([
+            ...rowsFor,
+            ...(input.scope === "workspace" ? askers : []),
+          ])) {
             if (
               await egressBlocked(tx, ws, agentId, request.host, request.port)
             ) {

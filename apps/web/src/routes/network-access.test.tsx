@@ -189,10 +189,9 @@ describe("허용 주소 화면", () => {
         locale,
       );
       await screen.findByText(words.scope);
+      const blocked = (await screen.findByText(words.route)).closest("li");
       const rows = within(
-        (await screen.findAllByRole("list")).find((one) =>
-          one.textContent?.includes("llm.example.com:443"),
-        ) as HTMLElement,
+        blocked?.parentElement as HTMLElement,
       ).getAllByRole("listitem");
       expect(within(rows[0] as HTMLElement).getByText(words.badge)).toBeDefined();
       expect(rows[0]?.textContent).toContain(words.route);
@@ -217,10 +216,8 @@ describe("허용 주소 화면", () => {
       "llm.example.com",
     );
     await user.click(within(dialog).getByRole("button", { name: "더하기" }));
-    await screen.findByText(
-      /이 차단은 모델, Git, MCP 요청에는 듣지 않습니다/,
-      { selector: "[role=status] *, [role=status]" },
-    );
+    // The list still answers without the row, so only the save's notice says it.
+    await screen.findByText(/이 차단은 모델, Git, MCP 요청에는 듣지 않습니다/);
     expect(posts(api.calls)[0]?.body).toEqual({
       host: "llm.example.com",
       port: 443,
