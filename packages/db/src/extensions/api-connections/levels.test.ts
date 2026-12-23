@@ -415,6 +415,34 @@ describe("a workspace's and an agent's API connections", () => {
     expect(rowsOf(values)).toEqual([{ held: 2 }]);
   });
 
+  test("each listed connection is dated by its own level's key, and only a replaced one is marked", async () => {
+    const { agentId, workspaceId } = world;
+    const host = WORKSPACE_HOST;
+    const ids = [
+      await connection(null, { env: "FIRST_KEY", host }),
+      await connection(null, { env: "SECOND_KEY", host }),
+      await connection(agentId, { env: "THIRD_KEY", host }),
+      await connection(agentId, { env: "FOURTH_KEY", host }),
+    ];
+    const at = (n: number) => `2026-01-0${n + 1}T00:00:00.000Z`;
+    for (const [n, id] of ids.entries()) {
+      await db
+        .update(apiConnectionKeys)
+        .set({ setAt: new Date(at(n)) })
+        .where(eq(apiConnectionKeys.connectionId, id));
+    }
+    const forAgent = await listAgentApiConnections(db, {
+      workspaceId,
+      agentId,
+    });
+    const listedAs = new Map(
+      forAgent?.connections.map((c) => [c.id, [c.updated_at, c.overridden]]),
+    );
+    expect(ids.map((id) => listedAs.get(id))).toEqual(
+      ids.map((_, n) => [at(n), false]),
+    );
+  });
+
   test("the lists name each level, the replaced connections and the last use of a key, never a value", async () => {
     const { agentId, other, workspaceId, sessionId, attemptId } = world;
     const env = "SERVICE_KEY";

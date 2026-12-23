@@ -235,6 +235,23 @@ describe("API connections as stored", () => {
     });
   });
 
+  test("a key that does not fit its connection is refused by reason", async () => {
+    const { admin } = await world();
+    const api = management();
+    const { id } = await api.create(admin, null, registration());
+    const put = (field_no: number, value: string) =>
+      api.putKey(admin, null, id, { fields: [{ field_no, value }] });
+    for (const [write, reason_code] of [
+      [() => put(2, fakeKey()), "fields_mismatch"],
+      [() => put(1, ""), "invalid_value"],
+    ] as const) {
+      await expect(write()).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+        details: { reason_code },
+      });
+    }
+  });
+
   test("stores a header field's parameter name and a bearer field's as none", async () => {
     const { admin } = await world();
     const api = management();

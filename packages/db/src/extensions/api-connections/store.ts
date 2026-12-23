@@ -42,10 +42,10 @@ export function createPostgresApiConnectionStore(
     if (!userId) return { refused: "actor_inactive" };
     const role = await lockedRole(tx, caller.ownerId, userId);
     if (role === null) return { refused: "actor_inactive" };
-    // The same action the service judged at this level.
     const holds = await holdsRight(tx, caller.ownerId, userId, {
       role,
-      action: agentId === null ? "api_connection.manage" : "agent.manage",
+      action: "api_connection.manage",
+      // Null for a workspace connection, which only those roles hold.
       agentId,
     });
     if (!holds) return { refused: "outranked" };
