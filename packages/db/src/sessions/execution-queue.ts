@@ -6,7 +6,7 @@ import type {
   SessionViewer,
 } from "@werft-ai/platform";
 import { publicStatus } from "@werft-ai/platform";
-import { and, not, type SQL, sql } from "drizzle-orm";
+import { and, not, sql } from "drizzle-orm";
 import { sessionStarter, sessionVisibleTo } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {

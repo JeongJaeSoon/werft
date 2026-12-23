@@ -31,7 +31,7 @@ const SIX = [
 
 const show = (agents: readonly BudgetTrendAgent[] | undefined) =>
   render(
-    <WerftProvider client={{} as ApiClient} locale="ko">
+    <WerftProvider client={{} as ApiClient} locale="ko" renderLink={() => null}>
       <BudgetTrendCard
         agents={agents}
         from="2026-12-01"
