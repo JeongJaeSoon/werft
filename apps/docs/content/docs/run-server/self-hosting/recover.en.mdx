@@ -236,7 +236,7 @@ stdout gets one line of JSON: `at` (when it ended), per table `rewrapped`, `alre
 - While the api is stopped for the change, the following turns can end without running. Send them again. Apart from a skipped turn, it depends on whether the api was stopped longer than each time below.
   - A turn skipped because neither key opens it (`skipped_turn_ids`)
   - A turn past the time it can be used (column `usable_until`)
-  - A turn that ended `not_taken` because nothing took it in time. A turn a person sent waits 30 minutes; an overheard, operator, follow-up or routine turn waits 30 seconds.
+  - A turn that ended `not_taken` because nothing took it in time. A turn a person sent waits 2 minutes, counted again from the last time a runtime was there; an overheard, operator, follow-up or routine turn waits 30 seconds.
   - A turn that was running and ended `lease_expired` when its lease ran out
 - At the end it checks again that every row opens under the new key (skipped queue turns aside). If one does not, `stopped.reason` is `does_not_open_with_new_key` and the exit code is 1. Usually the api or slack was running.
 

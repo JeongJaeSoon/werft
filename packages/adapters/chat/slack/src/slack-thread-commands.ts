@@ -214,6 +214,22 @@ async function decideOnWork(
   return { caller: slackCallerOf(decided, requestId) };
 }
 
+/** What a muted thread was not told of its turn: it runs again, or late. */
+function hiddenLines(
+  turn: Awaited<
+    ReturnType<ThreadConversationReadable["conversationOf"]>
+  >["turn"],
+): SlackNotice[] {
+  const lines: SlackNotice[] = [];
+  if (turn?.retrying !== undefined) {
+    lines.push({ message: "statusRetrying", count: turn.retrying });
+  }
+  if (turn?.state === "waiting" && turn.late) {
+    lines.push({ message: "statusLate" });
+  }
+  return lines;
+}
+
 /**
  * `!status`: what its writer alone reads. Work is told only to whoever may
  * read its session, one the decision refuses told why instead; a thread with
@@ -235,7 +251,9 @@ async function statusOf(
         : turn.state === "answering"
           ? { message: "statusAnswering" }
           : { message: "statusWaitingTurn", count: turn.seconds };
-    return muted ? [said, { message: "statusMuted" }] : [said];
+    return muted
+      ? [said, ...hiddenLines(turn), { message: "statusMuted" }]
+      : [said];
   }
   const decided = await decideOnWork(
     deps,
@@ -262,6 +280,13 @@ async function statusOf(
     sessionId: work.sessionId,
   });
   const [first, ...rest] = slackWorkStatus(detail, facts, new Date());
+  if (facts.muted) {
+    // A mention answered beside the work, its lines muted with the thread.
+    const { turn } = await deps.threadConversations.conversationOf(
+      threadOf(post),
+    );
+    rest.push(...hiddenLines(turn));
+  }
   // "" with no console: no link.
   const linkUrl = sessionUrl(
     deps.connectUrl === "" ? null : new URL(deps.connectUrl).origin,

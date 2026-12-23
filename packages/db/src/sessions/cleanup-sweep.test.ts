@@ -1232,7 +1232,7 @@ describe("a thread muted, or told of no turns", () => {
     await queued(line, "failure_notice", "session-cleanup-notice"),
   ];
 
-  test("no other line goes there: a turn's reply and its failure notice are closed as not addressed", async () => {
+  test("no other line goes there, but a turn's failure to a muted thread: the rest are closed as not addressed", async () => {
     const { linkId, line } = await told();
     // A thread that hears of its turns takes them all.
     const taken = await otherLines(line);
@@ -1242,9 +1242,13 @@ describe("a thread muted, or told of no turns", () => {
       await setLink(linkId, { ...HEARS, ...silenced });
       const others = await otherLines(line);
 
-      expect(await claimed()).toEqual([]);
+      // The two rows keyed 'failure:' are how its work failed.
+      const kept = others.filter(
+        (_, at) => "muted" in silenced && (at === 1 || at === 3),
+      );
+      expect(await claimed()).toEqual(kept);
       await createPostgresSlackOutboxStore(db).closeUnaddressed();
-      for (const id of others) {
+      for (const id of others.filter((id) => !kept.includes(id))) {
         expect(await endOf(id)).toEqual({
           status: "failed",
           code: "not_addressed",

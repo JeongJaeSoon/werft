@@ -43,7 +43,6 @@ let a1Release = "";
 /** What the address judgment answers; a test changes it before deciding. */
 const judgment = {
   network: "public" as "public" | "private",
-  credentialHosts: new Set<string>(),
   redirectHosts: [] as string[],
 };
 
@@ -240,7 +239,6 @@ beforeEach(async () => {
   await refused(ws.b, b1.releaseId, [["only-b.example.com", 443, 9]]);
 
   judgment.network = "public";
-  judgment.credentialHosts = new Set();
   judgment.redirectHosts = [];
   const authorization = createAuthorizationPolicy({
     identity: createDatabaseIdentityReader(db),
@@ -251,9 +249,6 @@ beforeEach(async () => {
     authorization,
     store: createPostgresEgressDestinationStore(db),
     network: async () => ({ network: judgment.network }),
-    credentialRoute: async (_workspace, host) =>
-      judgment.credentialHosts.has(host),
-    credentialHosts: async () => [],
     redirectHosts: async () => judgment.redirectHosts,
     resolve: async () => [],
   });
@@ -718,19 +713,6 @@ describe("deciding a request", () => {
     expect(await receipts("decide_egress_request")).toEqual([]);
   });
 
-  test("[보안] judged again when allowed: a credential route's host is refused and the request stays open", async () => {
-    const { request } = await ask(agentAdmin(), agentsOf.a1);
-    judgment.credentialHosts = new Set(["api.example.com"]);
-    expect(
-      await refusal(requests.decide(admin(), request.id, allowAll)),
-    ).toEqual({
-      code: "BAD_REQUEST",
-      reason: "credential_route_host",
-    });
-    expect(await states()).toEqual([{ workspace_id: ws.a, state: "open" }]);
-    expect(await rows()).toEqual([]);
-  });
-
   test("[보안] judged again when allowed: one of the package download hosts is refused and the request stays open", async () => {
     const { request } = await ask(agentAdmin(), agentsOf.a1);
     judgment.redirectHosts = ["API.example.com:443"];
@@ -838,7 +820,7 @@ describe("deciding a request", () => {
     ).toBe("NOT_FOUND");
     // Not even the address's judgment answers it: a refusal would say the
     // request is there.
-    judgment.credentialHosts = new Set(["api.example.com"]);
+    judgment.redirectHosts = ["api.example.com:443"];
     expect(
       (await refusal(requests.decide(adminB(), request.id, allowAll))).code,
     ).toBe("NOT_FOUND");

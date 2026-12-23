@@ -14,12 +14,15 @@ import {
   ANNOTATIONS,
   checkoutDirOf,
   cpuQuantity,
+  DockerPodError,
   ENV,
   isolationStampFor,
   nonceSecretFor,
   nonceSecretNameOf,
+  podDockerOf,
   podFor,
   podNameFor,
+  podRuntimeFor,
   podRuntimeOf,
   workerLimitsOfPod,
   workspaceClaimFor,
@@ -740,6 +743,215 @@ describe("worker Pod", () => {
     expect(() =>
       podNameFor({ executionId: "Exec_1", generation: 1 }, "prod"),
     ).toThrow("cannot be used in a Kubernetes name");
+  });
+});
+
+describe("docker session Pod", () => {
+  const settings = {
+    cpus: 2,
+    diskBytes: 8 * 1024 ** 3,
+    image: `docker-slot@sha256:${"d".repeat(64)}`,
+    memoryBytes: 2 * 1024 ** 3,
+    namespace: "agents-docker",
+    policyDigest: "e".repeat(64),
+    startConfigMap: "werft-docker-start-0123456789abcdef",
+    storageClass: "fast" as string | null,
+  };
+  const dockerConfig = {
+    ...config,
+    docker: settings,
+    namespace: settings.namespace,
+    vmRuntimeClassName: "kata-qemu",
+  };
+  const dockerIntent: LaunchIntent = { ...intent, docker: true };
+  type DockerPodShape = Omit<PodShape, "spec"> & {
+    spec: Omit<PodShape["spec"], "containers" | "volumes"> & {
+      containers: Array<
+        PodShape["spec"]["containers"][number] & {
+          command?: string[];
+          image: string;
+          imagePullPolicy: string;
+          name: string;
+        }
+      >;
+      runtimeClassName?: string;
+      volumes: Array<{ name: string }>;
+    };
+  };
+  const make = (
+    cfg: typeof config = dockerConfig,
+    launch: LaunchIntent = dockerIntent,
+  ) =>
+    podFor(
+      cfg,
+      launch,
+      "secret-name",
+      "fingerprint",
+      PROXY_ADDRESS,
+    ) as DockerPodShape;
+  const docked = make();
+  const slotOf = (shape: DockerPodShape) =>
+    shape.spec.containers.find((c) => c.name === "docker");
+
+  test("a launch without docker is the Pod it was, docker settings or not", () => {
+    for (const launch of [intent, { ...intent, docker: false }]) {
+      expect(
+        JSON.stringify(make({ ...config, docker: settings }, launch)),
+      ).toBe(JSON.stringify(pod));
+    }
+    expect(podDockerOf(pod as unknown as Pod)).toBe(false);
+  });
+
+  test("runs in the highest level's VM whatever the agent's level, and says it has a slot", () => {
+    for (const runtime of ["default", "standard", "highest"] as const) {
+      const placed = make(dockerConfig, { ...dockerIntent, runtime });
+      expect(placed.spec.runtimeClassName).toBe("kata-qemu");
+      expect(placed.metadata.annotations[ANNOTATIONS.runtime]).toBe("highest");
+      expect(podRuntimeOf(placed as unknown as Pod)).toBe("highest");
+    }
+    expect(podRuntimeFor(dockerIntent)).toBe("highest");
+    expect(podDockerOf(docked as unknown as Pod)).toBe(true);
+  });
+
+  test("the worker keeps its rights and reaches the daemon through the shared socket", () => {
+    const [worker] = docked.spec.containers;
+    expect(worker?.name).toBe("worker");
+    expect(worker?.securityContext).toEqual(container.securityContext);
+    expect(worker?.env).toEqual([
+      ...container.env,
+      { name: "DOCKER_HOST", value: "unix:///run/docker-sock/docker.sock" },
+    ]);
+    expect(worker?.volumeMounts).toEqual([
+      ...container.volumeMounts,
+      { mountPath: "/run/docker-sock", name: "docker-sock" },
+    ]);
+  });
+
+  test("the docker slot is root and privileged, runs the chart's image, and pulls through the proxy", () => {
+    const proxyEnv = container.env.filter((e) =>
+      /^(https?|no)_proxy$/i.test(e.name),
+    );
+    expect(proxyEnv).toHaveLength(6);
+    expect(slotOf(docked)).toEqual({
+      command: ["/bin/sh", "/opt/werft-docker/docker-start.sh"],
+      env: [
+        ...proxyEnv,
+        { name: "WERFT_DOCKER_DISK_BYTES", value: String(settings.diskBytes) },
+        { name: "WERFT_DOCKER_SOCKET_GID", value: "1000" },
+      ],
+      image: settings.image,
+      imagePullPolicy: "IfNotPresent",
+      name: "docker",
+      resources: {
+        limits: { cpu: "2000m", memory: String(settings.memoryBytes) },
+        requests: { cpu: "2000m", memory: String(settings.memoryBytes) },
+      },
+      securityContext: { privileged: true, runAsNonRoot: false, runAsUser: 0 },
+      volumeMounts: [
+        { mountPath: "/run/docker-sock", name: "docker-sock" },
+        { mountPath: "/disk", name: "docker-disk" },
+        { mountPath: config.workspaceDir, name: "workspace" },
+        {
+          mountPath: "/opt/werft-docker",
+          name: "docker-start",
+          readOnly: true,
+        },
+      ],
+    });
+  });
+
+  test("the docker disk is a file system with room for the image file, and no device reaches the Pod", () => {
+    const diskOf = (shape: DockerPodShape) =>
+      shape.spec.volumes.filter((v) => v.name.startsWith("docker-"));
+    const claim = (storageClass: string | null) => ({
+      ephemeral: {
+        volumeClaimTemplate: {
+          spec: {
+            accessModes: ["ReadWriteOnce"],
+            resources: {
+              requests: {
+                storage: String(settings.diskBytes + 256 * 1024 * 1024),
+              },
+            },
+            ...(storageClass === null
+              ? {}
+              : { storageClassName: storageClass }),
+            volumeMode: "Filesystem",
+          },
+        },
+      },
+      name: "docker-disk",
+    });
+    const sock = { emptyDir: { medium: "Memory" }, name: "docker-sock" };
+    const start = {
+      configMap: { name: settings.startConfigMap },
+      name: "docker-start",
+    };
+    expect(diskOf(docked)).toEqual([sock, start, claim("fast")]);
+    expect(
+      diskOf(
+        make({ ...dockerConfig, docker: { ...settings, storageClass: null } }),
+      ),
+    ).toEqual([sock, start, claim(null)]);
+    expect(JSON.stringify(docked)).not.toContain("volumeDevices");
+  });
+
+  test("asks for cpu, memory and ephemeral-storage only, as the docker namespace admits", () => {
+    for (const c of docked.spec.containers) {
+      const { limits, requests } = c.resources as Record<
+        string,
+        Record<string, string>
+      >;
+      for (const name of [
+        ...Object.keys(limits ?? {}),
+        ...Object.keys(requests ?? {}),
+      ]) {
+        expect(["cpu", "memory", "ephemeral-storage"]).toContain(name);
+      }
+    }
+  });
+
+  test("refuses a docker Pod off the docker namespace or without docker settings", () => {
+    expect(() => make({ ...dockerConfig, docker: null })).toThrow(
+      DockerPodError,
+    );
+    expect(() => make({ ...dockerConfig, namespace: "agents" })).toThrow(
+      "not the docker namespace agents-docker",
+    );
+    const left = { ...dockerConfig, previousDockerNamespace: "old-docker" };
+    expect(() => make({ ...left, namespace: "old-docker" })).not.toThrow();
+    expect(() => make({ ...left, namespace: "agents" })).toThrow(
+      DockerPodError,
+    );
+    expect(() => make({ ...dockerConfig, vmRuntimeClassName: null })).toThrow(
+      HighestRuntimeUnavailableError,
+    );
+  });
+
+  test("its stamp is its own, and moves with every docker setting", () => {
+    const stamp = (cfg: typeof config) =>
+      isolationStampFor(cfg, PROXY_ADDRESS, "highest", true);
+    const base = stamp(dockerConfig);
+    expect(docked.metadata.annotations[ANNOTATIONS.isolation]).toBe(base);
+    expect(isolationStampFor(dockerConfig, PROXY_ADDRESS, "highest")).not.toBe(
+      base,
+    );
+    expect(stamp({ ...dockerConfig, docker: null })).not.toBe(base);
+    const moved = {
+      cpus: 3,
+      diskBytes: 1,
+      image: `docker-slot@sha256:${"a".repeat(64)}`,
+      memoryBytes: 1,
+      namespace: "agents-docker-2",
+      policyDigest: "0".repeat(64),
+      startConfigMap: "werft-docker-start-fedcba9876543210",
+      storageClass: null,
+    } satisfies typeof settings;
+    for (const key of Object.keys(moved) as Array<keyof typeof settings>) {
+      expect(
+        stamp({ ...dockerConfig, docker: { ...settings, [key]: moved[key] } }),
+      ).not.toBe(base);
+    }
   });
 });
 

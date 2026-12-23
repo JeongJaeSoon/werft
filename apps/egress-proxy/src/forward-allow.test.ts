@@ -403,6 +403,27 @@ describe("judging an allowed address", () => {
     return { judge, lines };
   }
 
+  test("public web read dials no cloud-internal address; a named allow does", async () => {
+    const asked = { host: "names.example", port: 443 };
+    for (const address of ["161.26.0.10", "::ffff:166.8.1.1", "199.36.153.8"]) {
+      const webRead = await judged(asked, { webRead: true });
+      expect(webRead.judge(address)).toBe(
+        `${address} answers only inside a cloud`,
+      );
+      const named = await judged(asked, {});
+      expect(named.judge(address)).toBeNull();
+    }
+    expect(
+      (await judged(asked, { webRead: true })).judge("8.8.8.8"),
+    ).toBeNull();
+    expect(forwardAnswerOf({ ...ALLOW, web_read: true }, denyOf)).toMatchObject(
+      {
+        grant: { webRead: true },
+      },
+    );
+    expect(forwardAnswerOf({ ...ALLOW, web_read: "yes" }, denyOf)).toBeNull();
+  });
+
   test("a credential route host's address, asked as a literal at its port, is refused", async () => {
     const { judge } = await judged(
       { host: "10.0.5.20", port: 8443 },

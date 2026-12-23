@@ -46,6 +46,8 @@ export type StartableRoutineProposal = {
   cardThreadTs: string | null;
   /** Whether another organization shares its channel, as Slack last said. */
   externalShared: boolean;
+  /** When Slack last said so; null when it never did. */
+  sharingObservedAt: Date | null;
   draft: ConversationRoutineDraft;
 };
 

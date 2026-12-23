@@ -236,7 +236,7 @@ stdout에 JSON 한 줄이 나온다. `at`(끝난 시각), 표마다 `rewrapped`(
 - 키를 바꾸는 동안 api를 멈추면, 다음 turn은 실행되지 않고 끝날 수 있다. 그런 turn은 다시 보낸다. 건너뛴 turn 말고는 api를 멈춘 시간이 아래 각 기한보다 길었는지에 달렸다.
   - 두 키 어느 것으로도 열리지 않아 건너뛴 turn(`skipped_turn_ids`)
   - 쓸 수 있는 기한(칼럼 `usable_until`)이 지난 turn
-  - 가져갈 기한이 지나 `not_taken`으로 끝난 turn. 사람이 보낸 turn은 30분, overheard·operator·follow-up·routine turn은 30초를 기다린다.
+  - 가져갈 기한이 지나 `not_taken`으로 끝난 turn. 사람이 보낸 turn은 2분(런타임이 있으면 마지막으로 있던 때부터 다시 센다), overheard·operator·follow-up·routine turn은 30초를 기다린다.
   - 실행 중이던 turn이 lease가 끝나 `lease_expired`로 끝난 경우
 - 끝에서 모든 행이 새 키로 열리는지 다시 확인한다(건너뛴 큐 turn은 빼고). 열리지 않는 행이 있으면 `stopped.reason`이 `does_not_open_with_new_key`이고 종료 코드는 1이다. 대개 api나 slack이 떠 있었던 것이다.
 

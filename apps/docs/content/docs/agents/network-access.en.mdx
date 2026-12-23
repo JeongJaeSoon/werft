@@ -7,7 +7,7 @@ This page explains how workspace admins and agent admins add and inspect allowed
 
 By default, Werft sessions block outbound connections outside the operator's allowlists. Adding a `host:port` row to **Allowed addresses** lets the whole workspace or a single agent reach that address without a credential.
 
-An added address opens for new connections within at most 5 seconds, and a removed address is blocked from the next new connection. Connections already open are checked again every 30 seconds and closed once their row is removed. Metadata addresses, this installation's own addresses, and the `host:port` pairs that carry credentials never open through this list (other ports and subdomains of the same name are judged on their own and get no credential), and plaintext ports such as 80 open unencrypted. For egress proxy decision details and attempt token binding, see [Isolation](/run-server/self-hosting/explanation/isolation).
+An added address opens for new connections within at most 5 seconds, and a removed address is blocked from the next new connection. Connections already open are checked again every 30 seconds and closed once their row is removed. Metadata addresses and this installation's own addresses never open. A `host:port` that carries credentials is handled by the credential route even when listed, with a model connection address as the one [exception](#credential-addresses) (other ports and subdomains of the same name are judged on their own and get no credential), and plaintext ports such as 80 open unencrypted. For egress proxy decision details and attempt token binding, see [Isolation](/run-server/self-hosting/explanation/isolation).
 
 ## Permissions
 
@@ -47,7 +47,6 @@ A leading `*.` opens every name under the rest. `*.docs.example.com` opens `cdn1
 | Status · Code | Cause |
 | --- | --- |
 | `400 host_invalid` | `host` contains a wildcard other than a leading `*.` (`*` alone, `*.com`, `docs.*.com`, `cdn*.example.com`, `*.*.example.com`), a scheme, path, port, or zone id |
-| `400 credential_route_host` | `host:port` belongs to one of the workspace's credential routes (model endpoint, repository Git host, MCP server, etc.), or another name resolves to that host's non-public address |
 | `400 resolves_to_private` | A name that resolves to a private address (whatever `acknowledge_private` says; write a private destination as its IP address) |
 | `400 packages_redirect_host` | `host:port` is on the session rule "Package download hosts" (case, a trailing dot and IPv6 brackets aside) |
 | `400 address_not_allowed` | Metadata, loopback, link-local, multicast, reserved, unspecified, installation host, or mixed public/private |
@@ -59,7 +58,24 @@ A leading `*.` opens every name under the rest. `*.docs.example.com` opens `cdn1
 | `503 installation_hosts_pending` | Installation's own host list not yet known (includes `retry`; nothing saved) |
 | `503 installation_hosts_unavailable` | Installation's own host list could not be read (nothing saved) |
 
-The public package registries, GitHub Packages and the object store are saved. Werft already opens and handles them through their own routes, so the entry shows "This address is already open and Werft handles it. This entry does nothing on its own." (the API returns `notice: "credential_route"`). Requests to them keep their route with or without the entry: the public registries through the packages route, GET and HEAD only; GitHub Packages with the workspace token and its allowlist; the object store through its credential route. No direct path without the credential opens.
+### Addresses that carry credentials [#credential-addresses]
+
+A model connection, a repository's Git host, a workspace MCP server, the public package registries, GitHub Packages and the object store are saved too. The entry shows "This address is already open and Werft handles it" (the API returns `notice: "credential_route"`). Requests keep the credential route with or without the entry: the public registries through the packages route, GET and HEAD only; GitHub Packages with the workspace token and its allowlist; Git hosts, MCP servers and the object store through their own routes and checks.
+
+A model connection address is the one exception. When you list the `host:port` of a model connection that no other route shares **by that exact name**, a session's code can call it directly **with its own key**. The installation's credential is not attached, and such direct calls are not counted in the session's usage or cost. Such an entry says "A session can call this address directly" (the API returns `direct_calls: true`). Wildcard entries and public web read do not open it. One entry for that exact name, on the workspace or the agent, opens it even beside a wildcard entry, and only for the port, methods and paths the exact-name entries allow. A model connection whose name resolves to a private address cannot be opened directly: that name is refused as `resolves_to_private`.
+
+### Cloud internal addresses [#cloud-internal]
+
+The ranges below are public addresses that answer only inside their cloud. **Public web read does not connect to them.** An allowed address you enter and a registered model connection open them like any public address.
+
+| Address | What it is | Document |
+| --- | --- | --- |
+| `161.26.0.0/16` | IBM Cloud VPC IaaS endpoints (DNS, APT mirrors, NTP, Object Storage) | [IBM Cloud](https://cloud.ibm.com/docs/vpc?topic=vpc-service-endpoints-for-vpc) |
+| `166.8.0.0/14` | IBM Cloud service endpoints | [IBM Cloud](https://cloud.ibm.com/docs/vpc?topic=vpc-service-endpoints-for-vpc) |
+| `199.36.153.8/30`, `2600:2d00:2:2000::/56` | `private.googleapis.com` | [Google Cloud](https://docs.cloud.google.com/vpc/docs/configure-private-google-access) |
+| `199.36.153.4/30`, `2600:2d00:2:1000::/56` | `restricted.googleapis.com` | [Google Cloud](https://docs.cloud.google.com/vpc/docs/configure-private-google-access) |
+
+If you need one where public web read is on, add its name to the allowed addresses.
 
 ### Import an address set [#import-sets]
 
@@ -68,7 +84,7 @@ Common addresses can be brought into the table together with **Import a set**. S
 1. Click **Import a set**, choose the sets and the scope (the whole workspace or one agent), then click **Add to the table**.
 2. The sets' addresses enter above the table as "Unsaved" entries, each showing the set it came from. Nothing is saved on the server yet.
 3. Adjust entries with **Edit** (address, port, methods, scope) or **Drop**. An entry the table already has shows "Already there" and is not saved.
-4. Click **Save** to save the remaining entries one by one as ordinary allowed addresses. An entry that cannot be saved (a metadata or installation address, a credential route address and the like) stays with its reason, without stopping the others. Leaving the page without saving drops the unsaved entries and opens nothing.
+4. Click **Save** to save the remaining entries one by one as ordinary allowed addresses. An entry that cannot be saved (a metadata or installation address and the like) stays with its reason, without stopping the others. Leaving the page without saving drops the unsaved entries and opens nothing.
 
 - A saved entry is the same as one typed in. It keeps no link to its set, so a later release that changes the set leaves saved entries as they are.
 - Each entry leaves an `allow_egress_destination` receipt whose result names the set's id in `preset` (`npm`, `pypi` and so on). The API takes `preset` in the body too.
@@ -112,7 +128,7 @@ git clone and fetch over HTTP send `GET …/info/refs?service=git-upload-pack` a
 }
 ```
 
-A push gets through `GET …/info/refs?service=git-receive-pack` (only the part before `?` is matched) but the following `POST …/git-receive-pack` is refused by path. For a host with repositories deeper than `owner/repo` (such as GitLab subgroups), use `^/.+/(info/refs|git-upload-pack)$`. A Git host registered as a repository connection is reached only through a credential route, so it cannot be added as an allowed address (`credential_route_host`).
+A push gets through `GET …/info/refs?service=git-receive-pack` (only the part before `?` is matched) but the following `POST …/git-receive-pack` is refused by path. For a host with repositories deeper than `owner/repo` (such as GitLab subgroups), use `^/.+/(info/refs|git-upload-pack)$`. A Git host registered as a repository connection is reached only through its credential route, even when listed as an allowed address.
 
 ## Check refused addresses
 
@@ -242,7 +258,7 @@ These stay closed while it is on.
 
 - Addresses written as an IP, including hexadecimal or single-integer forms. Add them to the allowed addresses if you need them.
 - Private, metadata, link-local and loopback addresses, this installation's own addresses, and names that resolve to any of them. A redirect is a new request and is judged again.
-- The `host:port` pairs that receive credentials (model connections, repository Git hosts, MCP servers and so on). Other ports and subdomains of the same name do open, and no credential is attached there.
+- The `host:port` pairs that receive credentials (model connections, repository Git hosts, MCP servers and so on; a [model connection address](#credential-addresses) listed by name is the exception). Other ports and subdomains of the same name do open, and no credential is attached there.
 - Addresses and requests that match a block entry.
 
 An address with an allow row is judged by that row alone, as before. The switch does not widen the row's methods or paths. An older egress proxy that cannot apply rules opens nothing through this switch. The port does not matter, so plaintext ports such as 80 open too.

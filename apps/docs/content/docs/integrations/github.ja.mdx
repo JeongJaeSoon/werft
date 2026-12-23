@@ -152,7 +152,7 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request/comments" \
 | `approval_missing` | この呼び出しに合う承認がない。「このセッション中は許可」で残った承認も、与えた人がいま承認できなければこのコードになる | エージェントが同じ呼び出しをもう一度求め、いま承認できる人がカードに答える |
 | `approval_changed` | 一度だけ許可された呼び出しだが、許可した人がその後承認できなくなった。その許可は使われたものとして扱われる | 同じ。承認し直せば実行される |
 
-すでに実行された呼び出しは取り消さない。権限の判定がエラーで終わっても承認できないものとみなして拒否する。運用者がストレージ障害と見分けられるよう、サーバーログに警告が 1 行残る（セッション id とリクエスト id だけを載せる）。
+すでに実行された呼び出しは取り消さない。権限の判定がエラーで終わっても承認できないものとみなして拒否する。運用者がストレージ障害と見分けられるよう、サーバーログに警告が 1 行残る（セッション id、リクエスト id、エラー名を載せ、エラーメッセージは載せない）。
 
 <a id="push가-거절되는-경우" />
 ## push が拒否される場合
@@ -192,7 +192,7 @@ GitHub 設定があるエージェントのセッションは既定でリポジ�
 
 - 添付したリポジトリは作業スペースに `<repository_id>` リモートとして追加され、既定ブランチが `<repository_id>/<branch>` として取得される。変更時は `git switch -c <ブランチ> <repository_id>/<branch>` でブランチを作って commit する。
 - 取得の上限は **300 秒**・**2 GiB** である。超過すると `fetch_timeout` または `fetch_too_large` で失敗する。取得中は `pending`（`final: false`）を返し、`wait_seconds`（0〜7 秒）で完了を待てる。
-- 添付ごとに `attach_repository` [receipt](/approvals/request#receipts) が残る。一時的な接続失敗（502・503）は再試行でき、`repository_not_allowed`・`allowed_in_newer_release` は設定変更または新しいセッションが必要である。
+- 添付ごとに `attach_repository` [receipt](/approvals/request#receipts) が残ります。一時的な接続失敗（502・503）は再試行できます。`repository_not_allowed` は設定の変更が必要です。`allowed_in_newer_release` は、エージェントの変更後の設定がそのリポジトリをすでに許可していることを表します。セッションは次のターンから変更後の設定を使うため、次のメッセージを送った後に添付できます。新しいセッションが必要なのは、プレビューのセッションと、変更後の設定を適用できなかったセッションだけです。
 - 別 worker でセッションが復元（restore）されると、最初に取得した commit で再添付される。リモートからその commit が消えていれば `repository_restore_failed` イベントが残り、`failed`（`restore_failed`）状態になる。
 
 ## 提案前の準備が読むリポジトリ

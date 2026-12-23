@@ -197,6 +197,15 @@ scheduler・reconciler・slack ループの周期と期限はコード固定で�
 | `EXECUTION_K8S_WORKER_TOLERATIONS` | なし | JSON array 形式の tolerations |
 | `EXECUTION_K8S_WORKER_RUNTIME_CLASS` | なし | 標準レベルの worker Pod の `runtimeClassName`（values `worker.runtimeClassName`、[より強い隔離](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)） |
 | `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` | なし | 専用VMレベルの worker Pod の `runtimeClassName`（values `worker.vm.runtimeClassName`）。空のときはこのレベルの worker を起動せず、より低いレベルで代わりに動かすこともしない |
+| `EXECUTION_K8S_DOCKER_NAMESPACE` | なし | docker セッションの Pod の namespace（values `worker.vm.docker`、[docker セッションの場所](/run-server/self-hosting/kubernetes#8-docker-세션-자리선택)）。空のときは下の docker の値を読まない。設定するときは `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` も必要 |
+| `EXECUTION_K8S_PREVIOUS_DOCKER_NAMESPACE` | なし | docker を止めたか名前を変えた後に残った namespace。その中の worker と workspace を読み続けて回収する |
+| `EXECUTION_K8S_DOCKER_IMAGE` | なし | docker 枠のイメージ、`<image>@sha256:<digest>`（values `worker.vm.docker.image`） |
+| `EXECUTION_K8S_DOCKER_START_CONFIGMAP` | なし | docker 枠の起動スクリプトの ConfigMap 名。chart が内容の hash を入れて名付ける。変わると動いている docker Pod を置き換える |
+| `EXECUTION_K8S_DOCKER_POLICY_DIGEST` | なし | chart が描いた docker の拒否規則の hash。変わると動いている docker Pod を置き換える |
+| `EXECUTION_K8S_DOCKER_DISK_MB` | `8192` | docker ディスクの大きさ（MiB、values `worker.vm.docker.diskMb`） |
+| `EXECUTION_K8S_DOCKER_STORAGE_CLASS` | クラスタの既定 | docker ディスクの StorageClass |
+| `EXECUTION_K8S_DOCKER_MEMORY_MB` | `2048` | docker 枠の memory requests・limits（MiB） |
+| `EXECUTION_K8S_DOCKER_CPUS` | `1` | docker 枠の CPU requests・limits |
 | `EXECUTION_WORKER_LOWEST_ISOLATION` | `reduced` | `reduced`・`standard`・`highest` のみ許可；api と scheduler が読む（values `worker.lowestIsolation`）。worker を起動する最低レベル。これより低いエージェントはこのレベルで起動し、このレベルの runtime がなければセッションは待つ。これより低いレベルへの変更は `isolation_level_below_lowest` で拒否（[隔離](/run-server/self-hosting/explanation/isolation)） |
 | `EXECUTION_K8S_WORKER_USER_NAMESPACE` | `false` | `true`・`false` のみ許可；`true` で worker Pod に `hostUsers: false`（values `worker.userNamespace`、[user namespace](/run-server/self-hosting/kubernetes#7-user-namespace선택)） |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `1024` | worker ephemeral-storage の requests・limits（MiB） |
@@ -339,12 +348,13 @@ TRACE_INGEST_URL=http://api:4319
 
 ## 会話ランタイム [#대화-런타임]
 
-会話ランタイム（`apps/worker/src/conversation/main.ts`）は会話スイッチ `on` のエージェントに対する Slack メンション・DM および運用者 CLI（`conversation-turn.ts`）ターンを処理する単一プロセスです。Helm の設置は既定で有効で、`conversationRuntime.enabled: false` で無効にします。Compose は既定がオフで、`infra/compose.conversation-runtime.yml` で有効にします（単一サーバーの環境では `scripts/test-ops.sh` の `--conversation-runtime`）。
+会話ランタイム（`apps/worker/src/conversation/main.ts`）は会話スイッチ `on` のエージェントに対する Slack メンション・DM および運用者 CLI（`conversation-turn.ts`）ターンを処理する単一プロセスです。Helm の設置は既定で有効で、`conversationRuntime.enabled: false` で無効にします。単一サーバーの環境（`scripts/test-ops.sh`）も既定で有効で、`--no-conversation-runtime` で無効にします。自分で動かす Compose は既定がオフで、`infra/compose.conversation-runtime.yml` で有効にします。
 
 | 変数 | 参照元 | 既定値 | 説明 |
 | --- | --- | --- | --- |
 | `CONVERSATION_RUNTIME_TOKEN` | api, 会話ランタイム | なし | 任意。最小 `32` 文字の bearer（`/internal/conversation-runtime/*` 専用）。値がなくてもランタイムが登録できる設置（Kubernetes、登録ソケットを付けた Compose）では api がランタイム用ルートを開き、登録で受け取った bearer だけが通る。ランタイムは登録を知らない古い api に対してだけこの値を使う |
 | `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` | api | なし | トークン切替用の旧 bearer（切替完了後削除）。api を再起動すると両変数から外した値は拒否され、戻して再起動すると受け付ける |
+| `CONVERSATION_RUNTIME_REPLICAS` | Compose | `1` | 会話ランタイムのコンテナ数。コンテナごとにメモリ `2560m` を使う。`scripts/test-ops.sh` の `upgrade` と `start` は、変わったコンテナを 1 つずつ入れ替える |
 | `CONVERSATION_TURN_SOCKET` | api | `/tmp/werft-conversation-turns.sock` | 運用者 CLI 用 unix socket パス |
 | `CONVERSATION_TOPICS_DIR` | 会話ランタイム | `/conversation` | トピック別一時ディレクトリ tmpfs パス（必須） |
 | `CONVERSATION_STATUS_FILE` | 会話ランタイム | `/tmp/conversation-runtime-status.json` | healthcheck 状態ファイル（`200` 秒超で unhealthy） |

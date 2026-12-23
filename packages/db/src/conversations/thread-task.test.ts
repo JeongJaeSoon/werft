@@ -379,6 +379,7 @@ describe("the thread's task a By The Way turn reads", () => {
       door: {} as never,
       contexts: {} as never,
       events: createPostgresSessionReader(db),
+      sharingOf: {} as never,
     });
     const answered = await tools.call({
       runtimeId: conversationRuntimeIdSchema.parse(randomUUID()),

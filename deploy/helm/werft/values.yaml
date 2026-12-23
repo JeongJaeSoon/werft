@@ -373,8 +373,8 @@ egressProxy:
   extraEnv: {}
 
 # The conversation runtime answers agents' conversation turns, such as a reply
-# to a Slack mention. It runs as one Pod of the newest Claude worker image that
-# is not retracted. If there is none, the release renders without it.
+# to a Slack mention. It runs the newest Claude worker image that is not
+# retracted. If there is none, the release renders without it.
 #
 # It is held as a worker Pod is (egress proxy only, no DNS, no provider key),
 # runs on the worker Pods' nodes (worker.nodeSelector, worker.tolerations) and
@@ -383,6 +383,12 @@ egressProxy:
 # token, so the Secret needs nothing for it. Its Pod requests 2560Mi of memory.
 conversationRuntime:
   enabled: true
+  # How many runtime Pods. An upgrade replaces them one at a time with no surge
+  # past this count (a terminating Pod is not counted), so with 1 no runtime
+  # takes new turns while its Pod is replaced. With 2 or more they are spread
+  # over zones and nodes, and a node drain evicts one at a time. Each Pod
+  # requests the memory below.
+  replicas: 1
   # A stopped runtime lets its running turns end, each until its lease (150s)
   # is up, then cuts one still running and reports it: the lease and 15s.
   terminationGracePeriodSeconds: 165
@@ -589,8 +595,18 @@ worker:
         # images.pullSecrets Secrets in it.
         create: true
       # The docker slot's image, the one image the docker namespace runs
-      # privileged: <image>@sha256:<digest>. Empty: the chart's.
+      # privileged: <image>@sha256:<digest>. Empty: the official dind image
+      # the chart pins. It runs the chart's start script, files/docker-start.sh.
+      # On a closed network, change the registry alone and keep the digest.
       image: ""
+      # The docker disk, for pulled images and the data of the containers
+      # docker runs: a volume made for each Pod and gone with it, from
+      # storageClass (empty: the cluster's default).
+      diskMb: 8192
+      storageClass: ""
+      # The docker slot's own memory limit and CPUs, on top of the worker's.
+      memoryMb: 2048
+      cpus: 1
   # The level no worker is launched below: reduced, standard or highest.
   # An agent set lower launches at this level, and a session whose worker
   # would land below it (the installation lacks that level's runtime) waits

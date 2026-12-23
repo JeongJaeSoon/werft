@@ -193,10 +193,9 @@ ap_web GET /v1/agents
 ap_web GET /v1/administered-agents
 ap_web POST "/v1/agents/$AID/admins" "$(jq -nc --arg t "$TID" '{team_id:$t}')"
 ap_web GET "/v1/agents/$AID/admins"
-ap_web GET "/v1/agents/$AID/credential-bindings"
 ```
 
-기대: connections 200 `items`(연결마다 모델 목록). agent create 201 `agent`·`versions`. release 200 `release.id`. activate 200. 관리 목록에 에이전트가 있고 관리자 목록에 만든 owner와 추가 팀이 있다. credential-bindings는 200 빈 목록. 소스: `apps/control-host/src/api/routes/agents/agents.ts`, `agent-identities.ts`, `credential-bindings.ts`, `teams.ts`와 contracts의 access-control 스키마.
+기대: connections 200 `items`(연결마다 모델 목록). agent create 201 `agent`·`versions`. release 200 `release.id`. activate 200. 관리 목록에 에이전트가 있고 관리자 목록에 만든 owner와 추가 팀이 있다. 소스: `apps/control-host/src/api/routes/agents/agents.ts`, `agent-identities.ts`, `teams.ts`와 contracts의 access-control 스키마.
 
 ## P-WEB-AGENTS — 목록·마법사·상세
 
@@ -219,28 +218,9 @@ node "$B" "$RUN" open /agents/new
 node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 ```
 
-기대: 목록 “전체”·“관리하는 에이전트” SegmentedControl과 개수, 카드/표 보기. 상세 탭은 개요·설정·권한·기억·정해진 시간 실행·Slack·GitHub·대화. 자격 연결은 권한 탭에 있다. 각 탭의 `aria-selected`가 true인지 출력으로 확인한다. Radix 탭은 `el.click()`만으로 활성화되지 않으므로 `press … Enter`를 쓴다. 탭 주소 `?tab=settings|permissions|…`, 개요는 생략한다. 새 에이전트 마법사는 이름 → 하는 일 → 시험 → 채널 연결이다. [web-members-agents.md](web-members-agents.md)의 `/agents/new` 명령을 지금 owner 브라우저에서 한 번 실행한다(owner는 고를 팀이 둘 이상이면 `select @3 "$TID"`. 이름이 겹치면 실패).
+기대: 목록 “전체”·“관리하는 에이전트” SegmentedControl과 개수, 카드/표 보기. 상세 탭은 개요·설정·권한·기억·정해진 시간 실행·Slack·GitHub·대화. 각 탭의 `aria-selected`가 true인지 출력으로 확인한다. Radix 탭은 `el.click()`만으로 활성화되지 않으므로 `press … Enter`를 쓴다. 탭 주소 `?tab=settings|permissions|…`, 개요는 생략한다. 새 에이전트 마법사는 이름 → 하는 일 → 시험 → 채널 연결이다. [web-members-agents.md](web-members-agents.md)의 `/agents/new` 명령을 지금 owner 브라우저에서 한 번 실행한다(owner는 고를 팀이 둘 이상이면 `select @3 "$TID"`. 이름이 겹치면 실패).
 
-기대: 새 상세에 Member Helper가 있다("나중에 게시"라 게시 전). 설정 탭에서 카드 저장 후 버전 증가를 API로 재조회한다. API PATCH 카드·관리자 삭제·자격 연결/해제·활성화 충돌은 같은 파일의 상세 절차와 [access-control.md](access-control.md) f를 쓴다. f는 secret catalog 전제가 없으면 생략 사유를 기록한다.
-
-## P-API-CREDENTIALS — 자격 이름 연결·해제
-
-전제: AID, owner cookie. secret 값이 아니라 사용하지 않는 이름만 연결한다. 실제 외부 자격값의 유효성을 검사하는 절차가 아니다.
-
-```sh
-# Actor: owner.
-ap_as owner
-BOUND=$(ap_web POST "/v1/agents/$AID/credential-bindings" '{"credential_ref":"verify-reference"}')
-printf '%s\n' "$BOUND"
-BINDING=$(printf '%s\n' "$BOUND" | head -1 | jq -r .binding.id)
-printf 'BINDING=%s\n' "$BINDING"
-ap_web GET "/v1/agents/$AID/credential-bindings"
-ap_web POST "/v1/agents/$AID/credential-bindings" '{"credential_ref":"verify-reference"}'
-ap_web DELETE "/v1/agents/$AID/credential-bindings/$BINDING"
-ap_web GET "/v1/agents/$AID/credential-bindings"
-```
-
-기대: 최초 연결 200 `created:true`, binding.credential_ref verify-reference, receipt_id. 중복 연결 200 `created:false`, receipt_id null. 목록에 해당 이름, 삭제 200 revoked_at·revoke_notice·receipt_id. 마지막 활성 목록에서 빠진다. source: `packages/contracts/src/access-control/credential-bindings.ts`, `packages/platform/src/access-control/credential-binding-service.ts`.
+기대: 새 상세에 Member Helper가 있다("나중에 게시"라 게시 전). 설정 탭에서 카드 저장 후 버전 증가를 API로 재조회한다. API PATCH 카드·관리자 삭제·활성화 충돌은 같은 파일의 상세 절차를 쓴다.
 
 ## P-API-KEYS — 개인 key·에이전트 key
 

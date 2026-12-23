@@ -91,7 +91,7 @@ On a worker image change, `upgrade` saves the old image in `previous-worker` und
 
 ### Shared runtime version preparation [#runtime-버전의-공통-준비]
 
-SDK upgrades change the runtime version shipped in the worker image. New sessions run the launched worker image's engine version rather than the version pinned at release creation, so upgrade the worker image too when you need new engine behavior. If neither current nor previous images ship the pinned version and the built-in tool list differs, new sessions fail with `UNSUPPORTED_CAPABILITY` until the agent is released again.
+SDK upgrades change the runtime version shipped in the worker image. New sessions run the launched worker image's engine version rather than the version pinned in the agent's settings, so upgrade the worker image too when you need new engine behavior. If neither current nor previous images ship the pinned version and the built-in tool list differs, new sessions fail with `UNSUPPORTED_CAPABILITY` until someone changes and saves the agent's settings in the console.
 
 ## Per-release tasks [#릴리스별-작업]
 

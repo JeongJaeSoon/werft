@@ -6,7 +6,6 @@ import type {
 } from "@werft-ai/contracts";
 import type { AuthorizationPolicy } from "../access-control/index.ts";
 import type { CallerLimitGate } from "../access-control/ports/agent-caller-limits-store.ts";
-import type { CredentialBindingStore } from "../access-control/ports/credential-binding-store.ts";
 import type { SessionCatalogView } from "../catalog/index.ts";
 import type { SessionExtensionsDeps } from "../extensions/index.ts";
 import type { SessionLimits, Setting } from "../limits/index.ts";
@@ -69,8 +68,6 @@ export type SessionServiceDeps = {
   // Names the Slack channel a session or turn started in, for the caller;
   // absent, `slack_channel` stays null.
   slackChannels?: SessionStartChannels;
-  // Who a requester refused for an unbound credential is told to ask.
-  credentials?: Pick<CredentialBindingStore, "contacts">;
   callerLimits?: CallerLimitGate;
   // Whether a worker image the scheduler would launch the session's spec on
   // is listed (`launchableImagesFor`); absent, every spec has one.

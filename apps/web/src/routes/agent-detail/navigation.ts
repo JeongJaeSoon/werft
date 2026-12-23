@@ -68,7 +68,6 @@ export const PLACE_TAB = {
   card: "settings",
   workspaceMcp: "settings",
   skills: "settings",
-  credentials: "permissions",
   releases: "settings",
   admins: "permissions",
 } as const satisfies Record<Place, AgentTab | undefined>;

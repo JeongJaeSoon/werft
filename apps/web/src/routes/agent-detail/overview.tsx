@@ -45,7 +45,6 @@ import { withNodes } from "../../components/with-nodes.tsx";
 import { type Locale, useI18n } from "../../i18n/i18n.tsx";
 import { usagePeriod, usageSummaryQuery } from "../usage.tsx";
 import { budgetShareOf, useAgentBudget } from "./budget.tsx";
-import { cardRefs, credentialBindingsQuery } from "./credentials.tsx";
 import { ModelRemovedAlert } from "./model-removed.tsx";
 import { unreadableActiveRelease } from "./new-session.tsx";
 import { shownVersion } from "./versions.tsx";
@@ -208,11 +207,8 @@ function Figure({
   );
 }
 
-type StepState = "done" | "todo" | "pending" | "unknown";
-
 /**
- * What stands between the agent and new sessions: credentials, a release,
- * the activation. Once published, the first open step offers the history
+ * What stands between the agent and new sessions: a release, the activation. Once published, the first open step offers the history
  * tab; before, that tab lists nothing.
  */
 export function AgentReadiness({
@@ -225,43 +221,10 @@ export function AgentReadiness({
   readonly releaseLink: ReactNode;
 }) {
   const { t } = useI18n();
-  const { client } = useWerft();
-  const bindings = useQuery(credentialBindingsQuery(client, detail.agent.id));
   const { agent } = detail;
   const active = detail.versions.find(
     (version) => version.id === detail.active_release?.version_id,
   );
-  const refs = cardRefs(detail);
-  const bound = new Set(
-    (bindings.data?.items ?? [])
-      .filter((binding) => binding.revoked_at === null)
-      .map((binding) => binding.credential_ref),
-  );
-  const missing = refs.filter((ref) => !bound.has(ref));
-
-  const credentials: { state: StepState; desc: ReactNode } =
-    refs.length === 0
-      ? { state: "done", desc: t("agent.ready.credentialsNone") }
-      : bindings.isPending
-        ? {
-            state: "pending",
-            desc: <Skeleton lines={1} label={t("status.loading.title")} />,
-          }
-        : bindings.error
-          ? { state: "unknown", desc: null }
-          : missing.length === 0
-            ? {
-                state: "done",
-                desc: t("agent.ready.credentialsBound", {
-                  count: refs.length,
-                }),
-              }
-            : {
-                state: "todo",
-                desc: t("agent.ready.credentialsMissing", {
-                  names: missing.join(", "),
-                }),
-              };
   const released = detail.releases.length > 0;
   const unreadable = unreadableActiveRelease(detail);
   const inUse =
@@ -274,15 +237,9 @@ export function AgentReadiness({
   const steps: readonly {
     key: string;
     title: string;
-    state: StepState;
+    state: "done" | "todo";
     desc: ReactNode;
   }[] = [
-    {
-      key: "credentials",
-      title: t("agent.ready.credentials"),
-      state: credentials.state,
-      desc: credentials.desc,
-    },
     {
       key: "release",
       title: t("agent.ready.release"),
@@ -320,7 +277,7 @@ export function AgentReadiness({
     },
   ];
   const firstOpen = steps.findIndex((step) => step.state === "todo");
-  const ready = firstOpen === -1 && credentials.state === "done";
+  const ready = firstOpen === -1;
 
   return (
     <Section
@@ -337,14 +294,11 @@ export function AgentReadiness({
         <Steps
           completedLabel={t("agent.ready.stepDone")}
           todoLabel={t("agent.ready.stepTodo")}
-          // Only the credentials step can be unreadable; its reason is the label.
-          unknownLabel={t("agent.ready.credentialsUnknown")}
           items={steps.map((step, index) => ({
             id: step.key,
             title: step.title,
-            // Still loading is not unreadable: the step waits as an open one.
-            state: step.state === "pending" ? "todo" : step.state,
-            description: step.state === "unknown" ? undefined : step.desc,
+            state: step.state,
+            description: step.desc,
             // An unreadable release's step carries its own link there. Before
             // publishing the history lists nothing; the header publishes.
             action:
@@ -489,18 +443,6 @@ export function CardSummary({
   const card = version?.card;
   const live = version !== undefined && version.id === active(detail)?.id;
   const none = t("agent.panel.none");
-  const names = (items: readonly string[]) =>
-    items.length === 0 ? (
-      none
-    ) : (
-      <span className="inline-flex flex-wrap gap-1">
-        {items.map((item) => (
-          <Badge key={item} variant="gray" className="font-mono font-normal">
-            {item}
-          </Badge>
-        ))}
-      </span>
-    );
   const raw = card ? JSON.stringify(card, null, 2) : "";
 
   return (
@@ -574,10 +516,6 @@ export function CardSummary({
             },
             ...(card
               ? [
-                  {
-                    label: t("agents.cards.credentials"),
-                    value: names(card.capabilities.credential_refs ?? []),
-                  },
                   {
                     label: t("agentCard.model"),
                     value: (

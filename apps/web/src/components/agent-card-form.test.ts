@@ -120,7 +120,6 @@ describe("카드 폼 변환", () => {
         ...CARD.capabilities,
         mcp: [{ server: "fake" }],
         tool_policy: { per_tool: { mcp__fake__search: "ask" } },
-        credential_refs: ["github/app", "slack:bot"],
       },
       rules: [{ id: "r1", text: "환불은 사람에게 넘긴다.", source: "user" }],
       agents_md: "너는 결제 담당이다.\n표로 답한다.",
@@ -139,11 +138,7 @@ describe("카드 폼 변환", () => {
     ];
     const base: AgentCard = {
       ...CARD,
-      capabilities: {
-        mcp: null,
-        tool_policy,
-        credential_refs: ["github/app"],
-      },
+      capabilities: { mcp: null, tool_policy },
       rules,
     };
     const card = cardFromDraft(
@@ -159,11 +154,7 @@ describe("카드 폼 변환", () => {
       instructions: CARD.instructions,
       language: "en",
       model: "claude-haiku-5",
-      capabilities: {
-        mcp: null,
-        tool_policy,
-        credential_refs: ["github/app"],
-      },
+      capabilities: { mcp: null, tool_policy },
       rules,
     });
   });

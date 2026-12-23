@@ -482,7 +482,7 @@ export function createSlackAppService(deps: {
       case "agent_not_active":
         throw new SessionServiceError(
           "AGENT_NOT_ACTIVE",
-          "Activate a release of this agent before creating its Slack app",
+          "Publish this agent before creating its Slack app",
         );
       case "actor_inactive":
         throw ACTOR_INACTIVE();

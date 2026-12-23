@@ -7,7 +7,7 @@ description: 워크스페이스 에이전트가 자격 증명 없이 접근할 �
 
 Werft 세션은 기본적으로 운영자 허용 목록 밖의 외부 네트워크 연결을 차단한다. **허용 주소** 표에 `host:port`를 등록하면 워크스페이스 전체 또는 특정 에이전트가 자격 증명 없이 그 주소에 연결할 수 있다.
 
-추가한 주소는 최대 5초 뒤 새 연결부터 열리고, 지운 주소는 다음 새 연결부터 막힌다. 이미 열린 연결은 30초마다 다시 확인해 주소가 지워졌으면 끊는다. 메타데이터 주소, 이 설치 자체의 주소, 자격 증명이 실려 가는 `host:port`는 표에 있어도 열리지 않으며(같은 이름의 다른 포트와 하위 이름은 따로 판정하고, 거기에는 자격 증명이 붙지 않는다), 80 같은 평문 포트는 암호화되지 않은 채 열린다. egress proxy의 상세 판정 구조와 토큰 묶기 동작은 [실행 격리와 보안 경계](/run-server/self-hosting/explanation/isolation)에서 확인한다.
+추가한 주소는 최대 5초 뒤 새 연결부터 열리고, 지운 주소는 다음 새 연결부터 막힌다. 이미 열린 연결은 30초마다 다시 확인해 주소가 지워졌으면 끊는다. 메타데이터 주소와 이 설치 자체의 주소는 열리지 않는다. 자격 증명이 실려 가는 `host:port`는 표에 있어도 자격 증명 경로가 처리하고, 모델 연결 주소만 [예외](#credential-addresses)다(같은 이름의 다른 포트와 하위 이름은 따로 판정하고, 거기에는 자격 증명이 붙지 않는다). 80 같은 평문 포트는 암호화되지 않은 채 열린다. egress proxy의 상세 판정 구조와 토큰 묶기 동작은 [실행 격리와 보안 경계](/run-server/self-hosting/explanation/isolation)에서 확인한다.
 
 ## 권한
 
@@ -47,7 +47,6 @@ Werft 세션은 기본적으로 운영자 허용 목록 밖의 외부 네트워�
 | 상태 · 코드 | 원인 |
 | --- | --- |
 | `400 host_invalid` | `host`에 맨 왼쪽 `*.` 밖의 와일드카드(`*` 하나, `*.com`, `docs.*.com`, `cdn*.example.com`, `*.*.example.com`), scheme, 경로, 포트, zone id가 포함됨 |
-| `400 credential_route_host` | 모델 엔드포인트·저장소 Git 호스트·MCP 서버 등 워크스페이스의 자격 증명 경로 `host:port`, 또는 그 호스트의 공개가 아닌 주소로 풀리는 다른 이름 |
 | `400 resolves_to_private` | 사설 주소로 풀리는 이름 (`acknowledge_private`와 상관없음, 사설 목적지는 IP 주소로 적음) |
 | `400 packages_redirect_host` | 세션 규칙 "패키지 다운로드 주소"에 있는 `host:port` (대소문자·끝 점·IPv6 괄호는 따지지 않음) |
 | `400 address_not_allowed` | 메타데이터·loopback·link-local·multicast·예약·미지정·설치 자체 주소 또는 공개/사설 혼재 |
@@ -59,7 +58,24 @@ Werft 세션은 기본적으로 운영자 허용 목록 밖의 외부 네트워�
 | `503 installation_hosts_pending` | 설치 자체 호스트 목록이 아직 준비되지 않음 (`retry` 포함, 저장되지 않음) |
 | `503 installation_hosts_unavailable` | 설치 자체 호스트 목록을 읽지 못함 (저장되지 않음) |
 
-공개 패키지 레지스트리, GitHub Packages, object store 주소는 저장된다. 이 주소들은 Werft가 이미 전용 길로 열고 처리하므로, 그 줄 옆에 "이 주소는 이미 열려 있고 Werft가 처리합니다. 이 줄은 따로 하는 일이 없습니다" 안내가 보인다(API는 `notice: "credential_route"`). 줄이 있어도 그 주소로 가는 요청은 전용 길을 그대로 따른다. 공개 레지스트리는 packages 경로로 GET·HEAD만, GitHub Packages는 워크스페이스 토큰과 허용 목록으로, object store는 자격 경로로 간다. 자격 없이 직접 나가는 길은 생기지 않는다.
+### 자격 증명이 실려 가는 주소 [#credential-addresses]
+
+모델 연결, 저장소 Git 호스트, 워크스페이스 MCP 서버, 공개 패키지 레지스트리, GitHub Packages, object store 주소도 저장된다. 그 줄 옆에 "이 주소는 이미 열려 있고 Werft가 처리합니다" 안내가 보인다(API는 `notice: "credential_route"`). 줄이 있어도 그 주소로 가는 요청은 자격 증명 경로를 그대로 따른다. 공개 레지스트리는 packages 경로로 GET·HEAD만, GitHub Packages는 워크스페이스 토큰과 허용 목록으로, Git 호스트와 MCP 서버, object store는 각자의 경로와 검사로 간다.
+
+모델 연결 주소만 예외다. 다른 경로가 함께 쓰지 않는 모델 연결의 `host:port`를 **그 이름 그대로** 넣으면, 세션의 코드가 **자기 키로** 직접 부를 수 있다. 설치의 자격 증명은 붙지 않으며, 이렇게 직접 부른 호출은 세션의 사용량과 비용에 잡히지 않는다. 그런 줄 옆에는 "세션이 이 주소를 직접 부를 수 있습니다" 안내가 보인다(API는 `direct_calls: true`). 와일드카드 줄과 공개 웹 읽기로는 열리지 않는다. 그 이름을 그대로 적은 줄이 워크스페이스나 에이전트에 하나라도 있으면 와일드카드 줄이 함께 있어도 열리고, 여는 범위는 그 이름의 줄이 허용한 포트, 메서드, 경로까지다. 사설 주소로 풀리는 이름의 모델 연결은 직접 열 길이 없다(그 이름은 `resolves_to_private`로 저장되지 않는다).
+
+### 클라우드 내부 주소 [#cloud-internal]
+
+아래 대역은 공개 대역에 있지만 그 클라우드 안에서만 닿는다. **공개 웹 읽기로는 이 주소에 접속하지 않는다.** 직접 적은 허용 주소와 등록한 모델 연결은 다른 공개 주소처럼 열린다.
+
+| 주소 | 무엇 | 문서 |
+| --- | --- | --- |
+| `161.26.0.0/16` | IBM Cloud VPC의 IaaS 엔드포인트(DNS, APT 미러, NTP, Object Storage) | [IBM Cloud](https://cloud.ibm.com/docs/vpc?topic=vpc-service-endpoints-for-vpc) |
+| `166.8.0.0/14` | IBM Cloud 서비스 엔드포인트 | [IBM Cloud](https://cloud.ibm.com/docs/vpc?topic=vpc-service-endpoints-for-vpc) |
+| `199.36.153.8/30`, `2600:2d00:2:2000::/56` | `private.googleapis.com` | [Google Cloud](https://docs.cloud.google.com/vpc/docs/configure-private-google-access) |
+| `199.36.153.4/30`, `2600:2d00:2:1000::/56` | `restricted.googleapis.com` | [Google Cloud](https://docs.cloud.google.com/vpc/docs/configure-private-google-access) |
+
+공개 웹 읽기가 켜진 곳에서 이 주소가 필요하면 그 이름을 허용 주소에 더한다.
 
 ### 묶음 가져오기 [#import-sets]
 
@@ -68,7 +84,7 @@ Werft 세션은 기본적으로 운영자 허용 목록 밖의 외부 네트워�
 1. **묶음 가져오기**를 누르고 묶음과 적용 범위(워크스페이스 전체 또는 에이전트 하나)를 고른 뒤 **표에 넣기**를 누른다.
 2. 고른 묶음의 주소가 "저장 전" 줄로 표 위에 들어오고, 줄마다 어느 묶음에서 왔는지 보인다. 이때 서버에는 아무것도 저장되지 않는다.
 3. 줄을 **고치기**(주소, 포트, 메서드, 적용 범위)나 **빼기**로 다듬는다. 표에 이미 같은 줄이 있으면 "이미 있음"으로 보이고 저장하지 않는다.
-4. **저장**을 누르면 남은 줄이 하나씩 보통 허용 주소 줄로 저장된다. 저장할 수 없는 줄(메타데이터·설치 자체 주소, 자격 증명 경로 주소 등)은 까닭과 함께 남고, 나머지 줄의 저장은 막지 않는다. 저장하지 않고 화면을 떠나면 저장 전 줄은 사라지고 아무것도 열리지 않는다.
+4. **저장**을 누르면 남은 줄이 하나씩 보통 허용 주소 줄로 저장된다. 저장할 수 없는 줄(메타데이터·설치 자체 주소 등)은 까닭과 함께 남고, 나머지 줄의 저장은 막지 않는다. 저장하지 않고 화면을 떠나면 저장 전 줄은 사라지고 아무것도 열리지 않는다.
 
 - 저장한 줄은 손으로 넣은 줄과 같다. 묶음과 이어지지 않으므로, 다음 판에서 묶음이 바뀌어도 이미 저장한 줄은 바뀌지 않는다.
 - 줄마다 `allow_egress_destination` receipt가 남고, 결과의 `preset`에 묶음 id(`npm`, `pypi` 등)가 적힌다. API로 넣을 때도 본문에 `preset`을 실을 수 있다.
@@ -112,7 +128,7 @@ git clone·fetch는 HTTP로 `GET …/info/refs?service=git-upload-pack` 다음�
 }
 ```
 
-올리기(push)는 `GET …/info/refs?service=git-receive-pack`까지는 지나가지만(경로는 `?` 앞만 본다) 다음 `POST …/git-receive-pack`이 경로에서 막힌다. 저장소가 `owner/repo`보다 깊은 경로에 있는 호스트(GitLab 하위 그룹 등)에는 `^/.+/(info/refs|git-upload-pack)$`를 쓴다. 저장소 연결로 등록한 Git 호스트는 자격 증명 경로로만 닿으므로 허용 주소에 넣을 수 없다(`credential_route_host`).
+올리기(push)는 `GET …/info/refs?service=git-receive-pack`까지는 지나가지만(경로는 `?` 앞만 본다) 다음 `POST …/git-receive-pack`이 경로에서 막힌다. 저장소가 `owner/repo`보다 깊은 경로에 있는 호스트(GitLab 하위 그룹 등)에는 `^/.+/(info/refs|git-upload-pack)$`를 쓴다. 저장소 연결로 등록한 Git 호스트는 허용 주소에 넣어도 자격 증명 경로로만 닿는다.
 
 ## 막힌 주소 확인하기
 
@@ -242,7 +258,7 @@ Slack에서 시킨 턴이 허용 주소 밖의 연결이 막힌 채 끝나면, �
 
 - IP 주소로 적은 주소. 16진수나 정수 하나로 적은 표기도 같습니다. 필요하면 허용 주소에 추가합니다.
 - 사설, 메타데이터, link-local, loopback, 이 설치 자체의 주소와 그런 주소로 풀리는 이름. redirect로 옮겨 간 요청도 새 요청으로 다시 판정합니다.
-- 자격 증명이 실려 가는 `host:port`(모델 연결, 저장소 Git 호스트, MCP 서버 등). 같은 이름의 다른 포트와 하위 이름은 열리며, 거기에는 자격 증명이 붙지 않습니다.
+- 자격 증명이 실려 가는 `host:port`(모델 연결, 저장소 Git 호스트, MCP 서버 등. 허용 주소에 그 이름을 넣은 [모델 연결 주소](#credential-addresses)는 예외). 같은 이름의 다른 포트와 하위 이름은 열리며, 거기에는 자격 증명이 붙지 않습니다.
 - 차단 항목에 걸리는 주소와 요청.
 
 허용 줄이 있는 주소는 지금처럼 그 줄로만 판정합니다. 이 스위치는 그 줄의 메서드나 경로를 넓히지 않습니다. 규칙을 지키지 못하는 이전 버전의 egress proxy에서는 이 스위치로 아무것도 열리지 않습니다. 포트는 가리지 않으므로 80 같은 평문 포트도 열립니다.

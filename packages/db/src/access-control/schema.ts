@@ -1048,7 +1048,8 @@ export const agentUsage = pgTable(
 
 // What a caller may do through an agent, one row per caller target: the
 // workspace, a team, a Slack channel, or (stored, not taken by the v1 API) a
-// person. `tools_deny` and `credentials_deny` list what is refused;
+// person. `tools_deny` lists what is refused (`credentials_deny` is retired
+// and no longer read);
 // `repositories` and `mcp_servers` list all that is allowed, NULL meaning no
 // limit and an empty array none. Names are not checked against anything, and
 // a repository id the catalog later drops stays here. A team's archive deletes
