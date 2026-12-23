@@ -37,7 +37,7 @@ import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
 import { planLaunchFor } from "../testing/launches.ts";
 import { claimedSession, newPartitionedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
-import { stoppedBackgroundLine } from "./cut-off-input.ts";
+import { NEW_WORKER_LINE, stoppedBackgroundLine } from "./cut-off-input.ts";
 import { turnPersonFlags } from "./queue-keys.ts";
 
 /*
@@ -1255,7 +1255,7 @@ function seatHandover(open: () => Promise<Opened>) {
     const again = workerOf(claimed, launch.executionId);
     const delivered = await s.gateway.nextInput(again.principal, again.scope);
     expect(delivered.input?.message).toBe(
-      `${stoppedBackgroundLine(["npm", "tsc"])}\n\nis the build done?`,
+      `${NEW_WORKER_LINE}\n\n${stoppedBackgroundLine(["npm", "tsc"], true)}\n\nis the build done?`,
     );
   }, 60_000);
 
