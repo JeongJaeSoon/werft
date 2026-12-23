@@ -835,6 +835,10 @@ services:
         condition: service_completed_successfully
       postgres:
         condition: service_healthy
+      # In a restored database the API deletes again what was deleted since
+      # the backup, before it answers ready: unsent messages of it too.
+      api:
+        condition: service_healthy
 
 networks:
   # Worker networks are not declared here: the scheduler creates one per
