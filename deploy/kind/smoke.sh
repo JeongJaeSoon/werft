@@ -28,6 +28,8 @@
 #                        enforces it, and a new install's worker namespace
 #                        takes the label over, its worker Pods admitted
 #                        under it; empty for none
+#   SMOKE_USER_NAMESPACE=1  also start a user-namespace probe Pod; the node's
+#                        runtime must be able to (CI: crun)
 #   PROBE_IMAGE          busybox for the egress probe, by digest
 #   K8S_BACKEND_TEST_IMAGE  the contract suite's image (its README)
 set -euo pipefail
@@ -174,6 +176,19 @@ for port in 10250 22; do
 done
 handoff_matches
 pass
+
+# A `hostUsers: false` Pod starts and its root is not the node's root. CI asks
+# for it on a node image that can (ci.yml); a node that cannot fails here.
+if [ "${SMOKE_USER_NAMESPACE:-}" = 1 ]; then
+  step user-namespace
+  probe_pod k8s-smoke-userns "app: k8s-smoke-probe" 600 "$NAMESPACE" false
+  uid_map="$(k exec k8s-smoke-userns -- cat /proc/self/uid_map)"
+  echo "uid_map: ${uid_map}"
+  awk '$1 == 0 && $2 != 0 { mapped = 1 } END { exit !mapped }' <<<"$uid_map" ||
+    fail "uid 0 in the Pod is uid 0 on the node"
+  k delete pod k8s-smoke-userns --wait=false >/dev/null
+  pass
+fi
 
 # The apps hold APP_DATABASE_URL: every connection a Werft role keeps open is
 # werft_app's, not the table owner's, and werft_app may not delete an audit row.

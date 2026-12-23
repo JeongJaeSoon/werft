@@ -344,6 +344,67 @@ test("smoke.sh's last step runs the highest level's checks under the stand-in cl
   );
 });
 
+/** smoke.sh's user-namespace step, over a kubectl whose Pod reads `uidMap`. */
+function userNamespace(uidMap: string) {
+  const script = readFileSync(join(kindDir, "smoke.sh"), "utf8");
+  const step = script.match(
+    /^if \[ "\$\{SMOKE_USER_NAMESPACE:-\}" = 1 \]; then\n[\s\S]*?^fi$/m,
+  )?.[0];
+  fake(
+    "bin/kubectl",
+    `case " $* " in *" exec "*) echo "${uidMap}" ;; *" apply "*) cat >"${join(dir, "pod.yaml")}" ;; esac`,
+  );
+  const result = Bun.spawnSync(
+    [
+      "bash",
+      "-c",
+      `set -euo pipefail; . "$1"; kind_suite t; k() { kubectl "$@"; }\n${step}`,
+      "bash",
+      join(kindDir, "lib.sh"),
+    ],
+    {
+      env: {
+        PATH: `${join(dir, "bin")}:${Bun.env.PATH}`,
+        NAMESPACE: "werft",
+        PROBE_IMAGE: "busybox",
+        SMOKE_USER_NAMESPACE: "1",
+      },
+    },
+  );
+  return {
+    code: result.exitCode,
+    err: result.stderr.toString(),
+    pod: readFileSync(join(dir, "pod.yaml"), "utf8"),
+  };
+}
+
+test("smoke.sh's user-namespace step holds a hostUsers: false Pod to a root that is not the node's", () => {
+  const mapped = userNamespace("         0 1234567      65536");
+  expect(mapped.code).toBe(0);
+  expect(mapped.pod).toContain("\n  hostUsers: false\n");
+  const host = userNamespace("         0          0 4294967295");
+  expect(host.err).toContain(
+    "FAIL user-namespace: uid 0 in the Pod is uid 0 on the node",
+  );
+  expect(host.code).toBe(1);
+});
+
+test("CI runs the user-namespace step on the crun node unless a dispatch asks for runc", () => {
+  const ci = Bun.YAML.parse(
+    readFileSync(
+      join(import.meta.dir, "..", ".github/workflows/ci.yml"),
+      "utf8",
+    ),
+  ) as { jobs: Record<string, { steps: { env?: Record<string, string> }[] }> };
+  const env = ci.jobs["k8s-smoke"]?.steps.find(
+    (step) => step.env?.KIND_NODE_IMAGE,
+  )?.env;
+  expect(env?.SMOKE_USER_NAMESPACE).toBe("1");
+  expect(env?.KIND_NODE_IMAGE).toMatch(
+    /^\$\{\{ inputs\.runc_kind_node && '[^']+\/kind-node@[^']+' \|\| '[^']+\/kind-node-crun@[^']+' \}\}$/,
+  );
+});
+
 /**
  * lib.sh's docker_rules on the scheduler's docker session Pod, over a kubectl
  * whose API server admits `admit` (that very Pod, or every one) and refuses
