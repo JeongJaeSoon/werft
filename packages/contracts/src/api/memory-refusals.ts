@@ -52,7 +52,10 @@ export const memoryHeldRevisionItemSchema = z
     path: z.string().min(1).max(MEMORY_TITLE_MAX_LENGTH),
     revision: z.number().int().min(1),
     cause: z.enum(MEMORY_HELD_CAUSE_VALUES),
-    /** The session and turn whose harvest wrote it; null when none is named. */
+    /**
+     * The session and turn whose harvest wrote it; null when none is named or
+     * the caller may not see the session.
+     */
     session_id: z.uuid().nullable(),
     turn_id: z.number().int().min(0).nullable(),
     created_at: timestampSchema,

@@ -138,6 +138,7 @@ async function workspace() {
     second: number;
     scope?: SessionShareScope;
     frozen?: boolean;
+    at?: string;
   }) {
     const sessionId = await partitionedSession(db, `audit-${randomUUID()}`, {
       principal: { ownerId: id },
@@ -148,6 +149,7 @@ async function workspace() {
         workspaceId: id,
         createdByUserId: input.by,
         lastTurnAt: at(input.second),
+        parentConversationId: input.at ?? null,
         ...(input.frozen ? { takeoverRequiredAt: at(input.second) } : {}),
       })
       .where(eq(schema.sessions.id, sessionId));
@@ -175,7 +177,7 @@ async function workspace() {
       ownerId: id,
       workspaceId: id,
       userId,
-      viewerUserId: viewer,
+      viewer: { userId: viewer, apiKeyId: null, agentIds: [agentId] },
       limit,
       ...(cursor === undefined ? {} : { cursor }),
     });
@@ -212,6 +214,7 @@ test("audit targets of a person list their conversations and sessions", async ()
   await ws.conversation({ kind: "dm", personUserId: ws.colleague });
   await ws.session({ by: ws.colleague, second: 7, scope: "private" });
   await ws.session({ by: ws.person, second: 8, scope: "people" });
+  await ws.session({ by: ws.person, second: 8, scope: "people", at: openly });
   const unshared = await ws.session({
     by: ws.person,
     second: 9,

@@ -120,8 +120,8 @@ function InstructionsLine({
 
 /**
  * M1's shadow judgments of the agent's channels: counts per channel and the
- * newest records, each a link to its Slack message and a reason code; private
- * channels are in it like the rest.
+ * newest records, each a link to its Slack message and a reason code. Only
+ * the channels this reader may see are in it and in its totals.
  */
 export function SlackJudgments({
   agentId,
@@ -218,6 +218,7 @@ export function SlackJudgments({
           </div>
         ) : (
           <>
+            <Text variant="sub">{t("slack.judgments.visibleOnly")}</Text>
             {data.proposals && data.proposals.count > 0 ? (
               <Text variant="sub">
                 {[

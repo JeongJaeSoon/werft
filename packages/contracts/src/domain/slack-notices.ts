@@ -1091,6 +1091,9 @@ const NOTICE_FOR: Record<
   caller_limited: "noRight",
   disabled: "noRight",
   guest_disabled: "guestDisabled",
+  // Slack's own events name the kind, so these are never told there.
+  slack_account_unconfirmed: "noRight",
+  slack_account_unreadable: "noRight",
   external_user: "membersOnly",
   not_found: "outOfShare",
   // Slack has no field for a reason, so a reason-gated action is out of reach.

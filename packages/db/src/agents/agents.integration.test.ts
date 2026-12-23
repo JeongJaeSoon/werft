@@ -771,7 +771,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     // Another workspace's agent is never summarised, even by id.
     const store = createPostgresAgentStore(db);
     const other = await workspace();
-    const anyone = { userId: null, apiKeyId: null };
+    const anyone = { userId: null, apiKeyId: null, agentIds: [] };
     expect(
       (await store.summaries(other, [draft.agent.id.toUpperCase()], anyone))
         .size,
@@ -1233,8 +1233,8 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     // What GET /v1/sessions?agent_id=&status= lists to each of them.
     const reader = createPostgresSessionReader(db);
     for (const [caller, viewer] of [
-      [owner, { userId: ownerId, apiKeyId: null }],
-      [member, { userId: memberId, apiKeyId: null }],
+      [owner, { userId: ownerId, apiKeyId: null, agentIds: [] }],
+      [member, { userId: memberId, apiKeyId: null, agentIds: [] }],
     ] as const) {
       const listed = async (status: "needs_input" | "running") =>
         (
@@ -1262,7 +1262,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         await createPostgresAgentStore(db).summaries(
           workspaceId,
           [busy.agentId],
-          { userId: memberId, apiKeyId: null },
+          { userId: memberId, apiKeyId: null, agentIds: [] },
         )
       ).get(busy.agentId),
     ).toMatchObject({ needs_input_count: 1, running_count: 2 });
@@ -1276,7 +1276,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     const many = [busy.agentId, idle.agentId];
     for (let n = 0; n < 4; n += 1) many.push((await activeAgent()).agentId);
     const store = createPostgresAgentStore(counting);
-    const viewer = { userId: ownerId, apiKeyId: null };
+    const viewer = { userId: ownerId, apiKeyId: null, agentIds: [] };
     await store.summaries(workspaceId, [busy.agentId], viewer);
     const one = statements.length;
     statements.length = 0;
@@ -1921,7 +1921,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       await createPostgresAgentStore(db).summaries(
         workspaceId,
         [created.agent.id],
-        { userId: owner.actor?.userId ?? "", apiKeyId: null },
+        { userId: owner.actor?.userId ?? "", apiKeyId: null, agentIds: [] },
       )
     ).get(created.agent.id);
     expect(summary?.release_label).toBe(first.release.label);

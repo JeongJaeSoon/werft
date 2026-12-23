@@ -4,7 +4,10 @@ import type {
   UsageSeriesUnit,
 } from "@werft-ai/contracts";
 import type { LimitsReader } from "../../limits/index.ts";
-import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
+import type {
+  SessionViewer,
+  SessionViewerIdentity,
+} from "../../sessions/ports/session-share-store.ts";
 
 /**
  * One session's spend and the turns behind it, read in one statement so the
@@ -270,16 +273,16 @@ export type UsageAchievementsRecord = UsageAchievementCountsRecord & {
   recent: UsageRecentAchievementRecord[];
 };
 
-/**
- * A recent achievement. A session the viewer may not read gives a `hidden`
- * row without what can name the session, its link kept only as a pull
- * request's address (null otherwise).
- */
+/** A recent achievement of a session the viewer may read. */
 export type UsageRecentAchievementRecord = {
   id: string;
   createdAt: Date;
+  sessionId: string;
+  sessionTitle: string | null;
   ruleId: string;
   ruleTitle: string;
+  title: string;
+  link: string;
   evidenceKind:
     | "github_pull_request"
     | "github_review"
@@ -296,20 +299,10 @@ export type UsageRecentAchievementRecord = {
   sessionAchievementCount: number;
   /**
    * A pull request row's merge, by what it did to the files, as its outcome
-   * recorded it; null for any other row or one not recorded. Counts only, so
-   * a hidden row keeps them.
+   * recorded it; null for any other row or one not recorded.
    */
   fileChanges: { added: number; modified: number; removed: number } | null;
-} & (
-  | {
-      hidden: false;
-      sessionId: string;
-      sessionTitle: string | null;
-      title: string;
-      link: string;
-    }
-  | { hidden: true; link: string | null }
-);
+};
 
 /**
  * Conversation calls created in the period: settled cost alone, by call
@@ -420,9 +413,9 @@ export type UsageToolsFilter = {
   agentId?: string;
 };
 
-/** One call of a tool. Session id and title are null when hidden. */
+/** One call of a tool, in a session the viewer may read. */
 export type UsageToolCallRecord = {
-  sessionId: string | null;
+  sessionId: string;
   title: string | null;
   agent: string | null;
   occurredAt: Date;
@@ -460,6 +453,11 @@ export interface UsageReader extends LimitsReader {
     ownerId: string,
     sessionId: string,
   ): Promise<SessionUsageRecord | null>;
+  /** Whether `viewer`, who may see the session, is told what it cost. */
+  sessionCostSeen(
+    sessionId: string,
+    viewer: SessionViewerIdentity,
+  ): Promise<boolean>;
   usageSummary(
     filter: UsageTotalsFilter,
     period: { since: Date; until?: Date },

@@ -12,7 +12,7 @@ import {
   isApiError,
   unwrap,
 } from "@werft-ai/client";
-import { memberSummariesQuery } from "@werft-ai/core";
+import { memberSummariesQuery, readOnceMore } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   Button,
@@ -33,6 +33,7 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { useRef, useState } from "react";
+import { shownOnly } from "../../api/conversation-lists.ts";
 import { scopedKey } from "../../api/queries.ts";
 import { useMe, useRole } from "../../auth/guard.tsx";
 import { agentRefusal } from "../../components/agent-refusal.ts";
@@ -100,21 +101,24 @@ function followUpPagesQuery(
 ) {
   return infiniteQueryOptions({
     queryKey: [...followUpsKey(client, agentId), show],
-    queryFn: ({ pageParam }) =>
-      unwrap(
-        client.GET("/v1/agents/{id}/follow-ups", {
-          params: {
-            path: { id: agentId },
-            query: {
-              state: show,
-              limit: FOLLOW_UP_PAGE_SIZE,
-              ...(pageParam ? { cursor: pageParam } : {}),
+    queryFn: async ({ pageParam }) =>
+      shownOnly(
+        (await unwrap(
+          client.GET("/v1/agents/{id}/follow-ups", {
+            params: {
+              path: { id: agentId },
+              query: {
+                state: show,
+                limit: FOLLOW_UP_PAGE_SIZE,
+                ...(pageParam ? { cursor: pageParam } : {}),
+              },
             },
-          },
-        }),
-      ) as Promise<FollowUpPage>,
+          }),
+        )) as FollowUpPage,
+      ),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
+    refetchInterval: readOnceMore(),
     enabled,
     retry: false,
   });
@@ -122,9 +126,9 @@ function followUpPagesQuery(
 
 /**
  * What the agent's conversation turns said they would look at again, open
- * ones first. The server lists only the lines this reader may see and
- * withholds a private channel's note; the turn-off button shows only where
- * the server would take it: the agent's managers and the person who asked.
+ * ones first. The server lists only the lines this reader may see; the
+ * turn-off button shows only where the server would take it: the agent's
+ * managers and the person who asked.
  */
 export function FollowUpsSection({
   agentId,
@@ -200,7 +204,7 @@ export function FollowUpsSection({
       className="min-w-0"
       title={t("agent.followUps.title")}
       titleProps={{ ref: heading, tabIndex: -1, className: "outline-none" }}
-      description={t("agent.followUps.hint")}
+      description={`${t("agent.followUps.hint")} ${t("agent.conversations.privateChannels")}`}
     >
       <div className="flex min-w-0 flex-col gap-4">
         <SegmentedControl
@@ -335,19 +339,13 @@ function FollowUpTable({
             <GridTableCell className="min-w-0">
               {open ? (
                 <RowLines>
-                  {row.withheld ? (
-                    <Text variant="sub" className="whitespace-normal">
-                      {t("agent.followUps.withheld")}
-                    </Text>
-                  ) : (
-                    <Text
-                      as="span"
-                      className="line-clamp-2 whitespace-normal wrap-anywhere"
-                      title={row.note ?? undefined}
-                    >
-                      {row.note}
-                    </Text>
-                  )}
+                  <Text
+                    as="span"
+                    className="line-clamp-2 whitespace-normal wrap-anywhere"
+                    title={row.note ?? undefined}
+                  >
+                    {row.note}
+                  </Text>
                   <Text variant="meta" className="whitespace-normal">
                     {t(
                       labelOf(OPEN_STATE_LABEL, row.state) ??
