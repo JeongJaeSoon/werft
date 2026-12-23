@@ -90,7 +90,8 @@ test("a refusal only the call's reserve made says the budget is short, with no a
   ) =>
     turn(1, {
       locale,
-      budgetTellable: budgetTellable ?? undefined,
+      // null: the turn does not say, as one without the field.
+      budgetTellable: (budgetTellable ?? undefined) as boolean,
       budgetRefusal: {
         owner: "team",
         first: true,
