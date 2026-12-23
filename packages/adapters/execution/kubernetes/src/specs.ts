@@ -88,8 +88,20 @@ export const DOCKER_START_COMMAND = [
   `${DOCKER_START_DIR}/docker-start.sh`,
 ];
 /**
- * Room on the docker disk beyond the image file of `diskBytes` the slot
- * makes on it: the file system's own share.
+ * The docker-disk init container's command: the docker disk's XFS image file,
+ * made as the worker from the worker's image (the dind image has no mkfs).
+ * The docker namespace's rules (_docker.tpl) admit this alone.
+ */
+export const DOCKER_DISK_CONTAINER_NAME = "docker-disk";
+export const DOCKER_DISK_COMMAND = [
+  "/bin/sh",
+  "-c",
+  // No `&`: the chart's toJson would write it as \u0026.
+  `set -e; truncate -s "$WERFT_DOCKER_DISK_BYTES" ${DOCKER_DISK_DIR}/docker.img; exec mkfs.xfs -q -f ${DOCKER_DISK_DIR}/docker.img`,
+];
+/**
+ * Room on the docker disk beyond the image file of `diskBytes` the init
+ * container makes on it: the file system's own share.
  */
 export const DOCKER_DISK_SLACK_BYTES = 256 * 1024 * 1024;
 
@@ -100,7 +112,7 @@ export class DockerPodError extends AppError {
   }
 }
 
-/** What the docker slot's start script reads. */
+/** What the docker-disk init container and the slot's start script read. */
 export const DOCKER_ENV = {
   diskBytes: "WERFT_DOCKER_DISK_BYTES",
   /** The group the daemon's socket belongs to: the worker's. */
@@ -304,8 +316,8 @@ function stampOf(
     // setting promises, so turning it on replaces running Pods.
     ...(config.userNamespace === true ? ["hostUsers=false"] : []),
     // A docker Pod's slot and the rules it was admitted under: a changed
-    // value, start script (its ConfigMap is named for its hash) or rule
-    // replaces it, and docker turned off leaves none current.
+    // value, start script (its ConfigMap is named for its hash), disk
+    // command or rule replaces it, and docker turned off leaves none current.
     ...(docker
       ? [
           "docker",
@@ -315,6 +327,7 @@ function stampOf(
                 dockerConfig.namespace,
                 dockerConfig.image,
                 dockerConfig.startConfigMap,
+                DOCKER_DISK_COMMAND,
                 dockerConfig.diskBytes,
                 dockerConfig.memoryBytes,
                 dockerConfig.cpus,
@@ -461,6 +474,15 @@ export function podFor(
   const [uid, gid = uid] = config.user.split(":").map(Number);
   const tmpfs = { medium: "Memory", sizeLimit: String(config.tmpfsSizeBytes) };
   const socketMount = { mountPath: DOCKER_SOCKET_DIR, name: "docker-sock" };
+  const diskMount = { mountPath: DOCKER_DISK_DIR, name: "docker-disk" };
+  const workerSecurity = {
+    allowPrivilegeEscalation: false,
+    capabilities: { drop: ["ALL"] },
+    privileged: false,
+    readOnlyRootFilesystem: true,
+    runAsNonRoot: true,
+    seccompProfile: { type: "RuntimeDefault" },
+  };
   const slotResources = docker && {
     cpu: cpuQuantity(docker.cpus),
     memory: String(docker.memoryBytes),
@@ -544,14 +566,7 @@ export function podFor(
           // other Pods' burst before a worker's turn. A smaller memory
           // request trades that for more workers on a node.
           resources: { limits: resources, requests },
-          securityContext: {
-            allowPrivilegeEscalation: false,
-            capabilities: { drop: ["ALL"] },
-            privileged: false,
-            readOnlyRootFilesystem: true,
-            runAsNonRoot: true,
-            seccompProfile: { type: "RuntimeDefault" },
-          },
+          securityContext: workerSecurity,
           volumeMounts: [
             { mountPath: config.workspaceDir, name: "workspace" },
             { mountPath: "/tmp", name: "tmp" },
@@ -567,10 +582,6 @@ export function podFor(
                 env: [
                   // The daemon pulls through the egress proxy too.
                   ...workerEnv.filter((e) => DOCKER_PROXY_ENV.has(e.name)),
-                  {
-                    name: DOCKER_ENV.diskBytes,
-                    value: String(docker.diskBytes),
-                  },
                   { name: DOCKER_ENV.socketGid, value: String(gid) },
                 ],
                 image: docker.image,
@@ -586,7 +597,7 @@ export function podFor(
                 },
                 volumeMounts: [
                   socketMount,
-                  { mountPath: DOCKER_DISK_DIR, name: "docker-disk" },
+                  diskMount,
                   // The same path, so a bind mount the worker names resolves.
                   { mountPath: config.workspaceDir, name: "workspace" },
                   {
@@ -613,6 +624,27 @@ export function podFor(
             imagePullSecrets: config.imagePullSecrets.map((name) => ({
               name,
             })),
+          }),
+      ...(docker === null
+        ? {}
+        : {
+            initContainers: [
+              {
+                command: DOCKER_DISK_COMMAND,
+                env: [
+                  {
+                    name: DOCKER_ENV.diskBytes,
+                    value: String(docker.diskBytes),
+                  },
+                ],
+                image: intent.image,
+                imagePullPolicy: "IfNotPresent",
+                name: DOCKER_DISK_CONTAINER_NAME,
+                resources: { limits: slotResources, requests: slotResources },
+                securityContext: workerSecurity,
+                volumeMounts: [diskMount],
+              },
+            ],
           }),
       ...(Object.keys(config.nodeSelector).length === 0
         ? {}
@@ -659,8 +691,8 @@ export function podFor(
                 name: "docker-start",
               },
               {
-                // A file system the slot puts its image file on: no block
-                // device reaches the Pod.
+                // A file system the init container puts the image file on:
+                // no block device reaches the Pod.
                 ephemeral: {
                   volumeClaimTemplate: {
                     spec: {

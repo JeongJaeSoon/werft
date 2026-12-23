@@ -43,7 +43,16 @@ type SessionRow = typeof sessions.$inferSelect;
 // goes on from the checkpoint before it by design, and its notice tells the
 // people there so.
 // Nor does one that ended before its input reached the engine.
-const NOT_RUN_REASONS = [...CUT_OFF_TURN_REASONS, ...BEFORE_INPUT_TURN_REASONS];
+export const turnRan = [
+  inArray(turns.status, RAN_TURN_STATUSES),
+  isNotNull(turns.deliveryStartedAt),
+  sql`coalesce(${turns.terminalReason}, '') NOT IN (${sql.join(
+    [...CUT_OFF_TURN_REASONS, ...BEFORE_INPUT_TURN_REASONS].map(
+      (reason) => sql`${reason}`,
+    ),
+    sql`, `,
+  )})`,
+];
 
 /**
  * The facts a restore rests on: the last turn that ran, and the turn the
@@ -75,17 +84,7 @@ export async function contextCoverage(
   const [ran] = await tx
     .select({ sequence: max(turns.sequence) })
     .from(turns)
-    .where(
-      and(
-        eq(turns.sessionId, session.id),
-        inArray(turns.status, RAN_TURN_STATUSES),
-        isNotNull(turns.deliveryStartedAt),
-        sql`coalesce(${turns.terminalReason}, '') NOT IN (${sql.join(
-          NOT_RUN_REASONS.map((reason) => sql`${reason}`),
-          sql`, `,
-        )})`,
-      ),
-    );
+    .where(and(eq(turns.sessionId, session.id), ...turnRan));
   const lastRanTurn = ran?.sequence ?? null;
   if (!hasRestorePoint(session)) return { lastRanTurn, checkpointedTurn: null };
   const [pointer] = await tx
@@ -132,13 +131,7 @@ export async function ranAfter(
       and(
         eq(turns.sessionId, sessionId),
         gt(turns.sequence, sequence),
-        inArray(turns.status, RAN_TURN_STATUSES),
-        isNotNull(turns.deliveryStartedAt),
-        distinctFromEach(turns.terminalReason, CUT_OFF_TURN_REASONS),
-        sql`coalesce(${turns.terminalReason}, '') NOT IN (${sql.join(
-          BEFORE_INPUT_TURN_REASONS.map((reason) => sql`${reason}`),
-          sql`, `,
-        )})`,
+        ...turnRan,
       ),
     )
     .limit(1);

@@ -12,8 +12,6 @@ import {
   cleanupNoticeText,
   listenChangedText,
   listenUndoneText,
-} from "./slack-notice-lines.ts";
-import {
   SLACK_NOTICE_MESSAGES,
   slackNoticeFor,
   slackNoticeText,
