@@ -126,6 +126,32 @@ export class EngineProcesses
     return descendants.sort((left, right) => left - right);
   }
 
+  /**
+   * Whether the worker and its ancestors are the only processes left. Wider
+   * than `descendants`, which misses one that left both the engine's tree
+   * and the workspace. False whenever that cannot be read.
+   */
+  async alone(self = process.pid): Promise<boolean> {
+    const own = new Set<number>();
+    try {
+      for (let pid = self; pid > 0 && !own.has(pid); ) {
+        own.add(pid);
+        const stat = await readFile(
+          join(this.procRoot, String(pid), "stat"),
+          "utf8",
+        );
+        // Counted from after comm, which may hold spaces and parentheses.
+        pid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
+        if (!Number.isInteger(pid)) return false;
+      }
+      return (await readdir(this.procRoot)).every(
+        (entry) => !/^\d+$/.test(entry) || own.has(Number(entry)),
+      );
+    } catch {
+      return false;
+    }
+  }
+
   async commands(pids: readonly number[]): Promise<string[]> {
     const names: string[] = [];
     for (const pid of pids) {

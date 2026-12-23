@@ -35,6 +35,34 @@ describe("EngineProcesses", () => {
     }
   });
 
+  test("is alone only with nothing but itself and what started it", async () => {
+    const procRoot = await mkdtemp(join(tmpdir(), "alone-proc-"));
+    const has = async (pid: number, ppid: number) => {
+      await mkdir(join(procRoot, String(pid)), { recursive: true });
+      await writeFile(
+        join(procRoot, String(pid), "stat"),
+        `${pid} (a) b) S ${ppid} 1 1 0\n`,
+      );
+    };
+    try {
+      await has(1, 0);
+      await has(7, 1);
+      await writeFile(join(procRoot, "uptime"), "1\n");
+      const engines = new EngineProcesses(procRoot);
+      expect(await engines.alone(7)).toBe(true);
+
+      // Detached: a child of init, outside the workspace and the engine.
+      await has(9, 1);
+      expect(await engines.alone(7)).toBe(false);
+
+      await rm(join(procRoot, "9"), { recursive: true });
+      await rm(join(procRoot, "1", "stat"));
+      expect(await engines.alone(7)).toBe(false);
+    } finally {
+      await rm(procRoot, { force: true, recursive: true });
+    }
+  });
+
   test("reads a process's CPU time and bytes passed, without the bytes when unreadable", async () => {
     const procRoot = await mkdtemp(join(tmpdir(), "94s-3428-proc-"));
     try {
