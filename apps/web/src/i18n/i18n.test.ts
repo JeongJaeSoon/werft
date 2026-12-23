@@ -452,8 +452,6 @@ describe("i18n", () => {
     "agent.created",
     "agentCard.connection",
     "agentCard.connectionNone",
-    "agent.effective.connection",
-    "agent.rollback.connection",
     "agent.releases.field.connection",
     "agent.ready.releaseTodo",
     "agent.newSession.blocked.connection",

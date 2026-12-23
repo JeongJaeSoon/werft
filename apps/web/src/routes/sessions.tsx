@@ -42,6 +42,7 @@ import {
   Link as TextLink,
 } from "@werft-ai/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { agentQuery } from "../api/queries.ts";
 import {
   useHasPermission,
   useMe,
@@ -69,6 +70,7 @@ import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
 import { SelectFilter } from "../components/select-filter.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
+import { idParam } from "./operations-search.ts";
 import { AdminStopNotice } from "./session-admin-stop.tsx";
 import { useAgentStopOnSession } from "./session-agent-stop.tsx";
 import { SessionOutputsPanel } from "./session-outputs.tsx";
@@ -163,6 +165,8 @@ export interface SessionsSearch {
   readonly status?: SessionFilter;
   /** Absent for every relation, the API's own default. */
   readonly relation?: SessionRelationFilter;
+  /** One agent's sessions, as its own screen links to them. */
+  readonly agent_id?: string;
   /** Absent on the first page. */
   readonly page?: number;
 }
@@ -174,7 +178,7 @@ export const SESSIONS_PAGE_SIZE = 15;
  * The list's filters as the address holds them; a screen beside the list
  * applies one by navigating to /sessions with these.
  */
-export type SessionsFilterState = Pick<SessionsSearch, "status" | "relation">;
+export type SessionsFilterState = Omit<SessionsSearch, "page">;
 
 /**
  * The address after a filter change: a field left out keeps its value, null
@@ -185,6 +189,7 @@ export function withSessionsFilter(
   change: {
     readonly status?: SessionFilter | null;
     readonly relation?: SessionRelationFilter | null;
+    readonly agent_id?: null;
   },
 ): SessionsSearch {
   const status =
@@ -193,9 +198,11 @@ export function withSessionsFilter(
     change.relation === undefined
       ? current.relation
       : (change.relation ?? undefined);
+  const agentId = change.agent_id === null ? undefined : current.agent_id;
   return {
     ...(status ? { status } : {}),
     ...(relation ? { relation } : {}),
+    ...(agentId ? { agent_id: agentId } : {}),
   };
 }
 
@@ -205,9 +212,11 @@ export function sessionsSearch(
   const status = SESSION_FILTERS.find((name) => name === search.status);
   const relation = SESSION_RELATIONS.find((name) => name === search.relation);
   const page = pageParam(search.page);
+  const agentId = idParam(search.agent_id);
   return {
     ...(status ? { status } : {}),
     ...(relation ? { relation } : {}),
+    ...(agentId ? { agent_id: agentId } : {}),
     ...(page ? { page } : {}),
   };
 }
@@ -311,12 +320,16 @@ export function SessionsScreen() {
   // unknown `status` still reaches this route's search.
   const address = sessionsSearch(useSearch({ from: "/authed/sessions" }));
   const tab = address.status ?? "all";
-  const relation = address.relation;
+  const { relation, agent_id: agentId } = address;
   const navigate = useNavigate({ from: "/sessions" });
   const [query, setQuery] = useState("");
   const q = useSearchTerm(query);
   const search = useRef<HTMLInputElement>(null);
-  const counts = useSessionCounts(relation, q);
+  const counts = useSessionCounts({
+    ...(relation ? { relation } : {}),
+    ...(agentId ? { agent_id: agentId } : {}),
+    ...(q ? { q } : {}),
+  });
   // A new filter leaves `page` out, so it opens on the first page.
   const go = (next: SessionsSearch) =>
     void navigate({
@@ -325,19 +338,20 @@ export function SessionsScreen() {
       // the back button with filter entries.
       replace: true,
     });
-  const { status, relation: kept } = address;
+  const { status } = address;
   // Each page is its own entry, so the back button returns to the last one.
   const goToPage = useCallback<GoToPage>(
     (page, options) =>
       void navigate({
         search: {
           ...(status ? { status } : {}),
-          ...(kept ? { relation: kept } : {}),
+          ...(relation ? { relation } : {}),
+          ...(agentId ? { agent_id: agentId } : {}),
           ...(page > 1 ? { page } : {}),
         },
         replace: options?.replace ?? false,
       }),
-    [navigate, status, kept],
+    [navigate, status, relation, agentId],
   );
   const pickRelation = (next: string) =>
     go(
@@ -390,6 +404,14 @@ export function SessionsScreen() {
                 ),
               ]}
             />
+            {agentId ? (
+              <AgentFilter
+                agentId={agentId}
+                onClear={() =>
+                  go(withSessionsFilter(address, { agent_id: null }))
+                }
+              />
+            ) : null}
           </div>
           {/* The counts and the list leave out the same channels. */}
           <PrivateChannelsPending
@@ -399,6 +421,7 @@ export function SessionsScreen() {
             filter={{
               ...(tab === "all" ? {} : { status: tab }),
               ...(relation ? { relation } : {}),
+              ...(agentId ? { agent_id: agentId } : {}),
               ...(q ? { q } : {}),
             }}
             total={
@@ -416,6 +439,36 @@ export function SessionsScreen() {
         </div>
       </div>
     </Page>
+  );
+}
+
+/** The agent an address keeps the list to, and the way back to every agent's. */
+function AgentFilter({
+  agentId,
+  onClear,
+}: {
+  readonly agentId: string;
+  readonly onClear: () => void;
+}) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const agent = useQuery(agentQuery(client, agentId));
+  return (
+    <SelectFilter
+      label={t("sessionList.column.agent")}
+      value={agentId}
+      onChange={onClear}
+      options={[
+        ["all", t("sessionList.agent.all")],
+        [
+          agentId,
+          agent.data?.agent.name ??
+            t(
+              agent.isError ? "sessionList.agentHidden" : "sessionList.unknown",
+            ),
+        ],
+      ]}
+    />
   );
 }
 
@@ -455,9 +508,7 @@ function useFollowListRefresh() {
   }, [client, queryClient]);
 }
 
-interface SessionsFilter {
-  readonly status?: SessionFilter;
-  readonly relation?: SessionRelationFilter;
+interface SessionsFilter extends SessionsFilterState {
   readonly q?: string;
 }
 
@@ -478,6 +529,7 @@ function useListedSessions(filter: SessionsFilter) {
             query: {
               ...(filter.status ? statusQuery(filter.status) : {}),
               ...(filter.relation ? { relation: filter.relation } : {}),
+              ...(filter.agent_id ? { agent_id: filter.agent_id } : {}),
               ...(filter.q ? { q: filter.q } : {}),
               ...(pageParam ? { cursor: pageParam } : {}),
               limit: SESSIONS_PAGE_SIZE,
@@ -493,13 +545,11 @@ function useListedSessions(filter: SessionsFilter) {
   });
 }
 
-/** The tabs' numbers, for the relation and search the list is read with. */
-function sessionCountsQuery(
+/** The tabs' numbers, for the filters the list is read with. */
+export function sessionCountsQuery(
   client: ApiClient,
-  relation: SessionRelationFilter | undefined,
-  q: string | undefined,
+  filter: Omit<SessionsFilter, "status">,
 ) {
-  const filter = { ...(relation ? { relation } : {}), ...(q ? { q } : {}) };
   return {
     queryKey: [...statusLists(client), "counts", filter],
     queryFn: () =>
@@ -511,16 +561,13 @@ function sessionCountsQuery(
   };
 }
 
-export function useSessionCounts(
-  relation: SessionRelationFilter | undefined,
-  q: string | undefined,
-) {
+export function useSessionCounts(filter: Omit<SessionsFilter, "status"> = {}) {
   const { client } = useWerft();
   // Here, read whatever the tab: the counts follow every list refresh, and
   // so does the filtered list under the same key.
   useFollowListRefresh();
   return useQuery({
-    ...sessionCountsQuery(client, relation, q),
+    ...sessionCountsQuery(client, filter),
     // The tabs keep their numbers, and so their widths, until the new ones come.
     placeholderData: keepPreviousData,
   });
@@ -564,7 +611,7 @@ function SessionsView({
     return loadError(sessions.error, () => void sessions.refetch());
   }
   if (!read) {
-    if (filter.relation || filter.q) {
+    if (filter.relation || filter.agent_id || filter.q) {
       return (
         <EmptyState
           className="w-full"

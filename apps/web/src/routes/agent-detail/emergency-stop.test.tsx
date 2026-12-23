@@ -12,9 +12,7 @@ import { appHarness } from "../../test-support/render-app.tsx";
 
 const { render, renderAt, waitFor, within } = await appHarness();
 const { I18nProvider } = await import("../../i18n/i18n.tsx");
-const { AgentStateBadge, AgentStateText } = await import(
-  "../../components/agent-state.tsx"
-);
+const { AgentStateText } = await import("../../components/agent-state.tsx");
 const { agentEmergencyStopEn, agentEmergencyStopJa, agentEmergencyStopKo } =
   await import("../../i18n/agent-emergency-stop.ts");
 
@@ -267,32 +265,6 @@ describe("긴급 정지된 에이전트의 개요 활성화 단계와 설정 카
     expect(section.textContent).not.toContain("일시 정지");
   });
 
-  test("상세 설정 카드 부제도 일시 정지가 아니라 긴급 정지라고 한다", async () => {
-    const { container } = renderAt(SETTINGS, {
-      ...(await stoppedRoutes("paused")),
-      "GET /v1/auth/me": () => json(200, me()),
-    });
-    const summary = await within(container).findByRole("region", {
-      name: "에이전트 카드",
-    });
-    await within(summary).findByText(
-      "지금 설정이지만 에이전트가 긴급 정지되어 새 세션은 쓰지 않습니다. 읽기 전용.",
-    );
-    expect(summary.textContent).not.toContain("일시 정지");
-  });
-
-  test("보관된 에이전트는 멈춘 기록이 남아 있어도 보관됨이라고 한다", async () => {
-    const { container } = renderAt(SETTINGS, {
-      ...(await stoppedRoutes("archived")),
-      "GET /v1/auth/me": () => json(200, me()),
-    });
-    const kept = await within(container).findByRole("region", {
-      name: "에이전트 카드",
-    });
-    await within(kept).findByText(/보관됨 상태라 새 세션은 쓰지 않습니다/);
-    expect(kept.textContent).not.toContain("긴급 정지");
-  });
-
   test("보관된 에이전트의 개요 활성화 단계도 멈춘 기록이 남아 있어도 보관됨이라고 한다", async () => {
     const { container } = renderAt(`/agents/${AGENT_ID}`, {
       ...(await stoppedRoutes("archived")),
@@ -330,17 +302,17 @@ describe("긴급 정지 상태 글", () => {
     ).not.toBeNull();
   });
 
-  test("영어 상세 머리 배지는 긴 꼴이고, 한국어는 짧은 자리에서도 한 번만 읽힌다", () => {
-    const agent = { ...listed, active_release_id: "rel-1" } as const;
+  test("영어 상세 머리는 긴 꼴이고, 한국어는 짧은 자리에서도 한 번만 읽힌다", () => {
+    const { activation: _, ...stopped } = listed;
     const en = render(
       <I18nProvider locale="en">
-        <AgentStateBadge agent={agent} />
+        <AgentStateText agent={{ ...stopped, active_release_id: "rel-1" }} />
       </I18nProvider>,
     );
     expect(en.container.textContent).toBe("Emergency stop");
     const ko = render(
       <I18nProvider locale="ko">
-        <AgentStateBadge agent={agent} short />
+        <AgentStateText agent={listed} />
       </I18nProvider>,
     );
     expect(ko.container.textContent).toBe("긴급 정지됨");

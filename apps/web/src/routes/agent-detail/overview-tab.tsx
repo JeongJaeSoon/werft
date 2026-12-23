@@ -1,29 +1,505 @@
-import type { AgentDetail } from "@werft-ai/contracts";
-import type { ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { isApiError } from "@werft-ai/client";
+import type { AgentDetail, SessionSummary } from "@werft-ai/contracts";
+import { agentSessionsQuery, privateChannelsPending } from "@werft-ai/core";
+import { useWerft } from "@werft-ai/react";
 import {
-  AgentGlance,
-  AgentReadiness,
-  AgentRecentSessions,
-} from "./overview.tsx";
+  costWithUnknownPrice,
+  OPERATIONS_MESSAGES,
+  shortSessionId,
+} from "@werft-ai/react/components";
+import {
+  Badge,
+  Card,
+  EmptyState,
+  IconTile,
+  KeyValueList,
+  MoreLink,
+  RowLines,
+  RowLink,
+  RowList,
+  RowListItem,
+  Section,
+  Skeleton,
+  StatCard,
+  StatusText,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
+  TableTime,
+  Text,
+} from "@werft-ai/ui";
+import { cloneElement, type ReactElement, type ReactNode } from "react";
+import { agentAdminsQuery } from "../../api/queries.ts";
+import { useManagesAgent } from "../../components/agent-access.tsx";
+import { useAgentManagerNames } from "../../components/agent-manager-names.ts";
+import {
+  GitHubTileMark,
+  SlackTileMark,
+} from "../../components/brand-marks.tsx";
+import { LoadFailure } from "../../components/load-failure.tsx";
+import { PrivateChannelsPending } from "../../components/private-channels-pending.tsx";
+import { useI18n } from "../../i18n/i18n.tsx";
+import { useSessionStatus } from "../session-overview.tsx";
+import { sessionCountsQuery } from "../sessions.tsx";
+import { usagePeriod, usageSummaryQuery } from "../usage.tsx";
+import {
+  githubAppState,
+  useGitHubSettings,
+} from "../workspace-github-access.tsx";
+import { budgetPercentOf, useAgentBudget } from "./budget.tsx";
+import { agentGitHubQuery } from "./github-activity.ts";
+import {
+  slackIdentitiesQuery,
+  useSlackBindings,
+  useSlackChannelNames,
+} from "./slack/queries.ts";
 
-export function OverviewTab({
-  detail,
-  toRelease,
-  releaseLink,
-}: {
-  readonly detail: AgentDetail;
-  readonly toRelease: ReactNode;
-  readonly releaseLink: ReactNode;
-}) {
+export function OverviewTab({ detail }: { readonly detail: AgentDetail }) {
+  const { agent } = detail;
   return (
     <>
-      <AgentGlance detail={detail} />
-      <AgentReadiness
-        detail={detail}
-        toRelease={toRelease}
-        releaseLink={releaseLink}
-      />
-      <AgentRecentSessions agentId={detail.agent.id} />
+      <Figures agentId={agent.id} />
+      <div className="grid grid-cols-1 items-start gap-8 @[720px]:grid-cols-2">
+        <RecentSessions agentId={agent.id} />
+        <div className="flex min-w-0 flex-col gap-8">
+          <People agent={agent} />
+          <Connections agentId={agent.id} />
+        </div>
+      </div>
     </>
+  );
+}
+
+/** A figure, nothing yet while it loads, or why there is none. */
+type Reading = string | { readonly missing: string } | undefined;
+
+/**
+ * What runs, what waits and what it cost, each opening the list it counts.
+ * The counts hold only the sessions the viewer may read, as the list does.
+ */
+function Figures({ agentId }: { readonly agentId: string }) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const counts = useQuery(sessionCountsQuery(client, { agent_id: agentId }));
+  const count = (status: "running" | "needs_input"): Reading =>
+    counts.isError
+      ? { missing: t("agents.cards.unavailable") }
+      : counts.data && String(counts.data.counts[status]);
+  return (
+    <>
+      <PrivateChannelsPending pending={privateChannelsPending(counts.data)} />
+      <ul
+        aria-label={t("agent.glance.label")}
+        className="m-0 grid list-none grid-cols-1 items-stretch gap-4 p-0 @[720px]:grid-cols-3"
+      >
+        <Figure
+          label={t("agent.glance.running")}
+          value={count("running")}
+          note={t("agent.glance.runningNote")}
+          link={
+            <Link
+              to="/sessions"
+              search={{ status: "running", agent_id: agentId }}
+            />
+          }
+        />
+        <Figure
+          label={t("agent.glance.waiting")}
+          value={count("needs_input")}
+          note={t("agent.glance.waitingNote")}
+          link={
+            <Link
+              to="/sessions"
+              search={{ status: "needs_input", agent_id: agentId }}
+            />
+          }
+        />
+        <MonthCost agentId={agentId} />
+      </ul>
+    </>
+  );
+}
+
+/**
+ * The agent's cost over the last 30 days. Who may read it depends on whether
+ * the viewer manages this agent, which the role alone does not tell, so the
+ * server's 403 decides.
+ */
+function MonthCost({ agentId }: { readonly agentId: string }) {
+  const { t, locale } = useI18n();
+  const { client } = useWerft();
+  const { since, until } = usagePeriod(30);
+  const { data, error, isError } = useQuery(
+    usageSummaryQuery(client, "agent", since, { until, agentId }),
+  );
+  // Readers of the budget only; anyone else keeps the plain note.
+  const budget = useAgentBudget(agentId).data;
+  const share = budget
+    ? budgetPercentOf(budget.usage.cost_usd.spent, budget.limit.cost_usd)
+    : null;
+  return (
+    <Figure
+      label={t("agent.glance.cost")}
+      badge={<Badge variant="gray">{t("usage.kpi.estimated")}</Badge>}
+      value={
+        isError
+          ? {
+              missing: isApiError(error, "FORBIDDEN")
+                ? t("agent.glance.costWithheld")
+                : t("agents.cards.unavailable"),
+            }
+          : data &&
+            costWithUnknownPrice(
+              OPERATIONS_MESSAGES[locale],
+              data.cost_usd,
+              data.unknown_price?.call_count ?? 0,
+            )
+      }
+      // A partial sum must not pass for the whole spend.
+      flag={
+        data && !isError && !data.cost_complete ? (
+          <Badge variant="amber">{t("agent.glance.costPartial")}</Badge>
+        ) : null
+      }
+      note={[
+        data && t("agent.glance.costNote", { count: data.session_count }),
+        share !== null && t("agentBudget.ofMonth", { percent: share }),
+      ]
+        .filter(Boolean)
+        .join(" · ")}
+      link={
+        <Link to="/operations/usage" search={{ days: 30, agent_id: agentId }} />
+      }
+    />
+  );
+}
+
+function Figure({
+  label,
+  badge,
+  value,
+  flag,
+  note,
+  link,
+}: {
+  readonly label: string;
+  readonly badge?: ReactNode;
+  readonly value: Reading;
+  /** A Badge drawn after the figure, about the figure itself. */
+  readonly flag?: ReactNode;
+  readonly note: string;
+  /** The screen that lists what the figure counts; none for a missing one. */
+  readonly link: ReactElement<{ className?: string; children?: ReactNode }>;
+}) {
+  const { t } = useI18n();
+  const missing = typeof value === "object" ? value.missing : null;
+  const card = (
+    <StatCard
+      className={missing === null ? "h-full hover:bg-hover" : "h-full"}
+      label={label}
+      badge={badge}
+      value={
+        value === undefined ? (
+          <Skeleton lines={1} label={t("status.loading.title")} />
+        ) : typeof value === "object" ? (
+          // A screen reader hears the reason under it instead.
+          <span aria-hidden="true">—</span>
+        ) : flag ? (
+          <span className="inline-flex flex-wrap items-center gap-2">
+            {value}
+            {flag}
+          </span>
+        ) : (
+          value
+        )
+      }
+      muted={missing !== null}
+      description={missing ?? note}
+    />
+  );
+  return (
+    <li className="min-w-0">
+      {missing === null
+        ? cloneElement(
+            link,
+            {
+              className:
+                "block h-full rounded-card text-foreground no-underline",
+            },
+            card,
+          )
+        : card}
+    </li>
+  );
+}
+
+/** The newest sessions created for this agent that the reader can see. */
+function RecentSessions({ agentId }: { readonly agentId: string }) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const sessions = useQuery(agentSessionsQuery(client, agentId));
+  const items = sessions.data?.items;
+  return (
+    <Section
+      className="min-w-0"
+      title={t("agent.sessions.title")}
+      actions={
+        <MoreLink asChild size="control">
+          <Link to="/sessions" search={{ agent_id: agentId }}>
+            {t("agent.sessions.all")}
+          </Link>
+        </MoreLink>
+      }
+    >
+      {sessions.error ? (
+        <LoadFailure
+          error={sessions.error}
+          onRetry={() => void sessions.refetch()}
+        />
+      ) : !items ? (
+        <Card className="px-4 py-3">
+          <Skeleton lines={3} label={t("status.loading.title")} />
+        </Card>
+      ) : items.length === 0 ? (
+        <EmptyState framed size="sm" title={t("agent.sessions.empty")} />
+      ) : (
+        <TableContainer label={t("agent.sessions.title")}>
+          <Table stackOnPhone={true} aria-label={t("agent.sessions.title")}>
+            <TableHeader>
+              <TableRow>
+                <TableHead scope="col" ratio={3}>
+                  {t("sessionList.column.title")}
+                </TableHead>
+                <TableHead scope="col" variant="nowrap" ratio={1}>
+                  {t("sessionList.column.status")}
+                </TableHead>
+                <TableHead scope="col" variant="nowrap" ratio={1}>
+                  {t("agent.sessions.when")}
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {items.map((session) => (
+                <RecentSession key={session.id} session={session} />
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      )}
+    </Section>
+  );
+}
+
+function RecentSession({ session }: { readonly session: SessionSummary }) {
+  const { t, locale } = useI18n();
+  const { dot, status } = useSessionStatus(session);
+  const name =
+    session.title ??
+    (session.title_deleted_at
+      ? t("session.sourceDeleted")
+      : shortSessionId(session.id));
+  const when = (
+    <TableTime
+      value={session.last_event_at ?? session.created_at}
+      locale={locale}
+    />
+  );
+  return (
+    <TableRow>
+      <TableCell summary={when}>
+        <Link
+          to="/sessions/$id"
+          params={{ id: session.id }}
+          aria-label={t("sessionList.open", { name })}
+          title={name}
+          className="block truncate text-foreground hover:underline"
+        >
+          {name}
+        </Link>
+      </TableCell>
+      <TableCell variant="nowrap" keepOnPhone={true}>
+        <StatusText status={dot}>{status}</StatusText>
+      </TableCell>
+      <TableCell variant="nowrap" className="text-subtle-foreground">
+        {when}
+      </TableCell>
+    </TableRow>
+  );
+}
+
+/** Whose the agent is, who manages it and who may use it. */
+function People({ agent }: { readonly agent: AgentDetail["agent"] }) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const admins = useQuery(agentAdminsQuery(client, agent.id)).data;
+  const names = useAgentManagerNames(agent.id);
+  const members = admins?.managing_team?.member_names.length;
+  return (
+    <Section
+      className="min-w-0"
+      title={t("agent.people.title")}
+      actions={
+        <MoreLink asChild size="control">
+          <Link
+            to="/agents/$id"
+            params={{ id: agent.id }}
+            search={{ tab: "permissions" }}
+            hash="acc-people"
+            replace
+          >
+            {t("agent.tabs.permissions")}
+          </Link>
+        </MoreLink>
+      }
+    >
+      <KeyValueList
+        variant="grid"
+        items={[
+          {
+            label: t("managingTeam.title"),
+            value:
+              members === undefined
+                ? agent.managing_team_name
+                : t("agent.people.team", {
+                    team: agent.managing_team_name,
+                    count: members,
+                  }),
+          },
+          ...(names === ""
+            ? []
+            : [{ label: t("agentAdmins.title"), value: names }]),
+          // An API from before the setting says neither.
+          ...(agent.audience_limited === undefined
+            ? []
+            : [
+                {
+                  label: t("agentUsage.title"),
+                  value: t(
+                    agent.audience_limited
+                      ? "agentUsage.chosen"
+                      : "agentUsage.workspace",
+                  ),
+                },
+              ]),
+        ].map((item) => ({
+          ...item,
+          value: (
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              {item.value}
+            </span>
+          ),
+        }))}
+      />
+    </Section>
+  );
+}
+
+/** Where the agent is reached and where it works; each opens its own tab. */
+function Connections({ agentId }: { readonly agentId: string }) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const manages = useManagesAgent();
+  const identities = useQuery(slackIdentitiesQuery(client, agentId));
+  const installed =
+    identities.data?.items.some((item) => item.status === "active") ?? false;
+  const bindings = useSlackBindings(agentId).data?.items;
+  const home = bindings?.find((row) => row.home)?.external_surface_id;
+  const channels = useSlackChannelNames(
+    agentId,
+    home ? [home] : [],
+    manages && installed,
+  );
+  const homeName = channels.data?.items.find((row) => row.id === home)?.name;
+  const github = useQuery(agentGitHubQuery(client, agentId));
+  const on = github.data?.enabled === true;
+  const app = useGitHubSettings(manages && on).data;
+  const appMissing = app !== undefined && githubAppState(app) === "pending";
+  const unread = {
+    dot: "idle",
+    text: t("agents.cards.unavailable"),
+  } as const;
+  const rows = [
+    {
+      tab: "slack",
+      name: "Slack",
+      icon: SlackTileMark,
+      read: identities,
+      state: installed
+        ? ({ dot: "done", text: t("slack.state.connected") } as const)
+        : ({ dot: "wait", text: t("agent.connections.none") } as const),
+      note: installed
+        ? [
+            bindings &&
+              t("agent.connections.channels", { count: bindings.length }),
+            homeName && `${t("slack.home")} #${homeName}`,
+          ]
+        : [],
+    },
+    {
+      tab: "github",
+      name: "GitHub",
+      icon: GitHubTileMark,
+      read: github,
+      state: appMissing
+        ? ({ dot: "wait", text: t("agent.connections.none") } as const)
+        : on
+          ? ({ dot: "done", text: t("agent.connections.inUse") } as const)
+          : ({ dot: "idle", text: t("agent.connections.off") } as const),
+      note:
+        on && !appMissing
+          ? [
+              t("agent.connections.repositories", {
+                count: github.data?.selected_repositories?.length ?? 0,
+              }),
+            ]
+          : [],
+    },
+  ] as const;
+  return (
+    <Section className="min-w-0" title={t("agent.connections.title")}>
+      <RowList variant="joined" aria-label={t("agent.connections.title")}>
+        {rows.map(({ tab, name, icon, read, state, note }) => {
+          const { dot, text } = read.isError ? unread : state;
+          const meta = note.filter(Boolean).join(" · ");
+          return (
+            <RowListItem key={tab} opens={true}>
+              <IconTile icon={icon} size="two-line" />
+              <RowLines>
+                <RowLink inset={true}>
+                  <Link
+                    to="/agents/$id"
+                    params={{ id: agentId }}
+                    search={{ tab }}
+                    replace
+                    className="font-medium text-foreground"
+                  >
+                    {name}
+                  </Link>
+                </RowLink>
+                {meta ? (
+                  <Text as="span" variant="meta">
+                    {meta}
+                  </Text>
+                ) : null}
+              </RowLines>
+              {read.isPending ? (
+                <Skeleton
+                  className="h-4 w-16"
+                  label={t("status.loading.title")}
+                />
+              ) : (
+                <StatusText status={dot}>{text}</StatusText>
+              )}
+            </RowListItem>
+          );
+        })}
+      </RowList>
+    </Section>
   );
 }

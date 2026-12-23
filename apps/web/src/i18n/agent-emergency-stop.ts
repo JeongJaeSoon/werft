@@ -46,8 +46,6 @@ export const agentEmergencyStopKo = {
     "긴급 정지된 에이전트라 세션을 시작할 수 없습니다. 관리자가 다시 켜면 시작할 수 있습니다.",
   "agent.estop.stepNotRunnable":
     "에이전트가 긴급 정지되어 새 세션이 이 에이전트를 쓰지 않습니다. 관리자가 다시 켜면 쓰입니다.",
-  "agent.estop.cardSub":
-    "지금 설정이지만 에이전트가 긴급 정지되어 새 세션은 쓰지 않습니다. 읽기 전용.",
 };
 
 export const agentEmergencyStopEn: Record<
@@ -103,8 +101,6 @@ export const agentEmergencyStopEn: Record<
     "This agent is emergency-stopped, so no session can start. It can once an admin turns it on.",
   "agent.estop.stepNotRunnable":
     "The agent is emergency-stopped, so new sessions do not use it. They do once an admin turns it on again.",
-  "agent.estop.cardSub":
-    "The current settings, but the agent is emergency-stopped, so new sessions do not use them. Read-only.",
 };
 
 export const agentEmergencyStopJa: Record<
@@ -159,6 +155,4 @@ export const agentEmergencyStopJa: Record<
     "緊急停止中のエージェントのため、セッションを開始できません。管理者がオンにすると開始できます。",
   "agent.estop.stepNotRunnable":
     "エージェントが緊急停止中のため、新しいセッションはこのエージェントを使いません。管理者が再びオンにすると使われます。",
-  "agent.estop.cardSub":
-    "現在の設定ですが、エージェントが緊急停止中のため新しいセッションでは使われません。読み取り専用。",
 };

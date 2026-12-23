@@ -1174,9 +1174,6 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
           `${DETAIL}?tab=settings#set-release`,
         );
       }
-      expect(document.body.textContent).not.toContain(
-        agentsKo["agent.overview.upToDate"],
-      );
       const link = links[1] as HTMLElement;
       await (await setupUser()).click(link);
       await waitFor(() =>
@@ -1222,9 +1219,6 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
       expect(
         within(section).getByText(agentsKo["agent.ready.todo"]),
       ).toBeTruthy();
-      expect(
-        within(section).queryByText(agentsKo["agent.ready.on"]),
-      ).toBeNull();
       // The reason carries its own link: no second way out beside it.
       expect(
         within(section).getAllByRole("link", { name: TO_RELEASE }),

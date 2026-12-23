@@ -6,7 +6,6 @@ import {
 import { Link as RouterLink } from "@tanstack/react-router";
 import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
 import type {
-  Agent,
   ConversationTurnItem,
   ConversationTurnRequesterKind,
   Initiator,
@@ -51,7 +50,6 @@ import {
   toolLabel,
   WAITING_LABEL,
 } from "./conversation-turn-detail.tsx";
-import { DmSetting } from "./dm-setting.tsx";
 import { FollowUpsSection } from "./follow-ups.tsx";
 
 /** Rows on one page of the list. */
@@ -150,16 +148,16 @@ function turnPagesQuery(
 }
 
 /**
- * The agent's one-to-one conversation setting, then its conversation turns,
- * newest first: when, for whom, how each ended, what it cost and why; a row
- * opens what was said, where the reader may see it.
+ * The agent's conversation turns, newest first: when, for whom, how each
+ * ended, what it cost and why; a row opens what was said, where the reader
+ * may see it.
  */
 export function ConversationsTab({
-  agent,
+  agentId,
   manages,
   mounted,
 }: {
-  readonly agent: Agent;
+  readonly agentId: string;
   /** Admin or the agent's admin: who the server answers. */
   readonly manages: boolean;
   /** Read once the tab has been opened. */
@@ -167,7 +165,6 @@ export function ConversationsTab({
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
-  const agentId = agent.id;
   const [show, setShow] = useState<Show>("all");
   const [page, setPage] = useState(1);
   const pages = useInfiniteQuery(
@@ -184,7 +181,6 @@ export function ConversationsTab({
   const gone = isApiError(pages.error, "NOT_FOUND");
   return (
     <>
-      <DmSetting agent={agent} manages={manages} />
       <FollowUpsSection agentId={agentId} manages={manages} mounted={mounted} />
       <Section
         className="min-w-0"

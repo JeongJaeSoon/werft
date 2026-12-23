@@ -608,7 +608,7 @@ describe("예산 0인 에이전트의 화면", () => {
 
 describe("개요의 비용 칸", () => {
   const agentUsage = () => {
-    const { since, until } = usagePeriod(7);
+    const { since, until } = usagePeriod(30);
     return {
       scope: "agent",
       session_count: 3,
@@ -641,11 +641,7 @@ describe("개요의 비용 칸", () => {
       "GET /v1/usage/summary": () => json(200, agentUsage()),
     });
     const note = await costNote();
-    await waitFor(() =>
-      expect(note()).toBe(
-        "제공업체 청구액과 다를 수 있음 · 이번 달 예산의 81%",
-      ),
-    );
+    await waitFor(() => expect(note()).toBe("세션 3개 · 이번 달 예산의 81%"));
     cleanup();
 
     const { api } = renderAt(`/agents/${AGENT_ID}`, {
@@ -654,6 +650,6 @@ describe("개요의 비용 칸", () => {
     });
     const plain = await costNote();
     await waitFor(() => expect(budgetCalls(api, "GET").length).toBe(1));
-    await waitFor(() => expect(plain()).toBe("제공업체 청구액과 다를 수 있음"));
+    await waitFor(() => expect(plain()).toBe("세션 3개"));
   });
 });

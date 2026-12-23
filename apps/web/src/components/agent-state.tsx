@@ -1,11 +1,5 @@
 import type { Agent, AgentListItem } from "@werft-ai/contracts";
-import {
-  Badge,
-  type BadgeProps,
-  StatusDot,
-  type StatusDotStatus,
-  StatusText,
-} from "@werft-ai/ui";
+import { StatusDot, type StatusDotStatus, StatusText } from "@werft-ai/ui";
 import { useI18n } from "../i18n/i18n.tsx";
 
 type AgentState =
@@ -27,7 +21,7 @@ const switchedOn = (agent: Pick<Agent, "awaiting_budget">): AgentState =>
   agent.awaiting_budget ? "awaitingBudget" : "active";
 
 /** An agent never released is a draft, whatever its status; archived wins. */
-export function agentState(agent: AgentSummary): AgentState {
+function agentState(agent: AgentSummary): AgentState {
   if (agent.status === "archived") return "archived";
   if (agent.emergency_stop) return "emergencyStopped";
   if (agent.active_release_id === null) return "draft";
@@ -64,48 +58,6 @@ export function EmergencyStopWord({ short }: { readonly short: boolean }) {
   );
 }
 
-const STATE_VARIANT = {
-  draft: "blue",
-  active: "green",
-  paused: "amber",
-  awaitingBudget: "amber",
-  emergencyStopped: "red",
-  archived: "gray",
-} as const satisfies Record<AgentState, BadgeProps["variant"]>;
-
-const STATE_LABEL = {
-  draft: "agents.state.draft",
-  active: "agents.state.released",
-  awaitingBudget: "budgetZero.state",
-  paused: "agents.status.paused",
-  archived: "agents.status.archived",
-} as const;
-
-/** `short` where it sits among others, as on the home cards. */
-export function AgentStateBadge({
-  agent,
-  short = false,
-}: {
-  readonly agent: AgentSummary;
-  readonly short?: boolean;
-}) {
-  const { t } = useI18n();
-  const state = agentState(agent);
-  return (
-    <Badge
-      variant={STATE_VARIANT[state]}
-      data-state={state}
-      className={state === "archived" ? "text-muted-foreground" : undefined}
-    >
-      {state === "emergencyStopped" ? (
-        <EmergencyStopWord short={short} />
-      ) : (
-        t(STATE_LABEL[state])
-      )}
-    </Badge>
-  );
-}
-
 const STATE_DOT = {
   draft: "idle",
   active: "done",
@@ -123,10 +75,18 @@ const STATE_TEXT = {
   archived: "agents.status.archived",
 } as const;
 
-/** The agent list's state: a dot and a word, "● 켜짐". */
-export function AgentStateText({ agent }: { readonly agent: ListedAgent }) {
+/**
+ * An agent's state as a dot and a word, "● 켜짐": a list's row, or the head of
+ * its own screen, which has room for the stop's full word.
+ */
+export function AgentStateText({
+  agent,
+}: {
+  readonly agent: ListedAgent | AgentSummary;
+}) {
   const { t } = useI18n();
-  const state = listedAgentState(agent);
+  const listed = "activation" in agent;
+  const state = listed ? listedAgentState(agent) : agentState(agent);
   if (state === "emergencyStopped")
     // StatusText's shape, with a word that reads out in full.
     return (
@@ -137,13 +97,15 @@ export function AgentStateText({ agent }: { readonly agent: ListedAgent }) {
       >
         <StatusDot status={STATE_DOT[state]} />
         <span>
-          <EmergencyStopWord short={true} />
+          <EmergencyStopWord short={listed} />
         </span>
       </span>
     );
   return (
     <StatusText status={STATE_DOT[state]} data-state={state}>
-      {t(STATE_TEXT[state])}
+      {t(
+        state === "draft" && !listed ? "agents.state.draft" : STATE_TEXT[state],
+      )}
     </StatusText>
   );
 }

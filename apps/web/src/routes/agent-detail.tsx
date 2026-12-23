@@ -13,15 +13,17 @@ import {
   AlertActions,
   AlertDescription,
   AlertTitle,
+  Badge,
   Button,
   Page,
+  RelativeTime,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
   Link as TextLink,
 } from "@werft-ai/ui";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { agentQuery } from "../api/queries.ts";
 import {
   AdministersAgentProvider,
@@ -30,28 +32,32 @@ import {
   useAgentAdmin,
 } from "../components/agent-access.tsx";
 import { AgentAvatar } from "../components/agent-avatar.tsx";
+import { useAgentManagerNames } from "../components/agent-manager-names.ts";
 import { OwnerlessAlert } from "../components/agent-ownerless.tsx";
 import {
   PreviewDialog,
   PublishDialog,
   previewRelease,
 } from "../components/agent-preview.tsx";
-import { AgentStateBadge } from "../components/agent-state.tsx";
+import { AgentStateText } from "../components/agent-state.tsx";
 import { BudgetZeroBanner } from "../components/budget-zero.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
+import { withNodes } from "../components/with-nodes.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { AgentNotFound } from "./agent-detail/agent-not-found.tsx";
+import { ConnectTab } from "./agent-detail/connect-tab.tsx";
 import { ConversationsTab } from "./agent-detail/conversations.tsx";
-import { saveFailureText } from "./agent-detail/effective-behavior.tsx";
 import {
   EmergencyStopBanner,
   useCanEmergencyStop,
 } from "./agent-detail/emergency-stop.tsx";
+import { saveFailureText } from "./agent-detail/held-settings.tsx";
 import { GitHubPanel, SlackPanel } from "./agent-detail/lazy-tabs.tsx";
 import { MemoryTab } from "./agent-detail/memory.tsx";
 import { MissingConnections } from "./agent-detail/missing-connections.tsx";
+import { ModelRemovedAlert } from "./agent-detail/model-removed.tsx";
 import {
   AGENT_TABS,
   type AgentTab,
@@ -72,6 +78,7 @@ import {
   PlacedOutcome,
 } from "./agent-detail/placement.tsx";
 import { ProposalsTab } from "./agent-detail/proposals.tsx";
+import { AgentReadiness } from "./agent-detail/readiness.tsx";
 import { RoutinesTab } from "./agent-detail/routines.tsx";
 import {
   SettingsTab,
@@ -140,7 +147,7 @@ function AgentView({
   readonly onPlaced: (placed: Placed | null) => void;
   readonly onReload: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   // Validated again: the root route passes the raw query through, so an
   // unknown `tab` still reaches this route's search.
   const urlTab: AgentTab =
@@ -171,6 +178,7 @@ function AgentView({
     openRelease: () => open("settings"),
   });
   const newSession = useNewSessionStart(detail);
+  const managers = useAgentManagerNames(agent.id);
 
   // Every panel stays mounted, so leaving a tab never drops an unsaved card;
   // Radix leaves a force-mounted panel visible and in the tab order.
@@ -188,19 +196,8 @@ function AgentView({
       ?.querySelector<HTMLElement>('[role="tab"][data-state="active"]')
       ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [tab]);
-  // The tab it opens is where the keyboard goes next, not this button.
-  const toRelease = (
-    <Button
-      type="button"
-      variant="outline"
-      className="self-start"
-      onClick={() => open("settings", releaseSection)}
-    >
-      {t("agent.tabs.toRelease")}
-    </Button>
-  );
-
-  const releaseLink = (
+  // The history it opens is where the keyboard goes next, not this link.
+  const toHistory = (label: ReactNode) => (
     <TextLink asChild underline="always">
       <Link
         to="/agents/$id"
@@ -222,10 +219,11 @@ function AgentView({
           open("settings", releaseSection);
         }}
       >
-        {t("agent.tabs.toRelease")}
+        {label}
       </Link>
     </TextLink>
   );
+  const releaseLink = toHistory(t("agent.tabs.toRelease"));
 
   const body = (
     <Tabs
@@ -247,11 +245,7 @@ function AgentView({
         </TabsList>
       </div>
       <TabsContent {...tabPanel("overview")}>
-        <OverviewTab
-          detail={detail}
-          toRelease={toRelease}
-          releaseLink={releaseLink}
-        />
+        <OverviewTab detail={detail} />
       </TabsContent>
       <TabsContent {...tabPanel("settings")}>
         <SettingsTab
@@ -259,7 +253,6 @@ function AgentView({
           manages={manages}
           shown={tab === "settings"}
           placed={placed}
-          outcomeAt={outcomeAt}
           activation={activation}
           onReload={onReload}
           releaseSection={releaseSection}
@@ -287,6 +280,9 @@ function AgentView({
           mounted={hasShown("routines")}
         />
       </TabsContent>
+      <TabsContent {...tabPanel("connect")}>
+        <ConnectTab agentId={agent.id} />
+      </TabsContent>
       <TabsContent {...tabPanel("slack")}>
         <SlackPanel
           agent={agent}
@@ -299,7 +295,7 @@ function AgentView({
       </TabsContent>
       <TabsContent {...tabPanel("conversations")}>
         <ConversationsTab
-          agent={agent}
+          agentId={agent.id}
           manages={manages}
           mounted={hasShown("conversations")}
         />
@@ -310,8 +306,10 @@ function AgentView({
     </Tabs>
   );
 
+  const card = shownVersion(detail)?.card;
   // A card's earlier role stands in until the agent has a description.
-  const description = agent.description ?? shownVersion(detail)?.card.role;
+  const description = agent.description ?? card?.role;
+  const running = detail.active_release;
   return (
     <Page
       // Below 1024 the button leaves the name too little room to keep its
@@ -330,11 +328,36 @@ function AgentView({
           </span>
         </span>
       }
-      titleAside={<AgentStateBadge agent={agent} />}
+      titleAside={
+        <span className="flex flex-wrap items-center gap-2">
+          <AgentStateText agent={agent} />
+          {card ? (
+            <Badge variant="gray" className="font-mono">
+              {card.model}
+            </Badge>
+          ) : null}
+        </span>
+      }
       description={
-        description ? (
-          <span className="[overflow-wrap:anywhere]">{description}</span>
-        ) : undefined
+        <span className="[overflow-wrap:anywhere]">
+          {description ? `${description} · ` : null}
+          {agent.managing_team_name}
+          {running ? (
+            <>
+              {" · "}
+              {toHistory(
+                withNodes((vars) => t("agent.lastChanged", vars), {
+                  at: (
+                    <RelativeTime
+                      value={running.activated_at ?? running.created_at}
+                      locale={locale}
+                    />
+                  ),
+                }),
+              )}
+            </>
+          ) : null}
+        </span>
       }
       // The way back is the trail above the title alone.
       actions={
@@ -367,9 +390,14 @@ function AgentView({
       agent.status !== "archived" ? (
         <UnpublishedAlert detail={detail} activation={activation} />
       ) : null}
+      <ModelRemovedAlert release={running} />
+      <AgentReadiness detail={detail} releaseLink={releaseLink} />
       {access === "read" ? (
         <Alert>
-          <AlertDescription>{t("agent.readOnly")}</AlertDescription>
+          <AlertDescription>
+            {t("agent.readOnly")}
+            {managers ? ` ${t("agent.readOnly.ask", { names: managers })}` : ""}
+          </AlertDescription>
         </Alert>
       ) : null}
       <ManagesAgentProvider value={manages}>

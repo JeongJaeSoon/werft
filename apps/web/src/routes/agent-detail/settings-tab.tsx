@@ -14,33 +14,27 @@ import {
   Button,
   formatSettingLabel,
 } from "@werft-ai/ui";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type RefObject, useState } from "react";
 import { agentQuery, queryKeysOf } from "../../api/queries.ts";
 import { useRole } from "../../auth/guard.tsx";
-import { PreviewDialog } from "../../components/agent-preview.tsx";
 import { agentRefusal } from "../../components/agent-refusal.ts";
 import type { Outcome } from "../../components/outcome.tsx";
 import { RevisionDiff } from "../../components/revision-diff.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
+import { AgentBasics } from "./basics.tsx";
 import { AgentBudget } from "./budget.tsx";
-import { CardEditor } from "./card-editor.tsx";
 import { AgentDangerZone } from "./delete-agent.tsx";
 import { AgentDocker } from "./docker.tsx";
-import { EffectiveBehavior } from "./effective-behavior.tsx";
 import { AgentInstructions } from "./instructions.tsx";
-import { CardSummary } from "./overview.tsx";
 import { AgentPackages } from "./packages.tsx";
 import {
-  type Place,
   type Placed,
   PlacedOutcome,
   TabSection,
   TakesFocus,
 } from "./placement.tsx";
 import { Releases } from "./releases.tsx";
-import { rolledBackText } from "./rollback-preview.ts";
 import { AgentSkills } from "./skills.tsx";
-import { AgentWorkspaceMcp } from "./workspace-mcp.tsx";
 
 /** What the screen showed when its activation lost the race. */
 interface Conflict {
@@ -73,6 +67,8 @@ export function useReleaseActivation({
         })
       : t("agent.noActive");
   };
+  const rolledBack = (release: string) =>
+    `${t("agent.rolledBack", { release })} ${t("agent.rollback.settingsKept")}`;
 
   // A read in flight began before the rollback and would answer with the old
   // values, so it is dropped first. Null when the read fails.
@@ -119,7 +115,7 @@ export function useReleaseActivation({
         onOutcome({
           kind: "notice",
           text: after
-            ? rolledBackText(t, release)
+            ? rolledBack(release)
             : t("agent.rolledBack.unchecked", { release }),
         });
       }
@@ -144,7 +140,7 @@ export function useReleaseActivation({
             : done
               ? {
                   kind: "notice",
-                  text: rolledBackText(t, releaseLabel(release.id)),
+                  text: rolledBack(releaseLabel(release.id)),
                 }
               : after.agent.activation_revision === expected
                 ? {
@@ -201,7 +197,6 @@ export function SettingsTab({
   manages,
   shown,
   placed,
-  outcomeAt,
   activation,
   onReload,
   releaseSection,
@@ -210,7 +205,6 @@ export function SettingsTab({
   readonly manages: boolean;
   readonly shown: boolean;
   readonly placed: Placed | null;
-  readonly outcomeAt: (at: Place) => (outcome: Outcome | null) => void;
   readonly activation: ReturnType<typeof useReleaseActivation>;
   readonly onReload: () => void;
   readonly releaseSection: RefObject<HTMLDivElement | null>;
@@ -219,30 +213,16 @@ export function SettingsTab({
   return (
     <>
       <TabSection anchor="set-basic">
-        <CardSection
-          detail={detail}
-          manages={manages}
-          placed={placed}
-          onOutcome={outcomeAt("card")}
-        />
+        <AgentBasics detail={detail} manages={manages} />
       </TabSection>
       <TabSection anchor="set-instr">
         <AgentInstructions detail={detail} releaseSection={releaseSection} />
       </TabSection>
-      <TabSection anchor="set-mcp">
-        <AgentWorkspaceMcp
-          agentId={detail.agent.id}
-          result={<PlacedOutcome placed={placed} at="workspaceMcp" />}
-          onOutcome={outcomeAt("workspaceMcp")}
-        />
+      <TabSection anchor="set-skills">
+        <AgentSkills agentId={detail.agent.id} />
       </TabSection>
-      <AgentSkills
-        detail={detail}
-        result={<PlacedOutcome placed={placed} at="skills" />}
-        onOutcome={outcomeAt("skills")}
-      />
-      <AgentPackages detail={detail} />
       <AgentDocker detail={detail} />
+      <AgentPackages detail={detail} />
       <TabSection
         anchor="set-release"
         ref={releaseSection}
@@ -258,81 +238,6 @@ export function SettingsTab({
       </TabSection>
       <AgentBudget agent={detail.agent} />
       {manages ? <AgentDangerZone agent={detail.agent} /> : null}
-    </>
-  );
-}
-
-function CardSection({
-  detail,
-  manages,
-  placed,
-  onOutcome,
-}: {
-  readonly detail: AgentDetail;
-  readonly manages: boolean;
-  readonly placed: Placed | null;
-  readonly onOutcome: (outcome: Outcome | null) => void;
-}) {
-  const { t } = useI18n();
-  const [connectionId, setConnectionId] = useState<string>();
-  const [editing, setEditing] = useState(false);
-  const [previewing, setPreviewing] = useState<AgentRelease | null>(null);
-  const editButton = useRef<HTMLButtonElement>(null);
-  // Closing the editor hands the keyboard back to the button that opened it.
-  const editReturns = useRef(false);
-  useEffect(() => {
-    if (!editing && editReturns.current) {
-      editReturns.current = false;
-      editButton.current?.focus();
-    }
-  }, [editing]);
-  return (
-    <>
-      <EffectiveBehavior detail={detail} manages={manages} />
-      {/* The panel stays mounted, so an open editor keeps its input across tabs. */}
-      {editing && manages ? (
-        <CardEditor
-          detail={detail}
-          connectionId={connectionId}
-          onConnectionChange={setConnectionId}
-          result={<PlacedOutcome placed={placed} at="card" />}
-          onOutcome={onOutcome}
-          onPreview={setPreviewing}
-          onClose={(cancelled) => {
-            setEditing(false);
-            editReturns.current = cancelled;
-          }}
-        />
-      ) : (
-        <>
-          <CardSummary
-            detail={detail}
-            edit={
-              manages ? (
-                <Button
-                  ref={editButton}
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setEditing(true)}
-                >
-                  {t("agent.card.edit")}
-                </Button>
-              ) : null
-            }
-          />
-          {placed?.at === "card" ? (
-            <PlacedOutcome placed={placed} at="card" />
-          ) : null}
-        </>
-      )}
-      <PreviewDialog
-        release={previewing}
-        agentName={detail.agent.name}
-        onClose={() => setPreviewing(null)}
-        // The save that opened it closed the form and its button.
-        returnTo={editButton}
-      />
     </>
   );
 }

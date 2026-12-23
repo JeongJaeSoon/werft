@@ -47,9 +47,8 @@ export const agentListKo = {
   "agents.slackAction.managing_channel_invite_needed":
     "관리 채널에 앱 초대 필요",
   "agents.slackAction.unknown": "설정 확인 필요",
-  "agents.state.draft": "미게시",
+  "agents.state.draft": "게시 전",
   "agents.state.published": "게시됨",
-  "agents.state.released": "활성",
   "agents.status.active": "활성",
   "agents.status.on": "켜짐",
   "agents.status.draft": "초안",
@@ -112,9 +111,8 @@ export const agentListEn: Record<keyof typeof agentListKo, string> = {
   "agents.slackAction.managing_channel_invite_needed":
     "invite the app to the managing channel",
   "agents.slackAction.unknown": "check its settings",
-  "agents.state.draft": "Unpublished",
+  "agents.state.draft": "Not published",
   "agents.state.published": "Published",
-  "agents.state.released": "Active",
   "agents.status.active": "Active",
   "agents.status.on": "On",
   "agents.status.draft": "Draft",
@@ -158,9 +156,8 @@ export const agentListJa: Record<keyof typeof agentListKo, string> = {
   "agents.slackAction.managing_channel_invite_needed":
     "管理チャンネルへのアプリの招待が必要",
   "agents.slackAction.unknown": "設定の確認が必要",
-  "agents.state.draft": "未公開",
+  "agents.state.draft": "公開前",
   "agents.state.published": "公開済み",
-  "agents.state.released": "有効",
   "agents.status.active": "有効",
   "agents.status.on": "オン",
   "agents.status.draft": "下書き",

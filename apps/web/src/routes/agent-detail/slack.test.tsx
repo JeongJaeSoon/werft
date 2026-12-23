@@ -485,7 +485,7 @@ describe("Slack management", () => {
       within(status)
         .getByRole("link", { name: "개인 대화 꺼짐" })
         .getAttribute("href"),
-    ).toBe(`/agents/${AGENT_ID}?tab=conversations`);
+    ).toBe(`/agents/${AGENT_ID}?tab=settings#set-basic`);
     const nav = screen.getByRole("navigation", { name: "Slack 구역" });
     expect(
       within(nav)
@@ -2839,7 +2839,7 @@ describe("Slack management", () => {
     });
   }
 
-  test("Basic has no DM row; the status row's one-to-one setting opens the Conversations tab", async () => {
+  test("Basic has no DM row; the status row's one-to-one setting opens the Settings tab", async () => {
     const { api } = renderAt(DETAIL, {
       ...routes(APP, true),
       [`GET ${PATH}/slack-bindings`]: () =>
@@ -2867,7 +2867,7 @@ describe("Slack management", () => {
     );
     await waitFor(() =>
       expect(
-        screen.getByRole("tab", { name: "대화" }).getAttribute("aria-selected"),
+        screen.getByRole("tab", { name: "설정" }).getAttribute("aria-selected"),
       ).toBe("true"),
     );
     expect(

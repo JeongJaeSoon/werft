@@ -1122,11 +1122,12 @@ describe("대화 턴의 판단 까닭과 상세", () => {
   });
 });
 
-describe("대화 탭의 개인 대화 설정", () => {
+describe("설정 탭의 개인 대화 설정", () => {
+  const TAB = `/agents/${AGENT_ID}?tab=settings`;
   const DM = `/v1/agents/${AGENT_ID}/dm/settings`;
   const empty = () => json(200, { items: [], next_cursor: null });
-  const setting = () =>
-    screen.findByRole("list", { name: "개인 대화" }) as Promise<HTMLElement>;
+  const setting = async () =>
+    (await screen.findByText("개인 대화")).closest("li") as HTMLElement;
 
   test("an agent's manager turns it off and on again, each save sending only dm_enabled", async () => {
     const server = agentServer();
@@ -1185,11 +1186,6 @@ describe("대화 탭의 개인 대화 설정", () => {
     // Below sm the status column is display:none; with no switch to read,
     // the value must sit outside it.
     expect(value.closest(".hidden") === null).toBe(true);
-    expect(
-      await screen.findByText(
-        "대화 기록은 워크스페이스 어드민과 이 에이전트의 관리자만 봅니다.",
-      ),
-    ).toBeDefined();
     // Booleans, not elements: a failing match prints a DOM node in full.
     expect(screen.queryAllByRole("switch", { name: "개인 대화" }).length).toBe(
       0,

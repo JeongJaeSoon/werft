@@ -109,6 +109,22 @@ const STATUS_DOT = {
   stopped: "done",
 } as const satisfies Record<SessionStatus, StatusDotStatus>;
 
+/** A session's status in words, with its dot: why it waits, or that it was cut off. */
+export function useSessionStatus(session: SessionSummary): {
+  readonly dot: StatusDotStatus;
+  readonly status: string;
+} {
+  const messages = useSessionOverviewRowMessages();
+  const shownWait = useShownWait(session);
+  const waitWords = shownWait ? messages.wait?.(shownWait) : undefined;
+  if (isSessionCutOff(session) && messages.cutOff)
+    return { dot: "failed", status: messages.cutOff };
+  return {
+    dot: STATUS_DOT[session.status],
+    status: waitWords ?? messages.status(session.status),
+  };
+}
+
 /** Statuses whose session is still at work, so it has no duration yet. */
 const AT_WORK: ReadonlySet<SessionStatus> = new Set([
   "queued",
@@ -230,14 +246,7 @@ function Row({
     .map((item) => item.created_at)
     .sort()
     .at(0);
-  const shownWait = useShownWait(session);
-  const waitWords = shownWait ? messages.wait?.(shownWait) : undefined;
-  const cutOff = isSessionCutOff(session);
-  const status =
-    cutOff && messages.cutOff
-      ? messages.cutOff
-      : (waitWords ?? messages.status(session.status));
-  const dot = cutOff ? "failed" : STATUS_DOT[session.status];
+  const { dot, status } = useSessionStatus(session);
   const admission = QUIET_ADMISSION.has(session.admission_state)
     ? null
     : messages.admission(session.admission_state);
