@@ -1,5 +1,5 @@
 {
-  "id": "7a5caa35-3a12-45e2-a0ac-21b78132c805",
+  "id": "b298e289-91cc-40a0-a503-7d5cb29fe63c",
   "prevId": "3f42ce5f-945b-4c37-8390-32b0c34a8bbd",
   "version": "7",
   "dialect": "postgresql",
@@ -15554,7 +15554,7 @@
         },
         "inbound_events_reason_check": {
           "name": "inbound_events_reason_check",
-          "value": "CASE \"inbound_events\".\"state\"\n        WHEN 'dropped' THEN \"inbound_events\".\"reason\" IS NOT NULL AND \"inbound_events\".\"reason\" IN ('not_repository_writer','not_a_person','already_a_turn','target_ended','expired','superseded','asker_gone')\n        WHEN 'failed' THEN \"inbound_events\".\"reason\" IS NOT NULL AND char_length(\"inbound_events\".\"reason\") BETWEEN 1 AND 64\n        ELSE \"inbound_events\".\"reason\" IS NULL\n      END"
+          "value": "CASE \"inbound_events\".\"state\"\n        WHEN 'dropped' THEN \"inbound_events\".\"reason\" IS NOT NULL AND \"inbound_events\".\"reason\" IN ('not_repository_writer','not_a_person','already_a_turn','target_ended','expired','superseded','asker_gone','needs_person')\n        WHEN 'failed' THEN \"inbound_events\".\"reason\" IS NOT NULL AND char_length(\"inbound_events\".\"reason\") BETWEEN 1 AND 64\n        ELSE \"inbound_events\".\"reason\" IS NULL\n      END"
         },
         "inbound_events_turn_check": {
           "name": "inbound_events_turn_check",
@@ -35394,7 +35394,7 @@
         },
         "agent_waits_end_reason_check": {
           "name": "agent_waits_end_reason_check",
-          "value": "\"agent_waits\".\"end_reason\" IS NULL OR \"agent_waits\".\"end_reason\" IN ('done','expired','cancelled_by_person','cancelled_by_agent','push_cancelled','place_gone','asker_gone')"
+          "value": "\"agent_waits\".\"end_reason\" IS NULL OR \"agent_waits\".\"end_reason\" IN ('done','expired','cancelled_by_person','cancelled_by_agent','push_cancelled','place_gone','asker_gone','needs_person')"
         },
         "agent_waits_place_check": {
           "name": "agent_waits_place_check",
