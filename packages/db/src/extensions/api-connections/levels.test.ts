@@ -347,13 +347,25 @@ describe("a workspace's and an agent's API connections", () => {
       secretKey: () => secret,
       participation: { place: async () => "internal" },
     });
-    expect(
-      await requests.allowedApart({
+    const apart = () =>
+      requests.allowedApart({
         tokenHash: world.reportHash,
         host: AGENT_HOST,
         port: 443,
-      }),
-    ).toBe(false);
+      });
+    expect(await apart()).toBe(false);
+    // A row that names the address does send it.
+    await insertEgressBundleEntries(db as never, [
+      {
+        id: randomUUID(),
+        bundleId: await placedBundle(db as never, workspaceId, agentId),
+        workspaceId,
+        host: AGENT_HOST,
+        port: 443,
+        network: "public",
+      },
+    ]);
+    expect(await apart()).toBe(true);
   });
 
   test("[보안] a connection that opens nothing is listed only while the address is allowed apart", async () => {
