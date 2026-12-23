@@ -1,14 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import type { SessionOutputsResult } from "../checkpoints/checkpoint-service.ts";
 import { createAchievementJudge } from "./achievement-judge.ts";
-import type {
-  AchievementJudgmentStore,
-  ClaimedJudgment,
-  JudgedRule,
-  JudgeInForce,
-  JudgmentContext,
-  JudgmentResult,
-  TranscriptTurn,
+import {
+  ACHIEVEMENT_JUDGMENT_REFUSED_MS,
+  type AchievementJudgmentStore,
+  type ClaimedJudgment,
+  type JudgedRule,
+  type JudgeInForce,
+  type JudgmentContext,
+  type JudgmentResult,
+  type TranscriptTurn,
 } from "./achievement-judgment-store.ts";
 import {
   DECISIONS_CHOICE_RESPONSE_FIXTURE,

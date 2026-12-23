@@ -12602,7 +12602,8 @@ export const API_ROUTE_DECLARATIONS = [
       description: "The entry's id and the change's receipt.",
       example: SETTINGS_CHANGE_EXAMPLE("anthropic-console"),
     },
-    errors: [401, 403, 404, 503],
+    errors: [401, 403, 404, 409, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
     idempotent: false,
   },
   {

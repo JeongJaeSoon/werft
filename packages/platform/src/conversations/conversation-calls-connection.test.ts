@@ -150,6 +150,7 @@ describe("while the provider refuses the connection", () => {
     turnId: "00000000-0000-4000-8000-0000000000d1",
     releaseId: null,
     callKey: conversationCallKeySchema.parse("input-1:m1"),
+    callClass: "m1",
     attempt: 1,
     connectionId: "conn-anthropic",
     model: MODEL,

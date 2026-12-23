@@ -6,12 +6,16 @@ import {
   conversationCallKeySchema,
   conversationInputIdSchema,
   conversationTurnIdSchema,
+  scopesForRole,
 } from "@werft-ai/contracts";
 import {
   CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
+  callerFor,
   conversationCallReserve,
   hashConversationCallToken,
+  parseSettingsDocument,
   SecretKey,
+  type TeamActor,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
@@ -21,6 +25,7 @@ import { createPostgresConversationTurnQueue } from "../conversations/conversati
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { writeSecretInTx } from "../secrets/index.ts";
+import { createPostgresSettingsDocumentStore } from "../sessions/settings-document.ts";
 import { createPostgresMentionTurnRetries } from "../surface/mention-turn-retries.ts";
 import { conversationTurnQueueFixture } from "../testing/conversation-turn-queue.ts";
 import {
@@ -104,7 +109,7 @@ async function sent(model = MODEL) {
   // Its topic takes one call at a time: the next one's place.
   const settle = () =>
     db.execute(
-      sql`UPDATE conversation_calls SET state = 'settled', ended_at = now() WHERE id = ${callId}`,
+      sql`UPDATE conversation_calls SET state = 'settled', ended_at = now(), usage = '{}', cost_usd = 0, tokens = 0 WHERE id = ${callId}`,
     );
   return { call: { conversationCallId: callId }, turnId, settle };
 }
@@ -135,6 +140,91 @@ async function savedKey(agoMs: number) {
     sql`UPDATE secret_values SET updated_at = now() - ${agoMs}::int * interval '1 millisecond'`,
   );
 }
+
+test("a key saved for the connection, or an admin trying it again, ends its refusals and no other connection's, and trying again leaves a receipt", async () => {
+  const userId = randomUUID();
+  const workspaceId = base.scope.workspace_id;
+  await db.insert(schema.users).values({
+    id: userId,
+    email: `${userId}@example.invalid`,
+    displayName: "owner",
+  });
+  await db
+    .insert(schema.memberships)
+    .values({ workspaceId, userId, role: "admin" });
+  const owner: TeamActor = {
+    principal: callerFor(
+      {
+        kind: "user",
+        id: userId,
+        workspace_id: workspaceId,
+        role: "admin",
+        scopes: [...scopesForRole("admin")],
+      },
+      { kind: "web" },
+      randomUUID(),
+    ),
+    workspaceId,
+    userId,
+  };
+  const store = createPostgresSettingsDocumentStore(db, secret);
+  const { connections } = parseSettingsDocument({
+    version: 1,
+    connections: {
+      [connectionId]: {
+        kind: "anthropic",
+        endpoint: "https://api.anthropic.invalid",
+        auth: { kind: "api_key", stored: true },
+      },
+    },
+    repositories: {},
+  });
+  const entry = connections[connectionId];
+  if (entry === undefined) throw new Error("no entry");
+  const target = { kind: "connection" as const, id: connectionId };
+  const key = () => randomBytes(16).toString("hex");
+  expect((await store.create({ ...target, entry }, key(), owner)).outcome).toBe(
+    "done",
+  );
+  const refuse = () =>
+    db.insert(schema.providerRefusals).values(
+      [
+        { connectionId, model: "", status: 401 as const },
+        { connectionId, model: MODEL, status: 403 as const },
+        { connectionId: "other", model: "", status: 401 as const },
+      ].map((row) => ({
+        ...row,
+        firstRefusedAt: new Date(),
+        lastRefusedAt: new Date(),
+      })),
+    );
+  const other = [["other", null]];
+
+  await refuse();
+  expect((await store.setValue(target, key(), owner)).outcome).toBe("done");
+  expect(await shown()).toEqual(other as never);
+
+  await db.delete(schema.providerRefusals);
+  await refuse();
+  const retried = await store.retryConnection(connectionId, owner);
+  if (retried.outcome !== "done") throw new Error(retried.outcome);
+  expect(await shown()).toEqual(other as never);
+  const receipts = await db
+    .select({
+      id: schema.receipts.id,
+      operation: schema.receipts.operation,
+      result: schema.receipts.result,
+    })
+    .from(schema.receipts);
+  expect(receipts.find(({ id }) => id === retried.receiptId)).toMatchObject({
+    operation: "retry_connection",
+    result: { connection_id: connectionId },
+  });
+
+  expect((await store.retryConnection("missing", owner)).outcome).toBe(
+    "not_found",
+  );
+});
 
 describe("a provider's refusal of a call the platform wrote", () => {
   test("a 401 stands for every model of the connection, a 403 for the call's alone, each since it was first refused", async () => {
