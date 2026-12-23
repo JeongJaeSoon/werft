@@ -623,13 +623,15 @@ scene_n12() {
   *"HTTP/1."?" 403"*) row N12 "compose container, proxy, example.org (not allowed)" compose 403 403 n12-example-org.txt ;;
   *) row N12 "compose container, proxy, example.org (not allowed)" compose 403 "$(last_line "$out")" n12-example-org.txt ;;
   esac
-  # And from outside the VM into a container dockerd started: the proxy's 403
-  # page, counted where it arrives.
-  size="$(last_line "$(net net sh -c "printf 'GET http://example.org/ HTTP/1.0\r\nHost: example.org\r\n\r\n' | nc -w 10 ${PROXY} 3128 | wc -c")")"
+  # And from outside the VM into a container dockerd started: Docker Hub's pull
+  # token (a few KB; the proxy's 403 page is only some 300 bytes), counted
+  # where it arrives.
+  local what="compose container, an answer over 1500 bytes (Docker Hub's pull token, through the proxy)"
+  size="$(last_line "$(net -e "https_proxy=http://${PROXY}:3128" net sh -c 'wget -q -T 20 -O - "https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/hello-world:pull" | wc -c')")"
   if [ "${size:-0}" -gt 1500 ] 2>/dev/null; then
-    row N12 "compose container, an answer over 1500 bytes (the proxy's 403 page)" compose "over 1500" "over 1500" "${size} bytes"
+    row N12 "$what" compose "over 1500" "over 1500" "${size} bytes"
   else
-    row N12 "compose container, an answer over 1500 bytes (the proxy's 403 page)" compose "over 1500" "${size:-none} bytes"
+    row N12 "$what" compose "over 1500" "${size:-none} bytes"
   fi
 }
 
@@ -637,8 +639,9 @@ scene_n13() {
   local disk driver pw out got
   in_slot sh -c 'grep -E " (/disk|/var/lib/docker) " /proc/mounts; ls -l /dev/loop* 2>&1' | tee "$OUT_DIR/n13-disk.txt"
   note "docker disk volume, as the VM mounts it" "$(in_slot grep ' /disk ' /proc/mounts)"
-  note "/var/lib/docker" "$(in_slot grep ' /var/lib/docker ' /proc/mounts)"
-  disk="$(in_slot grep ' /var/lib/docker ' /proc/mounts | cut -d ' ' -f 1)"
+  # The loop mount lies over the volume's own mount there: the last line is it.
+  note "/var/lib/docker" "$(in_slot grep ' /var/lib/docker ' /proc/mounts | tail -n 1)"
+  disk="$(in_slot grep ' /var/lib/docker ' /proc/mounts | tail -n 1 | cut -d ' ' -f 1)"
   case "$disk" in /dev/loop*) disk=loop ;; esac
   row N13 "docker disk path" slot loop "${disk:-none}"
   driver="$(in_worker docker info --format '{{.Driver}}' 2>&1)"
@@ -683,10 +686,27 @@ scene_n13() {
   compose down --volumes
   # A container filling the docker disk meets its end, and the Pod outlives it
   # (the volume's limit leaves room for the whole image file).
-  out="$(in_worker docker run --rm "$CLI_IMAGE" sh -c 'dd if=/dev/zero of=/fill bs=1M 2>&1 | tail -n 1' 2>&1)"
-  note "filling the docker disk" "$out; $(in_slot df -h /var/lib/docker /disk 2>&1 | tr '\n' ' ')"
+  # The container stays while the disk is full, so df and the guest kernel's
+  # log are read then: out of room, not a failing disk.
+  in_worker docker run -d --name kcheck-fill "$CLI_IMAGE" sh -c 'dd if=/dev/zero of=/fill bs=1M >/tmp/dd.txt 2>&1; touch /tmp/dd.done; sleep 3600' </dev/null
+  for ((i = 0; i < 120; i++)); do
+    in_worker docker exec kcheck-fill test -e /tmp/dd.done </dev/null && break
+    sleep 5
+  done
+  out="$(in_worker docker exec kcheck-fill cat /tmp/dd.txt </dev/null 2>&1)"
+  {
+    echo "== dd"
+    echo "$out"
+    echo "== df while full"
+    in_slot df -k /var/lib/docker /disk </dev/null 2>&1
+    echo "== guest kernel: xfs, loop, I/O"
+    in_slot dmesg </dev/null 2>&1 | grep -iE 'xfs|loop|i/o error|blk_update' | tail -n 30
+  } >"$OUT_DIR/n13-fill.txt"
   case "$out" in *"No space left"*) got="no space" ;; *) got="$(last_line "$out")" ;; esac
-  row N13 "a container filling the docker disk" slot "no space" "$got"
+  row N13 "a container filling the docker disk" slot "no space" "$got" n13-fill.txt
+  got="$(grep -ciE 'i/o error|blk_update|metadata corruption|shutting down filesystem' "$OUT_DIR/n13-fill.txt")"
+  row N13 "guest kernel disk errors while the disk is full" slot 0 "${got:-0}" n13-fill.txt
+  in_worker docker rm -f kcheck-fill </dev/null
   got="$(in_worker docker info --format '{{.Driver}}' >/dev/null 2>&1 && echo answers || echo silent)"
   got="$got, $(kubectl -n "$DOCKER_NS" get pod "$(pod)" -o jsonpath='{.status.phase} restarts={.status.containerStatuses[?(@.name=="docker")].restartCount}')"
   row N13 "dockerd and the Pod after the disk filled" slot "answers, Running restarts=0" "$got"
@@ -709,7 +729,7 @@ n10() { # n10 <scene> <attempt> <namespace> <want: admitted | refused:<text>> <y
 admitted() { # admitted <yq change>: the docker namespace takes it now
   yq "${1} | .metadata.name = \"m1\"" "$OUT_DIR/pod.yaml" | kubectl apply --dry-run=server -f - >/dev/null 2>&1
 }
-WORKER_ONLY='del(.spec.runtimeClassName) | .spec.containers |= map(select(.name == "worker") | .volumeMounts |= map(select(.name != "docker-sock"))) | .spec.volumes |= map(select(.name != "docker-sock" and .name != "docker-disk" and .name != "docker-start"))'
+WORKER_ONLY='del(.spec.runtimeClassName) | del(.spec.initContainers) | .spec.containers |= map(select(.name == "worker") | .volumeMounts |= map(select(.name != "docker-sock"))) | .spec.volumes |= map(select(.name != "docker-sock" and .name != "docker-disk" and .name != "docker-start"))'
 scene_n10() {
   local rule="refused:${RELEASE}-docker-pods-"
   n10 N10 "the docker session Pod as it runs (control)" "$DOCKER_NS" admitted '.'
