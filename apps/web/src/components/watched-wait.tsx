@@ -1,5 +1,6 @@
 import { Link as RouterLink } from "@tanstack/react-router";
 import type { components } from "@werft-ai/client";
+import type { InboundDropReason } from "@werft-ai/contracts";
 import {
   Button,
   Code,
@@ -75,7 +76,7 @@ const DROP_LABEL = {
   expired: "waits.drop.expired",
   superseded: "waits.drop.superseded",
   asker_gone: "waits.drop.asker_gone",
-} as const satisfies Record<NonNullable<WaitEvent["drop_reason"]>, MessageKey>;
+} as const satisfies Record<InboundDropReason, MessageKey>;
 
 const REVIEW_LABEL = {
   APPROVED: "waits.event.review.APPROVED",

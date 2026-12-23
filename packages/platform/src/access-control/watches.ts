@@ -51,8 +51,7 @@ function eventItem({
     kind,
     received_at: receivedAt.toISOString(),
     state,
-    drop_reason:
-      state === "dropped" ? (reason as WaitEventItem["drop_reason"]) : null,
+    drop_reason: state === "dropped" ? reason : null,
     turn_id: turn !== null && "sequence" in turn ? String(turn.sequence) : null,
     push_failure: pushFailure ?? null,
     checks:

@@ -9,7 +9,6 @@ import {
 } from "../shared/ids.ts";
 import { timestampSchema } from "../shared/index.ts";
 import {
-  INBOUND_DROP_REASON_VALUES,
   INBOUND_KIND_VALUES,
   INBOUND_STATE_VALUES,
   WAIT_END_REASON_VALUES,
@@ -34,8 +33,11 @@ export const waitEventSchema = z.object({
   kind: z.enum(INBOUND_KIND_VALUES),
   received_at: timestampSchema,
   state: z.enum(INBOUND_STATE_VALUES),
-  /** Why a `dropped` event woke no one; null for any other. */
-  drop_reason: z.enum(INBOUND_DROP_REASON_VALUES).nullable(),
+  /**
+   * Why a `dropped` event woke no one, an {@link InboundDropReason}; null for
+   * any other.
+   */
+  drop_reason: z.string().nullable(),
   /** The turn of the wait's session a `delivered` event started. */
   turn_id: turnIdSchema.nullable(),
   /** What finished, for `pr_checks`: the first 20 failed names. */
