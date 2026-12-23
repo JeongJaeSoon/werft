@@ -10417,10 +10417,10 @@ export interface components {
                 total_ms: number | null;
             } | null;
             /**
-             * @description Why the turn did not use the workspace's MCP servers: `shared_channel`, its Slack channel is shared with another organization or one is invited to it; `requester`, a Slack guest or a person of another organization took part in the request; `unconfirmed`, Slack could not tell either. Absent when none was held back so, and from a server before the field.
+             * @description Why the turn did not use the workspace's MCP servers: `shared_channel`, its Slack channel is shared with another organization or one is invited to it; `requester`, a Slack guest or a person of another organization took part in the request; `unconfirmed`, Slack could not tell either; `earlier_requester`, such a person took part in another turn of the same work. Absent when none was held back so, and from a server before the field.
              * @enum {string}
              */
-            workspace_tools_skipped?: "shared_channel" | "requester" | "unconfirmed";
+            workspace_tools_skipped?: "shared_channel" | "requester" | "unconfirmed" | "earlier_requester";
         };
         TurnDetail: {
             turn_id: string;
@@ -10543,10 +10543,10 @@ export interface components {
                 total_ms: number | null;
             } | null;
             /**
-             * @description Why the turn did not use the workspace's MCP servers: `shared_channel`, its Slack channel is shared with another organization or one is invited to it; `requester`, a Slack guest or a person of another organization took part in the request; `unconfirmed`, Slack could not tell either. Absent when none was held back so, and from a server before the field.
+             * @description Why the turn did not use the workspace's MCP servers: `shared_channel`, its Slack channel is shared with another organization or one is invited to it; `requester`, a Slack guest or a person of another organization took part in the request; `unconfirmed`, Slack could not tell either; `earlier_requester`, such a person took part in another turn of the same work. Absent when none was held back so, and from a server before the field.
              * @enum {string}
              */
-            workspace_tools_skipped?: "shared_channel" | "requester" | "unconfirmed";
+            workspace_tools_skipped?: "shared_channel" | "requester" | "unconfirmed" | "earlier_requester";
             result: unknown | null;
             usage: unknown | null;
             attempts: {
@@ -11396,10 +11396,10 @@ export interface components {
                         total_ms: number | null;
                     } | null;
                     /**
-                     * @description Why the turn did not use the workspace's MCP servers: `shared_channel`, its Slack channel is shared with another organization or one is invited to it; `requester`, a Slack guest or a person of another organization took part in the request; `unconfirmed`, Slack could not tell either. Absent when none was held back so, and from a server before the field.
+                     * @description Why the turn did not use the workspace's MCP servers: `shared_channel`, its Slack channel is shared with another organization or one is invited to it; `requester`, a Slack guest or a person of another organization took part in the request; `unconfirmed`, Slack could not tell either; `earlier_requester`, such a person took part in another turn of the same work. Absent when none was held back so, and from a server before the field.
                      * @enum {string}
                      */
-                    workspace_tools_skipped?: "shared_channel" | "requester" | "unconfirmed";
+                    workspace_tools_skipped?: "shared_channel" | "requester" | "unconfirmed" | "earlier_requester";
                     /**
                      * @description True when `audit_slack_text_hidden` emptied `message`.
                      * @default false
