@@ -2049,6 +2049,7 @@ const EXAMPLE_CONVERSATION_RUNTIME_TOKEN = {
   revoked_at: null,
   revoke_reason: null,
   held_turns: 1,
+  responding: true,
 } as const;
 
 /** Every key at its default, nothing saved, on an installation that archives. */
@@ -4822,6 +4823,7 @@ export const API_ROUTE_DECLARATIONS = [
           revoked_at: "2026-12-16T09:05:00.000Z",
           revoke_reason: "operator",
           held_turns: 0,
+          responding: false,
         },
         ended_turn_ids: ["5f0c3a52-0a43-4b62-9d0e-2c1b8a7e6f11"],
         receipt_id: "9b6d2f0e-7a1c-4e55-8f3a-6c2d1e0b4a97",

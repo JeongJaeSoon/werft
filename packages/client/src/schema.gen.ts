@@ -34081,7 +34081,8 @@ export interface operations {
                      *           "reported_at": "2026-12-16T09:04:40.000Z",
                      *           "revoked_at": null,
                      *           "revoke_reason": null,
-                     *           "held_turns": 1
+                     *           "held_turns": 1,
+                     *           "responding": true
                      *         }
                      *       ]
                      *     }
@@ -34175,7 +34176,8 @@ export interface operations {
                      *         "reported_at": "2026-12-16T09:04:40.000Z",
                      *         "revoked_at": "2026-12-16T09:05:00.000Z",
                      *         "revoke_reason": "operator",
-                     *         "held_turns": 0
+                     *         "held_turns": 0,
+                     *         "responding": false
                      *       },
                      *       "ended_turn_ids": [
                      *         "5f0c3a52-0a43-4b62-9d0e-2c1b8a7e6f11"
