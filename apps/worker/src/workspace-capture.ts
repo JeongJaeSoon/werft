@@ -68,6 +68,11 @@ export type WorkspaceCapture = {
    */
   headCommit: string;
   /**
+   * A digest of everything the capture carries, the same for two captures of
+   * an unchanged workspace. Snapshot commits are not: they are dated.
+   */
+  fingerprint: string;
+  /**
    * Paths .gitignore keeps out of the capture, a directory as one entry
    * ending in `/`: `count` in all, `paths` the first of them in name
    * order that may be shown. Werft's own instruction files are not among
@@ -996,12 +1001,26 @@ async function captureWorkspaceOnce(
       }
     }
     const { light, ...bundle } = built;
+    const fingerprint = createHash("sha256")
+      .update(
+        JSON.stringify([
+          headCommit,
+          headBranch,
+          tree,
+          indexTree,
+          sources,
+          stashes.commits,
+          untracked,
+        ]),
+      )
+      .digest("hex");
     return {
       status: "captured",
       capture: {
         bundle: { ...bundle, path: input.bundlePath },
         gitCommit,
         headCommit,
+        fingerprint,
         ignored,
         ...(light === undefined
           ? {}
