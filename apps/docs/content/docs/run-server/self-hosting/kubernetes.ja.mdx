@@ -38,7 +38,7 @@ sidecar 注入や ambient が有効なクラスタでは、chart と scheduler �
 | Pod | mesh の外に置く理由 |
 | --- | --- |
 | worker | worker NetworkPolicy が sidecar を istiod と DNS から遮断します。注入された sidecar は設定を受け取れず、egress proxy への接続まで切ります。従来型の sidecar は、worker が終わっても Pod を Running のままにします。 |
-| 会話ランタイム | 専用の NetworkPolicy（`-conversation-runtime`）が、worker と同じく egress proxy だけを許可し、DNS も遮断します。そのため同じ理由で sidecar は設定を受け取れません。 |
+| 応答サーバー | 専用の NetworkPolicy（`-conversation-runtime`）が、worker と同じく egress proxy だけを許可し、DNS も遮断します。そのため同じ理由で sidecar は設定を受け取れません。 |
 | 隔離点検 Job | worker と同じ位置から点検する必要があります。sidecar が付くと Job が終わらず、release が失敗します。 |
 | 隔離点検のアドレス受け渡し Job（`worker.namespace.name` を別にしたときだけ） | post-install・post-upgrade の hook です。従来型の sidecar は仕事が終わっても Pod を終わらせないため、hook が deadline で失敗し、release も失敗します。 |
 | egress proxy | proxy は worker の egress report token を接続の送信元アドレスに結び付けます。sidecar が付くと全 worker の送信元が 1 つのアドレス（REDIRECT モードの sidecar では `127.0.0.6`）に見え、この保護が弱まります。 |
@@ -49,7 +49,7 @@ api・scheduler・reconciler・slack・metrics の Pod にはこの label を付
 
 これらの Pod を mesh の外に置くことで、運用者が知っておくことが 3 つあります。
 
-- **可観測性**: mesh の外の Pod（worker、egress proxy、会話ランタイム、hook Job、CronJob、イメージの事前取得）は、Istio の telemetry（metrics、trace、access log）にも Kiali のグラフにも表示されません。
+- **可観測性**: mesh の外の Pod（worker、egress proxy、応答サーバー、hook Job、CronJob、イメージの事前取得）は、Istio の telemetry（metrics、trace、access log）にも Kiali のグラフにも表示されません。
 - **通信の暗号化**: worker → egress proxy → api の経路は mesh の mTLS ではなく平文です。すべての Pod 間で mTLS を求めるポリシーでは、この経路は対象外になります。
 - **DB と object store の mTLS**: mesh の外の hook Job（migrate、アップグレード前検査、cut-turn-retry-since）と CronJob（checkpoint-gc、session-archive、session-purge）は、DB と object store へ平文を送ります。クラスタ内の DB や object store が mesh の中にあり mTLS が STRICT だと、この接続が拒否され、設置とアップグレードが失敗します。そのサービスの該当ポートだけを PERMISSIVE にする PeerAuthentication を作るか、sidecar モードならそのポートを inbound の横取りから外します（`traffic.sidecar.istio.io/excludeInboundPorts`）。DB や object store がクラスタの外（マネージドサービス）にある場合は対象外です。
 
@@ -306,7 +306,7 @@ worker:
   runtimeClassName: gvisor
 ```
 
-scheduler は、セッションごとに作る worker Pod にこの値を `runtimeClassName` として付けます。隔離確認 Job の Pod と、`conversationRuntime.enabled` で有効にした会話ランタイムの Pod も、同じ名前で起動します。会話ランタイムの Pod には専用VMレベルの名前（`worker.vm.runtimeClassName`）を付けません。api・egress proxy・scheduler などそれ以外の chart Pod と pre-pull DaemonSet はノードの既定 runtime のままです。起動中の worker は、他の worker 設定を変えたときと同じく新しい設定で作り直されます。gVisor ノードに taint を付けている場合は RuntimeClass の `scheduling` で worker Pod をそのノードへ送り、pre-pull を使うなら `worker.nodeSelector`・`worker.tolerations` も合わせます。会話ランタイムの Pod もこの二つの値で配置されるため、そのノードに gVisor（`runsc`）が必要です。クラスターにない名前だと worker Pod と会話ランタイム Pod の作成が拒否され、セッションが始まらず会話の turn も処理されないため、有効にした後でセッションを一つ実行して worker Pod の runtime を確認します。
+scheduler は、セッションごとに作る worker Pod にこの値を `runtimeClassName` として付けます。隔離確認 Job の Pod と、`conversationRuntime.enabled` で有効にした応答サーバーの Pod も、同じ名前で起動します。応答サーバーの Pod には専用VMレベルの名前（`worker.vm.runtimeClassName`）を付けません。api・egress proxy・scheduler などそれ以外の chart Pod と pre-pull DaemonSet はノードの既定 runtime のままです。起動中の worker は、他の worker 設定を変えたときと同じく新しい設定で作り直されます。gVisor ノードに taint を付けている場合は RuntimeClass の `scheduling` で worker Pod をそのノードへ送り、pre-pull を使うなら `worker.nodeSelector`・`worker.tolerations` も合わせます。応答サーバーの Pod もこの二つの値で配置されるため、そのノードに gVisor（`runsc`）が必要です。クラスターにない名前だと worker Pod と応答サーバー Pod の作成が拒否され、セッションが始まらず会話の turn も処理されないため、有効にした後でセッションを一つ実行して worker Pod の runtime を確認します。
 
 ```bash
 kubectl get runtimeclass gvisor
@@ -478,6 +478,7 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal
    - release namespace から worker namespace へ移した設置では、移す前の Job が release namespace に残ります。その Pod は worker として数えないため移行を止めず、削除してかまいません。
    - hook はアップグレードごとに最大で約 54 秒（メタデータアドレスとノードのポートが塞がれている場合です。`imds_open` ではさらに長くなります）を加えてアップグレードを長くするため、その間に答えのない権限リクエストは park 時間（`pending_request_park_after_sec`、既定 300 秒）を、入力なしで待つ worker は idle 時間（`worker_idle_sec`、既定 120 秒）を超えやすくなります。park されたリクエストは答えると再開し、idle で終わった worker のセッションは次の入力で新しい worker に引き継がれます。
    - 判定は、worker namespace を分けた設置（新しい設置）では下の 1 行目で、worker が release namespace にある設置では 2 行目で読みます。`-vm` Job の判定は、同じコマンドで Job 名だけを `werft-isolation-check-vm` に変えて読みます。
+   - `-vm` Job は、release namespace の hook Job `werft-isolation-vm` が標準の Job を複製して起動し、そのログを helm の出力にも残します。RuntimeClass の handler がノードにない場合は、240 秒を待たずに設置・アップグレードを失敗で終え、helm の出力に `FAIL     the handler of RuntimeClass <名前> is not on node <ノード>` 行が残ります。worker が起動するノードにその runtime を入れるか、`worker.vm.runtimeClassName` を直してから、手順 4 のコマンドを再実行します。別の理由で 240 秒以内に終わらない場合は、`did not finish:` の後に Pod の最後の警告イベントが残ります。この hook Pod も `kubernetes.default`（API サーバー）に届く必要があり、届かないと `unproven` になります。
 
 ```bash
 kubectl -n werft-workers logs job/werft-isolation-check

@@ -1,7 +1,4 @@
-import type {
-  WorkspaceMcpLeftOutReason,
-  WorkspaceRole,
-} from "@werft-ai/contracts";
+import type { WorkspaceMcpLeftOutReason } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 
 /** A workspace server as an agent's tab lists it. */
@@ -60,7 +57,6 @@ export interface AgentWorkspaceMcpStore {
     seenServerIds?: readonly string[] | undefined;
     userId: string;
     principal: Principal;
-    managerRoles: readonly WorkspaceRole[];
   }): Promise<PutAgentWorkspaceMcpServersResult>;
   /**
    * Replaces the tools of one server the agent may not call, under the
@@ -74,6 +70,5 @@ export interface AgentWorkspaceMcpStore {
     blocked: readonly string[];
     userId: string;
     principal: Principal;
-    managerRoles: readonly WorkspaceRole[];
   }): Promise<PutAgentWorkspaceMcpToolsResult>;
 }

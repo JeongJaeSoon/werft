@@ -16,6 +16,7 @@ import {
   createAchievementJudge,
   DecisionsCallError,
   type DecisionsRequest,
+  LUNA_MODEL,
   type SessionOutputsResult,
   type TeamActor,
 } from "@werft-ai/platform";
@@ -1090,6 +1091,7 @@ integration("achievement judgments on PostgreSQL", () => {
     const claimed: ClaimedJudgment = {
       id: randomUUID(),
       sessionId,
+      trigger: "evidence",
       attempts: 1,
       errorCode: null,
       leaseToken: randomUUID(),
@@ -1154,6 +1156,7 @@ integration("achievement judgments on PostgreSQL", () => {
     const context = await judgments.context({
       id: randomUUID(),
       sessionId,
+      trigger: "evidence",
       attempts: 1,
       errorCode: null,
       leaseToken: randomUUID(),
@@ -1731,6 +1734,7 @@ integration("achievement judgments on PostgreSQL", () => {
     );
     expect((await judgments.context(claimed)).judge).toEqual({
       connectionId: "conn-1",
+      refused: false,
       dailyBudgetUsd: 0.5,
       maxPerSession: 3,
       spentUsd: 0.16,
@@ -1740,6 +1744,15 @@ integration("achievement judgments on PostgreSQL", () => {
       transcript: "recent",
       lastInputDigest: null,
     });
+    await db.insert(schema.providerRefusals).values({
+      connectionId: "conn-1",
+      model: LUNA_MODEL,
+      status: 403,
+      firstRefusedAt: new Date(),
+      lastRefusedAt: new Date(),
+    });
+    expect((await judgments.context(claimed)).judge.refused).toBe(true);
+    await db.delete(schema.providerRefusals);
   });
 
   test("a judgment token authorizes only while its lease holds; usage lands on the judgment once per exchange, never on the session", async () => {
@@ -2906,18 +2919,21 @@ integration("achievement judgments on PostgreSQL", () => {
     expect(listed).toMatchObject({
       judgment_count: 1,
       judge_cost_usd: 0,
+      judge_estimated_call_count: 0,
     });
-    // A pending judgment is not counted; the ledger's cost is.
+    // A pending judgment is not counted; the ledger's cost is, and so are
+    // its calls settled from an estimate.
     const [judgment] = await judgmentsOf(sessionId);
     await db
       .update(achievementJudgments)
-      .set({ costUsd: 0.000_25 })
+      .set({ costUsd: 0.000_25, estimatedCalls: 1 })
       .where(eq(achievementJudgments.id, judgment?.id ?? ""));
     await queueAchievementJudgment(db, sessionId, { trigger: "manual" });
     expect(await judgments.list(ws.workspaceId, sessionId)).toMatchObject({
       judgment: { status: "queued", trigger: "manual" },
       judgment_count: 1,
       judge_cost_usd: 0.000_25,
+      judge_estimated_call_count: 1,
     });
   });
 

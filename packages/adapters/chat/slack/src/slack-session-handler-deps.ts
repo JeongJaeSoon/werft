@@ -79,7 +79,7 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
   /** Stops a thread's work when its requester asks. */
   stops: Pick<SessionStop, "stop" | "stoppedBefore">;
   /** The agent's active release, which a new thread's session runs. */
-  agentDetails: Pick<AgentStore, "get">;
+  agentDetails: Pick<AgentStore, "get" | "budgetZeroReader">;
   /**
    * Slack names no repository, so a session starts as `releaseStartable`
    * says; why it cannot, or null when it can.

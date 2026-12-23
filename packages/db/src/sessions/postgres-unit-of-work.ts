@@ -17,14 +17,10 @@ import {
   PAUSE_REASON_VALUES,
   type PostSessionMessageResponse,
   postSessionMessageResponseSchema,
-  type Receipt,
   type ReceiptRead,
-  type ReceiptSessionTarget,
   type RequesterAuth,
   type RuntimeKind,
   readStoredEvent,
-  receiptReadSchema,
-  receiptSchema,
   SESSION_STATUS_VALUES,
   type SessionExtension,
   type SpecSource,
@@ -145,6 +141,7 @@ import {
   users,
   workerLaunches,
 } from "../schema.ts";
+import { auditReads, withheldTitle } from "./audit-reads.ts";
 import {
   closeWithoutSurface,
   type SessionCloseParticipation,
@@ -181,12 +178,15 @@ import {
   READ_AT,
 } from "./pending-status.ts";
 import { newTurnQueue, turnPersonFlags } from "./queue-keys.ts";
+import { receiptReadFromRow } from "./receipt-reads.ts";
 import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
 import { startFreshAvailable } from "./recovery-control.ts";
 import { releaseStanding } from "./release-follow.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
 import { resultParts } from "./result-parts.ts";
 import {
+  agentBudgetRefusesSession,
+  agentIsDeleted,
   lockedNotRunnable,
   workspaceStopRefusesInput,
   workspaceStopRefusesStart,
@@ -206,7 +206,12 @@ import {
   sessionFilter,
   statusCounts,
 } from "./session-fleet.ts";
-import { forkLinksOf, lockCopiedFork, openFork } from "./session-forks.ts";
+import {
+  forkLinksOf,
+  lockCopiedFork,
+  lockForkSource,
+  openFork,
+} from "./session-forks.ts";
 import { newSessionPin, pinRefusesLive } from "./session-spec-pin.ts";
 import { sessionWakeups } from "./session-wakeups.ts";
 import {
@@ -405,6 +410,14 @@ export function createPostgresSessionUnitOfWork(
         ) {
           return { outcome: "actor_inactive" };
         }
+        const forkAsker = {
+          ownerId: scope.principal,
+          userId: input.principal.actor?.userId ?? null,
+        };
+        const forkSource =
+          input.fork === undefined
+            ? undefined
+            : await lockForkSource(tx, input.fork.id, forkAsker);
         // Keys from before workspaces have no settings.
         const workspaceId = input.principal.actor?.workspaceId;
         if (
@@ -470,6 +483,13 @@ export function createPostgresSessionUnitOfWork(
           }
         } else if (input.preview) {
           return { outcome: "preview_refused" };
+        }
+        // As a fork that never was, to someone who no longer sees its source.
+        if (
+          forkSource !== undefined &&
+          (await lockSessionReach(tx, requester, forkSource)) !== "ok"
+        ) {
+          return { outcome: "fork_not_copied", status: null };
         }
         if (await workspaceStopRefusesStart(tx, scope, workspaceId)) {
           return { outcome: "not_runnable", reason: "workspace_stopped" };
@@ -556,10 +576,7 @@ export function createPostgresSessionUnitOfWork(
         const fork =
           input.fork === undefined
             ? null
-            : await lockCopiedFork(tx, input.fork.id, {
-                ownerId: scope.principal,
-                userId: input.principal.actor?.userId ?? null,
-              });
+            : await lockCopiedFork(tx, input.fork.id, forkAsker);
         if (fork !== null && "outcome" in fork) return fork;
         const sessionId = fork?.id ?? randomUUID();
         const actor = input.principal.actor;
@@ -917,6 +934,9 @@ export function createPostgresSessionUnitOfWork(
             return { outcome: "caller_limited", dimension };
           }
         }
+        if (await agentIsDeleted(tx, session.agentReleaseId)) {
+          return { outcome: "agent_deleted" };
+        }
         if (session.takeoverRequiredAt !== null) {
           return { outcome: "awaiting_takeover" };
         }
@@ -925,12 +945,7 @@ export function createPostgresSessionUnitOfWork(
         if (session.sourceDeletedAt !== null) {
           return { outcome: "source_deleted", sessionStopped: true };
         }
-        const stopReceipt = await workspaceStopRefusesInput(
-          tx,
-          scope,
-          sessionId,
-          session.workspaceId,
-        );
+        const stopReceipt = await workspaceStopRefusesInput(tx, scope, session);
         if (stopReceipt !== null) {
           return {
             outcome: "emergency_stopped",
@@ -948,6 +963,9 @@ export function createPostgresSessionUnitOfWork(
             outcome: "rejected",
             admissionState: session.admissionState,
           };
+        }
+        if (await agentBudgetRefusesSession(tx, session)) {
+          return { outcome: "agent_budget_zero" };
         }
         // A turn accepted now would run on a transcript the platform cannot
         // read back; it could never be reported as durably finished. An
@@ -1108,45 +1126,6 @@ export function createPostgresSessionUnitOfWork(
   };
 }
 
-function receiptFields(row: typeof receipts.$inferSelect) {
-  // A resource or user target (the interface-track routes, account recovery)
-  // parses as stored, strict, rather than being forced into the session shape.
-  const stored = (row.targetRef ?? {}) as Partial<ReceiptSessionTarget>;
-  const target =
-    "resource" in stored || "user_id" in stored
-      ? stored
-      : {
-          session_id: stored.session_id,
-          turn_id: stored.turn_id ?? null,
-          request_id: stored.request_id ?? null,
-        };
-  return {
-    id: row.id,
-    operation: row.operation,
-    target_ref: target,
-    ...(row.actor === null ? {} : { actor: row.actor }),
-    status: row.status,
-    result: row.result ?? null,
-    error: row.error ?? null,
-    created_at: row.createdAt.toISOString(),
-    updated_at: row.updatedAt.toISOString(),
-  };
-}
-
-// The strict feed reader: its callers already filter by the operations this
-// build knows, so a row it cannot represent is not one to show. Let it throw.
-export function receiptFromRow(row: typeof receipts.$inferSelect): Receipt {
-  return receiptSchema.parse(receiptFields(row));
-}
-
-// The single read passes an operation this build does not know, as a newer
-// replica may have written it; the row stays visible under its stored name.
-export function receiptReadFromRow(
-  row: typeof receipts.$inferSelect,
-): ReceiptRead {
-  return receiptReadSchema.parse(receiptFields(row));
-}
-
 const CREATED_AT_TEXT = sql<string>`${sessions.createdAt}::text`;
 // The newest event in stream order (ids are commit order within a session),
 // one index probe where max(created_at) visited every event of every listed
@@ -1198,17 +1177,6 @@ const turnSourceDeletedAt = (sources: ReaderSources) =>
   sql<Date | null>`${sources.directSourceDeletedAt(sql`${turns.sources}`, turnWorkspace)}`.mapWith(
     (value: string | Date | null) => (value === null ? null : new Date(value)),
   );
-
-/** A title cut or made from a deleted first message reads as none. */
-function withheldTitle(
-  row: Pick<SessionRow, "title" | "titleSource">,
-  firstDeletedAt: Date | null,
-): { title: string | null; title_deleted_at: string | null } {
-  return firstDeletedAt !== null &&
-    (row.titleSource === "derived" || row.titleSource === "generated")
-    ? { title: null, title_deleted_at: firstDeletedAt.toISOString() }
-    : { title: row.title, title_deleted_at: null };
-}
 
 const byteLength = (value: unknown) =>
   Buffer.byteLength(JSON.stringify(value) ?? "");
@@ -1850,6 +1818,8 @@ export function createPostgresSessionReader(
         { isolationLevel: "repeatable read", accessMode: "read only" },
       );
     },
+
+    ...auditReads(db),
 
     async listTurns(ownerId: string, sessionId: string, query: ListTurnsQuery) {
       const cursor = query.cursor ? decodeTurnCursor(query.cursor) : null;

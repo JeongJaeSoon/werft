@@ -259,7 +259,7 @@ async function actorRefusal(
   if (role === null) return "actor_inactive";
   return (await holdsRight(tx, workspaceId, userId, {
     role,
-    roles: actor.managerRoles,
+    action: actor.action,
     agentId,
   }))
     ? null

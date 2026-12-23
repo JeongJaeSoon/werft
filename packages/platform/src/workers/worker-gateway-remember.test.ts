@@ -15,6 +15,7 @@ import {
 import type { WorkerPendingStore } from "../sessions/ports/pending-requests.ts";
 import { testBinding, testCatalog } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
+import { APPROVER_CHANGED_MESSAGE } from "./answer-recheck.ts";
 import type { WorkerUnitOfWork } from "./ports/worker-unit-of-work.ts";
 import { createWorkerGateway } from "./worker-gateway.ts";
 
@@ -102,10 +103,15 @@ function wired(
     after?: "lease_expired" | null;
     /** A caller limit the store finds: before the policy, or only after. */
     callerLimited?: { dimension: "tool" | "mcp_server"; after?: true };
+    /** The claim also holds an allow for a call auto mode refused. */
+    refusedCall?: true;
+    /** The stored answer, an allow kept for the session when left out. */
+    stored?: PostSessionAnswerRequest;
   } = {},
 ) {
   const reads: { allow: string; grantRequestId: string }[] = [];
-  const stored: PostSessionAnswerRequest = {
+  const unjudged: unknown[] = [];
+  const stored: PostSessionAnswerRequest = options.stored ?? {
     request_id: "req_1",
     kind: "permission",
     decision: "allow",
@@ -161,6 +167,7 @@ function wired(
           answer: stored,
           inputHash: HASH,
           answerSurface: "slack",
+          allow: { ownerScope: "owner-a", subject: SLACK_SUBJECT },
         },
       ],
     }),
@@ -189,6 +196,17 @@ function wired(
         policy_digest: POLICY,
       },
       { request_id: "req_plain", turn_id: "1", tool: "Read", input_hash: HASH },
+      ...(options.refusedCall === true
+        ? [
+            {
+              request_id: "req_refused",
+              turn_id: "1",
+              tool: "Bash",
+              input_hash: HASH,
+              refused_call: true as const,
+            },
+          ]
+        : []),
     ],
   });
   const work = new Proxy(
@@ -211,6 +229,7 @@ function wired(
     pending,
     checkpoints: acceptAllCheckpoints,
     ...(options.authorization === false ? {} : { authorization }),
+    onAnswerJudgeError: (...told) => unjudged.push(told),
     options: {
       sessionBudget: { costUsd: 1_000, tokens: null },
       leaseTtlMs: 30_000,
@@ -249,7 +268,7 @@ function wired(
       tool_call_id: "toolu_2",
       input_hash: HASH,
     });
-  return { claim, poll, check, allowCheck, asked, reads };
+  return { claim, poll, check, allowCheck, asked, reads, unjudged };
 }
 
 describe("an answer remembered for the session, across worker versions", () => {
@@ -295,6 +314,44 @@ describe("an answer remembered for the session, across worker versions", () => {
     }
   });
 
+  test.each([
+    ["the policy says no", { outcome: "deny" }, []],
+    [
+      "the policy cannot be read, which is told apart",
+      { failure: new Error("storage") },
+      [[new Error("storage"), { sessionId: SESSION, requestId: "req_1" }]],
+    ],
+    ["there is no policy to ask", { authorization: false }, []],
+  ] as const)(
+    "an allow goes out as a denial that asks for a new one when %s",
+    async (_when, options, told) => {
+      const { poll, unjudged } = wired(options);
+      const response = pendingControlResponseSchema.parse(await poll(BOUND));
+      expect(unjudged).toEqual([...told]);
+      expect(response.answers.map(({ answer }) => answer)).toEqual([
+        {
+          request_id: "req_1",
+          kind: "permission",
+          decision: "deny",
+          reason: APPROVER_CHANGED_MESSAGE,
+        },
+      ]);
+    },
+  );
+
+  test("a denial keeps its own words when whoever gave it may no longer approve", async () => {
+    const stored = {
+      request_id: "req_1",
+      kind: "permission",
+      decision: "deny",
+      reason: "not on main",
+    } as const;
+    const response = pendingControlResponseSchema.parse(
+      await wired({ stored, outcome: "deny" }).poll(BOUND),
+    );
+    expect(response.answers.map(({ answer }) => answer)).toEqual([stored]);
+  });
+
   test("a claim that announces it carries the rules a parked allow keeps", async () => {
     const claimed = bootstrapClaimResponseSchema.parse(
       await wired().claim(BOUND),
@@ -336,6 +393,34 @@ describe("an answer remembered for the session, across worker versions", () => {
       await wired().claim(),
     ]) {
       expect(response.runtime_config).not.toHaveProperty("classifier_approval");
+    }
+  });
+
+  test("only a claim that announces classifier_park is told such a wait parks, and is handed the allow for a refused call", async () => {
+    const parks = { classifier_approval: true, classifier_park: true } as const;
+    const announced = bootstrapClaimResponseSchema.parse(
+      await wired({ refusedCall: true }).claim(parks),
+    );
+    expect(announced.runtime_config.classifier_park).toBe(true);
+    expect(announced.grants?.map((grant) => grant.request_id)).toEqual([
+      "req_parked",
+      "req_plain",
+      "req_refused",
+    ]);
+    expect(announced.grants?.[2]?.refused_call).toBe(true);
+    // Without the key the allow is left out whole: a worker that read it as
+    // any grant would answer an ask of its own with it.
+    for (const capabilities of [
+      { classifier_approval: true },
+      { classifier_park: true },
+      undefined,
+    ] as const) {
+      const response = await wired({ refusedCall: true }).claim(capabilities);
+      expect(response.runtime_config).not.toHaveProperty("classifier_park");
+      expect(response.grants?.map((grant) => grant.request_id)).toEqual([
+        "req_parked",
+        "req_plain",
+      ]);
     }
   });
 

@@ -102,6 +102,19 @@ const closed = (row: ClosedRow): ClosedTaskProposal => ({
   routineRunId: row.routine_run_id ?? null,
 });
 
+export async function reopenAbandonedTaskProposal(
+  tx: Database,
+  proposalId: TaskProposalId,
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE task_proposals
+    SET state = 'open', started_by_user_id = NULL, started_at = NULL,
+      start_reply_ts = NULL, start_post_ts = NULL,
+      start_post_claimed_at = NULL
+    WHERE id = ${proposalId}::uuid AND state = 'started'
+      AND started_session_id IS NULL`);
+}
+
 /**
  * Withdraws the agent's proposal open in a topic once work opened in its
  * thread another way: no [Start] could open its task there any more.
@@ -659,6 +672,7 @@ export function createPostgresTaskProposalStore(
           place_id: ConversationId;
           routine_id: string | null;
           routine_name: string;
+          routine_run_id: string | null;
           repository_reads: (Omit<RepositoryReadLocation, "kind"> & {
             kind: string;
             read_at: string;
@@ -708,7 +722,11 @@ export function createPostgresTaskProposalStore(
           routine:
             row.routine_id === null
               ? null
-              : { id: row.routine_id, name: row.routine_name },
+              : {
+                  id: row.routine_id,
+                  name: row.routine_name,
+                  runId: row.routine_run_id,
+                },
           conversationId: row.place_id,
           openedAt: new Date(row.opened_at),
           expiresAt: new Date(row.expires_at),

@@ -40,26 +40,26 @@ The cells mean the following. `screen` and `public API` are ways to read through
 
 The role columns show what that role grants. The requester and other members read only within the [share scope](/sessions/start#공유-범위). Agent admins and workspace admins also have no privilege to read session bodies outside that scope directly on screen. However, a workspace admin can [take over](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션) a session of a member who left, with a written reason, and then reads its body (private channel sessions excluded). The `public API` column is a call with an API key; an API key cannot read private channel sessions and cannot open an audit read.
 
-The primary owner is not implemented yet; that column is the design. Today any workspace admin who writes a reason can do an audit read.
+The primary owner is one of the workspace admins. Only the [primary owner](/roles-and-permissions#primary-owner) can do an audit read, and it needs a reason, a category and a reference. Another admin's request is refused.
 
-| ID | Werft internal programs | Requester | Other members of a shared session | Agent admin | Workspace admin | Primary owner (design) | Public API (API key) | Infrastructure operator |
+| ID | Werft internal programs | Requester | Other members of a shared session | Agent admin | Workspace admin | Primary owner | Public API (API key) | Infrastructure operator |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| D1 | internal | screen, public API | screen, public API | screen in scope | screen in scope, audit read outside | audit read | read in scope | direct |
-| D2 | internal | screen, public API | screen, public API | screen in scope | screen in scope | not verified | read in scope | direct |
-| D3 | internal | screen, public API | screen, public API | screen in scope | screen in scope | not verified | read in scope | direct |
-| D4 | internal | screen, public API | screen, public API | screen in scope | screen in scope | not verified | read in scope | direct |
-| D5 | internal | none | none | none | none | not verified | none | direct |
-| D6 | internal | public API (receipt read) | public API (receipt read) | receipt read in scope | screen (audit log) | not verified | receipt read in scope | direct |
-| D7 | internal | none | none | screen | screen | not verified | none | direct |
-| D8 | internal | none | none | public API (sign-in) | public API (sign-in) | not verified | none | direct |
-| D9 | internal | none | none | none | none | not verified | none | direct |
-| D10 | internal | none | none | none | none | not verified | none | direct |
-| D11 | internal | screen, public API | screen, public API | screen in scope | screen in scope | not verified | read in scope | direct |
-| D12 | internal | none | none | none | none | not verified | none | direct |
-| D13 | internal | none | none | screen | screen | not verified | none | direct |
-| D14 | internal | screen for own DM | not verified | screen | screen | audit read | none | direct |
-| D15 | internal | none | none | none | none | not verified | none | direct |
-| D16 | internal | none | none | none | last `4` characters on screen | not verified | none | direct (ciphertext) |
+| D1 | internal | screen, public API | screen, public API | screen in scope | screen in scope | same as admin, audit read outside the scope | read in scope | direct |
+| D2 | internal | screen, public API | screen, public API | screen in scope | screen in scope | same as admin | read in scope | direct |
+| D3 | internal | screen, public API | screen, public API | screen in scope | screen in scope | same as admin | read in scope | direct |
+| D4 | internal | screen, public API | screen, public API | screen in scope | screen in scope | same as admin | read in scope | direct |
+| D5 | internal | none | none | none | none | same as admin | none | direct |
+| D6 | internal | public API (receipt read) | public API (receipt read) | receipt read in scope | screen (audit log) | same as admin | receipt read in scope | direct |
+| D7 | internal | none | none | screen | screen | same as admin | none | direct |
+| D8 | internal | none | none | public API (sign-in) | public API (sign-in) | same as admin | none | direct |
+| D9 | internal | none | none | none | none | same as admin | none | direct |
+| D10 | internal | none | none | none | none | same as admin | none | direct |
+| D11 | internal | screen, public API | screen, public API | screen in scope | screen in scope | same as admin | read in scope | direct |
+| D12 | internal | none | none | none | none | same as admin | none | direct |
+| D13 | internal | none | none | screen | screen | same as admin | none | direct |
+| D14 | internal | screen for own DM | not verified | screen | screen | same as admin, audit read for another person's DM | none | direct |
+| D15 | internal | none | none | none | none | same as admin | none | direct |
+| D16 | internal | none | none | none | last `4` characters on screen | same as admin | none | direct (ciphertext) |
 | D17 | none | none | none | none | none | none | none | direct |
 | D18 | none | none | none | none | none | none | none | direct |
 

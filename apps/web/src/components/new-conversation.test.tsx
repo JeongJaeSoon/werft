@@ -6,7 +6,7 @@ import { workAgent, workRoutes } from "../test-support/fake-work.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import { shareLineKey, startShareScope } from "./new-conversation.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
 const WORKSPACE_HINT = "워크스페이스 모두가 봅니다. 에이전트 계정으로 합니다.";
 const TEAM_HINT = "이 에이전트의 팀 사람이 봅니다. 에이전트 계정으로 합니다.";
@@ -196,6 +196,25 @@ describe("the new conversation dialog", () => {
     ).toBe(live.active_release_id as string);
   });
 
+  test("an agent waiting for a budget can't be picked and says so", async () => {
+    const waiting = {
+      ...workAgent("예산 없음"),
+      awaiting_budget: { admins: ["정서윤"], more_admins: 0 },
+    };
+    start({ agents: [waiting, workAgent("결제 담당")] });
+    const { dialog } = await openDialog();
+    await waitFor(() =>
+      expect(
+        within(dialog)
+          .getAllByRole("radio")
+          .map((radio) => radio.hasAttribute("disabled")),
+      ).toEqual([true, false]),
+    );
+    expect(within(dialog).getByText("예산을 기다리는 중").isConnected).toBe(
+      true,
+    );
+  });
+
   test("no agent to talk to: the dialog says so and sends nothing", async () => {
     const { posted } = start({ agents: [] });
     const { user, dialog, text } = await openDialog();
@@ -223,6 +242,30 @@ describe("the new conversation dialog", () => {
     expect(posted()).toHaveLength(1);
     expect(text.value).toBe("요약해 주세요");
     expect(history.location.pathname).toBe("/inbox");
+  });
+
+  test("only a refusal over a budget of 0 has the agents read again, so the list says who waits for one", async () => {
+    for (const [reason_code, again] of [
+      ["agent_budget_zero", true],
+      ["agent_inactive", false],
+    ] as const) {
+      const { api, posted, services } = start({
+        answer: () =>
+          apiError(409, "AGENT_NOT_RUNNABLE", "refused", false, {
+            reason_code,
+          }),
+      });
+      const { user, dialog, text } = await openDialog();
+      const reads = () =>
+        api.calls.filter((call) => call.path === "/v1/agents").length;
+      const before = reads();
+      await user.type(text, "요약해 주세요{Enter}");
+      await within(dialog).findByRole("alert");
+      expect(posted()).toHaveLength(1);
+      await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+      expect(reads() > before, reason_code).toBe(again);
+      cleanup();
+    }
   });
 
   test("an answer that never came: sending again reuses the key, a changed message gets a new one", async () => {
@@ -323,16 +366,26 @@ describe("the new conversation dialog", () => {
     expect(document.activeElement === trigger).toBe(true);
   });
 
-  test("without sessions:write the row is off and says why", async () => {
-    start({
-      who: me(
-        me().principal.scopes.filter((scope) => scope !== "sessions:write"),
-      ),
-    });
-    const trigger = await screen.findByRole("button", { name: "새 대화" });
-    expect(trigger.hasAttribute("disabled")).toBe(true);
-    expect(trigger.getAttribute("title")).toBe(
-      "sessions:write 권한이 있어야 할 수 있습니다.",
-    );
-  });
+  test.each([
+    [{}, "sessions:write 권한이 있어야 할 수 있습니다."],
+    [
+      { restricted: ["session.submit" as const] },
+      "워크스페이스 어드민이 이 일을 할 권한을 제한했습니다. 필요하면 어드민에게 문의하세요.",
+    ],
+  ])(
+    "without sessions:write the row is off and says why (%p)",
+    async (denied, why) => {
+      start({
+        who: {
+          ...me(
+            me().principal.scopes.filter((scope) => scope !== "sessions:write"),
+          ),
+          ...denied,
+        },
+      });
+      const trigger = await screen.findByRole("button", { name: "새 대화" });
+      expect(trigger.hasAttribute("disabled")).toBe(true);
+      expect(trigger.getAttribute("title")).toBe(why);
+    },
+  );
 });

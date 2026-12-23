@@ -1,0 +1,528 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { PGlite } from "@electric-sql/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import {
+  APPROVAL_PLACE_VALUES,
+  type ApprovalPlace,
+  AUTHORIZATION_ACTION_VALUES,
+  type SessionShareScope,
+} from "../packages/contracts/src/index.ts";
+import { createPostgresSessionShareStore } from "../packages/db/src/access-control/session-shares.ts";
+import type { Database } from "../packages/db/src/queries.ts";
+import * as schema from "../packages/db/src/schema.ts";
+import {
+  channelContexts,
+  conversations,
+  memberships,
+  memberTeamMembers,
+  memberTeams,
+  sessionShares,
+  sessionShareTargets,
+  sessions,
+  slackInstallations,
+  surfaceBindings,
+  users,
+  workspaces,
+} from "../packages/db/src/schema.ts";
+import { joinFixtureTeam } from "../packages/db/src/testing/fixture-team.ts";
+import {
+  makeFixtureRelease,
+  sessionPinColumns,
+} from "../packages/db/src/testing/spec-pins.ts";
+import { PRIMARY_OWNER_ACTIONS } from "../packages/platform/src/access-control/action-rules.ts";
+import { decideUsage } from "../packages/platform/src/access-control/agent-usage-decision.ts";
+import { approves } from "../packages/platform/src/access-control/approvers.ts";
+import { permissionSources } from "../packages/platform/src/access-control/permission-policy.ts";
+import {
+  AGENT,
+  on,
+  onAgent,
+  onSession,
+  onWorkspace,
+  PEOPLE,
+  type Person,
+  PLACE,
+  RELEASE,
+  reason,
+  roleOf,
+  WORKSPACE,
+  type World,
+} from "../packages/platform/src/testing/decision-world.ts";
+import { migratedPGlite } from "../packages/testkit/src/pglite.ts";
+import {
+  across,
+  actionCells,
+  actionName,
+  CELL_WORDS,
+  type Cell,
+  LOCALES,
+  type Locale,
+} from "../scripts/permission-matrix.ts";
+
+// The tables of the "Roles and permissions" page say what the judging
+// functions answer, in each language. `bun scripts/permission-matrix.ts <lang>`
+// prints the action table's rows again after a rule changed.
+
+const pages = Object.fromEntries(
+  LOCALES.map((locale) => [
+    locale,
+    readFileSync(
+      join(
+        import.meta.dir,
+        "../apps/docs/content/docs",
+        `roles-and-permissions${locale === "ko" ? "" : `.${locale}`}.mdx`,
+      ),
+      "utf8",
+    ),
+  ]),
+) as Record<Locale, string>;
+
+/** The body rows of every table under the heading with this id. */
+function rowsUnder(locale: Locale, id: string): string[][] {
+  const after = pages[locale].split(`[#${id}]\n`)[1];
+  if (after === undefined) throw new Error(`${locale}: no heading #${id}`);
+  const section = after.split(/\n## /)[0] ?? "";
+  return section.split(/\n(?!\|)/).flatMap((block) =>
+    block
+      .split("\n")
+      .filter((line) => line.startsWith("|"))
+      .slice(2)
+      .map((line) =>
+        line
+          .slice(1, -1)
+          .split("|")
+          .map((cell) => cell.trim()),
+      ),
+  );
+}
+
+/** Holds a table's cells after its label column to `expected`, by position. */
+function holds(id: string, expected: readonly (readonly Cell[])[]) {
+  for (const locale of LOCALES) {
+    expect({
+      locale,
+      cells: rowsUnder(locale, id).map((row) =>
+        row.slice(1, 1 + (expected[0]?.length ?? 0)),
+      ),
+    }).toEqual({
+      locale,
+      cells: expected.map((row) => row.map((cell) => CELL_WORDS[locale][cell])),
+    });
+  }
+}
+
+const cellsOf = (
+  people: readonly Person[],
+  worlds: readonly World[],
+  ask: (person: Person, world: World) => Promise<string>,
+) => Promise.all(people.map((person) => across(person, worlds, ask)));
+
+test("every action has one row, under the console's name, with the policy's answers", async () => {
+  const expected = await Promise.all(
+    AUTHORIZATION_ACTION_VALUES.map(async (action) => ({
+      action,
+      cells: await actionCells(action),
+    })),
+  );
+  for (const locale of LOCALES) {
+    const rows = rowsUnder(locale, "all-actions");
+    expect(rows.map((row) => row.slice(0, 5)).sort()).toEqual(
+      expected
+        .map(({ action, cells }) => [
+          actionName(locale, action),
+          ...cells.map((cell) => CELL_WORDS[locale][cell]),
+        ])
+        .sort(),
+    );
+    // A cell that depends on something says on what.
+    const unexplained = rows.filter(
+      (row) => row.includes(CELL_WORDS[locale].if) && row[5] === "",
+    );
+    expect(unexplained).toEqual([]);
+  }
+});
+
+test("the primary owner's own acts, and the denial that does not reach them", async () => {
+  const both = ["primary", "admin"] as const;
+  const denied = (person: Person) => {
+    const policy = {
+      version: 1 as const,
+      workspace_id: WORKSPACE,
+      roles: [],
+      groups: [],
+      assignments: [
+        {
+          target: { kind: "user" as const, id: PEOPLE[person] },
+          permissions: [
+            { action: "audit_log.read" as const, effect: "deny" as const },
+          ],
+          roles: [],
+          groups: [],
+        },
+      ],
+    };
+    return permissionSources(
+      policy,
+      PEOPLE[person],
+      new Set(),
+      person === "primary",
+    );
+  };
+  const actions = [...PRIMARY_OWNER_ACTIONS];
+  const expected = await Promise.all(
+    actions.map((action) =>
+      cellsOf(both, [{}], (person, world) =>
+        reason(
+          person,
+          action,
+          action === "session.audit_read"
+            ? onSession
+            : action === "audit_target.list"
+              ? on("user")
+              : onWorkspace,
+          world,
+        ),
+      ),
+    ),
+  );
+  holds("primary-owner", [
+    ...expected,
+    await cellsOf(both, [{}], (person) =>
+      reason(person, "audit_log.read", onWorkspace, {
+        sources: denied(person),
+      }),
+    ),
+  ]);
+  for (const locale of LOCALES) {
+    expect(
+      rowsUnder(locale, "primary-owner")
+        .slice(0, -1)
+        .map(([name]) => name),
+    ).toEqual(actions.map((action) => actionName(locale, action)));
+  }
+});
+
+test("what each relation to an agent lets a person do", async () => {
+  // An agent only its teams use; `outside` is in one of them or is not.
+  const agentOpenTo = (listed: boolean): World => ({
+    agents: {
+      usageOf: async (_w, _a, who) =>
+        decideUsage({
+          scope: "private",
+          agentKey: false,
+          personless: false,
+          workspaceManager: who.role === "admin",
+          directAdmin: who.userId === PEOPLE.agent_admin,
+          usageTeams:
+            listed && who.userId === PEOPLE.outside ? [randomUUID()] : [],
+          adminTeams: [],
+          managingAdmin: null,
+          managingMember: null,
+        }),
+    },
+  });
+  const start = {
+    ...on("session"),
+    id: null,
+    agent_id: AGENT,
+    release_id: RELEASE,
+  };
+  const rows = [
+    ["agent.read", onAgent],
+    ["agent.manage", onAgent],
+    ["usage.agent_read", onAgent],
+    ["session.submit", start],
+    ["session.submit", onSession],
+  ] as const;
+  holds(
+    "agent-relations",
+    await Promise.all(
+      rows.map(async ([action, target]) => {
+        const ask = (person: Person, world: World) =>
+          reason(person, action, target, world);
+        return [
+          ...(await cellsOf(
+            ["admin", "agent_admin", "outside"],
+            [agentOpenTo(true)],
+            ask,
+          )),
+          await across("outside", [agentOpenTo(false)], ask),
+        ];
+      }),
+    ),
+  );
+});
+
+test("what someone who sees a session may do on it", async () => {
+  // Made by a person, or by a key or a bot; the agent theirs to use or not.
+  const made = (creatorUserId: string | null) =>
+    [true, false].map(
+      (usable): World => ({
+        agents: {
+          usageOf: async (_w, _a, who) =>
+            usable || who.userId !== PEOPLE.outside
+              ? { allowed: true, basis: "public", teamId: null }
+              : { allowed: false },
+        },
+        sessions: {
+          originOf: async () => ({
+            creatorUserId,
+            creatorApiKeyId: creatorUserId === null ? randomUUID() : null,
+          }),
+        },
+      }),
+    );
+  const others = [...made(randomUUID()), ...made(null)];
+  holds(
+    "session-acts",
+    await Promise.all(
+      (
+        [
+          "session.submit",
+          "session.control",
+          "session.rename",
+          "session.share",
+          "session.recover",
+        ] as const
+      ).map(async (action) => {
+        const ask = (person: Person, world: World) =>
+          reason(person, action, onSession, world);
+        return [
+          await across("outside", made(PEOPLE.outside), ask),
+          ...(await cellsOf(["outside", "agent_admin", "admin"], others, ask)),
+        ];
+      }),
+    ),
+  );
+});
+
+test("who answers a request, by where it was asked", async () => {
+  const places = [
+    "console",
+    "api",
+    "public_channel",
+    "private_channel",
+    "dm",
+    "scheduled",
+  ] as const satisfies readonly ApprovalPlace[];
+  expect([...places].sort()).toEqual([...APPROVAL_PLACE_VALUES].sort());
+  const requester = randomUUID();
+  const answer = async (place: ApprovalPlace, userId: string) => {
+    const answers = await Promise.all(
+      (["member", "not_member"] as const).map((membership) =>
+        approves(
+          {
+            place,
+            workspaceId: WORKSPACE,
+            agentId: AGENT,
+            requesterUserId: requester,
+            channels: place === "private_channel" ? [PLACE] : [],
+          },
+          {
+            userId,
+            role: userId === PEOPLE.admin ? "admin" : "member",
+            isAgentAdmin: async () => userId === PEOPLE.agent_admin,
+          },
+          { answerMembership: async () => membership },
+        ),
+      ),
+    );
+    return answers.every(Boolean) ? "yes" : answers.some(Boolean) ? "if" : "no";
+  };
+  holds(
+    "approvals",
+    await Promise.all(
+      places.map((place) =>
+        Promise.all(
+          [requester, PEOPLE.agent_admin, PEOPLE.admin, PEOPLE.outside].map(
+            (userId) => answer(place, userId),
+          ),
+        ),
+      ),
+    ),
+  );
+});
+
+describe("who sees a session", () => {
+  let client: PGlite;
+  let db: Database;
+  beforeAll(async () => {
+    client = await migratedPGlite();
+    db = drizzle(client, { schema }) as unknown as Database;
+    await db
+      .insert(workspaces)
+      .values({ id: WORKSPACE, slug: "ws-docs", name: "ws" });
+    for (const [person, id] of Object.entries(PEOPLE)) {
+      await db.insert(users).values({
+        id,
+        email: `${id}@example.invalid`,
+        passwordHash: "argon2id$placeholder",
+        displayName: person,
+      });
+      await db.insert(memberships).values({
+        workspaceId: WORKSPACE,
+        userId: id,
+        role: roleOf(person as Person),
+      });
+    }
+  }, 60_000);
+  afterAll(() => client.close());
+
+  test("by its share, for its maker, whom it names, and everyone else", async () => {
+    const maker = PEOPLE.outside;
+    const named = PEOPLE.team;
+    const releaseId = await makeFixtureRelease(db, { workspaceId: WORKSPACE });
+    await joinFixtureTeam(db, WORKSPACE, PEOPLE.agent_admin);
+    const bystander = randomUUID();
+    await db.insert(users).values({
+      id: bystander,
+      email: `${bystander}@example.invalid`,
+      passwordHash: "argon2id$placeholder",
+      displayName: "bystander",
+    });
+    await db
+      .insert(memberships)
+      .values({ workspaceId: WORKSPACE, userId: bystander, role: "member" });
+    const teamId = randomUUID();
+    await db
+      .insert(memberTeams)
+      .values({ id: teamId, workspaceId: WORKSPACE, name: "named" });
+    await db.insert(memberTeamMembers).values({
+      id: randomUUID(),
+      workspaceId: WORKSPACE,
+      teamId,
+      userId: named,
+    });
+
+    const [release] = await db
+      .select({ agentId: schema.agentReleases.agentId })
+      .from(schema.agentReleases);
+    const agentId = release?.agentId as string;
+    const installationId = randomUUID();
+    await db.insert(slackInstallations).values({
+      id: installationId,
+      workspaceId: WORKSPACE,
+      appId: "A0DOCS",
+      teamId: "T0DOCS",
+    });
+    const channel = async (
+      channelId: string,
+      surfaceKind: "private_channel" | "public_channel",
+    ) => {
+      const id = randomUUID();
+      await db.insert(surfaceBindings).values({
+        id: randomUUID(),
+        workspaceId: WORKSPACE,
+        agentId,
+        surface: "slack",
+        installationId,
+        externalSurfaceId: channelId,
+        surfaceKind,
+        mode: "on",
+        ceilingActions: [],
+        ceilingDisclosure: "summary",
+      });
+      await db.insert(channelContexts).values({
+        id: randomUUID(),
+        workspaceId: WORKSPACE,
+        teamId: "T0DOCS",
+        channelId,
+      });
+      await db.insert(conversations).values({
+        id,
+        workspaceId: WORKSPACE,
+        agentId,
+        kind: "channel",
+        teamId: "T0DOCS",
+        channelId,
+      });
+      return id;
+    };
+    const session = async (
+      scope: SessionShareScope,
+      parentConversationId?: string,
+    ) => {
+      const id = randomUUID();
+      await db.insert(sessions).values({
+        id,
+        ownerId: WORKSPACE,
+        workspaceId: WORKSPACE,
+        repoUrl: "https://example.invalid/repo.git",
+        branch: "main",
+        ...sessionPinColumns(),
+        agentReleaseId: releaseId,
+        createdByUserId: maker,
+        ...(parentConversationId ? { parentConversationId } : {}),
+      });
+      await db.insert(sessionShares).values({
+        sessionId: id,
+        ownerId: WORKSPACE,
+        workspaceId: WORKSPACE,
+        scope,
+      });
+      if (scope === "people" || scope === "team") {
+        await db.insert(sessionShareTargets).values({
+          id: randomUUID(),
+          workspaceId: WORKSPACE,
+          sessionId: id,
+          ...(scope === "people" ? { userId: named } : { teamId }),
+        });
+      }
+      return id;
+    };
+    const made = [
+      await session("private"),
+      await session("people"),
+      await session("team"),
+      await session("workspace"),
+      await session(
+        "private_channel",
+        await channel("C0PRIV", "private_channel"),
+      ),
+      await session("workspace", await channel("C0OPEN", "public_channel")),
+    ];
+    const store = createPostgresSessionShareStore(db);
+    // Asked through the policy, in the channel and out of it.
+    const worlds = [true, false].map(
+      (inChannel): World => ({
+        sessions: store,
+        channelMembers: { isMember: async () => inChannel },
+      }),
+    );
+    // The policy asks as `outside`; the store is told who that is here.
+    const as = (userId: string, world: World): World => ({
+      ...world,
+      sessions: {
+        ...store,
+        visibleTo: (owner, id, viewer) =>
+          store.visibleTo(owner, id, { ...viewer, userId }),
+      },
+    });
+    holds(
+      "session-viewers",
+      await Promise.all(
+        made.map((id) =>
+          Promise.all(
+            [maker, named, PEOPLE.agent_admin, PEOPLE.admin, bystander].map(
+              (userId) =>
+                across(
+                  userId === PEOPLE.admin ? "admin" : "outside",
+                  worlds,
+                  (person, world) =>
+                    reason(
+                      person,
+                      "session.read",
+                      on("session", id),
+                      as(userId, world),
+                    ),
+                ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }, 60_000);
+});

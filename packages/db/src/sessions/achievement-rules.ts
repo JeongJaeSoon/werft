@@ -12,9 +12,8 @@ import {
   storedWorkspaceSettingsSchema,
 } from "@werft-ai/contracts";
 import type { AchievementRuleStore, TeamActor } from "@werft-ai/platform";
-import { MANAGEMENT_ROLES } from "@werft-ai/platform";
 import { and, asc, count, desc, eq, isNull, max, ne, sql } from "drizzle-orm";
-import { lockPeople } from "../access-control/index.ts";
+import { lockManager } from "../access-control/index.ts";
 import { findPgError } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -24,9 +23,6 @@ import {
   workspaces,
 } from "../schema.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
-
-const RULE_MANAGERS: readonly string[] =
-  MANAGEMENT_ROLES["achievement_rule.manage"] ?? [];
 
 const iso = (at: Date | null) => at?.toISOString() ?? null;
 
@@ -103,8 +99,16 @@ export async function managing(
   tx: Database,
   actor: TeamActor,
 ): Promise<boolean> {
-  const [me] = await lockPeople(tx, actor.workspaceId, [actor.userId]);
-  if (me?.live !== true || !RULE_MANAGERS.includes(me.role)) return false;
+  if (
+    !(await lockManager(
+      tx,
+      actor.workspaceId,
+      actor.userId,
+      "achievement_rule.manage",
+    ))
+  ) {
+    return false;
+  }
   const [workspace] = await tx
     .select({ id: workspaces.id })
     .from(workspaces)

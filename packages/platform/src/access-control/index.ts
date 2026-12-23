@@ -2,6 +2,7 @@
 // only the names other domains use, not a barrel over the directory.
 export { decideReach } from "./agent-reach.ts";
 export { approverRule } from "./approvers.ts";
+export { hiddenFromAudit } from "./audit-text.ts";
 export {
   type CallerLimitDimension,
   callerLimitedMessage,
@@ -11,6 +12,7 @@ export {
   consoleUserOf,
 } from "./console-session.ts";
 export { sentIfMatchOf } from "./if-match.ts";
+export type { RoleAction } from "./permission-policy.ts";
 export {
   AGENT_ADMIN_ACTIONS,
   type AgentAuthority,

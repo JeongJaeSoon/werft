@@ -2,6 +2,7 @@ export { queueAchievementJudgment } from "./achievement-judgments.ts";
 export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
 export type { ApprovalWaitNotice } from "./approval-reminders.ts";
 export { spendCallApproval } from "./approval-spends.ts";
+export { auditSlackTextHidden } from "./audit-reads.ts";
 export { parentRevisionOf } from "./checkpoint-changes.ts";
 export { sessionCleanedUp, sessionCleanedUpAt } from "./cleanup-hidden.ts";
 export type { SessionPurgeParticipation } from "./cleanup-purge.ts";
@@ -89,7 +90,6 @@ export { liveSessionsPinning } from "./pinned-bundles.ts";
 export {
   CREATE_SESSION,
   lockConversationTurnInput,
-  receiptFromRow,
   SESSIONS_RESOURCE,
 } from "./postgres-unit-of-work.ts";
 export {
@@ -110,6 +110,7 @@ export {
   installationSessionCounts,
   recordQueueSample,
 } from "./queue-samples.ts";
+export { receiptFromRow } from "./receipt-reads.ts";
 export {
   insertAcceptance,
   insertPrincipalReceipt,

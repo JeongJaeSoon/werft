@@ -48,6 +48,9 @@ export const listAuditEventsQuerySchema = z
       description:
         "Also keeps the ordinary allows: an allowed read of a workspace, an agent or a session, and an allowed session write (submit, control, recover, rename) with no reason given. Without it the decisions listed are the refusals and the allows of management, approval and Slack input.",
     }),
+    justification_category: optionalText(64).meta({
+      description: "Keeps decisions of this `justification_category`.",
+    }),
     cursor: opaqueCursorSchema.optional(),
     limit: z.coerce
       .number()
@@ -90,6 +93,15 @@ export const auditEventSchema = z
       description:
         "A decision's reason. Null on receipts (GET /v1/receipts/{id} has their error), except `more_refusals` on the one summary of a turn's MCP refusals past the cap: the later ones are not recorded one by one.",
     }),
+    // Optional, so a newer client still reads an older server.
+    justification: z.string().nullable().optional().meta({
+      description: "The reason the person wrote.",
+    }),
+    // Free text like `action`, though requests take only the listed values.
+    justification_category: z.string().nullable().optional(),
+    justification_reference: z.string().nullable().optional().meta({
+      description: "An audit read's outside record, such as a ticket.",
+    }),
     // Free text like `action`: rows outlive the vocabulary that wrote them.
     surface: z.string().nullable().meta({
       description:
@@ -125,6 +137,10 @@ export const auditEventSchema = z
         description:
           "Only on the `revoke_api_key` receipt of an admin revoking a member's key: the key's name and the reason given.",
       }),
+    egress_block: z.literal(true).optional().meta({
+      description:
+        "Only on an `allow_egress_destination` or `remove_egress_destination` receipt whose row is a block: the row that was added or removed shuts the address.",
+    }),
     counted: z
       .object({
         count: z.number().int().positive(),
@@ -147,6 +163,16 @@ export const listAuditEventsResponseSchema = z
       description:
         "The start of the workspace's retention window: nothing older is listed or exported.",
     }),
+  })
+  .strict();
+
+// Read with `audit_log.read` alone, so it never says what the member list does
+// (email, role, teams).
+export const listAuditActorsResponseSchema = z
+  .object({
+    items: z.array(
+      z.object({ user_id: userIdSchema, display_name: z.string() }).strict(),
+    ),
   })
   .strict();
 
@@ -218,6 +244,9 @@ export type ListAuditEventsQuery = z.infer<typeof listAuditEventsQuerySchema>;
 export type AuditEvent = z.infer<typeof auditEventSchema>;
 export type ListAuditEventsResponse = z.infer<
   typeof listAuditEventsResponseSchema
+>;
+export type ListAuditActorsResponse = z.infer<
+  typeof listAuditActorsResponseSchema
 >;
 export type AuditExportRow = z.infer<typeof auditExportRowSchema>;
 export type CountAuditEventsQuery = z.infer<typeof countAuditEventsQuerySchema>;

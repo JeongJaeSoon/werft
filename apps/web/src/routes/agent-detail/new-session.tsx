@@ -41,10 +41,14 @@ import {
 } from "@werft-ai/ui";
 import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
 import { connectionsQuery, queryKeys } from "../../api/queries.ts";
-import { useCan, useMe } from "../../auth/guard.tsx";
+import { isRestricted, useMe, useScopeReason } from "../../auth/guard.tsx";
 import { MESSAGE_MAX_BYTES } from "../../auth/limits.ts";
 import { ReasonButton } from "../../auth/reason-button.tsx";
 import { FormError } from "../../components/auth-page.tsx";
+import {
+  budgetZeroRefusal,
+  useBudgetZeroReason,
+} from "../../components/budget-zero.tsx";
 import { runsModel } from "../../components/connection-options.tsx";
 import { reasonCode } from "../../components/refusal.ts";
 import { releaseLine } from "../../components/release-id.tsx";
@@ -82,13 +86,6 @@ function foreseenServerRefusal(
     : null;
 }
 
-function useScopeReason(): string | undefined {
-  const { t } = useI18n();
-  return useCan("sessions:write")
-    ? undefined
-    : t("guard.missingScope", { scope: "sessions:write" });
-}
-
 /**
  * The active release this build cannot read: the detail still names it, but
  * carries no release or lists it among the unreadable rows.
@@ -115,13 +112,14 @@ export interface NewSessionStart {
 export function useNewSessionStart(detail: AgentDetail): NewSessionStart {
   const { t } = useI18n();
   const { client } = useWerft();
-  const scopeReason = useScopeReason();
+  const scopeReason = useScopeReason("sessions:write");
   const release = detail.active_release;
   const connections = useQuery({
     ...connectionsQuery(client),
     enabled: release !== null,
   });
   const stopped = consolePolicyBlock(detail.agent);
+  const budgetZero = useBudgetZeroReason(detail.agent);
   const unreadable = unreadableActiveRelease(detail);
   const releaseId = unreadable === null ? (release?.id ?? null) : null;
   const blocked = (reason: string | undefined) => ({
@@ -133,6 +131,8 @@ export function useNewSessionStart(detail: AgentDetail): NewSessionStart {
   // One reason at a time, in this order: the next shows once it is lifted.
   if (scopeReason !== undefined) return blocked(scopeReason);
   if (stopped !== null) return blocked(t(AGENT_REASONS[stopped]));
+  // The agent's page says why in its banner, so no line repeats it.
+  if (budgetZero !== null) return { ...blocked(budgetZero), line: undefined };
   if (unreadable !== null) {
     const say = (copy: boolean) =>
       releaseLine(
@@ -300,6 +300,7 @@ export function newSessionRefusal(
   t: Translate,
   locale: Parameters<typeof guidanceFor>[1],
 ): ReactNode {
+  if (isRestricted(error)) return t("guard.restricted");
   const skill = skillRefusalOf(error);
   if (skill !== null)
     return skill.reason === "feature_unsupported"
@@ -315,6 +316,7 @@ export function newSessionRefusal(
       (vars) => t("newSession.releaseUnreadable", vars),
       unreadable,
     );
+  if (reasonCode(error) === "agent_budget_zero") return budgetZeroRefusal(t);
   const key = errorKey(error.code);
   return key === "error.UNKNOWN"
     ? (guidanceFor(error.code, locale) ?? t(key))

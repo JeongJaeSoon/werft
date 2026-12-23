@@ -1,0 +1,34 @@
+import { z } from "zod";
+import { rememberRuleSchema } from "../api/answer.ts";
+import {
+  requestIdSchema,
+  sha256HexSchema,
+  turnIdSchema,
+} from "../shared/index.ts";
+
+export const permissionGrantSchema = z
+  .object({
+    request_id: requestIdSchema,
+    turn_id: turnIdSchema,
+    tool: z.string().min(1),
+    input_hash: sha256HexSchema,
+    // The rules the person agreed to keep allowing for the session. Present
+    // only for a worker that announced `approval_remember`; the resumed
+    // engine asks again, and installs a rule only if it offers exactly these.
+    remember_offer: z.array(rememberRuleSchema).min(1).optional(),
+    // The policy the request was registered under, for a worker that announced
+    // `grant_policy`: it spends only a grant that names its own run's policy.
+    policy_digest: sha256HexSchema.optional(),
+    // The allow is for a call auto mode refused (`classifier_park`).
+    refused_call: z.literal(true).optional(),
+  })
+  .strict();
+
+/**
+ * A call auto mode refused that a person then denied, or that nobody
+ * answered in time: made again, it is refused and nobody is asked.
+ */
+export const refusedCallSchema = z.object({ input_hash: sha256HexSchema });
+
+export type PermissionGrant = z.infer<typeof permissionGrantSchema>;
+export type RefusedCall = z.infer<typeof refusedCallSchema>;

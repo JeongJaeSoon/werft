@@ -95,6 +95,11 @@ const bodies: Record<SurfaceOutboxKind, SurfaceOutboxClaim["body"]> = {
       locale: "en",
     }),
   },
+  budget_notice: {
+    text: "This agent reached 80% of this month's budget.",
+    locale: "en",
+    look: "notice",
+  },
 };
 
 function rowOf(kind: SurfaceOutboxKind): SurfaceOutboxClaim {

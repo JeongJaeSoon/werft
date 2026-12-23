@@ -212,7 +212,7 @@ describe("Slack prompt cards", () => {
           elements: [
             {
               type: "plain_text",
-              text: "If allowed, the agent may run the same call once more in this turn",
+              text: "If allowed, the agent may run the same call once more",
               emoji: false,
             },
           ],

@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import {
   type ConversationRollout,
   defaultReportMode,
-  isWorkspaceManager,
   SETTABLE_CONVERSATION_ROLLOUT_VALUES,
   SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
@@ -11,11 +10,12 @@ import {
   type ConversationRolloutChange,
   type ConversationRolloutStore,
   liveRuntimes,
+  roleHolds,
   shadowDayOf,
   shadowDayOver,
 } from "@werft-ai/platform";
 import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
-import { lockedRole } from "../access-control/index.ts";
+import { lockManager } from "../access-control/index.ts";
 import { rolloutOf } from "../agents/index.ts";
 import {
   conversationRuntimeReport,
@@ -49,10 +49,7 @@ async function lockAdminAndAgent(
   place: Place,
   userId: string,
 ): Promise<"not_admin" | "not_found" | null> {
-  // Locks the account first, as lockedRole does for every role check, so a
-  // disable committed while this waited is seen.
-  const role = await lockedRole(tx, place.workspaceId, userId);
-  if (!isWorkspaceManager(role)) {
+  if (!(await lockManager(tx, place.workspaceId, userId))) {
     return "not_admin";
   }
   return (await rolloutOf(tx, place, "no key update")) === null
@@ -88,7 +85,26 @@ export async function managesWorkspace(
       ),
     )
     .limit(1);
-  return isWorkspaceManager(row?.role);
+  return roleHolds(row?.role, "workspace.manage");
+}
+
+/** The workspace's agents that answer when called: their switch is `on`. */
+export async function answeringAgents(
+  db: Database,
+  workspaceId: string,
+): Promise<{ id: string; name: string }[]> {
+  return db
+    .select({ id: agents.id, name: agents.name })
+    .from(agents)
+    .where(
+      and(
+        eq(agents.workspaceId, workspaceId),
+        eq(agents.conversationRollout, "on"),
+        eq(agents.status, "active"),
+        notDeleted(agents),
+      ),
+    )
+    .orderBy(asc(agents.name), asc(agents.id));
 }
 
 export function createPostgresConversationRolloutStore(

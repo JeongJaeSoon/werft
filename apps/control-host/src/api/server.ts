@@ -215,7 +215,6 @@ import {
   wireGitHubSkillReader,
   wireGitPusher,
 } from "../wiring/github-api.ts";
-import { gitleaksScanner } from "../wiring/gitleaks.ts";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
 import { wireM1JudgmentRunner } from "../wiring/m1-judgments.ts";
 import { wireOutbound } from "../wiring/outbound.ts";
@@ -224,7 +223,6 @@ import {
   wireReleaseInstructions,
 } from "../wiring/release-instructions.ts";
 import { releaseStartableIn } from "../wiring/release-startable.ts";
-import { skillGateProcess } from "../wiring/skill-gate.ts";
 import { renderedHostExtractor } from "../wiring/skill-hosts.ts";
 import {
   type SlackServicesStageDeps,
@@ -295,7 +293,6 @@ import {
 import { startConversationRuntimeEnrollment } from "./conversation-runtime-enrollment.ts";
 import { startConversationTurnNotifier } from "./conversation-turn-notifier.ts";
 import { apiDatabases } from "./databases.ts";
-import { skillGateHosts } from "./egress/egress-allowlist.ts";
 import {
   createEgressAuthorizer,
   egressAuthorizerConfigFromEnv,
@@ -313,7 +310,8 @@ import { extensionDepsFor, skillStoresFor } from "./extension-deps.ts";
 import {
   egressTrustSource,
   installationHostsHeldRecorder,
-  toolAuditLogger,
+  repositorySkillGate,
+  workerAnswerLogs,
   workerReportStores,
 } from "./gateway-wiring.ts";
 import {
@@ -1721,7 +1719,7 @@ if (titleEgressUrl === null) {
   );
 }
 const githubMcpGrantKey =
-  egressAuthorizer === null ? null : githubMcpGrantKeyOf(egressAuthorizer);
+  egressAuthorizer === null ? null : githubMcpGrantKeyOf(secretKey);
 // The built-in `werft` MCP server every session has: what it serves is its
 // parts', and a claim trusts exactly the tools they name.
 const werftVersion = werftVersionOf(process.env);
@@ -1743,7 +1741,7 @@ const werftMcp = createWerftMcpServer({
     }),
 });
 const werftMcpGrantKey =
-  egressAuthorizer === null ? null : werftMcpGrantKeyOf(egressAuthorizer);
+  egressAuthorizer === null ? null : werftMcpGrantKeyOf(secretKey);
 const extensionBundles = extensionBundleSource(checkpointStorage, db);
 // Skill trees live in the checkpoint bucket; without one the routes are absent.
 const skillObjects = extensionBundleObjects(checkpointStorage);
@@ -1751,11 +1749,7 @@ const skillObjects = extensionBundleObjects(checkpointStorage);
 const skillHosts = renderedHostExtractor;
 const skillReader = wireGitHubSkillReader({ logger });
 // Repository versions and uploads share one gate and its concurrency limit.
-const skillGate = {
-  runner: skillGateProcess(),
-  secrets: gitleaksScanner(),
-  allowedHosts: skillGateHosts(db),
-};
+const skillGate = repositorySkillGate(db);
 const skillBundles =
   skillObjects === undefined
     ? undefined
@@ -1942,7 +1936,7 @@ const workers = createWorkerGateway({
     logger.error("MCP refusal receipt not recorded", {
       error: error instanceof Error ? error.name : "error",
     }),
-  onToolAudit: toolAuditLogger(logger),
+  ...workerAnswerLogs(logger),
   onTurnStopped: (refused) =>
     logger.info("Egress refused: turn stopped", {
       session_id: refused.sessionId,
@@ -2060,7 +2054,7 @@ const authorizerListener =
                   privateDeny: () => installationHosts(),
                   packagesRedirectHosts: () =>
                     installationConfig.get("packages_redirect_hosts"),
-                  ...wireEgressLedgers({
+                  ...wireEgressLedgers(settingsConsole.connectionKeyRefused, {
                     db,
                     logger,
                     sessionBudget: installationConfig.sessionBudget,

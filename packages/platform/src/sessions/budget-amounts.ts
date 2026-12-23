@@ -1,0 +1,88 @@
+import {
+  BUDGET_SHORT_EVENT_MESSAGE,
+  type ReceiptOperation,
+  type ReceiptRead,
+  type SseEvent,
+} from "@werft-ai/contracts";
+import {
+  type AuthorizationPolicy,
+  type Caller,
+  wouldAllow,
+} from "../access-control/index.ts";
+
+/**
+ * Whether `actor` is shown what a call would have cost and what was left of
+ * the agent's budget: who may read that budget. A session with no agent has
+ * the workspace's admins alone.
+ */
+export const seesBudgetAmounts = (
+  authorization: AuthorizationPolicy,
+  actor: Caller,
+  agentId: string | null | undefined,
+): Promise<boolean> =>
+  wouldAllow(
+    authorization,
+    actor,
+    "agent.budget_read",
+    agentId == null
+      ? { kind: "workspace", id: actor.ownerId }
+      : { kind: "agent", id: agentId },
+  );
+
+// The `result` fields that hold an agent's budget, by the receipt's operation.
+const RECEIPT_AMOUNTS: Partial<Record<ReceiptOperation, readonly string[]>> = {
+  create_agent: ["monthly_budget_usd"],
+  set_agent_budget_limit: ["from", "to"],
+};
+
+export const receiptKeepsBudget = (receipt: ReceiptRead): boolean =>
+  RECEIPT_AMOUNTS[receipt.operation as ReceiptOperation] !== undefined;
+
+/** The receipt without the agent's budget it holds. */
+export function withoutReceiptBudget(receipt: ReceiptRead): ReceiptRead {
+  const fields = RECEIPT_AMOUNTS[receipt.operation as ReceiptOperation];
+  if (fields === undefined || receipt.result === null) return receipt;
+  return {
+    ...receipt,
+    result: Object.fromEntries(
+      Object.entries(receipt.result as Record<string, unknown>).filter(
+        ([field]) => !fields.includes(field),
+      ),
+    ),
+  };
+}
+
+/** The payload of an event that keeps such amounts, else null. */
+function payloadWithAmounts(event: SseEvent): Record<string, unknown> | null {
+  if (event.event !== "error") return null;
+  const payload = event.data.data as Record<string, unknown> | null;
+  return payload !== null &&
+    (payload.reserve_cost_usd !== undefined ||
+      payload.budget_left_usd !== undefined)
+    ? payload
+    : null;
+}
+
+export const keepsBudgetAmounts = (event: SseEvent): boolean =>
+  payloadWithAmounts(event) !== null;
+
+/**
+ * The event without the amounts of a call its budget refused. An older image
+ * wrote the cost into `message` too, so the words are replaced whole.
+ */
+export function withoutBudgetAmounts(event: SseEvent): SseEvent {
+  const payload = payloadWithAmounts(event);
+  if (payload === null) return event;
+  const { reserve_cost_usd: _cost, budget_left_usd: _left, ...rest } = payload;
+  return {
+    ...event,
+    data: {
+      ...event.data,
+      data: {
+        ...rest,
+        message: BUDGET_SHORT_EVENT_MESSAGE,
+        budget_short: "true",
+      },
+    },
+  } as SseEvent;
+}

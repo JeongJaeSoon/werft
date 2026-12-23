@@ -16,7 +16,6 @@ import type {
 import {
   InvalidCursorError,
   inviteRefusal,
-  MEMBER_MANAGER_ROLES,
   managesMembers,
   memberVerdict,
   receiptActorOf,
@@ -60,11 +59,8 @@ import { liveAdminTeam, liveAdminTeamMember } from "./administers.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
 import { createWebSession } from "./identity.ts";
 import { keepsAdminSignIn, lockLoginSettings } from "./login-settings.ts";
-import {
-  isPrimaryOwner,
-  leftWithoutAdmin,
-  lockActorAccount,
-} from "./people-locks.ts";
+import { isPrimaryOwner, leftWithoutAdmin } from "./people-locks.ts";
+import { lockManager } from "./workspace-settings.ts";
 
 // Invites and roles. Lock order, everywhere here: invite, then
 // user, then membership, then web session — the user -> link -> session
@@ -118,35 +114,8 @@ export function memberRecord(row: {
   };
 }
 
-const liveMember = and(
-  isNull(memberships.disabledAt),
-  isNull(users.disabledAt),
-);
-
-/**
- * The actor's role while they still manage members, else null. FOR SHARE, so
- * a demotion or offboarding of the actor waits for this write.
- */
-async function liveManagerRole(
-  tx: Database,
-  actor: ActingManager,
-): Promise<MembershipRole | null> {
-  await lockActorAccount(tx, actor.userId);
-  const [row] = await tx
-    .select({ role: memberships.role })
-    .from(memberships)
-    .innerJoin(users, eq(users.id, memberships.userId))
-    .where(
-      and(
-        eq(memberships.workspaceId, actor.workspaceId),
-        eq(memberships.userId, actor.userId),
-        inArray(memberships.role, [...MEMBER_MANAGER_ROLES]),
-        liveMember,
-      ),
-    )
-    .for("share", { of: memberships });
-  return (row?.role as MembershipRole | undefined) ?? null;
-}
+const lockMemberManager = (tx: Database, actor: ActingManager) =>
+  lockManager(tx, actor.workspaceId, actor.userId, "member.manage");
 
 function inviteTarget(id: string, workspaceId: string) {
   return { resource: { kind: "invite", id }, workspace_id: workspaceId };
@@ -177,7 +146,7 @@ async function createInvite(
     );
     // Invite rows before the actor's membership: the lock order above.
     await tx.select({ id: invites.id }).from(invites).where(live).for("update");
-    if ((await liveManagerRole(tx, actor)) === null) {
+    if (!(await lockMemberManager(tx, actor))) {
       return { outcome: "actor_inactive" };
     }
     const [member] = await tx
@@ -245,7 +214,7 @@ async function revokeInvite(
         and(eq(invites.id, id), eq(invites.workspaceId, actor.workspaceId)),
       )
       .for("update");
-    if ((await liveManagerRole(tx, actor)) === null) {
+    if (!(await lockMemberManager(tx, actor))) {
       return { outcome: "actor_inactive" };
     }
     if (!invite) return { outcome: "not_found" };

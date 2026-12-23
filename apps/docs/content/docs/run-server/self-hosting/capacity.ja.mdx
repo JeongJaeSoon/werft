@@ -86,6 +86,29 @@ slot がすべて埋まっていて、他の所有者の短いセッションが
 - 止まったあとの保存が失敗した、30 秒以内に終わらなかった、または拒否されたときは、slot を渡しません。同じ worker がその場で続きの turn を動かすので作業は失われず、待っていたセッションは次の slot を待ちます。ただし、次の保存の前にその worker が落ちると、セッションは復旧が必要（`recovery_required`）になり、運用者が決めます。
 - 止まる前にワークスペースも確認します。ワークスペースで動いているプロセス（`nohup` や `&` で起動した開発サーバーなど）がある、保存できないワークスペース（中に別の git リポジトリがあるなど）である、または前回の保存が 30 秒を超えたときは、止めずに断ります。その turn は slot を持ったまま自分の終わりまで動き、そのプロセスもそのまま動きます。止まる前には確認しきれないこと（保存するまとまりの大きさ、ストアの状態など）で保存が拒否されたときは、上のとおり同じ worker が続け、このとき turn は一度むだに止まります。
 
+<a id="설치에-필요한-최소-메모리" />
+#### 設置に必要な最小メモリ
+
+既定値の chart は、worker を除いてメモリ 5376MiB を要求します。内訳は api 512MiB が二つ、egress proxy 512MiB が二つ、scheduler・reconciler・slack が 256MiB ずつ、conversation runtime 2560MiB が一つです。これに同時に起動する worker の分を足した量が、ノードの allocatable で空いている必要があります。
+
+```text
+free allocatable memory = 5376 MiB + workers running at once × worker.memoryMb
+```
+
+| 同時に起動する worker | `worker.memoryMb` 4608（既定値） | `worker.memoryMb` 2048 |
+|---|---|---|
+| 1 | 9984MiB | 7424MiB |
+| 2 | 14592MiB | 9472MiB |
+| 6 | 33024MiB | 17664MiB |
+| 10（`EXECUTION_SLOT_LIMIT` の既定値） | 51456MiB | 25856MiB |
+
+- この表は chart の要求値を足した計算であり、負荷をかけて測った値ではありません。
+- 同時に起動する worker には、動作中のセッションだけでなく、入力を待って休んでいる worker も含まれます（[休んでいる worker の時間と容量](#쉬는-작업자-시간과-용량)）。
+- worker 一つは一つのノードに丸ごと収まる必要があります。複数ノードの残りを足して 4608MiB になっても worker は起動しません。
+- クラスタのシステム Pod、クラスタ内に自分で置いた DB やオブジェクトストレージの要求は含みません。その分を足してください。
+- アップグレード中は、新しい api Pod 一つ（512MiB）と hook Job（一つ 256MiB）が一時的に追加で要求します。定期 Job も動いている間は一つ 256MiB を要求します。
+- `worker.memoryRequestMb` を設定した場合は、`worker.memoryMb` の代わりにその値を入れます。chart の要求値を変えた場合は 5376MiB も足し直します。
+
 <a id="작은-노드와-시험-설치" />
 #### 小さいノードと試験設置
 
@@ -172,9 +195,86 @@ kubectl -n werft logs deploy/werft-scheduler | grep -E 'Node capacity check|Node
 
 有効にすると、chart は Node を読むだけの ClusterRole（`nodes` の get・list）とその binding を scheduler に作成します。namespace 権限だけを持つ設置者は ClusterRole を作成できず install が失敗するため、既定は無効です。無効ならこの ClusterRole を作成しません。Node を読めなかった場合、scheduler は警告を省略して `Node capacity check skipped` だけを記録し、そのまま動作します。
 
-#### conversation runtime Pod
+<a id="worker-pod가-pending일-때" />
+#### worker Pod が Pending のとき
 
-`conversationRuntime.enabled: true` の環境では、conversation runtime Pod も上の計算の「他の Pod の requests」に含まれます。既定の `conversationRuntime.resources` は request と limit がともに 2560Mi です。単一ノードでは、worker の分からこの分が減ります。
+新しいセッションが始まらないときは、まず worker Pod があるかを見ます。worker namespace は新しい設置では `<release namespace>-workers`（ここでは `werft-workers`）で、古い設置では release namespace の場合があります。
+
+```bash
+kubectl -n werft-workers get pods -l app.kubernetes.io/component=worker -L werft.session-id
+```
+
+- そのセッションの Pod がなければ、待っているのはノードではなく slot です。slot 数（`EXECUTION_SLOT_LIMIT`）と上の slot の順番を確認します。
+- Pod が `Pending` なら、Kubernetes が記録した理由を読みます。
+
+```bash
+kubectl -n werft-workers describe pod <pod>
+```
+
+末尾の Events にある `FailedScheduling` の行に、足りないリソースが出ます。scheduler ログの `fields.unschedulable_reason` も同じ文です。
+
+| Events の文言 | 意味 | 対処 |
+|---|---|---|
+| `Insufficient memory` | ノードに残るメモリの空きが worker 一つの request より小さい | 下の順で確認する |
+| `Insufficient cpu` | CPU の空きが `worker.cpus`（既定 1）より小さい | メモリと同じ順で、CPU request を数える |
+| その他（taint、node affinity、volume） | 空きではなく配置条件が合っていない | `worker.nodeSelector`・`worker.tolerations` と PVC の zone を直す |
+
+`Insufficient memory` は、いま使っている量ではなく **request の合計** で決まります。`kubectl top` でノードが空いて見えても、空きがないことがあります。ノードごとに allocatable と確保済みの request を比べます。
+
+```bash
+kubectl describe node <node>
+```
+
+1. 空のノードの allocatable が worker 一つの request より小さければ、待っても起動しません。`worker.memoryMb` を下げるか、より大きいノードを追加します。
+2. 休んでいる worker が場所を取っていれば、scheduler が終了させます。次の節で確認します。
+3. すべて動作中なら、turn の終了を待つかノードを増やします。繰り返す場合は[最小メモリ](#설치에-필요한-최소-메모리)を計算し直します。
+
+待っている間に入力が失敗することはありません。15 分後に slot を返して再試行する流れは[サーバーの空きを待つセッション](/run-server/self-hosting/recover#서버에-빈-곳을-기다리는-세션)にあります。
+
+<a id="쉬는-worker-내리기" />
+#### 休んでいる worker を終了させる
+
+通常は何もする必要がありません。ノードに空きがなく worker Pod が起動できないと、scheduler が最も長く休んでいる worker から一つずつ終了させ、それでも空きがなければ次の worker を選びます。終了した worker のセッションは閉じられず、次の入力が来れば checkpoint から続きます。ログで確認します。
+
+```bash
+kubectl -n werft logs deploy/werft-scheduler | grep 'Idle worker asked to stop'
+```
+
+行が出なければ、終了させられる休止中の worker がありません。次の worker は選ばれません。
+
+- turn が動いている、人の回答を待っている、または次の入力が列に並んでいるセッションの worker
+- バックグラウンド作業が残っているなど、最後の checkpoint をまだ保存できていない worker
+- 15 分待って slot を返したセッションが、その後 15 分以内に再び起動するときは、どの worker も選ばれません
+
+それでも場所を空ける必要があれば、次の順で行います。
+
+1. 上の `get pods` の出力で、`werft.session-id` からどのセッションが場所を取っているかを探します。
+2. 休んでいるセッションなら、休んでいる worker の時間（既定 120 秒）が過ぎて worker が自分で終了するのを待ちます。バックグラウンド作業が残る worker は、そこからさらに 30 分待ったあと、作業を止めて終了します。
+3. もう使わないセッションなら閉じます。元に戻せません。コンソールで閉じられなければ、[API key なしでセッションを閉じる](/run-server/self-hosting/recover#api-key-없이-세션-내리기)のコマンドを使います。
+
+セッションを残して worker だけをすぐ終了させる運用者コマンドはありません。
+
+<a id="쉬는-작업자-시간과-용량" />
+#### 休んでいる worker の時間と容量
+
+turn が終わった worker は、次の入力を待って、休んでいる worker の時間（`worker_idle_sec`、既定 120 秒、60–7200 秒）だけ起動したままです。その間、slot 一つとメモリ request 全体を確保し続けます。そのため、同時に起動している worker は動作中のセッションより多くなります。次の式はその数を多めに見積もったものです。
+
+```text
+workers up at once ≲ turns started per second × (average turn seconds + worker_idle_sec)
+```
+
+| 変え方 | 得られるもの | 代償 |
+|---|---|---|
+| 短くする（最小 60 秒） | turn が終わった場所が早く空く | 少し後に来た入力も、新しい worker を起動して checkpoint を復元してから始まる |
+| 長くする（最大 7200 秒） | 続く会話が起動中の worker ですぐ始まる | 何もしていない worker が場所を長く取り、より多くのノードが要る |
+
+- slot がすべて埋まるかノードに空きがなければ、この時間が過ぎる前でも休んでいる worker は終了します。したがって値を短くしても、ノードが受けられるセッションの最大数は増えません。待っているセッションが場所を得るまでの時間と、空いているときに確保しておくメモリが減ります。
+- 変えた値は新しく起動する worker から使われます。起動中の worker は起動時の値のままです。
+- 設定 > システム設定 > セッションルールで変えます。chart の `worker.idleTimeoutSeconds` はもう読まれません。
+
+#### 応答サーバーの Pod [#conversation-runtime-pod]
+
+`conversationRuntime.enabled: true` の環境では、応答サーバーの Pod も上の計算の「他の Pod の requests」に含まれます。既定の `conversationRuntime.resources` は request と limit がともに 2560Mi です。単一ノードでは、worker の分からこの分が減ります。
 
 Pod の数は `conversationRuntime.replicas`（既定 1）で決め、Pod ごとに上のメモリを要求します。アップグレードは Pod を余分に起動せず 1 つずつ入れ替えるので、1 個の場合は入れ替えの間、応答するランタイムがありません。2 個以上なら zone とノードに分散し、PodDisruptionBudget によりノードを空けるときは一度に 1 つだけ退避します。
 

@@ -117,6 +117,7 @@ import {
   createSurfaceBindingService,
   createTopicSessionChecks,
   createWorkerGateway,
+  emptyPermissionPolicy,
   hashConversationCallToken,
   hashToken,
   type M1Judge,
@@ -178,7 +179,6 @@ const BOT_USER = "U0BOT";
 const PERSON = "U0OWNER";
 const CHANNEL = "C0OPS";
 const BOT_CREDENTIAL = "fake-bot-credential";
-const MANAGERS = ["admin"] as const;
 const LIMITS = {
   EXECUTION_SLOT_LIMIT: "10",
   SESSION_COST_LIMIT_USD: "25",
@@ -404,7 +404,6 @@ async function agentInSlack(
     agentId,
     key: { appId, teamId: TEAM },
     credentialRef: "slack_bot_token",
-    managerRoles: MANAGERS,
   });
   if (linked.outcome !== "linked") throw new Error(linked.outcome);
   const bound = await createPostgresSurfaceBindingStore(db).set({
@@ -416,7 +415,6 @@ async function agentInSlack(
     mode: options.mode ?? "on",
     home: false,
     ceiling: DEFAULT_SURFACE_CEILING,
-    managerRoles: MANAGERS,
   });
   if (bound.outcome !== "set") throw new Error(bound.outcome);
   // Set after the channel was connected: it covers that channel too.
@@ -1962,6 +1960,51 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
       notice: { message: "releaseUnavailable" },
     });
     expect(await inboxStatuses()).toEqual(["processed"]);
+  });
+
+  test("a mention of an agent with a budget of 0 opens no session and tells only the caller why; the first mention after a budget is set runs", async () => {
+    const fixture = await agentInSlack("main");
+    const budget = (costUsd: number) =>
+      db
+        .update(schema.budgetLimits)
+        .set({ costUsd })
+        .where(eq(schema.budgetLimits.subjectId, fixture.agentId));
+    await budget(0);
+    const { handle, notices, threadNotices } = handler();
+    await deliver(fixture, mention("100.000100"));
+    await drain(handle);
+    // A second pass finds the event done and says nothing again.
+    await drain(handle);
+    expect(await sessionsOf(fixture)).toEqual([]);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatchObject({
+      reason: "agent_budget_zero",
+      notice: { message: "agentBudgetZeroAdmin" },
+    });
+    expect(threadNotices).toEqual([]);
+
+    await budget(5);
+    await deliver(fixture, mention("100.000200"));
+    await drain(handle);
+    expect(await sessionsOf(fixture)).toHaveLength(1);
+    expect(notices).toHaveLength(1);
+  });
+
+  test("in a channel another organization shares, a budget of 0 is told as the agent being unavailable, with no reason", async () => {
+    const fixture = await agentInSlack("main");
+    await db
+      .update(schema.budgetLimits)
+      .set({ costUsd: 0 })
+      .where(eq(schema.budgetLimits.subjectId, fixture.agentId));
+    // Only Slack says so: the refusal reads what this mention made it answer.
+    slack.channels.set(CHANNEL, { isExtShared: true });
+    const { handle, notices } = handler();
+    await deliver(fixture, mention("100.000100"));
+    await drain(handle);
+    expect(await sessionsOf(fixture)).toEqual([]);
+    expect(notices.map(({ notice }) => notice)).toEqual([
+      { message: "agentUnavailable" },
+    ]);
   });
 
   test("a reply in a thread whose connection the operator disabled since is still queued; the claim holds it", async () => {
@@ -3592,7 +3635,6 @@ describe.each(ENGINES)("Slack judgment buffer on %s", (engine) => {
             mode: "off",
             home: false,
             ceiling: DEFAULT_SURFACE_CEILING,
-            managerRoles: MANAGERS,
           });
           expect(saved.outcome).toBe("set");
         } else if ("agentPaused" in step) {
@@ -8142,6 +8184,13 @@ describe.each(ENGINES)(
         .orderBy(asc(schema.conversationTurnQueue.attempt));
     const MINUTE_MS = 60_000;
 
+    /** A runtime that is there but takes nothing: no waiting line without one. */
+    const runtimeThere = () =>
+      db.execute(sql`
+        INSERT INTO conversation_runtime_tokens (id, seat, token_hash, origin,
+          reported_at)
+        VALUES (gen_random_uuid(), 'full', sha256('full'), 'env', '2030-01-01')`);
+
     /** What was posted for one person alone: who, the thread, the words. */
     const toldAlone = () =>
       slack.messages
@@ -8162,8 +8211,8 @@ describe.each(ENGINES)(
       expect(await queuedOf(fixture)).toEqual([
         { state: "queued", keptUntil: null },
       ]);
-      // The waiting line at its 10 s alone.
-      expect(await conversationRepliesOf(fixture)).toHaveLength(1);
+      // No waiting line where no runtime is there.
+      expect(await conversationRepliesOf(fixture)).toHaveLength(0);
       expect(statusesOf("100.000100")).toEqual(["processing"]);
 
       const past = new Date(cameIn + PERSON_TURN_TAKE_MS + 1_000);
@@ -8194,9 +8243,7 @@ describe.each(ENGINES)(
       );
       slack.messages.length = 0;
       await sendOutbox();
-      expect(postsIn("100.000100").map((post) => post.text)).toEqual([
-        line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
-      ]);
+      expect(postsIn("100.000100")).toEqual([]);
       expect(toldAlone()).toEqual([
         [PERSON, null, line(SLACK_NOTICE_MESSAGES.en.mentionExpired)],
       ]);
@@ -8204,6 +8251,7 @@ describe.each(ENGINES)(
     });
 
     test("a mention told at 10 s that it waits ends at 2 min on the line that it cannot be answered alone: the waiting line is no part of the try", async () => {
+      await runtimeThere();
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
@@ -8259,9 +8307,7 @@ describe.each(ENGINES)(
 
       slack.messages.length = 0;
       await sendOutbox();
-      // Answered before a pass saw it taken: the answer says it was picked up.
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
-        line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
         expect.stringContaining("Here it is."),
       ]);
       expect(toldAlone()).toEqual([]);
@@ -8272,6 +8318,7 @@ describe.each(ENGINES)(
     });
 
     test("a mention still waiting 2 min after it came in is told once it runs late, two passes at once or not; once a runtime takes it, once that it is picked up, then its answer", async () => {
+      await runtimeThere();
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
@@ -9111,6 +9158,7 @@ describe.each(ENGINES)(
     });
 
     test("a mention whose try waits past 10 s in its queue gets the waiting line once, however many passes, then its answer", async () => {
+      await runtimeThere();
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
@@ -9147,6 +9195,7 @@ describe.each(ENGINES)(
     });
 
     test("two passes at once short of a mention's 10 s write no waiting line, and the next pass past it writes the one: late, never lost", async () => {
+      await runtimeThere();
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
@@ -9171,6 +9220,7 @@ describe.each(ENGINES)(
     });
 
     test("a try told it waits that then ends with no decision is tried again: the waiting line is no part of the try", async () => {
+      await runtimeThere();
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
@@ -10288,7 +10338,6 @@ describe.each(ENGINES)(
           agentId: fixture.agentId,
           bindingId: fixture.bindingId,
           reason: "test",
-          managerRoles: MANAGERS,
         },
       );
       expect(stopped.outcome).toBe("stopped");
@@ -10390,7 +10439,6 @@ describe.each(ENGINES)(
           agentId: fixture.agentId,
           bindingId: fixture.bindingId,
           reason: "test",
-          managerRoles: MANAGERS,
         },
       );
       // The waiting try counts among the turns the stop ended.
@@ -10451,7 +10499,6 @@ describe.each(ENGINES)(
           agentId: fixture.agentId,
           bindingId: fixture.bindingId,
           reason: "test",
-          managerRoles: MANAGERS,
         },
       );
       expect(stopped.outcome).toBe("stopped");
@@ -10662,7 +10709,6 @@ describe.each(ENGINES)(
           agentId: fixture.agentId,
           bindingId: fixture.bindingId,
           reason: "test",
-          managerRoles: MANAGERS,
         },
       );
       // The second try, queued; the first is already that try's.
@@ -10740,7 +10786,6 @@ describe.each(ENGINES)(
           agentId: fixture.agentId,
           bindingId: fixture.bindingId,
           reason: "test",
-          managerRoles: MANAGERS,
         },
       );
       expect(stopped.outcome).toBe("stopped");
@@ -10791,7 +10836,6 @@ describe.each(ENGINES)(
                 agentId: fixture.agentId,
                 bindingId: fixture.bindingId,
                 reason: "test",
-                managerRoles: MANAGERS,
               });
               if (stopped.outcome !== "stopped")
                 throw new Error(stopped.outcome);
@@ -10912,7 +10956,6 @@ describe.each(ENGINES)(
                 agentId: fixture.agentId,
                 bindingId: fixture.bindingId,
                 reason: "test",
-                managerRoles: MANAGERS,
               });
               if (stopped.outcome !== "stopped")
                 throw new Error(stopped.outcome);
@@ -12630,6 +12673,37 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
       },
     ]);
     expect(view.threadNotices).toEqual([]);
+  });
+
+  test("someone a workspace admin denied stopping work is told of that, not that the work is another's", async () => {
+    const { fixture, view, session, post } = await workingThread();
+    const userId = await member(fixture, "U0MEMBER");
+    await db.insert(schema.workspacePermissionPolicies).values({
+      workspaceId: fixture.workspaceId,
+      revision: 1,
+      changedBy: userId,
+      policy: {
+        ...emptyPermissionPolicy(fixture.workspaceId),
+        assignments: [
+          {
+            target: { kind: "user", id: userId },
+            roles: [],
+            groups: [],
+            permissions: [{ action: "session.control", effect: "deny" }],
+          },
+        ],
+      },
+    });
+    await deliver(fixture, post(at(1), { user: "U0MEMBER", text: "stop" }));
+    await drain(view.handle);
+    expect(await interruptsOf(session.id)).toEqual([]);
+    expect(view.notices).toMatchObject([
+      {
+        slackUserId: "U0MEMBER",
+        reason: "stop_not_permitted",
+        notice: { message: "restrictedByAdmin" },
+      },
+    ]);
   });
 
   test("a stop the session refuses for good ends dropped at once, says so to the writer alone, and the thread's next post is taken", async () => {
@@ -17132,7 +17206,6 @@ describe.each(ENGINES)(
           agentId: fixture.agentId,
           bindingId: fixture.bindingId,
           reason: "test",
-          managerRoles: MANAGERS,
         },
       );
       expect(stopped.outcome).toBe("stopped");

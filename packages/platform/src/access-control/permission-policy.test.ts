@@ -19,7 +19,13 @@ import { SessionServiceError } from "./service-errors.ts";
 const workspace = crypto.randomUUID();
 const user = crypto.randomUUID();
 const team = crypto.randomUUID();
-const targets = { user: new Set([user]), team: new Set([team]) };
+const targets = {
+  user: new Set([user]),
+  team: new Set([team]),
+  primaryOwner: null,
+  previous: null,
+};
+const none = { ...targets, user: new Set<string>(), team: new Set<string>() };
 const allow: WorkspacePermissionRule = {
   action: "audit_log.read",
   effect: "allow",
@@ -92,11 +98,11 @@ test("the catalog covers every action and only explicitly delegated actions are 
 
 test("absence keeps the base role, a team grants via a role and group, and a personal denial wins in either order", () => {
   const other = crypto.randomUUID();
-  const absent = permissionSources(policy, other, new Set());
+  const absent = permissionSources(policy, other, new Set(), false);
   expect(permissionEffect(allow.action, absent)).toBeNull();
   expect(holdsWorkspacePermission("member", allow.action, absent)).toBe(false);
   expect(holdsWorkspacePermission("admin", allow.action, absent)).toBe(true);
-  const inherited = permissionSources(policy, other, new Set([team]));
+  const inherited = permissionSources(policy, other, new Set([team]), false);
   expect(inherited).toEqual([
     {
       ...allow,
@@ -108,7 +114,7 @@ test("absence keeps the base role, a team grants via a role and group, and a per
   expect(holdsWorkspacePermission("member", allow.action, inherited)).toBe(
     true,
   );
-  const both = permissionSources(policy, user, new Set([team]));
+  const both = permissionSources(policy, user, new Set([team]), false);
   expect(permissionEffect(allow.action, both)).toBe("deny");
   expect(holdsWorkspacePermission("admin", allow.action, both.reverse())).toBe(
     false,
@@ -130,6 +136,7 @@ test("multiple direct roles and groups keep all paths and a group denial beats p
     validatePermissionPolicy(edited, workspace),
     user,
     new Set(),
+    false,
   );
   expect(
     sources.filter((s) => s.action === allow.action).map((s) => s.role_id),
@@ -205,13 +212,6 @@ test("imports cannot change workspace, invent targets, shadow names, smuggle lin
         SessionServiceError,
       );
   }
-  for (const kind of ["team", "user"])
-    expect(() =>
-      previewPermissionPolicy(policy, policy, {
-        ...targets,
-        [kind]: new Set(),
-      }),
-    ).toThrow(SessionServiceError);
   const json = JSON.stringify(policy);
   for (const text of [
     json.replace("{", '{"version":1,'),
@@ -223,4 +223,88 @@ test("imports cannot change workspace, invent targets, shadow names, smuggle lin
       SessionServiceError,
     );
   }
+});
+
+test("a target no longer live is kept and brought back by an undo, and never added anew", () => {
+  const empty = emptyPermissionPolicy(workspace);
+  const renamed = { ...policy, roles: [{ ...role, name: "Second" }, backup] };
+  for (const document of [renamed, exportPermissionPolicy(renamed, "yaml")]) {
+    expect(previewPermissionPolicy(policy, document, none).changes).toEqual([
+      { section: "roles", id: role.id, change: "edit" },
+    ]);
+    const undo = { ...none, previous: policy };
+    expect(previewPermissionPolicy(empty, document, undo).policy).toEqual(
+      renamed,
+    );
+    for (const kind of ["user", "team"])
+      expect(() =>
+        previewPermissionPolicy(empty, document, {
+          ...targets,
+          [kind]: new Set(),
+        }),
+      ).toThrow(
+        expect.objectContaining({ details: { reason_code: "unknown_target" } }),
+      );
+  }
+});
+
+test("no denial reaches the primary owner, from themselves, a team, a role or a group, while a grant does", () => {
+  const denied = {
+    ...policy,
+    roles: [{ ...role, permissions: [deny] }, backup],
+    assignments: policy.assignments.map((entry) => ({
+      ...entry,
+      roles: [role.id],
+      groups: policy.groups.map((g) => g.id),
+    })),
+  };
+  const of = (primaryOwner: boolean) =>
+    permissionSources(denied, user, new Set([team]), primaryOwner);
+  expect(of(false).filter((s) => s.effect === "deny")).toHaveLength(5);
+  expect(new Set(of(true).map((s) => s.effect))).toEqual(new Set(["allow"]));
+  expect(of(true)).toEqual(of(false).filter((s) => s.effect === "allow"));
+});
+
+test("a denial naming the primary owner is neither added nor changed, while one from before, a role that denies and any other edit are saved", () => {
+  const owner = { ...targets, primaryOwner: user };
+  const [forTeam, forOwner] = policy.assignments;
+  if (!forTeam || !forOwner) throw new Error("no fixture assignments");
+  const having = (patch: Partial<typeof forOwner>) => ({
+    ...policy,
+    assignments: [forTeam, { ...forOwner, ...patch }],
+  });
+  const clear = having({ permissions: [] });
+  const refused = expect.objectContaining({
+    code: "BAD_REQUEST",
+    details: { reason_code: "primary_owner_denied" },
+  });
+  for (const [before, after] of [
+    [clear, policy],
+    [having({ permissions: [allow] }), policy],
+    [
+      policy,
+      having({
+        permissions: [deny, { action: "agent.create", effect: "deny" }],
+      }),
+    ],
+  ] as const) {
+    for (const document of [after, exportPermissionPolicy(after, "json")])
+      expect(() => previewPermissionPolicy(before, document, owner)).toThrow(
+        refused,
+      );
+  }
+  const pauses = { ...backup, permissions: [deny] };
+  const saved: [PermissionPolicy, PermissionPolicy][] = [
+    [policy, { ...policy, roles: [{ ...role, name: "Second" }, backup] }],
+    [policy, clear],
+    [
+      clear,
+      {
+        ...having({ permissions: [allow], roles: [backup.id] }),
+        roles: [role, pauses],
+      },
+    ],
+  ];
+  for (const [before, after] of saved)
+    expect(previewPermissionPolicy(before, after, owner).policy).toEqual(after);
 });

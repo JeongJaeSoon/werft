@@ -33,7 +33,7 @@ export {
   revokeInstallationIdentities,
   werftBotUserIds,
 } from "./agent-identities.ts";
-export { holdsRight, lockAgentKeyIssue, lockedRole } from "./api-keys.ts";
+export { holdsRight, lockAgentKeyIssue } from "./api-keys.ts";
 export {
   agentAdminDmHolds,
   approvalDmRecipientHolds,
@@ -53,11 +53,12 @@ export {
 export {
   actorStillMember,
   lockActorAccount,
+  lockedRole,
   lockPeople,
-  lockPrimaryOwner,
 } from "./people-locks.ts";
 export {
   lockWritePermission,
+  notifyPermissionChange,
   readPermissionSources,
 } from "./permission-store.ts";
 export {
@@ -83,18 +84,21 @@ export {
   sessionRelationIs,
   sessionVisibilityBranches,
   sessionVisibleTo,
-  submittedTurnInShare,
+  submittedSessionsInShare,
   turnPlace,
   turnPlacesWithoutChannels,
   turnRowPlace,
   writeStartShare,
 } from "./session-shares.ts";
+export { lockSessionWriter, type SessionWrite } from "./session-writer.ts";
 export { requesterAuthOf, turnSubmitter } from "./turn-submission.ts";
 export { userDisplayName } from "./user-names.ts";
-export { lockManager } from "./workspace-settings.ts";
+export { budgetZeroReader, namedWorkspaceAdmins } from "./workspace-admins.ts";
+export { lockManager, setJudgeIfUnset } from "./workspace-settings.ts";
 export {
   recordEgressStopRefusal,
   recordWorkspaceStopRefusal,
+  setWorkspaceStopped,
   workspaceStopHolds,
   workspaceStopped,
   workspaceStoppedOf,

@@ -63,9 +63,15 @@ export const dmKo = {
   "dm.wait.retrying": "다시 시도하고 있습니다.",
   "dm.wait.queued": "앞선 요청을 처리하고 있습니다. 곧 답합니다.",
   "dm.ended.deleted": "읽던 글이 지워져 답하지 않았습니다.",
-  "dm.ended.budget": "내 예산을 다 써서 답하지 못했습니다.",
+  "dm.ended.budget": "에이전트의 이번 달 예산을 다 써서 답하지 못했습니다.",
+  "dm.ended.budgetZero":
+    "에이전트에 월 예산이 없어 답하지 못했습니다. 워크스페이스 어드민이 예산을 정하면 바로 쓸 수 있습니다.",
   "dm.ended.budgetReserve":
-    "이번 호출의 최대 예상 비용({cost})이 남은 예산 기준을 넘어 답하지 못했습니다.",
+    "이번 호출의 최대 예상 비용({cost})이 남은 예산({left})보다 커서 모델을 부르지 않았습니다. 이 에이전트의 월 예산을 올리면 이어서 쓸 수 있습니다.",
+  "dm.ended.budgetShort":
+    "이 에이전트의 이번 달 예산이 모자라 모델을 부르지 않았습니다. 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요.",
+  "dm.ended.budgetReserveAsk":
+    "이번 호출의 최대 예상 비용({cost})이 남은 예산({left})보다 커서 모델을 부르지 않았습니다. 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요.",
   "dm.ended.unknownPrice":
     "모델 가격을 알 수 없어 답하지 못했습니다. 관리자에게 알려 주십시오.",
   "dm.ended.modelCalls": "모델을 너무 여러 번 불러 답을 멈췄습니다.",
@@ -171,9 +177,16 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
   "dm.wait.retrying": "Trying again.",
   "dm.wait.queued": "Working through earlier requests. It will answer shortly.",
   "dm.ended.deleted": "Not answered: a message it was reading was deleted.",
-  "dm.ended.budget": "Not answered: your budget is used up.",
+  "dm.ended.budget":
+    "Not answered: the agent's budget for this month is used up.",
+  "dm.ended.budgetZero":
+    "Not answered: the agent has no monthly budget. It works as soon as a workspace admin sets one.",
   "dm.ended.budgetReserve":
-    "Not answered: this call's highest expected cost ({cost}) goes past what is left of your budget.",
+    "Not answered: this call's highest expected cost ({cost}) is more than what is left of the budget ({left}), so the model was not called. Once this agent's monthly budget is raised, you can keep using it.",
+  "dm.ended.budgetShort":
+    "Not answered: what is left of this agent's budget for this month is too little, so the model was not called. Ask a workspace admin to raise its monthly budget.",
+  "dm.ended.budgetReserveAsk":
+    "Not answered: this call's highest expected cost ({cost}) is more than what is left of the budget ({left}), so the model was not called. Ask a workspace admin to raise its monthly budget.",
   "dm.ended.unknownPrice":
     "Not answered: the model's price is unknown. Tell an administrator.",
   "dm.ended.modelCalls": "Stopped: it called the model too many times.",
@@ -283,9 +296,16 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
   "dm.wait.queued": "先の依頼を処理しています。まもなく返答します。",
   "dm.ended.deleted":
     "読んでいたメッセージが削除されたため、返答しませんでした。",
-  "dm.ended.budget": "自分の予算を使い切ったため、返答できませんでした。",
+  "dm.ended.budget":
+    "エージェントの今月の予算を使い切ったため、返答できませんでした。",
+  "dm.ended.budgetZero":
+    "エージェントに月間予算がないため、返答できませんでした。ワークスペースの管理者が予算を設定すると、すぐに使えます。",
   "dm.ended.budgetReserve":
-    "この呼び出しの最大見込み費用（{cost}）が予算の残りの基準を超えるため、返答できませんでした。",
+    "この呼び出しの最大見込み費用（{cost}）が予算の残り（{left}）より大きいため、モデルを呼び出しませんでした。このエージェントの月間予算を上げると、続けて使えます。",
+  "dm.ended.budgetShort":
+    "このエージェントの今月の予算が足りないため、モデルを呼び出しませんでした。ワークスペースの管理者に月間予算を上げてもらってください。",
+  "dm.ended.budgetReserveAsk":
+    "この呼び出しの最大見込み費用（{cost}）が予算の残り（{left}）より大きいため、モデルを呼び出しませんでした。ワークスペースの管理者に月間予算を上げてもらってください。",
   "dm.ended.unknownPrice":
     "モデルの価格が分からないため、返答できませんでした。管理者に知らせてください。",
   "dm.ended.modelCalls": "モデルを呼び出しすぎたため、返答を止めました。",

@@ -181,8 +181,15 @@ export type AcceptSessionResult =
   | { outcome: "preview_refused" }
   | {
       outcome: "not_runnable";
-      /** `workspace_stopped`: the whole workspace is emergency-stopped. */
-      reason: "agent_inactive" | "release_unapproved" | "workspace_stopped";
+      /**
+       * `workspace_stopped`: the whole workspace is emergency-stopped.
+       * `agent_budget_zero`: no admin has given the agent a budget.
+       */
+      reason:
+        | "agent_inactive"
+        | "release_unapproved"
+        | "workspace_stopped"
+        | "agent_budget_zero";
     }
   /** A source the input came from was deleted; no session was created. */
   | { outcome: "source_deleted" }
@@ -198,6 +205,9 @@ export type AcceptSessionResult =
 export type EmergencyStoppedRefusal =
   | { outcome: "emergency_stopped"; workspaceStopped?: undefined }
   | { outcome: "emergency_stopped"; workspaceStopped: true; receiptId: string };
+
+/** The session's agent was deleted: the session is only read from then on. */
+export type AgentDeletedRefusal = { outcome: "agent_deleted" };
 
 export type AppendMessageInput = {
   principal: Principal;
@@ -249,6 +259,8 @@ export type AppendMessageResult =
   | { outcome: "superseded" }
   /** A session the requester sees, of an agent they may not use. */
   | { outcome: "agent_private" }
+  /** No admin has given the session's agent a budget. */
+  | { outcome: "agent_budget_zero" }
   | { outcome: "caller_limited"; dimension: CallerLimitDimension }
   /** A preview session's sender no longer manages its agent. */
   | { outcome: "preview_refused" }
@@ -262,6 +274,7 @@ export type AppendMessageResult =
   // An admin emergency-stopped the agent where the session came from, or
   // its whole workspace.
   | EmergencyStoppedRefusal
+  | AgentDeletedRefusal
   | { outcome: "actor_inactive" }
   // The input would revive a failed session that has no spec pin on its own
   // model, which an authoritative pin refuses; nothing is recorded.
@@ -332,12 +345,14 @@ export type SessionDetailRecord = Omit<
   // Whose budget account refused one of the session's calls since its last
   // completed turn; null when none did. The service makes it `attention`
   // only below the session's own limit, which outranks it. `reserveCostUsd`:
-  // only the call's reserve took the account over its line, at that cost.
+  // only the call's reserve took the account over its line, at that cost, with
+  // `budgetLeftUsd` left; none left for a refusal an older image kept.
   // `timeZone`: the one its month lifts in; none for a refusal an older
   // image kept, which lifts in UTC. `liftsOn`: the day there.
   budget_account_refused: {
     owner: BudgetOwnerKind;
     reserveCostUsd: number | null;
+    budgetLeftUsd?: number | null;
     timeZone?: string | null;
     liftsOn?: string | null;
   } | null;
@@ -382,6 +397,28 @@ export interface SessionReader {
     sessionId: string,
     viewer?: SessionViewer,
   ): Promise<SessionDetailRecord | null>;
+  // The sessions whose title an audit read leaves out; null when the
+  // workspace leaves no Slack text out of audit reads.
+  auditHiddenTitles(
+    ownerId: string,
+    sessionIds: readonly string[],
+  ): Promise<ReadonlySet<string> | null>;
+  // The stored instruction and end reason of the turns named, by turn id,
+  // for turns every other read shows without them.
+  auditDeletedTexts(
+    ownerId: string,
+    sessionId: string,
+    turnIds: readonly string[],
+  ): Promise<
+    ReadonlyMap<string, { message: string; terminal_reason: string | null }>
+  >;
+  // Of the turns named, those that carry answers: whether a person wrote any
+  // in Slack. One whose surfaces do not say is left out.
+  auditAnsweredInSlack(
+    ownerId: string,
+    sessionId: string,
+    turnIds: readonly string[],
+  ): Promise<ReadonlyMap<string, boolean>>;
   // null when the session is not visible to the owner.
   listTurns(
     ownerId: string,

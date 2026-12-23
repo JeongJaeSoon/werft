@@ -11,7 +11,6 @@ import {
   type Caller,
   hashConversationCallToken,
   hashWorkerToken,
-  MANAGEMENT_ROLES,
   type SessionCatalog,
   type WorkerGateway,
 } from "@werft-ai/platform";
@@ -93,7 +92,6 @@ const REPOSITORY = {
   url: "https://example.invalid/app.git",
   branch: "main",
 };
-const MANAGERS = MANAGEMENT_ROLES["workspace.emergency_stop"] ?? [];
 
 let client: PGlite;
 let db: Database;
@@ -176,7 +174,6 @@ const stop = (w: Workspace, by: Caller, workspaceId = w.workspaceId) =>
     workspaceId,
     actorUserId: idOf(by),
     reason: "a leak suspected",
-    managerRoles: MANAGERS,
   });
 
 const reenable = (w: Workspace, by: Caller, workspaceId = w.workspaceId) =>
@@ -185,7 +182,6 @@ const reenable = (w: Workspace, by: Caller, workspaceId = w.workspaceId) =>
     workspaceId,
     actorUserId: idOf(by),
     reason: "the leak is closed",
-    managerRoles: MANAGERS,
   });
 
 async function stoppedSetting(workspaceId: string): Promise<unknown> {

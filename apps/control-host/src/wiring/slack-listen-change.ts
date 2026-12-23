@@ -3,7 +3,6 @@ import { changeBindingListen, type Database } from "@werft-ai/db";
 import {
   type AgentIdentityStore,
   type AuthorizationPolicy,
-  BINDING_MANAGE_ROLES,
   type LinkedAccountStore,
   type SecretStore,
   type SurfaceBindingStore,
@@ -76,7 +75,6 @@ export function slackListenChanger(deps: {
         channelId: pressed.channelId,
         messageTs: pressed.messageTs,
         principal: slackCallerOf(decision, requestId),
-        managerRoles: BINDING_MANAGE_ROLES,
         slackUserId: pressed.slackUserId,
         locale: pressed.locale,
         press: pressed.press,

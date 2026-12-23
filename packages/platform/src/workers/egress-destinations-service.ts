@@ -256,6 +256,7 @@ const viewOf = (
   agent_id: record.agentId,
   host: record.host,
   port: record.port,
+  ...(record.kind === "block" ? { kind: record.kind } : {}),
   network: record.network,
   source: record.source,
   methods: record.methods,
@@ -271,10 +272,33 @@ const viewOf = (
   ...(routed?.(record.host, record.port) === true
     ? { notice: "credential_route" as const }
     : {}),
-  ...(direct?.(record.host, record.port) === true
+  ...(record.kind !== "block" && direct?.(record.host, record.port) === true
     ? { direct_calls: true as const }
     : {}),
 });
+
+/** A block names a whole host:port. */
+function blockRules(body: CreateEgressDestinationRequest) {
+  if (
+    body.methods != null ||
+    body.path_patterns !== undefined ||
+    body.preset !== undefined
+  ) {
+    throw refused(
+      "block_narrowed",
+      "A block shuts the whole address: it takes no methods, path patterns or preset",
+    );
+  }
+  return { methods: null, pathPatterns: [] };
+}
+
+function blockHost(text: string): string {
+  const host = text.startsWith("*.")
+    ? egressWildcardOf(text)
+    : egressHostOf(text);
+  if (host === null) throw REFUSED.host_invalid();
+  return host;
+}
 
 /** The signed-in person behind a console session; any other caller is refused. */
 function consoleUser(caller: Caller): string {
@@ -429,13 +453,14 @@ export function createEgressDestinationService(
       body: CreateEgressDestinationRequest,
     ): Promise<{ destination: EgressDestination; created: boolean }> {
       const change = await manager(caller);
-      const rules = egressEntryRulesOf(body);
       const port = body.port ?? EGRESS_DESTINATION_DEFAULT_PORT;
-      const { host, network } = await judge(
-        body.host,
-        port,
-        body.acknowledge_private === true,
-      );
+      const block = body.kind === "block";
+      // Shutting an address is safe whatever it resolves to, so only its
+      // spelling is checked.
+      const rules = block ? blockRules(body) : egressEntryRulesOf(body);
+      const { host, network } = block
+        ? { host: blockHost(body.host), network: null }
+        : await judge(body.host, port, body.acknowledge_private === true);
       const id = parseEgressDestinationId(newId());
       if (id === null) throw new Error("a destination id is not a UUID");
       const added = await store.add({
@@ -444,6 +469,7 @@ export function createEgressDestinationService(
         agentId: body.agent_id?.toLowerCase() ?? null,
         host,
         port,
+        ...(block ? { kind: "block" as const } : {}),
         network,
         ...rules,
         ...(body.preset === undefined ? {} : { preset: body.preset }),

@@ -6,13 +6,8 @@ import {
   type LinkAgentIdentityResponse,
   type ListAgentIdentitiesResponse,
   type RevokeAgentIdentityResponse,
-  type WorkspaceRole,
 } from "@werft-ai/contracts";
-import {
-  type AuthorizationPolicy,
-  type Caller,
-  MANAGEMENT_ROLES,
-} from "./policy.ts";
+import type { AuthorizationPolicy, Caller } from "./policy.ts";
 import type {
   AgentIdentityRecord,
   AgentIdentityStore,
@@ -29,7 +24,6 @@ import {
 // agent: `binding.manage` on the agent, which a workspace admin and that agent's
 // admins hold.
 const ACTION = "binding.manage";
-const MANAGERS: readonly WorkspaceRole[] = MANAGEMENT_ROLES[ACTION] ?? [];
 
 // What each refusal an agent identity store answers becomes, whichever write
 // answered it.
@@ -111,7 +105,6 @@ export function createAgentIdentityService(deps: {
           agentId,
           key: { appId: request.app_id, teamId: request.team_id },
           credentialRef: request.credential_ref,
-          managerRoles: MANAGERS,
         }),
       );
       // An outcome the store does not name is taken as a lost membership.
@@ -150,7 +143,6 @@ export function createAgentIdentityService(deps: {
           workspaceId: caller.ownerId,
           agentId,
           identityId,
-          managerRoles: MANAGERS,
         }),
       );
       // An outcome the store does not name is taken as a lost membership.

@@ -82,6 +82,54 @@ describe("Claude SDK run", () => {
     expect(await run.holdsInput("second")).toBe(false);
   });
 
+  test("the answers an input carries reach the turn's grants once it is sent, and never when it is not", () => {
+    const carried: unknown[] = [];
+    const ledger = new TurnLedger();
+    ledger.carryAnswers = (answers) => carried.push(answers);
+    const run = new ClaudeSdkRun(
+      "carried",
+      new InputStream(),
+      { interrupt: async () => undefined, close: () => undefined } as never,
+      new AbortController(),
+      ResumedHistory.empty(),
+      ledger,
+    );
+    const input = { message: "go on", uuid: "one", refusedCalls: ["a"] };
+    run.send(input);
+    run.finishInput();
+    expect(() => run.send({ ...input, uuid: "late" })).toThrow();
+    expect(carried).toEqual([input]);
+  });
+
+  test("stops each live shell task, one the engine refuses not holding the others", async () => {
+    const asked: string[] = [];
+    const ledger = new TurnLedger("s1");
+    ledger.observe({
+      type: "system",
+      subtype: "background_tasks_changed",
+      session_id: "s1",
+      tasks: [
+        { task_id: "ended", task_type: "local_bash" },
+        { task_id: "live", task_type: "local_bash" },
+      ],
+    });
+    const run = new ClaudeSdkRun(
+      "stop",
+      new InputStream(),
+      {
+        stopTask: async (id: string) => {
+          asked.push(id);
+          if (id === "ended") throw new Error("no such task");
+        },
+      } as never,
+      new AbortController(),
+      ResumedHistory.empty(),
+      ledger,
+    );
+    await run.stopShellTasks();
+    expect(asked).toEqual(["ended", "live"]);
+  });
+
   test("labels the init's tools with the relays' descriptions, read on init only", async () => {
     let asked = 0;
     const sdkQuery = {

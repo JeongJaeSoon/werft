@@ -711,12 +711,21 @@ export function createPostgresConversationTurnQueue(
       })
       .where(and(eq(queue.topicId, topicId), eq(queue.state, "leased"), which))
       .returning({ turnId: queue.turnId, runtimeId: queue.runtimeId });
-    await closeLeaseEndedTurnCalls(
-      tx,
-      expired.map((row) => row.turnId),
+    if (expired.length === 0) return expired;
+    const turnIds = expired.map((row) => row.turnId);
+    const ids = sql.join(
+      turnIds.map((id) => sql`${id}::uuid`),
+      sql`, `,
     );
-    await told(tx, ...expired.map((row) => row.turnId));
-    if (expired.length > 0) await wakeSlack(tx, "turn_ended");
+    // Expire permits first so a call granted while this waited for its
+    // permit is in flight by the time we read the calls.
+    await tx.execute(sql`
+      UPDATE conversation_turn_permits
+      SET expires_at = LEAST(expires_at, clock_timestamp())
+      WHERE turn_id IN (${ids})`);
+    await closeLeaseEndedTurnCalls(tx, turnIds);
+    await told(tx, ...turnIds);
+    await wakeSlack(tx, "turn_ended");
     return expired;
   }
 

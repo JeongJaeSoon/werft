@@ -1,13 +1,20 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { join } from "node:path";
-import { messageInputSchema } from "@werft-ai/contracts";
+import {
+  createAgentRequestSchema,
+  messageInputSchema,
+  putAgentBudgetLimitRequestSchema,
+} from "@werft-ai/contracts";
 import { PARAMS_WITHHELD } from "@werft-ai/observability";
 import type { CatalogProviderConfig } from "@werft-ai/platform";
 import { WORKSPACE_POLICY } from "@werft-ai/runtime-core";
 import {
+  DEMO_AGENTS,
   DEMO_SESSIONS,
+  type DemoAgent,
   DemoClient,
   demoDataRefusal,
+  ensureAgent,
   finished,
   runDemoData,
   signOutAll,
@@ -89,6 +96,72 @@ describe("demoDataRefusal", () => {
       "demo data refused: DATABASE_URL points at 203.0.113.1",
     );
     expect(result.stdout.toString()).toBe("");
+  });
+});
+
+// An agent with a budget of 0 opens no session, so the seed would stop there.
+describe("ensureAgent", () => {
+  const agentId = crypto.randomUUID();
+  const [agent] = DEMO_AGENTS;
+  if (!agent) throw new Error("no demo agent");
+
+  async function seeded(existing: boolean, revision: string | null = null) {
+    const sent: { call: string; body: unknown }[] = [];
+    const server = Bun.serve({
+      port: 0,
+      async fetch(request) {
+        const call = `${request.method} ${new URL(request.url).pathname}`;
+        if (request.method !== "GET") {
+          sent.push({ call, body: await request.json() });
+        }
+        switch (call) {
+          case "GET /v1/agents":
+            return Response.json({
+              items: existing
+                ? [{ id: agentId, slug: agent?.slug, active_release_id: "r" }]
+                : [],
+              next_cursor: null,
+            });
+          case "POST /v1/agents":
+            return Response.json(
+              { agent: { id: agentId }, versions: [{ id: "v" }] },
+              { status: 201 },
+            );
+          case `GET /v1/agents/${agentId}/budget-limit`:
+            return Response.json({ limit: { cost_usd: 0 }, revision });
+          case `POST /v1/agents/${agentId}/releases`:
+            return Response.json({ release: { id: "r" } });
+          default:
+            return Response.json({});
+        }
+      },
+    });
+    try {
+      const owner = new DemoClient(`http://127.0.0.1:${server.port}`, "c=1");
+      await ensureAgent(owner, agent as DemoAgent, crypto.randomUUID());
+      return sent;
+    } finally {
+      server.stop(true);
+    }
+  }
+
+  test("makes an agent with a budget", async () => {
+    const [made] = await seeded(false);
+    expect(made?.call).toBe("POST /v1/agents");
+    const body = createAgentRequestSchema.parse(made?.body);
+    expect(body.monthly_budget_usd).toBeGreaterThan(0);
+  });
+
+  test("gives one an earlier run made without a budget its own, and leaves a 0 someone set", async () => {
+    const [put, ...rest] = await seeded(true);
+    expect(rest).toEqual([]);
+    expect(put?.call).toBe(`PUT /v1/agents/${agentId}/budget-limit`);
+    const body = putAgentBudgetLimitRequestSchema.parse(put?.body);
+    expect(body.cost_usd).toBeGreaterThan(0);
+    // Refused if someone set one meanwhile.
+    expect(body.expected_revision).toBeNull();
+
+    expect(await seeded(true, "7")).toEqual([]);
   });
 });
 

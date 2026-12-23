@@ -52,9 +52,9 @@ Werft 서버는 API(웹 콘솔 포함), scheduler, reconciler, egress proxy, Pos
 
 ### 에이전트 월 예산 [#팀-월-예산-한도]
 
-에이전트 설정(`/agents/<agent-id>?tab=settings`)의 월 예산은 그 에이전트의 모델 호출에 적용된다. 스스로 여는 일(routine, 지켜보는 일, 채널 첫 소개, 멘션 없는 글 판정)은 에이전트 예산이 없거나 80%에 닿으면 시작하지 않는다. 팀 예산은 이 판정에 쓰이지 않는다.
+에이전트 설정(`/agents/<agent-id>?tab=settings`)의 월 예산은 그 에이전트의 모델 호출에 적용된다. admin이 정하기 전에는 $0이고, $0인 에이전트는 누가 불러도 움직이지 않는다. 스스로 여는 일(routine, 지켜보는 일, 채널 첫 소개, 멘션 없는 글 판정)은 80%에 닿으면 시작하지 않는다.
 
-사람이 웹이나 연결된 Slack 계정, API key로 시작한 작업과 다른 봇 멘션도 같은 에이전트 예산에 세며, 예산이 있으면 100%에 이를 때 멈춘다. 예산 계정에 거절되면 Slack에 안내 한 줄이 남고 자동 재시도하지 않는다.
+사람이 웹이나 연결된 Slack 계정, API key로 시작한 작업과 다른 봇 멘션도 같은 에이전트 예산에 세며, 100%에 이르면 멈춘다. 예산 계정에 거절되면 Slack에 안내 한 줄이 남고 자동 재시도하지 않는다.
 
 ## 검증 설치 점검표 [#validation-checklist]
 
@@ -62,15 +62,13 @@ Werft 서버는 API(웹 콘솔 포함), scheduler, reconciler, egress proxy, Pos
 
 | 확인할 것 | 확인 방법 | 정상 |
 | --- | --- | --- |
-| 모델 연결은 사내 LiteLLM 하나뿐이다. 성과 판정 연결(`openai_decisions`)은 [아래](#decisions-connection) | `bun run settings:k8s export` 결과의 `connections`를 본다 ([AI 모델](/run-server/self-hosting/model-connections)) | 에이전트가 쓰는 연결은 `kind`가 `litellm`인 하나. `openai_decisions` 연결은 없거나, 사용 중지이거나, `endpoint`가 사내 LiteLLM |
-| LiteLLM을 거친 Claude 세션에 auto mode 판정이 나온다 | [아래](#auto-mode-check) | 확인됨(오너 실측) |
-| 허용 주소에 LLM 서비스 주소와 GitHub API 주소가 없다 | 설정의 **외부 사이트 접속** 화면 또는 `GET /v1/workspace/egress-destinations` ([허용 주소](/agents/network-access)) | `api.anthropic.com`, `api.openai.com`, `api.github.com`이 없다 |
-| WebFetch 사전 도메인 확인이 꺼져 있다 | `GET /v1/auth/me`의 `workspace.settings.web_fetch_preflight`. 화면에서는 **WebFetch 사전 도메인 확인(Anthropic)** | `false` (기본값) |
-| GitHub 개인 연결용 App(역할 `personal`)을 등록하지 않는다 | `/settings/workspace/integrations/github`의 App 목록 ([GitHub](/integrations/github)) | 개인 연결용 App이 없다. 지금 판의 App 역할은 `author`와 `reviewer`뿐이다 |
-| worker 격리 확인 Job의 판정 | `kubectl -n werft-workers logs job/werft-isolation-check` ([확인](/run-server/self-hosting/kubernetes#확인)) | `isolated` |
-| worker 노드 점검 | [worker 노드 점검](/run-server/self-hosting/worker-nodes#node-check) | 모든 항목이 정상 |
-
-MCP 개인 연결 줄은 오너 결정 대기(보안 질문 2)이며, 정해지면 이 표에 더한다.
+| 모델 연결은 사내 LiteLLM 하나뿐이다. 성과 판정 연결(`openai_decisions`)은 [아래](#decisions-connection) | `bun run settings:k8s export` 결과의 `connections`를 본다 ([AI 모델](/run-server/self-hosting/model-connections)). 설치 버전의 checkout, Bun, `kubectl`이 필요하다. 결과에는 저장한 key의 끝 네 글자(`last4`)가 들어 있으니 티켓이나 채팅에 붙이지 않는다 | `openai_decisions`를 뺀 연결은 `kind`가 `litellm`이고 `endpoint`가 사내 LiteLLM인 하나뿐이다. 켜진 다른 연결이 있으면 쓰는 에이전트가 없어도 다름. `openai_decisions` 연결은 없거나 `endpoint`가 사내 LiteLLM이다(`endpoint`가 없으면 `api.openai.com`이므로 다름). 사용 중지한 연결은 결과에 나오지 않는다 |
+| LiteLLM을 거친 Claude 세션에 auto mode 판정이 나온다 | [아래](#auto-mode-check) | `/status`의 `Auto mode server`가 `Enabled` |
+| 허용 주소에 LLM 서비스 주소와 GitHub API 주소가 없고, 공개 웹 읽기가 꺼져 있다 | **설정 > 시스템 설정 > 외부 사이트 접속** 화면 또는 `GET /v1/workspace/egress-destinations`(로그인 세션만 되고 API 키는 거절)를 본다 ([허용 주소](/agents/network-access)). 공개 웹 읽기는 그 화면과 각 에이전트 **권한** 탭의 **공개 웹 읽기**를 본다 | 워크스페이스와 에이전트의 줄 어디에도 LLM 서비스 주소(`api.anthropic.com`, `api.openai.com`과 조직이 쓰는 다른 서비스)와 `api.github.com`이 없고, 이를 덮는 `*.` 줄(예: `*.anthropic.com`)도 없다. 공개 웹 읽기는 모두 꺼짐 |
+| WebFetch 사전 도메인 확인이 꺼져 있다 | 워크스페이스마다 **설정 > 조직 설정 > 일반**의 **WebFetch 사전 도메인 확인(Anthropic)** 또는 `GET /v1/auth/me`의 `workspace.settings.web_fetch_preflight`를 본다 | 꺼짐(`false`, 기본값) |
+| GitHub 개인 연결용 App(역할 `personal`)을 등록하지 않는다 | `/settings/workspace/integrations/github`의 App 목록 ([GitHub](/integrations/github)) | 개인 연결용 App이 없다. 지금 판의 App 역할은 `author`(화면의 **작성용**)와 `reviewer`(**리뷰 승인용**)뿐이다. **구성원 GitHub 계정 연결**이 켜져 있어도 이 줄과 상관없다 |
+| worker 격리 확인 Job의 판정 | `kubectl -n werft-workers logs job/werft-isolation-check`를 본다. worker가 release namespace에 있는 설치는 `-n werft`다. `worker.vm.runtimeClassName`을 채운 설치는 `job/werft-isolation-check-vm`도 본다 ([확인](/run-server/self-hosting/kubernetes#확인), [노드 포트 줄 읽기](/run-server/self-hosting/kubernetes#node-ports)) | 각 Job의 마지막 줄이 `isolated`이고 `node port` 줄에 `WARNING`과 `UNKNOWN`이 없다. `isolated`여도 그런 줄이 있으면 다름으로 적고 까닭을 쓴다 |
+| worker 노드 점검 | [worker 노드 점검](/run-server/self-hosting/worker-nodes#node-check)과 [확인](/run-server/self-hosting/kubernetes#확인) 4단계 | IMDS `HttpTokens`가 `required`이고 hop limit이 `1`(EC2), worker 전용 노드 풀에 taint가 있고 그 노드에는 worker와 DaemonSet Pod만 있음, worker 노드에 node-local-dns 없음, kubelet `podPidsLimit` 설정됨 |
 
 LLM 서비스 주소를 허용 주소에 넣어도 앱은 막지 않는다. 그 호출은 사내 LiteLLM을 거치지 않아 사용량과 비용에 잡히지 않으므로, 이 점검표에서 없는지 본다.
 
@@ -85,7 +83,7 @@ LLM 서비스 주소를 허용 주소에 넣어도 앱은 막지 않는다. 그 
 
 `litellm` 연결에서 모델 ID가 Claude인 Claude 세션은 `auto`로 돈다. 판정하는 분류기도 같은 연결로 부르는 Claude 모델이라, LiteLLM이 엔진의 검토 요청(beta)과 그 결과를 넘겨야 한다. `403`을 원인 코드 없이 돌려주는 gateway는 엔진이 검토 beta를 거절당한 것으로 읽어, 그 프로세스는 서버 판정을 더 요청하지 않는다.
 
-LiteLLM이 넘겨야 하는 것은 요청의 `anthropic-beta` 헤더와 `safeguards` 본문, 응답의 `safeguard_results`다. egress proxy는 이 셋을 지우거나 고치지 않는다(코드로 확인). 사내 LiteLLM을 거친 Claude 모델 세션에서 auto mode가 동작하는 것은 **확인됨(오너 실측)**이다. LiteLLM을 바꾸거나 올린 뒤에는 아래로 다시 본다.
+LiteLLM이 넘겨야 하는 것은 요청의 `anthropic-beta` 헤더와 `safeguards` 본문, 응답의 `safeguard_results`다. egress proxy는 이 셋을 지우거나 고치지 않는다(코드로 확인). 참고로, 사내 LiteLLM을 거친 Claude 모델 세션에서 auto mode가 동작하는 것을 오너가 실측한 적이 있다. 설치마다의 판정과 LiteLLM을 바꾸거나 올린 뒤의 확인은 아래로 한다. 이 절차는 Claude Code를 LiteLLM에 직접 붙이므로 Werft 세션과 egress proxy를 거치는 길은 확인하지 않는다.
 
 1. LiteLLM 키를 가진 사람이 Claude Code `2.1.345` 이상을 사내 LiteLLM에 붙여 `claude --permission-mode auto`로 띄운다.
 2. 셸 명령 하나를 시키고, 응답 뒤 `/status`의 `Auto mode server`가 `Enabled`인지 본다.

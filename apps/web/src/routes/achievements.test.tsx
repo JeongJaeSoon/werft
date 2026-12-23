@@ -519,6 +519,39 @@ describe("성과", () => {
     expect(notes[1]?.parentElement?.textContent).toStartWith("판정 비용 포함");
   });
 
+  test.each([
+    [
+      "ko",
+      1,
+      "판정 비용$0.16판정 611추정 1건: 응답이 사용량을 알리지 않아 추정으로 센 호출입니다",
+    ],
+    [
+      "en",
+      1_204,
+      "Judging cost$0.16Judgments 611Estimated: 1,204 calls whose answer did not say what they used",
+    ],
+  ] as const)(
+    "%s: 추정으로 센 판정 호출이 %d건이면 판정 비용 카드에 세션 사용량의 '추정' 문장을 더한다",
+    async (locale, estimated, text) => {
+      setSystemTime(NOW);
+      renderAt(
+        "/achievements",
+        {
+          "GET /v1/auth/me": () => json(200, me()),
+          ...routes,
+          "GET /v1/usage/achievements": () =>
+            json(200, { ...FIGURES, judge_estimated_call_count: estimated }),
+        },
+        locale,
+      );
+      await waitFor(() =>
+        expect(
+          document.querySelectorAll('[data-slot="stat-card"]')[2]?.textContent,
+        ).toBe(text),
+      );
+    },
+  );
+
   // A preview session counts toward spend and achievements but not toward the
   // session count, so with no session the per-achievement figure has nothing
   // to stand for.

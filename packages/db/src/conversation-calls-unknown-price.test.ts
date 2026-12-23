@@ -155,6 +155,24 @@ const usageOf = (model: string, inputTokens: number): ProviderUsage => ({
 
 const conversationOf = new Map<string, ConversationId>();
 
+/** Gives the agent a budget it has already spent this month. */
+async function spendBudget(agentId: string) {
+  await saveBudgetLimit(
+    db,
+    WORKSPACE,
+    { kind: "agent", agentId },
+    { costUsd: 1 },
+  );
+  await db.insert(budgetAccounts).values({
+    id: randomUUID() as never,
+    workspaceId: WORKSPACE,
+    ownerKind: "agent",
+    ownerId: agentId,
+    periodStart: sql<string>`date_trunc('month', clock_timestamp() AT TIME ZONE 'UTC')::date`,
+    spentCostUsd: 1,
+  });
+}
+
 async function agentOf(options: { teamArchived?: boolean } = {}) {
   const teamId = randomUUID();
   const agentId = randomUUID();
@@ -960,37 +978,55 @@ describe("a conversation turn's calls and a model of unknown price", () => {
     });
   });
 
-  test("a turn's call of an agent deleted since its permit is held on no account, and counts against that agent alone, by month", async () => {
-    const { agentId, conversationId } = await agentOf();
-    const turn = await permitOf(agentId, conversationId, PRICED);
+  async function deleteAgent(agentId: string) {
     await db
       .update(agents)
       .set({ status: "archived", deletedAt: new Date(), deletedBy: agentId })
       .where(eq(agents.id, agentId));
+  }
+
+  test("a turn's call under way when its agent is deleted is charged to that agent's month and to no other account", async () => {
+    const { agentId, conversationId } = await agentOf();
+    const turn = await permitOf(agentId, conversationId, PRICED);
     const granted = await turn.call();
     expect(granted.outcome).toBe("ok");
-    expect(
-      await db
-        .select({ accountId: budgetReservations.accountId })
-        .from(budgetReservations),
-    ).toEqual([{ accountId: null }]);
-    const answer = usageOf(UNPRICED, 900);
+    await deleteAgent(agentId);
+    const answer = usageOf(PRICED, 900);
     await store().settleAtomic({
       ...granted.ids,
       usage: answer,
       priceFor: (row) =>
         priceSettledUsage(answer, row.requestModel, row.network),
     });
-    expect(await turn.call()).toMatchObject({
-      outcome: "refused",
-      accountId: null,
-      by: "unknown_price_tokens",
-    });
-    await db.execute(
-      sql`UPDATE conversation_calls SET created_at = created_at - interval '40 days' WHERE agent_id = ${agentId}::uuid`,
-    );
-    expect((await turn.call()).outcome).toBe("ok");
-    expect(await db.select().from(budgetAccounts)).toEqual([]);
+    const [made] = await db
+      .select({
+        agentId: conversationCalls.agentId,
+        costUsd: conversationCalls.costUsd,
+        createdAt: conversationCalls.createdAt,
+      })
+      .from(conversationCalls);
+    expect(made?.agentId).toBe(agentId);
+    expect(Number(made?.costUsd)).toBeGreaterThan(0);
+    expect(await db.select().from(budgetAccounts)).toEqual([
+      expect.objectContaining({
+        ownerKind: "agent",
+        ownerId: agentId,
+        periodStart: `${made?.createdAt.toISOString().slice(0, 7)}-01`,
+        spentCostUsd: Number(made?.costUsd),
+        spentTokens: 940,
+        reservedCostUsd: 0,
+        reservedTokens: 0,
+      }),
+    ]);
+  });
+
+  test("a turn's call of an agent deleted since its permit is refused, nothing held", async () => {
+    const { agentId, conversationId } = await agentOf();
+    const turn = await permitOf(agentId, conversationId, PRICED);
+    await deleteAgent(agentId);
+    expect((await turn.call()).outcome).toBe("invalid_token");
+    expect(turn.held).toEqual([]);
+    expect(await db.select().from(budgetReservations)).toEqual([]);
   });
 
   test("a turn's call its account's own limit refused keeps that beside the budget refusal", async () => {
@@ -1012,6 +1048,7 @@ describe("a conversation turn's calls and a model of unknown price", () => {
         refusedBy: conversationTurnPermits.refusedBy,
         unknownPriceToo: conversationTurnPermits.unknownPriceToo,
         refusedReserveCostUsd: conversationTurnPermits.refusedReserveCostUsd,
+        refusedBudgetLeftUsd: conversationTurnPermits.refusedBudgetLeftUsd,
       })
       .from(conversationTurnPermits)
       .where(eq(conversationTurnPermits.turnId, turn.turnId));
@@ -1021,17 +1058,13 @@ describe("a conversation turn's calls and a model of unknown price", () => {
       refusedBy: "budget",
       unknownPriceToo: false,
       refusedReserveCostUsd: RESERVE_COST,
+      refusedBudgetLeftUsd: 0.000001,
     });
   });
 
   test("a turn's call refused where the account had already reached its line keeps no reserve cost", async () => {
     const { agentId, conversationId } = await agentOf();
-    await saveBudgetLimit(
-      db,
-      WORKSPACE,
-      { kind: "agent", agentId },
-      { costUsd: 0, tokens: null },
-    );
+    await spendBudget(agentId);
     const turn = await permitOf(agentId, conversationId, PRICED);
     expect(await turn.call()).toMatchObject({
       outcome: "refused",
@@ -1042,6 +1075,7 @@ describe("a conversation turn's calls and a model of unknown price", () => {
         refusal: conversationTurnPermits.refusal,
         refusedBy: conversationTurnPermits.refusedBy,
         refusedReserveCostUsd: conversationTurnPermits.refusedReserveCostUsd,
+        refusedBudgetLeftUsd: conversationTurnPermits.refusedBudgetLeftUsd,
       })
       .from(conversationTurnPermits)
       .where(eq(conversationTurnPermits.turnId, turn.turnId));
@@ -1049,17 +1083,13 @@ describe("a conversation turn's calls and a model of unknown price", () => {
       refusal: "budget",
       refusedBy: "budget",
       refusedReserveCostUsd: null,
+      refusedBudgetLeftUsd: null,
     });
   });
 
   test("a turn's call its account's limit and the model's unknown price both refused keeps both: a budget refusal, the unknown price beside it", async () => {
     const { agentId, conversationId } = await agentOf();
-    await saveBudgetLimit(
-      db,
-      WORKSPACE,
-      { kind: "agent", agentId },
-      { costUsd: null, tokens: 1 },
-    );
+    await spendBudget(agentId);
     const turn = await permitOf(agentId, conversationId, UNPRICED);
     expect(await turn.call()).toMatchObject({
       outcome: "refused",
@@ -1074,7 +1104,7 @@ describe("a conversation turn's calls and a model of unknown price", () => {
       })
       .from(conversationTurnPermits)
       .where(eq(conversationTurnPermits.turnId, turn.turnId));
-    // Past the token line with no amount held: no cost to name.
+    // Past the line with no amount held: no cost to name.
     expect(permit).toEqual({
       refusal: "budget",
       refusedBy: "budget",
@@ -1136,8 +1166,12 @@ describe("a conversation turn's calls and a model of unknown price", () => {
 describe("reserveBudgetIn asks the judgment of unknown price whatever the limit says", () => {
   // The four meetings of the account's limit and the judgment: refused when
   // either refuses, as before; asked in all four. The limit's refusal says
-  // the reserve took it past its token line, holding no amount to name.
-  const byReserve = { reason: "reserve", reserveCostUsd: null } as const;
+  // the reserve took it past its line, what the reserve was and what was left.
+  const byReserve = {
+    reason: "reserve",
+    reserveCostUsd: 2,
+    leftUsd: 1,
+  } as const;
   test.each([
     [true, true, { outcome: "reserved" }],
     [true, false, { outcome: "refused", by: "unknown_price_tokens" }],
@@ -1155,14 +1189,12 @@ describe("reserveBudgetIn asks the judgment of unknown price whatever the limit 
     "limit admits %p, judgment admits %p",
     async (limitAdmits, judgmentAdmits, expected) => {
       const agentId = randomUUID();
-      if (!limitAdmits) {
-        await saveBudgetLimit(
-          db,
-          WORKSPACE,
-          { kind: "agent", agentId },
-          { costUsd: null, tokens: 1 },
-        );
-      }
+      await saveBudgetLimit(
+        db,
+        WORKSPACE,
+        { kind: "agent", agentId },
+        { costUsd: 1 },
+      );
       const asked: (string | null)[] = [];
       const result = await db.transaction((tx) =>
         reserveBudgetIn(
@@ -1171,7 +1203,7 @@ describe("reserveBudgetIn asks the judgment of unknown price whatever the limit 
             callId: randomUUID(),
             workspaceId: WORKSPACE,
             choice: { rootKind: "key", owner: { kind: "agent", agentId } },
-            reserve: { costUsd: 0, tokens: T },
+            reserve: { costUsd: limitAdmits ? 0 : 2, tokens: T },
             unmetered: false,
           },
           async (accountId) => {

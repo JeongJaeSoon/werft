@@ -5,6 +5,7 @@ import { rm } from "node:fs/promises";
 import type { AcceptSessionInput } from "@werft-ai/platform";
 import {
   createTempDatabase,
+  DEFAULT_AGENT_BUDGETS_SQL,
   type TempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
@@ -175,6 +176,7 @@ integration("sessions.repository_mode", () => {
     '"none" is accepted as a session without a repository, a refused pair is not',
     async () => {
       await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+      await pool.query(DEFAULT_AGENT_BUDGETS_SQL);
       const inputs = createPostgresSessionUnitOfWork(db);
       const accept = async (repository: AcceptSessionInput["repository"]) =>
         inputs.acceptInputAtomic({
@@ -228,6 +230,7 @@ integration("sessions.repository_mode", () => {
     "the attached list is written as given and read back, null when not given",
     async () => {
       await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+      await pool.query(DEFAULT_AGENT_BUDGETS_SQL);
       const inputs = createPostgresSessionUnitOfWork(db);
       const reader = createPostgresSessionReader(db);
       const ownerId = randomUUID();
@@ -267,6 +270,7 @@ integration("sessions.repository_mode", () => {
     "a session without a repository keeps an attached list",
     async () => {
       await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+      await pool.query(DEFAULT_AGENT_BUDGETS_SQL);
       const inputs = createPostgresSessionUnitOfWork(db);
       const reader = createPostgresSessionReader(db);
       const ownerId = randomUUID();

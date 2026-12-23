@@ -133,6 +133,85 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="비공개-채널의-옛-세션을-옮기는-릴리스" />
 <a id="the-release-that-moves-old-private-channel-sessions" />
 
+<a id="v0616-다음-판으로-올릴-때" />
+### Upgrading past `v0.6.16`
+
+<a id="예산을-정하지-않은-에이전트가-멈추는-릴리스" />
+#### The release that stops agents with no budget
+
+From this release every agent has a monthly budget in US dollars, and it is $0 until someone sets it. **An agent with no monthly cost budget does not run for anyone after the upgrade.** Monthly token budgets are gone, so an agent that has only a token budget stops too ([Agent monthly budget](/usage-and-limits)).
+
+1. Before you upgrade, check which agents will stop. The command below uses the target release's control-host image, only reads the current database, and can run while the previous release is serving. It shows each agent's name, admins, and cost over the last 30 days, highest cost first.
+2. For each agent you want to keep, enter an amount in **Settings** › **Monthly cost budget (USD)**. Amounts set in the previous release carry over.
+3. Upgrade. If you missed an agent, find it with the **Budget** filter in the agent list and set its budget. It runs right away.
+
+For a Compose installation:
+
+```bash
+export DATABASE_URL="$(docker exec "$API_CONTAINER" printenv DATABASE_URL)"
+docker run --rm --network "container:$API_CONTAINER" -e DATABASE_URL \
+  "$TARGET_CONTROL_HOST_IMAGE" \
+  bun run apps/control-host/src/cli/agents-without-budget.ts
+unset DATABASE_URL
+```
+
+For a Kubernetes installation, apply the Job below, read the result with `kubectl -n werft logs job/agents-without-budget`, then delete the Job. Set `secretKeyRef.name` to `secrets.name` from your chart values (`werft` by default).
+
+```yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: agents-without-budget
+  namespace: werft
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: agents-without-budget
+          image: <target-control-host-image>
+          args: ["bun", "run", "apps/control-host/src/cli/agents-without-budget.ts"]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: werft
+                  key: APP_DATABASE_URL
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+```
+
+After the upgrade, calls on `billing: none` connections also come out of the budget, converted at the model's price. Allow for this when you set a budget for an agent that relies on a subscription or an in-house model. Earlier calls are not converted.
+
+If you roll back, the previous release reads a $0 budget and converted costs by its own rules. **An agent that is at $0 because nobody ever set its budget has no limit on the calls people make in the previous release**, so set an amount before you roll back. In a month that already has converted costs, it counts them as budget used.
+
+<a id="권한-판정이-달라지는-릴리스" />
+#### Release that changes permission decisions
+
+The `v0.6.16` migration `0676_workspace_permissions` added the table for roles, permission groups and assignments. Existing members, teams and limits do not change, and a workspace with no saved assignments is judged by base roles. On top of that, this release changes these decisions.
+
+- **Usage.** An agent's usage is for its responsible team, its admins and workspace admins. After the responsible team changes, the new team sees past usage too. Usage by person is for workspace admins only.
+- **Running turns.** A turn stops when the person or key that requested it could no longer send that input. This covers a revoked or expired API key, an ended session share, lost use of the agent and a disconnected Slack account.
+- **Deleted agents.** Their sessions can no longer be given work, and a running turn stops. Writing to GitHub from them is refused too. Their title and sharing can still change.
+- **Primary owner.** Assigned denials do not apply to them.
+
+Upgrade in this order.
+
+1. When upgrading from `v0.6.16`, open **Roles and permissions** in the console and save the current permission document with **Export**.
+2. Back up and upgrade with the [steps](#단계) above. Bring the server, workers and console to the same release.
+3. In **Access by member**, check the results for a few admins and members.
+4. If only the permission document is wrong, follow [Undo a change](/roles-and-permissions#undo). Once you have saved assignments, do not roll back to `v0.6.15` or earlier. Those releases do not know about assignments and would not apply your denials.
+
 <a id="v0615-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.15`
 
@@ -161,9 +240,9 @@ This release removes the LiteLLM price snapshot that releases carried. A model a
 ### Upgrading to `v0.6.15`
 
 <a id="대화-런타임이-등록으로-bearer를-받는-릴리스" />
-#### The release where the conversation runtime gets its bearer by enrolling
+#### The release where the response server gets its bearer by enrolling
 
-From this release the conversation runtime enrols with the api as it starts and gets a bearer of its own. `CONVERSATION_RUNTIME_TOKEN` stays on the api and the runtime in this release and is removed in the next. An installation that does not run the conversation runtime sees no change.
+From this release the response server enrols with the api as it starts and gets a bearer of its own. `CONVERSATION_RUNTIME_TOKEN` stays on the api and the runtime in this release and is removed in the next. An installation that does not run the response server sees no change.
 
 - **Upgrade the api before the runtime.** Against an older api that does not know enrolment, the runtime runs on `CONVERSATION_RUNTIME_TOKEN` and writes one warning line.
 - **With `infra/compose.conversation-runtime.yml` there is nothing to do.** That file creates the memory volume `conversation-runtime-enroll` and mounts it on the api at `/run/werft-conversation-runtime` and on the runtime at the same path, read-only. In a compose file of your own, mount the same volume (`type: tmpfs`, `o: uid=1000,gid=1000,mode=0700`) on these two services only, and give the runtime `depends_on: api: condition: service_healthy`. Any other service that mounts it could enrol as the runtime.

@@ -60,9 +60,11 @@ export function repositoryHandover(
     connectionNames: ReadonlySet<string>;
     shell: boolean;
     reportsResults: boolean;
+    /** Whether the worker keeps a file's values out of its engine. */
+    workerTakesValues: boolean;
   },
 ) {
-  const { destination, shell, connectionNames } = options;
+  const { destination, shell, connectionNames, workerTakesValues } = options;
   const merged = mergeWerftConfigs(sources, { connectionNames });
   const commands: RepositoryCommands[] = [];
   const deliveries: Delivery[] = [];
@@ -95,14 +97,16 @@ export function repositoryHandover(
           });
     if (!moment || !shell) continue;
 
-    // Existing engines cannot receive new variables. Give them only the
-    // values that passed the same filter, scoped to this repository.
+    // A running engine cannot receive new variables. It gets the values that
+    // passed the same filter as text, scoped to this repository.
     const env = toEngine
       ? merged.envOverrides[repositoryId]
       : usableEnv(config.env, { connectionNames }).env;
     if (env && Object.keys(env).length) {
       instructions.push(
-        `Use these environment values only for commands in ${quoted(repositoryId)}: ${quoted(env)}`,
+        workerTakesValues
+          ? `Use these environment values only for commands in ${quoted(repositoryId)}: ${quoted(env)}`
+          : `The environment values for ${quoted(repositoryId)} are not set on this worker. They can be used after the session has moved to a new worker.`,
       );
     }
 
