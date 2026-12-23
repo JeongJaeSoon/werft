@@ -166,6 +166,8 @@ export const GITHUB_REFUSAL_VALUES = [
   // A merge in a repository besides the session's own of a pull request the
   // platform has no record of this session opening.
   "not_own_pull_request",
+  // The session's agent was deleted: nothing of its sessions is written.
+  "agent_deleted",
 ] as const;
 export const githubRefusalSchema = z.enum(GITHUB_REFUSAL_VALUES);
 
@@ -181,6 +183,7 @@ const GITHUB_POLICY_REFUSALS: ReadonlySet<GitHubRefusal> = new Set([
   "agent_ref_refused",
   "run_ref_unprovable",
   "not_own_pull_request",
+  "agent_deleted",
 ]);
 
 export function githubRefusalStatus(reason: unknown): 403 | 409 {

@@ -22,9 +22,9 @@ import {
   type AchievementJudgmentStore,
   type JudgmentEgressStore,
   type JudgmentResult,
-  MANAGEMENT_ROLES,
   type OutcomeEvidence,
   receiptActorOf,
+  roleHolds,
 } from "@werft-ai/platform";
 import {
   and,
@@ -958,10 +958,8 @@ export function createPostgresAchievementJudgments(
           .limit(1)
           .for("update");
         if (!session) return { outcome: "not_found" as const };
-        const reviewers: readonly string[] =
-          MANAGEMENT_ROLES["achievement.review"] ?? [];
         if (
-          !reviewers.includes(me.role) &&
+          !roleHolds(me.role, "achievement.review") &&
           (target.agentId === null ||
             !(await lockedAdministers(
               tx,

@@ -226,6 +226,32 @@ export function dropInputMirror(
   });
 }
 
+/** Slack may or may not hold the input's post: a person may send it again. */
+export async function markMirrorUnconfirmed(
+  tx: Database,
+  inputIds: readonly ConversationInputId[],
+) {
+  if (inputIds.length === 0) return;
+  const ids = `{${[...new Set(inputIds)].join(",")}}`;
+  // In id order, as every path that takes several inputs does.
+  await tx.execute(sql`
+    SELECT 1 FROM conversation_inputs
+    WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`);
+  await tx.execute(sql`
+    UPDATE conversation_inputs SET slack_mirror = 'unconfirmed'
+    WHERE id = ANY(${ids}::uuid[])
+      AND slack_mirror = 'pending' AND slack_ts IS NULL`);
+}
+
+export async function clearUnconfirmedMirror(
+  tx: Database,
+  inputId: ConversationInputId,
+) {
+  await tx.execute(sql`
+    UPDATE conversation_inputs SET slack_mirror = 'pending'
+    WHERE id = ${inputId}::uuid AND slack_mirror = 'unconfirmed'`);
+}
+
 /**
  * Web inputs still owed a mirror none was enqueued for, received longer than
  * `holdMs` ago, become `unconfirmed`: their DM could not be opened in time,

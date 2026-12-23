@@ -1,6 +1,4 @@
 import { randomUUID } from "node:crypto";
-import type { WorkspaceRole } from "@werft-ai/contracts";
-import { WORKSPACE_MANAGER_ROLES } from "@werft-ai/contracts";
 import {
   BundleArchiveError,
   type CheckpointObjectStore,
@@ -53,10 +51,6 @@ export type GitRegistration = Omit<GitVersionInput, "repository"> & {
     rootFiles: readonly string[];
   };
 };
-
-/** Who may register, review and attach bundles; the web console and API routes say the same. */
-export const EXTENSION_MANAGER_ROLES: readonly WorkspaceRole[] =
-  WORKSPACE_MANAGER_ROLES;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const DIGEST = /^[0-9a-f]{64}$/;
@@ -267,7 +261,6 @@ export function createExtensionBundleService(deps: {
         const may = await store.mayManage({
           workspaceId,
           principal: input.principal,
-          managerRoles: EXTENSION_MANAGER_ROLES,
         });
         if (may !== "ok") return { outcome: may };
         const refusal = await judgeUpload(workspaceId, bundle.files);
@@ -377,7 +370,6 @@ export function createExtensionBundleService(deps: {
         sizeBytes: tar.byteLength,
         manifest: bundle.manifest,
         principal: input.principal,
-        managerRoles: EXTENSION_MANAGER_ROLES,
         ...(skill ? { skill: true } : {}),
         ...(git === undefined ? {} : { git }),
       });
@@ -510,7 +502,6 @@ export function createExtensionBundleService(deps: {
           ? {}
           : { checkedAt: input.checkedAt }),
         principal: input.principal,
-        managerRoles: EXTENSION_MANAGER_ROLES,
       });
     },
 
@@ -531,7 +522,6 @@ export function createExtensionBundleService(deps: {
         ...(input.mode === undefined ? {} : { mode: input.mode }),
         kind: input.kind,
         principal: input.principal,
-        managerRoles: EXTENSION_MANAGER_ROLES,
       });
     },
 

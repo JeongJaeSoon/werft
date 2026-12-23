@@ -52,6 +52,7 @@ import {
   type WorkerHostOptions,
   type WorkerLogger,
 } from "../apps/worker/src/worker-host.ts";
+import { NEW_WORKER_LINE } from "../packages/db/src/sessions/cut-off-input.ts";
 import { flowHarness } from "./flow-harness.ts";
 
 /**
@@ -1152,7 +1153,9 @@ integration(
       expect(fresh.summary.turns).toEqual([
         { turnId: "2", status: "completed", reason: null },
       ]);
-      expect(fresh.runtime.inputs.map((i) => i.message)).toEqual(["second"]);
+      expect(fresh.runtime.inputs.map((i) => i.message)).toEqual([
+        `${NEW_WORKER_LINE}\n\nsecond`,
+      ]);
       await confirmExecutionGone(flow.db, fresh.executionId);
       const covered = await detail(sessionId);
       expect(covered).toMatchObject({

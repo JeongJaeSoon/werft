@@ -9,7 +9,7 @@ import type {
   TeamPage,
   TeamStore,
 } from "@werft-ai/platform";
-import { MANAGEMENT_ROLES, receiptActorOf } from "@werft-ai/platform";
+import { receiptActorOf, roleHolds } from "@werft-ai/platform";
 import {
   and,
   asc,
@@ -132,8 +132,6 @@ function joinedTeams(
 }
 
 // Changing a team is the workspace's managers' alone.
-const TEAM_MANAGERS: readonly string[] = MANAGEMENT_ROLES["team.manage"] ?? [];
-
 async function actorManagesTeams(
   tx: Database,
   actor: TeamActor,
@@ -144,7 +142,7 @@ async function actorManagesTeams(
     ...others,
   ]);
   const me = people.find((p) => p.userId === actor.userId);
-  return me?.live === true && TEAM_MANAGERS.includes(me.role) ? people : null;
+  return me?.live && roleHolds(me.role, "team.manage") ? people : null;
 }
 
 async function lockLiveTeam(tx: Database, workspaceId: string, teamId: string) {
@@ -370,7 +368,7 @@ export function createPostgresTeamStore(db: Database): TeamStore {
         const team = await lockLiveTeam(tx, actor.workspaceId, input.teamId);
         if (!team) return { outcome: "not_found" as const };
         // The managers change any team; anyone else only the team they are in.
-        if (!TEAM_MANAGERS.includes(me.role)) {
+        if (!roleHolds(me.role, "team.manage")) {
           const [inTeam] = await tx
             .select({ one: sql`1` })
             .from(memberTeamMembers)

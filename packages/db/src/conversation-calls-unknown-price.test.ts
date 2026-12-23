@@ -960,37 +960,55 @@ describe("a conversation turn's calls and a model of unknown price", () => {
     });
   });
 
-  test("a turn's call of an agent deleted since its permit is held on no account, and counts against that agent alone, by month", async () => {
-    const { agentId, conversationId } = await agentOf();
-    const turn = await permitOf(agentId, conversationId, PRICED);
+  async function deleteAgent(agentId: string) {
     await db
       .update(agents)
       .set({ status: "archived", deletedAt: new Date(), deletedBy: agentId })
       .where(eq(agents.id, agentId));
+  }
+
+  test("a turn's call under way when its agent is deleted is charged to that agent's month and to no other account", async () => {
+    const { agentId, conversationId } = await agentOf();
+    const turn = await permitOf(agentId, conversationId, PRICED);
     const granted = await turn.call();
     expect(granted.outcome).toBe("ok");
-    expect(
-      await db
-        .select({ accountId: budgetReservations.accountId })
-        .from(budgetReservations),
-    ).toEqual([{ accountId: null }]);
-    const answer = usageOf(UNPRICED, 900);
+    await deleteAgent(agentId);
+    const answer = usageOf(PRICED, 900);
     await store().settleAtomic({
       ...granted.ids,
       usage: answer,
       priceFor: (row) =>
         priceSettledUsage(answer, row.requestModel, row.network),
     });
-    expect(await turn.call()).toMatchObject({
-      outcome: "refused",
-      accountId: null,
-      by: "unknown_price_tokens",
-    });
-    await db.execute(
-      sql`UPDATE conversation_calls SET created_at = created_at - interval '40 days' WHERE agent_id = ${agentId}::uuid`,
-    );
-    expect((await turn.call()).outcome).toBe("ok");
-    expect(await db.select().from(budgetAccounts)).toEqual([]);
+    const [made] = await db
+      .select({
+        agentId: conversationCalls.agentId,
+        costUsd: conversationCalls.costUsd,
+        createdAt: conversationCalls.createdAt,
+      })
+      .from(conversationCalls);
+    expect(made?.agentId).toBe(agentId);
+    expect(Number(made?.costUsd)).toBeGreaterThan(0);
+    expect(await db.select().from(budgetAccounts)).toEqual([
+      expect.objectContaining({
+        ownerKind: "agent",
+        ownerId: agentId,
+        periodStart: `${made?.createdAt.toISOString().slice(0, 7)}-01`,
+        spentCostUsd: Number(made?.costUsd),
+        spentTokens: 940,
+        reservedCostUsd: 0,
+        reservedTokens: 0,
+      }),
+    ]);
+  });
+
+  test("a turn's call of an agent deleted since its permit is refused, nothing held", async () => {
+    const { agentId, conversationId } = await agentOf();
+    const turn = await permitOf(agentId, conversationId, PRICED);
+    await deleteAgent(agentId);
+    expect((await turn.call()).outcome).toBe("invalid_token");
+    expect(turn.held).toEqual([]);
+    expect(await db.select().from(budgetReservations)).toEqual([]);
   });
 
   test("a turn's call its account's own limit refused keeps that beside the budget refusal", async () => {

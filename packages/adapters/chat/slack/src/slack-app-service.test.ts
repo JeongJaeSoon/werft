@@ -261,7 +261,6 @@ test("the read tells an agent admin whether the config token can create an app",
   await tokenStore.store.delete(WORKSPACE, {
     principal: user("admin"),
     receiptId: crypto.randomUUID(),
-    roles: ["admin"],
   });
   expect((await service.getAgentApp(agentAdmin, AGENT)).config_token).toBe(
     "unset",
@@ -976,7 +975,6 @@ async function setup(
   await tokens.register(WORKSPACE, slack.issueRefresh(), {
     principal: user("admin"),
     receiptId: crypto.randomUUID(),
-    roles: ["admin"],
   });
   const creates = () =>
     slack.state.calls.filter((call) => call.method === "apps.manifest.create")

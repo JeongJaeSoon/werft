@@ -33,6 +33,7 @@ import {
   TEST_MODEL,
   testSessionCatalog,
 } from "../testing/spec-pins.ts";
+import { NEW_WORKER_LINE } from "./cut-off-input.ts";
 
 /**
  * A session takes again, at each turn boundary, what a session started then
@@ -237,7 +238,9 @@ describe("a workspace server turned on while the session's worker runs a turn", 
     expect(second.claimed.runtime_config.tools).toEqual(
       expect.arrayContaining(WIKI_TOOLS),
     );
-    expect((await poll(second.worker)).input?.message).toBe("second input");
+    expect((await poll(second.worker)).input?.message).toBe(
+      `${NEW_WORKER_LINE}\n\nsecond input`,
+    );
     expect((await egressOf(scene, second.claimed.attempt_id))?.available).toBe(
       true,
     );

@@ -3,7 +3,6 @@ import {
   type AuthorizationAction,
   type AuthorizationRequest,
   type AuthorizationResource,
-  actionAppliesTo,
   authorizationDecisionSchema,
   type PermissionSource,
   type Principal,
@@ -13,14 +12,16 @@ import {
   WORKSPACE_ROLE_VALUES,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
-import { permissionMatrix } from "./permission-policy.ts";
+import { ASSIGNABLE_ACTIONS } from "./permission-policy.ts";
 import {
   type AgentAuthority,
   type Caller,
   callerFor,
   createAuthorizationPolicy,
   type IdentityReader,
+  workspaceWideSessions,
 } from "./policy.ts";
+import { requirePermitted } from "./require-permitted.ts";
 
 // Design 4.1, the role table: one row per action, one column per subject.
 
@@ -199,16 +200,10 @@ const TABLE: [
     onWorkspace,
     "oxxxx",
   ],
-  // Each person's conversation cost: the whole workspace for its managers,
-  // one agent's share for that agent's admins, never another agent's.
+  // Each person's conversation cost: the workspace's managers alone, one
+  // agent's share included.
   ["사람별 사용량 읽기(전체)", "usage.people_read", onWorkspace, "oxxxx"],
-  ["그 에이전트의 사람별 사용량 읽기", "usage.people_read", onAgentA, "oxoxx"],
-  [
-    "다른 에이전트의 사람별 사용량 (에이전트 admin)",
-    "usage.people_read",
-    { kind: "agent", id: AGENT_B },
-    "oxxxx",
-  ],
+  ["그 에이전트의 사람별 사용량 읽기", "usage.people_read", onAgentA, "oxxxx"],
   [
     "설치 설정 내보내기·가져오기",
     "installation.settings.manage",
@@ -359,33 +354,6 @@ const TABLE: [
 ];
 
 describe("design 4.1 role table", () => {
-  test("the published role matrix agrees with actual decisions on matching targets", async () => {
-    for (const {
-      action,
-      check,
-      roles,
-      agent_admin,
-      primary_owner,
-    } of permissionMatrix) {
-      if (check !== "role" || primary_owner) continue;
-      const resource = actionAppliesTo(action, "agent")
-        ? onAgentA
-        : onWorkspace;
-      for (const column of COLUMNS) {
-        const expected =
-          column === "agent_admin"
-            ? agent_admin || roles.includes("member")
-            : (column === "member" || column === "admin") &&
-              roles.includes(column);
-        expect({
-          action,
-          column,
-          allowed: await allowed(column, action, resource),
-        }).toEqual({ action, column, allowed: expected });
-      }
-    }
-  });
-
   test("assignments affect only the named actions and the key creator's own access", async () => {
     const session = { kind: "session", id: SESSION_A } as const;
     const team = {
@@ -426,6 +394,53 @@ describe("design 4.1 role table", () => {
     expect(
       await allowed("service_key", "session.submit", session, [revoke]),
     ).toBe(true);
+  });
+
+  test("what an admin denied is refused as that, and a session hidden from the person is still not found", async () => {
+    const refusalOf = (action: AuthorizationAction, visible: boolean) => {
+      const { caller, identity } = subject("admin");
+      const target = action.startsWith("session.")
+        ? ({ kind: "session", id: SESSION_A } as const)
+        : onWorkspace;
+      return requirePermitted(
+        createAuthorizationPolicy({
+          identity,
+          agents,
+          permissions: {
+            sources: async (_workspaceId, userId) => [
+              {
+                action,
+                effect: "deny",
+                target: { kind: "user", id: userId },
+                role_id: null,
+                group_id: null,
+              },
+            ],
+          },
+          sessions: {
+            ...workspaceWideSessions,
+            visibleTo: async () => visible,
+          },
+        }),
+        caller,
+        action,
+        target,
+      ).then(
+        () => null,
+        ({ code, message, details }) => ({ code, message, details }),
+      );
+    };
+    for (const action of ASSIGNABLE_ACTIONS)
+      expect(await refusalOf(action, true)).toEqual({
+        code: "FORBIDDEN",
+        message: "A workspace admin restricted this action for this principal",
+        details: { reason_code: "restricted_by_admin" },
+      });
+    for (const action of ["session.submit", "session.control"] as const)
+      expect(await refusalOf(action, false)).toMatchObject({
+        code: "NOT_FOUND",
+        details: null,
+      });
   });
 
   test("ownership does not add another membership role", () => {

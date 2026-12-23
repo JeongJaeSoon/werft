@@ -78,7 +78,7 @@ import type { EgressResolver } from "../apps/egress-proxy/src/policy.ts";
 import { startEgressProxy } from "../apps/egress-proxy/src/proxy.ts";
 import { testAuthority } from "../apps/egress-proxy/src/test-support/test-authority.ts";
 import { engineProfile } from "../apps/worker/src/composition.ts";
-import { RepositoryRelay } from "../apps/worker/src/repository-relay.ts";
+import { CredentialRelay } from "../apps/worker/src/credential-relay.ts";
 import { writeRepositoryRoutes } from "../apps/worker/src/repository-routes.ts";
 import {
   claimSecrets,
@@ -105,7 +105,7 @@ let messages: FakeAnthropicServer | undefined;
 let repository: GitHttpServer | undefined;
 let authorizer: ReturnType<typeof Bun.serve> | undefined;
 let proxy: CredentialProxyServer | undefined;
-let repositoryRelay: RepositoryRelay | undefined;
+let credentialRelay: CredentialRelay | undefined;
 let isolated: IsolatedWorkspace | undefined;
 let scratch: string | undefined;
 // The repositories the gateway asked the gate for, one entry per grant.
@@ -118,8 +118,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  repositoryRelay?.stop();
-  repositoryRelay = undefined;
+  credentialRelay?.stop();
+  credentialRelay = undefined;
   proxy?.stop();
   for (const relay of relays.splice(0)) relay.stop(true);
   relayed = [];
@@ -146,7 +146,7 @@ type Topology = {
   gateway: WorkerGateway;
   bootstrapNonce: string;
   credentialUrl: string;
-  repositoryRelay: RepositoryRelay;
+  credentialRelay: CredentialRelay;
   providerValue: string;
   repositoryPassword: string;
   repositoryUrl: string;
@@ -375,13 +375,13 @@ async function topology(
     },
   );
   const credentialUrl = `http://127.0.0.1:${proxy.port}`;
-  repositoryRelay = new RepositoryRelay(credentialUrl);
+  credentialRelay = new CredentialRelay(credentialUrl);
   return {
     claim,
     gateway,
     bootstrapNonce: launch.nonce,
     credentialUrl,
-    repositoryRelay,
+    credentialRelay,
     providerValue,
     repositoryPassword,
     repositoryUrl,
@@ -521,7 +521,7 @@ describe("credential routes end to end", () => {
     const {
       claim,
       credentialUrl,
-      repositoryRelay,
+      credentialRelay,
       repositoryPassword,
       repositoryUrl,
     } = await topology();
@@ -535,7 +535,7 @@ describe("credential routes end to end", () => {
     const action = await new GitWorkspace(
       root,
       ["CLAUDE.md"],
-      repositoryRelay.originFor,
+      credentialRelay.originFor,
     ).prepare({
       descriptor: claim.workspace,
       restore: null,
@@ -570,7 +570,7 @@ describe("credential routes end to end", () => {
       bootstrapNonce,
       credentialUrl,
       providerValue,
-      repositoryRelay,
+      credentialRelay,
       repositoryPassword,
     } = await topology();
     const token = claim.workspace.repository?.access?.token;
@@ -581,7 +581,7 @@ describe("credential routes end to end", () => {
     await new GitWorkspace(
       root,
       ["CLAUDE.md"],
-      repositoryRelay.originFor,
+      credentialRelay.originFor,
     ).prepare({
       descriptor: claim.workspace,
       restore: null,
@@ -590,7 +590,7 @@ describe("credential routes end to end", () => {
     expect(
       await writeRepositoryRoutes(
         home,
-        repositoryRelay.originFor(token),
+        credentialRelay.originFor(token),
         claim.workspace,
       ),
     ).toBe(true);
@@ -982,7 +982,7 @@ describe("credential routes end to end", () => {
       token: string,
       sandbox: { cwd: string; env: Record<string, string> },
     ) {
-      const { credentialUrl, gateway, repositoryRelay } = topology;
+      const { credentialUrl, gateway, credentialRelay } = topology;
       if (repository === undefined || messages === undefined) {
         throw new Error("no topology");
       }
@@ -1016,7 +1016,7 @@ describe("credential routes end to end", () => {
       }
 
       // The same relay goes through the gate for another catalog repository.
-      const route = `${repositoryRelay.originFor(token)}/repository/other/.git`;
+      const route = `${credentialRelay.originFor(token)}/repository/other/.git`;
       const other = await git(["ls-remote", route], sandbox.cwd, sandbox.env);
       expect(other.status).not.toBe(0);
       expect(other.stdout).toBe("");
@@ -1159,7 +1159,7 @@ describe("credential routes end to end", () => {
 
     test("the engine's Git config routes to the relay without carrying the token", async () => {
       const shape = await topology();
-      const { claim, repositoryRelay, repositoryUrl } = shape;
+      const { claim, credentialRelay, repositoryUrl } = shape;
       const token = claim.workspace.repository?.access?.token;
       if (token === undefined) throw new Error("no repository token");
       scratch = await mkdtemp(join(tmpdir(), "sandbox-token-"));
@@ -1167,7 +1167,7 @@ describe("credential routes end to end", () => {
       expect(
         await writeRepositoryRoutes(
           home,
-          repositoryRelay.originFor(token),
+          credentialRelay.originFor(token),
           claim.workspace,
         ),
       ).toBe(true);
@@ -1197,7 +1197,7 @@ describe("credential routes end to end", () => {
 
     test("the worker's Git children use the relay without carrying an attempt token", async () => {
       const shape = await topology();
-      const { claim, bootstrapNonce, repositoryRelay } = shape;
+      const { claim, bootstrapNonce, credentialRelay } = shape;
       const token = claim.workspace.repository?.access?.token;
       if (token === undefined) throw new Error("no repository token");
       scratch = await mkdtemp(join(tmpdir(), "worker-git-env-"));
@@ -1227,7 +1227,7 @@ describe("credential routes end to end", () => {
         await new GitWorkspace(
           root,
           ["CLAUDE.md"],
-          repositoryRelay.originFor,
+          credentialRelay.originFor,
         ).prepare({
           descriptor: claim.workspace,
           restore: null,
@@ -1282,7 +1282,7 @@ describe("credential routes end to end", () => {
       // sandbox's side: what it fetched it fetches again, and nothing more.
       const cloned = network.find(({ args }) => subcommand(args) === "clone");
       if (cloned === undefined) throw new Error("no clone child");
-      const route = `${repositoryRelay.originFor(token)}/repository`;
+      const route = `${credentialRelay.originFor(token)}/repository`;
       expect(cloned.args).toContain(route);
       expect(cloned.environment.GIT_ALLOW_PROTOCOL).toBe("http");
       const env = {

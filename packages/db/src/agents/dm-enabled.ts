@@ -1,4 +1,4 @@
-import { DM_TURNED_OFF_REASON, type WorkspaceRole } from "@werft-ai/contracts";
+import { DM_TURNED_OFF_REASON } from "@werft-ai/contracts";
 import type {
   DmSettingsStore,
   Principal,
@@ -82,7 +82,6 @@ export function setAgentDmEnabled(
     agentId: string;
     enabled: boolean;
     principal: Principal;
-    managerRoles: readonly WorkspaceRole[];
   },
 ): Promise<SetAgentDmEnabledResult> {
   return db.transaction(async (tx) => {

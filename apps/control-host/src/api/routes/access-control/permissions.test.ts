@@ -29,6 +29,7 @@ const service = createPermissionService({
     async directory() {
       return {
         ...snapshot,
+        previous: null,
         users: [{ id: userId, role: "member", name: "Member" }],
         teams: [],
       };
