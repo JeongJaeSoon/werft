@@ -22,6 +22,7 @@ import {
   type SessionStopParticipation,
   stopJoiningSession,
 } from "./emergency-stop.ts";
+import { revokeExecutionAtomic } from "./execution-revocation.ts";
 import { sealWorkspaceStamp } from "./workspace-stamp.ts";
 
 const CATALOG = testSessionCatalog({
@@ -342,6 +343,20 @@ describe("a workspace stamp is cleared", () => {
       expect((await row(sessionId)).workspaceStamp).toBeNull();
     },
   );
+
+  test("by a revoked execution grant", async () => {
+    const { sessionId } = await claimed();
+    await stamped(sessionId);
+
+    const revoked = await revokeExecutionAtomic(db, {
+      sessionId,
+      reason: "access withdrawn",
+      now: new Date(),
+    });
+
+    expect(revoked.outcome).toBe("revoked");
+    expect((await row(sessionId)).workspaceStamp).toBeNull();
+  });
 
   test("by a recovery decision, whichever it is", async () => {
     const { sessionId } = await claimed();
