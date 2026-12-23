@@ -58,8 +58,8 @@ export function callerLimitedNotice(details: unknown): SlackNotice {
 
 /**
  * What the person who asked an agent with a budget of 0 is told. A guest, and
- * anyone in a channel shared with another organization, learns no more than
- * that it cannot be used.
+ * anyone in a channel shared with another organization or never heard not to
+ * be, learns no more than that it cannot be used.
  */
 export async function budgetZeroNoticeTo(
   deps: {
@@ -76,17 +76,20 @@ export async function budgetZeroNoticeTo(
   if (asked.userKind !== "member" || !asked.userId) {
     return budgetZeroNotice(null);
   }
-  const channel = await deps.bindings.findLiveSlackChannel(
-    agent.installationId,
-    asked.channelId,
-  );
+  if (!asked.channelId.startsWith("D")) {
+    const channel = await deps.bindings.findLiveSlackChannel(
+      agent.installationId,
+      asked.channelId,
+    );
+    if (!channel?.sharingObservedAt || channel.externalShared !== false) {
+      return budgetZeroNotice(null);
+    }
+  }
   return budgetZeroNotice(
-    channel?.externalShared
-      ? null
-      : await deps.agentDetails.budgetZeroReader(
-          agent.workspaceId,
-          agent.agentId,
-          asked.userId,
-        ),
+    await deps.agentDetails.budgetZeroReader(
+      agent.workspaceId,
+      agent.agentId,
+      asked.userId,
+    ),
   );
 }

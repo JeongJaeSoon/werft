@@ -46,25 +46,15 @@ export const channelNotWaiting = (row: SQL) => sql`(
 
 /**
  * True when the workspace alone reads the channel: a DM with the bot, or one
- * still connected and not seen shared. One no longer connected is not known.
+ * still connected and heard not to be shared. One no longer connected, or whose
+ * sharing was never heard, is not known.
  */
 export const channelInside = (
   installationId: SQL,
   channelId: SQL,
 ) => sql<boolean>`(${channelId} LIKE 'D%' OR coalesce((
-  SELECT bool_and(NOT sb.external_shared) FROM surface_bindings sb
+  SELECT bool_and(NOT sb.external_shared AND sb.external_shared_at IS NOT NULL)
+  FROM surface_bindings sb
   WHERE sb.installation_id = ${installationId}
     AND sb.external_surface_id = ${channelId}
     AND sb.revoked_at IS NULL), false))`;
-
-/** True when the channel was last seen shared with another organization. */
-export const channelShared = (
-  installationId: SQL,
-  channelId: SQL,
-) => sql<boolean>`EXISTS (
-  SELECT 1 FROM surface_bindings sb
-  WHERE sb.installation_id = ${installationId}
-    AND sb.external_surface_id = ${channelId}
-    AND sb.external_shared
-    AND sb.revoked_at IS NULL
-)`;

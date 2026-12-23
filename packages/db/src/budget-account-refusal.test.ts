@@ -330,7 +330,7 @@ const refuse = (
     owner,
   });
 
-test("a turn refused over a budget of 0 is owed an answer with what the person is to the agent and whom to ask; a guest, someone who left and a shared channel get none of it", async () => {
+test("a turn refused over a budget of 0 is owed an answer with what the person is to the agent and whom to ask; a guest, someone who left and a channel shared or not known to be the workspace's alone get none of it", async () => {
   const who = await threaded();
   await db
     .insert(memberships)
@@ -356,6 +356,23 @@ test("a turn refused over a budget of 0 is owed an answer with what the person i
   // Beside it, whether the thread may be told that too little is left.
   let tellable: boolean | undefined;
   const member = { admins: ["Admin"], more_admins: 0, role: "member" };
+  const sharing = (shared: boolean) =>
+    client.query(
+      "UPDATE surface_bindings SET external_shared = $1, external_shared_at = now()",
+      [shared],
+    );
+  // Connected, its sharing never heard.
+  await client.query(
+    `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+       installation_id, external_surface_id, surface_kind, mode,
+       ceiling_actions, ceiling_disclosure, status)
+     SELECT gen_random_uuid(), workspace_id, agent_id, 'slack', installation_id,
+       channel_id, 'public_channel', 'on', '{}', 'full', 'ready'
+     FROM session_links`,
+  );
+  expect(await read()).toBeNull();
+  expect(tellable).toBe(false);
+  await sharing(false);
   expect(await read()).toEqual(member as never);
 
   await db.insert(agentAdmins).values({
@@ -375,16 +392,7 @@ test("a turn refused over a budget of 0 is owed an answer with what the person i
   await setKind("member");
   expect(await read()).not.toBeNull();
 
-  const sharing = (shared: boolean) =>
-    client.query("UPDATE surface_bindings SET external_shared = $1", [shared]);
-  await client.query(
-    `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
-       installation_id, external_surface_id, surface_kind, mode,
-       ceiling_actions, ceiling_disclosure, status, external_shared)
-     SELECT gen_random_uuid(), workspace_id, agent_id, 'slack', installation_id,
-       channel_id, 'public_channel', 'on', '{}', 'full', 'ready', true
-     FROM session_links`,
-  );
+  await sharing(true);
   expect(await read()).toBeNull();
   expect(tellable).toBe(false);
   await sharing(false);
@@ -398,11 +406,11 @@ test("a turn refused over a budget of 0 is owed an answer with what the person i
   await client.query(
     "UPDATE surface_bindings SET status = 'revoked', revoked_at = now()",
   );
-  await read();
+  expect(await read()).toBeNull();
   expect(tellable).toBe(false);
   // A DM with the bot is connected by none.
   await client.query("UPDATE session_links SET channel_id = 'D1'");
-  await read();
+  expect(await read()).not.toBeNull();
   expect(tellable).toBe(true);
 
   await db

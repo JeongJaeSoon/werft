@@ -346,14 +346,20 @@ async function refusedMentions() {
     db,
     SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
   );
-  const connect = (shared: boolean) =>
+  // Connected by a build that heard nothing of its sharing.
+  const connect = () =>
     client.query(
       `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
          installation_id, external_surface_id, surface_kind, mode,
-         ceiling_actions, ceiling_disclosure, status, external_shared)
+         ceiling_actions, ceiling_disclosure, status)
        VALUES ($1, $2, $3, 'slack', $4, 'C1', 'public_channel', 'on', '{}',
-         'full', 'ready', $5)`,
-      [randomUUID(), WORKSPACE, AGENT, INSTALLATION, shared],
+         'full', 'ready')`,
+      [randomUUID(), WORKSPACE, AGENT, INSTALLATION],
+    );
+  const hear = (shared: boolean) =>
+    client.query(
+      "UPDATE surface_bindings SET external_shared = $1, external_shared_at = now()",
+      [shared],
     );
   const refused = async (
     by: "budget_zero" | "budget",
@@ -393,24 +399,30 @@ async function refusedMentions() {
          FROM slack_outbox ORDER BY created_at`,
       )
     ).rows;
-  return { retries, connect, refused, told };
+  return { retries, connect, hear, refused, told };
 }
 
-test("a turn refused over a budget of 0 is told once, to whoever asked alone: whom to ask to a member, nothing of why to a guest or in a shared channel", async () => {
-  const { retries, connect, refused, told } = await refusedMentions();
+test("a turn refused over a budget of 0 is told once, to whoever asked alone: whom to ask to a member, nothing of why to a guest or where the channel is shared or not known", async () => {
+  const { retries, connect, hear, refused, told } = await refusedMentions();
+  await connect();
+  expect(await retries.tell(await refused("budget_zero"), "budget")).toBe(
+    "enqueued",
+  );
+  await hear(false);
   const member = await refused("budget_zero");
   expect(await retries.tell(member, "budget")).toBe("enqueued");
   expect(await retries.tell(member, "budget")).toBe("duplicate");
   expect(
     await retries.tell(await refused("budget_zero", "guest"), "budget"),
   ).toBe("enqueued");
-  await connect(true);
+  await hear(true);
   expect(await retries.tell(await refused("budget_zero"), "budget")).toBe(
     "enqueued",
   );
 
   const alone = { kind: "notice", to: "U0ASKER" };
   expect(await told()).toEqual([
+    { ...alone, text: "Not available right now." },
     {
       ...alone,
       text: "It has no monthly budget, so it does not run now. You can use it once a workspace admin (Admin) sets one.",
@@ -421,7 +433,7 @@ test("a turn refused over a budget of 0 is told once, to whoever asked alone: wh
 });
 
 test("a mention refused with too little of the budget left is told so in its thread with no amount, and no reason to a guest, to a Slack account linked to no one or where the channel is shared or not known", async () => {
-  const { retries, connect, refused, told } = await refusedMentions();
+  const { retries, connect, hear, refused, told } = await refusedMentions();
   const tell = async (kind?: "guest" | "unlinked") => {
     const turn = await refused("budget", kind === "guest" ? kind : undefined);
     if (kind === "unlinked") {
@@ -442,7 +454,9 @@ test("a mention refused with too little of the budget left is told so in its thr
 
   // Its channel is connected to no agent any more.
   expect(await tell()).toEqual(noReason);
-  await connect(false);
+  await connect();
+  expect(await tell()).toEqual(noReason);
+  await hear(false);
   expect(await tell()).toEqual(
     line(
       "What is left of this agent's budget for this month is too little, so the model was not called. Ask a workspace admin to raise its monthly budget",
@@ -450,7 +464,7 @@ test("a mention refused with too little of the budget left is told so in its thr
   );
   expect(await tell("guest")).toEqual(noReason);
   expect(await tell("unlinked")).toEqual(noReason);
-  await client.query("UPDATE surface_bindings SET external_shared = true");
+  await hear(true);
   expect(await tell()).toEqual(noReason);
 });
 

@@ -21,14 +21,15 @@ const READER = {
 
 function told(
   asked: Partial<Parameters<typeof budgetZeroNoticeTo>[2]> = {},
-  externalShared: boolean | null = false,
+  channel: Partial<SurfaceBindingRecord> | null = {
+    externalShared: false,
+    sharingObservedAt: new Date(),
+  },
 ) {
   const findLiveSlackChannel: SurfaceBindingLookup["findLiveSlackChannel"] =
     async (installationId, channelId) => {
       expect([installationId, channelId]).toEqual(["installation", "C1"]);
-      return externalShared === null
-        ? null
-        : ({ externalShared } as SurfaceBindingRecord);
+      return channel as SurfaceBindingRecord | null;
     };
   return budgetZeroNoticeTo(
     {
@@ -56,9 +57,9 @@ const WITH_REASON = {
 const WITHOUT_REASON = { message: "agentUnavailable" } as const;
 
 describe("who learns that an agent's budget is 0", () => {
-  test("a member learns the reason and whom to ask, in a channel no binding holds too", async () => {
+  test("a member learns the reason and whom to ask, in a DM no binding holds too", async () => {
     expect(await told()).toEqual(WITH_REASON);
-    expect(await told({}, null)).toEqual(WITH_REASON);
+    expect(await told({ channelId: "D1" }, null)).toEqual(WITH_REASON);
   });
 
   test("a guest, a person of another organization, and one with no account learn only that it cannot be used", async () => {
@@ -68,8 +69,14 @@ describe("who learns that an agent's budget is 0", () => {
     expect(await told({ userId: undefined })).toEqual(WITHOUT_REASON);
   });
 
-  test("in a channel another organization shares, a member learns no reason either", async () => {
-    expect(await told({}, true)).toEqual(WITHOUT_REASON);
+  test("in a channel another organization shares, one never heard not to be, or one no longer connected, a member learns no reason either", async () => {
+    expect(
+      await told({}, { externalShared: true, sharingObservedAt: new Date() }),
+    ).toEqual(WITHOUT_REASON);
+    expect(
+      await told({}, { externalShared: false, sharingObservedAt: null }),
+    ).toEqual(WITHOUT_REASON);
+    expect(await told({}, null)).toEqual(WITHOUT_REASON);
   });
 });
 
