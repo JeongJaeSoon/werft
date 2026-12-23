@@ -658,7 +658,8 @@ function SessionPage({
       {first && page.turns.items.length === 0 ? (
         <Text>{t("auditView.empty")}</Text>
       ) : null}
-      {page.turns.items.map((turn) => (
+      {page.turns.items.map(({ tools = [], ...turn }) => (
+        // An api before this field sends no `tools`.
         <article key={turn.turn_id} className={CARD}>
           <Text variant="meta">{formatTimestamp(turn.created_at, locale)}</Text>
           <Block label={t("auditView.instruction")}>
@@ -670,9 +671,9 @@ function SessionPage({
           {turn.slack_permalink ? (
             <SlackLink url={turn.slack_permalink} />
           ) : null}
-          {turn.tools.length > 0 ? (
+          {tools.length > 0 ? (
             <Block label={t("auditView.tools")}>
-              {turn.tools
+              {tools
                 .map(({ name, count }) =>
                   t("auditView.toolCount", { name, count: String(count) }),
                 )

@@ -252,7 +252,11 @@ test("the next page carries the same reason, and nothing writes to the session",
     const body = await sessionRead().json();
     asked += 1;
     body.turns.next_cursor = asked === 1 ? "next" : null;
-    if (asked > 1) body.turns.items[0].turn_id = "2";
+    if (asked > 1) {
+      body.turns.items[0].turn_id = "2";
+      // As an api before the field answers.
+      delete body.turns.items[0].tools;
+    }
     return json(200, body);
   };
   const { api } = renderAt(
@@ -275,6 +279,9 @@ test("the next page carries the same reason, and nothing writes to the session",
     cursor: "next",
   });
   const read = screen.getByRole("region", { name: "감사 열람 중" });
+  await waitFor(() =>
+    expect(within(read).getAllByRole("article")).toHaveLength(2),
+  );
   expect(
     within(read)
       .queryAllByRole("button")
