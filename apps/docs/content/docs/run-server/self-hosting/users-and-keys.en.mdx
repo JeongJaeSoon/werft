@@ -224,7 +224,6 @@ Even for admins, a session outside its share scope does not appear in lists, det
 - **Frozen sessions.** `GET /v1/admin/frozen-sessions` shows an admin the sessions frozen because their requester was disabled, longest frozen first (up to 200 at a time, and `total` counts them all). A row has the session id, agent, departed person, status, creation and freeze times, and the number and link of each open pull request. It has no title and no text. To end one, use admin termination above.
 - **Closing a frozen session's pull requests.** `POST /v1/admin/sessions/{id}/pull-requests/close` (`{"justification": "…"}`) closes the open pull requests of a frozen session as the GitHub App. The answer holds only pull request numbers and states. One that could not be closed answers `open`, and the same request tries it again. The justification is recorded with the decision, and each pull request leaves a `close_pull_request` receipt. A session that is not frozen answers `403` (`reason_code: session_not_frozen`). In the console, **Frozen sessions** on a disabled member's row under **Members** does the same.
 
-<a id="audit-view" />
 #### Audit view
 
 Audit view reads other people's conversations and sessions, with a recorded reason.
