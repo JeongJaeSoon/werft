@@ -288,21 +288,31 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
       first_at: at,
       last_at: at,
     });
-    renderAt(TAB, {
-      ...agentServer().routes,
-      "GET /v1/auth/me": () => json(200, me()),
-      [`GET ${REFUSALS}`]: () =>
-        json(200, {
-          items: [
-            row("a.md", "handed_in"),
-            row("b.md", "merged"),
-            row("c.md", "held_apart"),
-            row("d.md", null),
-          ],
-          next_cursor: null,
-        }),
-    });
-    const [handed, merged, apart, old] = (await rowsOf(4)) as HTMLElement[];
+    renderAt(
+      TAB,
+      {
+        ...agentServer().routes,
+        "GET /v1/auth/me": () => json(200, me()),
+        [`GET ${REFUSALS}`]: () =>
+          json(200, {
+            items: [
+              row("a.md", "handed_in"),
+              row("b.md", "merged"),
+              row("c.md", "held_apart"),
+              row("d.md", null),
+              row("e.md", "a_cause_from_a_newer_api"),
+            ],
+            next_cursor: null,
+          }),
+      },
+      "ko",
+      // As in production: the last cause is not in this contract.
+      "warn",
+    );
+    const [handed, merged, apart, old, newer] = (await rowsOf(
+      5,
+    )) as HTMLElement[];
+    expect(newer?.textContent).toContain("까닭을 기록하기 전의 거절(옛 판)");
     expect(handed?.textContent).toContain(
       "넘긴 본문이 비어 있거나 32KiB를 넘음",
     );
@@ -424,6 +434,11 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
       "지시문이나 숨은 문자로 보이는 글이 있음",
     );
     expect(bodies).toEqual([]);
+    const open = within(list).getByRole("button", {
+      name: "plan.md 내용 보기",
+    });
+    // A phone hides the cells that are not kept, and this one opens the body.
+    expect(open.closest("td")?.dataset.keep).toBe("true");
     await user.click(
       within(list).getByRole("button", { name: "plan.md 내용 보기" }),
     );

@@ -72,6 +72,22 @@ describe("allow-list", () => {
     });
   });
 
+  test.each(["\\u0000", "\\ud800"])(
+    "a description the store cannot hold (%s) is left out of the manifest",
+    (escaped) => {
+      const result = validate([
+        file(
+          "skills/research/SKILL.md",
+          `---\nname: research\ndescription: "a${escaped}b"\n---\nbody\n`,
+        ),
+      ]);
+      if (!result.ok) throw new Error(JSON.stringify(result.issues));
+      expect(result.bundle.manifest.skills).toEqual([
+        { name: "research", has_scripts: false },
+      ]);
+    },
+  );
+
   test.each([
     ["hooks/hooks.json", '{"hooks":{}}'],
     ["hooks/run.sh", "echo"],

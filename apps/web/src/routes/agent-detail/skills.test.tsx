@@ -421,4 +421,207 @@ describe("에이전트의 스킬", () => {
       await screen.findByText("이 에이전트가 쓰는 스킬이 없습니다."),
     ).toBeDefined();
   });
+
+  const optionsOf = (box: HTMLElement) =>
+    within(box)
+      .getAllByRole("option")
+      .map((option) => option.textContent);
+
+  test("워크스페이스가 정한 스킬은 표시가 붙고 잠기며, 버전은 켠 자기 스킬에서만 고른다", async () => {
+    const { routes } = pdfServer();
+    renderAt(ACCESS, {
+      ...routes,
+      [`GET ${PATH}/skills`]: () =>
+        json(200, {
+          items: [
+            attached("notes", 3, { scope: "workspace" }),
+            attached("pdf", 1),
+            attached("xlsx", 4, { mode: "forbidden" }),
+          ],
+        }),
+      "GET /v1/workspace/skills": () =>
+        json(200, {
+          items: [
+            librarySkill("notes", 3),
+            librarySkill("pdf", 1),
+            librarySkill("xlsx", 4),
+          ],
+        }),
+    });
+    await within(await rowOf("pdf")).findByRole("combobox");
+    const notes = await rowOf("notes");
+    expect(within(notes).getAllByText("워크스페이스")).toHaveLength(1);
+    expect(within(notes).getAllByText("v1")).toHaveLength(1);
+    expect(await switchOf("notes")).toHaveProperty("disabled", true);
+    for (const name of ["pdf", "xlsx"])
+      expect(
+        within(await rowOf(name)).queryAllByText("워크스페이스"),
+      ).toHaveLength(0);
+    for (const name of ["notes", "xlsx"])
+      expect(within(await rowOf(name)).queryAllByRole("combobox")).toHaveLength(
+        0,
+      );
+  });
+
+  test("더는 고를 수 없게 된 버전도 쓰는 동안은 고르기에 한 번 남고, 따라가는 스킬에는 남지 않는다", async () => {
+    const { routes } = pdfServer();
+    const skill = (name: string, usable: readonly number[]) => ({
+      ...librarySkill(name, 1),
+      versions: [version(name, 1), { ...version(name, 2), version: 2 }],
+      attachable_version_ids: usable.map((n) => version(name, n).id),
+    });
+    renderAt(ACCESS, {
+      ...routes,
+      [`GET ${PATH}/skills`]: () =>
+        json(200, {
+          items: [
+            attached("pdf", 1),
+            attached("notes", 1),
+            attached("xlsx", 1, { follows: true }),
+          ],
+        }),
+      "GET /v1/workspace/skills": () =>
+        json(200, {
+          items: [
+            skill("pdf", [2]),
+            skill("notes", [1, 2]),
+            skill("xlsx", [2]),
+          ],
+        }),
+    });
+    const options = async (name: string) =>
+      optionsOf(await within(await rowOf(name)).findByRole("combobox"));
+    expect(await options("pdf")).toEqual(["현재 버전 따라감", "v1", "v2"]);
+    expect(await options("notes")).toEqual(["현재 버전 따라감", "v2", "v1"]);
+    expect(await options("xlsx")).toEqual(["현재 버전 따라감 · v1", "v2"]);
+  });
+
+  test("현재 버전이 없는 스킬을 끄면 그 스킬의 마지막 버전으로 막고, 저장이 끝나기 전의 누름은 보내지 않는다", async () => {
+    const { held, routes } = pdfServer();
+    const gate = Promise.withResolvers<void>();
+    const put = routes[`PUT ${PATH}/skills/pdf`];
+    renderAt(ACCESS, {
+      ...routes,
+      [`GET ${PATH}/skills`]: () =>
+        json(200, {
+          items: [
+            attached("notes", 3),
+            { ...(held.row as AgentSkill), follows: true, version: null },
+          ],
+        }),
+      "GET /v1/workspace/skills": () =>
+        json(200, {
+          items: [
+            librarySkill("notes", 3),
+            {
+              ...librarySkill("pdf", 1),
+              versions: [
+                version("pdf", 1),
+                { ...version("pdf", 2), version: 2 },
+              ],
+            },
+          ],
+        }),
+      [`PUT ${PATH}/skills/pdf`]: async (request) => {
+        await gate.promise;
+        return put?.(request) as Response;
+      },
+    });
+    const user = await setupUser();
+    await within(await rowOf("pdf")).findByRole("combobox");
+    const toggle = await switchOf("pdf");
+    await user.click(toggle);
+    await waitFor(() =>
+      expect(toggle.getAttribute("aria-disabled")).toBe("true"),
+    );
+    await user.click(await switchOf("notes"));
+    gate.resolve();
+    await waitFor(() =>
+      expect(toggle.getAttribute("aria-checked")).toBe("false"),
+    );
+    expect(held.puts).toEqual([
+      { version_id: version("pdf", 2).id, mode: "forbidden" },
+    ]);
+  });
+
+  test("추가할 때는 아직 없는 스킬만 나오고, 고른 버전으로 켠다", async () => {
+    const { held, routes } = pdfServer();
+    renderAt(ACCESS, {
+      ...routes,
+      [`GET ${PATH}/skills`]: () =>
+        json(200, {
+          items: [
+            attached("notes", 3),
+            ...(held.puts.length ? [held.row] : []),
+          ],
+        }),
+      "GET /v1/workspace/skills": () =>
+        json(200, {
+          items: [
+            librarySkill("notes", 3),
+            { ...librarySkill("waiting", 4), attachable_version_ids: [] },
+            {
+              ...librarySkill("pdf", 1),
+              versions: [
+                version("pdf", 1),
+                { ...version("pdf", 2), version: 2 },
+              ],
+              attachable_version_ids: [
+                version("pdf", 1).id,
+                version("pdf", 2).id,
+              ],
+            },
+          ],
+        }),
+    });
+    const user = await setupUser();
+    await user.click(
+      await within(await section()).findByRole("button", { name: "스킬 추가" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("추가하면 바로 켜지고");
+    const names = within(dialog).getByRole("combobox", { name: "스킬" });
+    const versions = within(dialog).getByRole("combobox", { name: "버전" });
+    const submit = within(dialog).getByRole("button", { name: "추가" });
+    expect(optionsOf(names)).toEqual(["고르세요", "pdf"]);
+    expect(versions).toHaveProperty("disabled", true);
+    await user.click(submit);
+    expect(held.puts).toEqual([]);
+    await user.selectOptions(names, "pdf");
+    expect(versions).toHaveProperty("value", version("pdf", 2).id);
+    await user.selectOptions(versions, version("pdf", 1).id);
+    await user.click(submit);
+    await waitFor(() =>
+      expect(held.puts).toEqual([
+        { version_id: version("pdf", 1).id, mode: "required" },
+      ]),
+    );
+  });
+
+  test("라이브러리를 읽지 못하면 추가 단추 없이 까닭을 말하고, 더할 것이 없으면 그렇다고 말한다", async () => {
+    let failing = true;
+    const { routes } = pdfServer();
+    renderAt(ACCESS, {
+      ...routes,
+      "GET /v1/workspace/skills": () =>
+        failing
+          ? apiError(403, "FORBIDDEN", "no")
+          : json(200, { items: [librarySkill("pdf", 1)] }),
+    });
+    await rowOf("pdf");
+    const box = await section();
+    const user = await setupUser();
+    const retry = await within(box).findByRole("button", { name: /다시/ });
+    expect(
+      within(box).queryAllByRole("button", { name: "스킬 추가" }),
+    ).toHaveLength(0);
+    failing = false;
+    await user.click(retry);
+    await user.click(
+      await within(box).findByRole("button", { name: "스킬 추가" }),
+    );
+    expect((await screen.findByRole("dialog")).textContent).toContain(
+      "추가할 수 있는 스킬이 없습니다.",
+    );
+  });
 });

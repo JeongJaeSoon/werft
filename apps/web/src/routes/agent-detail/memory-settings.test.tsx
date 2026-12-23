@@ -61,10 +61,17 @@ describe("에이전트 기억 탭의 기억 설정", () => {
       document.getElementById(above.getAttribute("aria-describedby") ?? "")
         ?.textContent,
     ).toBe("워크스페이스에서 정한 범위(읽기 전용)를 넘어 고를 수 없습니다.");
+    expect(above.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.queryAllByText(/끄기는 지우기가 아닙니다/)).toHaveLength(1);
     await user.click(above);
     await user.click(await option("읽기 전용"));
     await waitFor(async () => expect(await picked()).toEqual(["읽기 전용"]));
     expect(sent()).toEqual([{ memory_access: "read_only" }]);
+    expect(screen.queryAllByText(/끄기는 지우기가 아닙니다/)).toHaveLength(0);
+    // At the range's own edge nothing is held back.
+    expect(
+      document.querySelectorAll('[data-status="memory-capped"]'),
+    ).toHaveLength(0);
   });
 
   test("while a pick is being saved, another is not sent", async () => {
@@ -81,6 +88,7 @@ describe("에이전트 기억 탭의 기억 설정", () => {
     await user.click(await option("읽기 전용"));
     await user.click(await option("읽고 쓰기"));
     expect(sent()).toEqual([{ memory_access: "read_only" }]);
+    expect((await group()).getAttribute("aria-busy")).toBe("true");
     answer(
       json(200, {
         memory_access: "read_only",
@@ -133,5 +141,16 @@ describe("에이전트 기억 탭의 기억 설정", () => {
     expect(screen.queryByRole("group", { name: "기억 설정" }) === null).toBe(
       true,
     );
+    expect(screen.queryAllByRole("alert")).toHaveLength(0);
+  });
+
+  test("a setting that could not be read says so instead of leaving the row out", async () => {
+    renderAt(TAB, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${ACCESS}`]: () => apiError(403, "FORBIDDEN", "refused"),
+    });
+    await screen.findByText("아직 이 기록을 볼 수 없습니다");
+    await waitFor(() => expect(screen.queryAllByRole("alert")).toHaveLength(1));
   });
 });

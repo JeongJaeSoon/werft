@@ -720,6 +720,44 @@ describe("Slack first-suggestion line", () => {
     );
   });
 
+  for (const path of ["/slack/proactive", "/slack-bindings"]) {
+    test(`waits while ${path} is read, says when it cannot be read, and reads it again`, async () => {
+      const gate = Promise.withResolvers<void>();
+      let broken = true;
+      const read = `GET ${PATH}${path}`;
+      const base: Record<
+        string,
+        (request: Request) => Response | Promise<Response>
+      > = routes();
+      renderAt(DETAIL, {
+        ...base,
+        [read]: async (request: Request) => {
+          await gate.promise;
+          return broken
+            ? apiError(500, "INTERNAL_ERROR", "internal message")
+            : (base[read] as (r: Request) => Promise<Response>)(request);
+        },
+      });
+      const user = await setupUser();
+      const row = async () =>
+        (
+          await within(
+            await screen.findByRole("region", { name: "대화 스위치" }),
+          ).findByText("먼저 제안하기")
+        ).closest("[data-slot=setting-row]") as HTMLElement;
+      const retries = async () =>
+        within(await row()).queryAllByRole("button", { name: "다시 시도" });
+      expect(await retries()).toHaveLength(0);
+      gate.resolve();
+      await waitFor(async () => expect(await retries()).toHaveLength(1));
+      broken = false;
+      await user.click((await retries())[0] as HTMLElement);
+      expect(sentence(await line())).toBe(
+        "이 에이전트는 연결된 모든 채널에서 먼저 제안합니다.",
+      );
+    });
+  }
+
   test("whoever may not manage reads the sentence with nothing to press", async () => {
     renderAt(
       DETAIL,
@@ -902,7 +940,7 @@ describe("How the agent converses", () => {
         [`POST ${PATH}/slack/notice/rollout`]: async (request: Request) => {
           const { rollout } = (await request.json()) as { rollout: Rollout };
           if (rollout === "on" && state.rollout === "off")
-            return apiError(409, "REVISION_CONFLICT", "internal", false, {
+            return apiError(400, "BAD_REQUEST", "internal", false, {
               reason_code: "rollout_on_requires_shadow",
             });
           state.rollout = rollout;
@@ -959,7 +997,7 @@ describe("How the agent converses", () => {
       within(group).getByRole("button", { name: "부르면 답하기" }),
     );
     expect((await screen.findByRole("alert")).textContent).toContain(
-      "다른 곳에서 먼저 바꿨습니다",
+      "조용히 듣기를 먼저 고르세요.",
     );
     await waitFor(() => expect(picked(group)).toEqual(["끔"]));
     expect(document.body.textContent).not.toContain("internal");
@@ -1001,6 +1039,34 @@ describe("How the agent converses", () => {
     const back = await picks();
     await waitFor(() => expect(picked(back)).toEqual(["끔"]));
     expect(posts(api)).toEqual([{ rollout: "off" }]);
+  });
+
+  const failing = (status: number, code: string) =>
+    renderAt(
+      DETAIL,
+      routes({
+        extra: {
+          [`GET ${PATH}/slack/notice`]: () =>
+            apiError(status, code, "internal"),
+        },
+      }),
+    );
+  test("whoever may not read it sees no such row", async () => {
+    failing(403, "FORBIDDEN");
+    await line();
+    await waitFor(() =>
+      expect(screen.queryByText("대화 방식") === null).toBe(true),
+    );
+  });
+
+  test("a failed read says so in its row", async () => {
+    failing(500, "INTERNAL_ERROR");
+    const row = (await screen.findByText("대화 방식")).closest(
+      "[data-slot=setting-row]",
+    ) as HTMLElement;
+    expect(
+      await within(row).findByRole("button", { name: "다시 시도" }),
+    ).toBeDefined();
   });
 
   test("an agent's own admin reads the value and who can change it", async () => {

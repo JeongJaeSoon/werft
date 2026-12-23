@@ -1,14 +1,23 @@
 import { describe, expect, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { MAIN_CONTENT_ID } from "../../components/main.tsx";
-import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
+import {
+  AGENT_ID,
+  agentServer,
+  TEAM_ID,
+} from "../../test-support/fake-agents.ts";
 import {
   apiError,
+  GITHUB_SETTINGS,
+  githubConnection,
+  githubInstallation,
+  githubSettings,
   json,
   me,
   memberMe,
   memberPage,
   USER_ID,
+  WORKSPACE_ID,
 } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 import { usagePeriod } from "../usage.tsx";
@@ -17,6 +26,9 @@ const { act, renderAt, screen, waitFor, within } = await appHarness();
 
 const meOk = { "GET /v1/auth/me": () => json(200, me()) };
 const DETAIL = `/agents/${AGENT_ID}`;
+const PATH = `/v1/agents/${AGENT_ID}`;
+const AT = "2026-12-16T05:20:00.000Z";
+const INSTALLATION_ID = crypto.randomUUID();
 const AGENT_SESSIONS_SEARCH = `?agent_id=${AGENT_ID}&limit=5`;
 
 const selected = () =>
@@ -849,6 +861,250 @@ describe("에이전트 상세 탭", () => {
     });
   }
 
+  for (const [status, why] of [
+    ["paused", /긴급 정지되어 새 세션이/],
+    ["archived", /보관됨 상태라 새 세션이/],
+  ] as const) {
+    test(`긴급 정지된 채 ${status}인 에이전트의 켜기까지는 저장한 설정의 수와 쓰지 않는 까닭을 말한다`, async () => {
+      const server = agentServer({
+        emergencyStop: { stopped_at: AT, stopped_by: null, reason: "" },
+      });
+      await released(server);
+      const live = server.detail();
+      renderAt(DETAIL, {
+        ...meOk,
+        ...server.routes,
+        [`GET ${PATH}`]: () =>
+          json(200, { ...live, agent: { ...live.agent, status } }),
+      });
+      const step = await activateStep();
+      expect(stepText(step)).toMatch(why);
+      expect(
+        within(step.closest("section") as HTMLElement).getByText(
+          "저장한 설정이 1개 있습니다.",
+        ),
+      ).toBeDefined();
+    });
+  }
+
+  test("개요의 사람은 담당 팀의 인원, 관리자의 이름, 쓸 수 있는 사람을 말한다", async () => {
+    const server = agentServer();
+    const live = server.detail();
+    renderAt(DETAIL, {
+      ...meOk,
+      ...server.routes,
+      [`GET ${PATH}`]: () =>
+        json(200, {
+          ...live,
+          agent: { ...live.agent, audience_limited: true },
+        }),
+      [`GET ${PATH}/admins`]: () =>
+        json(200, {
+          managing_team: {
+            team_id: TEAM_ID,
+            name: "재무",
+            member_names: ["이민호", null, "정서윤"],
+          },
+          users: [],
+          teams: [],
+        }),
+    });
+    const people = await overviewSection("사람");
+    await waitFor(() =>
+      expect(termsOf(people)).toEqual([
+        ["담당 팀", "재무 (3명)"],
+        ["에이전트 관리자", "이민호, 정서윤 외 1명"],
+        ["쓸 수 있는 사람", "고른 팀만"],
+      ]),
+    );
+  });
+
+  test("옛 API가 인원과 쓸 수 있는 사람을 말하지 않으면 개요의 사람은 담당 팀의 이름만 둔다", async () => {
+    const server = agentServer();
+    const live = server.detail();
+    const { audience_limited: _, ...agent } = live.agent;
+    renderAt(DETAIL, {
+      ...meOk,
+      ...server.routes,
+      [`GET ${PATH}`]: () => json(200, { ...live, agent }),
+    });
+    expect(termsOf(await overviewSection("사람"))).toEqual([
+      ["담당 팀", "재무"],
+    ]);
+  });
+
+  const binding = (
+    external_surface_id: string | null,
+    surface_kind: "dm" | "public_channel",
+    home = false,
+  ) => ({
+    id: crypto.randomUUID(),
+    workspace_id: WORKSPACE_ID,
+    owner_id: WORKSPACE_ID,
+    surface: "slack",
+    installation_id: INSTALLATION_ID,
+    external_surface_id,
+    surface_kind,
+    agent_id: AGENT_ID,
+    mode: "on",
+    listen: "free",
+    m1_judgments_per_hour: 12,
+    report_mode: null,
+    ceiling: { actions: ["session.read"], disclosure: "summary" },
+    home,
+    memory_write_policy: "deny",
+    status: "ready",
+    muted: false,
+    revision: 0,
+    created_at: AT,
+    revoked_at: null,
+  });
+  const slack = (status: "active" | "revoked") => ({
+    [`GET ${PATH}/identities`]: () =>
+      json(200, {
+        items: [
+          {
+            id: INSTALLATION_ID,
+            agent_id: AGENT_ID,
+            provider: "slack_bot",
+            app_id: "A123",
+            team_id: "T123",
+            bot_user_id: "U123",
+            credential_ref: "slack/bot",
+            status,
+            revision: 0,
+            created_by: null,
+            created_at: AT,
+            revoked_at: status === "revoked" ? AT : null,
+          },
+        ],
+      }),
+    [`GET ${PATH}/slack-bindings`]: () =>
+      json(200, {
+        items: [
+          binding(null, "dm"),
+          binding("C1", "public_channel", true),
+          binding("C2", "public_channel"),
+        ],
+      }),
+    [`GET ${PATH}/slack-channels`]: () =>
+      json(200, {
+        items: [
+          { id: "C2", name: "random", state: "known" },
+          { id: "C1", name: "deploys", state: "known" },
+        ],
+      }),
+  });
+  const github = (enabled: boolean) => ({
+    [`GET ${PATH}/github`]: () =>
+      json(200, {
+        enabled,
+        active_release_id: null,
+        github: null,
+        settings_revision: 0,
+        selected_repositories: ["docs", "web"].map((id) => ({
+          id,
+          repository: `acme/${id}`,
+          private: null,
+          ref: `r1.${id}`,
+        })),
+        start_repository_id: null,
+        push_attached: "allow",
+        legacy_defaults: null,
+        options: {
+          repository_ceiling_unset: false,
+          repositories: [],
+          features: Object.fromEntries(
+            ["workflows", "actions", "checks", "issues", "review", "merge"].map(
+              (feature) => [feature, { available: true, reason: null }],
+            ),
+          ),
+        },
+      }),
+  });
+  const installedApp = githubConnection({
+    installations: [githubInstallation()],
+  });
+  for (const [name, routes, rows] of [
+    [
+      "이어진 Slack은 DM을 뺀 채널 수와 홈 채널을, 쓰는 GitHub는 저장소 수를 말한다",
+      {
+        ...slack("active"),
+        ...github(true),
+        [`GET ${GITHUB_SETTINGS}`]: () =>
+          json(200, { ...githubSettings(), connections: [installedApp] }),
+      },
+      ["Slack채널 2 · 홈 채널 #deploys연결됨", "GitHub저장소 2사용 중"],
+    ],
+    [
+      "끊은 Slack은 연결 안 됨이고, 끈 GitHub는 저장소 수 없이 꺼짐이다",
+      { ...slack("revoked"), ...github(false) },
+      ["Slack연결 안 됨", "GitHub꺼짐"],
+    ],
+    [
+      "GitHub를 켰어도 워크스페이스에 App이 없으면 연결 안 됨이다",
+      {
+        ...slack("active"),
+        ...github(true),
+        [`GET ${GITHUB_SETTINGS}`]: () => json(200, githubSettings()),
+      },
+      ["Slack채널 2 · 홈 채널 #deploys연결됨", "GitHub연결 안 됨"],
+    ],
+  ] as const) {
+    test(`개요의 연결: ${name}`, async () => {
+      renderAt(DETAIL, { ...meOk, ...agentServer().routes, ...routes });
+      const section = await overviewSection("연결");
+      await waitFor(() =>
+        expect(
+          within(section)
+            .getAllByRole("listitem")
+            .map((row) => row.textContent),
+        ).toEqual([...rows]),
+      );
+    });
+  }
+
+  test("관리하지 않는 구성원의 개요는 채널 이름과 워크스페이스의 GitHub 설정을 묻지 않는다", async () => {
+    const { api } = renderAt(DETAIL, {
+      ...agentServer().routes,
+      ...slack("active"),
+      ...github(true),
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
+      "GET /v1/administered-agents": () => json(200, { items: [] }),
+    });
+    const section = await overviewSection("연결");
+    await within(section).findByText("채널 2");
+    await within(section).findByText("저장소 2");
+    expect(
+      api.calls
+        .map((call) => call.path)
+        .filter(
+          (path) =>
+            path.endsWith("/slack-channels") || path === GITHUB_SETTINGS,
+        ),
+    ).toEqual([]);
+  });
+
+  for (const [status, code] of [
+    [403, "FORBIDDEN"],
+    [404, "NOT_FOUND"],
+  ] as const) {
+    test(`설정을 읽을 수 없는 사람(${status})의 개요에는 연결 구역이 없다`, async () => {
+      renderAt(DETAIL, {
+        ...meOk,
+        ...agentServer().routes,
+        [`GET ${PATH}/identities`]: () => apiError(status, code, "internal"),
+      });
+      await screen.findByRole("heading", { name: "사람" });
+      await waitFor(() =>
+        expect(screen.queryByRole("heading", { name: "연결" }) === null).toBe(
+          true,
+        ),
+      );
+    });
+  }
+
   test("켜진 에이전트에는 앞 설정으로 되돌려 두었어도 켜기까지가 없다", async () => {
     const server = agentServer();
     const card = server.versions[0]?.card;
@@ -1136,7 +1392,20 @@ async function activateStep() {
   return within(section).getByText("설정 쓰기").closest("li") as HTMLElement;
 }
 
-/** The step's description line, under its title and apart from its button. */
+/** The overview's section under this title. */
+const overviewSection = async (name: string) =>
+  (await screen.findByRole("heading", { name })).closest(
+    "section",
+  ) as HTMLElement;
+
+/** Each label of the section's list with its value. */
+const termsOf = (section: HTMLElement) =>
+  [...section.querySelectorAll("dt")].map((term) => [
+    term.textContent,
+    term.nextElementSibling?.textContent,
+  ]);
+
+/** The step's description line,under its title and apart from its button. */
 const stepText = (step: HTMLElement) =>
   step.querySelector("div")?.children[1]?.textContent ?? "";
 

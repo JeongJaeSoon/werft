@@ -902,6 +902,10 @@ describe("에이전트 GitHub 탭", () => {
       expect(before.safeParse(sent[0]).success).toBe(true);
       const { start_repository_id: _left, ...without } = sent[0] ?? {};
       expect(before.safeParse(without).success).toBe(false);
+      // Only turning off running workflows empties their list.
+      await user.click(switchNamed(WORKFLOWS));
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[1]?.settings).toEqual(SETTINGS);
     });
 
     test("a refused change goes back to the saved value and says why on its own row", async () => {
@@ -954,6 +958,9 @@ describe("에이전트 GitHub 탭", () => {
       });
       await user.click(switchNamed(WORKFLOWS));
       await waitFor(() => expect(isOn(WORKFLOWS)).toBe(true));
+      const remove = screen.getByRole("button", { name: "ci.yml 빼기" });
+      expect(remove.getAttribute("aria-disabled")).toBe("true");
+      await user.click(remove);
       await user.click(switchNamed(WORKFLOWS));
       await user.click(switchNamed("리뷰 승인"));
       expect(screen.queryAllByRole("dialog")).toEqual([]);
@@ -1384,15 +1391,18 @@ describe("에이전트 GitHub 탭", () => {
     await user.click(repoSwitch("werft-sandbox"));
     await waitFor(() => expect(bodies).toHaveLength(1));
     await user.click(repoSwitch("werft-sandbox"));
-    await user.click(repoSwitch("docs-site"));
     expect(repoSwitch("werft-sandbox").getAttribute("aria-checked")).toBe(
       "true",
     );
+    await waitFor(() => expect(gates).toHaveLength(1));
+    gates[0]?.();
+    await waitFor(() => expect(gates).toHaveLength(2));
+    // The first is over; one pressed now still waits for the second.
+    await user.click(repoSwitch("docs-site"));
     expect(repoSwitch("docs-site").getAttribute("aria-checked")).toBe("true");
-    for (let sent = 1; sent <= 3; sent += 1) {
-      await waitFor(() => expect(gates).toHaveLength(sent));
-      gates[sent - 1]?.();
-    }
+    gates[1]?.();
+    await waitFor(() => expect(gates).toHaveLength(3));
+    gates[2]?.();
     await waitFor(() => expect(bodies).toHaveLength(3));
     expect(overlapped).toBe(false);
     expect(bodies).toEqual([

@@ -72,6 +72,7 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
         .getAllByRole("listitem")
         .find((item) => item.textContent?.includes(name)) as HTMLElement;
     await within(mcp).findByRole("switch", { name: "srv-2 켜기" });
+    expect(mcp.textContent).not.toContain("등록한 서버가 없습니다");
     expect(row("srv-1").textContent).toContain("Owner의 외부 계정으로 동작");
     expect(row("srv-3").textContent).toContain(
       "연결 전에는 도구가 보이지 않습니다.",

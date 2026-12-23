@@ -1163,12 +1163,14 @@ describe("설정 탭의 개인 대화 설정", () => {
   test("an agent's manager turns it off and on again, each save sending only dm_enabled", async () => {
     const server = agentServer();
     const sent: unknown[] = [];
+    const gate = Promise.withResolvers<void>();
     renderAt(TAB, {
       ...server.routes,
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${TURNS}`]: empty,
       [`PUT ${DM}`]: async (request: Request) => {
         sent.push(await request.clone().json());
+        await gate.promise;
         return server.routes[`PUT ${DM}`]?.(request) ?? json(500, {});
       },
     });
@@ -1177,12 +1179,17 @@ describe("설정 탭의 개인 대화 설정", () => {
       name: "개인 대화",
     });
     expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(toggle.getAttribute("aria-disabled") === null).toBe(true);
     expect(row.textContent).toContain("켜짐");
     expect(row.textContent).toContain(
       "켜면 이 에이전트를 쓸 수 있는 사람이 에이전트와 1:1로 대화할 수 있습니다. 웹 콘솔과 Slack DM에 함께 적용됩니다.",
     );
     const user = await setupUser();
     await user.click(toggle);
+    await waitFor(() =>
+      expect(toggle.getAttribute("aria-disabled")).toBe("true"),
+    );
+    gate.resolve();
     await waitFor(() =>
       expect(
         within(row)
