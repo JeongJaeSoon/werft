@@ -14,7 +14,8 @@ export type HeardChannel = Pick<
 /**
  * Whether another organization shares a channel, as of now: the binding's
  * word while it is fresh, else Slack's, which `sharing` keeps on the binding.
- * Null when Slack would not say: not known, and never to be read as internal.
+ * When Slack would not say, a channel last heard shared stays so; any other is
+ * null: not known, and never to be read as internal.
  */
 export type ChannelSharingNow = (
   channel: HeardChannel,
@@ -25,16 +26,17 @@ export function channelSharingNow(deps: {
   now?: () => number;
 }): ChannelSharingNow {
   return async ({ externalShared, sharingObservedAt, ...channel }) => {
-    if (externalShared) return "external";
+    const heard = externalShared ? "external" : null;
     if (
       sharingObservedAt &&
       (deps.now ?? Date.now)() - sharingObservedAt.getTime() <=
         SLACK_CHANNEL_INTERNAL_FRESH_MS
     ) {
-      return "internal";
+      return heard ?? "internal";
     }
-    return deps.sharing
+    const said = await deps.sharing
       .sharingOf(channel.workspaceId, channel.agentId, channel.channelId)
       .catch(() => null);
+    return said ?? heard;
   };
 }

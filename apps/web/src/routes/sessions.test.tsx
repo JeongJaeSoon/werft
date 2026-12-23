@@ -6347,11 +6347,13 @@ describe("세션 상세 레이아웃", () => {
       },
       "루틴 · every Wednesday at 14:00 (Asia/Tokyo)에서 시작",
       "루틴 “주간 문의 요약”이 시작했습니다",
+      false,
     ],
-    [{ withheld: true }, "루틴에서 시작", "루틴이 시작했습니다"],
+    [{ withheld: true }, "루틴에서 시작", "루틴이 시작했습니다", false],
+    [{ withheld: true }, "루틴에서 시작", "삭제된 루틴이 시작했습니다", true],
   ] as const)(
     "a routine-opened session names its routine and opens with a centred start line, not the instruction text (%o)",
-    async (routine_source, from, started) => {
+    async (routine_source, from, started, deleted) => {
       const turn = (turn_id: string, message: string, person: boolean) => ({
         turn_id,
         session_id: SESSION_ID,
@@ -6374,6 +6376,7 @@ describe("세션 상세 레이아웃", () => {
           // Named or not, the routine is who asked.
           created_by: { user_id: USER_ID, display_name: "정서윤" },
           routine_source,
+          ...(deleted ? { routine_deleted: true } : {}),
         }),
         [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
           json(200, {
@@ -6412,7 +6415,9 @@ describe("세션 상세 레이아웃", () => {
       const meta = document.querySelector(
         "[data-slot='session-meta']",
       ) as HTMLElement;
-      expect(meta.textContent).toContain("요청 루틴");
+      expect(meta.textContent).toContain(
+        deleted ? "요청 삭제된 루틴" : "요청 루틴",
+      );
       expect(meta.textContent).not.toContain("정서윤");
       expect(meta.textContent).toContain(from);
       expect(meta.textContent).not.toContain("API에서 시작");

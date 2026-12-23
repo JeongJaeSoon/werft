@@ -11,6 +11,7 @@ import { createAdmission, type WaitRoom } from "./admission.ts";
 import { tracked } from "./answer-body.ts";
 import {
   budgetRefusalLog,
+  credentialRefused,
   isBudgetRefusal,
   type PackagesOff,
   packagesOffOf,
@@ -146,7 +147,6 @@ import {
   lineWaited,
   PROVIDER_REQUEST_TOO_LARGE,
   providerBusy,
-  receiptOf,
   refusalBody,
   refusalOf,
   requestTooLargeReply,
@@ -376,7 +376,7 @@ type Refused = {
   turnStopped?: true;
   // The session's agent has the public package registries off.
   packagesOff?: PackagesOff;
-  receiptId?: string;
+  said?: string;
   // Larger than all its provider gives in a minute: no wait lets it go.
   tooLarge?: true;
   unreachable?: { reasonCode: string; retryAfterSeconds?: number };
@@ -545,10 +545,7 @@ export function startCredentialProxy(
       if (status === 403 && hasReasonCode(refusal, PACKAGES_OFF)) {
         return { kind: "refused", status, packagesOff: packagesOffOf(refusal) };
       }
-      const receiptId = receiptOf(refusal);
-      return receiptId === null
-        ? { kind: "refused", status }
-        : { kind: "refused", status, receiptId };
+      return { kind: "refused", status, said: credentialRefused(refusal) };
     }
     const grant = parseGrant(granted, authorizeUrl);
     if (grant === null) {
@@ -1689,13 +1686,8 @@ export function startCredentialProxy(
             refused.headers.set("x-werft-refusal", reason);
             return refused;
           }
-          return reply(
-            answer.status,
-            answer.receiptId === undefined
-              ? "egress token refused"
-              : `egress denied: credential_unbound (receipt ${answer.receiptId})`,
-            route.purpose,
-          );
+          const said = answer.said ?? credentialRefused(null);
+          return reply(answer.status, said, route.purpose);
         };
         let authorized = await Promise.race([ask(), bodyStalled]);
         if (
