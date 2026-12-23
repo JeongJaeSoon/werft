@@ -110,7 +110,10 @@ test("the engine's file tools may not rewrite the shell values", async () => {
   const denied = async (shellEnvironment?: Record<string, string>) =>
     JSON.parse(
       await readFile(
-        writeEngineSettings({ ...config, shellEnvironment }, {}),
+        writeEngineSettings(
+          { ...config, ...(shellEnvironment && { shellEnvironment }) },
+          {},
+        ),
         "utf8",
       ),
     ).permissions.deny as string[];
