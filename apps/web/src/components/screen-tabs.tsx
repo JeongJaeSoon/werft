@@ -1,0 +1,39 @@
+import { Link, type LinkProps } from "@tanstack/react-router";
+import { LinkTab, LinkTabs } from "@werft-ai/ui";
+import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
+
+export interface ScreenTab {
+  readonly to: NonNullable<LinkProps["to"]>;
+  readonly label: MessageKey;
+  readonly count?: number | undefined;
+}
+
+/** The screens that share one page title, as tabs with an address each. */
+export function ScreenTabs({
+  label,
+  current,
+  tabs,
+}: {
+  readonly label: MessageKey;
+  /** The address of the screen on show. */
+  readonly current: ScreenTab["to"];
+  readonly tabs: readonly ScreenTab[];
+}) {
+  const { t } = useI18n();
+  return (
+    <LinkTabs aria-label={t(label)}>
+      {tabs.map((tab) => (
+        <LinkTab
+          key={tab.to}
+          asChild
+          current={tab.to === current}
+          count={tab.count}
+        >
+          <Link to={tab.to} activeOptions={{ exact: true }}>
+            {t(tab.label)}
+          </Link>
+        </LinkTab>
+      ))}
+    </LinkTabs>
+  );
+}

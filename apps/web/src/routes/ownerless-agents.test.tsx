@@ -6,7 +6,7 @@ import { appHarness } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
-const PAGE = "/settings/workspace/ownerless-agents";
+const PAGE = "/agents/ownerless";
 const LIST = "GET /v1/ownerless-agents";
 const SINCE = "2026-11-01T00:00:00.000Z";
 const TEAM_ID = "0c1d0c7e-1f27-4a3e-8a8e-9c1b2d3e4f52";
@@ -130,9 +130,12 @@ describe("설정 › 관리자 없는 에이전트", () => {
       "GET /v1/auth/me": () => json(200, me()),
       ...server(),
     });
+    const tab = await screen.findByRole("link", { name: "관리자 지정 필요" });
     expect(
-      await screen.findByRole("link", { name: "관리자 지정 필요" }),
-    ).toBeDefined();
+      within(tab.closest("nav") as HTMLElement)
+        .getAllByRole("link")
+        .map((each) => each.getAttribute("aria-current")),
+    ).toEqual([null, "page"]);
     const orphanRow = (
       await screen.findByRole("link", { name: "주인 없는 봇" })
     ).closest("li") as HTMLElement;

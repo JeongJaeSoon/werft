@@ -28,11 +28,9 @@ const RULE = {
 };
 const TOPBAR = 52;
 // Lists, tables and details take the wide column; one form or one settings
-// column the narrow one (packages/ui/README.md). The key lists sit under
-// /settings/ but are lists.
+// column the narrow one (packages/ui/README.md).
 const W_WIDE = 1200;
 const W_NARROW = 840;
-const KEY_LISTS = new Set(["/settings/api-keys", "/settings/api-keys/agents"]);
 // A row that wraps on a narrow screen puts its action under the text, where
 // centring does not apply.
 const wrapped = (row) =>
@@ -242,9 +240,7 @@ function checks(m, width) {
     }
   }
   if (m.shell && m.path) {
-    const narrow =
-      m.path === "/agents/new" ||
-      (m.path.startsWith("/settings/") && !KEY_LISTS.has(m.path));
+    const narrow = m.path === "/agents/new" || m.path.startsWith("/settings/");
     const expected = (narrow ? W_NARROW : W_WIDE) + 2 * RULE[1440].gutter;
     add(
       "width.main",

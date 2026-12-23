@@ -2,7 +2,6 @@ import {
   Field,
   FieldContent,
   FieldLabel,
-  Page,
   RadioGroup,
   RadioGroupItem,
   SettingsSection,
@@ -19,18 +18,24 @@ import {
   useI18n,
 } from "../i18n/i18n.tsx";
 
+const SECTION_ID = "preferences";
+const PROFILE_ID = "profile";
 const THEME_ORDER: readonly Theme[] = ["light", "dark", "system"];
 
 /**
  * How the console looks to the caller. The theme stays in this browser; the
  * language is also saved on the server (useSavedLocale), for Slack.
  */
-export function PreferencesScreen() {
+export function Preferences() {
   const { t, locale, setLocale } = useI18n();
   const theme = useTheme();
   return (
-    <Page title={t("nav.preferences")} description={t("preferences.lead")}>
-      <div className="flex flex-col gap-[var(--werft-space-section)]">
+    <>
+      <SettingsSection
+        id={SECTION_ID}
+        tabIndex={-1}
+        title={t("nav.preferences")}
+      >
         <ChoiceCard
           title={t("common.language")}
           hint={t("preferences.languageHint")}
@@ -54,9 +59,9 @@ export function PreferencesScreen() {
             note: t(`preferences.themeNote.${value}`),
           }))}
         />
-        <AccountCard />
-      </div>
-    </Page>
+      </SettingsSection>
+      <AccountCard />
+    </>
   );
 }
 
@@ -79,7 +84,12 @@ function ChoiceCard({
 }) {
   const hintId = useId();
   return (
-    <SettingsSection title={title} description={hint} descriptionId={hintId}>
+    <SettingsSection
+      title={title}
+      titleAs="h3"
+      description={hint}
+      descriptionId={hintId}
+    >
       <div className="@container">
         <RadioGroup
           aria-label={title}
@@ -118,7 +128,12 @@ function AccountCard() {
     ["preferences.workspace", me?.workspace?.name],
   ];
   return (
-    <SettingsSection title={t("preferences.account")} box>
+    <SettingsSection
+      id={PROFILE_ID}
+      tabIndex={-1}
+      title={t("preferences.account")}
+      box
+    >
       <dl className="m-0 grid grid-cols-[minmax(0,8.75rem)_minmax(0,1fr)] gap-x-4 gap-y-2 text-body">
         {rows.map(([label, value]) => (
           <div key={label} className="contents">

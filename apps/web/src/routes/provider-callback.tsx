@@ -225,7 +225,8 @@ export function ProviderCallbackScreen() {
   const backToLoginMethods = useCallback(
     (refused?: MessageKey) =>
       navigate({
-        to: "/settings/login-methods",
+        to: "/account",
+        hash: "login-methods",
         replace: true,
         state: (previous) => ({
           ...previous,

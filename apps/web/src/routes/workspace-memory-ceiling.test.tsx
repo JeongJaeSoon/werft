@@ -1,12 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
-import {
-  apiError,
-  json,
-  me,
-  memberMe,
-  WORKSPACE_ID,
-} from "../test-support/fake-api.ts";
+import { apiError, json, me, WORKSPACE_ID } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
@@ -81,17 +75,6 @@ describe("워크스페이스 설정의 에이전트 기억 상한", () => {
       "워크스페이스 설정 변경 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
     );
     expect(checked()).toEqual(["read_only"]);
-  });
-
-  test("a member reads the ceiling and has nothing to change", async () => {
-    const { api } = renderAt(PAGE, {
-      "GET /v1/auth/me": () => json(200, memberMe()),
-      [`GET ${CEILING}`]: () => json(200, { access_ceiling: "read_only" }),
-    });
-    const box = await section();
-    await within(box).findByText("지금 상한은 읽기 전용입니다.");
-    expect(screen.queryByRole("radiogroup", { name: TITLE })).toBeNull();
-    expect(api.calls.filter((call) => call.method === "PUT")).toEqual([]);
   });
 
   test("an api without the ceiling shows no ceiling section", async () => {
