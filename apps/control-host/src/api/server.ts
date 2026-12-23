@@ -1376,8 +1376,7 @@ const settingsConsole = createSettingsConsoleService({
   discovery: {
     connection: (id) => catalogRegistry.settings?.connections[id],
     urlProblem: connectionEndpointProblem,
-    // A connection from before its network was written down is held as a
-    // public one.
+    // A connection saved before its network was recorded counts as public.
     http: publicConnectionOutbound(installationOwn),
     publicHttp: publicConnectionOutbound(installationOwn),
     privateHttp: privateConnectionOutbound(installationHosts),
@@ -2166,6 +2165,7 @@ const slackPresses = wireSlackPresses({
   catalog,
   tasks: createTaskClose({ authorization, closes: taskCloses }),
   logger,
+  agentSettings: agents,
 });
 const probePool = createProbePool(databaseUrl, logger);
 const listener = { logger, tracer, storagePressure };

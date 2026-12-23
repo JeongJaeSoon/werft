@@ -70,6 +70,7 @@ import {
   type SlackDecision,
   slackCallerOf,
 } from "./slack-decision.ts";
+import { createDockerPress, type DockerBlocker } from "./slack-docker-block.ts";
 import {
   admitSecretLookup,
   type SlackEventsGate,
@@ -87,6 +88,7 @@ import {
   slackWerftNoticeEphemeral,
   withSlackAiLabel,
 } from "./slack-outbox-render.ts";
+import type { Pressed, PressHost } from "./slack-press-host.ts";
 import {
   SLACK_PROMPT_MESSAGES,
   slackNoticeView,
@@ -138,6 +140,7 @@ export type SlackInteractionDeps = {
   proposals?: TaskProposalStarter;
   /** Pauses a routine for whoever pressed [Pause] on one of its runs. */
   routines?: RoutinePauser;
+  docker?: DockerBlocker;
   routineProposals?: TaskProposalStarter<RoutineProposalStartResult>;
   /** Changes what a channel hears for whoever pressed the buttons that ask. */
   listen?: ListenChanger;
@@ -228,19 +231,6 @@ const REQUEST_GONE_CODES = new Set([
   "PUSH_REQUEST_RESOLVED",
 ]);
 
-type Pressed = {
-  agentId: string;
-  workspaceId: string;
-  slackAppId: string;
-  appId: string;
-  teamId: string;
-  userId: string;
-  channelId: string;
-  threadTs: string;
-  botToken: string;
-  locale: UserLocale;
-};
-
 type Allowed = { caller: Caller; pressed: Pressed };
 
 // A card's text shown again on a press, in its session's conversation as the
@@ -314,17 +304,21 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   const notice = (pressed: Pressed, message: SlackNoticeMessage) =>
     tell(pressed, SLACK_NOTICE_MESSAGES[pressed.locale][message]);
 
-  const pressListen = createListenPress({
-    changer: deps.listen,
+  const pressHost: PressHost = {
     ok,
     defer,
     botToken: deps.botToken,
     localeOf,
-    channelLeftFor,
     tell,
     edit: (botToken, message) => deps.slack.updateMessage(botToken, message),
     failed: failedQuietly,
     handled,
+  };
+  const listening = { ...pressHost, changer: deps.listen, channelLeftFor };
+  const pressListen = createListenPress(listening);
+  const pressDockerBlock = createDockerPress({
+    ...pressHost,
+    blocker: deps.docker,
   });
 
   /**
@@ -736,6 +730,9 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     }
     if (action?.action_id === SLACK_INTERACTION_ACTIONS.routineResume) {
       return pressRoutine(agentId, app, payload, action.value, "resume");
+    }
+    if (action?.action_id === SLACK_INTERACTION_ACTIONS.dockerBlock) {
+      return pressDockerBlock(agentId, app, payload, action.value);
     }
     if (
       action?.action_id === SLACK_INTERACTION_ACTIONS.listenMentionOnly ||
