@@ -30,6 +30,7 @@ import {
 } from "@werft-ai/ui";
 import { type ReactNode, useState } from "react";
 import { scopedKey } from "../../api/queries.ts";
+import { inboxProposalsKey } from "../../components/inbox-proposals.ts";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { reasonKey } from "../../components/refusal.ts";
 import {
@@ -336,6 +337,7 @@ export function ProposalStart({
       queryClient.invalidateQueries({
         queryKey: proposalsKey(client, agentId),
       }),
+      queryClient.invalidateQueries({ queryKey: inboxProposalsKey(client) }),
     ]);
   };
   return (

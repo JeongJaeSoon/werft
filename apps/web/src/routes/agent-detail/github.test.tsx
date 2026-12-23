@@ -358,6 +358,24 @@ describe("에이전트 GitHub 탭", () => {
     );
   });
 
+  test("a refused repository list is asked for once", async () => {
+    const { server } = await activeAgent();
+    const { api } = renderAt(
+      DETAIL,
+      routesFor(server, structuredClone(TAB), {
+        [`GET ${PATH}/github/repositories`]: () =>
+          apiError(403, "FORBIDDEN", "Forbidden"),
+      }),
+    );
+    const asked = () =>
+      api.calls.filter((call) => call.path === `${PATH}/github/repositories`)
+        .length;
+    await waitFor(() => expect(asked()).toBe(1));
+    // react-query's first retry would come after one second.
+    await new Promise((done) => setTimeout(done, 1_500));
+    expect(asked()).toBe(1);
+  });
+
   test("설치 목록에만 있던 저장소를 켠 요청이 끝나기 전에 끄면, 끄기는 켜기 응답의 ref로 나간다", async () => {
     const { server } = await activeAgent();
     let release: () => void = () => {};

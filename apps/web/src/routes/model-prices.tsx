@@ -37,8 +37,9 @@ import { providerOf, seriesOf } from "./model-price-names.ts";
 
 const PAGE_SIZE = 25;
 
-// A phone lists the rates three across, under the model.
-const RATE = `${PHONE_LINE} max-md:text-left max-md:group-data-[stack]/table:basis-[30%] max-md:data-[label]:before:block`;
+// A phone lists the rates three across, under the model; a long label widens
+// its own rate rather than breaking.
+const RATE = `${PHONE_LINE} max-md:text-left max-md:group-data-[stack]/table:basis-[30%] max-md:group-data-[stack]/table:min-w-fit max-md:data-[label]:before:block max-md:data-[label]:before:whitespace-nowrap`;
 const RATE_COLUMNS = [
   ["input", "settings.prices.input"],
   ["output", "settings.prices.output"],
