@@ -17,6 +17,8 @@ export type LastHandedTurn = {
   status: string;
   terminalReason: string | null;
   stopAccepted: boolean;
+  /** Its number in the session, the public `turn_id`. */
+  sequence?: number;
 } | null;
 
 /**
@@ -35,6 +37,7 @@ export function lastHandedTurn(
   // where `id` would then name the nearest table's.
   return sql<LastHandedTurn>`(
     SELECT json_build_object(
+      'sequence', last_turn.sequence,
       'status', last_turn.status,
       'terminal_reason', last_turn.terminal_reason,
       'stop_accepted', EXISTS (
@@ -57,7 +60,7 @@ export function lastHandedTurn(
 export function parseLastHandedTurn(value: unknown): LastHandedTurn {
   if (value === null || value === undefined) return null;
   const row = typeof value === "string" ? JSON.parse(value) : value;
-  const { status, terminal_reason, stop_accepted } = (
+  const { sequence, status, terminal_reason, stop_accepted } = (
     typeof row === "object" && row !== null ? row : {}
   ) as Record<string, unknown>;
   return {
@@ -65,6 +68,7 @@ export function parseLastHandedTurn(value: unknown): LastHandedTurn {
     terminalReason:
       typeof terminal_reason === "string" ? terminal_reason : null,
     stopAccepted: stop_accepted === true,
+    ...(typeof sequence === "number" ? { sequence } : {}),
   };
 }
 

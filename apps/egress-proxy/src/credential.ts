@@ -941,8 +941,9 @@ export function startCredentialProxy(
       sentAt = performance.now();
       if (modelCall) {
         const { model } = unbilledUsage(sent);
-        record = modelCallRecord({ exchangeId, model, sentAt }, (ended) =>
-          options.reportModelCall?.(grant, ended),
+        record = modelCallRecord(
+          { exchangeId, grant, model, sentAt },
+          options.reportModelCall,
         );
       }
       for (let tried = 0; ; tried++) {

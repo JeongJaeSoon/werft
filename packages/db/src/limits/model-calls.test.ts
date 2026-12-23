@@ -218,6 +218,7 @@ const ended = (
   endedAs: "succeeded",
   httpStatus: 200,
   streamError: null,
+  providerRequestId: null,
   firstHeaderMs: 700,
   durationMs: 9_000,
   endedAgoMs: 0,
@@ -344,24 +345,86 @@ describe("a call's record", () => {
   });
 });
 
-describe("a call a person stopped", () => {
-  async function turn(
-    owner: { sessionId: string; attemptId: string },
-    sequence: number,
-    status: string,
-    startedAgoMs: number,
-  ) {
-    await db.insert(turns).values({
-      id: randomUUID(),
-      sessionId: owner.sessionId,
-      attemptId: owner.attemptId,
-      sequence,
-      message: "",
-      status,
-      startedAt: ago(startedAgoMs),
-    } as typeof turns.$inferInsert);
-  }
+async function turn(
+  owner: { sessionId: string; attemptId: string },
+  sequence: number,
+  status: string,
+  startedAgoMs: number,
+) {
+  await db.insert(turns).values({
+    sessionId: owner.sessionId,
+    attemptId: owner.attemptId,
+    sequence,
+    message: "",
+    status,
+    startedAt: ago(startedAgoMs),
+  } as typeof turns.$inferInsert);
+}
 
+test("a session's failed call keeps its attempt, the turn it went in and the provider's number for it, once the money's row is gone too", async () => {
+  const it = await world();
+  const first = await sessionCall(it);
+  await turn(first.owner, 1, "completed", 60_000);
+  await turn(first.owner, 2, "running", 20_000);
+  const second = { ...first, exchangeId: randomUUID() };
+  const [row] = await db.select().from(providerExchanges);
+  if (row === undefined) throw new Error("no exchange");
+  await db
+    .insert(providerExchanges)
+    .values({ ...row, exchangeId: second.exchangeId });
+  // It went 25 s ago, in the first turn, and ended in the second.
+  await record(first, {
+    endedAs: "error",
+    durationMs: 15_000,
+    endedAgoMs: 10_000,
+  });
+  await record(second, {
+    endedAs: "busy",
+    httpStatus: 429,
+    providerRequestId: "req_2",
+  });
+  const early = await sessionCall(it);
+  await record(early, { endedAs: "error" });
+  const judged = await judgmentCall(it);
+  await record(judged);
+  const m2 = await conversationCall(it, "m2");
+  await record(m2);
+  await db.delete(providerExchanges);
+  const kept = new Map(
+    (await rows()).map(
+      ({ exchangeId, attemptId, turnSequence, providerRequestId }) => [
+        exchangeId,
+        { attemptId, turnSequence, providerRequestId },
+      ],
+    ),
+  );
+  const { attemptId } = first.owner;
+  const none = { attemptId: null, turnSequence: null };
+  expect(kept).toEqual(
+    new Map([
+      [
+        first.exchangeId,
+        { attemptId, turnSequence: 1, providerRequestId: null },
+      ],
+      [
+        second.exchangeId,
+        { attemptId, turnSequence: 2, providerRequestId: "req_2" },
+      ],
+      [
+        early.exchangeId,
+        {
+          attemptId: early.owner.attemptId,
+          turnSequence: null,
+          providerRequestId: null,
+        },
+      ],
+      [judged.exchangeId, { ...none, providerRequestId: null }],
+      [m2.exchangeId, { ...none, providerRequestId: null }],
+    ]),
+  );
+});
+
+describe("a call a person stopped", () => {
   test("a cut session call is stopped when the turn it was for was, whatever turn came after", async () => {
     const it = await world();
     const stopped = await sessionCall(it);
@@ -415,8 +478,10 @@ describe("a call a person stopped", () => {
 describe("calls nothing said the end of", () => {
   test("each kind past its lease is recorded once as unreported, with when it went", async () => {
     const it = await world();
+    const session = await sessionCall(it, { leaseMs: -1_000 });
+    await turn(session.owner, 1, "running", LEASE_PAST + 60_000);
     const lapsed = [
-      await sessionCall(it, { leaseMs: -1_000 }),
+      session,
       await judgmentCall(it, { leaseMs: -1_000 }),
       await conversationCall(it, "m2", { startedAgoMs: LEASE_PAST }),
       await conversationCall(it, "summary", {
@@ -443,6 +508,9 @@ describe("calls nothing said the end of", () => {
         workspaceId: it.workspaceId,
         agentId: it.agentId,
         connectionId: it.connectionId,
+        // Which turn it went in is not guessed.
+        attemptId: row.kind === "session" ? session.owner.attemptId : null,
+        turnSequence: null,
         model: RESERVE.model,
         endedAs: "unreported",
         httpStatus: null,

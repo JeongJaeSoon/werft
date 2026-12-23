@@ -203,11 +203,19 @@ export const modelCalls = pgTable(
     connectionId: text("connection_id"),
     // A session's call or its achievement judgment's; null for a conversation's.
     sessionId: uuid("session_id"),
+    // A session's call alone: its attempt, which outlives here the released
+    // provider_exchanges row, and the number of the turn it went in
+    // (turns.sequence), null before a first turn and when `unreported`.
+    attemptId: text("attempt_id"),
+    turnSequence: integer("turn_sequence"),
     model: text().notNull(),
     endedAs: text("ended_as").$type<ModelCallEnd>().notNull(),
     // What the provider answered; null when no answer came or nothing said.
     httpStatus: integer("http_status"),
     streamError: text("stream_error").$type<ModelCallStreamError>(),
+    // The provider's own number for the request, to ask it about one; null
+    // when it gave none or one of another shape.
+    providerRequestId: text("provider_request_id"),
     // The answer's head, not its first word, in ms from the request's going:
     // provider_usage's first_header_ms. Null when no head came.
     firstHeaderMs: integer("first_header_ms"),

@@ -39,6 +39,7 @@ export type EndedModelCall = {
   endedAs: Exclude<ModelCallEnd, "stopped" | "unreported">;
   httpStatus: number | null;
   streamError: ModelCallStreamError | null;
+  providerRequestId: string | null;
   firstHeaderMs: number | null;
   durationMs: number;
   /** How long ago it ended, in ms. */
@@ -51,6 +52,9 @@ type OwnedCall = {
   agentId: string | null;
   connectionId: string | null;
   sessionId: string | null;
+  /** A session's own call alone has these two. */
+  attemptId?: string;
+  turnSequence?: number | null;
   stopped: boolean;
 };
 
@@ -70,7 +74,7 @@ const sessionAgent = sql<string | null>`(
  */
 async function ownedCall(
   db: Database,
-  { exchangeId, owner, endedAgoMs }: EndedModelCall,
+  { exchangeId, owner, durationMs, endedAgoMs }: EndedModelCall,
 ): Promise<OwnedCall | null> {
   if ("sessionId" in owner) {
     const heldBy = (table: typeof providerExchanges | typeof providerUsage) =>
@@ -83,10 +87,11 @@ async function ownedCall(
         workspaceId: sessions.workspaceId,
         agentId: sessionAgent,
         connectionId: sessionConnection,
-        lastTurn: lastHandedTurn(
-          sessions.id,
+        // Handed by when the call went: a later turn's is not its own.
+        turn: lastHandedTurn(
+          owner.sessionId,
           owner.attemptId,
-          fromDbNow(-endedAgoMs),
+          fromDbNow(-(endedAgoMs + durationMs)),
         ),
       })
       .from(sessions)
@@ -97,12 +102,14 @@ async function ownedCall(
         ),
       );
     if (row === undefined) return null;
-    const { lastTurn, ...call } = row;
+    const { turn, ...call } = row;
     return {
       ...call,
       kind: owner.title ? "session_title" : "session",
       sessionId: owner.sessionId,
-      stopped: egressTurnStopped("provider", lastTurn),
+      attemptId: owner.attemptId,
+      turnSequence: turn?.sequence ?? null,
+      stopped: egressTurnStopped("provider", turn),
     };
   }
   if ("judgmentId" in owner) {
@@ -210,7 +217,8 @@ export async function recordUnreportedModelCalls(
       ${conversationCalls.workspaceId} AS workspace_id,
       ${conversationCalls.agentId} AS agent_id,
       ${conversationCalls.connectionId} AS connection_id,
-      NULL::uuid AS session_id, ${conversationCalls.model} AS model,
+      NULL::uuid AS session_id, NULL::text AS attempt_id,
+      ${conversationCalls.model} AS model,
       ${conversationCalls.startedAt} AS started_at`;
   const conversationLapsed = sql`${conversationCalls.exchangeId} IS NOT NULL
     AND ${conversationCalls.startedAt} < ${leaseAgo}
@@ -221,6 +229,7 @@ export async function recordUnreportedModelCalls(
         ${sessionAgent} AS agent_id,
         ${sessionConnection} AS connection_id,
         ${sessions.id} AS session_id,
+        ${providerExchanges.attemptId} AS attempt_id,
         ${providerExchanges.reserve} ->> 'model' AS model,
         ${providerExchanges.openedAt} AS started_at
       FROM ${providerExchanges}
@@ -236,6 +245,7 @@ export async function recordUnreportedModelCalls(
         ${sessionAgent} AS agent_id,
         ${achievementJudgmentExchanges.connectionId} AS connection_id,
         ${achievementJudgments.sessionId} AS session_id,
+        NULL::text AS attempt_id,
         ${achievementJudgmentExchanges.reserve} ->> 'model' AS model,
         ${achievementJudgmentExchanges.openedAt} AS started_at
       FROM ${achievementJudgmentExchanges}
@@ -264,7 +274,7 @@ export async function recordUnreportedModelCalls(
           ? lapsed
           : sql`INSERT INTO ${modelCalls}
               (exchange_id, kind, workspace_id, agent_id, connection_id,
-               session_id, model, started_at, ended_as)
+               session_id, attempt_id, model, started_at, ended_as)
             SELECT lapsed.*, 'unreported' FROM (${lapsed}) lapsed
             ON CONFLICT (exchange_id) DO NOTHING
             RETURNING exchange_id`,

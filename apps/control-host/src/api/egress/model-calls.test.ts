@@ -16,6 +16,7 @@ const SEEN = {
   ended_as: "succeeded",
   http_status: 200,
   stream_error: null,
+  provider_request_id: "req_01-Ab",
   first_header_ms: 700,
   duration_ms: 9_000,
   ended_ago_ms: 5,
@@ -84,6 +85,7 @@ describe("the route the proxies tell how a model call ended", () => {
           endedAs: "succeeded",
           httpStatus: 200,
           streamError: null,
+          providerRequestId: "req_01-Ab",
           firstHeaderMs: 700,
           durationMs: 9_000,
           endedAgoMs: 5,
@@ -131,6 +133,27 @@ describe("the route the proxies tell how a model call ended", () => {
     for (const model of ["", "a\u0000b", "\ud800", "m".repeat(257)]) {
       const { kept } = await told({ ...SEEN, ...OWNERS.session, model });
       expect(kept.map((call) => call.model)).toEqual(["unknown"]);
+    }
+  });
+
+  test("a provider's number for the request is kept up to 128 letters, digits, _ and -, and left empty otherwise", async () => {
+    const longest = "r".repeat(128);
+    for (const [given, id] of [
+      [longest, longest],
+      [`${longest}r`, null],
+      ["", null],
+      ["req 1", null],
+      ["req.1", null],
+      ["요청", null],
+      [null, null],
+    ] as const) {
+      const { status, kept } = await told({
+        ...SEEN,
+        ...OWNERS.session,
+        provider_request_id: given,
+      });
+      expect(status).toBe(200);
+      expect(kept.map((call) => call.providerRequestId)).toEqual([id]);
     }
   });
 

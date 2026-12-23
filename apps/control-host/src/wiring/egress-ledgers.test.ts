@@ -328,6 +328,7 @@ describe("the egress ledgers the API server wires", () => {
         ended_as: "error",
         http_status: 500,
         stream_error: null,
+        provider_request_id: "req_1",
         first_header_ms: 40,
         duration_ms: 40,
         ended_ago_ms: 0,
@@ -338,7 +339,13 @@ describe("the egress ledgers the API server wires", () => {
     );
     expect(told.status).toBe(200);
     expect(await db.select().from(schema.modelCalls)).toMatchObject([
-      { exchangeId: call.exchange_id, endedAs: "error", httpStatus: 500 },
+      {
+        exchangeId: call.exchange_id,
+        attemptId: claim.attempt_id,
+        endedAs: "error",
+        httpStatus: 500,
+        providerRequestId: "req_1",
+      },
     ]);
     expect(dropped).toEqual([3]);
   });

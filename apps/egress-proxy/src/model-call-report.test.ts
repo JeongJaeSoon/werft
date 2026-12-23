@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { randomBytes } from "node:crypto";
+import { startModelCallFakes } from "@werft-ai/testkit/fakes/model-calls";
 import { startCredentialProxy } from "./credential.ts";
 import { createProxyLogger } from "./logger.ts";
 import { createModelCallReporter } from "./model-call-report.ts";
@@ -20,12 +21,6 @@ afterEach(() => {
 
 type Sent = Record<string, unknown> & { exchange_id: string };
 type Answer = () => Response | Promise<Response>;
-
-function listen(fetch: (request: Request) => Response | Promise<Response>) {
-  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch });
-  servers.push(server);
-  return server.port ?? 0;
-}
 
 const event = (type: string, more: object = {}) =>
   `event: ${type}\ndata: ${JSON.stringify({ type, ...more })}\n\n`;
@@ -78,41 +73,17 @@ function stack(
     maxWaiting?: number;
   } = {},
 ) {
-  const calls: Sent[] = [];
-  const asked: string[] = [];
-  const money: string[] = [];
+  const fakes = startModelCallFakes({
+    answers,
+    credential: PROVIDER_SECRET,
+    grant: { ...SESSION, ...options.grant },
+    takes: options.takes,
+    upstreamHost: "upstream.test",
+    upstreamPort: options.upstreamPort,
+  });
+  servers.push(fakes);
+  const { bearers, calls, money, port, url: authorizerUrl } = fakes;
   const lines: string[] = [];
-  let bodies = 0;
-  const provider = listen(async (request) => {
-    await request.text();
-    const answer = answers[Math.min(bodies++, answers.length - 1)];
-    return answer?.() ?? new Response(null, { status: 500 });
-  });
-  const port = options.upstreamPort ?? provider;
-  const control = listen(async (request) => {
-    const path = new URL(request.url).pathname;
-    const text = await request.text();
-    if (path === "/model-calls") {
-      asked.push(request.headers.get("authorization") ?? "");
-      calls.push(JSON.parse(text));
-      return (await options.takes?.()) ?? Response.json({});
-    }
-    if (path === "/usage" || path === "/exchanges") {
-      money.push(path === "/usage" ? "usage" : JSON.parse(text).op);
-      return path === "/usage"
-        ? Response.json({})
-        : Response.json({ state: "open" }, { status: 201 });
-    }
-    return Response.json({
-      ...SESSION,
-      ...options.grant,
-      upstream: {
-        url: `http://upstream.test:${port}`,
-        headers: [["x-api-key", PROVIDER_SECRET]],
-      },
-    });
-  });
-  const authorizerUrl = `http://127.0.0.1:${control}`;
   const logger = createProxyLogger("debug", (line) => lines.push(line));
   const reporter = createModelCallReporter({
     authorizerUrl,
@@ -143,13 +114,21 @@ function stack(
       method: "POST",
       signal,
       headers: { "x-api-key": `wst_${randomBytes(18).toString("hex")}` },
+      // The judgment route takes its caller's as a bearer alone.
+      ...(path.startsWith("/decisions")
+        ? {
+            headers: {
+              authorization: `Bearer wec_${randomBytes(18).toString("hex")}`,
+            },
+          }
+        : {}),
       body: JSON.stringify({
         model: "m-call",
         max_tokens: 64,
         messages: [{ role: "user", content: MARKER }],
       }),
     });
-  return { asked, call, calls, lines, money, reporter, server };
+  return { bearers, call, calls, lines, money, reporter, server };
 }
 
 async function until(done: () => boolean, ms = 5_000): Promise<void> {
@@ -176,8 +155,8 @@ async function recordOf(
 
 describe("how a model call ended", () => {
   test("a whole answer succeeded, under the model that answered and the proxy's own bearer", async () => {
-    const { asked, record } = await recordOf(whole);
-    expect(asked).toEqual([`Bearer ${AUTHORIZER_SECRET}`]);
+    const { bearers, record } = await recordOf(whole);
+    expect(bearers).toEqual([`Bearer ${AUTHORIZER_SECRET}`]);
     expect(record).toEqual({
       ...SESSION,
       exchange_id: expect.any(String),
@@ -185,6 +164,7 @@ describe("how a model call ended", () => {
       ended_as: "succeeded",
       http_status: 200,
       stream_error: null,
+      provider_request_id: null,
       first_header_ms: expect.any(Number),
       duration_ms: expect.any(Number),
       ended_ago_ms: expect.any(Number),
@@ -219,6 +199,28 @@ describe("how a model call ended", () => {
       });
     },
   );
+
+  test("the provider's number for the request is told of a success and of a failure, from either header and from no other", async () => {
+    const numbered = (headers: Record<string, string>) => async () => {
+      const response = whole();
+      for (const [name, value] of Object.entries(headers)) {
+        response.headers.set(name, value);
+      }
+      return response;
+    };
+    for (const [answer, id] of [
+      [numbered({ "request-id": "req_01Ab" }), "req_01Ab"],
+      [numbered({ "x-request-id": "b1-9f" }), "b1-9f"],
+      [numbered({ "request-id": "req_1", "x-request-id": "b" }), "req_1"],
+      [numbered({ "cf-ray": "8a1b" }), null],
+      [numbered({ "request-id": `req_${PROVIDER_SECRET}` }), null],
+      [() => refused(500, { "request-id": "req_500" }), "req_500"],
+      [() => refused(503, { "x-request-id": "req-503" }), "req-503"],
+    ] as const) {
+      const { record } = await recordOf(answer);
+      expect(record.provider_request_id).toBe(id);
+    }
+  });
 
   test("a 503 whose body names the overload is busy", async () => {
     const { record } = await recordOf(() =>

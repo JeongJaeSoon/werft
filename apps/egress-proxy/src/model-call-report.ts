@@ -1,4 +1,5 @@
 import type { EgressGrant } from "./credential-grant.ts";
+import { secretsOf } from "./credential-headers.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { providerBusy } from "./provider-line-hold.ts";
 import { createReportLine } from "./report-line.ts";
@@ -24,6 +25,8 @@ export type ModelCall = {
   ended_as: ModelCallEnd;
   http_status: number | null;
   stream_error: string | null;
+  /** The provider's own number for the request, as its answer's head gave it. */
+  provider_request_id: string | null;
   /** The answer's head, in ms from the request's going; null before one. */
   first_header_ms: number | null;
   /** The answer's end or its cut, from the same instant. */
@@ -48,16 +51,19 @@ export const MODEL_CALLS_WAITING = 10_000;
 export function modelCallRecord(
   {
     exchangeId,
+    grant,
     model,
     sentAt,
   }: {
     exchangeId: string;
+    grant: EgressGrant;
     model: string;
     sentAt: number;
   },
-  report: (call: ModelCall) => void,
+  report: ((grant: EgressGrant, call: ModelCall) => void) | undefined,
 ) {
   let status: number | null = null;
+  let requestId: string | null = null;
   let headMs: number | null = null;
   const ended = (
     as: ModelCallEnd,
@@ -65,12 +71,13 @@ export function modelCallRecord(
     answeredBy = model,
   ): void => {
     const endedAt = performance.now();
-    report({
+    report?.(grant, {
       exchange_id: exchangeId,
       model: answeredBy,
       ended_as: as,
       http_status: status,
       stream_error: streamError,
+      provider_request_id: requestId,
       first_header_ms: headMs,
       duration_ms: Math.round(endedAt - sentAt),
       endedAt,
@@ -81,6 +88,12 @@ export function modelCallRecord(
     headed(response: Response, firstHeaderMs: number): void {
       status = response.status;
       headMs = firstHeaderMs;
+      const { headers } = response;
+      const given = headers.get("request-id") ?? headers.get("x-request-id");
+      // One that echoes the call's credential is no number of the request.
+      if (!secretsOf(grant).some((secret) => given?.includes(secret))) {
+        requestId = given;
+      }
       if (!response.ok) ended(providerBusy(response) ? "busy" : "error");
     },
     /** No answer came. One that never went out because Werft held it is no call. */

@@ -28,7 +28,7 @@ const seen = {
   model: z
     .string()
     .transform((name) =>
-      /^\P{Cc}{1,256}$/u.test(name) && name.isWellFormed() ? name : "unknown",
+      /^[^\p{Cc}\p{Cs}]{1,256}$/u.test(name) ? name : "unknown",
     ),
   ended_as: z.enum(MODEL_CALL_END_VALUES).exclude(["stopped", "unreported"]),
   http_status: z.number().int().min(100).max(599).nullable(),
@@ -38,6 +38,12 @@ const seen = {
     .nullable()
     .transform((type) =>
       type === null ? null : (streamErrors.safeParse(type).data ?? "other"),
+    ),
+  provider_request_id: z
+    .string()
+    .nullable()
+    .transform((id) =>
+      id !== null && /^[A-Za-z0-9_-]{1,128}$/.test(id) ? id : null,
     ),
   first_header_ms: ms.nullable(),
   duration_ms: ms,
@@ -95,6 +101,7 @@ export function answerModelCall(
         endedAs: report.ended_as,
         httpStatus: report.http_status,
         streamError: report.stream_error,
+        providerRequestId: report.provider_request_id,
         firstHeaderMs: report.first_header_ms,
         durationMs: report.duration_ms,
         endedAgoMs: report.ended_ago_ms,
