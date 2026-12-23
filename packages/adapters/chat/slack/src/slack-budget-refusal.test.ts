@@ -98,13 +98,13 @@ test("a refusal only the call's reserve made says the budget is short, with no a
   const textOf = async (t: SurfaceUnansweredTurn) =>
     (await rowsFor([t])).map((row) => row.text);
   expect(await textOf(reserved("ko", "2.867200"))).toEqual([
-    "이 에이전트의 이번 달 예산이 모자라 모델을 부르지 않았어요. 에이전트 관리자에게 월 예산을 올려 달라고 해 주세요",
+    "이 에이전트의 이번 달 예산이 모자라 모델을 부르지 않았어요. 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요",
   ]);
   expect(await textOf(reserved("en", "2.867200"))).toEqual([
-    "What is left of this agent's budget for this month is too little, so the model was not called. Ask the agent's admin to raise its monthly budget",
+    "What is left of this agent's budget for this month is too little, so the model was not called. Ask a workspace admin to raise its monthly budget",
   ]);
   expect(await textOf(reserved("ja", "2.867200"))).toEqual([
-    "このエージェントの今月の予算が足りないため、モデルを呼び出しませんでした。エージェントの管理者に月間予算を上げてもらってください",
+    "このエージェントの今月の予算が足りないため、モデルを呼び出しませんでした。ワークスペースの管理者に月間予算を上げてもらってください",
   ]);
   // Not said whether it may be is as told it may not.
   for (const tellable of [false, null]) {

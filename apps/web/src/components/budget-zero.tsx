@@ -75,9 +75,11 @@ export function useBudgetZeroReason(
 export function useBudgetZeroOnSession(id: string): {
   readonly notice: ReactNode;
   readonly unavailable: SessionActionProps["unavailable"];
-  readonly raise: ReactNode;
+  readonly link: ReactNode;
+  readonly sets: boolean;
 } {
   const { t } = useI18n();
+  const sets = useHasPermission("agent.budget.manage");
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const session = useSession(id).data;
@@ -94,21 +96,23 @@ export function useBudgetZeroOnSession(id: string): {
     if (stopped && agentId !== undefined)
       void queryClient.invalidateQueries(agentQuery(client, agentId));
   }, [stopped, agentId, client, queryClient]);
-  const raise =
-    agentId === undefined ? null : <RaiseBudgetLink agentId={agentId} />;
+  const link =
+    agentId === undefined ? null : <AgentBudgetLink agentId={agentId} />;
   if (!session || !agent?.awaiting_budget || ENDED.has(session.admission_state))
-    return { notice: null, unavailable: {}, raise };
+    return { notice: null, unavailable: {}, link, sets };
   const why = t("budgetZero.session");
   return {
     notice: <BudgetZeroBanner agent={agent} />,
     unavailable: { send: why, resume: why },
-    raise,
+    link,
+    sets,
   };
 }
 
-/** To the screen an agent's monthly budget is set on, after a refusal it lifts. */
-export function RaiseBudgetLink({ agentId }: { readonly agentId: string }) {
+/** To an agent's monthly budget, which its own admin may only look at. */
+export function AgentBudgetLink({ agentId }: { readonly agentId: string }) {
   const { t } = useI18n();
+  const sets = useHasPermission("agent.budget.manage");
   return (
     <TextLink asChild>
       <Link
@@ -117,7 +121,7 @@ export function RaiseBudgetLink({ agentId }: { readonly agentId: string }) {
         search={{ tab: "settings" }}
         hash="set-budget"
       >
-        {t("budgetZero.raise")}
+        {t(sets ? "budgetZero.change" : "budgetZero.view")}
       </Link>
     </TextLink>
   );

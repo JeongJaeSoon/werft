@@ -8,7 +8,8 @@ export const budgetZeroKo = {
     "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 어드민({admins})이 예산을 정하면 쓸 수 있습니다.",
   "budgetZero.moreAdmins": "{names} 외 {count}명",
   "budgetZero.set": "월 예산 정하기",
-  "budgetZero.raise": "월 예산 올리기",
+  "budgetZero.change": "예산 바꾸기",
+  "budgetZero.view": "예산 보기",
   "budgetZero.composer": "예산이 정해지면 글을 보낼 수 있습니다.",
   "budgetZero.session":
     "이 에이전트의 월 예산이 없어 세션이 멈췄습니다. 예산이 정해지면 이어서 쓸 수 있습니다.",
@@ -40,7 +41,8 @@ export const budgetZeroEn: Record<keyof typeof budgetZeroKo, string> = {
     "It has no monthly budget, so it does not run now. You can use it once a workspace admin ({admins}) sets one.",
   "budgetZero.moreAdmins": "{names} +{count}",
   "budgetZero.set": "Set a budget",
-  "budgetZero.raise": "Raise the monthly budget",
+  "budgetZero.change": "Change the budget",
+  "budgetZero.view": "View the budget",
   "budgetZero.composer": "You can write once a budget is set.",
   "budgetZero.session":
     "This agent has no monthly budget, so the session stopped. You can go on once one is set.",
@@ -72,7 +74,8 @@ export const budgetZeroJa: Record<keyof typeof budgetZeroKo, string> = {
     "月間予算がないため、今は動きません。ワークスペースの管理者（{admins}）が予算を設定すると使えます。",
   "budgetZero.moreAdmins": "{names} ほか{count}",
   "budgetZero.set": "予算を設定",
-  "budgetZero.raise": "月間予算を上げる",
+  "budgetZero.change": "予算を変更",
+  "budgetZero.view": "予算を見る",
   "budgetZero.composer": "予算が設定されるとメッセージを送れます。",
   "budgetZero.session":
     "このエージェントに月間予算がないため、セッションが止まりました。予算が設定されると続けられます。",

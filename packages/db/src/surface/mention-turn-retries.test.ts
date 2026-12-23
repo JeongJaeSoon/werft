@@ -445,7 +445,7 @@ test("a mention refused with too little of the budget left is told so in its thr
   await connect(false);
   expect(await tell()).toEqual(
     line(
-      "What is left of this agent's budget for this month is too little, so the model was not called. Ask the agent's admin to raise its monthly budget",
+      "What is left of this agent's budget for this month is too little, so the model was not called. Ask a workspace admin to raise its monthly budget",
     ),
   );
   expect(await tell("guest")).toEqual(noReason);

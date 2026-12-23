@@ -600,7 +600,8 @@ export function SessionDetailScreen() {
             : undefined
         }
         id={id}
-        budgetLink={budgetZero.raise}
+        budgetLink={budgetZero.link}
+        setsBudget={budgetZero.sets}
         phoneHeaderSlot={phoneHeaderSlot}
         viewerUserId={principal?.kind === "user" ? principal.id : undefined}
         tab={tab ?? "outputs"}

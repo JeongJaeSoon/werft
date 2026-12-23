@@ -26,7 +26,8 @@ import {
 } from "@werft-ai/ui";
 import { useEffect, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
-import { RaiseBudgetLink } from "../components/budget-zero.tsx";
+import { useHasPermission } from "../auth/guard.tsx";
+import { AgentBudgetLink } from "../components/budget-zero.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { DmComposer } from "./dm-composer.tsx";
@@ -329,6 +330,7 @@ function OutcomeNote({
   readonly now: number;
 }) {
   const { t, locale } = useI18n();
+  const setsBudget = useHasPermission("agent.budget.manage");
   if (outcome.kind === "none") return null;
   if (outcome.kind === "answering") {
     const line = waitLine(outcome, now);
@@ -372,16 +374,18 @@ function OutcomeNote({
         {short === undefined
           ? t(key)
           : short.cost !== null && short.left !== null
-            ? t("dm.ended.budgetReserve", {
-                cost: usd(short.cost),
-                left: usd(short.left),
-              })
+            ? t(
+                setsBudget
+                  ? "dm.ended.budgetReserve"
+                  : "dm.ended.budgetReserveAsk",
+                { cost: usd(short.cost), left: usd(short.left) },
+              )
             : t("dm.ended.budgetShort")}
         {/* Only who may read the budget is told the cost. */}
         {short !== undefined && short.cost !== null ? (
           <>
             {" "}
-            <RaiseBudgetLink agentId={agentId} />
+            <AgentBudgetLink agentId={agentId} />
           </>
         ) : null}
       </span>

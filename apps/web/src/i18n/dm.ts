@@ -69,7 +69,9 @@ export const dmKo = {
   "dm.ended.budgetReserve":
     "이번 호출의 최대 예상 비용({cost})이 남은 예산({left})보다 커서 모델을 부르지 않았습니다. 이 에이전트의 월 예산을 올리면 이어서 쓸 수 있습니다.",
   "dm.ended.budgetShort":
-    "이 에이전트의 이번 달 예산이 모자라 모델을 부르지 않았습니다. 에이전트 관리자에게 월 예산을 올려 달라고 하세요.",
+    "이 에이전트의 이번 달 예산이 모자라 모델을 부르지 않았습니다. 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요.",
+  "dm.ended.budgetReserveAsk":
+    "이번 호출의 최대 예상 비용({cost})이 남은 예산({left})보다 커서 모델을 부르지 않았습니다. 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요.",
   "dm.ended.unknownPrice":
     "모델 가격을 알 수 없어 답하지 못했습니다. 관리자에게 알려 주십시오.",
   "dm.ended.modelCalls": "모델을 너무 여러 번 불러 답을 멈췄습니다.",
@@ -180,9 +182,11 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
   "dm.ended.budgetZero":
     "Not answered: the agent has no monthly budget. It works as soon as a workspace admin sets one.",
   "dm.ended.budgetReserve":
-    "Not answered: this call's highest expected cost ({cost}) is more than what is left of the budget ({left}), so the model was not called. Raise this agent's monthly budget to keep using it.",
+    "Not answered: this call's highest expected cost ({cost}) is more than what is left of the budget ({left}), so the model was not called. Once this agent's monthly budget is raised, you can keep using it.",
   "dm.ended.budgetShort":
-    "Not answered: what is left of this agent's budget for this month is too little, so the model was not called. Ask the agent's admin to raise its monthly budget.",
+    "Not answered: what is left of this agent's budget for this month is too little, so the model was not called. Ask a workspace admin to raise its monthly budget.",
+  "dm.ended.budgetReserveAsk":
+    "Not answered: this call's highest expected cost ({cost}) is more than what is left of the budget ({left}), so the model was not called. Ask a workspace admin to raise its monthly budget.",
   "dm.ended.unknownPrice":
     "Not answered: the model's price is unknown. Tell an administrator.",
   "dm.ended.modelCalls": "Stopped: it called the model too many times.",
@@ -299,7 +303,9 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
   "dm.ended.budgetReserve":
     "この呼び出しの最大見込み費用（{cost}）が予算の残り（{left}）より大きいため、モデルを呼び出しませんでした。このエージェントの月間予算を上げると、続けて使えます。",
   "dm.ended.budgetShort":
-    "このエージェントの今月の予算が足りないため、モデルを呼び出しませんでした。エージェントの管理者に月間予算を上げてもらってください。",
+    "このエージェントの今月の予算が足りないため、モデルを呼び出しませんでした。ワークスペースの管理者に月間予算を上げてもらってください。",
+  "dm.ended.budgetReserveAsk":
+    "この呼び出しの最大見込み費用（{cost}）が予算の残り（{left}）より大きいため、モデルを呼び出しませんでした。ワークスペースの管理者に月間予算を上げてもらってください。",
   "dm.ended.unknownPrice":
     "モデルの価格が分からないため、返答できませんでした。管理者に知らせてください。",
   "dm.ended.modelCalls": "モデルを呼び出しすぎたため、返答を止めました。",

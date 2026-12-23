@@ -19,9 +19,9 @@ import type { SlackNotice, SlackNoticeMessage } from "./slack-notices.ts";
 export const AGENT_BUDGET_NOTICE_MESSAGES = {
   ko: {
     budgetReserve:
-      "이 에이전트의 이번 달 예산이 모자라 모델을 부르지 않았어요. 에이전트 관리자에게 월 예산을 올려 달라고 해 주세요",
+      "이 에이전트의 이번 달 예산이 모자라 모델을 부르지 않았어요. 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요",
     budgetReserveUnasked:
-      "이 에이전트의 이번 달 예산이 모자라 답하지 않았어요. 멘션하면 사람 요청으로 처리돼요. 그래도 안 되면 에이전트 관리자에게 월 예산을 올려 달라고 해 주세요",
+      "이 에이전트의 이번 달 예산이 모자라 답하지 않았어요. 멘션하면 사람 요청으로 처리돼요. 그래도 안 되면 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요",
     agentBudgetZeroAdmin:
       "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 예산을 정하면 바로 움직입니다.",
     agentBudgetZeroAgentAdmin:
@@ -36,9 +36,9 @@ export const AGENT_BUDGET_NOTICE_MESSAGES = {
   },
   ja: {
     budgetReserve:
-      "このエージェントの今月の予算が足りないため、モデルを呼び出しませんでした。エージェントの管理者に月間予算を上げてもらってください",
+      "このエージェントの今月の予算が足りないため、モデルを呼び出しませんでした。ワークスペースの管理者に月間予算を上げてもらってください",
     budgetReserveUnasked:
-      "このエージェントの今月の予算が足りないため、返信しませんでした。メンションすると人の依頼として処理されます。それでも動かない場合は、エージェントの管理者に月間予算を上げてもらってください",
+      "このエージェントの今月の予算が足りないため、返信しませんでした。メンションすると人の依頼として処理されます。それでも動かない場合は、ワークスペースの管理者に月間予算を上げてもらってください",
     agentBudgetZeroAdmin:
       "月間予算が$0のため、誰が呼び出しても動きません。予算を設定するとすぐに動きます。",
     agentBudgetZeroAgentAdmin:
@@ -53,9 +53,9 @@ export const AGENT_BUDGET_NOTICE_MESSAGES = {
   },
   en: {
     budgetReserve:
-      "What is left of this agent's budget for this month is too little, so the model was not called. Ask the agent's admin to raise its monthly budget",
+      "What is left of this agent's budget for this month is too little, so the model was not called. Ask a workspace admin to raise its monthly budget",
     budgetReserveUnasked:
-      "What is left of this agent's budget for this month is too little, so I did not answer. Mention me and it is handled as a person's request. If that doesn't work either, ask the agent's admin to raise its monthly budget",
+      "What is left of this agent's budget for this month is too little, so I did not answer. Mention me and it is handled as a person's request. If that doesn't work either, ask a workspace admin to raise its monthly budget",
     agentBudgetZeroAdmin:
       "The monthly budget is $0, so this agent does not run for anyone. It runs as soon as you set one.",
     agentBudgetZeroAgentAdmin:

@@ -2481,20 +2481,34 @@ describe("session detail", () => {
 
   test("a refusal only the call's reserve made tells the amounts it was given, with a link to the agent's budget; with none it tells a member whom to ask", async () => {
     const MEMBER_WORDS =
-      "이 에이전트의 이번 달 예산이 모자라 모델을 부르지 않았습니다. 에이전트 관리자에게 월 예산을 올려 달라고 하세요.";
-    for (const [amounts, words, linked] of [
+      "이 에이전트의 이번 달 예산이 모자라 모델을 부르지 않았습니다. 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요.";
+    const AMOUNTS = {
+      budget_short: true,
+      budget_reserve_cost_usd: "2.867200",
+      budget_left_usd: "0.994000",
+    };
+    for (const [viewer, amounts, words, link] of [
       [
-        {
-          budget_short: true,
-          budget_reserve_cost_usd: "2.867200",
-          budget_left_usd: "0.994000",
-        },
+        me(),
+        AMOUNTS,
         "이번 호출의 최대 예상 비용($2.87)이 남은 예산($0.99)보다 커서 모델을 부르지 않았습니다. 이 에이전트의 월 예산을 올리면 이어서 쓸 수 있습니다.",
-        true,
+        "예산 바꾸기",
       ],
-      [{ budget_short: true }, MEMBER_WORDS, false],
+      // The agent's own admin reads the budget and may not set it.
+      [
+        memberMe(),
+        AMOUNTS,
+        "이번 호출의 최대 예상 비용($2.87)이 남은 예산($0.99)보다 커서 모델을 부르지 않았습니다. 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요.",
+        "예산 보기",
+      ],
+      [memberMe(), { budget_short: true }, MEMBER_WORDS, null],
       // An older refusal, or an older API: the cost alone.
-      [{ budget_reserve_cost_usd: "2.867200" }, MEMBER_WORDS, true],
+      [
+        memberMe(),
+        { budget_reserve_cost_usd: "2.867200" },
+        MEMBER_WORDS,
+        "예산 보기",
+      ],
     ] as const) {
       const refused = {
         ...detail,
@@ -2508,6 +2522,7 @@ describe("session detail", () => {
       };
       renderAt(`/sessions/${SESSION_ID}`, {
         ...detailRoutes,
+        "GET /v1/auth/me": () => json(200, viewer),
         [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, refused),
         [`GET /v1/sessions/${SESSION_ID}/usage`]: () =>
           json(200, { ...usage, budget_exceeded: false }),
@@ -2515,9 +2530,9 @@ describe("session detail", () => {
       const box = (await screen.findByText(words, { exact: false })).closest(
         "output",
       );
-      expect(box?.textContent).toBe(linked ? `${words} 월 예산 올리기` : words);
+      expect(box?.textContent).toBe(link ? `${words} ${link}` : words);
       expect(box?.querySelector("a")?.getAttribute("href") ?? null).toBe(
-        linked ? `/agents/${OTHER_ID}?tab=settings#set-budget` : null,
+        link ? `/agents/${OTHER_ID}?tab=settings#set-budget` : null,
       );
       expect(screen.queryByText(/이번 달 예산 한도/) === null).toBe(true);
       cleanup();

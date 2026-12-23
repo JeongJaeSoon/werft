@@ -1130,7 +1130,7 @@ describe("an unasked turn the budget refused, told in its thread", () => {
     expect(await retries().tell(turnId, "budget")).toBe("enqueued");
     expect(await lines()).toEqual([
       {
-        text: "What is left of this agent's budget for this month is too little, so I did not answer. Mention me and it is handled as a person's request. If that doesn't work either, ask the agent's admin to raise its monthly budget",
+        text: "What is left of this agent's budget for this month is too little, so I did not answer. Mention me and it is handled as a person's request. If that doesn't work either, ask a workspace admin to raise its monthly budget",
         thread_ts: "100.000001",
       },
     ]);

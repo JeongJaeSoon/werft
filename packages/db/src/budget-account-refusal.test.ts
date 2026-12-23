@@ -478,7 +478,7 @@ describe("a budget account's refusal on its session", () => {
         payload: {
           code: "BUDGET_EXCEEDED",
           message:
-            "What is left of this agent's budget for this month is too little, so the model was not called. Ask the agent's admin to raise its monthly budget",
+            "What is left of this agent's budget for this month is too little, so the model was not called. Ask a workspace admin to raise its monthly budget",
           budget_owner: "agent",
           budget_short: "true",
           reserve_cost_usd: "0.998040",

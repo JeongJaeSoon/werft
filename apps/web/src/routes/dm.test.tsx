@@ -19,6 +19,7 @@ import { dmEn, dmJa, dmKo } from "../i18n/dm.ts";
 import {
   apiError,
   json,
+  me,
   memberMe,
   USER_ID,
   WORKSPACE_ID,
@@ -378,6 +379,36 @@ describe("웹 DM 화면", () => {
     expect(articles[3]?.textContent).toContain("두 번째 답");
   });
 
+  test("예산이 모자라 끝난 글에서 어드민에게만 예산을 바꾸는 링크를 보인다", async () => {
+    const reviewer = agent("리뷰 도우미", true);
+    const id = crypto.randomUUID();
+    const refused = message({
+      turns: [
+        ended("budget", {
+          budget_short: true,
+          refusal_reserve_cost_usd: "2.871234",
+          budget_left_usd: "0.990000",
+        }),
+      ],
+    });
+    renderAt(`/dm/${reviewer.id}?topic=${id}`, {
+      ...dmServer({
+        agents: [reviewer],
+        topics: { [reviewer.id]: () => json(200, topicList([])) },
+        reads: {
+          [`${reviewer.id}/dm/topics/${id}`]: () =>
+            json(200, topicRead(id, [refused])),
+        },
+      }),
+      "GET /v1/auth/me": () => json(200, me()),
+    });
+    const link = await screen.findByRole("link", { name: "예산 바꾸기" });
+    expect(link.getAttribute("href")?.endsWith("#set-budget")).toBe(true);
+    expect(link.closest("[data-outcome]")?.textContent).toBe(
+      "이번 호출의 최대 예상 비용($2.87)이 남은 예산($0.99)보다 커서 모델을 부르지 않았습니다. 이 에이전트의 월 예산을 올리면 이어서 쓸 수 있습니다. 예산 바꾸기",
+    );
+  });
+
   test("기다림과 끝난 까닭마다 글 아래 안내가 하나씩 붙는다", async () => {
     const reviewer = agent("리뷰 도우미", true);
     const id = crypto.randomUUID();
@@ -412,14 +443,14 @@ describe("웹 DM 화면", () => {
             }),
           ],
         }),
-        "이번 호출의 최대 예상 비용($2.87)이 남은 예산($0.99)보다 커서 모델을 부르지 않았습니다. 이 에이전트의 월 예산을 올리면 이어서 쓸 수 있습니다. 월 예산 올리기",
+        "이번 호출의 최대 예상 비용($2.87)이 남은 예산($0.99)보다 커서 모델을 부르지 않았습니다. 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요. 예산 보기",
         true,
       ],
       [
         message({
           turns: [ended("budget", { refusal_reserve_cost_usd: "2.871234" })],
         }),
-        "이 에이전트의 이번 달 예산이 모자라 모델을 부르지 않았습니다. 에이전트 관리자에게 월 예산을 올려 달라고 하세요. 월 예산 올리기",
+        "이 에이전트의 이번 달 예산이 모자라 모델을 부르지 않았습니다. 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요. 예산 보기",
         true,
       ],
       [
@@ -432,7 +463,7 @@ describe("웹 DM 화면", () => {
             }),
           ],
         }),
-        "이 에이전트의 이번 달 예산이 모자라 모델을 부르지 않았습니다. 에이전트 관리자에게 월 예산을 올려 달라고 하세요.",
+        "이 에이전트의 이번 달 예산이 모자라 모델을 부르지 않았습니다. 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요.",
         true,
       ],
       [
@@ -508,7 +539,7 @@ describe("웹 DM 화면", () => {
       expect(note.textContent).toContain(text);
       expect(note.querySelector("[data-failed]") !== null).toBe(failed);
       expect(note.querySelector("a[href$='#set-budget']") !== null).toBe(
-        text.endsWith("월 예산 올리기"),
+        text.endsWith("예산 보기"),
       );
     });
     // Waiting a moment is just "answering"; the queued line waits ten seconds.

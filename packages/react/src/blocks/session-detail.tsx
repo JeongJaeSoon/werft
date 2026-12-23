@@ -156,6 +156,8 @@ export interface SessionDetailProps extends SessionActionProps {
    * refusal that tells its amounts: only who may read that budget gets them.
    */
   readonly budgetLink?: ReactNode;
+  /** The viewer may set that budget; anyone else is told to ask who may. */
+  readonly setsBudget?: boolean | undefined;
   /**
    * The person viewing, by user id. A private session reads as theirs alone
    * only for the person who started it; anyone else who may see it (a key's
@@ -216,6 +218,7 @@ export function SessionDetail({
   shareAction,
   adminView,
   budgetLink,
+  setsBudget = false,
   viewerUserId,
   unavailable,
   refusal,
@@ -502,6 +505,7 @@ export function SessionDetail({
         usage={usage.data}
         attention={detail.attention}
         budgetLink={budgetLink}
+        setsBudget={setsBudget}
       />
       {/* Held at the screen's end while the page scrolls under it, its box
           16px above that end. */}
@@ -1096,10 +1100,12 @@ function BudgetExceeded({
   usage,
   attention,
   budgetLink,
+  setsBudget,
 }: {
   readonly usage: SessionUsageResponse | undefined;
   readonly attention: SessionDetailData["attention"];
   readonly budgetLink: ReactNode;
+  readonly setsBudget: boolean;
 }) {
   const { t, locale } = useBlockText();
   const refused = attention?.code === "BUDGET_EXCEEDED" ? attention : undefined;
@@ -1121,10 +1127,12 @@ function BudgetExceeded({
       ? t("session.event.error.agentBudgetZero")
       : short
         ? reserve !== undefined && left !== undefined
-          ? t("session.event.error.budgetReserve", {
-              cost: usd(reserve),
-              left: usd(left),
-            })
+          ? t(
+              setsBudget
+                ? "session.event.error.budgetReserve"
+                : "session.usage.budgetReserveAsk",
+              { cost: usd(reserve), left: usd(left) },
+            )
           : t("session.event.error.budgetShort")
         : owner !== undefined &&
             Object.hasOwn(BUDGET_ACCOUNT_EVENT_MESSAGES, owner)

@@ -30,6 +30,8 @@ All of the agent's model calls count against its budget. Months follow the **Bud
 | 80% | Work the agent starts itself: routines, watched items, first introductions in a channel, and judging messages that do not mention it |
 | 100% | Everything, until the 1st of next month or until an admin raises the budget |
 
+A call is also refused before 100% when its highest expected cost is more than what is left of the budget. Members and the agent's admins are then told, "Ask a workspace admin to raise its monthly budget." In the console, only admins and the agent's own admins see the expected cost and what is left. Admins also get a **Change the budget** link, and the agent's admins a **View the budget** link. Slack threads never name the amounts.
+
 ### Set the budget
 
 1. As an admin, open **Agents**, select the agent, and go to **Monthly budget** on the **Settings** tab.
