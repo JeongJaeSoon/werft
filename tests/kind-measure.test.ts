@@ -72,6 +72,54 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
+describe("up.sh KIND_SHORT_GRACE", () => {
+  const grace = (args: string[] | null) =>
+    args?.filter((arg) => arg.endsWith("/values-short-grace.yaml"));
+
+  test("unset, the release keeps the chart's grace periods", () => {
+    expect(grace(up({}).helm)).toEqual([]);
+  });
+
+  test("set, the short ones are laid over the release", () => {
+    const run = up({ KIND_SHORT_GRACE: "1" });
+    expect(grace(run.helm)).toHaveLength(1);
+  });
+});
+
+// The builds need the registry, not the cluster: they are under way while it
+// starts, and a cluster that fails to start waits them out.
+test("up.sh builds the images while the cluster starts", () => {
+  for (const app of ["control-host", "egress-proxy", "worker"])
+    mkdirSync(join(dir, "apps", app), { recursive: true });
+  writeFileSync(
+    join(dir, "bin/docker"),
+    `#!/usr/bin/env bash
+case "$1" in
+  build) : >"$FAKE/build-started"; sleep 1; echo built >>"$FAKE/builds-done" ;;
+  inspect) echo "x@sha256:$(printf 'a%.0s' {1..64})" ;;
+esac
+`,
+  );
+  writeFileSync(
+    join(dir, "bin/kind"),
+    `#!/usr/bin/env bash
+case "$1 $2" in
+  "create cluster")
+    cat >/dev/null
+    for _ in $(seq 1 100); do [ -f "$FAKE/build-started" ] && break; sleep 0.05; done
+    [ -f "$FAKE/build-started" ] && : >"$FAKE/overlapped"
+    exit 7 ;;
+esac
+`,
+  );
+  const run = up({ CHART_PACKAGE: "" });
+  expect(run.code).toBe(7);
+  expect(existsSync(join(dir, "overlapped"))).toBe(true);
+  expect(
+    readFileSync(join(dir, "builds-done"), "utf8").match(/built/g),
+  ).toHaveLength(3);
+});
+
 describe("up.sh KIND_WORKERS", () => {
   test("unset, the cluster is the one node it always was", () => {
     const run = up({});
