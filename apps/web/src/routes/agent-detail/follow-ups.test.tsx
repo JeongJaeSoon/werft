@@ -421,7 +421,7 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${LIST}`]: () => apiError(404, "NOT_FOUND", "not found"),
     });
-    await screen.findByRole("heading", { name: "대화" });
+    await screen.findByRole("heading", { name: "최근 대화" });
     await waitFor(() =>
       expect(screen.queryByRole("heading", { name: "지켜보는 일" })).toBeNull(),
     );
