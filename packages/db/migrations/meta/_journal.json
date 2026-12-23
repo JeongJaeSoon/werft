@@ -3620,6 +3620,13 @@
       "when": 1797983307312,
       "tag": "0691_checkpoint_remote_base",
       "breakpoints": true
+    },
+    {
+      "idx": 692,
+      "version": "7",
+      "when": 1797989480051,
+      "tag": "0692_session_task_closed_at",
+      "breakpoints": true
     }
   ]
 }
