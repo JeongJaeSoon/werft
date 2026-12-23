@@ -345,6 +345,8 @@ async function refusedMentions() {
   const retries = createPostgresMentionTurnRetries(
     db,
     SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+    undefined,
+    "https://console.example",
   );
   // Connected by a build that heard nothing of its sharing.
   const connect = () =>
@@ -497,6 +499,32 @@ test("a mention refused with the budget used up says whose limit only to a membe
   expect(await tell("unlinked")).toBe(untold);
   await hear(true);
   expect(await tell()).toBe(untold);
+});
+
+test("the budget page's link is in the line of a workspace admin who reads it alone, and in no other", async () => {
+  const { retries, connect, hear, refused } = await refusedMentions();
+  await connect();
+  await hear(false);
+  const linkOf = async (spent: boolean, role: "admin" | "member") => {
+    await client.query(
+      "UPDATE memberships SET role = $1 WHERE workspace_id = $2 AND user_id = $3",
+      [role, WORKSPACE, PERSON],
+    );
+    const by = spent ? "budget" : "budget_zero";
+    const turn = await refused(by, undefined, spent);
+    expect(await retries.tell(turn, "budget")).toBe("enqueued");
+    const { rows } = await client.query<{ link: string | null }>(
+      "SELECT body->>'link_url' AS link FROM slack_outbox ORDER BY created_at DESC LIMIT 1",
+    );
+    return rows[0]?.link;
+  };
+
+  expect(await linkOf(false, "admin")).toBe(
+    `https://console.example/agents/${AGENT}?tab=settings`,
+  );
+  expect(await linkOf(false, "member")).toBeNull();
+  // The used-up line of a channel thread is read by others too.
+  expect(await linkOf(true, "admin")).toBeNull();
 });
 
 test.each([

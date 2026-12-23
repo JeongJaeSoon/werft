@@ -1,4 +1,5 @@
 import {
+  agentBudgetUrl,
   budgetZeroNotice,
   callerLimitedMessage,
   type SlackNotice,
@@ -65,6 +66,7 @@ export async function budgetZeroNoticeTo(
   deps: {
     bindings: Pick<SurfaceBindingLookup, "findLiveSlackChannel">;
     agentDetails: Pick<AgentStore, "budgetZeroReader">;
+    consoleOrigin?: string | null;
   },
   agent: { workspaceId: string; agentId: string; installationId: string },
   asked: {
@@ -91,5 +93,6 @@ export async function budgetZeroNoticeTo(
       agent.agentId,
       asked.userId,
     ),
+    agentBudgetUrl(deps.consoleOrigin ?? null, agent.agentId),
   );
 }

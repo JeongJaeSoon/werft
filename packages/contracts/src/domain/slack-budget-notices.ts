@@ -120,15 +120,30 @@ const BUDGET_ZERO_NOTICE = {
   member: "agentBudgetZeroMember",
 } as const satisfies Record<BudgetZeroReader["role"], SlackNoticeMessage>;
 
+/** The console page where an agent's monthly budget is set. */
+export const agentBudgetUrl = (
+  consoleOrigin: string | null,
+  agentId: string,
+): string | undefined =>
+  consoleOrigin === null
+    ? undefined
+    : `${consoleOrigin}/agents/${agentId}?tab=settings`;
+
 /**
  * What the person who called an agent with a budget of 0 is told; `null` is
  * anyone outside the workspace, who learns neither why nor whom to ask.
+ * `budgetUrl` goes to a workspace admin only: pass it for a line they alone
+ * read.
  */
-export function budgetZeroNotice(reader: BudgetZeroReader | null): SlackNotice {
+export function budgetZeroNotice(
+  reader: BudgetZeroReader | null,
+  budgetUrl?: string,
+): SlackNotice {
   if (reader === null) return { message: "agentUnavailable" };
   const { role, admins, more_admins } = reader;
-  return {
-    message: BUDGET_ZERO_NOTICE[role],
-    ...(role === "admin" ? {} : { admins: { admins, more_admins } }),
-  };
+  const message = BUDGET_ZERO_NOTICE[role];
+  if (role !== "admin") return { message, admins: { admins, more_admins } };
+  return budgetUrl === undefined
+    ? { message }
+    : { message, link_url: budgetUrl };
 }

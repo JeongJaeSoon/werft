@@ -382,3 +382,51 @@ test("a failed turn no budget account refused keeps its notice", async () => {
     ["failure_notice", SLACK_NOTICE_MESSAGES.ko.failed],
   ]);
 });
+
+test("the budget page's link is given to a workspace admin alone, on a line no one else reads", async () => {
+  const page = "https://console.example/agents/agent-1?tab=settings";
+  const reader = (role: "admin" | "agent_admin" | "member") => ({
+    role,
+    admins: ["Admin"],
+    more_admins: 0,
+  });
+  const linkOf = async (
+    over: Partial<SurfaceUnansweredTurn>,
+    consoleOrigin: string | null = "https://console.example",
+  ) => {
+    let link: string | undefined;
+    await enqueueSlackTurnAnswers({
+      outbox: {
+        unansweredTurns: async () => [turn(1, over)],
+        enqueue: async (entry) => {
+          link = entry.body.link_url;
+          return "enqueued" as const;
+        },
+      },
+      consoleOrigin,
+      limit: 1,
+    });
+    return link === page;
+  };
+  const zero = {
+    budgetRefusal: { owner: "agent", first: false, zero: true },
+    budgetZeroReader: reader("admin"),
+  } as const;
+  const spent = {
+    budgetRefusal: { owner: "agent", first: true },
+    budgetZeroReader: reader("admin"),
+  } as const;
+
+  expect(await linkOf(zero)).toBe(true);
+  expect(await linkOf({ ...spent, channelId: "D0DM" })).toBe(true);
+  // The first refusal of a channel thread is read by others.
+  expect(await linkOf(spent)).toBe(false);
+  for (const role of ["agent_admin", "member"] as const) {
+    expect(await linkOf({ ...zero, budgetZeroReader: reader(role) })).toBe(
+      false,
+    );
+  }
+  // A guest, and a channel shared with another organization.
+  expect(await linkOf({ ...zero, budgetZeroReader: null })).toBe(false);
+  expect(await linkOf(zero, null)).toBe(false);
+});

@@ -869,6 +869,7 @@ export function slackMentionTurnEndings(deps: {
     db,
     deps.secretKey,
     deps.now,
+    consoleOriginFrom(deps.environment),
   );
   const mentionTurns = createMentionConversationTurns({
     calls,

@@ -7,7 +7,11 @@ import {
   slackUserKindOf,
 } from "../access-control/authorization.ts";
 import { APPROVAL_PLACE_VALUES } from "../api/event.ts";
-import { budgetReserveNotice } from "./slack-budget-notices.ts";
+import {
+  agentBudgetUrl,
+  budgetReserveNotice,
+  budgetZeroNotice,
+} from "./slack-budget-notices.ts";
 import { approvalWaitText, cleanupNoticeText } from "./slack-dated-notices.ts";
 import {
   listenChangedText,
@@ -833,4 +837,22 @@ describe("the listen change lines", () => {
       "このチャンネルでは呼ばれた時だけ答える",
     );
   });
+});
+
+test("the budget page's link is in a workspace admin's line alone", () => {
+  const url = agentBudgetUrl("https://console.example", "agent-1");
+  const linkOf = (role: "admin" | "agent_admin" | "member" | null) =>
+    budgetZeroNotice(
+      role === null ? null : { role, admins: ["Admin"], more_admins: 0 },
+      url,
+    ).link_url;
+  expect(linkOf("admin")).toBe(
+    "https://console.example/agents/agent-1?tab=settings",
+  );
+  expect([linkOf("agent_admin"), linkOf("member"), linkOf(null)]).toEqual([
+    undefined,
+    undefined,
+    undefined,
+  ]);
+  expect(agentBudgetUrl(null, "agent-1")).toBeUndefined();
 });

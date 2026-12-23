@@ -614,7 +614,7 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
     zero?: true;
   } | null;
   /**
-   * What the person who asked is to the agent, read when `budgetRefusal.zero`;
+   * What the person who asked is to the agent, read when `budgetRefusal`;
    * null for a guest, for someone who left, and in a channel shared with
    * another organization.
    */

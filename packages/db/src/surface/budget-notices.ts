@@ -64,14 +64,14 @@ export async function untoldBudgetAlerts(
 /**
  * Of the outer statement's `turns` row answered in its `session_links` thread,
  * beside the `linked_accounts` row of who asked: what they are to an agent
- * whose budget of 0 refused the turn. Null when it was refused for something
+ * whose budget refused the turn. Null when it was refused for something
  * else, and for whoever learns no reason: a guest, a person of another
  * organization, and anyone in a channel not known to be the workspace's alone.
  */
 export const budgetZeroReaderOfTurn = (
   db: Database,
 ) => sql<BudgetZeroReader | null>`(
-  CASE WHEN ${budgetRefusalOfTurn} ? 'zero'
+  CASE WHEN ${budgetRefusalOfTurn} IS NOT NULL
     AND NOT coalesce(${turnAskedByOutsider}, false)
     AND ${channelInside(
       sql`${sessionLinks.installationId}`,

@@ -259,6 +259,7 @@ export function slackTaskProposalStarter(
             {
               bindings: deps.bindings,
               agentDetails: createPostgresAgentStore(db),
+              consoleOrigin: deps.consoleOrigin,
             },
             { workspaceId, agentId, installationId: thread.installationId },
             {

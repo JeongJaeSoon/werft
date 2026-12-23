@@ -1,4 +1,5 @@
 import {
+  agentBudgetUrl,
   BUDGET_ACCOUNT_NOTICE,
   type BudgetZeroReader,
   budgetReserveNotice,
@@ -714,6 +715,18 @@ export async function enqueueSlackTurnAnswers(deps: {
               ...(link_url === undefined ? {} : { linkUrl: link_url }),
             })
           : null;
+    // A workspace admin reading a budget line no one else does is given the
+    // page that sets the budget, in place of the session's link.
+    const budgetUrl =
+      refusal != null &&
+      turn.budgetZeroReader?.role === "admin" &&
+      (alone !== null || turn.channelId.startsWith("D")) &&
+      (refusal.zero === true ||
+        (turn.budgetTellable === true &&
+          refusal.owner === "agent" &&
+          !costUsdSchema.safeParse(refusal.reserveCost).success))
+        ? agentBudgetUrl(deps.consoleOrigin, turn.agentId)
+        : undefined;
     const answer =
       turn.state === "completed" ? finalReplyText(turn.events) : "";
     const text =
@@ -791,6 +804,7 @@ export async function enqueueSlackTurnAnswers(deps: {
         ...(below.length === 0 ? {} : { tail: below.join("\n\n") }),
         locale,
         ...(link_url === undefined ? {} : { link_url }),
+        ...(budgetUrl === undefined ? {} : { link_url: budgetUrl }),
         ...(card === null ? {} : { blocks: card.blocks }),
         ...(retrying ? { progress_only: true as const } : {}),
         // Nothing is asked of whoever asked while the turn runs again.
