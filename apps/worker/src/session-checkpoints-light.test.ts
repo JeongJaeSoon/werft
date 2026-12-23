@@ -6,6 +6,7 @@ import {
   mkdtemp,
   readdir,
   readFile,
+  readlink,
   rm,
   stat,
   symlink,
@@ -716,6 +717,23 @@ describe("a light checkpoint whose base commit is gone", () => {
       expect(existsSync(stale)).toBe(false);
     },
   );
+
+  test("keeps the branch's link over a change of the executable bit alone", async () => {
+    const from = await session(async () => {
+      await chmod(join(workspace, "untouched.txt"), 0o755);
+    });
+    await rewriteRemote(rewritten);
+    await rm(join(other, "untouched.txt"));
+    await symlink("edited.txt", join(other, "untouched.txt"));
+    await git(other, "add", "--all");
+    await git(other, "commit", "--quiet", "-m", "a link in its place");
+    await git(other, "push", "--quiet", origin, "rewritten:main");
+
+    const plan = await (await replacement(from)).restore();
+
+    expect(await readlink(join(workspace, "untouched.txt"))).toBe("edited.txt");
+    expect(plan.replacedBase?.kept).toContain("untouched.txt");
+  });
 
   test("names the local branch the session was on", async () => {
     const from = await session(async () => {

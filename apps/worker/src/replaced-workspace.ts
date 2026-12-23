@@ -283,7 +283,8 @@ export async function mergeOntoClone(input: {
     if (now.oid === after.oid && now.mode === after.mode) return;
     if (now.oid === before?.oid) return void written.set(path, after);
     const mode = before?.mode === after.mode ? now.mode : after.mode;
-    if (after.oid === before?.oid) {
+    // A mode alone goes onto a file: a link's blob is its target, not text.
+    if (after.oid === before?.oid && regular(now) && regular(after)) {
       return void written.set(path, { mode, oid: now.oid });
     }
     if (![now, after, before].every((e) => e === null || regular(e as Entry))) {
