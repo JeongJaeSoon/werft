@@ -97,6 +97,7 @@ export function Pagination({
               variant="ghost"
               size="icon-sm"
               className={PAGE_CONTROL}
+              repeatable={true}
               aria-label={messages.previous}
               aria-disabled={atStart || undefined}
               onClick={go(page - 1, atStart)}
@@ -139,6 +140,7 @@ export function Pagination({
               variant="ghost"
               size="icon-sm"
               className={PAGE_CONTROL}
+              repeatable={true}
               aria-label={messages.next}
               aria-disabled={atEnd || undefined}
               onClick={go(page + 1, atEnd)}

@@ -118,6 +118,7 @@ export function InstalledPageNav({
         type="button"
         size="sm"
         variant="outline"
+        repeatable={true}
         disabled={page.page <= 1}
         onClick={() => onPage(page.page - 1)}
       >
@@ -127,6 +128,7 @@ export function InstalledPageNav({
         type="button"
         size="sm"
         variant="outline"
+        repeatable={true}
         disabled={page.page * page.per_page >= page.total_count}
         onClick={() => onPage(page.page + 1)}
       >

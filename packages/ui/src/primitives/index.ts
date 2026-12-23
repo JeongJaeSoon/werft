@@ -15,7 +15,12 @@ export {
   avatarVariants,
 } from "./avatar.tsx";
 export { Badge, type BadgeProps } from "./badge.tsx";
-export { Button, type ButtonProps, buttonVariants } from "./button.tsx";
+export {
+  Button,
+  type ButtonProps,
+  buttonVariants,
+  dropRepeatClick,
+} from "./button.tsx";
 export {
   Card,
   CardAction,

@@ -100,14 +100,6 @@ export function DialogFooter({
         "flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
         className,
       )}
-      // The later clicks of a double click are not more decisions, and a
-      // request's busy state reaches its button only after a render. `detail`
-      // counts the clicks in a row; a key press says 0.
-      onClickCapture={(event) => {
-        if (event.detail <= 1) return;
-        event.preventDefault();
-        event.stopPropagation();
-      }}
       {...props}
     />
   );

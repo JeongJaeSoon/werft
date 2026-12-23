@@ -10,7 +10,6 @@ const { ConfirmDialog } = await import("./confirm-dialog.tsx");
 const { DestructiveActionDialog } = await import(
   "./destructive-action-dialog.tsx"
 );
-const { DialogFooter } = await import("../primitives/dialog.tsx");
 
 function ConfirmHarness({
   onConfirm = () => {},
@@ -277,40 +276,6 @@ describe("ConfirmDialog", () => {
     expect(calls).toEqual(["confirm"]);
     // 서버 응답 전에는 열린 채로 둔다 (§1 optimistic 금지).
     expect(baseElement.querySelector("[role='dialog']")).not.toBeNull();
-  });
-
-  test("두 번 누름의 둘째 클릭은 확인도, 폼 제출도 하지 않는다", () => {
-    let confirmed = 0;
-    let submitted = 0;
-    const view = render(
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          submitted += 1;
-        }}
-      >
-        <DialogFooter>
-          <button
-            type="button"
-            onClick={() => {
-              confirmed += 1;
-            }}
-          >
-            확인
-          </button>
-          <button type="submit">저장</button>
-        </DialogFooter>
-      </form>,
-    );
-    for (const name of ["확인", "저장"]) {
-      const button = view.getByRole("button", { name });
-      fireEvent.click(button, { detail: 1 });
-      fireEvent.click(button, { detail: 2 });
-    }
-    expect([confirmed, submitted]).toEqual([1, 1]);
-    // A key press counts no clicks in a row, so each one counts.
-    fireEvent.click(view.getByRole("button", { name: "확인" }), { detail: 0 });
-    expect(confirmed).toBe(2);
   });
 
   test("요청 중에는 확인 버튼을 잠근다", async () => {

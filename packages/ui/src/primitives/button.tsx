@@ -1,6 +1,6 @@
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
-import type { ComponentProps, JSX } from "react";
+import type { ComponentProps, JSX, MouseEvent } from "react";
 
 import { cn } from "../foundations/cn.ts";
 
@@ -50,13 +50,28 @@ export type ButtonProps = ComponentProps<"button"> &
   VariantProps<typeof buttonVariants> & {
     /** Render the single child (a link) with the button's look. */
     readonly asChild?: boolean;
+    /** Each click of a fast run is meant, as on a page arrow. */
+    readonly repeatable?: boolean;
   };
+
+/*
+ * The later clicks of a double click are not more decisions, and a request's
+ * busy state reaches its button only after a render. `detail` counts the clicks
+ * in a row; a key press says 0.
+ */
+export function dropRepeatClick(event: MouseEvent): void {
+  if (event.detail <= 1) return;
+  event.preventDefault();
+  event.stopPropagation();
+}
 
 export function Button({
   className,
   variant,
   size,
   asChild = false,
+  repeatable = false,
+  onClickCapture,
   ...props
 }: ButtonProps): JSX.Element {
   const Comp = asChild ? Slot : "button";
@@ -66,6 +81,11 @@ export function Button({
       data-size={size ?? undefined}
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
+      onClickCapture={(event: MouseEvent<HTMLButtonElement>) => {
+        // A link drawn as a button keeps the browser's own handling.
+        if (!repeatable && !asChild) dropRepeatClick(event);
+        if (!event.isPropagationStopped()) onClickCapture?.(event);
+      }}
       // A `…Trigger asChild` overrides data-slot; this mark survives it, so
       // an inactive table row can still find its actions (styles.css).
       data-werft-button=""
