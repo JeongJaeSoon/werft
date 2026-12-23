@@ -69,7 +69,7 @@ Changes to session cost and token limits take effect within 10 seconds: lowered 
 
 ### Response servers screen
 
-A response server is the program that writes an agent's answers in Slack channels and one-to-one chats. Open the screen with **Response servers** in the workspace settings menu or under "Conversation turns"; it needs the permission to manage installation settings. Each server shows how it enrolled, when it enrolled, when it last asked for work, its turns at once and its turns in progress.
+A response server is the program that writes an agent's answers in Slack channels and one-to-one chats. Open the screen with **Response servers** under **System** in the workspace settings menu; it needs the permission to manage installation settings. Each server shows how it enrolled, when it enrolled, when it last asked for work, its turns at once and its turns in progress.
 
 - **Disconnect**: use it when you see a server you do not know, or suspect a server was broken into. The server gets no more turns and its turns in progress end. It stops, and the same Pod or container cannot enroll again. Start a new Pod or container to run it again.
 - **Remove**: removes a disconnected server with no turn in progress from the list. The audit record stays.

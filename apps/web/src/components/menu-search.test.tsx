@@ -825,6 +825,7 @@ describe("menu search", () => {
         ["개인 설정", "내 계정"],
         ["로그인 세션", "로그인한 기기"],
         ["오래된 세션 정리", "삭제 예정·삭제됨"],
+        ["대화 런타임", "응답 서버"],
       ],
     ],
     [
@@ -838,6 +839,7 @@ describe("menu search", () => {
         ["Personal settings", "My account"],
         ["Sign-in sessions", "Signed-in devices"],
         ["Inactive session cleanup", "Expiring & deleted"],
+        ["Conversation runtime", "Response servers"],
       ],
     ],
     [
@@ -851,6 +853,7 @@ describe("menu search", () => {
         ["個人設定", "アカウント"],
         ["ログインセッション", "ログイン中の端末"],
         ["古いセッションの整理", "削除予定・削除済み"],
+        ["会話ランタイム", "応答サーバー"],
       ],
     ],
   ] as const)(

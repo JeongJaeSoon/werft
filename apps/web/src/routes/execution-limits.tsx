@@ -56,7 +56,6 @@ import {
   type SwitchKey,
   type SwitchSetting,
 } from "./execution-limits-data.ts";
-import { TurnsRow } from "./execution-limits-turns.tsx";
 import {
   ARCHIVE_DAYS,
   ARCHIVE_DRY_RUN_ENV,
@@ -871,6 +870,55 @@ function SwitchRow({
         ]}
       />
       <FieldError id={`${id}-error`}>{error}</FieldError>
+    </FormRow>
+  );
+}
+
+/** How many turns the conversation runtime runs at once; nothing to change. */
+function TurnsRow({
+  runtimes,
+  turns,
+  reportedAt,
+}: {
+  /** How many runtimes are there; one when the API is older than the field. */
+  readonly runtimes: number;
+  /** Null while no runtime has said, or the API is older than it. */
+  readonly turns: number | null;
+  /** When a runtime last asked; null when none is there. */
+  readonly reportedAt: string | null;
+}) {
+  const { t, locale } = useI18n();
+  const id = useId();
+  const number = new Intl.NumberFormat(locale);
+  return (
+    <FormRow
+      label={t("limits.conversationTurns.title")}
+      hint={t("limits.conversationTurns.hint")}
+    >
+      <Notes
+        id={`${id}-notes`}
+        lines={
+          turns === null
+            ? [t("limits.conversationTurns.unknown")]
+            : [
+                runtimes > 1
+                  ? t("limits.conversationTurns.valueOfRuntimes", {
+                      runtimes: number.format(runtimes),
+                      turns: number.format(turns),
+                    })
+                  : t("limits.conversationTurns.value", {
+                      turns: number.format(turns),
+                    }),
+                ...(reportedAt === null
+                  ? []
+                  : [
+                      t("limits.conversationTurns.reportedAt", {
+                        at: formatTimestamp(reportedAt, locale),
+                      }),
+                    ]),
+              ]
+        }
+      />
     </FormRow>
   );
 }
