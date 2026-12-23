@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { type ApiClient, unwrap } from "@werft-ai/client";
 import type { ListEgressAllowRequestsResponse } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
@@ -15,6 +15,20 @@ export const egressAllowRequestsKey = (client: ApiClient) =>
 export const addressOf = (host: string, port: number) =>
   `${host.includes(":") ? `[${host}]` : host}:${port}`;
 
+export function openEgressRequestsQuery(client: ApiClient, enabled: boolean) {
+  return queryOptions({
+    queryKey: [...egressAllowRequestsKey(client), "open-count"],
+    queryFn: () =>
+      unwrap(
+        client.GET(LIST_REQUESTS, {
+          params: { query: { state: "open", limit: 1 } },
+        }),
+      ) as Promise<ListEgressAllowRequestsResponse>,
+    enabled,
+    retry: false,
+  });
+}
+
 /**
  * How many requests are open, for the workspace managers only: they are the
  * ones who decide, and anyone else asks for nothing.
@@ -23,16 +37,8 @@ export function useOpenEgressRequestCount(): number {
   const { client } = useWerft();
   const manages = useHasPermission("workspace.manage");
   const count = useQuery({
-    queryKey: [...egressAllowRequestsKey(client), "open-count"],
-    queryFn: () =>
-      unwrap(
-        client.GET(LIST_REQUESTS, {
-          params: { query: { state: "open", limit: 1 } },
-        }),
-      ) as Promise<ListEgressAllowRequestsResponse>,
+    ...openEgressRequestsQuery(client, manages),
     select: (page) => page.open_count,
-    enabled: manages,
-    retry: false,
   });
   // A failed refetch keeps the old count, which may no longer hold.
   return manages && !count.isError ? (count.data ?? 0) : 0;

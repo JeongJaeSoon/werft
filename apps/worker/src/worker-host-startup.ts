@@ -510,35 +510,75 @@ export class WorkerStartup {
     }
     this.reportStartup();
     this.unrestoredLine = leftOutInputLine(claim.runtime_config);
-    if (claim.restore === null) return true;
+    // Set for a workspace brought back alone too, which has no `restore`.
+    const replaced = plan.replacedBase;
+    if (claim.restore === null && replaced === undefined) return true;
     const restored =
       plan.mode === "resume"
-        ? (plan.restoredRevision ?? claim.restore.revision)
+        ? (plan.restoredRevision ?? claim.restore?.revision ?? null)
         : null;
-    const unrestored =
-      plan.mode === "resume" && restored !== null ? plan.unrestored : undefined;
-    this.unrestoredLine = firstInputLine(this.unrestoredLine, unrestored);
-    const ready = (paths: typeof unrestored) =>
+    // A resume is always of a revision: its claim named the one to restore.
+    const resumed = plan.mode === "resume" ? plan : undefined;
+    const unrestored = resumed?.unrestored;
+    const stash = resumed?.stashLeftOut;
+    this.unrestoredLine = firstInputLine(
+      this.unrestoredLine,
+      unrestored,
+      stash,
+      replaced,
+    );
+    let base = replaced && {
+      revision: replaced.revision,
+      conflicts: replaced.conflicts,
+      kept: replaced.kept.length,
+      staged: replaced.staged.length,
+      commits: replaced.commits.length,
+      branches: replaced.branches.length,
+      stashes: replaced.stashes,
+    };
+    const ready = (paths: typeof unrestored, left: typeof stash) =>
       this.deps.options.gateway.ready({
         ...this.deps.scope,
         restored_revision: restored,
+        ...(base === undefined ? {} : { replaced_base: base }),
         ...(paths === undefined ? {} : { unrestored_paths: paths }),
+        ...(left === undefined
+          ? {}
+          : {
+              stash_left_out: {
+                ignored: left.ignored,
+                over_limit: left.overLimit,
+                skipped: left.skipped,
+              },
+            }),
+      });
+    // A gateway older than a field refuses it: the thread goes untold of
+    // that part, and the engine is still told with the first input. The
+    // stash is dropped first, so a gateway that knows the paths still hears
+    // them.
+    const tell = (
+      paths: typeof unrestored,
+      left: typeof stash,
+    ): Promise<{ activated: boolean }> =>
+      ready(paths, left).catch((error: unknown) => {
+        if (
+          (paths === undefined && left === undefined && base === undefined) ||
+          !(error instanceof WorkerGatewayRequestError) ||
+          error.code !== "BAD_REQUEST"
+        ) {
+          throw error;
+        }
+        // The newest field goes first.
+        if (base !== undefined) {
+          base = undefined;
+          return tell(paths, left);
+        }
+        return left !== undefined && paths !== undefined
+          ? tell(paths, undefined)
+          : ready(undefined, undefined);
       });
     const answer = await this.deps.untilStopped(
-      this.deps.withRetry(() =>
-        ready(unrestored).catch((error: unknown) => {
-          // A gateway older than the field: the thread goes untold, and
-          // the engine is still told with the first input.
-          if (
-            unrestored !== undefined &&
-            error instanceof WorkerGatewayRequestError &&
-            error.code === "BAD_REQUEST"
-          ) {
-            return ready(undefined);
-          }
-          throw error;
-        }),
-      ),
+      this.deps.withRetry(() => tell(unrestored, stash)),
     );
     if (answer === undefined || this.deps.stopping !== undefined) return false;
     if (answer.activated) {

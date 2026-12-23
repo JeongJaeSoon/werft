@@ -115,6 +115,7 @@ function app(
     connectionId?: string;
     identity?: IdentityStore;
     fleet?: SessionFleetReader;
+    published?: boolean;
   } = {},
 ) {
   const build = (policy: AuthorizationPolicy) =>
@@ -130,7 +131,8 @@ function app(
       catalog,
       releases: {
         resolveRelease: async () => release(options.connectionId),
-        activeReleaseOf: async (_workspaceId, releaseId) => releaseId,
+        activeReleaseOf: async (_workspaceId, releaseId) =>
+          options.published === false ? null : releaseId,
         activeReleaseOfAgent: async (_workspaceId, agentId) =>
           agentId === release().agent_id ? RELEASE : null,
         notRunnableReason: async () => null,
@@ -357,7 +359,7 @@ describe("POST /v1/sessions validation", () => {
       },
       undefined,
       undefined,
-      { identity },
+      { identity, published: false },
     );
     const request = (body: unknown) =>
       console.request("/v1/sessions", {

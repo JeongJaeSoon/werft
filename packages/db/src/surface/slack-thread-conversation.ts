@@ -7,6 +7,12 @@ import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { createPostgresConversationStore } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { conversationTopics, conversationTurnQueue } from "../schema.ts";
+import { closeProgressLines } from "./muted-lines.ts";
+import {
+  cameInLate,
+  mentionOf,
+  retryLineWritten,
+} from "./ports/mentions-waiting.ts";
 
 const topic = conversationTopics;
 
@@ -38,6 +44,11 @@ export function createPostgresThreadConversationReads(
         .select({
           state: q.state,
           seconds: sql<number>`floor(extract(epoch from now() - ${q.createdAt}))::int`,
+          attempt: q.attempt,
+          // Its "trying again" line was written, whether or not it went.
+          retried: sql<boolean>`${retryLineWritten(sql`${q.inputId}`)}`,
+          late: sql<boolean>`${mentionOf(sql`${q.turnId}`)}
+            AND ${cameInLate(sql`${q.inputId}`)}`,
         })
         .from(q)
         .innerJoin(topic, eq(topic.id, q.topicId))
@@ -46,13 +57,19 @@ export function createPostgresThreadConversationReads(
         )
         .orderBy(sql`${q.state} = 'leased' DESC`, asc(q.seq))
         .limit(1);
+      const retrying = row?.retried ? { retrying: row.attempt } : {};
       return {
         turn:
           row === undefined
             ? null
             : row.state === "leased"
-              ? { state: "answering" }
-              : { state: "waiting", seconds: Math.max(0, Number(row.seconds)) },
+              ? { state: "answering", ...retrying }
+              : {
+                  state: "waiting",
+                  seconds: Math.max(0, Number(row.seconds)),
+                  ...(row.late ? { late: true as const } : {}),
+                  ...retrying,
+                },
         muted: found.mutedAt !== null,
       };
     },
@@ -83,17 +100,21 @@ export function createPostgresThreadConversationReads(
           })
         ).id;
       }
-      const changed = await db
-        .update(topic)
-        .set({ mutedAt: muted ? sql`now()` : null })
-        .where(
-          and(
-            eq(topic.id, id),
-            muted ? isNull(topic.mutedAt) : isNotNull(topic.mutedAt),
-          ),
-        )
-        .returning({ id: topic.id });
-      return changed.length > 0 ? "changed" : "same";
+      return db.transaction(async (tx) => {
+        const changed = await tx
+          .update(topic)
+          .set({ mutedAt: muted ? sql`now()` : null })
+          .where(
+            and(
+              eq(topic.id, id),
+              muted ? isNull(topic.mutedAt) : isNotNull(topic.mutedAt),
+            ),
+          )
+          .returning({ id: topic.id });
+        if (changed.length === 0) return "same";
+        if (muted) await closeProgressLines(tx, thread);
+        return "changed";
+      });
     },
   };
 }

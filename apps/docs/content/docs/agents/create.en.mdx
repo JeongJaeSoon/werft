@@ -5,7 +5,7 @@ description: Create an agent in the web console, edit its card, use its saved se
 
 This guide shows workspace members and administrators how to create an agent in the web console, test its saved settings in a preview, use them as the current settings, and archive the agent.
 
-An agent is a named execution unit inside a workspace. Its name and description are shown only to people and are never passed to the model; the actual runtime definition lives in the **card** (model, tool policy, and capabilities). Every card change creates a new `version`. Binding a `version` to a model connection (`connection_id`) and pinning the runtime, built-in tools, and permission mode gives **saved settings**, listed in the console's **Change history**. The saved settings the agent uses now are its **current settings**. The API calls saved settings an agent release (`release_id`, `agent_release_id`), and `active_release_id` points to the current settings. Behavioral instructions live in the repository's `AGENTS.md` or `CLAUDE.md` and instruction settings ([Instructions and description](/agents/instructions-and-roles), [Permissions](/agents/permissions)).
+An agent is a named execution unit inside a workspace. Its name and description are shown only to people and are never passed to the model; the actual runtime definition lives in the **card** (model, tool policy, and capabilities). A card saved together with a model connection (`connection_id`) makes up **saved settings**, and the ones the agent uses now are its **current settings**. When you change and save the settings of a published agent, they become the current settings at once, and sessions under way use them from their next turn. Settings used before stay in the console's **Change history**. In the API, `active_release_id` is the ID of the current settings. Behavioral instructions live in the repository's `AGENTS.md` or `CLAUDE.md` and instruction settings ([Instructions and description](/agents/instructions-and-roles), [Permissions](/agents/permissions)).
 
 ## Create in the web console
 
@@ -17,7 +17,7 @@ The local stack web console runs at `http://127.0.0.1:3000/`. Both admins and me
 4. In **What it does**, select a model connection, model, and response language, then click **Save and test**. Saving creates the first settings without publishing them; try them in **Test**, then click **Publish** to turn it on ([Configure model connections](/run-server/self-hosting/model-connections)). If the responsible team has no [managing channel](/members) yet, the publish confirmation asks for a Slack channel, and you cannot publish until one is given. When the workspace has a Slack app installed, type part of a public channel's name to find and pick it; for a private channel, paste its channel ID or channel link (without an installed app, pasting is the only way). The channel is stored on the team, so the next agent of the same team is not asked.
 5. In **Connect channels**, attach a Slack app or click **Do this later**. Leaving this step keeps the agent active.
 
-If you put connecting off, the **Left before publishing** box at the top of the agent's page (the number after its name counts the missing lines) tells its managers what is missing. Without an installed Slack app it reads "Slack isn't connected yet"; when the agent has GitHub turned on but the workspace has no GitHub App installed, it reads "GitHub isn't connected yet". **Connect** opens the agent's **Slack** tab for Slack, and **Settings > Connections & tools > App integrations > GitHub** for GitHub. An agent with GitHub turned off shows no GitHub line, and the box goes away once everything is connected. The **Getting started** list on Home also has **Connect the GitHub App** (done once the workspace has any installation; shown to workspace managers only, right after the model steps) and **Connect a Slack app** (done once any agent has its Slack app installed, a hand-made app included; after **Set up an agent**). You can leave the GitHub step out with **Skip**. Without it, agents can't read repositories, and the choice is remembered per workspace in this browser.
+If you put connecting off, the **Left before publishing** box at the top of the agent's page (the number after its name counts the missing lines) tells its managers what is missing. Without an installed Slack app it reads "Slack isn't connected yet"; when the agent has GitHub turned on but the workspace has no GitHub App installed, it reads "GitHub isn't connected yet". **Connect** opens the agent's **Slack** tab for Slack, and **Settings > Connections & tools > App integrations > GitHub** for GitHub. An agent with GitHub turned off shows no GitHub line, and the box goes away once everything is connected. The **Getting started** list on Overview also has **Connect the GitHub App** (done once the workspace has any installation; shown to workspace managers only, right after the model steps) and **Connect a Slack app** (done once any agent has its Slack app installed, a hand-made app included; after **Set up an agent**). You can leave the GitHub step out with **Skip**. Without it, agents can't read repositories, and the choice is remembered per workspace in this browser.
 
 You can change the managing team or add and remove administrators later on the agent's **Access** tab. **Change history** on the **Settings** tab is where you find what changed, and when, and go back.
 
@@ -39,9 +39,9 @@ Creating an agent, editing its card, changing its managing team, saving settings
 
 ### Save settings [#create-a-release]
 
-Saving binds a card `version` to a model connection. If the card's `model` is not offered by that connection, the settings are not saved (`422`). Saved settings pin the matching runtime, all of its built-in tools, and its permission mode (`auto` for Claude models, `default` otherwise). An agent created without a model connection is a draft (`active_release_id: null`). Updating only the name or description does not create a version; changing the card or connection saves new settings and uses them as the current settings immediately (to test first, see [Test before you publish](#try-it-before-you-publish)).
+Saving binds the card to a model connection. If the card's `model` is not offered by that connection, the settings are not saved (`422`). Saved settings pin the matching runtime, all of its built-in tools, and its permission mode (`auto` for Claude models, `default` otherwise). An agent created without a model connection is a draft (`active_release_id: null`). Updating only the name or description leaves the settings as they are. On a published agent, saving a changed card or connection makes it the current settings immediately. Settings cannot be saved for later use, so a request with `activate: false` is refused with `400 BAD_REQUEST` (`reason_code: agent_published`). Before publishing, saving only saves, and you can [test first](#try-it-before-you-publish).
 
-The ID of saved settings is the hash of the card, connection, and pinned runtime settings; saving the same inputs again reuses the settings already saved. Their human-readable `label` uses Seoul time (`YYYY-MM-DD_HH:MM:SS`, with `-2`, `-3` suffixes when several are saved in the same second). Saving the same card on a different connection keeps `version_no` unchanged.
+The ID of saved settings is the hash of the card, connection, and pinned runtime settings; saving the same inputs again reuses the settings already saved. Their human-readable `label` uses Seoul time (`YYYY-MM-DD_HH:MM:SS`, with `-2`, `-3` suffixes when several are saved in the same second).
 
 ### Use as the current settings [#activate]
 
@@ -53,7 +53,7 @@ Each saved settings entry records `activated_at` (when it last became the curren
 
 `GET /v1/agents` returns agents newest first (default 50, max 100 per page) and supports `cursor`, `q` (name or slug search), `ids` (comma-separated, up to 100), `connection_id`, `ownerless=true`, and `managing_team_id` (only the agents that team manages). Use `GET /v1/agents/counts` for totals and status buckets.
 
-The console's **Manage agents** table shows each agent's about text, status, now (sessions in progress and waiting for an answer), managing team, model, release and 30-day cost, with the page's total cost on the last line. The team picker beside the search keeps the agents one team manages. The 30-day cost comes from `GET /v1/usage/agent-costs?ids=` (comma-separated, up to 100). It returns the cost of each agent's sessions and conversation calls since `since` (00:00 UTC 30 days back) as an integer in millionths of a dollar (`cost_micros`). An agent whose usage you cannot read has no item, and the console shows "—". More than 100 ids, or a value that is not an agent id, gives `400`. An API key cannot call it (`403`); only the console login (the cookie session) can.
+The console's **Manage agents** table shows each agent's about text, status, now (sessions in progress and waiting for an answer), managing team, model, last change and 30-day cost, with the page's total cost on the last line. The team picker beside the search keeps the agents one team manages. The 30-day cost comes from `GET /v1/usage/agent-costs?ids=` (comma-separated, up to 100). It returns the cost of each agent's sessions and conversation calls since `since` (00:00 UTC 30 days back) as an integer in millionths of a dollar (`cost_micros`). An agent whose usage you cannot read has no item, and the console shows "—". More than 100 ids, or a value that is not an agent id, gives `400`. An API key cannot call it (`403`); only the console login (the cookie session) can.
 
 Check **`activation`**, not `status`, to determine whether people can talk to an agent (a draft still has `status: "active"`).
 
@@ -81,9 +81,9 @@ The default is **Follow repository settings**. Anyone who can manage the agent c
 
 ## Bind to a session
 
-`agent_release_id` in `POST /v1/sessions` **identifies the agent**. Regular sessions always start on the agent's current settings even if you pass the ID of older settings; only [preview](#try-it-before-you-publish) sessions pin the settings sent. If the connection of those settings is disabled or its model is no longer on the connection's list, the request returns `409 RELEASE_SPEC_UNAVAILABLE`.
+Send the agent's ID as `agent_id` in `POST /v1/sessions`. Sessions always start on the agent's current settings; only [preview](#try-it-before-you-publish) sessions pin the settings sent. If the connection of those settings is disabled or its model is no longer on the connection's list, the request returns `409 RELEASE_SPEC_UNAVAILABLE`.
 
-Use `GET /v1/usable-agents` to list agents that can start a session right now along with the ID of their current settings (`active_release_id`) (oldest first, up to 200 per page, paginate with `next_cursor`). Issue an agent API key in the web console ([API keys](/api-keys)). `repository_id` is optional; see [Start without a repository](/sessions/start#without-repository) for what happens when you omit it.
+Use `GET /v1/usable-agents` to list agents that can start a session right now and read their `id` (oldest first, up to 200 per page, paginate with `next_cursor`). Issue an agent API key in the web console ([API keys](/api-keys)). `repository_id` is optional; see [Start without a repository](/sessions/start#without-repository) for what happens when you omit it.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -91,11 +91,11 @@ Use `GET /v1/usable-agents` to list agents that can start a session right now al
 ```ts
 import { Werft } from "@werft-ai/sdk";
 
-// WERFT_API_KEY holds the agent key; WERFT_AGENT_RELEASE_ID the release above.
+// WERFT_API_KEY holds the agent key; WERFT_AGENT_ID the agent's ID.
 const agent = new Werft();
 const started = await agent.sessions.create({
   repository_id: "sample-app",
-  agent_release_id: process.env.WERFT_AGENT_RELEASE_ID ?? "",
+  agent_id: process.env.WERFT_AGENT_ID ?? "",
   message: 'GATE-SPEC {"id":"agent","steps":[],"final":"hello from research-bot"}',
 });
 console.log(started.status, started.turn_id);
@@ -107,13 +107,13 @@ Permission requests and questions in sessions started with an agent key are answ
 <Tab>
 
 ```bash
-# AGENT_KEY holds the agent key issued in the console; WERFT_AGENT_RELEASE_ID the release above.
+# AGENT_KEY holds the agent key issued in the console; WERFT_AGENT_ID the agent's ID.
 curl -sS "$API/v1/sessions" \
   -H "Authorization: Bearer $AGENT_KEY" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --arg r "$WERFT_AGENT_RELEASE_ID" --arg m 'GATE-SPEC {"id":"agent","steps":[],"final":"hello from research-bot"}' \
-    '{repository_id: "sample-app", agent_release_id: $r, message: $m}')" \
+  -d "$(jq -nc --arg a "$WERFT_AGENT_ID" --arg m 'GATE-SPEC {"id":"agent","steps":[],"final":"hello from research-bot"}' \
+    '{repository_id: "sample-app", agent_id: $a, message: $m}')" \
   | jq '{status, turn_id}'
 ```
 
@@ -124,7 +124,7 @@ curl -sS "$API/v1/sessions" \
 }
 ```
 
-Sending another workspace's key returns `404` because the settings are not found. Reference: [`POST /v1/sessions`](/reference/http-api/sessions/createSession)
+Sending another workspace's key returns `404` because the agent is not found. Reference: [`POST /v1/sessions`](/reference/http-api/sessions/createSession)
 
 </Tab>
 </Tabs>
@@ -180,6 +180,6 @@ Archiving cannot be undone. Slack bindings and agent API keys are revoked immedi
 
 ## Next steps
 
-- [Instructions and description](/agents/instructions-and-roles): card fields, versions, and repository `AGENTS.md` / `CLAUDE.md`
+- [Instructions and description](/agents/instructions-and-roles): card fields, saving card changes, and repository `AGENTS.md` / `CLAUDE.md`
 - [Permissions](/agents/permissions): permission modes, approval rules, managing teams, credentials, and MCP servers
 - [Start a session](/sessions/start): repositories, empty workspaces, preview sessions, and `Idempotency-Key`

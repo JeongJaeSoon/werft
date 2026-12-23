@@ -80,10 +80,10 @@ export function switchOffDetails(
     switch_labels: SWITCH_LABELS[feature],
     hint:
       offIn === "agent"
-        ? `"${label}" is off in this agent's GitHub settings; a workspace admin turns it on there. A session that started with it off keeps it off; a new session takes the change.`
+        ? `"${label}" is off in this agent's GitHub settings; a workspace admin turns it on there. This session takes the change at its next turn; only a preview session, or one the agent's new settings could not be applied to, needs a new session.`
         : offIn === "ceiling"
           ? `"${label}" is off in the workspace GitHub ceiling; only a workspace admin turns it on. The ceiling is read on every call, so the next call takes the change.`
-          : `"${label}" is off in both the workspace GitHub ceiling and this agent's GitHub settings; a workspace admin turns on the ceiling first, then the agent's settings. The ceiling applies from the next call; a session that started with the agent's switch off keeps it off, and a new session takes the change.`,
+          : `"${label}" is off in both the workspace GitHub ceiling and this agent's GitHub settings; a workspace admin turns on the ceiling first, then the agent's settings. The ceiling applies from the next call, and the agent's settings from this session's next turn; only a preview session, or one the agent's new settings could not be applied to, needs a new session.`,
   };
 }
 

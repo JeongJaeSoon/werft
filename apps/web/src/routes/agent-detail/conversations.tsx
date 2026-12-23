@@ -43,7 +43,11 @@ import {
 } from "../../components/list-pages.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
-import { TurnDetailDialog, toolLabel } from "./conversation-turn-detail.tsx";
+import {
+  TurnDetailDialog,
+  toolLabel,
+  WAITING_LABEL,
+} from "./conversation-turn-detail.tsx";
 import { DmSetting } from "./dm-setting.tsx";
 import { FollowUpsSection } from "./follow-ups.tsx";
 
@@ -376,6 +380,9 @@ function TurnTable({
                     ? t(DECISION_LABEL[row.decision])
                     : t(STATE_LABEL[row.state])}
                 </StatusText>
+                {row.waiting ? (
+                  <Text variant="meta">{t(WAITING_LABEL[row.waiting])}</Text>
+                ) : null}
                 {row.limit ? (
                   <Text variant="meta">
                     {t("agent.conversations.limitReached", {

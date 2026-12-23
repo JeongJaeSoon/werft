@@ -33,7 +33,7 @@
     "@werft-ai/system": "workspace:*",
     "@hono/zod-openapi": "1.6.3",
     "drizzle-orm": "0.45.2",
-    "hono": "4.13.16",
+    "hono": "4.13.26",
     "micromark": "4.0.3",
     "parse5": "8.1.1",
     "pg": "8.16.3",

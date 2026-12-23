@@ -4,6 +4,7 @@ import { SiteDocsLayout } from "@/components/docs-layout";
 import { Provider } from "@/components/provider";
 import { mapTagFolders } from "@/lib/api-sidebar";
 import { isLocale, messages } from "@/lib/i18n";
+import { icons } from "@/lib/icons";
 import { appName } from "@/lib/shared";
 import { source } from "@/lib/source";
 import "../global.css";
@@ -19,8 +20,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return {
     title: { template: `%s | ${appName}`, default: siteTitle },
     description: siteDescription,
-    // No icon yet; without one the browser asks the Pages host root for /favicon.ico.
-    icons: { icon: "data:," },
+    icons,
   };
 }
 

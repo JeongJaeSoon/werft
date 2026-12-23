@@ -107,7 +107,7 @@ export function sessionDetails(
   function catalogMismatch(record: SessionDetailRecord): string | null {
     const spec = record.spec;
     if (spec === null) {
-      return "This session has no spec to run; start a new session on the agent's current release";
+      return "This session has no spec to run; start a new session, which runs the agent's current settings";
     }
     const refusal = placementRefusal(
       {
@@ -129,11 +129,11 @@ export function sessionDetails(
       case null:
         return null;
       case "connection_missing":
-        return `Connection ${spec.connection.id}, which served model ${spec.model}, is disabled or no longer in this host's settings; messages will not run until an operator restores it, or you start a new session on another release`;
+        return `Connection ${spec.connection.id}, which served model ${spec.model}, is disabled or no longer in this host's settings; messages will not run until an operator restores it, or you start a new session once the agent's settings name another connection`;
       case "model_removed":
         return `Model ${spec.model} was taken off the model list of connection ${spec.connection.id}; the messages sent wait, and run once an operator adds it back and one more message is sent, or you start a new session on another model`;
       case "runtime_unshipped":
-        return `The session runs ${spec.runtime.kind} ${spec.runtime.version}, which the worker images no longer ship; start a new session on the agent's current release`;
+        return `The session runs ${spec.runtime.kind} ${spec.runtime.version}, which the worker images no longer ship; start a new session, which runs the agent's current settings`;
       case "repository_moved":
         return "The session's repository is no longer in this host's catalog as the session was created on it; messages will not run until an operator restores it";
     }

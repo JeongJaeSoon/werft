@@ -3,12 +3,16 @@ import {
   MODEL_NOT_ALLOWED_EVENT_CODE,
   type ModelCutCause,
   type ReleaseUnappliedReason,
+  type ReplacedBase,
+  type StashLeftOut,
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
   type CheckpointStateInput,
   checkpointFallbackDedupeKey,
   checkpointFallbackNoticeText,
+  checkpointStashDedupeKey,
+  checkpointStashNoticeText,
   checkpointStorageLimitDedupeKey,
   checkpointStorageLimitNoticeText,
   checkpointTranscriptFullDedupeKey,
@@ -22,6 +26,8 @@ import {
   modelCutNoticeText,
   releaseUnappliedDedupeKey,
   releaseUnappliedNoticeText,
+  remoteBaseRefusedDedupeKey,
+  remoteBaseRefusedNoticeText,
   repositoryStopText,
   runtimeRetiredDedupeKey,
   runtimeRetiredNoticeText,
@@ -29,6 +35,8 @@ import {
   unsavedDrainNoticeText,
   workerImageReplacedDedupeKey,
   workerImageReplacedNoticeText,
+  workspaceReplacedDedupeKey,
+  workspaceReplacedNoticeText,
 } from "@werft-ai/platform";
 import {
   type CheckpointSizeRefusal,
@@ -179,6 +187,7 @@ export function enqueueCheckpointFallbackNotices(
   },
 ): Promise<number> {
   return enqueueThreadNotice(tx, input.sessionId, {
+    throughMute: true,
     text: checkpointFallbackNoticeText,
     dedupeKey: (workspaceId, linkId) =>
       checkpointFallbackDedupeKey(
@@ -205,6 +214,7 @@ export function enqueueCheckpointStorageLimitNotices(
   },
 ): Promise<number> {
   return enqueueThreadNotice(tx, input.sessionId, {
+    throughMute: true,
     text: (locale) =>
       checkpointStorageLimitNoticeText(locale, input.limitBytes, input.refusal),
     dedupeKey: (workspaceId, linkId) =>
@@ -241,6 +251,7 @@ export async function enqueueCheckpointRefusalNotices(
     input.pendingReason === "transcript_part_too_large"
   ) {
     await enqueueThreadNotice(tx, at.sessionId, {
+      throughMute: true,
       text: (locale) => checkpointTranscriptFullNoticeText(locale, refusal),
       dedupeKey: (workspaceId, linkId) =>
         checkpointTranscriptFullDedupeKey(workspaceId, at.sessionId, linkId),
@@ -291,12 +302,81 @@ export function enqueueCheckpointUnrestoredNotices(
   },
 ): Promise<number> {
   return enqueueThreadNotice(tx, input.sessionId, {
+    throughMute: true,
     text: (locale) => checkpointUnrestoredNoticeText(locale, input.unrestored),
     dedupeKey: (workspaceId, linkId) =>
       checkpointUnrestoredDedupeKey(
         workspaceId,
         input.sessionId,
         input.restoredRevision,
+        linkId,
+      ),
+  });
+}
+
+/**
+ * The thread hears how many stash entries a restore did not bring back and
+ * why; once per revision brought back.
+ */
+export function enqueueCheckpointStashNotices(
+  tx: Database,
+  input: {
+    sessionId: string;
+    restoredRevision: number;
+    stashLeftOut: StashLeftOut;
+  },
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    text: (locale) => checkpointStashNoticeText(locale, input.stashLeftOut),
+    dedupeKey: (workspaceId, linkId) =>
+      checkpointStashDedupeKey(
+        workspaceId,
+        input.sessionId,
+        input.restoredRevision,
+        linkId,
+      ),
+  });
+}
+
+/**
+ * The thread hears that a checkpoint's changes were merged onto a new base;
+ * once per revision brought back.
+ */
+export function enqueueWorkspaceReplacedNotices(
+  tx: Database,
+  input: {
+    sessionId: string;
+    restoredRevision: number;
+    replacedBase: ReplacedBase;
+  },
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    text: (locale) => workspaceReplacedNoticeText(locale, input.replacedBase),
+    dedupeKey: (workspaceId, linkId) =>
+      workspaceReplacedDedupeKey(
+        workspaceId,
+        input.sessionId,
+        input.restoredRevision,
+        linkId,
+      ),
+  });
+}
+
+/**
+ * The thread hears that the session stopped because its repository refused
+ * the fetch its checkpoint needs.
+ */
+export function enqueueRemoteBaseRefusedNotices(
+  tx: Database,
+  input: { sessionId: string; checkpointRevision: number },
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    text: remoteBaseRefusedNoticeText,
+    dedupeKey: (workspaceId, linkId) =>
+      remoteBaseRefusedDedupeKey(
+        workspaceId,
+        input.sessionId,
+        input.checkpointRevision,
         linkId,
       ),
   });
@@ -342,6 +422,9 @@ export const slackSessionThreadNotices: SessionThreadNotices = {
   enqueueCheckpointRefusalNotices,
   enqueueTranscriptNearFullNotices,
   enqueueCheckpointUnrestoredNotices,
+  enqueueCheckpointStashNotices,
+  enqueueWorkspaceReplacedNotices,
+  enqueueRemoteBaseRefusedNotices,
   enqueueMutedUnsavedDrainNotice,
 };
 
@@ -350,6 +433,8 @@ async function enqueueThreadNotice(
   sessionId: string,
   notice: {
     mutedOnly?: true;
+    /** A muted thread takes it too (mutedWorkTakes). */
+    throughMute?: true;
     text: (locale: UserLocale | null, agent: string) => string;
     dedupeKey: (workspaceId: string, linkId: string) => string;
   },
@@ -357,7 +442,11 @@ async function enqueueThreadNotice(
   const link = await sessionNoticeThread(
     tx,
     sessionId,
-    notice.mutedOnly ? "any" : "reporting",
+    notice.mutedOnly
+      ? "any"
+      : notice.throughMute
+        ? "through_mute"
+        : "reporting",
   );
   if (!link || (notice.mutedOnly && !link.muted)) return 0;
   const [agent] = await tx
