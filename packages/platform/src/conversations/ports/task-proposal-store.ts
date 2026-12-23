@@ -209,6 +209,8 @@ export type StartableTaskProposal = Omit<
     withdrawnReason: LookAroundWithdrawnReason | null;
   } | null;
   agentId: string;
+  /** What its card told the thread, which its task is named from. */
+  offered: string;
   state: TaskProposalState;
   /** Set once started; the session stays null until it is opened. */
   startedByUserId: string | null;
