@@ -2524,6 +2524,31 @@ describe("session detail", () => {
     }
   });
 
+  test("a session past its own limit says that alone, with no link to the agent's budget, though a call was refused for too little of it", async () => {
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}`]: () =>
+        json(200, {
+          ...detail,
+          agent: { id: OTHER_ID, name: "코드 리뷰", release_version_no: 1 },
+          attention: {
+            code: "BUDGET_EXCEEDED",
+            reason: "The agent's monthly budget account refused a model call",
+            budget_owner: "agent",
+            budget_short: true,
+            budget_reserve_cost_usd: "2.867200",
+          },
+        }),
+      [`GET /v1/sessions/${SESSION_ID}/usage`]: () =>
+        json(200, { ...usage, budget_exceeded: true }),
+    });
+    const words = "한도에 도달해 새 턴을 시작하지 않습니다.";
+    const box = (await screen.findByText(words, { exact: false })).closest(
+      "output",
+    );
+    expect(box?.textContent).toBe(words);
+  });
+
   for (const [session_limit, words] of [
     [
       "unknown_price_tokens",

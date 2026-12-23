@@ -260,7 +260,7 @@ export async function recordBudgetAccountRefusal(
     ...(reserve === undefined
       ? {}
       : { budget_short: "true", reserve_cost_usd: reserve.toFixed(6) }),
-    ...(reserve === undefined || input.budgetLeftUsd === undefined
+    ...(input.budgetLeftUsd === undefined
       ? {}
       : { budget_left_usd: input.budgetLeftUsd.toFixed(6) }),
   });
