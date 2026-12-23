@@ -179,6 +179,7 @@ function useDatabase(engine: string) {
     slack.conversations.length = 0;
     slack.calls.length = 0;
     slack.failures.clear();
+    slack.channels.clear();
   }, 60_000);
   afterEach(() => close());
 }
@@ -721,6 +722,56 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       expect(await sessionsOf(fixture)).toEqual([]);
     },
   );
+
+  const channelHeard = async (fixture: Fixture) => {
+    const [binding] = await db
+      .select({
+        shared: surfaceBindings.externalShared,
+        at: surfaceBindings.externalSharedAt,
+      })
+      .from(surfaceBindings)
+      .where(eq(surfaceBindings.id, fixture.bindingId));
+    return [binding?.shared, binding?.at != null];
+  };
+
+  test("a look-around turned on before anyone heard who shares its channel: each time Slack does not say is skipped with no session and no miss; once Slack says not shared, that is kept and the run opens", async () => {
+    const fixture = await agentInSlack();
+    const routine = await lookAroundOf(fixture);
+    slack.failures.set("conversations.info", "fatal_error");
+    for (let time = 1; time <= 4; time += 1) {
+      if (time > 1) await dueAgain(routine.id);
+      expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+    }
+    expect(await stateOf(fixture, routine.id)).toEqual({
+      misses: 0,
+      runs: Array(4).fill(["skipped", "sharing_unconfirmed"]),
+    });
+    expect(await sessionsOf(fixture)).toEqual([]);
+    expect(await channelHeard(fixture)).toEqual([false, false]);
+
+    slack.failures.clear();
+    await dueAgain(routine.id);
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+    expect((await sessionsOf(fixture)).length).toBe(1);
+    expect(await channelHeard(fixture)).toEqual([false, true]);
+  });
+
+  test("a look-around whose channel another organization shares since it was turned on opens no run from its next time, and the share is kept", async () => {
+    const fixture = await agentInSlack();
+    const routine = await lookAroundOf(fixture);
+    // Heard as not shared, longer ago than a word of it holds.
+    await db
+      .update(surfaceBindings)
+      .set({ externalSharedAt: new Date(Date.now() - 6 * 60_000) })
+      .where(eq(surfaceBindings.id, fixture.bindingId));
+    slack.channels.set(CHANNEL, { isExtShared: true });
+    expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+    expect((await stateOf(fixture, routine.id)).runs).toEqual([
+      ["skipped", "place_unreachable"],
+    ]);
+    expect(await sessionsOf(fixture)).toEqual([]);
+    expect(await channelHeard(fixture)).toEqual([true, true]);
+  });
 
   test("an emergency stop of the channel after a look-around run opened reaches its session: its queued turn is cancelled", async () => {
     const fixture = await agentInSlack();

@@ -135,6 +135,7 @@ describe("POST /v1/agents/{id}/routines, with the real stores and policy", () =>
       github: createPostgresAgentGitHubStore(db),
       workspaceMcp: createPostgresAgentWorkspaceMcpStore(db),
       threads: { find: async () => "found" },
+      sharingOf: async () => "internal",
       members: {
         answerMembership: async () => "member",
         cachedMembership: async () => "member",

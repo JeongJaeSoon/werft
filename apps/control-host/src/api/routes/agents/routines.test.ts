@@ -332,6 +332,7 @@ describe("the other routine routes", () => {
       "thread_work_stopped",
       "budget_refused",
       "membership_unconfirmed",
+      "sharing_unconfirmed",
       "unchanged",
       "source_unreadable",
       "awaited_input",
@@ -403,7 +404,7 @@ describe("the other routine routes", () => {
     ]);
   });
 
-  test("a private channel's refusal is 403 with its reason code, a Slack that cannot say 503", async () => {
+  test("a private channel's refusal is 403 with its reason code, a Slack that cannot say 503, with its reason code when it is who shares the channel", async () => {
     const answer = async (error: SessionServiceError) => {
       const response = await app({
         create: async () => {
@@ -429,9 +430,18 @@ describe("the other routine routes", () => {
           afterSeconds: 1,
         }),
       ),
+      await answer(
+        new SessionServiceError(
+          "BACKEND_UNAVAILABLE",
+          "sharing not told",
+          { afterSeconds: 1 },
+          { reason_code: "sharing_unconfirmed" },
+        ),
+      ),
     ]).toEqual([
       [403, "FORBIDDEN", { reason_code: "not_channel_member" }],
       [503, "BACKEND_UNAVAILABLE", null],
+      [503, "BACKEND_UNAVAILABLE", { reason_code: "sharing_unconfirmed" }],
     ]);
   });
 

@@ -23,6 +23,7 @@ import {
   type IdentityReader,
   type LinkedSubject,
   type McpAccountAskForPress,
+  type RoutineProposalStartResult,
   SessionServiceError,
   type SurfaceAiLabel,
   type SurfacePostedCardKey,
@@ -93,7 +94,7 @@ let realTaskClose: boolean;
 // What starting a proposal answers its [Start]; an Error is thrown.
 let proposalStart: TaskProposalStartResult | Error;
 // What starting a routine draft answers its [Start]; an Error is thrown.
-let routineProposalStart: TaskProposalStartResult | Error;
+let routineProposalStart: RoutineProposalStartResult | Error;
 // What pausing a routine answers its run's [Pause]; an Error is thrown.
 let routinePause: RoutinePauseResult | Error;
 let routineResume: RoutineResumeResult | Error;
@@ -1989,6 +1990,10 @@ describe("the [Start] button on a routine draft the agent proposed", () => {
     ["expired", SLACK_NOTICE_MESSAGES.en.proposalExpired],
     ["already_started", SLACK_NOTICE_MESSAGES.en.routineProposalAlreadyStarted],
     ["refused", SLACK_NOTICE_MESSAGES.en.routineProposalNoRight],
+    [
+      "sharing_unconfirmed",
+      SLACK_NOTICE_MESSAGES.en.routineProposalSharingUnconfirmed,
+    ],
     ["unavailable", SLACK_NOTICE_MESSAGES.en.proposalUnavailable],
   ] as const)(
     "a press the routine starter answers %s tells the presser alone, once",

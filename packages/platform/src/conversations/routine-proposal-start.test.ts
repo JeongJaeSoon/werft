@@ -24,6 +24,7 @@ const PROPOSAL: StartableRoutineProposal = {
   channelId: "C0ROOM1",
   cardThreadTs: "1765900000.000100",
   externalShared: false,
+  sharingObservedAt: null,
   draft: {
     name: "Nightly report",
     instructions: "Sum up the day's failed builds.",
@@ -71,6 +72,9 @@ function world(
     async judgePresser(press: unknown) {
       judged.push(press);
       return input.judged ?? ALLOWED;
+    },
+    sharingOf: async () => {
+      throw new Error("a task's draft asks no one who shares its channel");
     },
     messages: {
       async closeStarted(proposal: unknown) {
@@ -176,16 +180,8 @@ describe("a press of a routine draft's [Start]", () => {
     expect(w.starts).toEqual([]);
   });
 
-  test("a look-around whose channel another organization shares now turns nothing on; a task's draft there still does", async () => {
+  test("a task's draft is turned on in a channel another organization shares, and no one is asked who shares it", async () => {
     const shared = { ...PROPOSAL, externalShared: true };
-    const w = world({
-      proposal: {
-        ...shared,
-        draft: { ...PROPOSAL.draft, sources: [{ kind: "past_tasks" }] },
-      },
-    });
-    expect(await w.press()).toBe("unavailable");
-    expect(w.starts).toEqual([]);
     expect(await world({ proposal: shared }).press()).toBe("started");
   });
 

@@ -25,9 +25,9 @@ const IDENTITIES_READ = 20;
  * opens. Checked in order: the agent (stopped, or stopped in an emergency in
  * the channel), someone administering it, the channel (the install, the
  * binding, the bot in it, and for a look-around whether another organization
- * shares it), the thread of a routine made in one, the agent's own budget.The channel's listen setting and the agent's conversation
- * switch are not asked: a person turned the routine on, and nothing of it is
- * heard in the channel.
+ * shares it), the thread of a routine made in one, the agent's own budget. The
+ * channel's listen setting and the agent's conversation switch are not asked:
+ * a person turned the routine on, and nothing of it is heard in the channel.
  */
 export function routineRunPlaces(deps: {
   agents: Pick<AgentStore, "get">;

@@ -230,6 +230,31 @@ describe("a routine draft's [Start] through the API role's interactions", () => 
     expect((await proposalOf(card.proposalId))?.state).toBe("open");
   });
 
+  test("a look-around in a channel Slack will not say who shares is not turned on, and the presser is told to try again; asked again and told not shared, it is", async () => {
+    const stage = await proposalPressStage(db);
+    const { slackUserId } = await stage.member();
+    const card = await routineCard(stage, LOOK_AROUND);
+    const wired = wiredProposalPresses(db, stage);
+    wired.sharingIs(null);
+
+    await wired.press(slackUserId, card.press);
+    expect(await wired.results(1)).toEqual(["proposal:sharing_unconfirmed"]);
+    expect(await routinesOf(stage.workspaceId)).toEqual([]);
+    expect((await proposalOf(card.proposalId))?.state).toBe("open");
+    expect(wired.ephemerals).toEqual([
+      {
+        userId: slackUserId,
+        text: SLACK_NOTICE_MESSAGES.en.routineProposalSharingUnconfirmed,
+      },
+    ]);
+
+    wired.sharingIs("internal");
+    await wired.press(slackUserId, card.press);
+    expect(await wired.results(2)).toContain("proposal:started");
+    expect(await routinesOf(stage.workspaceId)).toHaveLength(1);
+    expect(wired.sharingAsks).toHaveLength(2);
+  });
+
   test("a presser a message of theirs in the channel would refuse turns nothing on and is told they have no right here", async () => {
     const stage = await proposalPressStage(db);
     const { slackUserId } = await stage.member();

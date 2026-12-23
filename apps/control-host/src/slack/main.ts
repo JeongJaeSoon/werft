@@ -773,7 +773,7 @@ export function slackRoutineRuns(deps: {
         }),
       }),
     }),
-    notice:createPostgresRoutineRunNotices(db, deps.outbox),
+    notice: createPostgresRoutineRunNotices(db, deps.outbox),
     serverDown: createPostgresRoutineRunDownLines(db, deps.outbox),
     members: channelMembers,
     pausedMissed: createPostgresRoutinePausedLines(db, deps.outbox),

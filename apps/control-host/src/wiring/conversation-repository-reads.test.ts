@@ -464,7 +464,10 @@ describe("wireConversationReads", () => {
       catalog: PRESS_CATALOG,
       store: {
         admit: async () => ({ outcome: "admitted", turn }),
-        channelBinding: async () => ({ externalShared: false }),
+        channelBinding: async () => ({
+          externalShared: false,
+          sharingObservedAt: new Date(),
+        }),
         recordDecision: async ({ sources }: { sources: unknown }) => {
           recorded.push(sources);
           return { outcome: "recorded" };

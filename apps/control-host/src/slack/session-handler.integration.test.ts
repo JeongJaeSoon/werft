@@ -7881,6 +7881,7 @@ describe.each(ENGINES)(
             slackMembership: async () => "member",
           },
           events: createPostgresSessionReader(db),
+          sharingOf: async () => "internal",
         });
         let attempt = 1;
         let modelCalls = 0;

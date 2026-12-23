@@ -278,6 +278,8 @@ function world(
         return member === "unknowable" ? "unconfirmed" : member;
       },
     },
+    sharingOf: async ({ externalShared }) =>
+      externalShared ? "external" : "internal",
     now: () => NOW,
   });
   return {

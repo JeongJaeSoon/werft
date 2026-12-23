@@ -889,7 +889,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     payload: SlackBlockActionsPayload,
     raw: string | undefined,
     starter: TaskProposalStarter<Result> | undefined,
-    notices: Record<Result | "unavailable", SlackNoticeMessage | null>,
+    notices: Record<NoInfer<Result> | "unavailable", SlackNoticeMessage | null>,
   ): Promise<SlackInteractionOutcome> {
     let proposalId: string;
     try {

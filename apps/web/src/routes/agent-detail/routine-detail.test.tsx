@@ -117,6 +117,12 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
           session_id: null,
           tokens_used: null,
         }),
+        run({
+          state: "skipped",
+          reason: "sharing_unconfirmed",
+          session_id: null,
+          tokens_used: null,
+        }),
       ]),
     );
     const runs = await screen.findByRole("table", { name: "회차 기록" });
@@ -125,7 +131,7 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
         .getAllByRole("columnheader")
         .map((header) => header.textContent),
     ).toEqual(["정해진 시각", "결과", "쓴 토큰", "세션"]);
-    const rows = await bodyRows(runs, 5);
+    const rows = await bodyRows(runs, 6);
     expect(rows[0]?.textContent).toContain("끝남");
     expect(rows[0]?.textContent).toContain("48,210");
     expect(
@@ -145,9 +151,13 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
     expect(rows[3]?.textContent).toContain("앞 회차가 아직 열려 있었습니다");
     expect(rows[4]?.textContent).toContain("건너뜀");
     expect(rows[4]?.textContent).toContain("채널이나 스레드에 닿지 못했습니다");
+    expect(rows[5]?.textContent).toContain(
+      "채널이 다른 조직과 공유됐는지 확인하지 못했습니다",
+    );
     expect(rows.map((row) => stateOf(row as HTMLElement).dot)).toEqual([
       "done",
       "failed",
+      "idle",
       "idle",
       "idle",
       "idle",
