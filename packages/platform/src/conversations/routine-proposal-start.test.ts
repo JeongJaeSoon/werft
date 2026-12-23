@@ -23,6 +23,7 @@ const PROPOSAL: StartableRoutineProposal = {
   turnId: TURN,
   channelId: "C0ROOM1",
   cardThreadTs: "1765900000.000100",
+  externalShared: false,
   draft: {
     name: "Nightly report",
     instructions: "Sum up the day's failed builds.",
@@ -173,6 +174,19 @@ describe("a press of a routine draft's [Start]", () => {
     });
     expect(await w.press()).toBe("expired");
     expect(w.starts).toEqual([]);
+  });
+
+  test("a look-around whose channel another organization shares now turns nothing on; a task's draft there still does", async () => {
+    const shared = { ...PROPOSAL, externalShared: true };
+    const w = world({
+      proposal: {
+        ...shared,
+        draft: { ...PROPOSAL.draft, sources: [{ kind: "past_tasks" }] },
+      },
+    });
+    expect(await w.press()).toBe("unavailable");
+    expect(w.starts).toEqual([]);
+    expect(await world({ proposal: shared }).press()).toBe("started");
   });
 
   test.each(["expired", "already_started"] as const)(

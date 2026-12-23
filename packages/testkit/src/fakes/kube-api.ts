@@ -27,7 +27,10 @@ const CLUSTER_SCOPED = new Set([
   "CustomResourceDefinition",
   "Namespace",
   "PriorityClass",
+  "RuntimeClass",
   "StorageClass",
+  "ValidatingAdmissionPolicy",
+  "ValidatingAdmissionPolicyBinding",
 ]);
 
 function pluralOf(kind: string): string {
