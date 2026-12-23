@@ -309,6 +309,9 @@ function setup(
         options.turns?.find((turn) => turn.turn_id === turnId) ?? null,
       getReceipt: unreached,
       hiddenAgentRefs: unreached,
+      auditHiddenTitles: unreached,
+      auditDeletedTexts: unreached,
+      auditAnsweredInSlack: unreached,
       readEvents: unreached,
     },
     ...(options.launchable === undefined

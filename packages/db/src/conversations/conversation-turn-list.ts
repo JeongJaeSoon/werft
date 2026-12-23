@@ -1,4 +1,5 @@
 import {
+  type ConversationAuditReadResponse,
   type ConversationInputId,
   type ConversationTurnItem,
   type ConversationTurnRequester,
@@ -20,6 +21,7 @@ import {
 } from "../cursors.ts";
 import { lateReportJoin } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
+import { auditSlackTextHidden, sessionCleanedUp } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   cameInLate,
@@ -41,10 +43,9 @@ const FROM_TURNS = sql`
       COALESCE(tp.slack_channel_id, c.channel_id) AS channel_id
   ) place`;
 
-const agentTurns = (workspaceId: string, agentId: string) => sql`
+// The turns `ct` a list shows and counts.
+export const listedTurns = (workspaceId: string) => sql`
   ct.workspace_id = ${workspaceId}::uuid
-  AND ct.agent_id = ${agentId}::uuid
-  AND c.agent_id = ${agentId}::uuid
   -- A web input's holder row never runs; its turn is a row of its own.
   AND ct.origin = 'm2'
   -- An unasked message the agent stepped in for and then left unanswered is
@@ -52,6 +53,17 @@ const agentTurns = (workspaceId: string, agentId: string) => sql`
   AND NOT (ct.requester_kind = 'agent' AND ct.state <> 'running'
     AND ct.decision IS DISTINCT FROM 'reply'
     AND NOT (ct.decision = 'propose_task' AND ct.task_effect = 'proposed'))`;
+
+const agentTurns = (workspaceId: string, agentId: string) => sql`
+  ${listedTurns(workspaceId)}
+  AND ct.agent_id = ${agentId}::uuid
+  AND c.agent_id = ${agentId}::uuid`;
+
+const olderThan = (cursor: string | undefined) => {
+  if (cursor === undefined) return sql``;
+  const { created_at, id } = decodeCreatedAtCursor(cursor);
+  return sql`AND (ct.created_at, ct.id) < (${created_at}::timestamptz, ${id}::uuid)`;
+};
 
 type PageRow = {
   id: ConversationTurnItem["id"];
@@ -251,64 +263,71 @@ type MessageRow = {
 export function createPostgresConversationTurnListStore(
   db: Database,
 ): ConversationTurnListStore {
-  return {
-    async page(input) {
-      const cursor = input.cursor ? decodeCreatedAtCursor(input.cursor) : null;
-      const rows = rowsOf<PageRow>(
-        await db
-          .execute(
-            turnRows(
-              sql`${agentTurns(input.workspaceId, input.agentId)}
-              ${
-                input.rootKinds === null
-                  ? sql``
-                  : sql`AND EXISTS (
-                      SELECT 1 FROM conversation_turn_permits p
-                      WHERE p.turn_id = ct.id
-                        AND p.root_kind IN (${sql.join(
-                          input.rootKinds.map((kind) => sql`${kind}`),
-                          sql`, `,
-                        )}))`
-              }
-              ${
-                cursor === null
-                  ? sql``
-                  : sql`AND (ct.created_at, ct.id) < (${cursor.created_at}::timestamptz, ${cursor.id}::uuid)`
-              }`,
-              sql`ORDER BY ct.created_at DESC, ct.id DESC
-              LIMIT ${input.limit + 1}`,
-            ),
-          )
-          .catch(rethrowCursorCastError),
-      );
-      const page = rows.slice(0, input.limit);
-      const last = page[page.length - 1];
-      return {
-        items: page.map(storedOf),
-        nextCursor:
-          rows.length > input.limit && last
-            ? encodeCreatedAtCursor({ created_at: last.cursor_at, id: last.id })
-            : null,
-      };
-    },
-
-    async turn(input): Promise<StoredConversationTurnDetail | null> {
-      const [row] = rowsOf<PageRow>(
-        await db.execute(
+  async function pageOf(where: SQL, limit: number) {
+    const rows = rowsOf<PageRow>(
+      await db
+        .execute(
           turnRows(
-            sql`${agentTurns(input.workspaceId, input.agentId)}
-              AND ct.id = ${input.turnId}::uuid`,
-            sql``,
+            where,
+            sql`ORDER BY ct.created_at DESC, ct.id DESC LIMIT ${limit + 1}`,
           ),
-        ),
-      );
-      if (row === undefined) return null;
-      // The input the turn's queue entry names, when it is a message: an
-      // operator's is in no input row. A Slack turn's row may be gone since
-      // (a buffered message's goes at its end); its own Slack message is
-      // then the first direct source with a place, its queued input first.
-      const [message] = rowsOf<MessageRow>(
-        await db.execute(sql`
+        )
+        .catch(rethrowCursorCastError),
+    );
+    const page = rows.slice(0, limit);
+    const last = page[page.length - 1];
+    return {
+      rows: page,
+      nextCursor:
+        rows.length > limit && last
+          ? encodeCreatedAtCursor({ created_at: last.cursor_at, id: last.id })
+          : null,
+    };
+  }
+
+  // The sessions each turn's thread opened or handed its message to, but not
+  // those the cleanup of unused sessions hid.
+  async function sessionIdsOf(turnIds: readonly string[]) {
+    const byTurn = new Map<string, string[]>();
+    if (turnIds.length === 0) return byTurn;
+    const ids = sql.join(
+      turnIds.map((id) => sql`${id}::uuid`),
+      sql`, `,
+    );
+    const rows = rowsOf<{ turn_id: string; session_id: string }>(
+      await db.execute(sql`
+        SELECT found.turn_id, found.session_id FROM (
+          SELECT ct.id AS turn_id, sl.session_id
+          FROM conversation_turns ct
+          JOIN conversation_topics tp ON tp.id = ct.topic_id
+          JOIN session_links sl ON sl.workspace_id = ct.workspace_id
+            AND sl.agent_id = ct.agent_id
+            AND sl.channel_id = tp.slack_channel_id
+            AND sl.thread_id = tp.slack_thread_ts
+          WHERE ct.id IN (${ids}) AND sl.session_id IS NOT NULL
+          UNION
+          SELECT ct.id, ct.routed_session_id FROM conversation_turns ct
+          WHERE ct.id IN (${ids}) AND ct.task_effect = 'routed'
+            AND ct.routed_session_id IS NOT NULL
+        ) found
+        WHERE NOT ${sessionCleanedUp(sql`found.session_id`)}
+        ORDER BY found.turn_id, found.session_id`),
+    );
+    for (const row of rows) {
+      const known = byTurn.get(row.turn_id);
+      if (known) known.push(row.session_id);
+      else byTurn.set(row.turn_id, [row.session_id]);
+    }
+    return byTurn;
+  }
+
+  async function detailOf(row: PageRow): Promise<StoredConversationTurnDetail> {
+    // The input the turn's queue entry names, when it is a message: an
+    // operator's is in no input row. A Slack turn's row may be gone since
+    // (a buffered message's goes at its end); its own Slack message is
+    // then the first direct source with a place, its queued input first.
+    const [message] = rowsOf<MessageRow>(
+      await db.execute(sql`
           SELECT i.id AS input_id, i.client_message_id IS NOT NULL AS web,
             i.received_at, i.slack_channel_id, i.slack_ts,
             tp.slack_team_id AS thread_team_id,
@@ -336,58 +355,125 @@ export function createPostgresConversationTurnListStore(
               k.n
             LIMIT 1
           ) src ON true
-          WHERE ct.id = ${input.turnId}::uuid`),
+          WHERE ct.id = ${row.id}::uuid`),
+    );
+    const stored = storedOf(row);
+    const proposal = message?.proposal ?? null;
+    return {
+      ...stored,
+      proposal: proposal && {
+        ...(proposal.id === null ? {} : { id: proposal.id }),
+        ...taskProposalView({
+          effect: proposal.effect,
+          state: proposal.state,
+          taskClosedReason: proposal.task_closed_reason,
+          unanswered: proposal.unanswered,
+        }),
+      },
+      thread:
+        message?.thread_team_id &&
+        message.thread_channel_id &&
+        message.thread_ts
+          ? {
+              teamId: message.thread_team_id,
+              channelId: message.thread_channel_id,
+              ts: message.thread_ts,
+            }
+          : null,
+      message:
+        message?.input_id && message.received_at !== null
+          ? {
+              id: message.input_id,
+              source: message.web ? "web" : "slack",
+              sentAt: iso(message.received_at),
+              post:
+                message.slack_channel_id && message.slack_ts
+                  ? {
+                      channelId: message.slack_channel_id,
+                      ts: message.slack_ts,
+                    }
+                  : null,
+            }
+          : null,
+      slackOnly:
+        message?.from_slack && message.input_id === null
+          ? {
+              post:
+                message.source_channel_id && message.source_ts
+                  ? {
+                      channelId: message.source_channel_id,
+                      ts: message.source_ts,
+                    }
+                  : null,
+            }
+          : null,
+    };
+  }
+
+  return {
+    async page(input) {
+      const { rows, nextCursor } = await pageOf(
+        sql`${agentTurns(input.workspaceId, input.agentId)}
+          ${
+            input.rootKinds === null
+              ? sql``
+              : sql`AND EXISTS (
+                  SELECT 1 FROM conversation_turn_permits p
+                  WHERE p.turn_id = ct.id
+                    AND p.root_kind IN (${sql.join(
+                      input.rootKinds.map((kind) => sql`${kind}`),
+                      sql`, `,
+                    )}))`
+          }
+          ${olderThan(input.cursor)}`,
+        input.limit,
       );
-      const stored = storedOf(row);
-      const proposal = message?.proposal ?? null;
+      return { items: rows.map(storedOf), nextCursor };
+    },
+
+    async turn(input) {
+      const [row] = rowsOf<PageRow>(
+        await db.execute(
+          turnRows(
+            sql`${agentTurns(input.workspaceId, input.agentId)}
+              AND ct.id = ${input.turnId}::uuid`,
+            sql``,
+          ),
+        ),
+      );
+      return row === undefined ? null : detailOf(row);
+    },
+
+    async conversationPage(input) {
+      const [conversation] = rowsOf<{
+        id: ConversationAuditReadResponse["conversation"]["id"];
+        kind: "channel" | "dm";
+        agent_id: ConversationAuditReadResponse["conversation"]["agent_id"];
+      }>(
+        await db.execute(sql`
+          SELECT id, kind, agent_id FROM conversations
+          WHERE workspace_id = ${input.workspaceId}::uuid
+            AND id = ${input.conversationId}::uuid`),
+      );
+      if (conversation === undefined) return null;
+      const { rows, nextCursor } = await pageOf(
+        sql`${listedTurns(input.workspaceId)}
+          AND ct.conversation_id = ${conversation.id}::uuid
+          AND ct.agent_id = c.agent_id
+          ${olderThan(input.cursor)}`,
+        input.limit,
+      );
+      const sessionIds = await sessionIdsOf(rows.map((row) => row.id));
       return {
-        ...stored,
-        proposal: proposal && {
-          ...(proposal.id === null ? {} : { id: proposal.id }),
-          ...taskProposalView({
-            effect: proposal.effect,
-            state: proposal.state,
-            taskClosedReason: proposal.task_closed_reason,
-            unanswered: proposal.unanswered,
-          }),
-        },
-        thread:
-          message?.thread_team_id &&
-          message.thread_channel_id &&
-          message.thread_ts
-            ? {
-                teamId: message.thread_team_id,
-                channelId: message.thread_channel_id,
-                ts: message.thread_ts,
-              }
-            : null,
-        message:
-          message?.input_id && message.received_at !== null
-            ? {
-                id: message.input_id,
-                source: message.web ? "web" : "slack",
-                sentAt: iso(message.received_at),
-                post:
-                  message.slack_channel_id && message.slack_ts
-                    ? {
-                        channelId: message.slack_channel_id,
-                        ts: message.slack_ts,
-                      }
-                    : null,
-              }
-            : null,
-        slackOnly:
-          message?.from_slack && message.input_id === null
-            ? {
-                post:
-                  message.source_channel_id && message.source_ts
-                    ? {
-                        channelId: message.source_channel_id,
-                        ts: message.source_ts,
-                      }
-                    : null,
-              }
-            : null,
+        conversation,
+        items: await Promise.all(
+          rows.map(async (row) => ({
+            ...(await detailOf(row)),
+            sessionIds: sessionIds.get(row.id) ?? [],
+          })),
+        ),
+        nextCursor,
+        slackTextHidden: await auditSlackTextHidden(db, input.workspaceId),
       };
     },
 

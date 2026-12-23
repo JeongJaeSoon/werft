@@ -45,6 +45,7 @@ function readerWith(options: {
   nextCursor?: string;
   unheard?: Record<string, SlackUnheardReason>;
   token?: string | null;
+  sharingRefused?: Error;
 }) {
   const calls: string[] = [];
   const warned: unknown[] = [];
@@ -67,6 +68,10 @@ function readerWith(options: {
     audience: {
       async channelSharing(question) {
         calls.push(`sharing ${question.channelId}`);
+        if (options.sharingRefused) {
+          question.failed?.(options.sharingRefused);
+          return null;
+        }
         return options.sharing === undefined ? "internal" : options.sharing;
       },
       async authorUnheardReason(question) {
@@ -268,6 +273,17 @@ describe("createSlackThreadReader", () => {
       expect(await reader.read(asked)).toEqual({ outcome });
       expect(calls).toEqual(["sharing C0OPS"]);
     }
+    const removed = readerWith({
+      sharingRefused: new SlackApiError(
+        "conversations.info",
+        "channel_not_found",
+        true,
+      ),
+    });
+    expect(await removed.reader.read(asked)).toEqual({
+      outcome: "unavailable",
+      noAccess: true,
+    });
   });
 
   test("a thread Werft holds to be a one-to-one DM is read with no ask whether it is shared; one not held so is asked", async () => {
@@ -318,7 +334,15 @@ describe("createSlackThreadReader", () => {
         true,
       ),
     });
-    expect(await failed.reader.read(asked)).toEqual({ outcome: "unavailable" });
+    expect(await failed.reader.read(asked)).toEqual({
+      outcome: "unavailable",
+      noAccess: true,
+    });
+    expect(
+      await readerWith({
+        posts: new SlackApiError("conversations.replies", "fatal_error", true),
+      }).reader.read(asked),
+    ).toEqual({ outcome: "unavailable" });
     expect(failed.warned).toEqual([
       {
         event: "slack.thread_read.failed",
@@ -328,8 +352,30 @@ describe("createSlackThreadReader", () => {
       },
     ]);
     const none = readerWith({ token: null });
-    expect(await none.reader.read(asked)).toEqual({ outcome: "unavailable" });
+    expect(await none.reader.read(asked)).toEqual({
+      outcome: "unavailable",
+      noAccess: true,
+    });
     expect(none.calls).toEqual([]);
+  });
+
+  test("only an answer from Slack that the channel or token is gone says there is no access", async () => {
+    for (const [code, answered, noAccess] of [
+      ["token_revoked", true, true],
+      ["not_in_channel", true, true],
+      ["channel_not_found", false, false],
+    ] as const) {
+      const { reader } = readerWith({
+        posts: new SlackApiError("conversations.replies", code, answered),
+      });
+      expect({ code, read: await reader.read(asked) }).toEqual({
+        code,
+        read: {
+          outcome: "unavailable",
+          ...(noAccess && { noAccess: true }),
+        },
+      });
+    }
   });
 
   test("a 429 on the audience's own asks, the channel's sharing or an author's kind, says so too", async () => {

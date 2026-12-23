@@ -503,6 +503,8 @@ describe("design 4.1 role table", () => {
   test("of the admins, only the primary owner holds the owner's actions", async () => {
     for (const action of [
       "audit_retention.manage",
+      "audit_target.list",
+      "audit_slack_text.manage",
       "login_method.manage",
       "session_cleanup.manage",
       "primary_owner.transfer",
@@ -521,7 +523,13 @@ describe("design 4.1 role table", () => {
           }).authorize({
             subject: subject("admin").caller.subject,
             action,
-            resource: { ...onWorkspace, owner_scope: WORKSPACE },
+            resource: {
+              // The target list is judged on the person looked up.
+              ...(action === "audit_target.list"
+                ? ({ kind: "user", id: WORKSPACE } as const)
+                : onWorkspace),
+              owner_scope: WORKSPACE,
+            },
             request_id: "r",
           }),
         ).outcome;

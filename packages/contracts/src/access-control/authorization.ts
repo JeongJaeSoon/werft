@@ -310,6 +310,8 @@ export const RESOURCE_KIND_VALUES = [
   "extension_bundle",
   // An agent's main conversation: a channel it is in, or a person's DM.
   "conversation",
+  // A person whose audit targets were listed; no grant is made on one.
+  "user",
 ] as const;
 export const resourceKindSchema = z.enum(RESOURCE_KIND_VALUES);
 export const resourceRefSchema = z
@@ -396,6 +398,11 @@ export const AUTHORIZATION_ACTION_VALUES = [
   "session.audit_read",
   // Every session's metadata, none of its content.
   "session.admin_list",
+  // One person's conversations and sessions an audit read can open, none of
+  // their content. The primary owner's alone.
+  "audit_target.list",
+  // Whether audit reads leave out what people wrote in Slack.
+  "audit_slack_text.manage",
   // Bringing back, as it was, a session the cleanup of unused sessions hid.
   "session.cleanup_restore",
   // Revoking and restoring any session's execution Grant by its id, share
@@ -510,6 +517,8 @@ const ACTION_RESOURCE_KINDS: Record<
   "session.rename": new Set(["session"]),
   "session.audit_read": new Set(["session", "conversation"]),
   "session.admin_list": new Set(["workspace"]),
+  "audit_target.list": new Set(["user"]),
+  "audit_slack_text.manage": new Set(["workspace"]),
   "session.cleanup_restore": new Set(["workspace"]),
   "session.execution_revoke": new Set(["workspace"]),
   "conversation.view": new Set(["conversation"]),

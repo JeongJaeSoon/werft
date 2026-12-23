@@ -89,14 +89,17 @@ const ROUTES: readonly RouteDeclaration[] = API_ROUTE_DECLARATIONS;
 const SCREEN_PENDING_AUTH =
   "console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers";
 const SCREEN_PENDING_OPERATIONS = [
+  "get /v1/admin/audit-targets",
   "get /v1/admin/sessions",
   "get /v1/agents/{id}/caller-limits",
   "post /v1/admin/sessions/{id}/execution-restore",
+  "post /v1/conversations/{conversation_id}/audit-read",
   "post /v1/admin/sessions/{id}/execution-revocation",
   "post /v1/admin/sessions/{id}/recovery-decisions",
   "post /v1/installation/settings/repositories/{id}/credential",
   "post /v1/sessions/{id}/audit-read",
   "post /v1/workspace/api-connections",
+  "post /v1/workspaces/{id}/audit-slack-text",
   "post /v1/workspaces/{id}/emergency-stop",
   "post /v1/workspaces/{id}/reenable",
   "put /v1/agents/{id}/caller-limits",
@@ -472,6 +475,9 @@ describe("OpenAPI document", () => {
         "/healthz",
         "/readyz",
         "/v1",
+        "/v1/admin/audit-targets",
+        "/v1/conversations/{conversation_id}/audit-read",
+        "/v1/workspaces/{id}/audit-slack-text",
         "/v1/admin/session-cleanups",
         "/v1/admin/session-cleanups/{session_id}/restore",
         "/v1/admin/sessions",
