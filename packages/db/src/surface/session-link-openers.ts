@@ -99,6 +99,10 @@ export async function reservationHold(
       WHERE t.origin = 'm2' AND t.decision = 'spawn_task'
         AND t.task_effect IS NULL
         AND t.slack_installation_id = ${link.installationId}::uuid
+        -- The engagement's index, in its column order.
+        AND e.workspace_id = ${link.workspaceId}::uuid
+        AND e.team_id = (SELECT i.team_id FROM slack_installations i
+          WHERE i.id = ${link.installationId}::uuid)
         AND e.channel_id = ${link.channelId} AND e.ts = ${link.openedByTs}
     UNION ALL
     SELECT 1 FROM routine_runs r JOIN routines rt ON rt.id = r.routine_id

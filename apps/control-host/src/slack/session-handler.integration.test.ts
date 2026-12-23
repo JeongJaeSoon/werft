@@ -15,6 +15,7 @@ import {
   createSlackAudienceCache,
   createSlackBotApi,
   createSlackChannelSharingReader,
+  createSlackMemberCacheInvalidator,
   drainSlackInbox,
   drainSlackOutbox,
   HELD_REPLY_REFERENCE_LINE,
@@ -5540,6 +5541,131 @@ describe.each(ENGINES)(
         links: [],
         conversationTurns: 2,
       });
+    });
+
+    test("the bot removed and invited again while a reply waits: the new approval is asked at once, and the reply is not delivered", async () => {
+      const fixture = await agentInSlack("main", {
+        rollout: "on",
+        channelKind: "private_channel",
+      });
+      slack.channels.set(CHANNEL, { isPrivate: true });
+      await createPostgresSurfaceBindingStore(db).approve({
+        principal: fixture.owner,
+        workspaceId: fixture.workspaceId,
+        agentId: fixture.agentId,
+        bindingId: fixture.bindingId,
+        revision: 1,
+      });
+      const at = Math.floor(Date.now() / 1000);
+      await deliver(fixture, mention(`${at + 10}.000100`));
+      await drain(handler().handle);
+      await spawnDecided();
+      // A private channel's task asks Slack whether its requester is in it.
+      slack.conversations.push({
+        id: CHANNEL,
+        name: "ops",
+        isPrivate: true,
+        isArchived: false,
+        members: [APP_ID],
+        people: [PERSON],
+      });
+      try {
+        const heal = await failSessionInserts();
+        await endings().catch(() => {});
+        await heal();
+      } finally {
+        slack.conversations.pop();
+      }
+      expect(await links()).toMatchObject([{ sessionId: null }]);
+      await deliver(
+        fixture,
+        message(`${at + 11}.000100`, {
+          thread_ts: `${at + 10}.000100`,
+          channel_type: "group",
+        }),
+      );
+      expect(await drain(handler().handle)).toMatchObject({ deferred: 1 });
+      for (const [type, seconds] of [
+        ["member_left_channel", 60],
+        ["member_joined_channel", 120],
+      ] as const) {
+        await deliver(
+          fixture,
+          {
+            type,
+            user: BOT_USER,
+            channel: CHANNEL,
+            channel_type: "G",
+            event_ts: lifecycleTs(seconds),
+          },
+          { thread: false },
+        );
+      }
+      expect(await drain(handler().handle)).toMatchObject({ processed: 2 });
+      const [binding] = await db.select().from(surfaceBindings);
+      expect(binding?.status).toBe("pending_approval");
+      await retried();
+      await rechecked();
+      expect((await sessionInputs(fixture)).flat()).not.toContain(
+        "and the next step",
+      );
+    });
+
+    test("a reply held for a task is not delivered once its writer left the channel, and their membership is read again at once", async () => {
+      const { fixture } = await reservedNotCommitted();
+      const members = schema.createPostgresChannelMemberStore(db);
+      const [install] = await db.select().from(schema.slackInstallations);
+      const installation = install?.id ?? "";
+      const before = await members.cached(installation, CHANNEL);
+      await members.remember(
+        installation,
+        CHANNEL,
+        [PERSON],
+        before.checkedAt,
+      );
+      await deliver(
+        fixture,
+        message("100.000200", { thread_ts: "100.000100" }),
+      );
+      expect(await drain(handler().handle)).toMatchObject({ deferred: 1 });
+      await deliver(
+        fixture,
+        { type: "member_left_channel", user: PERSON, channel: CHANNEL },
+        { thread: false },
+      );
+      const invalidating = createSlackMemberCacheInvalidator({
+        agents: createPostgresAgentIdentityStore(db),
+        members,
+        next: handler().handle,
+      });
+      expect(await drain(invalidating)).toMatchObject({ processed: 1 });
+      expect(
+        (await members.cached(installation, CHANNEL)).memberIds,
+      ).toBeNull();
+      await retried();
+      await rechecked();
+      expect(await sessionInputs(fixture)).toEqual([["summarize the thread"]]);
+    });
+
+    test("only the installation and channel of the asking post hold its reservation", async () => {
+      await reservedNotCommitted();
+      const store = schema.createPostgresSessionLinkStore(db);
+      const [row] = await links();
+      const link = await store.find(
+        row?.installationId ?? "",
+        row?.surfaceRef ?? "",
+      );
+      if (link === null) throw new Error("no link reserved");
+      expect(await store.openingHold(link)).toBe("held");
+      expect(await store.openingHold({ ...link, channelId: "C0ELSE" })).toBe(
+        "free",
+      );
+      expect(
+        await store.openingHold({
+          ...link,
+          installationId: crypto.randomUUID(),
+        }),
+      ).toBe("free");
     });
 
     test("a task another pass gave up before this one reserved the thread makes no session", async () => {
