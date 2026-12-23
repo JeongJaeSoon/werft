@@ -24,11 +24,11 @@ export type TurnRead = {
 };
 
 /** What a read of a turn takes from beside its row, its session joined. */
-export const turnBeside = {
+export const turnBeside = () => ({
   creatorName: users.displayName,
   launchedAt: workerLaunches.createdAt,
   toolsSkipped: workspaceToolsSkippedOfTurn,
-};
+});
 
 // As stored: a kind or method this build does not know is shown, not dropped.
 function requesterView(row: {

@@ -1335,7 +1335,7 @@ export function createPostgresSessionReader(
       .select({
         turn: turns,
         awaitingInput: sql<boolean>`exists (${actionableOfTurn(db)})`,
-        ...turnBeside,
+        ...turnBeside(),
         sourceDeletedAt: turnSourceDeletedAt(sources),
       })
       .from(turns)
