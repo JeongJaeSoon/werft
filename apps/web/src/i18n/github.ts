@@ -828,9 +828,9 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.newApp.webhookFailed":
     "App を保存しましたが、webhook URL を GitHub に設定できませんでした",
   "github.newApp.webhookFailedHint":
-    "GitHub には App を作成したときの webhook URL が残っています。再試行するか、インストールを続けたあとで 設定 > 接続・ツール > アプリ連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存してください。",
+    "GitHub には App を作成したときの webhook URL が残っています。再試行するか、インストールを続けたあとで 設定 > 連携・ツール > アプリ連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存してください。",
   "github.newApp.webhookFailedHintMember":
-    "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。管理者に 設定 > 接続・ツール > アプリ連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存するよう依頼してください。",
+    "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。管理者に 設定 > 連携・ツール > アプリ連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存するよう依頼してください。",
   "github.newApp.install": "GitHub にインストール",
   "github.newApp.retryFailed": "再試行しましたが、今回も設定できませんでした。",
   "github.install.done": "GitHub のインストールを接続しました。",

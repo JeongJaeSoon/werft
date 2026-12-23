@@ -191,7 +191,7 @@ const AXE_SCREENS = [
   "/members",
   "/teams",
   "/inbox",
-  "/settings",
+  "/account",
 ];
 
 type AxeViolation = { id: string; impact: string; targets: string[] };

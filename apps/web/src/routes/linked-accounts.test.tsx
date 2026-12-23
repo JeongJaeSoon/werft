@@ -7,6 +7,7 @@ import {
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   apiError,
+  EMPTY_ACCOUNT,
   GITHUB_SETTINGS,
   githubSettings,
   json,
@@ -42,7 +43,7 @@ const slack: LinkedAccount = {
   revision: 1,
   expires_at: null,
 };
-const meOk = { "GET /v1/auth/me": () => json(200, me()) };
+const meOk = { ...EMPTY_ACCOUNT, "GET /v1/auth/me": () => json(200, me()) };
 
 /** Presses the focused 연결 해제 and confirms in the dialog it opens. */
 async function unlinkFocused(user: Awaited<ReturnType<typeof setupUser>>) {
@@ -58,7 +59,7 @@ describe("연동 계정", () => {
   });
 
   test("GitHub·Slack·Google Workspace 줄은 각 서비스의 마크를 보인다", async () => {
-    renderAt("/settings/linked-accounts", {
+    renderAt("/account", {
       ...meOk,
       "GET /v1/linked-accounts": () => json(200, { items: [] }),
     });
@@ -107,7 +108,7 @@ describe("연동 계정", () => {
   });
 
   test("연결이 없으면 연결 버튼이 Slack 동의 화면으로 보낸다", async () => {
-    const { api, left } = renderAt("/settings/linked-accounts", {
+    const { api, left } = renderAt("/account", {
       ...meOk,
       "GET /v1/linked-accounts": () => json(200, { items: [] }),
       "POST /v1/linked-accounts/slack/start": () =>
@@ -185,7 +186,7 @@ describe("연동 계정", () => {
   test.each(REFUSED_STARTS)(
     "$name",
     async ({ provider, button, error, text }) => {
-      renderAt("/settings/linked-accounts", {
+      renderAt("/account", {
         ...meOk,
         "GET /v1/linked-accounts": () => json(200, { items: [] }),
         [`POST /v1/linked-accounts/${provider}/start`]: () =>
@@ -199,7 +200,7 @@ describe("연동 계정", () => {
 
   test("연결된 계정을 보이고 해제한다", async () => {
     let items = [slack];
-    const { api } = renderAt("/settings/linked-accounts", {
+    const { api } = renderAt("/account", {
       ...meOk,
       "GET /v1/linked-accounts": () => json(200, { items }),
       [`DELETE /v1/linked-accounts/${LINK_ID}`]: () => {
@@ -218,7 +219,10 @@ describe("연동 계정", () => {
       screen.queryByRole("button", { name: "Slack 계정 연결" }),
     ).toBeNull();
     // The notice line is there, empty, before anything is announced on it.
-    const status = screen.getByRole("status");
+    const section = within(
+      document.getElementById("linked-accounts") as HTMLElement,
+    );
+    const status = section.getByRole("status");
     expect(status.textContent).toBe("");
     const user = await setupUser();
     screen.getByRole("button", { name: "연결 해제" }).focus();
@@ -240,7 +244,7 @@ describe("연동 계정", () => {
     expect(api.calls.filter((c) => c.method === "DELETE")).toHaveLength(0);
     await unlinkFocused(user);
     await slackNotLinked();
-    expect(screen.getByRole("status")).toBe(status);
+    expect(section.getByRole("status") === status).toBe(true);
     expect(status.textContent).toBe("Slack 계정 연결을 해제했습니다.");
     // No row is left, so focus goes to the list's heading.
     await waitFor(() =>
@@ -253,7 +257,7 @@ describe("연동 계정", () => {
 
   test("연결 버튼에 있던 포커스는 다른 탭의 연결로 버튼이 사라지면 새 행의 해제 버튼으로 간다", async () => {
     let items: LinkedAccount[] = [];
-    const { services } = renderAt("/settings/linked-accounts", {
+    const { services } = renderAt("/account", {
       ...meOk,
       "GET /v1/linked-accounts": () => json(200, { items }),
     });
@@ -277,7 +281,7 @@ describe("연동 계정", () => {
   });
 
   test("Slack이 준 이름을 보이고 ID는 그 아래에 둔다", async () => {
-    renderAt("/settings/linked-accounts", {
+    renderAt("/account", {
       ...meOk,
       "GET /v1/linked-accounts": () =>
         json(200, {
@@ -298,7 +302,7 @@ describe("연동 계정", () => {
   });
 
   test("이름 하나만 있으면 빠진 쪽은 ID로 보인다", async () => {
-    renderAt("/settings/linked-accounts", {
+    renderAt("/account", {
       ...meOk,
       "GET /v1/linked-accounts": () =>
         json(200, { items: [{ ...slack, external_user_name: "재순" }] }),
@@ -341,7 +345,7 @@ describe("연동 계정", () => {
   }
 
   test("해제한 행 자리에 온 다음 행의 해제 버튼으로 포커스가 간다", async () => {
-    renderAt("/settings/linked-accounts", twoLinks());
+    renderAt("/account", twoLinks());
     await screen.findByText("Slack 사용자 U0OTHER (워크스페이스 T0OTHER)");
     const user = await setupUser();
     screen.getAllByRole("button", { name: "연결 해제" })[0]?.focus();
@@ -363,7 +367,7 @@ describe("연동 계정", () => {
   });
 
   test("마지막 행을 해제하면 바로 위 행의 해제 버튼으로 포커스가 간다", async () => {
-    renderAt("/settings/linked-accounts", twoLinks());
+    renderAt("/account", twoLinks());
     await screen.findByText("Slack 사용자 U0OTHER (워크스페이스 T0OTHER)");
     const user = await setupUser();
     screen.getAllByRole("button", { name: "연결 해제" })[1]?.focus();
@@ -420,7 +424,7 @@ describe("연동 계정", () => {
       });
       return json(200, { receipt_id: RECEIPT_ID, receipt_status: "succeeded" });
     };
-    renderAt("/settings/linked-accounts", {
+    renderAt("/account", {
       ...meOk,
       "GET /v1/linked-accounts": () => json(200, { items }),
       [`DELETE /v1/linked-accounts/${LINK_ID}`]: held(LINK_ID),
@@ -465,7 +469,7 @@ describe("연동 계정", () => {
     const otherGate = new Promise<void>((resolve) => {
       releaseOther = resolve;
     });
-    renderAt("/settings/linked-accounts", {
+    renderAt("/account", {
       ...meOk,
       "GET /v1/linked-accounts": () => json(200, { items }),
       // Applied only when answered, so the other row leaves first.
@@ -504,7 +508,7 @@ describe("연동 계정", () => {
 
   test("해제 뒤 목록을 다시 읽지 못해 목록이 사라지면 제목으로 간다", async () => {
     let reads = 0;
-    renderAt("/settings/linked-accounts", {
+    renderAt("/account", {
       ...twoLinks(),
       "GET /v1/linked-accounts": () =>
         ++reads === 1
@@ -528,7 +532,7 @@ describe("연동 계정", () => {
 
   test("해제를 기다리는 동안 같은 버튼을 다시 눌러도 다음 행으로 간다", async () => {
     const { release, routes } = heldUnlink();
-    const { api } = renderAt("/settings/linked-accounts", routes);
+    const { api } = renderAt("/account", routes);
     await screen.findByText("Slack 사용자 U0OTHER (워크스페이스 T0OTHER)");
     const user = await setupUser();
     const first = screen.getAllByRole("button", { name: "연결 해제" })[0];
@@ -549,7 +553,7 @@ describe("연동 계정", () => {
 
   test("해제를 기다리는 동안 다른 곳을 누른 사람의 포커스는 옮기지 않는다", async () => {
     const { release, routes } = heldUnlink();
-    renderAt("/settings/linked-accounts", routes);
+    renderAt("/account", routes);
     await screen.findByText("Slack 사용자 U0OTHER (워크스페이스 T0OTHER)");
     const user = await setupUser();
     screen.getAllByRole("button", { name: "연결 해제" })[0]?.focus();
@@ -572,7 +576,7 @@ describe("연동 계정", () => {
 
   test("응답보다 먼저 다시 읽은 목록에서 행이 빠져도 그 자리의 다음 행으로 간다", async () => {
     const { release, routes } = heldUnlink();
-    const { services } = renderAt("/settings/linked-accounts", routes);
+    const { services } = renderAt("/account", routes);
     await screen.findByText("Slack 사용자 U0OTHER (워크스페이스 T0OTHER)");
     const user = await setupUser();
     screen.getAllByRole("button", { name: "연결 해제" })[0]?.focus();
@@ -605,7 +609,7 @@ describe("연동 계정", () => {
     const answered = new Promise<void>((resolve) => {
       answer = resolve;
     });
-    renderAt("/settings/linked-accounts", {
+    renderAt("/account", {
       ...routes,
       [`DELETE /v1/linked-accounts/${LINK_ID}`]: async () => {
         await refused;
@@ -639,7 +643,7 @@ describe("연동 계정", () => {
   });
 
   test("해제가 거절되면 포커스는 누른 버튼에 남고 이유를 알린다", async () => {
-    renderAt("/settings/linked-accounts", {
+    renderAt("/account", {
       ...meOk,
       "GET /v1/linked-accounts": () => json(200, { items: [slack] }),
       [`DELETE /v1/linked-accounts/${LINK_ID}`]: () =>
@@ -668,7 +672,7 @@ describe("연동 계정", () => {
       },
     );
     await waitFor(() =>
-      expect(history.location.pathname).toBe("/settings/linked-accounts"),
+      expect(history.location.href).toBe("/account#linked-accounts"),
     );
     expect(
       await screen.findByText("Slack 사용자 U0MOCK (워크스페이스 T0MOCK)"),
@@ -691,7 +695,7 @@ describe("연동 계정", () => {
     );
     expect(
       screen.getByRole("link", { name: "연동 계정으로" }).getAttribute("href"),
-    ).toBe("/settings/linked-accounts");
+    ).toBe("/account#linked-accounts");
   });
 
   test("콜백 중 Slack에 닿지 못하면 다시 시도하라고 한다", async () => {
@@ -727,7 +731,7 @@ describe("연동 계정", () => {
 
   test("목록을 불러오지 못하면 다시 시도로 다시 묻는다", async () => {
     let calls = 0;
-    renderAt("/settings/linked-accounts", {
+    renderAt("/account", {
       ...meOk,
       "GET /v1/linked-accounts": () =>
         ++calls === 1
@@ -780,7 +784,7 @@ describe("연동 계정 — GitHub", () => {
   });
 
   test("사용자 연결이 준비됐으면 연결 버튼이 GitHub 동의 화면으로 보낸다", async () => {
-    const { api, left } = renderAt("/settings/linked-accounts", {
+    const { api, left } = renderAt("/account", {
       ...meOk,
       ...ready,
       "GET /v1/linked-accounts": () => json(200, { items: [] }),
@@ -802,7 +806,7 @@ describe("연동 계정 — GitHub", () => {
   });
 
   test("client secret이 없으면 버튼을 막고 어드민에게 맡긴다는 안내를 보인다", async () => {
-    renderAt("/settings/linked-accounts", {
+    renderAt("/account", {
       ...meOk,
       [`GET ${GITHUB_SETTINGS}`]: () =>
         json(200, githubSettings({ client_secret_set: false })),
@@ -817,7 +821,7 @@ describe("연동 계정 — GitHub", () => {
 
   test("연결된 GitHub 계정은 login과 commit에 들어갈 줄을 보이고 해제한다", async () => {
     let items = [github];
-    renderAt("/settings/linked-accounts", {
+    renderAt("/account", {
       ...meOk,
       ...ready,
       "GET /v1/linked-accounts": () => json(200, { items }),
@@ -872,7 +876,7 @@ describe("연동 계정 — GitHub", () => {
       },
     );
     await waitFor(() =>
-      expect(history.location.pathname).toBe("/settings/linked-accounts"),
+      expect(history.location.href).toBe("/account#linked-accounts"),
     );
     expect(await within(githubRow()).findByText("octocat")).toBeDefined();
     expect(
@@ -896,7 +900,7 @@ describe("연동 계정 — GitHub", () => {
     );
     expect(
       screen.getByRole("link", { name: "연동 계정으로" }).getAttribute("href"),
-    ).toBe("/settings/linked-accounts");
+    ).toBe("/account#linked-accounts");
   });
 
   test("code 없이 돌아오면(동의 취소) 서버에 묻지 않고 다시 하라고 한다", async () => {

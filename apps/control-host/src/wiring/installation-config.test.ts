@@ -54,7 +54,7 @@ function memoryStore(initial: Record<string, unknown> = {}) {
 }
 
 const carried = (name: string) =>
-  `${name} was carried into Settings > Workspace > Execution settings and is no longer read; remove it`;
+  `${name} was carried into Settings > System > Session rules and is no longer read; remove it`;
 const IGNORED = "Ignored removed settings: SLACK_ROLE_INPUT_HOLD_SEC";
 
 /** The variables carried first, from v0.4.0, and carried no more. */

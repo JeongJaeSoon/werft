@@ -409,6 +409,19 @@ describe("the work side's rows", () => {
     });
   }
 
+  test("the inbox's badge says no 0 while the docker notices are unread", async () => {
+    renderAt("/dm", {
+      ...signedIn,
+      ...workRoutes({}),
+      "GET /v1/pending-requests": () => json(200, { items: [], more: false }),
+      "GET /v1/repository-docker-notices": () => json(503, {}),
+    });
+    await waitFor(() => expect(agentRows()).toEqual([]));
+    await expect(
+      screen.findByRole("link", { name: "수신함 할 일 0개" }),
+    ).rejects.toThrow();
+  });
+
   test("folded, each list is one row whose count past 1,000 reads 1k+", async () => {
     localStorage.setItem(SIDEBAR_FOLD_STORAGE_KEY, "folded");
     renderAt("/inbox", {

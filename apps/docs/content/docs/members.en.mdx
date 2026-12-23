@@ -109,7 +109,7 @@ When a member's personal API key has leaked, you can revoke that one key. Their 
 
 1. On the **Members** screen, choose **Personal API keys** in the member's row menu. You see each key's name, when it was created and when it was last used; the key value appears nowhere.
 2. Choose **Revoke** on the key, enter a reason (1–1,000 characters) and choose **Revoke key**. This cannot be undone, and the key gets `401` from its next request.
-3. The key's owner sees under **Personal settings › API keys** that an admin revoked it, when, and why. Who revoked it is kept in the audit log only.
+3. The key's owner sees under **My account › Personal API keys** that an admin revoked it, when, and why. Who revoked it is kept in the audit log only.
 
 Another admin can revoke the primary owner's key too. Only a signed-in admin can do this, never an API key. It writes a `revoke_api_key` receipt.
 
@@ -129,7 +129,7 @@ Admins can adjust access for teams and individuals in **Roles and permissions** 
 
 1. In **Roles and groups**, create a group that allows `audit_log.read`. You can combine several groups in a role.
 2. In **Assignments**, choose a team or member. Select one or more roles and groups, or set an exception for an action. A denial from any source takes precedence.
-3. Select **Review changes** and check additions, edits and removals before saving. In **Effective access**, choose a member to see the saved decisions and their sources.
+3. Select **Review changes** and check additions, edits and removals before saving. In **Access by member**, choose a member to see the saved decisions and their sources.
 
 Revoking submission access can interrupt a turn that person requested. Queued inputs are checked again before execution. Export the current policy before importing JSON or YAML. An import replaces the entire policy for the same workspace.
 

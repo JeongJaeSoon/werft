@@ -50,7 +50,7 @@ export async function prepareTurnHandoff(
   const memoryAccess = redelivery
     ? null
     : await memoryAccessAtHandOut(tx, { session, turn }, sources);
-  const preface = await agentsMdAtHandOut(tx, session, turn);
+  const preface = await agentsMdAtHandOut(tx, session, turn, attempt.id);
   const revoked =
     !redelivery &&
     session.workspaceId !== null &&

@@ -4,14 +4,14 @@ import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { en } from "../i18n/en.ts";
 import { ja } from "../i18n/ja.ts";
 import { ko, type MessageKey } from "../i18n/ko.ts";
-import { apiError, json, me } from "../test-support/fake-api.ts";
+import { apiError, EMPTY_ACCOUNT, json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
 // The screen's roles, names, focus and announcements, as a screen reader or a
 // keyboard meets them.
 const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
-const PAGE = "/settings/login-sessions";
+const PAGE = "/account";
 const LIST = "/v1/auth/me/login-sessions";
 const LINUX_FIREFOX =
   "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0";
@@ -39,6 +39,7 @@ function twoSessions(revoke?: () => Response) {
   const there = sessionOf({ user_agent: LINUX_FIREFOX });
   let live = [here, there];
   const routes: Record<string, () => Response> = {
+    ...EMPTY_ACCOUNT,
     "GET /v1/auth/me": () => json(200, me()),
     [`GET ${LIST}`]: () => json(200, { sessions: live }),
     [`DELETE ${LIST}/${there.id}`]: () => {
@@ -207,7 +208,7 @@ describe("로그인 세션 접근성", () => {
     await waitFor(() =>
       expect(
         screen
-          .getByRole("list", { name: "로그인 세션 목록" })
+          .getByRole("list", { name: "로그인한 기기 목록" })
           .querySelectorAll("li"),
       ).toHaveLength(1),
     );
