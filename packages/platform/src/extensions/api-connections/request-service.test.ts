@@ -332,6 +332,15 @@ test("[보안] a block row on an opened address stops its key, and so does a blo
   });
   await expect(unread.ask(sent)).rejects.toThrow("no rows");
   expect([unread.rows, unread.read]).toEqual([[], []]);
+  // A connection stays open across requests, so each one reads the block anew.
+  let added = false;
+  const open = setUp({ fields, keys, blocked: async () => added });
+  expect(await open.ask(sent)).toMatchObject({ decision: "allow" });
+  added = true;
+  expect(await open.ask(sent)).toEqual({
+    decision: "deny",
+    reason: "not_connected",
+  });
 });
 
 test("a channel heard too long ago is asked about once for requests that wait together, and no key goes out without an answer", async () => {
