@@ -1,5 +1,5 @@
 {
-  "id": "94d1d9b4-0b33-49e1-9cbd-6f4ae945e82d",
+  "id": "84dfd8ee-1cf3-405b-8b1e-0f6d672e39eb",
   "prevId": "61aff45b-25a9-4614-a631-a682f4a1bc31",
   "version": "7",
   "dialect": "postgresql",
@@ -16579,8 +16579,8 @@
           "primaryKey": false,
           "notNull": false
         },
-        "started_at": {
-          "name": "started_at",
+        "ended_at": {
+          "name": "ended_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
@@ -16597,7 +16597,7 @@
               "nulls": "last"
             },
             {
-              "expression": "started_at",
+              "expression": "ended_at",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -16619,7 +16619,7 @@
               "nulls": "last"
             },
             {
-              "expression": "started_at",
+              "expression": "ended_at",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

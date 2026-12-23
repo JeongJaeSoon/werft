@@ -17,9 +17,11 @@ import {
   type ModelCallFilter,
   type ModelCallReader,
   type ModelCallSort,
+  modelCallHealth,
   modelCallPage,
   modelCallSummary,
   modelCallsNumbered,
+  modelCallUsual,
 } from "./model-call-reads.ts";
 
 let client: PGlite;
@@ -96,7 +98,7 @@ async function world() {
         connectionId: "conn-a",
         model: "model-a",
         endedAs: "succeeded",
-        startedAt: after(HOUR),
+        endedAt: after(HOUR),
         ...values,
         exchangeId,
       });
@@ -160,6 +162,17 @@ test("a call in a session or a conversation the reader may not see is in no figu
   ];
   const answers = async () => ({
     summary: await summary(it.reader),
+    health: await modelCallHealth(db, it.reader, PERIOD),
+    usual: await Promise.all(
+      ["model-a", "model-b"].map((model) =>
+        modelCallUsual(
+          db,
+          it.reader,
+          { connectionId: "conn-a", model },
+          PERIOD.until,
+        ),
+      ),
+    ),
     lists: await Promise.all(
       (["recent", "longest", "slowest_first_response"] as const).map((sort) =>
         listed(it, sort),
@@ -181,6 +194,11 @@ test("a call in a session or a conversation the reader may not see is in no figu
       ...theirs,
     }),
     await it.call({ conversationId: it.othersDm, ...theirs }),
+    await it.call({
+      sessionId: it.hidden,
+      connectionId: "conn-hidden",
+      endedAs: "busy",
+    }),
     await it.call({ kind: "m1", ...theirs }),
     await other.call({ sessionId: other.open, ...theirs }),
   ];
@@ -223,7 +241,7 @@ test("a number finds its own calls alone, newest first and of any time", async (
     sessionId,
     attemptId,
     turnSequence: 1,
-    startedAt: after(-99 * HOUR),
+    endedAt: after(-99 * HOUR),
   });
   const late = await it.call({
     sessionId,
@@ -259,23 +277,23 @@ test("each bucket counts its own calls by how they ended, with the wait of the c
   const sessionId = it.open;
   const waits = [100, 200, 300, 400, 5_000];
   for (const [index, firstHeaderMs] of waits.entries()) {
-    await it.call({ sessionId, firstHeaderMs, startedAt: after(index) });
+    await it.call({ sessionId, firstHeaderMs, endedAt: after(index) });
   }
   await it.call({
     sessionId,
     endedAs: "error",
     httpStatus: 401,
-    startedAt: after(2 * HOUR),
+    endedAt: after(2 * HOUR),
   });
   await it.call({
     sessionId,
     endedAs: "busy",
     httpStatus: 429,
-    startedAt: after(2 * HOUR),
+    endedAt: after(2 * HOUR),
   });
   // Outside: the period holds its start and not its end.
-  await it.call({ sessionId, startedAt: after(-1) });
-  await it.call({ sessionId, startedAt: PERIOD.until });
+  await it.call({ sessionId, endedAt: after(-1) });
+  await it.call({ sessionId, endedAt: PERIOD.until });
   const read = await summary(it.reader);
   expect(read.buckets.map((bucket) => bucket.since)).toEqual(
     [0, 1, 2, 3].map((hour) => after(hour * HOUR)),
@@ -340,6 +358,150 @@ test("a filter narrows the figures and the list, and its own choices keep the co
   expect(byKey(narrow.counts.agents)).toEqual({ [otherAgent]: 1 });
 });
 
+test("an hour is busy from two calls turned away and over one in five, and a connection's counts are of the picked time", async () => {
+  const it = await world();
+  const many = async (count: number, values: Call) => {
+    for (let index = 0; index < count; index += 1) {
+      await it.call({ sessionId: it.open, ...values });
+    }
+  };
+  const busy = { endedAs: "busy", httpStatus: 429 } as const;
+  // One in five, then over it, then a lone one.
+  await many(2, { ...busy, endedAt: after(1) });
+  await many(8, { endedAt: after(2), firstHeaderMs: 50 });
+  await many(2, { ...busy, endedAt: after(HOUR + 2) });
+  await many(6, { endedAt: after(HOUR + 1), firstHeaderMs: 100 });
+  await many(1, { endedAt: after(HOUR + 3), firstHeaderMs: 900 });
+  await many(1, { ...busy, model: "model-b", endedAt: after(2 * HOUR) });
+  await many(3, { model: "model-b", endedAt: after(2 * HOUR + 1) });
+  await many(1, {
+    connectionId: "conn-b",
+    endedAs: "error",
+    httpStatus: 401,
+    endedAt: after(HOUR),
+  });
+  await many(1, { connectionId: "conn-b", endedAt: after(0) });
+  const picked = { since: after(HOUR), until: after(2 * HOUR) };
+  const health = await modelCallHealth(db, it.reader, PERIOD, picked);
+  expect(
+    health.busyHours.map(({ hour, ...of }) => ({
+      ...of,
+      hour: new Date(hour),
+    })),
+  ).toEqual([
+    {
+      connectionId: "conn-a",
+      model: "model-a",
+      hour: after(HOUR),
+      calls: 9,
+      busy: 2,
+      failed: 2,
+    },
+  ]);
+  expect(health.connections).toEqual([
+    { connectionId: "conn-a", calls: 9, busy: 2, failed: 2, p50Ms: 100 },
+    { connectionId: "conn-b", calls: 1, busy: 0, failed: 1, p50Ms: null },
+  ]);
+  expect(
+    health.models.map(({ lastFailedAt, ...of }) => ({
+      ...of,
+      lastFailedAt: lastFailedAt && new Date(lastFailedAt),
+    })),
+  ).toEqual([
+    {
+      connectionId: "conn-a",
+      model: "model-a",
+      calls: 9,
+      busy: 2,
+      failed: 2,
+      lastFailedAt: after(HOUR + 2),
+      succeededSince: 1,
+    },
+    {
+      connectionId: "conn-a",
+      model: "model-b",
+      calls: 0,
+      busy: 0,
+      failed: 0,
+      lastFailedAt: after(2 * HOUR),
+      succeededSince: 3,
+    },
+    {
+      connectionId: "conn-b",
+      model: "model-a",
+      calls: 1,
+      busy: 0,
+      failed: 1,
+      lastFailedAt: after(HOUR),
+      succeededSince: 0,
+    },
+  ]);
+});
+
+test("the usual is of the same connection and model's successes of seven days", async () => {
+  const it = await world();
+  const sessionId = it.open;
+  const until = after(0);
+  const DAY = 24 * HOUR;
+  const usual = (connectionId = "conn-a") =>
+    modelCallUsual(db, it.reader, { connectionId, model: "model-a" }, until);
+  expect(await usual()).toEqual({
+    calls: 0,
+    firstResponseMs: null,
+    answerMs: null,
+  });
+  for (const [firstHeaderMs, durationMs] of [
+    [100, 1_100],
+    [200, 5_200],
+    [900, 3_900],
+  ]) {
+    const endedAt = after(-DAY);
+    await it.call({ sessionId, endedAt, firstHeaderMs, durationMs });
+  }
+  const far = { sessionId, firstHeaderMs: 1, durationMs: 2 };
+  await it.call({ ...far, endedAt: after(-7 * DAY - 1) });
+  await it.call({ ...far, endedAt: until });
+  for (const other of [
+    { model: "model-b" },
+    { connectionId: "conn-b" },
+    { endedAs: "broken" },
+  ] as const) {
+    await it.call({ ...far, endedAt: after(-DAY), ...other });
+  }
+  expect(await usual()).toEqual({
+    calls: 3,
+    firstResponseMs: 200,
+    answerMs: 3_000,
+  });
+});
+
+test("a session's call knows which of its turn's calls it was", async () => {
+  const it = await world();
+  const own = { sessionId: it.open, turnSequence: 2 };
+  const ids = [
+    await it.call({ ...own, endedAt: after(1) }),
+    await it.call({ ...own, endedAt: after(2), endedAs: "busy" }),
+    await it.call({ ...own, endedAt: after(3) }),
+    await it.call({ ...own, endedAt: after(4), turnSequence: 3 }),
+    await it.call({ sessionId: it.open, endedAt: after(5) }),
+    await it.call({ ...own, endedAt: after(6), kind: "session_title" }),
+  ];
+  await it.call({ ...own, sessionId: it.hidden, endedAt: after(0) });
+  const page = await modelCallPage(
+    db,
+    it.reader,
+    PERIOD,
+    {},
+    {
+      sort: "recent",
+      limit: 10,
+    },
+  );
+  expect(page.map((row) => [row.exchangeId, row.turnCall])).toEqual(
+    ids.map((id, index) => [id, [1, 2, 3, 1, null, null][index]]).reverse(),
+  );
+});
+
 test("pages in every order hold each call once, those of the same time too", async () => {
   const it = await world();
   const calls: { id: string; at: number; wait: number; took: number }[] = [];
@@ -354,12 +516,12 @@ test("pages in every order hold each call once, those of the same time too", asy
     await it.call({
       exchangeId: call.id,
       sessionId: it.open,
-      startedAt: after(call.at),
+      endedAt: after(call.at),
       firstHeaderMs: call.wait,
       durationMs: call.took,
     });
   }
-  const untimed = await it.call({ sessionId: it.open, startedAt: after(HOUR) });
+  const untimed = await it.call({ sessionId: it.open, endedAt: after(HOUR) });
   const sorted = (of: "at" | "wait" | "took") =>
     calls
       .toSorted((a, b) => b[of] - a[of] || (a.id < b.id ? 1 : -1))

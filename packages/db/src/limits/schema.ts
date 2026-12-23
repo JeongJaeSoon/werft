@@ -229,8 +229,9 @@ export const modelCalls = pgTable(
     // From the same instant to the answer's end, or to where it was cut off;
     // an error answer's is to its head. Null when nothing said.
     durationMs: integer("duration_ms"),
-    // The request's going, on the database's clock.
-    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    // On the database's clock; its lease's end when nothing said. A call is
+    // counted by it, and the request went duration_ms before.
+    endedAt: timestamp("ended_at", { withTimezone: true }).notNull(),
   },
   (table) => [
     check(
@@ -251,11 +252,11 @@ export const modelCalls = pgTable(
     ),
     // A workspace's calls of a period, and a page of them, newest first.
     index("model_calls_workspace_idx")
-      .on(table.workspaceId, table.startedAt)
+      .on(table.workspaceId, table.endedAt)
       .where(sql`${table.workspaceId} IS NOT NULL`),
     // One session's calls, and through it an attempt's or a turn's.
     index("model_calls_session_idx")
-      .on(table.sessionId, table.startedAt)
+      .on(table.sessionId, table.endedAt)
       .where(sql`${table.sessionId} IS NOT NULL`),
     index("model_calls_provider_request_idx")
       .on(table.providerRequestId)

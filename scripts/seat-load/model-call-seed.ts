@@ -12,7 +12,7 @@ export type SeededCalls = {
   readers: Record<string, ModelCallReader>;
   /** Calls the money's rows hold and nothing has recorded the end of. */
   open: { exchangeId: string; sessionId: string; attemptId: string }[];
-  /** After the last call. */
+  /** While the last day's sessions still ran, so its last hours are as full as any. */
   until: Date;
 };
 
@@ -162,7 +162,7 @@ export async function seedModelCalls(
     [until.toISOString()],
   );
   await query("ANALYZE seed_sessions");
-  // In the order they went, as calls are recorded. Each session's calls are
+  // In the order they ended, as calls are recorded. Each session's calls are
   // spread over eight hours.
   const calls = sessions * scale.calls;
   const endedAs = `(CASE WHEN r < 0.93 THEN 'succeeded' WHEN r < 0.955 THEN 'busy'
@@ -171,7 +171,7 @@ export async function seedModelCalls(
   await query(
     `INSERT INTO model_calls (exchange_id, kind, workspace_id, agent_id, connection_id,
        session_id, conversation_id, attempt_id, turn_sequence, model, ended_as, http_status,
-       provider_request_id, provider_message_id, first_header_ms, duration_ms, started_at)
+       provider_request_id, provider_message_id, first_header_ms, duration_ms, ended_at)
      SELECT gen_random_uuid()::text, CASE WHEN talk THEN 'm2' ELSE 'session' END,
        m.workspace_id, CASE WHEN talk THEN c.agent_id ELSE m.agent_id END,
        'connection-' || m.agent_n % 5,
@@ -188,17 +188,17 @@ export async function seedModelCalls(
        CASE WHEN ended_as NOT IN ('unreached', 'unreported')
          THEN (300 + exp(6 + 2 * r2))::integer END,
        CASE WHEN ended_as <> 'unreported' THEN (3000 + exp(7 + 4 * r2))::integer END,
-       started_at
+       ended_at
      FROM (
        SELECT s.*, call, s.workspace_id = $1::uuid AND (s.n + call) % 5 = 0 AS talk,
-         s.began + (call + random()) * interval '8 hours' / ${scale.calls} AS started_at,
+         s.began + (call + random()) * interval '8 hours' / ${scale.calls} AS ended_at,
          ${endedAs} AS ended_as, r2
        FROM (SELECT n, call, random() AS r, random() AS r2
          FROM generate_series(1, ${sessions}) n, generate_series(0, ${scale.calls - 1}) call) g
        JOIN seed_sessions s USING (n)
      ) m
      LEFT JOIN seed_conversations c ON talk AND c.n = 1 + (m.n * 7 + call) % ${CHANNELS * 2}
-     ORDER BY started_at`,
+     ORDER BY ended_at`,
     [workspace],
   );
   await query(

@@ -38,6 +38,7 @@ import {
   recordModelCall,
   recordUnreportedModelCalls,
 } from "./model-calls.ts";
+import { PROVIDER_EXCHANGE_LEASE_MS } from "./provider-exchanges.ts";
 
 let client: PGlite;
 let db: Database;
@@ -311,9 +312,9 @@ describe("a call's record", () => {
     await record(judged, { firstHeaderMs: null, httpStatus: null });
     const [first, second] = await rows();
     expect(first).toMatchObject({ firstHeaderMs: 700, durationMs: 9_000 });
-    const startedAgo = Date.now() - (first?.startedAt.getTime() ?? 0);
-    expect(startedAgo).toBeGreaterThanOrEqual(69_000 - 1_000);
-    expect(startedAgo).toBeLessThan(69_000 + 10_000);
+    const agoMs = Date.now() - (first?.endedAt.getTime() ?? 0);
+    expect(agoMs).toBeGreaterThanOrEqual(60_000 - 1_000);
+    expect(agoMs).toBeLessThan(60_000 + 8_000);
     expect(second).toMatchObject({ firstHeaderMs: null, httpStatus: null });
   });
 
@@ -490,13 +491,14 @@ describe("a call a person stopped", () => {
 });
 
 describe("calls nothing said the end of", () => {
-  test("each kind past its lease is recorded once as unreported, with when it went", async () => {
+  test("each kind past its lease is recorded once as unreported, ended when its lease did", async () => {
+    const LAPSED_AGO = LEASE_PAST - PROVIDER_EXCHANGE_LEASE_MS;
     const it = await world();
-    const session = await sessionCall(it, { leaseMs: -1_000 });
+    const session = await sessionCall(it, { leaseMs: -LAPSED_AGO });
     await turn(session.owner, 1, "running", LEASE_PAST + 60_000);
     const lapsed = [
       session,
-      await judgmentCall(it, { leaseMs: -1_000 }),
+      await judgmentCall(it, { leaseMs: -LAPSED_AGO }),
       await conversationCall(it, "m2", { startedAgoMs: LEASE_PAST }),
       await conversationCall(it, "summary", {
         startedAgoMs: LEASE_PAST,
@@ -531,8 +533,8 @@ describe("calls nothing said the end of", () => {
         firstHeaderMs: null,
         durationMs: null,
       });
-      const wentAgo = Date.now() - row.startedAt.getTime();
-      expect(Math.abs(wentAgo - LEASE_PAST)).toBeLessThan(30_000);
+      const lapsedAgo = Date.now() - row.endedAt.getTime();
+      expect(Math.abs(lapsedAgo - LAPSED_AGO)).toBeLessThan(30_000);
     }
   });
 

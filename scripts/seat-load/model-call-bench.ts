@@ -27,9 +27,11 @@ import {
   type ModelCallPeriod,
   type ModelCallReader,
   type ModelCallRow,
+  modelCallHealth,
   modelCallPage,
   modelCallSummary,
   modelCallsNumbered,
+  modelCallUsual,
 } from "../../packages/db/src/usage/model-call-reads.ts";
 import { type SeededCalls, seedModelCalls } from "./model-call-seed.ts";
 
@@ -131,7 +133,7 @@ async function explain(title: string, side: Side) {
 /** The counts over the hourly tally, by the same places a reader may see. */
 const TALLY = `
   CREATE TABLE model_call_hours AS
-  SELECT workspace_id, date_trunc('hour', started_at) AS hour,
+  SELECT workspace_id, date_trunc('hour', ended_at) AS hour,
     session_id, conversation_id, ended_as,
     CASE WHEN ended_as = 'error' THEN http_status END AS http_status,
     model, agent_id, connection_id, count(*)::integer AS calls
@@ -241,6 +243,7 @@ try {
       buckets: number;
     }[] = [
       { name: "1시간", hours: 1, buckets: 60 },
+      { name: "6시간", hours: 6, buckets: 72 },
       { name: "24시간", hours: 24, buckets: 48 },
       { name: "7일", hours: 168, buckets: 84 },
       { name: "30일", hours: 720, buckets: 60 },
@@ -303,6 +306,19 @@ try {
         await compare("목록, 최근 순", name, who, (side) =>
           page(side, "recent", {}),
         );
+        await compare("연결 상태, 붐빈 시간", name, who, (side) =>
+          modelCallHealth(side.db, reader, period),
+        );
+        if (name === "7일") {
+          await compare("평소", name, who, (side) =>
+            modelCallUsual(
+              side.db,
+              reader,
+              { connectionId: "connection-1", model: "model-1" },
+              until,
+            ),
+          );
+        }
         if (name === "30일") {
           await compare("목록, 실패만", name, who, (side) =>
             page(side, "recent", failed),
@@ -379,7 +395,7 @@ try {
         .slice(0, waits)
         .replace('FROM "model_calls" c', 'FROM "model_call_hours" c')
         .replace("count(*) AS calls", "sum(c.calls) AS calls")
-        .replaceAll("c.started_at", "c.hour");
+        .replaceAll("c.ended_at", "c.hour");
       const used = Math.max(
         ...[...tallied.matchAll(/\$(\d+)/g)].map((match) => Number(match[1])),
       );
@@ -411,10 +427,10 @@ try {
       [
         () =>
           after.pool.query(
-            `SELECT width_bucket(extract(epoch FROM c.started_at)::float8, $2::float8, $3::float8, 60) AS bucket,
+            `SELECT width_bucket(extract(epoch FROM c.ended_at)::float8, $2::float8, $3::float8, 60) AS bucket,
               sum(u.input_tokens), sum(u.output_tokens), sum(u.cache_read_input_tokens)
             FROM model_calls c JOIN provider_usage u ON u.exchange_id = c.exchange_id
-            WHERE c.workspace_id = $1 AND c.started_at >= to_timestamp($2::float8) AND c.started_at < to_timestamp($3::float8)
+            WHERE c.workspace_id = $1 AND c.ended_at >= to_timestamp($2::float8) AND c.ended_at < to_timestamp($3::float8)
             GROUP BY 1`,
             [
               reader.workspaceId,

@@ -190,7 +190,7 @@ export async function recordModelCall(
     ...of,
     ...seen,
     endedAs: seen.endedAs === "cut" && stopped ? "stopped" : seen.endedAs,
-    startedAt: fromDbNow(-(endedAgoMs + seen.durationMs)),
+    endedAt: fromDbNow(-endedAgoMs),
   } as const;
   await db
     .insert(modelCalls)
@@ -225,7 +225,8 @@ export async function recordUnreportedModelCalls(
       NULL::uuid AS session_id,
       ${conversationCalls.conversationId} AS conversation_id,
       NULL::text AS attempt_id, ${conversationCalls.model} AS model,
-      ${conversationCalls.startedAt} AS started_at`;
+      ${conversationCalls.startedAt} + ${PROVIDER_EXCHANGE_LEASE_MS}::integer
+        * interval '1 millisecond' AS ended_at`;
   const conversationLapsed = sql`${conversationCalls.exchangeId} IS NOT NULL
     AND ${conversationCalls.startedAt} < ${leaseAgo}
     AND ${unrecorded(sql`${conversationCalls.exchangeId}`)}`;
@@ -237,7 +238,7 @@ export async function recordUnreportedModelCalls(
         ${sessions.id} AS session_id, NULL::uuid AS conversation_id,
         ${providerExchanges.attemptId} AS attempt_id,
         ${providerExchanges.reserve} ->> 'model' AS model,
-        ${providerExchanges.openedAt} AS started_at
+        ${providerExchanges.leaseExpiresAt} AS ended_at
       FROM ${providerExchanges}
       JOIN ${sessions} ON ${sessions.id} = ${providerExchanges.sessionId}
       WHERE ${providerExchanges.leaseExpiresAt} < clock_timestamp()
@@ -253,7 +254,7 @@ export async function recordUnreportedModelCalls(
         ${achievementJudgments.sessionId} AS session_id,
         NULL::uuid AS conversation_id, NULL::text AS attempt_id,
         ${achievementJudgmentExchanges.reserve} ->> 'model' AS model,
-        ${achievementJudgmentExchanges.openedAt} AS started_at
+        ${achievementJudgmentExchanges.leaseExpiresAt} AS ended_at
       FROM ${achievementJudgmentExchanges}
       JOIN ${achievementJudgments}
         ON ${achievementJudgments.id} = ${achievementJudgmentExchanges.judgmentId}
@@ -273,14 +274,14 @@ export async function recordUnreportedModelCalls(
   ];
   let unreported = 0;
   for (const source of sources) {
-    const lapsed = sql`${source} ORDER BY started_at LIMIT ${limit}`;
+    const lapsed = sql`${source} ORDER BY ended_at LIMIT ${limit}`;
     const rows = rowsOf(
       await db.execute(
         dryRun
           ? lapsed
           : sql`INSERT INTO ${modelCalls}
               (exchange_id, kind, workspace_id, agent_id, connection_id,
-               session_id, conversation_id, attempt_id, model, started_at,
+               session_id, conversation_id, attempt_id, model, ended_at,
                ended_as)
             SELECT lapsed.*, 'unreported' FROM (${lapsed}) lapsed
             ON CONFLICT (exchange_id) DO NOTHING

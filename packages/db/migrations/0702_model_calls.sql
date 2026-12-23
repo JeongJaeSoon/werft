@@ -19,13 +19,13 @@ CREATE TABLE "model_calls" (
 	"provider_message_id" text,
 	"first_header_ms" integer,
 	"duration_ms" integer,
-	"started_at" timestamp with time zone NOT NULL,
+	"ended_at" timestamp with time zone NOT NULL,
 	CONSTRAINT "model_calls_kind_check" CHECK ("model_calls"."kind" IN ('session','session_title','m1','m2','summary','achievement_judgment')),
 	CONSTRAINT "model_calls_ended_as_check" CHECK ("model_calls"."ended_as" IN ('succeeded','busy','error','unreached','broken','stopped','cut','unreported')),
 	CONSTRAINT "model_calls_stream_error_check" CHECK ("model_calls"."stream_error" IS NULL OR ("model_calls"."ended_as" = 'broken' AND "model_calls"."stream_error" IN ('overloaded_error','rate_limit_error','api_error','timeout_error','authentication_error','permission_error','billing_error','invalid_request_error','not_found_error','request_too_large','other'))),
 	CONSTRAINT "model_calls_times_check" CHECK ("model_calls"."first_header_ms" >= 0 AND "model_calls"."duration_ms" >= 0)
 );
 --> statement-breakpoint
-CREATE INDEX "model_calls_workspace_idx" ON "model_calls" USING btree ("workspace_id","started_at") WHERE "model_calls"."workspace_id" IS NOT NULL;--> statement-breakpoint
-CREATE INDEX "model_calls_session_idx" ON "model_calls" USING btree ("session_id","started_at") WHERE "model_calls"."session_id" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "model_calls_workspace_idx" ON "model_calls" USING btree ("workspace_id","ended_at") WHERE "model_calls"."workspace_id" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "model_calls_session_idx" ON "model_calls" USING btree ("session_id","ended_at") WHERE "model_calls"."session_id" IS NOT NULL;--> statement-breakpoint
 CREATE INDEX "model_calls_provider_request_idx" ON "model_calls" USING btree ("provider_request_id") WHERE "model_calls"."provider_request_id" IS NOT NULL;
