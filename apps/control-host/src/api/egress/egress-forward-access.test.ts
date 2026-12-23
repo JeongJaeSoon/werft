@@ -418,19 +418,27 @@ describe("an API connection's requests on the authorizer's listener (PGlite)", (
     const held = {
       binding: "10.0.3.2",
       expiresAt: new Date(Date.now() + 60_000),
-      purpose: "egress_report" as const,
     };
     const token = eq(workerCredentials.tokenHash, hashToken(WORKER_TOKEN));
     for (const changed of [
       // What a claim leaves until the worker's own bind.
       { binding: "start_bind_pending" },
       { expiresAt: new Date(0) },
-      { purpose: "packages" as const },
     ]) {
       await db.update(workerCredentials).set(changed).where(token);
       expect(await answer()).toEqual({ decision: "deny", reason: "stale" });
       await db.update(workerCredentials).set(held).where(token);
     }
+    // The same token as another purpose's credential of the attempt.
+    await db
+      .update(workerCredentials)
+      .set({ tokenHash: hashToken(crypto.randomUUID()) })
+      .where(token);
+    await db
+      .update(workerCredentials)
+      .set({ tokenHash: hashToken(WORKER_TOKEN), ...held })
+      .where(eq(workerCredentials.purpose, "gateway"));
+    expect(await answer()).toEqual({ decision: "deny", reason: "stale" });
     expect(await db.select().from(egressRequests)).toHaveLength(1);
   });
 
