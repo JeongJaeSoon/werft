@@ -148,6 +148,11 @@ export type SessionThreadNotices = {
       unrestored: { paths: readonly string[]; count: number };
     },
   ): Promise<number>;
+  /** A park moved these requests' expiry: their posted cards say the old one. */
+  redrawParkedCards(
+    tx: Database,
+    input: { sessionId: string; requestIds: readonly string[] },
+  ): Promise<void>;
   enqueueSeatStopNotices(
     tx: Database,
     input: { sessionId: string; attemptId: string },

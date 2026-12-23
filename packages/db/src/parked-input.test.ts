@@ -580,6 +580,84 @@ describe("a drain park, whose session stays active", () => {
   });
 });
 
+/** A request's posted card, seeded without the Slack rows it hangs off. */
+async function postedCard(
+  sessionId: string,
+  requestId: string,
+  settleState: "abandoned" | null = null,
+) {
+  const id = crypto.randomUUID();
+  await client.exec("SET session_replication_role = replica");
+  await db.insert(schema.slackOutbox).values({
+    id,
+    workspaceId: crypto.randomUUID(),
+    agentId: crypto.randomUUID(),
+    slackAppId: crypto.randomUUID(),
+    installationId: crypto.randomUUID(),
+    kind: "input_notice",
+    channelId: "C0ROOM",
+    threadTs: "1.1",
+    sessionId,
+    body: { text: "card" },
+    dedupeKey: `prompt:${crypto.randomUUID()}:${requestId}`,
+    status: "sent",
+    slackTs: "2.2",
+    settleState,
+    settleRendered: "open",
+  });
+  await client.exec("SET session_replication_role = origin");
+  return async () => {
+    const [row] = await db
+      .select({
+        state: schema.slackOutbox.settleState,
+        rendered: schema.slackOutbox.settleRendered,
+      })
+      .from(schema.slackOutbox)
+      .where(eq(schema.slackOutbox.id, id));
+    return row;
+  };
+}
+
+describe("a posted card, when a park moves its request's expiry", () => {
+  const owed = { state: "due", rendered: null };
+
+  test("is owed a redraw when the worker goes, and another request's is not", async () => {
+    const turn = await parking();
+    const card = await postedCard(turn.sessionId, turn.requestId);
+    const other = await postedCard(turn.sessionId, "req_other");
+    await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
+      executionId: turn.executionId,
+      now: new Date(),
+    });
+    expect(await card()).toEqual(owed);
+    expect(await other()).toEqual({ state: null, rendered: "open" });
+  });
+
+  test("is owed a redraw when the worker finalizes the parked turn", async () => {
+    const turn = await asking();
+    const card = await postedCard(turn.sessionId, turn.requestId);
+    const gone = await postedCard(turn.sessionId, turn.requestId, "abandoned");
+    await gateway().finalize(turn.principal, {
+      ...turn.scope,
+      finalize_key: `${turn.scope.attempt_id}:${turn.scope.turn_id}`,
+      final_source_sequence: 0,
+      terminal: {
+        status: "interrupted",
+        reason: "input_wait_parked",
+        result: null,
+        usage: null,
+      },
+      checkpoint: {
+        revision: 0,
+        manifest_ref: `sessions/${turn.sessionId}/checkpoints/0000000000/${turn.scope.attempt_id}/${crypto.randomUUID().replaceAll("-", "")}/manifest.json`,
+        manifest_sha256: "d".repeat(64),
+      },
+    });
+    expect(await card()).toEqual(owed);
+    expect(await gone()).toEqual({ state: "abandoned", rendered: "open" });
+  });
+});
+
 describe("what the turn that carries a park on is told stays refused", () => {
   const classifier = { verdict: "blocked" as const, reason: "Looks risky" };
   const HASH_A = "a".repeat(64);

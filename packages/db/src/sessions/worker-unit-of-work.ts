@@ -923,6 +923,10 @@ async function parkOnApprovalCheckpoint(
     turnRowId: turn.id,
     now,
   });
+  await input.notices.redrawParkedCards(tx, {
+    sessionId: session.id,
+    requestIds: parked,
+  });
   await recordInputWaitStage(tx, {
     sessionId: session.id,
     stage: "parked",
@@ -2833,6 +2837,10 @@ export function createPostgresWorkerUnitOfWork(
                 now,
               })
             : [];
+        await notices.redrawParkedCards(tx, {
+          sessionId: fence.sessionId,
+          requestIds: parked,
+        });
         const boundary =
           terminal !== undefined && input.terminal.status === "interrupted"
             ? await endTurnAtBoundary(tx, {

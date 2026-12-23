@@ -21,6 +21,7 @@ import {
   slackOutboxGuard,
   withSlackAiLabel,
 } from "./slack-outbox-render.ts";
+import { withPromptExpiry } from "./slack-prompt-expiry.ts";
 import {
   guardSlackCardBlocks,
   slackDoneCard,
@@ -209,6 +210,8 @@ async function drawChoice(
   if (card.display.kind === "push") return open;
   return {
     ...open,
+    // A park moves the expiry the card was posted with.
+    blocks: withPromptExpiry(open.blocks, card.display.expiresAt),
     text: slackGuardedCardText(claim.body.text, guard, {
       locale: claim.body.locale ?? DEFAULT_USER_LOCALE,
       kind: card.display.kind,
