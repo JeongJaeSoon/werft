@@ -171,7 +171,7 @@ describe("a stopping proxy", () => {
     });
     await Bun.sleep(100);
     expect(stopped).toBe(false);
-    await expect(proxy.call()).rejects.toThrow();
+    expect((await proxy.call()).status).toBe(503);
     up.finish();
     await stopping;
     expect(await text).toBe("first,last");
@@ -223,6 +223,24 @@ describe("a stopping proxy", () => {
     expect(log.warned).toEqual([
       { credential_requests: 1, forward_connections: 0 },
     ]);
+  });
+
+  test("gives a tunnel no grace once the calls used the whole cap", async () => {
+    const never = {
+      drain: () => new Promise<never>(() => undefined),
+      open: () => 1,
+      stop: () => undefined,
+    };
+    const took = await timed(
+      drainThenStop({
+        credential: never,
+        forward: never,
+        logger: silent,
+        capMs: 200,
+        tunnelGraceMs: 5_000,
+      }),
+    );
+    expect(took).toBeLessThan(2_000);
   });
 
   test("cuts a call whose grant ends while it drains", async () => {

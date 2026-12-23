@@ -8,7 +8,7 @@ import type { ProxyLogger } from "./logger.ts";
 export const DEFAULT_TUNNEL_GRACE_MS = 10_000;
 
 export type Drainable = {
-  /** Takes no new connection; resolves once nothing is under way. */
+  /** Takes no new work; resolves once nothing is under way. */
   drain(): Promise<unknown>;
   /** How many are still under way. */
   open(): number;
@@ -34,6 +34,8 @@ export async function drainThenStop(proxy: {
   logger: ProxyLogger;
   capMs?: number | undefined;
   tunnelGraceMs?: number;
+  /** Said once the wait is over, with the listeners still up. */
+  beforeClose?: () => Promise<void>;
 }): Promise<void> {
   const { credential, forward, logger } = proxy;
   const capMs = proxy.capMs ?? DEFAULT_DRAIN_CAP_MS;
@@ -54,6 +56,7 @@ export async function drainThenStop(proxy: {
   if (cut.credential_requests > 0 || cut.forward_connections > 0) {
     logger.warn("Proxy stopping cut what was still open", cut);
   }
+  await proxy.beforeClose?.();
   credential?.stop();
   forward.stop();
 }

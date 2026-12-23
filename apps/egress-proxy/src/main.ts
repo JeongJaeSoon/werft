@@ -207,12 +207,19 @@ export async function main(
   });
   return {
     port: forward.port,
-    // The word that this proxy stopped goes out while it still answers:
-    // said after the listeners closed, a proxy killed in between would
-    // leave a row that stands for whatever takes its address.
+    // The word that this proxy stopped goes out once its calls ended, while
+    // it still answers: said before, the API lists no installation host and
+    // holds every new model call; said after the listeners closed, a proxy
+    // killed in between would leave a row that stands for whatever takes its
+    // address.
     async stop(): Promise<void> {
-      await reports.stop();
-      await drainThenStop({ credential, forward, logger, capMs: drainCapMs });
+      await drainThenStop({
+        credential,
+        forward,
+        logger,
+        capMs: drainCapMs,
+        beforeClose: reports.stop,
+      });
       await access?.stop();
       forwardAllow?.stop();
       holds.stop();
@@ -354,7 +361,8 @@ if (import.meta.main) {
     drainCapMs: drainCapOf(process.argv.slice(2)),
   });
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
-    // Once: the same signal again ends the process without the drain.
+    // Once each: the same signal again ends the process without the drain,
+    // while the other of the two only drains along with the first.
     process.once(signal, () => {
       void Promise.resolve(server.stop()).finally(() => process.exit(0));
     });

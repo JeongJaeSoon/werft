@@ -20,6 +20,8 @@ export const DEFAULT_AUTHORIZE_TIMEOUT_MS = 12_000;
  * retractions in it: past this the list is answered without them.
  */
 export const DEFAULT_GO_RETRACTIONS_TIMEOUT_MS = 5_000;
+/** How often a drain looks whether the last call ended. */
+export const DRAIN_LOOK_MS = 50;
 /**
  * One request to the exchange ledger. A billed call waits this long for its
  * open; renewals and releases are waited on by nothing.

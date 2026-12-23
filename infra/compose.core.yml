@@ -263,9 +263,10 @@ services:
     # one, so nothing answers until it has gone: a worker that cannot
     # heartbeat for about 20s loses its turn, so it waits 3s and no longer.
     command: ["bun", "run", "src/main.ts", "--drain-seconds", "3"]
-    stop_grace_period: 10s
+    # The wait and, with an API that does not answer, up to 12s of reports.
+    stop_grace_period: 20s
     # The proxy solves its request body rooms from this memory at start
-    # (bodyRoomsFor,apps/egress-proxy/src/request-bodies.ts), so the sum
+    # (bodyRoomsFor, apps/egress-proxy/src/request-bodies.ts), so the sum
     # below stays 512 MiB of headroom under it (BODY_ROOM_HEADROOM_MIB).
     # Memory is filled in this order, after the response queues, Bun and the
     # headroom: the three rooms to their defaults; one eighth of what they

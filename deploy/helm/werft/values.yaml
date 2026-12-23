@@ -462,7 +462,7 @@ upgrade:
 # it is over. waitSeconds with that grace stays inside helm's --timeout (5m
 # by default), which the hook is waited on for.
 cutTurnRetrySince:
-  waitSeconds: 180
+  waitSeconds: 120
 
 # After an install or upgrade with the scheduler, a hook Job
 # (templates/isolation-check-job.yaml) runs a Pod with the worker labels

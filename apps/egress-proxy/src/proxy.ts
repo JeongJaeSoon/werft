@@ -272,14 +272,14 @@ export async function startEgressProxy(
   const pool = createUpstreamPool(options.upstreamIdleMs);
   const inspectTunnel = createHelloGate({ logger, drop, releaseEarly });
 
-  /** Every client connection open, for a stop to wait out. */
-  const clients = new Set<Socket<ClientState>>();
+  /** Open client connections: TLS ended here closes another socket object. */
+  const clients = new Map<ClientState, Socket<ClientState>>();
   /** Set once the proxy drains; told when the last connection is gone. */
   let drained: ReturnType<typeof Promise.withResolvers<void>> | null = null;
 
   /** The client is gone, whether or not a close follows an error. */
   const gone = (socket: Socket<ClientState>): void => {
-    clients.delete(socket);
+    clients.delete(socket.data);
     if (clients.size === 0) drained?.resolve();
     socket.data.wait?.abort();
     release(socket);
@@ -329,6 +329,7 @@ export async function startEgressProxy(
       drop,
       heard,
       ready(socket) {
+        clients.set(socket.data, socket);
         socket.data.phase = "head";
         armHeadTimer(socket);
       },
@@ -389,7 +390,7 @@ export async function startEgressProxy(
           access: null,
           waitingSince: performance.now(),
         };
-        clients.add(socket);
+        clients.set(socket.data, socket);
         // With all other work, until its head says otherwise.
         stand(socket, "work");
       },
@@ -1480,7 +1481,7 @@ export async function startEgressProxy(
     drain(): Promise<void> {
       drained ??= Promise.withResolvers<void>();
       listener.stop(false);
-      for (const socket of clients) {
+      for (const socket of clients.values()) {
         const { reused, phase, buffer } = socket.data;
         // Kept after an answer and nothing asked since.
         if (reused && phase === "head" && buffer.byteLength === 0) {

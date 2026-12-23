@@ -46,6 +46,7 @@ import {
   REFUSAL_EXCERPT_CHARS,
   TURN_STOPPED,
   UNAUTHORIZED_IDLE_SECONDS,
+  DRAIN_LOOK_MS,
 } from "./credential-constants.ts";
 import {
   createDialing,
@@ -364,7 +365,10 @@ export type CredentialProxyOptions = {
 
 export type CredentialProxyServer = {
   readonly port: number;
-  /** Takes no new call; resolves once those under way have ended. */
+  /**
+   * Refuses every new call; resolves once those under way have ended. The
+   * listener goes on answering `/own-addresses` until `stop`.
+   */
   drain(): Promise<void>;
   /** Calls under way now. */
   open(): number;
@@ -444,6 +448,7 @@ export function startCredentialProxy(
   // What is being told to the authorizer, for a drain to wait for: a call that
   // ends while the proxy drains is still counted.
   const sending = new Set<Promise<void>>();
+  let draining = false;
   function awaited<A extends unknown[]>(send: (...args: A) => Promise<void>) {
     return (...args: A): Promise<void> => {
       const sent = send(...args);
@@ -1407,6 +1412,15 @@ export function startCredentialProxy(
       if (url.pathname === OWN_ADDRESSES_PATH) return ownAddresses(request);
       const route = routeOf(request.method, url.pathname, url.search);
       if (route === null) return reply(404, "no such credential route");
+      if (draining) {
+        const refused = reply(
+          503,
+          "the egress proxy is stopping",
+          route.purpose,
+        );
+        refused.headers.set("connection", "close");
+        return refused;
+      }
       // A path token beside a header token is two carriers, refused alike.
       const token =
         route.pathToken === undefined
@@ -1940,9 +1954,14 @@ export function startCredentialProxy(
   return {
     port: server.port ?? 0,
     async drain(): Promise<void> {
-      // Refuses new connections, closes idle ones and lets each exchange end.
-      // `stopped` is not aborted: a usage report is still tried.
-      await server.stop(false);
+      // The listener stays: the API holds every new model call while one proxy
+      // does not say its addresses, the calls this drain waits for included
+      // at their next regrant. `stopped` is not aborted: a usage report is
+      // still tried.
+      draining = true;
+      while (!stopped.signal.aborted && server.pendingRequests > 0) {
+        await Bun.sleep(DRAIN_LOOK_MS);
+      }
       await Promise.allSettled(sending);
     },
     open: () => server.pendingRequests,

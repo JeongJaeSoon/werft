@@ -522,9 +522,16 @@ if [ -n "$FROM_RELEASE" ]; then
   pass
 
   # Both proxies are this checkout's now: a stopping one lets the calls under
-  # way finish, so nothing sent while they are replaced is lost.
+  # way finish and holds no other call back meanwhile.
   step "DM turns are answered while the egress proxies are replaced"
   echo proxy_again >"$work/dm-phase"
+  # One model call that a stopping proxy waits on for longer than a held call
+  # would be kept (20 s), so that a hold shows in the turns sent meanwhile.
+  body="$(jq -nc '{topic_id: null, client_message_id: "upgrade-held", body: ("GATE-SPEC " + ({id: "upgrade-dm-held", steps: [{delayMs: 70000, tool: "mcp__conversation__reply", input: {body: "held answer", reason: "asked"}}], final: "done"} | tojson))}')"
+  console POST "/v1/agents/${agent}/dm/messages" "$body" |
+    jq -c '{id, topic_id, not_started, phase: "held"}' >>"$work/dm-sent.jsonl"
+  sleep 10
+  restarted="$(date -u +%s)"
   old_proxies="$(k get pods -l app.kubernetes.io/component=egress-proxy -o name)"
   k rollout restart "deploy/${fullname}-egress-proxy" >/dev/null
   k rollout status "deploy/${fullname}-egress-proxy" --timeout=600s
@@ -564,7 +571,7 @@ if [ -n "$FROM_RELEASE" ]; then
          not_started: map(select(.not_started != null)) | length,
          ends: ([.[].turns[] | .end_reason // .state] | group_by(.) | map({(.[0]): length}) | add // {})}' "$work/dm-turns.jsonl"
   }
-  for phase in proxy control workers proxy_again; do
+  for phase in proxy control workers held proxy_again; do
     echo "DM turns sent in the ${phase} phase: $(tally_of "$phase")"
   done
   echo "DM turns in all: $(tally_of "")"
@@ -581,6 +588,18 @@ if [ -n "$FROM_RELEASE" ]; then
   tally="$(tally_of proxy_again)"
   jq -e '.sent >= 5 and .answered_once == .sent and .answered_twice == 0 and .not_started == 0' <<<"$tally" >/dev/null ||
     fail "a DM sent while the egress proxies were replaced was not answered exactly once: ${tally}"
+  # seconds: how long a turn took, whole seconds.
+  seconds='def at: sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601; (.ended_at | at) - (.started_at | at)'
+  slowest="$(jq -s "[.[] | select(.phase == \"proxy_again\") | .turns[] | ${seconds}] | max" "$work/dm-turns.jsonl")"
+  echo "slowest turn sent while the egress proxies were replaced: ${slowest} s"
+  jq -e '(.ends.failed // 0) == 0' <<<"$tally" >/dev/null && [ "$slowest" -lt 25 ] ||
+    fail "a model call was held back while a proxy waited for another: ${tally}, slowest ${slowest} s"
+  jq -es --argjson restarted "$restarted" 'def at: sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601;
+    [.[] | select(.phase == "held") | .turns] as $held
+    | ($held | length) == 1 and ($held[0] | length) == 1
+      and $held[0][0].decision == "reply" and ($held[0][0].ended_at | at) - $restarted >= 30' \
+    "$work/dm-turns.jsonl" >/dev/null ||
+    fail "the call held across the proxy restart did not answer at its first attempt: $(grep '"held"' "$work/dm-turns.jsonl")"
   tally="$(tally_of "")"
   jq -e '.answered_twice == 0 and ((.ends.lease_expired // 0) + (.ends.not_taken // 0)) == 0' <<<"$tally" >/dev/null ||
     fail "the upgrade lost a turn with its runtime, or answered one twice: ${tally}"
