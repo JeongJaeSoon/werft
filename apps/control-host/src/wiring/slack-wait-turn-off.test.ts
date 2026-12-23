@@ -8,7 +8,10 @@ import {
   type WaitWorld,
   waitWorld,
 } from "@werft-ai/db/testing/waits";
-import type { LinkedSubject } from "@werft-ai/platform";
+import {
+  AuthorizationUndecidedError,
+  type LinkedSubject,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { slackWaitTurner } from "./slack-wait-turn-off.ts";
@@ -20,8 +23,12 @@ let db: Database;
 let world: WaitWorld;
 let waitId: WaitId;
 let presser: LinkedSubject;
+let allowed: string[];
+let unread: string | undefined;
 
 beforeEach(async () => {
+  allowed = ["session.submit", "session.read"];
+  unread = undefined;
   client = await migratedPGlite();
   db = drizzle(client) as unknown as Database;
   world = await waitWorld(db);
@@ -53,13 +60,16 @@ const turner = () =>
     },
     // What an agent's admin does is never decided for in Slack.
     authorization: {
-      authorize: async ({ action }: { action: string }) => ({
-        outcome: ["session.submit", "session.read"].includes(action)
-          ? "allow"
-          : "deny",
-        reason_code: "ok",
-        effective_scopes: [],
-      }),
+      authorize: async ({ action }: { action: string }) => {
+        if (action === unread) {
+          throw new AuthorizationUndecidedError(new Error("No policy"));
+        }
+        return {
+          outcome: allowed.includes(action) ? "allow" : "deny",
+          reason_code: "ok",
+          effective_scopes: [],
+        };
+      },
     },
     agents: {
       resolveSlackEvent: async () => ({
@@ -120,7 +130,15 @@ test("the person who asked turns it off once, from its own channel", async () =>
 test("anyone else there does not, nor an account with no link", async () => {
   presser = linked(crypto.randomUUID());
   expect(await press()).toBe("refused");
+  allowed.push("conversation_turn.read");
+  expect(await press()).toBe("refused");
   presser = { status: "unlinked" } as LinkedSubject;
   expect(await press()).toBe("unlinked");
+  expect(await stateOf()).toBe("waiting");
+});
+
+test("a policy that cannot be read is a failure, not a refusal of the presser", async () => {
+  unread = "session.read";
+  await expect(press()).rejects.toBeInstanceOf(AuthorizationUndecidedError);
   expect(await stateOf()).toBe("waiting");
 });

@@ -95,6 +95,7 @@ export type WaitRow = {
   asked_by_kind: WaitAsker["kind"];
   asked_by_id: string;
   told_at: Date | string | null;
+  asker_seen_at: Date | string | null;
   failure_shapes: string[];
   held_reason: WaitHeldReason | null;
   held_at: Date | string | null;

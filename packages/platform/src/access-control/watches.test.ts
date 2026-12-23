@@ -15,6 +15,7 @@ import { testCaller } from "@werft-ai/testkit/callers";
 import type { PageRow } from "../conversations/ports/follow-up-store.ts";
 import type { InboundEvent } from "../inbound/ports/inbound-event-store.ts";
 import type {
+  StoppedWait,
   WaitListed,
   WaitListScope,
   WaitListStore,
@@ -22,7 +23,7 @@ import type {
 import type { ConversationFollowUpService } from "./conversation-follow-ups.ts";
 import { type AuthorizationPolicy, type Caller, callerFor } from "./policy.ts";
 import { SessionServiceError } from "./service-errors.ts";
-import { createWatchService } from "./watches.ts";
+import { createStoppedWaitService, createWatchService } from "./watches.ts";
 
 const WORKSPACE = crypto.randomUUID() as WorkspaceId;
 const AGENT = crypto.randomUUID() as AgentId;
@@ -327,6 +328,76 @@ describe("what a person sees watched", () => {
       { ...none, merged: false },
       { state: "failed", drop_reason: null },
     ]);
+  });
+});
+
+describe("the stopped waits of a person's inbox", () => {
+  const stopped = {
+    id: crypto.randomUUID() as WaitId,
+    sessionId: OPEN_SESSION,
+    sessionTitle: "Fix the build",
+    agentName: "deploy",
+    reason: "same_failure",
+    repository: "acme/api",
+    pullRequestNumber: 491,
+    stoppedAt: new Date(Date.UTC(2026, 11, 15)),
+  } as const satisfies StoppedWait;
+
+  function inbox() {
+    const asked: unknown[] = [];
+    const service = createStoppedWaitService({
+      authorization,
+      stopped: {
+        list: async (input) => {
+          asked.push(input);
+          return [stopped];
+        },
+        markSeen: async (input) => {
+          asked.push(input);
+          return input.id === stopped.id;
+        },
+      },
+    });
+    return { service, asked };
+  }
+
+  test("are asked for as the signed-in person sees sessions, and say what stopped, why and when", async () => {
+    const { service, asked } = inbox();
+    expect(await service.list(person(MEMBER))).toEqual([
+      {
+        wait_id: stopped.id,
+        session_id: OPEN_SESSION,
+        session_title: "Fix the build",
+        agent_name: "deploy",
+        reason: "same_failure",
+        repository: "acme/api",
+        pull_request_number: 491,
+        stopped_at: "2026-12-15T00:00:00.000Z",
+      },
+    ]);
+    expect(asked).toEqual([
+      {
+        workspaceId: WORKSPACE,
+        askedBy: MEMBER,
+        viewer: { userId: MEMBER, apiKeyId: null, privateChannels: [CHANNEL] },
+        limit: 100,
+      },
+    ]);
+  });
+
+  test("are marked seen as the caller's own; one that is not theirs is 404, and a key is refused", async () => {
+    const { service, asked } = inbox();
+    await service.markSeen(person(ASKER), stopped.id);
+    expect(asked).toEqual([
+      { workspaceId: WORKSPACE, askedBy: ASKER, id: stopped.id },
+    ]);
+    const other = crypto.randomUUID() as WaitId;
+    expect(await codeOf(service.markSeen(person(ASKER), other))).toBe(
+      "NOT_FOUND",
+    );
+    const key = testCaller(WORKSPACE);
+    expect(await codeOf(service.markSeen(key, stopped.id))).toBe("FORBIDDEN");
+    expect(await codeOf(service.list(key))).toBe("FORBIDDEN");
   });
 });
 

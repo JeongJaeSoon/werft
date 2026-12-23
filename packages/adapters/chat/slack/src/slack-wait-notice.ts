@@ -94,7 +94,16 @@ export function createWaitPress(
       await host.tell(
         pressed,
         SLACK_WAIT_MESSAGES[locale].told[result],
-        result === "unlinked" ? deps.connectUrl : undefined,
+        result === "unlinked"
+          ? deps.connectUrl
+          : // Slack cannot tell an agent's admin apart; the console, where
+            // one can turn it off, judges who opens it.
+            result === "refused"
+            ? new URL(
+                `/agents/${agentId}?tab=conversations#watch`,
+                deps.connectUrl,
+              ).toString()
+            : undefined,
       );
       host.handled(agentId, host.ok(`wait:${result}`));
     });

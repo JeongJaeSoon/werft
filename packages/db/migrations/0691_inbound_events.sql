@@ -1,8 +1,9 @@
 -- migrate:no-transaction
 -- What came in from outside for an agent, and what became of it. A new table
 -- that references no other, so adding it locks nothing in use.
--- `agent_waits` gains the turn that armed a session's wait and one more way
--- to end. The column is nullable with no default, so no row is rewritten.
+-- `agent_waits` gains the turn that armed a session's wait, when the person
+-- who asked last opened its stop, and one more way to end. Both columns are
+-- nullable with no default, so no row is rewritten.
 -- Each CHECK is added NOT VALID, dropped first in the same statement so no
 -- write lands between, then validated in a statement of its own, so no scan
 -- holds a write lock. The wait on another session's lock ends, and the
@@ -73,6 +74,7 @@ DROP TRIGGER IF EXISTS "inbound_events_settle_once" ON "inbound_events";--> stat
 CREATE TRIGGER "inbound_events_settle_once" BEFORE UPDATE ON "inbound_events"
   FOR EACH ROW EXECUTE FUNCTION "inbound_events_settle_once"();--> statement-breakpoint
 ALTER TABLE "agent_waits" ADD COLUMN IF NOT EXISTS "armed_turn_sequence" integer;--> statement-breakpoint
+ALTER TABLE "agent_waits" ADD COLUMN IF NOT EXISTS "asker_seen_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "agent_waits" DROP CONSTRAINT IF EXISTS "agent_waits_end_reason_check", ADD CONSTRAINT "agent_waits_end_reason_check" CHECK ("agent_waits"."end_reason" IS NULL OR "agent_waits"."end_reason" IN ('done','expired','cancelled_by_person','cancelled_by_agent','place_gone','asker_gone')) NOT VALID;--> statement-breakpoint
 ALTER TABLE "agent_waits" VALIDATE CONSTRAINT "agent_waits_end_reason_check";--> statement-breakpoint
 ALTER TABLE "agent_waits" DROP CONSTRAINT IF EXISTS "agent_waits_place_check", ADD CONSTRAINT "agent_waits_place_check" CHECK (("agent_waits"."session_id" IS NULL) = ("agent_waits"."armed_turn_sequence" IS NULL)

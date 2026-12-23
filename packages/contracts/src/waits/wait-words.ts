@@ -54,6 +54,11 @@ export const WAIT_END_REASON_VALUES = [
 ] as const;
 export type WaitEndReason = (typeof WAIT_END_REASON_VALUES)[number];
 
+/** The holds and ends the person who asked must hear of: they may have to act. */
+export type WaitStopReason =
+  | Extract<WaitHeldReason, "same_failure" | "budget">
+  | Extract<WaitEndReason, "expired" | "asker_gone">;
+
 // The inbound event box: one row for each thing from outside on its way to
 // becoming an agent's turn, kept as the record of what moved the agent.
 

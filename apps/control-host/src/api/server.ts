@@ -77,6 +77,7 @@ import {
   createPostgresSlackInstallStore,
   createPostgresSlackOutboxStore,
   createPostgresSlackSettingsStore,
+  createPostgresStoppedWaitStore,
   createPostgresSurfaceBindingStore,
   createPostgresTaskCloses,
   createPostgresTimelineStore,
@@ -173,6 +174,7 @@ import {
   createSettingsDocumentService,
   createSkillRepositoryService,
   createSkillService,
+  createStoppedWaitService,
   createTaskClose,
   createThreadPostTexts,
   createTimelineService,
@@ -834,9 +836,14 @@ const usage = createUsageService({
     ...(await installationConfig.workerLimits()),
   }),
 });
+const stoppedWaits = createStoppedWaitService({
+  authorization,
+  stopped: createPostgresStoppedWaitStore(db),
+});
 const pendingRequests = createPendingRequestService({
   authorization,
   store: createPostgresPendingRequests(db),
+  stoppedWaits,
 });
 const members = createMemberService({
   authorization,
@@ -877,6 +884,7 @@ const conversationConsole = conversationConsoleRoutes({
   agents: agentStore,
   catalog,
   postTexts: createThreadPostTexts({ threads: slackThreads, logger }),
+  stoppedWaits,
 });
 const agentSettings = agentSettingRoutes(
   {

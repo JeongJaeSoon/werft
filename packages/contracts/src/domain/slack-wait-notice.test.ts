@@ -40,7 +40,7 @@ const LINES: [WaitNoticeSubject["kind"], WaitNotice, string][] = [
   [
     "pr_checks",
     { is: "held", reason: "budget" },
-    `이번 달 에이전트 예산이 부족해 PR #412 일을 멈췄어요. 예산이 다시 열리면 ${UNTIL}까지 이어서 해요.`,
+    `이번 달 에이전트 예산이 부족해 PR #412 일을 멈췄어요. 예산이 다시 열리면 ${UNTIL}까지 이어서 해요. 에이전트 관리자에게 월 예산을 올려 달라고 해 주세요.`,
   ],
   [
     "pr_checks",
@@ -70,7 +70,7 @@ const LINES: [WaitNoticeSubject["kind"], WaitNotice, string][] = [
   [
     "pr_checks",
     { is: "expired", while: "budget", heldAt },
-    `${HELD}부터 예산이 없어 멈춰 있다가 ${UNTIL} 끝나는 날이 지나 PR #412 일을 그만 기다려요. 이어 가려면 말해 주세요.`,
+    `${HELD}부터 예산이 없어 멈춰 있다가 ${UNTIL} 끝나는 날이 지나 PR #412 일을 그만 기다려요. 이어 가려면 에이전트 관리자에게 월 예산을 올려 달라고 한 뒤 말해 주세요.`,
   ],
   [
     "pr_checks",

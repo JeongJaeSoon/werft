@@ -70,6 +70,8 @@ export const agentWaits = pgTable(
     askedById: text("asked_by_id").notNull(),
     // When the person who asked was last told a result or a stop.
     toldAt: timestamp("told_at", { withTimezone: true }),
+    // When they last opened its stop from their inbox; a later stop shows again.
+    askerSeenAt: timestamp("asker_seen_at", { withTimezone: true }),
     // Hashes of the last failure shapes, oldest first.
     failureShapes: text("failure_shapes")
       .array()

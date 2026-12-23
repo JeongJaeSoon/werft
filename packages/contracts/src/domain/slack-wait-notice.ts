@@ -61,7 +61,7 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       same_failure:
         "같은 실패가 세 번 이어져 PR #{number} 일을 멈췄어요. 이 스레드에 글을 쓰면 {until}까지 이어서 해요.",
       budget:
-        "이번 달 에이전트 예산이 부족해 PR #{number} 일을 멈췄어요. 예산이 다시 열리면 {until}까지 이어서 해요.",
+        "이번 달 에이전트 예산이 부족해 PR #{number} 일을 멈췄어요. 예산이 다시 열리면 {until}까지 이어서 해요. 에이전트 관리자에게 월 예산을 올려 달라고 해 주세요.",
       work_stopped:
         "작업이 멈춰 있어 PR #{number} 일을 이어서 하지 못했어요. 작업이 다시 이어지면 {until}까지 이어서 해요.",
     },
@@ -76,7 +76,7 @@ export const SLACK_WAIT_MESSAGES: Readonly<
           "{until}까지 PR #{number}의 머지가 없어서 그만 기다려요. 더 기다리려면 말해 주세요.",
       },
       budget:
-        "{held}부터 예산이 없어 멈춰 있다가 {until} 끝나는 날이 지나 PR #{number} 일을 그만 기다려요. 이어 가려면 말해 주세요.",
+        "{held}부터 예산이 없어 멈춰 있다가 {until} 끝나는 날이 지나 PR #{number} 일을 그만 기다려요. 이어 가려면 에이전트 관리자에게 월 예산을 올려 달라고 한 뒤 말해 주세요.",
       unfinished:
         "{until} 끝나는 날이 지나 PR #{number} 일을 이어서 하지 않아요. 이어 가려면 말해 주세요.",
     },
@@ -106,7 +106,7 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       same_failure:
         "同じ失敗が3回続いたため、PR #{number} の対応を止めました。このスレッドに書き込むと、{until} まで続けます。",
       budget:
-        "今月のエージェント予算が足りないため、PR #{number} の対応を止めました。予算が使えるようになれば、{until} まで続けます。",
+        "今月のエージェント予算が足りないため、PR #{number} の対応を止めました。予算が使えるようになれば、{until} まで続けます。エージェントの管理者に月間予算を上げてもらってください。",
       work_stopped:
         "タスクが止まっているため、PR #{number} の対応を続けられませんでした。タスクが再開すれば、{until} まで続けます。",
     },
@@ -122,7 +122,7 @@ export const SLACK_WAIT_MESSAGES: Readonly<
           "{until} までに PR #{number} がマージされなかったため、待つのをやめます。さらに待つ場合は知らせてください。",
       },
       budget:
-        "{held} から予算がなく止まっていましたが、{until} の期限を過ぎたため、PR #{number} を待つのをやめます。続ける場合は知らせてください。",
+        "{held} から予算がなく止まっていましたが、{until} の期限を過ぎたため、PR #{number} を待つのをやめます。続ける場合は、エージェントの管理者に月間予算を上げてもらってから知らせてください。",
       unfinished:
         "{until} の期限を過ぎたため、PR #{number} の対応を続けません。続ける場合は知らせてください。",
     },
@@ -153,7 +153,7 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       same_failure:
         "The same failure came three times in a row, so work on PR #{number} has stopped. Write in this thread and it carries on, until {until}.",
       budget:
-        "The agent's budget for this month ran short, so work on PR #{number} has stopped. It carries on if the budget opens again before {until}.",
+        "The agent's budget for this month ran short, so work on PR #{number} has stopped. It carries on if the budget opens again before {until}. Ask the agent's admin to raise its monthly budget.",
       work_stopped:
         "The task is stopped, so work on PR #{number} could not carry on. It does once the task goes on again, until {until}.",
     },
@@ -169,7 +169,7 @@ export const SLACK_WAIT_MESSAGES: Readonly<
           "PR #{number} was not merged by {until}, so I've stopped waiting. Tell me if I should wait longer.",
       },
       budget:
-        "Work had been stopped since {held} for lack of budget, and the end date, {until}, has passed, so I've stopped waiting on PR #{number}. Tell me to carry on if you still need it.",
+        "Work had been stopped since {held} for lack of budget, and the end date, {until}, has passed, so I've stopped waiting on PR #{number}. If you still need it, ask the agent's admin to raise its monthly budget, then tell me to carry on.",
       unfinished:
         "The end date, {until}, has passed, so work on PR #{number} won't carry on. Tell me to carry on if you still need it.",
     },

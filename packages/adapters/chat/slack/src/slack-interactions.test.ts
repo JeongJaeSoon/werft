@@ -1730,20 +1730,38 @@ describe("the [Turn off] button on a wait's line", () => {
   });
 
   test.each([
-    ["turned_off", "Turned off. The agent no longer waits for this"],
-    ["already_ended", "This wait has already ended"],
-    ["unlinked", "Only people with a linked Slack account can turn this off"],
-    ["refused", "Only the person who asked can turn this off here"],
-    ["unavailable", "This could not be turned off right now"],
-    [new Error("the database is gone"), "could not be turned off right now"],
-  ] as const)("%s is told to the presser alone", async (result, text) => {
-    waitTurnOff = result;
-    await send(press("wait.turn_off", { w: crypto.randomUUID() }));
-    const told = called("ephemeral");
-    expect(told).toHaveLength(1);
-    expect(JSON.stringify(told[0]?.args)).toContain(text);
-    expect(JSON.stringify(told[0]?.args)).toContain(LINKED);
-  });
+    ["turned_off", "Turned off. The agent no longer waits for this", null],
+    ["already_ended", "This wait has already ended", null],
+    [
+      "unlinked",
+      "Only people with a linked Slack account can turn this off",
+      "https://app.example/settings/linked-accounts",
+    ],
+    [
+      "refused",
+      "Only the person who asked can turn this off here",
+      `https://app.example/agents/${AGENT}?tab=conversations#watch`,
+    ],
+    ["unavailable", "This could not be turned off right now", null],
+    [
+      new Error("the database is gone"),
+      "could not be turned off right now",
+      null,
+    ],
+  ] as const)(
+    "%s is told to the presser alone, with the page to go on from",
+    async (result, text, link) => {
+      waitTurnOff = result;
+      await send(press("wait.turn_off", { w: crypto.randomUUID() }));
+      const told = called("ephemeral");
+      expect(told).toHaveLength(1);
+      const sent = JSON.stringify(told[0]?.args);
+      expect(sent).toContain(text);
+      expect(sent).toContain(LINKED);
+      if (link === null) expect(sent).not.toContain("https://app.example");
+      else expect(sent).toContain(link);
+    },
+  );
 });
 
 describe("the [Pause] button on a routine run's first line", () => {

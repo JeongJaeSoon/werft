@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import {
+  ANSWERABLE_PENDING_REQUESTS_MAX,
   type SessionId,
+  type StoppedWaitItem,
   slackMessageUrl,
+  type UserId,
   type WaitId,
   type WorkspaceId,
 } from "@werft-ai/contracts";
@@ -14,7 +17,9 @@ import type {
   WatchItem,
 } from "@werft-ai/contracts/watches-api";
 import type { InboundEvent } from "../inbound/ports/inbound-event-store.ts";
+import type { SessionViewer } from "../sessions/ports/session-share-store.ts";
 import type {
+  StoppedWaitStore,
   WaitListed,
   WaitListStore,
 } from "../waits/ports/wait-list-store.ts";
@@ -108,6 +113,67 @@ const byNewest = (
     : Number(a.at < b.at) - Number(a.at > b.at);
 
 /**
+ * The sessions the person sees: with the private channels confirmed now. One
+ * still being confirmed is not told of, as it would say it has sessions.
+ */
+async function viewerOf(
+  authorization: AuthorizationPolicy,
+  caller: Caller,
+  person: UserId,
+): Promise<SessionViewer> {
+  const channels = await authorization.privateChannelsOf?.(
+    caller.subject,
+    caller.ownerId,
+  );
+  return {
+    userId: person,
+    apiKeyId: null,
+    privateChannels: channels?.conversationIds ?? [],
+  };
+}
+
+/** The stopped waits a person's inbox lists, until they open each. */
+export function createStoppedWaitService({
+  authorization,
+  stopped,
+}: {
+  authorization: AuthorizationPolicy;
+  stopped: StoppedWaitStore;
+}) {
+  return {
+    async list(caller: Caller): Promise<StoppedWaitItem[]> {
+      const askedBy = watchReaderOf(caller);
+      const waits = await stopped.list({
+        workspaceId: caller.ownerId as WorkspaceId,
+        askedBy,
+        viewer: await viewerOf(authorization, caller, askedBy),
+        limit: ANSWERABLE_PENDING_REQUESTS_MAX,
+      });
+      return waits.map((wait) => ({
+        wait_id: wait.id,
+        session_id: wait.sessionId,
+        session_title: wait.sessionTitle,
+        agent_name: wait.agentName,
+        reason: wait.reason,
+        repository: wait.repository,
+        pull_request_number: wait.pullRequestNumber,
+        stopped_at: wait.stoppedAt.toISOString(),
+      }));
+    },
+
+    async markSeen(caller: Caller, id: WaitId): Promise<void> {
+      const seen = await stopped.markSeen({
+        workspaceId: caller.ownerId as WorkspaceId,
+        askedBy: watchReaderOf(caller),
+        id,
+      });
+      if (!seen) throw NOT_FOUND();
+    },
+  };
+}
+export type StoppedWaitService = ReturnType<typeof createStoppedWaitService>;
+
+/**
  * Turns a wait off as `caller`: a signed-in person, or the one linked to the
  * Slack account that pressed [Turn off]. For the person who asked, and for
  * those with `routine.manage` on the agent, which no one has in Slack.
@@ -163,7 +229,7 @@ export function createWaitCancel({
 }
 
 /**
- * What agents watch, in one list:the follow-ups set for a time, as their own
+ * What agents watch, in one list: the follow-ups set for a time, as their own
  * list shows them, and the waits set for something to happen. An agent's
  * admins read all its waits; anyone else those they asked for. A line of a DM
  * is its person's alone, and one of a private channel its members': to anyone
@@ -210,12 +276,6 @@ export function createWatchService(deps: {
         { state: state === "open" ? "pending" : "ended", cursor, limit },
       );
       const person = watchReaderOf(caller);
-      // `pending` is not passed on: it would tell that a private channel the
-      // reader may not be in has sessions.
-      const channels = await authorization.privateChannelsOf?.(
-        caller.subject,
-        caller.ownerId,
-      );
       const scope = {
         workspaceId: caller.ownerId as WorkspaceId,
         agentId,
@@ -224,11 +284,7 @@ export function createWatchService(deps: {
           agentId !== null && (await followUps.isAdmin(caller, agentId))
             ? null
             : person,
-        viewer: {
-          userId: person,
-          apiKeyId: null,
-          privateChannels: channels?.conversationIds ?? [],
-        },
+        viewer: await viewerOf(authorization, caller, person),
       };
       const waiting = await waits.page({ ...scope, state, cursor, limit });
       const rows = [

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { environmentManager } from "@tanstack/react-query";
 import type { components } from "@werft-ai/client";
 import type { MemberView } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
@@ -190,6 +191,8 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     expect(second?.textContent).toContain("다음 리마인드");
     expect(second?.textContent).toContain("Slack 사용자");
     const section = screen.getByRole("region", { name: "지켜보는 일" });
+    // Slack's answer to a press of [Turn off] links to #watch.
+    expect(section.id).toBe("watch");
     expect(within(section).getByText("2")).toBeDefined();
     // Nothing has ended, so there is no fold to open.
     expect(screen.queryByRole("button", { name: /^끝난 것/ })).toBeNull();
@@ -202,18 +205,26 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
   test("the list is read once more after 3 seconds, and no more, though nothing says a line was left out", async () => {
     const line = wait();
     let reads = 0;
-    renderAt(
-      TAB,
-      adminRoutes(() => {
-        reads += 1;
-        return page(reads === 1 ? [] : [line]);
-      }),
-    );
-    await screen.findByText("지켜보는 일이 없습니다");
-    const later = { timeout: 4_000 };
-    await screen.findByRole("table", { name: "지켜보는 일" }, later);
-    await Bun.sleep(3_500);
-    expect(reads).toBe(2);
+    // Loaded by an earlier file with no page, it takes itself for a server
+    // and reads nothing on a timer.
+    const server = environmentManager.isServer();
+    environmentManager.setIsServer(() => false);
+    try {
+      renderAt(
+        TAB,
+        adminRoutes(() => {
+          reads += 1;
+          return page(reads === 1 ? [] : [line]);
+        }),
+      );
+      await screen.findByText("지켜보는 일이 없습니다");
+      const later = { timeout: 4_000 };
+      await screen.findByRole("table", { name: "지켜보는 일" }, later);
+      await Bun.sleep(3_500);
+      expect(reads).toBe(2);
+    } finally {
+      environmentManager.setIsServer(() => server);
+    }
   }, 15_000);
 
   test("an opened wait shows the pull request, what it does next and that nothing came in yet", async () => {

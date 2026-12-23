@@ -5,6 +5,7 @@ import {
   type ListPendingRequestsResponse,
   type PostSessionAnswerRequest,
   type PostSessionAnswerResponse,
+  type StoppedWaitItem,
 } from "@werft-ai/contracts";
 import {
   ACTOR_INACTIVE,
@@ -31,8 +32,10 @@ import { idempotencyConflict, selfApproval } from "./session-service.ts";
 export function createPendingRequestService(deps: {
   authorization: AuthorizationPolicy;
   store: PendingRequestStore;
+  /** The caller's stopped waits, listed beside what they may answer. */
+  stoppedWaits?: { list(caller: Caller): Promise<StoppedWaitItem[]> };
 }) {
-  const { authorization, store } = deps;
+  const { authorization, store, stoppedWaits } = deps;
   const mayAnswer = (actor: Caller, sessionId: string, requestId?: string) =>
     mayAnswerRequest(authorization, actor, sessionId, requestId);
 
@@ -138,6 +141,9 @@ export function createPendingRequestService(deps: {
               more: mine.length > ANSWERABLE_PENDING_REQUESTS_MAX,
               session_count: new Set(mine.map((ref) => ref.sessionId)).size,
             }),
+        ...(stoppedWaits && {
+          stopped_waits: await stoppedWaits.list(actor),
+        }),
       };
     },
 

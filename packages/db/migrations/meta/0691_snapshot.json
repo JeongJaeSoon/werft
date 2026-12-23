@@ -34839,6 +34839,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "asker_seen_at": {
+          "name": "asker_seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "failure_shapes": {
           "name": "failure_shapes",
           "type": "text[]",

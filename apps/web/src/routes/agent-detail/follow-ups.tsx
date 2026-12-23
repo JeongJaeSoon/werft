@@ -80,6 +80,9 @@ const REASON_LABEL = {
   thread_quiet: "agent.followUps.reason.thread_quiet",
 } as const satisfies Record<NonNullable<FollowUp["end_reason"]>, MessageKey>;
 
+// Fixed: Slack's answer to a press of [Turn off] links here.
+const ANCHOR = "watch";
+
 // The states the server turns off.
 const OPEN_STATES: readonly string[] = ["pending", "held", "waiting", "waking"];
 
@@ -171,6 +174,7 @@ export function FollowUpsSection({
   };
   return (
     <Section
+      id={ANCHOR}
       className="min-w-0"
       title={t("agent.followUps.title")}
       titleProps={{ ref: heading, tabIndex: -1, className: "outline-none" }}

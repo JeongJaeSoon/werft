@@ -1,0 +1,105 @@
+import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
+import type { components } from "@werft-ai/client";
+import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { apiError, json, me } from "../test-support/fake-api.ts";
+import { appHarness } from "../test-support/render-app.tsx";
+
+const { renderAt, screen, waitFor, within } = await appHarness();
+
+type StoppedWait = NonNullable<
+  components["schemas"]["ListAnswerablePendingRequestsResponse"]["stopped_waits"]
+>[number];
+
+const LIST = "GET /v1/pending-requests";
+const SESSION = crypto.randomUUID();
+
+function stopped(over: Partial<StoppedWait> = {}): StoppedWait {
+  return {
+    wait_id: crypto.randomUUID(),
+    session_id: SESSION,
+    session_title: "결제 웹훅 재시도 고치기",
+    agent_name: "배포 지기",
+    reason: "same_failure",
+    repository: "hanbit/payments",
+    pull_request_number: 491,
+    stopped_at: "2026-12-07T08:25:30.000Z",
+    ...over,
+  };
+}
+
+const detail = async () => {
+  await screen.findByRole("table");
+  return screen.findByRole("complementary", { name: "요청 상세" });
+};
+
+beforeEach(() => setSystemTime(new Date("2026-12-07T09:00:00.000Z")));
+afterEach(() => setSystemTime());
+
+test.each([
+  ["same_failure", "hanbit/payments PR #491에서 같은 실패가 세 번 이어져"],
+  ["budget", "에이전트 관리자에게 월 예산을 올려 달라고 하세요."],
+  ["expired", "끝나는 날이 지나 hanbit/payments PR #491 일을"],
+  [
+    "asker_gone",
+    "이 에이전트에 일을 맡길 권한이 없어져 hanbit/payments PR #491",
+  ],
+  ["one_a_later_server_adds", "hanbit/payments PR #491 일이 멈췄습니다."],
+])(
+  "work that stopped for %s is a line of its own kind, and says why",
+  async (reason, words) => {
+    renderAt("/inbox", {
+      "GET /v1/auth/me": () => json(200, me()),
+      [LIST]: () =>
+        json(200, {
+          items: [],
+          more: false,
+          stopped_waits: [stopped({ reason })],
+        }),
+    });
+    const panel = await detail();
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+      "전체 1",
+      "멈춘 일 1",
+    ]);
+    const [, row] = within(screen.getByRole("table")).getAllByRole("row");
+    expect(row?.textContent).toContain("결제 웹훅 재시도 고치기");
+    expect(row?.textContent).toContain("34분");
+    expect(panel.textContent).toContain("멈춘 지 34분");
+    expect(panel.textContent).toContain(words);
+  },
+);
+
+test("it stays while it is only looked at, and leaves once its session is opened from it", async () => {
+  const user = await setupUser();
+  const wait = stopped();
+  const seen: string[] = [];
+  const { api, history } = renderAt("/inbox", {
+    "GET /v1/auth/me": () => json(200, me()),
+    [LIST]: () =>
+      json(200, {
+        items: [],
+        more: false,
+        stopped_waits: seen.length === 0 ? [wait] : [],
+      }),
+    [`POST /v1/waits/${wait.wait_id}/seen`]: () => {
+      seen.push(wait.wait_id);
+      return new Response(null, { status: 204 });
+    },
+    [`GET /v1/sessions/${SESSION}`]: () =>
+      apiError(404, "NOT_FOUND", "Resource not found"),
+  });
+  const panel = await detail();
+  await user.click(
+    within(screen.getByRole("table")).getByRole("link", {
+      name: "결제 웹훅 재시도 고치기",
+    }),
+  );
+  expect(seen).toEqual([]);
+  const reads = () =>
+    api.calls.filter(({ path }) => path === "/v1/pending-requests").length;
+  const before = reads();
+  await user.click(within(panel).getByRole("link", { name: "세션 열기" }));
+  await waitFor(() => expect(seen).toEqual([wait.wait_id]));
+  expect(history.location.pathname).toBe(`/sessions/${SESSION}`);
+  await waitFor(() => expect(reads()).toBeGreaterThan(before));
+});

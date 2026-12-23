@@ -1,9 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import type {
   AgentListItem,
   AgentSlackAction,
   AnswerablePendingRequest,
+  StoppedWaitItem,
 } from "@werft-ai/contracts";
 import { answerablePendingRequestsQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
@@ -34,6 +35,7 @@ import {
 import {
   ArrowRight,
   CircleHelp,
+  CirclePause,
   type LucideIcon,
   ShieldCheck,
   Wrench,
@@ -57,13 +59,14 @@ import {
 import { objectParticle } from "../i18n/korean-particle.ts";
 import { loadError, useUnavailable } from "./sessions.tsx";
 
-const TABS = ["all", "approval", "question", "setup"] as const;
+const TABS = ["all", "approval", "question", "stopped", "setup"] as const;
 type InboxTab = (typeof TABS)[number];
 
 const TAB_LABEL = {
   all: "inbox.tab.all",
   approval: "inbox.tab.approval",
   question: "inbox.tab.question",
+  stopped: "inbox.tab.stopped",
   setup: "inbox.tab.setup",
 } as const satisfies Record<InboxTab, MessageKey>;
 
@@ -71,9 +74,12 @@ const MINUTE = 60_000;
 /** Past this wait a request is drawn in the attention colour. */
 const LATE_AFTER = 60 * MINUTE;
 
-type Kind = "approval" | "question" | "setup";
+type Kind = Exclude<InboxTab, "all">;
 
-/** One line of the list: a request to answer, or setup an agent waits on. */
+/**
+ * One line of the list: a request to answer, work of the reader's that
+ * stopped waiting, or setup an agent waits on.
+ */
 interface Row {
   readonly id: string;
   readonly kind: Kind;
@@ -82,6 +88,7 @@ interface Row {
   /** When it began waiting; setup has no start the API tells. */
   readonly since: string | null;
   readonly request?: AnswerablePendingRequest;
+  readonly stopped?: StoppedWaitItem;
   readonly setup?: {
     readonly agent: AgentListItem;
     readonly action: AgentSlackAction;
@@ -91,6 +98,7 @@ interface Row {
 const KIND_ICON = {
   approval: ShieldCheck,
   question: CircleHelp,
+  stopped: CirclePause,
   setup: Wrench,
 } as const satisfies Record<Kind, LucideIcon>;
 
@@ -163,14 +171,23 @@ export function InboxScreen() {
     since: null,
     setup,
   }));
+  const stoppedRows: Row[] = (read.data?.stopped_waits ?? []).map((wait) => ({
+    id: `stopped:${wait.wait_id}`,
+    kind: "stopped",
+    title: wait.session_title ?? shortSessionId(wait.session_id),
+    agent: wait.agent_name ?? t("session.agent.none"),
+    since: wait.stopped_at,
+    stopped: wait,
+  }));
   // What waits on a person comes first, longest first; setup waits on no one.
-  const items = [...requestRows, ...setupRows];
+  const items = [...requestRows, ...stoppedRows, ...setupRows];
   const count = (kind: Kind) =>
     items.filter((item) => item.kind === kind).length;
   const counts = {
     all: items.length,
     approval: count("approval"),
     question: count("question"),
+    stopped: count("stopped"),
     setup: count("setup"),
   };
   // A kind with nothing waiting has no tab; "all" always stays.
@@ -392,6 +409,14 @@ export function InboxScreen() {
                             >
                               {item.title}
                             </Link>
+                          ) : item.stopped ? (
+                            <Link
+                              to="/sessions/$id"
+                              params={{ id: item.stopped.session_id }}
+                              {...linkProps}
+                            >
+                              {item.title}
+                            </Link>
                           ) : item.setup ? (
                             <Link {...setupTarget(item.setup)} {...linkProps}>
                               {item.title}
@@ -460,9 +485,12 @@ export function InboxScreen() {
                       <span>{t("inbox.setup.role")}</span>
                     ) : (
                       <span className={cn(isLate(picked.since) && LATE)}>
-                        {t("inbox.waitedSuffix", {
-                          wait: waitText(picked.since),
-                        })}
+                        {t(
+                          picked.stopped
+                            ? "inbox.stopped.since"
+                            : "inbox.waitedSuffix",
+                          { wait: waitText(picked.since) },
+                        )}
                       </span>
                     )}
                     {picked.request?.request.kind === "permission" ? (
@@ -530,6 +558,8 @@ export function InboxScreen() {
                       clock={(at) => formatTableDateTime(at, locale, { now })}
                     />
                   </>
+                ) : picked.stopped ? (
+                  <StoppedDetail wait={picked.stopped} />
                 ) : picked.setup ? (
                   <SetupDetail setup={picked.setup} />
                 ) : null}
@@ -564,6 +594,47 @@ function setupTarget({
         params: { id: agent.id },
         search: { tab: "slack" },
       } as const);
+}
+
+/**
+ * Why the work stopped and what to do about it. The row leaves the list once
+ * its session is opened from here, not when it is drawn: the first row is
+ * drawn unasked.
+ */
+function StoppedDetail({ wait }: { readonly wait: StoppedWaitItem }) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const queryClient = useQueryClient();
+  const seen = useMutation({
+    mutationFn: () =>
+      client.POST("/v1/waits/{wait_id}/seen", {
+        params: { path: { wait_id: wait.wait_id } },
+      }),
+    onSettled: () =>
+      queryClient.invalidateQueries(answerablePendingRequestsQuery(client)),
+  });
+  return (
+    <>
+      <p className="m-0 [overflow-wrap:anywhere]">
+        {knownCodeLabel(t, "inbox.stopped", wait.reason, {
+          repository: wait.repository,
+          number: wait.pull_request_number,
+        })}
+      </p>
+      <div>
+        <Button asChild size="sm">
+          <Link
+            to="/sessions/$id"
+            params={{ id: wait.session_id }}
+            onClick={() => seen.mutate()}
+          >
+            {t("inbox.stopped.open")}
+            <ArrowRight aria-hidden="true" />
+          </Link>
+        </Button>
+      </div>
+    </>
+  );
 }
 
 function SetupDetail({

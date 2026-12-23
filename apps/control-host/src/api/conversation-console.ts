@@ -20,6 +20,7 @@ import {
   createDirectMessageWriteService,
   createWatchService,
   type SessionCatalog,
+  type StoppedWaitService,
   type ThreadPostTexts,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "./app.ts";
@@ -40,8 +41,9 @@ export function conversationConsoleRoutes(deps: {
   agents: Pick<AgentStore, "get">;
   catalog: Pick<SessionCatalog, "connections">;
   postTexts: ThreadPostTexts;
+  stoppedWaits: StoppedWaitService;
 }): (router: ApiRouter) => void {
-  const { db, authorization, agents, catalog, postTexts } = deps;
+  const { db, authorization, agents, catalog, postTexts, stoppedWaits } = deps;
   const turnList = createConversationTurnListService({
     authorization,
     agents,
@@ -93,7 +95,7 @@ export function conversationConsoleRoutes(deps: {
   return (router) => {
     registerConversationTurnRoutes(router, turnList);
     registerConversationFollowUpRoutes(router, followUps);
-    registerWatchRoutes(router, watches);
+    registerWatchRoutes(router, watches, stoppedWaits);
     registerDirectMessageRoutes(router, directMessages);
     registerDirectMessageWriteRoutes(router, directMessageWrites);
   };

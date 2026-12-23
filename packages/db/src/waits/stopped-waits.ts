@@ -1,0 +1,87 @@
+import type { SessionId, WaitId, WaitStopReason } from "@werft-ai/contracts";
+import type { StoppedWaitStore } from "@werft-ai/platform";
+import { sql } from "drizzle-orm";
+import { sessionVisibleTo } from "../access-control/index.ts";
+import { agentNameOfRelease } from "../agents/index.ts";
+import { dbNow } from "../db-clock.ts";
+import type { Database } from "../queries.ts";
+import { sessions } from "../schema.ts";
+import type { SessionSourceParticipation } from "../sessions/index.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { timestamp } from "./wait-store.ts";
+
+type StoppedRow = {
+  id: WaitId;
+  session_id: SessionId;
+  session_title: string | null;
+  agent_name: string | null;
+  reason: WaitStopReason;
+  repository: string;
+  pull_request_number: number;
+  stopped_at: Date | string;
+};
+
+const STOPPED_AT = sql`coalesce(w.ended_at, w.held_at)`;
+
+export function createPostgresStoppedWaitStore(
+  db: Database,
+  parts: Pick<SessionSourceParticipation, "servedTitle">,
+): StoppedWaitStore {
+  return {
+    async list({ workspaceId, askedBy, viewer, limit }) {
+      const rows = rowsOf<StoppedRow>(
+        await db.execute(sql`
+          SELECT w.id, w.session_id,
+            ${parts.servedTitle("sessions")} AS session_title,
+            ${agentNameOfRelease(sql`${sessions}.agent_release_id`)} AS agent_name,
+            coalesce(w.end_reason, w.held_reason) AS reason,
+            coalesce(r.owner || '/' || r.name, w.repository_id) AS repository,
+            w.pull_request_number, ${STOPPED_AT} AS stopped_at
+          FROM agent_waits w
+          JOIN ${sessions} ON ${sessions}.id = w.session_id
+          LEFT JOIN catalog_repositories r ON r.id = w.repository_id
+          WHERE w.workspace_id = ${workspaceId}::uuid
+            AND w.asked_by_kind = 'user' AND w.asked_by_id = ${askedBy}
+            AND w.target_kind <> 'slack_reply'
+            AND (w.end_reason IN ('expired', 'asker_gone')
+              OR (w.state = 'held' AND w.held_reason IN ('same_failure', 'budget')))
+            AND (w.asker_seen_at IS NULL OR w.asker_seen_at < ${STOPPED_AT})
+            AND ${sessionVisibleTo(db, viewer)}
+            -- The thread the notice of a stop goes to, muted or closed too.
+            AND NOT EXISTS (
+              SELECT 1 FROM session_links l
+              JOIN slack_installations i ON i.id = l.installation_id
+              WHERE l.session_id = w.session_id AND l.role = 'primary'
+                AND l.revoked_at IS NULL AND i.status <> 'revoked')
+            AND NOT (w.state = 'ended' AND EXISTS (
+              SELECT 1 FROM agent_waits n
+              WHERE n.session_id = w.session_id
+                AND n.repository_id = w.repository_id
+                AND n.pull_request_number = w.pull_request_number
+                AND n.created_at > w.created_at))
+          ORDER BY ${STOPPED_AT}, w.id LIMIT ${limit}`),
+      );
+      return rows.map((row) => ({
+        id: row.id,
+        sessionId: row.session_id,
+        sessionTitle: row.session_title,
+        agentName: row.agent_name,
+        reason: row.reason,
+        repository: row.repository,
+        pullRequestNumber: row.pull_request_number,
+        stoppedAt: new Date(row.stopped_at),
+      }));
+    },
+
+    async markSeen({ workspaceId, askedBy, id }) {
+      const rows = rowsOf(
+        await db.execute(sql`
+          UPDATE agent_waits SET asker_seen_at = ${timestamp(await dbNow(db))}
+          WHERE workspace_id = ${workspaceId}::uuid AND id = ${id}::uuid
+            AND asked_by_kind = 'user' AND asked_by_id = ${askedBy}
+          RETURNING id`),
+      );
+      return rows.length > 0;
+    },
+  };
+}

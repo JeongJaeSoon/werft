@@ -6,6 +6,19 @@ export const inboxKo = {
   "inbox.tab.approval": "승인",
   "inbox.tab.question": "질문",
   "inbox.tab.setup": "설정 할 일",
+  "inbox.tab.stopped": "멈춘 일",
+  "inbox.stopped.same_failure":
+    "{repository} PR #{number}에서 같은 실패가 세 번 이어져 멈췄습니다. 세션에 글을 쓰면 이어서 합니다.",
+  "inbox.stopped.budget":
+    "이번 달 에이전트 예산이 모자라 {repository} PR #{number} 일을 멈췄습니다. 예산이 다시 열리면 이어서 합니다. 에이전트 관리자에게 월 예산을 올려 달라고 하세요.",
+  "inbox.stopped.expired":
+    "끝나는 날이 지나 {repository} PR #{number} 일을 이어서 하지 않습니다. 이어 가려면 세션에 글을 쓰세요.",
+  "inbox.stopped.asker_gone":
+    "이 에이전트에 일을 맡길 권한이 없어져 {repository} PR #{number} 일을 이어서 하지 않습니다.",
+  "inbox.stopped.unknown":
+    "{repository} PR #{number} 일이 멈췄습니다. 까닭은 세션에서 확인하세요.",
+  "inbox.stopped.since": "멈춘 지 {wait}",
+  "inbox.stopped.open": "세션 열기",
   "inbox.setup.title": "에이전트 ‘{agent}’의 Slack 설정이 필요합니다",
   "inbox.setup.inviteTitle":
     "에이전트 ‘{agent}’의 Slack 앱을 채널에 초대해 주세요",
@@ -51,6 +64,19 @@ export const inboxEn: Record<keyof typeof inboxKo, string> = {
   "inbox.tab.approval": "Approvals",
   "inbox.tab.question": "Questions",
   "inbox.tab.setup": "Setup to do",
+  "inbox.tab.stopped": "Stopped work",
+  "inbox.stopped.same_failure":
+    "Work on {repository} PR #{number} stopped after the same failure three times in a row. Write in the session and it carries on.",
+  "inbox.stopped.budget":
+    "Work on {repository} PR #{number} stopped because the agent's budget for this month ran short. It carries on once the budget opens again. Ask the agent's admin to raise its monthly budget.",
+  "inbox.stopped.expired":
+    "The end date passed, so work on {repository} PR #{number} won't carry on. Write in the session if you still need it.",
+  "inbox.stopped.asker_gone":
+    "You can no longer give this agent work, so work on {repository} PR #{number} won't carry on.",
+  "inbox.stopped.unknown":
+    "Work on {repository} PR #{number} stopped. Open the session to see why.",
+  "inbox.stopped.since": "stopped {wait} ago",
+  "inbox.stopped.open": "Open session",
   "inbox.setup.title": "Agent '{agent}' needs Slack setup",
   "inbox.setup.inviteTitle": "Invite agent '{agent}' Slack app to its channel",
   "inbox.setup.role": "My role: agent admin",
@@ -96,6 +122,19 @@ export const inboxJa: Record<keyof typeof inboxKo, string> = {
   "inbox.tab.approval": "承認",
   "inbox.tab.question": "質問",
   "inbox.tab.setup": "設定のやること",
+  "inbox.tab.stopped": "止まった作業",
+  "inbox.stopped.same_failure":
+    "{repository} PR #{number} で同じ失敗が3回続いたため、対応を止めました。セッションに書き込むと続けます。",
+  "inbox.stopped.budget":
+    "今月のエージェント予算が足りないため、{repository} PR #{number} の対応を止めました。予算が使えるようになれば続けます。エージェントの管理者に月間予算を上げてもらってください。",
+  "inbox.stopped.expired":
+    "期限を過ぎたため、{repository} PR #{number} の対応を続けません。続ける場合はセッションに書き込んでください。",
+  "inbox.stopped.asker_gone":
+    "このエージェントに仕事を頼む権限がなくなったため、{repository} PR #{number} の対応を続けません。",
+  "inbox.stopped.unknown":
+    "{repository} PR #{number} の対応が止まりました。理由はセッションで確認してください。",
+  "inbox.stopped.since": "停止から{wait}",
+  "inbox.stopped.open": "セッションを開く",
   "inbox.setup.title": "エージェント「{agent}」のSlack設定が必要です",
   "inbox.setup.inviteTitle":
     "エージェント「{agent}」のSlackアプリをチャンネルに招待してください",

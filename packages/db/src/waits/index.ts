@@ -1,3 +1,4 @@
+export { createPostgresStoppedWaitStore } from "./stopped-waits.ts";
 export { createPostgresWaitArmStore } from "./wait-arm.ts";
 export { createPostgresWaitListStore } from "./wait-list.ts";
 export {

@@ -356,9 +356,20 @@ describe("the work side's rows", () => {
     expect(stopped.textContent?.endsWith(", 긴급 정지됨")).toBe(true);
   });
 
-  for (const [items, more, shown, name] of [
-    [2, false, "2", "수신함 할 일 2개"],
-    [100, true, "100+", "수신함 할 일 100개 이상"],
+  const stoppedWait = () => ({
+    wait_id: crypto.randomUUID(),
+    session_id: crypto.randomUUID(),
+    session_title: null,
+    agent_name: null,
+    reason: "budget",
+    repository: "acme/api",
+    pull_request_number: 1,
+    stopped_at: "2026-12-18T01:00:00.000Z",
+  });
+  for (const [items, more, shown, name, stopped] of [
+    [2, false, "2", "수신함 할 일 2개", undefined],
+    [100, true, "100+", "수신함 할 일 100개 이상", undefined],
+    [1, false, "3", "수신함 할 일 3개", [stoppedWait(), stoppedWait()]],
   ] as const) {
     test(`the inbox's badge: ${shown}`, async () => {
       renderAt("/dm", {
@@ -383,6 +394,7 @@ describe("the work side's rows", () => {
               },
             })),
             more,
+            stopped_waits: stopped,
           }),
       });
       const inbox = await screen.findByRole("link", { name });

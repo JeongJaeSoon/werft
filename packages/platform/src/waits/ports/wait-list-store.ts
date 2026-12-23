@@ -6,6 +6,7 @@ import type {
   WaitHeldReason,
   WaitId,
   WaitState,
+  WaitStopReason,
   WorkspaceId,
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
@@ -53,6 +54,40 @@ export type WaitListScope = {
   /** Only those armed in a session this viewer sees, neither listed nor counted otherwise. */
   viewer: SessionViewer;
 };
+
+/** A wait that goes no further, as the person who asked is told of it. */
+export type StoppedWait = {
+  id: WaitId;
+  sessionId: SessionId;
+  sessionTitle: string | null;
+  agentName: string | null;
+  reason: WaitStopReason;
+  /** `owner/name`, or the catalog's id once the repository left it. */
+  repository: string;
+  pullRequestNumber: number;
+  stoppedAt: Date;
+};
+
+/** The stops no Slack thread told of, for the inbox of the person who asked. */
+export interface StoppedWaitStore {
+  /**
+   * The viewer's own, longest stopped first, `limit` at most: in a session
+   * they still see that has no Slack thread. One they opened since it
+   * stopped, or an ended one its session armed again, is not listed.
+   */
+  list(input: {
+    workspaceId: WorkspaceId;
+    askedBy: UserId;
+    viewer: SessionViewer;
+    limit: number;
+  }): Promise<StoppedWait[]>;
+  /** Notes that they opened it; false when the workspace has none of theirs. */
+  markSeen(input: {
+    workspaceId: WorkspaceId;
+    askedBy: UserId;
+    id: WaitId;
+  }): Promise<boolean>;
+}
 
 /** Every call stays in the workspace it names, and tells of sessions' waits. */
 export interface WaitListStore {

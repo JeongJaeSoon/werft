@@ -80,6 +80,7 @@ import { slackSessionPlaceParticipation } from "./surface/session-slack-place.ts
 import { createPostgresChannelMemberStore as createChannelMemberStoreWith } from "./surface/slack-channel-members.ts";
 import { slackWaitNotices } from "./surface/wait-notices.ts";
 import {
+  createPostgresStoppedWaitStore as createStoppedWaitStoreWith,
   createPostgresWaitArmStore as createWaitArmStoreWith,
   createPostgresWaitReadStore as createWaitReadStoreWith,
   recheckBudgetHeldWaits,
@@ -586,6 +587,10 @@ export const runWaitWakes = (
   db: Database,
   onError: Parameters<typeof runWaitWakesWith>[2],
 ) => runWaitWakesWith(db, waitWakeParts, onError);
+
+/** The stopped waits an inbox lists, a deleted source's title withheld. */
+export const createPostgresStoppedWaitStore = (db: Database) =>
+  createStoppedWaitStoreWith(db, sessionSources);
 
 export {
   createPostgresWaitListStore,
