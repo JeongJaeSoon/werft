@@ -3,14 +3,19 @@ import {
   CREDENTIAL_REFUSAL_REASONS,
   PACKAGES_OFF_REASONS,
 } from "./credential-constants.ts";
-import { hasReasonCode, RECEIPT_ID } from "./provider-line-hold.ts";
+import { hasReasonCode, RECEIPT_ID, receiptOf } from "./provider-line-hold.ts";
 
-/** What the agent is told of the refusal, when it is one with words for it. */
-export function toldOf(body: unknown): string | undefined {
-  for (const [code, told] of CREDENTIAL_REFUSAL_REASONS) {
-    if (hasReasonCode(body, code)) return told;
+/** What a worker is told of a refused credential: its receipt, and why when there are words for it. */
+export function credentialRefused(body: unknown): string {
+  const receiptId = receiptOf(body);
+  const said =
+    receiptId === null
+      ? "egress token refused"
+      : `egress denied: credential_unbound (receipt ${receiptId})`;
+  for (const [code, why] of CREDENTIAL_REFUSAL_REASONS) {
+    if (hasReasonCode(body, code)) return `${said}: ${why}`;
   }
-  return undefined;
+  return said;
 }
 
 export type PackagesOff = { agentId: string | null; cause: string | null };

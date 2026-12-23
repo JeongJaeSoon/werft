@@ -11,10 +11,10 @@ import { createAdmission, type WaitRoom } from "./admission.ts";
 import { tracked } from "./answer-body.ts";
 import {
   budgetRefusalLog,
+  credentialRefused,
   isBudgetRefusal,
   type PackagesOff,
   packagesOffOf,
-  toldOf,
 } from "./authorizer-refusals.ts";
 import {
   arrivingBody,
@@ -147,7 +147,6 @@ import {
   lineWaited,
   PROVIDER_REQUEST_TOO_LARGE,
   providerBusy,
-  receiptOf,
   refusalBody,
   refusalOf,
   requestTooLargeReply,
@@ -377,9 +376,7 @@ type Refused = {
   turnStopped?: true;
   // The session's agent has the public package registries off.
   packagesOff?: PackagesOff;
-  receiptId?: string;
-  // The proxy's own words for the agent (CREDENTIAL_REFUSAL_REASONS).
-  told?: string;
+  said?: string;
   // Larger than all its provider gives in a minute: no wait lets it go.
   tooLarge?: true;
   unreachable?: { reasonCode: string; retryAfterSeconds?: number };
@@ -548,14 +545,7 @@ export function startCredentialProxy(
       if (status === 403 && hasReasonCode(refusal, PACKAGES_OFF)) {
         return { kind: "refused", status, packagesOff: packagesOffOf(refusal) };
       }
-      const receiptId = receiptOf(refusal);
-      const told = status === 403 ? toldOf(refusal) : undefined;
-      return {
-        kind: "refused",
-        status,
-        ...(receiptId === null ? {} : { receiptId }),
-        ...(told === undefined ? {} : { told }),
-      };
+      return { kind: "refused", status, said: credentialRefused(refusal) };
     }
     const grant = parseGrant(granted, authorizeUrl);
     if (grant === null) {
@@ -1696,15 +1686,8 @@ export function startCredentialProxy(
             refused.headers.set("x-werft-refusal", reason);
             return refused;
           }
-          const refused =
-            answer.receiptId === undefined
-              ? "egress token refused"
-              : `egress denied: credential_unbound (receipt ${answer.receiptId})`;
-          return reply(
-            answer.status,
-            answer.told === undefined ? refused : `${refused}: ${answer.told}`,
-            route.purpose,
-          );
+          const said = answer.said ?? credentialRefused(null);
+          return reply(answer.status, said, route.purpose);
         };
         let authorized = await Promise.race([ask(), bodyStalled]);
         if (
