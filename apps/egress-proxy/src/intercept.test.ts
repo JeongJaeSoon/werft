@@ -562,6 +562,19 @@ describe("a tunnel to an API connection's address", () => {
 });
 
 describe("a tunnel to an address whose entries name methods or paths", () => {
+  test("closed, it is no connection a stop waits for", async () => {
+    const through = await startProxy();
+    for (let i = 0; i < 20; i += 1) {
+      const { raw } = await tunnel("api.example.com:443", through);
+      const socket = await secured(raw, "api.example.com");
+      socket.destroy();
+      raw.destroy();
+    }
+    await until(() => through.open() === 0);
+    expect(through.open()).toBe(0);
+    through.stop();
+  });
+
   test("a socket this proxy accepted is upgraded as the TLS server", async () => {
     const { raw, answer } = await tunnel("api.example.com:443");
     expect(answer).toBe("HTTP/1.1 200 Connection Established\r\n\r\n");

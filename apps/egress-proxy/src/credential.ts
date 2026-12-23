@@ -8,7 +8,7 @@ import {
 import type { Server } from "bun";
 import { interfaceAddresses } from "./address-report.ts";
 import { createAdmission, type WaitRoom } from "./admission.ts";
-import { tracked } from "./answer-body.ts";
+import { metered, tracked } from "./answer-body.ts";
 import {
   budgetRefusalLog,
   credentialRefused,
@@ -38,6 +38,7 @@ import {
   DEFAULT_REGRANT_INTERVAL_MS,
   DEFAULT_UNDECIDED_HOLD_MS,
   DEFAULT_USAGE_REPORT_BACKOFF_MS,
+  DRAIN_LOOK_MS,
   EGRESS_EXCHANGES_AT_ONCE,
   LEDGER_TIMEOUT_MS,
   MAX_ERROR_BODY_BYTES,
@@ -173,7 +174,6 @@ import {
 import {
   type MessagesUsage,
   requestEstimate,
-  type UsageMeter,
   unbilledUsage,
   usageMeter,
 } from "./usage.ts";
@@ -365,6 +365,13 @@ export type CredentialProxyOptions = {
 
 export type CredentialProxyServer = {
   readonly port: number;
+  /**
+   * Refuses every new call; resolves once those under way have ended. The
+   * listener goes on answering `/own-addresses` until `stop`.
+   */
+  drain(): Promise<void>;
+  /** Calls under way now. */
+  open(): number;
   stop(): void;
 };
 
@@ -438,6 +445,20 @@ export function startCredentialProxy(
   // A usage report still being tried when the proxy stops is given up: a
   // later try would reach whatever has the authorizer's address by then.
   const stopped = new AbortController();
+  // What is being told to the authorizer, for a drain to wait for: a call that
+  // ends while the proxy drains is still counted.
+  const sending = new Set<Promise<void>>();
+  let draining = false;
+  function awaited<A extends unknown[]>(send: (...args: A) => Promise<void>) {
+    return (...args: A): Promise<void> => {
+      const sent = send(...args);
+      sending.add(sent);
+      void sent.finally(() => sending.delete(sent));
+      return sent;
+    };
+  }
+  const reportUsage = awaited(sendUsage);
+  const toLedger = awaited(sendLedger);
   const releaseTimes = new ReleaseTimes();
   const bodyRooms = {
     stored: DEFAULT_MAX_BODY_BYTES_IN_FLIGHT,
@@ -590,7 +611,7 @@ export function startCredentialProxy(
   // to the session's cost. After the exchange, never in its way
   // the worker already has its answer, and the ids come from the grant, so
   // an attempt that has since lost its session is still charged for it.
-  async function reportUsage(
+  async function sendUsage(
     grant: EgressGrant,
     exchangeId: string,
     usage: MessagesUsage,
@@ -688,7 +709,7 @@ export function startCredentialProxy(
   }
 
   // Never rejects; only a cut waits for it. A lost release keeps the row counted.
-  async function toLedger(body: object, provider?: Response, kept = 0) {
+  async function sendLedger(body: object, provider?: Response, kept = 0) {
     try {
       const response = await fetch(exchangesUrl, {
         method: "POST",
@@ -1388,6 +1409,15 @@ export function startCredentialProxy(
       if (url.pathname === OWN_ADDRESSES_PATH) return ownAddresses(request);
       const route = routeOf(request.method, url.pathname, url.search);
       if (route === null) return reply(404, "no such credential route");
+      if (draining) {
+        const refused = reply(
+          503,
+          "the egress proxy is stopping",
+          route.purpose,
+        );
+        refused.headers.set("connection", "close");
+        return refused;
+      }
       // A path token beside a header token is two carriers, refused alike.
       const token =
         route.pathToken === undefined
@@ -1915,6 +1945,21 @@ export function startCredentialProxy(
   });
   return {
     port: server.port ?? 0,
+    async drain(): Promise<void> {
+      // The listener stays: the API holds every new model call while one proxy
+      // does not say its addresses, the calls this drain waits for included
+      // at their next regrant. `stopped` is not aborted: a usage report is
+      // still tried.
+      draining = true;
+      while (!stopped.signal.aborted) {
+        // A kept connection's next call is opened anew, to another proxy.
+        server.closeIdleConnections();
+        if (server.pendingRequests === 0) break;
+        await Bun.sleep(DRAIN_LOOK_MS);
+      }
+      await Promise.allSettled(sending);
+    },
+    open: () => server.pendingRequests,
     stop(): void {
       stopped.abort();
       server.stop(true);
@@ -1944,51 +1989,3 @@ type LedgerCall = {
   /** Says an opened call was sent and no answer came: the API settles it now. */
   cut(): Promise<unknown>;
 };
-
-/**
- * A body read through `meter`, which is settled once however the exchange ends:
- * the body in full, broken or cancelled, or the exchange cut, which is all a
- * worker that hung up leaves behind (Bun neither reads nor cancels the body
- * after that, ). A cut stream was still billed for what the upstream had done.
- */
-function metered(
-  body: ReadableStream<Uint8Array> | null,
-  meter: UsageMeter,
-  ended: AbortSignal,
-  settle: () => void,
-): ReadableStream<Uint8Array> | null {
-  let settled = false;
-  const done = () => {
-    if (settled) return;
-    settled = true;
-    ended.removeEventListener("abort", done);
-    settle();
-  };
-  if (body === null || ended.aborted) {
-    done();
-    if (body === null) return null;
-  }
-  ended.addEventListener("abort", done);
-  const reader = body.getReader();
-  return new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      try {
-        const next = await reader.read();
-        if (next.done) {
-          done();
-          controller.close();
-          return;
-        }
-        meter.observe(next.value);
-        controller.enqueue(next.value);
-      } catch (error) {
-        done();
-        controller.error(error);
-      }
-    },
-    cancel(reason) {
-      done();
-      return reader.cancel(reason);
-    },
-  });
-}

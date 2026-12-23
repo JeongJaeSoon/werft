@@ -26,6 +26,20 @@ import {
   normalizeHost,
   systemResolver,
 } from "./policy.ts";
+import {
+  DEFAULT_CONNECT_TIMEOUT_MS,
+  DEFAULT_DISPATCH_TIMEOUT_MS,
+  DEFAULT_HANDSHAKE_TIMEOUT_MS,
+  DEFAULT_HEAD_TIMEOUT_MS,
+  DEFAULT_MAX_BUFFERED_BYTES,
+  DEFAULT_MAX_CONNECTIONS_PER_CLIENT,
+  DEFAULT_QUEUE_ROOM_BYTES,
+  DEFAULT_STALL_TIMEOUT_MS,
+  MAX_CONNECT_ATTEMPTS,
+  MAX_HEAD_BYTES,
+  MAX_RESEND_BYTES,
+  OPEN,
+} from "./proxy-limits.ts";
 import type { EgressProxyOptions } from "./proxy-options.ts";
 import {
   concat,
@@ -89,42 +103,6 @@ export type { EgressProxyOptions, EgressProxyServer, Lane };
 export { systemResolver };
 
 export const DEFAULT_PROXY_PORT = 3128;
-const MAX_HEAD_BYTES = 16 * 1024;
-const DEFAULT_MAX_BUFFERED_BYTES = 4 * 1024 * 1024;
-const DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
-/**
- * The whole of one dispatch: the name lookup plus every connect attempt. It
- * bounds how long a client can hold its slot, which matters because the slot
- * is only returned once the dispatch settles — an OS resolver that never
- * answers would otherwise retire the slot for good.
- */
-const DEFAULT_DISPATCH_TIMEOUT_MS = 20_000;
-const DEFAULT_HEAD_TIMEOUT_MS = 15_000;
-/**
- * How long a CONNECT client has, after `200`, to finish its ClientHello.
- * Past its request head nothing else reaps a connection, so a client that
- * takes the tunnel and never speaks would otherwise hold its slot for good.
- */
-const DEFAULT_HANDSHAKE_TIMEOUT_MS = 15_000;
-/**
- * How long a peer may leave a queue over its cap before the pair is dropped.
- * Pausing the fast side answers a peer that is merely slow; this answers one
- * that has stopped reading altogether, which nothing else reaps once the
- * connection is past its head.
- */
-const DEFAULT_STALL_TIMEOUT_MS = 30_000;
-/**
- * What every connection's queues together may hold when nobody says: the
- * memory the body rooms are solved beside (request-bodies.ts).
- */
-const DEFAULT_QUEUE_ROOM_BYTES = 2048 * 1024 * 1024;
-const DEFAULT_MAX_CONNECTIONS_PER_CLIENT = 32;
-/** A destination resolving to more addresses than this is not tried further. */
-const MAX_CONNECT_ATTEMPTS = 4;
-/** A request read inside TLS this proxy ended, let through: nothing is marked. */
-const OPEN = { kind: "open", mark: undefined } as const;
-/** Past this a request that meets a closed kept connection is answered 502. */
-const MAX_RESEND_BYTES = MAX_HEAD_BYTES;
 
 export async function startEgressProxy(
   options: EgressProxyOptions,
@@ -202,8 +180,15 @@ export async function startEgressProxy(
   const pool = createUpstreamPool(options.upstreamIdleMs);
   const inspectTunnel = createHelloGate({ logger, drop, releaseEarly });
 
+  /** Open client connections: TLS ended here closes another socket object. */
+  const clients = new Map<ClientState, Socket<ClientState>>();
+  /** Set once the proxy drains; told when the last connection is gone. */
+  let drained: ReturnType<typeof Promise.withResolvers<void>> | null = null;
+
   /** The client is gone, whether or not a close follows an error. */
   const gone = (socket: Socket<ClientState>): void => {
+    clients.delete(socket.data);
+    if (clients.size === 0) drained?.resolve();
     socket.data.wait?.abort();
     release(socket);
     socket.data.phase = "closed";
@@ -252,6 +237,7 @@ export async function startEgressProxy(
       drop,
       heard,
       ready(socket) {
+        clients.set(socket.data, socket);
         socket.data.phase = "head";
         armHeadTimer(socket);
       },
@@ -312,6 +298,7 @@ export async function startEgressProxy(
           access: null,
           waitingSince: performance.now(),
         };
+        clients.set(socket.data, socket);
         // With all other work, until its head says otherwise.
         stand(socket, "work");
       },
@@ -461,7 +448,7 @@ export async function startEgressProxy(
     const state = socket.data;
     state.reuseWhenDrained = false;
     if (state.phase === "closed") return;
-    if (state.discarding) {
+    if (state.discarding || drained !== null) {
       state.phase = "closed";
       socket.end();
       return;
@@ -1431,6 +1418,20 @@ export async function startEgressProxy(
     port: listener.port,
     queuedBytes: () => queued,
     stood: () => ({ work: { ...stood.work }, control: { ...stood.control } }),
+    drain(): Promise<void> {
+      drained ??= Promise.withResolvers<void>();
+      listener.stop(false);
+      for (const socket of clients.values()) {
+        const { reused, phase, buffer } = socket.data;
+        // Kept after an answer and nothing asked since.
+        if (reused && phase === "head" && buffer.byteLength === 0) {
+          drop(socket);
+        }
+      }
+      if (clients.size === 0) drained.resolve();
+      return drained.promise;
+    },
+    open: () => clients.size,
     stop(): void {
       listener.stop(true);
       pool.closeAll();

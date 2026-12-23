@@ -82,8 +82,25 @@ describe("worker protocol against the baseline release", () => {
   // The routes the control-host registers are the table's (worker.test.ts);
   // a new route the baseline worker never calls is no difference.
   test("every route of the baseline is still in the route table", () => {
-    expect(Object.keys(contracts.WORKER_PROTOCOL_ROUTES)).toEqual(
+    expect(Object.keys(current.routes)).toEqual(
       expect.arrayContaining(Object.keys(baseline.routes)),
+    );
+  });
+
+  // An upgrade keeps the old runtime answering until the control plane is
+  // replaced, so it talks to the new one as an old worker does.
+  test("the baseline holds the conversation runtime's routes", () => {
+    expect(
+      Object.keys(baseline.routes).filter((path) =>
+        path.startsWith("conversation-runtime/"),
+      ),
+    ).toEqual(
+      // Those a turn cannot run without; a release has the others it added.
+      expect.arrayContaining(
+        ["next-turn", "turn-result", "heartbeat", "enroll"].map(
+          (path) => `conversation-runtime/${path}`,
+        ),
+      ),
     );
   });
 });

@@ -62,6 +62,13 @@ export type EgressProxyServer = {
    * by line, and the longest any of them stood.
    */
   stood(): Record<Lane, { connections: number; longestMs: number }>;
+  /**
+   * Takes no new connection and reads no further request; resolves once every
+   * client connection has ended.
+   */
+  drain(): Promise<void>;
+  /** Client connections open now. */
+  open(): number;
   stop(): void;
 };
 
