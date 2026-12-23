@@ -368,9 +368,7 @@ describe("the tool envelope", () => {
     }
   });
 
-  // Lead decision 3 (2026-11-09): the one purpose sentence the "fields and
-  // effects" rule allows, pinned here so it is not dropped by accident. The
-  // word list above stays as it was.
+  // Only attach_repository may add a purpose sentence to its fields and effects.
   test("attach_repository says what it is for, what a new attach records and how a transient failure differs from a refusal", () => {
     const attach = GITHUB_MCP_TOOL_DESCRIPTIONS.attach_repository;
     expect(attach).toContain(

@@ -10,17 +10,19 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { DOCKER_DISK_COMMAND } from "../packages/adapters/execution/kubernetes/src/specs.ts";
 
 // The docker slot's start script, run against a made-up /dev, /sys and /proc
-// with the commands that need root replaced by ones that write down how they
-// were called.
+// with only the commands that need root or the VM replaced by ones that write
+// down how they were called. Everything else runs for real, so no stand-in
+// hides a command the pinned image lacks.
 
 const SCRIPT = join(
   import.meta.dir,
   "..",
   "deploy/helm/werft/files/docker-start.sh",
 );
-const STUBS = ["uname", "truncate", "mkfs.ext4", "mount", "dind"];
+const STUBS = ["uname", "mount", "dind"];
 const roots: string[] = [];
 
 afterEach(() => {
@@ -47,7 +49,8 @@ function guest() {
   file("dev/vda");
   block("vda", "pci0000:00/0000:00:02.0/virtio2");
   mkdirSync(at("sys/bus/virtio/devices/virtio0"), { recursive: true });
-  mkdirSync(at("disk"));
+  // The image file the docker-disk init container makes.
+  file("disk/docker.img");
   for (const name of STUBS) {
     file(
       `bin/${name}`,
@@ -60,7 +63,6 @@ function guest() {
       PATH: `${at("bin")}:${process.env.PATH}`,
       WERFT_DOCKER_DATA_DIR: at("data"),
       WERFT_DOCKER_DEV_DIR: at("dev"),
-      WERFT_DOCKER_DISK_BYTES: "8589934592",
       WERFT_DOCKER_DISK_DIR: at("disk"),
       WERFT_DOCKER_PROC_DIR: at("proc"),
       WERFT_DOCKER_SOCKET_DIR: at("sock"),
@@ -87,7 +89,7 @@ function guest() {
 }
 
 describe("docker slot start script", () => {
-  test("in a VM guest it prints the boot id first, loop-mounts the disk image and hands over to dockerd", () => {
+  test("in a VM guest it prints the boot id first, loop-mounts the XFS disk image and hands over to dockerd", () => {
     const g = guest();
     g.block("loop0", "virtual/block");
     g.block("pmem0", "LNXSYSTM:00/ndbus0/region0/namespace0.0");
@@ -98,9 +100,7 @@ describe("docker slot start script", () => {
     );
     const image = g.at("disk/docker.img");
     expect(calls).toEqual([
-      `truncate -s 8589934592 ${image}`,
-      `mkfs.ext4 -q -F ${image}`,
-      `mount -o loop ${image} ${g.at("data")}`,
+      `mount -t xfs -o loop ${image} ${g.at("data")}`,
       `dind dockerd --host=unix://${g.at("sock")}/docker.sock --group=1000 --data-root=${g.at("data")}`,
     ]);
   });
@@ -149,14 +149,32 @@ describe("docker slot start script", () => {
     expect(calls).toEqual([]);
   });
 
-  test("without the disk size or the socket's group it starts nothing", () => {
-    for (const unset of [
-      "WERFT_DOCKER_DISK_BYTES",
-      "WERFT_DOCKER_SOCKET_GID",
-    ]) {
-      const { calls, code } = guest().run({ [unset]: undefined });
-      expect(code).not.toBe(0);
-      expect(calls).toEqual([]);
-    }
+  test("without the disk image file it says so and mounts nothing", () => {
+    const g = guest();
+    rmSync(g.at("disk/docker.img"));
+    const { calls, code, out } = g.run();
+    expect(code).toBe(1);
+    expect(out).toContain("werft-docker-gate: no_disk_image");
+    expect(calls).toEqual([]);
   });
+
+  test("without the socket's group it starts nothing", () => {
+    const { calls, code } = guest().run({
+      WERFT_DOCKER_SOCKET_GID: undefined,
+    });
+    expect(code).not.toBe(0);
+    expect(calls).toEqual([]);
+  });
+});
+
+test("the worker image's smoke runs the docker-disk init container's command as the scheduler gives it", () => {
+  const smoke = readFileSync(
+    join(import.meta.dir, "..", ".github/scripts/image-smoke.sh"),
+    "utf8",
+  );
+  const [shell, flag, script] = DOCKER_DISK_COMMAND;
+  expect([shell, flag]).toEqual(["/bin/sh", "-c"]);
+  expect(smoke).toContain(
+    `--entrypoint /bin/sh "$image" -c \\\n      '${script}'`,
+  );
 });
