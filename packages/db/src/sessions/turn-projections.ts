@@ -7,7 +7,10 @@ import {
   type SessionRefusedLimit,
   UNFINISHED_TURN_STATUSES,
 } from "@werft-ai/contracts";
-import type { SurfaceUnansweredTurn } from "@werft-ai/platform";
+import {
+  REQUESTER_REFUSALS_TOLD,
+  type SurfaceUnansweredTurn,
+} from "@werft-ai/platform";
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { budgetMonthStartInstant } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
@@ -251,7 +254,7 @@ export const githubRefusedOfTurn = sql<true | null>`(
     AND gr.target_ref->>'session_id' = ${turns.sessionId}::text
     AND gr.target_ref->>'turn_id' = ${turns.sequence}::text
     AND gr.result->>'server_id' = 'github'
-    AND gr.result->>'reason' IN ('mcp_place_external', 'mcp_place_unconfirmed', 'attempt_outside_requester')
+    AND gr.result->>'reason' IN (${sqlLiterals(REQUESTER_REFUSALS_TOLD)})
   LIMIT 1
 )`;
 
