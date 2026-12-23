@@ -58,6 +58,7 @@ export {
 export {
   lockedTurnReadDeleted,
   markTurnGaveUp,
+  proposalEffectWriter,
   turnThreads,
 } from "./conversation-turns.ts";
 export {

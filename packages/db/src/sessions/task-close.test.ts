@@ -706,8 +706,7 @@ describe("the time a task closed", () => {
   });
 });
 
-// v1-b/C2: the time rules. Each test moves the clock by moving the rows' own
-// times back, so the database clock the rules read stays the real one.
+// Backdate the rows so the time rules still read the real database clock.
 describe("a task's time rules", () => {
   /**
    * A paused task whose `count` turns (1 by default) each ran `minutes`
