@@ -5,6 +5,7 @@ import {
   type SlackAppSettings,
 } from "@werft-ai/contracts";
 import {
+  type DeletionRecords,
   SecretDecryptError,
   type SecretKey,
   type SecretOwner,
@@ -37,6 +38,7 @@ import {
 } from "../access-control/index.ts";
 import { UUID } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
+import { storePendingRecords } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
 import {
   agentIdentities,
@@ -430,6 +432,7 @@ export async function getSlackAppSettings(
 export function createPostgresSlackAppStore(
   db: Database,
   key: SecretKey,
+  records: DeletionRecords = "disabled",
 ): SurfaceAppStore {
   return {
     async setEvents(workspaceId, slackAppId, events) {
@@ -1129,10 +1132,10 @@ export function createPostgresSlackAppStore(
       });
     },
 
-    finishDelete(input) {
+    async finishDelete(input) {
       const workspaceId = input.workspaceId.toLowerCase();
       const slackAppId = input.slackAppId.toLowerCase();
-      return db.transaction(async (tx) => {
+      const finished = await db.transaction(async (tx) => {
         // The agents first, as an archive takes its agent: an archive
         // revokes bindings before identities, this close the other way round,
         // so the two must queue before either holds a row of the other's.
@@ -1199,13 +1202,17 @@ export function createPostgresSlackAppStore(
         }
         const by = receiptBy(input.actor);
         const closedBy = by === "operator_cli" ? null : by.userId;
-        const closed = await closeSlackApp(tx, {
-          workspaceId,
-          slackAppId,
-          appId: row.appId,
-          agentId: row.agentId,
-          closedBy,
-        });
+        const closed = await closeSlackApp(
+          tx,
+          {
+            workspaceId,
+            slackAppId,
+            appId: row.appId,
+            agentId: row.agentId,
+            closedBy,
+          },
+          records,
+        );
         // Read before it goes: the revoke after commit needs it. One sealed
         // under another key is dropped all the same, or the app would stay
         // `deleting` with no way out; the receipt and the answer say so.
@@ -1281,6 +1288,11 @@ export function createPostgresSlackAppStore(
           receiptId,
         };
       });
+      // Not waited for: the app is deleted whatever the object store does.
+      if (records !== "disabled") {
+        storePendingRecords(db, records).catch(() => {});
+      }
+      return finished;
     },
 
     async recordDeleteCleanup(workspaceId, receiptId, cleanup) {

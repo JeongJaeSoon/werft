@@ -1,8 +1,24 @@
-import type { SurfaceInstallStore } from "@werft-ai/platform";
+import type {
+  DeletionRecords,
+  SurfaceInstallRemovalRecord,
+  SurfaceInstallStore,
+} from "@werft-ai/platform";
 import { and, eq, lt } from "drizzle-orm";
 import { revokeInstallationIdentities } from "../access-control/index.ts";
+import {
+  dropUnlistenedBuffer,
+  lockBindingAgents,
+} from "../conversations/index.ts";
+import {
+  claimDeletionRecord,
+  storePendingRecords,
+} from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
-import { slackInstallations, slackInstallStates } from "../schema.ts";
+import {
+  slackInstallations,
+  slackInstallStates,
+  surfaceBindings,
+} from "../schema.ts";
 import { forgetInstallationMembers } from "./slack-channel-members.ts";
 import {
   registerSlackInstallation,
@@ -10,7 +26,10 @@ import {
   verifySlackInstallation,
 } from "./slack-installations.ts";
 import { forgetInstallationPeople } from "./slack-people-kinds.ts";
-import { bookSlackUninstallPurge } from "./slack-uninstall-bookings.ts";
+import {
+  bookSlackUninstallPurge,
+  cancelSlackUninstallPurge,
+} from "./slack-uninstall-bookings.ts";
 
 // Slack's event_time is whole seconds, so a verify in that same second
 // may still predate the report.
@@ -19,6 +38,7 @@ const verifiedAfter = (verifiedAt: Date | null, sentAt: Date) =>
 
 export function createPostgresSlackInstallStore(
   db: Database,
+  records: DeletionRecords = "disabled",
 ): SurfaceInstallStore {
   return {
     async issueState(stateHash, state, now) {
@@ -89,37 +109,122 @@ export function createPostgresSlackInstallStore(
     },
 
     async revokeInstallation(key, sentAt) {
-      return db.transaction(async (tx) => {
-        // Locked, so a reinstall cannot verify it between check and revoke.
-        // NO KEY UPDATE still queues behind link and verify, but lets a
-        // channel binding write take the row's key share for its foreign key
-        // while it holds the identity: FOR UPDATE here would wait on that
-        // identity and block that write, a deadlock.
-        const [row] = await tx
-          .select({ verifiedAt: slackInstallations.verifiedAt })
-          .from(slackInstallations)
-          .where(
-            and(
-              eq(slackInstallations.appId, key.appId),
-              eq(slackInstallations.teamId, key.teamId),
-            ),
-          )
-          .for("no key update");
-        if (!row) return "not_found";
-        if (sentAt && verifiedAfter(row.verifiedAt, sentAt)) {
-          return "superseded";
-        }
-        const revoked = await revokeSlackInstallation(tx, key);
-        if (revoked.outcome === "not_found") return "not_found";
-        // The console reads the agent's identity, so it goes with the
-        // install. Also on a repeat: an install revoked before this
-        // existed still has its identity active.
-        await revokeInstallationIdentities(tx, revoked.installation.id);
-        await forgetInstallationMembers(tx, revoked.installation.id);
-        await forgetInstallationPeople(tx, revoked.installation.id);
-        await bookSlackUninstallPurge(tx, revoked.installation.id);
-        return "revoked";
-      });
+      const outcome = await db.transaction((tx) =>
+        revokeUnlessVerifiedSince(tx, key, { sentAt, records }),
+      );
+      // Not waited for: Slack wants its answer within 3 s. The reconciler
+      // writes the ones left.
+      if (records !== "disabled") {
+        storePendingRecords(db, records).catch(() => {});
+      }
+      return outcome;
     },
   };
+}
+
+/**
+ * Revokes the install and books the delete of what it brought in, unless it
+ * was verified after `sentAt`. In a `restored` database one not revoked yet
+ * is revoked as of `sentAt`, so a removal recorded after that still moves the
+ * days it counts from.
+ */
+export async function revokeUnlessVerifiedSince(
+  tx: Database,
+  key: { appId: string; teamId: string },
+  options: {
+    sentAt: Date | null | undefined;
+    records: DeletionRecords;
+    restored?: boolean;
+  },
+): Promise<"revoked" | "superseded" | "not_found"> {
+  const { sentAt, records, restored = false } = options;
+  // Locked, so a reinstall cannot verify it between check and revoke.
+  // NO KEY UPDATE still queues behind link and verify, but lets a
+  // channel binding write take the row's key share for its foreign key
+  // while it holds the identity: FOR UPDATE here would wait on that
+  // identity and block that write, a deadlock.
+  const [row] = await tx
+    .select({
+      verifiedAt: slackInstallations.verifiedAt,
+      revokedAt: slackInstallations.revokedAt,
+    })
+    .from(slackInstallations)
+    .where(
+      and(
+        eq(slackInstallations.appId, key.appId),
+        eq(slackInstallations.teamId, key.teamId),
+      ),
+    )
+    .for("no key update");
+  if (!row) return "not_found";
+  if (sentAt && verifiedAfter(row.verifiedAt, sentAt)) return "superseded";
+  const revoked = await revokeSlackInstallation(
+    tx,
+    key,
+    sentAt && restored && !row.revokedAt ? sentAt : undefined,
+  );
+  if (revoked.outcome === "not_found") return "not_found";
+  await closeRevokedInstallation(tx, revoked.installation.id);
+  await bookSlackUninstallPurge(tx, revoked.installation.id, {
+    records,
+    restored,
+  });
+  return "revoked";
+}
+
+/**
+ * The console reads the agent's identity, so it goes with the install. Also
+ * on a repeat: an install revoked before this existed still has its identity
+ * active.
+ */
+async function closeRevokedInstallation(tx: Database, installationId: string) {
+  await revokeInstallationIdentities(tx, installationId);
+  await forgetInstallationMembers(tx, installationId);
+  await forgetInstallationPeople(tx, installationId);
+}
+
+/**
+ * Carries out a recorded removal in a restored database: the install is
+ * revoked as of then, its channels close, the messages held from them go,
+ * and the delete of the rest is booked again. False when it was already. An
+ * install verified after the removal is left as it is.
+ */
+export function removeSlackInstallAgain(
+  db: Database,
+  record: SurfaceInstallRemovalRecord,
+): Promise<boolean> {
+  const { installation_id: installationId } = record;
+  const at = new Date(record.at);
+  return db.transaction(async (tx) => {
+    if (!(await claimDeletionRecord(tx, record))) return false;
+    const bindings = eq(surfaceBindings.installationId, installationId);
+    // The agents before any row an archive takes after them.
+    await lockBindingAgents(tx, bindings);
+    const [install] = await tx
+      .select()
+      .from(slackInstallations)
+      .where(eq(slackInstallations.id, installationId))
+      .for("no key update");
+    if (!install || (install.verifiedAt && install.verifiedAt > at)) {
+      return true;
+    }
+    // The install was made again before a later removal, which let the
+    // earlier one's delete go.
+    if (install.revokedAt && install.revokedAt < at) {
+      await cancelSlackUninstallPurge(tx, installationId);
+    }
+    await revokeSlackInstallation(tx, install, at);
+    await closeRevokedInstallation(tx, installationId);
+    const agents = await tx
+      .selectDistinct({ agentId: surfaceBindings.agentId })
+      .from(surfaceBindings)
+      .where(bindings);
+    for (const { agentId } of agents)
+      await dropUnlistenedBuffer(tx, { agentId });
+    await bookSlackUninstallPurge(tx, installationId, {
+      records: "disabled",
+      restored: true,
+    });
+    return true;
+  });
 }

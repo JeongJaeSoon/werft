@@ -638,7 +638,9 @@ export interface SessionChatProps {
    * The routine that opened the session, its name null when withheld: the
    * opening instruction is then a centred line naming it, not its words.
    */
-  readonly routine?: { readonly name: string | null } | undefined;
+  readonly routine?:
+    | { readonly name: string | null; readonly deleted?: boolean }
+    | undefined;
   /** The session has ended, so a wakeup still set will not fire. */
   readonly ended?: boolean;
   /** Turns off the wakeups of an attempt; without it no line offers to. */
@@ -981,11 +983,13 @@ export function SessionChat({
                   data-slot="session-routine-started"
                   className="text-center [overflow-wrap:anywhere]"
                 >
-                  {routine.name === null
-                    ? t("session.chat.routineStartedWithheld")
-                    : t("session.chat.routineStarted", {
-                        name: routine.name,
-                      })}{" "}
+                  {routine.deleted
+                    ? t("session.chat.routineStartedDeleted")
+                    : routine.name === null
+                      ? t("session.chat.routineStartedWithheld")
+                      : t("session.chat.routineStarted", {
+                          name: routine.name,
+                        })}{" "}
                   · {time(item.at)}
                 </Text>
               ) : item.kind === "reminder" ? (
