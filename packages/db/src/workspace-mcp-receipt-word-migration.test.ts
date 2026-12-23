@@ -308,6 +308,10 @@ beforeAll(async () => {
   await writeReceipt(agent.failedGap, [s2], [s1], undefined, "failed");
 
   await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER });
+  // An agent with no monthly budget starts no session.
+  await client.exec(
+    "INSERT INTO budget_limits (workspace_id, subject, subject_id, cost_usd) SELECT workspace_id, 'agent', id, 1 FROM agents",
+  );
   // Starting a session reads columns later migrations add.
   for (const name of NAMES) session[name] = await sessionOf(name);
 });
