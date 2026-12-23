@@ -2,8 +2,6 @@ export const workspaceKo = {
   "workspace.description": "워크스페이스 전체에 적용되는 설정입니다.",
   "workspace.readOnlyMark": "읽기 전용",
   "workspace.name": "워크스페이스 이름",
-  "workspace.nameHint": "콘솔과 알림에 보이는 이름입니다.",
-  "workspace.nameFoot": "콘솔에서는 아직 바꿀 수 없습니다.",
   "workspace.id": "워크스페이스 ID",
   "workspace.idHint": "API와 CLI에서 이 워크스페이스를 가리킬 때 씁니다.",
   "workspace.idCopied": "워크스페이스 ID를 복사했습니다.",
@@ -30,7 +28,6 @@ export const workspaceKo = {
     "켜도 게스트는 먼저 웹에서 자기 Slack 계정을 연결해야 합니다. Slack Connect로 들어온 다른 조직 사람은 켜져 있어도 에이전트를 쓸 수 없습니다. 어드민이 바꿀 수 있습니다.",
   "workspace.guestSavedOn": "이제 Slack 게스트도 에이전트를 쓸 수 있습니다.",
   "workspace.guestSavedOff": "이제 Slack 게스트는 에이전트를 쓸 수 없습니다.",
-  "workspace.webFetch": "WebFetch 사전 도메인 확인(Anthropic)",
   "workspace.webFetchLabel": "WebFetch 전에 Anthropic에 도메인 확인하기",
   "workspace.webFetchHint":
     "기본은 꺼짐입니다. 켜면 WebFetch가 주소를 읽기 전에 api.anthropic.com에 호스트 이름을 묻고, worker가 그 주소에 닿아야 합니다. 모델 연결이 Anthropic이 아니거나 이 주소를 막은 설치에서는 켜면 WebFetch가 실패합니다.",
@@ -221,8 +218,6 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.description": "Settings that apply to the whole workspace.",
   "workspace.readOnlyMark": "Read-only",
   "workspace.name": "Workspace name",
-  "workspace.nameHint": "The name shown in the console and in notifications.",
-  "workspace.nameFoot": "It can't be changed from the console yet.",
   "workspace.id": "Workspace ID",
   "workspace.idHint":
     "Use this ID to identify the workspace in the API and CLI.",
@@ -250,7 +245,6 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
     "Even when this is on, a guest must first link their Slack account on the web. People from other organizations joining through Slack Connect can never use agents. An admin can change this.",
   "workspace.guestSavedOn": "Slack guests can now use agents.",
   "workspace.guestSavedOff": "Slack guests can no longer use agents.",
-  "workspace.webFetch": "WebFetch domain pre-check (Anthropic)",
   "workspace.webFetchLabel": "Check the domain with Anthropic before WebFetch",
   "workspace.webFetchHint":
     "Off by default. While on, WebFetch sends the host name to api.anthropic.com before it reads an address, and the worker must reach that host. Where the model connection is not Anthropic or that host is blocked, WebFetch fails while this is on.",
@@ -443,8 +437,6 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.description": "ワークスペース全体に適用される設定です。",
   "workspace.readOnlyMark": "読み取り専用",
   "workspace.name": "ワークスペース名",
-  "workspace.nameHint": "コンソールと通知に表示される名前です。",
-  "workspace.nameFoot": "コンソールからはまだ変更できません。",
   "workspace.id": "ワークスペース ID",
   "workspace.idHint": "API や CLI でこのワークスペースを指すときに使います。",
   "workspace.idCopied": "ワークスペース ID をコピーしました。",
@@ -473,7 +465,6 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
     "Slack ゲストがエージェントを利用できるようになりました。",
   "workspace.guestSavedOff":
     "Slack ゲストはエージェントを利用できなくなりました。",
-  "workspace.webFetch": "WebFetch の事前ドメイン確認(Anthropic)",
   "workspace.webFetchLabel": "WebFetch の前に Anthropic でドメインを確認",
   "workspace.webFetchHint":
     "既定はオフです。オンにすると、WebFetch はアドレスを読む前に api.anthropic.com にホスト名を問い合わせ、worker からそのホストに接続できる必要があります。モデル接続が Anthropic でない環境や、このホストを遮断している環境では、オンのあいだ WebFetch が失敗します。",

@@ -3,6 +3,7 @@ import {
   createPostgresPersonalMcpReviewSetting,
   createPostgresPublicWebReadSetting,
   createPostgresWebSearchSetting,
+  createPostgresWorkspaceNameStore,
   type Database,
 } from "@werft-ai/db";
 import type { ApiRouter } from "./app.ts";
@@ -11,13 +12,17 @@ import {
   type WorkspaceRouteDeps,
 } from "./routes/access-control/workspaces.ts";
 
-/** Workspace routes with the personal-connection review, web search, public web read and audit text switches in Postgres. */
+/** Workspace routes with the name and the personal-connection review, web search, public web read and audit text switches in Postgres. */
 export function registerWorkspaceRoutesOn(
   db: Database,
   router: ApiRouter,
   deps: Omit<
     WorkspaceRouteDeps,
-    "auditSlackText" | "personalMcpReview" | "webSearch" | "publicWebRead"
+    | "auditSlackText"
+    | "personalMcpReview"
+    | "webSearch"
+    | "publicWebRead"
+    | "workspaceName"
   >,
 ): void {
   registerWorkspaceRoutes(router, {
@@ -26,5 +31,6 @@ export function registerWorkspaceRoutesOn(
     personalMcpReview: createPostgresPersonalMcpReviewSetting(db),
     webSearch: createPostgresWebSearchSetting(db),
     publicWebRead: createPostgresPublicWebReadSetting(db),
+    workspaceName: createPostgresWorkspaceNameStore(db),
   });
 }

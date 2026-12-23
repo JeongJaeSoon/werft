@@ -43,6 +43,7 @@ import {
   useWithheldReason,
 } from "../auth/guard.tsx";
 import { FormRow, Notes } from "../components/form-row.tsx";
+import { DiskQuotaNotice } from "../components/installation-notices.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { LockedNote } from "../components/locked-note.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
@@ -158,6 +159,7 @@ export function ExecutionLimitsScreen() {
   return (
     <Page title={t("limits.title")} description={t("limits.description")}>
       <div className={SECTIONS}>
+        <DiskQuotaNotice />
         <OutcomeLine outcome={outcome} live />
         <ExecutionNow />
         <Limits onOutcome={setOutcome} />

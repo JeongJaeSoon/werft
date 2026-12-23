@@ -34,9 +34,9 @@ const CLOSE_BATCH = 100;
 const NOTICE_HEIGHT = "--werft-shell-notice-h";
 
 /**
- * Worker workspaces without a disk quota, noted on the workspace settings
- * screen for the people who run the installation (admins), for as
- * long as it runs that way.
+ * Worker workspaces without a disk quota, noted on the session rules screen
+ * for the people who run the installation (admins), for as long as it runs
+ * that way.
  */
 export function DiskQuotaNotice() {
   const { t, locale } = useI18n();

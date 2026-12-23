@@ -15,7 +15,7 @@ const { screen, waitFor, within } = harness;
 
 // Where the settings that left "General" are now.
 const AUDIT_LOG = "/audit-log";
-const NETWORK_ACCESS = "/settings/workspace/network-access";
+const NETWORK_ACCESS = "/settings/workspace/network-access?tab=web";
 const MCP_SERVERS = "/settings/workspace/mcp-servers";
 
 // The Slack page also reads the token, the apps it made and, for the owner,
@@ -373,7 +373,7 @@ describe("워크스페이스 설정", () => {
         },
       };
     };
-    const { api } = renderAt("/settings/workspace", {
+    const { api } = renderAt(NETWORK_ACCESS, {
       "GET /v1/auth/me": () => json(200, withPreflight()),
       [`POST ${PREFLIGHT}`]: async (request: Request) => {
         enabled = ((await request.json()) as { web_fetch_preflight: boolean })
@@ -385,7 +385,7 @@ describe("워크스페이스 설정", () => {
       },
     });
     const region = await screen.findByRole("region", {
-      name: "WebFetch 사전 도메인 확인(Anthropic)",
+      name: "웹 읽기",
     });
     const toggle = within(region).getByRole("switch", {
       name: "WebFetch 전에 Anthropic에 도메인 확인하기",
@@ -399,7 +399,7 @@ describe("워크스페이스 설정", () => {
     );
     const user = await setupUser();
     await user.click(toggle);
-    expect((await screen.findByRole("status")).textContent).toBe(
+    await screen.findByText(
       "이제부터 시작하거나 이어지는 세션은 Anthropic 도메인 확인 없이 WebFetch를 씁니다. 가져올 수 있는 주소는 egress 허용 목록이 정합니다.",
     );
     expect(
@@ -774,24 +774,18 @@ describe("워크스페이스 설정", () => {
     );
   });
 
-  test("이름과 ID는 읽기만 하고, 사용할 모델 카드는 없다", async () => {
+  test("이름은 바꿀 수 있고 ID는 읽기만 하며, 사용할 모델 카드는 없다", async () => {
     renderAt("/settings/workspace", {
       "GET /v1/auth/me": () => json(200, me()),
     });
-    const name = (await screen.findByRole("textbox", {
-      name: "워크스페이스 이름",
-    })) as HTMLInputElement;
-    expect(name.value).toBe("Acme");
-    expect(name.readOnly).toBe(true);
-    expect(screen.getByText(WORKSPACE_ID).className).toContain("font-mono");
-    // Nothing here saves: the name has no API to.
+    const basics = within(
+      await screen.findByRole("region", { name: "기본 정보" }),
+    );
+    basics.getByText("Acme");
+    basics.getByText(WORKSPACE_ID);
     expect(
-      within(screen.getByRole("region", { name: "기본 정보" })).queryAllByRole(
-        "button",
-        { name: "저장" },
-      ),
-    ).toHaveLength(0);
-    expect(screen.getAllByText("읽기 전용")).toHaveLength(1);
+      basics.getAllByRole("button").map((button) => button.textContent),
+    ).toEqual(["변경", "복사"]);
     // Model connections in Settings own the models; this page lists none.
     expect(screen.queryByRole("region", { name: "사용할 모델" }) === null).toBe(
       true,
@@ -810,7 +804,7 @@ describe("워크스페이스 설정", () => {
     });
     await user.click(await screen.findByRole("button", { name: "복사" }));
     const message = await screen.findByText("워크스페이스 ID를 복사했습니다.");
-    expect(message.closest("[aria-live=polite]")).not.toBeNull();
+    expect(message.closest("output") === null).toBe(false);
     expect(written).toEqual([WORKSPACE_ID]);
   });
 
@@ -831,7 +825,7 @@ describe("워크스페이스 설정", () => {
     const message = await screen.findByText(
       "복사하지 못했습니다. ID를 직접 선택해 복사하세요.",
     );
-    expect(message.closest("[aria-live=polite]")).not.toBeNull();
+    expect(message.closest("output") === null).toBe(false);
     expect(globalThis.getSelection?.()?.toString()).toBe(WORKSPACE_ID);
   });
 
@@ -1643,22 +1637,27 @@ describe("워크스페이스 설정", () => {
     );
   });
 
-  test("일반에는 기본 정보와 WebFetch 확인, 기억 상한만 있다: 나간 설정 셋은 새 자리에만 있다", async () => {
+  test("일반에는 기본 정보, 에이전트 기억, 위험 구역만 있고, 구역 목록이 같은 순서로 그 구역들을 가리킨다", async () => {
     renderAt("/settings/workspace", {
       "GET /v1/auth/me": () => json(200, adminMe()),
       [`GET /v1/workspaces/${WORKSPACE_ID}/memory-ceiling`]: () =>
         json(200, { access_ceiling: "read_write" }),
     });
     await screen.findByRole("group", { name: "기억을 어디까지 쓰나" });
+    const sections = ["기본 정보", "에이전트 기억", "위험 구역"];
     expect(
       within(screen.getByRole("main"))
         .getAllByRole("heading", { level: 2 })
         .map((heading) => heading.textContent),
-    ).toEqual([
-      "기본 정보",
-      "WebFetch 사전 도메인 확인(Anthropic)",
-      "에이전트 기억",
-    ]);
+    ).toEqual(sections);
+    const links = within(
+      screen.getByRole("navigation", { name: "일반 설정의 구역" }),
+    ).getAllByRole("link");
+    expect(links.map((link) => link.textContent)).toEqual(sections);
+    for (const link of links) {
+      const target = link.getAttribute("href")?.slice(1) ?? "";
+      expect(document.getElementById(target)?.tagName).toBe("SECTION");
+    }
   });
 
   test("끝에 /가 붙은 주소에서도 설정 내비가 지금 페이지를 가리킨다", async () => {

@@ -1,0 +1,192 @@
+export const workspaceGeneralKo = {
+  "workspace.sections": "일반 설정의 구역",
+  "workspace.rename.action": "변경",
+  "workspace.rename.title": "워크스페이스 이름 변경",
+  "workspace.rename.hint":
+    "콘솔에 보이는 이름만 바뀝니다. 워크스페이스 ID와 이미 만든 Slack 앱의 이름은 그대로입니다.",
+  "workspace.rename.save": "저장",
+  "workspace.rename.saving": "저장 중",
+  "workspace.rename.done": "워크스페이스 이름을 {name}(으)로 바꿨습니다.",
+  "workspace.rename.stale":
+    "다른 사람이 먼저 이름을 바꿔 저장하지 않았습니다. 지금 이름은 {name}입니다. 그래도 바꾸려면 다시 저장하세요.",
+  "workspace.rename.invalid":
+    "저장하지 않았습니다. 이름은 120자까지, 보이는 글자가 있는 한 줄이어야 합니다. 보이지 않는 글자나 글 방향을 바꾸는 문자는 쓸 수 없습니다.",
+  "workspace.estop.row": "모든 에이전트 긴급 정지",
+  "workspace.estop.rowHint":
+    "워크스페이스의 모든 에이전트가 하던 일을 바로 멈추고 새 일을 받지 않습니다. 다시 켤 수 있습니다.",
+  "workspace.estop.stopped": "모든 에이전트가 긴급 정지됨",
+  "workspace.estop.stoppedHint":
+    "다시 켤 때까지 워크스페이스가 새 일을 받지 않습니다. 누가 왜 멈췄는지는 감사 기록에 있습니다.",
+  "workspace.estop.what":
+    "모든 에이전트의 세션과 대화를 그 자리에서 멈춥니다. 저장본이 있는 세션은 일시 정지되고, 기다리던 승인과 질문, 아직 보내지 않은 게시물은 취소됩니다.",
+  "workspace.estop.new":
+    "다시 켤 때까지 콘솔, API, Slack에서 새 세션과 대화, 새 글을 받지 않고, 세션이 바깥으로 보내는 요청도 막습니다.",
+  "workspace.estop.undo":
+    "다시 켜도 멈춘 세션은 저절로 이어지지 않습니다. 세션을 제어할 수 있는 사람이 [다시 시작]으로 이어 갑니다. 바깥에 이미 한 일(push 등)은 되돌리지 않습니다.",
+  "workspace.estop.done":
+    "모든 에이전트를 긴급 정지했습니다. 세션 {sessions}개와 턴 {turns}개를 멈추고, 보내지 않은 게시물 {posts}개를 취소했습니다.",
+  "workspace.estop.already": "이미 긴급 정지되어 있습니다.",
+  "workspace.estop.resumeTitle": "모든 에이전트 다시 켜기",
+  "workspace.estop.resumeBody":
+    "다시 켜면 새 세션과 대화를 다시 받습니다. 일시 정지된 세션은 저절로 이어지지 않으니, 세션을 제어할 수 있는 사람이 [다시 시작]으로 이어 가야 합니다. 따로 긴급 정지한 에이전트는 멈춘 채로 있습니다.",
+  "workspace.estop.resumed": "다시 켰습니다. 새 세션과 대화를 다시 받습니다.",
+  "workspace.transfer.row": "프라이머리 오너 넘기기",
+  "workspace.transfer.rowHint":
+    "다른 어드민에게 프라이머리 오너를 넘깁니다. 넘긴 뒤 나는 어드민으로 남습니다.",
+  "workspace.transfer.action": "넘기기",
+  "workspace.transfer.pending": "넘기는 중",
+  "workspace.transfer.now":
+    "바로 넘어갑니다. 받는 사람의 수락을 기다리지 않고, 받는 사람에게 알립니다.",
+  "workspace.transfer.after":
+    "넘긴 뒤 나는 어드민으로 남습니다. 감사 보기, 기록 설정, 로그인 방법은 새 프라이머리 오너만 다룹니다.",
+  "workspace.transfer.undo":
+    "되돌리려면 새 프라이머리 오너가 다시 넘겨야 합니다. 넘긴 일은 감사 기록에 남습니다.",
+  "workspace.transfer.to": "받는 어드민",
+  "workspace.transfer.toHint":
+    "활성 어드민 가운데서 고릅니다. 멤버에게 넘기려면 먼저 어드민으로 올립니다.",
+  "workspace.transfer.noAdmin": "맞는 활성 어드민이 없습니다.",
+  "workspace.transfer.password": "본인 확인: 내 비밀번호",
+  "workspace.transfer.noPassword":
+    "로그인 서비스로만 로그인해 비밀번호가 없다면, 서버를 관리하는 사람에게 운영자 명령으로 넘겨 달라고 요청하세요.",
+  "workspace.transfer.docs": "운영자 명령 문서",
+  "workspace.transfer.type": "받는 사람의 이름 입력",
+  "workspace.transfer.typeFirst": "먼저 받는 어드민을 고르세요.",
+  "workspace.transfer.typeHint":
+    "{name} 님의 이름을 그대로 입력하면 버튼이 켜집니다.",
+  "workspace.transfer.done": "{name} 님에게 프라이머리 오너를 넘겼습니다.",
+  "workspace.transfer.wrong":
+    "비밀번호가 맞지 않거나, 이제 프라이머리 오너가 아닙니다. 넘기지 않았습니다.",
+  "workspace.transfer.notEligible":
+    "고른 사람이 이제 활성 어드민이 아닙니다. 넘기지 않았습니다. 다른 어드민을 고르세요.",
+} as const;
+
+export const workspaceGeneralEn: Record<
+  keyof typeof workspaceGeneralKo,
+  string
+> = {
+  "workspace.sections": "Sections of General",
+  "workspace.rename.action": "Change",
+  "workspace.rename.title": "Change workspace name",
+  "workspace.rename.hint":
+    "This changes only the name shown in the console. The workspace ID and the names of Slack apps already created stay the same.",
+  "workspace.rename.save": "Save",
+  "workspace.rename.saving": "Saving",
+  "workspace.rename.done": "The workspace is now called {name}.",
+  "workspace.rename.stale":
+    "Not saved: someone else changed the name first. It is now {name}. To replace it anyway, save again.",
+  "workspace.rename.invalid":
+    "Not saved. A name is one line of visible text, up to 120 characters, without hidden characters or ones that change the text direction.",
+  "workspace.estop.row": "Emergency-stop every agent",
+  "workspace.estop.rowHint":
+    "Every agent in the workspace stops at once and takes no new work. You can turn them back on.",
+  "workspace.estop.stopped": "Every agent is emergency-stopped",
+  "workspace.estop.stoppedHint":
+    "The workspace takes no new work until it is turned on. The audit log has who stopped it and why.",
+  "workspace.estop.what":
+    "Every agent's sessions and conversations stop where they are. Sessions with a checkpoint are paused, and waiting approvals, questions and unsent posts are cancelled.",
+  "workspace.estop.new":
+    "Until it is turned on, no new session, conversation or message is taken from the console, the API or Slack, and requests sessions send out are blocked.",
+  "workspace.estop.undo":
+    "Turning it on does not continue stopped sessions by itself. Someone who can control a session continues it with [Resume]. What was already done outside, such as a push, is not undone.",
+  "workspace.estop.done":
+    "Every agent is emergency-stopped. Stopped sessions: {sessions}, turns: {turns}. Cancelled unsent posts: {posts}.",
+  "workspace.estop.already": "It is already emergency-stopped.",
+  "workspace.estop.resumeTitle": "Turn every agent on again",
+  "workspace.estop.resumeBody":
+    "New sessions and conversations are taken again. Paused sessions do not continue by themselves: someone who can control a session continues it with [Resume]. An agent that was emergency-stopped on its own stays stopped.",
+  "workspace.estop.resumed":
+    "Turned on. New sessions and conversations are taken again.",
+  "workspace.transfer.row": "Transfer primary owner",
+  "workspace.transfer.rowHint":
+    "Hands the primary owner role to another admin. You stay an admin afterwards.",
+  "workspace.transfer.action": "Transfer",
+  "workspace.transfer.pending": "Transferring",
+  "workspace.transfer.now":
+    "It takes effect at once. The new owner does not need to accept, and is notified.",
+  "workspace.transfer.after":
+    "You stay an admin. Only the new primary owner handles audit views, record settings and sign-in methods.",
+  "workspace.transfer.undo":
+    "To undo it, the new primary owner must transfer it back. The transfer is kept in the audit log.",
+  "workspace.transfer.to": "New primary owner",
+  "workspace.transfer.toHint":
+    "Choose among active admins. To give it to a member, make them an admin first.",
+  "workspace.transfer.noAdmin": "No active admin matches.",
+  "workspace.transfer.password": "Confirm it is you: your password",
+  "workspace.transfer.noPassword":
+    "If you only sign in with a sign-in service and have no password, ask the person who runs the server to transfer it with the operator command.",
+  "workspace.transfer.docs": "Operator command docs",
+  "workspace.transfer.type": "Type the new owner's name",
+  "workspace.transfer.typeFirst": "Choose the new primary owner first.",
+  "workspace.transfer.typeHint": "Type “{name}” exactly to enable the button.",
+  "workspace.transfer.done": "{name} is now the primary owner.",
+  "workspace.transfer.wrong":
+    "The password is wrong, or you are no longer the primary owner. Nothing was transferred.",
+  "workspace.transfer.notEligible":
+    "The person you chose is no longer an active admin. Nothing was transferred. Choose another admin.",
+};
+
+export const workspaceGeneralJa: Record<
+  keyof typeof workspaceGeneralKo,
+  string
+> = {
+  "workspace.sections": "一般設定のセクション",
+  "workspace.rename.action": "変更",
+  "workspace.rename.title": "ワークスペース名の変更",
+  "workspace.rename.hint":
+    "コンソールに表示される名前だけが変わります。ワークスペース ID と作成済みの Slack アプリの名前は変わりません。",
+  "workspace.rename.save": "保存",
+  "workspace.rename.saving": "保存中",
+  "workspace.rename.done": "ワークスペース名を「{name}」に変更しました。",
+  "workspace.rename.stale":
+    "ほかの人が先に名前を変更したため、保存していません。現在の名前は「{name}」です。それでも変更する場合は、もう一度保存してください。",
+  "workspace.rename.invalid":
+    "保存していません。名前は120文字以内で、目に見える文字を含む1行にしてください。見えない文字や文字の向きを変える文字は使えません。",
+  "workspace.estop.row": "すべてのエージェントを緊急停止",
+  "workspace.estop.rowHint":
+    "ワークスペースのすべてのエージェントが作業をただちに止め、新しい依頼を受け付けません。あとで再開できます。",
+  "workspace.estop.stopped": "すべてのエージェントが緊急停止中",
+  "workspace.estop.stoppedHint":
+    "オンにするまで、ワークスペースは新しい依頼を受け付けません。誰がなぜ止めたかは監査ログにあります。",
+  "workspace.estop.what":
+    "すべてのエージェントのセッションと会話をその場で止めます。チェックポイントのあるセッションは一時停止し、待っていた承認と質問、まだ送っていない投稿は取り消します。",
+  "workspace.estop.new":
+    "オンにするまで、コンソール・API・Slack からの新しいセッション、会話、メッセージを受け付けず、セッションが外へ送るリクエストも止めます。",
+  "workspace.estop.undo":
+    "オンにしても、止まったセッションは自動では続きません。セッションを操作できる人が [再開] で続けます。外ですでに行ったこと(push など)は元に戻しません。",
+  "workspace.estop.done":
+    "すべてのエージェントを緊急停止しました。セッション {sessions} 件とターン {turns} 件を止め、未送信の投稿 {posts} 件を取り消しました。",
+  "workspace.estop.already": "すでに緊急停止中です。",
+  "workspace.estop.resumeTitle": "すべてのエージェントを再びオンにする",
+  "workspace.estop.resumeBody":
+    "オンにすると、新しいセッションと会話を再び受け付けます。一時停止したセッションは自動では続かないため、セッションを操作できる人が [再開] で続けます。個別に緊急停止したエージェントは止まったままです。",
+  "workspace.estop.resumed":
+    "オンにしました。新しいセッションと会話を再び受け付けます。",
+  "workspace.transfer.row": "プライマリーオーナーを移す",
+  "workspace.transfer.rowHint":
+    "プライマリーオーナーをほかの管理者に移します。移したあと、あなたは管理者として残ります。",
+  "workspace.transfer.action": "移す",
+  "workspace.transfer.pending": "移しています",
+  "workspace.transfer.now":
+    "すぐに移ります。受け取る人の承諾は待たず、受け取る人に通知します。",
+  "workspace.transfer.after":
+    "移したあと、あなたは管理者として残ります。監査閲覧、記録の設定、ログイン方法は、新しいプライマリーオーナーのみが扱います。",
+  "workspace.transfer.undo":
+    "元に戻すには、新しいプライマリーオーナーが再度移す必要があります。移したことは監査ログに残ります。",
+  "workspace.transfer.to": "受け取る管理者",
+  "workspace.transfer.toHint":
+    "有効な管理者から選びます。メンバーに移すには、先に管理者にします。",
+  "workspace.transfer.noAdmin": "該当する有効な管理者がいません。",
+  "workspace.transfer.password": "本人確認: あなたのパスワード",
+  "workspace.transfer.noPassword":
+    "ログインサービスだけでログインしていてパスワードがない場合は、サーバーを管理する人に、運用者コマンドで移すよう依頼してください。",
+  "workspace.transfer.docs": "運用者コマンドのドキュメント",
+  "workspace.transfer.type": "受け取る人の名前を入力",
+  "workspace.transfer.typeFirst": "先に受け取る管理者を選んでください。",
+  "workspace.transfer.typeHint":
+    "「{name}」をそのまま入力するとボタンが有効になります。",
+  "workspace.transfer.done": "{name} さんにプライマリーオーナーを移しました。",
+  "workspace.transfer.wrong":
+    "パスワードが違うか、すでにプライマリーオーナーではありません。移していません。",
+  "workspace.transfer.notEligible":
+    "選んだ人は、もう有効な管理者ではありません。移していません。別の管理者を選んでください。",
+};

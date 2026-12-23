@@ -114,6 +114,29 @@ export interface PersonalMcpReviewSettingStore {
   }): Promise<string | null>;
 }
 
+export type RenameWorkspaceResult =
+  /** receiptId is null when the workspace already had the name. */
+  | { outcome: "renamed"; receiptId: string | null }
+  /** The name is no longer `expectedName`; nothing was written. */
+  | { outcome: "stale" }
+  /** No such workspace, or the actor no longer manages it at the write. */
+  | { outcome: "not_found" };
+
+export interface WorkspaceNameStore {
+  /**
+   * Changes the name, never the slug or the id, together with its
+   * `rename_workspace` receipt. Renames of one workspace take turns, so each
+   * receipt's name before is the one the previous rename left.
+   */
+  rename(input: {
+    workspaceId: string;
+    actorUserId: string;
+    principal: Principal;
+    name: string;
+    expectedName: string;
+  }): Promise<RenameWorkspaceResult>;
+}
+
 export interface SlackGuestSettingStore {
   /**
    * False when the workspace does not exist or `actorUserId` is no longer an

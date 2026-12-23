@@ -65,6 +65,7 @@ import { slackChannelKindCheckEn } from "./slack-channel-kind-check.ts";
 import { teamsEn } from "./teams.ts";
 import { usageEn } from "./usage.ts";
 import { workspaceEn } from "./workspace.ts";
+import { workspaceGeneralEn } from "./workspace-general.ts";
 import { workspaceMcpEn } from "./workspace-mcp.ts";
 
 export const slackEn = {
@@ -524,6 +525,7 @@ export const en: Record<MessageKey, string> = {
   ...runtimePackagesEn,
   ...apiKeysEn,
   ...workspaceEn,
+  ...workspaceGeneralEn,
   ...workspaceMcpEn,
   ...networkAccessEn,
   ...skillLibraryEn,

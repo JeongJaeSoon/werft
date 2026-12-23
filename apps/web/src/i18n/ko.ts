@@ -64,6 +64,7 @@ import { slackChannelKindCheckKo } from "./slack-channel-kind-check.ts";
 import { teamsKo } from "./teams.ts";
 import { usageKo } from "./usage.ts";
 import { workspaceKo } from "./workspace.ts";
+import { workspaceGeneralKo } from "./workspace-general.ts";
 import { workspaceMcpKo } from "./workspace-mcp.ts";
 
 /**
@@ -523,6 +524,7 @@ export const ko = {
   ...runtimePackagesKo,
   ...apiKeysKo,
   ...workspaceKo,
+  ...workspaceGeneralKo,
   ...workspaceMcpKo,
   ...networkAccessKo,
   ...skillLibraryKo,

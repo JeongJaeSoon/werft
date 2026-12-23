@@ -65,6 +65,7 @@ import { slackChannelKindCheckJa } from "./slack-channel-kind-check.ts";
 import { teamsJa } from "./teams.ts";
 import { usageJa } from "./usage.ts";
 import { workspaceJa } from "./workspace.ts";
+import { workspaceGeneralJa } from "./workspace-general.ts";
 import { workspaceMcpJa } from "./workspace-mcp.ts";
 
 export const slackJa = {
@@ -522,6 +523,7 @@ export const ja: Record<MessageKey, string> = {
   ...runtimePackagesJa,
   ...apiKeysJa,
   ...workspaceJa,
+  ...workspaceGeneralJa,
   ...workspaceMcpJa,
   ...networkAccessJa,
   ...skillLibraryJa,

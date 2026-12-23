@@ -270,7 +270,7 @@ const QUOTA_OFF =
   "디스크 quota가 꺼져 있습니다. 측정으로만 막아서 한도를 잠깐 넘을 수 있습니다. 운영에서는 XFS quota를 켜세요.";
 
 describe("the note for an installation without a disk quota", () => {
-  const SETTINGS = "/settings/workspace";
+  const SETTINGS = "/settings/workspace/limits";
   const answers = (profile: "test" | "production", signedInAs = me()) => ({
     [ME]: () => json(200, signedInAs),
     [NOTICES]: () => json(200, { notices: [] }),
@@ -287,7 +287,7 @@ describe("the note for an installation without a disk quota", () => {
       ["test", TEST_MODE],
       ["production", QUOTA_OFF],
     ] as const) {
-      test(`an ${role} of a ${profile} installation reads it on the workspace settings, with a link to the guide and nothing to close`, async () => {
+      test(`an ${role} of a ${profile} installation reads it on the session rules, with a link to the guide and nothing to close`, async () => {
         renderAt(SETTINGS, answers(profile, signedInAs));
         expect(await screen.findByText(text, { exact: false })).toBeDefined();
         const note = quotaNote() as HTMLElement;

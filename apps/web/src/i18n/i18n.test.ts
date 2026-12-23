@@ -216,6 +216,11 @@ import { teamsEn, teamsJa, teamsKo } from "./teams.ts";
 import { usageEn, usageJa, usageKo } from "./usage.ts";
 import { workspaceEn, workspaceJa, workspaceKo } from "./workspace.ts";
 import {
+  workspaceGeneralEn,
+  workspaceGeneralJa,
+  workspaceGeneralKo,
+} from "./workspace-general.ts";
+import {
   workspaceMcpEn,
   workspaceMcpJa,
   workspaceMcpKo,
@@ -810,6 +815,7 @@ describe("i18n", () => {
         runtimePackagesKo,
         apiKeysKo,
         workspaceKo,
+        workspaceGeneralKo,
         workspaceMcpKo,
         networkAccessKo,
         skillLibraryKo,
@@ -882,6 +888,7 @@ describe("i18n", () => {
         runtimePackagesJa,
         apiKeysJa,
         workspaceJa,
+        workspaceGeneralJa,
         workspaceMcpJa,
         networkAccessJa,
         skillLibraryJa,
@@ -954,6 +961,7 @@ describe("i18n", () => {
         runtimePackagesEn,
         apiKeysEn,
         workspaceEn,
+        workspaceGeneralEn,
         workspaceMcpEn,
         networkAccessEn,
         skillLibraryEn,

@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import type {
   AuditRetentionRequest,
@@ -9,19 +9,20 @@ import type {
 import { useWerft } from "@werft-ai/react";
 import {
   buttonVariants,
+  Code,
+  CopyButton,
   Field,
   FieldDescription,
   FieldLabel,
   Input,
   Page,
-  SecretField,
   SettingRow,
   SettingsSection,
   Switch,
   Text,
 } from "@werft-ai/ui";
 import { Lock } from "lucide-react";
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useId, useRef, useState } from "react";
 import { queryKeys } from "../api/queries.ts";
 import {
   permissionReason,
@@ -31,12 +32,19 @@ import {
   useRole,
 } from "../auth/guard.tsx";
 import { ReasonButton } from "../auth/reason-button.tsx";
-import { DiskQuotaNotice } from "../components/installation-notices.tsx";
-import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import type { Outcome } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
+import { ToastProvider } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
+import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
 import { sectionTarget } from "./integration-sections.tsx";
-import { MemoryCeilingSetting } from "./workspace-memory-ceiling.tsx";
+import { WorkspaceDanger } from "./workspace-danger.tsx";
+import {
+  ceilingAbsent,
+  ceilingQuery,
+  MemoryCeilingSetting,
+} from "./workspace-memory-ceiling.tsx";
+import { WorkspaceNameRow } from "./workspace-name.tsx";
 
 // The server's bounds; the web takes contracts as types only, so a test
 // keeps these equal to the contract's values.
@@ -55,8 +63,14 @@ export type OnOutcome = (outcome: Outcome | null) => void;
 /** Workspace-wide settings an admin opens from the menu. */
 export function WorkspaceSettingsScreen() {
   const { t } = useI18n();
-  const [outcome, setOutcome] = useState<Outcome | null>(null);
-  if (!useHasPermission("workspace.manage"))
+  const { client } = useWerft();
+  const manages = useHasPermission("workspace.manage");
+  const workspaceId = useMe()?.workspace?.id ?? "";
+  const ceiling = useQuery({
+    ...ceilingQuery(client, workspaceId),
+    enabled: manages && workspaceId !== "",
+  });
+  if (!manages)
     return (
       <Page title={t("workspace.general")}>
         <StatusScreen kind="forbidden" />
@@ -67,13 +81,26 @@ export function WorkspaceSettingsScreen() {
       title={t("workspace.general")}
       description={t("workspace.description")}
     >
-      <div className={SECTIONS}>
-        <DiskQuotaNotice />
-        <OutcomeLine outcome={outcome} />
-        <Basics />
-        <WebFetchPreflight onOutcome={setOutcome} />
-        <MemoryCeilingSetting />
-      </div>
+      <SectionNavLayout
+        label={t("workspace.sections")}
+        groups={[
+          {
+            items: [
+              { id: "basics", label: t("workspace.basics") },
+              ...(ceilingAbsent(ceiling.error)
+                ? []
+                : [{ id: "memory", label: t("memoryAccess.ceiling.title") }]),
+              { id: "danger", label: t("workspace.danger") },
+            ],
+          },
+        ]}
+      >
+        <ToastProvider dismissLabel={t("common.dismiss")}>
+          <Basics />
+          <MemoryCeilingSetting />
+          <WorkspaceDanger />
+        </ToastProvider>
+      </SectionNavLayout>
     </Page>
   );
 }
@@ -92,42 +119,55 @@ export function ReadOnlyMark() {
   );
 }
 
-/**
- * The name and id only read: no API renames a workspace yet.
- * Labels sit above the values and help under them.
- */
 function Basics() {
   const { t } = useI18n();
   const workspace = useMe()?.workspace;
-  const inputId = useId();
+  const shownId = useRef<HTMLElement>(null);
+  const [refused, setRefused] = useState(false);
   return (
-    <SettingsSection title={t("workspace.basics")} box foot={<ReadOnlyMark />}>
-      <Field>
-        <FieldLabel htmlFor={inputId}>{t("workspace.name")}</FieldLabel>
-        <Input
-          id={inputId}
-          className="max-w-80"
-          value={workspace?.name ?? ""}
-          readOnly
-        />
-        <FieldDescription>
-          {t("workspace.nameHint")} {t("workspace.nameFoot")}
-        </FieldDescription>
-      </Field>
-      <Field>
-        <p className="m-0 font-medium text-sm leading-snug">
-          {t("workspace.id")}
-        </p>
-        <SecretField
-          className="max-w-105"
-          value={workspace?.id ?? ""}
-          copyLabel={t("apiKeys.copy")}
-          copiedMessage={t("workspace.idCopied")}
-          copyFailedMessage={t("apiKeys.copyIdFailed")}
-        />
-        <FieldDescription>{t("workspace.idHint")}</FieldDescription>
-      </Field>
-    </SettingsSection>
+    <SettingsSection
+      {...sectionTarget("basics")}
+      title={t("workspace.basics")}
+      rows={
+        <>
+          <WorkspaceNameRow />
+          <SettingRow
+            title={t("workspace.id")}
+            description={t("workspace.idHint")}
+            meta={
+              <>
+                <Code
+                  ref={shownId}
+                  tabIndex={-1}
+                  className="w-fit break-all"
+                  onFocus={(event) =>
+                    getSelection()?.selectAllChildren(event.currentTarget)
+                  }
+                >
+                  {workspace?.id}
+                </Code>
+                {/* Mounted while empty, so the failure put in later is read out. */}
+                <output className={refused ? "text-description" : "sr-only"}>
+                  {refused ? t("apiKeys.copyIdFailed") : null}
+                </output>
+              </>
+            }
+            actions={
+              <CopyButton
+                variant="outline"
+                size="sm"
+                value={workspace?.id ?? ""}
+                label={t("apiKeys.copy")}
+                description={t("workspace.id")}
+                copiedMessage={t("workspace.idCopied")}
+                fallbackField={shownId}
+                onResult={(ok) => setRefused(!ok)}
+              />
+            }
+          />
+        </>
+      }
+    />
   );
 }
 
@@ -256,11 +296,15 @@ export function AuditRetention({
 }
 
 /**
- * Whether the engine checks a WebFetch host with Anthropic first. On by
- * default; admins flip it, and the switch sends the opposite of
+ * Whether the engine checks a WebFetch host with Anthropic first, a row of
+ * the website access page. Admins flip it, and the switch sends the opposite of
  * what the server last said, as the Slack guest switch does.
  */
-function WebFetchPreflight({ onOutcome }: { readonly onOutcome: OnOutcome }) {
+export function WebFetchPreflight({
+  onOutcome,
+}: {
+  readonly onOutcome: OnOutcome;
+}) {
   const { t } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
@@ -302,39 +346,37 @@ function WebFetchPreflight({ onOutcome }: { readonly onOutcome: OnOutcome }) {
   });
 
   return (
-    <SettingsSection
-      title={t("workspace.webFetch")}
-      description={t("workspace.webFetchHint")}
-      descriptionId={hintId}
-      rows={
-        <SettingRow
-          title={t("workspace.webFetchLabel")}
-          meta={
-            reason === undefined ? null : (
-              <Text as="div" variant="meta" id={reasonId}>
-                {reason}
-              </Text>
-            )
-          }
-          status={
-            <Text
-              as="div"
-              variant="meta"
-              aria-hidden="true"
-              className="min-w-6 text-right"
-            >
-              {t(enabled ? "workspace.guestOn" : "workspace.guestOff")}
+    <SettingRow
+      title={t("workspace.webFetchLabel")}
+      meta={
+        <>
+          <Text as="div" variant="meta" id={hintId}>
+            {t("workspace.webFetchHint")}
+          </Text>
+          {reason === undefined ? null : (
+            <Text as="div" variant="meta" id={reasonId}>
+              {reason}
             </Text>
-          }
-          control={
-            <Switch
-              checked={enabled}
-              aria-describedby={reason === undefined ? hintId : reasonId}
-              aria-disabled={save.isPending || undefined}
-              disabled={reason !== undefined || me?.workspace === undefined}
-              onCheckedChange={(next) => save.mutate(next)}
-            />
-          }
+          )}
+        </>
+      }
+      status={
+        <Text
+          as="div"
+          variant="meta"
+          aria-hidden="true"
+          className="min-w-6 text-right"
+        >
+          {t(enabled ? "workspace.guestOn" : "workspace.guestOff")}
+        </Text>
+      }
+      control={
+        <Switch
+          checked={enabled}
+          aria-describedby={reason === undefined ? hintId : reasonId}
+          aria-disabled={save.isPending || undefined}
+          disabled={reason !== undefined || me?.workspace === undefined}
+          onCheckedChange={(next) => save.mutate(next)}
         />
       }
     />

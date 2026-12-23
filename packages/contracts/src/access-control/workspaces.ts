@@ -45,11 +45,6 @@ export type WebSearchDomains = z.infer<typeof webSearchDomainsSchema>;
 
 export const WORKSPACE_NAME_MAX = 120;
 export const workspaceNameSchema = z.string().min(1).max(WORKSPACE_NAME_MAX);
-export const workspaceNameInputSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .max(WORKSPACE_NAME_MAX);
 export const workspaceSlugSchema = z
   .string()
   .min(1)
@@ -59,6 +54,26 @@ export const emailSchema = z.email().max(254);
 export const DISPLAY_NAME_MAX = 64;
 /** What a stored name reads as; a name written before the trim rule stays readable. */
 export const displayNameSchema = z.string().min(1).max(DISPLAY_NAME_MAX);
+const NAME_BREAKS = /[\p{Cc}\p{Zl}\p{Zp}]+/gu;
+// The two joiners stay: emoji and several scripts are written with them.
+const NAME_HIDDEN = /(?![\u200C\u200D])[\p{Cf}\p{Cs}]/gu;
+const NAME_VISIBLE = /[^\p{Default_Ignorable_Code_Point}\p{White_Space}]/u;
+/**
+ * Whether a name reads as it is stored: no control character, line break or
+ * character that reorders or hides text, so it cannot pass for another name
+ * or add a line of its own where it is shown.
+ */
+export const isPlainDisplayName = (name: string): boolean =>
+  name.search(NAME_BREAKS) < 0 &&
+  name.search(NAME_HIDDEN) < 0 &&
+  NAME_VISIBLE.test(name);
+/** A workspace name a client sends: trimmed, and visible text on one line. */
+export const workspaceNameInputSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(WORKSPACE_NAME_MAX)
+  .refine(isPlainDisplayName, "must be visible text on one line");
 /** A name a client sends: the ends trimmed, whitespace alone refused. */
 export const displayNameInputSchema = z
   .string()
@@ -311,6 +326,23 @@ export const reenableWorkspaceResponseSchema = z
     workspace_id: workspaceIdSchema,
     receipt_id: receiptIdSchema.nullable(),
   })
+  .strict();
+
+export const renameWorkspaceRequestSchema = z
+  .object({
+    name: workspaceNameInputSchema.meta({
+      description:
+        "The new name, up to 120 characters once the ends are trimmed: visible text on one line, with no control character and none that hides or reorders text.",
+    }),
+    expected_name: workspaceNameSchema.meta({
+      description:
+        "The name as the caller last read it. When the workspace has another name by now, nothing is changed.",
+    }),
+  })
+  .strict();
+/** `receipt_id` is null when the workspace already had the name. */
+export const renameWorkspaceResponseSchema = z
+  .object({ name: workspaceNameSchema, receipt_id: receiptIdSchema.nullable() })
   .strict();
 
 export const personalMcpReviewRequestSchema = z
@@ -581,6 +613,9 @@ export type WebFetchPreflightResponse = z.infer<
 >;
 export type PersonalMcpReviewResponse = z.infer<
   typeof personalMcpReviewResponseSchema
+>;
+export type RenameWorkspaceResponse = z.infer<
+  typeof renameWorkspaceResponseSchema
 >;
 export type AchievementJudgeSettings = z.infer<
   typeof achievementJudgeSettingsSchema
