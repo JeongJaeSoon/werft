@@ -1,4 +1,4 @@
-import type { NativeSdkMessage } from "./contract.ts";
+import type { NativeSdkMessage } from "./driver.ts";
 
 /**
  * The command each background shell task was started with, read from the

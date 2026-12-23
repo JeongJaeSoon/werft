@@ -573,7 +573,10 @@ describe("WorkerGateway", () => {
         }),
         catalog: { connections: {}, repositories: {} },
         checkpoints: acceptAllCheckpoints,
-        options: {},
+        options: {
+          sessionBudget: { costUsd: 1_000, tokens: null },
+          leaseTtlMs: 30_000,
+        },
       });
       return instance.nextInput(principal, { ...scope });
     };
