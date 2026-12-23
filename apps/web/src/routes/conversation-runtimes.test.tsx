@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import {
   type ConversationRuntimeTokenView,
   conversationRuntimeTokensSchema,
@@ -15,7 +15,7 @@ import {
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { act, renderAt, screen, waitFor, within } = await appHarness();
 
 const PAGE = "/settings/workspace/conversation-runtimes";
 const LIST = "/v1/conversation-runtime-tokens";
@@ -185,6 +185,41 @@ describe("답하지 못하는 에이전트", () => {
     await screen.findByRole("link", { name: "사용량 자세히" });
     expect(screen.queryByText(TITLE) === null).toBe(true);
     expect(calls(api, "GET", LIST)).toHaveLength(0);
+  });
+});
+
+describe("답하지 못한 시간", () => {
+  const route = (since: number) => ({
+    [`GET ${LIST}`]: () =>
+      json(200, {
+        tokens: [],
+        unanswered: {
+          since: new Date(since).toISOString(),
+          agents: [{ id: crypto.randomUUID(), name: "Helper" }],
+        },
+      }),
+    "GET /v1/auth/me": () => json(200, me()),
+  });
+
+  // The answer stays the same between reads, so only the clock moves it.
+  test("열어 둔 화면에서 분 수가 올라간다", async () => {
+    const interval = spyOn(globalThis, "setInterval");
+    try {
+      renderAt("/operations", route(Date.now() - 7.5 * 60_000), "ko", "warn");
+      await screen.findByText(/^7분째/);
+      setSystemTime(new Date(Date.now() + 3 * 60_000));
+      for (const [tick, ms] of interval.mock.calls)
+        if (ms === 60_000) act(() => (tick as () => void)());
+      await screen.findByText(/^10분째/);
+    } finally {
+      setSystemTime();
+      interval.mockRestore();
+    }
+  });
+
+  test("브라우저 시계가 늦어도 음수로 세지 않는다", async () => {
+    renderAt("/operations", route(Date.now() + 5 * 60_000), "ko", "warn");
+    await screen.findByText(/^0분째/);
   });
 });
 

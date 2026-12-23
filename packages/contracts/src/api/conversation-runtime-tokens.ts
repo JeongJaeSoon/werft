@@ -68,7 +68,7 @@ export type UnansweredAgents = z.infer<typeof unansweredAgentsSchema>;
 export const conversationRuntimeTokensSchema = z
   .object({
     tokens: z.array(conversationRuntimeTokenSchema),
-    /** Only once no server has been there for two minutes. */
+    /** Only once no server is there and none has asked for two minutes. */
     unanswered: unansweredAgentsSchema.optional(),
   })
   .strict();

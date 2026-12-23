@@ -5,6 +5,7 @@ import type {
   UnansweredAgents,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
+import { useMinute } from "@werft-ai/react/components";
 import { Alert, AlertDescription, AlertTitle } from "@werft-ai/ui";
 import { scopedKey } from "../api/queries.ts";
 import { useHasPermission } from "../auth/guard.tsx";
@@ -30,6 +31,7 @@ export function UnansweredAlert({
 }) {
   const { t, locale } = useI18n();
   const { since, agents } = unanswered;
+  const now = useMinute(since !== null);
   return (
     <Alert variant="red">
       <AlertTitle>{t("conversationRuntimes.unanswered.title")}</AlertTitle>
@@ -39,7 +41,8 @@ export function UnansweredAlert({
             ? t("conversationRuntimes.unanswered.never")
             : t("conversationRuntimes.unanswered.since", {
                 minutes: new Intl.NumberFormat(locale).format(
-                  Math.floor((Date.now() - Date.parse(since)) / 60_000),
+                  // The browser's clock may be behind the server's.
+                  Math.max(0, Math.floor((now - Date.parse(since)) / 60_000)),
                 ),
               })}
         </p>

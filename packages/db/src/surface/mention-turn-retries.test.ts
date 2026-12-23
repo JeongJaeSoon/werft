@@ -264,6 +264,18 @@ test("a waiting line is named only while a runtime asked in the last minute or h
   expect(await namedWaiting(10, unreadable)).toEqual([waited.turn]);
 });
 
+test("a runtime just taken back is not there for the waiting line", async () => {
+  await tryOf({ ageMs: WAIT_MS });
+  await runtimeAsked(0);
+  await client.query(
+    `UPDATE conversation_runtime_tokens
+     SET revoked_at = $1, revoke_reason = 'operator'`,
+    [AT],
+  );
+
+  expect(await namedWaiting(10)).toEqual([]);
+});
+
 test("a runtime whose turns all run long, so that it does not ask, is there for the waiting line", async () => {
   const waited = await tryOf({ ageMs: WAIT_MS });
   const held = await tryOf({ ageMs: WAIT_MS, state: "leased" });
