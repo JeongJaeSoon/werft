@@ -450,7 +450,7 @@ describe("사용량·한도", () => {
       ["답변 대기3", "/sessions?status=needs_input"],
       ["쉬는 중41", "/sessions?status=idle"],
       ["실패1", "/sessions?status=failed"],
-      ["멈춤12", "/sessions?status=stopped"],
+      ["멈춤12", "/sessions"],
     ]);
     expect(await screen.findByText("동시 실행 슬롯 · 설치 전체")).toBeTruthy();
     const tabs = screen.getByRole("navigation", { name: "사용량·한도 탭" });

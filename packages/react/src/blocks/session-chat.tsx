@@ -65,11 +65,6 @@ const TAKEN_BACK: Partial<Record<string, TurnEventMessageKey>> = {
   [TURN_PERMISSION_REVOKED_REASON]: "session.event.permissionRevoked",
 };
 
-/** Closed without failing: the person or a rule ended it after its work. */
-export function sessionFinished(session: SessionDetail): boolean {
-  return session.admission_state === "closed" && session.status !== "failed";
-}
-
 /** When the stream last said the session stopped or failed, else its last event. */
 export function sessionEndedAt(
   session: SessionDetail,
@@ -374,6 +369,8 @@ export function chatItems(
           ),
         });
       } else if (inputWaitNoticeStage(payload.data) !== null) {
+        // The open request says it itself, with the time to answer by.
+        if (inputWaitNoticeStage(payload.data) === "parked") continue;
         items.push({
           kind: "notice",
           id: frame.id,

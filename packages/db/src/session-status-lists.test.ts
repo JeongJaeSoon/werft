@@ -218,6 +218,42 @@ describe("status-filtered session lists (94S-2279)", () => {
     });
   });
 
+  test("a waiting session says which kinds of request it waits on, in the list and the detail", async () => {
+    const both = await sessionAt(OWNER, "idle", 1, "parked");
+    const lapsed = await sessionAt(OWNER, "running", 2, "expired");
+    const plain = await sessionAt(OWNER, "idle", 3);
+    // Terminated with a request left open: its status is no longer waiting.
+    const stopped = await sessionAt(OWNER, "stopped", 4, "parked");
+    const [question] = await db
+      .select()
+      .from(pendingRequests)
+      .where(eq(pendingRequests.sessionId, both));
+    if (!question) throw new Error("request missing");
+    const permission = { ...question, requestId: `perm-${both}` };
+    await db
+      .insert(pendingRequests)
+      .values({ ...permission, kind: "permission" });
+
+    const awaiting = async () => {
+      const page = await service().listSessions(OWNER, { limit: 50 });
+      return new Map(page.items.map((item) => [item.id, item.awaiting]));
+    };
+    const listed = await awaiting();
+    expect(listed.get(both)?.toSorted()).toEqual(["permission", "question"]);
+    for (const id of [lapsed, plain, stopped])
+      expect(listed.get(id)).toEqual([]);
+
+    // The approval is answered: what is left is the question.
+    await db
+      .update(pendingRequests)
+      .set({ resolvedAt: new Date() })
+      .where(eq(pendingRequests.requestId, permission.requestId));
+    expect((await awaiting()).get(both)).toEqual(["question"]);
+    const detail = await service().getSession(OWNER, both);
+    expect(detail.awaiting).toEqual(["question"]);
+    expect(detail.status).toBe("needs_input");
+  });
+
   test("lists and counts the same status and admission union across pages", async () => {
     const idle = await sessionAt(OWNER, "idle", 1);
     const stopped = await sessionAt(OWNER, "stopped", 2);

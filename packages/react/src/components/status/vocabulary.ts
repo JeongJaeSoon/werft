@@ -3,6 +3,7 @@ import type {
   ExecutionState,
   ReceiptStatus,
   SessionStatus,
+  SessionSummary,
   TurnStatus,
 } from "@werft-ai/contracts";
 import type { StatusDotStatus } from "@werft-ai/ui";
@@ -37,8 +38,19 @@ export const STATUS_TONE_VALUES = [
 ] as const;
 export type StatusTone = (typeof STATUS_TONE_VALUES)[number];
 
+/**
+ * What a session is at, as every screen says it. Three states are not in
+ * `status`: a wait for an approval, one closed after its work is done, and
+ * an idle one whose last turn was cut off.
+ */
+export type SessionStateName =
+  | SessionStatus
+  | "needs_approval"
+  | "finished"
+  | "cut_off";
+
 export type StatusStateOf<A extends StatusAxis> = A extends "session"
-  ? SessionStatus
+  ? SessionStateName
   : A extends "admission"
     ? AdmissionState
     : A extends "turn"
@@ -58,11 +70,15 @@ export interface StatusDescriptor {
  * finished turn: the session is open and waiting for the next message, so it
  * reads as rest, not success.
  */
-const session: Record<SessionStatus, StatusDescriptor> = {
+const session: Record<SessionStateName, StatusDescriptor> = {
   queued: { tone: "neutral", inFlight: false },
   running: { tone: "progress", inFlight: true },
+  needs_approval: { tone: "attention", inFlight: false },
   needs_input: { tone: "attention", inFlight: false },
   idle: { tone: "neutral", inFlight: false },
+  // Someone has to write again for it to go on.
+  cut_off: { tone: "attention", inFlight: false },
+  finished: { tone: "positive", inFlight: false },
   failed: { tone: "danger", inFlight: false },
   stopped: { tone: "neutral", inFlight: false },
 };
@@ -183,4 +199,40 @@ export function statusDot<A extends StatusAxis>(
   state: StatusStateOf<A>,
 ): StatusDotStatus {
   return TONE_DOT[describeStatus(axis, state).tone];
+}
+
+export type SessionStateFields = Pick<
+  SessionSummary,
+  "status" | "admission_state"
+> &
+  Partial<Pick<SessionSummary, "last_turn_cut_off" | "awaiting">>;
+
+export function sessionStateName(
+  session: SessionStateFields,
+): SessionStateName {
+  const { status } = session;
+  if (session.admission_state === "closed" && status !== "failed")
+    return "finished";
+  if (status === "idle" && session.last_turn_cut_off) return "cut_off";
+  if (status === "needs_input" && session.awaiting?.includes("permission"))
+    return "needs_approval";
+  return status;
+}
+
+/**
+ * A session's dot and the message its state reads as. The message is null for
+ * a status this build does not know: it comes from the server, and the
+ * sidebar is on every screen.
+ */
+export function sessionState(session: SessionStateFields): {
+  readonly dot: StatusDotStatus;
+  readonly label: `sessions.status.${SessionStateName}` | null;
+} {
+  const name = sessionStateName(session);
+  return {
+    dot: statusDot("session", name),
+    label: Object.hasOwn(STATUS_VOCABULARY.session, name)
+      ? `sessions.status.${name}`
+      : null,
+  };
 }

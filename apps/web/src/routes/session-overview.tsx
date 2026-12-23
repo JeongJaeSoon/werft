@@ -6,12 +6,10 @@ import type {
 } from "@werft-ai/contracts";
 import { usePendingRequests } from "@werft-ai/react";
 import {
-  isSessionCutOff,
   OPERATIONS_MESSAGES,
-  type SessionOverviewHeadMessages,
   type SessionOverviewRowMessages,
-  type SessionOverviewRowProps,
   sessionReminderOf,
+  sessionState,
   sessionWaitMessage,
   shortSessionId,
   useShownWait,
@@ -26,7 +24,6 @@ import {
   formatClockTime,
   formatDuration,
   formatElapsed,
-  type StatusDotStatus,
   StatusText,
   Table,
   TableBody,
@@ -55,20 +52,7 @@ function useMinute(): number {
   return now;
 }
 
-/** The session list's column names, shared with home's recent sessions. */
-export function useSessionOverviewHead(): SessionOverviewHeadMessages {
-  const { t } = useI18n();
-  return {
-    title: t("sessionList.column.title"),
-    agent: t("sessionList.column.agent"),
-    channel: t("sessionList.column.channel"),
-    status: t("sessionList.column.status"),
-    started: t("sessionList.column.started"),
-    duration: t("sessionList.column.duration"),
-  };
-}
-
-export function useSessionOverviewRowMessages(): SessionOverviewRowMessages {
+function useSessionOverviewRowMessages(): SessionOverviewRowMessages {
   const { t } = useI18n();
   return {
     status: (status) => t(`sessions.status.${status}`),
@@ -78,7 +62,6 @@ export function useSessionOverviewRowMessages(): SessionOverviewRowMessages {
       const key = sessionWaitMessage(reason);
       return key && t(key);
     },
-    cutOff: t("session.status.ownershipLost"),
     channel: (channel) => t(`session.channel.${channel}`),
     inProgress: t("sessionList.inProgress"),
     unknown: t("sessionList.unknown"),
@@ -90,24 +73,6 @@ export function useSessionOverviewRowMessages(): SessionOverviewRowMessages {
     sourceDeleted: t("session.sourceDeleted"),
   };
 }
-
-export function sessionLink(id: string): SessionOverviewRowProps["renderLink"] {
-  return ({ children, ...link }) => (
-    <Link to="/sessions/$id" params={{ id }} {...link}>
-      {children}
-    </Link>
-  );
-}
-
-/** A status as its dot: only a wait is amber, so it stands out. */
-const STATUS_DOT = {
-  queued: "idle",
-  running: "run",
-  needs_input: "wait",
-  idle: "idle",
-  failed: "failed",
-  stopped: "done",
-} as const satisfies Record<SessionStatus, StatusDotStatus>;
 
 /** Statuses whose session is still at work, so it has no duration yet. */
 const AT_WORK: ReadonlySet<SessionStatus> = new Set([
@@ -232,12 +197,8 @@ function Row({
     .at(0);
   const shownWait = useShownWait(session);
   const waitWords = shownWait ? messages.wait?.(shownWait) : undefined;
-  const cutOff = isSessionCutOff(session);
-  const status =
-    cutOff && messages.cutOff
-      ? messages.cutOff
-      : (waitWords ?? messages.status(session.status));
-  const dot = cutOff ? "failed" : STATUS_DOT[session.status];
+  const { dot, label } = sessionState(session);
+  const status = waitWords ?? t(label ?? "shell.statusUnknown");
   const admission = QUIET_ADMISSION.has(session.admission_state)
     ? null
     : messages.admission(session.admission_state);

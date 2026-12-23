@@ -9,6 +9,7 @@ import {
   type ListTurnsResponse,
   permissionModeOf,
   type ReceiptRead,
+  type RoutineScheduleInput,
   type SessionDetail,
   type SessionRuntimeView,
   type SessionSummary,
@@ -88,11 +89,22 @@ async function routineShown(
 async function sessionRoutine(
   startingRoutine: StartingRoutine | null | undefined,
   canReadAgent: (id: string) => Promise<boolean>,
-): Promise<Pick<SessionSummary, "routine_source" | "routine_deleted">> {
+): Promise<
+  Pick<
+    SessionSummary,
+    "routine_source" | "routine_schedule" | "routine_deleted"
+  >
+> {
   const shown = await routineShown(startingRoutine, canReadAgent);
   if (shown !== null && "id" in shown) {
-    const { id, name, scheduleText } = shown;
-    return { routine_source: { id, name, schedule_text: scheduleText } };
+    const { id, name, scheduleText, schedule, timeZone } = shown;
+    return {
+      routine_source: { id, name, schedule_text: scheduleText },
+      routine_schedule: {
+        schedule: schedule as RoutineScheduleInput,
+        time_zone: timeZone,
+      },
+    };
   }
   if (shown === null || shown.withheld) return { routine_source: shown };
   // An older web reads no third shape in `routine_source`.

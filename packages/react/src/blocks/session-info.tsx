@@ -55,6 +55,10 @@ interface ShareProps {
   readonly viewerUserId: string | undefined;
 }
 
+export type RoutineScheduleText = (
+  routine: NonNullable<SessionDetailData["routine_schedule"]>,
+) => string;
+
 /** The viewer started the session: a private one is theirs alone. */
 function startedBy(
   session: SessionDetailData,
@@ -90,7 +94,9 @@ export function SessionHeadLine({
   retryShare,
   viewerUserId,
   onShowForks,
+  routineSchedule,
 }: ShareProps & {
+  readonly routineSchedule: RoutineScheduleText | undefined;
   readonly session: SessionDetailData;
   readonly onShowForks: () => void;
 }) {
@@ -132,7 +138,10 @@ export function SessionHeadLine({
           channel:
             "schedule_text" in routine
               ? t("session.head.routineFrom", {
-                  schedule: routine.schedule_text,
+                  schedule:
+                    (session.routine_schedule &&
+                      routineSchedule?.(session.routine_schedule)) ??
+                    routine.schedule_text,
                 })
               : t("session.head.routine"),
         }),

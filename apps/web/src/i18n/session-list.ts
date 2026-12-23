@@ -1,9 +1,6 @@
 export const sessionListKo = {
   "sessionList.column.title": "제목",
   "sessionList.column.agent": "에이전트",
-  "sessionList.column.channel": "채널",
-  "sessionList.column.started": "시작 시각",
-  "sessionList.column.duration": "소요 시간",
   "sessionList.inProgress": "끝나지 않음",
   "sessionList.admin.running": "진행 중",
   "sessionList.admin.turnTimeHint": "끝난 턴의 합, 지금 도는 턴은 빠짐",
@@ -23,6 +20,7 @@ export const sessionListKo = {
   "sessionList.open": "세션 열기: {name}",
   "sessionList.unknown": "—",
   "sessionList.agentNone": "에이전트 없음",
+  "sessionList.agent.all": "모든 에이전트",
   "sessionList.agentHidden": "볼 수 없는 에이전트",
   "sessionList.agentArchived": "보관됨",
   "sessionList.adminTitle": "세션 관리",
@@ -105,9 +103,6 @@ export const sessionListKo = {
 export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "sessionList.column.title": "Title",
   "sessionList.column.agent": "Agent",
-  "sessionList.column.channel": "Channel",
-  "sessionList.column.started": "Started",
-  "sessionList.column.duration": "Duration",
   "sessionList.inProgress": "Not finished",
   "sessionList.admin.running": "In progress",
   "sessionList.admin.turnTimeHint":
@@ -128,6 +123,7 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "sessionList.open": "Open session: {name}",
   "sessionList.unknown": "—",
   "sessionList.agentNone": "No agent",
+  "sessionList.agent.all": "All agents",
   "sessionList.agentHidden": "Agent you can't view",
   "sessionList.agentArchived": "Archived",
   "sessionList.adminTitle": "Sessions",
@@ -213,9 +209,6 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
 export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "sessionList.column.title": "タイトル",
   "sessionList.column.agent": "エージェント",
-  "sessionList.column.channel": "チャネル",
-  "sessionList.column.started": "開始",
-  "sessionList.column.duration": "所要時間",
   "sessionList.inProgress": "未完了",
   "sessionList.admin.running": "進行中",
   "sessionList.admin.turnTimeHint":
@@ -236,6 +229,7 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "sessionList.open": "セッションを開く: {name}",
   "sessionList.unknown": "—",
   "sessionList.agentNone": "エージェントなし",
+  "sessionList.agent.all": "すべてのエージェント",
   "sessionList.agentHidden": "表示できないエージェント",
   "sessionList.agentArchived": "アーカイブ済み",
   "sessionList.adminTitle": "セッション管理",

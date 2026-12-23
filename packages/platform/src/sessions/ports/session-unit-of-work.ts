@@ -15,6 +15,7 @@ import type {
   PermissionWaitRequest,
   PostSessionMessageResponse,
   ReceiptRead,
+  RoutineSchedule,
   SessionDetail,
   SessionExtension,
   SessionRefusedLimit,
@@ -295,6 +296,8 @@ export type StartingRoutine = {
   name: string;
   agentId: string;
   scheduleText: string;
+  schedule: RoutineSchedule;
+  timeZone: string;
   deleted: boolean;
 };
 

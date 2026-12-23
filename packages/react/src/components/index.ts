@@ -221,6 +221,7 @@ export {
   type ComposerProps,
   type ComposerQueuedMessage,
 } from "./session/composer.tsx";
+export { CHAT_FRAME, useFollowEnd } from "./session/follow-end.ts";
 export { Markdown, type MarkdownProps } from "./session/markdown.tsx";
 export { markdownPlainText } from "./session/markdown-text.ts";
 export { Message, type MessageProps } from "./session/message.tsx";
@@ -261,7 +262,6 @@ export {
   type SessionRowProps,
 } from "./session/session-row.tsx";
 export {
-  isSessionCutOff,
   SessionStatusLabel,
   type SessionStatusLabelProps,
   type SessionWaitLabel,
@@ -300,6 +300,7 @@ export { useMinute } from "./session/use-minute.ts";
 export { StatusLabel, type StatusLabelProps } from "./status/status-label.tsx";
 export {
   describeStatus,
+  type SessionStateName,
   STATUS_AXIS_VALUES,
   STATUS_TONE_VALUES,
   STATUS_VOCABULARY,
@@ -307,6 +308,7 @@ export {
   type StatusDescriptor,
   type StatusStateOf,
   type StatusTone,
+  sessionState,
   statusAxisLabel,
   statusDot,
   statusLabel,

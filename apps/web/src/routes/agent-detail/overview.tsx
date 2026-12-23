@@ -411,7 +411,6 @@ function RecentSessionRow({
         open: (name) => t("agent.sessions.open", { name }),
         titleDeleted: t("session.sourceDeleted"),
         status: (status) => t(`sessions.status.${status}`),
-        cutOff: t("session.status.ownershipLost"),
         wait: (reason) => {
           const key = sessionWaitMessage(reason);
           return key && t(key);

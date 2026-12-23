@@ -315,12 +315,27 @@ describe("the admin sessions table's status", () => {
         ["queued", "idle", "대기 중", "끝나지 않음"],
         ["running", "run", "진행 중", "2분 · 진행 중"],
         ["needs_input", "wait", "답변 대기", "끝나지 않음"],
+        [
+          "needs_input",
+          "wait",
+          "승인 대기",
+          "끝나지 않음",
+          // Both wait: the approval comes first.
+          { awaiting: ["question", "permission"] },
+        ],
         ["idle", "idle", "쉬는 중", "2분"],
+        ["idle", "wait", "하던 일이 끊김", "2분", { last_turn_cut_off: true }],
         ["failed", "failed", "실패", "2분"],
-        ["stopped", "done", "멈춤", "2분"],
+        // Only a success is green: a stopped one rests.
+        ["stopped", "idle", "멈춤", "2분"],
+        ["stopped", "done", "마침", "2분", { admission_state: "closed" }],
       ] as const
-    ).map(([status, dot, words, duration]) => ({
-      session: summary({ title: `상태 ${status}`, status }),
+    ).map(([status, dot, words, duration, rest]) => ({
+      session: summary({
+        title: `상태 ${words}`,
+        status,
+        ...(rest as Partial<SessionSummary>),
+      }),
       dot,
       words,
       duration,
@@ -402,7 +417,7 @@ describe("the admin sessions table's status", () => {
       admission_state: "paused",
     });
     show([closed, active, paused]);
-    expect(statusCell(await rowOf(closed)).textContent).toBe("작업 상태: 멈춤");
+    expect(statusCell(await rowOf(closed)).textContent).toBe("작업 상태: 마침");
     expect(statusCell(await rowOf(active)).textContent).toBe(
       "작업 상태: 쉬는 중",
     );

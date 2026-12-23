@@ -39,9 +39,12 @@ export const sessionsKo = {
   "sessions.status.queued": "대기 중",
   "sessions.status.running": "진행 중",
   "sessions.status.needs_input": "답변 대기",
+  "sessions.status.needs_approval": "승인 대기",
   "sessions.status.idle": "쉬는 중",
   "sessions.status.failed": "실패",
   "sessions.status.stopped": "멈춤",
+  "sessions.status.cut_off": "하던 일이 끊김",
+  "sessions.status.finished": "마침",
   "sessions.capacityWait": "서버에 빈 곳을 기다리는 중",
   "sessions.slotWait": "작업 자리를 기다리는 중",
   "sessions.slotReturnWait": "자리를 넘겨주고 다시 기다리는 중",
@@ -115,14 +118,6 @@ export const sessionsKo = {
   "session.steps.title": "단계",
   "session.steps.progress": "단계 {current}/{total}",
   "session.steps.step": "{number}단계",
-  "session.steps.state.queued": "대기 중",
-  "session.steps.state.running": "진행 중",
-  "session.steps.state.approval": "승인 대기",
-  "session.steps.state.answer": "답변 대기",
-  "session.steps.state.done": "마침",
-  "session.steps.state.failed": "실패",
-  "session.steps.state.cut_off": "중단됨",
-  "session.steps.state.stopped": "멈춤",
   "session.steps.state.went_on": "시간이 길어 이어 감",
   "session.steps.state.moved_on": "서버가 내려가 다른 서버에서 이어 감",
   "session.steps.state.unknown": "결과 모름",
@@ -150,14 +145,14 @@ export const sessionsKo = {
   "session.timing.approvalWait": "승인 대기",
   "session.timing.finishing": "마무리",
   "session.blocked.contextGap":
-    "체크포인트가 덮지 못한 턴이 있어 복구 결정을 기다립니다.",
+    "저장 지점이 덮지 못한 턴이 있어 복구 결정을 기다립니다.",
   "session.blocked.catalogMismatch":
     "모델 연결이나 저장소 설정이 바뀌어 실행할 수 없습니다.",
   "session.blocked.noWorkerImage":
     "이 엔진의 작업 이미지가 모두 내려져 실행할 수 없습니다.",
-  "session.blocked.restoreFailed": "체크포인트에서 복원하지 못했습니다.",
+  "session.blocked.restoreFailed": "저장 지점에서 복원하지 못했습니다.",
   "session.blocked.remoteBaseRefused":
-    "저장소에 접근할 수 없어서 복원하지 못했습니다. 바꾼 파일은 체크포인트에 그대로 있습니다.",
+    "저장소에 접근할 수 없어서 복원하지 못했습니다. 바꾼 파일은 저장 지점에 그대로 있습니다.",
   "session.blocked.startupFailed": "작업 환경을 시작하지 못했습니다.",
   "session.blocked.retrying": "잠시 뒤 다시 시도합니다.",
   "session.blocked.reopening":
@@ -168,9 +163,9 @@ export const sessionsKo = {
   "session.blocked.sourceDeleted":
     "원본 Slack 메시지가 지워져 세션이 멈췄습니다.",
   "session.checkpointHeld.tooLarge":
-    "작업 공간이 체크포인트 저장본 상한을 넘어 저장하지 못했습니다. 저장할 때까지 이 세션이 작업 자리를 계속 씁니다. 큰 파일을 지우거나 작업 공간 밖으로 옮기면 풀립니다. 커밋은 256 MiB까지만 저장되므로, 큰 파일을 커밋했다면 그 커밋도 되돌려야 합니다.",
+    "작업 공간이 저장 지점의 크기 상한을 넘어 저장하지 못했습니다. 저장할 때까지 이 세션이 작업 자리를 계속 씁니다. 큰 파일을 지우거나 작업 공간 밖으로 옮기면 풀립니다. 커밋은 256 MiB까지만 저장되므로, 큰 파일을 커밋했다면 그 커밋도 되돌려야 합니다.",
   "session.checkpointHeld.failed":
-    "작업 공간을 체크포인트에 저장하지 못했습니다. 저장할 때까지 이 세션이 작업 자리를 계속 씁니다.",
+    "작업 공간의 저장 지점을 남기지 못했습니다. 저장할 때까지 이 세션이 작업 자리를 계속 씁니다.",
   "session.progress.tools": "도구 호출 {count}",
   "session.progress.toolsAtLeast": "도구 호출 {count}+",
   "session.progress.time": "시간 {duration}",
@@ -420,9 +415,7 @@ export const sessionsKo = {
     "하던 턴이 끊겨 다시 시도했지만 이어 가지 못했습니다.",
   "session.event.emergencyStopped":
     "관리자가 에이전트를 긴급 정지해 이 턴이 멈췄습니다. 다시 켜진 뒤 세션이 일시 정지돼 있으면 [다시 시작]으로 이어 가고, 아니면 바로 새 글을 보낼 수 있습니다.",
-  "session.status.ownershipLost": "중단됨",
   "session.status.reopening": "다시 여는 중",
-  "session.status.finished": "마침",
   "session.chat.continue": "이어서 하기",
   "session.recovery.abandon": "이 턴을 버리고 이어 가기",
   "session.recovery.abandon.hint":
@@ -431,7 +424,7 @@ export const sessionsKo = {
   "session.recovery.startFresh.hint": "이전 대화 문맥이 빠집니다.",
   "session.recovery.retryRestore": "복원 다시 시도",
   "session.recovery.retryRestore.hint":
-    "같은 체크포인트로 다시 복원합니다. 복원을 막던 원인을 고친 뒤에 누르세요.",
+    "같은 저장 지점으로 다시 복원합니다. 복원을 막던 원인을 고친 뒤에 누르세요.",
   "session.event.error.modelConnectionRemoved":
     "{model}을(를) 쓰던 모델 연결이 꺼지거나 없어져 이 세션의 모델 요청이 차단되었습니다. 관리자에게 연결 복원을 요청하거나, 다른 연결을 쓰는 설정으로 새 세션을 시작하세요.",
   "session.event.modelMigrated":
@@ -444,25 +437,25 @@ export const sessionsKo = {
     "worker 이미지 {from}이(가) 철회되어 {to}(으)로 띄웁니다.",
   "session.event.isolationLowered": "전용 VM을 쓸 수 없어 표준으로 띄웠습니다.",
   "session.event.checkpointRestoreFallback":
-    "마지막 체크포인트를 복원하지 못해 그 전 체크포인트에서 이어 갑니다. 그 뒤에 바뀐 파일과 대화 문맥은 되살리지 못했습니다.",
+    "마지막 저장 지점을 복원하지 못해 그 전 저장 지점에서 이어 갑니다. 그 뒤에 바뀐 파일과 대화 문맥은 되살리지 못했습니다.",
   "session.event.workspacePathsNotRestored":
-    "체크포인트에서 작업 공간을 되살리면서 .gitignore로 빠진 경로 {count}개는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: {paths}",
+    "저장 지점에서 작업 공간을 되살리면서 .gitignore로 빠진 경로 {count}개는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: {paths}",
   "session.event.workspacePathsNotRestoredUnnamed":
-    "체크포인트에서 작업 공간을 되살리면서 .gitignore로 빠진 경로는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: 보일 수 없는 이름의 파일 {count}개",
+    "저장 지점에서 작업 공간을 되살리면서 .gitignore로 빠진 경로는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: 보일 수 없는 이름의 파일 {count}개",
   "session.event.workspacePathsNotRestoredUnnamed.one":
-    "체크포인트에서 작업 공간을 되살리면서 .gitignore로 빠진 경로는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: 보일 수 없는 이름의 파일 {count}개",
+    "저장 지점에서 작업 공간을 되살리면서 .gitignore로 빠진 경로는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: 보일 수 없는 이름의 파일 {count}개",
   "session.event.workspaceBaseMissing":
     "세션이 시작한 커밋이 저장소에서 사라져 브랜치의 지금 코드에 바꾼 것을 합쳤습니다. 충돌 {conflicts}곳, 브랜치의 것을 둔 파일 {kept}개입니다.",
   "session.event.workspaceStashNotRestored":
-    "체크포인트에 싣지 못한 stash {count}개는 되살리지 못했습니다. .gitignore로 빠지는 파일이 든 것 {ignored}개, 크기 한도 때문에 뺀 것 {overLimit}개, git이 받지 않은 것 {skipped}개입니다. 필요하면 다시 만들어야 합니다.",
+    "저장 지점에 싣지 못한 stash {count}개는 되살리지 못했습니다. .gitignore로 빠지는 파일이 든 것 {ignored}개, 크기 한도 때문에 뺀 것 {overLimit}개, git이 받지 않은 것 {skipped}개입니다. 필요하면 다시 만들어야 합니다.",
   "session.event.phase.interrupting": "멈추는 중",
   "session.event.phase.engine_stopped": "엔진이 멈춤",
   "session.event.approvalCheckpointFailed.capture_failed":
-    "이 승인 대기의 체크포인트를 찍지 못했습니다. 뒤에 찍힌 체크포인트가 이 요청을 덮지 않으면, 답하기 전에 실행이 끊길 때 이 요청은 이어 갈 수 없습니다.",
+    "이 승인 대기의 저장 지점을 남기지 못했습니다. 뒤에 남긴 저장 지점이 이 요청을 덮지 않으면, 답하기 전에 실행이 끊길 때 이 요청은 이어 갈 수 없습니다.",
   "session.event.approvalCheckpointFailed.capture_timed_out":
-    "이 승인 대기의 체크포인트를 정해진 시간 안에 찍지 못했습니다. 뒤에 찍힌 체크포인트가 이 요청을 덮지 않으면, 답하기 전에 실행이 끊길 때 이 요청은 이어 갈 수 없습니다.",
+    "이 승인 대기의 저장 지점을 정해진 시간 안에 남기지 못했습니다. 뒤에 남긴 저장 지점이 이 요청을 덮지 않으면, 답하기 전에 실행이 끊길 때 이 요청은 이어 갈 수 없습니다.",
   "session.event.approvalCheckpointFailed.verification_failed":
-    "이 승인 대기의 체크포인트를 검증하지 못해 남기지 않았습니다. 뒤에 찍힌 체크포인트가 이 요청을 덮지 않으면, 답하기 전에 실행이 끊길 때 이 요청은 이어 갈 수 없습니다.",
+    "이 승인 대기의 저장 지점을 검증하지 못해 남기지 않았습니다. 뒤에 남긴 저장 지점이 이 요청을 덮지 않으면, 답하기 전에 실행이 끊길 때 이 요청은 이어 갈 수 없습니다.",
   "session.event.repositoryRestoreFailed":
     "붙인 저장소 {repository}을(를) 이 세션이 기록한 commit {commit}(으)로 다시 받지 못해 붙이지 않았습니다. 에이전트가 다시 붙이면 브랜치의 지금 끝을 받습니다.",
   "session.event.backgroundTasksStopped":
@@ -521,9 +514,12 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "sessions.status.queued": "Queued",
   "sessions.status.running": "In progress",
   "sessions.status.needs_input": "Waiting for an answer",
+  "sessions.status.needs_approval": "Awaiting approval",
   "sessions.status.idle": "Idle",
   "sessions.status.failed": "Failed",
   "sessions.status.stopped": "Stopped",
+  "sessions.status.cut_off": "Cut off mid-work",
+  "sessions.status.finished": "Done",
   "sessions.capacityWait": "Waiting for free server capacity",
   "sessions.slotWait": "Waiting for a work slot",
   "sessions.slotReturnWait": "Gave its slot to other work, waiting again",
@@ -601,14 +597,6 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.steps.title": "Steps",
   "session.steps.progress": "Step {current}/{total}",
   "session.steps.step": "Step {number}",
-  "session.steps.state.queued": "Queued",
-  "session.steps.state.running": "In progress",
-  "session.steps.state.approval": "Awaiting approval",
-  "session.steps.state.answer": "Awaiting answer",
-  "session.steps.state.done": "Done",
-  "session.steps.state.failed": "Failed",
-  "session.steps.state.cut_off": "Cut off",
-  "session.steps.state.stopped": "Stopped",
   "session.steps.state.went_on": "Carried on after a long run",
   "session.steps.state.moved_on":
     "Carried on elsewhere as its server shut down",
@@ -837,7 +825,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.refused.PAUSE_COMMITTING":
     "The pause is being committed and cannot be cancelled now. Resume once it has stopped.",
   "session.refused.CHECKPOINT_UNAVAILABLE":
-    "There's no save point to continue from, or saving stalled — see the guidance on the session's page.",
+    "There's no checkpoint to continue from, or saving stalled — see the guidance on the session's page.",
   "session.refused.SESSION_PAUSED": "The session is paused.",
   "session.refused.SESSION_RESUMING": "The session is resuming.",
   "session.refused.SESSION_STOPPED": "The session is stopped.",
@@ -903,7 +891,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.noCapacityPaused":
     "There was no room to resume. The session stays paused.",
   "session.event.workerOwnershipLost":
-    "The work was cut off partway. The connection to the server dropped for a moment. What it did after the last save point needs checking.",
+    "The work was cut off partway. The connection to the server dropped for a moment. What it did after the last checkpoint needs checking.",
   "session.event.workerGone": "The turn was cut off.",
   "session.event.workerGoneNote":
     "Work done after the last save may still be there.",
@@ -916,13 +904,11 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The turn was cut off, and trying again did not get it going.",
   "session.event.emergencyStopped":
     "An admin emergency-stopped the agent, so this turn stopped. Once it is on again, press Resume if the session is paused; if not, send a new message straight away.",
-  "session.status.ownershipLost": "Cut off",
   "session.status.reopening": "Reopening",
-  "session.status.finished": "Done",
   "session.chat.continue": "Continue",
   "session.recovery.abandon": "Discard this turn and continue",
   "session.recovery.abandon.hint":
-    "What it did after the last save point needs checking.",
+    "What it did after the last checkpoint needs checking.",
   "session.recovery.startFresh": "Continue with a fresh context",
   "session.recovery.startFresh.hint":
     "The earlier conversation context is left out.",
@@ -1021,9 +1007,12 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "sessions.status.queued": "待機中",
   "sessions.status.running": "進行中",
   "sessions.status.needs_input": "回答待ち",
+  "sessions.status.needs_approval": "承認待ち",
   "sessions.status.idle": "入力待ち",
   "sessions.status.failed": "失敗",
   "sessions.status.stopped": "停止",
+  "sessions.status.cut_off": "作業が途中で中断",
+  "sessions.status.finished": "完了",
   "sessions.capacityWait": "サーバーの空きを待っています",
   "sessions.slotWait": "作業枠を待っています",
   "sessions.slotReturnWait": "枠を譲って再び待っています",
@@ -1100,14 +1089,6 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.steps.title": "ステップ",
   "session.steps.progress": "ステップ {current}/{total}",
   "session.steps.step": "ステップ{number}",
-  "session.steps.state.queued": "待機中",
-  "session.steps.state.running": "進行中",
-  "session.steps.state.approval": "承認待ち",
-  "session.steps.state.answer": "回答待ち",
-  "session.steps.state.done": "完了",
-  "session.steps.state.failed": "失敗",
-  "session.steps.state.cut_off": "中断",
-  "session.steps.state.stopped": "停止",
   "session.steps.state.went_on": "長時間のため継続",
   "session.steps.state.moved_on": "サーバー停止のため別のサーバーで継続",
   "session.steps.state.unknown": "結果不明",
@@ -1136,14 +1117,14 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.timing.approvalWait": "承認待ち",
   "session.timing.finishing": "仕上げ",
   "session.blocked.contextGap":
-    "チェックポイントが記録していないターンがあるため、復旧の判断を待っています。",
+    "保存ポイントが記録していないターンがあるため、復旧の判断を待っています。",
   "session.blocked.catalogMismatch":
     "モデル接続またはリポジトリ設定が変わったため、実行できません。",
   "session.blocked.noWorkerImage":
     "このエンジンのワーカーイメージがすべて取り下げられたため、実行できません。",
-  "session.blocked.restoreFailed": "チェックポイントから復元できませんでした。",
+  "session.blocked.restoreFailed": "保存ポイントから復元できませんでした。",
   "session.blocked.remoteBaseRefused":
-    "リポジトリにアクセスできないため復元できませんでした。変更したファイルはチェックポイントに残っています。",
+    "リポジトリにアクセスできないため復元できませんでした。変更したファイルは保存ポイントに残っています。",
   "session.blocked.startupFailed": "作業環境を起動できませんでした。",
   "session.blocked.retrying": "しばらくしてから再試行します。",
   "session.blocked.reopening":
@@ -1154,9 +1135,9 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.blocked.sourceDeleted":
     "元の Slack メッセージが削除されたため、セッションは停止しました。",
   "session.checkpointHeld.tooLarge":
-    "作業スペースがチェックポイントの保存上限を超えたため、保存できませんでした。保存できるまで、このセッションは作業枠を使い続けます。大きなファイルを削除するか作業スペースの外へ移すと解放されます。コミットは 256 MiB までしか保存されないため、大きなファイルをコミットした場合はそのコミットも取り消す必要があります。",
+    "作業スペースが保存ポイントの容量上限を超えたため、保存できませんでした。保存できるまで、このセッションは作業枠を使い続けます。大きなファイルを削除するか作業スペースの外へ移すと解放されます。コミットは 256 MiB までしか保存されないため、大きなファイルをコミットした場合はそのコミットも取り消す必要があります。",
   "session.checkpointHeld.failed":
-    "作業スペースをチェックポイントに保存できませんでした。保存できるまで、このセッションは作業枠を使い続けます。",
+    "作業スペースの保存ポイントを残せませんでした。保存できるまで、このセッションは作業枠を使い続けます。",
   "session.progress.tools": "ツール呼び出し {count}",
   "session.progress.toolsAtLeast": "ツール呼び出し {count}+",
   "session.progress.time": "時間 {duration}",
@@ -1331,7 +1312,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.refused.PAUSE_COMMITTING":
     "一時停止を確定しているため、現在は取り消せません。停止したあとで再開してください。",
   "session.refused.CHECKPOINT_UNAVAILABLE":
-    "続けられる保存地点がないか、保存が止まって処理できませんでした — セッション詳細の案内を確認してください。",
+    "続けられる保存ポイントがないか、保存が止まって処理できませんでした — セッション詳細の案内を確認してください。",
   "session.refused.SESSION_PAUSED": "一時停止中のセッションです。",
   "session.refused.SESSION_RESUMING": "再開中のセッションです。",
   "session.refused.SESSION_STOPPED": "終了したセッションです。",
@@ -1390,7 +1371,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.noCapacityPaused":
     "空きがなく再開できませんでした。セッションは一時停止のままです。",
   "session.event.workerOwnershipLost":
-    "作業が途中で途切れました。サーバーとの接続が一時的に切れました。最後の保存地点より後に行ったことは確認が必要です。",
+    "作業が途中で途切れました。サーバーとの接続が一時的に切れました。最後の保存ポイントより後に行ったことは確認が必要です。",
   "session.event.workerGone": "作業中のターンが途切れました。",
   "session.event.workerGoneNote":
     "最後の保存の後に行った作業は残っている場合があります。",
@@ -1404,19 +1385,17 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "作業中のターンが途切れ、再試行しましたが続けられませんでした。",
   "session.event.emergencyStopped":
     "管理者がエージェントを緊急停止したため、このターンは止まりました。再びオンになった後、セッションが一時停止していれば [再開] で続け、そうでなければすぐに新しいメッセージを送れます。",
-  "session.status.ownershipLost": "中断",
   "session.status.reopening": "開き直し中",
-  "session.status.finished": "完了",
   "session.chat.continue": "続きから進める",
   "session.recovery.abandon": "このターンを破棄して続ける",
   "session.recovery.abandon.hint":
-    "最後の保存地点より後に行ったことは確認が必要です。",
+    "最後の保存ポイントより後に行ったことは確認が必要です。",
   "session.recovery.startFresh": "新しい文脈で続ける",
   "session.recovery.startFresh.hint":
     "これまでの会話の文脈は引き継がれません。",
   "session.recovery.retryRestore": "復元を再試行",
   "session.recovery.retryRestore.hint":
-    "同じチェックポイントからもう一度復元します。復元を妨げていた原因を直してから押してください。",
+    "同じ保存ポイントからもう一度復元します。復元を妨げていた原因を直してから押してください。",
   "session.event.error.modelConnectionRemoved":
     "{model} を使っていたモデル接続が無効になったかなくなったため、このセッションのモデルリクエストがブロックされました。管理者に復元を依頼するか、別の接続を使う設定で新しいセッションを開始してください。",
   "session.event.modelMigrated":
@@ -1430,25 +1409,25 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.isolationLowered":
     "専用VMを使えないため、標準で起動しました。",
   "session.event.checkpointRestoreFallback":
-    "最新のチェックポイントを復元できなかったため、その前のチェックポイントから続けます。それ以降に変わったファイルと会話の文脈は戻せませんでした。",
+    "最新の保存ポイントを復元できなかったため、その前の保存ポイントから続けます。それ以降に変わったファイルと会話の文脈は戻せませんでした。",
   "session.event.workspacePathsNotRestored":
-    "チェックポイントから作業スペースを戻す際、.gitignore で除外されたパス {count} 件は戻していません。必要なら作り直してください: {paths}",
+    "保存ポイントから作業スペースを戻す際、.gitignore で除外されたパス {count} 件は戻していません。必要なら作り直してください: {paths}",
   "session.event.workspacePathsNotRestoredUnnamed":
-    "チェックポイントから作業スペースを戻す際、.gitignore で除外されたパスは戻していません。必要なら作り直してください: 表示できない名前のファイル {count} 件",
+    "保存ポイントから作業スペースを戻す際、.gitignore で除外されたパスは戻していません。必要なら作り直してください: 表示できない名前のファイル {count} 件",
   "session.event.workspacePathsNotRestoredUnnamed.one":
-    "チェックポイントから作業スペースを戻す際、.gitignore で除外されたパスは戻していません。必要なら作り直してください: 表示できない名前のファイル {count} 件",
+    "保存ポイントから作業スペースを戻す際、.gitignore で除外されたパスは戻していません。必要なら作り直してください: 表示できない名前のファイル {count} 件",
   "session.event.workspaceBaseMissing":
     "セッションが始まったコミットがリポジトリになくなったため、ブランチの今のコードに変更を合わせました。競合 {conflicts} か所、ブランチの内容のままのファイル {kept} 件です。",
   "session.event.workspaceStashNotRestored":
-    "チェックポイントに載せられなかった stash {count} 件は戻せていません。.gitignore で除外されるファイルを含むもの {ignored} 件、サイズ上限のため外したもの {overLimit} 件、git が受け付けなかったもの {skipped} 件です。必要なら作り直してください。",
+    "保存ポイントに載せられなかった stash {count} 件は戻せていません。.gitignore で除外されるファイルを含むもの {ignored} 件、サイズ上限のため外したもの {overLimit} 件、git が受け付けなかったもの {skipped} 件です。必要なら作り直してください。",
   "session.event.phase.interrupting": "停止中",
   "session.event.phase.engine_stopped": "エンジン停止",
   "session.event.approvalCheckpointFailed.capture_failed":
-    "この承認待ちのチェックポイントを取れませんでした。後のチェックポイントがこのリクエストを含まない限り、回答前に実行が中断されると再開できません。",
+    "この承認待ちの保存ポイントを取れませんでした。後の保存ポイントがこのリクエストを含まない限り、回答前に実行が中断されると再開できません。",
   "session.event.approvalCheckpointFailed.capture_timed_out":
-    "この承認待ちのチェックポイントを決められた時間内に取れませんでした。後のチェックポイントがこのリクエストを含まない限り、回答前に実行が中断されると再開できません。",
+    "この承認待ちの保存ポイントを決められた時間内に取れませんでした。後の保存ポイントがこのリクエストを含まない限り、回答前に実行が中断されると再開できません。",
   "session.event.approvalCheckpointFailed.verification_failed":
-    "この承認待ちのチェックポイントを検証できなかったため、残しませんでした。後のチェックポイントがこのリクエストを含まない限り、回答前に実行が中断されると再開できません。",
+    "この承認待ちの保存ポイントを検証できなかったため、残しませんでした。後の保存ポイントがこのリクエストを含まない限り、回答前に実行が中断されると再開できません。",
   "session.event.repositoryRestoreFailed":
     "接続したリポジトリ {repository} を、このセッションが記録したコミット {commit} で取得し直せなかったため、接続しませんでした。エージェントが接続し直すと、ブランチの現在の先端を取得します。",
   "session.event.backgroundTasksStopped":

@@ -35,9 +35,9 @@ export async function readStartingRoutines(
         inArray(routines.id, ids.filter(isUuid)),
       ),
     );
-  return rows.map(({ schedule, timeZone, state, ...routine }) => ({
+  return rows.map(({ state, ...routine }) => ({
     ...routine,
     deleted: state === "deleted",
-    scheduleText: `${routineScheduleText(schedule)} (${timeZone})`,
+    scheduleText: `${routineScheduleText(routine.schedule)} (${routine.timeZone})`,
   }));
 }

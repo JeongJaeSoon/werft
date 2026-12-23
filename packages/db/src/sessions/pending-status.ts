@@ -1,4 +1,7 @@
-import type { SessionStatus } from "@werft-ai/contracts";
+import {
+  PENDING_REQUEST_KIND_VALUES,
+  type SessionStatus,
+} from "@werft-ai/contracts";
 import { AWAITABLE_STATUSES, IN_FLIGHT_STATUSES } from "@werft-ai/platform";
 import {
   and,
@@ -111,6 +114,15 @@ export function actionableOfSession(
         kind === undefined ? undefined : eq(pendingRequests.kind, kind),
       ),
     );
+}
+
+/** The kinds of request the outer query's `sessions` row waits on, read as `actionableOfSession` is. */
+export function awaitingOfSession(db: Database) {
+  const waits = (kind: (typeof PENDING_REQUEST_KIND_VALUES)[number]) =>
+    sql`CASE WHEN exists (${actionableOfSession(db, kind)}) THEN ${sql.raw(`'${kind}'`)} END`;
+  return sql<
+    (typeof PENDING_REQUEST_KIND_VALUES)[number][]
+  >`array_remove(ARRAY[${sql.join(PENDING_REQUEST_KIND_VALUES.map(waits), sql`, `)}]::text[], NULL)`;
 }
 
 /**

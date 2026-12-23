@@ -12,6 +12,7 @@ import {
 } from "../domain/budget.ts";
 import { conversationIdSchema } from "../domain/conversation.ts";
 import { costUsdSchema } from "../domain/cost.ts";
+import { routineScheduleSchema } from "../domain/routine-schedule.ts";
 import { taskClosedReasonSchema } from "../domain/task.ts";
 import { REPOSITORY_INSTRUCTIONS_MAX_BYTES } from "../shared/agent-card.ts";
 import {
@@ -573,6 +574,14 @@ export const sessionSummarySchema = z.object({
       description:
         "The routine that opened the session. Returns `{ withheld: true }` if the caller cannot read it or it was deleted, and null for other sessions. Older servers may omit this field.",
     }),
+  // Beside `routine_source`, whose strict shape an older web refuses to widen.
+  routine_schedule: z
+    .object({ schedule: routineScheduleSchema, time_zone: z.string().min(1) })
+    .optional()
+    .meta({
+      description:
+        "When the routine that opened the session runs, in its own time zone. Present only when `routine_source` names the routine, and absent from a server older than the field.",
+    }),
   routine_deleted: z.boolean().optional().meta({
     description:
       "True when the routine that opened the session was deleted and the caller may read its agent; `routine_source` is then `{ withheld: true }`. Absent otherwise.",
@@ -646,6 +655,10 @@ export const sessionSummarySchema = z.object({
   revision: revisionSchema,
   admission_state: admissionStateSchema,
   status: sessionStatusSchema.meta({ description: NEEDS_INPUT_PROJECTION }),
+  awaiting: z.array(z.enum(PENDING_REQUEST_KIND_VALUES)).optional().meta({
+    description:
+      "While `status` is `needs_input`, the kinds of request it waits on: `permission`, `question` or both. Empty otherwise. Absent from a server older than the field.",
+  }),
   // Optional, so a summary from an older server parses; the detail carries
   // the whole wait.
   input_wait: inputWaitSchema.pick({ state: true }).nullable().optional().meta({

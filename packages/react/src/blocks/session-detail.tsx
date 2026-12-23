@@ -52,8 +52,9 @@ import {
   shortSessionId,
   withWaitPlace,
 } from "../components/index.ts";
-import { useFollowEnd } from "../components/session/follow-end.ts";
+import { CHAT_FRAME, useFollowEnd } from "../components/session/follow-end.ts";
 import { useMinute } from "../components/session/use-minute.ts";
+import { sessionStateName } from "../components/status/vocabulary.ts";
 import { useKeptFailure } from "../kept-failure.ts";
 import {
   EVENT_WINDOW,
@@ -82,10 +83,10 @@ import {
   SessionChat,
   StreamRestMark,
   sessionEndedAt,
-  sessionFinished,
 } from "./session-chat.tsx";
 import { hasForkLinks, SessionForkGroup } from "./session-forks.tsx";
 import {
+  type RoutineScheduleText,
   SessionHeadLine,
   SessionInfo,
   SessionInfoMore,
@@ -153,6 +154,11 @@ export interface SessionDetailProps extends SessionActionProps {
    */
   readonly adminView?: ((label: ReactNode) => ReactNode) | undefined;
   /**
+   * The host's words for when a routine runs, in the reader's language.
+   * Without it the head shows the API's English `schedule_text`.
+   */
+  readonly routineSchedule?: RoutineScheduleText | undefined;
+  /**
    * The host's link to the budget of the session's agent, drawn after a
    * refusal that tells its amounts: only who may read that budget gets them.
    */
@@ -182,14 +188,6 @@ export interface SessionOutputsSummary {
   readonly refused: boolean;
 }
 
-// The chat keeps the composer on screen: the frame takes the screen under
-// the shell's notice, and only the chat scrolls; the page itself does not.
-// Below md the shell's menu line is above it too; from md there is no line
-// across the top. min-content lets a screen too short for that fall back to
-// the page scroll. The side panel scrolls inside itself.
-const CHAT_FRAME =
-  "h-[calc(100dvh-var(--werft-layout-mobile-header-height)-var(--werft-shell-notice-h))] min-h-min pb-0 md:h-[calc(100dvh-var(--werft-shell-notice-h))] md:pb-0 [&>[data-slot=page-frame-body]]:min-h-0";
-
 /**
  * When the cleanup of unused sessions hid it: the API says so on the 404, and
  * only to one who could see the session.
@@ -218,6 +216,7 @@ export function SessionDetail({
   noApproverAction,
   shareAction,
   adminView,
+  routineSchedule,
   budgetLink,
   setsBudget = false,
   viewerUserId,
@@ -348,7 +347,11 @@ export function SessionDetail({
   // While the platform opens the work again the stored status still reads as
   // rest, so the head says what the line under it says.
   const reopening = blockedReason(t, detail.attention)?.pending === true;
-  const finished = sessionFinished(detail);
+  const state = sessionStateName({
+    ...detail,
+    last_turn_cut_off: cutOff && !reopening,
+  });
+  const finished = state === "finished";
   // Abandon settles the earliest first, as the server does. Until the turns
   // are read, nobody knows whether one is unknown, so nothing is offered.
   const unknownTurnId =
@@ -725,43 +728,30 @@ export function SessionDetail({
                 <span data-page-name="">{title}</span>
               </span>
               <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 font-normal text-control">
-                {finished ? (
-                  <StatusLabel
-                    axis="turn"
-                    state="completed"
-                    label={t("session.status.finished")}
-                    axisLabel={t("sessions.column.status")}
-                    appearance="dot"
-                    className="shrink-0 gap-1.5 text-control"
-                  />
-                ) : (
-                  <SessionStatusLabel
-                    status={cutOff && !reopening ? "failed" : detail.status}
-                    label={
-                      reopening
-                        ? t("session.status.reopening")
-                        : cutOff
-                          ? t("session.status.ownershipLost")
-                          : t(`sessions.status.${detail.status}`)
-                    }
-                    wait={detail}
-                    waitLabel={(reason) => {
-                      const key = sessionWaitMessage(reason);
-                      return (
-                        key &&
-                        withWaitPlace(t(key), detail.wait_position, {
-                          at: (place) => t("sessions.waitPlace", { place }),
-                          past: (counted) =>
-                            t("sessions.waitPlacePast", { counted }),
-                        })
-                      );
-                    }}
-                    axisLabel={t("sessions.column.status")}
-                    appearance="dot"
-                    // The kit's dot and words sit as close as StatusText's.
-                    className="min-w-0 gap-1.5 text-control"
-                  />
-                )}
+                <SessionStatusLabel
+                  status={state}
+                  label={
+                    reopening
+                      ? t("session.status.reopening")
+                      : t(`sessions.status.${state}`)
+                  }
+                  wait={detail}
+                  waitLabel={(reason) => {
+                    const key = sessionWaitMessage(reason);
+                    return (
+                      key &&
+                      withWaitPlace(t(key), detail.wait_position, {
+                        at: (place) => t("sessions.waitPlace", { place }),
+                        past: (counted) =>
+                          t("sessions.waitPlacePast", { counted }),
+                      })
+                    );
+                  }}
+                  axisLabel={t("sessions.column.status")}
+                  appearance="dot"
+                  // The kit's dot and words sit as close as StatusText's.
+                  className="min-w-0 gap-1.5 text-control"
+                />
                 {/* A paused session otherwise reads the same as an idle one. */}
                 {detail.admission_state === "active" || finished ? null : (
                   <StatusLabel
@@ -788,6 +778,7 @@ export function SessionDetail({
             </h1>
             <SessionHeadLine
               session={detail}
+              routineSchedule={routineSchedule}
               onShowForks={showForks}
               share={share.data}
               shareFailure={shareFailure}

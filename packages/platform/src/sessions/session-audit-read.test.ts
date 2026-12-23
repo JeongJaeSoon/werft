@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import type { RoutineLocalTime } from "@werft-ai/contracts";
 import type { Caller } from "../access-control/policy.ts";
 import { sessionReads } from "./session-reads.ts";
 
@@ -110,6 +111,8 @@ test("an audit read's turns name their routine as other reads do", async () => {
     name: "nightly",
     agentId: "a",
     scheduleText: "daily",
+    schedule: { kind: "daily" as const, time: "09:00" as RoutineLocalTime },
+    timeZone: "Asia/Seoul",
     deleted: false,
   };
   const item = { ...turn("web", null), startingRoutine };
