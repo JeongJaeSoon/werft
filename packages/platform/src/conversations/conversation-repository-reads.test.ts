@@ -11,6 +11,7 @@ import type {
   ConversationRepositoryReadRefusal,
   RepositoryReadLocation,
 } from "@werft-ai/contracts/repository-reads";
+import { readablePullRequestText } from "../action/index.ts";
 import type { ForgePullRequestDetail } from "../action/ports/forge.ts";
 import type {
   GitHubApi,
@@ -610,6 +611,24 @@ describe("the agent's own turn reads a repository it may read", () => {
         args: { repository: "web", number: 7 },
       }),
     ).toMatchObject({ state: "merged" });
+  });
+
+  test("a pull request's title and body are redacted as a task's read of it is", async () => {
+    const s = setup();
+    const secret = `ghp_${sha()}`;
+    const pem = (edge: string) => `-----${edge} RSA PRIVATE KEY-----`;
+    const title = `Rotate ${secret}`;
+    const body = `Why ${secret}\n${pem("BEGIN")}\n${sha()}\n${pem("END")}\nafter`;
+    s.state.pull = { ...s.state.pull, title, body };
+    const shown = await s.data({
+      tool: "read_pull_request",
+      args: { repository: "web", number: 7 },
+    });
+    expect(shown).toMatchObject({
+      title: "Rotate [REDACTED]",
+      body_lines: readablePullRequestText(body).split("\n"),
+    });
+    expect(JSON.stringify(shown)).not.toContain(secret);
   });
 
   test("a pull request's CI status reads its head as a pull request read, then the runs as a CI read", async () => {

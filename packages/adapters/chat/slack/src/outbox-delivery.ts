@@ -506,10 +506,17 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       linkedSession !== null
         ? sessionUrl(deps.consoleOrigin, linkedSession)
         : undefined;
+    // [Open settings] on the Docker notice, to the agent the button blocks.
+    const settingsAgent = claim.body.docker_agent_id;
+    const link =
+      settingsAgent !== undefined && deps.consoleOrigin !== null
+        ? new URL(
+            `/agents/${settingsAgent}?tab=settings`,
+            deps.consoleOrigin,
+          ).toString()
+        : modelLink;
     const body =
-      modelLink === undefined
-        ? claim.body
-        : { ...claim.body, link_url: modelLink };
+      link === undefined ? claim.body : { ...claim.body, link_url: link };
     const reserve = slackAiLabelSuffix(
       body.locale,
       slackOutboxAiLabel(claim, postedAs?.aiLabel),

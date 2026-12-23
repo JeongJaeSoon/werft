@@ -61,10 +61,10 @@ export function repositoryStopText(
   const why = reasons[language][reason];
   switch (language) {
     case "ko":
-      return `${name} 저장소에서 ${why} 설정 파일의 명령이 바뀔 때까지 이 세션에서 이 저장소의 명령만 건너뛰어요.`;
+      return `${name} 저장소에서 ${why} 이 세션에서는 이 저장소의 명령만 건너뛰어요. 다시 켜려면 설정 파일의 명령을 고치거나 새 세션을 여세요.`;
     case "en":
-      return `${name} — ${why} This session will skip this repository's commands until they change in the configuration file.`;
+      return `${name} — ${why} This session skips this repository's commands. To run them again, change them in the configuration file or start a new session.`;
     case "ja":
-      return `${name} で${why} 設定ファイルのコマンドが変わるまで、このセッションではこのリポジトリのコマンドだけを省きます。`;
+      return `${name} で${why} このセッションではこのリポジトリのコマンドだけを省きます。再び実行するには、設定ファイルのコマンドを直すか、新しいセッションを開始してください。`;
   }
 }

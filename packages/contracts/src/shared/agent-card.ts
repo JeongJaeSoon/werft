@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   conversationFreshTextExcess,
   conversationInstructions,
+  conversationInstructionsRoom,
 } from "./conversation-bounds.ts";
 
 export const CARD_LEGACY_INSTRUCTIONS_MAX_LENGTH = 20_000;
@@ -51,7 +52,12 @@ export function agentsMdWarnings(agentsMd = ""): AgentSaveWarning[] {
   if (agentsMd.length > REPOSITORY_INSTRUCTIONS_WARN_LENGTH) {
     warnings.push("agents_md_long");
   }
-  if (conversationFreshTextExcess(conversationInstructions(agentsMd)) > 0) {
+  if (
+    conversationFreshTextExcess(
+      conversationInstructions(agentsMd),
+      conversationInstructionsRoom(agentsMd),
+    ) > 0
+  ) {
     warnings.push("agents_md_past_conversation_turn");
   }
   return warnings;

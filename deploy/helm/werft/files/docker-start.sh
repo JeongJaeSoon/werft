@@ -7,10 +7,10 @@
 # Its first output line, printed before anything else runs, is what the
 # check compares with the node (K1); only that line counts, as a session can
 # write to this log once dockerd is up. Then it refuses, with exit 78, a slot
-# that sees a host device or no sign of a VM (K3), and makes the docker disk:
-# an ext4 image file of WERFT_DOCKER_DISK_BYTES on the Pod's volume,
-# loop-mounted where dockerd keeps its data (overlay2 cannot sit on the
-# volume's own file system).
+# that sees a host device or no sign of a VM (K3), and loop-mounts the docker
+# disk where dockerd keeps its data: the XFS image file the Pod's docker-disk
+# init container made on the volume (overlay2 cannot sit on the volume's own
+# file system, and this image has no mkfs).
 #
 # The WERFT_DOCKER_*_DIR paths exist for the script's own test; the rules
 # refuse them on a Pod.
@@ -32,7 +32,7 @@ refuse() {
   exit 78
 }
 
-: "${WERFT_DOCKER_DISK_BYTES:?}" "${WERFT_DOCKER_SOCKET_GID:?}"
+: "${WERFT_DOCKER_SOCKET_GID:?}"
 
 gate "boot_id=$(cat "$proc/sys/kernel/random/boot_id") kernel=$(uname -r)"
 
@@ -64,10 +64,12 @@ if [ -z "$(ls -A "$sys/bus/virtio/devices" 2>/dev/null)" ]; then
 fi
 
 image=$disk/docker.img
-truncate -s "$WERFT_DOCKER_DISK_BYTES" "$image"
-mkfs.ext4 -q -F "$image"
+if [ ! -f "$image" ]; then
+  gate "no_disk_image"
+  exit 1
+fi
 mkdir -p "$data"
-mount -o loop "$image" "$data"
+mount -t xfs -o loop "$image" "$data"
 
 # dind sets up cgroup nesting; the socket's group is the worker's, so the
 # worker slot reaches the daemon without root.
