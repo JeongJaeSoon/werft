@@ -7,16 +7,12 @@ import {
 } from "./parked-group.ts";
 
 describe("continuationMessage, a call auto mode refused", () => {
-  const told = (answer: object | null) =>
+  const REFUSED = {
+    classifier: { verdict: "blocked", reason: "Reads outside the repo" },
+  };
+  const told = (answer: object | null, refused: object = REFUSED) =>
     continuationMessage([
-      {
-        payload: {
-          kind: "permission",
-          tool: "Bash",
-          classifier: { verdict: "blocked", reason: "Reads outside the repo" },
-        },
-        answer,
-      },
+      { payload: { kind: "permission", tool: "Bash", ...refused }, answer },
     ] as Parameters<typeof continuationMessage>[0]);
 
   test("an allow is told as an answer the server checks when the same call is made again, never as a permission", () => {
@@ -25,6 +21,10 @@ describe("continuationMessage, a call auto mode refused", () => {
     expect(message).toContain("make the same call again");
     expect(message).toContain("the server checks the answer right before");
     expect(message).not.toMatch(/allow|permit|approv/i);
+    // A call auto mode did not refuse is told as before.
+    expect(told({ kind: "permission", decision: "allow" }, {})).toContain(
+      "Your Bash call: allowed.",
+    );
   });
 
   test("a denial and an expiry are told as they are", () => {

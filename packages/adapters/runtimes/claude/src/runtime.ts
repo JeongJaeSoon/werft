@@ -585,7 +585,8 @@ export function buildSdkOptions(
         });
         allowed = decision.behavior === "allow";
         if (decision.behavior === "allow") {
-          if (granted === CARRIED && key !== null) grants.confirmed(key);
+          // Handed out only for a call whose key is this one.
+          if (granted === CARRIED) grants.confirmed(key as string);
           const { note, ...engine } = decision;
           if (note !== undefined) notes.set(options.toolUseID, note);
           return { ...engine, toolUseID: options.toolUseID };
