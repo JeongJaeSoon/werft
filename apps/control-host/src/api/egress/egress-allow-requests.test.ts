@@ -541,6 +541,37 @@ describe("asking to allow a refused address", () => {
     expect(await receipts("allow_egress_destination")).toEqual([]);
   });
 
+  test("[보안] a block of another workspace, another agent or another port stops neither the request nor its approval", async () => {
+    const block = { host: "api.example.com", kind: "block" as const };
+    await fixtureEgressEntry(db, { ...block, workspaceId: ws.b });
+    await fixtureEgressEntry(db, {
+      ...block,
+      workspaceId: ws.a,
+      agentId: agentsOf.a2,
+    });
+    await fixtureEgressEntry(db, { ...block, workspaceId: ws.a, port: 8443 });
+    const { request } = await ask(agentAdmin(), agentsOf.a1);
+    const decided = await requests.decide(admin(), request.id, {
+      decision: "allow",
+      scope: "workspace",
+    });
+    expect(decided.state).toBe("allowed");
+  });
+
+  test("[보안] a block placed on the agent alone refuses that agent's request", async () => {
+    await fixtureEgressEntry(db, {
+      workspaceId: ws.a,
+      agentId: agentsOf.a1,
+      host: "api.example.com",
+      kind: "block",
+    });
+    expect(await refusal(ask(agentAdmin(), agentsOf.a1))).toEqual({
+      code: "REVISION_CONFLICT",
+      reason: "address_blocked",
+    });
+    expect(await states()).toEqual([]);
+  });
+
   test("a host that is no exact name or address is 400 host_invalid", async () => {
     expect(
       await refusal(ask(agentAdmin(), agentsOf.a1, "*.example.com")),

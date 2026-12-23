@@ -348,7 +348,10 @@ function DestinationRow({
         setConfirming(false);
         onOutcome({
           kind: "notice",
-          text: t("networkAccess.removed", { address }),
+          text:
+            destination.kind === "block"
+              ? t("networkAccess.block.removed", { address })
+              : t("networkAccess.removed", { address }),
         });
       },
       onRefused: (text) => {
@@ -420,7 +423,11 @@ function DestinationRow({
         open={confirming}
         onOpenChange={(open) => (open ? null : setConfirming(false))}
         title={t("networkAccess.removeTitle")}
-        consequence={t("networkAccess.removeConsequence")}
+        consequence={
+          destination.kind === "block"
+            ? t("networkAccess.block.removeConsequence")
+            : t("networkAccess.removeConsequence")
+        }
         target={<Code>{address}</Code>}
         tone="danger"
         busy={remove.isPending}
@@ -652,6 +659,11 @@ function AddDestination({
           onChange={(event) => setPort(event.currentTarget.value)}
         />
         <FieldDescription>{t("networkAccess.form.portHint")}</FieldDescription>
+        {block ? (
+          <FieldDescription>
+            {t("networkAccess.block.portOnly")}
+          </FieldDescription>
+        ) : null}
       </Field>
       {!block && PLAINTEXT_PORTS.has(portNumber) ? (
         <Alert variant="amber">

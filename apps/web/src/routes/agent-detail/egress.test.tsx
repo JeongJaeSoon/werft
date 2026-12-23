@@ -162,6 +162,31 @@ describe("an agent's allowed and refused addresses", () => {
     expect(within(lines).queryByRole("button")).toBeNull();
   });
 
+  test("[보안] once the block is removed the request button comes back, though the line's history still says blocked", async () => {
+    renderAt(ACCESS, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${ALLOWED}`]: () => json(200, { items: [] }),
+      [`GET ${REFUSED}`]: () =>
+        json(200, {
+          items: [
+            {
+              ...line("api.other.com", 443, 2),
+              reasons: ["blocked", "not_listed"],
+            },
+          ],
+          next_cursor: null,
+        }),
+    });
+    const refused = await section("막힌 기록");
+    expect(
+      await within(refused).findByRole("button", {
+        name: "api.other.com:443 허용 요청",
+      }),
+    ).toBeDefined();
+    expect(refused.textContent).not.toContain("허용을 요청할 수 없습니다");
+  });
+
   test("nothing allowed or refused says so", async () => {
     renderAt(ACCESS, {
       ...agentServer().routes,

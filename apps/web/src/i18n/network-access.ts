@@ -48,7 +48,7 @@ export const networkAccessKo = {
   "networkAccess.pending.editBody": "고친 값은 [저장]을 누를 때 보내집니다.",
   "networkAccess.pending.editSubmit": "고치기",
   "networkAccess.otherPaths":
-    "이 표는 WebFetch와 세션 안 프로그램(curl 등)이 여는 주소입니다. 웹 검색은 이 표와 따로 정합니다. 검색은 모델 제공사가 대신 하고 결과만 돌려주므로, 켜고 끄기와 검색할 도메인은 웹 검색 설정에서 바꿉니다.",
+    "이 표는 WebFetch와 세션 안 프로그램(curl 등)이 여는 주소입니다. 웹 검색은 이 표와 따로 정합니다. 검색은 모델 제공사가 대신 하고 결과만 돌려주므로, 켜고 끄기와 검색할 도메인은 아래의 웹 검색에서 바꿉니다.",
   "networkAccess.private": "사설 주소",
   "networkAccess.block.scope":
     "워크스페이스에 둔 차단은 에이전트의 허용도 닫습니다. 모델, Git, MCP 연결의 요청에는 듣지 않습니다.",
@@ -57,7 +57,13 @@ export const networkAccessKo = {
   "networkAccess.block.credentialRoute":
     "이 차단은 모델, Git, MCP 요청에는 듣지 않습니다. 막으려면 그 연결을 지우세요.",
   "networkAccess.block.added":
-    "{address}을(를) 차단했습니다. 다음 새 연결부터 막힙니다.",
+    "{address}을(를) 차단했습니다. 새 연결은 바로 막히고, 열려 있던 연결은 보통 30초 안에 끊깁니다.",
+  "networkAccess.block.removed":
+    "{address} 차단을 뺐습니다. 이 차단이 덮고 있던 허용과 공개 웹 읽기는 다시 열립니다.",
+  "networkAccess.block.removeConsequence":
+    "차단을 빼면 덮여 있던 허용과 공개 웹 읽기가 다시 열립니다.",
+  "networkAccess.block.portOnly":
+    "이 이름의 이 포트만 막습니다. 다른 포트도 막으려면 줄을 하나씩 더하세요. 공개 웹 읽기가 켜져 있으면 이 사이트의 다른 포트나 IP 주소는 읽기 전용으로 열려 있을 수 있습니다.",
   "networkAccess.block.kind": "줄 종류",
   "networkAccess.block.kind.allow": "허용",
   "networkAccess.block.kind.block": "차단",
@@ -346,7 +352,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
     "Your changes are sent when you select Save.",
   "networkAccess.pending.editSubmit": "Update",
   "networkAccess.otherPaths":
-    "This table is the addresses WebFetch and programs in a session (curl and the like) open. Web search is set apart from it: the model provider searches and returns only the results, so turn it on or off and pick its domains in the web search settings.",
+    "This table is the addresses WebFetch and programs in a session (curl and the like) open. Web search is set apart from it: the model provider searches and returns only the results, so turn it on or off and pick its domains under Web search below.",
   "networkAccess.private": "Private address",
   "networkAccess.block.scope":
     "A block on the workspace also shuts an agent's allow. It does not apply to requests of model, Git or MCP connections.",
@@ -355,7 +361,13 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.block.credentialRoute":
     "This block does not apply to model, Git or MCP requests. To stop them, remove that connection.",
   "networkAccess.block.added":
-    "Blocked {address}. New connections are refused from now on.",
+    "Blocked {address}. New connections are refused at once, and open connections usually close within 30 seconds.",
+  "networkAccess.block.removed":
+    "Removed the block on {address}. The allows and public web reading it covered are open again.",
+  "networkAccess.block.removeConsequence":
+    "Removing the block opens again the allows and public web reading it covered.",
+  "networkAccess.block.portOnly":
+    "Only this port of this name is blocked. To block other ports too, add a row for each. If public web reading is on, other ports of this site or its IP address may still be open for reading only.",
   "networkAccess.block.kind": "Row type",
   "networkAccess.block.kind.allow": "Allow",
   "networkAccess.block.kind.block": "Block",
@@ -648,7 +660,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
     "直した値は［保存］を押したときに送られます。",
   "networkAccess.pending.editSubmit": "直す",
   "networkAccess.otherPaths":
-    "この表は、WebFetch とセッション内のプログラム（curl など）が開くアドレスです。Web 検索はこの表とは別に決めます。検索はモデル提供元が代わりに行い結果だけを返すため、オン・オフと検索するドメインは Web 検索の設定で変えます。",
+    "この表は、WebFetch とセッション内のプログラム（curl など）が開くアドレスです。Web 検索はこの表とは別に決めます。検索はモデル提供元が代わりに行い結果だけを返すため、オン・オフと検索するドメインは下の Web 検索で変えます。",
   "networkAccess.private": "プライベートアドレス",
   "networkAccess.block.scope":
     "ワークスペースに置いた遮断は、エージェントの許可も閉じます。モデル・Git・MCP 接続のリクエストには適用されません。",
@@ -657,7 +669,13 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.block.credentialRoute":
     "この遮断はモデル・Git・MCP のリクエストには適用されません。止めるにはその接続を削除してください。",
   "networkAccess.block.added":
-    "{address} を遮断しました。次の新しい接続から拒否されます。",
+    "{address} を遮断しました。新しい接続はすぐに拒否され、開いている接続は通常30秒以内に切れます。",
+  "networkAccess.block.removed":
+    "{address} の遮断を外しました。この遮断が覆っていた許可と公開 Web の読み取りは再び開きます。",
+  "networkAccess.block.removeConsequence":
+    "遮断を外すと、覆われていた許可と公開 Web の読み取りが再び開きます。",
+  "networkAccess.block.portOnly":
+    "この名前のこのポートだけを遮断します。ほかのポートも遮断するには、行を一つずつ追加してください。公開 Web の読み取りがオンの場合、このサイトのほかのポートや IP アドレスは読み取り専用で開いていることがあります。",
   "networkAccess.block.kind": "行の種類",
   "networkAccess.block.kind.allow": "許可",
   "networkAccess.block.kind.block": "遮断",

@@ -67,10 +67,9 @@ function Body({
   );
 }
 
-function AllowedAddresses({ agentId }: { readonly agentId: string }) {
-  const { t } = useI18n();
+function useAgentDestinations(agentId: string) {
   const { client } = useWerft();
-  const listed = useQuery({
+  return useQuery({
     queryKey: scopedKey(client, "agent-egress-destinations", agentId),
     queryFn: () =>
       unwrap(
@@ -80,6 +79,11 @@ function AllowedAddresses({ agentId }: { readonly agentId: string }) {
       ),
     retry: false,
   });
+}
+
+function AllowedAddresses({ agentId }: { readonly agentId: string }) {
+  const { t } = useI18n();
+  const listed = useAgentDestinations(agentId);
   const title = t("agentEgress.allowed.title");
   if (listed.isPending)
     return (
@@ -152,6 +156,9 @@ function RefusedAddresses({ agentId }: { readonly agentId: string }) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const asked = useAgentRequests(agentId);
+  // A line's reasons cover all its history: only the rows say what is
+  // blocked now.
+  const destinations = useAgentDestinations(agentId);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const lines = useInfiniteQuery({
     queryKey: scopedKey(client, "agent-egress-denials", agentId),
@@ -212,8 +219,10 @@ function RefusedAddresses({ agentId }: { readonly agentId: string }) {
                 <DenialLines line={line} />
               </RowLines>
               {/* Allowing the model's host opens no web search. */}
-              {onlyWebSearch(line.reasons) ? null : line.reasons?.includes(
-                  "blocked",
+              {onlyWebSearch(line.reasons) ||
+              destinations.isPending ? null : blockedOver(
+                  { agent_id: agentId, host: line.host, port: line.port },
+                  destinations.data?.items ?? [],
                 ) ? (
                 <Text as="span" variant="meta">
                   {t("networkAccess.block.noRequest")}

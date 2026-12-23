@@ -281,7 +281,7 @@ type ListedRow = Pick<
  * host or a wildcard above it, and every agent the row is for.
  */
 export function blockedOver(
-  row: ListedRow,
+  row: Pick<ListedRow, "agent_id" | "host" | "port">,
   rows: readonly ListedRow[],
 ): boolean {
   return rows.some(

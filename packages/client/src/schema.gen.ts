@@ -12794,6 +12794,11 @@ export interface components {
                     name: string | null;
                     reason: string;
                 };
+                /**
+                 * @description Only on an `allow_egress_destination` or `remove_egress_destination` receipt whose row is a block: the row that was added or removed shuts the address.
+                 * @constant
+                 */
+                egress_block?: true;
                 /** @description Only on an ordinary allow of a read: the row stands for every such read by the same principal of the same target within one hour (UTC). `count` is how many there were, `at` the first and `last_at` the last; `request_id` is the first one's. */
                 counted?: {
                     count: number;
@@ -12877,6 +12882,11 @@ export interface components {
                 name: string | null;
                 reason: string;
             };
+            /**
+             * @description Only on an `allow_egress_destination` or `remove_egress_destination` receipt whose row is a block: the row that was added or removed shuts the address.
+             * @constant
+             */
+            egress_block?: true;
             /** @description Only on an ordinary allow of a read: the row stands for every such read by the same principal of the same target within one hour (UTC). `count` is how many there were, `at` the first and `last_at` the last; `request_id` is the first one's. */
             counted?: {
                 count: number;

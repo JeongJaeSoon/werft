@@ -330,6 +330,11 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
                   WHEN ${receipts.operation} = 'call_mcp'
                     AND ${receipts.result} ->> 'reason' = 'more_refusals'
                   THEN 'more_refusals' END`,
+                egressBlock: sql<boolean | null>`CASE
+                  WHEN ${receipts.operation} IN
+                    ('allow_egress_destination', 'remove_egress_destination')
+                    AND ${receipts.result} ->> 'kind' = 'block'
+                  THEN true END`,
               })
               .from(receipts)
               .where(
@@ -394,6 +399,7 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
             ...(row.adminReason !== null && {
               key_revocation: { name: row.keyName, reason: row.adminReason },
             }),
+            ...(row.egressBlock && { egress_block: true as const }),
           };
         }),
       ].sort(newerFirst);

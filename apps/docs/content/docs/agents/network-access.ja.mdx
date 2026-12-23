@@ -39,7 +39,10 @@ Werft のセッションは既定で運用者の許可リスト外の外部接�
 - 遮断が覆うアドレスは、許可の申請も承認もできません（`address_blocked`）。先に遮断を削除します。
 - 遮断で拒否された記録には、理由として「管理者が遮断したアドレス」が残ります。
 - **モデル・Git・MCP のリクエストには適用されません。** 認証情報が送られる経路は遮断を読みません。止めるにはその接続を削除してください。モデル接続のアドレスを[直接呼び出す経路](#credential-addresses)は遮断で閉じます。
-- 追加と削除は `allow_egress_destination`・`remove_egress_destination` receipt に `kind: "block"` とともに残ります。
+- **その名前のそのポートだけを遮断します。** `example.org:443` を遮断しても `example.org:80` は別です。ほかのポートも遮断するには、行を一つずつ追加します。公開 Web の読み取りがオンの場合、そのサイトのほかのポートや IP アドレスは読み取り専用で開いていることがあります。
+- 新しい接続は保存するとすぐに拒否され、開いている接続は通常30秒以内に切れます。サーバーが応答しない間は、さらに90秒ほど続くことがあります。
+- 遮断を削除すると、覆われていた許可と公開 Web の読み取りが再び開きます。
+- 追加と削除は `allow_egress_destination`・`remove_egress_destination` receipt に `kind: "block"` とともに残り、監査ログの画面には「遮断したアドレスの追加」「遮断したアドレスの削除」と表示されます。
 
 ### 下のすべての名前を開く [#wildcard]
 
@@ -63,6 +66,7 @@ Werft のセッションは既定で運用者の許可リスト外の外部接�
 | `400 private_address_unacknowledged` | プライベートアドレスを `"acknowledge_private": true` なしで送信した |
 | `400 path_pattern_invalid` | 受け付けないパスパターン。`details` の `index`（0 から数えたパターンの順番）、`problem`（`syntax`、`too_long`、`repeat_too_large`、`too_complex`）、`at`（0 から数えた文字の位置）が誤りの場所を示し、コンソールは 1 から数えた順番と文字位置で表示する |
 | `400 path_patterns_too_long` | 1 行のパスパターンが合計 2,000 バイト（韓国語は 1 文字 3 バイト、パターンごとに 4 バイト加算）を超えた。`details.bytes` に数えた値が入る。同じアドレスをもう 1 行追加して分ける |
+| `400 block_narrowed` | 遮断(`kind: "block"`)に `methods`、`path_patterns`、`preset` を付けて送信した |
 | `404 agent_not_found` | このワークスペースに存在しない `agent_id` |
 | `503 unreachable` | ホスト名の DNS 解決に失敗した（保存されない） |
 | `503 installation_hosts_pending` | 設置自身のホスト一覧がまだ取得できていない（`retry` 付き、保存されない） |
@@ -153,7 +157,7 @@ Slack で依頼したターンで、許可アドレス外への接続が拒否�
 | `reasons` の値 | 意味 |
 | --- | --- |
 | `not_listed` | 許可したアドレスではない |
-| `blocked` | ブロック項目に一致 |
+| `blocked` | 管理者が遮断したアドレス |
 | `method` | 許可したメソッドではない |
 | `path` | 許可したパスではない |
 | `traversal` | 別の読み方ができるパス |

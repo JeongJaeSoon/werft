@@ -39,7 +39,10 @@ A workspace admin can block a `host:port` (or a `*.` name) by choosing **Block**
 - A covered address cannot be requested or approved (`address_blocked`). Remove the block first.
 - A refusal a block made is recorded with the reason "blocked by an admin".
 - **It does not apply to model, Git or MCP requests.** The routes that carry credentials do not read blocks; remove that connection to stop them. The [direct call](#credential-addresses) to a model connection address is shut by a block.
-- Adding and removing write `allow_egress_destination` and `remove_egress_destination` receipts with `kind: "block"`.
+- **Only that port of that name is blocked.** A block on `example.org:443` leaves `example.org:80` as it was. To block other ports too, add a row for each. If public web reading is on, other ports of the site or its IP address may still be open for reading only.
+- New connections are refused as soon as the block is saved, and open connections usually close within 30 seconds. While the server does not answer, they can last about 90 seconds longer.
+- Removing a block opens again the allows and public web reading it covered.
+- Adding and removing write `allow_egress_destination` and `remove_egress_destination` receipts with `kind: "block"`; the audit log screen shows them as "Add a blocked address" and "Remove a blocked address".
 
 ### Opening every name under a name [#wildcard]
 
@@ -63,6 +66,7 @@ A leading `*.` opens every name under the rest. `*.docs.example.com` opens `cdn1
 | `400 private_address_unacknowledged` | Private address sent without `"acknowledge_private": true` |
 | `400 path_pattern_invalid` | A path pattern that is not accepted. In `details`, `index` (pattern position counted from 0), `problem` (`syntax`, `too_long`, `repeat_too_large`, `too_complex`), and `at` (character position counted from 0) tell where it went wrong; the console shows the position and character counted from 1 |
 | `400 path_patterns_too_long` | An entry's path patterns together exceed 2,000 bytes (3 bytes per Korean character, 4 more per pattern). `details.bytes` carries the count. Split them by adding another entry for the same address |
+| `400 block_narrowed` | A block (`kind: "block"`) sent with `methods`, `path_patterns` or `preset` |
 | `404 agent_not_found` | `agent_id` does not belong to this workspace |
 | `503 unreachable` | Host name failed DNS resolution (nothing saved) |
 | `503 installation_hosts_pending` | Installation's own host list not yet known (includes `retry`; nothing saved) |
@@ -153,7 +157,7 @@ Each row's `reasons`, `methods`, and `hints` carry each value from the refusals 
 | `reasons` value | Meaning |
 | --- | --- |
 | `not_listed` | Not an allowed address |
-| `blocked` | A block entry matched |
+| `blocked` | Blocked by an admin |
 | `method` | Method not allowed |
 | `path` | Path not allowed |
 | `traversal` | A path that could be read another way |

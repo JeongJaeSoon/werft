@@ -133,6 +133,36 @@ describe("설정 › 감사 기록", () => {
     expect(revoked?.textContent).toContain("저장소에 올라감");
   });
 
+  test("[보안] 차단 줄의 추가와 삭제는 이름으로, 허용 줄은 받은 동작 그대로 보인다", async () => {
+    const egress = (action: string, egress_block?: true) =>
+      row({
+        kind: "receipt",
+        action,
+        target: { kind: "workspace", id: crypto.randomUUID() },
+        outcome: "succeeded",
+        surface: null,
+        ...(egress_block && { egress_block }),
+      });
+    renderAt(
+      PAGE,
+      routes(() =>
+        page([
+          egress("allow_egress_destination", true),
+          egress("remove_egress_destination", true),
+          egress("allow_egress_destination"),
+        ]),
+      ),
+    );
+    const [, added, removed, allowed] = within(await table()).getAllByRole(
+      "row",
+    );
+    expect(added?.textContent).toContain("차단한 주소 추가");
+    expect(added?.textContent).not.toContain("allow_egress_destination");
+    expect(removed?.textContent).toContain("차단한 주소 삭제");
+    expect(allowed?.textContent).toContain("allow_egress_destination");
+    expect(allowed?.textContent).not.toContain("차단");
+  });
+
   test("거절 행은 거절과 이유를, 긴 값은 줄여 보이되 전체를 title에 둔다", async () => {
     const long = `agent.${"x".repeat(200)}`;
     renderAt(

@@ -97,7 +97,7 @@ describe("허용 주소 화면", () => {
     expect(rows[1]?.textContent).not.toContain("하위 이름 전부");
     expect(
       screen.getByText(
-        "이 표는 WebFetch와 세션 안 프로그램(curl 등)이 여는 주소입니다. 웹 검색은 이 표와 따로 정합니다. 검색은 모델 제공사가 대신 하고 결과만 돌려주므로, 켜고 끄기와 검색할 도메인은 웹 검색 설정에서 바꿉니다.",
+        "이 표는 WebFetch와 세션 안 프로그램(curl 등)이 여는 주소입니다. 웹 검색은 이 표와 따로 정합니다. 검색은 모델 제공사가 대신 하고 결과만 돌려주므로, 켜고 끄기와 검색할 도메인은 아래의 웹 검색에서 바꿉니다.",
       ),
     ).toBeDefined();
   });
@@ -533,6 +533,113 @@ describe("허용 주소 화면", () => {
     ).toBeDefined();
     expect(deletes()).toEqual([`${LIST}/${PUBLIC.id}`]);
   });
+
+  for (const [locale, words] of [
+    [
+      "ko",
+      {
+        remove: "llm.example.com:443 빼기",
+        confirm: "빼기",
+        consequence:
+          "차단을 빼면 덮여 있던 허용과 공개 웹 읽기가 다시 열립니다.",
+        removed:
+          "llm.example.com:443 차단을 뺐습니다. 이 차단이 덮고 있던 허용과 공개 웹 읽기는 다시 열립니다.",
+        open: "주소 더하기",
+        block: "차단",
+        submit: "더하기",
+        portOnly:
+          "이 이름의 이 포트만 막습니다. 다른 포트도 막으려면 줄을 하나씩 더하세요. 공개 웹 읽기가 켜져 있으면 이 사이트의 다른 포트나 IP 주소는 읽기 전용으로 열려 있을 수 있습니다.",
+        added:
+          "llm.example.com:443을(를) 차단했습니다. 새 연결은 바로 막히고, 열려 있던 연결은 보통 30초 안에 끊깁니다.",
+      },
+    ],
+    [
+      "en",
+      {
+        remove: "Remove llm.example.com:443",
+        confirm: "Remove",
+        consequence:
+          "Removing the block opens again the allows and public web reading it covered.",
+        removed:
+          "Removed the block on llm.example.com:443. The allows and public web reading it covered are open again.",
+        open: "Add address",
+        block: "Block",
+        submit: "Add",
+        portOnly:
+          "Only this port of this name is blocked. To block other ports too, add a row for each. If public web reading is on, other ports of this site or its IP address may still be open for reading only.",
+        added:
+          "Blocked llm.example.com:443. New connections are refused at once, and open connections usually close within 30 seconds.",
+      },
+    ],
+    [
+      "ja",
+      {
+        remove: "llm.example.com:443 を外す",
+        confirm: "外す",
+        consequence:
+          "遮断を外すと、覆われていた許可と公開 Web の読み取りが再び開きます。",
+        removed:
+          "llm.example.com:443 の遮断を外しました。この遮断が覆っていた許可と公開 Web の読み取りは再び開きます。",
+        open: "アドレスを追加",
+        block: "遮断",
+        submit: "追加",
+        portOnly:
+          "この名前のこのポートだけを遮断します。ほかのポートも遮断するには、行を一つずつ追加してください。公開 Web の読み取りがオンの場合、このサイトのほかのポートや IP アドレスは読み取り専用で開いていることがあります。",
+        added:
+          "llm.example.com:443 を遮断しました。新しい接続はすぐに拒否され、開いている接続は通常30秒以内に切れます。",
+      },
+    ],
+  ] as const) {
+    test(`[보안] ${locale}: 차단 줄을 빼는 확인 창과 알림은 덮였던 것이 다시 열린다고 말한다`, async () => {
+      const blocked = blockRow("llm.example.com");
+      renderAt(
+        PAGE,
+        {
+          ...routes([blocked]),
+          [`DELETE ${LIST}/${blocked.id}`]: () =>
+            json(200, { id: blocked.id, deleted: true }),
+        },
+        locale,
+      );
+      const user = await setupUser();
+      await user.click(
+        await screen.findByRole("button", { name: words.remove }),
+      );
+      const confirm = await screen.findByRole("dialog");
+      expect(confirm.textContent).toContain(words.consequence);
+      await user.click(
+        within(confirm).getByRole("button", { name: words.confirm }),
+      );
+      expect(await screen.findByText(words.removed)).toBeDefined();
+    });
+
+    test(`[보안] ${locale}: 차단을 고르면 포트 아래에 닫지 않는 것을 말하고, 저장하면 끊기는 때를 알린다`, async () => {
+      renderAt(
+        PAGE,
+        {
+          ...routes([PUBLIC]),
+          [`POST ${LIST}`]: () => json(201, blockRow("llm.example.com")),
+        },
+        locale,
+      );
+      const user = await setupUser();
+      await user.click(await screen.findByRole("button", { name: words.open }));
+      const dialog = await screen.findByRole("dialog");
+      expect(dialog.textContent).not.toContain(words.portOnly);
+      await user.click(
+        within(dialog).getByRole("radio", { name: words.block }),
+      );
+      expect(dialog.textContent).toContain(words.portOnly);
+      await user.type(
+        dialog.querySelector('input[name="host"]') as HTMLElement,
+        "llm.example.com",
+      );
+      await user.click(
+        within(dialog).getByRole("button", { name: words.submit }),
+      );
+      expect(await screen.findByText(words.added)).toBeDefined();
+    });
+  }
 
   test("[보안] workspace.manage가 없는 member: 메뉴에 없고, 주소로 열면 거절 화면이고, 쓰기 버튼과 목록 읽기가 없다", async () => {
     const { api } = renderAt(PAGE, routes([PUBLIC], memberMe()));
