@@ -1,4 +1,19 @@
 /**
+ * The Basic credentials that carry the attempt's egress report token to the
+ * proxy, by what the token is: a trace id (`egress-trace-…`) is the user
+ * name, with a fixed word as the password because git and Python leave a user
+ * without one out; any other token is the password of the user `werft`.
+ */
+export function egressReportCredentialsOf(token: string): {
+  username: string;
+  password: string;
+} {
+  return token.startsWith("egress-trace-")
+    ? { username: token, password: "none" }
+    : { username: "werft", password: token };
+}
+
+/**
  * A proxy variable's value with the attempt's egress report token as its
  * userinfo, which HTTP clients send to the proxy as
  * `Proxy-Authorization: Basic`. The forward proxy reads it off a request no
@@ -18,7 +33,5 @@ export function proxyUrlWithReportToken(
     return value;
   }
   if (url.username !== "" || url.password !== "") return value;
-  url.username = "werft";
-  url.password = token;
-  return url.toString();
+  return Object.assign(url, egressReportCredentialsOf(token)).toString();
 }

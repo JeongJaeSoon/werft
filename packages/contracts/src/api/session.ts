@@ -19,7 +19,6 @@ import {
   agentReleaseIdSchema,
   pageSchema,
   paginationQuerySchema,
-  privateChannelsPendingSchema,
   receiptIdSchema,
   requestIdSchema,
   revisionSchema,
@@ -724,7 +723,7 @@ export const sessionSummarySchema = z.object({
   }),
   cost_usd: costUsdSchema.optional().meta({
     description:
-      "What the session has cost so far. Absent from a server older than the field.",
+      "What the session has cost so far. Told to whoever started it, its agent's admins and managing team, and workspace admins; absent for anyone else, and from a server older than the field.",
   }),
   last_event_at: timestampSchema.nullable(),
   created_at: timestampSchema,
@@ -917,7 +916,6 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
     .meta({
       description: `The sessions forked from this one that the caller may read, newest first, at most ${SESSION_FORKS_SHOWN}; one the caller may not read is neither listed nor counted. \`revision\` is the checkpoint of this session each started from. Absent from a server older than the field.`,
     }),
-  private_channels_pending: privateChannelsPendingSchema,
   renamable: z.boolean().optional().meta({
     description:
       "Whether `PATCH /v1/sessions/{id}` would rename the session for the caller now, as its policy judges it: in a workspace, with `sessions:write`, the person who started it or an admin of the workspace or of its agent. Always false for an API key, because the route takes a cookie session only. Absent from a server older than the field.",
@@ -1105,9 +1103,7 @@ export const listSessionsQuerySchema = paginationQuerySchema
     }),
   })
   .extend(sessionFilterQuerySchema.shape);
-export const listSessionsResponseSchema = pageSchema(
-  sessionSummarySchema,
-).extend({ private_channels_pending: privateChannelsPendingSchema });
+export const listSessionsResponseSchema = pageSchema(sessionSummarySchema);
 export const countSessionsQuerySchema = sessionFilterQuerySchema;
 /** The days back, from 00:00 UTC, an agent's or a count's `cost_usd` sums. */
 export const FLEET_COST_DAYS = 30;
@@ -1142,7 +1138,7 @@ export const countSessionsResponseSchema = z.object({
     description: `The counts added up, \`cut_off\` once: above ${SESSION_COUNT_EXACT_UP_TO} it means more than ${SESSION_COUNT_EXACT_UP_TO}.`,
   }),
   cost_usd: costUsdSchema.optional().meta({
-    description: `What the counted sessions created since 00:00 UTC ${FLEET_COST_DAYS} days ago cost. Absent from a server older than the field.`,
+    description: `What the counted sessions created since 00:00 UTC ${FLEET_COST_DAYS} days ago cost, of those whose own \`cost_usd\` the caller is told. Absent when the caller is told none of theirs, and from a server older than the field.`,
   }),
   awaiting_me: sessionCountSchema.optional().meta({
     description:
@@ -1154,7 +1150,6 @@ export const countSessionsResponseSchema = z.object({
     .meta({
       description: `True when more than ${ANSWERABLE_PENDING_REQUESTS_MAX} were open and judged one at a time, so \`awaiting_me\` counts only the oldest.`,
     }),
-  private_channels_pending: privateChannelsPendingSchema,
 });
 export const getSessionResponseSchema = sessionDetailSchema;
 

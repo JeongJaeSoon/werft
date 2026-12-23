@@ -385,6 +385,7 @@ integration("worker gateway on PostgreSQL", () => {
 
   function claim(l: Awaited<ReturnType<typeof launch>>) {
     return gateway.bootstrapClaim(bootstrap, {
+      capabilities: { egress_start_bind: true },
       execution_id: l.executionId,
       execution_generation: l.generation,
       credential: { kind: "launch_nonce", nonce: l.nonce },
@@ -2679,6 +2680,7 @@ integration("worker gateway on PostgreSQL", () => {
     });
     const claimOn = (l: Awaited<ReturnType<typeof launch>>) =>
       host.bootstrapClaim(bootstrap, {
+        capabilities: { egress_start_bind: true },
         execution_id: l.executionId,
         execution_generation: l.generation,
         credential: { kind: "launch_nonce", nonce: l.nonce },

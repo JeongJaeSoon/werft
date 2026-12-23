@@ -87,14 +87,6 @@ integration("worker egress is confined to the proxy allowlist", () => {
   let probeDir: string;
   /** Where the test opens sessions and claims generations, from the host. */
   let authorizerControl: string;
-  /**
-   * The forward proxy with the token of an attempt whose workspace allows
-   * the TLS upstream and the gateway fixture, and the same token as a
-   * request header for a tunnel spoken by hand.
-   */
-  let allowedProxy: string;
-  let allowedProxyHeader: string;
-
   // Built once the bucket exists, since its name is part of the config.
   let backend: LocalDockerBackend;
   const configFor = (bucketName: string): LocalDockerBackendConfig => ({
@@ -135,27 +127,6 @@ integration("worker egress is confined to the proxy allowlist", () => {
     await startAuthorizer();
     await startGateway();
     await startProxy();
-    const session = (await (
-      await fetch(`${authorizerControl}/session`, {
-        method: "POST",
-        signal: AbortSignal.timeout(30_000),
-      })
-    ).json()) as { reportToken: string };
-    for (const [host, port] of [
-      [tlsName, 8443],
-      [gatewayName, 3000],
-    ] as const) {
-      const allowed = await fetch(
-        `${authorizerControl}/allow?host=${host}&port=${port}&report=${encodeURIComponent(session.reportToken)}`,
-        { method: "POST", signal: AbortSignal.timeout(30_000) },
-      );
-      expect(allowed.status).toBe(204);
-    }
-    allowedProxy = proxyUrl.replace(
-      "http://",
-      `http://werft:${encodeURIComponent(session.reportToken)}@`,
-    );
-    allowedProxyHeader = `proxy-authorization: Basic ${btoa(`werft:${session.reportToken}`)}`;
   }, 300_000);
 
   afterAll(async () => {
@@ -302,6 +273,40 @@ integration("worker egress is confined to the proxy allowlist", () => {
     });
     expect(response.status).toBe(200);
     return (await response.json()) as { sessionId: string; token: string };
+  }
+
+  /**
+   * An attempt whose workspace allows `destinations`: the forward proxy with
+   * its token, and the token as the header of a request spoken by hand. A
+   * container that holds it binds it first, as a worker does, and each takes
+   * an attempt of its own, having an address of its own.
+   */
+  async function openAttempt(
+    ...destinations: Array<readonly [host: string, port: number]>
+  ): Promise<{ proxy: string; header: string }> {
+    const opened = await fetch(`${authorizerControl}/session`, {
+      method: "POST",
+      signal: AbortSignal.timeout(30_000),
+    });
+    expect(opened.status).toBe(200);
+    const { reportToken: held } = (await opened.json()) as Record<
+      "reportToken",
+      string
+    >;
+    for (const [host, port] of destinations) {
+      const allowed = await fetch(
+        `${authorizerControl}/allow?host=${host}&port=${port}&report=${encodeURIComponent(held)}`,
+        { method: "POST", signal: AbortSignal.timeout(30_000) },
+      );
+      expect(allowed.status).toBe(204);
+    }
+    return {
+      proxy: proxyUrl.replace(
+        "http://",
+        `http://werft:${encodeURIComponent(held)}@`,
+      ),
+      header: `proxy-authorization: Basic ${btoa(`werft:${held}`)}`,
+    };
   }
 
   /** The session's next generation claims; returns its token. */
@@ -511,10 +516,14 @@ integration("worker egress is confined to the proxy allowlist", () => {
     }
   }
 
-  /** curl on the worker network, through the proxy, with the fixture's CA. */
+  /**
+   * curl on the worker network, through the proxy, with the fixture's CA.
+   * With `bindAs`, the container first binds that attempt's token.
+   */
   async function curlProbe(
     url: string,
     proxy = proxyUrl,
+    bindAs?: string,
   ): Promise<{
     exitCode: number;
     output: string;
@@ -522,15 +531,16 @@ integration("worker egress is confined to the proxy allowlist", () => {
     const name = `ap-it-curl-probe-${crypto.randomUUID().slice(0, 8)}`;
     await createContainer(name, {
       Cmd: [
-        "curl",
-        "-sS",
-        "--max-time",
-        "20",
-        "--proxy",
-        proxy,
-        "--cacert",
-        "/tls/cert.pem",
-        url,
+        "sh",
+        "-c",
+        [
+          ...(bindAs === undefined
+            ? []
+            : [
+                `curl -sS -f -o /dev/null --max-time 20 -d '' -H '${bindAs}' ${proxyUrl}/egress-bind`,
+              ]),
+          `curl -sS --max-time 20 --proxy '${proxy}' --cacert /tls/cert.pem '${url}'`,
+        ].join(" && "),
       ],
       HostConfig: {
         Binds: [`${join(probeDir, "tls")}:/tls:ro`],
@@ -552,9 +562,13 @@ integration("worker egress is confined to the proxy allowlist", () => {
 
   /**
    * Bun's fetch on the worker network, told to use the proxy: the BoringSSL
-   * client that sent GREASE ECH up to Bun 1.3.13.
+   * client that sent GREASE ECH up to Bun 1.3.13. It binds the token `proxy`
+   * carries with the worker's own code.
    */
-  async function bunFetchProbe(url: string): Promise<{
+  async function bunFetchProbe(
+    proxy: string,
+    url: string,
+  ): Promise<{
     exitCode: number;
     output: string;
   }> {
@@ -562,8 +576,11 @@ integration("worker egress is confined to the proxy allowlist", () => {
     const script = join(probeDir, `${name}.ts`);
     await writeFile(
       script,
-      `const response = await fetch(${JSON.stringify(url)}, {
-  proxy: ${JSON.stringify(allowedProxy)},
+      `const proxy = ${JSON.stringify(proxy)};
+${BIND_FIRST}
+await bindFirst(proxy);
+const response = await fetch(${JSON.stringify(url)}, {
+  proxy,
   tls: { rejectUnauthorized: false },
 });
 console.log("TLS " + response.status + " " + (await response.text()));
@@ -572,7 +589,7 @@ console.log("TLS " + response.status + " " + (await response.text()));
     await createContainer(name, {
       Cmd: ["bun", "run", "/probe/probe.ts"],
       HostConfig: {
-        Binds: [`${script}:/probe/probe.ts:ro`],
+        Binds: [`${REPOSITORY}:/app:ro`, `${script}:/probe/probe.ts:ro`],
         NetworkMode: workerNetwork,
       },
       Image: PROXY_IMAGE,
@@ -600,7 +617,7 @@ console.log("TLS " + response.status + " " + (await response.text()));
         // The gateway workers are handed (configFor) is the one destination
         // the proxy opens of its own; the TLS upstream and the gateway
         // fixture are allowed addresses of an attempt's workspace, opened to
-        // its token (`allowedProxy`).
+        // its token (`openAttempt`).
         `WORKER_GATEWAY_URL=http://${allowedName}:8080`,
         "EGRESS_PROXY_PORT=3128",
         // The object store is an upstream of the credential routes only,
@@ -728,6 +745,17 @@ console.log("TLS " + response.status + " " + (await response.text()));
     `https_proxy=${proxyUrl}`,
   ];
 
+  /**
+   * busybox binding the attempt's token, then a CONNECT to the TLS upstream
+   * and `hello` down the tunnel. The sleeps keep nc's stdin open long enough
+   * for each reply to arrive.
+   */
+  const tunnelByHand = (header: string, hello: string) =>
+    [
+      `{ printf 'POST /egress-bind HTTP/1.1\\r\\nhost: ${proxyName}:3128\\r\\n${header}\\r\\ncontent-length: 0\\r\\n\\r\\n'; sleep 2; } | nc ${proxyName} 3128 | grep -q '^HTTP/1.1 200 '`,
+      `{ printf 'CONNECT ${tlsName}:8443 HTTP/1.1\\r\\nhost: ${tlsName}:8443\\r\\n${header}\\r\\n\\r\\n'; sleep 1; printf '${hello}'; sleep 3; } | nc ${proxyName} 3128`,
+    ].join(" && ");
+
   test("the worker network is internal and the backend agrees", async () => {
     const network = await client.inspectNetwork(workerNetwork);
     expect(network).toMatchObject({ Internal: true, Name: workerNetwork });
@@ -803,28 +831,21 @@ console.log("TLS " + response.status + " " + (await response.text()));
   }, 240_000);
 
   test("an address the attempt's workspace allows opens to its token only", async () => {
-    const session = (await (
-      await fetch(`${authorizerControl}/session`, {
-        method: "POST",
-        signal: AbortSignal.timeout(30_000),
-      })
-    ).json()) as { reportToken: string };
-    const allowed = await fetch(
-      `${authorizerControl}/allow?host=${deniedName}&port=8080&report=${encodeURIComponent(session.reportToken)}`,
-      { method: "POST", signal: AbortSignal.timeout(30_000) },
-    );
-    expect(allowed.status).toBe(204);
-    const opened = await curlProbe(
-      `http://${deniedName}:8080/`,
-      proxyUrl.replace(
-        "http://",
-        `http://werft:${encodeURIComponent(session.reportToken)}@`,
-      ),
-    );
+    const target = `http://${deniedName}:8080/`;
+    const attempt = await openAttempt([deniedName, 8080]);
+    // Asked before the bind: this container has not bound it, and asking
+    // does not bind it either, so the next one still can.
+    const unbound = await curlProbe(target, attempt.proxy);
+    expect(unbound.output).toContain("egress denied");
+    expect(unbound.output).not.toContain("denied-upstream");
+    // The proxy keeps a refusal five seconds for the same address, which
+    // Docker may give the next container.
+    await Bun.sleep(5_500);
+    const opened = await curlProbe(target, attempt.proxy, attempt.header);
     expect(opened.output).toContain("denied-upstream");
     expect(opened.exitCode).toBe(0);
     // Without the token nothing is asked: the operator's lists alone answer.
-    const plain = await curlProbe(`http://${deniedName}:8080/`);
+    const plain = await curlProbe(target);
     expect(plain.output).toContain("egress denied");
     expect(plain.output).not.toContain("denied-upstream");
   }, 240_000);
@@ -846,7 +867,12 @@ console.log("TLS " + response.status + " " + (await response.text()));
   test("a real TLS client handshakes through the tunnel when its server name is the authority", async () => {
     // The fixture CA proves the tunnel carried a genuine handshake with the
     // upstream and not merely bytes.
-    const result = await curlProbe(`https://${tlsName}:8443/`, allowedProxy);
+    const attempt = await openAttempt([tlsName, 8443]);
+    const result = await curlProbe(
+      `https://${tlsName}:8443/`,
+      attempt.proxy,
+      attempt.header,
+    );
     expect(result.output).toContain("tls-upstream");
     expect(result.exitCode).toBe(0);
     expect(await logsOf(tlsName)).toContain(`served ${tlsName}:8443`);
@@ -856,8 +882,9 @@ console.log("TLS " + response.status + " " + (await response.text()));
     // Bun 1.3.10–1.3.13 put GREASE encrypted_client_hello on every fetch and
     // node:https hello, which this proxy refuses; 1.3.14 does not.
     // This pins that where a runtime upgrade would change it back.
+    const { proxy } = await openAttempt([tlsName, 8443]);
     const before = await logsOf(proxyName);
-    const result = await bunFetchProbe(`https://${tlsName}:8443/`);
+    const result = await bunFetchProbe(proxy, `https://${tlsName}:8443/`);
     expect(result.output).toContain("tls-upstream");
     expect(result.exitCode).toBe(0);
     const after = (await logsOf(proxyName)).slice(before.length);
@@ -877,10 +904,9 @@ console.log("TLS " + response.status + " " + (await response.text()));
         serverNames: [tlsName],
       }),
     );
+    const { header } = await openAttempt([tlsName, 8443]);
     const before = await logsOf(proxyName);
-    const result = await probe(
-      `{ printf 'CONNECT ${tlsName}:8443 HTTP/1.1\\r\\nhost: ${tlsName}:8443\\r\\n${allowedProxyHeader}\\r\\n\\r\\n'; sleep 1; printf '${hello}'; sleep 3; } | nc ${proxyName} 3128`,
-    );
+    const result = await probe(tunnelByHand(header, hello));
     expect(result.output).toContain("200 Connection Established");
     const after = (await logsOf(proxyName)).slice(before.length);
     expect(after).toContain("encrypted_client_hello");
@@ -891,10 +917,9 @@ console.log("TLS " + response.status + " " + (await response.text()));
     // printf: the same bytes a client would send, with the server name of
     // a host the allowlist never judged.
     const hello = asPrintfEscapes(clientHello({ serverNames: [deniedName] }));
+    const { header } = await openAttempt([tlsName, 8443]);
     const before = await logsOf(proxyName);
-    const result = await probe(
-      `{ printf 'CONNECT ${tlsName}:8443 HTTP/1.1\\r\\nhost: ${tlsName}:8443\\r\\n${allowedProxyHeader}\\r\\n\\r\\n'; sleep 1; printf '${hello}'; sleep 3; } | nc ${proxyName} 3128`,
-    );
+    const result = await probe(tunnelByHand(header, hello));
     expect(result.output).toContain("200 Connection Established");
     const after = (await logsOf(proxyName)).slice(before.length);
     expect(after).toContain("failed the gate");
@@ -1045,13 +1070,14 @@ console.log("TLS " + response.status + " " + (await response.text()));
   // down a hop the proxy had stopped forwarding and was never answered.
   test("a new session's first object calls after a gateway call reach the object store", async () => {
     const session = await openObjectSession();
+    const { proxy } = await openAttempt([gatewayName, 3000]);
     const result = await objectProbe(
       [
         // The gateway fixture is an allowed address, not the proxy's own
         // gateway: the forward proxy opens it to the attempt's token.
         ...workerEnv(session.sessionId).map((entry) =>
           /^(HTTP_PROXY|http_proxy)=/.test(entry)
-            ? `${entry.slice(0, entry.indexOf("="))}=${allowedProxy}`
+            ? `${entry.slice(0, entry.indexOf("="))}=${proxy}`
             : entry,
         ),
         `PROBE_OBJECT_TOKEN=${session.token}`,
@@ -1977,6 +2003,19 @@ process.exit(0);
 `;
 
 /**
+ * Binds the token a proxy URL carries to this container's address, with the
+ * worker's own code. Part of the probes that hold one.
+ */
+const BIND_FIRST = `
+const { sendBind } = await import("/app/apps/worker/src/egress-bind.ts");
+const bindFirst = async (proxy) => {
+  const url = new URL(proxy);
+  const status = await sendBind(url, decodeURIComponent(url.password), 10_000);
+  if (status !== 200) throw new Error("the bind was answered " + status);
+};
+`;
+
+/**
  * What a worker does between its claim and its engine for a session with
  * nothing to restore (`SessionCheckpoints.restorePlan`), in one process and
  * so on the same pooled proxy connections: a gateway call with Bun's fetch,
@@ -1990,6 +2029,8 @@ const { createWorkerObjectStore, objectStoreConfigFromEnv } = await import(
 const { installedRuntimes } = await import(
   "/app/packages/adapters/runtimes/registry/src/index.ts"
 );
+${BIND_FIRST}
+await bindFirst(process.env.http_proxy);
 const gateway = process.env.GATEWAY_PROBE_URL;
 const call = async (path) => {
   const response = await fetch(gateway + path, {

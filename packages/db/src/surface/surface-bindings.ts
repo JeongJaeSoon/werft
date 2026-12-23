@@ -55,7 +55,9 @@ import {
   channelBindingKind,
   lockChannelKind,
   lockChannelSessions,
+  lockPlaceAgent,
   moveChannelSessionScope,
+  moveRevokedBindings,
 } from "./channel-scope.ts";
 import {
   cancelChannelPosts,
@@ -1274,11 +1276,7 @@ async function channelKindChanged(
     // session before the agent, and an archive the agent before the binding.
     // A conversation made below needs the agent too (its foreign key).
     const held = await lockChannelSessions(tx, place);
-    if (UUID.test(place.agentId)) {
-      await tx.execute(sql`
-        SELECT id FROM agents WHERE id = ${place.agentId.toLowerCase()}::uuid
-        FOR SHARE`);
-    }
+    await lockPlaceAgent(tx, place);
     // Who loses each session, read before the binding or a share is written:
     // the visibility the plan read.
     const losing =
@@ -1334,6 +1332,7 @@ async function channelKindChanged(
         binding = nowPrivate ? "now_private" : "now_public";
       }
     }
+    await moveRevokedBindings(tx, place, kind);
     const plan = await moveChannelSessionScope(
       tx,
       place,

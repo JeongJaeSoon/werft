@@ -17,7 +17,11 @@ import {
   type TaskProposalStore,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { insideAgent, recordDecisionIn } from "../access-control/index.ts";
+import {
+  conversationSeenBy,
+  insideAgent,
+  recordDecisionIn,
+} from "../access-control/index.ts";
 import { UUID } from "../control-shared.ts";
 import {
   decodeCreatedAtCursor,
@@ -205,13 +209,16 @@ export const proposalStateOfTurn = (turnId: SQL) =>
     ${taskProposalStateOfTurn(turnId)},
     (SELECT rp.state FROM routine_proposals rp WHERE rp.turn_id = ${turnId}))`;
 
-// Every proposal `p` of a live agent `a`, a look-around one's place as `l`.
+// Every proposal `p` of a live agent `a`, a look-around one's place as `l`,
+// in its conversation `c`.
 // A function: the module of `lookAroundPlace` imports this one too, and may
 // still be loading as this one is read.
 const placedProposals = () => sql`
   task_proposals p
   JOIN agents a ON a.id = p.agent_id AND a.deleted_at IS NULL
-  LEFT JOIN LATERAL ${lookAroundPlace} l ON true`;
+  LEFT JOIN LATERAL ${lookAroundPlace} l ON true
+  LEFT JOIN conversations c
+    ON c.id = coalesce(p.conversation_id, l.conversation_id)`;
 
 // One of `placedProposals` open and not past its expiry, of an agent `userId`
 // is inside, and up in Slack, where a press of its [Start] finds it: what a
@@ -628,6 +635,7 @@ export function createPostgresTaskProposalStore(
             SELECT p.id, p.workspace_id FROM ${placedProposals()}
             WHERE p.id = ${input.proposalId}::uuid
               AND ${listable(db, input.workspaceId, userId)}
+              AND ${conversationSeenBy(input.viewer, sql`c`)}
           ), skipped AS (
             INSERT INTO task_proposal_skips (proposal_id, workspace_id, user_id)
             SELECT id, workspace_id, ${userId}::uuid FROM listed
@@ -636,6 +644,16 @@ export function createPostgresTaskProposalStore(
           SELECT id FROM listed`),
       );
       return rows.length > 0;
+    },
+
+    async openAgentIds(input) {
+      if (!UUID.test(input.userId) || !UUID.test(input.workspaceId)) return [];
+      const rows = rowsOf<{ agent_id: string }>(
+        await db.execute(sql`
+          SELECT DISTINCT p.agent_id FROM ${placedProposals()}
+          WHERE ${listable(db, input.workspaceId, input.userId.toLowerCase())}`),
+      );
+      return rows.map((row) => row.agent_id);
     },
 
     async openPage(input) {
@@ -683,7 +701,7 @@ export function createPostgresTaskProposalStore(
           .execute(sql`
             SELECT p.*, p.opened_at::text AS cursor_at, a.name AS agent_name,
               t.answer_text, t.decision_reason,
-              coalesce(p.conversation_id, l.conversation_id) AS place_id,
+              c.id AS place_id,
               coalesce(tp.slack_team_id, l.team_id) AS team_id,
               coalesce(tp.slack_channel_id, l.channel_id) AS channel_id,
               coalesce(tp.slack_thread_ts, nullif(l.card_thread_ts, ''),
@@ -702,6 +720,7 @@ export function createPostgresTaskProposalStore(
             LEFT JOIN conversation_turns t ON t.id = p.turn_id
             LEFT JOIN conversation_topics tp ON tp.id = p.topic_id
             WHERE ${listable(db, input.workspaceId, input.userId.toLowerCase())}
+              AND ${conversationSeenBy(input.viewer, sql`c`)}
               AND NOT EXISTS (SELECT 1 FROM task_proposal_skips s
                 WHERE s.proposal_id = p.id
                   AND s.user_id = ${input.userId.toLowerCase()}::uuid)

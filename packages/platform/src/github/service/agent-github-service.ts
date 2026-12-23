@@ -39,7 +39,7 @@ import {
   repositoryInCeiling,
   type SessionCatalog,
 } from "../../catalog/index.ts";
-import { pendingField, viewerFor } from "../../sessions/index.ts";
+import { viewerFor } from "../../sessions/index.ts";
 import type { AgentGitHubStore } from "../ports/agent-github-store.ts";
 import type {
   GitHubAppStore,
@@ -674,7 +674,7 @@ export function createAgentGitHubService(deps: {
       if ((await store.enabled(caller.ownerId, agentId)) === null) {
         throw NOT_FOUND();
       }
-      const { viewer, pending } = await viewerFor(authorization, caller);
+      const { viewer } = await viewerFor(authorization, caller);
       const receipts = await store.activity(
         caller.ownerId,
         agentId,
@@ -703,7 +703,6 @@ export function createAgentGitHubService(deps: {
         ),
       ]);
       return {
-        ...pendingField(pending),
         items: receipts,
         receipt_repositories: receipts.flatMap((receipt) => {
           const found = named(receipt);

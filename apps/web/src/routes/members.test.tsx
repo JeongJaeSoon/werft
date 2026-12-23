@@ -597,7 +597,7 @@ describe("구성원 화면", () => {
         json(201, {
           invite_id: "9e8d7c6b-5a49-4382-9170-6f5e4d3c2b1a",
           invite_token: token,
-          accept_path: "/invite/test",
+          accept_path: `/invite#token=${token}`,
           accept_url: null,
           expires_at: "2026-10-18T00:00:00.000Z",
         }),
@@ -627,7 +627,7 @@ describe("구성원 화면", () => {
     const link = (await screen.findByLabelText(
       "초대 링크",
     )) as HTMLInputElement;
-    expect(link.value).toBe(`${window.location.origin}/invite/${token}`);
+    expect(link.value).toBe(`${window.location.origin}/invite#token=${token}`);
     expect(
       api.calls.find((c) => c.path === "/v1/invites" && c.method === "POST")
         ?.body,
@@ -747,7 +747,7 @@ describe("구성원 화면", () => {
           json(201, {
             invite_id: pendingInvite.id,
             invite_token: "k".repeat(43),
-            accept_path: "/invite/test",
+            accept_path: `/invite#token=${"k".repeat(43)}`,
             accept_url: null,
             expires_at: "2026-10-18T00:00:00.000Z",
           }),

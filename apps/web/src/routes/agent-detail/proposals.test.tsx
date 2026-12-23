@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { MemberView } from "@werft-ai/contracts";
+import { READ_ONCE_MORE_MS } from "@werft-ai/core";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import {
@@ -9,6 +10,7 @@ import {
   memberPage,
   USER_ID,
 } from "../../test-support/fake-api.ts";
+import { pacesOf } from "../../test-support/paces.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
@@ -58,19 +60,6 @@ function proposal(over: Record<string, unknown> = {}) {
   };
 }
 
-const withheld = (over: Record<string, unknown> = {}) =>
-  proposal({
-    title: null,
-    goal: null,
-    done_when: null,
-    words: null,
-    reason: null,
-    repository_reads: null,
-    slack_thread: null,
-    withheld: true,
-    ...over,
-  });
-
 function serve(
   more: Record<string, (request: Request) => Response | Promise<Response>> = {},
 ) {
@@ -103,26 +92,25 @@ async function pick(name: string) {
 }
 
 describe("에이전트 상세의 제안 탭", () => {
-  test("lists this agent's open proposals alone; a withheld one says it cannot be seen", async () => {
-    const { api } = serve({
+  test("lists this agent's open proposals alone, without one an older server withholds, and reads once more soon", async () => {
+    const { api, services } = serve({
       [`GET ${LIST}`]: () =>
         json(200, {
-          items: [proposal(), withheld()],
+          items: [proposal(), proposal({ title: null, withheld: true })],
           next_cursor: null,
         }),
     });
     const list = await table();
-    const rows = await waitFor(() => {
-      const found = within(list).getAllByRole("row").slice(1);
-      expect(found.length).toBe(2);
-      return found;
-    });
+    const rows = within(list).getAllByRole("row").slice(1);
 
     expect(
       rows.map(
         (row) => within(row).getAllByRole("button")[0]?.textContent ?? "",
       ),
-    ).toEqual(["Bump the lodash fix", "이 대화를 볼 권한이 없습니다"]);
+    ).toEqual(["Bump the lodash fix"]);
+    expect(pacesOf(services.queryClient, "agent-task-proposals")).toEqual([
+      READ_ONCE_MORE_MS,
+    ]);
     const reads = api.calls.filter(
       (call) => call.method === "GET" && call.path === LIST,
     );
@@ -301,19 +289,6 @@ describe("에이전트 상세의 제안 탭", () => {
     expect(
       api.calls.filter((call) => `${call.method} ${call.path}` === START),
     ).toHaveLength(1);
-  });
-
-  test("a withheld proposal's panel says why, and offers no [시작]", async () => {
-    serve({
-      [`GET ${LIST}`]: () =>
-        json(200, { items: [withheld()], next_cursor: null }),
-    });
-    const { panel } = await pick("이 대화를 볼 권한이 없습니다");
-
-    expect(panel.textContent).toContain(
-      "제안 내용과 시작은 그 대화를 볼 수 있는 사람에게만 열립니다.",
-    );
-    expect(within(panel).queryByRole("button", { name: "시작" })).toBeNull();
   });
 
   test("[시작] refused because the conversation is withheld says only its viewers may start it", async () => {

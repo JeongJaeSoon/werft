@@ -1,6 +1,6 @@
 # 웹 초대·구성원·에이전트
 
-admin은 웹 콘솔 `/members`에서 초대 대화상자로 링크를 만들어 건네고, 받은 사람은 `/invite/{token}`에서 두 단계(계정 확인 → 비밀번호)로 들어온다. 같은 화면에서 역할을 바꾸고(확인 대화상자) 비활성화·재활성화한다. `/agents/new`는 네 단계 마법사(이름 → 하는 일 → 시험 → 채널 연결)로 에이전트를 만든다. "하는 일"을 저장하면 첫 설정(release)이 만들어지지만 게시하기 전에는 쓰지 않는다. "시험"에서 미리보기 세션으로 써 보고 "게시"를 눌러야 지금 설정이 된다(member도 만든다. 만든 사람이 그 에이전트의 관리자가 된다). `/agents/{id}`의 "설정" 탭(`?tab=settings`) "상세 설정"에서 카드를 고쳐 새 version을 저장한다(실행 값이 바뀌면 release가 자동으로 만들어져 바로 그 설정을 쓴다). 같은 탭의 "변경 이력"에서는 다른 release로 되돌리거나 더 새로 저장한 설정을 쓴다. release의 `policy_pins`는 서버가 카드에서 정하고 승인 대기 상태는 없다(첫 활성화가 `approved_by`를 채운다). 두 탭이 같은 상세에서 되돌리기를 다투면 늦은 탭은 덮어쓰지 않고 409를 안내한다. 홈 "시작하기"의 "구성원 초대하기"·"에이전트 준비하기"는 이 상태를 그대로 보인다.
+admin은 웹 콘솔 `/members`에서 초대 대화상자로 링크를 만들어 건네고, 받은 사람은 `/invite#token=…`에서 두 단계(계정 확인 → 비밀번호)로 들어온다. 같은 화면에서 역할을 바꾸고(확인 대화상자) 비활성화·재활성화한다. `/agents/new`는 네 단계 마법사(이름 → 하는 일 → 시험 → 채널 연결)로 에이전트를 만든다. "하는 일"을 저장하면 첫 설정(release)이 만들어지지만 게시하기 전에는 쓰지 않는다. "시험"에서 미리보기 세션으로 써 보고 "게시"를 눌러야 지금 설정이 된다(member도 만든다. 만든 사람이 그 에이전트의 관리자가 된다). `/agents/{id}`의 "설정" 탭(`?tab=settings`) "상세 설정"에서 카드를 고쳐 새 version을 저장한다(실행 값이 바뀌면 release가 자동으로 만들어져 바로 그 설정을 쓴다). 같은 탭의 "변경 이력"에서는 다른 release로 되돌리거나 더 새로 저장한 설정을 쓴다. release의 `policy_pins`는 서버가 카드에서 정하고 승인 대기 상태는 없다(첫 활성화가 `approved_by`를 채운다). 두 탭이 같은 상세에서 되돌리기를 다투면 늦은 탭은 덮어쓰지 않고 409를 안내한다. 홈 "시작하기"의 "구성원 초대하기"·"에이전트 준비하기"는 이 상태를 그대로 보인다.
 
 ## Sub-features
 
@@ -41,7 +41,7 @@ node $U <run id> login member                  # 같은 비밀번호로 API 로�
 - API로만 수락하려면 `node $U <run id> accept member` → `200` `{user_id, workspace, role: "member"}`, cookie가 생긴다.
 - 브라우저는 cookie를 하나만 가진다. 다른 사람으로 화면을 보려면 사이드바 아래 사용자 메뉴를 열고 로그아웃한 뒤(`node $B <run id> open /`, `click "Verify Owner"`, `click 로그아웃`. [web-console.md](./web-console.md) `logout`) `node $B <run id> login <who>`. 이미 로그인한 브라우저로 초대 링크를 열면 `invite-signed-in` 화면이 나온다.
 - 초대 대화상자(`invite-create`)는 `<main>` 밖에 그려져 `@N`이 닿지 않는다. CSS로 몬다: `open /members` → `click "구성원 초대"` → `type '[role=dialog] input[type=email]' invitee@example.test` → `click '[role=dialog] form button[type=submit]'`(같은 글자의 바깥 버튼이 먼저 잡히므로 글자로 누르지 않는다) → `?invite.step=link`. 그 링크의 token은 출력하지 않는다(`eval`로 읽지 말고 대화상자 버튼 이름이나 구성원 표의 "초대 중" 행으로 확인한다). 끝내려면 `click 닫기` → `click "복사하지 않고 나가기"`.
-- `accept`는 `/`에 닿아야 exit 0이다. 폼 대신 안내 화면이 나오면 그 제목을 출력하고 exit 1로 끝난다. 그래서 다른 상태 화면도 `accept`로 본다(token을 `open` 인자로 넘기지 않는다. 명령줄 인자는 `ps`에 보인다): 로그인한 브라우저로 `accept member` → `| 이미 이 워크스페이스의 구성원입니다`, 이미 수락한 뒤 로그아웃한 브라우저로 다시 `accept member` → `| 이미 수락한 초대입니다`. 모양이 틀린 token은 `open /invite/not-a-real-token` → "초대 링크가 올바르지 않습니다". zsh에서는 `[...]`가 든 CSS를 따옴표로 감싼다.
+- `accept`는 `/`에 닿아야 exit 0이다. 폼 대신 안내 화면이 나오면 그 제목을 출력하고 exit 1로 끝난다. 그래서 다른 상태 화면도 `accept`로 본다(token을 `open` 인자로 넘기지 않는다. 명령줄 인자는 `ps`에 보인다): 로그인한 브라우저로 `accept member` → `| 이미 이 워크스페이스의 구성원입니다`, 이미 수락한 뒤 로그아웃한 브라우저로 다시 `accept member` → `| 이미 수락한 초대입니다`. 모양이 틀린 token은 `open /invite#token=not-a-real-token` → "초대 링크가 올바르지 않습니다". zsh에서는 `[...]`가 든 CSS를 따옴표로 감싼다.
 
 역할 변경·비활성은 owner 화면에서 몬다. 확인 대화상자 둘이 동시에 열리지 않도록 하나씩 끝낸다(`click`은 `el.click()`이라 열린 modal 뒤의 버튼도 누른다).
 
