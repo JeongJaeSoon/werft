@@ -16,7 +16,7 @@ import {
   sealSecret,
   secretOwnerRef,
 } from "@werft-ai/platform";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { lockedRole } from "../access-control/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -258,16 +258,13 @@ export async function secretChangedAt(
   tx: Database,
   owner: SecretOwner,
 ): Promise<Date | null> {
-  const rows = await tx
+  const [latest] = await tx
     .select({ updatedAt: secretValues.updatedAt })
     .from(secretValues)
     .where(eq(secretValues.ownerRef, secretOwnerRef(owner)))
+    .orderBy(desc(secretValues.updatedAt))
     .for("share");
-  return rows.reduce<Date | null>(
-    (latest, { updatedAt }) =>
-      latest === null || updatedAt > latest ? updatedAt : latest,
-    null,
-  );
+  return latest?.updatedAt ?? null;
 }
 
 /** Drops the slot's value; the last four characters it had, or null. */

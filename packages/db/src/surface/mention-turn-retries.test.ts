@@ -328,35 +328,41 @@ test("a waiting line is told of a try waiting in its queue; of one handed out or
   expect(rows).toEqual([{ kind: "conversation_reply", look: "notice" }]);
 });
 
-test("a try that ended on a call larger than all its provider gives is told so as the turn's own last line, though its mention was already told it is tried again", async () => {
-  const topic = await threadOf();
-  const retries = createPostgresMentionTurnRetries(
-    db,
-    SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
-  );
-  const ended = await tryOf({
-    ageMs: 30_000,
-    topic,
-    state: "ended",
-    line: MENTION_RETRY_NOTICE_KEY_PREFIX,
-  });
+test.each([
+  ["larger than all its provider gives", "too_large", "mentionTooLarge"],
+  ["its provider refused", "provider_refused", "mentionProviderRefused"],
+] as const)(
+  "a try that ended on a call %s is told so as the turn's own last line, though its mention was already told it is tried again",
+  async (_, why, notice) => {
+    const topic = await threadOf();
+    const retries = createPostgresMentionTurnRetries(
+      db,
+      SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+    );
+    const ended = await tryOf({
+      ageMs: 30_000,
+      topic,
+      state: "ended",
+      line: MENTION_RETRY_NOTICE_KEY_PREFIX,
+    });
 
-  expect(await retries.tell(ended.turn, "too_large")).toBe("enqueued");
-  const { rows } = await client.query<{ own: boolean; text: string }>(
-    `SELECT dedupe_key NOT LIKE $2 AS own, body->>'text' AS text
+    expect(await retries.tell(ended.turn, why)).toBe("enqueued");
+    const { rows } = await client.query<{ own: boolean; text: string }>(
+      `SELECT dedupe_key NOT LIKE $2 AS own, body->>'text' AS text
      FROM slack_outbox WHERE conversation_turn_id = $1 AND body <> '{}'`,
-    [ended.turn, `${MENTION_RETRY_NOTICE_KEY_PREFIX}%`],
-  );
-  expect(rows).toEqual([
-    {
-      own: true,
-      text: SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE].mentionTooLarge,
-    },
-  ]);
-  // Said once for the turn, and something of the try: no try again follows.
-  expect(await retries.tell(ended.turn, "too_large")).toBe("duplicate");
-  expect((await retries.attemptOf(ended.turn))?.wentOut).toBe(true);
-});
+      [ended.turn, `${MENTION_RETRY_NOTICE_KEY_PREFIX}%`],
+    );
+    expect(rows).toEqual([
+      {
+        own: true,
+        text: SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE][notice],
+      },
+    ]);
+    // Said once for the turn, and something of the try: no try again follows.
+    expect(await retries.tell(ended.turn, why)).toBe("duplicate");
+    expect((await retries.attemptOf(ended.turn))?.wentOut).toBe(true);
+  },
+);
 
 test("only a mention or DM waiting in its queue is named: not a reply in a thread the agent is in, an overheard post, an operator's turn, or a try out to a runtime", async () => {
   await tryOf({ ageMs: 30_000, engagement: "reply", priorityClass: "engaged" });

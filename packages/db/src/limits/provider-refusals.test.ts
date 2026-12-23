@@ -141,7 +141,7 @@ async function savedKey(agoMs: number) {
   );
 }
 
-test("a key saved for the connection, or an admin trying it again, ends its refusals and no other connection's, and trying again leaves a receipt", async () => {
+test("a connection is listed with its own refusals; a key saved for it, or an admin trying it again, ends its refusals and no other connection's, and trying again leaves a receipt", async () => {
   const userId = randomUUID();
   const workspaceId = base.scope.workspace_id;
   await db.insert(schema.users).values({
@@ -201,6 +201,9 @@ test("a key saved for the connection, or an admin trying it again, ends its refu
   const other = [["other", null]];
 
   await refuse();
+  expect(await store.listRows("connection")).toMatchObject([
+    { id: connectionId, refusals: [{ model: null }, { model: MODEL }] },
+  ]);
   expect((await store.setValue(target, key(), owner)).outcome).toBe("done");
   expect(await shown()).toEqual(other as never);
 

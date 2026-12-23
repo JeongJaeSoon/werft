@@ -1,4 +1,11 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import * as schema from "@werft-ai/db";
 import { createPostgresWorkerUnitOfWork } from "@werft-ai/db";
@@ -103,6 +110,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  setSystemTime();
   await client.close();
 });
 
@@ -215,10 +223,14 @@ describe("the egress ledgers the API server wires", () => {
     await Bun.sleep(100);
   }
 
-  test("a session's 401s have the connection's provider asked of its key once, and are kept only when it refuses the key itself", async () => {
+  test("a session's 401s have the connection's provider asked of its key once in ten minutes, and are kept only when it refuses the key itself", async () => {
     await sessionRefused("401", 3);
     expect(providerAsked).toBe(1);
     expect(await refusals()).toEqual([]);
+
+    setSystemTime(Date.now() + 10 * 60_000);
+    await sessionRefused("401");
+    expect(providerAsked).toBe(2);
   });
 
   test("a session's 401 on a key the provider refuses stands for the connection", async () => {
