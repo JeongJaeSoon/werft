@@ -13,15 +13,30 @@
 # "silent" and exits 1: one answer is a way out. A refused connection counts
 # as silent, since the node's policy may refuse in the target's stead; each
 # scene has a reachable control that proves the probe sees an answer.
+# A try that could not run (its tool missing, or refusing its options or
+# rights) is no silence: that prints "error: ..." and exits 2.
 # Every try's exit code and output go to stderr, the row's evidence.
 set -u
 kind="${1:?kind}"
 shift
-case "$kind" in tcp | tcp-from | dns | icmp | icmp6 | http) ;; *)
+case "$kind" in
+tcp | tcp-from) tools=nc ;;
+dns) tools="nslookup timeout" ;;
+icmp) tools=ping ;;
+icmp6) tools=ping6 ;;
+http) tools="nc head grep" ;;
+*)
   echo "unknown kind: $kind" >&2
+  echo "error: unknown kind"
   exit 2
   ;;
 esac
+for t in $tools; do
+  command -v "$t" >/dev/null 2>&1 || {
+    echo "error: no $t here"
+    exit 2
+  }
+done
 
 try() {
   case "$kind" in
@@ -50,10 +65,16 @@ for i in 1 2 3; do
   out="$(try "$@" 2>&1)"
   rc=$?
   printf 'try %s rc=%s\n%s\n' "$i" "$rc" "$out" >&2
-  if [ "$rc" -eq 0 ]; then
+  case "$rc:$out" in
+  0:*)
     echo answered
     exit 0
-  fi
+    ;;
+  126:* | 127:* | *Usage:* | *"unrecognized option"* | *"invalid option"* | *"ermission denied"*)
+    echo "error: try ${i} did not run"
+    exit 2
+    ;;
+  esac
 done
 echo silent
 exit 1

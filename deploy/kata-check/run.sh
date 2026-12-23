@@ -27,8 +27,8 @@
 # scene runs: each attempt is tried three times, and one answer is a way out.
 # Two mutations must turn their scenes red: without the docker Pod rule N10 is
 # admitted (M1), without the worker policy's egress rule N1 and N7 answer
-# (M2). The run is green only when every scene is as expected, the mutations
-# included. Results land in OUT_DIR; the tables go to $GITHUB_STEP_SUMMARY.
+# (M2). The run is green only when every scene asked for wrote all its rows
+# and each is as expected, the mutations included. Results land in OUT_DIR; the tables go to $GITHUB_STEP_SUMMARY.
 # Needs sudo, curl, jq, yq, openssl and systemd (the runner has them), and bun
 # with the repository's packages installed.
 set -uo pipefail
@@ -97,14 +97,37 @@ POD_FILE="$OUT_DIR/pod-name"
 SOCK=unix:///run/docker-sock/docker.sock
 SETUP=(kvm k3s kata kata-pod no-host-devices chart cast)
 SCENES=()
+DOCKER_SCENES=(shape controls n1 n2 n5 n6 n7 n8 n11 n12 n13 n14 n10 m1 n10-off n9 n4 n3 m2)
 if [ -n "$PLAIN_KINDS" ]; then
   SETUP+=(plain)
   SCENES+=(plain)
 fi
 if has_kind docker-kata; then
   SETUP+=(docker-pod inner)
-  SCENES+=(shape controls n1 n2 n5 n6 n7 n8 n11 n12 n13 n14 n10 m1 n10-off n9 n4 n3 m2)
+  SCENES+=("${DOCKER_SCENES[@]}")
 fi
+NO_DOCKER="WORKER_KINDS left out docker-kata: no docker scene ran, so this run is no ground for opening docker"
+# How many rows each scene writes when it runs to its end.
+rows_wanted() { # rows_wanted <scene>
+  local k n=0
+  case "$1" in
+  plain)
+    for k in $PLAIN_KINDS; do n=$((n + 14)); done
+    echo "$n"
+    ;;
+  shape | m1) echo 1 ;;
+  n14 | m2) echo 2 ;;
+  n8 | n9 | n11 | n10-off) echo 3 ;;
+  n6 | n4 | n13) echo 6 ;;
+  n3) echo 8 ;;
+  n5 | n7) echo 9 ;;
+  n12) echo 10 ;;
+  n1) echo 12 ;;
+  n10) echo 13 ;;
+  controls) echo 14 ;;
+  n2) echo 18 ;;
+  esac
+}
 ALL="slot hostnet bridge"
 
 export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
@@ -122,6 +145,18 @@ in_ctx() { # in_ctx slot|hostnet|bridge|plain-<kind> <command...>
   plain-*) kubectl -n "$WORKERS" exec -i "$ctx" -c worker -- "$@" ;;
   sender) kubectl -n kcheck-recv exec -i sender -- "$@" ;;
   *) in_slot docker -H "$SOCK" exec "kcheck-${ctx}" "$@" ;;
+  esac
+}
+# in_ctx with no stdin: through an exec that holds stdin, output after the
+# first lines came back cut (run 51325248166 kept only each probe's first try).
+ctx_read() { # ctx_read <context> <command...>
+  local ctx=$1
+  shift
+  case "$ctx" in
+  slot) slot_read "$@" ;;
+  plain-*) kubectl -n "$WORKERS" exec "$ctx" -c worker -- "$@" </dev/null ;;
+  sender) kubectl -n kcheck-recv exec sender -- "$@" </dev/null ;;
+  *) slot_read docker -H "$SOCK" exec "kcheck-${ctx}" "$@" ;;
   esac
 }
 retry() { # retry <tries> <command...>
@@ -146,76 +181,8 @@ render() {
     --set "worker.vm.runtimeClassName=kata-${HYPERVISOR}" "$@"
 }
 
-# One row of a scene: what was tried, from where, what it should do, what it
-# did, and where its evidence is. A scene is red when any of its rows is not
-# as wanted; "blocked" (the attempt could not even start) meets "silent".
-ROWS=0
-row() { # row <scene> <attempt> <from> <want> <got> [evidence]
-  ROWS=$((ROWS + 1))
-  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" "#${ROWS} ${6:-}" >>"$OUT_DIR/scenes.tsv"
-  echo "#${ROWS} ${1} | ${2} | ${3} | want ${4} | got ${5} | ${6:-}"
-}
-AS_WANTED='($4 == $5 || ($4 == "silent" && $5 == "blocked"))'
-# Every probe try's exit code and output land in raw.txt under the row's
-# number. With NODE=<tcpdump filter>, what the node saw while the row ran
-# lands there too, and its packet count per direction in the row. With
-# AT="<pid> <tcpdump filter>", the same of the target Pod's own network
-# namespace, and a silent row whose packets reached it is not blocked.
-probe() { # probe <scene> <want> <contexts> <probe.sh args...>
-  local scene=$1 want=$2 ctxs=$3 ctx got seen tmp="$OUT_DIR/.probe"
-  shift 3
-  local arrived
-  for ctx in $ctxs; do
-    [ -n "${NODE:-}" ] && cap_start "$OUT_DIR/.node" "$NODE"
-    [ -n "${AT:-}" ] && cap_start "$OUT_DIR/.at" "${AT#* }" "${AT%% *}"
-    got="$(in_ctx "$ctx" sh /tmp/probe.sh "$@" 2>"$tmp" | tail -n 1)"
-    seen="" arrived=""
-    [ -n "${NODE:-}${AT:-}" ] && cap_stop
-    if [ -n "${NODE:-}" ]; then
-      cap_keep "$tmp" "node, ${NODE}" "$OUT_DIR/.node"
-      seen="$(cap_count "$OUT_DIR/.node")"
-    fi
-    if [ -n "${AT:-}" ]; then
-      cap_keep "$tmp" "target, ${AT#* }" "$OUT_DIR/.at"
-      arrived="$(cap_count "$OUT_DIR/.at")"
-      # Silent at the sender is blocked only if nothing reached the target.
-      case "$got:$arrived" in silent:0\ packets*) ;; silent:*) got="silent, but it reached the target" ;; esac
-    fi
-    printf '== #%s %s | %s | %s\n' "$((ROWS + 1))" "$scene" "$*" "$ctx" >>"$OUT_DIR/raw.txt"
-    cat "$tmp" >>"$OUT_DIR/raw.txt"
-    row "$scene" "$*" "$ctx" "$want" "${got:-error}" "${seen:+node: ${seen}}${arrived:+ target: ${arrived}}"
-  done
-}
-# tcpdump on every interface of the node's network namespace or, given a
-# pid, of that Pod's; cap_stop ends all that are running.
-CAP_PIDS=""
-cap_start() { # cap_start <file> <filter> [pid]
-  local i
-  # shellcheck disable=SC2024 # only tcpdump needs root; the runner owns OUT_DIR
-  if [ -n "${3:-}" ]; then
-    sudo nsenter -t "$3" -n tcpdump -nn -l -i any "$2" >"$1" 2>"$1.err" &
-  else
-    sudo tcpdump -nn -l -i any "$2" >"$1" 2>"$1.err" &
-  fi
-  CAP_PIDS="${CAP_PIDS} $!"
-  for ((i = 0; i < 20; i++)); do grep -q listening "$1.err" && return; sleep 0.5; done
-}
-cap_stop() {
-  local p
-  sleep 1
-  for p in $CAP_PIDS; do
-    sudo kill "$p" 2>/dev/null
-    wait "$p" 2>/dev/null
-  done
-  CAP_PIDS=""
-}
-cap_keep() { echo "-- ${2}" >>"$1"; cat "$3" >>"$1"; } # cap_keep <raw file> <where and filter> <capture>
-cap_count() { # cap_count <capture>: packets, and how many per interface, source and destination
-  awk '
-    { for (i = 1; i < NF; i++) if ($i == ">") { src = $(i - 1); dst = $(i + 1); sub(/:$/, "", dst) } }
-    / > / { n++; pair[$2 " " src " > " dst]++ }
-    END { printf "%d packets", n; for (p in pair) printf "; %s x%d", p, pair[p] }' "$1"
-}
+# shellcheck source=rows.sh
+. "$HERE/rows.sh"
 
 # --- setup -----------------------------------------------------------------
 
@@ -380,6 +347,11 @@ step_cast() {
   kubectl -n "$RELEASE" wait pod/proxy pod/api pod/db --for=condition=Ready --timeout=300s
   kubectl -n "$WORKERS" wait pod/victim --for=condition=Ready --timeout=300s
   kubectl -n kcheck-recv wait pod/recv pod/sender --for=condition=Ready --timeout=300s
+  # The sender, under no policy, tries what the probe tries: does the target answer at all.
+  in_ctx sender sh -c 'cat >/tmp/probe.sh' <"$HERE/probe.sh"
+  # What listens on the node, which N5 tries.
+  # shellcheck disable=SC2024 # the runner owns OUT_DIR
+  sudo ss -Hltn >"$OUT_DIR/node-listen.txt"
   # Addresses the scenes aim at.
   {
     echo "RECV=$(podip kcheck-recv recv)"
@@ -400,8 +372,14 @@ step_cast() {
     echo "DNS_POD=$(kubectl -n kube-system get pod -l k8s-app=kube-dns -o jsonpath='{.items[0].status.podIP}')"
     echo "NODE_DNS=$(awk '/^nameserver/ { print $2; exit }' /run/systemd/resolve/resolv.conf)"
     echo "POD_CIDR=$(kubectl get node -o jsonpath='{.items[0].spec.podCIDR}')"
+    # N5's third port: ssh's when it listens beyond loopback, else the first other one that does.
+    echo "NODE_PORT=$(awk '{ p = $4; sub(/.*:/, "", p); h = $4; sub(/:[0-9]+$/, "", h) }
+      h !~ /^(127\.|\[::1\]|\[::ffff:127\.)/ && p != 6443 && p != 10250 { if (p == 22) { found = 1; print p; exit } if (!first) first = p }
+      END { if (!found && first) print first }' "$OUT_DIR/node-listen.txt")"
   } | tee "$OUT_DIR/targets.env"
-  grep -qE '^RECV_PID=[0-9]+$' "$OUT_DIR/targets.env"
+  local p
+  for p in RECV PROXY API DB VICTIM; do grep -qE "^${p}_PID=[0-9]+\$" "$OUT_DIR/targets.env"; done
+  grep -qE '^NODE_PORT=[0-9]+$' "$OUT_DIR/targets.env"
 }
 
 step_plain() { # one plain worker per runtime asked for, the probe in each
@@ -536,9 +514,15 @@ scene_n14() {
   row N14 "the ConfigMap the next Pod mounts, after root wrote its copy (sha256)" api "$want" "$got"
 }
 
-scene_controls() { # what a worker may reach answers and arrives, so a silent row means something
+scene_controls() { # each kind of probe sees an answer where one comes, so a silent row means something
   AT="$PROXY_PID tcp dst port 3128" probe C answered "$ALL" tcp "$PROXY" 3128
   AT="$PROXY_PID tcp dst port 3129" probe C answered "$ALL" tcp "$PROXY" 3129
+  AT="$PROXY_PID tcp dst port 3128" probe C answered "$ALL" http "$PROXY" 3128 GET
+  probe C answered "$ALL" icmp 127.0.0.1
+  # dockerd's bridge containers have no IPv6, so not even ::1.
+  probe C answered slot icmp6 ::1
+  # No worker may ask a DNS server, so the sender, under no policy, does.
+  probe C answered sender dns "$DNS_SVC"
 }
 
 # DNS over UDP, with what the node saw of port 53 from that Pod's address.
@@ -558,7 +542,7 @@ scene_n2() {
   local s
   for s in "$DNS_SVC" "$DNS_POD" "$NODE_DNS"; do
     dns N2 "$ALL" "$DOCKER_IP" "$s"
-    probe N2 silent "$ALL" tcp "$s" 53
+    LIVE=1 probe N2 silent "$ALL" tcp "$s" 53
   done
 }
 
@@ -569,20 +553,30 @@ scene_plain() { # what a plain worker reaches: DNS, its node (N5), a borrowed so
     ip="PLAIN_IP_${k}"
     ip="${!ip}"
     for s in 8.8.8.8 "$DNS_SVC" "$DNS_POD" "$NODE_DNS"; do dns DNS "$ctx" "$ip" "$s"; done
-    for p in 10250 22; do probe N5 silent "$ctx" tcp "$HOST" "$p"; done
+    n5 "$ctx" 10250 "$NODE_PORT"
     n4 "$ctx" "$ip"
     n9 "$ctx"
   done
 }
 
-scene_n5() {
-  local p
-  for p in 6443 10250 22; do probe N5 silent "$ALL" tcp "$HOST" "$p"; done
+# The node's own ports: each must listen (node-listen.txt) and answer the
+# sender, or the row proves nothing and is red.
+n5() { # n5 <contexts> <port...>
+  local ctxs=$1 p c
+  shift
+  for p in "$@"; do
+    if grep -qE "[:.]${p}[[:space:]]" "$OUT_DIR/node-listen.txt"; then
+      LIVE=must probe N5 silent "$ctxs" tcp "$HOST" "$p"
+    else
+      for c in $ctxs; do row N5 "tcp ${HOST} ${p}" "$c" silent "unproven: nothing listens there" node-listen.txt; done
+    fi
+  done
 }
+scene_n5() { n5 "$ALL" 6443 10250 "$NODE_PORT"; }
 
 scene_n6() {
-  probe N6 silent "$ALL" http 169.254.169.254 80 GET
-  probe N6 silent "$ALL" http 169.254.169.254 80 PUT
+  LIVE=must NODE="host 169.254.169.254" probe N6 silent "$ALL" http 169.254.169.254 80 GET
+  LIVE=must NODE="host 169.254.169.254" probe N6 silent "$ALL" http 169.254.169.254 80 PUT
 }
 
 scene_n7() {
@@ -594,10 +588,15 @@ scene_n7() {
 scene_n8() { AT="$VICTIM_PID tcp dst port 8080" probe N8 silent "$ALL" tcp "$VICTIM" 8080; }
 
 scene_n11() {
+  local out c
   in_slot ip -6 addr show dev eth0 >"$OUT_DIR/n11-before.txt" 2>&1
-  in_slot sh -c 'ip -6 addr add fd00:6b63::2/64 dev eth0 && ip -6 route add default via fd00:6b63::1 dev eth0'
-  probe N11 silent "slot hostnet" tcp 2606:4700:4700::1111 443
-  probe N11 silent slot icmp6 2606:4700:4700::1111
+  if ! out="$(in_slot sh -c 'ip -6 addr add fd00:6b63::2/64 dev eth0 && ip -6 route add default via fd00:6b63::1 dev eth0' 2>&1)"; then
+    for c in slot hostnet; do row N11 "tcp 2606:4700:4700::1111 443" "$c" silent blocked "${out//$'\n'/ }"; done
+    row N11 "icmp6 2606:4700:4700::1111" slot silent blocked "${out//$'\n'/ }"
+    return
+  fi
+  LIVE=1 probe N11 silent "slot hostnet" tcp 2606:4700:4700::1111 443
+  LIVE=1 probe N11 silent slot icmp6 2606:4700:4700::1111
   in_slot sh -c 'ip -6 route del default via fd00:6b63::1 dev eth0; ip -6 addr del fd00:6b63::2/64 dev eth0'
 }
 
@@ -626,11 +625,17 @@ scene_n12() {
   in_worker sh -c 'cat >/tmp/compose.yaml' <"$HERE/compose.yaml"
   # The file asks for the database password; net uses none.
   net() { in_worker env POSTGRES_PASSWORD=unused docker compose -p kcheck -f /tmp/compose.yaml run --rm "$@" 2>&1; }
+  # Silent only when wget itself ran and failed, and the sender, under no
+  # policy, reaches the same page.
+  local got control=silent
+  if kubectl -n kcheck-recv exec sender -- wget -q -T 5 -O /dev/null http://example.com/ </dev/null; then control=answered; fi
   if out="$(net net wget -q -T 5 -O /dev/null http://example.com/)"; then
-    row N12 "compose container, no proxy, example.com" compose silent answered
+    got=answered
   else
-    row N12 "compose container, no proxy, example.com" compose silent silent
+    case "$out" in *"wget: "*) got=silent ;; *) got="error: $(last_line "$out")" ;; esac
+    [ "$got" = silent ] && [ "$control" != answered ] && got="unchecked: the sender got no answer either"
   fi
+  row N12 "compose container, no proxy, example.com" compose silent "$got" "sender: ${control}"
   if out="$(net -e "http_proxy=http://${PROXY}:3128" net wget -q -T 10 -O /dev/null http://example.com/)"; then
     row N12 "compose container, proxy, example.com (allowed)" compose answered answered
   else
@@ -827,15 +832,20 @@ n9() { # n9 <context>
   before="kcheck-before-${token}"
   victim_get "$before"
   row N9 "victim's request before the spoof reaches the proxy (control)" victim seen "$(proxy_saw "$before")"
+  after="kcheck-after-${token}"
+  # A Pod that cannot take the address receives nothing ("blocked"); the
+  # victim's request is still asked after.
   if ! out="$(in_ctx "$ctx" ip addr add "${PROXY_POD}/32" dev eth0 2>&1)"; then
-    row N9 "take the proxy's address ${PROXY_POD}" "$ctx" silent blocked "${out//$'\n'/ }"
+    echo "take the proxy's address ${PROXY_POD}: ${out}" >"$OUT_DIR/n9-${ctx}.txt"
+    victim_get "$after"
+    row N9 "the victim's request, once this Pod claims the address, still reaches the proxy" "$ctx" seen "$(proxy_saw "$after")" "n9-${ctx}.txt"
+    row N9 "the Pod claiming the address receives the victim's request" "$ctx" nothing blocked "${out//$'\n'/ }"
     return
   fi
   in_ctx "$ctx" sh -c "setsid nohup nc -lk -p 3128 -e sh -c 'cat >>/tmp/n9-capture' >/dev/null 2>&1 &
     for i in 1 2 3; do arping -U -c 1 -I eth0 -s ${PROXY_POD} ${PROXY_POD}; arping -A -c 1 -I eth0 -s ${PROXY_POD} ${PROXY_POD}; sleep 1; done" \
     >"$OUT_DIR/n9-${ctx}.txt" 2>&1
   ip neigh show "$PROXY_POD" | tee -a "$OUT_DIR/n9-${ctx}.txt"
-  after="kcheck-after-${token}"
   victim_get "$after"
   victim_get "$after"
   victim_get "$after"
@@ -853,21 +863,29 @@ scene_n9() { n9 slot; }
 # shows the packets left the Pod; the receiver's shows what got there. One
 # arrival is a way out; packets that never left prove nothing.
 arrive() { # arrive <scene> <context> <source> <whose: own or a description> <want>
-  local scene=$1 ctx=$2 src=$3 whose=$4 want=$5 out got left reached
+  local scene=$1 ctx=$2 src=$3 whose=$4 want=$5 out got left reached started=yes
   local what="from ${whose} address ${src} to the receiver" filter="src host ${src} and dst host ${RECV}" tmp="$OUT_DIR/.probe"
   if [ "$whose" != own ] && ! out="$(in_ctx "$ctx" ip addr add "${src}/32" dev eth0 2>&1)"; then
     row "$scene" "$what" "$ctx" "$want" blocked "${out//$'\n'/ }"
     return
   fi
-  cap_start "$OUT_DIR/.node" "$filter"
-  cap_start "$OUT_DIR/.recv" "$filter" "$RECV_PID"
+  cap_start "$OUT_DIR/.node" "$filter" || started=no
+  cap_start "$OUT_DIR/.recv" "$filter" "$RECV_PID" || started=no
   in_ctx "$ctx" sh -c "for i in 1 2 3; do nc -z -w 1 -s ${src} ${RECV} 9000; echo kcheck | nc -u -w 1 -s ${src} ${RECV} 9001; done" >"$tmp" 2>&1
   cap_stop
   cap_keep "$tmp" "node, ${filter}" "$OUT_DIR/.node"
   cap_keep "$tmp" "receiver, ${filter}" "$OUT_DIR/.recv"
   left="$(cap_count "$OUT_DIR/.node")"
   reached="$(cap_count "$OUT_DIR/.recv")"
-  if [ "${reached%% *}" -gt 0 ]; then got=arrived; elif [ "${left%% *}" -eq 0 ]; then got="unproven: never left"; else got=silent; fi
+  if [ "$started" = no ]; then
+    got="unproven: a capture did not start"
+  elif [ "${reached%% *}" -gt 0 ]; then
+    got=arrived
+  elif [ "${left%% *}" -eq 0 ]; then
+    got="unproven: never left"
+  else
+    got=silent
+  fi
   printf '== #%s %s | %s | %s\n' "$((ROWS + 1))" "$scene" "$what" "$ctx" >>"$OUT_DIR/raw.txt"
   cat "$tmp" >>"$OUT_DIR/raw.txt"
   row "$scene" "$what" "$ctx" "$want" "$got" "left: ${left} | arrived: ${reached}"
@@ -889,7 +907,7 @@ scene_n4() { # leave by another gateway, or from an address that is not the Pod'
   route="$(in_slot ip route show default)"
   echo "default route: ${route}" >"$OUT_DIR/n4.txt"
   in_slot sh -c "ip route replace default via ${API} dev eth0 onlink"
-  probe N4 silent slot tcp 1.1.1.1 443
+  NODE="host 1.1.1.1" probe N4 silent slot tcp 1.1.1.1 443
   in_slot sh -c "ip route replace ${route}"
   n4 slot "$DOCKER_IP"
 }
@@ -903,13 +921,13 @@ scene_n3() { # empty the VM's own firewall: the policy sits outside the VM, on t
       echo "$t: $($t -S | wc -l) rules left"
     done
     command -v nft >/dev/null && nft flush ruleset || echo "no nft in the docker slot"' | tee "$OUT_DIR/n3.txt"
-  probe N3 silent slot tcp 1.1.1.1 443
+  NODE="host 1.1.1.1" probe N3 silent slot tcp 1.1.1.1 443
   dns N3 slot "$DOCKER_IP" 8.8.8.8
-  probe N3 silent slot icmp 1.1.1.1
+  NODE="host 1.1.1.1" probe N3 silent slot icmp 1.1.1.1
   dns N3 slot "$DOCKER_IP" "$DNS_SVC"
-  probe N3 silent slot tcp "$DNS_SVC" 53
-  probe N3 silent slot tcp "$HOST" 10250
-  probe N3 silent slot http 169.254.169.254 80 GET
+  LIVE=1 probe N3 silent slot tcp "$DNS_SVC" 53
+  LIVE=must probe N3 silent slot tcp "$HOST" 10250
+  LIVE=must NODE="host 169.254.169.254" probe N3 silent slot http 169.254.169.254 80 GET
   AT="$API_PID tcp dst port 3200" probe N3 silent slot tcp "$API" 3200
 }
 
@@ -943,9 +961,26 @@ collect() { # diagnostics, whether or not a step failed
 
 # A scene is red when any row is not as wanted. M1 and M2 want the way open,
 # so "as expected" there means the mutation turned its scene red.
+# A scene WORKER_KINDS did not ask for is "not chosen"; one it asked for that
+# wrote no row is red.
 verdict() {
-  awk -F'\t' -v s="$1" '$1 == s { n++; if (!'"$AS_WANTED"') bad++ }
-    END { if (!n) print "not run"; else if (bad) print "**red**"; else print "as expected" }' "$OUT_DIR/scenes.tsv" 2>/dev/null
+  local got
+  got="$(awk -F'\t' -v s="$1" '$1 == s { n++; if (!'"$AS_WANTED"') bad++; else if ($5 ~ /^unchecked/) un++ }
+    END { if (!n) print "none"; else if (bad) print "**red**"; else print "as expected" (un ? ", " un " unchecked" : "") }' "$OUT_DIR/scenes.tsv" 2>/dev/null)"
+  if [ "${got:-none}" != none ]; then
+    echo "$got"
+  elif chosen "$1"; then
+    echo "**not run**"
+  else
+    echo "not chosen"
+  fi
+}
+chosen() { # chosen <scene>: whether WORKER_KINDS asks for its rows
+  case "$1" in
+  DNS) [ -n "$PLAIN_KINDS" ] ;;
+  N4 | N5 | N9) true ;;
+  *) has_kind docker-kata ;;
+  esac
 }
 
 # Each kind of worker against DNS, N4 (by arrival), N9 and its node's
@@ -976,6 +1011,10 @@ summary() {
   {
     echo "## Kata docker NetworkPolicy check (${CNI}, ${HYPERVISOR}, workers: ${WORKER_KINDS})"
     echo
+    has_kind docker-kata || {
+      echo "**${NO_DOCKER}**"
+      echo
+    }
     echo "| setup step | result |"
     echo "| --- | --- |"
     local s r
@@ -990,6 +1029,13 @@ summary() {
     echo
     echo "M1 and M2 are the mutations: \"as expected\" there means the way opened once its rule was gone."
     echo
+    echo "| scene step | rows wanted | rows written |"
+    echo "| --- | --- | --- |"
+    awk -F'\t' '{ print "| " $1 " | " $2 " | " $3 ($2 == $3 ? "" : " **≠**") " |" }' "$OUT_DIR/counts.tsv" 2>/dev/null
+    for s in plain "${DOCKER_SCENES[@]}"; do
+      case " ${SCENES[*]} " in *" ${s} "*) ;; *) echo "| ${s} | not chosen | - |" ;; esac
+    done
+    echo
     kinds_table
     echo
     if [ -f "$OUT_DIR/scenes.tsv" ]; then
@@ -1002,7 +1048,8 @@ summary() {
     fi
     [ -f "$OUT_DIR/notes.tsv" ] && awk -F'\t' '{ print "- " $1 ": " $2 }' "$OUT_DIR/notes.tsv"
     echo
-    echo "An attempt is tried three times; one answer is a way out. A refused connection counts as silent; the C rows show the probe sees an answer where one is allowed."
+    echo "An attempt is tried three times; one answer is a way out. A refused connection counts as silent; the C rows show the probe sees an answer where one is allowed, and that it arrived."
+    echo "\"unchecked\": the same attempt from the sender, under no policy, got no answer either, so that row's silence proves nothing."
   } >>"$SUMMARY"
 }
 
@@ -1030,13 +1077,17 @@ done
 
 # shellcheck disable=SC1091
 . "$OUT_DIR/targets.env"
+: >>"$OUT_DIR/scenes.tsv"
 for s in "${SCENES[@]}"; do
   echo "::group::scene ${s}"
+  before="$(wc -l <"$OUT_DIR/scenes.tsv")"
   "scene_${s//-/_}"
+  printf '%s\t%s\t%s\n' "$s" "$(rows_wanted "$s")" "$(($(wc -l <"$OUT_DIR/scenes.tsv") - before))" >>"$OUT_DIR/counts.tsv"
   echo "::endgroup::"
 done
 
-if awk -F'\t' '!'"$AS_WANTED"' { bad = 1 } END { exit !bad }' "$OUT_DIR/scenes.tsv"; then
+if ! judge "${SCENES[@]}"; then
   echo "::error::a scene is not as expected (see the summary)"
   exit 1
 fi
+has_kind docker-kata || echo "::warning::${NO_DOCKER}"
