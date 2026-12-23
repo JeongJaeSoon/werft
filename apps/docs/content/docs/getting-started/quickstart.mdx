@@ -14,7 +14,7 @@ SDK·HTTP API 개발자가 `@werft-ai/sdk`를 설치해 클라이언트를 만�
 | 런타임 | Node 20.3 이상 또는 Bun |
 | 에이전트 ID | `WERFT_AGENT_ID` 환경 변수 |
 
-서버가 없으면 [로컬 개발 서버](/run-server/dev-server)를 `--fake-model`로 띄우고 [API key](/run-server/dev-server#api-key-받기)를 받는다. 운영 중인 서버는 웹 콘솔에서 key를 발급한다([API 키](/api-keys)). 아직 에이전트가 없으면 웹 콘솔에서 [에이전트 만들기](/agents/create)대로 `fake-messages` 연결을 쓰는 에이전트를 만들고 **게시**를 누른다. 게시하지 않은 에이전트로 세션을 만들면 `404 NOT_FOUND`다. 에이전트 ID는 `GET /v1/usable-agents`가 주는 `id`다.
+서버가 없으면 [로컬 개발 서버](/run-server/dev-server)를 `--fake-model`로 띄우고 [API key](/run-server/dev-server#api-key-받기)를 받는다. 운영 중인 서버는 웹 콘솔에서 key를 발급한다([API 키](/api-keys)). 아직 에이전트가 없으면 웹 콘솔에서 [에이전트 만들기](/agents/create)대로 `fake-messages` 연결을 쓰는 에이전트를 만들고, 월 예산을 정하고, **게시**를 누른다. 게시하지 않은 에이전트로 세션을 만들면 `404 NOT_FOUND`다. [월 예산](/usage-and-limits)이 $0이면 `409 AGENT_NOT_RUNNABLE`(`agent_budget_zero`)이다. 에이전트 ID는 `GET /v1/usable-agents`가 주는 `id`다.
 
 ## 1. 패키지 설치
 

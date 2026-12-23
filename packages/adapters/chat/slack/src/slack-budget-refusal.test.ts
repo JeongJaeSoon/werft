@@ -80,10 +80,15 @@ test("a refused turn's notice says whose limit, never to try again: the first in
   ]);
 });
 
-test("a refusal only the call's reserve made names its cost in each language; one an older image kept reads as the limit reached", async () => {
-  const reserved = (locale: "ko" | "en" | "ja", reserveCost?: string) =>
+test("a refusal only the call's reserve made says the budget is short, with no amount, in each language, and no reason where the thread may not be told; one an older image kept reads as the limit reached", async () => {
+  const reserved = (
+    locale: "ko" | "en" | "ja",
+    reserveCost?: string,
+    budgetTellable: boolean | null = true,
+  ) =>
     turn(1, {
       locale,
+      ...(budgetTellable === null ? {} : { budgetTellable }),
       budgetRefusal: {
         owner: "team",
         first: true,
@@ -93,14 +98,20 @@ test("a refusal only the call's reserve made names its cost in each language; on
   const textOf = async (t: SurfaceUnansweredTurn) =>
     (await rowsFor([t])).map((row) => row.text);
   expect(await textOf(reserved("ko", "2.867200"))).toEqual([
-    "이번 호출의 최대 예상 비용($2.87)이 남은 예산 기준을 넘어 모델을 부르지 않았어요",
+    "이 에이전트의 이번 달 예산이 모자라 모델을 부르지 않았어요. 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요",
   ]);
   expect(await textOf(reserved("en", "2.867200"))).toEqual([
-    "This call's highest expected cost ($2.87) goes past what is left of the budget, so the model was not called",
+    "What is left of this agent's budget for this month is too little, so the model was not called. Ask a workspace admin to raise its monthly budget",
   ]);
   expect(await textOf(reserved("ja", "2.867200"))).toEqual([
-    "この呼び出しの最大見込み費用（$2.87）が予算の残りの基準を超えるため、モデルを呼び出しませんでした",
+    "このエージェントの今月の予算が足りないため、モデルを呼び出しませんでした。ワークスペースの管理者に月間予算を上げてもらってください",
   ]);
+  // Not said whether it may be is as told it may not.
+  for (const tellable of [false, null]) {
+    expect(await textOf(reserved("ko", "2.867200", tellable))).toEqual([
+      "지금은 답할 수 없습니다. 잠시 뒤 다시 불러 주세요.",
+    ]);
+  }
   // A session's notice names no mention: its task is already someone's request.
   expect((await textOf(reserved("en", "2.867200")))[0]).not.toContain(
     "Mention",
@@ -230,6 +241,58 @@ test("an agent's own account refusal kept with the day it lifts on names that da
   ]);
   expect(await textOf(dated("ja"))).toEqual([
     "エージェントの今月の予算上限に達したため、モデルを呼び出せませんでした。2027-02-01（Asia/Seoul）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください",
+  ]);
+});
+
+test("an agent with no budget tells whoever asked, alone, what they are to it: whom to ask, and nothing to someone outside", async () => {
+  const zero = {
+    budgetRefusal: { owner: "agent", first: true, zero: true },
+  } as const;
+  const named = { admins: ["Ada", "<!here>"], more_admins: 2 };
+  const rows = await rowsFor([
+    turn(1, { ...zero, budgetZeroReader: { ...named, role: "admin" } }),
+    turn(2, { ...zero, budgetZeroReader: { ...named, role: "agent_admin" } }),
+    turn(3, { ...zero, budgetZeroReader: { ...named, role: "member" } }),
+    turn(4, {
+      ...zero,
+      locale: "ja",
+      budgetZeroReader: { admins: [], more_admins: 0, role: "member" },
+    }),
+    turn(5, { ...zero, budgetZeroReader: null }),
+    turn(6, {
+      ...zero,
+      channelId: "D0ASKER",
+      locale: "en",
+      budgetZeroReader: { ...named, role: "member" },
+    }),
+  ]);
+  expect(rows.map((row) => [row.kind, row.slackUserId, row.text])).toEqual([
+    [
+      "notice",
+      "U0ASKER",
+      "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 예산을 정하면 바로 움직입니다.",
+    ],
+    [
+      "notice",
+      "U0ASKER",
+      "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 워크스페이스 어드민(Ada, &lt;!here&gt; 외 2명)이 예산을 정하면 움직입니다.",
+    ],
+    [
+      "notice",
+      "U0ASKER",
+      "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 어드민(Ada, &lt;!here&gt; 외 2명)이 예산을 정하면 쓸 수 있습니다.",
+    ],
+    [
+      "notice",
+      "U0ASKER",
+      "月間予算がないため、今は動きません。ワークスペースの管理者が予算を設定すると使えます。",
+    ],
+    ["notice", "U0ASKER", "지금은 쓸 수 없습니다."],
+    [
+      "failure_notice",
+      null,
+      "It has no monthly budget, so it does not run now. You can use it once a workspace admin (Ada, &lt;!here&gt; +2) sets one.",
+    ],
   ]);
 });
 

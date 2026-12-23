@@ -26,7 +26,9 @@ import { auditLogJa } from "./audit-log.ts";
 import { auditViewJa } from "./audit-view.ts";
 import { authJa } from "./auth.ts";
 import { budgetTimeZoneJa } from "./budget-time-zone.ts";
+import { budgetZeroJa } from "./budget-zero.ts";
 import { commonJa } from "./common.ts";
+import { conversationRuntimesJa } from "./conversation-runtimes.ts";
 import { dmJa } from "./dm.ts";
 import { errorsJa } from "./errors.ts";
 import { executionLimitsJa } from "./execution-limits.ts";
@@ -61,7 +63,6 @@ import { skillRepositorySkillsJa } from "./skill-repository-skills.ts";
 import { skillRepositoryWaitJa } from "./skill-repository-wait.ts";
 import { skillReviewJa } from "./skill-review.ts";
 import { slackChannelKindCheckJa } from "./slack-channel-kind-check.ts";
-import { teamBudgetJa } from "./team-budget.ts";
 import { teamsJa } from "./teams.ts";
 import { usageJa } from "./usage.ts";
 import { workspaceJa } from "./workspace.ts";
@@ -480,6 +481,7 @@ export const slackJa = {
 export const ja: Record<MessageKey, string> = {
   ...slackJa,
   ...commonJa,
+  ...conversationRuntimesJa,
   ...shellJa,
   ...authJa,
   ...homeJa,
@@ -487,7 +489,6 @@ export const ja: Record<MessageKey, string> = {
   ...inboxJa,
   ...membersJa,
   ...teamsJa,
-  ...teamBudgetJa,
   ...agentListJa,
   ...agentNewJa,
   ...agentSettingsJa,
@@ -512,6 +513,7 @@ export const ja: Record<MessageKey, string> = {
   ...rosterJa,
   ...executionLimitsJa,
   ...budgetTimeZoneJa,
+  ...budgetZeroJa,
   ...slackChannelKindCheckJa,
   ...auditLogJa,
   ...auditViewJa,

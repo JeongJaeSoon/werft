@@ -124,6 +124,7 @@ integration("skill repositories against fake GitHub", () => {
             },
           },
           allowedHosts: async () => new Set(),
+          pythonModules: async () => null,
         },
       }),
     });

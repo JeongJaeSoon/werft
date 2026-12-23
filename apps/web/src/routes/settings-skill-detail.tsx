@@ -16,11 +16,6 @@ import {
   EmptyState,
   Field,
   FieldLabel,
-  GridTable,
-  GridTableCell,
-  GridTableColumnHeader,
-  GridTableHeader,
-  GridTableRow,
   NativeSelect,
   NativeSelectOption,
   Page,
@@ -31,6 +26,13 @@ import {
   SettingRow,
   SettingsSection,
   Skeleton,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
   Text,
 } from "@werft-ai/ui";
 import { useState } from "react";
@@ -67,13 +69,6 @@ const TRIGGER_LABEL = {
 
 export const triggerText = (t: Translate, trigger: SkillSyncTrigger) =>
   t(TRIGGER_LABEL[trigger.kind]);
-
-// version, source, review, registered, actions; a phone keeps the version
-// (with its review) and the actions.
-const VERSION_COLUMNS = [
-  "minmax(0,1fr) minmax(0,1fr) max-content max-content max-content",
-  "minmax(0,1fr) max-content",
-] as const;
 
 export function SkillDetailScreen() {
   const { t } = useI18n();
@@ -369,101 +364,113 @@ function Versions({
       title={t("skills.versions.title")}
       description={t("skills.versions.description")}
     >
-      <GridTable
-        className="[--werft-row-padding-x:var(--werft-space-4)]"
-        aria-label={t("skills.versions.title")}
-        columns={VERSION_COLUMNS[0]}
-        align={["start", "start", "start", "start", "action"]}
-        narrowAt={640}
-        narrowColumns={VERSION_COLUMNS[1]}
-        framed
-      >
-        <GridTableHeader>
-          <GridTableColumnHeader>
-            {t("skills.versions.column.version")}
-          </GridTableColumnHeader>
-          <GridTableColumnHeader hideNarrow>
-            {t("skills.versions.column.source")}
-          </GridTableColumnHeader>
-          <GridTableColumnHeader hideNarrow>
-            {t("skills.versions.column.review")}
-          </GridTableColumnHeader>
-          <GridTableColumnHeader hideNarrow>
-            {t("skills.versions.column.registered")}
-          </GridTableColumnHeader>
-          <GridTableColumnHeader>
-            {t("skills.versions.column.actions")}
-          </GridTableColumnHeader>
-        </GridTableHeader>
-        {versions.map((version) => {
-          const label = versionLabel(t, version);
-          const review = (
-            <Badge variant={REVIEW_BADGE[version.review]}>
-              {t(REVIEW_LABEL[version.review])}
-            </Badge>
-          );
-          const pending =
-            version.review === "pending" && version.archived_at === null;
-          return (
-            <GridTableRow key={version.id}>
-              <GridTableCell>
-                <div className="flex min-w-0 flex-col items-start gap-[var(--werft-row-line-gap)]">
-                  <Code className="wrap-anywhere">{label}</Code>
-                  <div className="flex flex-wrap gap-1 [@container(min-width:641px)]:hidden">
+      <TableContainer label={t("skills.versions.title")} framed>
+        <Table aria-label={t("skills.versions.title")}>
+          <TableHeader>
+            <TableRow>
+              <TableHead scope="col" ratio={1}>
+                {t("skills.versions.column.version")}
+              </TableHead>
+              <TableHead scope="col" ratio={1} className="max-md:hidden">
+                {t("skills.versions.column.source")}
+              </TableHead>
+              <TableHead
+                scope="col"
+                ratio={0}
+                variant="nowrap"
+                className="max-md:hidden"
+              >
+                {t("skills.versions.column.review")}
+              </TableHead>
+              <TableHead
+                scope="col"
+                ratio={0}
+                variant="nowrap"
+                className="max-md:hidden"
+              >
+                {t("skills.versions.column.registered")}
+              </TableHead>
+              <TableHead scope="col" ratio={0} variant="actions">
+                <span className="sr-only">
+                  {t("skills.versions.column.actions")}
+                </span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {versions.map((version) => {
+              const label = versionLabel(t, version);
+              const review = (
+                <Badge variant={REVIEW_BADGE[version.review]}>
+                  {t(REVIEW_LABEL[version.review])}
+                </Badge>
+              );
+              const pending =
+                version.review === "pending" && version.archived_at === null;
+              return (
+                <TableRow key={version.id}>
+                  <TableCell className="whitespace-normal py-2">
+                    <div className="flex min-w-0 flex-col items-start gap-[var(--werft-row-line-gap)]">
+                      <Code className="wrap-anywhere">{label}</Code>
+                      <div className="flex flex-wrap gap-1 md:hidden">
+                        {review}
+                      </div>
+                      {version.archived_at ? (
+                        <Badge>{t("skills.archived")}</Badge>
+                      ) : null}
+                    </div>
+                  </TableCell>
+                  <TableCell className="whitespace-normal max-md:hidden">
+                    <Text as="span" variant="meta" className="wrap-anywhere">
+                      {version.git
+                        ? t("skills.versions.commit", {
+                            commit: digestShort(version.git.commit),
+                          })
+                        : t("skills.versions.upload")}
+                    </Text>
+                  </TableCell>
+                  <TableCell variant="nowrap" className="max-md:hidden">
                     {review}
-                  </div>
-                  {version.archived_at ? (
-                    <Badge>{t("skills.archived")}</Badge>
-                  ) : null}
-                </div>
-              </GridTableCell>
-              <GridTableCell hideNarrow>
-                <Text as="span" variant="meta" className="wrap-anywhere">
-                  {version.git
-                    ? t("skills.versions.commit", {
-                        commit: digestShort(version.git.commit),
-                      })
-                    : t("skills.versions.upload")}
-                </Text>
-              </GridTableCell>
-              <GridTableCell hideNarrow>{review}</GridTableCell>
-              <GridTableCell hideNarrow>
-                <Text as="span" variant="meta">
-                  <RelativeTime
-                    value={version.registered_at}
-                    locale={locale}
-                    now={readAt}
-                  />
-                </Text>
-              </GridTableCell>
-              <GridTableCell>
-                {manages ? (
-                  <RowAction
-                    asChild
-                    aria-label={t(
-                      pending
-                        ? "skills.versions.reviewFor"
-                        : "skills.versions.filesFor",
-                      { version: label },
-                    )}
-                  >
-                    <Link
-                      to="/settings/workspace/skills/$name/versions/$versionId"
-                      params={{ name: skill.name, versionId: version.id }}
-                    >
-                      {t(
-                        pending
-                          ? "skills.versions.review"
-                          : "skills.versions.files",
-                      )}
-                    </Link>
-                  </RowAction>
-                ) : null}
-              </GridTableCell>
-            </GridTableRow>
-          );
-        })}
-      </GridTable>
+                  </TableCell>
+                  <TableCell variant="nowrap" className="max-md:hidden">
+                    <Text as="span" variant="meta">
+                      <RelativeTime
+                        value={version.registered_at}
+                        locale={locale}
+                        now={readAt}
+                      />
+                    </Text>
+                  </TableCell>
+                  <TableCell variant="actions">
+                    {manages ? (
+                      <RowAction
+                        asChild
+                        aria-label={t(
+                          pending
+                            ? "skills.versions.reviewFor"
+                            : "skills.versions.filesFor",
+                          { version: label },
+                        )}
+                      >
+                        <Link
+                          to="/settings/workspace/skills/$name/versions/$versionId"
+                          params={{ name: skill.name, versionId: version.id }}
+                        >
+                          {t(
+                            pending
+                              ? "skills.versions.review"
+                              : "skills.versions.files",
+                          )}
+                        </Link>
+                      </RowAction>
+                    ) : null}
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </TableContainer>
     </SettingsSection>
   );
 }

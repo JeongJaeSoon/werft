@@ -34,6 +34,7 @@ const { act, render, renderAt, screen, waitFor, within } = await appHarness();
 // it, and its dialogs then never reach the page.
 const { agentRefusal } = await import("../components/agent-refusal.ts");
 const { translate } = await import("../i18n/i18n.tsx");
+const { formatSettingLabel } = await import("@werft-ai/ui");
 const { createBrowserHistory } = await import("@tanstack/react-router");
 const { App } = await import("../app.tsx");
 const { createServices } = await import("../services.tsx");
@@ -2019,6 +2020,8 @@ describe("새 에이전트", () => {
         language: "follow-user",
         capabilities: { mcp: null },
       },
+      // Left as it was: an agent starts with a budget of 0.
+      monthly_budget_usd: 0,
       connection_id: CONNECTION,
       activate: false,
     });
@@ -2300,6 +2303,79 @@ describe("새 에이전트", () => {
     const patch = api.calls.find((c) => c.method === "PATCH");
     const card = (patch?.body as { card: { rules?: unknown } }).card;
     expect(card.rules).toEqual(rules);
+  });
+
+  test("어드민은 만들 때 월 예산을 정하고, 저장한 초안의 예산만 고치면 예산만 바꿔 보낸다", async () => {
+    const server = agentServer();
+    const { api, history } = renderAt("/agents/new", {
+      ...meOk,
+      ...server.routes,
+      [`PUT /v1/agents/${AGENT_ID}/budget-limit`]: () =>
+        json(200, {
+          agent_id: AGENT_ID,
+          limit: { cost_usd: 70 },
+          revision: "2",
+          receipt_id: crypto.randomUUID(),
+        }),
+    });
+    const user = await setupUser();
+    await toJobStep(user);
+    const field = () =>
+      screen.getByLabelText<HTMLInputElement>("월 예산 (USD)");
+    expect(field().value).toBe("0");
+    screen.getByText(
+      "0이면 누가 불러도 움직이지 않습니다. 나중에 설정에서 정해도 됩니다.",
+    );
+    await user.clear(field());
+    await user.type(field(), "많이");
+    await fillJob(user);
+    expect(field().getAttribute("aria-invalid")).toBe("true");
+    expect(posted(api, "/v1/agents")).toBeUndefined();
+
+    await user.clear(field());
+    await user.type(field(), "50");
+    screen.getByText(
+      "80%를 쓰면 스스로 하는 일이, 다 쓰면 모두 다음 달 1일까지 멈춥니다.",
+    );
+    await fillJob(user);
+    await atStep("시험");
+    expect(posted(api, "/v1/agents")).toMatchObject({ monthly_budget_usd: 50 });
+
+    act(() => history.back());
+    await atStep("하는 일");
+    expect(field().value).toBe("50");
+    await user.clear(field());
+    await user.type(field(), "70");
+    await user.click(screen.getByRole("button", { name: "저장하고 시험하기" }));
+    await atStep("시험");
+    expect(
+      api.calls.filter((c) => c.method === "PUT").map((c) => c.body),
+    ).toEqual([{ cost_usd: 70 }]);
+  });
+
+  test("어드민이 아니면 예산 칸 없이 0으로 시작한다고 알리고 예산을 보내지 않으며, 만든 뒤 누가 정하는지 보인다", async () => {
+    const { api } = renderAt("/agents/new", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      ...agentServer({
+        awaitingBudget: () => ({ admins: ["정서윤"], more_admins: 0 }),
+      }).routes,
+    });
+    const user = await setupUser();
+    await toJobStep(user);
+    expect(screen.queryByLabelText("월 예산 (USD)") === null).toBe(true);
+    screen.getByText(
+      "예산은 워크스페이스 어드민만 정합니다. 만든 뒤 어드민이 예산을 정해야 움직입니다.",
+    );
+    await fillJob(user);
+    await atStep("시험");
+    expect(posted(api, "/v1/agents")).not.toHaveProperty("monthly_budget_usd");
+    await waitFor(() =>
+      expect(
+        document.querySelector("[data-status=budget-zero]")?.textContent,
+      ).toContain("워크스페이스 어드민(정서윤)이 예산을 정하면"),
+    );
+    // A preview calls the model too.
+    expect(screen.queryByLabelText("보낼 메시지") === null).toBe(true);
   });
 
   test("초안을 저장한 뒤 뒤로 가서 고치면 새로 만들지 않고 그 초안을 고친다", async () => {
@@ -3491,6 +3567,42 @@ describe("게시 전 에이전트", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  test("에이전트를 맡지 않은 구성원에게는 변경 기록에 되돌리기가 없다", async () => {
+    const server = agentServer();
+    await releasedTwice(server);
+    renderAt(RELEASE_TAB, {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      ...server.routes,
+      // The fake's own team manages the agent; this member is in none.
+      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
+    });
+    const tab = await findReleaseSection();
+    await screen.findByText(/볼 수만 있습니다/);
+    await within(tab).findAllByRole("row");
+    expect(tab.querySelectorAll("tr[data-active]")).toHaveLength(2);
+    expect(within(tab).queryByRole("button", { name: /되돌리기/ })).toBeNull();
+  });
+
+  test("같은 분에 저장한 설정 둘은 되돌리기 줄과 창에서 초까지 말해 가른다", async () => {
+    const server = agentServer();
+    await releasedTwice(server);
+    const labels = ["2026-11-12_03:04:23", "2026-11-12_03:04:50"];
+    server.releases.forEach((release, i) => {
+      release.label = labels[i] ?? "";
+    });
+    renderAt(RELEASE_TAB, { ...meOk, ...server.routes });
+    const user = await setupUser();
+    const tab = await findReleaseSection();
+    const older = formatSettingLabel(labels[0] ?? "", "ko", labels);
+    expect(older).toEndWith(":23");
+    await user.click(
+      await within(tab).findByRole("button", {
+        name: `${older} · ${CONNECTION}의 설정으로 되돌리기`,
+      }),
+    );
+    expect((await screen.findByRole("dialog")).textContent).toContain(older);
+  });
+
   test("변경 기록에는 쓴 적 있는 설정만 보이고, 지금 설정이 아닌 줄의 단추는 [이 설정으로 되돌리기] 하나다", async () => {
     const server = agentServer();
     await releasedTwice(server);
@@ -3517,36 +3629,37 @@ describe("게시 전 에이전트", () => {
     expect(
       within(tab).queryByText("아직 쓰지 않는 변경이 있습니다"),
     ).toBeNull();
-    const rows = [...tab.querySelectorAll("[role=row][data-active]")];
+    const rows = [...tab.querySelectorAll("tr[data-active]")];
     expect(rows.map((row) => row.getAttribute("data-active"))).toEqual([
       "false",
       "true",
     ]);
-    expect(rows[0]?.textContent).toContain(second?.label ?? "missing");
-    // A narrow cell breaks between the date and the time.
-    expect(
-      rows[0]?.querySelector("wbr")?.previousSibling?.textContent,
-    ).toEndWith("_");
-    expect(tab.textContent).not.toContain(unused?.label ?? "missing");
+    const savedAt = formatSettingLabel(second?.label ?? "missing");
+    // Named by when it was saved, never by the server's name for it.
+    expect(rows[0]?.textContent).toContain(savedAt);
+    expect(tab.textContent).not.toContain(second?.label ?? "missing");
+    expect(tab.textContent).not.toContain(
+      formatSettingLabel(unused?.label ?? "missing"),
+    );
     expect(
       within(tab).getByRole("columnheader", { name: "저장 시각" }),
     ).toBeDefined();
     expect(tab.textContent).not.toMatch(/버전|v\d|이 설정 쓰기|쓴 적 없음/);
     const actions = (row: Element | undefined) =>
-      within(row?.querySelector("[role=cell]:last-child") as HTMLElement)
+      within(row?.querySelector("td:last-child") as HTMLElement)
         .queryAllByRole("button")
         .map((button) => button.textContent);
     expect(actions(rows[0])).toEqual(["이 설정으로 되돌리기"]);
     expect(actions(rows[1])).toEqual([]);
     await user.click(
       within(rows[0] as HTMLElement).getByRole("button", {
-        name: `${second?.label} · ${CONNECTION}의 설정으로 되돌리기`,
+        name: `${savedAt} · ${CONNECTION}의 설정으로 되돌리기`,
       }),
     );
     const confirm = await screen.findByRole("dialog");
     expect(
       within(confirm).getByRole("heading", {
-        name: `${second?.label}의 설정으로 되돌릴까요?`,
+        name: `${savedAt}의 설정으로 되돌릴까요?`,
       }),
     ).toBeDefined();
     expect(
@@ -4091,7 +4204,7 @@ describe("에이전트 상세", () => {
     const table = await screen.findByRole("table");
     const rows = within(table).getAllByRole("row").slice(1);
     expect(rows).toHaveLength(2);
-    expect(table.textContent).not.toContain("2026-10-11_10:05:00");
+    expect(table.textContent).not.toContain("10월 11일 10:05");
     expect(table.textContent).not.toContain("쓴 적 없음");
   });
 
@@ -4421,7 +4534,7 @@ describe("에이전트 상세", () => {
       }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: `${newer.label}에서 바뀐 것`,
+      name: `${formatSettingLabel(newer.label)}에서 바뀐 것`,
     });
     const repositories = within(dialog).getByRole("region", {
       name: "허용 저장소",
@@ -4431,7 +4544,9 @@ describe("에이전트 상세", () => {
     expect(within(secrets).getAllByText("변경됨")).toHaveLength(1);
     for (const value of ["OLD_SECRET_NAME", "NEW_SECRET_NAME"])
       expect(dialog.textContent).not.toContain(value);
-    expect(dialog.textContent).toContain(`직전 설정 ${older.label}와 비교`);
+    expect(dialog.textContent).toContain(
+      `직전 설정 ${formatSettingLabel(older.label)}와 비교`,
+    );
     await user.click(within(dialog).getByRole("button", { name: "닫기" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(
@@ -4501,7 +4616,7 @@ describe("두 탭 동시 되돌리기", () => {
     await releasedTwice(server);
     const [first, second] = server.releases;
     // The fake server makes its releases a minute apart from 10:00 in Seoul.
-    const label = (no: number) => `2026-10-11_10:0${no - 1}:00 · ${CONNECTION}`;
+    const label = (no: number) => `10월 11일 10:0${no - 1} · ${CONNECTION}`;
     const rollbackTo = (no: number) => ({
       name: `${label(no)}의 설정으로 되돌리기`,
     });
@@ -5510,6 +5625,40 @@ describe("새 에이전트: 브라우저 history", () => {
     expect(
       ((await screen.findByLabelText("모델")) as HTMLSelectElement).value,
     ).toBe(CARD.model);
+  });
+
+  test("월 예산만 고쳐도 새로고침 뒤에 남고 나갈 때 묻으며, 저장한 뒤에는 묻지 않는다", async () => {
+    const { reload } = openInBrowser("/agents/new", {
+      ...meOk,
+      ...agentServer().routes,
+    });
+    const user = await setupUser();
+    await toJobStep(user);
+    const field = () =>
+      screen.findByLabelText<HTMLInputElement>("월 예산 (USD)");
+    await user.clear(await field());
+    await user.type(await field(), "50");
+    await waitFor(() =>
+      expect(JSON.stringify(window.history.state)).toContain('"budget":"50"'),
+    );
+
+    reload();
+    await atStep("하는 일");
+    expect((await field()).value).toBe("50");
+    expect(unloadBlocked()).toBe(true);
+    await fillJob(user);
+    await atStep("시험");
+    expect(unloadBlocked()).toBe(false);
+
+    reload();
+    await atStep("시험");
+    expect(unloadBlocked()).toBe(false);
+    await back();
+    await atStep("하는 일");
+    expect((await field()).value).toBe("50");
+    await user.clear(await field());
+    await user.type(await field(), "70");
+    expect(unloadBlocked()).toBe(true);
   });
 
   test("담당 팀을 묻기 전에 남겨 둔 하는 일 단계는 새로고침 뒤 처음부터 연다", async () => {

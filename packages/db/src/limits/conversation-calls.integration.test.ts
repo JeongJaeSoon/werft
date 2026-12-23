@@ -132,7 +132,7 @@ integration("conversation calls on PostgreSQL", () => {
       db,
       workspaceId,
       { kind: "agent", agentId: id },
-      { costUsd: null, tokens: RESERVE.tokens * 1_000 },
+      { costUsd: RESERVE.costUsd * 1_000 },
     );
     const conversation = conversationIdSchema.parse(crypto.randomUUID());
     await pool.query(
@@ -217,7 +217,7 @@ integration("conversation calls on PostgreSQL", () => {
       db,
       workspaceId,
       { kind: "agent", agentId },
-      { costUsd: null, tokens: RESERVE.tokens * 2 - 1 },
+      { costUsd: RESERVE.costUsd * 1.5 },
     );
     const results = await Promise.all([0, 1].map(() => issue(userId)));
     expect(results.map((result) => result.outcome).sort()).toEqual([
@@ -374,7 +374,7 @@ integration("conversation calls on PostgreSQL", () => {
       db,
       workspaceId,
       { kind: "agent", agentId },
-      { costUsd: null, tokens: RESERVE.tokens * 2 - 1 },
+      { costUsd: RESERVE.costUsd * 1.5 },
     );
     const callKey = keyOf();
     const results = await Promise.all(

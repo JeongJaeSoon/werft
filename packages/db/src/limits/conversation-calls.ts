@@ -498,6 +498,7 @@ export type ConversationCallLedger = {
       rates: ModelRateBook;
     }): {
       costUsd: number;
+      convertedUsd?: number;
       pricedBy: MeteredCallPricedBy;
     };
   }): Promise<MeteredCallSettle>;
@@ -668,16 +669,18 @@ export function createPostgresCallLedger(
               }
             : { outcome: "conflict" };
         }
-        const priced = unmetered
-          ? { costUsd: 0, pricedBy: "unmetered" as const }
-          : input.priceFor({
-              unmetered,
-              requestModel: call.model,
-              network:
-                connection === undefined ? "public" : networkOf(connection),
-              rates: connection?.rates ?? {},
-            });
-        const costUsd = unmetered ? 0 : toStoredCost(priced.costUsd);
+        const priced = input.priceFor({
+          unmetered,
+          requestModel: call.model,
+          network: connection === undefined ? "public" : networkOf(connection),
+          rates: connection?.rates ?? {},
+        });
+        const costUsd = toStoredCost(priced.costUsd);
+        const actual = {
+          costUsd,
+          convertedUsd: priced.convertedUsd,
+          tokens: reservationTokens(input.usage),
+        };
         // A timed-out call an older image resolved keeps its state there.
         if (
           call.state === "resolved" ||
@@ -688,7 +691,7 @@ export function createPostgresCallLedger(
           // and says what priced it: a report again answers with that.
           const adjusted = await settleBudgetIn(tx, {
             callId: input.callId,
-            actual: { costUsd, tokens: reservationTokens(input.usage) },
+            actual,
           });
           if (adjusted === "adjusted") {
             await tx
@@ -725,10 +728,9 @@ export function createPostgresCallLedger(
         // not, held either way: a release takes only an unbound row. A late
         // report settles it at what it says, once: a timed-out call becomes
         // settled, never in flight again.
-        const tokens = reservationTokens(input.usage);
         const settled = await settleBudgetIn(tx, {
           callId: input.callId,
-          actual: { costUsd, tokens },
+          actual,
         });
         if (settled !== "settled") {
           throw new Error(
@@ -741,7 +743,7 @@ export function createPostgresCallLedger(
             state: "settled",
             usage: input.usage,
             costUsd,
-            tokens,
+            tokens: actual.tokens,
             pricedBy: priced.pricedBy,
             // The reservation's connection declared `billing: none`: the
             // operator's choice, unlike a private model nothing prices.
@@ -970,28 +972,14 @@ export async function expireTurnCalls(
 }
 
 /**
- * The conversation turns' leases ended under them with no report: each takes
- * no provider call from here on, and each call it has in flight leaves flight
- * as one given up, its reservation held as of unknown end. Run in the
- * transaction that ends the leases, so the try after such a turn never finds
- * a call of it out. A call's state and end alone change, and no row goes: a
- * late report still settles the call at what it says.
+ * The caller has expired the permits in this transaction. Close in-flight
+ * calls before the next try can see them and hold their reservations as
+ * unknown. A late report can still settle each call at its actual cost.
  */
 export async function closeLeaseEndedTurnCalls(
   tx: Database,
   turnIds: readonly ConversationTurnId[],
 ): Promise<void> {
-  if (turnIds.length === 0) return;
-  const ids = sql.join(
-    turnIds.map((id) => sql`${id}::uuid`),
-    sql`, `,
-  );
-  // The permits first: a call granted on one while this waited for it is in
-  // flight by the read below.
-  await tx.execute(sql`
-    UPDATE conversation_turn_permits
-    SET expires_at = LEAST(expires_at, clock_timestamp())
-    WHERE turn_id IN (${ids})`);
   const open = await tx
     .select({ id: conversationCalls.id })
     .from(conversationCalls)

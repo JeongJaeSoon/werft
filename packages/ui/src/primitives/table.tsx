@@ -13,10 +13,12 @@ import { cn } from "../foundations/cn.ts";
 
 /*
  * The console's tables. One rule for all of them: a table fills its place,
- * each column at least as wide as what it holds, and the room left over shared
- * by the column ratios (fitColumnWidths). A cell never wraps: it ends in "…"
- * and carries its whole text, so every row is one 48px line. The first and
- * last cells sit --werft-table-padding-x inside the edge, neighbours
+ * each column at least as wide as what it holds. The room left over is shared
+ * equally between the columns (gapShares), or, in a list with a long title, by
+ * the ratios its headers declare. A cell never wraps: it ends in "…" and
+ * carries its whole text, so every row is one line: 48px in a list, 40px in a
+ * `framed` or `compact` table. The first and last cells sit
+ * --werft-table-padding-x inside the edge, neighbours
  * --werft-table-cell-padding-x from each side. There is no frame and no header
  * ground, unless the container is `framed` (a table inside a bordered group).
  */
@@ -35,24 +37,46 @@ const LONG_FLOOR = 160;
 const COLUMN_FLOOR = 88;
 
 /**
+ * Each column's share of the room left over when no header declares a ratio:
+ * one equal part for each gap between two columns, given to the column whose
+ * words leave that side empty, so the gaps look alike. `atEnd` says which
+ * columns sit at the end of their cell. Between such a column and words after
+ * it neither side is empty, so that gap gets nothing.
+ */
+export function gapShares(atEnd: readonly boolean[]): number[] {
+  const shares = atEnd.map(() => 0);
+  for (let i = 0; i < atEnd.length - 1; i++) {
+    if (atEnd[i + 1]) shares[i + 1] = (shares[i + 1] ?? 0) + 1;
+    else if (!atEnd[i]) shares[i] = (shares[i] ?? 0) + 1;
+  }
+  // `every(share === 0)` would narrow the array to zeros.
+  if (!shares.some((share) => share > 0)) shares[shares.length - 1] = 1;
+  return shares;
+}
+
+/**
  * Column widths in px for a table `room` wide, from each column's measured
- * width (its widest cell), its ratio and the width its heading needs.
+ * width (its widest cell), its ratio and the width its heading needs. With
+ * `gaps` (gapShares) the room left over follows those instead, and the ratios
+ * only say what gives way in a narrow table.
  */
 export function fitColumnWidths(
   measured: readonly number[],
   ratios: readonly number[],
   room: number,
   headings: readonly number[] = [],
+  gaps?: readonly number[],
 ): number[] {
   const own = measured.map((w, i) =>
-    (ratios[i] ?? 0) >= 2 ? Math.min(w, LONG_OWN) : w,
+    !gaps && (ratios[i] ?? 0) >= 2 ? Math.min(w, LONG_OWN) : w,
   );
   const sum = own.reduce((a, b) => a + b, 0);
   if (sum <= room) {
-    const total = ratios.reduce((a, b) => a + b, 0);
+    const shares = gaps ?? ratios;
+    const total = shares.reduce((a, b) => a + b, 0);
     return own.map(
       (w, i) =>
-        w + (room - sum) * (total ? (ratios[i] ?? 0) / total : 1 / own.length),
+        w + (room - sum) * (total ? (shares[i] ?? 0) / total : 1 / own.length),
     );
   }
   let need = sum - room;
@@ -73,7 +97,7 @@ export function fitColumnWidths(
   return widths;
 }
 
-/** Columns that hold a fixed-size thing (numbers, buttons, a switch) take no extra room. */
+/** Columns of fixed-size things (numbers, buttons, a switch): at the end of their cell. */
 const NO_SHARE = new Set(["numeric", "actions", "switch"]);
 
 /**
@@ -184,7 +208,10 @@ function fitTable(table: HTMLTableElement): void {
     table.removeAttribute("data-fitted");
     return;
   }
-  const widths = fitColumnWidths(measured, ratios, room, headings);
+  const gaps = heads.some((th) => th.dataset.ratio !== undefined)
+    ? undefined
+    : gapShares(heads.map((th) => NO_SHARE.has(th.dataset.variant ?? "")));
+  const widths = fitColumnWidths(measured, ratios, room, headings, gaps);
   const all = widths.reduce((a, b) => a + b, 0);
   const group = document.createElement("colgroup");
   group.setAttribute("data-fit", "");
@@ -250,6 +277,10 @@ function useFitTable(stacked: boolean) {
   return ref;
 }
 
+/* 40px rows and a 36px heading, from the width where a table has columns. */
+const COMPACT =
+  "md:[--werft-row-min-height:--spacing(10)] md:[--werft-row-head-min-height:--spacing(9)]";
+
 export type TableContainerProps = ComponentProps<"section"> & {
   readonly label: string;
   /**
@@ -282,7 +313,7 @@ export function TableContainer({
       tabIndex={0}
       className={cn(
         "group/frame relative overflow-x-auto focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2",
-        framed && "rounded-card border bg-card",
+        framed && ["rounded-card border bg-card", COMPACT],
         className,
       )}
       {...props}
@@ -297,6 +328,11 @@ export type TableProps = ComponentProps<"table"> & {
    * Off, the table keeps its columns and scrolls sideways.
    */
   readonly stackOnPhone?: boolean | undefined;
+  /**
+   * 40px rows, for a small table that is only read, or one inside a card or a
+   * panel. A `framed` container's table has them already.
+   */
+  readonly compact?: boolean | undefined;
 };
 
 interface Tip {
@@ -306,6 +342,7 @@ interface Tip {
 
 export function Table({
   stackOnPhone = false,
+  compact = false,
   className,
   ref,
   onFocus,
@@ -373,6 +410,7 @@ export function Table({
         className={cn(
           "group/table w-full border-separate border-spacing-0 text-control data-[fitted]:table-fixed data-[measuring]:table-auto data-[measuring]:w-auto",
           stackOnPhone && "max-md:block",
+          compact && COMPACT,
           className,
         )}
         {...props}
@@ -412,7 +450,9 @@ export function TableBody({
     <tbody
       data-slot="table-body"
       className={cn(
-        "max-md:group-data-[stack]/table:block md:[&>tr:hover>td]:bg-hover md:[&>tr:hover>td:first-child]:rounded-l-control md:[&>tr:hover>td:last-child]:rounded-r-control",
+        // Square and edge to edge, so the pointer's row and the selected one
+        // beside it stay two. The motion token is 0ms under reduced motion.
+        "max-md:group-data-[stack]/table:block md:[&>tr:hover>td]:bg-surface-sunken [&>tr>td]:transition-colors [&>tr>td]:duration-[var(--werft-motion-normal)]",
         className,
       )}
       {...props}
@@ -482,10 +522,10 @@ export type TableRowProps = ComponentProps<"tr"> & {
    */
   readonly inactive?: boolean | undefined;
   /**
-   * The row whose detail is open beside the table: the pointer's ground and
-   * rounded ends, kept. Drawn only where DetailLayout shows its panel as a
-   * column (its container is 70rem wide): below that the detail is a sheet that
-   * hides what it was opened from, so no row is marked.
+   * The row whose detail is open beside the table: a darker ground than the
+   * pointer's. Drawn only where DetailLayout shows its panel as a column (its
+   * container is 70rem wide): below that the detail is a sheet that hides what
+   * it was opened from, so no row is marked.
    */
   readonly selected?: boolean | undefined;
 };
@@ -503,8 +543,10 @@ export function TableRow({
       data-selected={selected || undefined}
       className={cn(
         "max-md:group-data-[stack]/table:flex max-md:group-data-[stack]/table:items-center max-md:group-data-[stack]/table:gap-3 max-md:group-data-[stack]/table:border-b max-md:group-data-[stack]/table:py-3",
+        // The second class keeps the ground under the pointer: without the
+        // attribute in it, the body's hover rule would win.
         selected &&
-          "@min-[70rem]:[&>td]:bg-hover @min-[70rem]:[&>td:first-child]:rounded-l-control @min-[70rem]:[&>td:last-child]:rounded-r-control",
+          "@min-[70rem]:[&>td]:bg-active @min-[70rem]:data-[selected]:[&:hover>td]:bg-active",
         className,
       )}
       {...props}

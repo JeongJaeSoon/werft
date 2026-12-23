@@ -141,11 +141,11 @@ describe("로그인 공급자 목록", () => {
     expect(code.tagName).toBe("CODE");
     expect(code.getAttribute("title")).toBe(issuer);
     expect(code.className).not.toContain("wrap-anywhere");
-    // A `lines` cell cuts every line after the name to one with an ellipsis.
-    const cell = code.parentElement as HTMLElement;
-    expect(cell.getAttribute("role")).toBe("cell");
-    expect(cell.dataset.lines).toBe("true");
-    expect(cell.firstElementChild?.textContent).toBe("Acme SSO");
+    // The issuer is the line under the name, and only it is cut.
+    expect(code.className).toContain("truncate");
+    const lines = code.parentElement as HTMLElement;
+    expect(lines.closest("td")).toBeTruthy();
+    expect(lines.firstElementChild?.textContent).toBe("Acme SSO");
   });
 
   test("every column starts at its left edge, header and cells alike, the last one too", async () => {
@@ -155,9 +155,7 @@ describe("로그인 공급자 목록", () => {
     );
     const table = await screen.findByRole("table", { name: "로그인" });
     const placed = [
-      ...table.querySelectorAll<HTMLElement>(
-        "[role=columnheader], [role=cell], [role=columnheader] *, [role=cell] *",
-      ),
+      ...table.querySelectorAll<HTMLElement>("th, td, th *, td *"),
     ].filter(
       (element) =>
         /(^|\s)(\S*:)?(justify-end|justify-self-end|justify-items-end|self-end|place-self-end|text-end|text-right|ml-auto|ms-auto)(\s|$)/.test(
@@ -168,16 +166,11 @@ describe("로그인 공급자 목록", () => {
         ),
     );
     expect(placed.map((element) => element.outerHTML)).toEqual([]);
-    // The short columns are as wide as their widest cell (GridTable's rows
-    // are subgrids of one template); the name column takes what is left.
+    // The short columns are as wide as their widest cell; the name column
+    // takes what is left.
     expect(
-      ["--grid-table-columns", "--grid-table-narrow-columns"].map((name) =>
-        table.style.getPropertyValue(name),
-      ),
-    ).toEqual([
-      "minmax(0,1fr) max-content max-content",
-      "minmax(0,1fr) max-content",
-    ]);
+      [...table.querySelectorAll("th")].map((head) => head.dataset.ratio),
+    ).toEqual(["1", "0", "0"]);
     expect(table.querySelector("[data-slot=same-width]") === null).toBe(true);
   });
 

@@ -430,6 +430,8 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
       "지시문이나 숨은 문자로 보이는 글이 있음",
     );
     expect(held?.textContent).toContain("없음");
+    // A stacked phone row writes the column name, or "없음" would say nothing.
+    expect(held?.querySelector('[data-label="턴"]')?.textContent).toBe("없음");
     expect(bodies).toEqual([]);
     await user.click(
       within(list).getByRole("button", { name: "plan.md 본문 보기" }),
@@ -565,6 +567,95 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
     expect(
       within(list).getByRole("button", { name: "plan.md 본문 보기" }),
     ).toBeTruthy();
+  });
+
+  test.each([
+    [
+      "refused",
+      "says the text is unchanged",
+      "deletion_record_not_written",
+      /^지우지 못했습니다\. 내용은 그대로 있습니다\. .*객체 저장소를 확인해 달라고 하세요\.$/,
+    ],
+    [
+      "not known to be stored",
+      "says the text is there now and may go when the server starts",
+      "deletion_record_unconfirmed",
+      /^지웠는지 확인하지 못했습니다\. 지금은 내용이 남아 있고, 서버가 다시 시작할 때 지워질 수 있습니다\. .*객체 저장소를 확인해 달라고 하세요\.$/,
+    ],
+  ])(
+    "an erasure whose record was %s %s, and the row keeps its buttons",
+    async (_, _says, reason_code, text) => {
+      const user = await setupUser();
+      const document = "019a0000-0000-7000-8000-0000000000d1";
+      renderAt(TAB, {
+        ...agentServer().routes,
+        "GET /v1/auth/me": () => json(200, me()),
+        [`GET ${REFUSALS}`]: () => json(200, { items: [], next_cursor: null }),
+        [`GET ${HELD}`]: () =>
+          json(200, {
+            items: [
+              {
+                document_id: document,
+                path: "plan.md",
+                revision: 2,
+                cause: "held_apart",
+                session_id: null,
+                turn_id: null,
+                created_at: "2026-12-03T00:00:00.000Z",
+              },
+            ],
+            next_cursor: null,
+          }),
+        [`POST /v1/agents/${AGENT_ID}/memory/revisions/${document}/2/erase`]:
+          () =>
+            apiError(503, "BACKEND_UNAVAILABLE", "not recorded", true, {
+              reason_code,
+            }),
+      });
+      const list = (await screen.findByRole("table", {
+        name: "따로 둔 기록",
+      })) as HTMLElement;
+      await user.click(
+        within(list).getByRole("button", {
+          name: "plan.md 버전 2의 내용 지우기",
+        }),
+      );
+      await user.click(
+        within(await screen.findByRole("alertdialog")).getByRole("button", {
+          name: "내용 지우기",
+        }),
+      );
+      await within(list).findByText(text);
+      expect(
+        within(list).getAllByRole("button", { name: /plan\.md/ }).length,
+      ).toBe(2);
+    },
+  );
+
+  test("a revision erased again as a backup was restored names no person", async () => {
+    renderAt(TAB, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${REFUSALS}`]: () => json(200, { items: [], next_cursor: null }),
+      [`GET ${HELD}`]: () =>
+        json(200, {
+          items: [
+            {
+              document_id: "019a0000-0000-7000-8000-0000000000d1",
+              path: "plan.md",
+              revision: 2,
+              cause: "held_apart",
+              session_id: null,
+              turn_id: null,
+              created_at: "2026-12-03T00:00:00.000Z",
+              erased_at: "2026-12-05T00:00:00.000Z",
+              erased_by: null,
+            },
+          ],
+          next_cursor: null,
+        }),
+    });
+    await screen.findByText("백업을 복원할 때 다시 지웠습니다");
   });
 
   test("an index file past what a session loads is said above the list", async () => {

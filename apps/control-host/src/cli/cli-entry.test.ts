@@ -22,6 +22,13 @@ const required = (name: string) => `${name}: DATABASE_URL is required\n`;
 
 const CASES: readonly Case[] = [
   {
+    command: "agents-without-budget",
+    argv: [],
+    exit: 2,
+    stdout: "",
+    stderr: required("agents-without-budget"),
+  },
+  {
     command: "budget-unknown",
     argv: ["list"],
     exit: 2,

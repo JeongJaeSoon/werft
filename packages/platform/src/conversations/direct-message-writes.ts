@@ -19,6 +19,7 @@ import {
   SessionServiceError,
 } from "../access-control/index.ts";
 import type { AgentRecord, AgentStore } from "../agents/ports/agent-store.ts";
+import { agentBudgetZeroError } from "../sessions/index.ts";
 import type { ConversationInputStore } from "./ports/conversation-input-store.ts";
 import type { ConversationStore } from "./ports/conversation-store.ts";
 import type { DirectMessageReadStore } from "./ports/direct-message-read-store.ts";
@@ -165,6 +166,8 @@ export function createDirectMessageWriteService(deps: {
       if (record === null) throw NOT_FOUND();
       // Before the row: off, nothing is kept, the conversation included.
       if (!reach.allowed) throw dmOff();
+      // A budget lowered to 0 after this read is refused at the turn's call.
+      if (record.agent.awaiting_budget) throw agentBudgetZeroError();
       const conversation = await deps.conversations.findOrCreateConversation({
         kind: "dm",
         workspaceId,

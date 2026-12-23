@@ -21,7 +21,7 @@ import {
 const SESSION_ID = "11111111-1111-4111-8111-111111111111";
 const FOLDER = "/home/agent/.memory";
 const DROPPED_LINE =
-  "Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn. Make them again if they still matter:\n- MEMORY.md";
+  "Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn, with any file you deleted in it again. Make them again if they still matter:\n- MEMORY.md";
 
 const timeouts: WorkerTimeouts = {
   answerPollIntervalMs: 2,

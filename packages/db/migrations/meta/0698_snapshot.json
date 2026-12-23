@@ -1,6 +1,6 @@
 {
-  "id": "8e18cc03-feb4-4d1d-ae7a-5c3b46b2cdce",
-  "prevId": "96bd1369-d0f1-403e-8d92-ccc4e7184523",
+  "id": "e382fc38-05e4-4d25-b896-79daad5f5e1e",
+  "prevId": "0c7ce476-fa99-491c-9893-4d4e32ea7e8e",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -8007,6 +8007,58 @@
       },
       "isRLSEnabled": false
     },
+    "public.conversation_repository_read_tallies": {
+      "name": "conversation_repository_read_tallies",
+      "schema": "",
+      "columns": {
+        "tool": {
+          "name": "tool",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "count": {
+          "name": "count",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "conversation_repository_read_tallies_pk": {
+          "name": "conversation_repository_read_tallies_pk",
+          "columns": [
+            "tool",
+            "outcome"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "conversation_repository_read_tallies_tool_check": {
+          "name": "conversation_repository_read_tallies_tool_check",
+          "value": "\"conversation_repository_read_tallies\".\"tool\" IN ('list_repositories','read_repository_tree','read_repository_file','read_pull_request','read_pull_request_files','read_ci_status','read_ci_log')"
+        },
+        "conversation_repository_read_tallies_outcome_check": {
+          "name": "conversation_repository_read_tallies_outcome_check",
+          "value": "\"conversation_repository_read_tallies\".\"outcome\" IN ('read','tool_not_allowed','channel_not_bound','external_shared_channel','audience_unconfirmed','private_repository','blocked_path','repository_not_allowed','github_disabled','ci_read_disabled','not_found','unavailable')"
+        },
+        "conversation_repository_read_tallies_count_check": {
+          "name": "conversation_repository_read_tallies_count_check",
+          "value": "\"conversation_repository_read_tallies\".\"count\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.conversation_runtime_reports": {
       "name": "conversation_runtime_reports",
       "schema": "",
@@ -8339,6 +8391,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "refused_budget_left_usd": {
+          "name": "refused_budget_left_usd",
+          "type": "numeric(14, 6)",
+          "primaryKey": false,
+          "notNull": false
+        },
         "waited_on_provider": {
           "name": "waited_on_provider",
           "type": "boolean",
@@ -8415,7 +8473,7 @@
         },
         "conversation_turn_permits_refused_by_check": {
           "name": "conversation_turn_permits_refused_by_check",
-          "value": "\"conversation_turn_permits\".\"refused_by\" IN ('budget','unknown_price_tokens')"
+          "value": "\"conversation_turn_permits\".\"refused_by\" IN ('budget','unknown_price_tokens','budget_zero')"
         }
       },
       "isRLSEnabled": false
@@ -15226,6 +15284,90 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.agent_budget_alerts": {
+      "name": "agent_budget_alerts",
+      "schema": "",
+      "columns": {
+        "account_id": {
+          "name": "account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "line": {
+          "name": "line",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "limit_usd": {
+          "name": "limit_usd",
+          "type": "numeric(14, 6)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "agent_budget_alerts_account_id_budget_accounts_id_fk": {
+          "name": "agent_budget_alerts_account_id_budget_accounts_id_fk",
+          "tableFrom": "agent_budget_alerts",
+          "tableTo": "budget_accounts",
+          "columnsFrom": [
+            "account_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "agent_budget_alerts_workspace_id_workspaces_id_fk": {
+          "name": "agent_budget_alerts_workspace_id_workspaces_id_fk",
+          "tableFrom": "agent_budget_alerts",
+          "tableTo": "workspaces",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "agent_budget_alerts_account_id_line_pk": {
+          "name": "agent_budget_alerts_account_id_line_pk",
+          "columns": [
+            "account_id",
+            "line"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "agent_budget_alerts_value_check": {
+          "name": "agent_budget_alerts_value_check",
+          "value": "\"agent_budget_alerts\".\"line\" IN (80, 100) AND \"agent_budget_alerts\".\"limit_usd\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.budget_accounts": {
       "name": "budget_accounts",
       "schema": "",
@@ -15270,6 +15412,13 @@
         "spent_tokens": {
           "name": "spent_tokens",
           "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "spent_converted_usd": {
+          "name": "spent_converted_usd",
+          "type": "numeric(14, 6)",
           "primaryKey": false,
           "notNull": true,
           "default": 0
@@ -15731,10 +15880,6 @@
         "budget_reservations_nonneg_check": {
           "name": "budget_reservations_nonneg_check",
           "value": "(\"budget_reservations\".\"cost_usd\" >= 0 AND \"budget_reservations\".\"cost_usd\" <> 'NaN') AND \"budget_reservations\".\"tokens\" BETWEEN 0 AND 9007199254740991 AND (\"budget_reservations\".\"settled_cost_usd\" >= 0 AND \"budget_reservations\".\"settled_cost_usd\" <> 'NaN') AND \"budget_reservations\".\"settled_tokens\" BETWEEN 0 AND 9007199254740991"
-        },
-        "budget_reservations_unmetered_check": {
-          "name": "budget_reservations_unmetered_check",
-          "value": "NOT \"budget_reservations\".\"unmetered\" OR (\"budget_reservations\".\"cost_usd\" = 0 AND coalesce(\"budget_reservations\".\"settled_cost_usd\", 0) = 0)"
         }
       },
       "isRLSEnabled": false
@@ -16650,6 +16795,32 @@
           ]
         }
       },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.applied_deletion_records": {
+      "name": "applied_deletion_records",
+      "schema": "",
+      "columns": {
+        "record_id": {
+          "name": "record_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "applied_at": {
+          "name": "applied_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
@@ -18037,7 +18208,7 @@
         },
         "memory_revisions_erased_check": {
           "name": "memory_revisions_erased_check",
-          "value": "(\"memory_revisions\".\"erased_at\" IS NULL) = (\"memory_revisions\".\"erased_by\" IS NULL) AND (\"memory_revisions\".\"erased_at\" IS NULL OR (\"memory_revisions\".\"body\" = '' AND \"memory_revisions\".\"unmerged\" IS NULL))"
+          "value": "(\"memory_revisions\".\"erased_by\" IS NULL OR \"memory_revisions\".\"erased_at\" IS NOT NULL) AND (\"memory_revisions\".\"erased_at\" IS NULL OR (\"memory_revisions\".\"body\" = '' AND \"memory_revisions\".\"unmerged\" IS NULL))"
         },
         "memory_revisions_body_sha256_check": {
           "name": "memory_revisions_body_sha256_check",
@@ -28012,6 +28183,12 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -32587,7 +32764,7 @@
         },
         "slack_outbox_kind_check": {
           "name": "slack_outbox_kind_check",
-          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal', 'routine_notice', 'routine_proposal', 'channel_introduction', 'publish_notice', 'channel_scope_notice', 'agent_admin_dm', 'listen_change', 'publish_dm', 'look_around_post', 'look_around_proposal')"
+          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal', 'routine_notice', 'routine_proposal', 'channel_introduction', 'publish_notice', 'channel_scope_notice', 'agent_admin_dm', 'listen_change', 'publish_dm', 'look_around_post', 'look_around_proposal', 'budget_notice')"
         },
         "slack_outbox_conversation_reply_check": {
           "name": "slack_outbox_conversation_reply_check",
@@ -34268,58 +34445,6 @@
         "agent_usage_targets_one_target_check": {
           "name": "agent_usage_targets_one_target_check",
           "value": "(\"agent_usage_targets\".\"user_id\" IS NULL) <> (\"agent_usage_targets\".\"team_id\" IS NULL)"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.conversation_repository_read_tallies": {
-      "name": "conversation_repository_read_tallies",
-      "schema": "",
-      "columns": {
-        "tool": {
-          "name": "tool",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "outcome": {
-          "name": "outcome",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "count": {
-          "name": "count",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "conversation_repository_read_tallies_pk": {
-          "name": "conversation_repository_read_tallies_pk",
-          "columns": [
-            "tool",
-            "outcome"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "conversation_repository_read_tallies_tool_check": {
-          "name": "conversation_repository_read_tallies_tool_check",
-          "value": "\"conversation_repository_read_tallies\".\"tool\" IN ('list_repositories','read_repository_tree','read_repository_file','read_pull_request','read_pull_request_files','read_ci_status','read_ci_log')"
-        },
-        "conversation_repository_read_tallies_outcome_check": {
-          "name": "conversation_repository_read_tallies_outcome_check",
-          "value": "\"conversation_repository_read_tallies\".\"outcome\" IN ('read','tool_not_allowed','channel_not_bound','external_shared_channel','audience_unconfirmed','private_repository','blocked_path','repository_not_allowed','github_disabled','ci_read_disabled','not_found','unavailable')"
-        },
-        "conversation_repository_read_tallies_count_check": {
-          "name": "conversation_repository_read_tallies_count_check",
-          "value": "\"conversation_repository_read_tallies\".\"count\" > 0"
         }
       },
       "isRLSEnabled": false

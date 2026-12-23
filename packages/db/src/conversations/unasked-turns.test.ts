@@ -14,6 +14,7 @@ import {
   conversationRuntimeIdSchema,
   conversationTopicIdSchema,
   conversationTurnIdSchema,
+  SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
 import {
   conversationCallReserve,
@@ -95,7 +96,7 @@ type Place = {
 };
 
 async function place(
-  options: { rollout?: "off" | "shadow" | "on"; budgetTokens?: number } = {},
+  options: { rollout?: "off" | "shadow" | "on"; budgetUsd?: number } = {},
 ): Promise<Place> {
   const teamId = randomUUID();
   await db
@@ -114,7 +115,7 @@ async function place(
     db,
     WORKSPACE,
     { kind: "agent", agentId: AGENT },
-    { costUsd: null, tokens: options.budgetTokens ?? reserve.tokens * 100 },
+    { costUsd: options.budgetUsd ?? reserve.costUsd * 100 },
   );
   const installationId = randomUUID();
   await client.query(
@@ -126,9 +127,10 @@ async function place(
   await client.query(
     `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
       installation_id, external_surface_id, surface_kind, mode, listen,
-      ceiling_actions, ceiling_disclosure, status, m1_judgments_per_hour)
+      ceiling_actions, ceiling_disclosure, status, m1_judgments_per_hour,
+      external_shared_at)
      VALUES ($1, $2, $3, 'slack', $4, $5, 'public_channel', 'on', 'free', '{}',
-      'full', 'ready', 12)`,
+      'full', 'ready', 12, now())`,
     [bindingId, WORKSPACE, AGENT, installationId, CHANNEL],
   );
   const conversationId = conversationIdSchema.parse(randomUUID());
@@ -744,16 +746,17 @@ describe("the unasked turn of a judgment that spoke (v1-b/U1)", () => {
     });
   }
 
-  test("its calls are the agent's own work on the agent's account: refused from 80% of its budget, under the 100% a mention is held to", async () => {
+  test("its calls are the agent's own work on the agent's account: refused from 80% of its budget, under the 100% a mention is held to, and at 0 for having none", async () => {
     const reserve = conversationCallReserve(LIMITS);
-    for (const [tokens, outcome] of [
-      [reserve.tokens * 100, "ok"],
+    for (const [budgetUsd, outcome, refusedBy] of [
+      [reserve.costUsd * 100, "ok", null],
       // One call's reserve is five sixths of the budget: past root none's
       // 80%, and under the whole of it.
-      [Math.floor(reserve.tokens * 1.2), "refused"],
+      [reserve.costUsd * 1.2, "refused", "budget"],
+      [0, "refused", "budget_zero"],
     ] as const) {
       await fresh();
-      const at = await place({ budgetTokens: tokens });
+      const at = await place({ budgetUsd });
       const { token, issued } = issue(at, await spoke(at));
       expect((await issued).outcome).toBe("issued");
       const granted = await calls().authorizeTurnCallAtomic({
@@ -766,6 +769,10 @@ describe("the unasked turn of a judgment that spoke (v1-b/U1)", () => {
       if (granted.outcome === "refused") {
         expect(granted.rootKind).toBe("none");
       }
+      const permits = await client.query<{ refused_by: string | null }>(
+        "SELECT refused_by FROM conversation_turn_permits",
+      );
+      expect(permits.rows).toEqual([{ refused_by: refusedBy }]);
       const accounts = await client.query<{ kind: string; id: string }>(
         "SELECT owner_kind AS kind, owner_id AS id FROM budget_accounts",
       );
@@ -1118,17 +1125,37 @@ describe("an unasked turn the budget refused, told in its thread", () => {
       [turnId, fields.reserve, fields.unknownPriceToo ?? false],
     );
 
-  test("a reply only the call's reserve refused is told that, at its cost, not the limit reached", async () => {
+  test("a reply only the call's reserve refused is told too little is left, with no amount, not the limit reached", async () => {
     const turnId = await refused("m1_engaged");
     await keptAs(turnId, { reserve: 2.8672 });
     expect(await retries().tell(turnId, "budget")).toBe("enqueued");
     expect(await lines()).toEqual([
       {
-        text: "This conversation call's highest expected cost ($2.87) goes past what is left of the budget, so I did not answer. Mention me and it is handled as a person's request",
+        text: "What is left of this agent's budget for this month is too little, so I did not answer. Mention me and it is handled as a person's request. If that doesn't work either, ask a workspace admin to raise its monthly budget",
         thread_ts: "100.000001",
       },
     ]);
   });
+
+  test.each([
+    ["shared with another organization", "external_shared = true"],
+    ["whose sharing was never heard", "external_shared_at = NULL"],
+    ["no longer connected", "status = 'revoked', revoked_at = now()"],
+  ])(
+    "in a channel %s, a reply only the call's reserve refused is told no reason",
+    async (_what, change) => {
+      const turnId = await refused("m1_engaged");
+      await keptAs(turnId, { reserve: 2.8672 });
+      await client.query(`UPDATE surface_bindings SET ${change}`);
+      expect(await retries().tell(turnId, "budget")).toBe("enqueued");
+      expect(await lines()).toEqual([
+        {
+          text: SLACK_NOTICE_MESSAGES.en.mentionExpiredShort,
+          thread_ts: "100.000001",
+        },
+      ]);
+    },
+  );
 
   test("a reply whose account spent to its line keeps the limit's line", async () => {
     const turnId = await refused("m1_engaged");

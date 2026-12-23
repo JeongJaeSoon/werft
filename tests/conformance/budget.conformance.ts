@@ -1,5 +1,11 @@
 import { afterAll, describe, expect } from "bun:test";
-import { Api, deleteMadeAgents, e2eStack, poll } from "../e2e/client.ts";
+import {
+  Api,
+  deleteMadeAgents,
+  E2E_BUDGET_USD,
+  e2eStack,
+  poll,
+} from "../e2e/client.ts";
 import { docker, serviceContainer } from "./docker.ts";
 import { scenario, scriptId } from "./engine.ts";
 import { engineFromEnv } from "./engines.ts";
@@ -142,7 +148,7 @@ describe(`budget account on ${engine.runtimeKind}`, () => {
     "provider_budget",
     "two calls in flight on one agent's account: the one past its limit is refused, the other runs and settles",
     async () => {
-      // A first session, with no limit, shows what one call holds and on
+      // A first session, far below the budget, shows what one call holds and on
       // which account: the agent's, with the suite's key (the owner's
       // personal key) kept as root kind key.
       const warm = scriptId("budget-warm");
@@ -157,23 +163,25 @@ describe(`budget account on ${engine.runtimeKind}`, () => {
       // The proxy reports usage after the turn ends: wait for it settled.
       const held = await poll("the warm call settled", 60_000, async () => {
         const [row] = await sql(
-          `select r.workspace_id, a.owner_id, r.tokens, r.root_kind from budget_reservations r join budget_accounts a on a.id = r.account_id where a.owner_kind = 'agent' and r.state = 'settled' and r.call_id in (select exchange_id::text from provider_usage where session_id = '${warmId}') order by r.tokens desc limit 1`,
+          `select r.workspace_id, a.owner_id, r.cost_usd, r.root_kind from budget_reservations r join budget_accounts a on a.id = r.account_id where a.owner_kind = 'agent' and r.state = 'settled' and r.call_id in (select exchange_id::text from provider_usage where session_id = '${warmId}') order by r.cost_usd desc limit 1`,
         );
         return row ?? null;
       });
-      const [workspaceId, ownerId, tokens, rootKind] = held.split("|");
+      const [workspaceId, ownerId, costUsd, rootKind] = held.split("|");
       expect(rootKind).toBe("key");
-      const reserve = Number(tokens);
+      const reserve = Number(costUsd);
       expect(reserve).toBeGreaterThan(0);
       const [spent] = await sql(
-        `select spent_tokens + reserved_tokens from budget_accounts where owner_kind = 'agent' and owner_id = '${ownerId}' order by period_start desc limit 1`,
+        `select spent_cost_usd + reserved_cost_usd from budget_accounts where owner_kind = 'agent' and owner_id = '${ownerId}' order by period_start desc limit 1`,
       );
       // Room for one more call's reserve and a little: a second call, even
       // one the engine asks again with a smaller reserve, does not fit.
-      const limit = Number(spent) + reserve + 1_000;
-      await sql(
-        `insert into budget_limits (workspace_id, subject, subject_id, tokens) values ('${workspaceId}', 'agent', '${ownerId}', ${limit})`,
-      );
+      const limit = (Number(spent) + reserve * 1.05).toFixed(6);
+      const setLimit = (usd: string | number) =>
+        sql(
+          `update budget_limits set cost_usd = ${usd} where workspace_id = '${workspaceId}' and subject = 'agent' and subject_id = '${ownerId}'`,
+        );
+      await setLimit(limit);
       try {
         const slow = scriptId("budget-slow");
         const first = await api.createSession(
@@ -228,14 +236,12 @@ describe(`budget account on ${engine.runtimeKind}`, () => {
         // is held any more.
         await poll("the slow call settled", 60_000, async () => {
           const [after] = await sql(
-            `select reserved_tokens from budget_accounts where owner_kind = 'agent' and owner_id = '${ownerId}' order by period_start desc limit 1`,
+            `select reserved_cost_usd from budget_accounts where owner_kind = 'agent' and owner_id = '${ownerId}' order by period_start desc limit 1`,
           );
           return Number(after) === 0 ? true : null;
         });
       } finally {
-        await sql(
-          `delete from budget_limits where subject = 'agent' and subject_id = '${ownerId}'`,
-        );
+        await setLimit(E2E_BUDGET_USD);
       }
     },
     TIMEOUT,

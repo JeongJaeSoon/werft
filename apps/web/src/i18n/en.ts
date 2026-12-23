@@ -26,7 +26,9 @@ import { auditLogEn } from "./audit-log.ts";
 import { auditViewEn } from "./audit-view.ts";
 import { authEn } from "./auth.ts";
 import { budgetTimeZoneEn } from "./budget-time-zone.ts";
+import { budgetZeroEn } from "./budget-zero.ts";
 import { commonEn } from "./common.ts";
+import { conversationRuntimesEn } from "./conversation-runtimes.ts";
 import { dmEn } from "./dm.ts";
 import { errorsEn } from "./errors.ts";
 import { executionLimitsEn } from "./execution-limits.ts";
@@ -61,7 +63,6 @@ import { skillRepositorySkillsEn } from "./skill-repository-skills.ts";
 import { skillRepositoryWaitEn } from "./skill-repository-wait.ts";
 import { skillReviewEn } from "./skill-review.ts";
 import { slackChannelKindCheckEn } from "./slack-channel-kind-check.ts";
-import { teamBudgetEn } from "./team-budget.ts";
 import { teamsEn } from "./teams.ts";
 import { usageEn } from "./usage.ts";
 import { workspaceEn } from "./workspace.ts";
@@ -481,6 +482,7 @@ export const slackEn = {
 export const en: Record<MessageKey, string> = {
   ...slackEn,
   ...commonEn,
+  ...conversationRuntimesEn,
   ...shellEn,
   ...authEn,
   ...homeEn,
@@ -488,7 +490,6 @@ export const en: Record<MessageKey, string> = {
   ...inboxEn,
   ...membersEn,
   ...teamsEn,
-  ...teamBudgetEn,
   ...agentListEn,
   ...agentNewEn,
   ...agentSettingsEn,
@@ -513,6 +514,7 @@ export const en: Record<MessageKey, string> = {
   ...rosterEn,
   ...executionLimitsEn,
   ...budgetTimeZoneEn,
+  ...budgetZeroEn,
   ...slackChannelKindCheckEn,
   ...auditLogEn,
   ...auditViewEn,
