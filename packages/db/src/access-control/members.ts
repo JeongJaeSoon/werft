@@ -119,8 +119,8 @@ async function cutOff(
   };
 }
 
-// Sessions no manager has taken over yet go back to the person who asked for
-// them, wherever they are live again; the cookies and keys stay revoked. Only
+// Frozen sessions go back to the person who asked for them, wherever they are
+// live again; the cookies and keys stay revoked. Only
 // in the workspaces whose memberships this transaction holds: elsewhere a
 // disable could commit after the liveness read below. The tables are written
 // as the quoted names drizzle renders: the sessions function only takes SQL

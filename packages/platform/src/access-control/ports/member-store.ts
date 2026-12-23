@@ -74,7 +74,7 @@ export interface MemberStore {
    * Disabling, in one transaction with its receipt: the membership (or the
    * account) disabled, every web session of the user revoked, their personal
    * keys and linked accounts revoked, the turns they asked for stopped, and
-   * their open private sessions frozen (marked as awaiting takeover). Enabling
+   * their open private sessions frozen (with a freeze mark). Enabling
    * restores no key or stopped turn; it only releases the sessions still
    * waiting for them. The actor is re-checked as
    * a member manager under the same locks. `decision` is kept in that

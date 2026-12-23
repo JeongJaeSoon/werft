@@ -100,7 +100,7 @@ export const behindPrivateChannel = sql`(${shareScope} = 'private_channel' OR EX
 // order is in requester-locks.ts.
 
 // The creator branches of sessionVisibleTo: the caller holds the session
-// now, which a takeover hands to someone else.
+// now, which is not the starter for one taken over before takeover was removed.
 function ownedBy(viewer: SessionViewerIdentity): SQL[] {
   const userId = uuidOrNull(viewer.userId);
   const apiKeyId = uuidOrNull(viewer.apiKeyId);
