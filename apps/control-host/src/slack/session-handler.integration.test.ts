@@ -4894,7 +4894,7 @@ describe.each(ENGINES)(
       // What a session that goes on is sent: the message alone.
       expect(second.input.text).toBe("and now the risks");
       const handed = await createTopicSessionChecks({
-        contexts: createPostgresTopicTurnContexts(db),
+        contexts: createPostgresTopicTurnContexts(db, async () => "internal"),
         turns: createPostgresConversationReadToolStore(db),
         instructions: () => Promise.resolve(""),
       }).handOut(second, RUNTIME, true);
@@ -7894,7 +7894,7 @@ describe.each(ENGINES)(
         const threadText = "THREAD-FROM-READ-TOOL";
         const answer = "The runtime answered.";
         const readStore = createPostgresConversationReadToolStore(db);
-        const contexts = createPostgresTopicTurnContexts(db);
+        const contexts = createPostgresTopicTurnContexts(db, async () => "internal");
         const calls = createPostgresConversationCalls(db);
         const turns = createConversationRuntimeTurns({
           queue: queue(),
@@ -11612,7 +11612,7 @@ describe.each(ENGINES)(
       // The runtime takes it: the DM is the instruction and the current post.
       expect(taken.input.text).toBe("what changed this week");
       const handed = await createTopicSessionChecks({
-        contexts: createPostgresTopicTurnContexts(db),
+        contexts: createPostgresTopicTurnContexts(db, async () => "internal"),
         turns: createPostgresConversationReadToolStore(db),
         instructions: () => Promise.resolve(""),
       }).handOut(taken, RUNTIME, true);

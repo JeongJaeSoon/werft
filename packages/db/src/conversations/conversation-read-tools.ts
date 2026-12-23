@@ -453,7 +453,7 @@ export function createPostgresConversationReadToolStore(
       );
     },
 
-    endedTurns({ turn, limit }) {
+    endedTurns({ turn, topicOnly, limit }) {
       return db.transaction(async (tx) => {
         const rows = rowsOf<{
           id: ConversationTurnId;
@@ -474,6 +474,7 @@ export function createPostgresConversationReadToolStore(
               AND ct.state IN ('decided', 'no_decision')
               AND ct.ended_at IS NOT NULL
               AND ct.id <> ${turn.turnId}::uuid
+              ${topicOnly ? sql`AND ct.topic_id = ${turn.topicId}::uuid` : sql``}
               -- Past its list, a deleted source would not be seen.
               AND NOT COALESCE(ct.sources ? 'overflow', false)
               AND ${directSourceDeletedAt(allSources("ct.sources"), sql`ct.workspace_id`)} IS NULL

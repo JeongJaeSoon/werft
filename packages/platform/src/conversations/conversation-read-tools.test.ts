@@ -96,6 +96,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     usable: [] as { id: string; repo: { owner: string; name: string } }[],
     servers: [] as { serverId: string; name: string }[],
     sharing: "unbound" as SlackChannelSharing | null | "unbound",
+    channelSharing: "internal" as SlackChannelSharing | null,
   };
   const seen = {
     admitted: [] as unknown[],
@@ -133,8 +134,10 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     async deletedAmong(_workspaceId, places) {
       return places.filter((place) => state.deleted.has(place.ts));
     },
-    async endedTurns() {
-      return state.records;
+    async endedTurns({ turn: { topicId }, topicOnly }) {
+      return state.records.filter(
+        (record) => !topicOnly || record.topicId === topicId,
+      );
     },
     async openTasks({ viewer }) {
       seen.viewers.push(viewer);
@@ -192,6 +195,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
         outcome: "read" as const,
         lines: state.summaryLines,
       }),
+      sharing: async () => state.channelSharing,
     },
     events: {
       // A page of `limit` from after the cursor, as the session reader gives.
@@ -316,6 +320,7 @@ describe("a repository read through the read tools", () => {
       },
       contexts: {
         channelSummary: async () => ({ outcome: "read", lines: [] }),
+        sharing: async () => null,
       },
       events: { readEvents: async () => null },
       sharingOf: async () => null,
@@ -599,6 +604,46 @@ describe("createConversationReadTools", () => {
     });
     expect(s.seen.added).toEqual([[lineSource], [source]]);
   });
+
+  test.each([
+    ["external", "external_shared_channel"],
+    [null, "audience_unconfirmed"],
+    ["internal", null],
+  ] as const)(
+    "in a channel whose sharing is %p the summary answers %p, and turns are listed of the thread alone unless it is internal",
+    async (sharing, reason) => {
+      const s = setup();
+      s.state.channelSharing = sharing;
+      s.state.summaryLines = [
+        { text: "made while internal", writtenAt: new Date(0), sources: [] },
+      ];
+      const record = (answer: string, topicId = s.turn.topicId) => ({
+        turnId: conversationTurnIdSchema.parse(crypto.randomUUID()),
+        topicId,
+        endedAt: new Date(0),
+        decision: "reply" as const,
+        reason: "asked",
+        answer,
+        sources: [],
+      });
+      s.state.records = [
+        record("this thread"),
+        record(
+          "another thread",
+          conversationTopicIdSchema.parse(crypto.randomUUID()),
+        ),
+      ];
+      const summary = await s.call("read_channel_summary");
+      if (reason === null) expect(summary.outcome).toBe("read");
+      else expect(summary).toEqual({ outcome: "refused", reason });
+      const { turns } = await s.data("read_turns");
+      expect((turns as { answer: string }[]).map((t) => t.answer)).toEqual(
+        sharing === "internal"
+          ? ["this thread", "another thread"]
+          : ["this thread"],
+      );
+    },
+  );
 
   test("a result past the cap keeps the thread's first message and drops its oldest replies; only what was shown is a source", async () => {
     const s = setup();

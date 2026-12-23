@@ -1386,10 +1386,18 @@ describe("the read tools' store on PostgreSQL", () => {
     });
     const admitted = await admit(turn);
     if (admitted.outcome !== "admitted") throw new Error(admitted.outcome);
-    const records = await store().endedTurns({
-      turn: admitted.turn,
-      limit: 20,
-    });
+    const listed = (topicId: typeof kept.topicId, topicOnly: boolean) =>
+      store().endedTurns({
+        turn: { ...admitted.turn, topicId },
+        topicOnly,
+        limit: 20,
+      });
+    // Each turn here is of a topic of its own.
+    expect(await listed(turn.topicId, true)).toEqual([]);
+    expect(
+      (await listed(kept.topicId, true)).map((record) => record.turnId),
+    ).toEqual([kept.turnId]);
+    const records = await listed(turn.topicId, false);
     expect(records.map((record) => record.turnId)).toEqual([kept.turnId]);
     expect(records[0]).toMatchObject({
       topicId: kept.topicId,

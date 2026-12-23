@@ -204,7 +204,7 @@ export function createConversationReadTools(deps: {
   threads: ConversationThreadReader;
   door: ConversationChannelDoor;
   /** The channel summary, read through the context assembler. */
-  contexts: Pick<TopicTurnContexts, "channelSummary">;
+  contexts: Pick<TopicTurnContexts, "channelSummary" | "sharing">;
   /** A task's events, read as the session API reads them. */
   events: Pick<SessionReader, "readEvents">;
   /** The agent's repository reads; absent, every one is refused. */
@@ -332,14 +332,18 @@ export function createConversationReadTools(deps: {
   async function readSummary(
     turn: ConversationToolTurn,
   ): Promise<ConversationReadToolOutcome> {
+    const sharing = await deps.contexts.sharing(turn);
+    if (sharing !== "internal") {
+      return {
+        outcome: "refused",
+        reason:
+          sharing === null ? "audience_unconfirmed" : "external_shared_channel",
+      };
+    }
     // A DM has no channel, so no summary.
     const summary =
       turn.place.kind === "channel"
-        ? await deps.contexts.channelSummary({
-            workspaceId: turn.workspaceId,
-            agentId: turn.agentId,
-            conversationId: turn.conversationId,
-          })
+        ? await deps.contexts.channelSummary(turn)
         : null;
     const lines = summary?.outcome === "read" ? summary.lines : [];
     const text = fittedReadResult(
@@ -364,6 +368,8 @@ export function createConversationReadTools(deps: {
   ): Promise<ConversationReadToolOutcome> {
     const records = await deps.store.endedTurns({
       turn,
+      // Other threads' answers were given to the channel as it was then.
+      topicOnly: (await deps.contexts.sharing(turn)) !== "internal",
       limit: CONVERSATION_READ_LIST_LIMIT,
     });
     const text = fittedReadResult(

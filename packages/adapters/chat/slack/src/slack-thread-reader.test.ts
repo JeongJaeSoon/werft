@@ -660,7 +660,7 @@ describe("a conversation turn's read_thread over the Slack API", () => {
         membership: async () => "member",
         slackMembership: async () => "member",
       },
-      contexts: { channelSummary: unused },
+      contexts: { channelSummary: unused, sharing: unused },
       events: { readEvents: unused },
       sharingOf: unused,
     });

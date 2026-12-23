@@ -200,11 +200,13 @@ export interface ConversationReadToolStore {
     places: readonly SourcePlace[],
   ): Promise<SourcePlace[]>;
   /**
-   * The conversation's ended turns, newest first. A turn a deleted message
-   * went into, or whose sources overflowed, is left out.
+   * The conversation's ended turns, newest first, or with `topicOnly` those of
+   * the turn's own topic. A turn a deleted message went into, or whose sources
+   * overflowed, is left out.
    */
   endedTurns(input: {
     turn: ConversationToolTurn;
+    topicOnly: boolean;
     limit: number;
   }): Promise<ConversationTurnRecord[]>;
   /**

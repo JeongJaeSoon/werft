@@ -6,6 +6,7 @@ import {
   conversationFreshTextExcess,
   conversationInstructions,
   type ScopeKey,
+  type SlackChannelSharing,
   scopeKeyOf,
 } from "@werft-ai/contracts";
 import type {
@@ -13,6 +14,7 @@ import type {
   ContextFragmentSource,
   ContextRead,
 } from "../ports/context-fragment-source.ts";
+import type { ChannelSharingNow } from "../surface/index.ts";
 import { dataBlock } from "./data-block.ts";
 import type { ConversationKey } from "./ports/conversation-store.ts";
 import { mergeSources, type SourceKey } from "./source-sets.ts";
@@ -549,19 +551,46 @@ function topicTurnText(
  * fragment source: the context a new session of the topic starts from, and
  * whether a live session's sources were deleted since it read them.
  */
-export function topicTurnContexts(source: ContextFragmentSource) {
+export function topicTurnContexts(
+  source: ContextFragmentSource,
+  sharingNow: ChannelSharingNow,
+) {
+  async function sharingOf(
+    conversation: ConversationKey,
+  ): Promise<SlackChannelSharing | null> {
+    // A DM is its one person's.
+    if (conversation.kind === "dm") return "internal";
+    const heard = await source.channelHeard(conversation);
+    return heard === null ? null : sharingNow({ ...heard, ...conversation });
+  }
+
   return {
+    /**
+     * Whether another organization shares the conversation's channel now; null
+     * when that is not known, which is never read as internal.
+     */
+    async sharing(
+      ref: Omit<TopicRef, "topicId">,
+    ): Promise<SlackChannelSharing | null> {
+      const conversation = await source.conversationOf(ref);
+      return conversation === null ? null : sharingOf(conversation);
+    },
+
+    /** The channel's summary is in it only while the channel is internal. */
     async assemble(
       topic: TopicRef,
       input: { instructions: string; current: CurrentPost },
     ): Promise<TopicTurnContext> {
       const conversation = await source.conversationOf(topic);
       if (conversation === null) return { outcome: "unknown_conversation" };
-      const { fragments } = await readContext(
-        source,
-        conversation,
-        topic.topicId,
-      );
+      const [read, sharing] = await Promise.all([
+        readContext(source, conversation, topic.topicId),
+        sharingOf(conversation),
+      ]);
+      const fragments =
+        sharing === "internal"
+          ? read.fragments
+          : read.fragments.filter((f) => f.kind !== "channel_summary_line");
       const textWith = (instructions: string) =>
         topicTurnText(instructions, input.current, fragments);
       const whole = textWith(input.instructions);
