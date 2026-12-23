@@ -69,11 +69,11 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
     expect(
       [...facts.querySelectorAll("dt")].map((label) => label.textContent),
     ).toEqual([
+      "할 일",
       "일정",
       "보고하는 곳",
       "만든 사람",
       "한 회차 최대 토큰",
-      "할 일",
     ]);
     expect(facts.textContent).toContain("평일 09:00 (Asia/Seoul)");
     expect(facts.textContent).toContain("2,000,000");
@@ -87,7 +87,7 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
     expect(screen.getByRole("table", { name: "회차 기록" })).toBeDefined();
   });
 
-  test("the runs say how each went: tokens used, a failure's reason, one row for the server's down time, and a link to the session", async () => {
+  test("the runs say how each went: a link to the session, its cost, a failure's reason, and one row for the server's down time", async () => {
     const line = routine();
     const sessionId = crypto.randomUUID();
     renderAt(
@@ -98,13 +98,16 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
           state: "failed",
           reason: "budget_refused",
           tokens_used: 1200,
+          cost_usd: null,
         }),
+        // An API from before the field sends no cost at all.
         run({
           state: "skipped",
           reason: "server_down",
           missed_count: 3,
           session_id: null,
           tokens_used: null,
+          cost_usd: undefined,
         }),
         run({
           state: "skipped",
@@ -138,10 +141,12 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
       within(runs)
         .getAllByRole("columnheader")
         .map((header) => header.textContent),
-    ).toEqual(["정해진 시각", "결과", "쓴 토큰", "세션"]);
+    ).toEqual(["정해진 시각", "결과", "세션", "비용"]);
     const rows = await bodyRows(runs, 7);
     expect(rows[0]?.textContent).toContain("끝남");
-    expect(rows[0]?.textContent).toContain("48,210");
+    expect(
+      rows.slice(0, 3).map((row) => row.lastElementChild?.textContent),
+    ).toEqual(["$0.42", "—", "—"]);
     expect(
       within(rows[0] as HTMLElement)
         .getByRole("link", { name: "세션 열기" })

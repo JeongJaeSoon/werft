@@ -404,6 +404,17 @@ function RoutineView({
           className="grid-cols-[max-content_minmax(0,1fr)] gap-x-6"
           items={[
             {
+              label: t("agent.routines.detail.instructions"),
+              value:
+                routine.instructions === null ? (
+                  t("agent.routines.detail.instructionsHidden")
+                ) : (
+                  <span className="min-w-0 whitespace-pre-wrap text-start wrap-anywhere">
+                    {routine.instructions}
+                  </span>
+                ),
+            },
+            {
               label: t("agent.routines.column.schedule"),
               value: scheduleText(
                 t,
@@ -467,17 +478,6 @@ function RoutineView({
                 routine.run_token_max === null
                   ? t("agent.routines.detail.tokenMaxNone")
                   : routine.run_token_max.toLocaleString(locale),
-            },
-            {
-              label: t("agent.routines.detail.instructions"),
-              value:
-                routine.instructions === null ? (
-                  t("agent.routines.detail.instructionsHidden")
-                ) : (
-                  <span className="min-w-0 whitespace-pre-wrap text-start wrap-anywhere">
-                    {routine.instructions}
-                  </span>
-                ),
             },
           ]}
         />
@@ -761,15 +761,13 @@ const countWithParts = (
     .map(([key, count]) => t(key, { count }))
     .join(" · ");
 
-// Scheduled for | result | tokens used | session.
-
 function RunTable({ runs }: { readonly runs: readonly RoutineRun[] }) {
   const { t, locale } = useI18n();
   const column = {
     scheduled: t("agent.routines.run.column.scheduled"),
     result: t("agent.routines.run.column.result"),
-    tokens: t("agent.routines.run.column.tokens"),
     session: t("agent.routines.run.column.session"),
+    cost: t("agent.routines.run.column.cost"),
   };
   return (
     <TableContainer label={t("agent.routines.runs")}>
@@ -782,11 +780,11 @@ function RunTable({ runs }: { readonly runs: readonly RoutineRun[] }) {
             <TableHead scope="col" ratio={1}>
               {column.result}
             </TableHead>
-            <TableHead scope="col" ratio={0} variant="numeric">
-              {column.tokens}
-            </TableHead>
             <TableHead scope="col" ratio={0}>
               {column.session}
+            </TableHead>
+            <TableHead scope="col" ratio={0} variant="numeric">
+              {column.cost}
             </TableHead>
           </TableRow>
         </TableHeader>
@@ -873,16 +871,6 @@ function RunTable({ runs }: { readonly runs: readonly RoutineRun[] }) {
                     ) : null}
                   </RowLines>
                 </TableCell>
-                <TableCell
-                  keepOnPhone
-                  variant="numeric"
-                  className={`${PHONE_LINE} max-md:text-left`}
-                  data-label={column.tokens}
-                >
-                  {run.tokens_used === null
-                    ? "—"
-                    : run.tokens_used.toLocaleString(locale)}
-                </TableCell>
                 <TableCell keepOnPhone className={PHONE_LINE}>
                   {run.session_id ? (
                     <Link asChild variant="table">
@@ -894,6 +882,18 @@ function RunTable({ runs }: { readonly runs: readonly RoutineRun[] }) {
                       </RouterLink>
                     </Link>
                   ) : null}
+                </TableCell>
+                {/* None for a reader without the agent's usage, for work shared
+                    with other runs, and from an API from before the field. */}
+                <TableCell
+                  keepOnPhone
+                  variant="numeric"
+                  className={`${PHONE_LINE} max-md:text-left`}
+                  data-label={column.cost}
+                >
+                  {run.cost_usd == null
+                    ? "—"
+                    : OPERATIONS_MESSAGES[locale].format.usd(run.cost_usd)}
                 </TableCell>
               </TableRow>
             );
