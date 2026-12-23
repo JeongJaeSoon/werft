@@ -80,10 +80,11 @@ export const ROUTINE_SKIP_REASON_VALUES = [
   "awaited_input",
 ] as const satisfies readonly RoutineSkipReason[];
 /**
- * Reasons the CHECK already takes and nothing writes yet: the changes that
- * write them then need no migration of their own.
+ * Reasons the CHECK already takes and nothing writes yet. The change that
+ * writes one moves it to the list above; the CHECK, sorted, stays as it is
+ * and needs no migration.
  */
-const ROUTINE_SKIP_REASONS_TO_COME = ["budget_zero", "provider_refused"];
+export const ROUTINE_SKIP_REASONS_TO_COME = ["budget_zero", "provider_refused"];
 const ROUTINE_SCHEDULE_KIND_VALUES = [
   "once",
   "daily",
@@ -315,7 +316,7 @@ export const routineRuns = pgTable(
     // A failed run may lack its reason: one an older release ended has none.
     check(
       "routine_runs_reason_check",
-      sql`(${table.state} <> 'skipped' OR ${table.reason} IS NOT NULL) AND (${table.reason} IS NULL OR ${table.state} IN ('skipped', 'failed')) AND (${table.reason} IS NULL OR ${table.reason} IN (${sql.raw(sqlList([...ROUTINE_SKIP_REASON_VALUES, ...ROUTINE_SKIP_REASONS_TO_COME]))}))`,
+      sql`(${table.state} <> 'skipped' OR ${table.reason} IS NOT NULL) AND (${table.reason} IS NULL OR ${table.state} IN ('skipped', 'failed')) AND (${table.reason} IS NULL OR ${table.reason} IN (${sql.raw(sqlList([...ROUTINE_SKIP_REASON_VALUES, ...ROUTINE_SKIP_REASONS_TO_COME].sort()))}))`,
     ),
     check(
       "routine_runs_missed_check",

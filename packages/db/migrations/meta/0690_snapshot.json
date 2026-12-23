@@ -1,6 +1,6 @@
 {
-  "id": "3783ebe8-5a40-4dbb-b9e0-215d88ef3d1a",
-  "prevId": "2d6b67fa-4532-4af9-af6b-b2f08ed69262",
+  "id": "49787e4f-7974-4540-a755-bc202e802767",
+  "prevId": "3783ebe8-5a40-4dbb-b9e0-215d88ef3d1a",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -18539,7 +18539,7 @@
         },
         "routine_runs_reason_check": {
           "name": "routine_runs_reason_check",
-          "value": "(\"routine_runs\".\"state\" <> 'skipped' OR \"routine_runs\".\"reason\" IS NOT NULL) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"state\" IN ('skipped', 'failed')) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"reason\" IN ('previous_run_open','server_down','failed','agent_stopped','no_agent_admin','place_unreachable','thread_work_stopped','budget_refused','membership_unconfirmed','unchanged','source_unreadable','awaited_input'))"
+          "value": "(\"routine_runs\".\"state\" <> 'skipped' OR \"routine_runs\".\"reason\" IS NOT NULL) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"state\" IN ('skipped', 'failed')) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"reason\" IN ('agent_stopped','awaited_input','budget_refused','budget_zero','failed','membership_unconfirmed','no_agent_admin','place_unreachable','previous_run_open','provider_refused','server_down','sharing_unconfirmed','source_unreadable','thread_work_stopped','unchanged'))"
         },
         "routine_runs_missed_check": {
           "name": "routine_runs_missed_check",
