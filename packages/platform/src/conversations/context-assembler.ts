@@ -582,8 +582,9 @@ export function topicTurnContexts(
     },
 
     /**
-     * The channel's summary, the posts kept there and a proposal's
-     * instructions are in it only while the channel is internal.
+     * The channel's summary, the posts kept there, a proposal's instructions
+     * and an earlier answer the thread does not show are in it only while the
+     * channel is internal.
      */
     async assemble(
       topic: TopicRef,
@@ -602,8 +603,10 @@ export function topicTurnContexts(
         ? read.fragments
         : read.fragments
             .filter(
-              ({ kind }) =>
-                kind !== "channel_summary_line" && kind !== "buffered_message",
+              (f) =>
+                f.kind !== "channel_summary_line" &&
+                f.kind !== "buffered_message" &&
+                (f.kind !== "conversation_turn" || f.posted),
             )
             .map((f) =>
               f.kind === "open_proposal" ? { ...f, draft: null } : f,

@@ -155,7 +155,7 @@ function turnStateOf(row: TurnRow): DmTurn["state"] {
 
 function turnOf(
   row: TopicTurnRow,
-  answers: Map<ConversationTurnId, string>,
+  answers: Awaited<ReturnType<typeof turnAnswerTexts>>,
 ): DmTurn {
   const state = turnStateOf(row);
   const endReason = endReasonOf(row);
@@ -176,7 +176,8 @@ function turnOf(
     ...(reserveCost === null ? {} : { budget_short: true }),
     refusal_reserve_cost_usd: reserveCost,
     budget_left_usd: reserveCost === null ? null : row.budget_left_usd,
-    answer: row.decision === "reply" ? (answers.get(row.id) ?? null) : null,
+    answer:
+      row.decision === "reply" ? (answers.get(row.id)?.text ?? null) : null,
   };
 }
 

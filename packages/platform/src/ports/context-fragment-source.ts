@@ -44,6 +44,8 @@ export type ContextFragment = { scope: ScopeKey; sources: SourceKey[] } & (
       kind: "conversation_turn";
       turnId: ConversationTurnId;
       answer: string;
+      /** Slack took it: the topic's thread shows it. */
+      posted: boolean;
       endedAt: Date;
     }
   | {

@@ -606,6 +606,7 @@ describe("createConversationReadTools", () => {
         decision: "reply",
         reason: "asked",
         answer: "done",
+        posted: false,
         sources: [source],
       },
     ];
@@ -644,6 +645,7 @@ describe("createConversationReadTools", () => {
         decision: "reply" as const,
         reason: "asked",
         answer,
+        posted: true,
         sources: [],
       });
       s.state.records = [
@@ -652,6 +654,7 @@ describe("createConversationReadTools", () => {
           "another thread",
           conversationTopicIdSchema.parse(crypto.randomUUID()),
         ),
+        { ...record("not posted"), posted: false },
       ];
       const summary = await s.call("read_channel_summary");
       if (reason === null) expect(summary.outcome).toBe("read");
@@ -662,8 +665,12 @@ describe("createConversationReadTools", () => {
           ? [
               { answer: "this thread", reason: "asked" },
               { answer: "another thread", reason: "asked" },
+              { answer: "not posted", reason: "asked" },
             ]
-          : [{ answer: "this thread", reason: null }],
+          : [
+              { answer: "this thread", reason: null },
+              { answer: null, reason: null },
+            ],
       );
       if (sharing !== "internal") expect(s.seen.marked).toEqual([]);
     },

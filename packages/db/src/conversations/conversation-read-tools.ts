@@ -44,7 +44,7 @@ import {
 } from "../surface/index.ts";
 import { lockedTurnReadDeleted } from "./conversation-turns.ts";
 import { directSourceDeletedAt, servedTitle } from "./deleted-sources.ts";
-import { turnAnswerTexts } from "./input-texts.ts";
+import { TAKEN_BY_SLACK, turnAnswerTexts } from "./input-texts.ts";
 import { leaseHeldUnder } from "./runtime-tokens.ts";
 import { dmTaskHere, standaloneTaskOf } from "./standalone-tasks.ts";
 import {
@@ -517,13 +517,15 @@ export function createPostgresConversationReadToolStore(
         );
         return rows.map((row) => {
           const set = sourceSetOf(row.sources);
+          const answer = answers.get(row.id);
           return {
             turnId: row.id,
             topicId: row.topic_id,
             endedAt: new Date(row.ended_at),
             decision: row.decision,
             reason: row.decision_reason,
-            answer: answers.get(row.id) ?? null,
+            answer: answer?.text ?? null,
+            posted: answer?.posted ?? false,
             sources: [...set.direct, ...set.inherited],
           };
         });
@@ -662,7 +664,7 @@ export function createPostgresConversationReadToolStore(
             AND l.workspace_id = ${turn.workspaceId}::uuid
             AND l.channel_id = ${turn.thread.channelId}
             AND l.thread_id = ${turn.thread.ts}
-            AND o.status = 'sent'`),
+            AND ${TAKEN_BY_SLACK}`),
       );
       return rows.map((row) => row.text);
     },

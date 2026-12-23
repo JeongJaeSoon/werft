@@ -394,7 +394,11 @@ export function createConversationReadTools(deps: {
         decision: record.decision,
         // Said to no one, so only an internal channel's turn is given it.
         reason: internal ? record.reason : null,
-        answer: record.answer === null ? null : truncatePost(record.answer),
+        // As is an answer its thread does not show.
+        answer:
+          record.answer === null || !(internal || record.posted)
+            ? null
+            : truncatePost(record.answer),
       })),
       dropLast,
     );

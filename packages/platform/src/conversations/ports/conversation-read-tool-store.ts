@@ -78,6 +78,8 @@ export type ConversationTurnRecord = {
   reason: string | null;
   /** The agent's answer, read again where its pointer points; null for none. */
   answer: string | null;
+  /** Slack took the answer: its thread shows it. */
+  posted: boolean;
   /** What the turn came from, direct and inherited. */
   sources: SourceKey[];
 };

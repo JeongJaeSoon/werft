@@ -60,12 +60,13 @@ const line: ContextFragment = {
   writtenByAgentId: A,
   writtenAt: at(1),
 };
-const answer = (n: number, minute: number): ContextFragment => ({
+const answer = (n: number, minute: number, posted = true): ContextFragment => ({
   kind: "conversation_turn",
   scope: own,
   sources: [{ inputId: null, place: place(`2.${n}`) }],
   turnId: `00000000-0000-4000-8000-00000000002${n}` as ConversationTurnId,
   answer: `answer ${n}`,
+  posted,
   endedAt: at(minute),
 });
 const now = {
@@ -341,9 +342,9 @@ describe("topicTurnContexts", () => {
   });
 
   test.each(["external", null] as const)(
-    "a channel whose sharing is %p gives no summary line, and the topic's earlier answers as before",
+    "the summary and the topic's earlier answers of a channel whose sharing is %p",
     async (sharing) => {
-      const { source } = sourceOf([line, answer(1, 3)]);
+      const { source } = sourceOf([line, answer(1, 3), answer(2, 4, false)]);
       expect(
         await contextsOf(source, sharing).assemble(topic, {
           instructions: "",
