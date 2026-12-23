@@ -241,7 +241,13 @@ test.each([
   ["failed", 2],
 ])("ending again after an ended line left %s leaves %i line(s)", async (status, lines) => {
   expect((await terminate()).outcome).toBe("accepted");
-  await client.query("UPDATE slack_outbox SET status = $1", [status]);
+  // A row being sent is held under a claim.
+  await client.query(
+    `UPDATE slack_outbox SET status = $1,
+       claim_token = CASE WHEN $1 = 'sending' THEN gen_random_uuid() END,
+       lease_expires_at = CASE WHEN $1 = 'sending' THEN now() END`,
+    [status],
+  );
   await db
     .update(sessions)
     .set({ admissionState: "active" })
