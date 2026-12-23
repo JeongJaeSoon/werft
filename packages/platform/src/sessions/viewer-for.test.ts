@@ -44,6 +44,22 @@ describe("the viewer a read across sessions takes", () => {
     });
   });
 
+  test("a guest's narrower doors go with it", async () => {
+    const guest = { publicIn: [CONVERSATION], dms: true };
+    const { viewer } = await viewerFor(
+      {
+        privateChannelsOf: async () => ({
+          conversationIds: [],
+          agentIds: [AGENT],
+          pending: false,
+          guest,
+        }),
+      },
+      caller,
+    );
+    expect(viewer.guest).toEqual(guest);
+  });
+
   test("a policy with no private channel reader holds none", async () => {
     const { viewer } = await viewerFor({}, caller);
     expect(viewer.privateChannels).toEqual([]);
