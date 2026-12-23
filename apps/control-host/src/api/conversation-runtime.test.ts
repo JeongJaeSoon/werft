@@ -14,7 +14,6 @@ import {
   conversationTurnLimitReached,
   createConversationRuntimeTurns,
   createMemoryConversationTurnQueue,
-  PERSON_TURN_TAKE_MS,
   type QueuedConversationTurn,
 } from "@werft-ai/platform";
 import { CONVERSATION_TURN_EXIT, main } from "../cli/conversation-turn.ts";
@@ -438,7 +437,11 @@ describe("an operator's conversation turn", () => {
     ]);
   });
 
-  test("a mention's try, first or again, is queued to wait 2 min for a runtime", async () => {
+  test.each([
+    ["a channel, its poster kept", "C1", { slackUserId: "U1" }, 2 * 60_000],
+    ["a DM, no poster kept", "D1", null, 2 * 60_000],
+    ["a channel, no poster kept", "C1", null, 30 * 60_000],
+  ])("a mention's try, first or again, waits for a runtime by whether its line can be shown (%s)", async (_, channelId, surfaceSubject, wait) => {
     const at = new Date("2026-12-07T00:00:00.000Z");
     const queued: { takeBy: Date; now?: Date; attempt: number }[] = [];
     const mention = {
@@ -447,10 +450,10 @@ describe("an operator's conversation turn", () => {
       conversationId: CONVERSATION,
       topicId: TOPIC,
       installationId: "install-1",
-      message: { teamId: "T1", channelId: "C1", ts: "100.000001" },
+      message: { teamId: "T1", channelId, ts: "100.000001" },
       requesterUserId: "user-1",
       text: "hello there",
-      surfaceSubject: null,
+      surfaceSubject,
     };
     const mentions = createMentionConversationTurns({
       calls: {
@@ -516,10 +519,9 @@ describe("an operator's conversation turn", () => {
         waitMs: entry.takeBy.getTime() - (entry.now?.getTime() ?? Number.NaN),
       })),
     ).toEqual([
-      { attempt: 1, waitMs: PERSON_TURN_TAKE_MS },
-      { attempt: 2, waitMs: PERSON_TURN_TAKE_MS },
+      { attempt: 1, waitMs: wait },
+      { attempt: 2, waitMs: wait },
     ]);
-    expect(PERSON_TURN_TAKE_MS).toBe(2 * 60_000);
   });
 
   test("a mention in a channel's thread is queued with the routine draft and follow-up tools, first try or again; one in a DM with neither", async () => {

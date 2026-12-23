@@ -323,7 +323,7 @@ export function createPostgresMentionTurnRetries(
             coalesce(q.state = 'leased', false) AS leased,
             (SELECT a.conversation_rollout FROM agents a
               WHERE a.id = t.agent_id) AS rollout,
-            caller.slack_user_id AS caller_id,
+            t.slack_subject ->> 'slackUserId' AS caller_id,
             EXISTS (SELECT 1 FROM conversation_engagements e
               WHERE e.conversation_turn_id = t.id
                 AND e.ts = tp.slack_thread_ts) AS top_level,
@@ -333,22 +333,14 @@ export function createPostgresMentionTurnRetries(
                 AND b.external_shared)
               OR EXISTS (SELECT 1 FROM slack_people_kinds k
                 WHERE k.installation_id = t.slack_installation_id
-                  AND k.slack_user_id = caller.slack_user_id
-                  AND k.kind <> 'member')) AS outsider
+                  AND k.slack_user_id = t.slack_subject ->> 'slackUserId'
+                  AND k.kind <> 'member')
+              -- The kind the turn was judged on: a guest may have no row yet.
+              OR coalesce(t.slack_subject
+                #>> '{subject,surface,slack_user_kind}', 'member')
+                <> 'member') AS outsider
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id
-          -- An unlinked caller is named by their Slack id; a bot by none.
-          CROSS JOIN LATERAL (SELECT CASE t.requester_kind
-            WHEN 'slack_user' THEN t.requester_id
-            WHEN 'user' THEN (
-              SELECT la.external_user_id FROM linked_accounts la
-              JOIN slack_installations si ON si.team_id = la.external_tenant
-              WHERE si.id = t.slack_installation_id
-                AND la.user_id::text = t.requester_id
-                AND la.workspace_id = t.workspace_id
-                AND la.provider = 'slack' AND la.status = 'active'
-              ORDER BY la.created_at, la.id LIMIT 1)
-            END AS slack_user_id) caller
           LEFT JOIN users u
             ON t.requester_kind = 'user' AND u.id::text = t.requester_id
           LEFT JOIN conversation_turn_queue q ON q.turn_id = t.id

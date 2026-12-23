@@ -606,17 +606,25 @@ export function conversationTurnQueueContract(
 
     // The runtime holds one turn and asks for none; a look at the queue while
     // it does finds it there.
-    for (const [since, waitsUntil] of [
-      [9_999, PERSON_TURN_TAKE_MS],
-      [10_001, 10_001 + PERSON_TURN_TAKE_MS],
+    for (const [takeMs, since, waitsUntil] of [
+      [PERSON_TURN_TAKE_MS, 29_999, PERSON_TURN_TAKE_MS],
+      [PERSON_TURN_TAKE_MS, 30_001, 30_001 + PERSON_TURN_TAKE_MS],
+      // A longer wait starts again at its half alone.
+      // (Four minutes: its half comes while the held turn still has its lease.)
+      [4 * 60_000, 90_000, 4 * 60_000],
+      [4 * 60_000, 135_000, 135_000 + 4 * 60_000],
     ] as const) {
-      test(`a person's waiting turn, ${since} ms into its wait, seen by a runtime that is there, ends ${waitsUntil} ms after it was queued if the runtime then goes quiet`, async () => {
+      test(`a turn queued to wait ${takeMs} ms, ${since} ms into its wait, seen by a runtime that is there, ends ${waitsUntil} ms after it was queued if the runtime then goes quiet`, async () => {
         const h = harness(subject);
         await h.enqueue();
         const held = await h.take();
-        const waiting = await h.enqueue({ takeInMs: PERSON_TURN_TAKE_MS });
+        const waiting = await h.enqueue({ takeInMs: takeMs });
 
-        h.advance(since);
+        // Beats alone keep the held turn's lease up to then.
+        for (let left = since; left > 0; left -= 20_000) {
+          h.advance(Math.min(left, 20_000));
+          if (left > 20_000) await h.beat([held]);
+        }
         // Its last beat: the lease ends 30 s on, with nothing left of the runtime.
         await h.beat([held]);
         await h.turns.queue.outcome(held.turn_id, h.at());

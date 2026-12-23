@@ -17,6 +17,7 @@ import {
   type QueuedConversationTurn,
   SecretKey,
   sealWithKey,
+  UNTOLD_TURN_TAKE_MS,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { type SQL, sql } from "drizzle-orm";
@@ -469,8 +470,10 @@ async function endedTry(c: {
   topic?: string;
   /** Whether the mention is still this try's; a next try's otherwise. */
   mention?: boolean;
-  /** An unlinked caller, named by their Slack id; a Werft user otherwise. */
+  /** Who posted the mention in Slack; a turn with no subject otherwise. */
   slackUser?: string;
+  /** The kind the turn's subject was judged on; a member's by default. */
+  judged?: "guest" | "external";
   /** The mention's own ts; a reply's, not the thread's, by default. */
   ts?: string;
 }) {
@@ -479,17 +482,25 @@ async function endedTry(c: {
   await client.query(
     `INSERT INTO conversation_turns (id, workspace_id, agent_id, conversation_id,
        topic_id, origin, state, requester_kind, requester_id,
-       slack_installation_id)
-     VALUES ($1, $2, $3, $4, $5, 'm2', 'running', $8, $6, $7)`,
+       slack_installation_id, slack_subject)
+     VALUES ($1, $2, $3, $4, $5, 'm2', 'running', 'user', $6, $7, $8)`,
     [
       turn,
       WORKSPACE,
       AGENT,
       CONVERSATION,
       topic,
-      c.slackUser ?? PERSON,
+      PERSON,
       INSTALLATION,
-      c.slackUser === undefined ? "user" : "slack_user",
+      c.slackUser === undefined
+        ? null
+        : JSON.stringify({
+            slackUserId: c.slackUser,
+            subject: {
+              surface:
+                c.judged === undefined ? {} : { slack_user_kind: c.judged },
+            },
+          }),
     ],
   );
   await client.query(
@@ -614,19 +625,31 @@ for (const c of [
     posted: { kind: "notice", to: "U0CALLER", thread: "100.1" },
   },
   {
-    name: "a guest: the first sentence only",
+    name: "a guest with no row of their kind yet: without the line naming the admin",
+    judged: "guest" as const,
+    short: true,
+    posted: { kind: "notice", to: "U0CALLER", thread: "100.1" },
+  },
+  {
+    name: "someone of another company with no row of their kind yet: without the line naming the admin",
+    judged: "external" as const,
+    short: true,
+    posted: { kind: "notice", to: "U0CALLER", thread: "100.1" },
+  },
+  {
+    name: "a guest: without the line naming the admin",
     kind: "guest",
     short: true,
     posted: { kind: "notice", to: "U0CALLER", thread: "100.1" },
   },
   {
-    name: "someone of another company: the first sentence only",
+    name: "someone of another company: without the line naming the admin",
     kind: "external",
     short: true,
     posted: { kind: "notice", to: "U0CALLER", thread: "100.1" },
   },
   {
-    name: "a channel shared with another company: the first sentence only",
+    name: "a channel shared with another company: without the line naming the admin",
     shared: true,
     short: true,
     posted: { kind: "notice", to: "U0CALLER", thread: "100.1" },
@@ -675,6 +698,7 @@ for (const c of [
       reason: "not_taken",
       topic,
       slackUser: "U0CALLER",
+      ...(c.judged === undefined ? {} : { judged: c.judged }),
       ...(c.ts === undefined ? {} : { ts: c.ts }),
     });
 
@@ -694,19 +718,63 @@ for (const c of [
   });
 }
 
-test("an unlinked caller's line is not written for a bot, which reads no message only it can see", async () => {
+test("a member is not taken for an outsider, nor their channel for a shared one, by what is kept of another installation, person or channel", async () => {
   const topic = await threadOf();
+  const other = randomUUID();
+  await client.query(
+    `INSERT INTO slack_installations (id, workspace_id, app_id, team_id)
+     VALUES ($1, $2, 'A0OTHER', 'T2')`,
+    [other, WORKSPACE],
+  );
+  await client.query(
+    `INSERT INTO slack_people_kinds (installation_id, slack_user_id, kind,
+       seen_at)
+     VALUES ($1, 'U0CALLER', 'guest', now()), ($2, 'U0ELSE', 'guest', now()),
+       ($2, 'U0CALLER', 'member', now())`,
+    [other, INSTALLATION],
+  );
+  for (const [installation, channel, shared] of [
+    [other, "C1", true],
+    [INSTALLATION, "C2", true],
+    [INSTALLATION, "C1", false],
+  ] as const) {
+    await client.query(
+      `INSERT INTO surface_bindings (id, workspace_id, agent_id,
+         installation_id, external_surface_id, surface_kind, mode,
+         ceiling_actions, ceiling_disclosure, external_shared)
+       VALUES ($1, $2, $3, $4, $5, 'public_channel', 'on', '{}',
+         'summary', $6)`,
+      [randomUUID(), WORKSPACE, AGENT, installation, channel, shared],
+    );
+  }
   const turn = await endedTry({
     takeMs: PERSON_TURN_TAKE_MS,
     reason: "not_taken",
     topic,
-    slackUser: "U0BOT",
+    slackUser: "U0CALLER",
   });
-  await client.query(
-    "UPDATE conversation_turns SET requester_kind = 'slack_bot' WHERE id = $1",
-    [turn],
-  );
 
+  expect(await retriesOf().tell(turn, "expired")).toBe("enqueued");
+  const { rows } = await client.query(
+    `SELECT slack_user_id AS "to", body ->> 'text' AS text FROM slack_outbox`,
+  );
+  expect(rows).toEqual([
+    {
+      to: "U0CALLER",
+      text: SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE].mentionExpired,
+    },
+  ]);
+});
+
+test("in a channel, a turn that holds no Slack poster waits out its longer wait and is told nothing: there is no one to show the line to", async () => {
+  const topic = await threadOf();
+  const turn = await endedTry({
+    takeMs: UNTOLD_TURN_TAKE_MS,
+    reason: "not_taken",
+    topic,
+  });
+
+  expect((await retriesOf().attemptOf(turn))?.waitedOut).toBe(true);
   expect(await retriesOf().tell(turn, "expired")).toBe("silent");
   const { rows } = await client.query("SELECT 1 FROM slack_outbox");
   expect(rows).toEqual([]);

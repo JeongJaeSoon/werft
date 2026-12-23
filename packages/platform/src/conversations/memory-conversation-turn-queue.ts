@@ -12,7 +12,10 @@ import type {
   EnqueueConversationTurn,
   QueuedConversationTurn,
 } from "../ports/conversation-turn-queue.ts";
-import { PERSON_TURN_WAIT_RENEW_MS } from "./mention-turn-retry-store.ts";
+import {
+  PERSON_TURN_TAKE_MS,
+  PERSON_TURN_WAIT_RENEW_MS,
+} from "./mention-turn-retry-store.ts";
 import {
   type ConversationRuntimeToken,
   holdsLease,
@@ -106,10 +109,11 @@ export function createMemoryConversationTurnQueue(
 
   // A runtime that asks for a turn (`asked`) is there, and so is one that
   // holds a turn (one with no room asks for none; one that reports still
-  // holds its turn): a waiting m2 turn whose wait started
-  // `PERSON_TURN_WAIT_RENEW_MS` ago, or half its take time ago where that is
-  // sooner, waits a take time from now. A turn of any other origin is no
-  // runtime's to take, so a runtime being there leaves its wait as it is.
+  // holds its turn): a waiting m2 turn waits a take time from now once its
+  // wait started half a take time ago, or, of a `PERSON_TURN_TAKE_MS` wait or
+  // shorter, `PERSON_TURN_WAIT_RENEW_MS` ago where that is sooner. A turn of
+  // any other origin is no runtime's to take, so a runtime being there leaves
+  // its wait as it is.
   function restartWaits(now: Date, asked: boolean): void {
     const out = [...entries.values()].some(
       (entry) => entry.state === "leased" && now < entry.lease.expiresAt,
@@ -120,7 +124,12 @@ export function createMemoryConversationTurnQueue(
         entry.state === "queued" &&
         entry.origin === "m2" &&
         entry.takeBy.getTime() - now.getTime() <
-          Math.max(entry.takeMs / 2, entry.takeMs - PERSON_TURN_WAIT_RENEW_MS)
+          (entry.takeMs > PERSON_TURN_TAKE_MS
+            ? entry.takeMs / 2
+            : Math.max(
+                entry.takeMs / 2,
+                entry.takeMs - PERSON_TURN_WAIT_RENEW_MS,
+              ))
       ) {
         entries.set(id, {
           ...entry,

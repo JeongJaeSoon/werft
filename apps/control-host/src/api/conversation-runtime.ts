@@ -43,6 +43,7 @@ import {
   type MentionTurnStatusStore,
   OVERHEARD_FRESH_MS,
   PERSON_TURN_TAKE_MS,
+  UNTOLD_TURN_TAKE_MS,
   type SessionCatalog,
   storedRuntimeRuns,
   type UnaskedTurnRetryRequests,
@@ -573,7 +574,15 @@ export function createMentionConversationTurns(deps: {
           attempt: tried.attempt,
           priorityClass: "called",
           requester: { kind: "user", id: request.requesterUserId },
-          takeBy: new Date(at.getTime() + PERSON_TURN_TAKE_MS),
+          // The line that it cannot be answered is shown to who posted the
+          // mention, or in place in a DM; with neither, it is not written.
+          takeBy: new Date(
+            at.getTime() +
+              (request.surfaceSubject !== null ||
+              request.message.channelId.startsWith("D")
+                ? PERSON_TURN_TAKE_MS
+                : UNTOLD_TURN_TAKE_MS),
+          ),
           now: at,
         },
       );
@@ -955,13 +964,13 @@ export function createUnsolicitedConversationTurns(deps: {
           // No one asked: the agent's own turn.
           requester: { kind: "agent", id: request.agentId },
           // A person's reply in a thread the agent is in, and a By The Way
-          // question in a thread of work going on, wait for a runtime as a
-          // mention does.
+          // question in a thread of work going on, wait long for a runtime:
+          // an agent's own turn that ends untaken says nothing.
           takeBy: new Date(
             at.getTime() +
               (request.priorityClass === "overheard"
                 ? OPERATOR_TURN_TAKE_MS
-                : PERSON_TURN_TAKE_MS),
+                : UNTOLD_TURN_TAKE_MS),
           ),
           now: at,
           // Nobody waits on an overheard post: an answer to it is worth

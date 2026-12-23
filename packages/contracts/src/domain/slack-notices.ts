@@ -288,7 +288,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // channel another organization shares.
   mentionExpired:
     "지금은 답할 수 없습니다. 잠시 뒤 다시 불러 주세요. 계속되면 워크스페이스 어드민에게 알려 주세요.",
-  mentionExpiredShort: "지금은 답할 수 없습니다.",
+  mentionExpiredShort: "지금은 답할 수 없습니다. 잠시 뒤 다시 불러 주세요.",
   // Once for a mention whose turn has waited a while for its slot.
   mentionWaiting: "앞선 요청을 처리하고 있어요. 곧 답할게요",
   // Once for a mention still waiting a while after that: no button, it
@@ -651,7 +651,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "リクエストがこのモデルの上限より大きいため、処理できません",
     mentionExpired:
       "今はお答えできません。しばらくしてからもう一度呼んでください。続く場合はワークスペースの管理者に知らせてください。",
-    mentionExpiredShort: "今はお答えできません。",
+    mentionExpiredShort:
+      "今はお答えできません。しばらくしてからもう一度呼んでください。",
     mentionWaiting: "先の依頼を処理しています。まもなくお答えします",
     mentionLate:
       "お答えが遅れています。順番が来たらこのスレッドで続けてお答えします",
@@ -966,7 +967,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This request is larger than this model's limit, so it can't be processed.",
     mentionExpired:
       "I can't answer right now. Please call me again in a moment. If this keeps happening, tell your workspace admin.",
-    mentionExpiredShort: "I can't answer right now.",
+    mentionExpiredShort:
+      "I can't answer right now. Please call me again in a moment.",
     mentionWaiting: "I'm working on an earlier request. I'll answer soon.",
     mentionLate:
       "My answer is running late. I'll reply in this thread when it's my turn.",
