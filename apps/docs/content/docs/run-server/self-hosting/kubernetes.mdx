@@ -420,6 +420,7 @@ docker 세션 Pod 하나는 worker 몫에 더해 docker 칸 몫을 쓴다. 노�
 
 - **docker 칸**: `worker.vm.docker.memoryMb`(기본 2048)와 `cpus`(기본 1). requests와 limits가 같다.
 - **docker 디스크**: Pod마다 만들고 Pod와 함께 지우는 볼륨이다. 크기는 `worker.vm.docker.diskMb`(기본 8192)에 파일 시스템 몫 256MiB를 더한 것이다. init 칸 `docker-disk`가 worker 이미지와 worker 칸의 권한으로 그 위에 `diskMb` 크기의 XFS 이미지 파일을 만들고, docker 칸이 VM 안에서 그 파일을 loop로 붙인다. docker가 쓰는 자리는 그 파일 크기를 넘지 않는다. guest 커널이 XFS·loop를 붙이지 못하면 docker 칸이 뜨지 않는다. `storageClass`에서 받고, 비우면 클러스터 기본값이다. pull한 이미지와 docker가 띄운 컨테이너의 데이터가 여기에 쌓이고, 세션이 끝나면 사라진다.
+- **docker network MTU**: docker 칸은 Pod의 `eth0` MTU를 읽어, dockerd가 만드는 모든 network(기본 bridge, compose가 만드는 network)에 같은 값을 준다. docker 기본값 1500이 Pod network보다 크면 컨테이너로 돌아오는 큰 패킷이 사라지기 때문이다. MTU를 읽지 못하거나 숫자가 아니면 docker 칸은 까닭(`no_pod_mtu`)을 적고 뜨지 않는다. compose 파일의 network에 `driver_opts`로 `com.docker.network.driver.mtu`를 적으면 그 값이 이긴다. Pod MTU보다 크게 적으면 같은 문제가 다시 생긴다.
 
 chart는 다음 경우에 렌더를 거절한다.
 

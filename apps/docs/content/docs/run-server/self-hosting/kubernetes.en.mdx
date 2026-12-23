@@ -420,6 +420,7 @@ A docker session Pod uses the docker slot's share on top of the worker's. Leave 
 
 - **Docker slot**: `worker.vm.docker.memoryMb` (default 2048) and `cpus` (default 1), with requests equal to limits.
 - **Docker disk**: a volume made for each Pod and removed with it, of `worker.vm.docker.diskMb` (default 8192) plus 256 MiB for the file system. The `docker-disk` init container, on the worker image with the worker container's rights, makes an XFS image file of `diskMb` on it, and the docker container loop-mounts that file inside the VM. Docker uses no more than the file's size. If the guest kernel cannot mount XFS over loop, the docker container does not start. It comes from `storageClass`; empty uses the cluster's default. Pulled images and the data of the containers docker runs live there, and are gone when the session ends.
+- **Docker network MTU**: the docker container reads the Pod's `eth0` MTU and gives every network dockerd makes (the default bridge, the networks compose makes) the same value. Docker's default of 1500 over a smaller Pod network loses the large packets coming back to a container. If the MTU cannot be read or is not a number, the docker container writes the reason (`no_pod_mtu`) and does not start. A compose network that sets `com.docker.network.driver.mtu` in `driver_opts` keeps its own value; one set above the Pod's MTU brings the same problem back.
 
 The chart refuses to render in these cases.
 
