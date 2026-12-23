@@ -26,6 +26,9 @@ const state: WorkspaceMcpSessionState = {
   available: true,
   url: "https://docs.example.test/mcp",
   connection: { state: "active", generation: 3 },
+  authKind: "bearer",
+  agentConnection: null,
+  audience: null,
   network: null,
   tools: ["mcp__docs__search"],
   toolBlocks: {},
@@ -181,6 +184,8 @@ describe("createWorkspaceMcpEgress", () => {
           server_id: "docs",
           workspace_server_id: SERVER_ID,
           connection_generation: 3,
+          connection_owner: "workspace",
+          connection_auth_kind: "bearer",
           tool: "search",
         },
       },
@@ -430,6 +435,13 @@ describe("createWorkspaceMcpEgress", () => {
         server_id: "docs",
         workspace_server_id: SERVER_ID,
         connection_generation: generation,
+        // The others are refused before a connection is chosen, or with none.
+        ...(reason === "oauth_needs_reauth"
+          ? {
+              connection_owner: "workspace" as const,
+              connection_auth_kind: "bearer" as const,
+            }
+          : {}),
         reason: reason as WorkspaceMcpRefusalRecord["result"]["reason"],
       });
       expect(decision?.kind === "refused" && decision.receiptId).toBe(

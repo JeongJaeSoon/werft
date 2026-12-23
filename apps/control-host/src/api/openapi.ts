@@ -1592,8 +1592,8 @@ const EXAMPLE_AGENT_WORKSPACE_MCP_SERVER = {
 };
 const AGENT_MCP_CONNECTION_MANAGERS =
   "Agent managers signed in to the console as a person; never an API key.";
-const AGENT_MCP_CONNECTION_UNUSED =
-  "The agent's calls do not use this connection yet: they go on with the workspace's.";
+const AGENT_MCP_CONNECTION_USE =
+  "The agent's calls use it, whoever asked, in Slack channels whose agent account is on with no guest in them, in direct messages, and in web sessions only its owner or the agent's managing team sees; elsewhere they use the workspace's.";
 const WORKSPACE_MCP_MANAGERS =
   "Admins signed in to the console as a person; never an API key.";
 const PERSONAL_MCP_CALLERS =
@@ -10857,7 +10857,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "putAgentMcpToken",
     tag: "Agents",
     summary: "Put in the agent's own static token for a workspace MCP server",
-    description: `${AGENT_MCP_CONNECTION_MANAGERS} For a server whose \`accepted_auth_kinds\` names \`bearer\` (else 400 \`not_bearer\`; a server that takes no credential is 400 \`no_credential\`, one whose \`connection_layers\` leave out \`agent\` 400 \`layer_off\`). Stores the token as the agent's connection to the server, apart from the workspace's, made by the caller. ${AGENT_MCP_CONNECTION_UNUSED} Writes a \`set_workspace_mcp_credential\` receipt on the agent, never the token.`,
+    description: `${AGENT_MCP_CONNECTION_MANAGERS} For a server whose \`accepted_auth_kinds\` names \`bearer\` (else 400 \`not_bearer\`; a server that takes no credential is 400 \`no_credential\`, one whose \`connection_layers\` leave out \`agent\` 400 \`layer_off\`). Stores the token as the agent's connection to the server, apart from the workspace's, made by the caller. ${AGENT_MCP_CONNECTION_USE} Writes a \`set_workspace_mcp_credential\` receipt on the agent, never the token.`,
     auth: "session",
     body: "PutWorkspaceMcpBearerTokenRequest",
     requestExample: { token: "example-agent-token" },
@@ -10898,7 +10898,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "completeAgentMcpOAuth",
     tag: "Agents",
     summary: "Finish signing in to a workspace MCP server for the agent",
-    description: `${AGENT_MCP_CONNECTION_MANAGERS} The console's callback page posts what the authorization server sent back. Only the person who started the sign-in may finish it, before it expires and while they still manage the agent; \`iss\`, when sent, must be the pinned issuer. The tokens are stored as the agent's connection and a \`connect_workspace_mcp_server\` receipt is written on the agent. ${AGENT_MCP_CONNECTION_UNUSED}`,
+    description: `${AGENT_MCP_CONNECTION_MANAGERS} The console's callback page posts what the authorization server sent back. Only the person who started the sign-in may finish it, before it expires and while they still manage the agent; \`iss\`, when sent, must be the pinned issuer. The tokens are stored as the agent's connection and a \`connect_workspace_mcp_server\` receipt is written on the agent. ${AGENT_MCP_CONNECTION_USE}`,
     auth: "session",
     body: "CompleteWorkspaceMcpOAuthRequest",
     requestExample: { code: "example-code", state: "example-state" },

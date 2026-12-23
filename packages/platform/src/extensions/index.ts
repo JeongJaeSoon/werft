@@ -27,6 +27,11 @@ export {
   sessionAttachments,
 } from "./mcp/session-attachments.ts";
 export {
+  chooseMcpAccount,
+  type McpAccountPlace,
+  type McpChannelGuests,
+} from "./mcp/account-choice.ts";
+export {
   type InstallationHostsCause,
   installationHostsRetry,
   installationHostsUnknown,

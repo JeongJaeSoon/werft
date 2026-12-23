@@ -1927,6 +1927,14 @@ const workers = createWorkerGateway({
     credentialFor: workspaceMcp.credentialFor,
     publicUpstream: { judge: publicUpstreamJudge(connectionNetwork) },
     observePlace: sessionPlace,
+    agentAccount: {
+      guestsIn: access.channelGuests.guestsIn,
+      pause: access.guestPauses.pause,
+    },
+    onPauseError: (error) =>
+      logger.error("Channel agent account not paused for a guest", {
+        error: error instanceof Error ? error.name : "error",
+      }),
   },
   privateUpstream: {
     deny: installationHosts,

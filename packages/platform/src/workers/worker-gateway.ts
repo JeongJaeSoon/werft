@@ -209,6 +209,7 @@ import {
   createMcpEgressRoute,
   sessionAttachmentsOf,
 } from "./mcp-egress/builtin-mcp-servers.ts";
+import type { WorkspaceMcpConnectionDeps } from "./mcp-egress/mcp-connection.ts";
 import {
   createMcpEgress,
   type McpEgressRequest,
@@ -533,7 +534,7 @@ export function createWorkerGateway(deps: {
     publicUpstream?: PublicUpstreamGate;
     /** Asks Slack again about a session's channels told so long ago. */
     observePlace?: SessionPlaceObserver;
-  };
+  } & WorkspaceMcpConnectionDeps;
   onMcpReceiptError?: (error: unknown) => void;
   // Called when the note on why a model was cut could not be written; the
   // cut stands either way, and a lost note is not retried by a later regrant.
@@ -2257,6 +2258,7 @@ export function createWorkerGateway(deps: {
     recordMcpServerRefusal: mcpServerRefusalRecorder(
       deps.workspaceMcp?.store,
       authorizedEgress,
+      deps.workspaceMcp,
     ),
 
     // A public registry carries no credential, so the gateway's part is the

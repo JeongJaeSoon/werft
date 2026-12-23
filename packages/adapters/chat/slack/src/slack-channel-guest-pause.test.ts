@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import type { SlackEventAgent } from "@werft-ai/contracts";
 import type {
-  SlackEventAgent,
   SurfaceAgentAccountState,
   SurfaceInboundClaim,
 } from "@werft-ai/platform";

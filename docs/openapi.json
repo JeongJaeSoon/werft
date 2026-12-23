@@ -5488,6 +5488,9 @@
               "blocked"
             ]
           },
+          "agent_account_public_channels": {
+            "type": "boolean"
+          },
           "card": {
             "type": "object",
             "properties": {
@@ -38148,6 +38151,9 @@
                     "blocked"
                   ]
                 },
+                "agent_account_public_channels": {
+                  "type": "boolean"
+                },
                 "dm_enabled": {
                   "type": "boolean"
                 },
@@ -40369,6 +40375,9 @@
                   "blocked"
                 ]
               },
+              "agent_account_public_channels": {
+                "type": "boolean"
+              },
               "dm_enabled": {
                 "type": "boolean"
               },
@@ -42000,6 +42009,9 @@
                   "repository",
                   "blocked"
                 ]
+              },
+              "agent_account_public_channels": {
+                "type": "boolean"
               },
               "dm_enabled": {
                 "type": "boolean"
@@ -46048,6 +46060,9 @@
                   "blocked"
                 ]
               },
+              "agent_account_public_channels": {
+                "type": "boolean"
+              },
               "dm_enabled": {
                 "type": "boolean"
               },
@@ -46313,6 +46328,9 @@
                     "blocked"
                   ]
                 },
+                "agent_account_public_channels": {
+                  "type": "boolean"
+                },
                 "dm_enabled": {
                   "type": "boolean"
                 },
@@ -46568,6 +46586,9 @@
                         "repository",
                         "blocked"
                       ]
+                    },
+                    "agent_account_public_channels": {
+                      "type": "boolean"
                     },
                     "dm_enabled": {
                       "type": "boolean"
@@ -46838,6 +46859,9 @@
                   "repository",
                   "blocked"
                 ]
+              },
+              "agent_account_public_channels": {
+                "type": "boolean"
               },
               "dm_enabled": {
                 "type": "boolean"
@@ -60170,6 +60194,18 @@
                 "agent_account": {
                   "type": "boolean"
                 },
+                "agent_account_guest_paused_at": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "status": {
                   "type": "string",
                   "enum": [
@@ -66505,6 +66541,18 @@
               "agent_account": {
                 "type": "boolean"
               },
+              "agent_account_guest_paused_at": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "status": {
                 "type": "string",
                 "enum": [
@@ -66864,6 +66912,18 @@
               },
               "agent_account": {
                 "type": "boolean"
+              },
+              "agent_account_guest_paused_at": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "status": {
                 "type": "string",
@@ -67226,6 +67286,18 @@
               },
               "agent_account": {
                 "type": "boolean"
+              },
+              "agent_account_guest_paused_at": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "status": {
                 "type": "string",
@@ -156604,7 +156676,7 @@
           "Agents"
         ],
         "summary": "Put in the agent's own static token for a workspace MCP server",
-        "description": "Agent managers signed in to the console as a person; never an API key. For a server whose `accepted_auth_kinds` names `bearer` (else 400 `not_bearer`; a server that takes no credential is 400 `no_credential`, one whose `connection_layers` leave out `agent` 400 `layer_off`). Stores the token as the agent's connection to the server, apart from the workspace's, made by the caller. The agent's calls do not use this connection yet: they go on with the workspace's. Writes a `set_workspace_mcp_credential` receipt on the agent, never the token.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Agent managers signed in to the console as a person; never an API key. For a server whose `accepted_auth_kinds` names `bearer` (else 400 `not_bearer`; a server that takes no credential is 400 `no_credential`, one whose `connection_layers` leave out `agent` 400 `layer_off`). Stores the token as the agent's connection to the server, apart from the workspace's, made by the caller. The agent's calls use it, whoever asked, in Slack channels whose agent account is on with no guest in them, in direct messages, and in web sessions only its owner or the agent's managing team sees; elsewhere they use the workspace's. Writes a `set_workspace_mcp_credential` receipt on the agent, never the token.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -157267,7 +157339,7 @@
           "Agents"
         ],
         "summary": "Finish signing in to a workspace MCP server for the agent",
-        "description": "Agent managers signed in to the console as a person; never an API key. The console's callback page posts what the authorization server sent back. Only the person who started the sign-in may finish it, before it expires and while they still manage the agent; `iss`, when sent, must be the pinned issuer. The tokens are stored as the agent's connection and a `connect_workspace_mcp_server` receipt is written on the agent. The agent's calls do not use this connection yet: they go on with the workspace's.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Agent managers signed in to the console as a person; never an API key. The console's callback page posts what the authorization server sent back. Only the person who started the sign-in may finish it, before it expires and while they still manage the agent; `iss`, when sent, must be the pinned issuer. The tokens are stored as the agent's connection and a `connect_workspace_mcp_server` receipt is written on the agent. The agent's calls use it, whoever asked, in Slack channels whose agent account is on with no guest in them, in direct messages, and in web sessions only its owner or the agent's managing team sees; elsewhere they use the workspace's.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []

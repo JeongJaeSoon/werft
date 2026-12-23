@@ -1,13 +1,13 @@
-import {
-  type AgentIdentityStore,
-  agentForSlackEvent,
-  type SurfaceGuestPauseStore,
+import type {
+  AgentIdentityStore,
+  SurfaceGuestPauseStore,
 } from "@werft-ai/platform";
 import { z } from "zod";
 import type {
   ChannelGuests,
   SlackGuestQuestion,
 } from "./slack-channel-guests.ts";
+import { agentForSlackEvent } from "./slack-decision.ts";
 import type { SlackInboundHandler, SlackInboxLogger } from "./slack-inbox.ts";
 
 const memberEventSchema = z.object({

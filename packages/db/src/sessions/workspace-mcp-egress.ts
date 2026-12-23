@@ -1,4 +1,5 @@
 import {
+  type AgentId,
   canonicalJsonOfJson,
   LEGACY_WORKER_MCP_SERVERS,
   requesterAuthSchema,
@@ -24,6 +25,7 @@ import {
   type WorkspaceMcpServerRefusalRecord,
   type WorkspaceMcpSessionState,
   type WorkspaceMcpToolBlocker,
+  workspaceMcpSubjectRef,
 } from "@werft-ai/platform";
 import { and, eq, inArray } from "drizzle-orm";
 import { releaseMcpOf } from "../agents/index.ts";
@@ -49,6 +51,7 @@ import { notDeleted } from "../soft-delete.ts";
 import { holdAttemptFence } from "./fence.ts";
 import { recordMcpRefusal } from "./mcp-egress.ts";
 import { insertReceipt, unlinkedReceipt } from "./receipt-writes.ts";
+import { sessionMcpAudience } from "./workspace-mcp-audience.ts";
 
 /**
  * Who a turn's Slack requester is to the workspace: its own credential's,
@@ -258,6 +261,9 @@ export type SessionPlaceChannel = {
   surfaceKind: string | null;
   externalShared: boolean;
   externalSharedAt: Date | null;
+  installationId: string | null;
+  /** The channel's switch: `paused` is on, and stopped for a guest. */
+  agentAccount: "on" | "off" | "paused";
 };
 
 /**
@@ -306,6 +312,39 @@ export async function sessionPlaceChannelsOf(
   });
 }
 
+const agentSubjectOf = (agentId: string) =>
+  workspaceMcpSubjectRef({ kind: "agent", agentId: agentId as AgentId });
+
+/** The agent's own connection to the server; null when it has none. */
+async function agentConnectionOf(
+  db: Database,
+  serverId: string,
+  agentId: string,
+): Promise<WorkspaceMcpSessionState["agentConnection"]> {
+  const [row] = await db
+    .select({
+      state: workspaceMcpConnections.state,
+      generation: workspaceMcpConnections.generation,
+      authKind: workspaceMcpConnections.authKind,
+    })
+    .from(workspaceMcpConnections)
+    .where(
+      and(
+        eq(workspaceMcpConnections.serverId, serverId),
+        eq(workspaceMcpConnections.subject, agentSubjectOf(agentId)),
+      ),
+    )
+    .limit(1);
+  if (row === undefined || row.state === "none" || row.authKind === null) {
+    return null;
+  }
+  return {
+    state: row.state,
+    generation: row.generation,
+    authKind: row.authKind,
+  };
+}
+
 export function createPostgresWorkspaceMcpEgressStore(
   db: Database,
   participation: SessionPlaceParticipation,
@@ -349,6 +388,7 @@ export function createPostgresWorkspaceMcpEgressStore(
           toolsReadOnly: workspaceMcpServers.toolsReadOnly,
           toolsHintsReadAt: workspaceMcpServers.toolsHintsReadAt,
           toolsReadAt: workspaceMcpServers.toolsReadAt,
+          authKind: workspaceMcpServers.authKind,
           state: workspaceMcpConnections.state,
           generation: workspaceMcpConnections.generation,
         })
@@ -429,11 +469,17 @@ export function createPostgresWorkspaceMcpEgressStore(
         agentId: release.agentId,
         cause,
       });
-      const place = await participation.place(db, {
+      const where = {
         sessionId: input.sessionId,
         agentId: release.agentId,
         parentConversationId: session.parentConversationId,
-      });
+      };
+      const place = await participation.place(db, where);
+      const agentConnection = await agentConnectionOf(
+        db,
+        started.id,
+        release.agentId,
+      );
       return {
         ownerId: session.ownerId,
         workspaceId: session.workspaceId,
@@ -454,6 +500,15 @@ export function createPostgresWorkspaceMcpEgressStore(
                 state: row.state ?? "none",
                 generation: row.generation ?? 0,
               },
+        authKind: row?.authKind ?? "none",
+        agentConnection,
+        audience:
+          agentConnection === null
+            ? null
+            : await sessionMcpAudience(db, participation, {
+                ...where,
+                routine: cause?.kind === "routine",
+              }),
         tools,
         toolBlocks: Object.fromEntries(blocked),
         turnId,
@@ -499,7 +554,12 @@ export function createPostgresWorkspaceMcpEgressStore(
                 workspaceMcpConnections.serverId,
                 record.result.workspace_server_id,
               ),
-              eq(workspaceMcpConnections.subject, SUBJECT),
+              eq(
+                workspaceMcpConnections.subject,
+                record.result.connection_owner === "agent"
+                  ? agentSubjectOf(record.result.agent_id)
+                  : SUBJECT,
+              ),
               eq(workspaceMcpConnections.state, "active"),
               eq(
                 workspaceMcpConnections.generation,

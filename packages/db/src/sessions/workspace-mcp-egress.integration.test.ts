@@ -888,6 +888,8 @@ integration("workspace MCP servers in the claim and the egress", () => {
           server_id: "tracker",
           workspace_server_id: tracker,
           connection_generation: generation,
+          connection_owner: "workspace" as const,
+          connection_auth_kind: "bearer" as const,
           tool: "search",
         },
       });
@@ -944,6 +946,8 @@ integration("workspace MCP servers in the claim and the egress", () => {
           server_id: "tracker",
           workspace_server_id: tracker,
           connection_generation: 2,
+          connection_owner: "workspace" as const,
+          connection_auth_kind: "bearer" as const,
           tool: "search",
         },
       };
@@ -1102,6 +1106,8 @@ integration("workspace MCP servers in the claim and the egress", () => {
               server_id: "tracker",
               workspace_server_id: tracker,
               connection_generation: 2,
+              connection_owner: "workspace",
+              connection_auth_kind: "bearer",
               tool: "search",
               ...read.routine,
             },

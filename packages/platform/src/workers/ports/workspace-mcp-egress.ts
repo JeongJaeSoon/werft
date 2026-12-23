@@ -33,6 +33,35 @@ export type WorkspaceMcpRefusalReason =
   // the running turn did not keep who its Slack requester is.
   | "mcp_place_unconfirmed";
 
+/** Whose connection a call went out on: the workspace's, or the agent's own. */
+export type WorkspaceMcpConnectionOwner = "workspace" | "agent";
+
+/**
+ * A channel a session's answers land in, and the switch its agent's admins
+ * have there: `paused` is on, and stopped since a guest was seen in it.
+ */
+export type WorkspaceMcpAudienceChannel = {
+  installationId: string | null;
+  channelId: string | null;
+  agentAccount: "on" | "off" | "paused";
+};
+
+/**
+ * Who sees what a session's calls bring back, as far as it decides whose
+ * connection they use: the channels it answers in, else, for a direct message
+ * or a web session, who may open it (`McpAccountPlace`).
+ */
+export type WorkspaceMcpAudience =
+  | { kind: "personal" }
+  | { kind: "team_web" }
+  | { kind: "wide_web" }
+  | {
+      kind: "channels";
+      /** The running turn is a routine's. */
+      routine: boolean;
+      channels: readonly WorkspaceMcpAudienceChannel[];
+    };
+
 /** What a workspace server's route is judged on, read fresh per exchange. */
 export type WorkspaceMcpSessionState = {
   ownerId: string;
@@ -53,11 +82,21 @@ export type WorkspaceMcpSessionState = {
    * before, which the egress proxy's own lists go on deciding.
    */
   network: "public" | "private" | null;
-  /** Null when the row is gone. */
+  /** The workspace's own connection; null when the row is gone. */
   connection: {
     state: "none" | "active" | "needs_reauth";
     generation: number;
   } | null;
+  /** How the workspace's own connection signs in. */
+  authKind: "none" | "oauth" | "bearer";
+  /** The agent's own connection; null when it has none. */
+  agentConnection: {
+    state: "active" | "needs_reauth";
+    generation: number;
+    authKind: "oauth" | "bearer";
+  } | null;
+  /** Null when the agent has no connection of its own: nothing to choose. */
+  audience: WorkspaceMcpAudience | null;
   /**
    * The `mcp__<name>__<tool>` names it may call now: the snapshot's, still
    * stored, less every deny source as the rows are now.
@@ -96,6 +135,9 @@ export type WorkspaceMcpRefusalRecord = RoutineRefusalRecord<{
   workspace_server_id: string;
   /** The connection's generation when refused; null when the row is gone. */
   connection_generation: number | null;
+  /** Absent when refused before the call's connection was chosen. */
+  connection_owner?: WorkspaceMcpConnectionOwner;
+  connection_auth_kind?: "none" | "oauth" | "bearer";
   reason: WorkspaceMcpRefusalReason;
 }>;
 
@@ -111,6 +153,9 @@ export type WorkspaceMcpServerRefusalRecord = RoutineRefusalRecord<{
   workspace_server_id: string;
   /** The connection's generation when reported; null when the row is gone. */
   connection_generation: number | null;
+  /** As a call made when reported would choose; absent when none is there. */
+  connection_owner?: WorkspaceMcpConnectionOwner;
+  connection_auth_kind?: "none" | "oauth" | "bearer";
   /** Null for a GET or DELETE. */
   method: string | null;
   /** Null for any method but tools/call. */
@@ -136,6 +181,8 @@ export type WorkspaceMcpCallRecord = {
     server_id: string;
     workspace_server_id: string;
     connection_generation: number;
+    connection_owner: WorkspaceMcpConnectionOwner;
+    connection_auth_kind: "none" | "oauth" | "bearer";
     tool: string;
   } & Partial<McpRoutine>;
 };

@@ -523,7 +523,7 @@ describe("a guest's pause of a channel's agent account", () => {
       channelId,
       threadTs: "",
       text: en.agentAccountGuestPausedAdmin,
-      kind: "agent_admin_dm",
+      kind: "agent_admin_dm" as const,
     }));
     expect(await told()).toEqual(
       [
@@ -531,7 +531,7 @@ describe("a guest's pause of a channel's agent account", () => {
           channelId: "C0GUEST",
           threadTs: "",
           text: en.agentAccountGuestPaused,
-          kind: "channel_scope_notice",
+          kind: "channel_scope_notice" as const,
         },
         ...admins,
       ].sort((a, b) =>

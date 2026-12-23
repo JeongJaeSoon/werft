@@ -4,6 +4,7 @@ import { conversationChannelOf } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { sessionLinks, surfaceBindings } from "../schema.ts";
 import { turnAskedByOutsider, turnNoteColumns } from "../sessions/index.ts";
+import { agentAccountOn } from "./surface-binding-record.ts";
 
 // Whether someone outside the company may read the outer statement's
 // `session_links` thread answering its `turns` row: a guest or a person of
@@ -60,6 +61,9 @@ export type SessionSlackChannel = {
   surfaceKind: string | null;
   externalShared: boolean;
   externalSharedAt: Date | null;
+  installationId: string | null;
+  /** The channel's switch: `paused` is on, and stopped for a guest. */
+  agentAccount: "on" | "off" | "paused";
 };
 
 const placeOf = (
@@ -86,6 +90,12 @@ const sharing = {
   surfaceKind: surfaceBindings.surfaceKind,
   externalShared: surfaceBindings.externalShared,
   externalSharedAt: surfaceBindings.externalSharedAt,
+  installationId: surfaceBindings.installationId,
+  agentAccount: sql<"on" | "off" | "paused">`CASE
+    WHEN ${surfaceBindings.revokedAt} IS NOT NULL OR NOT ${agentAccountOn()}
+      THEN 'off'
+    WHEN ${surfaceBindings.agentAccountGuestPausedAt} IS NOT NULL THEN 'paused'
+    ELSE 'on' END`,
 };
 
 /**

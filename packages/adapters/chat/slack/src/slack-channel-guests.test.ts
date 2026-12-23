@@ -410,7 +410,7 @@ describe("Slack channel guests", () => {
     expect(await settled("open")).toBe("present");
 
     const slow = setup({ U0MEMBER: MEMBER }, { team: ["U0MEMBER"] });
-    slow.slack.rateLimit("users.list", 30, 0, 1);
+    slow.slack.rateLimit("users.list", 30);
     expect(
       await slow.guests.settledGuests(
         slow.refOf("team"),
