@@ -11,6 +11,9 @@ import { createPostgresInboundEventStore } from "../inbound/index.ts";
 import { createPostgresWaitReadStore, runWaitWakes } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { cleanupKeepOf } from "../sessions/cleanup-keep.ts";
+import { slackSessionCloseParticipation } from "../surface/session-close-participation.ts";
+import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import {
   armedWait,
   checksSeen,
@@ -53,6 +56,21 @@ integration("waits read and woken by several servers on PostgreSQL", () => {
   const atOnce = <T>(run: () => Promise<T>) =>
     Promise.all(Array.from({ length: SERVERS }, run));
 
+  /** Returns once one connection waits for a lock another holds. */
+  async function untilBlocked() {
+    const blocked = async () =>
+      (
+        await pool.query(
+          `SELECT 1 FROM pg_stat_activity
+           WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+        )
+      ).rowCount;
+    for (let n = 0; n < 200 && (await blocked()) === 0; n += 1) {
+      await Bun.sleep(25);
+    }
+    expect(await blocked()).toBe(1);
+  }
+
   test("one server reads each due wait, and passes at once queue one turn for it", async () => {
     const world = await waitWorld(db);
     const armed: { id: WaitId; at: WaitWorld }[] = [];
@@ -92,6 +110,42 @@ integration("waits read and woken by several servers on PostgreSQL", () => {
     }
   }, 60_000);
 
+  test("a wake that waited for the cleanup hiding its session queues no turn, and one that came first keeps it shown", async () => {
+    const world = await waitWorld(db);
+    const id = await armedWait(db, world);
+    const store = createPostgresWaitReadStore(db);
+    const [due] = await store.claimDue({ limit: 1, leaseMs: 120_000 });
+    if (due === undefined) throw new Error("the wait is not due");
+    await store.record(due, checksSeen(["lint"]));
+    const hides = await pool.connect();
+    const errors: unknown[] = [];
+    const wake = () => runWaitWakes(db, (_, error) => errors.push(error));
+    try {
+      await hides.query("BEGIN");
+      await hides.query("SELECT id FROM sessions WHERE id = $1 FOR UPDATE", [
+        world.sessionId,
+      ]);
+      await seedSessionCleanup(
+        drizzle(hides, { schema }) as unknown as Database,
+        { ...world, state: "deleted" },
+      );
+      const woken = wake();
+      await untilBlocked();
+      await hides.query("COMMIT");
+      expect((await woken).woken).toBe(0);
+    } finally {
+      hides.release();
+    }
+    expect(await turnsOf(db, world.sessionId)).toHaveLength(1);
+    await seedSessionCleanup(db, { ...world, state: "restored" });
+    expect((await wake()).woken).toBe(1);
+    expect(errors).toEqual([]);
+    expect(
+      await cleanupKeepOf(db, world.sessionId, slackSessionCloseParticipation),
+    ).toBe("running");
+    expect((await getWait(db, world.workspaceId, id))?.state).toBe("waking");
+  }, 60_000);
+
   test("ending a wait whose asker is gone waits for the session before it holds the wait, as a wake does", async () => {
     const world = await waitWorld(db);
     const id = await armedWait(db, world);
@@ -105,17 +159,7 @@ integration("waits read and woken by several servers on PostgreSQL", () => {
         world.sessionId,
       ]);
       const ended = store.endAskerGone(due);
-      const blocked = async () =>
-        (
-          await pool.query(
-            `SELECT 1 FROM pg_stat_activity
-             WHERE datname = current_database() AND wait_event_type = 'Lock'`,
-          )
-        ).rowCount;
-      for (let n = 0; n < 200 && (await blocked()) === 0; n += 1) {
-        await Bun.sleep(25);
-      }
-      expect(await blocked()).toBe(1);
+      await untilBlocked();
       const free = await wakes.query(
         "SELECT id FROM agent_waits WHERE id = $1 FOR UPDATE NOWAIT",
         [id],

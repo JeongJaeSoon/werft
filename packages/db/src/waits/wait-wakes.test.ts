@@ -27,10 +27,15 @@ import {
   events,
   memberships,
   providerRefusals,
+  sessionCleanups,
   sessions,
   turns,
 } from "../schema.ts";
+import { createPostgresSessionCleanup } from "../sessions/cleanup-sweep.ts";
+import { slackSessionCleanupNotices } from "../surface/session-cleanup-notice.ts";
+import { slackSessionCloseParticipation } from "../surface/session-close-participation.ts";
 import { idOf } from "../testing/people.ts";
+import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { sendInput } from "../testing/sessions.ts";
 import {
   activatedRelease,
@@ -719,6 +724,91 @@ describe("the four things that stop a wait", () => {
     expect(await wake()).toEqual({ ...NOTHING, ended: 1 });
     expect((await waitOf(held)).endReason).toBe("expired");
     expect(await eventsOf(held)).toEqual(["expired"]);
+    expect(await turnsOf(db, world.sessionId)).toHaveLength(1);
+  });
+});
+
+describe("a session long unused", () => {
+  /** The session's last use is a hundred days ago. */
+  async function leftAlone() {
+    const days = sql`now() - interval '100 days'`;
+    await db.execute(sql`
+      UPDATE sessions SET created_at = ${days}, last_turn_at = ${days}`);
+    await db.execute(sql`
+      UPDATE turns SET status = 'completed', created_at = ${days},
+        started_at = ${days}, ended_at = ${days}`);
+  }
+  /** One run of the cleanup, and where it left the session. */
+  async function cleaned() {
+    await db.execute(sql`
+      UPDATE session_cleanup_sweep SET last_run_at = now() - interval '2 hours'`);
+    await createPostgresSessionCleanup(
+      db,
+      slackSessionCloseParticipation,
+      slackSessionCleanupNotices,
+    ).apply(30);
+    const [row] = await db
+      .select({ state: sessionCleanups.state })
+      .from(sessionCleanups)
+      .where(eq(sessionCleanups.sessionId, world.sessionId));
+    return row?.state ?? "none";
+  }
+  const put = (state: "notified" | "deleted" | "restored") =>
+    seedSessionCleanup(db, { ...world, state });
+
+  test("is neither told nor hidden while a wait of it is open, and is told once that ended", async () => {
+    await leftAlone();
+    const id = await armedWait(db, world);
+    expect(await cleaned()).toBe("none");
+    await put("notified");
+    expect(await cleaned()).toBe("notified");
+    await waitPastEnd(db, id);
+    expect(await wake()).toEqual({ ...NOTHING, ended: 1 });
+    expect(await cleaned()).toBe("deleted");
+  });
+
+  test("woken first, it is in use: the cleanup lets its notice go", async () => {
+    await leftAlone();
+    await read(await armedWait(db, world));
+    await put("notified");
+    expect(await wake()).toEqual({ ...NOTHING, woken: 1 });
+    expect(await cleaned()).not.toBe("deleted");
+    expect((await lastTurn()).status).toBe("queued");
+  });
+
+  test("hidden first, it is not woken; restored, it is woken at once with what happened meanwhile", async () => {
+    const id = await armedWait(db, world);
+    await put("deleted");
+    await read(id);
+    expect(await wake()).toEqual(NOTHING);
+    expect(await turnsOf(db, world.sessionId)).toHaveLength(1);
+    expect(await eventsOf(id)).toEqual(["received"]);
+    await put("restored");
+    expect(await wake()).toEqual({ ...NOTHING, woken: 1 });
+    expect(await eventsOf(id)).toEqual(["delivered"]);
+  });
+
+  test("hidden, a wait held for the budget stays held when the budget is raised, and goes on once restored", async () => {
+    const id = await armedWait(db, world);
+    await setWaitBudget(db, world, null);
+    await read(id);
+    expect(await wake()).toEqual({ ...NOTHING, held: 1 });
+    await put("deleted");
+    await raiseBudget(world);
+    expect(await wake()).toEqual(NOTHING);
+    await put("restored");
+    expect(await wake()).toEqual({ ...NOTHING, waiting: 1 });
+  });
+
+  test("hidden past the wait's end date, the wait ends and restoring it starts nothing", async () => {
+    const id = await armedWait(db, world);
+    await read(id);
+    await put("deleted");
+    await waitPastEnd(db, id);
+    expect(await wake()).toEqual({ ...NOTHING, ended: 1 });
+    expect((await waitOf(id)).endReason).toBe("expired");
+    await put("restored");
+    expect(await wake()).toEqual(NOTHING);
     expect(await turnsOf(db, world.sessionId)).toHaveLength(1);
   });
 });

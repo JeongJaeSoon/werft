@@ -59,6 +59,7 @@ import {
   personWaitsOnTurn,
   requesterRootOf,
   requesterStands,
+  sessionCleanedUpAt,
   turnAwaitsInput,
   turnCallerRefusal,
 } from "../sessions/index.ts";
@@ -1028,6 +1029,8 @@ function judgeWait(
       return afterWokenTurn(tx, wait, session, shapes, parts, now);
     }
     if (workspaceStopped || !(await agentActive(tx, wait.agentId))) return null;
+    // Hidden by the cleanup: what happened stays until it is restored.
+    if (await sessionCleanedUpAt(tx, session.ownerId, session.id)) return null;
     if (wait.state === "held") return resumeHeld(tx, wait, parts, now);
     if (wait.nextCheckAt !== null) return null;
     return judgeHappened(tx, wait, session, parts, shapes, now);
