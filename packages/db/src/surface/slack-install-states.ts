@@ -1,8 +1,24 @@
-import type { SurfaceInstallStore } from "@werft-ai/platform";
+import type {
+  DeletionRecords,
+  SurfaceInstallRemovalRecord,
+  SurfaceInstallStore,
+} from "@werft-ai/platform";
 import { and, eq, lt } from "drizzle-orm";
 import { revokeInstallationIdentities } from "../access-control/index.ts";
+import {
+  dropUnlistenedBuffer,
+  lockBindingAgents,
+} from "../conversations/index.ts";
+import {
+  claimDeletionRecord,
+  storePendingRecords,
+} from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
-import { slackInstallations, slackInstallStates } from "../schema.ts";
+import {
+  slackInstallations,
+  slackInstallStates,
+  surfaceBindings,
+} from "../schema.ts";
 import { forgetInstallationMembers } from "./slack-channel-members.ts";
 import {
   registerSlackInstallation,
@@ -19,6 +35,7 @@ const verifiedAfter = (verifiedAt: Date | null, sentAt: Date) =>
 
 export function createPostgresSlackInstallStore(
   db: Database,
+  records: DeletionRecords = "disabled",
 ): SurfaceInstallStore {
   return {
     async issueState(stateHash, state, now) {
@@ -89,7 +106,7 @@ export function createPostgresSlackInstallStore(
     },
 
     async revokeInstallation(key, sentAt) {
-      return db.transaction(async (tx) => {
+      const outcome = await db.transaction(async (tx) => {
         // Locked, so a reinstall cannot verify it between check and revoke.
         // NO KEY UPDATE still queues behind link and verify, but lets a
         // channel binding write take the row's key share for its foreign key
@@ -111,15 +128,68 @@ export function createPostgresSlackInstallStore(
         }
         const revoked = await revokeSlackInstallation(tx, key);
         if (revoked.outcome === "not_found") return "not_found";
-        // The console reads the agent's identity, so it goes with the
-        // install. Also on a repeat: an install revoked before this
-        // existed still has its identity active.
-        await revokeInstallationIdentities(tx, revoked.installation.id);
-        await forgetInstallationMembers(tx, revoked.installation.id);
-        await forgetInstallationPeople(tx, revoked.installation.id);
-        await bookSlackUninstallPurge(tx, revoked.installation.id);
+        await closeRevokedInstallation(tx, revoked.installation.id);
+        await bookSlackUninstallPurge(tx, revoked.installation.id, { records });
         return "revoked";
       });
+      // Not waited for: Slack wants its answer within 3 s. The reconciler
+      // writes the ones left.
+      if (records !== "disabled") {
+        storePendingRecords(db, records).catch(() => {});
+      }
+      return outcome;
     },
   };
+}
+
+/**
+ * The console reads the agent's identity, so it goes with the install. Also
+ * on a repeat: an install revoked before this existed still has its identity
+ * active.
+ */
+async function closeRevokedInstallation(tx: Database, installationId: string) {
+  await revokeInstallationIdentities(tx, installationId);
+  await forgetInstallationMembers(tx, installationId);
+  await forgetInstallationPeople(tx, installationId);
+}
+
+/**
+ * Carries out a recorded removal in a restored database: the install is
+ * revoked as of then, its channels close, the messages held from them go,
+ * and the delete of the rest is booked again. False when it was already. An
+ * install verified after the removal is left as it is.
+ */
+export function removeSlackInstallAgain(
+  db: Database,
+  record: SurfaceInstallRemovalRecord,
+): Promise<boolean> {
+  const { installation_id: installationId } = record;
+  const at = new Date(record.at);
+  return db.transaction(async (tx) => {
+    if (!(await claimDeletionRecord(tx, record))) return false;
+    const bindings = eq(surfaceBindings.installationId, installationId);
+    // The agents before any row an archive takes after them.
+    await lockBindingAgents(tx, bindings);
+    const [install] = await tx
+      .select()
+      .from(slackInstallations)
+      .where(eq(slackInstallations.id, installationId))
+      .for("no key update");
+    if (!install || (install.verifiedAt && install.verifiedAt > at)) {
+      return true;
+    }
+    await revokeSlackInstallation(tx, install, at);
+    await closeRevokedInstallation(tx, installationId);
+    const agents = await tx
+      .selectDistinct({ agentId: surfaceBindings.agentId })
+      .from(surfaceBindings)
+      .where(bindings);
+    for (const { agentId } of agents)
+      await dropUnlistenedBuffer(tx, { agentId });
+    await bookSlackUninstallPurge(tx, installationId, {
+      records: "disabled",
+      restored: true,
+    });
+    return true;
+  });
 }

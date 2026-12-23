@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { slackApps, slackInstallations } from "../schema.ts";
@@ -194,12 +194,13 @@ export async function verifySlackInstallation(
 export async function revokeSlackInstallation(
   db: Database,
   key: SlackInstallationKey,
+  at: Date | SQL = DB_NOW,
 ): Promise<RevokeSlackInstallationResult> {
   const [revoked] = await db
     .update(slackInstallations)
     .set({
       status: "revoked",
-      revokedAt: sql`coalesce(${slackInstallations.revokedAt}, ${DB_NOW})`,
+      revokedAt: sql`coalesce(${slackInstallations.revokedAt}, ${at instanceof Date ? sql`${at.toISOString()}::timestamptz` : at})`,
     })
     .where(byKey(key))
     .returning(columns);
