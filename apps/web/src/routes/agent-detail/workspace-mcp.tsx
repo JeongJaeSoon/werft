@@ -4,13 +4,13 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   type ApiClient,
   type ApiError,
   isApiError,
   unwrap,
 } from "@werft-ai/client";
-import { useLocation, useNavigate } from "@tanstack/react-router";
 import type {
   AgentMcpConnection,
   AgentWorkspaceMcpServer,
@@ -245,6 +245,17 @@ export function AgentWorkspaceMcp({
                   busy={busy}
                   onToggle={(next) => toggle(server, next)}
                   onBlock={(blocked) => block.mutate({ server, blocked })}
+                  connection={
+                    server.agent_connection ? (
+                      <AgentConnection
+                        agentId={agentId}
+                        server={server}
+                        connection={server.agent_connection}
+                        manages={manages}
+                        onOutcome={onOutcome}
+                      />
+                    ) : null
+                  }
                 />
               ))}
             </RowList>
@@ -262,12 +273,14 @@ function ServerRow({
   busy,
   onToggle,
   onBlock,
+  connection,
 }: {
   readonly server: AgentWorkspaceMcpServer;
   readonly locked: boolean;
   readonly busy: boolean;
   readonly onToggle: (next: boolean) => void;
   readonly onBlock: (blocked: readonly string[]) => void;
+  readonly connection: ReactNode;
 }) {
   const { t } = useI18n();
   const caveat =
@@ -305,6 +318,7 @@ function ServerRow({
             {t(MCP_LEFT_OUT_MESSAGE[server.session_left_out])}
           </Text>
         ) : null}
+        {connection}
         <AgentWorkspaceMcpTools
           server={server}
           locked={locked}
@@ -322,5 +336,233 @@ function ServerRow({
         }}
       />
     </RowListItem>
+  );
+}
+
+/**
+ * The agent's own connection to the server: a token or a sign-in of its own,
+ * apart from the workspace's. Nothing calls with it yet.
+ */
+function AgentConnection({
+  agentId,
+  server,
+  connection,
+  manages,
+  onOutcome,
+}: {
+  readonly agentId: string;
+  readonly server: AgentWorkspaceMcpServer;
+  readonly connection: AgentMcpConnection;
+  readonly manages: boolean;
+  readonly onOutcome: (outcome: Outcome | null) => void;
+}) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const cache = useQueryClient();
+  const role = useRole();
+  const [held, leaveFor] = useLeave();
+  const [dialog, setDialog] = useState<"none" | "token" | "disconnect">("none");
+  const [opener, setOpener] = useState<HTMLElement | null>(null);
+  const [tokenError, setTokenError] = useState<string | null>(null);
+  const name = server.name;
+  const path = { id: agentId, server_id: server.server_id };
+  const close = () => setDialog("none");
+  const show = (servers: AgentWorkspaceMcpServerList) =>
+    cache.setQueryData<AgentWorkspaceMcpServerList>(
+      agentWorkspaceMcpKey(client, agentId),
+      servers,
+    );
+  const refused = (error: ApiError) =>
+    onOutcome({ kind: "error", text: agentMcpRefusal(t, error, role) });
+
+  const start = useMutation<void, ApiError>({
+    mutationFn: () =>
+      leaveFor(async () => {
+        const answer = await unwrap(
+          client.POST(
+            "/v1/agents/{id}/mcp/workspace-servers/{server_id}/oauth/start",
+            { params: { path } },
+          ),
+        );
+        markMcpSignIn(server.server_id, { kind: "agent", id: agentId });
+        return answer.authorization_url;
+      }),
+    onError: refused,
+  });
+  const token = useMutation<
+    AgentWorkspaceMcpServerList,
+    ApiError,
+    { readonly token: string }
+  >({
+    // The variables hold the token; keep them nowhere once the write ends.
+    gcTime: 0,
+    mutationFn: async (body) =>
+      (
+        await unwrap(
+          client.PUT(
+            "/v1/agents/{id}/mcp/workspace-servers/{server_id}/token",
+            { params: { path }, body: { token: body.token } },
+          ),
+        )
+      ).servers,
+    onSuccess: (servers) => {
+      show(servers);
+      close();
+      onOutcome({
+        kind: "notice",
+        text: t("agentMcpConnection.tokenSaved", { name }),
+      });
+    },
+    onError: (error) => setTokenError(agentMcpRefusal(t, error, role)),
+  });
+  const disconnect = useMutation<
+    { servers: AgentWorkspaceMcpServerList; revoked: boolean | null },
+    ApiError
+  >({
+    mutationFn: () =>
+      unwrap(
+        client.POST(
+          "/v1/agents/{id}/mcp/workspace-servers/{server_id}/disconnect",
+          { params: { path } },
+        ),
+      ),
+    onSuccess: (answer) => {
+      show(answer.servers);
+      close();
+      onOutcome({
+        kind: "notice",
+        text: t(
+          answer.revoked === false
+            ? "agentMcpConnection.disconnectedNotRevoked"
+            : "agentMcpConnection.disconnected",
+          { name },
+        ),
+      });
+    },
+    onError: (error) => {
+      close();
+      refused(error);
+    },
+  });
+  // `held`: another start is on its way out; a second would replace its flow.
+  const busy =
+    held || start.isPending || token.isPending || disconnect.isPending;
+  const oauth = connection.auth_kind === "oauth";
+  const bearer = connection.auth_kind === "bearer";
+  if (!oauth && !bearer) return null;
+
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <Text as="span" variant="meta">
+          {t("agentMcpConnection.title")}
+        </Text>
+        <Badge variant={MCP_STATE_BADGE[connection.state]}>
+          {t(`workspaceMcp.state.${connection.state}`)}
+        </Badge>
+        {connection.connected_by ? (
+          <Text as="span" variant="meta" className="wrap-anywhere">
+            {t("agentMcpConnection.connectedBy", {
+              name: connection.connected_by.display_name,
+            })}
+          </Text>
+        ) : null}
+      </div>
+      <Text as="span" variant="meta">
+        {t("agentMcpConnection.unused")}
+      </Text>
+      {manages ? (
+        <div className="flex flex-wrap gap-1">
+          {oauth ? (
+            <RowAction
+              disabled={busy}
+              aria-label={t(
+                connection.state === "none"
+                  ? "agentMcpConnection.connectFor"
+                  : "agentMcpConnection.reconnectFor",
+                { name },
+              )}
+              onClick={() => {
+                onOutcome(null);
+                start.mutate(undefined);
+              }}
+            >
+              {start.isPending || held
+                ? t("workspaceMcp.connecting")
+                : t(
+                    connection.state === "none"
+                      ? "agentMcpConnection.connect"
+                      : "agentMcpConnection.reconnect",
+                  )}
+            </RowAction>
+          ) : (
+            <RowAction
+              disabled={busy}
+              aria-label={t("agentMcpConnection.tokenFor", { name })}
+              onClick={(event) => {
+                setOpener(event.currentTarget);
+                setTokenError(null);
+                setDialog("token");
+              }}
+            >
+              {t("agentMcpConnection.token")}
+            </RowAction>
+          )}
+          {connection.state !== "none" ? (
+            <RowAction
+              variant="danger"
+              disabled={busy}
+              aria-label={t("agentMcpConnection.disconnectFor", { name })}
+              onClick={() => setDialog("disconnect")}
+            >
+              {t("agentMcpConnection.disconnect")}
+            </RowAction>
+          ) : null}
+        </div>
+      ) : null}
+      <ConfirmDialog
+        open={dialog === "disconnect"}
+        onOpenChange={(open) => (open ? null : close())}
+        title={t("agentMcpConnection.disconnectTitle", { name })}
+        consequence={t("agentMcpConnection.disconnectConsequence")}
+        tone="danger"
+        busy={disconnect.isPending}
+        confirmLabel={t("agentMcpConnection.disconnect")}
+        cancelLabel={t("common.cancel")}
+        onConfirm={() => {
+          onOutcome(null);
+          disconnect.mutate(undefined);
+        }}
+      />
+      <FormDialog
+        open={dialog === "token"}
+        onOpenChange={(open) => {
+          setTokenError(null);
+          if (!open) close();
+        }}
+        pending={token.isPending}
+        opener={opener}
+        title={t("agentMcpConnection.tokenTitle", { name })}
+        description={t("agentMcpConnection.tokenBody")}
+        error={tokenError}
+        submitLabel={t("settings.save")}
+        pendingLabel={t("settings.saving")}
+        onSubmit={(form) => {
+          setTokenError(null);
+          onOutcome(null);
+          token.mutate(
+            { token: String(form.get("token")) },
+            // Detach the observer so the settled write and its token go now.
+            { onSettled: () => token.reset() },
+          );
+        }}
+      >
+        <TokenInput
+          label={t("workspaceMcp.register.token")}
+          name="token"
+          hint={t("workspaceMcp.register.tokenHint")}
+        />
+      </FormDialog>
+    </div>
   );
 }
