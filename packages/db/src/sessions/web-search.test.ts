@@ -59,7 +59,10 @@ afterEach(async () => {
 /** A session claimed in a workspace of these settings. */
 async function claimedIn(
   settings: Record<string, unknown>,
-  capabilities: Record<string, true> = { permission_rules: true },
+  capabilities: Record<string, true> = {
+    permission_rules: true,
+    egress_start_bind: true,
+  },
 ) {
   const workspaceId = crypto.randomUUID();
   await db

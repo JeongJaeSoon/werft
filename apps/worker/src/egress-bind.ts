@@ -6,6 +6,7 @@ import {
   parseSessionId,
   type SessionId,
 } from "@werft-ai/contracts";
+import { egressReportCredentialsOf } from "@werft-ai/runtime-core";
 import { messageOf } from "./message-of.ts";
 
 /**
@@ -25,11 +26,11 @@ import { messageOf } from "./message-of.ts";
 export const EGRESS_BIND_PATH = "/egress-bind";
 
 /**
- * The reason of a bind the proxy answered 409: another address had bound the
- * token first, and this bind revoked it. Every other reason is a failure.
+ * The reason of a bind the proxy answered 409: the token is held to another
+ * address, which bound it first. Every other reason is a failure.
  */
-export const EGRESS_BIND_REVOKED_REASON =
-  "another address bound the token first, and it is revoked";
+export const EGRESS_BIND_ELSEWHERE_REASON =
+  "another address bound the token first";
 
 export type EgressBindOutcome =
   | { bound: true }
@@ -128,7 +129,7 @@ export function createEgressBind(options: {
         const status = await send(proxy, token, Math.min(tryMs, left));
         if (status === 200) return { bound: true };
         if (status === 409) {
-          return { bound: false, reason: EGRESS_BIND_REVOKED_REASON };
+          return { bound: false, reason: EGRESS_BIND_ELSEWHERE_REASON };
         }
         reason = `the egress proxy answered ${status}`;
         if (status !== 503) return { bound: false, reason };
@@ -205,7 +206,10 @@ export function sendBind(
 ): Promise<number> {
   const port = proxy.port === "" ? 80 : Number(proxy.port);
   const host = proxy.hostname.replace(/^\[(.*)\]$/, "$1");
-  const credentials = btoa(`werft:${encodeURIComponent(token)}`);
+  const { username, password } = egressReportCredentialsOf(token);
+  const credentials = btoa(
+    `${encodeURIComponent(username)}:${encodeURIComponent(password)}`,
+  );
   const head =
     `POST ${EGRESS_BIND_PATH} HTTP/1.1\r\n` +
     `host: ${proxy.host}\r\n` +

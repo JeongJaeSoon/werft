@@ -16704,7 +16704,7 @@
             "type": "string",
             "maxLength": 512,
             "format": "starts_with",
-            "pattern": "^\\/invite\\/.*"
+            "pattern": "^\\/invite#token=.*"
           },
           "accept_url": {
             "anyOf": [

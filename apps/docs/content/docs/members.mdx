@@ -32,7 +32,7 @@ description: 구성원을 초대·역할 변경·비활성화하고 팀과 팀 �
 | --- | --- |
 | `invite_id` | 회수에 쓰는 초대 ID |
 | `invite_token` | 초대 수락 토큰 |
-| `accept_path` | 수락 화면 경로(`/invite/<invite_token>`) |
+| `accept_path` | 수락 화면 경로(`/invite#token=<invite_token>`). `#` 뒤의 값은 서버로 가는 요청 주소에 들어가지 않는다 |
 | `accept_url` | `CONSOLE_ORIGIN`에 `accept_path`를 붙인 완성 링크(미설정 시 `null`) |
 | `expires_at` | 만료 시각 |
 

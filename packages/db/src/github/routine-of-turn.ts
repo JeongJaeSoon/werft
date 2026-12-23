@@ -1,5 +1,15 @@
 import { ROOTED_REQUESTER_METHODS } from "@werft-ai/contracts";
-import { and, eq, isNull, lt, ne, or, type SQL, sql } from "drizzle-orm";
+import {
+  type AnyColumn,
+  and,
+  eq,
+  isNull,
+  lt,
+  ne,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { routineRuns, routines, turns } from "../schema.ts";
 
@@ -110,6 +120,20 @@ export async function causeOfTurn(
         sequence: before.sequence,
       };
 }
+
+/**
+ * Whether `requesterId` names a look-around routine, inside a query. Cast on
+ * that side, so the routine is read by its key; only a routine's requester id
+ * is cast, any other kind's need not be a uuid.
+ */
+export const isLookAroundRoutine = (
+  requesterKind: AnyColumn,
+  requesterId: AnyColumn,
+): SQL => sql`EXISTS (
+  SELECT 1 FROM ${routines}
+  WHERE ${routines.id} = CASE WHEN ${requesterKind} = 'routine'
+      THEN ${requesterId}::uuid END
+    AND ${routines.kind} = 'look_around')`;
 
 /**
  * Whether the input that caused a turn is a run of one of the agent's

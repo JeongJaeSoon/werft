@@ -8,6 +8,13 @@ describe("proxyUrlWithReportToken", () => {
     );
   });
 
+  test("puts a trace id in as the user name, beside a password no client leaves out", () => {
+    const trace = `egress-trace-${crypto.randomUUID()}`;
+    expect(proxyUrlWithReportToken("http://egress-proxy:3128", trace)).toBe(
+      `http://${trace}:none@egress-proxy:3128/`,
+    );
+  });
+
   test("leaves a value alone without a token, a URL, or room for one", () => {
     expect(proxyUrlWithReportToken("http://egress-proxy:3128", undefined)).toBe(
       "http://egress-proxy:3128",
