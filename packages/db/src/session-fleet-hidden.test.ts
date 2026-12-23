@@ -56,7 +56,7 @@ describe("the fleet reads a session the cleanup hid", () => {
       id: `exec-${sessionId}`,
       sessionId,
       backend: "local_docker",
-      generation: 0,
+      generation: 1,
       desiredState: "stopped",
       observedState: "stopped",
     });
