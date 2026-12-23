@@ -262,7 +262,9 @@ describe("restore.sh over fake docker and bun", () => {
    * backup's own bucket has under deletions/ (null: it cannot be read),
    * `backedUp` what the backup has of it. `steps` answers each object store
    * step as "<bucket>@<endpoint> <command>", an upload with the keys it
-   * would write.
+   * would write; the steps `failing` matches fail. `tables`, `journal` and
+   * `count` are what the new database and bucket answer in place of a
+   * restore's own.
    */
   async function restoreWithMigrateLog(
     migrateLog: string,
@@ -270,10 +272,18 @@ describe("restore.sh over fake docker and bun", () => {
       original = [],
       backedUp = [],
       args = "",
+      failing = "^$",
+      tables = 0,
+      journal,
+      count = backedUp.length,
     }: {
       original?: readonly string[] | null;
       backedUp?: readonly string[];
       args?: string;
+      failing?: string;
+      tables?: number;
+      journal?: string;
+      count?: number;
     } = {},
   ) {
     const fake = await mkdtemp(join(tmpdir(), "backup-restore-fake-"));
@@ -293,7 +303,8 @@ describe("restore.sh over fake docker and bun", () => {
       await writeFile(join(fake, "migrate.log"), migrateLog);
       await writeFile(
         join(fake, "applied"),
-        applied.map((entry) => `${entry.hash} ${entry.when}\n`).join(""),
+        journal ??
+          applied.map((entry) => `${entry.hash} ${entry.when}\n`).join(""),
       );
       await writeFile(
         join(fake, "docker"),
@@ -302,6 +313,7 @@ case "$*" in
   *" up -d --wait "*) touch "${fake}/started" ;;
   *" run --rm -T migrate") cat "${fake}/migrate.log" ;;
   *__drizzle_migrations*) cat "${fake}/applied" ;;
+  *pg_tables*) echo ${tables} ;;
   *"SELECT count(*)"*) echo 0 ;;
   *" port postgres 5432") echo 127.0.0.1:1 ;;
 esac
@@ -313,13 +325,15 @@ esac
         `#!/usr/bin/env bash
 [ "$1" = run ] && shift 2
 at="$S3_BUCKET@$AWS_ENDPOINT_URL $1"
+[[ "$at" =~ ${failing} ]] && exit 1
 case "$1" in
-  count) echo ${backedUp.length} ;;
+  count) echo ${count} ;;
   download)
     echo "$at $3" >> "${fake}/steps"
     cp -R "${fake}/original/." "$2" 2>/dev/null || exit 1 ;;
   upload)
     keys="$(cd "$2" && find . -type f | sed 's#^./##' | grep -vxFf "$3" | sort | tr '\\n' ' ')"
+    [[ "$at $keys" =~ ${failing} ]] && exit 1
     echo "$at $keys" >> "${fake}/steps"
     echo "$keys" | wc -w ;;
 esac
@@ -385,15 +399,14 @@ esac
   }, 30_000);
 
   test.each([
-    ["cannot be read", null],
-    ["lacks a record the backup has", ["2.json"]],
+    ["cannot be read", null, ["1.json"]],
+    // A backup made before the first deletion has no record to miss.
+    ["cannot be read and the backup has no record", null, []],
+    ["lacks a record the backup has", ["2.json"], ["1.json"]],
   ] as const)(
     "stops before anything starts when the original bucket %s; --allow-missing-deletions says deleted memory may come back, and goes on",
-    async (_name, original) => {
-      const stopped = await restoreWithMigrateLog(NOOP, {
-        original,
-        backedUp: ["1.json"],
-      });
+    async (_name, original, backedUp) => {
+      const stopped = await restoreWithMigrateLog(NOOP, { original, backedUp });
       expect(stopped.stderr).toContain(
         "deletion records of the original bucket claude-sessions could not be read",
       );
@@ -402,13 +415,74 @@ esac
 
       const allowed = await restoreWithMigrateLog(NOOP, {
         original,
-        backedUp: ["1.json"],
+        backedUp,
         args: "--allow-missing-deletions",
       });
       expect(allowed.stderr).toMatch(
         /warning — going on without the original bucket's deletion records: agent memory deleted since the backup may come back/,
       );
       expect(allowed.exitCode).toBe(0);
+    },
+    30_000,
+  );
+
+  test.each<[string, Parameters<typeof restoreWithMigrateLog>[1], string]>([
+    [
+      "the new bucket is refused",
+      { failing: "check-target" },
+      "bucket fresh cannot take this restore",
+    ],
+    [
+      "the new database has tables already",
+      { tables: 3 },
+      "fresh database already has 3 tables",
+    ],
+    [
+      "the restored journal is another",
+      { journal: "another 1\n" },
+      "restored drizzle journal differs",
+    ],
+    [
+      "the new bucket takes a second create-only write",
+      { failing: "create-only-check" },
+      "does not refuse a second create-only write",
+    ],
+    [
+      "the backup's objects are not all written",
+      { failing: "upload.*1.json" },
+      "objects could not be uploaded to fresh",
+    ],
+    [
+      "the checkpoints are not pinned again",
+      { failing: "repin" },
+      "checkpoint re-pin failed",
+    ],
+    [
+      "the new bucket cannot be counted",
+      { failing: "count" },
+      "could not count the objects in fresh",
+    ],
+    [
+      "the new bucket has another number of objects",
+      { count: 7 },
+      "object count after sync and re-pin is 7, manifest says 1",
+    ],
+    [
+      "the deletion records are not all copied",
+      { failing: "upload.*2.json" },
+      "the deletion records made since the backup could not be copied to fresh",
+    ],
+  ])(
+    "stops, and says why, when %s",
+    async (_name, scene, reason) => {
+      const result = await restoreWithMigrateLog(NOOP, {
+        original: ["1.json", "2.json"],
+        backedUp: ["1.json"],
+        ...scene,
+      });
+      expect(result.stderr).toContain(reason);
+      expect(result.stdout).not.toContain("restore: done");
+      expect(result.exitCode).toBe(1);
     },
     30_000,
   );
