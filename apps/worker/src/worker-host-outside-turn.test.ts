@@ -2236,6 +2236,43 @@ describe("WorkerHost asked to stop its background work for a person waiting for 
     ]);
   });
 
+  test("the answer to a task that ended just before the stop still reaches the stream and the checkpoint", async () => {
+    const work = running();
+    const { gateway, host } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        { type: "delay", delayMs: 30 },
+        {
+          type: "emit",
+          message: { type: "system", subtype: "task_notification" },
+        },
+        // The stop is asked here, with the answer still to come.
+        { type: "delay", delayMs: 150 },
+        {
+          type: "emit",
+          message: { ...resultMessage(SESSION_ID, 1), user_message_uuid: null },
+        },
+        { type: "await-input" },
+      ],
+      { ...unhurried, engines: work.engines },
+    );
+    gateway.enqueue("run one build and one server in the background");
+    const loop = host.runLoop();
+    await eventually(() => gateway.finalized.length === 1);
+    await Bun.sleep(70);
+
+    gateway.askBackgroundStop();
+    const summary = await loop;
+
+    expect(summary.outcome).toBe("idle");
+    expect(work.signals).toEqual(["SIGTERM"]);
+    expect(
+      gateway.events.filter((event) => event.event === "result"),
+    ).toHaveLength(2);
+    expect(gateway.checkpointCommits.at(-1)?.turn_id).toBe("1");
+  });
+
   test("a capture that fails keeps the worker on, its work already stopped, and the session's next input runs on the same attempt", async () => {
     const work = running();
     const { captures, entries, gateway, host, log } = harness(twoTurns, {
