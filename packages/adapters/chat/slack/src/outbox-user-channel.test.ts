@@ -137,6 +137,25 @@ describe("a line to an agent's admin", () => {
       `https://console.example/sessions/${sessionId}`,
     );
   });
+
+  test("about docker carries [Block] for its agent and the link to its settings", async () => {
+    const agentId = crypto.randomUUID();
+    const sent = await deliver(
+      {
+        ...rowOf("agent_admin_dm", "U0ADMIN"),
+        threadTs: "",
+        body: { text: "docker is on.", docker_agent_id: agentId },
+      },
+      "https://console.example",
+    );
+    expect(sent.outcome.kind).toBe("sent");
+    const blocks = String(fakeSlack.messages[0]?.options?.blocks);
+    expect(blocks).toContain('"action_id":"docker.block"');
+    expect(blocks).toContain(`"value":"{\\"a\\":\\"${agentId}\\"}"`);
+    expect(blocks).toContain(
+      `https://console.example/agents/${agentId}?tab=settings`,
+    );
+  });
 });
 
 describe("an outbox row whose channel is a conversation", () => {

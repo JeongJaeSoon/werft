@@ -462,6 +462,12 @@ const SLACK_NOTICE_MESSAGES_KO = {
   routineProposalSharingUnconfirmed:
     "채널이 다른 조직과 공유됐는지 확인하지 못했어요. 잠시 뒤 다시 해 주세요",
   routinePauseRunOver: "이미 끝난 회차예요",
+  // [Block] on the notice that a repository file turned Docker on.
+  dockerBlock: "막기",
+  dockerBlockAlready: "이미 막혀 있습니다",
+  dockerBlockNoRight: "이 에이전트의 docker를 막을 권한이 없어요",
+  dockerBlockUnavailable:
+    "지금은 docker를 막지 못했어요. 잠시 뒤 다시 눌러 주세요",
   // What the presser of [Turn back on] alone is told.
   routineResumed: "정해진 시간 실행을 다시 켰어요",
   routineAlreadyOn: "이 정해진 시간 실행은 이미 켜져 있어요",
@@ -839,6 +845,12 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineProposalSharingUnconfirmed:
       "チャンネルが他の組織と共有されているか確認できませんでした。しばらくしてからもう一度お試しください",
     routinePauseRunOver: "この回はすでに終了しています",
+    dockerBlock: "ブロック",
+    dockerBlockAlready: "すでにブロックされています",
+    dockerBlockNoRight:
+      "このエージェントのDockerをブロックする権限がありません",
+    dockerBlockUnavailable:
+      "今はDockerをブロックできませんでした。しばらくしてからもう一度押してください",
     routineResumed: "定期実行を再開しました",
     routineAlreadyOn: "この定期実行はすでに動いています",
     routineResumeNoRight: "この定期実行を再開する権限がありません",
@@ -1203,6 +1215,12 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineProposalSharingUnconfirmed:
       "Couldn't check whether another organization shares this channel. Try again in a moment",
     routinePauseRunOver: "This run is already over",
+    dockerBlock: "Block",
+    dockerBlockAlready: "Docker is already blocked",
+    dockerBlockNoRight:
+      "You don't have permission to block Docker for this agent",
+    dockerBlockUnavailable:
+      "Docker couldn't be blocked right now. Press again in a moment",
     routineResumed: "The scheduled run is back on",
     routineAlreadyOn: "This scheduled run is already on",
     routineResumeNoRight:
