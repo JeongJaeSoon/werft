@@ -21,11 +21,6 @@ import {
   FieldLabel,
   FieldLegend,
   FieldSet,
-  GridTable,
-  GridTableCell,
-  GridTableColumnHeader,
-  GridTableHeader,
-  GridTableRow,
   Input,
   NativeSelect,
   NativeSelectOption,
@@ -33,6 +28,13 @@ import {
   RowMenu,
   RowMenuItem,
   Skeleton,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
   Text,
 } from "@werft-ai/ui";
 import { Plus, RefreshCw } from "lucide-react";
@@ -51,7 +53,6 @@ import {
   entryActions,
   FormDialog,
   NarrowState,
-  SETTINGS_NARROW_COLUMNS,
   SecretInput,
   StateText,
   settingsConnectionsQuery,
@@ -66,14 +67,6 @@ const CONNECTION_BILLING_TEXT: Record<
   per_token: "settings.connections.billing.per_token",
   none: "settings.connections.billing.none",
 };
-
-// id, endpoint, kind, credential, models, state, ⋯, one line each so a row
-// is as tall as the members table's; a phone keeps the id (with the state)
-// and the ⋯. The state and the ⋯ are as wide as their widest cell.
-const COLUMNS = [
-  "minmax(0,1fr) minmax(0,1.2fr) minmax(0,1.6fr) minmax(0,1.1fr) minmax(0,0.9fr) max-content max-content",
-  SETTINGS_NARROW_COLUMNS,
-] as const;
 
 /**
  * The model settings' connections: the operator file's and the database's in
@@ -124,68 +117,59 @@ export function ModelConnections() {
         ) : items === undefined || items.length === 0 ? (
           <EmptyState framed title={t("settings.connections.empty")} />
         ) : (
-          <GridTable
-            // The settings layout zeroes the row inset; a framed table needs it.
-            className="[--werft-row-padding-x:var(--werft-space-4)]"
-            aria-label={t("settings.connections.title")}
-            columns={COLUMNS[0]}
-            align={[
-              "start",
-              "start",
-              "start",
-              "start",
-              "start",
-              "start",
-              "action",
-            ]}
-            narrowAt={860}
-            narrowColumns={COLUMNS[1]}
-            framed
-          >
-            <GridTableHeader>
-              <GridTableColumnHeader>
-                {t("settings.column.id")}
-              </GridTableColumnHeader>
-              <GridTableColumnHeader hideNarrow>
-                {t("settings.connections.endpoint")}
-              </GridTableColumnHeader>
-              <GridTableColumnHeader hideNarrow>
-                {t("settings.connections.kind")}
-              </GridTableColumnHeader>
-              <GridTableColumnHeader hideNarrow>
-                {t("settings.column.credential")}
-              </GridTableColumnHeader>
-              <GridTableColumnHeader hideNarrow>
-                {t("settings.connections.models")}
-              </GridTableColumnHeader>
-              <GridTableColumnHeader hideNarrow>
-                {t("settings.column.state")}
-              </GridTableColumnHeader>
-              <GridTableColumnHeader>
-                {t("settings.column.actions")}
-              </GridTableColumnHeader>
-            </GridTableHeader>
-            {items.map((item) => (
-              <ConnectionRow
-                key={item.id}
-                item={item}
-                busy={rows.busy}
-                onValue={(opener) => rows.openValue(item.id, opener)}
-                onModels={(opener) => {
-                  setOutcome(null);
-                  setOpener(opener);
-                  setListing(item.id);
-                }}
-                onBilling={(opener) => {
-                  setOutcome(null);
-                  setOpener(opener);
-                  setCharging(item.id);
-                }}
-                onDisable={() => rows.openDisable(item.id)}
-                onEnable={() => rows.openEnable(item.id)}
-              />
-            ))}
-          </GridTable>
+          <TableContainer label={t("settings.connections.title")} framed>
+            <Table aria-label={t("settings.connections.title")}>
+              <TableHeader>
+                <TableRow>
+                  <TableHead scope="col" ratio={1}>
+                    {t("settings.column.id")}
+                  </TableHead>
+                  <TableHead scope="col" ratio={1.2} className="max-md:hidden">
+                    {t("settings.connections.endpoint")}
+                  </TableHead>
+                  <TableHead scope="col" ratio={1.6} className="max-md:hidden">
+                    {t("settings.connections.kind")}
+                  </TableHead>
+                  <TableHead scope="col" ratio={1.1} className="max-md:hidden">
+                    {t("settings.column.credential")}
+                  </TableHead>
+                  <TableHead scope="col" ratio={0.9} className="max-md:hidden">
+                    {t("settings.connections.models")}
+                  </TableHead>
+                  <TableHead scope="col" ratio={0} className="max-md:hidden">
+                    {t("settings.column.state")}
+                  </TableHead>
+                  <TableHead scope="col" ratio={0} variant="actions">
+                    <span className="sr-only">
+                      {t("settings.column.actions")}
+                    </span>
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {items.map((item) => (
+                  <ConnectionRow
+                    key={item.id}
+                    item={item}
+                    busy={rows.busy}
+                    onValue={(opener) => rows.openValue(item.id, opener)}
+                    onModels={(opener) => {
+                      setOutcome(null);
+                      setOpener(opener);
+                      setListing(item.id);
+                    }}
+                    onBilling={(opener) => {
+                      setOutcome(null);
+                      setOpener(opener);
+                      setCharging(item.id);
+                    }}
+                    onDisable={() => rows.openDisable(item.id)}
+                    onEnable={() => rows.openEnable(item.id)}
+                  />
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
         )}
         <ModelPrices />
       </div>
@@ -296,37 +280,37 @@ function ConnectionRow({
       },
   ].filter((entry) => entry !== false);
   return (
-    <GridTableRow className={disabled ? INACTIVE_ROW_CLASS : undefined}>
-      <GridTableCell>
+    <TableRow className={disabled ? INACTIVE_ROW_CLASS : undefined}>
+      <TableCell>
         <Code className="truncate" title={item.id}>
           {item.id}
         </Code>
         <NarrowState state={item.state} dot />
-      </GridTableCell>
-      <GridTableCell hideNarrow>
+      </TableCell>
+      <TableCell className="max-md:hidden">
         <Code className="truncate" title={item.endpoint}>
           {item.endpoint}
         </Code>
-      </GridTableCell>
-      <GridTableCell hideNarrow>
+      </TableCell>
+      <TableCell className="max-md:hidden">
         <Text as="span" variant="meta" truncate title={detail}>
           {detail}
         </Text>
-      </GridTableCell>
-      <GridTableCell hideNarrow>
+      </TableCell>
+      <TableCell className="max-md:hidden">
         <Text as="span" variant="meta" truncate title={credential}>
           {credential}
         </Text>
-      </GridTableCell>
-      <GridTableCell hideNarrow>
+      </TableCell>
+      <TableCell className="max-md:hidden">
         <Text as="span" variant="meta" truncate title={models}>
           {models}
         </Text>
-      </GridTableCell>
-      <GridTableCell hideNarrow>
+      </TableCell>
+      <TableCell className="max-md:hidden">
         <StateText state={item.state} />
-      </GridTableCell>
-      <GridTableCell>
+      </TableCell>
+      <TableCell variant="actions">
         {/* As the members table: the ⋯ menu alone, disable last and red. */}
         <RowMenu
           label={t("settings.connections.menuFor", { id: item.id })}
@@ -369,8 +353,8 @@ function ConnectionRow({
             </>
           )}
         </RowMenu>
-      </GridTableCell>
-    </GridTableRow>
+      </TableCell>
+    </TableRow>
   );
 }
 

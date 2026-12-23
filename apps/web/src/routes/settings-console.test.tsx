@@ -57,8 +57,8 @@ const expectNarrowActions = (table: HTMLElement) => {
   const buttons = within(table).getAllByRole("button");
   expect(buttons.length).toBeGreaterThan(0);
   for (const button of buttons) {
-    expect(button.closest('[role="cell"]')?.className ?? "").not.toContain(
-      ":hidden",
+    expect(button.closest("td")?.classList.contains("max-md:hidden")).toBe(
+      false,
     );
   }
 };
@@ -80,7 +80,10 @@ async function expectNoticeInStandingRegion(
   act: () => Promise<void>,
   text: string,
 ) {
-  const section = table.closest("section") ?? screen.getByRole("main");
+  // The table's own scroller is a section too; take the one around it.
+  const section =
+    table.parentElement?.parentElement?.closest("section") ??
+    screen.getByRole("main");
   const [region] = emptyLiveRegions(section);
   if (!region) throw new Error("no empty live region");
   expect(within(section).getAllByRole("status").includes(region)).toBe(true);

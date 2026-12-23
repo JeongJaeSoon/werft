@@ -237,12 +237,6 @@ export function StateBadge({ state }: { readonly state: SettingsEntryState }) {
   );
 }
 
-/**
- * A settings table once narrow (860px, its `narrowAt`): the id cell, which
- * then carries the state, and the actions, which wrap rather than go.
- */
-export const SETTINGS_NARROW_COLUMNS = "minmax(0,1fr) fit-content(55%)";
-
 const STATE_DOT: Record<SettingsEntryState, StatusDotStatus> = {
   active: "done",
   needs_value: "wait",
@@ -260,7 +254,7 @@ export function StateText({ state }: { readonly state: SettingsEntryState }) {
   );
 }
 
-/** The state inside the id cell, where a narrow table drops its column. */
+/** The state inside the id cell, where a phone drops its column. */
 export function NarrowState({
   state,
   dot = false,
@@ -270,7 +264,7 @@ export function NarrowState({
   readonly dot?: boolean;
 }) {
   return (
-    <span className="hidden [@container(max-width:860px)]:inline-flex">
+    <span className="inline-flex md:hidden">
       {dot ? <StateText state={state} /> : <StateBadge state={state} />}
     </span>
   );
