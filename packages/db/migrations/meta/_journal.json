@@ -3676,6 +3676,13 @@
       "when": 1798032289916,
       "tag": "0699_sharing_and_unposted_reasons",
       "breakpoints": true
+    },
+    {
+      "idx": 700,
+      "version": "7",
+      "when": 1798045227340,
+      "tag": "0700_api_connection_requests",
+      "breakpoints": true
     }
   ]
 }
