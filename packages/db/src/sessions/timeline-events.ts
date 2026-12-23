@@ -34,6 +34,7 @@ type EventRow = {
   agent_name: string | null;
   outcome: TimelineOutcome | null;
   request_kind: "permission" | "question" | null;
+  session_title: string | null;
 };
 
 /** What the Slack and conversation folders tell the timeline, given at index.ts. */
@@ -41,6 +42,8 @@ export type TimelinePlaces = {
   /** True where the session is linked to a Slack place other than a public channel. */
   linkedOutsidePublicChannel: (sessionId: SQL) => SQL;
   conversationIsDm: (conversationId: SQL) => SQL;
+  /** The session's title as a reader is served it: none once withheld. */
+  servedTitle: (session: "s") => SQL;
   replies: (
     db: Database,
     window: Parameters<TimelineStore["conversationReplies"]>[0],
@@ -136,7 +139,8 @@ async function timelineSessionEvents(
         e.session_id::text AS session_id,
         ${agentIdOfRelease(sql`e.release_id`)}::text AS agent_id,
         ${agentNameOfRelease(sql`e.release_id`)} AS agent_name,
-        e.outcome, e.request_kind
+        e.outcome, e.request_kind,
+        (SELECT ${places.servedTitle("s")} FROM sessions s WHERE s.id = e.session_id) AS session_title
       FROM (${sql.join(branches(db, places, window, cursor), sql` UNION ALL `)}) e
       ORDER BY e.at DESC, e.kind COLLATE "C" DESC, e.id COLLATE "C" DESC
       LIMIT ${window.limit}`)
@@ -153,6 +157,7 @@ async function timelineSessionEvents(
           ? null
           : { id: row.agent_id, name: row.agent_name ?? "" },
       session_id: row.session_id,
+      session_title: row.session_title,
       outcome: row.outcome,
       request_kind: row.request_kind,
     },

@@ -5,10 +5,9 @@ export const agentInstructionsKo = {
   "agent.instructions.empty": "아직 지침이 없습니다.",
   "agent.instructions.source": "지침",
   "agent.instructions.from": "어디서",
-  "agent.instructions.changed": "마지막 바뀜",
+  "agent.instructions.changed": "마지막 변경",
   "agent.instructions.console": "콘솔 지침",
   "agent.instructions.here": "이 화면",
-  "agent.instructions.changedAt": "{date} (v{version})",
   "agent.instructions.edit": "고치기",
   "agent.instructions.field": "지침 (Markdown)",
   "agent.instructions.size": "{bytes} / {max}바이트",
@@ -19,10 +18,9 @@ export const agentInstructionsKo = {
   "agent.instructions.secret":
     "비밀처럼 보이는 줄이 있습니다({lines}번째 줄). 비밀은 연결 설정에 넣으세요.",
   "agent.instructions.reflect":
-    "열린 세션에 다음 턴부터 반영됩니다. 도구·모델은 그 세션이 시작한 판 그대로입니다.",
+    "열린 세션에도 다음 턴부터 반영됩니다. 도구와 모델도 같습니다.",
   "agent.instructions.current": "지금 판",
   "agent.instructions.draft": "초안",
-  "agent.instructions.saveDraft": "초안으로 저장",
   "agent.instructions.history": "변경 이력에서 지난 지침 보기",
 };
 
@@ -39,7 +37,6 @@ export const agentInstructionsEn: Record<
   "agent.instructions.changed": "Last changed",
   "agent.instructions.console": "Console instructions",
   "agent.instructions.here": "This screen",
-  "agent.instructions.changedAt": "{date} (v{version})",
   "agent.instructions.edit": "Edit",
   "agent.instructions.field": "Instructions (Markdown)",
   "agent.instructions.size": "{bytes} / {max} bytes",
@@ -50,10 +47,9 @@ export const agentInstructionsEn: Record<
   "agent.instructions.secret":
     "Some lines look like secrets (line {lines}). Put secrets in a connection's settings.",
   "agent.instructions.reflect":
-    "Open sessions use them from their next turn. Tools and model stay as they were when each session started.",
+    "Open sessions use them from their next turn, tools and model included.",
   "agent.instructions.current": "Current",
   "agent.instructions.draft": "Draft",
-  "agent.instructions.saveDraft": "Save as draft",
   "agent.instructions.history": "See earlier instructions in Change history",
 };
 
@@ -67,10 +63,9 @@ export const agentInstructionsJa: Record<
   "agent.instructions.empty": "まだ指示がありません。",
   "agent.instructions.source": "指示",
   "agent.instructions.from": "場所",
-  "agent.instructions.changed": "最終更新",
+  "agent.instructions.changed": "最終変更",
   "agent.instructions.console": "コンソールの指示",
   "agent.instructions.here": "この画面",
-  "agent.instructions.changedAt": "{date} (v{version})",
   "agent.instructions.edit": "編集",
   "agent.instructions.field": "指示（Markdown）",
   "agent.instructions.size": "{bytes} / {max} バイト",
@@ -81,9 +76,8 @@ export const agentInstructionsJa: Record<
   "agent.instructions.secret":
     "シークレットのように見える行があります（{lines} 行目）。シークレットは接続の設定に入れてください。",
   "agent.instructions.reflect":
-    "開いているセッションには次のターンから反映されます。ツールとモデルはそのセッションが始まったときのままです。",
+    "開いているセッションにも次のターンから反映されます。ツールとモデルも同じです。",
   "agent.instructions.current": "現在の版",
   "agent.instructions.draft": "下書き",
-  "agent.instructions.saveDraft": "下書きとして保存",
   "agent.instructions.history": "変更履歴で以前の指示を見る",
 };

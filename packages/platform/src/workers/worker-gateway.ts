@@ -71,7 +71,6 @@ import {
   WORKSPACE_STOPPED_MESSAGE,
   WORKSPACE_STOPPED_REASON,
 } from "@werft-ai/contracts";
-import type { RuntimeFingerprint } from "@werft-ai/runtime-core";
 import {
   type AuthorizationPolicy,
   AuthorizationUndecidedError,
@@ -115,11 +114,7 @@ import {
   sessionObjectPrefix,
 } from "../checkpoints/index.ts";
 import type { CheckpointPointer } from "../checkpoints/ports/checkpoint-store.ts";
-import type {
-  CheckpointChanges,
-  CheckpointOutputObject,
-  CheckpointVerifier,
-} from "../checkpoints/ports/checkpoint-verifier.ts";
+import type { CheckpointVerifier } from "../checkpoints/ports/checkpoint-verifier.ts";
 import {
   attachedMcpServers,
   attachedSkills,
@@ -256,6 +251,7 @@ import {
   proxyReads,
   publicRegistry,
 } from "./private-upstream.ts";
+import { readyLeftOut } from "./ready-left-out.ts";
 import {
   type RestorePlanInput,
   restorableOnWire,
@@ -268,6 +264,7 @@ import {
   withSettingsNamedFor,
 } from "./settings-named-for.ts";
 import { type TurnSettingOptions, turnSettingsOf } from "./turn-settings.ts";
+import { type VerdictFields, verdictFields } from "./verdict-fields.ts";
 import {
   type EgressAccessWriter,
   type EgressGrant,
@@ -1844,6 +1841,7 @@ export function createWorkerGateway(deps: {
         case "qualified_extension_names_unsupported":
         case "renamed_extension_plugins_unsupported":
         case "workspace_restore_unsupported":
+        case "remote_base_restore_unsupported":
           throw new WorkerGatewayError(
             503,
             "BACKEND_UNAVAILABLE",
@@ -3112,12 +3110,10 @@ export function createWorkerGateway(deps: {
       const settled = await work.peekFinalizeAtomic(attempt);
       if (settled.outcome !== "open") return finalizeAnswer(settled);
       const budget = await budgetNow();
-      let checkpointVersionsHeld = false;
-      let checkpointTranscriptBytes: number | undefined;
-      let checkpointOutputs: readonly CheckpointOutputObject[] | undefined;
-      let checkpointOutputsDigest: string | null | undefined;
-      let checkpointRuntime: RuntimeFingerprint | undefined;
-      let checkpointChanges: CheckpointChanges | undefined;
+      let recorded: VerdictFields = {
+        checkpointVersionsHeld: false,
+        checkpointChanges: undefined,
+      };
       if (request.checkpoint) {
         const checkpoint = request.checkpoint;
         const verdict = await checkpointInfrastructure(() =>
@@ -3146,12 +3142,7 @@ export function createWorkerGateway(deps: {
             `Checkpoint manifest rejected: ${verdict.reason}`,
           );
         }
-        checkpointVersionsHeld = verdict.versionsHeld === true;
-        checkpointTranscriptBytes = verdict.transcriptBytes;
-        checkpointOutputs = verdict.outputs;
-        checkpointOutputsDigest = verdict.outputsDigest;
-        checkpointRuntime = verdict.runtime;
-        checkpointChanges = verdict.changes;
+        recorded = verdictFields(verdict);
       }
       // Verification is a network call that can outlast the lease, so the
       // fence is judged against the clock at commit time, not the one this
@@ -3159,16 +3150,7 @@ export function createWorkerGateway(deps: {
       const finalized = await work.finalizeAtomic({
         ...attempt,
         budget,
-        checkpointVersionsHeld,
-        ...(checkpointTranscriptBytes === undefined
-          ? {}
-          : { checkpointTranscriptBytes }),
-        ...(checkpointOutputs === undefined ? {} : { checkpointOutputs }),
-        ...(checkpointOutputsDigest === undefined
-          ? {}
-          : { checkpointOutputsDigest }),
-        ...(checkpointRuntime === undefined ? {} : { checkpointRuntime }),
-        checkpointChanges,
+        ...recorded,
         now: now(),
       });
       // Not awaited: naming the session must never hold up its turn.
@@ -3265,20 +3247,7 @@ export function createWorkerGateway(deps: {
         await work.commitCheckpointAtomic({
           ...attempt,
           now: now(),
-          checkpointVersionsHeld: verdict.versionsHeld === true,
-          ...(verdict.transcriptBytes === undefined
-            ? {}
-            : { checkpointTranscriptBytes: verdict.transcriptBytes }),
-          ...(verdict.outputs === undefined
-            ? {}
-            : { checkpointOutputs: verdict.outputs }),
-          ...(verdict.outputsDigest === undefined
-            ? {}
-            : { checkpointOutputsDigest: verdict.outputsDigest }),
-          ...(verdict.runtime === undefined
-            ? {}
-            : { checkpointRuntime: verdict.runtime }),
-          checkpointChanges: verdict.changes,
+          ...verdictFields(verdict),
         }),
       );
     },
@@ -3578,10 +3547,7 @@ export function createWorkerGateway(deps: {
         fence,
         now: now(),
         restoredRevision: request.restored_revision,
-        ...(request.unrestored_paths === undefined ||
-        request.restored_revision === null
-          ? {}
-          : { unrestoredPaths: request.unrestored_paths }),
+        ...readyLeftOut(request),
       });
       if (result.outcome === "restore_mismatch") {
         throw new WorkerGatewayError(
