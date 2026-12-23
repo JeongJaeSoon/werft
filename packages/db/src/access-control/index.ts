@@ -46,6 +46,7 @@ export {
   recordDecisionIn,
 } from "./authz-decisions.ts";
 export {
+  channelKindOf,
   conversationSeenBy,
   conversationsSeenBy,
 } from "./conversation-visibility.ts";
@@ -80,7 +81,6 @@ export {
 export {
   approverCandidatePages,
   behindPrivateChannel,
-  channelKindOf,
   createPostgresSessionShareStore,
   ownerPrivateChannels,
   requestPlace,

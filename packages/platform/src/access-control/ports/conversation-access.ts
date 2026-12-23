@@ -13,10 +13,12 @@ export type ConversationListening = BindingListen;
  * Whose conversations a read across them may give, decided before the read:
  * their own DMs, the public channels of the agents they may use, and the
  * private channels they are in now. The store narrows its query by it, so a
- * row, a count and a cursor all leave the rest out alike.
+ * row, a count and a cursor all leave the rest out alike. Every part empty
+ * sees none. A session made in a conversation passes the same door
+ * (SessionViewer).
  */
 export type ConversationViewer = {
-  /** Null sees none: a key, or a person who cannot be confirmed. */
+  /** Whose DMs; null for no one's, as a key has it. */
   userId: string | null;
   /** The agents asked about that the person may use. */
   agentIds: readonly string[];

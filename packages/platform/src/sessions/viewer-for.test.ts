@@ -6,6 +6,7 @@ import { pendingField, viewerFor } from "./session-viewer.ts";
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const USER = "019a0000-0000-7000-8000-0000000000c1";
 const CONVERSATION = "019a0000-0000-7000-8000-00000000c0a1";
+const AGENT = crypto.randomUUID();
 
 const caller = callerFor(
   {
@@ -27,6 +28,7 @@ describe("the viewer a read across sessions takes", () => {
       {
         privateChannelsOf: async () => ({
           conversationIds: [CONVERSATION],
+          agentIds: [AGENT],
           pending: true,
         }),
       },
@@ -37,6 +39,7 @@ describe("the viewer a read across sessions takes", () => {
         userId: USER,
         apiKeyId: null,
         keyAgentId: null,
+        agentIds: [AGENT],
         privateChannels: [CONVERSATION],
       },
       pending: true,

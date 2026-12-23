@@ -338,7 +338,7 @@ const usageMember = alias(memberTeamMembers, "usage_member");
 export function agentUsable(
   db: Database,
   workspaceId: string | SQLWrapper,
-  who: { userId: string | null; keyAgentId: string | null },
+  who: { userId: string | SQLWrapper | null; keyAgentId: string | null },
   agentId: string | SQLWrapper,
 ): SQL {
   const closed = exists(
@@ -358,8 +358,12 @@ export function agentUsable(
   if (who.keyAgentId !== null && UUID.test(who.keyAgentId)) {
     branches.push(sql`${agentId} = ${who.keyAgentId.toLowerCase()}::uuid`);
   }
-  if (who.userId !== null && UUID.test(who.userId)) {
-    const userId = who.userId.toLowerCase();
+  if (
+    who.userId !== null &&
+    (typeof who.userId !== "string" || UUID.test(who.userId))
+  ) {
+    const userId =
+      typeof who.userId === "string" ? who.userId.toLowerCase() : who.userId;
     const listed = exists(
       db
         .select({ one: sql`1` })

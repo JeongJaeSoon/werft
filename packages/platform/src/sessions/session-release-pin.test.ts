@@ -465,6 +465,7 @@ describe("a session pinned to an agent release", () => {
         userId: MEMBER,
         apiKeyId: null,
         keyAgentId: null,
+        agentIds: [],
         privateChannels: [channel],
       },
     ]);

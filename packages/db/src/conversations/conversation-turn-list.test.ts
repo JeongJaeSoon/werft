@@ -961,8 +961,8 @@ describe("an agent's conversation turns, for its admins", () => {
     expect(
       await read(null, undefined, 10, {
         userId: null,
-        agentIds: [AGENT],
-        presentIn: opened,
+        agentIds: [],
+        presentIn: [],
       }),
     ).toEqual({ items: [], rows: [], nextCursor: null });
     expect(page.rows.map((row) => row.conversationId)).toEqual([

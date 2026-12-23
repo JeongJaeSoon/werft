@@ -46,8 +46,6 @@ import {
   sessionShares,
   sessionShareTargets,
   sessions,
-  slackInstallations,
-  surfaceBindings,
   turns,
   users,
 } from "../schema.ts";
@@ -58,24 +56,24 @@ import {
   sessionCleanedUpAt,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { administers, insideAgent, workspaceManager } from "./administers.ts";
+import {
+  administers,
+  agentUsable,
+  insideAgent,
+  workspaceManager,
+} from "./administers.ts";
+import {
+  channelKindOf,
+  conversationSeenBy,
+  uuidIn,
+  uuidOrNull,
+} from "./conversation-visibility.ts";
 import { lockPeople } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
 
-// The kind the channel of conversation `conversation` (a conversations row
-// or alias) has now, read from every binding of that channel in the
-// workspace, whichever agent or install holds it, of those that know a kind
-// (a partial or failed one may not): a live private one, a live public one
-// whose bot is known to be in the channel, a revoked private one, then any
-// public one; null with no binding that knows it.
-// Qualified by hand: the outer query may read these tables.
-/**
- * The kind a channel conversation's bindings record, null when unknown. The
- * one reading of it: `conversation` is any row with a workspace_id, team_id
- * and channel_id.
- */
-export const channelKindOf = (conversation: SQL) =>
-  sql`(SELECT pb.surface_kind FROM ${surfaceBindings} pb JOIN ${slackInstallations} pi ON pi.id = pb.installation_id WHERE pb.workspace_id = ${conversation}.workspace_id AND pi.team_id = ${conversation}.team_id AND pb.external_surface_id = ${conversation}.channel_id AND pb.surface_kind IS NOT NULL ORDER BY CASE WHEN pb.surface_kind = 'private_channel' THEN CASE WHEN pb.revoked_at IS NULL THEN 0 ELSE 2 END WHEN pb.revoked_at IS NULL AND pb.membership = 'joined' THEN 1 ELSE 3 END LIMIT 1)`;
+// The share of the session the enclosing query reads from `sessions`; no row
+// is the workspace default.
+const shareScope = sql`coalesce((SELECT ${sessionShares.scope} FROM ${sessionShares} WHERE ${sessionShares.sessionId} = ${sessions.id}), 'workspace')`;
 
 /**
  * The session the enclosing query reads from `sessions` sits behind a private
@@ -83,14 +81,11 @@ export const channelKindOf = (conversation: SQL) =>
  * binding calls public. A kind not known counts as private, so it hides rather
  * than leaks. The one test of it, for every read and act.
  */
-export const behindPrivateChannel = sql`(coalesce((SELECT ${sessionShares.scope} FROM ${sessionShares} WHERE ${sessionShares.sessionId} = ${sessions.id}), 'workspace') = 'private_channel' OR EXISTS (SELECT 1 FROM ${conversations} pc WHERE pc.id = ${sessions}.parent_conversation_id AND pc.kind = 'channel' AND ${channelKindOf(sql`pc`)} IS DISTINCT FROM 'public_channel'))`;
+export const behindPrivateChannel = sql`(${shareScope} = 'private_channel' OR EXISTS (SELECT 1 FROM ${conversations} pc WHERE pc.id = ${sessions}.parent_conversation_id AND pc.kind = 'channel' AND ${channelKindOf(sql`pc`)} IS DISTINCT FROM 'public_channel'))`;
 
 // Session share scopes. Lock order: the people involved (users, then
 // memberships), the session, the named teams, then the share row; the whole
 // order is in requester-locks.ts.
-
-export const uuidOrNull = (value: string | null) =>
-  value !== null && UUID.test(value) ? value.toLowerCase() : null;
 
 // The creator branches of sessionVisibleTo: the caller holds the session
 // now, which a takeover hands to someone else.
@@ -189,19 +184,43 @@ export function sessionCostSeenBy(db: Database, viewer: SessionViewer): SQL {
  * `sessions`. One predicate for a decision on one session and for a list,
  * so what a list shows and what a detail answers never disagree.
  *
- * `workspace` reaches every member, save that a session of an agent with a
- * managing team reaches only those inside the agent. Read at this decision, so
- * a new managing team or a member leaving the team applies to sessions already
- * made.
+ * The door of where it was asked for comes first, whoever made it or is named
+ * on it: who may see the conversation (`conversationSeenBy`). A session no
+ * conversation asked for has none. Then its share: `workspace` reaches every
+ * member, save that a session of an agent with a managing team reaches only
+ * those inside the agent. Read at this decision, so a new managing team or a
+ * member leaving the team applies to sessions already made.
  */
 export function sessionVisibleTo(db: Database, viewer: SessionViewer): SQL {
-  return withinShare(db, viewer, inViewerChannel(viewer));
+  const at = sql`${sessions}.parent_conversation_id`;
+  const present = presentIn(viewer);
+  return withinShare(
+    db,
+    viewer,
+    // A share still the channel's holds its members alone, though the channel
+    // is public now.
+    sql`(CASE WHEN ${shareScope} = 'private_channel' THEN ${uuidIn(at, present)}
+      WHEN ${at} IS NULL THEN true
+      ELSE EXISTS (SELECT 1 FROM ${conversations} oc WHERE oc.id = ${at} AND ${conversationSeenBy(
+        {
+          userId: viewer.userId,
+          agentIds: viewer.agentIds ?? [],
+          presentIn: present,
+        },
+        sql`oc`,
+      )}) END)`,
+  );
 }
+
+// The channels the viewer is in now; no key is a channel member.
+const presentIn = (viewer: SessionViewer): readonly string[] =>
+  viewer.apiKeyId === null ? (viewer.privateChannels ?? []) : [];
 
 /** Recheck the database share for turns admitted under the channel policy:
  * which of the sessions are still shared with who asked. Slack membership
- * cannot be queried under the session lock. A key never passes the channel
- * check, including when a channel became private later.
+ * cannot be queried under the session lock, so a person's door is the
+ * policy's call. A key never passes a private channel's, including when the
+ * channel became private later.
  */
 export async function submittedSessionsInShare(
   db: Database,
@@ -215,29 +234,24 @@ export async function submittedSessionsInShare(
     .where(
       and(
         inArray(sessions.id, [...sessionIds]),
-        withinShare(db, viewer, person ? sql`true` : null),
+        withinShare(
+          db,
+          viewer,
+          person ? sql`true` : sql`NOT ${behindPrivateChannel}`,
+        ),
       ),
     );
   return new Set(rows.map((row) => row.id));
 }
 
-function withinShare(db: Database, viewer: SessionViewer, channel: SQL | null) {
-  const scope = sql`coalesce((SELECT ${sessionShares.scope} FROM ${sessionShares} WHERE ${sessionShares.sessionId} = ${sessions.id}), 'workspace')`;
-  const byScope = anyOf([
-    sql`(${scope} = 'workspace' AND ${workspaceWide(db, viewer)})`,
-    sql`(${scope} <> 'private_channel' AND ${anyOf([...ownedBy(viewer), ...sharedWith(viewer)])})`,
-  ]);
-  // The channel goes before whoever made or was named on the session, then
-  // its scope's own rule.
-  return anyOf([
-    sql`(NOT ${behindPrivateChannel} AND ${byScope})`,
-    ...(channel === null
-      ? []
-      : [
-          sql`(${behindPrivateChannel} AND ${channel} AND (${scope} = 'private_channel' OR ${byScope}))`,
-        ]),
-  ]);
-}
+// Past `door`, the share's own rule; a channel's share has no other.
+const withinShare = (db: Database, viewer: SessionViewer, door: SQL): SQL =>
+  sql`(${door} AND ${anyOf([
+    sql`${shareScope} = 'private_channel'`,
+    sql`(${shareScope} = 'workspace' AND ${workspaceWide(db, viewer)})`,
+    ...ownedBy(viewer),
+    ...sharedWith(viewer),
+  ])})`;
 
 const workspaceWide = (db: Database, viewer: SessionViewer): SQL =>
   anyOf([
@@ -245,20 +259,6 @@ const workspaceWide = (db: Database, viewer: SessionViewer): SQL =>
     sql`NOT ${managedAgentSession}`,
     ...insideSessionAgent(db, viewer),
   ]);
-
-// The session sits in one of the viewer's private channels; null when it
-// cannot, since a key never passes a channel (no key is a channel member).
-function inViewerChannel(viewer: SessionViewer): SQL | null {
-  const channels = (viewer.privateChannels ?? []).flatMap((id) => {
-    const value = uuidOrNull(id);
-    return value === null ? [] : [value];
-  });
-  if (viewer.apiKeyId !== null || channels.length === 0) return null;
-  return sql`${sessions}.parent_conversation_id IN (${sql.join(
-    channels.map((id) => sql`${id}::uuid`),
-    sql`, `,
-  )})`;
-}
 
 /**
  * Candidate sets that together hold every session sessionVisibleTo shows
@@ -274,7 +274,7 @@ export function sessionVisibilityBranches(
 ): SQL[] {
   const userId = uuidOrNull(viewer.userId);
   const owned = ownedBy(viewer);
-  const channel = inViewerChannel(viewer);
+  const present = presentIn(viewer);
   return [
     ...(owned.length === 0 ? [] : [anyOf(owned)]),
     ...(userId === null
@@ -283,7 +283,9 @@ export function sessionVisibilityBranches(
           sql`${sessions.id} IN (SELECT st.session_id FROM ${sessionShareTargets} st WHERE st.user_id = ${userId})`,
           sql`${sessions.id} IN (SELECT st.session_id FROM ${sessionShareTargets} st JOIN member_team_members mm ON mm.team_id = st.team_id AND mm.removed_at IS NULL WHERE mm.user_id = ${userId})`,
         ]),
-    ...(channel === null ? [] : [channel]),
+    ...(present.length === 0
+      ? []
+      : [uuidIn(sql`${sessions}.parent_conversation_id`, present)]),
     workspaceWide(db, viewer),
   ];
 }
@@ -314,9 +316,10 @@ export function sessionRelationIs(
 }
 
 /**
- * How many live members read the session by sessionVisibleTo's own rule: its
- * creator, the people or teams it is shared with, and for `workspace` every
- * member, or only those inside a managed agent. Each person once. Null where
+ * How many live members read the session by sessionVisibleTo's own rule: of
+ * those who pass the door of where it was asked for, its creator, the people
+ * or teams it is shared with, and for `workspace` every member, or only those
+ * inside a managed agent. Each person once. Null where
  * a Slack channel's membership decides (a private channel) or the session is
  * in no workspace: neither is a count of members.
  */
@@ -325,7 +328,7 @@ export async function sessionAudienceCount(
   sessionId: string,
 ): Promise<number | null> {
   if (!UUID.test(sessionId)) return null;
-  const scope = sql`coalesce((SELECT ${sessionShares.scope} FROM ${sessionShares} WHERE ${sessionShares.sessionId} = ${sessions.id}), 'workspace')`;
+  const scope = shareScope;
   const reader = sql`aud_u.id`;
   // Qualified by hand: users, memberships and the share tables are read again
   // inside insideAgent and the scope.
@@ -334,6 +337,9 @@ export async function sessionAudienceCount(
       SELECT count(DISTINCT aud_u.id)::int FROM ${users} aud_u
       JOIN ${memberships} aud_m ON aud_m.user_id = aud_u.id AND aud_m.workspace_id = ${sessions}.workspace_id AND aud_m.disabled_at IS NULL
       WHERE aud_u.disabled_at IS NULL AND (
+        ${sessions}.parent_conversation_id IS NULL
+        OR EXISTS (SELECT 1 FROM ${conversations} aud_c WHERE aud_c.id = ${sessions}.parent_conversation_id AND (aud_c.person_user_id = aud_u.id OR (aud_c.kind = 'channel' AND ${agentUsable(db, sql`aud_c.workspace_id`, { userId: reader, keyAgentId: null }, sql`aud_c.agent_id`)})))
+      ) AND (
         aud_u.id = ${sessions}.created_by_user_id
         OR (${scope} = 'people' AND aud_u.id IN (SELECT aud_st.user_id FROM ${sessionShareTargets} aud_st WHERE aud_st.session_id = ${sessions}.id))
         OR (${scope} = 'team' AND aud_u.id IN (SELECT aud_mm.user_id FROM ${sessionShareTargets} aud_st JOIN member_teams aud_mt ON aud_mt.id = aud_st.team_id AND aud_mt.archived_at IS NULL JOIN member_team_members aud_mm ON aud_mm.team_id = aud_mt.id AND aud_mm.removed_at IS NULL WHERE aud_st.session_id = ${sessions}.id))

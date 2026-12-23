@@ -19,10 +19,15 @@ export type SessionViewer = {
   /** The agent an agent key reaches; inside that agent. */
   keyAgentId?: string | null;
   /**
-   * The conversations of the private channels whose sessions the viewer
-   * may pass the door of: a person of the agent who is a member of the
-   * channel now, as the policy judged it for this request. Absent or empty,
-   * every such session is hidden; a key never has any.
+   * The rest is what the policy judged for this request, as ConversationViewer
+   * has it: the door of the conversation a session came from. Absent or empty,
+   * every session behind such a door is hidden.
+   */
+  /** The agents the viewer may use, whose public channels are open to them. */
+  agentIds?: readonly string[];
+  /**
+   * The conversations of the private channels the viewer is in now; a key
+   * never has any.
    */
   privateChannels?: readonly string[];
 };

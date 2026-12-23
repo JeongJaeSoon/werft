@@ -394,7 +394,6 @@ test("no row and no count of any read tells of a channel the viewer may not see"
   expect(await read({ ...viewer, agentIds: [], presentIn: [] })).toEqual(
     only(),
   );
-  expect(await read({ ...viewer, userId: null })).toEqual(only());
 });
 
 test("a judgment whose turn proposed carries the proposal, its state and the started task's close; the window's proposals are tallied by both", async () => {

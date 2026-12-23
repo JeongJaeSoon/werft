@@ -185,7 +185,7 @@ export function createMemberService(deps: {
         kind: "agent",
         id: agentId,
       });
-      const channels = await authorization.privateChannelsOf?.(
+      const seen = await authorization.privateChannelsOf?.(
         caller.subject,
         caller.ownerId,
       );
@@ -196,7 +196,8 @@ export function createMemberService(deps: {
         viewer: {
           userId: caller.actor?.userId ?? null,
           apiKeyId: null,
-          privateChannels: channels?.conversationIds ?? [],
+          agentIds: seen?.agentIds ?? [],
+          privateChannels: seen?.conversationIds ?? [],
         },
         limit: TAKEOVER_LIST_LIMIT,
       });
@@ -212,9 +213,7 @@ export function createMemberService(deps: {
             display_name: row.departedDisplayName,
           },
         })),
-        ...(channels?.pending
-          ? { private_channels_pending: true as const }
-          : {}),
+        ...(seen?.pending ? { private_channels_pending: true as const } : {}),
       };
     },
 

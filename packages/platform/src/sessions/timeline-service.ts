@@ -9,7 +9,7 @@ import type {
   TimelinePosition,
   TimelineStore,
 } from "./ports/timeline-store.ts";
-import { viewerOf } from "./session-viewer.ts";
+import { viewerFor } from "./session-viewer.ts";
 
 const before = (a: TimelinePosition, b: TimelinePosition): number =>
   a.at !== b.at
@@ -60,8 +60,9 @@ export function createTimelineService(deps: {
         "conversation_turn.read",
         { kind: "workspace", id: caller.ownerId },
       );
+      const { viewer } = await viewerFor(authorization, caller);
       const [sessions, replies] = await Promise.all([
-        store.sessionEvents({ ...window, viewer: viewerOf(caller) }),
+        store.sessionEvents({ ...window, viewer }),
         store.conversationReplies({ ...window, userId, everyAgent }),
       ]);
       const merged: TimelineEvent[] = [...sessions, ...replies].sort((a, b) =>

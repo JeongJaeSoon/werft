@@ -8,9 +8,9 @@ export const viewerOf = (actor: Caller): SessionViewer => ({
 });
 
 /**
- * viewerOf with the private channels the policy finds the caller a member
- * of now, for a read across sessions. A read that skips this hides every
- * private_channel session. `pending`: some channel's members are still
+ * viewerOf with the agents the policy finds the caller may use and the private
+ * channels they are in now, for a read across sessions. A read that skips this
+ * hides every channel's session. `pending`: some channel's members are still
  * being read, so the read may show more soon (`private_channels_pending`).
  */
 export async function viewerFor(
@@ -24,6 +24,7 @@ export async function viewerFor(
   return {
     viewer: {
       ...viewerOf(actor),
+      agentIds: found?.agentIds ?? [],
       privateChannels: found?.conversationIds ?? [],
     },
     pending: found?.pending ?? false,

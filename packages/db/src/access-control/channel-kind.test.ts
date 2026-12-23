@@ -12,7 +12,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { channelBindingKind } from "../surface/channel-scope.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
-import { channelKindOf } from "./session-shares.ts";
+import { channelKindOf } from "./conversation-visibility.ts";
 
 const TEAM = "T0KIND";
 const ws = randomUUID();

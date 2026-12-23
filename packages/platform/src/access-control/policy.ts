@@ -226,17 +226,20 @@ export interface AuthorizationPolicy {
     reason: "surface_mismatch",
   ): Promise<AuthorizationDecision>;
   /**
-   * The conversations of the private channels whose sessions this subject may
-   * pass the door of now (SessionViewer.privateChannels), for a read across
-   * sessions. Records nothing. Only cached member lists are read, so a channel
-   * with none is left out (what is not confirmed is hidden) and `pending` says
-   * one is being read; `pendingConversationIds` names which.
+   * Whose sessions this subject may pass the door of now, for a read across
+   * sessions: the conversations of the private channels they are in
+   * (SessionViewer.privateChannels) and the agents they may use
+   * (SessionViewer.agentIds). Records nothing. Only cached member lists are
+   * read, so a channel with none is left out (what is not confirmed is hidden)
+   * and `pending` says one is being read, never to the reader;
+   * `pendingConversationIds` names which.
    */
   privateChannelsOf?(
     subject: AuthorizationSubject,
     ownerScope: string,
   ): Promise<{
     conversationIds: string[];
+    agentIds?: string[];
     pending: boolean;
     pendingConversationIds?: string[];
   }>;
@@ -404,18 +407,23 @@ export function createAuthorizationPolicy(
     });
     return agentId?.toLowerCase() ?? null;
   }
-  // A person's session is theirs alone to share; a key's session is the
-  // workspace's managers' and its agent's admins'.
+  // A person's session is theirs alone to share, and one they do not see is
+  // behind a door they no longer pass; a key's session is the workspace's
+  // managers' and its agent's admins'.
   async function mayShare(
     principal: AuthenticatedPrincipal,
     workspaceId: string,
     sessionId: string,
+    visible: boolean,
   ): Promise<boolean> {
     if (principal.kind !== "user") return false;
     const origin = await sessions.originOf(workspaceId, sessionId);
     if (origin === null) return false;
     if (origin.creatorUserId !== null) {
-      return origin.creatorUserId.toLowerCase() === principal.id.toLowerCase();
+      return (
+        visible &&
+        origin.creatorUserId.toLowerCase() === principal.id.toLowerCase()
+      );
     }
     if (WORKSPACE_MANAGERS.includes(principal.role)) return true;
     const agentId = await agents.agentOf(workspaceId, {
@@ -540,6 +548,17 @@ export function createAuthorizationPolicy(
 
   // A personal key uses an agent as its creator; an agent's key as that
   // agent; any other key has no person.
+  const usageRequesterOf = (
+    reading: Extract<IdentityReading, { status: "ok" }>,
+  ): UsageRequester => ({
+    ...(reading.principal.kind === "user"
+      ? { userId: reading.principal.id, role: reading.principal.role }
+      : {
+          userId: reading.keyCreator?.userId ?? null,
+          role: reading.keyCreator?.role ?? null,
+        }),
+    keyAgentId: reading.keyAgentId ?? null,
+  });
   async function usageFor(
     reading: Extract<IdentityReading, { status: "ok" }>,
     workspaceId: string,
@@ -547,19 +566,13 @@ export function createAuthorizationPolicy(
   ): Promise<UsageDecision> {
     if (!agents.usageOf)
       return { allowed: true, basis: "public", teamId: null };
-    const { principal } = reading;
-    const person =
-      principal.kind === "user"
-        ? { userId: principal.id, role: principal.role }
-        : {
-            userId: reading.keyCreator?.userId ?? null,
-            role: reading.keyCreator?.role ?? null,
-          };
-    return agents.usageOf(workspaceId, agentId, {
-      ...person,
-      keyAgentId: reading.keyAgentId ?? null,
-    });
+    return agents.usageOf(workspaceId, agentId, usageRequesterOf(reading));
   }
+  const usableAgents = async (
+    reading: Extract<IdentityReading, { status: "ok" }>,
+    workspaceId: string,
+  ): Promise<string[]> =>
+    (await agents.usableAgents?.(workspaceId, usageRequesterOf(reading))) ?? [];
   // View: a DM is its person's; a public channel is whoever may use the agent;
   // a private channel adds a live Slack link and current membership, and hides
   // whatever cannot be confirmed. Post: view, and on a channel a live link (the
@@ -922,6 +935,7 @@ export function createAuthorizationPolicy(
         resource.id,
         {
           ...viewerOf(reading),
+          agentIds: await usableAgents(reading, resource.owner_scope),
           privateChannels: (
             await privateChannelsFor(
               reading,
@@ -955,7 +969,14 @@ export function createAuthorizationPolicy(
         // Behind a private channel's door its share is changed only by
         // someone who passes it: its creator gone from the channel is not.
         if (places.length > 0 && !visible) return [hidden, []];
-        if (!(await mayShare(principal, resource.owner_scope, resource.id))) {
+        if (
+          !(await mayShare(
+            principal,
+            resource.owner_scope,
+            resource.id,
+            visible,
+          ))
+        ) {
           return [visible ? "role" : hidden, []];
         }
       } else if (
@@ -1135,6 +1156,7 @@ export function createAuthorizationPolicy(
     async privateChannelsOf(subject, ownerScope) {
       const none = {
         conversationIds: [],
+        agentIds: [],
         pending: false,
         pendingConversationIds: [],
       };
@@ -1159,6 +1181,7 @@ export function createAuthorizationPolicy(
         );
         return {
           conversationIds: seen,
+          agentIds: await usableAgents(reading, ownerScope),
           pending,
           pendingConversationIds: waiting,
         };

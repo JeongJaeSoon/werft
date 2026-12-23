@@ -304,9 +304,12 @@ describe("the home timeline's events", () => {
   };
   const store = () => createPostgresTimelineStore(db);
   const events = async (viewer: SessionViewer, over = {}) =>
-    (await store().sessionEvents({ ...window(over), viewer })).map(
-      ({ item }) => [item.kind, item.id, item.at],
-    );
+    (
+      await store().sessionEvents({
+        ...window(over),
+        viewer: { ...viewer, agentIds: [agentId] },
+      })
+    ).map(({ item }) => [item.kind, item.id, item.at]);
   const replies = async (userId: string, everyAgent: boolean, over = {}) =>
     (
       await store().conversationReplies({ ...window(over), userId, everyAgent })

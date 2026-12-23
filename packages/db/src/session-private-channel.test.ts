@@ -160,12 +160,13 @@ describe("private_channel sessions on the reads", () => {
 
   afterAll(() => client.close());
 
+  // Everyone here may use the agent.
   const seen = async (viewer: SessionViewer) =>
     (
       await createPostgresSessionReader(db).listSessions(
         ws,
         { limit: 100 },
-        viewer,
+        { ...viewer, agentIds: [agentId] },
       )
     ).items
       .map((item) => item.id)
@@ -175,7 +176,7 @@ describe("private_channel sessions on the reads", () => {
     const counts = await createPostgresSessionReader(db).countSessions(
       ws,
       {},
-      viewer,
+      { ...viewer, agentIds: [agentId] },
     );
     return Object.values(counts).reduce(
       (sum: number, value) => sum + (typeof value === "number" ? value : 0),
@@ -667,7 +668,11 @@ describe("private_channel sessions on the reads", () => {
       });
       const shares = createPostgresSessionShareStore(db);
       expect(
-        await shares.visibleTo(ws, session, { userId: member, apiKeyId: null }),
+        await shares.visibleTo(ws, session, {
+          userId: member,
+          apiKeyId: null,
+          agentIds: [agentId],
+        }),
       ).toBe(true);
       expect(await shares.privateChannels(ws, session)).toEqual([]);
     },
