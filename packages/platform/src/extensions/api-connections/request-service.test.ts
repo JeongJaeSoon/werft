@@ -56,7 +56,7 @@ function setUp(options: {
   keys?: Partial<Record<"agent" | "workspace", Map<number, string>>>;
   caller?: Partial<ApiConnectionCaller> | null;
   /** Each token's own session, where a test drives more than one. */
-  callerOf?: (tokenHash: Buffer) => Partial<ApiConnectionCaller>;
+  callerOf?: (tokenHash: Uint8Array) => Partial<ApiConnectionCaller>;
   holds?: string;
   record?: () => Promise<void>;
   /** Whether an allowed address opens the host by itself. */
@@ -407,7 +407,7 @@ test("[보안] who asked is judged again after Slack is asked, and each session 
     fields: [bearer],
     keys: { workspace: new Map([[1, realValue()]]) },
     callerOf: (tokenHash) =>
-      tokenHash.equals(joined.tokenHash) ? joined.from : kept.from,
+      joined.tokenHash.equals(tokenHash) ? joined.from : kept.from,
     observe: async ({ sessionId }) => {
       asked.push(sessionId);
       await Bun.sleep(5);
