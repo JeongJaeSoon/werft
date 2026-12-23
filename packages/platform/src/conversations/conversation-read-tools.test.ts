@@ -879,6 +879,11 @@ describe("read_task_progress", () => {
         event(11, "assistant", { type: "assistant", text: "Looking." }),
         event(12, "error", { message: "The build failed." }),
         event(13, "assistant", { type: "assistant", text: "The docs are up." }),
+        event(14, "tool_use", {
+          type: "assistant",
+          tool_call: { id: "t1", name: "Bash", input: { command: "ls" } },
+        }),
+        event(15, "status", { phase: "running" }),
       ];
       const at = (n: number) => `2026-12-08T01:00:${n}.000Z`;
       expect(await s.data("read_task_progress")).toMatchObject({
@@ -886,11 +891,20 @@ describe("read_task_progress", () => {
           { at: at(11), kind: "said", withheld: true },
           { at: at(12), kind: "error", withheld: true },
           { at: at(13), kind: "said", text: "The docs are up." },
+          // A step with no words of its own is told as it is.
+          { at: at(14), kind: "tool", name: "Bash" },
+          { at: at(15), kind: "status", phase: "running" },
         ],
       });
       s.state.channelSharing = "internal";
       expect(await s.data("read_task_progress")).toMatchObject({
-        events: [{ text: "Looking." }, { message: "The build failed." }, {}],
+        events: [
+          { text: "Looking." },
+          { message: "The build failed." },
+          {},
+          {},
+          {},
+        ],
       });
     },
   );

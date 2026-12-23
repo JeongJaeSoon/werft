@@ -4,7 +4,7 @@ import {
   ENDED_SESSION_STATUSES,
   slackNoticeText,
 } from "@werft-ai/contracts";
-import { and, eq, isNull, notInArray, sql } from "drizzle-orm";
+import { and, eq, isNull, notInArray, or, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
   linkedAccounts,
@@ -13,10 +13,11 @@ import {
   slackApps,
   slackInstallations,
   slackOutbox,
-  users,
+  surfaceBindings,
 } from "../schema.ts";
 import { expression, firstTurnActor } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
+import { sessionNoticeLocale } from "./notice-locale.ts";
 
 /**
  * Tells whoever asked for each open task of a channel that the channel is
@@ -29,6 +30,7 @@ export async function enqueueSharedChannelNotices(
   tx: Database,
   channel: { agentId: string; channelId: string },
 ): Promise<void> {
+  const session = expression(sql`"session_links"."session_id"`);
   const tasks = await tx
     .select({
       linkId: sessionLinks.id,
@@ -39,7 +41,7 @@ export async function enqueueSharedChannelNotices(
       channelId: sessionLinks.channelId,
       threadTs: sessionLinks.threadId,
       slackUserId: linkedAccounts.externalUserId,
-      locale: users.locale,
+      locale: sessionNoticeLocale(session, sql`${sessionLinks.createdBy}`),
     })
     .from(sessionLinks)
     .innerJoin(sessions, eq(sessions.id, sessionLinks.sessionId))
@@ -54,14 +56,25 @@ export async function enqueueSharedChannelNotices(
         eq(linkedAccounts.workspaceId, sessionLinks.workspaceId),
         eq(
           linkedAccounts.userId,
-          sql`coalesce(${firstTurnActor(expression(sql`"session_links"."session_id"`))}, ${sessionLinks.createdBy})`,
+          sql`coalesce(${firstTurnActor(session)}, ${sessionLinks.createdBy})`,
         ),
         eq(linkedAccounts.provider, "slack"),
         eq(linkedAccounts.externalTenant, slackInstallations.teamId),
         eq(linkedAccounts.status, "active"),
       ),
     )
-    .innerJoin(users, eq(users.id, linkedAccounts.userId))
+    .innerJoin(
+      surfaceBindings,
+      and(
+        eq(surfaceBindings.id, sessionLinks.surfaceBindingId),
+        // A task of an earlier connection of the channel, last heard shared
+        // there, is not newly in a shared one.
+        or(
+          isNull(surfaceBindings.revokedAt),
+          eq(surfaceBindings.externalShared, false),
+        ),
+      ),
+    )
     .where(
       and(
         eq(sessionLinks.agentId, channel.agentId),
