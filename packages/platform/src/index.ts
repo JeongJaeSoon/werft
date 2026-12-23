@@ -234,6 +234,7 @@ export * from "./action/ports/push-intents.ts";
 export * from "./action/ports/push-requests.ts";
 export * from "./sessions/ports/repository-attachments.ts";
 export * from "./scheduler/ports/scheduler-store.ts";
+export * from "./scheduler/ports/warm-launch-store.ts";
 export * from "./secrets/ports/secret-store.ts";
 export * from "./action/ports/commit-attributions.ts";
 export * from "./action/ports/session-attribution.ts";

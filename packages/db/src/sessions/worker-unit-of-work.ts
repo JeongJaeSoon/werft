@@ -284,6 +284,7 @@ import {
   settleTurnInterrupts,
   turnInterruptPending,
 } from "./turn-interrupts.ts";
+import { deleteUnassignedWarm } from "./warm-launches.ts";
 import { builtinToolsOf } from "./web-search.ts";
 import {
   sessionWorkspaceMcpLeftOutOf,
@@ -3581,6 +3582,10 @@ export function confirmExecutionGone(
       const standing = await lockLaunchForExit(tx, input);
       if ("settled" in standing) return standing.settled;
       const { launch } = standing;
+      if (launch?.warm && launch.sessionId === null) {
+        await deleteUnassignedWarm(tx, executionId);
+        return { sessionReleased: false, slotReleased: true };
+      }
       const bound = await lockSessionForExit(tx, input);
       if ("settled" in bound) return bound.settled;
       const { found, ownership } = bound;

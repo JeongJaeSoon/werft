@@ -15,7 +15,7 @@ import {
   type UsageSummaryFilter,
   type UsageTotalsFilter,
 } from "@werft-ai/platform";
-import { and, eq, inArray, isNull, not, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, not, type SQL, sql } from "drizzle-orm";
 import { sessionVisibleTo } from "../access-control/index.ts";
 import { servedTitle, turnsOpening } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
@@ -45,6 +45,7 @@ import {
 } from "../schema.ts";
 import {
   executionQueueFlow,
+  holdsExecutionSlot,
   INSTALLATION_STORAGE_SCOPE,
   installationSessionCounts,
   lineCounts,
@@ -748,7 +749,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
           executionSlotsUsed: sql<number>`(${db
             .select({ count: sql`count(*)` })
             .from(workerLaunches)
-            .where(isNull(workerLaunches.slotReleasedAt))})`.mapWith(Number),
+            .where(holdsExecutionSlot())})`.mapWith(Number),
           ...lineCounts(db, budget),
           // Queued turns, not queue rows: a delivered input keeps its row
           // until it settles.

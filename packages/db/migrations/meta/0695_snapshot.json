@@ -1,6 +1,6 @@
 {
-  "id": "96bd1369-d0f1-403e-8d92-ccc4e7184523",
-  "prevId": "2f6e9a6f-7885-49cb-be58-4ad368edcee3",
+  "id": "39576268-7434-4aef-a986-4510e01ef7c0",
+  "prevId": "96bd1369-d0f1-403e-8d92-ccc4e7184523",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -27004,7 +27004,7 @@
           "name": "session_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "backend": {
           "name": "backend",
@@ -27119,7 +27119,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "executions_session_generation_check": {
+          "name": "executions_session_generation_check",
+          "value": "(\"executions\".\"session_id\" IS NULL) = (\"executions\".\"generation\" = 0)"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.installation_component_addresses": {
@@ -28632,6 +28637,19 @@
           "primaryKey": false,
           "notNull": false
         },
+        "warm": {
+          "name": "warm",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "warm_first_polled_at": {
+          "name": "warm_first_polled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "slot_reserved_at": {
           "name": "slot_reserved_at",
           "type": "timestamp with time zone",
@@ -28833,6 +28851,10 @@
         "worker_launches_runtime_check": {
           "name": "worker_launches_runtime_check",
           "value": "\"worker_launches\".\"runtime\" IS NULL OR \"worker_launches\".\"runtime\" IN ('default', 'standard', 'highest')"
+        },
+        "worker_launches_warm_generation_check": {
+          "name": "worker_launches_warm_generation_check",
+          "value": "\"worker_launches\".\"generation\" >= 0 AND ((\"worker_launches\".\"session_id\" IS NOT NULL AND \"worker_launches\".\"generation\" > 0) OR (\"worker_launches\".\"session_id\" IS NULL AND ((\"worker_launches\".\"generation\" = 0) = \"worker_launches\".\"warm\")))"
         }
       },
       "isRLSEnabled": false

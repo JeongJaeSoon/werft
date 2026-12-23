@@ -55,6 +55,7 @@ export {
   secretOwnerWorkspace,
 } from "./installation-settings.ts";
 export { createJudgmentExchangeLedger } from "./judgment-exchanges.ts";
+export { launchRuntimeColumns } from "./launch-binding.ts";
 export { launchable, launchRefusal } from "./launch-gate.ts";
 export { earlierConfigs } from "./legacy-configs.ts";
 export { awaitingLaunch, readLineFacts } from "./line-facts.ts";
@@ -327,6 +328,11 @@ export {
   routineTurnStatuses,
   turnAwaitsInput,
 } from "./usage-record.ts";
+export {
+  holdsExecutionSlot,
+  lockLaunchReservations,
+  warmLaunchStore,
+} from "./warm-launches.ts";
 export {
   readWorkerStartupTotals,
   type WorkerStartupTotals,
