@@ -432,8 +432,8 @@ function SystemLine({ row }: { readonly row: SystemRow }) {
         }}
         className="flex w-full min-w-0 cursor-pointer flex-col gap-1 rounded-[var(--werft-radius-control)] border-0 bg-transparent p-0 text-left text-inherit focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2"
       >
-        <span className="flex min-w-0 items-center gap-1.5 text-caption leading-[18px] tabular-nums">
-          <Badge variant="gray" className="h-[18px] text-2xs">
+        <span className="flex min-w-0 items-center gap-1.5 text-caption leading-4.5 tabular-nums">
+          <Badge variant="gray" className="h-4.5 text-2xs">
             {row.tag}
           </Badge>
           {row.status ? (
