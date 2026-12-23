@@ -486,6 +486,7 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
           actor: creator,
           readsOnly: false,
           requesterRefusal: null,
+          turnId: "7",
           ...state,
         };
       },
@@ -1498,6 +1499,7 @@ describe("tools/call", () => {
           actor: creator,
           readsOnly: false,
           requesterRefusal: null,
+          turnId: "7",
         }),
         runningTurn: async () => 7,
         recordToolCall: async () => ({
@@ -1594,6 +1596,7 @@ describe("tools/call", () => {
           actor: creator,
           readsOnly: false,
           requesterRefusal: null,
+          turnId: "7",
         }),
         runningTurn: async () => 7,
         recordToolCall: async () => ({

@@ -36,6 +36,8 @@ type Scene = {
   alsoRefused?: string;
   /** The server the first refusal's receipt names. */
   server?: string;
+  /** The first refusal says it was for who asked. */
+  forRequester?: boolean;
 };
 
 const member = { method: "slack_link", slack_user_kind: "member" };
@@ -126,6 +128,32 @@ const SCENES: Record<string, Scene> = {
     refused: "attempt_no_turn",
     server: "github",
   },
+  "a turn whose requester was not confirmed, refused a GitHub tool": {
+    requesterAuth: { method: "slack_link" },
+    refused: "mcp_place_unconfirmed",
+    server: "github",
+  },
+  "a GitHub tool refused long after the turn ended": {
+    requesterAuth: member,
+    refused: "attempt_outside_requester",
+    server: "github",
+    afterEnd: true,
+  },
+  "a turn asked in the console, refused for who asked": {
+    requesterAuth: { method: "web_session" },
+    refused: "mcp_place_external",
+    forRequester: true,
+  },
+  "a turn asked in the console, refused for its channel": {
+    requesterAuth: { method: "web_session" },
+    refused: "mcp_place_external",
+  },
+  "a member's turn refused for its channel, and for who asked before": {
+    requesterAuth: member,
+    refused: "attempt_outside_requester",
+    forRequester: true,
+    alsoRefused: "mcp_place_external",
+  },
 };
 
 let client: PGlite;
@@ -179,10 +207,10 @@ beforeAll(async () => {
       VALUES (${sessionId}::uuid, 1, 'turn 1', 'completed', 'att-1', now(),
         now(), ${JSON.stringify(scene.requesterAuth ?? null)}::jsonb,
         now() - interval '1 minute')`);
-    for (const [reason, server] of [
-      [scene.refused, scene.server ?? "docs"],
-      [scene.alsoRefused, "docs"],
-    ]) {
+    for (const [reason, server, forRequester] of [
+      [scene.refused, scene.server ?? "docs", scene.forRequester],
+      [scene.alsoRefused, "docs", undefined],
+    ] as const) {
       if (reason === undefined) continue;
       await db.execute(sql`
         INSERT INTO receipts (id, owner_id, operation, target_ref, status,
@@ -198,9 +226,10 @@ beforeAll(async () => {
             reason,
             server_id: server,
             attempt_id: scene.otherAttempt ? "att-0" : "att-1",
+            for_requester: forRequester,
           })}::jsonb,
           '{"code":"CREDENTIAL_UNBOUND"}'::jsonb,
-          now() + ${scene.afterEnd ? "1 minute" : "-30 seconds"}::interval)`);
+          now() + ${scene.afterEnd ? "2 minutes" : "-30 seconds"}::interval)`);
     }
   }
 }, 60_000);
@@ -220,6 +249,7 @@ test("the turns told of a GitHub tool they were refused", async () => {
   ).toEqual([
     "a guest's turn refused a GitHub tool",
     "a member's turn refused one for an earlier turn, and a connected tool",
+    "a turn whose requester was not confirmed, refused a GitHub tool",
   ]);
 });
 
@@ -277,6 +307,15 @@ test.each(Object.keys(READS))(
       ],
       "another turn's refused GitHub tool": [null],
       "a GitHub tool refused before a turn": [null],
+      "a turn whose requester was not confirmed, refused a GitHub tool": [null],
+      "a GitHub tool refused long after the turn ended": [null],
+      "a turn asked in the console, refused for who asked": ["requester"],
+      "a turn asked in the console, refused for its channel": [
+        "shared_channel",
+      ],
+      "a member's turn refused for its channel, and for who asked before": [
+        "shared_channel",
+      ],
     });
   },
 );

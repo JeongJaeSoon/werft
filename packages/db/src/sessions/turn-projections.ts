@@ -179,7 +179,8 @@ export const turnAskedByOutsider = sql`${slackRequesterKind} IN ('guest', 'exter
  * ran, so a long history is not read. A refusal the worker met as it started, before
  * it took the turn, names no turn: its attempt's, up to the turn's end, counts.
  * `mcp_place_external`: `requester` when a Slack guest or a person of another
- * organization asked for it, else `shared_channel`. Only
+ * organization asked for it, or the refusal says it was for who asked, else
+ * `shared_channel`. Only
  * `mcp_place_unconfirmed`: `unconfirmed`. Only for who asked for another turn
  * of the attempt: `earlier_requester`. Null when none was refused so.
  */
@@ -188,7 +189,10 @@ export const workspaceToolsSkippedOfTurn = sql<NonNullable<
 > | null>`(
   SELECT CASE
     WHEN bool_or(mr.result->>'reason' = 'mcp_place_external')
-    THEN CASE WHEN ${turnAskedByOutsider} THEN 'requester' ELSE 'shared_channel' END
+    THEN CASE
+      WHEN ${turnAskedByOutsider}
+        OR bool_or(mr.result->>'reason' = 'mcp_place_external' AND mr.result->>'for_requester' = 'true')
+      THEN 'requester' ELSE 'shared_channel' END
     WHEN bool_or(mr.result->>'reason' = 'mcp_place_unconfirmed')
     THEN 'unconfirmed'
     WHEN bool_or(mr.result->>'reason' = 'attempt_outside_requester')
@@ -242,6 +246,7 @@ export const githubRefusedOfTurn = sql<true | null>`(
   SELECT true FROM receipts gr
   WHERE gr.owner_id = ${sessions.ownerId}
     AND gr.created_at >= ${turns.createdAt}
+    AND gr.created_at <= coalesce(${turns.endedAt}, now()) + interval '1 minute'
     AND gr.operation = 'call_mcp'
     AND gr.target_ref->>'session_id' = ${turns.sessionId}::text
     AND gr.target_ref->>'turn_id' = ${turns.sequence}::text

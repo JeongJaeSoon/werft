@@ -568,14 +568,21 @@ describe("createWorkspaceMcpEgress", () => {
       routine_id: crypto.randomUUID(),
       routine_run_id: crypto.randomUUID(),
     };
-    for (const [current, reason, named] of [
-      [{ attemptRequesters: "outside" }, "attempt_outside_requester", false],
+    for (const [current, reason, named, forRequester] of [
+      [
+        { attemptRequesters: "outside" },
+        "attempt_outside_requester",
+        false,
+        true,
+      ],
       [
         { attemptRequesters: "outside", requesterSlackKind: "guest" },
         "mcp_place_external",
         true,
+        true,
       ],
-      [{ available: false }, "workspace_server_unavailable", true],
+      [{ place: "external" }, "mcp_place_external", true, false],
+      [{ available: false }, "workspace_server_unavailable", true, false],
     ] as const) {
       const { decide, recorded } = egress({ ...current, actor, routine });
       await decide(fenced, call("search"));
@@ -583,9 +590,9 @@ describe("createWorkspaceMcpEgress", () => {
       expect(recorded[0]).toMatchObject({
         turnId: state.turnId,
         actor: named ? actor : null,
-        result: { agent_id: state.agentId, reason },
+        result: { agent_id: state.agentId, reason, ...routine },
       });
-      expect("routine_id" in (recorded[0]?.result ?? {})).toBe(named);
+      expect("for_requester" in (recorded[0]?.result ?? {})).toBe(forRequester);
     }
   });
 

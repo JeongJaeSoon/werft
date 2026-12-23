@@ -47,7 +47,7 @@ export function attemptRequesterRefusal(
 /**
  * Who a refused call is recorded as made by: `actor`, whom the running turn
  * acts as, or nobody where the call may be work an earlier turn left. The
- * record then names the agent alone, in its result.
+ * record then names no person, but the agent in its result.
  */
 export function refusedCallActor<Actor>(
   reason: string,

@@ -2178,6 +2178,48 @@ describe("the built-in github MCP server in a session a routine opened", () => {
       principal: { kind: "user", id: world.userId },
     });
   });
+
+  test("the record of a call refused in its turn names the routine, and nobody as the caller", async () => {
+    const world = await seeded();
+    const { routineId, runId } = await routineOpened(world);
+    // A guest asked for the attempt's first turn; the routine's is the next.
+    const guest = {
+      method: "slack_link" as const,
+      installation_id: randomUUID(),
+      linked_account_id: randomUUID(),
+      linked_account_revision: 1,
+      slack_user_kind: "guest" as const,
+    };
+    await db
+      .update(schema.turns)
+      .set({
+        status: "completed",
+        requesterKind: "user",
+        requesterId: randomUUID(),
+        requesterAuth: guest,
+      })
+      .where(eq(schema.turns.sessionId, world.claim.session_id));
+    await db.update(schema.routineRuns).set({ turnSequence: 2 });
+    await db.insert(schema.turns).values({
+      sessionId: world.claim.session_id,
+      sequence: 2,
+      message: "weekly report",
+      status: "running",
+      attemptId: world.claim.attempt_id,
+      requesterKind: "routine",
+      requesterId: routineId,
+    });
+    expect(JSON.stringify((await requestPush(world.token)).body)).toContain(
+      "attempt_outside_requester",
+    );
+    const [record] = await receiptsOf("call_mcp");
+    expect(record?.actor).toBeNull();
+    expect(record?.result).toMatchObject({
+      agent_id: world.agentId,
+      routine_id: routineId,
+      routine_run_id: runId,
+    });
+  });
 });
 
 describe("the built-in github MCP server by who asked for the attempt's turns", () => {
@@ -2434,20 +2476,201 @@ describe("the built-in github MCP server by who asked for the attempt's turns", 
     ]);
   });
 
-  for (const requesterAuth of [
-    { method: "web_session", web_session_id: randomUUID() },
-    { method: "personal_key", api_key_id: randomUUID() },
-  ]) {
-    test(`a push in a turn asked by ${requesterAuth.method}`, async () => {
-      const world = await seeded();
+  type Asker = "guest" | "external" | "unconfirmed" | "member" | "unlinked";
+  /** A workspace member, by what Slack said of the account they linked. */
+  async function linkedPerson(agentId: string, asker: Asker) {
+    const id = randomUUID();
+    const [agent] = await db
+      .select({ workspaceId: schema.agents.workspaceId })
+      .from(schema.agents)
+      .where(eq(schema.agents.id, agentId));
+    const workspaceId = agent?.workspaceId;
+    if (workspaceId == null) throw new Error("no workspace");
+    await db.insert(schema.users).values({
+      id,
+      email: `${id}@example.invalid`,
+      displayName: asker,
+    });
+    await db
+      .insert(schema.memberships)
+      .values({ workspaceId, userId: id, role: "member" });
+    if (asker === "unlinked") return id;
+    const account = `U${id.slice(0, 8).toUpperCase()}`;
+    const installationId = randomUUID();
+    const appId = `A${installationId.slice(0, 8).toUpperCase()}`;
+    await db.insert(schema.linkedAccounts).values({
+      id: randomUUID(),
+      workspaceId,
+      userId: id,
+      provider: "slack",
+      externalTenant: "T0ASKED",
+      externalUserId: account,
+      verifiedVia: "slack_oidc",
+      verifiedAt: new Date(),
+    });
+    await db.insert(schema.slackInstallations).values({
+      id: installationId,
+      workspaceId,
+      appId,
+      teamId: "T0ASKED",
+      botUserId: "U0BOT",
+      status: "verified",
+      verifiedAt: new Date(Date.now() - 60_000),
+    });
+    if (asker === "unconfirmed") {
+      // A live app that has said nothing of the account.
+      await db.insert(schema.agentIdentities).values({
+        id: randomUUID(),
+        workspaceId,
+        agentId,
+        provider: "slack_bot",
+        installationId,
+        externalPrincipalId: "U0BOT",
+        credentialRef: `slack_app:${installationId}/slack_bot_token`,
+        status: "active",
+      });
+      return id;
+    }
+    await client.query(
+      `INSERT INTO slack_people_kinds
+         (installation_id, slack_user_id, kind, seen_at)
+       VALUES ($1, $2, $3, now())`,
+      [installationId, account, asker],
+    );
+    return id;
+  }
+
+  const WAYS: Record<string, (asker: Asker) => Record<string, unknown>> = {
+    Slack: (asker) => {
+      const { slack_user_kind: _, ...auth } = slackLink("member");
+      return asker === "unconfirmed" || asker === "unlinked"
+        ? auth
+        : { ...auth, slack_user_kind: asker };
+    },
+    "the console": () => ({
+      method: "web_session",
+      web_session_id: randomUUID(),
+    }),
+    "a personal key": () => ({
+      method: "personal_key",
+      api_key_id: randomUUID(),
+    }),
+  };
+  for (const [wayNo, [way, authOf]] of Object.entries(WAYS).entries()) {
+    /** The session's running turn is this person's, asked this way. */
+    const askedBy = async (
+      world: Awaited<ReturnType<typeof seeded>>,
+      asker: Asker,
+    ) => {
+      const speaker = await linkedPerson(world.agentId, asker);
       await db
         .update(schema.turns)
-        .set({ requesterAuth })
+        .set({
+          requesterKind: "user",
+          requesterId: speaker,
+          requesterAuth: authOf(asker) as never,
+        })
         .where(eq(schema.turns.sessionId, world.claim.session_id));
-      await call(world.token, "request_push");
-      expect(pushes).toHaveLength(1);
+      return speaker;
+    };
+
+    for (const [n, [asker, reason]] of (
+      [
+        ["guest", "mcp_place_external"],
+        ["external", "mcp_place_external"],
+        ["unconfirmed", "mcp_place_unconfirmed"],
+      ] as const
+    ).entries()) {
+      test(`a read and a push by who asked, way of asking ${wayNo + 1} (${n + 1})`, async () => {
+        const world = await seeded();
+        await askedBy(world, asker);
+        for (const tool of ["get_pull_request", "request_push"]) {
+          expect(answerOf(await call(world.token, tool))).toContain(reason);
+        }
+        expect(pushes).toEqual([]);
+      });
+    }
+
+    test(`a push by who asked, way of asking ${wayNo + 1}`, async () => {
+      const world = await seeded();
+      // No linked account says nothing of a person who did not come by Slack.
+      const askers =
+        way === "Slack"
+          ? ["member" as const]
+          : (["member", "unlinked"] as const);
+      const speakers: string[] = [];
+      for (const asker of askers) {
+        speakers.push(await askedBy(world, asker));
+        await call(world.token, "request_push");
+      }
+      expect(pushes.map(({ actor }) => actor.caller.actor?.userId)).toEqual(
+        speakers,
+      );
     });
   }
+
+  test("a tool called before the attempt's first turn", async () => {
+    const world = await asked("member");
+    await db
+      .update(schema.turns)
+      .set({ status: "queued", attemptId: null })
+      .where(eq(schema.turns.sessionId, world.claim.session_id));
+    for (const tool of ["get_pull_request", "request_push"]) {
+      expect(answerOf(await call(world.token, tool))).toContain(
+        "attempt_no_turn",
+      );
+    }
+    expect(pushes).toEqual([]);
+  });
+
+  test("the records of two sessions, two tools and two reasons at one turn number stay apart", async () => {
+    const first = await asked("guest");
+    const store = createPostgresGitHubMcpStore(db);
+    const state = await store.sessionState(
+      first.claim.session_id,
+      first.claim.attempt_id,
+    );
+    if (state === null) throw new Error("no state");
+    const refusal = {
+      ownerId: state.ownerId,
+      sessionId: first.claim.session_id,
+      attemptId: first.claim.attempt_id,
+      agentId: state.agentId,
+      turnId: state.turnId,
+      actor: state.actor,
+      tool: "request_push",
+      reason: "mcp_place_external",
+      message: "refused",
+    } as const;
+    for (const record of [
+      refusal,
+      refusal,
+      { ...refusal, tool: "get_pull_request" },
+      { ...refusal, sessionId: randomUUID(), attemptId: "att_other" },
+      { ...refusal, reason: "mcp_place_unconfirmed" as const },
+    ]) {
+      await store.recordRequesterRefusal(record);
+    }
+    const rows = await db
+      .select({ result: schema.receipts.result })
+      .from(schema.receipts)
+      .where(eq(schema.receipts.operation, "call_mcp"));
+    expect(
+      rows
+        .map(({ result }) => {
+          const { attempt_id, tool, reason } = result as Record<string, string>;
+          return [attempt_id, tool, reason].join(" ");
+        })
+        .sort(),
+    ).toEqual(
+      [
+        `${first.claim.attempt_id} get_pull_request mcp_place_external`,
+        `${first.claim.attempt_id} request_push mcp_place_external`,
+        `${first.claim.attempt_id} request_push mcp_place_unconfirmed`,
+        "att_other request_push mcp_place_external",
+      ].sort(),
+    );
+  });
 
   test("a session's repository is cloned before, in and after any turn", async () => {
     const world = await asked("guest");

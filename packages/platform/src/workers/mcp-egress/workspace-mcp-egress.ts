@@ -125,6 +125,7 @@ export function createWorkspaceMcpEgress(deps: {
 
     const refuse = async (
       why: WorkspaceMcpRefusalReason,
+      forRequester = false,
     ): Promise<McpEgressDecision> => {
       const status = request.regrant ? "unknown" : "failed";
       const generation = state.connection?.generation ?? null;
@@ -159,8 +160,8 @@ export function createWorkspaceMcpEgress(deps: {
             workspace_server_id: state.serverId,
             connection_generation: generation,
             reason: why,
-            // Read as who made the call, as the actor is.
-            ...refusedCallActor(why, state.routine),
+            ...(forRequester ? { for_requester: true } : {}),
+            ...state.routine,
           },
           message: REFUSAL_MESSAGES[why],
         },
@@ -179,7 +180,7 @@ export function createWorkspaceMcpEgress(deps: {
     const forRequesters = attemptRequesterRefusal(state, {
       connecting: request.rpc.method !== "tools/call",
     });
-    if (forRequesters !== null) return refuse(forRequesters);
+    if (forRequesters !== null) return refuse(forRequesters, true);
     if (state.place !== "internal") return refuse("mcp_place_unconfirmed");
     if (!state.available || state.url === null || state.connection === null) {
       return refuse("workspace_server_unavailable");

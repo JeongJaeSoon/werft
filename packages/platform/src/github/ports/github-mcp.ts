@@ -44,6 +44,8 @@ export type GitHubMcpSessionState = {
    * may not use the GitHub tools for who asked for its turns, or null.
    */
   requesterRefusal: AttemptRequesterRefusal | null;
+  /** The running turn's public id as this was read; null between turns. */
+  turnId: string | null;
 };
 
 /**
@@ -105,6 +107,8 @@ export type GitHubRequesterRefusalRecord = Omit<
 > & {
   /** The session's agent, which the record names whoever its actor is. */
   agentId: string;
+  /** The turn the refusal was judged on. */
+  turnId: string | null;
   /** `refusedCallActor`. */
   actor: ReceiptActor | null;
   reason: AttemptRequesterRefusal;
