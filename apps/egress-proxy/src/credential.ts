@@ -1942,7 +1942,7 @@ export function startCredentialProxy(
     port: server.port ?? 0,
     async drain(): Promise<void> {
       // Refuses new connections, closes idle ones and lets each exchange end.
-      // Its grant is still watched: `stopped` is not aborted.
+      // `stopped` is not aborted: a usage report is still tried.
       await server.stop(false);
       await Promise.allSettled(sending);
     },

@@ -61,7 +61,7 @@ afterEach(() => {
 });
 
 /** An upstream whose answers stay open until `finish`. */
-function upstream(tls = false, status = 200) {
+function upstream(tls = false, answer?: () => Response) {
   const finishers: Array<() => void> = [];
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -69,8 +69,9 @@ function upstream(tls = false, status = 200) {
     idleTimeout: 30,
     ...(tls ? { tls: { cert: certificate.cert, key: certificate.pair } } : {}),
     fetch: (request) =>
-      status !== 200 || new URL(request.url).pathname.endsWith("/short")
-        ? new Response("short", { status })
+      answer?.() ??
+      (new URL(request.url).pathname.endsWith("/short")
+        ? new Response("short")
         : new Response(
             new ReadableStream({
               start(controller) {
@@ -81,7 +82,7 @@ function upstream(tls = false, status = 200) {
                 });
               },
             }),
-          ),
+          )),
   });
   stops.push(() => void server.stop(true));
   return {
@@ -96,6 +97,7 @@ function upstream(tls = false, status = 200) {
 function credentialProxy(upstreamPort: number) {
   let ended = false;
   let released = 0;
+  let counted = 0;
   const authorizer = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -113,7 +115,11 @@ function credentialProxy(upstreamPort: number) {
         }
         return Response.json({ state: "open" }, { status: 201 });
       }
-      if (path === "/usage") return Response.json({});
+      if (path === "/usage") {
+        await Bun.sleep(100);
+        counted += 1;
+        return Response.json({});
+      }
       if (ended) return new Response("ended", { status: 403 });
       return Response.json({
         session_id: "sess-1",
@@ -154,6 +160,7 @@ function credentialProxy(upstreamPort: number) {
       ended = true;
     },
     released: () => released,
+    counted: () => counted,
   };
 }
 
@@ -229,7 +236,7 @@ describe("a stopping proxy", () => {
   });
 
   test("ends only once the ledger has been told of the calls that ended", async () => {
-    const up = upstream(false, 400);
+    const up = upstream(false, () => new Response("no", { status: 400 }));
     const proxy = credentialProxy(up.port);
     await (await proxy.call()).text();
     await drainThenStop({
@@ -238,6 +245,24 @@ describe("a stopping proxy", () => {
       logger: silent,
     });
     expect(proxy.released()).toBe(1);
+  });
+
+  test("ends only once the usage of an answered call is counted", async () => {
+    const up = upstream(false, () =>
+      Response.json({
+        type: "message",
+        model: "m",
+        usage: { input_tokens: 1, output_tokens: 1 },
+      }),
+    );
+    const proxy = credentialProxy(up.port);
+    await (await proxy.call()).text();
+    await drainThenStop({
+      credential: proxy.server,
+      forward: noForward,
+      logger: silent,
+    });
+    expect(proxy.counted()).toBe(1);
   });
 
   test("cuts what outlasts the cap and logs how many", async () => {
