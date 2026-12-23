@@ -5,9 +5,7 @@
  * or unreadable mark finishes it as the workspace's, and the server refuses a
  * state that was someone else's.
  */
-export type McpSignInSubject =
-  | { readonly kind: "agent"; readonly id: string }
-  | { readonly kind: "user" };
+export type McpSignInSubject = { readonly kind: "agent"; readonly id: string };
 
 const keyOf = (serverId: string) =>
   `werft.mcp-sign-in.${serverId.toLowerCase()}`;
@@ -33,7 +31,6 @@ export function mcpSignInOf(serverId: string): McpSignInSubject | null {
       kind?: unknown;
       id?: unknown;
     } | null;
-    if (mark?.kind === "user") return { kind: "user" };
     if (
       mark?.kind === "agent" &&
       typeof mark.id === "string" &&

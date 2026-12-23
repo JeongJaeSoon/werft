@@ -45,7 +45,6 @@ import { modelsEn } from "./models.ts";
 import { networkAccessEn } from "./network-access.ts";
 import { outputsEn } from "./outputs.ts";
 import { permissionsEn } from "./permissions.ts";
-import { personalMcpEn } from "./personal-mcp.ts";
 import { preferencesEn } from "./preferences.ts";
 import { rosterEn } from "./roster.ts";
 import { runtimePackagesEn } from "./runtime-packages.ts";
@@ -506,7 +505,6 @@ export const en: Record<MessageKey, string> = {
   ...sessionListEn,
   ...flowEn,
   ...linkedEn,
-  ...personalMcpEn,
   ...loginMethodsEn,
   ...loginProvidersEn,
   ...loginSessionsEn,

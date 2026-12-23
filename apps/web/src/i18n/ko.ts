@@ -44,7 +44,6 @@ import { modelsKo } from "./models.ts";
 import { networkAccessKo } from "./network-access.ts";
 import { outputsKo } from "./outputs.ts";
 import { permissionsKo } from "./permissions.ts";
-import { personalMcpKo } from "./personal-mcp.ts";
 import { preferencesKo } from "./preferences.ts";
 import { rosterKo } from "./roster.ts";
 import { runtimePackagesKo } from "./runtime-packages.ts";
@@ -506,7 +505,6 @@ export const ko = {
   ...sessionListKo,
   ...flowKo,
   ...linkedKo,
-  ...personalMcpKo,
   ...loginSessionsKo,
   ...dmKo,
   ...rosterKo,

@@ -32,7 +32,9 @@ function agentMcpRefusal(
   error: ApiError,
   role: Parameters<typeof refusalText>[3],
 ): string {
-  const key = `workspaceMcp.error.${String(reasonCode(error))}`;
+  const reason = reasonCode(error);
+  if (reason === "layer_off") return t("agentMcpConnection.notTaken");
+  const key = `workspaceMcp.error.${String(reason)}`;
   return isMessageKey(key) ? t(key) : refusalText(t, error, "agent.manage", role);
 }
 

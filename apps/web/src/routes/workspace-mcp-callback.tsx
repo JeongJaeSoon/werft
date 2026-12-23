@@ -43,15 +43,6 @@ async function completeSignIn(
     );
     return server.name;
   }
-  if (subject.kind === "user") {
-    const server = await unwrap(
-      client.POST("/v1/linked-accounts/mcp-servers/{id}/oauth/complete", {
-        params: { path: { id: serverId } },
-        body,
-      }),
-    );
-    return server.name;
-  }
   const answer = await unwrap(
     client.POST(
       "/v1/agents/{id}/mcp/workspace-servers/{server_id}/oauth/complete",
@@ -95,12 +86,6 @@ export function WorkspaceMcpCallback() {
         await navigate({
           to: "/settings/workspace/mcp-servers",
           state: (previous) => ({ ...previous, workspaceMcpConnected: name }),
-          replace: true,
-        });
-      } else if (subject.kind === "user") {
-        await navigate({
-          to: "/settings/linked-accounts",
-          state: (previous) => ({ ...previous, personalMcpConnected: name }),
           replace: true,
         });
       } else {
@@ -160,8 +145,6 @@ export function WorkspaceMcpCallback() {
             <Link to="/settings/workspace/mcp-servers">
               {t("workspaceMcp.callback.back")}
             </Link>
-          ) : subject.kind === "user" ? (
-            <Link to="/settings/linked-accounts">{t("linked.back")}</Link>
           ) : (
             <Link
               to="/agents/$id"
