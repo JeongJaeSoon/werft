@@ -960,7 +960,6 @@ describe("에이전트 상세 탭", () => {
       "Slack",
       "GitHub",
       "Conversation log",
-      "Proposals",
     ]);
   });
 

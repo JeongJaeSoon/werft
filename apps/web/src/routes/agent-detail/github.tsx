@@ -169,12 +169,31 @@ const CONFIRM = {
   actionsOff: turnFeature("actions", false),
   push: UNBLOCK_PUSH,
 } as const;
-const CONFIRM_LABEL = {
-  review: "agentGitHub.turnOnFeature",
-  merge: "agentGitHub.turnOnFeature",
-  actionsOff: "agentGitHub.disableConfirm",
-  push: "agentGitHub.push.unblock",
-} as const satisfies Record<keyof typeof CONFIRM, MessageKey>;
+const CONFIRM_TEXT = {
+  review: {
+    title: "agentGitHub.confirm.review.title",
+    body: "agentGitHub.confirm.review.body",
+    label: "agentGitHub.turnOnFeature",
+  },
+  merge: {
+    title: "agentGitHub.confirm.merge.title",
+    body: "agentGitHub.confirm.merge.body",
+    label: "agentGitHub.turnOnFeature",
+  },
+  actionsOff: {
+    title: "agentGitHub.confirm.actionsOff.title",
+    body: "agentGitHub.confirm.actionsOff.body",
+    label: "agentGitHub.disableConfirm",
+  },
+  push: {
+    title: "agentGitHub.push.unblockTitle",
+    body: "agentGitHub.push.unblockBody",
+    label: "agentGitHub.push.unblock",
+  },
+} as const satisfies Record<
+  keyof typeof CONFIRM,
+  Record<"title" | "body" | "label", MessageKey>
+>;
 
 function failure(error: unknown, t: Translate): string {
   const code = (error as { code?: string } | null)?.code ?? "INTERNAL_ERROR";
@@ -1013,18 +1032,11 @@ function GitHubSettings({
       <ConfirmDialog
         open={confirming}
         onOpenChange={setConfirming}
-        title={t(
-          asked === "push"
-            ? "agentGitHub.push.unblockTitle"
-            : `agentGitHub.confirm.${asked}.title`,
-        )}
-        consequence={t(
-          asked === "push"
-            ? "agentGitHub.push.unblockBody"
-            : `agentGitHub.confirm.${asked}.body`,
-          { count: base?.actions_allow.length ?? 0 },
-        )}
-        confirmLabel={t(CONFIRM_LABEL[asked])}
+        title={t(CONFIRM_TEXT[asked].title)}
+        consequence={t(CONFIRM_TEXT[asked].body, {
+          count: base?.actions_allow.length ?? 0,
+        })}
+        confirmLabel={t(CONFIRM_TEXT[asked].label)}
         cancelLabel={t("common.cancel")}
         busy={save.isPending}
         // A refusal shows where the change was made.

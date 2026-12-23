@@ -215,18 +215,12 @@ export const slackEn = {
   "slack.addChannelHint":
     "Choose Add channel to select where this agent responds.",
   "slack.addChannel": "Add channel",
-  "slack.cardHint": "The app, address and channels this agent uses in Slack.",
   "slack.tokenHint":
     "The workspace's {token} this agent's Slack app is made with. Register or replace it in App integrations > Slack.",
   "slack.tokenManage": "Manage in App integrations > Slack",
-  "slack.addressesHint":
-    "The Events Request URL this agent's app uses. The console puts it in the app it makes; Slack must check it before channel messages reach the agent.",
-  "slack.appsHint":
-    "The Slack app this console made for this agent. Install and reinstall it here; disconnect and delete it in the danger zone.",
   "slack.appsEmpty": "This agent has no Slack app yet.",
   "slack.appName": "{name} app",
   "slack.appMenu": "Slack app menu",
-  "slack.basicHint": "Which bots this agent answers in Slack.",
   "slack.proactive": "Propose first",
   "slack.proactive.sentence.mixed":
     "This agent proposes first in {proposing}, and answers only when called in {calling}.",
@@ -247,17 +241,8 @@ export const slackEn = {
   "slack.proactive.more": "{names} and {count} more",
   "slack.proactive.offNote":
     "Off makes every channel the same as 'answer only when called'. Work already started and answers being waited for carry on.",
-  "slack.proactive.listCap": "Channels that answer only when called: {count}",
-  "slack.proactive.addNote":
-    "Add a channel with the button on a Slack proposal.",
   "slack.proactive.threadNote":
     "In a thread it is already talking in, it keeps answering without being called.",
-  "slack.proactive.revert": "Undo",
-  "slack.proactive.revertOf": "Undo for {channel}",
-  "slack.proactive.reverted": "It proposes first in that channel again.",
-  "slack.proactive.revertFailed": "Could not undo: {channel}. {reason}",
-  "slack.proactive.shared":
-    "Shared with another organization, or an invitation is pending",
   "slack.proactive.changedSlackBy": "Changed in Slack by {name}",
   "slack.proactive.changedSlack": "Changed in Slack",
   "slack.proactive.changedWebBy": "Changed on the web by {name}",
@@ -371,7 +356,6 @@ export const slackEn = {
   "slack.judgments.reason.unreachable": "Model unreachable",
   "slack.judgments.reason.provider_error": "Provider error",
   "slack.judgments.reason.malformed": "Unreadable answer",
-  "slack.basic": "Basic",
   "slack.advanced": "Advanced",
   "slack.homeChannel": "Home channel",
   "slack.homeUnset": "Not selected",
@@ -379,7 +363,6 @@ export const slackEn = {
   "slack.archivedChannel": "#{name} (archived)",
   "slack.channelsLoading": "Loading channels",
   "slack.botId": "Bot ID",
-  "slack.dm": "Direct messages",
   "slack.public": "Public",
   "slack.private": "Private",
   "slack.off": "Off",
@@ -425,7 +408,6 @@ export const slackEn = {
   "slack.approve": "Approve",
   "slack.approveChannel": "Approve channel: {channel}",
   "slack.approved": "Channel approved.",
-  "slack.left": "Left",
   "slack.inactive": "Inactive",
   "slack.emergencyStop.action": "Emergency stop",
   "slack.emergencyStop.actionOf": "Emergency stop in {channel}",
@@ -452,10 +434,6 @@ export const slackEn = {
   "slack.emergencyStop.resumeSubmitting": "Turning on",
   "slack.emergencyStop.resumed": "{channel} is on again.",
   "slack.gone": "Deleted",
-  "slack.goneHint":
-    "The channel was deleted in Slack, so the agent neither receives nor sends messages there.",
-  "slack.leftHint":
-    "The bot left the channel, so it neither receives nor sends messages there. Invite it again and the channel returns to awaiting approval.",
   "slack.add": "Connect",
   "slack.noChannels":
     "No channels found. Invite the bot to private channels with /invite first.",

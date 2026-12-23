@@ -214,19 +214,12 @@ export const slackJa = {
   "slack.addChannelHint":
     "「チャンネルを追加」から、このエージェントが応答するチャンネルを選んでください。",
   "slack.addChannel": "チャンネルを追加",
-  "slack.cardHint":
-    "このエージェントが Slack で使うアプリ、アドレス、チャンネルです。",
   "slack.tokenHint":
     "このエージェントの Slack アプリを作るときに使うワークスペースの {token} です。登録と差し替えはアプリ連携 > Slack で行います。",
   "slack.tokenManage": "アプリ連携 > Slack で管理",
-  "slack.addressesHint":
-    "このエージェントのアプリが使うイベントリクエスト URL です。コンソールがアプリを作るときに自動で設定し、Slack がこのアドレスを確認するとチャンネルの投稿を受け取れます。",
-  "slack.appsHint":
-    "このコンソールがこのエージェントのために作った Slack アプリです。インストールと再インストールはここで、接続解除と削除は危険な操作で行います。",
   "slack.appsEmpty": "このエージェントの Slack アプリはまだありません。",
   "slack.appName": "{name} アプリ",
   "slack.appMenu": "Slack アプリのメニュー",
-  "slack.basicHint": "このエージェントが Slack で応答するボットを決めます。",
   "slack.proactive": "先に提案する",
   "slack.proactive.sentence.mixed":
     "このエージェントは {proposing} では先に提案し、{calling} では呼ばれたときだけ答えます。",
@@ -247,16 +240,8 @@ export const slackJa = {
   "slack.proactive.more": "{names} ほか {count} 件",
   "slack.proactive.offNote":
     "オフにすると、すべてのチャンネルが「呼ばれたときだけ答える」と同じになります。すでに始めた作業と待っている返事はそのまま続きます。",
-  "slack.proactive.listCap": "呼ばれたときだけ答えるチャンネル {count}",
-  "slack.proactive.addNote":
-    "チャンネルは Slack の提案の投稿にあるボタンで追加します。",
   "slack.proactive.threadNote":
     "すでに会話しているスレッドでは、呼ばなくても続けて答えます。",
-  "slack.proactive.revert": "元に戻す",
-  "slack.proactive.revertOf": "{channel} を元に戻す",
-  "slack.proactive.reverted": "そのチャンネルでまた先に提案します。",
-  "slack.proactive.revertFailed": "元に戻せませんでした: {channel}。{reason}",
-  "slack.proactive.shared": "他の組織と共有中、または招待中のチャンネル",
   "slack.proactive.changedSlackBy": "{name} さんが Slack で変更",
   "slack.proactive.changedSlack": "Slack で変更",
   "slack.proactive.changedWebBy": "{name} さんがウェブで変更",
@@ -367,7 +352,6 @@ export const slackJa = {
   "slack.judgments.reason.unreachable": "モデルに届かない",
   "slack.judgments.reason.provider_error": "モデル提供元のエラー",
   "slack.judgments.reason.malformed": "回答を読めない",
-  "slack.basic": "基本",
   "slack.advanced": "詳細",
   "slack.homeChannel": "ホームチャンネル",
   "slack.homeUnset": "未選択",
@@ -375,7 +359,6 @@ export const slackJa = {
   "slack.archivedChannel": "#{name}(アーカイブ済み)",
   "slack.channelsLoading": "チャンネルを読み込み中",
   "slack.botId": "ボット ID",
-  "slack.dm": "ダイレクトメッセージ",
   "slack.public": "公開",
   "slack.private": "非公開",
   "slack.off": "オフ",
@@ -423,7 +406,6 @@ export const slackJa = {
   "slack.approve": "承認",
   "slack.approveChannel": "チャンネルを承認: {channel}",
   "slack.approved": "チャンネルを承認しました。",
-  "slack.left": "退出",
   "slack.inactive": "無効",
   "slack.emergencyStop.action": "緊急停止",
   "slack.emergencyStop.actionOf": "{channel} で緊急停止",
@@ -450,10 +432,6 @@ export const slackJa = {
   "slack.emergencyStop.resumeSubmitting": "オンにしています",
   "slack.emergencyStop.resumed": "{channel} を再びオンにしました。",
   "slack.gone": "削除済み",
-  "slack.goneHint":
-    "Slack でチャンネルが削除されたため、メッセージを受け取りも送りもしません。",
-  "slack.leftHint":
-    "ボットがチャンネルから退出したため、メッセージの受信も送信もしません。チャンネルに再度招待すると承認待ちに戻ります。",
   "slack.add": "接続",
   "slack.noChannels":
     "一致するチャンネルがありません。非公開チャンネルには、先に /invite でボットを招待してください。",

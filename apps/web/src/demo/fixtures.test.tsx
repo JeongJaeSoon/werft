@@ -324,13 +324,14 @@ describe("데모 픽스처", () => {
     ] as const) {
       cleanup();
       const { api } = renderAt(`/agents/${agent}?tab=slack`, demoRoutes());
-      const line = await screen.findByRole(
-        "region",
-        { name: "먼저 제안하기" },
-        { timeout: 10000 },
-      );
+      const inRow = { selector: "[data-slot=setting-row] *" };
+      await screen.findByText("먼저 제안하기", inRow, { timeout: 10000 });
       await untilQuiet(api.calls);
-      const text = line.querySelector("[data-slot=setting-row] p")?.textContent;
+      // The row that loads and the row that has loaded are two elements.
+      const text = screen
+        .getByText("먼저 제안하기", inRow)
+        .closest("[data-slot=setting-row]")
+        ?.querySelector("p")?.textContent;
       if (typeof sentence === "string") expect(text).toBe(sentence);
       else expect(text).toMatch(sentence);
       const recorded = new Set(responses.map(([key]) => key.split("?")[0]));

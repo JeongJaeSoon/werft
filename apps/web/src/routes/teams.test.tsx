@@ -2765,18 +2765,9 @@ describe("에이전트 관리자", () => {
     expect((await adminNamed("Mate")).closest("tr")?.textContent).toContain(
       "mate@example.com",
     );
-    // The list's summaries name the admins, so a change marks them stale; the
-    // overview watches this agent's summary, so it may be read again at once.
+    // The list's summaries name the admins, so a change marks them stale.
     const summary = keys.agentSummaries([AGENT_ID]);
-    const listReads = () =>
-      api.calls.filter((c) => c.method === "GET" && c.path === "/v1/agents")
-        .length;
-    await waitFor(() =>
-      expect(services.queryClient.getQueryState(summary)?.fetchStatus).toBe(
-        "idle",
-      ),
-    );
-    const reads = listReads();
+    services.queryClient.setQueryData(summary, {});
     const picker = screen.getByRole("combobox", {
       name: "관리자로 추가할 사람이나 팀",
     }) as HTMLInputElement;
@@ -2798,10 +2789,9 @@ describe("에이전트 관리자", () => {
         ?.body,
     ).toEqual({ team_id: TEAM_ID });
     await waitFor(() =>
-      expect(
-        services.queryClient.getQueryState(summary)?.isInvalidated === true ||
-          listReads() > reads,
-      ).toBe(true),
+      expect(services.queryClient.getQueryState(summary)?.isInvalidated).toBe(
+        true,
+      ),
     );
 
     await user.click(
