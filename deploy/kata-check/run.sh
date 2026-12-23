@@ -463,7 +463,7 @@ step_docker_pod() {
     kubectl apply -f "$OUT_DIR/applied-on.yaml"
     name="$(yq '.metadata.name' "$OUT_DIR/pod-loop.yaml")"
     echo "$name" >"$POD_FILE"
-    docker_up "$name"
+    docker_up "$name" || return 1
   fi
   guest="$(in_slot uname -r)"
   host="$(uname -r)"
