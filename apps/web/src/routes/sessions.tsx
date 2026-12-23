@@ -5,12 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import {
-  Link,
-  useNavigate,
-  useParams,
-  useSearch,
-} from "@tanstack/react-router";
+import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
 import type {
   CountSessionsResponse,
@@ -18,7 +13,11 @@ import type {
   SessionRelation,
   SessionStatus,
 } from "@werft-ai/contracts";
-import { queryKeysOf, readOnceMore } from "@werft-ai/core";
+import {
+  queryKeysOf,
+  readOnceMore,
+  waitingSessionsQuery,
+} from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   type SessionActionProps,
@@ -36,16 +35,10 @@ import {
   TabsList,
   TabsTrigger,
   Text,
-  Link as TextLink,
 } from "@werft-ai/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { agentsQuery } from "../api/queries.ts";
-import {
-  useHasPermission,
-  useMe,
-  useRole,
-  useScopeReason,
-} from "../auth/guard.tsx";
+import { useHasPermission, useMe, useScopeReason } from "../auth/guard.tsx";
 import {
   budgetZeroRefusal,
   useBudgetZeroOnSession,
@@ -480,6 +473,9 @@ const statusLists = (client: ApiClient) =>
 function useFollowListRefresh() {
   const { client } = useWerft();
   const queryClient = useQueryClient();
+  // Never read here, only held in the cache: a refresh of a query the cache
+  // does not have tells no one.
+  useQuery({ ...waitingSessionsQuery(client), enabled: false });
   useEffect(() => {
     const keys = queryKeysOf(client);
     const followed = new Set([
@@ -676,22 +672,11 @@ export function SessionDetailScreen() {
   const budgetZero = useBudgetZeroOnSession(id);
   const [takenOver, setTakenOver] = useState<string | null>(null);
   const principal = useMe()?.principal;
-  // The admin side's session list is a workspace admin's screen to work in.
-  const admin = useRole() === "admin";
   const phoneHeaderSlot = usePhoneHeaderSlot();
   return (
     // The screen fills the shell's main area, so the chat reaches the bottom.
     <div className="flex flex-1 flex-col">
       <SessionDetail
-        adminView={
-          admin
-            ? (label) => (
-                <TextLink asChild className="font-normal">
-                  <Link to="/sessions">{label}</Link>
-                </TextLink>
-              )
-            : undefined
-        }
         id={id}
         routineSchedule={({ schedule, time_zone }) =>
           scheduleText(t, locale, schedule, time_zone)

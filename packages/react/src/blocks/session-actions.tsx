@@ -48,7 +48,6 @@ import {
 } from "../sessions.ts";
 import { useSlowPending } from "../slow-pending.ts";
 import { type Outcome, OutcomeLine } from "./outcome-line.tsx";
-import { SessionControlMenu } from "./session-control-menu.tsx";
 import { useBlockText } from "./text.ts";
 
 /**
@@ -399,6 +398,7 @@ export function RecoveryDecisions({
   // it, the buttons drawn from it would decide a second time.
   const [decidedOn, setDecidedOn] = useState<number | null>(null);
   const hintIds = useId();
+  const titleId = useId();
   const waiting =
     session.admission_state === "recovery_required" &&
     session.revision !== decidedOn;
@@ -498,8 +498,19 @@ export function RecoveryDecisions({
       {shown === 0 ? null : (
         <div
           data-slot="recovery-decisions"
+          {...(unknownTurnId === null
+            ? undefined
+            : { role: "group", "aria-labelledby": titleId })}
           className="flex flex-col gap-3 rounded-control border border-[var(--werft-tone-attention-border)] bg-card px-3 py-3"
         >
+          {unknownTurnId === null ? null : (
+            <div className="flex flex-col gap-1">
+              <p id={titleId} className="m-0 font-medium text-control">
+                {t("session.recovery.unknown")}
+              </p>
+              <Text variant="meta">{t("session.recovery.unknown.hint")}</Text>
+            </div>
+          )}
           {choices.map(({ key, choice }, index) => {
             const hintId = `${hintIds}-${key}`;
             return (
@@ -1057,7 +1068,8 @@ export function PendingAnswers({
   );
 }
 
-type ControlAction = SessionControl["action"];
+/** The commands with a button; stopping the running turn is the composer's. */
+type ControlAction = Exclude<SessionControl["action"], "interrupt">;
 
 // On the way to a state that takes different commands.
 const MOVING: ReadonlySet<SessionDetailData["admission_state"]> = new Set([
@@ -1065,9 +1077,6 @@ const MOVING: ReadonlySet<SessionDetailData["admission_state"]> = new Set([
   "resuming",
   "stopping",
 ]);
-
-/** Off the button row, behind its ⋯ menu. */
-const IN_MENU: ReadonlySet<ControlAction> = new Set(["interrupt", "restart"]);
 
 /**
  * The commands an admission state takes. Recovery decisions are their own
@@ -1080,9 +1089,7 @@ export function actionsFor(
   if (session.admin_termination) return [];
   switch (session.admission_state) {
     case "active":
-      return session.current_turn_id === null
-        ? ["pause", "restart", "terminate"]
-        : ["interrupt", "pause", "restart", "terminate"];
+      return ["pause", "restart", "terminate"];
     case "pausing":
       return ["resume", "terminate"];
     // A restart leaves the admission as it is: the new context starts with
@@ -1109,11 +1116,6 @@ function commandFor(
 ): SessionControl {
   const expected_revision = session.revision;
   switch (action) {
-    case "interrupt":
-      return {
-        action,
-        body: { target_turn_id: session.current_turn_id ?? "" },
-      };
     case "pause":
       return { action, body: { expected_revision } };
     case "terminate":
@@ -1168,8 +1170,6 @@ export function SessionControls({
   const actions = actionsFor(session);
   const actionSet = actions.join(" ");
   const groupRef = useRef<HTMLDivElement>(null);
-  // The ⋯ button an item's dialog gives the keyboard back to.
-  const menuRef = useRef<HTMLButtonElement | null>(null);
   const outcomeRef = useRef<HTMLOutputElement>(null);
   // The commands drawn when one ran; a pause swaps its button for resume.
   const ranOn = useRef<string | null>(null);
@@ -1258,41 +1258,39 @@ export function SessionControls({
     } else run(action);
   };
 
-  const buttons = actions
-    .filter((action) => !IN_MENU.has(action))
-    .map((action) => {
-      const why = unavailable?.[action] ?? reason;
-      const label = t(`session.control.${action}`);
-      const button = (
-        <Button
-          type="button"
-          data-action={action}
-          variant="outline"
-          // Not `disabled`: Chrome takes focus off a disabled button, and the
-          // keyboard would lose its place while a command runs; a withheld one
-          // still takes hover and focus to say why.
-          aria-disabled={why !== undefined || control.isPending || undefined}
-          size="sm"
-          className={cn(
-            "aria-disabled:opacity-50",
-            action === "terminate" && "text-destructive hover:text-destructive",
-          )}
-          once={true}
-          onClick={() => {
-            if (why === undefined && !control.isPending) choose(action);
-          }}
-        >
-          {label}
-        </Button>
-      );
-      // One tree either way, so a reason that clears keeps the focus.
-      return (
-        <Tooltip key={action} {...(why === undefined && { open: false })}>
-          <TooltipTrigger asChild={true}>{button}</TooltipTrigger>
-          <TooltipContent side="top">{why}</TooltipContent>
-        </Tooltip>
-      );
-    });
+  const buttons = actions.map((action) => {
+    const why = unavailable?.[action] ?? reason;
+    const label = t(`session.control.${action}`);
+    const button = (
+      <Button
+        type="button"
+        data-action={action}
+        variant="outline"
+        // Not `disabled`: Chrome takes focus off a disabled button, and the
+        // keyboard would lose its place while a command runs; a withheld one
+        // still takes hover and focus to say why.
+        aria-disabled={why !== undefined || control.isPending || undefined}
+        size="sm"
+        className={cn(
+          "aria-disabled:opacity-50",
+          action === "terminate" && "text-destructive hover:text-destructive",
+        )}
+        once={true}
+        onClick={() => {
+          if (why === undefined && !control.isPending) choose(action);
+        }}
+      >
+        {label}
+      </Button>
+    );
+    // One tree either way, so a reason that clears keeps the focus.
+    return (
+      <Tooltip key={action} {...(why === undefined && { open: false })}>
+        <TooltipTrigger asChild={true}>{button}</TooltipTrigger>
+        <TooltipContent side="top">{why}</TooltipContent>
+      </Tooltip>
+    );
+  });
   const group = (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset groups form fields, these are commands named by aria-label
     <div
@@ -1303,17 +1301,6 @@ export function SessionControls({
       className="flex flex-wrap gap-2"
     >
       {buttons}
-      <SessionControlMenu
-        actions={actions.filter((action) => IN_MENU.has(action))}
-        label={t("session.controls.more")}
-        disabled={control.isPending}
-        labelOf={(action) => t(`session.control.${action}`)}
-        reasonOf={(action) => unavailable?.[action] ?? reason}
-        onChoose={(action, opener) => {
-          menuRef.current = opener;
-          choose(action);
-        }}
-      />
     </div>
   );
 
@@ -1350,7 +1337,6 @@ export function SessionControls({
         tone="danger"
         role="alertdialog"
         busy={control.isPending}
-        fallbackFocus={() => menuRef.current}
         onConfirm={() => run(confirmingAction)}
       />
     </>
@@ -1389,6 +1375,33 @@ export function SessionComposer({
         : undefined);
   const rootRef = useRef<HTMLDivElement>(null);
   const noticeRef = useRef<HTMLOutputElement>(null);
+  const control = useSessionControl(session.id);
+  const turnId = session.current_turn_id;
+  const stop =
+    session.admission_state === "active" &&
+    turnId !== null &&
+    unavailable?.control === undefined &&
+    unavailable?.interrupt === undefined
+      ? {
+          label: t("session.control.interrupt"),
+          pending: control.isPending,
+          onStop: () => {
+            setNotice(null);
+            control.mutate(
+              { action: "interrupt", body: { target_turn_id: turnId } },
+              {
+                onSuccess: () =>
+                  setNotice({
+                    kind: "notice",
+                    text: t("session.control.sent"),
+                  }),
+                onError: (error) =>
+                  setNotice({ kind: "error", text: refused(error) }),
+              },
+            );
+          },
+        }
+      : undefined;
 
   // The send button turns off while sending and Chrome drops focus to the
   // page: give it back to the field, or to the notice if the field is off.
@@ -1439,6 +1452,7 @@ export function SessionComposer({
           queued: t("session.composer.queued"),
         }}
         placeholder={t("session.composer.placeholder")}
+        stop={stop}
         value={draft}
         onValueChange={onDraftChange}
         disabled={reason !== undefined}

@@ -16,7 +16,7 @@ const { renderAt, screen, waitFor, within } = await appHarness();
 const AT = "2026-12-17T05:00:00.000Z";
 const SESSION_ID = crypto.randomUUID();
 const SHARE_PATH = `/v1/sessions/${SESSION_ID}/share`;
-const CHANGE = "누가 보나 바꾸기";
+const CHANGE = "누가 보나 변경";
 const CONTINUE = "팀 세션으로 이어가기";
 const WARNING =
   "좁히면 다시 넓힐 수 없습니다. 이 세션은 나만 보게 되고, 팀과 이어가려면 새 팀 세션을 엽니다.";

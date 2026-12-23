@@ -3,6 +3,7 @@ export * from "./conversation.ts";
 export * from "./cost.ts";
 export * from "./input-origin.ts";
 export * from "./memory.ts";
+export * from "./recovery-labels.ts";
 export * from "./routine-schedule.ts";
 export * from "./slack-budget-notices.ts";
 export * from "./slack-dated-notices.ts";

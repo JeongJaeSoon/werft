@@ -1,4 +1,8 @@
-import { DEFAULT_USER_LOCALE, type UserLocale } from "@werft-ai/contracts";
+import {
+  DEFAULT_USER_LOCALE,
+  RECOVERY_LABELS,
+  type UserLocale,
+} from "@werft-ai/contracts";
 import {
   type CheckpointSizeRefusal,
   DEFAULT_MAX_WORKSPACE_BUNDLE_BYTES,
@@ -187,7 +191,7 @@ const TRANSCRIPT_COPY: Record<UserLocale, TranscriptCopy> = {
       `대화 기록의 한 조각이 ${value}로, 한 조각에 담을 수 있는 ${allowed}를 넘어 이 세션은 더 이어갈 수 없어요.`,
     unread:
       "대화 기록이 담을 수 있는 크기를 넘어 이 세션은 더 이어갈 수 없어요.",
-    next: "새 세션을 열거나, 웹 세션 화면의 '새 문맥으로 계속'으로 이어 가 주세요. 이전 대화 문맥은 빠지고 작업 폴더는 남아요.",
+    next: `새 세션을 열거나, 웹 세션 화면의 '${RECOVERY_LABELS.ko.startFresh}'으로 이어 가 주세요. 이전 대화 문맥은 빠지고 작업 폴더는 남아요.`,
   },
   ja: {
     transcript: (value, allowed) =>
@@ -196,7 +200,7 @@ const TRANSCRIPT_COPY: Record<UserLocale, TranscriptCopy> = {
       `会話の記録の1つの断片が ${value} になり、1つの断片に入る ${allowed} を超えたため、このセッションはこれ以上続けられません。`,
     unread:
       "会話の記録が入る大きさを超えたため、このセッションはこれ以上続けられません。",
-    next: "新しいセッションを開くか、Web のセッション画面の「新しい文脈で続ける」で続けてください。これまでの会話の文脈は外れ、作業フォルダは残ります。",
+    next: `新しいセッションを開くか、Web のセッション画面の「${RECOVERY_LABELS.ja.startFresh}」で続けてください。これまでの会話の文脈は外れ、作業フォルダは残ります。`,
   },
   en: {
     transcript: (value, allowed) =>
@@ -205,7 +209,7 @@ const TRANSCRIPT_COPY: Record<UserLocale, TranscriptCopy> = {
       `One part of the conversation's transcript comes to ${value}, over the ${allowed} one part may hold, so this session cannot go on.`,
     unread:
       "The conversation's transcript is over what it may hold, so this session cannot go on.",
-    next: "Open a new session, or carry on with “Continue with a fresh context” on the session's web page: the earlier conversation is left behind and the workspace stays.",
+    next: `Open a new session, or carry on with “${RECOVERY_LABELS.en.startFresh}” on the session's web page: the earlier conversation is left behind and the workspace stays.`,
   },
 };
 
@@ -231,11 +235,11 @@ const NEAR_FULL_COPY: Record<
   (value: string, allowed: string) => string
 > = {
   ko: (value, allowed) =>
-    `대화 기록이 ${value}로, 담을 수 있는 ${allowed}의 80%를 넘었어요. 그 크기에 닿으면 이 세션은 더 이어갈 수 없어요. 지금 일을 마무리하고 새 세션으로 옮기거나, 웹 세션 화면의 '새 문맥으로 계속'으로 이어 가 주세요.`,
+    `대화 기록이 ${value}로, 담을 수 있는 ${allowed}의 80%를 넘었어요. 그 크기에 닿으면 이 세션은 더 이어갈 수 없어요. 지금 일을 마무리하고 새 세션으로 옮기거나, 웹 세션 화면의 '${RECOVERY_LABELS.ko.startFresh}'으로 이어 가 주세요.`,
   ja: (value, allowed) =>
-    `会話の記録が ${value} になり、入る ${allowed} の 80% を超えました。その大きさに達すると、このセッションはこれ以上続けられません。いまの作業を仕上げて新しいセッションに移るか、Web のセッション画面の「新しい文脈で続ける」で続けてください。`,
+    `会話の記録が ${value} になり、入る ${allowed} の 80% を超えました。その大きさに達すると、このセッションはこれ以上続けられません。いまの作業を仕上げて新しいセッションに移るか、Web のセッション画面の「${RECOVERY_LABELS.ja.startFresh}」で続けてください。`,
   en: (value, allowed) =>
-    `The conversation's transcript comes to ${value}, past 80% of the ${allowed} it may hold. Once it reaches that size this session cannot go on. Wrap up the work in hand and move to a new session, or carry on with “Continue with a fresh context” on the session's web page.`,
+    `The conversation's transcript comes to ${value}, past 80% of the ${allowed} it may hold. Once it reaches that size this session cannot go on. Wrap up the work in hand and move to a new session, or carry on with “${RECOVERY_LABELS.en.startFresh}” on the session's web page.`,
 };
 
 export function checkpointTranscriptNearFullNoticeText(

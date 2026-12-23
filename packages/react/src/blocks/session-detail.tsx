@@ -1,9 +1,7 @@
 import { isApiError } from "@werft-ai/client";
 import type {
-  ListSessionOutcomesResponse,
   PendingRequest,
   SessionDetail as SessionDetailData,
-  SessionOutcome,
   SessionShareView,
   SessionUsageResponse,
 } from "@werft-ai/contracts";
@@ -47,7 +45,6 @@ import {
   OPERATIONS_MESSAGES,
   SessionStatusLabel,
   StatusLabel,
-  sessionRepositoriesOf,
   sessionWaitMessage,
   shortSessionId,
   withWaitPlace,
@@ -64,13 +61,12 @@ import {
   useSession,
   useSessionEgressDenials,
   useSessionEvents,
-  useSessionOutcomes,
   useSessionShare,
   useSessionTurns,
   useSessionUsage,
 } from "../sessions.ts";
 import { CheckpointTimeline } from "./checkpoint-timeline.tsx";
-import { LaunchRecords, LEVEL_NAME } from "./launch-records.tsx";
+import { LaunchRecords } from "./launch-records.tsx";
 import {
   ContinueTurn,
   PendingAnswers,
@@ -89,7 +85,6 @@ import {
   type RoutineScheduleText,
   SessionHeadLine,
   SessionInfo,
-  SessionInfoMore,
 } from "./session-info.tsx";
 import {
   blockedReason,
@@ -100,7 +95,6 @@ import {
 import { SessionRecord } from "./session-record.tsx";
 import { readSessionSteps, readsDisagree } from "./session-steps.ts";
 import { useBlockText } from "./text.ts";
-import { SessionContextMeter } from "./turn-figures.tsx";
 
 export interface SessionDetailProps extends SessionActionProps {
   readonly id: string;
@@ -147,12 +141,6 @@ export interface SessionDetailProps extends SessionActionProps {
     session: SessionDetailData,
     share: SessionShareView,
   ) => ReactNode;
-  /**
-   * The details tab's way to the admin side: given the link's words, returns
-   * the host's link around them. Unset for a viewer who has no such way, and
-   * no link is drawn.
-   */
-  readonly adminView?: ((label: ReactNode) => ReactNode) | undefined;
   /**
    * The host's words for when a routine runs, in the reader's language.
    * Without it the head shows the API's English `schedule_text`.
@@ -215,7 +203,6 @@ export function SessionDetail({
   notice,
   noApproverAction,
   shareAction,
-  adminView,
   routineSchedule,
   budgetLink,
   setsBudget = false,
@@ -254,11 +241,6 @@ export function SessionDetail({
   const detail = lostAccess ? undefined : session.data;
   const readable = detail !== undefined;
   const usage = useSessionUsage(id, readable);
-  // A session with no repository opens no pull request: nothing to read.
-  const withRepository =
-    detail !== undefined && sessionRepositoriesOf(detail).length > 0;
-  const outcomes = useSessionOutcomes(id, withRepository);
-  const counted = withRepository ? outcomes.data : NO_OUTCOMES;
   const pending = usePendingRequests(id, readable);
   const events = useSessionEvents(id, readable);
   const turns = useSessionTurns(id, readable);
@@ -416,13 +398,6 @@ export function SessionDetail({
         usage={usage.data ? <UsageFigures usage={usage.data} /> : null}
         after={<StreamRestMark rest={events.rest} onWake={events.wake} />}
       />
-      {detail.isolation_level ? (
-        <Text variant="meta" className="m-0 text-muted-foreground">
-          {t("session.isolation.line", {
-            level: t(LEVEL_NAME[detail.isolation_level]),
-          })}
-        </Text>
-      ) : null}
       <SessionInputNeeded requests={mine} onShow={showRequests} />
       {/* Refused: a session open to someone its cost is not told to. */}
       {usage.error && !isApiError(usage.error, "FORBIDDEN")
@@ -521,6 +496,8 @@ export function SessionDetail({
           16px above that end. */}
       <div className="sticky bottom-0 bg-surface pb-4">
         <SessionComposer
+          // A stop on its way is this session's; the draft is kept here.
+          key={detail.id}
           session={detail}
           unavailable={unavailable}
           refusal={refusal}
@@ -671,24 +648,15 @@ export function SessionDetail({
           shareFailure={shareFailure}
           retryShare={() => void share.refetch({ cancelRefetch: false })}
           shareAction={shareAction}
-          adminView={adminView}
           viewerUserId={viewerUserId}
-          cost={
-            usage.data ? (
-              <span className="flex min-w-0 flex-col gap-1">
-                <Cost usage={usage.data} />
-                {counted ? (
-                  <CostPerOutcome usage={usage.data} outcomes={counted} />
-                ) : null}
-              </span>
-            ) : null
-          }
+          tokens={usage.data?.token_count}
+          cost={usage.data ? <Cost usage={usage.data} /> : null}
         />
         {/* Read only when looked at: a record list nobody opened is not. */}
         {detail.launch_records_readable && current === "info" ? (
           <LaunchRecords sessionId={id} renderError={renderError} />
         ) : null}
-        {/* Pause, end and the rest stand apart at the tab's foot. */}
+        {/* Pause, start over and end stand apart at the tab's foot. */}
         <div className="border-t pt-3">
           <SessionControls
             session={detail}
@@ -696,11 +664,6 @@ export function SessionDetail({
             refusal={refusal}
           />
         </div>
-        <SessionInfoMore
-          session={detail}
-          tokens={usage.data?.token_count}
-          context={<SessionContextMeter turns={turns.data?.items} />}
-        />
       </TabsContent>
     </Tabs>
   );
@@ -938,58 +901,6 @@ function UsageFigures({ usage }: { readonly usage: SessionUsageResponse }) {
       <span className="sr-only">{t("session.info.cost")}: </span>
       <Cost usage={usage} brief />
     </span>
-  );
-}
-
-const NO_OUTCOMES: ListSessionOutcomesResponse = { items: [] };
-
-// The state each kind of outcome counts in.
-const COUNTED_OUTCOMES: Partial<Record<SessionOutcome["type"], string>> = {
-  github_pull_request: "merged",
-};
-
-/**
- * What the session cost, with the conversation turn that opened it, against
- * what it got merged: the same sum the usage outcomes divide.
- */
-function CostPerOutcome({
-  usage,
-  outcomes,
-}: {
-  readonly usage: SessionUsageResponse;
-  readonly outcomes: ListSessionOutcomesResponse;
-}) {
-  const { t, locale } = useBlockText();
-  const { usd } = OPERATIONS_MESSAGES[locale].format;
-  const opening = usage.opening_turn;
-  const work = usage.cost.amount_usd;
-  const cost = usd(Number(work) + Number(opening?.cost_usd ?? 0));
-  const count = outcomes.items.filter(
-    (outcome) => COUNTED_OUTCOMES[outcome.type] === outcome.state,
-  ).length;
-  return (
-    <Text as="p" variant="meta" className="flex flex-col">
-      <span className="tabular-nums">
-        {count === 1
-          ? t("session.costOutcome.one", { cost })
-          : count > 0
-            ? t("session.costOutcome", { cost, count })
-            : t("session.costOutcome.none", { cost })}
-      </span>
-      {opening ? (
-        <span className="text-caption text-muted-foreground tabular-nums">
-          {t("session.costOutcome.parts", {
-            work: usd(work),
-            talk: usd(opening.cost_usd),
-          })}
-        </span>
-      ) : null}
-      {usage.cost.complete && (opening?.complete ?? true) ? null : (
-        <span className="text-caption text-muted-foreground">
-          {t("session.costOutcome.notFinal")}
-        </span>
-      )}
-    </Text>
   );
 }
 

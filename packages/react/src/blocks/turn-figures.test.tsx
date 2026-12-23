@@ -6,10 +6,8 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { WerftProvider } from "../provider.tsx";
 import {
-  contextGauge,
   formatSpan,
   formatTokenCount,
-  SessionContextMeter,
   TurnFigures,
   timingParts,
 } from "./turn-figures.tsx";
@@ -30,7 +28,7 @@ function render(node: ReactNode, locale: "ko" | "en" | "ja" = "ko") {
 
 // What the pinned engine reports for claude-sonnet-5 from a session's second
 // turn on: a 1M model window, and a smaller window of its own where it
-// summarizes. A first turn can report a larger max, so its gauge reads lower.
+// summarizes.
 const SONNET_5: TurnContext = {
   tokens: 340_000,
   window: 1_000_000,
@@ -62,66 +60,22 @@ const turn = (fields: Partial<TurnSummary>): TurnSummary => ({
   ...fields,
 });
 
-describe("the session's context against where the engine summarizes", () => {
-  test("a claude-sonnet-5 turn at 340,000 warns, against the engine's 400k window and not the model's 1M", () => {
-    expect(contextGauge(SONNET_5)).toEqual({
-      tokens: 340_000,
-      max: 400_000,
-      percent: 85,
-      warn: true,
-    });
-    // Measured against the model's window it would not.
-    expect(contextGauge({ ...SONNET_5, compaction: null }).warn).toBe(false);
-
-    const html = render(
-      <SessionContextMeter turns={[turn({ context: SONNET_5 })]} />,
-    );
-    expect(html).toContain("85% · 340k/400k");
-    expect(html).toContain("곧 앞부분을 요약합니다.");
-    expect(html).toContain('aria-valuemax="400000"');
+test("a turn that made no call of its own shows its tokens as unknown, never as 0", () => {
+  const failed = turn({
+    status: "failed",
+    terminal_reason: "api_error",
+    context: null,
+    timing: {
+      queued_ms: 210,
+      startup_ms: 1502,
+      model_ms: 2090,
+      tool_ms: 0,
+      approval_wait_ms: 0,
+      finishing_ms: 234,
+      total_ms: 4036,
+    },
   });
-
-  test("the warning comes at 90% of the threshold, and at 85% of the window without one", () => {
-    const below = { ...SONNET_5, tokens: 330_299 };
-    expect(contextGauge(below).warn).toBe(false);
-    expect(contextGauge({ ...below, tokens: 330_300 }).warn).toBe(true);
-    const noThreshold = {
-      ...SONNET_5,
-      compaction: { threshold_tokens: null, max_tokens: 400_000 },
-    };
-    expect(contextGauge({ ...noThreshold, tokens: 339_999 }).warn).toBe(false);
-    expect(contextGauge({ ...noThreshold, tokens: 340_000 }).warn).toBe(true);
-  });
-
-  test("a turn that made no call of its own shows the context as unknown, never as 0", () => {
-    const failed = turn({
-      status: "failed",
-      terminal_reason: "api_error",
-      context: null,
-      timing: {
-        queued_ms: 210,
-        startup_ms: 1502,
-        model_ms: 2090,
-        tool_ms: 0,
-        approval_wait_ms: 0,
-        finishing_ms: 234,
-        total_ms: 4036,
-      },
-    });
-    const head = render(
-      <SessionContextMeter turns={[turn({ context: SONNET_5 }), failed]} />,
-    );
-    expect(head).toContain("컨텍스트: 알 수 없음");
-    expect(head).not.toContain("%");
-    expect(head).not.toContain('role="meter"');
-    expect(render(<TurnFigures turn={failed} />)).toContain("토큰 알 수 없음");
-  });
-
-  test("nothing before a turn has ended", () => {
-    const running = turn({ ended_at: null, status: "running" });
-    expect(render(<SessionContextMeter turns={[running]} />)).toBe("");
-    expect(render(<SessionContextMeter turns={undefined} />)).toBe("");
-  });
+  expect(render(<TurnFigures turn={failed} />)).toContain("토큰 알 수 없음");
 });
 
 // The six parts in their order, with the total a server sends for them: no

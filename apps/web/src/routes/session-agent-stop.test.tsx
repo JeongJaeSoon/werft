@@ -8,12 +8,7 @@ import { appHarness } from "../test-support/render-app.tsx";
 const { renderAt, screen, waitFor, within } = await appHarness();
 const { agentStopOnSession } = await import("./session-agent-stop.tsx");
 
-/** [새로 시작] in the ⋯ menu at the end of the details tab's buttons; null with none. */
-async function restartItem() {
-  const user = await setupUser();
-  await user.click(await screen.findByRole("button", { name: "다른 조작" }));
-  return screen.queryByRole("menuitem", { name: "새로 시작" });
-}
+const restartButton = () => screen.findByRole("button", { name: "새로 시작" });
 
 const SESSION_ID = "0a000000-0000-4000-8000-0000000000b4";
 const AT = "2026-12-16T05:20:00.000Z";
@@ -406,7 +401,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
     );
     const pause = await screen.findByRole("button", { name: "일시 정지" });
     expect(pause.getAttribute("aria-disabled")).toBe("true");
-    expect((await restartItem())?.getAttribute("aria-disabled")).toBe("true");
+    expect((await restartButton()).getAttribute("aria-disabled")).toBe("true");
     expect(
       screen
         .getByRole("button", { name: "세션 끝내기" })
@@ -452,11 +447,11 @@ describe("세션 화면의 긴급 정지 띠", () => {
       expect(control?.getAttribute("aria-disabled")).toBe("true");
       // A pausing session offers no restart; a paused one offers it, off.
       if (admission_state === "paused") {
-        expect((await restartItem())?.getAttribute("aria-disabled")).toBe(
+        expect((await restartButton()).getAttribute("aria-disabled")).toBe(
           "true",
         );
       } else {
-        expect(screen.queryByRole("button", { name: "다른 조작" })).toBeNull();
+        expect(screen.queryByRole("button", { name: "새로 시작" })).toBeNull();
       }
     },
   );
@@ -476,7 +471,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
     });
     const pause = await screen.findByRole("button", { name: "일시 정지" });
     expect(pause.getAttribute("aria-disabled")).toBe("true");
-    expect((await restartItem())?.getAttribute("aria-disabled")).toBe("true");
+    expect((await restartButton()).getAttribute("aria-disabled")).toBe("true");
   });
 
   test("멈추지 않은 세션(emergency_stopped false)의 [일시 정지]·[새로 시작]은 켜져 있다", async () => {
@@ -493,7 +488,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
     );
     const pause = await screen.findByRole("button", { name: "일시 정지" });
     expect(pause.getAttribute("aria-disabled")).toBeNull();
-    const restart = await restartItem();
+    const restart = await restartButton();
     expect(restart).toBeTruthy();
     expect(restart?.getAttribute("aria-disabled")).toBeNull();
   });

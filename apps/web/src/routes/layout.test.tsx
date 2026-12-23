@@ -15,7 +15,7 @@ import {
 import { workSession, workSessionDetail } from "../test-support/fake-work.ts";
 import { appHarness, WAITING_SESSIONS } from "../test-support/render-app.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { act, renderAt, screen, waitFor, within } = await appHarness();
 
 const AT = "2026-10-11T08:14:02.000Z";
 const waiting = (id: string) => ({

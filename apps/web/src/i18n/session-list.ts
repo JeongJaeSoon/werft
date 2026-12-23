@@ -67,8 +67,8 @@ export const sessionListKo = {
   "session.adminStop.meta": "관리자 종료 · {at}",
   "session.adminStop.refused":
     "관리자가 종료한 세션이라 이어 갈 수 없습니다. 새 세션을 시작하세요.",
-  "session.shareChange": "바꾸기",
-  "session.shareChange.label": "누가 보나 바꾸기",
+  "session.shareChange": "변경",
+  "session.shareChange.label": "누가 보나 변경",
   "session.shareChange.title": "누가 보나",
   "session.shareChange.description":
     "이 세션을 볼 사람을 고릅니다. 저장하면 바로 바뀝니다.",

@@ -1,3 +1,4 @@
+import { RECOVERY_LABELS } from "@werft-ai/contracts";
 import {
   budgetRefusalsEn,
   budgetRefusalsJa,
@@ -76,7 +77,7 @@ export const sessionsKo = {
     "이 세션을 찾을 수 없습니다. 지워졌거나 볼 권한이 없는 세션입니다.",
   "session.cleanedUp": "이 세션은 {at}에 정리되었습니다.",
   "session.queuedTurns": "대기 중인 작업",
-  "session.isolation.line": "이 세션은 '{level}' 수준으로 돌고 있습니다.",
+  "session.isolation.title": "실행 격리 수준",
   "session.isolation.level.reduced": "가벼움",
   "session.isolation.level.standard": "표준",
   "session.isolation.level.highest": "전용 VM",
@@ -108,11 +109,6 @@ export const sessionsKo = {
   "session.usage.unreported":
     "비용을 보고하지 않고 끝난 턴이 있어 실제보다 적을 수 있습니다",
   "session.usage.budgetExceeded": "한도에 도달해 새 턴을 시작하지 않습니다.",
-  "session.costOutcome": "이 세션 {cost} → 병합된 PR {count}개",
-  "session.costOutcome.one": "이 세션 {cost} → 병합된 PR 1개",
-  "session.costOutcome.none": "이 세션 {cost} → 아직 병합된 PR이 없습니다",
-  "session.costOutcome.parts": "작업 {work} + 이 세션을 연 대화 {talk}",
-  "session.costOutcome.notFinal": "아직 확정되지 않은 비용입니다",
 
   "session.pending": "답변 대기 요청",
   "session.steps.title": "단계",
@@ -126,11 +122,6 @@ export const sessionsKo = {
   "session.steps.openAgent": "에이전트 설정 열기",
   "session.steps.continue": "이 단계 이어서 하기",
   "session.steps.empty": "아직 단계가 없습니다.",
-  "session.context.label": "컨텍스트",
-  "session.context.usage": "{percent}% · {tokens}/{max}",
-  "session.context.tokens": "{tokens} 토큰",
-  "session.context.unknown": "알 수 없음",
-  "session.context.warn": "곧 앞부분을 요약합니다.",
   "session.turn.tokens": "토큰 {tokens}",
   "session.turn.tokensUnknown": "토큰 알 수 없음",
   "session.turn.summarized": "앞부분 요약함",
@@ -251,7 +242,6 @@ export const sessionsKo = {
   "session.chat.result": "결과",
   ...remindersKo,
   "session.info.tokens": "토큰",
-  "session.info.more": "더 보기",
   "session.share.title": "공유 범위",
   "session.share.private": "나만 보기",
   "session.share.privateCreator": "만든 사람만 보기",
@@ -281,7 +271,6 @@ export const sessionsKo = {
   "session.release.unapplied.skillsUnresolved":
     "새 설정을 적용하지 못함: 스킬을 실을 수 없음",
   "session.controls.title": "세션 조작",
-  "session.controls.more": "다른 조작",
   "session.composer.placeholder": "이 세션에 메시지",
   "session.answer.notAnswerer":
     "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 어드민만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
@@ -417,12 +406,15 @@ export const sessionsKo = {
     "관리자가 에이전트를 긴급 정지해 이 턴이 멈췄습니다. 다시 켜진 뒤 세션이 일시 정지돼 있으면 [다시 시작]으로 이어 가고, 아니면 바로 새 글을 보낼 수 있습니다.",
   "session.status.reopening": "다시 여는 중",
   "session.chat.continue": "이어서 하기",
-  "session.recovery.abandon": "이 턴을 버리고 이어 가기",
+  "session.recovery.unknown": "마지막 일이 어디까지 됐는지 알 수 없습니다",
+  "session.recovery.unknown.hint":
+    "실행 중에 연결이 끊겼습니다. 같은 일을 두 번 하지 않도록 멈춰 두었습니다. 결과를 확인한 뒤 고르세요.",
+  "session.recovery.abandon": "그 일은 두고 이어 가기",
   "session.recovery.abandon.hint":
     "마지막 저장 지점 뒤에 한 일은 확인이 필요합니다.",
-  "session.recovery.startFresh": "새 문맥으로 계속",
+  "session.recovery.startFresh": RECOVERY_LABELS.ko.startFresh,
   "session.recovery.startFresh.hint": "이전 대화 문맥이 빠집니다.",
-  "session.recovery.retryRestore": "복원 다시 시도",
+  "session.recovery.retryRestore": RECOVERY_LABELS.ko.retryRestore,
   "session.recovery.retryRestore.hint":
     "같은 저장 지점으로 다시 복원합니다. 복원을 막던 원인을 고친 뒤에 누르세요.",
   "session.event.error.modelConnectionRemoved":
@@ -551,7 +543,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "This session cannot be found. It was removed, or you may not see it.",
   "session.cleanedUp": "This session was cleaned up on {at}.",
   "session.queuedTurns": "Queued turns",
-  "session.isolation.line": "This session is running at the {level} level.",
+  "session.isolation.title": "Execution isolation level",
   "session.isolation.level.reduced": "Light",
   "session.isolation.level.standard": "Standard",
   "session.isolation.level.highest": "Dedicated VM",
@@ -585,13 +577,6 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.usage.unreported":
     "A turn ended without reporting its cost, so the real total may be higher",
   "session.usage.budgetExceeded": "A limit was reached, so no new turn starts.",
-  "session.costOutcome": "This session {cost} → {count} merged pull requests",
-  "session.costOutcome.one": "This session {cost} → 1 merged pull request",
-  "session.costOutcome.none":
-    "This session {cost} → no merged pull request yet",
-  "session.costOutcome.parts":
-    "Work {work} + the conversation that opened it {talk}",
-  "session.costOutcome.notFinal": "This cost is not final yet",
 
   "session.pending": "Requests waiting for an answer",
   "session.steps.title": "Steps",
@@ -607,11 +592,6 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.steps.openAgent": "Open agent settings",
   "session.steps.continue": "Continue this step",
   "session.steps.empty": "No steps yet.",
-  "session.context.label": "Context",
-  "session.context.usage": "{percent}% · {tokens}/{max}",
-  "session.context.tokens": "{tokens} tokens",
-  "session.context.unknown": "Unknown",
-  "session.context.warn": "The earlier part will be summarized soon.",
   "session.turn.tokens": "{tokens} tokens",
   "session.turn.tokensUnknown": "Tokens unknown",
   "session.turn.summarized": "Earlier part summarized",
@@ -740,7 +720,6 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.chat.result": "Result",
   ...remindersEn,
   "session.info.tokens": "Tokens",
-  "session.info.more": "More",
   "session.share.title": "Shared with",
   "session.share.private": "Only me",
   "session.share.privateCreator": "Only its creator",
@@ -770,7 +749,6 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.release.unapplied.skillsUnresolved":
     "New settings not applied: their skills cannot be loaded",
   "session.controls.title": "Session controls",
-  "session.controls.more": "More actions",
   "session.composer.placeholder": "Message this session",
   "session.answer.notAnswerer":
     "Only the person who asked for this, the agent's admins and the workspace's admins can answer. In a private channel only those in it answer; in a DM, only the person who asked.",
@@ -906,13 +884,16 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "An admin emergency-stopped the agent, so this turn stopped. Once it is on again, press Resume if the session is paused; if not, send a new message straight away.",
   "session.status.reopening": "Reopening",
   "session.chat.continue": "Continue",
-  "session.recovery.abandon": "Discard this turn and continue",
+  "session.recovery.unknown": "It is unclear how far the last work got",
+  "session.recovery.unknown.hint":
+    "The connection dropped while it ran. It is held so nothing is done twice. Check the result, then choose.",
+  "session.recovery.abandon": "Leave it and go on",
   "session.recovery.abandon.hint":
     "What it did after the last checkpoint needs checking.",
-  "session.recovery.startFresh": "Continue with a fresh context",
+  "session.recovery.startFresh": RECOVERY_LABELS.en.startFresh,
   "session.recovery.startFresh.hint":
     "The earlier conversation context is left out.",
-  "session.recovery.retryRestore": "Retry the restore",
+  "session.recovery.retryRestore": RECOVERY_LABELS.en.retryRestore,
   "session.recovery.retryRestore.hint":
     "Restores the same checkpoint again. Press it once what made the restores fail is fixed.",
   "session.event.error.modelConnectionRemoved":
@@ -1044,7 +1025,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "このセッションは見つかりません。削除されたか、閲覧権限がありません。",
   "session.cleanedUp": "このセッションは{at}に整理されました。",
   "session.queuedTurns": "待機中の作業",
-  "session.isolation.line": "このセッションは「{level}」レベルで動いています。",
+  "session.isolation.title": "実行の分離レベル",
   "session.isolation.level.reduced": "軽量",
   "session.isolation.level.standard": "標準",
   "session.isolation.level.highest": "専用VM",
@@ -1077,13 +1058,6 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "コストを報告せずに終了したターンがあるため、実際より少なく表示されている可能性があります",
   "session.usage.budgetExceeded":
     "上限に達したため、新しいターンは開始しません。",
-  "session.costOutcome": "このセッション {cost} → マージされたPR {count}件",
-  "session.costOutcome.one": "このセッション {cost} → マージされたPR 1件",
-  "session.costOutcome.none":
-    "このセッション {cost} → マージされたPRはまだありません",
-  "session.costOutcome.parts":
-    "作業 {work} + このセッションを開いた会話 {talk}",
-  "session.costOutcome.notFinal": "まだ確定していない費用です",
 
   "session.pending": "回答待ちのリクエスト",
   "session.steps.title": "ステップ",
@@ -1098,11 +1072,6 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.steps.openAgent": "エージェント設定を開く",
   "session.steps.continue": "このステップを続ける",
   "session.steps.empty": "まだステップがありません。",
-  "session.context.label": "コンテキスト",
-  "session.context.usage": "{percent}% · {tokens}/{max}",
-  "session.context.tokens": "{tokens} トークン",
-  "session.context.unknown": "不明",
-  "session.context.warn": "まもなく前半を要約します。",
   "session.turn.tokens": "トークン {tokens}",
   "session.turn.tokensUnknown": "トークン不明",
   "session.turn.summarized": "前半を要約済み",
@@ -1226,7 +1195,6 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.chat.result": "結果",
   ...remindersJa,
   "session.info.tokens": "トークン",
-  "session.info.more": "その他",
   "session.share.title": "共有範囲",
   "session.share.private": "自分だけ",
   "session.share.privateCreator": "作成者だけ",
@@ -1256,7 +1224,6 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.release.unapplied.skillsUnresolved":
     "新しい設定は未適用: スキルを読み込めない",
   "session.controls.title": "セッション操作",
-  "session.controls.more": "その他の操作",
   "session.composer.placeholder": "このセッションにメッセージ",
   "session.answer.notAnswerer":
     "このリクエストを依頼した人、エージェント管理者、ワークスペースの管理者のみ回答できます。プライベートチャンネルではそのチャンネルにいる人だけ、DM では依頼した人だけが回答します。",
@@ -1387,13 +1354,16 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "管理者がエージェントを緊急停止したため、このターンは止まりました。再びオンになった後、セッションが一時停止していれば [再開] で続け、そうでなければすぐに新しいメッセージを送れます。",
   "session.status.reopening": "開き直し中",
   "session.chat.continue": "続きから進める",
-  "session.recovery.abandon": "このターンを破棄して続ける",
+  "session.recovery.unknown": "最後の作業がどこまで進んだか分かりません",
+  "session.recovery.unknown.hint":
+    "実行中に接続が切れました。同じ作業を二度しないように止めています。結果を確認してから選んでください。",
+  "session.recovery.abandon": "その作業は置いて続ける",
   "session.recovery.abandon.hint":
     "最後の保存ポイントより後に行ったことは確認が必要です。",
-  "session.recovery.startFresh": "新しい文脈で続ける",
+  "session.recovery.startFresh": RECOVERY_LABELS.ja.startFresh,
   "session.recovery.startFresh.hint":
     "これまでの会話の文脈は引き継がれません。",
-  "session.recovery.retryRestore": "復元を再試行",
+  "session.recovery.retryRestore": RECOVERY_LABELS.ja.retryRestore,
   "session.recovery.retryRestore.hint":
     "同じ保存ポイントからもう一度復元します。復元を妨げていた原因を直してから押してください。",
   "session.event.error.modelConnectionRemoved":

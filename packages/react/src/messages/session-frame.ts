@@ -7,8 +7,6 @@ export const sessionFrameKo = {
   "session.head.by": "요청 {person}",
   "session.head.from": "{channel}에서 시작",
   "session.head.private": "비공개",
-  "session.head.audience": "함께 보는 사람 {count}명",
-  "session.head.audience.one": "함께 보는 사람 1명",
   "session.head.routine": "루틴",
   "session.head.routineDeleted": "삭제된 루틴",
   "session.head.routineDeletedBy": "삭제된 루틴",
@@ -36,7 +34,6 @@ export const sessionFrameKo = {
   "session.info.cost": "비용",
   "session.info.retained": "작업 공간 보관",
   "session.info.retainedUntil": "{at}까지",
-  "session.info.adminView": "관리 화면에서 보기",
 } as const;
 
 export const sessionFrameEn: Record<keyof typeof sessionFrameKo, string> = {
@@ -44,8 +41,6 @@ export const sessionFrameEn: Record<keyof typeof sessionFrameKo, string> = {
   "session.head.by": "Requested by {person}",
   "session.head.from": "Started from {channel}",
   "session.head.private": "Private",
-  "session.head.audience": "Seen by {count} people",
-  "session.head.audience.one": "Seen by 1 person",
   "session.head.routine": "a routine",
   "session.head.routineDeleted": "Deleted routine",
   "session.head.routineDeletedBy": "a deleted routine",
@@ -73,7 +68,6 @@ export const sessionFrameEn: Record<keyof typeof sessionFrameKo, string> = {
   "session.info.cost": "Cost",
   "session.info.retained": "Workspace kept",
   "session.info.retainedUntil": "Until {at}",
-  "session.info.adminView": "Open in Admin",
 };
 
 export const sessionFrameJa: Record<keyof typeof sessionFrameKo, string> = {
@@ -81,8 +75,6 @@ export const sessionFrameJa: Record<keyof typeof sessionFrameKo, string> = {
   "session.head.by": "依頼 {person}",
   "session.head.from": "{channel}で開始",
   "session.head.private": "非公開",
-  "session.head.audience": "一緒に見ている人 {count}人",
-  "session.head.audience.one": "一緒に見ている人 1人",
   "session.head.routine": "ルーティン",
   "session.head.routineDeleted": "削除されたルーティン",
   "session.head.routineDeletedBy": "削除されたルーティン",
@@ -110,5 +102,4 @@ export const sessionFrameJa: Record<keyof typeof sessionFrameKo, string> = {
   "session.info.cost": "費用",
   "session.info.retained": "作業スペースの保管",
   "session.info.retainedUntil": "{at}まで",
-  "session.info.adminView": "管理画面で開く",
 };
