@@ -173,6 +173,7 @@ export function slackStartedLine(input: {
   const who =
     input.starterSlackUserId === null ? "" : mention(input.starterSlackUserId);
   const label = escapeMrkdwn(PROPOSAL_STARTED[input.locale]);
+  const threadUrl = linkOf(input.threadUrl ?? null);
   return {
     type: "context",
     elements: [
@@ -180,11 +181,14 @@ export function slackStartedLine(input: {
         type: "mrkdwn",
         text: `:white_check_mark: *${label}*${who === "" ? "" : ` · ${who}`}`,
       },
-      ...linkElements(
-        linkOf(input.threadUrl ?? null),
-        input.locale,
-        VIEW_THREAD[input.locale],
-      ),
+      ...(threadUrl === null
+        ? []
+        : [
+            {
+              type: "mrkdwn",
+              text: `<${threadUrl}|${VIEW_THREAD[input.locale]}>`,
+            },
+          ]),
       ...linkElements(linkOf(input.linkUrl), input.locale),
     ],
   };

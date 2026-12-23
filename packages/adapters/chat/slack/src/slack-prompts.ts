@@ -1182,17 +1182,13 @@ type SlackCard = { text: string; blocks: unknown[] };
 export const linkOf = (url: string | null) =>
   url !== null && isSafeLink(url) ? url : null;
 
-export const linkElements = (
-  link: string | null,
-  locale: UserLocale,
-  label = SLACK_PROMPT_MESSAGES[locale].link,
-) =>
+export const linkElements = (link: string | null, locale: UserLocale) =>
   link === null
     ? []
     : [
         {
           type: "mrkdwn",
-          text: `<${link}|${escapeMrkdwn(label)}>`,
+          text: `<${link}|${escapeMrkdwn(SLACK_PROMPT_MESSAGES[locale].link)}>`,
         },
       ];
 
