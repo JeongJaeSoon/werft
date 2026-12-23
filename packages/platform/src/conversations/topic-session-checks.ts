@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
 import {
   CONVERSATION_TOPIC_SESSION_IDLE_MS,
+  CONVERSATION_TOPIC_SESSION_MAX_BYTES,
   type ConversationRuntimeId,
   type ConversationRuntimeTurn,
   type ConversationTopicId,
   type ConversationTurnId,
   conversationFreshTextExcess,
   conversationInstructions,
+  conversationInstructionsRoom,
 } from "@werft-ai/contracts";
 import type { TopicRef, TopicTurnContexts } from "./context-assembler.ts";
 import type { ConversationReadToolStore } from "./ports/conversation-read-tool-store.ts";
@@ -97,6 +99,14 @@ export function createTopicSessionChecks(deps: {
   turns: Pick<ConversationReadToolStore, "previousTurn">;
   /** The agent's instructions now; "" when it has none. */
   instructions: (turn: ConversationRuntimeTurn) => Promise<string>;
+  /**
+   * Lets each request of the turn be this large, before any is made. Absent,
+   * instructions add nothing to a turn's bounds.
+   */
+  allowRequestBytes?: (
+    turnId: ConversationTurnId,
+    bytes: number,
+  ) => Promise<unknown>;
   logger?: { warn(message: string, fields: Record<string, unknown>): void };
   /**
    * What the agent of a turn given repository read tools may read now, as
@@ -176,6 +186,8 @@ export function createTopicSessionChecks(deps: {
       runtimeId: ConversationRuntimeId,
       /** The runtime reads `instructions_notice` in a turn. */
       takesInstructionsNotice: boolean,
+      /** The runtime reads `instructions_bytes` in a turn. */
+      takesInstructionsBytes = false,
     ): Promise<ConversationRuntimeTurn> {
       const at = now();
       sweep(at);
@@ -203,7 +215,23 @@ export function createTopicSessionChecks(deps: {
         recordsDeletedAt,
         repositoryReads,
       );
-      const instructions = await deps.instructions(turn).catch(() => null);
+      // Measured on the text read here, never on what the runtime says. A
+      // permit that cannot be raised for them leaves them unread.
+      let room = 0;
+      const instructions = await deps
+        .instructions(turn)
+        .then(async (text) => {
+          const adds = conversationInstructionsRoom(text);
+          if (takesInstructionsBytes && deps.allowRequestBytes && adds > 0) {
+            await deps.allowRequestBytes(
+              turn.turn_id,
+              CONVERSATION_TOPIC_SESSION_MAX_BYTES + adds,
+            );
+            room = adds;
+          }
+          return text;
+        })
+        .catch(() => null);
       const notice =
         instructions === null || entry === undefined
           ? undefined
@@ -213,13 +241,14 @@ export function createTopicSessionChecks(deps: {
         instructions !== null &&
         (notice === undefined ||
           (takesInstructionsNotice &&
-            conversationFreshTextExcess(notice) <= 0));
+            conversationFreshTextExcess(notice, room) <= 0));
       for (const [turnId, topic] of out)
         if (topic === topicId) out.delete(turnId);
       out.set(turn.turn_id, topicId);
       const assembled = await deps.contexts
         .assemble(topic, {
           instructions: instructions ?? "",
+          room,
           current: {
             inputId: null,
             body: turn.input.text,
@@ -243,6 +272,7 @@ export function createTopicSessionChecks(deps: {
             ? null
             : conversationFreshTextExcess(
                   conversationInstructions(instructions),
+                  room,
                 ) > 0
               ? "too_long"
               : assembled?.outcome !== "assembled"
@@ -304,6 +334,7 @@ export function createTopicSessionChecks(deps: {
         ...turn,
         fresh_input: { ...turn.fresh_input, text: assembled.text },
         topic_session: goesOn ? "keep" : "drop",
+        ...(room > 0 ? { instructions_bytes: room } : {}),
         ...(goesOn && notice !== undefined
           ? { instructions_notice: notice }
           : {}),
