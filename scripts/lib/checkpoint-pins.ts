@@ -61,12 +61,14 @@ import {
 
 /**
  * Whether cleanup row `k` of session `s` is one no restore brings back:
- * being purged, or deleted with its restore days over and no decision open
- * that the cleanup puts it back for. The purge deletes a session's objects
- * before its rows, so a backup taken meanwhile can hold rows naming objects
- * it lacks. verify-restore.sh's UNRESTORABLE repeats the condition.
+ * being purged, or one the purge could take: closed and deleted, with its
+ * restore days over and no decision open that the cleanup puts it back for.
+ * The purge deletes a session's objects before its rows, so a backup taken
+ * meanwhile can hold rows naming objects it lacks. verify-restore.sh's
+ * UNRESTORABLE repeats the condition.
  */
 const UNRESTORABLE_CLEANUP = `(k.state = 'purging' OR (k.state = 'deleted'
+         AND s.admission_state = 'closed'
          AND k.purge_after <= now() AND (${SESSION_DEFER_REASON_SQL}) IS NULL))`;
 
 /**
@@ -98,6 +100,23 @@ export const UNRESTORABLE_SESSIONS_SQL = `SELECT k.session_id FROM session_clean
      JOIN sessions s ON s.id = k.session_id
      WHERE ${UNRESTORABLE_CLEANUP}
      ORDER BY 1`;
+
+/**
+ * Run once on a restored database, after its re-pin: every other session the
+ * cleanup had told or hidden starts over, as nobody was told since the
+ * backup. One no restore brings back is left to the purge for good, so that
+ * nothing shows it without its objects.
+ */
+export const RESTORED_CLEANUPS_SQL = `WITH unrestorable AS (
+       SELECT k.session_id FROM session_cleanups k
+       JOIN sessions s ON s.id = k.session_id
+       WHERE ${UNRESTORABLE_CLEANUP}),
+     purged AS (
+       UPDATE session_cleanups SET state = 'purging', purge_claimed_at = 'epoch'
+       WHERE session_id IN (SELECT session_id FROM unrestorable))
+     DELETE FROM session_cleanups
+     WHERE state IN ('notified', 'deleted')
+       AND session_id NOT IN (SELECT session_id FROM unrestorable)`;
 
 /** What a restore leaves out for `UNRESTORABLE_SESSIONS_SQL`, as counted on its line. */
 export function unrestorableRows(

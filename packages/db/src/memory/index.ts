@@ -1,4 +1,5 @@
 export { memoryCeilingOf } from "./ceiling.ts";
+export { deleteMemoryAgain } from "./delete-again.ts";
 export {
   clearToldDroppedPaths,
   type DroppedPaths,

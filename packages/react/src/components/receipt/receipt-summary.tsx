@@ -239,6 +239,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   purge_memory_file: "에이전트 기억 파일 영구 삭제",
   release_memory_file: "에이전트 기억 파일 격리 풀기",
   erase_memory_revision: "에이전트 기억 파일 옛 판 내용 지우기",
+  delete_memory_again: "서버 시작 때 에이전트 기억 다시 지우기",
   delete_inactive_session: "안 쓰는 세션 지우기",
   restore_inactive_session: "지운 세션 되살리기",
   purge_inactive_session: "지운 세션 완전히 지우기",
