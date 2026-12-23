@@ -1,6 +1,6 @@
 {
-  "id": "9b79b3f1-166d-4a73-9c9d-88846970e62e",
-  "prevId": "3783ebe8-5a40-4dbb-b9e0-215d88ef3d1a",
+  "id": "1ed4af20-e016-4eef-aef1-cf167b1f0365",
+  "prevId": "9b79b3f1-166d-4a73-9c9d-88846970e62e",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -8962,6 +8962,19 @@
         "task_effect": {
           "name": "task_effect",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "task_failures": {
+          "name": "task_failures",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "task_failed_at": {
+          "name": "task_failed_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
