@@ -2032,6 +2032,7 @@ const authorizerListener =
                 db,
                 logger,
                 installationHosts: () => installationHosts(),
+                observePlace: sessionPlace,
                 objectStoreUrl,
                 token: egressAuthorizer.token,
               },

@@ -11,12 +11,14 @@ import {
   egressRequests,
   memberships,
   sessions,
+  surfaceBindings,
   turns,
   users,
   workerCredentials,
 } from "@werft-ai/db";
 import { fixtureEgressEntry } from "@werft-ai/db/testing/egress-entry";
 import { launchSession } from "@werft-ai/db/testing/launches";
+import { fixtureSessionThread } from "@werft-ai/db/testing/session-thread";
 import { TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
 import {
   apiConnectionStandIn,
@@ -24,6 +26,7 @@ import {
   createWorkerGateway,
   hashToken,
   SecretKey,
+  type SessionPlaceObserver,
 } from "@werft-ai/platform";
 import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -146,11 +149,16 @@ async function forwarding() {
   return { sessionId };
 }
 
-const listener = (logger = recordingLogger().logger, secretKey?: SecretKey) =>
+const listener = (
+  logger = recordingLogger().logger,
+  secretKey?: SecretKey,
+  observePlace: SessionPlaceObserver = { observe: async () => undefined },
+) =>
   routeEgressReports(
     {
       db,
       logger,
+      observePlace,
       secretKey,
       token: BEARER,
       installationHosts: async () => [],
@@ -382,6 +390,61 @@ describe("an API connection's requests on the authorizer's listener (PGlite)", (
 
     await fixtureEgressEntry(db, { ...entry, kind: "block" });
     expect(await open()).toMatchObject({ decision: "deny" });
+  });
+
+  test("a channel heard too long ago is asked about again before its key goes out", async () => {
+    const secretKey = SecretKey.fromHex(
+      randomBytes(32).toString("hex"),
+      "test",
+    );
+    const { sessionId } = await forwarding();
+    const { standIn } = await connected(sessionId, secretKey);
+    await fixtureSessionThread(db, sessionId);
+    const heard = async (externalShared: boolean, agoMs: number) => {
+      await db.update(surfaceBindings).set({
+        externalShared,
+        externalSharedAt: new Date(Date.now() - agoMs),
+      });
+    };
+    let shared = false;
+    const serve = listener(recordingLogger().logger, secretKey, {
+      observe: async () => heard(shared, 0),
+    });
+    const own = crypto.randomUUID();
+    await db
+      .update(workerCredentials)
+      .set({ tokenHash: hashToken(own) })
+      .where(eq(workerCredentials.purpose, "egress_report"));
+    const question = {
+      ["token"]: own,
+      host: "keys.example.com",
+      port: 443,
+      client: "10.0.3.2",
+    };
+    await serve(
+      post("/forward", {
+        ...question,
+        features: ["entry-rules", "api-connections"],
+      }),
+    );
+    const request = post.bind(null, "/connection-request", {
+      ...question,
+      methods: ["GET"],
+      path: "/",
+      raw_path: "/",
+      recorded_path: "/",
+      headers: { authorization: `Bearer ${standIn}` },
+    });
+    await heard(false, 6 * 60_000);
+    expect(await (await serve(request())).json()).toMatchObject({
+      decision: "allow",
+    });
+    await heard(false, 6 * 60_000);
+    shared = true;
+    expect(await (await serve(request())).json()).toEqual({
+      decision: "deny",
+      reason: "place",
+    });
   });
 
   test("a row that cannot be written answers 503 and no key", async () => {

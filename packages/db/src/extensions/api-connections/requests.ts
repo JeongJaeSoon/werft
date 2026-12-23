@@ -5,10 +5,18 @@ import {
   brandedWorkspaceIdSchema,
 } from "@werft-ai/contracts";
 import type { ApiConnectionRequestStore, SecretKey } from "@werft-ai/platform";
-import { and, eq } from "drizzle-orm";
+import { egressHostsOpening } from "@werft-ai/system";
+import { and, eq, inArray } from "drizzle-orm";
 import { attemptReadsOnly, causeOfTurn } from "../../github/index.ts";
 import type { Database } from "../../queries.ts";
-import { egressRequests, sessions, turns } from "../../schema.ts";
+import {
+  egressBundleEntries,
+  egressBundlePlaces,
+  egressRequests,
+  sessions,
+  turns,
+} from "../../schema.ts";
+import { placedFor } from "../../sessions/egress-bundle-match.ts";
 import {
   createPostgresEgressForwardRead,
   requesterSlackKindOf,
@@ -105,6 +113,27 @@ export function createPostgresApiConnectionRequestStore(
         found.outcome === "listed" &&
         found.allowedBy !== ALLOWED_BY_PUBLIC_WEB_READ
       );
+    },
+
+    async blocked({ workspaceId, agentId, host, port }) {
+      const found = await db
+        .select({ id: egressBundleEntries.id })
+        .from(egressBundleEntries)
+        .innerJoin(
+          egressBundlePlaces,
+          eq(egressBundlePlaces.bundleId, egressBundleEntries.bundleId),
+        )
+        .where(
+          and(
+            eq(egressBundleEntries.workspaceId, workspaceId),
+            eq(egressBundleEntries.kind, "block"),
+            inArray(egressBundleEntries.host, egressHostsOpening(host)),
+            eq(egressBundleEntries.port, port),
+            placedFor(agentId),
+          ),
+        )
+        .limit(1);
+      return found.length > 0;
     },
 
     async key({ workspaceId, agentId, connectionId, level }) {

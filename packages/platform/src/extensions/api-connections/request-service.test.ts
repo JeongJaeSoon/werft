@@ -58,10 +58,15 @@ function setUp(options: {
   record?: () => Promise<void>;
   /** Whether an allowed address opens the host by itself. */
   allowed?: boolean;
+  /** Whether a block row covers the address. */
+  blocked?: () => Promise<boolean>;
+  /** What asking Slack about the session's channels does. */
+  observe?: () => Promise<void>;
 }) {
   const rows: ApiConnectionRequestRecord[] = [];
   const read: string[] = [];
   const store: ApiConnectionRequestStore = {
+    blocked: options.blocked ?? (async () => false),
     caller: async () =>
       options.caller === null ? null : { ...caller, ...options.caller },
     fields: async () => options.fields,
@@ -81,6 +86,8 @@ function setUp(options: {
     store,
     secretKey: () => secretKey,
     holds: async () => options.holds ?? "token",
+    observePlace: { observe: options.observe ?? (async () => undefined) },
+    placeWaitMs: 50,
   });
   const ask = (
     headers: Record<string, string>,
@@ -299,6 +306,66 @@ test("a token not held to the asking address, a lost attempt and a connection tu
     const { ask, rows, read } = setUp(options);
     expect(await ask(sent)).toMatchObject({ decision: "deny", reason });
     expect([rows, read]).toEqual([[], []]);
+  }
+});
+
+test("[보안] a block row on an opened address stops its key, and so does a block that cannot be read", async () => {
+  const bearer = field();
+  const fields = [bearer];
+  const keys = { workspace: new Map([[1, realValue()]]) };
+  const sent = { authorization: `Bearer ${standInOf(bearer)}` };
+  const blocked = setUp({ fields, keys, blocked: async () => true });
+  expect(await blocked.ask(sent)).toEqual({
+    decision: "deny",
+    reason: "not_connected",
+  });
+  expect([blocked.rows, blocked.read]).toEqual([[], []]);
+  const unread = setUp({
+    fields,
+    keys,
+    blocked: async () => {
+      throw new Error("no rows");
+    },
+  });
+  await expect(unread.ask(sent)).rejects.toThrow("no rows");
+  expect([unread.rows, unread.read]).toEqual([[], []]);
+});
+
+test("a channel heard too long ago is asked about once for requests that wait together, and no key goes out without an answer", async () => {
+  const bearer = field();
+  const fields = [bearer];
+  const keys = { workspace: new Map([[1, realValue()]]) };
+  const sent = { authorization: `Bearer ${standInOf(bearer)}` };
+  const from: Partial<ApiConnectionCaller> = { place: "stale" };
+  let asks = 0;
+  const heard = setUp({
+    fields,
+    keys,
+    caller: from,
+    observe: async () => {
+      asks += 1;
+      await Bun.sleep(5);
+      from.place = "internal";
+    },
+  });
+  const [one, two] = await Promise.all([heard.ask(sent), heard.ask(sent)]);
+  expect([one.decision, two.decision, asks]).toEqual(["allow", "allow", 1]);
+  // The next word grown old is asked for again.
+  from.place = "stale";
+  await heard.ask(sent);
+  expect(asks).toBe(2);
+  for (const observe of [
+    () => new Promise<void>(() => undefined),
+    async () => {
+      throw new Error("Slack is down");
+    },
+  ]) {
+    const silent = setUp({ fields, keys, caller: { place: "stale" }, observe });
+    expect(await silent.ask(sent)).toEqual({
+      decision: "deny",
+      reason: "place",
+    });
+    expect(silent.read).toEqual([]);
   }
 });
 

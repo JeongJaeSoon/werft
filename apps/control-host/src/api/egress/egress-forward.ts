@@ -23,6 +23,7 @@ import {
   egressClientAddressOf,
   hashToken,
   type SecretKey,
+  type SessionPlaceObserver,
   signEgressLeaf,
 } from "@werft-ai/platform";
 import { z } from "zod";
@@ -371,6 +372,8 @@ export function routeEgressReports(
     objectStoreUrl: string | null;
     /** Left out, this process's master key (`egressCaStoreOf`). */
     secretKey?: SecretKey | undefined;
+    /** Asks Slack again before a key goes where its word has grown old. */
+    observePlace: SessionPlaceObserver;
   },
   rest: (request: Request) => Promise<Response>,
 ): (request: Request) => Promise<Response> {
@@ -403,6 +406,7 @@ export function routeEgressReports(
     answer: createApiConnectionRequestService({
       store: createPostgresApiConnectionRequests(db, masterKey),
       secretKey: masterKey,
+      observePlace: deps.observePlace,
       holds: (question) => service.mark(question),
     }),
     logger,

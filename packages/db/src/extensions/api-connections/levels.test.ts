@@ -411,6 +411,37 @@ describe("a workspace's and an agent's API connections", () => {
     expect(await find(WORKSPACE_HOST)).toEqual({ ...UNLISTED, blocked: true });
   });
 
+  test("[보안] the key's block check sees only a block row over the asked address and agent", async () => {
+    const { agentId, other, workspaceId } = world;
+    const requests = createPostgresApiConnectionRequestStore(db as never, {
+      secretKey: () => secret,
+      participation: { place: async () => "internal" },
+    });
+    const blocked = (
+      of: Partial<Parameters<typeof requests.blocked>[0]> = {},
+    ) =>
+      requests.blocked({
+        workspaceId,
+        agentId,
+        host: WORKSPACE_HOST,
+        port: 443,
+        ...of,
+      });
+    const bundleId = await placedBundle(db as never, workspaceId, agentId);
+    const row = { bundleId, workspaceId, port: 443 };
+    await insertEgressBundleEntries(db as never, [
+      { ...row, id: randomUUID(), host: AGENT_HOST, kind: "block" },
+      { ...row, id: randomUUID(), host: WORKSPACE_HOST, network: "public" },
+    ]);
+    expect(await blocked()).toBe(false);
+    expect(await blocked({ host: AGENT_HOST })).toBe(true);
+    expect(await blocked({ host: AGENT_HOST, workspaceId: randomUUID() })).toBe(
+      false,
+    );
+    expect(await blocked({ host: AGENT_HOST, port: 8443 })).toBe(false);
+    expect(await blocked({ host: AGENT_HOST, agentId: other })).toBe(false);
+  });
+
   test("deleting an agent's connections takes its own and no other", async () => {
     const { agentId, other, workspaceId } = world;
     const host = WORKSPACE_HOST;

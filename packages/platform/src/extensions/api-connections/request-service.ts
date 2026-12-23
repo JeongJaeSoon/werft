@@ -1,5 +1,6 @@
 import { judgeEntryRequest } from "@werft-ai/system/entry-rules";
 import type { SecretKey } from "../../secrets/index.ts";
+import type { SessionPlaceObserver } from "../../sessions/ports/session-place-observer.ts";
 import type { EgressClientAddress } from "../../workers/ports/egress-forward.ts";
 import type { WorkspaceMcpSessionState } from "../../workers/ports/workspace-mcp-egress.ts";
 import { apiConnectionStandIn } from "./stand-in.ts";
@@ -77,6 +78,13 @@ export type ApiConnectionRequestStore = {
     host: string;
     port: number;
   }): Promise<boolean>;
+  /** Whether a block row placed on the agent covers `host:port`. */
+  blocked(of: {
+    workspaceId: string;
+    agentId: string;
+    host: string;
+    port: number;
+  }): Promise<boolean>;
   /** Throws when the row cannot be written. */
   record(row: ApiConnectionRequestRecord): Promise<void>;
 };
@@ -126,6 +134,10 @@ export const apiConnectionHeaderOf = (field: {
 
 export function createApiConnectionRequestService(deps: {
   store: ApiConnectionRequestStore;
+  /** Asks Slack again about channels whose word has grown old. */
+  observePlace: SessionPlaceObserver;
+  /** How long a request waits for that ask; the proxy gives the answer 4 s. */
+  placeWaitMs?: number;
   /** The installation's key; throws where there is none. */
   secretKey: () => SecretKey;
   /** `token` when the attempt's token is live and held to `client`. */
@@ -140,6 +152,25 @@ export function createApiConnectionRequestService(deps: {
     decision: "deny",
     reason,
   });
+
+  /** One ask at a time for a session, however many of its requests wait. */
+  const asking = new Map<string, Promise<void>>();
+  const askPlace = async (sessionId: string): Promise<void> => {
+    let asked = asking.get(sessionId);
+    if (asked === undefined) {
+      asked = deps.observePlace
+        .observe({ sessionId }, { asked: [], staleOnly: true })
+        .catch(() => undefined)
+        .finally(() => asking.delete(sessionId));
+      asking.set(sessionId, asked);
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const waited = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, deps.placeWaitMs ?? 2_000);
+    });
+    await Promise.race([asked, waited]);
+    clearTimeout(timer);
+  };
 
   return async function answer(question: {
     tokenHash: Uint8Array;
@@ -202,10 +233,12 @@ export function createApiConnectionRequestService(deps: {
     // A connection opens its address to its own key only, and one that opens
     // none sends its key only where the address is allowed apart.
     const [sent] = matched.values();
-    if (
-      sent?.opensAddress !== true &&
-      !(await deps.store.allowedApart({ tokenHash, host, port }))
-    ) {
+    if (sent?.opensAddress === true) {
+      // An open tunnel is rejudged only every 30 s; a block stops the key now.
+      if (await deps.store.blocked({ workspaceId, agentId, host, port })) {
+        return deny("not_connected");
+      }
+    } else if (!(await deps.store.allowedApart({ tokenHash, host, port }))) {
       return deny(sent === undefined ? "keyless" : "not_connected");
     }
 
@@ -237,7 +270,14 @@ export function createApiConnectionRequestService(deps: {
     let key: ApiConnectionRequestRecord["key"] = null;
     if (matched.size > 0) {
       if (caller.readOnly) return deny("look_around");
-      if (!takesKey(caller)) return deny("place");
+      let from = caller;
+      if (from.place === "stale") {
+        await askPlace(from.sessionId);
+        const again = await deps.store.caller(tokenHash);
+        if (again === null) return deny("stale");
+        from = again;
+      }
+      if (!takesKey(from)) return deny("place");
       const level = chosen.agentId === null ? "workspace" : "agent";
       const found = await deps.store.key({
         workspaceId,
