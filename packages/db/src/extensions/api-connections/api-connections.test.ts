@@ -490,7 +490,7 @@ describe("API connections as stored", () => {
       hosts: [...request.hosts, ...request.hosts],
     });
     const { id } = await api.create(admin, null, request);
-    const repeated ={ field_no: 1, value: fakeKey() };
+    const repeated = { field_no: 1, value: fakeKey() };
     await expect(
       api.putKey(admin, null, id, { fields: [repeated, repeated] }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });

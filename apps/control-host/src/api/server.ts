@@ -744,8 +744,7 @@ const {
   members: slackChannelMembers,
   logger,
 });
-// Asked for every turn a session takes, from the web, a key or Slack, and
-// by its MCP calls once Slack's word on a channel has grown old.
+// Asked for every turn, and by MCP calls and keys once Slack's word is old.
 const sessionPlace = wireSlackSessionPlace({
   ...outbound.slack,
   appStore: slackAppStore,
