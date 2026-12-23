@@ -45,7 +45,12 @@ function dueFollowUp(): DueFollowUp {
   return {
     followUp,
     channelId: "C0FOLLOW",
-    binding: { installationId: crypto.randomUUID(), private: false },
+    binding: {
+      installationId: crypto.randomUUID(),
+      private: false,
+      externalShared: false,
+      sharingObservedAt: null,
+    },
   };
 }
 
@@ -133,7 +138,13 @@ const how = (
   attempt: 1,
   late: false,
   dryRun: false,
-  place: { block: null, asker: null, release: release(), ...place },
+  place: {
+    block: null,
+    asker: null,
+    sharing: "internal" as const,
+    release: release(),
+    ...place,
+  },
   text: "the follow-up's input",
   ...overrides,
 });
@@ -151,6 +162,7 @@ describe("how the Slack role's pass wakes a due follow-up", () => {
       followUp: due.followUp,
       block: null,
       asker: null,
+      sharing: "internal",
       claimMs: CLAIM_MS,
       releaseId: place.place.release?.id,
       connectionId: TEST_CONNECTION_ID,
@@ -238,6 +250,7 @@ describe("how the Slack role's pass wakes a due follow-up", () => {
         id: due.followUp.id,
         block: null,
         asker: null,
+        sharing: "internal",
         claimMs: CLAIM_MS,
         dryRun: false,
       },
@@ -258,6 +271,7 @@ describe("how the Slack role's pass wakes a due follow-up", () => {
         workspaceId: due.followUp.workspaceId,
         block: null,
         asker: null,
+        sharing: "internal",
         claimMs: CLAIM_MS,
         late: false,
         dryRun: true,

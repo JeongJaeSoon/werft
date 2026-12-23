@@ -239,6 +239,7 @@ function ProviderChoices({
           // and the button grows to hold it.
           className="h-auto min-h-[var(--werft-control-height)] min-w-0 shrink whitespace-normal py-1.5 text-center [overflow-wrap:anywhere]"
           disabled={held}
+          once={true}
           onClick={() => start.mutate(provider.id)}
         >
           {held && start.variables === provider.id

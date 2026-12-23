@@ -146,6 +146,7 @@ export function InspectedHttps() {
             type="button"
             variant="outline"
             disabled={rotate.isPending}
+            once={true}
             onClick={() => {
               setOutcome(null);
               rotate.mutate({

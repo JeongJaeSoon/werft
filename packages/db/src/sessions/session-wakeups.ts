@@ -26,18 +26,24 @@ const byTime = (a: string, b: string) => Date.parse(a) - Date.parse(b);
 /**
  * The wakeups an attempt's notices, in the order written, leave set: those
  * set and not yet fired, earliest first. With `dropped`, one told dropped
- * is gone too.
+ * is gone too. The engine holds one wakeup and tells nothing of the one a
+ * new one replaces, so a set takes the place of every one not told dropped.
  */
 export function pendingWakeups(
   payloads: readonly unknown[],
   dropped: boolean,
 ): string[] {
   const set = new Set<string>();
+  const stopped = new Set<string>();
   for (const notice of payloads.map(noticeOf)) {
-    if (notice?.subtype === "wakeup_set") set.add(notice.at);
-    else if (notice?.subtype === "wakeup_fired") set.delete(notice.at);
-    else if (dropped && notice?.subtype === "wakeup_dropped") {
-      set.delete(notice.at);
+    if (notice?.subtype === "wakeup_set") {
+      for (const at of set) if (!stopped.has(at)) set.delete(at);
+      stopped.delete(notice.at);
+      set.add(notice.at);
+    } else if (notice?.subtype === "wakeup_fired") set.delete(notice.at);
+    else if (notice?.subtype === "wakeup_dropped") {
+      if (dropped) set.delete(notice.at);
+      else stopped.add(notice.at);
     }
   }
   return [...set].sort(byTime);

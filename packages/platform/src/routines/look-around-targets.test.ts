@@ -39,8 +39,9 @@ function proposal(
   state: LookAroundProposal["state"],
   expiresAt: number,
   target: LookAroundTargetKey = ISSUE_7,
+  startedAt: number | null = null,
 ): LookAroundProposal {
-  return { target, state, expiresAt };
+  return { target, state, expiresAt, startedAt };
 }
 
 describe("lookAroundTargetKey", () => {
@@ -177,17 +178,27 @@ describe("lookAroundProposalSkip, literally", () => {
     ).toBeNull();
   });
 
-  test("a withdrawn or started proposal does not stand in the way", () => {
+  test("a withdrawn proposal does not stand in the way", () => {
     expect(
       skip({
         proposals: [
           proposal("withdrawn", T0 + DAY),
-          proposal("started", T0 + DAY),
           proposal("withdrawn", T0 - DAY),
         ],
         changedAt: T0 - 2 * DAY,
       }),
     ).toBeNull();
+  });
+
+  test("after a started proposal, a target is skipped until it changes later than the latest start, whenever the proposal would have expired", () => {
+    const proposals = [
+      proposal("started", T0 + DAY, ISSUE_7, T0 - DAY),
+      proposal("started", T0 - DAY, ISSUE_7, T0 - 2 * DAY),
+    ];
+    expect(skip({ proposals, changedAt: T0 - DAY })).toBe(
+      "started_without_change",
+    );
+    expect(skip({ proposals, changedAt: T0 - DAY + 1 })).toBeNull();
   });
 
   test("the latest expiry is the one a change must come after", () => {
@@ -234,6 +245,7 @@ describe("lookAroundProposalSkip, as properties", () => {
       target,
       state: fc.constantFrom(...TASK_PROPOSAL_STATE_VALUES),
       expiresAt: timeArb,
+      startedAt: fc.option(timeArb),
     });
   const workArb = (
     target: fc.Arbitrary<LookAroundTargetKey>,
