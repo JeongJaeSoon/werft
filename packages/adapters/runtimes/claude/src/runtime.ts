@@ -22,6 +22,8 @@ import {
   classifierOf,
   heldAsk,
   refusedAtLimit,
+  refusedByPeople,
+  refusedNote,
 } from "./classifier-grants.ts";
 import type { ClaudeRuntimeConfig } from "./config.ts";
 import type { DriverRun, RuntimeHooks } from "./driver.ts";
@@ -166,9 +168,6 @@ const ADMISSION_GUARD_REFUSED =
 
 const SKILL_SET_UNCONFIRMED =
   "The engine's skills did not match the session's, so no tool runs in it. This is not a user decision.";
-
-const CLASSIFIER_REFUSAL_STANDS =
-  "Auto mode refused this call earlier in this turn and it was not allowed after that, so it was not run again. Do not retry it in this turn.";
 
 const CLASSIFIER_ALLOW_REASON =
   "A person allowed this call once after auto mode refused it";
@@ -432,15 +431,17 @@ export function buildSdkOptions(
     };
   };
   const grants = new ClassifierGrants();
-  // Calls a person allowed whose batch has not reached the model yet.
-  const untold = new Set<string>();
+  // Calls people answered whose batch has not reached the model yet: null
+  // for one allowed, else how they refused it.
+  const untold = new Map<string, string | null>();
   ledger.onResult(() => {
     grants.turnEnded({ unprompted: ledger.endedUnprompted() });
     untold.clear();
   });
   ledger.onUnpromptedStart(() => hooks.unpromptedAnswerBegan?.());
   if (config.classifierApproval === true) {
-    ledger.carryAnswers = (answers) => grants.carry(answers);
+    ledger.carryAnswers = (answers) =>
+      grants.carry(answers, { midAnswer: ledger.answeringUnprompted() });
   }
   const askOfRefusal: HookCallback = async (input, _toolUseId, { signal }) => {
     if (
@@ -455,7 +456,11 @@ export function buildSdkOptions(
     const tool = input.tool_name;
     const toolInput = recordOf(input.tool_input);
     const key = grants.keyOf(tool, toolInput, input.agent_id);
-    if (key === null || grants.wasRefused(key) || !permittedTools.has(tool)) {
+    if (
+      key === null ||
+      grants.refusalOf(key) !== undefined ||
+      !permittedTools.has(tool)
+    ) {
       return {};
     }
     // The engine holds the refusal until this returns, and the model hears
@@ -476,12 +481,17 @@ export function buildSdkOptions(
       await abortedWithin(signal, PARK_CUT_HOLD_MS);
       return {};
     }
+    if (decision.behavior === "deny" && decision.byPeople === true) {
+      grants.refuseByPeople(key, decision.message);
+      untold.set(input.tool_use_id, decision.message);
+      return {};
+    }
     if (decision.behavior !== "allow" || decision.approval === undefined) {
       grants.refuse(key);
       return {};
     }
     grants.allow(key, decision.approval);
-    untold.add(input.tool_use_id);
+    untold.set(input.tool_use_id, null);
     return {
       hookSpecificOutput: {
         hookEventName: "PermissionDenied" as const,
@@ -503,17 +513,25 @@ export function buildSdkOptions(
     }
   };
   // The engine's retry note leaves the retry to whether the user asked for
-  // the call; the model hears from this that a person allowed it.
-  const tellAllowed: HookCallback = async (input) => {
+  // the call, and its refusal does not say people were asked: the model
+  // hears from this what they answered.
+  const tellAnswered: HookCallback = async (input) => {
     if (input.hook_event_name !== "PostToolBatch") return {};
-    const allowed = input.tool_calls.filter((call) =>
-      untold.delete(call.tool_use_id),
-    );
-    if (allowed.length === 0) return {};
+    const allowed: typeof input.tool_calls = [];
+    const told: string[] = [];
+    for (const call of input.tool_calls) {
+      const said = untold.get(call.tool_use_id);
+      if (said === undefined) continue;
+      untold.delete(call.tool_use_id);
+      if (said === null) allowed.push(call);
+      else told.push(refusedNote(call, said));
+    }
+    if (allowed.length > 0) told.unshift(allowedNote(allowed));
+    if (told.length === 0) return {};
     return {
       hookSpecificOutput: {
         hookEventName: "PostToolBatch" as const,
-        additionalContext: allowedNote(allowed),
+        additionalContext: told.join("\n\n"),
       },
     };
   };
@@ -598,6 +616,7 @@ export function buildSdkOptions(
           if (note !== undefined) notes.set(options.toolUseID, note);
           return { ...engine, toolUseID: options.toolUseID };
         }
+        const { byPeople, ...engine } = decision;
         // As a refusal the hook put to a person: only one set aside for a
         // park is nobody's.
         if (
@@ -605,9 +624,14 @@ export function buildSdkOptions(
           key !== null &&
           decision.interrupt !== true
         ) {
-          grants.refuse(key);
+          if (byPeople === true) {
+            grants.refuseByPeople(key, decision.message);
+            engine.message = refusedByPeople(decision.message);
+          } else {
+            grants.refuse(key);
+          }
         }
-        return { ...decision, toolUseID: options.toolUseID };
+        return { ...engine, toolUseID: options.toolUseID };
       } finally {
         ledger.permissionSettled(options.toolUseID);
         if (!allowed) ledger.toolSettled(options.toolUseID);
@@ -687,9 +711,10 @@ export function buildSdkOptions(
                 config.classifierApproval === true
                   ? grants.keyOf(toolName, toolInput, input.agent_id)
                   : null;
-              if (grantKey !== null && grants.wasRefused(grantKey)) {
-                return deny(CLASSIFIER_REFUSAL_STANDS, "hook_deny");
-              }
+              const refusal = () =>
+                grantKey === null ? undefined : grants.refusalOf(grantKey);
+              const stands = refusal();
+              if (stands !== undefined) return deny(stands, "hook_deny");
               // A guard that lands while another is awaited is awaited too:
               // the call is admitted only past whichever the host holds now.
               let passed: ((id: string) => Promise<void>) | undefined;
@@ -704,8 +729,9 @@ export function buildSdkOptions(
                 passed = guard;
               }
               // Again: the same call may have taken the grant meanwhile.
-              if (grantKey !== null && grants.wasRefused(grantKey)) {
-                return deny(CLASSIFIER_REFUSAL_STANDS, "hook_deny");
+              const refusedSince = refusal();
+              if (refusedSince !== undefined) {
+                return deny(refusedSince, "hook_deny");
               }
               const admission = ledger.toolStarting(input.tool_use_id);
               if (!admission.allowed)
@@ -756,7 +782,7 @@ export function buildSdkOptions(
         },
       ],
       ...(config.classifierApproval === true
-        ? { PostToolBatch: [{ hooks: [tellAllowed] }] }
+        ? { PostToolBatch: [{ hooks: [tellAnswered] }] }
         : {}),
     },
     ...(config.maxBudgetUsd === undefined

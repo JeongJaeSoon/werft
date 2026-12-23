@@ -31,7 +31,10 @@ describe("an allow carried from a parked turn", () => {
 
   function carried() {
     const grants = new ClassifierGrants();
-    grants.carry({ refusedCallAllows: [approvalInputHash("Bash", INPUT)] });
+    grants.carry(
+      { refusedCallAllows: [approvalInputHash("Bash", INPUT)] },
+      { midAnswer: false },
+    );
     const key = grants.keyOf("Bash", INPUT, undefined);
     if (key === null) throw new Error("no key");
     return { grants, key };
@@ -65,14 +68,53 @@ describe("an allow carried from a parked turn", () => {
 
   test("a carried refusal is of the main thread's same call, not of other arguments, another tool's or a subagent's", () => {
     const grants = new ClassifierGrants();
-    grants.carry({ refusedCalls: [approvalInputHash("Bash", INPUT)] });
+    grants.carry(
+      { refusedCalls: [{ inputHash: approvalInputHash("Bash", INPUT) }] },
+      { midAnswer: false },
+    );
     expect(
       [
         grants.keyOf("Bash", INPUT, undefined),
         grants.keyOf("Bash", { command: "ls -a" }, undefined),
         grants.keyOf("Read", INPUT, undefined),
         grants.keyOf("Bash", INPUT, "agent-1"),
-      ].map((key) => key !== null && grants.wasRefused(key)),
+      ].map((key) => key !== null && grants.refusalOf(key) !== undefined),
     ).toEqual([true, false, false, false]);
   });
+
+  test("an allow carried after the run itself refused the call for want of an answer takes that refusal's place", () => {
+    const grants = new ClassifierGrants();
+    const key = grants.keyOf("Bash", INPUT, undefined);
+    if (key === null) throw new Error("no key");
+    grants.refuseByPeople(key, "No answer arrived in time");
+    grants.carry(
+      {
+        refusedCallAllows: [approvalInputHash("Bash", INPUT)],
+        refusedCalls: [{ inputHash: "b".repeat(64) }],
+      },
+      { midAnswer: false },
+    );
+    expect(grants.refusalOf(key)).toBeUndefined();
+    expect(grants.reserve(key, "toolu_1")).toBe(true);
+  });
+
+  test.each([
+    ["denied", "denied it."],
+    ["expired", "nobody answered in time."],
+    [undefined, "denied it or did not answer in time."],
+  ] as const)(
+    "the model is told how a carried refusal came (%s), and to say why and ask instead of repeating it",
+    (outcome, said) => {
+      const grants = new ClassifierGrants();
+      const inputHash = approvalInputHash("Bash", INPUT);
+      grants.carry(
+        { refusedCalls: [{ inputHash, outcome }] },
+        { midAnswer: false },
+      );
+      const key = grants.keyOf("Bash", INPUT, undefined) as string;
+      expect(grants.refusalOf(key)).toBe(
+        `A person was asked about this same call before, and ${said} It was not run, and the same call stays refused until a person sends a new message. Do not make it again: if you still need it, tell them why and ask.`,
+      );
+    },
+  );
 });

@@ -2,9 +2,14 @@ import type { AuthorizationPolicy } from "../access-control/index.ts";
 import { allowStillStands } from "../action/index.ts";
 import type { DeliveredAnswer } from "../sessions/ports/pending-requests.ts";
 
+const NOT_RUN =
+  "The call was approved but not run: the person who approved it may no longer approve here, or that could not be confirmed.";
+
 /** What the model is told in place of an allow that no longer stands. */
-export const APPROVER_CHANGED_MESSAGE =
-  "The call was approved but not run: the person who approved it may no longer approve here, or that could not be confirmed. It needs a new approval. Make the call again to ask for one.";
+export const APPROVER_CHANGED_MESSAGE = `${NOT_RUN} It needs a new approval. Make the call again to ask for one.`;
+
+/** For a call auto mode refused, which asks nobody when it is made again. */
+export const REFUSED_CALL_APPROVER_CHANGED_MESSAGE = `${NOT_RUN} Making the same call again asks nobody.`;
 
 /**
  * The answers as they may be handed to the worker, which runs an allowed call
@@ -49,7 +54,10 @@ export function standingAnswers(
           kind: "permission",
           request_id: answer.request_id,
           decision: "deny",
-          reason: APPROVER_CHANGED_MESSAGE,
+          reason:
+            allow?.refusedCall === true
+              ? REFUSED_CALL_APPROVER_CHANGED_MESSAGE
+              : APPROVER_CHANGED_MESSAGE,
         },
       };
     }),

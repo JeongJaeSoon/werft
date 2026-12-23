@@ -729,6 +729,14 @@ class ClaudeContractRun implements AgentRun {
         approval: { localId: approval.localId, inputHash: approval.inputHash },
       };
     }
+    if (
+      decision.behavior === "deny" &&
+      request.classifier !== undefined &&
+      (answer.kind === "selected" ||
+        (answer.kind === "cancelled" && answer.reason === "expired"))
+    ) {
+      return { ...decision, byPeople: true };
+    }
     return decision;
   }
 

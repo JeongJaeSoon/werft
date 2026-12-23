@@ -301,8 +301,11 @@ export type DeliveredAnswer = {
   answer: PostSessionAnswerRequest;
   inputHash: string;
   answerSurface?: SurfaceKind | null;
-  /** On an allow, whom it is judged on again before it is handed over. */
-  allow?: { ownerScope: string; subject: unknown };
+  /**
+   * On an allow, whom it is judged on again before it is handed over, and
+   * whether auto mode refused the call (`classifier`).
+   */
+  allow?: { ownerScope: string; subject: unknown; refusedCall?: boolean };
 };
 
 export type PendingControlInput = {

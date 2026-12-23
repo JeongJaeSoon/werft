@@ -206,6 +206,11 @@ export class TurnLedger {
     return this.lastEndedUnprompted;
   }
 
+  /** Such an answer is running now. */
+  answeringUnprompted(): boolean {
+    return this.unprompted;
+  }
+
   /**
    * Tools and tasks stay outstanding: the end of the stream does not prove
    * the engine or anything it started has exited, so a run that lost its

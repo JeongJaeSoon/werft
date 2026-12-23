@@ -700,6 +700,7 @@ export function createPostgresWorkerPendingStore(
             inputHash: pendingRequests.inputHash,
             answerSurface: pendingRequests.answerSurface,
             allowSubject: pendingRequests.allowSubject,
+            refusedCall: sql<boolean>`${pendingRequests.payload} ->> 'classifier' IS NOT NULL`,
           })
           .from(pendingRequests)
           .where(
@@ -851,6 +852,7 @@ export function createPostgresWorkerPendingStore(
             allow: {
               ownerScope: fenced.session.ownerId,
               subject: row.allowSubject,
+              refusedCall: row.refusedCall,
             },
           })),
         };

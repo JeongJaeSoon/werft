@@ -28,7 +28,12 @@ export const permissionGrantSchema = z
  * A call auto mode refused that a person then denied, or that nobody
  * answered in time: made again, it is refused and nobody is asked.
  */
-export const refusedCallSchema = z.object({ input_hash: sha256HexSchema });
+export const refusedCallSchema = z.object({
+  input_hash: sha256HexSchema,
+  // Which of the two, for what the model is told. Absent from a control host
+  // that predates it, and dropped by a worker that does.
+  outcome: z.enum(["denied", "expired"]).optional(),
+});
 
 export type PermissionGrant = z.infer<typeof permissionGrantSchema>;
 export type RefusedCall = z.infer<typeof refusedCallSchema>;

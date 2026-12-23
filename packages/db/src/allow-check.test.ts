@@ -35,7 +35,7 @@ import {
   turnContinuations,
   turns,
 } from "./schema.ts";
-import { carriedRefusals } from "./sessions/unspent-grants.ts";
+import { standingRefusals } from "./sessions/standing-refusals.ts";
 import { joinFixtureTeam } from "./testing/fixture-team.ts";
 import { testWorkerGateway, workerOf } from "./testing/gateway.ts";
 import { launchSession } from "./testing/launches.ts";
@@ -396,7 +396,11 @@ describe("a grant judged again on /allow-check", () => {
     expect(await answered()).toMatchObject({ decision: "allow" });
     await demote(by);
     expect(await check("grant")).toEqual({ allowed: false });
-    expect(await answered()).toMatchObject({ decision: "deny" });
+    // Made again it asks nobody, so the model is not told it would.
+    expect(await answered()).toMatchObject({
+      decision: "deny",
+      reason: expect.stringContaining("the same call again asks nobody"),
+    });
   });
 
   test("a denial of such a call stays one for the turn that carries it on, whoever gave it", async () => {
@@ -423,8 +427,8 @@ describe("a grant judged again on /allow-check", () => {
       .insert(turnContinuations)
       .values({ turnId: carrying.id, parkedTurnId: parked.id });
     await demote(by);
-    expect(await carriedRefusals(db, { id: carrying.id, sessionId })).toEqual([
-      { input_hash: HASH },
+    expect(await standingRefusals(db, { id: carrying.id, sessionId })).toEqual([
+      { input_hash: HASH, outcome: "denied" },
     ]);
   });
 
