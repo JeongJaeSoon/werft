@@ -11,9 +11,6 @@ import { timestampSchema } from "../shared/index.ts";
 import {
   INBOUND_KIND_VALUES,
   INBOUND_STATE_VALUES,
-  WAIT_END_REASON_VALUES,
-  WAIT_HELD_CAUSE_VALUES,
-  WAIT_HELD_REASON_VALUES,
   WAIT_STATE_VALUES,
   WAIT_TARGET_KIND_VALUES,
   waitIdSchema,
@@ -61,15 +58,20 @@ export const waitItemSchema = z.object({
   /** The session that carries on. */
   session_id: sessionIdSchema,
   state: z.enum(WAIT_STATE_VALUES),
-  held_reason: z.enum(WAIT_HELD_REASON_VALUES).nullable(),
-  /** For `same_failure`: its turns were refused the model for this. */
-  held_cause: z.enum(WAIT_HELD_CAUSE_VALUES).optional(),
+  /** A {@link WaitHeldReason}, or any word a later server adds. */
+  held_reason: z.string().nullable(),
+  /**
+   * For `same_failure`: its turns were refused the model for this, a
+   * {@link WaitHeldCause}, or any word a later server adds.
+   */
+  held_cause: z.string().optional(),
   /**
    * While `waiting`: what it waited for came, but the model provider refuses
    * the session's connection. It carries on once the connection works.
    */
   connection_refused: z.boolean(),
-  end_reason: z.enum(WAIT_END_REASON_VALUES).nullable(),
+  /** A {@link WaitEndReason}, or any word a later server adds. */
+  end_reason: z.string().nullable(),
   /** What it waits for. */
   target: z.object({
     kind: z.enum(WAIT_TARGET_KIND_VALUES),

@@ -1,6 +1,11 @@
 import { Link as RouterLink } from "@tanstack/react-router";
 import type { components } from "@werft-ai/client";
-import type { InboundDropReason } from "@werft-ai/contracts";
+import type {
+  InboundDropReason,
+  WaitEndReason,
+  WaitHeldCause,
+  WaitHeldReason,
+} from "@werft-ai/contracts";
 import {
   Button,
   Code,
@@ -49,7 +54,7 @@ const HELD_LABEL = {
   same_failure: "waits.held.same_failure",
   budget: "waits.held.budget",
   work_stopped: "waits.held.work_stopped",
-} as const satisfies Record<NonNullable<Wait["held_reason"]>, MessageKey>;
+} as const satisfies Record<WaitHeldReason, MessageKey>;
 
 /** Instead of `same_failure`, where its turns were refused the model. */
 const HELD_CAUSE_LABEL = {
@@ -58,7 +63,7 @@ const HELD_CAUSE_LABEL = {
   unknown_price: "waits.cause.unknown_price",
   limits: "waits.cause.limits",
   mixed: "waits.cause.mixed",
-} as const satisfies Record<NonNullable<Wait["held_cause"]>, MessageKey>;
+} as const satisfies Record<WaitHeldCause, MessageKey>;
 
 const END_LABEL = {
   done: "waits.end.done",
@@ -69,7 +74,7 @@ const END_LABEL = {
   place_gone: "waits.end.place_gone",
   asker_gone: "waits.end.asker_gone",
   needs_person: "waits.end.needs_person",
-} as const satisfies Record<NonNullable<Wait["end_reason"]>, MessageKey>;
+} as const satisfies Record<WaitEndReason, MessageKey>;
 
 const RESULT_LABEL = {
   received: "waits.result.received",
@@ -175,10 +180,11 @@ export function WaitTitle({
 /** Why what came in has not been carried on from; null when nothing holds it. */
 function stuckOn(wait: Wait): MessageKey | null {
   if (wait.connection_refused) return "waits.stuck.connection";
-  return (
-    (wait.held_cause && labelOf(HELD_CAUSE_LABEL, wait.held_cause)) ||
-    (wait.held_reason && labelOf(HELD_LABEL, wait.held_reason))
-  );
+  const cause = wait.held_cause && labelOf(HELD_CAUSE_LABEL, wait.held_cause);
+  if (cause) return cause;
+  return wait.held_reason === null
+    ? null
+    : labelOf(HELD_LABEL, wait.held_reason);
 }
 
 /** "● 멈춤 · 같은 실패 세 번". */

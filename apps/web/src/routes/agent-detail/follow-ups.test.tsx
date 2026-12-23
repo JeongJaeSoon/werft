@@ -290,6 +290,12 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       "다른 까닭으로 실패한 때도 있습니다.",
     ],
     [
+      "a cause a later server names",
+      { state: "held", held_reason: "same_failure", held_cause: "later" },
+      "멈춤 · 같은 실패 세 번",
+      "",
+    ],
+    [
       "a session that needs a member to write",
       { state: "ended", end_reason: "needs_person", ended_at: SET_AT },
       "12월 14일 · 구성원이 글을 쓰면 이어 감",
