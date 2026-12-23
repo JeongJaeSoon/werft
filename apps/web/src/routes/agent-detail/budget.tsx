@@ -34,7 +34,7 @@ import { type Locale, useI18n } from "../../i18n/i18n.tsx";
 // The section's id: BudgetZeroBanner's button links to it.
 const ANCHOR = "set-budget";
 
-/** The API's bound:the ledger keeps a cost as numeric(14, 6). */
+/** The API's bound: the ledger keeps a cost as numeric(14, 6). */
 export const BUDGET_USD_MAX = 99_999_999;
 
 /** What a person typed as an amount; null is text to correct. */
