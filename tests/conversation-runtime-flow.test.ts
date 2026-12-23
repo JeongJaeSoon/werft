@@ -12,6 +12,7 @@ import { join } from "node:path";
 import {
   CONVERSATION_TOPIC_SESSION_IDLE_MS,
   type ConversationRuntimeTurn,
+  conversationInstructions,
   conversationRuntimeIdSchema,
   conversationRuntimeTurnSchema,
   conversationTopicIdSchema,
@@ -19,6 +20,7 @@ import {
 import {
   type ConversationTopicTurn,
   createTopicSessionChecks,
+  topicTurnContexts,
 } from "@werft-ai/platform";
 import { installedRuntimes } from "@werft-ai/runtime-registry";
 import {
@@ -791,12 +793,14 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
             outcome: "assembled",
             text: [previous?.answer ?? "", current.body].join("\n"),
             sources: { keys: [], overflow: false },
+            instructionsLeftOut: false,
           };
         },
         recordsDeletedAt: async () => null,
         anyDeleted: async () => false,
       },
       turns: { previousTurn: async () => previous },
+      instructions: async () => "",
     });
     const first = s.turn(crypto.randomUUID(), "question 1");
     const sequence = [
@@ -809,6 +813,7 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
       const turn = await checks.handOut(
         { ...input, scope: first.scope },
         runtimeId,
+        true,
       );
       const result = await runner.run(turn, s.live);
       if (result.outcome !== "completed") throw new Error(result.outcome);
@@ -826,6 +831,58 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
     expect(requests).toHaveLength(3);
     expect(requests[1]?.at(-1)).toContain("answer 1");
     expect(requests[2]?.at(-1)).toContain("answer 2");
+  }, 120_000);
+
+  test("30 KiB of the agent's instructions reach the provider whole, and changed ones reach the same session with its conversation, ahead of the next input", async () => {
+    const s = await stack(() => textReply("noted"));
+    const runtimeId = conversationRuntimeIdSchema.parse(crypto.randomUUID());
+    let instructions = "지".repeat(10 * 1024);
+    let previous: ConversationTopicTurn | null = null;
+    const first = s.turn(crypto.randomUUID(), "question 1");
+    const checks = createTopicSessionChecks({
+      contexts: topicTurnContexts({
+        read: async () => ({ fragments: [], unreadable: 0 }),
+        conversationOf: async () => ({
+          kind: "channel",
+          workspaceId: first.scope.workspace_id,
+          agentId: first.scope.agent_id,
+          teamId: "T1",
+          channelId: "C1",
+        }),
+        recordsDeletedAt: async () => null,
+        anyDeleted: async () => false,
+      }),
+      turns: { previousTurn: async () => previous },
+      instructions: async () => instructions,
+    });
+    const serve = async (input: ReturnType<typeof s.turn>) => {
+      const turn = await checks.handOut(
+        { ...input, scope: first.scope },
+        runtimeId,
+        true,
+      );
+      expect((await s.runner.run(turn, s.live)).outcome).toBe("completed");
+      checks.ended(turn.turn_id, true);
+      previous = {
+        turnId: turn.turn_id,
+        ended: true,
+        sources: [],
+        overflow: false,
+      };
+    };
+    await serve(first);
+    const started = `${conversationInstructions(instructions)}\n\n[now] question 1`;
+    instructions = "나".repeat(10 * 1024);
+    await serve(s.turn(first.scope.topic_id, "question 2"));
+
+    expect(turnStarts(s.provider.requests).map(userTexts)).toEqual([
+      [started],
+      [
+        started,
+        DECISION_ASKED_AGAIN,
+        `Your instructions as this agent changed. These replace the ones you were given before:\n\n${instructions}\n\nquestion 2`,
+      ],
+    ]);
   }, 120_000);
 
   test("a restarted runtime holds no session: its topics start anew, and run", async () => {

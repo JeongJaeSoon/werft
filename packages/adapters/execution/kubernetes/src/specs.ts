@@ -2,6 +2,7 @@ import { posix } from "node:path";
 import { type WorkerRuntime, workerRuntimeSchema } from "@werft-ai/contracts";
 import { ENV, NO_PROXY_VALUE } from "@werft-ai/contracts/execution";
 import {
+  AppError,
   assertRuntimeInstalled,
   type ExecutionRef,
   hashWorkerToken,
@@ -31,6 +32,11 @@ export const LABELS = {
   executionId: "werft.session-execution-id",
   generation: "werft.generation",
   sessionId: "werft.session-id",
+  /**
+   * On the docker gate's check Pods, which carry the worker labels so the
+   * worker rules hold them: no session's worker.
+   */
+  gate: "werft.gate",
 } as const;
 
 export const PART_OF = "werft";
@@ -62,7 +68,77 @@ export const ANNOTATIONS = {
   runtime: "werft.runtime",
   /** On the workspace PVC: the size it was created with. */
   workspaceSize: "werft.workspace-size",
+  /** `true` on a Pod launched with a docker slot; absent on any other. */
+  docker: "werft.docker",
 } as const;
+
+/** The docker slot's container name, the one the docker namespace lets run privileged. */
+export const DOCKER_CONTAINER_NAME = "docker";
+/** Where both slots find the daemon's socket. */
+export const DOCKER_SOCKET_DIR = "/run/docker-sock";
+/** Where the docker slot mounts the docker disk. */
+export const DOCKER_DISK_DIR = "/disk";
+/**
+ * Where the docker slot mounts its start script's ConfigMap, and the command
+ * that runs it: the docker namespace's rules (_docker.tpl) admit these alone.
+ */
+export const DOCKER_START_DIR = "/opt/werft-docker";
+export const DOCKER_START_COMMAND = [
+  "/bin/sh",
+  `${DOCKER_START_DIR}/docker-start.sh`,
+];
+/**
+ * Room on the docker disk beyond the image file of `diskBytes` the slot
+ * makes on it: the file system's own share.
+ */
+export const DOCKER_DISK_SLACK_BYTES = 256 * 1024 * 1024;
+
+/** Refused before any Pod is made: the admission rules would refuse it too. */
+export class DockerPodError extends AppError {
+  constructor(reason: string) {
+    super("invalid_request", `No docker session Pod: ${reason}`);
+  }
+}
+
+/** What the docker slot's start script reads. */
+export const DOCKER_ENV = {
+  diskBytes: "WERFT_DOCKER_DISK_BYTES",
+  /** The group the daemon's socket belongs to: the worker's. */
+  socketGid: "WERFT_DOCKER_SOCKET_GID",
+} as const;
+
+const DOCKER_PROXY_ENV: ReadonlySet<string> = new Set([
+  ENV.httpProxy,
+  ENV.httpProxyLower,
+  ENV.httpsProxy,
+  ENV.httpsProxyLower,
+  ENV.noProxy,
+  ENV.noProxyLower,
+]);
+
+function dockerOf(
+  config: KubernetesBackendConfig,
+): NonNullable<KubernetesBackendConfig["docker"]> {
+  const { docker } = config;
+  if (!docker) {
+    throw new DockerPodError("this installation runs no docker sessions");
+  }
+  // The previous one too: a session whose claim is still there runs there.
+  if (
+    config.namespace !== docker.namespace &&
+    config.namespace !== config.previousDockerNamespace
+  ) {
+    throw new DockerPodError(
+      `the backend for ${config.namespace} is not the docker namespace ${docker.namespace}`,
+    );
+  }
+  return docker;
+}
+
+/** Whether a Pod was launched with a docker slot. */
+export function podDockerOf(pod: Pod): boolean {
+  return pod.metadata.annotations?.[ANNOTATIONS.docker] === "true";
+}
 
 /**
  * Keep Cluster Autoscaler and Karpenter from emptying a node a worker runs
@@ -145,8 +221,19 @@ export function isolationStampFor(
   config: KubernetesBackendConfig,
   proxyAddress: string,
   runtime: WorkerRuntime = "standard",
+  docker = false,
 ): string {
-  return stampOf(config, proxyAddress, WORKER_LIMITS_PINNED, runtime);
+  return stampOf(config, proxyAddress, WORKER_LIMITS_PINNED, runtime, docker);
+}
+
+/**
+ * The runtime a launch's Pod runs in: a docker session's is always the
+ * highest level's VM, whatever level the agent is set to.
+ */
+export function podRuntimeFor(
+  intent: Pick<LaunchIntent, "runtime" | "docker">,
+): WorkerRuntime {
+  return intent.docker === true ? "highest" : launchRuntimeOf(intent);
 }
 
 /**
@@ -188,8 +275,10 @@ function stampOf(
   proxyAddress: string,
   limits: unknown,
   runtime: WorkerRuntime,
+  docker: boolean,
 ): string {
   const runtimeClassName = runtimeClassNameOf(config, runtime);
+  const dockerConfig = config.docker ?? null;
   return isolationStampOf(ISOLATION_CONTRACT, [
     config.egressProxyUrl,
     proxyAddress,
@@ -214,6 +303,26 @@ function stampOf(
     // Likewise: a Pod made without a user namespace is not what the
     // setting promises, so turning it on replaces running Pods.
     ...(config.userNamespace === true ? ["hostUsers=false"] : []),
+    // A docker Pod's slot and the rules it was admitted under: a changed
+    // value, start script (its ConfigMap is named for its hash) or rule
+    // replaces it, and docker turned off leaves none current.
+    ...(docker
+      ? [
+          "docker",
+          ...(dockerConfig === null
+            ? ["off"]
+            : [
+                dockerConfig.namespace,
+                dockerConfig.image,
+                dockerConfig.startConfigMap,
+                dockerConfig.diskBytes,
+                dockerConfig.memoryBytes,
+                dockerConfig.cpus,
+                dockerConfig.storageClass,
+                dockerConfig.policyDigest,
+              ]),
+        ]
+      : []),
   ]);
 }
 
@@ -270,6 +379,17 @@ export function selectorFor(
   return { ...baseLabels(component, installationId), ...extra };
 }
 
+/** Session workers: worker Pods but the docker gate's check Pods. */
+export function workerSelectorFor(
+  installationId: string,
+  extra: Record<string, string> = {},
+): Record<string, string | null> {
+  return {
+    ...selectorFor("worker", installationId, extra),
+    [LABELS.gate]: null,
+  };
+}
+
 /** Kubernetes quantity from a CPU count: millicores, refusing what rounds to none. */
 export function cpuQuantity(cpus: number): string {
   const millis = Math.round(cpus * 1000);
@@ -311,13 +431,15 @@ export function podFor(
   pvcCapacityBytes?: number,
 ): Record<string, unknown> {
   const { cpus, memoryBytes, pidsLimit } = intent.resources;
-  const runtime = launchRuntimeOf(intent);
+  const docker = intent.docker === true ? dockerOf(config) : null;
+  const runtime = podRuntimeFor(intent);
   const runtimeClassName = runtimeClassNameOf(config, runtime);
   // Standard without a name runs on the node's own runtime; highest without
   // one is no Pod at all.
-  assertRuntimeInstalled(intent, {
-    highest: config.vmRuntimeClassName !== null,
-  });
+  assertRuntimeInstalled(
+    { ...intent, runtime },
+    { highest: config.vmRuntimeClassName !== null },
+  );
   if (!Number.isSafeInteger(memoryBytes) || memoryBytes < 1) {
     throw new Error(`memoryBytes ${memoryBytes} is not a positive limit`);
   }
@@ -338,6 +460,17 @@ export function podFor(
         };
   const [uid, gid = uid] = config.user.split(":").map(Number);
   const tmpfs = { medium: "Memory", sizeLimit: String(config.tmpfsSizeBytes) };
+  const socketMount = { mountPath: DOCKER_SOCKET_DIR, name: "docker-sock" };
+  const slotResources = docker && {
+    cpu: cpuQuantity(docker.cpus),
+    memory: String(docker.memoryBytes),
+  };
+  const workerEnv = workerEnvironmentFor(
+    config,
+    intent,
+    secretName,
+    pvcCapacityBytes,
+  );
   return {
     apiVersion: "v1",
     kind: "Pod",
@@ -348,6 +481,7 @@ export function podFor(
           config,
           proxyAddress,
           runtime,
+          docker !== null,
         ),
         [ANNOTATIONS.isolationNetwork]: isolationNetworkOf(
           config,
@@ -358,6 +492,7 @@ export function podFor(
           : { [ANNOTATIONS.launchSpec]: intent.launchSpec }),
         [ANNOTATIONS.operationId]: intent.operationId,
         [ANNOTATIONS.runtime]: runtime,
+        ...(docker === null ? {} : { [ANNOTATIONS.docker]: "true" }),
         ...KEEP_NODE_ANNOTATIONS,
       },
       labels: {
@@ -392,12 +527,16 @@ export function podFor(
       containers: [
         {
           ...(config.command ? { args: config.command } : {}),
-          env: workerEnvironmentFor(
-            config,
-            intent,
-            secretName,
-            pvcCapacityBytes,
-          ),
+          env:
+            docker === null
+              ? workerEnv
+              : [
+                  ...workerEnv,
+                  {
+                    name: "DOCKER_HOST",
+                    value: `unix://${DOCKER_SOCKET_DIR}/docker.sock`,
+                  },
+                ],
           image: intent.image,
           imagePullPolicy: "IfNotPresent",
           name: CONTAINER_NAME,
@@ -417,8 +556,47 @@ export function podFor(
             { mountPath: config.workspaceDir, name: "workspace" },
             { mountPath: "/tmp", name: "tmp" },
             { mountPath: config.homeDir, name: "home" },
+            ...(docker === null ? [] : [socketMount]),
           ],
         },
+        ...(docker === null
+          ? []
+          : [
+              {
+                command: DOCKER_START_COMMAND,
+                env: [
+                  // The daemon pulls through the egress proxy too.
+                  ...workerEnv.filter((e) => DOCKER_PROXY_ENV.has(e.name)),
+                  {
+                    name: DOCKER_ENV.diskBytes,
+                    value: String(docker.diskBytes),
+                  },
+                  { name: DOCKER_ENV.socketGid, value: String(gid) },
+                ],
+                image: docker.image,
+                imagePullPolicy: "IfNotPresent",
+                name: DOCKER_CONTAINER_NAME,
+                resources: { limits: slotResources, requests: slotResources },
+                // Root and privileged inside the session's own VM: the VM,
+                // not this context, is the boundary.
+                securityContext: {
+                  privileged: true,
+                  runAsNonRoot: false,
+                  runAsUser: 0,
+                },
+                volumeMounts: [
+                  socketMount,
+                  { mountPath: DOCKER_DISK_DIR, name: "docker-disk" },
+                  // The same path, so a bind mount the worker names resolves.
+                  { mountPath: config.workspaceDir, name: "workspace" },
+                  {
+                    mountPath: DOCKER_START_DIR,
+                    name: "docker-start",
+                    readOnly: true,
+                  },
+                ],
+              },
+            ]),
       ],
       // Name lookups are a way out too (a DNS tunnel through the cluster
       // resolver), so the Pod gets no resolver at all.
@@ -472,6 +650,38 @@ export function podFor(
         },
         { emptyDir: tmpfs, name: "tmp" },
         { emptyDir: tmpfs, name: "home" },
+        ...(docker === null
+          ? []
+          : [
+              { emptyDir: { medium: "Memory" }, name: "docker-sock" },
+              {
+                configMap: { name: docker.startConfigMap },
+                name: "docker-start",
+              },
+              {
+                // A file system the slot puts its image file on: no block
+                // device reaches the Pod.
+                ephemeral: {
+                  volumeClaimTemplate: {
+                    spec: {
+                      accessModes: ["ReadWriteOnce"],
+                      resources: {
+                        requests: {
+                          storage: String(
+                            docker.diskBytes + DOCKER_DISK_SLACK_BYTES,
+                          ),
+                        },
+                      },
+                      ...(docker.storageClass === null
+                        ? {}
+                        : { storageClassName: docker.storageClass }),
+                      volumeMode: "Filesystem",
+                    },
+                  },
+                },
+                name: "docker-disk",
+              },
+            ]),
       ],
     },
   };

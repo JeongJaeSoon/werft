@@ -9,7 +9,6 @@ import {
   listSessionsQuerySchema,
   type RepositoryCeiling,
   scopesForRole,
-  sessionCredentialUnboundDetailsSchema,
   type TurnDetail,
 } from "@werft-ai/contracts";
 import { SessionServiceError } from "../access-control/index.ts";
@@ -20,7 +19,6 @@ import {
   workspaceWideSessions,
 } from "../access-control/policy.ts";
 import type { CallerLimitGate } from "../access-control/ports/agent-caller-limits-store.ts";
-import type { AgentContact } from "../access-control/ports/credential-binding-store.ts";
 import { releaseNotRunnableReason } from "../agents/agent-service.ts";
 import type { SessionCatalogView } from "../catalog/catalog.ts";
 import {
@@ -84,10 +82,8 @@ const unreached = async () => {
 
 function setup(
   options: {
-    unbound?: string[];
-    contacts?: AgentContact[];
-    /** What the acceptance finds: an earlier acceptance, or an unbind. */
-    accept?: "replayed" | "credential_unbound" | "unsupported";
+    /** What the acceptance finds, such as an earlier acceptance of the key. */
+    accept?: "replayed" | "unsupported";
     catalog?: SessionCatalogView;
     /** The runtime release rel-1's snapshot names; absent, 0.3.270. */
     releaseRuntime?: string;
@@ -170,7 +166,6 @@ function setup(
       isInside: async () => true,
       isAdmin: async () => options.agentAdmin ?? false,
     },
-    credentials: { unboundRefs: async () => options.unbound ?? [] },
     ...(options.origin !== undefined && {
       sessions: {
         ...workspaceWideSessions,
@@ -263,12 +258,6 @@ function setup(
         if (input.notRunnableReason && options.accept !== "replayed") {
           return { outcome: "not_runnable", reason: input.notRunnableReason };
         }
-        if (
-          options.accept === "credential_unbound" ||
-          (input.credentialsUnbound && options.accept !== "replayed")
-        ) {
-          return { outcome: "credential_unbound", receiptId: RECEIPT };
-        }
         return {
           outcome: options.accept ?? "accepted",
           response: {
@@ -301,12 +290,6 @@ function setup(
       decideRecoveryAtomic: unreached,
       resumeAtomic: unreached,
       renameAtomic: unreached,
-    },
-    credentials: {
-      contacts: async (workspaceId, agentId) =>
-        workspaceId === WORKSPACE && agentId === AGENT
-          ? (options.contacts ?? [])
-          : [],
     },
     reader: {
       listSessions: async () => ({
@@ -393,6 +376,20 @@ describe("a session pinned to an agent release", () => {
       release_id: "rel-1",
     });
     expect(accepted[0]?.agentReleaseId).toBe("rel-1");
+  });
+
+  test("takes its derived title from the message, or from what the start says it is cut from", async () => {
+    const { service, caller, accepted } = setup();
+    await service.createSession(caller, { idempotencyKey: "k", body });
+    await service.createSession(caller, {
+      idempotencyKey: "k2",
+      body,
+      titleFrom: "the build is red",
+    });
+    expect(accepted.map((a) => [a.title, a.titleSource])).toEqual([
+      ["hi", "derived"],
+      ["the build is red", "derived"],
+    ]);
   });
 
   test("a start by agent_id runs the agent's active release as it is at that start", async () => {
@@ -859,11 +856,15 @@ describe("a session pinned to an agent release", () => {
     };
     expect(await refused({})).toMatchObject({
       code: "UNSUPPORTED_CAPABILITY",
-      message: expect.stringContaining("claude-opus-5-5"),
+      message: expect.stringMatching(
+        /claude-opus-5-5 .*; choose a model the connection offers in the agent's settings and save$/,
+      ),
     });
     expect(await refused({ model: "claude-fable-5-1" })).toMatchObject({
       code: "UNSUPPORTED_CAPABILITY",
-      message: expect.stringContaining("claude-fable-5-1"),
+      message: expect.stringMatching(
+        /claude-fable-5-1 .*; name a model the connection offers$/,
+      ),
     });
   });
 
@@ -1258,12 +1259,14 @@ describe("a session pinned to an agent release", () => {
   test("a preview by the agent's admin runs a release never approved, alone", async () => {
     const { service, caller, accepted } = setup({
       approvedAt: null,
+      activeRelease: null,
       agentAdmin: true,
     });
     await service.createSession(caller, {
       idempotencyKey: "k",
       body: { ...body, preview: true },
     });
+    expect(accepted[0]?.agentReleaseId).toBe("rel-1");
     expect(accepted[0]?.notRunnableReason).toBeUndefined();
     expect(accepted[0]?.preview).toBe(true);
     expect(accepted[0]?.shareScope).toBe("private");
@@ -1353,18 +1356,23 @@ describe("a session pinned to an agent release", () => {
     expect(accepted[0]?.notRunnableReason).toBeUndefined();
   });
 
-  test("a preview stays on the release it names, not the active one", async () => {
+  test("a preview of a published agent is 400 agent_published, before the acceptance", async () => {
     const { service, caller, accepted } = setup({
       approvedAt: null,
       activeRelease: "rel-active",
       agentAdmin: true,
     });
-    await service.createSession(caller, {
-      idempotencyKey: "k",
-      body: { ...body, preview: true },
+    const error = await service
+      .createSession(caller, {
+        idempotencyKey: "k",
+        body: { ...body, preview: true },
+      })
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({
+      code: "BAD_REQUEST",
+      details: { reason_code: "agent_published" },
     });
-    expect(accepted[0]?.agentReleaseId).toBe("rel-1");
-    expect(accepted[0]?.preview).toBe(true);
+    expect(accepted).toEqual([]);
   });
 
   test("a fork's session starts on the agent's active release as any session does, not on the one its source ran, and is no preview", async () => {
@@ -1424,114 +1432,6 @@ describe("a session pinned to an agent release", () => {
         .catch((e: unknown) => e),
     ).toMatchObject({ code: "NOT_FOUND" });
     expect(accepted).toEqual([]);
-  });
-
-  test("does not start while a credential its release uses is unbound", async () => {
-    const admins: AgentContact[] = [
-      {
-        userId: "019a0000-0000-7000-8000-0000000000a2",
-        displayName: "관리자",
-        email: "admin+bot@example.invalid",
-      },
-      {
-        userId: "019a0000-0000-7000-8000-0000000000a3",
-        displayName: "둘째",
-        email: "second@example.invalid",
-      },
-    ];
-    const { service, caller, accepted } = setup({
-      unbound: ["slack_bot_token"],
-      contacts: admins,
-    });
-    const error = await service
-      .createSession(caller, {
-        idempotencyKey: "k",
-        body,
-      })
-      .catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(SessionServiceError);
-    expect(error).toMatchObject({
-      code: "CREDENTIAL_UNBOUND",
-      details: {
-        reason_code: "credential_unbound",
-        guidance:
-          "연결 설정이 바뀌어 시작하지 못했어요. 에이전트 관리자에게 문의하세요",
-        agent_id: AGENT,
-        admins: [
-          {
-            user_id: admins[0]?.userId,
-            display_name: "관리자",
-            email: "admin+bot@example.invalid",
-          },
-          {
-            user_id: admins[1]?.userId,
-            display_name: "둘째",
-            email: "second@example.invalid",
-          },
-        ],
-        admin_link:
-          "mailto:admin%2Bbot%40example.invalid,second%40example.invalid",
-      },
-    });
-    // The requester learns who to ask, never which names are missing.
-    expect(JSON.stringify(error)).not.toContain("slack_bot_token");
-    expect(
-      sessionCredentialUnboundDetailsSchema.parse(
-        (error as SessionServiceError).details,
-      ),
-    ).toBeTruthy();
-    // Only the acceptance can tell a replay, so it is asked for nothing else.
-    expect(accepted.map((input) => input.credentialsUnbound)).toEqual([true]);
-  });
-
-  test("with no one to ask, the link is null", async () => {
-    const { service, caller } = setup({ unbound: ["x"] });
-    expect(
-      await service
-        .createSession(caller, {
-          idempotencyKey: "k",
-          body,
-        })
-        .catch((e: unknown) => e),
-    ).toMatchObject({
-      code: "CREDENTIAL_UNBOUND",
-      details: { admins: [], admin_link: null },
-    });
-  });
-
-  test("a replay of a session accepted before the unbind gets its answer back", async () => {
-    const { service, caller } = setup({
-      unbound: ["slack_bot_token"],
-      accept: "replayed",
-    });
-    expect(
-      await service.createSession(caller, {
-        idempotencyKey: "k",
-        body,
-      }),
-    ).toMatchObject({ session_id: "019a0000-0000-7000-8000-00000000e0a1" });
-  });
-
-  test("an unbind between the decision and the acceptance still refuses", async () => {
-    const { service, caller, accepted } = setup({
-      accept: "credential_unbound",
-    });
-    expect(
-      await service
-        .createSession(caller, {
-          idempotencyKey: "k",
-          body,
-        })
-        .catch((e: unknown) => e),
-    ).toMatchObject({
-      code: "CREDENTIAL_UNBOUND",
-      details: {
-        reason_code: "credential_unbound",
-        agent_id: AGENT,
-        receipt_id: RECEIPT,
-      },
-    });
-    expect(accepted[0]?.credentialsUnbound).toBeUndefined();
   });
 });
 

@@ -6,13 +6,14 @@ import type {
   ConversationListening,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
+import { channelKindOf } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 /**
  * What a conversation decision reads, from the rows that own each part, read
- * again for every decision. A channel's kind and listening are its binding's:
- * the newest of the agent's bindings for that channel.
+ * again for every decision. A channel's listening is its binding's, the newest
+ * of the agent's for that channel; its kind is read as every list reads it.
  */
 export function createPostgresConversationAccess(
   db: Database,
@@ -28,15 +29,15 @@ export function createPostgresConversationAccess(
       channel_id: string | null;
       person_user_id: string | null;
       channel_state: string;
-      surface_kind: string | null;
+      channel_kind: string | null;
       listen: ConversationListening | null;
     }>(
       await db.execute(sql`
         SELECT c.agent_id, c.kind, c.channel_id, c.person_user_id,
-          c.channel_state, b.surface_kind, b.listen
+          c.channel_state, ${channelKindOf(sql`c`)} AS channel_kind, b.listen
         FROM conversations c
         LEFT JOIN LATERAL (
-          SELECT sb.surface_kind, sb.listen FROM surface_bindings sb
+          SELECT sb.listen FROM surface_bindings sb
           JOIN slack_installations i ON i.id = sb.installation_id
           WHERE sb.agent_id = c.agent_id AND sb.surface = 'slack'
             AND sb.external_surface_id = c.channel_id
@@ -65,7 +66,7 @@ export function createPostgresConversationAccess(
         kind: "channel",
         channelId: row.channel_id,
         // No binding read is no proof it is open: its door stays shut.
-        private: row.surface_kind !== "public_channel",
+        private: row.channel_kind !== "public_channel",
       };
     },
     async slackLinked(workspaceId, agentId, userId) {

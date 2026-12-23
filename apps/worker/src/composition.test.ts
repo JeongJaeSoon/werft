@@ -148,11 +148,15 @@ describe("the claim's bound egress report token, as the assembled worker's own g
     const Checkpoints = sessionCheckpoints.SessionCheckpoints;
     const refreshes: Array<branchInstructions.RefreshInstructions | undefined> =
       [];
+    const bases: Array<
+      ConstructorParameters<typeof Checkpoints>[0]["remoteBase"]
+    > = [];
     const checkpoints = spyOn(sessionCheckpoints, "SessionCheckpoints");
     checkpoints.mockImplementation(((
       options: ConstructorParameters<typeof Checkpoints>[0],
     ) => {
       refreshes.push(options.refreshInstructions);
+      bases.push(options.remoteBase);
       return new Checkpoints(options);
     }) as never);
     undo.push(() => checkpoints.mockRestore());
@@ -178,6 +182,7 @@ describe("the claim's bound egress report token, as the assembled worker's own g
           credential: { kind: "launch_nonce", nonce: randomUUID() },
         }),
       workspaceToken: () => workspaceTokens[0]?.(),
+      remoteBase: () => bases[0],
       refreshToken: async () => {
         await refreshes[0]?.({
           descriptor: { repository: null },
@@ -196,6 +201,10 @@ describe("the claim's bound egress report token, as the assembled worker's own g
     // Compared, never shown: a failure prints no token.
     expect(worker.workspaceToken() === report).toBe(true);
     expect((await worker.refreshToken()) === report).toBe(true);
+  });
+
+  test("a restore's fetch of its remote base goes through the repository relay", () => {
+    expect(assembled([]).remoteBase()?.repositoryTransport).toBeFunction();
   });
 
   test("a later claim that carries no token leaves git none of the earlier claim's", async () => {
@@ -435,7 +444,11 @@ describe("claimFingerprint", () => {
       expect(digest).toBe(claude.fingerprint(profile, 1).profileSha256);
       expect(digest).not.toBe(onMain[id as keyof typeof shipped]);
     }
-    expect(OUT_DIRECTORY_PROMPT).toContain("`out/`");
+    // Word for word: checkpoints already stored were stamped with it, and a
+    // session whose text differs does not resume from them.
+    expect(OUT_DIRECTORY_PROMPT).toBe(
+      "`out/` at the workspace root is the directory whose files a checkpoint collects as outputs.",
+    );
   });
 
   test("which instruction file is read, and its name, stay out of the digest an older session was stamped with", () => {

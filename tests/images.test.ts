@@ -3940,7 +3940,12 @@ describe("the conversation runtime in compose", () => {
     ).toBe(on.api?.environment?.CONVERSATION_RUNTIME_TOKEN);
   });
 
-  test("the single-server env example names every setting of its own the runtime reads", () => {
+  test("runs one container unless CONVERSATION_RUNTIME_REPLICAS asks for more", () => {
+    const { deploy } = runtime as { deploy?: { replicas?: string } };
+    expect(deploy?.replicas).toBe("$" + "{CONVERSATION_RUNTIME_REPLICAS:-1}");
+  });
+
+  test("the single-server env example names the settings the runtime reads, and no bearer line", () => {
     const example = readFileSync(
       join(root, "infra/test-ops.env.example"),
       "utf8",
@@ -3950,11 +3955,15 @@ describe("the conversation runtime in compose", () => {
       (match) => match[1],
     );
     // A boolean, so a failure does not print the file.
-    const missing = names.filter(
-      (name) => !new RegExp(`^#? ?${name}=`, "m").test(example),
+    const has = (name: string) =>
+      new RegExp(`^#? ?${name}=`, "m").test(example);
+    // The bearer is optional and a new installation needs none: not offered.
+    const bearer = "CONVERSATION_RUNTIME_TOKEN";
+    expect(names).toContain(bearer);
+    expect(names.filter((name) => name !== bearer && !has(name ?? ""))).toEqual(
+      [],
     );
-    expect(names.length).toBeGreaterThan(0);
-    expect(missing).toEqual([]);
+    expect(has(bearer)).toBe(false);
   });
 
   test("runs the worker image on its conversation entry point, locked down, with no volume, port or key", () => {

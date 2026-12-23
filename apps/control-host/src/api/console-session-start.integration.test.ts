@@ -12,7 +12,6 @@ import {
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
   createPostgresAgentStore,
-  createPostgresCredentialBindingStore,
   createPostgresDecisionLog,
   createPostgresSessionShareStore,
   createPostgresWorkspaceKeyStore,
@@ -117,11 +116,9 @@ integration("starting an agent's session from the console", () => {
     pool = new Pool({ connectionString: database.url, max: 8 });
     db = drizzle(pool, { schema });
     ({ send } = testApiApp(db, ({ db }) => {
-      const credentials = createPostgresCredentialBindingStore(db);
       const authorization = createAuthorizationPolicy({
         identity: createDatabaseIdentityReader(db),
         agents: createDatabaseAgentAuthority(db),
-        credentials,
         decisions: createPostgresDecisionLog(db),
         sessions: createPostgresSessionShareStore(db),
       });
@@ -129,7 +126,6 @@ integration("starting an agent's session from the console", () => {
         authorization,
         store: createPostgresAgentStore(db),
         catalog,
-        credentials,
         runtimes: TEST_RUNTIMES,
       });
       const service = createSessionService({
@@ -137,7 +133,6 @@ integration("starting an agent's session from the console", () => {
         authorization,
         catalog,
         releases: { ...agents, ...newSessionGitHubReaders(db) },
-        credentials,
       });
       const keys = createApiKeyService({
         authorization,
@@ -424,6 +419,31 @@ integration("starting an agent's session from the console", () => {
     expect(detail.status).toBe(200);
     expect(((await detail.json()) as { draft: unknown }).draft).toBeNull();
     expect((await startOn(asCookie(cookies.teammate))).status).toBe(201);
+
+    // From then on a save is what it runs: nothing is saved aside or previewed.
+    const aside = await send(
+      "PATCH",
+      `/v1/agents/${draftId}`,
+      asCookie(cookies.owner),
+      { name: "renamed", activate: false },
+    );
+    for (const refused of [
+      aside,
+      await startOn(asCookie(cookies.owner), true),
+    ]) {
+      expect(refused.status).toBe(400);
+      expect((await refused.json()).error.details.reason_code).toBe(
+        "agent_published",
+      );
+    }
+    const kept = await send(
+      "GET",
+      `/v1/agents/${draftId}`,
+      asCookie(cookies.owner),
+    );
+    expect(
+      ((await kept.json()) as { agent: { name: string } }).agent.name,
+    ).toBe("draft reviewer");
   });
 
   // Last: it moves the agent's active release the tests above start on.

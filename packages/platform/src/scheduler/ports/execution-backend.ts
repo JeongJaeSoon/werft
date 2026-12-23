@@ -55,6 +55,11 @@ export type LaunchIntent = {
    */
   runtime?: WorkerRuntime;
   /**
+   * The worker gets a docker daemon of its own, in the highest level's VM.
+   * Absent is none; nothing plans one while the docker gate stays shut.
+   */
+  docker?: boolean;
+  /**
    * The launch was reserved for a person's work (`launchForPerson`), not
    * for background work. A backend that ranks its resources puts a person's
    * ahead; absent counts as a person's.

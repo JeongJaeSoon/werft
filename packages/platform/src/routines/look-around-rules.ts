@@ -1,13 +1,11 @@
-import {
-  type LookAroundSourceKind,
-  slackChannelSharingOf,
-  type TaskProposalOutcome,
+import type {
+  LookAroundSourceKind,
+  TaskProposalOutcome,
 } from "@werft-ai/contracts";
 import { ROUTINE_STOP_AFTER } from "./routine-stop.ts";
 
-// When a look-around run counts as ignored and the routine stops for it,
-// whether a run has anything new to look at, and where one may be set up.
-// Pure.
+// When a look-around run counts as ignored and the routine stops for it, and
+// whether a run has anything new to look at. Pure.
 
 /** Where one of a run's proposals stands: still open, withdrawn, or its result. */
 export type LookAroundProposalStanding =
@@ -80,28 +78,4 @@ export function lookAroundShouldOpen(input: {
       m.mark === null ||
       before.get(m.sourceId) !== m.mark,
   );
-}
-
-/**
- * Where a look-around routine is set up. A channel is `conversations.info`'s,
- * as `slackChannelSharingOf` reads it.
- */
-export type LookAroundPlace =
-  | { kind: "channel"; channel: { is_ext_shared?: boolean | undefined } }
-  | { kind: "direct_message" }
-  | { kind: "thread" };
-
-/**
- * Only a channel of the workspace's own organization: people of another one
- * never agreed to be watched for, and a direct message or a thread is not
- * offered yet.
- */
-export function lookAroundPlaceAllowed(place: LookAroundPlace): boolean {
-  switch (place.kind) {
-    case "channel":
-      return slackChannelSharingOf(place.channel) === "internal";
-    case "direct_message":
-    case "thread":
-      return false;
-  }
 }

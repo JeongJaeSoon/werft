@@ -5,7 +5,7 @@ description: リポジトリ指定・省略、プレビューセッション、I
 
 SDK・HTTP API 開発者と Webコンソール利用者が、リポジトリの有無・モデル・プレビュー条件に合わせてセッションを開始し、一覧・共有範囲・エラーを扱う手順を説明する。
 
-セッションはエージェントの有効なリリースで動く会話である。セッションを作成すると最初のメッセージがターン 1 として受け付けられ、scheduler が作業用の worker コンテナを起動する（必要 scope: `sessions:write`）。以下の SDK 例は[SDK のインストール](/getting-started/quickstart#create-a-client)で作った `werft` クライアントを、HTTP API 例は `API`・`KEY` シェル変数と `WERFT_AGENT_RELEASE_ID` 環境変数を使う（[エージェントの作成と設定](/agents/create)）。
+セッションは、エージェントの現在の設定、つまり最後に保存した設定で動く会話です。セッションを作成すると最初のメッセージがターン 1 として受け付けられ、scheduler が作業用の worker コンテナを起動します（必要 scope: `sessions:write`）。以下の SDK 例は[SDK のインストール](/getting-started/quickstart#create-a-client)で作った `werft` クライアントを、HTTP API 例は `API`・`KEY` シェル変数と、エージェント ID を入れた `WERFT_AGENT_ID` 環境変数を使います（[エージェントの作成と設定](/agents/create)）。
 
 <Callout>
 例の `GATE-SPEC {…}` 文字列は[開発用サーバー](/run-server/dev-server)の fake モデル用スクリプトである。実際のモデルで起動したサーバーには通常の指示文を送る。
@@ -15,7 +15,7 @@ SDK・HTTP API 開発者と Webコンソール利用者が、リポジトリの�
 
 1. 左サイドバーから **エージェント** を開き、使うエージェントの詳細画面へ移動する。
 2. **このエージェントで新しいセッション** を押して最初のメッセージを書き、**表示できる人** で **自分だけ**（作成者のみ）か **チーム**（`workspace`、ワークスペース全体のことで、下の表の `team` とは別）を選んで送る。選んだものは人ごと・ワークスペースごとに記憶され、次のダイアログの既定値になる。最初は **チーム** だ。
-3. 公開前(使う設定がまだない)・一時停止中・権限がないなど事前に分かる状態ではボタンが無効化されて理由が表示され、資格情報の連携漏れのような実行時の拒否はダイアログに理由が出る。
+3. 公開前(使う設定がまだない)・一時停止中・権限がないなど事前に分かる状態ではボタンが無効化されて理由が表示され、呼び出し元の制限のような実行時の拒否はダイアログに理由が出る。
 
 エージェントの詳細画面を開かずに、サイドバー最上部の **新しい会話** からも始められる。ダイアログでエージェントを選び（エージェントが 8 件を超えると名前で探す欄が出る）、**最初のメッセージ** を書いて `Enter` で送る（`Shift+Enter` で改行）。セッションが作成されるとそのセッション画面が開き、最初のメッセージの冒頭がセッションのタイトルになる。このダイアログには **表示できる人** の選択がなく、記憶された選択（なければ **チーム**）をそのまま使い、記憶値は変えない。緊急停止中のエージェントや使う設定がないエージェントは選べず、`sessions:write` 権限がないと **新しい会話** は無効になる。
 
@@ -28,7 +28,7 @@ SDK・HTTP API 開発者と Webコンソール利用者が、リポジトリの�
 
 ```ts
 const created = await werft.sessions.create({
-  agent_release_id: process.env.WERFT_AGENT_RELEASE_ID ?? "",
+  agent_id: process.env.WERFT_AGENT_ID ?? "",
   repository_id: "sample-app",
   message: 'GATE-SPEC {"id":"start","steps":[],"final":"started"}',
 });
@@ -55,7 +55,7 @@ created=$(curl -sS "$API/v1/sessions" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
   -d "$(jq -nc --arg m 'GATE-SPEC {"id":"start","steps":[],"final":"started"}' \
-    '{agent_release_id: env.WERFT_AGENT_RELEASE_ID, repository_id: "sample-app", message: $m}')")
+    '{agent_id: env.WERFT_AGENT_ID, repository_id: "sample-app", message: $m}')")
 echo "$created" | jq .
 SID=$(echo "$created" | jq -r .session_id)
 ```
@@ -77,14 +77,14 @@ SID=$(echo "$created" | jq -r .session_id)
 
 | フィールド | 必須 | 説明 |
 | --- | --- | --- |
-| `agent_release_id` | はい | 対象エージェントを識別するリリース ID |
+| `agent_id` | はい | 対象エージェントの ID（プレビューだけは[別のフィールド](#プレビュー)を使います） |
 | `message` | はい | 最初のターン入力（UTF-8 最大 32,768 バイト） |
 | `repository_id` | いいえ | カタログのリポジトリ ID（省略時はリポジトリなしで開始） |
-| `model` | いいえ | 接続が提供するモデル ID（省略時はリリースカードのモデル） |
+| `model` | いいえ | 接続が提供するモデル ID（省略時はエージェントのカードのモデル） |
 | `title` | いいえ | セッションタイトル（省略時は最初の `message` から自動生成） |
 | `preview` | いいえ | `true` で公開前プレビューセッションを作成（Web ログイン専用） |
 
-`agent_release_id` はエージェントを識別する欄であり、通常セッションでは古いリリース ID を送っても常にエージェントの現在有効なリリースで開始される（[セッションに紐付ける](/agents/create#セッションに紐付ける)）。実際に使われたリリースはセッション詳細の `agent`（`release_label`・`release_version_no`・`release_is_active`）に表示される。接続が無効化されているかモデルが一覧から外れている場合は `409 RELEASE_SPEC_UNAVAILABLE` になる。
+通常のセッションは常にエージェントの現在の設定で開始されます（[セッションに紐付ける](/agents/create#セッションに紐付ける)）。現在の設定で動いているかは、セッション詳細の `agent.release_is_active` で確認します。接続が無効化されているかモデルが一覧から外れている場合は `409 RELEASE_SPEC_UNAVAILABLE` になります。
 
 ## リポジトリなしで始める [#without-repository]
 
@@ -95,7 +95,7 @@ SID=$(echo "$created" | jq -r .session_id)
 
 ```ts
 const created = await werft.sessions.create({
-  agent_release_id: process.env.WERFT_AGENT_RELEASE_ID ?? "",
+  agent_id: process.env.WERFT_AGENT_ID ?? "",
   message: 'GATE-SPEC {"id":"no-repo","steps":[],"final":"no repository here"}',
 });
 console.log(created.status);
@@ -117,7 +117,7 @@ NOREPO=$(curl -sS "$API/v1/sessions" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
   -d "$(jq -nc --arg m 'GATE-SPEC {"id":"no-repo","steps":[],"final":"no repository here"}' \
-    '{agent_release_id: env.WERFT_AGENT_RELEASE_ID, message: $m}')" | jq -r .session_id)
+    '{agent_id: env.WERFT_AGENT_ID, message: $m}')" | jq -r .session_id)
 curl -sS "$API/v1/sessions/$NOREPO" -H "Authorization: Bearer $KEY" | jq -c '{repository_id, repository}'
 ```
 
@@ -128,13 +128,14 @@ curl -sS "$API/v1/sessions/$NOREPO" -H "Authorization: Bearer $KEY" | jq -c '{re
 </Tab>
 </Tabs>
 
-開始リポジトリがない場合はリポジトリの `CLAUDE.md` を読まず、リポジトリを付けていない状態で[push 要求](/approvals/request)を送ると `409 PUSH_SOURCE_MISSING` になる。リポジトリなしのセッションで成果物を残すときは作業スペースルートの `out/` に置けばチェックポイントが収集する。リポジトリなしのセッションのチェックポイントは、依存関係とキャッシュのフォルダ（`node_modules/`、`.venv/`、`__pycache__/`、`.cache/`）をどの深さにあっても入れず、ビルド出力のフォルダ（`dist/`、`build/`、`target/`、`.next/`、`.nuxt/`、`.svelte-kit/`、`.turbo/`、`.gradle/`）は作業スペースの一番上にあるときだけ入れない。別の worker で復元するとこれらのフォルダはないため、依存関係のインストールとビルドをやり直す必要がある。`src/build/` のように深い場所にある同じ名前のフォルダはそのまま入る。GitHub 設定を持たないエージェントでリリースにリポジトリが固定されている場合のみ、省略時にそのリポジトリで開始する。
+開始リポジトリがない場合はリポジトリの `CLAUDE.md` を読まず、リポジトリを付けていない状態で[push 要求](/approvals/request)を送ると `409 PUSH_SOURCE_MISSING` になる。リポジトリなしのセッションで成果物を残すときは作業スペースルートの `out/` に置けばチェックポイントが収集する。リポジトリなしのセッションのチェックポイントは、依存関係とキャッシュのフォルダ（`node_modules/`、`.venv/`、`__pycache__/`、`.cache/`）をどの深さにあっても入れず、ビルド出力のフォルダ（`dist/`、`build/`、`target/`、`.next/`、`.nuxt/`、`.svelte-kit/`、`.turbo/`、`.gradle/`）は作業スペースの一番上にあるときだけ入れない。別の worker で復元するとこれらのフォルダはないため、依存関係のインストールとビルドをやり直す必要がある。`src/build/` のように深い場所にある同じ名前のフォルダはそのまま入る。GitHub 設定を持たないエージェントで設定にリポジトリが固定されている場合のみ、省略時にそのリポジトリで開始します。
 
 ## プレビュー
 
-エージェント管理者は、公開前に `"preview": true` でプレビューセッションを開いて単独で動作確認できる（[公開する前にテストする](/agents/create#公開する前に試す)）。
+エージェント管理者は、公開前に `"preview": true` でプレビューセッションを開いて単独で動作確認できます（[公開する前にテストする](/agents/create#公開する前に試す)）。テストする設定は、`agent_id` の代わりに `agent_release_id` に保存した設定の ID を入れて指定します。
 
-- **指定リリースに固定**: 一度も有効化していないリリースでも開始でき、通常セッションと違って有効なリリースが切り替わってもターン境界で追従しない。
+- **公開前のみ**: 公開したエージェントは保存した設定をすぐに使うため、`400 BAD_REQUEST`（`reason_code: agent_published`）で拒否されます。`preview` を省いて通常のセッションを開始してください。
+- **指定した設定に固定**: 公開前に保存した設定で開始し、通常のセッションと違って現在の設定が変わってもターン境界で追従しません。
 - **Web ログイン中の管理者専用**: API キーや Slack から送ると `400 BAD_REQUEST`（`reason_code: preview_web_only`）になる。エージェント外の呼び出し元には `404`、閲覧のみの権限者には `403 FORBIDDEN`（`reason_code: role`）が返る。
 - **作成者限定・操作ごとの権限再確認**: 作成者にのみ表示され、共有範囲を広げられない（`409 REVISION_CONFLICT`、`reason_code: preview_session`）。後続メッセージ送信・再開・待機要求への応答時も現在の管理者権限を再確認する。
 - **実実行・成果集計から除外**: 本番と同じツールと権限で動き利用量と費用に含まれるが、成果集計からは除外される。セッションレスポンスの `preview` は `true` になる。
@@ -150,7 +151,7 @@ SDK は呼び出しごとにキーを自動生成してリトライに使い回�
 
 ```ts
 const params = {
-  agent_release_id: process.env.WERFT_AGENT_RELEASE_ID ?? "",
+  agent_id: process.env.WERFT_AGENT_ID ?? "",
   repository_id: "sample-app",
   message: 'GATE-SPEC {"id":"retry","steps":[],"final":"once"}',
 };
@@ -170,7 +171,7 @@ same session
 ```bash
 IDEM=$(uuidgen)
 BODY=$(jq -nc --arg m 'GATE-SPEC {"id":"retry","steps":[],"final":"once"}' \
-  '{agent_release_id: env.WERFT_AGENT_RELEASE_ID, repository_id: "sample-app", message: $m}')
+  '{agent_id: env.WERFT_AGENT_ID, repository_id: "sample-app", message: $m}')
 first=$(curl -sS "$API/v1/sessions" -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $IDEM" -d "$BODY")
 second=$(curl -sS "$API/v1/sessions" -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
@@ -233,7 +234,7 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -c .reposi
 | `agent_id` | 特定エージェントのセッションのみ抽出 |
 | `last_turn_cut_off` | `status=idle` と併用し、lease 喪失で中断したセッション（`true`）と通常待機（`false`）を分離 |
 
-`GET /v1/sessions/counts`（HTTP API 専用。ログイン Cookie `$WERFT_COOKIE` で呼び、API キーは `403` `web_session_required` で拒否される。Cookie の受け取り方は [API ガイド](/reference/api-guide#before-you-start)の「始める前に」）は状態別件数・`total`・`idle` のうち最終ターンが lease 喪失で中断した `cut_off` 件数を返す。一覧と同じ `status`・`admission_state`・`relation`・`agent_id`・`q` フィルターを受け付け、その条件の件数を返す。ワークスペースのすべてのセッションを一覧できる管理者の応答には `out_of_view` も含まれ、呼び出し元が読み取れないため `counts` から除かれたセッションを、同じフィルターで状態別に数える。数値のみを含み、`q` を指定すると含まれない。コンソールのセッション一覧の **すべて**・**入力待ち**・**中断**・**停止**・**失敗** タブは、件数が 1,000 を超えると `1,000+` と表示される。各項目には `agent`（エージェント・リリース情報）、`created_by`（引き継ぎ後も不変）、`channel`（`web`・`api`・`slack`）、Slack 起点時の `slack_permalink` と `slack_channel`（開始チャンネルの `name`・`is_private`。[非公開チャンネル名が見える範囲](/integrations/slack)）が含まれる。`repository` は作成時点の `id`・`full_name`・clone した `branch` のスナップショットであり、リポジトリ URL 自体は返さない。
+`GET /v1/sessions/counts`（HTTP API 専用。ログイン Cookie `$WERFT_COOKIE` で呼び、API キーは `403` `web_session_required` で拒否される。Cookie の受け取り方は [API ガイド](/reference/api-guide#before-you-start)の「始める前に」）は状態別件数・`total`・`idle` のうち最終ターンが lease 喪失で中断した `cut_off` 件数を返す。一覧と同じ `status`・`admission_state`・`relation`・`agent_id`・`q` フィルターを受け付け、その条件の件数を返す。ワークスペースのすべてのセッションを一覧できる管理者の応答には `out_of_view` も含まれ、呼び出し元が読み取れないため `counts` から除かれたセッションを、同じフィルターで状態別に数える。数値のみを含み、`q` を指定すると含まれない。コンソールのセッション一覧の **すべて**・**入力待ち**・**中断**・**停止**・**失敗** タブは、件数が 1,000 を超えると `1,000+` と表示される。各項目には `agent`（エージェントと、そのセッションが使う設定の情報）、`created_by`（引き継ぎ後も不変）、`channel`（`web`・`api`・`slack`）、Slack 起点時の `slack_permalink` と `slack_channel`（開始チャンネルの `name`・`is_private`。[非公開チャンネル名が見える範囲](/integrations/slack)）が含まれる。`repository` は作成時点の `id`・`full_name`・clone した `branch` のスナップショットであり、リポジトリ URL 自体は返さない。
 
 管理側の **セッション管理** 画面（`/sessions`）は、この一覧を表で表示する。列は タイトル・エージェント・状態・依頼者・開始元・ID・開始・所要時間・費用 の順で、状態は点と文字（回答待ちは経過時間、休止中のセッションは「要復旧」などの補足付き）で示す。開始元は `channel` の種類（Slack・Webコンソール・API）だけを表示する。所要時間は終わったターンの合計である。実行中のセッションは「13分 · 進行中」のようにその合計に「進行中」を付け（幅が狭いと合計だけを表示し、ポインターを重ねると、今動いているターンは含まないと表示する）、終わったターンのない休止中のセッションは「—」、回答待ちのセッションは「未完了」と表示する。表の下の行には、このページのセッション数とこのページの費用合計を表示する。すべてのセッションを一覧できる管理者には、開いているセッションの行末にグレーの **管理者による終了** アイコンボタンが表示される（[管理者による終了](/sessions/lifecycle)）。幅の狭い画面（スマートフォン）では、行ごとにタイトルの下に「状態 · エージェント · 依頼者」の 1 行だけを表示し、終了ボタンと費用合計は横に残る。
 
@@ -293,7 +294,7 @@ import { isApiError } from "@werft-ai/sdk";
 
 try {
   await werft.sessions.create({
-    agent_release_id: process.env.WERFT_AGENT_RELEASE_ID ?? "",
+    agent_id: process.env.WERFT_AGENT_ID ?? "",
     repository_id: "sample-app",
     model: "claude-opus-9",
     message: "hello",
@@ -325,9 +326,9 @@ try {
 | 401 | API キーの欠如・不正・失効 |
 | 403 | `sessions:write` スコープ不足 |
 | 403 `GITHUB_REFUSED` | `repository_id` がエージェント許可一覧またはワークスペース上限外（`reason_code: repository_not_allowed`） |
-| 404 | リリースが存在しないか、対象エージェントへのアクセス権がない |
+| 404 | エージェントが存在しないか公開前、または対象エージェントへのアクセス権がない |
 | 409 `IDEMPOTENCY_CONFLICT` | 同じ `Idempotency-Key` で異なる本文を送信 |
-| 409 `RELEASE_SPEC_UNAVAILABLE` | リリースの接続が無効化済み、またはモデルが接続一覧から除外済み |
+| 409 `RELEASE_SPEC_UNAVAILABLE` | エージェントが使う接続が無効化済み、またはモデルが接続一覧から除外済み |
 | 413 | メッセージが 32,768 バイト超過（保存容量を超えた場合は `STORAGE_LIMIT_EXCEEDED`） |
 | 422 `UNSUPPORTED_CAPABILITY` | カタログ未登録リポジトリ、接続非対応モデル、worker イメージ未収録ランタイム |
 

@@ -1438,7 +1438,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       { outcome: "seed_unavailable" },
       error(
         "REVISION_CONFLICT",
-        "The agent has no saved GitHub settings and no active release to start them from",
+        "The agent has no saved GitHub settings and is not published, so there are none to start them from",
         409,
         { reason_code: "settings_seed_unavailable" },
       ),

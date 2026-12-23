@@ -166,6 +166,8 @@ kubectl -n werft logs deploy/werft-scheduler | grep -E 'Node capacity check|Node
 
 `conversationRuntime.enabled: true`인 설치에서는 conversation runtime Pod도 위 셈의 "다른 Pod requests"에 든다. 기본 `conversationRuntime.resources`는 request와 limit 모두 2560Mi다. 단일 노드라면 worker 몫에서 이만큼 빠진다.
 
+Pod 개수는 `conversationRuntime.replicas`(기본 1)로 정하고, Pod마다 위 메모리를 요청한다. 업그레이드는 Pod를 더 띄우지 않고 하나씩 바꾸므로, 1개면 바꾸는 동안 답하는 런타임이 없다. 2개 이상이면 zone과 노드에 흩고, PodDisruptionBudget으로 노드를 비울 때 한 번에 하나만 내린다.
+
 런타임은 시작할 때 자기 컨테이너의 메모리 limit을 읽고, 주제가 다른 턴을 (메모리 limit − 512MiB) ÷ 250MiB개(소수점 아래 버림)까지 함께 돌린다. 쉬는 주제 세션도 그만큼 둔다.
 
 - 250MiB는 엔진 하나다. 한 턴을 마치고 쉬는 엔진 하나가 RSS 약 215MiB였고(macOS arm64에서 잰 값), 턴 도중의 여유를 더했다.

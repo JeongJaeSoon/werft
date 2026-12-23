@@ -85,6 +85,22 @@ describe("ReceiptSummary", () => {
     expect(known.getByText("모델 연결 다시 사용")).toBeDefined();
   });
 
+  test.each(["bind_credential", "unbind_credential"])(
+    "지난 %s 기록은 API가 없어진 뒤에도 이름을 붙여 그린다",
+    (operation) => {
+      const { queryByText, container } = render(
+        <ReceiptSummary
+          operation={operation}
+          status="succeeded"
+          target={TARGET}
+          timestamps={TIMES}
+        />,
+      );
+      expect(container.textContent).not.toBe("");
+      expect(queryByText(operation)).toBeNull();
+    },
+  );
+
   test("succeeded만 성공 색을 받는다", () => {
     const { container } = render(
       <ReceiptSummary

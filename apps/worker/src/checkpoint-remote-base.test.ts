@@ -93,6 +93,8 @@ const attempt = (
     commits?: readonly string[];
     maxBundleBytes?: number;
     tips?: readonly string[];
+    chainBytes?: number;
+    writeStash?: boolean;
   } = {},
 ) =>
   captureWorkspace({
@@ -101,6 +103,7 @@ const attempt = (
     signal,
     keepBranches: true,
     writeIndex: true,
+    writeStash: more.writeStash ?? true,
     limits: {
       ...DEFAULT_WORKSPACE_CAPTURE_LIMITS,
       ...(more.maxBundleBytes === undefined
@@ -113,7 +116,7 @@ const attempt = (
     },
     ...(more.tips === undefined
       ? {}
-      : { base: { maxBytes: 1 << 28, tips: more.tips } }),
+      : { base: { maxBytes: more.chainBytes ?? 1 << 28, tips: more.tips } }),
   });
 
 async function capture(
@@ -365,13 +368,13 @@ describe("a light checkpoint, opened where the remote's history is", () => {
     }
   });
 
-  test("leaves a stash out of the bundle and the restored tree", async () => {
+  test("leaves a stash out of the bundle and the restored tree while stash writing is off", async () => {
     await writeFile(join(work, "a.txt"), "a, stashed\n");
     await git(work, "stash", "push", "--quiet", "-m", "set aside");
     const stash = (await git(work, "rev-parse", "refs/stash")).trim();
     await commitLocally("n.txt", "new\n", "local");
 
-    const light = await capture();
+    const light = await capture({ writeStash: false });
     const root = await restored(light);
 
     expect(await packed(light.bundle.path)).not.toContain(stash);
@@ -479,6 +482,27 @@ describe("a light checkpoint, opened where the remote's history is", () => {
     expect(await git(root, "show", "HEAD:upstream.txt")).toBe("newer\n");
   });
 
+  test("brings back the stash on a light checkpoint, and names the commit an entry builds on", async () => {
+    await git(work, "checkout", "--quiet", "--detach", older);
+    await writeFile(join(work, "a.txt"), "a, stashed on an old commit\n");
+    await git(work, "stash", "push", "--quiet", "-m", "on an old commit");
+    await git(work, "checkout", "--quiet", "main");
+    await commitLocally("n.txt", "new\n", "local");
+    await writeFile(join(work, "a.txt"), "a, edited\n");
+    await git(work, "stash", "push", "--quiet", "-m", "on the base's branch");
+    const before = await git(work, "stash", "list");
+
+    const light = await capture();
+    const root = await restored(light);
+
+    // The entry's parent is a commit of the remote the base does not hold.
+    expect(light.remoteBase?.needs).toContain(older);
+    expect(await git(root, "stash", "list")).toBe(before);
+    expect(await git(root, "stash", "show", "-p", "stash@{1}")).toBe(
+      await git(work, "stash", "show", "-p", "stash@{1}"),
+    );
+  });
+
   test("a second link carries only what the first did not", async () => {
     await commitLocally("n.txt", "new\n", "local");
     await writeFile(join(work, "a.txt"), "a, edited\n");
@@ -496,5 +520,32 @@ describe("a light checkpoint, opened where the remote's history is", () => {
     expect(await packed(first.bundle.path)).toContain(rootTree);
     expect(await packed(second.bundle.path)).not.toContain(rootTree);
     expect(await gitState(root)).toEqual(await gitState(work));
+  });
+
+  test("a link that does not fit on the chain stands alone with all it needs", async () => {
+    await writeFile(join(work, "a.txt"), "a, edited\n");
+    const first = await capture();
+    await writeFile(join(work, "dir", "b.txt"), "b, edited\n");
+    const second = await capture({
+      carried: first.remoteBase?.carried ?? [],
+      chainBytes: 1,
+      tips: first.bundle.tips,
+    });
+
+    const root = await restored(second);
+
+    expect(second.bundle.incremental).toBe(false);
+    expect(await gitState(root)).toEqual(await gitState(work));
+    // Verified as the server does, with no remote to fill in what it lacks.
+    expect(
+      await createGitWorkspaceBundleVerifier({ tempRoot: scratch }).verify({
+        bytes: second.bundle.bytes,
+        commit: second.gitCommit,
+        diffFrom: { upstream: true },
+        key: "standalone",
+        needs: second.remoteBase?.needs ?? [],
+        path: second.bundle.path,
+      }),
+    ).toMatchObject({ status: "restorable" });
   });
 });

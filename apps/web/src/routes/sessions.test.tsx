@@ -4442,6 +4442,23 @@ describe("a session waiting on a recovery decision", () => {
     expect(await screen.findByText(SENT)).toBeTruthy();
   });
 
+  test("a restore its repository refused says so, not that it just failed", async () => {
+    render({
+      session: () =>
+        ({
+          ...restoreGivenUp,
+          attention: {
+            ...restoreGivenUp.attention,
+            reason: "remote_base_refused",
+          },
+        }) as SessionDetail,
+      turns: [ran],
+    });
+    expect(
+      (await screen.findAllByText(/저장소에 접근할 수 없어서/)).length,
+    ).toBeGreaterThan(0);
+  });
+
   test("a restore given up on offers no retry to whoever lacks sessions:recover", async () => {
     render({
       session: () => restoreGivenUp,
@@ -5150,7 +5167,7 @@ describe("session runtime", () => {
     });
     // The reason is optional and typed in the card's own field, unfolded by
     // its text button; deny sends at once.
-    await user.click(await screen.findByRole("button", { name: "까닭 쓰기" }));
+    await user.click(await screen.findByRole("button", { name: "이유 쓰기" }));
     await user.type(
       screen.getByRole("textbox", { name: "거절하는 이유 (선택)" }),
       "not now",
