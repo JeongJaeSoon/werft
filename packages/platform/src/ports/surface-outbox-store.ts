@@ -246,7 +246,9 @@ export const SURFACE_PROGRESS_EDIT_INTERVAL_MS = 10_000;
  * What each progress edit an install begins adds to the wait before its next
  * one, from every replica, so its edits average one per this long; edits
  * begun side by side are paid for after. Slack takes about 50 chat.update a
- * minute per app and workspace (Tier 3).
+ * minute per app and workspace (Tier 3). It is the ceiling, not the pace: an
+ * edit held back by it is taken by a later pass, once woken or on the pass
+ * loop's interval.
  */
 export const SURFACE_PROGRESS_EDIT_SPACING_MS = 1_300;
 /** A progress update a newer one overtook before it went: never sent. */

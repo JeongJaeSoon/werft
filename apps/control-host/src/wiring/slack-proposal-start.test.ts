@@ -284,7 +284,10 @@ describe("a look-around run's card [Start] through the API role's interactions",
       const { slackUserId } = await conversation.member();
       const before = wiredProposalPresses(db, conversation);
       await before.press(slackUserId);
-      expect(await before.results(1)).toEqual(["proposal:unavailable"]);
+      expect(await before.results(1)).toEqual(["proposal:refused"]);
+      expect(before.ephemerals).toEqual([
+        { userId: slackUserId, text: SLACK_NOTICE_MESSAGES.en.channelOff },
+      ]);
       expect(before.created).toEqual([]);
 
       const card = await lookAroundCardStage(db, conversation, "alone");
@@ -296,6 +299,24 @@ describe("a look-around run's card [Start] through the API role's interactions",
       ]);
     },
   );
+
+  test("a presser with no language of their own is told why in the card's", async () => {
+    const stage = await proposalPressStage(db);
+    await client.exec(`SET session_replication_role = replica;
+      UPDATE agent_releases SET runtime_config_snapshot =
+        runtime_config_snapshot || '{"language": "ja"}'::jsonb
+        WHERE agent_id = '${stage.agentId}';
+      SET session_replication_role = origin`);
+    await switchTo(stage.agentId, "off");
+    const { slackUserId } = await stage.member();
+    const wired = wiredProposalPresses(db, stage);
+
+    await wired.press(slackUserId);
+    expect(await wired.results(1)).toEqual(["proposal:refused"]);
+    expect(wired.ephemerals).toEqual([
+      { userId: slackUserId, text: SLACK_NOTICE_MESSAGES.ja.channelOff },
+    ]);
+  });
 
   test.each([
     [

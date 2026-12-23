@@ -149,7 +149,7 @@ An agent whose conversation switch is `on` and whose [**Propose first**](/integr
 - The proposal appears in the post's thread with a **Start** button. A proposal starts only once.
 - If the agent read something in the conversation or in [allowed repositories](/integrations/github#repositories-read-before-a-proposal), the proposal text carries its grounds and plan under it. If it read nothing, it posts only the proposal.
 - A proposal stays open for a day. After that it expires and the **Start** button goes away (installation setting `task_proposal_open_sec`).
-- The repository a proposal picks must be one the agent's GitHub settings and the workspace ceiling allow. If the task cannot open, only the presser is told why and the proposal opens again. If waiting can clear the refusal, the same person presses again to carry on. A refusal that opens the proposal again is kept on the audit log.
+- The repository a proposal picks must be one the agent's GitHub settings and the workspace ceiling allow. If the task cannot open, only the presser is told why and the proposal opens again. The presser is also told why when pressing again would not help, such as the channel being turned off or another task already open in the thread; a link to that task is added only for someone who may read its session. A presser who chose no Werft language is told in the agent card's. If waiting can clear the refusal, the same person presses again to carry on. A refusal that opens the proposal again is kept on the audit log.
 
 You can also start it from the console. Open a turn on the agent's **Conversations** tab to see **Task proposal** and **Proposal text**; an open proposal has **Start**.
 
@@ -184,7 +184,7 @@ If a bot conversation repeats the same pattern 3 times or goes 30 minutes withou
 
 ## Notification language
 
-Platform notices and **Open in web** links follow the language selected in web console **Language & theme** (`PATCH /v1/auth/me`: Korean, Japanese, or English). Ephemeral notices use the recipient's language; shared thread notices use the session starter's language. Turn failure, budget refusal, and progress messages prioritize the agent card's fixed language when set, falling back to English when no language is stored.
+Platform notices and **Open in web** links follow the language selected in web console **Language & theme** (`PATCH /v1/auth/me`: Korean, Japanese, or English). A notice everyone in a thread sees uses the language fixed on the agent card; when the card follows the user, the language of whoever started the session or turn; with neither, English. A notice only one person sees uses that person's language.
 
 ## Original Slack message link
 

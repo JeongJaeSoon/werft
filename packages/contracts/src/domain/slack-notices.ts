@@ -98,6 +98,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
   connectInConsole: "콘솔에서 연결",
   releaseUnavailable:
     "이 에이전트가 쓰는 모델 연결이 꺼졌거나 그 모델이 연결 목록에서 빠져 시작하지 못했어요. 에이전트 관리자가 웹 콘솔의 에이전트 설정에서 쓸 수 있는 연결과 모델을 골라 저장해야 해요",
+  releaseUnreadable:
+    "에이전트의 지금 설정을 이 판이 읽지 못해 시작하지 못했어요. 워크스페이스 관리자가 새 판으로 올리거나, 에이전트 관리자가 웹 콘솔의 변경 이력에서 다른 설정을 써야 해요",
   noActiveRelease:
     "이 에이전트는 아직 게시되지 않았어요. 웹 콘솔에서 미리 써 본 뒤 게시하면 Slack에서 쓸 수 있어요",
   // A mention the agent does not hear (handling table rows 1 and 7, and
@@ -379,6 +381,13 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 제안은 이미 시작됐어요. 스레드의 진행 글을 봐 주세요",
   proposalUnavailable:
     "지금은 이 제안을 시작할 수 없어요. 잠시 뒤 다시 눌러 주세요",
+  // What pressing again would not change.
+  proposalThreadTaken:
+    "이 스레드에는 이미 다른 작업이 열려 있어요. 새 스레드에서 저를 멘션해 다시 요청해 주세요",
+  proposalTooMuchText:
+    "제안에 담긴 글이 너무 많아 시작할 수 없어요. 저를 멘션해 작업을 다시 요청해 주세요",
+  proposalNotStarted:
+    "작업을 시작하지 못했어요. 에이전트 관리자에게 문의해 주세요",
   // To its starter alone, when the task's session could not open yet.
   proposalStartUnfinished:
     "지금은 시작을 마치지 못했어요. 잠시 뒤 다시 누르면 이어서 열어요",
@@ -586,6 +595,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     connectInConsole: "コンソールで接続",
     releaseUnavailable:
       "このエージェントが使うモデル接続が無効になったか、そのモデルが接続の一覧から外れたため、開始できませんでした。エージェントの管理者がWebコンソールのエージェント設定で、使える接続とモデルを選んで保存する必要があります",
+    releaseUnreadable:
+      "このバージョンではエージェントの現在の設定を読み取れないため、開始できませんでした。新しいバージョンに上げるか、エージェントの管理者がWebコンソールの変更履歴から別の設定を使う必要があります",
     noActiveRelease:
       "このエージェントはまだ公開されていません。Webコンソールで試してから公開すると、Slackで使えるようになります",
     channelOff: "このチャンネルではオフになっています",
@@ -782,6 +793,12 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "この提案はすでに始まっています。スレッドの進行メッセージをご覧ください",
     proposalUnavailable:
       "今はこの提案を開始できません。しばらくしてからもう一度押してください",
+    proposalThreadTaken:
+      "このスレッドでは別の作業がすでに開いています。新しいスレッドで私をメンションして、もう一度依頼してください",
+    proposalTooMuchText:
+      "この提案に含まれる内容が多すぎて開始できません。私をメンションして、もう一度作業を依頼してください",
+    proposalNotStarted:
+      "作業を始められませんでした。エージェント管理者に連絡してください",
     proposalStartUnfinished:
       "今は開始を完了できませんでした。しばらくしてからもう一度押すと、続きから開きます",
     proposalTargetGone: "元の項目がなくなったため、開始しませんでした",
@@ -958,6 +975,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     connectInConsole: "Connect in the console",
     releaseUnavailable:
       "The agent couldn't start because its model connection was disabled or its model left the connection's list. An agent admin needs to choose an available connection and model in the agent's settings in the web console and save",
+    releaseUnreadable:
+      "The agent couldn't start because this version can't read its current settings. Upgrade to a newer version, or have an agent admin use other settings from the change history in the web console",
     noActiveRelease:
       "This agent is not published yet. Try it in the web console and publish it to use it in Slack",
     channelOff: "This agent is turned off in this channel",
@@ -1150,6 +1169,12 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This proposal has already started. See the progress message in the thread",
     proposalUnavailable:
       "This proposal can't start right now. Press again in a moment",
+    proposalThreadTaken:
+      "Another task is already open in this thread. Mention me in a new thread to ask again",
+    proposalTooMuchText:
+      "This proposal holds too much text to start. Mention me to ask for the task again",
+    proposalNotStarted:
+      "The task couldn't be started. Contact the agent's admin",
     proposalStartUnfinished:
       "Starting didn't finish just now. Press again in a moment to carry on",
     proposalTargetGone: "The original is gone, so it didn't start",

@@ -1,6 +1,7 @@
 import {
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationTopicId,
+  callerLimitedMessage,
   type EngagementKind,
   formatSurfaceRef,
   messageTextSchema,
@@ -114,22 +115,6 @@ import { judgeThreadReply } from "./slack-thread-shadow.ts";
 
 /** The route of a reply a work's turn takes. */
 type TakenRoute = Exclude<TaskReplyRoute, { stopped: unknown }>;
-
-const CALLER_LIMITED_NOTICE = {
-  repository: "callerLimitedRepository",
-  credential: "callerLimitedCredential",
-  mcp_server: "callerLimitedMcpServer",
-  tool: "callerLimitedTool",
-} as const;
-
-function callerLimitDimensionOf(
-  details: unknown,
-): keyof typeof CALLER_LIMITED_NOTICE {
-  const dimension = (details as { dimension?: unknown } | null)?.dimension;
-  return typeof dimension === "string" && dimension in CALLER_LIMITED_NOTICE
-    ? (dimension as keyof typeof CALLER_LIMITED_NOTICE)
-    : "tool";
-}
 
 class SlackLeaseLost extends Error {
   constructor() {
@@ -2916,10 +2901,15 @@ export function createSlackSessionHandler(
           connectCard: true,
         });
       } else if (error.code === "RELEASE_SPEC_UNAVAILABLE") {
-        await notice("release_unavailable", { message: "releaseUnavailable" });
+        await notice("release_unavailable", {
+          message:
+            reasonCodeOf(error.details) === "release_unreadable"
+              ? "releaseUnreadable"
+              : "releaseUnavailable",
+        });
       } else if (reasonCodeOf(error.details) === "caller_limited") {
         await notice("caller_limited", {
-          message: CALLER_LIMITED_NOTICE[callerLimitDimensionOf(error.details)],
+          message: callerLimitedMessage(error.details),
         });
       } else if (error.code === "STORAGE_LIMIT_EXCEEDED") {
         // Refused at the check or at commit, with the turn rolled back: the

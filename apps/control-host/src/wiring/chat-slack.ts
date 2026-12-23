@@ -56,6 +56,7 @@ export {
   readChannelMemberPages,
   readIntroductionChannel,
   readOwnReply,
+  sessionUrl,
   SLACK_API_URL,
   SLACK_REACTION_SCOPE,
   type SlackAppService,

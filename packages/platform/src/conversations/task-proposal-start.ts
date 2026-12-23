@@ -2,10 +2,12 @@ import {
   type AuthorizationReason,
   type AuthorizationRequest,
   type AuthorizationSubject,
+  callerLimitedMessage,
   type LookAroundWithdrawnReason,
   parseSessionId,
   parseUserId,
   type SlackNotice,
+  type SlackNoticeMessage,
   type TaskProposalId,
   type TaskProposalStartResult,
 } from "@werft-ai/contracts";
@@ -35,6 +37,7 @@ import {
   RETRYABLE_SESSION_CODES,
   taskRefusalNotice,
   taskTerms,
+  type UnopenedThreadTask,
 } from "./conversation-tasks.ts";
 import { messageOrigin } from "./message-origin.ts";
 import type {
@@ -182,6 +185,22 @@ const STOP_LINES: Record<LifecycleStop, SlackNotice> = {
   workspace_stopped: { message: "workspaceStopped" },
 };
 
+/** Why a session did not open, as a mention refused the same way is told. */
+function openRefusalLine({
+  cause,
+  reason,
+}: UnopenedThreadTask): SlackNoticeMessage {
+  if (cause.code === "GITHUB_REFUSED") return "taskRepository";
+  if (cause.code === "RELEASE_SPEC_UNAVAILABLE") {
+    return reason === "release_unreadable"
+      ? "releaseUnreadable"
+      : "releaseUnavailable";
+  }
+  if (reason === "caller_limited") return callerLimitedMessage(cause.details);
+  if (cause.code === "STORAGE_LIMIT_EXCEEDED") return "storageLimit";
+  return "proposalNotStarted";
+}
+
 /** What keeps a place from hearing a press, as its presser is told it. */
 function unheardLine(place: ProposalPressPlace | null): SlackNotice {
   if (place === null) return { message: "channelUnbound" };
@@ -256,6 +275,11 @@ export async function startTaskProposal(
       press: TaskProposalPress,
       proposal: StartableTaskProposal,
     ): Promise<ProposalPresserJudgment>;
+    /** The web address of the work a thread holds, if the presser may read it. */
+    readableWorkUrl(
+      press: TaskProposalPress,
+      link: SessionLinkRecord,
+    ): Promise<string | undefined>;
     /** A line to the presser alone. */
     tellPresser(press: TaskProposalPress, notice: SlackNotice): Promise<void>;
     /**
@@ -317,10 +341,8 @@ export async function startTaskProposal(
 
   const { lookAround } = proposal;
   if (lookAround !== null) await deps.store.notePress(key);
-  // What pressing again would not change: a look-around card's presser is
-  // told what it is.
+  // What pressing again would not change: the presser is told what it is.
   const heldBack = async (line: SlackNotice, reason: string) => {
-    if (lookAround === null) return not("unavailable", reason);
     await deps.tellPresser(press, line);
     return not("refused", reason);
   };
@@ -357,7 +379,12 @@ export async function startTaskProposal(
     );
   }
   if (handling?.kind !== "table" || handling.handling !== "start_task") {
-    return heldBack(unheardLine(place), handling?.kind ?? "no_place");
+    const why = handling?.kind ?? "no_place";
+    // A reply nobody pressed is not answered with why the channel is unheard.
+    if (words !== undefined && lookAround === null) {
+      return not("unavailable", why);
+    }
+    return heldBack(unheardLine(place), why);
   }
 
   const judged = await deps.judgePresser(press, proposal);
@@ -395,16 +422,17 @@ export async function startTaskProposal(
   // What no task could open with: nothing is started on it.
   const { releaseId } = proposal;
   const bindingId = thread.surfaceBindingId;
+  if (releaseId === null) {
+    return heldBack({ message: "agentInactive" }, "not_startable");
+  }
+  if (bindingId === null) {
+    return heldBack({ message: "channelUnbound" }, "not_startable");
+  }
   if (
-    releaseId === null ||
-    bindingId === null ||
     proposal.sourcesOverflow ||
     (proposal.sources != null && !isStoredSourceSet(proposal.sources))
   ) {
-    return heldBack(
-      { message: releaseId === null ? "agentInactive" : "channelUnbound" },
-      "not_startable",
-    );
+    return heldBack({ message: "proposalTooMuchText" }, "not_startable");
   }
   // Its starter's press after a reply started it: the reply read again.
   let carried = words;
@@ -419,7 +447,9 @@ export async function startTaskProposal(
     else carried = { text, ts: proposal.startReplyTs };
   }
   const sources = withWords(proposal, carried);
-  if (sources === "overflow") return not("unavailable", "not_startable");
+  if (sources === "overflow") {
+    return heldBack({ message: "proposalTooMuchText" }, "not_startable");
+  }
   const message = withReadPlaces(
     draftMessage(proposal.draft, carried, () =>
       deps.logger.info("Task proposal's done-when left out: too long", ids),
@@ -456,6 +486,14 @@ export async function startTaskProposal(
       return heldBack(TARGET_LINES[verdict.reason], verdict.reason);
     }
   }
+  // The thread's other work, linked only for a presser who may read it.
+  const threadTaken = async (held: SessionLinkRecord): Promise<SlackNotice> => {
+    const url = await deps.readableWorkUrl(press, held);
+    return {
+      message: "proposalThreadTaken",
+      ...(url === undefined ? {} : { link_url: url }),
+    };
+  };
   if (proposal.state !== "started") {
     // Another message opened the thread's work since it was proposed.
     const held = listed
@@ -465,7 +503,7 @@ export async function startTaskProposal(
           `${thread.channelId}:${thread.threadTs}`,
         );
     if (held !== null && held.openedByTs !== proposal.sourceTs) {
-      return heldBack({ message: "taskFailed" }, "thread_taken");
+      return heldBack(await threadTaken(held), "thread_taken");
     }
     const started = await deps.store.startAtomic({
       ...key,
@@ -544,7 +582,7 @@ export async function startTaskProposal(
     return moved ? ("refused" as const) : ("started" as const);
   };
   if (link.openedByTs !== openerTs) {
-    return reopened({ message: "taskFailed" }, "thread_taken");
+    return reopened(await threadTaken(link), "thread_taken");
   }
   let sessionId =
     link.sessionId === null ? null : parseSessionId(link.sessionId);
@@ -581,7 +619,7 @@ export async function startTaskProposal(
         {
           message: RETRYABLE_SESSION_CODES.has(error.code)
             ? "proposalStartUnfinished"
-            : "taskFailed",
+            : "proposalNotStarted",
         },
         error.code,
       );
@@ -645,10 +683,7 @@ export async function startTaskProposal(
     if (!("sessionId" in opened)) {
       // A deleted source stays deleted: nothing is left to start.
       if (opened.effect === "voided") return failed(null, opened.reason);
-      return reopened(
-        opened.line === null ? null : { message: opened.line },
-        opened.reason,
-      );
+      return reopened({ message: openRefusalLine(opened) }, opened.reason);
     }
     sessionId = opened.sessionId;
     if (unread) {

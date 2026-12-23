@@ -71,6 +71,7 @@ let appended: ({ sessionId: string } & Record<string, unknown>)[];
 /** What happens to the proposal while its task is opening. */
 let whileOpening: () => void;
 let told: SlackNotice[];
+let readableUrl: string | undefined;
 let authorized: AuthorizationRequest[];
 let starts: string[];
 let reserved: SessionLinkReservation[];
@@ -291,6 +292,7 @@ const run = (input = press(), words?: ProposalStarterWords) =>
       repositoriesOf: async () => usable,
       placeOf: async () => place,
       judgePresser: async () => judgment,
+      readableWorkUrl: async () => readableUrl,
       async tellPresser(_press, notice) {
         told.push(notice);
       },
@@ -325,6 +327,7 @@ const run = (input = press(), words?: ProposalStarterWords) =>
   );
 
 beforeEach(() => {
+  readableUrl = undefined;
   PRESSER = presser();
   proposal = {
     proposalId: crypto.randomUUID() as TaskProposalId,
@@ -552,17 +555,21 @@ describe("a press of a proposal's [Start]", () => {
     emergencyStopped: false,
   };
   test.each([
-    ["the channel's binding gone", null],
-    ["the rollout not on", { ...on, rollout: "shadow" }],
-    ["the switch a person turned off", { ...on, rollout: "off" }],
-    ["the bot out of the channel", { ...on, lifecycleStop: "bot_removed" }],
-    ["the channel switched off", { ...on, mode: "off" }],
-  ] as [string, ProposalPressPlace | null][])(
-    "with %s the press is unavailable and the proposal stays open",
-    async (_name, set) => {
+    ["the channel's binding gone", null, "channelUnbound"],
+    ["the rollout not on", { ...on, rollout: "shadow" }, "channelOff"],
+    ["the switch a person turned off", { ...on, rollout: "off" }, "channelOff"],
+    [
+      "the bot out of the channel",
+      { ...on, lifecycleStop: "bot_removed" },
+      "channelUnbound",
+    ],
+    ["the channel switched off", { ...on, mode: "off" }, "channelOff"],
+  ] as [string, ProposalPressPlace | null, SlackNotice["message"]][])(
+    "with %s the presser is told why and the proposal stays open",
+    async (_name, set, message) => {
       place = set;
-      expect(await run()).toBe("unavailable");
-      expect([starts, told, noted]).toEqual([[], [], []]);
+      expect(await run()).toBe("refused");
+      expect([starts, told, noted]).toEqual([[], [{ message }], []]);
       expect(proposal.state).toBe("open");
     },
   );
@@ -602,7 +609,11 @@ describe("a press of a proposal's [Start]", () => {
     },
   );
 
-  test("a thread whose work another message opened since starts nothing", async () => {
+  test.each([
+    ["who may read it", "https://app.example/sessions/x"],
+    ["who may not read it", undefined],
+  ])("a thread whose work another message opened since starts nothing, the work linked only for a presser %s", async (_name, url) => {
+    readableUrl = url;
     held = linkOf({
       workspaceId: WORKSPACE,
       installationId: INSTALL,
@@ -615,8 +626,14 @@ describe("a press of a proposal's [Start]", () => {
       releaseId: RELEASE,
       createdBy: null,
     });
-    expect(await run()).toBe("unavailable");
+    expect(await run()).toBe("refused");
     expect(starts).toEqual([]);
+    expect(told).toStrictEqual([
+      {
+        message: "proposalThreadTaken",
+        ...(url === undefined ? {} : { link_url: url }),
+      },
+    ]);
   });
 
   test("a final session refusal takes the link back, tells the presser and leaves the proposal open, the reason on the audit log", async () => {
@@ -692,8 +709,38 @@ describe("a press of a proposal's [Start]", () => {
     } as SessionLinkReservation);
     expect(await run()).toBe("refused");
     expect(proposal.state as TaskProposalState).toBe("open");
-    expect(told).toEqual([{ message: "taskFailed" }]);
+    expect(told).toEqual([{ message: "proposalThreadTaken" }]);
   });
+
+  test.each([
+    [
+      "an unreadable release",
+      "RELEASE_SPEC_UNAVAILABLE",
+      { reason_code: "release_unreadable" },
+      "releaseUnreadable",
+    ],
+    [
+      "a model off its connection",
+      "RELEASE_SPEC_UNAVAILABLE",
+      { reason_code: "model_removed" },
+      "releaseUnavailable",
+    ],
+    [
+      "a limit on the presser",
+      "FORBIDDEN",
+      { reason_code: "caller_limited", dimension: "repository" },
+      "callerLimitedRepository",
+    ],
+    ["the storage limit", "STORAGE_LIMIT_EXCEEDED", {}, "storageLimit"],
+    ["any other final refusal", "UNSUPPORTED_CAPABILITY", {}, "proposalNotStarted"],
+  ] as const)(
+    "a session refused by %s tells the presser why",
+    async (_name, code, details, message) => {
+      openError = new SessionServiceError(code, "refused", undefined, details);
+      expect(await run()).toBe("refused");
+      expect(told).toEqual([{ message }]);
+    },
+  );
 
   test("a refusal whose proposal is no longer this press's to reopen is answered as started", async () => {
     openError = new SessionServiceError("GITHUB_REFUSED", "no access");
@@ -852,7 +899,7 @@ describe("a press of a proposal's [Start]", () => {
       proposal.siblingSessionId = made;
       appendError = new SessionServiceError("SESSION_CLOSED", "closed");
       expect(await run()).toBe("started");
-      expect(told).toEqual([{ message: "taskFailed" }]);
+      expect(told).toEqual([{ message: "proposalNotStarted" }]);
       expect(recorded).toEqual([]);
     });
 
@@ -933,10 +980,13 @@ describe("a press of a proposal's [Start]", () => {
 
   test("what no task could open with starts nothing", async () => {
     proposal.sourcesOverflow = true;
-    expect(await run()).toBe("unavailable");
+    expect(await run()).toBe("refused");
+    expect(told).toEqual([{ message: "proposalTooMuchText" }]);
     proposal.sourcesOverflow = false;
     proposal.releaseId = null;
-    expect(await run()).toBe("unavailable");
+    told.length = 0;
+    expect(await run()).toBe("refused");
+    expect(told).toEqual([{ message: "agentInactive" }]);
     expect(starts).toEqual([]);
   });
 });
@@ -1069,7 +1119,8 @@ describe("a reply read as starting the proposal", () => {
       })),
       inherited: [],
     };
-    expect(await run(press(), words)).toBe("unavailable");
+    expect(await run(press(), words)).toBe("refused");
+    expect(told).toEqual([{ message: "proposalTooMuchText" }]);
     expect(starts).toEqual([]);
     expect(opened).toEqual([]);
   });
@@ -1446,7 +1497,7 @@ describe("a press of a look-around proposal's card", () => {
       await pressed(() => {
         held = linkOf({ ...link(CARD), openedByTs: "1761300000.000700" });
       }),
-    ).toEqual(["taskFailed"]);
+    ).toEqual(["proposalThreadTaken"]);
     held = null;
     for (const [reason, message] of [
       ["target_gone", "proposalTargetGone"],

@@ -58,6 +58,23 @@ export function listenUndoneText(
   ].replaceAll("{person}", () => input.person);
 }
 
+const CALLER_LIMITED_NOTICE = {
+  repository: "callerLimitedRepository",
+  credential: "callerLimitedCredential",
+  mcp_server: "callerLimitedMcpServer",
+  tool: "callerLimitedTool",
+} as const;
+
+/** The line of a session refused by a limit on whoever asked for it. */
+export function callerLimitedMessage(details: unknown) {
+  const dimension = (details as { dimension?: unknown } | null)?.dimension;
+  return CALLER_LIMITED_NOTICE[
+    typeof dimension === "string" && dimension in CALLER_LIMITED_NOTICE
+      ? (dimension as keyof typeof CALLER_LIMITED_NOTICE)
+      : "tool"
+  ];
+}
+
 // Where a request asked in Slack was asked has a thread to go on in; one
 // asked on the web, through the API or by a schedule has its session.
 const SLACK_PLACES: ReadonlySet<ApprovalPlace> = new Set([

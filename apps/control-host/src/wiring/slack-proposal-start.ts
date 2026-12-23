@@ -40,6 +40,7 @@ import {
   type createSlackInteractionService,
   PROPOSAL_NOTICES,
   readOwnReply,
+  sessionUrl,
   slackBotToken,
   slackWerftNoticeEphemeral,
   type TaskProposalStarter,
@@ -110,11 +111,13 @@ export function slackTaskProposalStarter(
     try {
       const botToken = await token(pressed);
       if (botToken === null) return;
+      // The presser's own language, else the card's.
       const locale =
         (await deps.outbox.readerLocale({
           workspaceId: press.workspaceId,
           teamId: press.teamId,
           surfaceUserId: press.slackUserId,
+          agentId: pressed.agentId,
         })) ?? DEFAULT_USER_LOCALE;
       const { message, ...link } = notice;
       await deps.botApi.postEphemeral(botToken, {
@@ -223,6 +226,31 @@ export function slackTaskProposalStarter(
             : { status: "refused", reason: decision.decision.reason_code };
         },
         tellPresser: (press, notice) => tellPresser(pressed, press, notice),
+        async readableWorkUrl(press, link) {
+          if (link.sessionId === null) return undefined;
+          const botToken = await token(pressed);
+          if (botToken === null) return undefined;
+          const decision = await authorizeSlackInput(deps, {
+            event: {
+              appId: pressed.appId,
+              teamId: press.teamId,
+              agentId: press.agentId,
+            },
+            user: await deps.botApi.userInfo(botToken, press.slackUserId),
+            action: "session.read",
+            channel: {
+              id: press.channelId,
+              dm: press.channelId.startsWith("D"),
+            },
+            resource: { kind: "session_link", id: link.id },
+            requestId: crypto.randomUUID(),
+            connectUrl,
+          });
+          return decision.status !== "dropped" &&
+            decision.decision.outcome === "allow"
+            ? sessionUrl(deps.consoleOrigin, link.sessionId)
+            : undefined;
+        },
         async putUpStartPost(press, proposal) {
           try {
             const botToken = await token(pressed);

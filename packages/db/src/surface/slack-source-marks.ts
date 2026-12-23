@@ -185,6 +185,10 @@ export function createPostgresSlackSourceMarkStore(db: Database): {
  * message nothing points at (`known`, knownSlackSource by default), up to
  * `limit` of each. Returns how many of each it removed; a dry run counts
  * them. The reconciler runs it every pass.
+ *
+ * An admin's delete mark stays whatever points at it: Slack still gives the
+ * message, and the mark is what refuses it. Slack's own delete of it turns
+ * the mark into one that goes.
  */
 export async function purgeUnknownSlackSourceMarks(
   db: Database,
@@ -203,6 +207,7 @@ export async function purgeUnknownSlackSourceMarks(
     const expired = sql`
       SELECT m.workspace_id, m.team_id, m.channel_id, m.ts FROM ${name} m
       WHERE m.marked_at < now() - make_interval(secs => ${retentionMs / 1000})
+        ${table === "deleted_sources" ? sql`AND m.reason <> 'admin_deleted'` : sql``}
         AND NOT (${known({
           workspaceId: expression(sql`m.workspace_id`),
           teamId: expression(sql`m.team_id`),
