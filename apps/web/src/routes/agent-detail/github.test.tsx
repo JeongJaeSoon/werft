@@ -1890,8 +1890,7 @@ describe("에이전트 GitHub 탭", () => {
       DETAIL,
       routesFor(server, TAB, {
         "GET /v1/auth/me": () => json(200, memberMe()),
-        "GET /v1/my-teams": () =>
-          json(200, { items: [], next_cursor: null }),
+        "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
       }),
     );
     await screen.findByText(/볼 수만 있습니다/);
