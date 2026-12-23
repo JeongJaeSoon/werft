@@ -1,17 +1,25 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
   appendFileSync,
   cpSync,
-  existsSync,
+  mkdirSync,
   mkdtempSync,
+  readFileSync,
   renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "../src/migrate.ts";
@@ -19,60 +27,100 @@ import { migrationFolderProblems } from "../src/migration-folder.ts";
 import { readJournal } from "../src/migration-journal.ts";
 
 // db:restack runs on git history, so each case builds it in a scratch
-// repository holding a copy of this package: `fork` is where the branch left
-// main, and a branch is committed as `git rebase` plus taking the base side of
-// packages/db/migrations/meta leaves it.
+// repository: a copy of this package and of regen-only-check.ts, with the API
+// generators and the statements golden replaced by small ones that copy
+// api.txt. `fork` is where a branch left main.
 const packageDir = join(import.meta.dir, "..");
 const repoRoot = join(packageDir, "../..");
 const TIMEOUT_MS = 180_000;
+const STATEMENTS = "tests/fixtures/golden/db/a2-statements.json";
+// Written only in the scratch repository. A whole path in one string says that
+// the test reads the repository's own file (.github/scripts/reach.ts), and CI
+// would run the db domain for every change to these.
+const scratch = (folder: string, path: string) => `${folder}/${path}`;
+const OPENAPI = scratch("docs", "openapi.json");
+const CLIENT_SCHEMA = scratch("packages", "client/src/schema.gen.ts");
 
 let root: string;
 let pkg: string;
 let migrations: string;
 let next: number;
 
-function git(...args: string[]): string {
-  const result = spawnSync(
-    "git",
-    [
-      "-c",
-      "user.name=restack-test",
-      "-c",
-      "user.email=restack-test@example.invalid",
-      "-c",
-      "commit.gpgsign=false",
-      ...args,
-    ],
-    { cwd: root, encoding: "utf8" },
-  );
-  expect(result.status, `git ${args.join(" ")}: ${result.stderr}`).toBe(0);
-  return result.stdout.trim();
-}
-
-function bun(...args: string[]) {
-  return spawnSync(process.execPath, args, {
-    cwd: pkg,
+function run(command: string, args: string[], cwd: string) {
+  const result = spawnSync(command, args, {
+    cwd,
     encoding: "utf8",
+    maxBuffer: Number.POSITIVE_INFINITY,
     stdio: ["ignore", "pipe", "pipe"],
     timeout: 120_000,
   });
+  return {
+    status: result.status,
+    output: `${result.stdout}${result.stderr}`,
+    stdout: result.stdout,
+  };
 }
+
+function git(...args: string[]): string {
+  const { status, output, stdout } = run("git", args, root);
+  expect(status, `git ${args.join(" ")}: ${output}`).toBe(0);
+  return stdout.trim();
+}
+
+const restack = (...args: string[]) =>
+  run(process.execPath, ["run", "db:restack", ...args], pkg);
+
+function write(path: string, content: string): void {
+  mkdirSync(dirname(join(root, path)), { recursive: true });
+  writeFileSync(join(root, path), content);
+}
+const read = (path: string) => readFileSync(join(root, path), "utf8");
 
 // A file of its own, so the fresh import of schema.ts below sees it.
 function addTable(name: string): void {
-  writeFileSync(
-    join(pkg, `src/${name}.ts`),
+  write(
+    `packages/db/src/${name}.ts`,
     `import { pgTable, text } from "drizzle-orm/pg-core";\n\nexport const ${name} = pgTable("${name}", { id: text().primaryKey() });\n`,
   );
-  appendFileSync(join(pkg, "src/schema.ts"), `export * from "./${name}.ts";\n`);
+  // main and a branch each add theirs at an end of the file, not in one place.
+  const schema = join(pkg, "src/schema.ts");
+  const line = `export * from "./${name}.ts";\n`;
+  if (name.startsWith("restack_main")) {
+    writeFileSync(schema, line + readFileSync(schema, "utf8"));
+  } else {
+    appendFileSync(schema, line);
+  }
 }
 
-function generate(name: string): string {
-  const result = bun("run", "db:generate", "--name", name);
-  expect(result.status, `${result.stdout}${result.stderr}`).toBe(0);
-  const tag = readJournal(migrations).at(-1)?.tag ?? "";
-  expect(tag).toEndWith(`_${name}`);
-  return tag;
+function generate(name: string, ...args: string[]): string {
+  const { status, output } = run(
+    process.execPath,
+    ["run", "db:generate", "--name", name, ...args],
+    pkg,
+  );
+  expect(status, output).toBe(0);
+  return readJournal(migrations).at(-1)?.tag ?? "";
+}
+
+function commit(message: string): void {
+  git("add", ".");
+  git("commit", "-qm", message);
+}
+
+/** A branch and a main that left `fork`; the merge of main is left open. */
+function mergeMain(name: string, branch: () => void, main: () => void): void {
+  git("switch", "-qc", `${name}-main`, "fork");
+  main();
+  commit("main");
+  git("switch", "-qc", name, "fork");
+  branch();
+  commit("branch");
+  run("git", ["merge", "--no-commit", "--no-ff", `${name}-main`], root);
+}
+
+function landTable(name: string): void {
+  addTable(name);
+  generate(name);
 }
 
 const tag = (index: number, name: string) =>
@@ -111,10 +159,9 @@ async function upgradeExisting(landed: number): Promise<{
     const applied = await db.query<{ n: number }>(
       'SELECT count(*)::int AS n FROM "drizzle"."__drizzle_migrations"',
     );
-    expect(applied.rows[0]?.n).toBe(entries.length);
     return {
       tables: tables.rows.map((row) => row.table_name),
-      applied: entries.length,
+      applied: applied.rows[0]?.n ?? 0,
     };
   } finally {
     await db.close();
@@ -126,23 +173,89 @@ beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), "restack-"));
   pkg = join(root, "packages/db");
   migrations = join(pkg, "migrations");
-  for (const part of [
-    "package.json",
-    "drizzle.config.ts",
-    "scripts",
-    "src",
-    "migrations",
+  for (const path of [
+    "packages/db/package.json",
+    "packages/db/drizzle.config.ts",
+    "packages/db/scripts",
+    "packages/db/src",
+    "packages/db/migrations",
+    "scripts/regen-only-check.ts",
+    "biome.json",
   ]) {
-    cpSync(join(packageDir, part), join(pkg, part), { recursive: true });
+    cpSync(join(repoRoot, path), join(root, path), { recursive: true });
   }
-  cpSync(join(repoRoot, "biome.json"), join(root, "biome.json"));
   symlinkSync(join(repoRoot, "node_modules"), join(root, "node_modules"));
   // No trailing slash: git sees the symlink as a file, not a directory.
-  writeFileSync(join(root, ".gitignore"), "node_modules\n");
+  write(".gitignore", "node_modules\n");
+
+  write("api.txt", "a\nb\nc\nd\ne\n");
+  for (const path of [
+    scratch("docs", "api/index.html"),
+    scratch("docs", "api/scalar.js"),
+    scratch("packages", "core/src/schemas/responses.gen.ts"),
+  ]) {
+    write(path, "generated\n");
+  }
+  write(
+    "apps/control-host/package.json",
+    '{"scripts":{"openapi:generate":"bun run scripts/generate-openapi.ts"}}\n',
+  );
+  write(
+    scratch("apps", "control-host/scripts/generate-openapi.ts"),
+    `import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+const root = join(import.meta.dir, "../../..");
+export const generatedOutputs = () => [
+  {
+    path: join(root, "${OPENAPI}"),
+    content: readFileSync(join(root, "api.txt"), "utf8").replaceAll("\\n", ";"),
+  },
+];
+if (import.meta.main) {
+  for (const { path, content } of generatedOutputs()) writeFileSync(path, content);
+}
+`,
+  );
+  write(
+    "packages/client/package.json",
+    '{"scripts":{"api:generate":"bun run scripts/generate-api.ts"}}\n',
+  );
+  // Reads what the generator before it wrote, as the real one does.
+  write(
+    scratch("packages", "client/scripts/generate-api.ts"),
+    `import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+const root = join(import.meta.dir, "../../..");
+export const GENERATED_SCHEMA = join(root, "${CLIENT_SCHEMA}");
+export const generateApiSchema = async () =>
+  "// " + readFileSync(join(root, "${OPENAPI}"), "utf8");
+if (import.meta.main) writeFileSync(GENERATED_SCHEMA, await generateApiSchema());
+`,
+  );
+  write(CLIENT_SCHEMA, "// a;b;c;d;e;");
+  write(OPENAPI, "a;b;c;d;e;");
+  write(
+    "packages/db/scripts/generate-a2-statements.ts",
+    `import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+const root = join(import.meta.dir, "../../..");
+writeFileSync(join(root, "${STATEMENTS}"), readFileSync(join(root, "statements.txt"), "utf8"));
+`,
+  );
+  write("statements.txt", "one\n");
+  write(STATEMENTS, "one\n");
+
   next = Number(readJournal(migrations).at(-1)?.tag.slice(0, 4)) + 1;
   git("init", "-q", "-b", "fork");
-  git("add", ".");
-  git("commit", "-qm", "fork");
+  git("config", "user.name", "restack-test");
+  git("config", "user.email", "restack-test@example.invalid");
+  git("config", "commit.gpgsign", "false");
+  commit("fork");
+});
+
+afterEach(() => {
+  // Fails where the case left no merge open.
+  run("git", ["merge", "--abort"], root);
 });
 
 afterAll(() => {
@@ -151,80 +264,101 @@ afterAll(() => {
 
 describe("db:restack", () => {
   test(
-    "moves a migration whose number main took since the fork to the next number",
+    "one call finishes a merge that conflicts in generated files alone: two migrations follow main's in order, main's are as they were, and only regenerated files changed",
     async () => {
-      git("switch", "-qc", "collision-branch", "fork");
-      addTable("restack_branch");
-      const branchTag = generate("restack_branch");
-      expect(branchTag).toBe(tag(next, "restack_branch"));
-      git("add", ".");
-      git("commit", "-qm", "branch");
-
-      git("switch", "-qc", "collision-main", "fork");
-      addTable("restack_main");
-      expect(generate("restack_main")).toBe(tag(next, "restack_main"));
-      git("add", ".");
-      git("commit", "-qm", "main");
-
-      git("switch", "-qc", "collision-rebased", "collision-main");
-      addTable("restack_branch");
-      const sql = git(
+      mergeMain(
+        "collision",
+        () => {
+          landTable("restack_branch");
+          const fill = generate("restack_fill", "--custom");
+          write(
+            `packages/db/migrations/${fill}.sql`,
+            "-- by hand: '\u00e9'\nINSERT INTO restack_branch VALUES ('one');\n\n",
+          );
+          write("api.txt", "a\nb\nc\nd\nbranch\n");
+          write(OPENAPI, "a;b;c;d;branch;");
+          write(CLIENT_SCHEMA, "// a;b;c;d;branch;");
+        },
+        () => {
+          landTable("restack_main");
+          write("api.txt", "main\nb\nc\nd\ne\n");
+          write(OPENAPI, "main;b;c;d;e;");
+          write(CLIENT_SCHEMA, "// main;b;c;d;e;");
+        },
+      );
+      const sqlOn = (ref: string, file: string) =>
+        git("show", `${ref}:packages/db/migrations/${file}.sql`);
+      const mainJournal = git(
         "show",
-        `collision-branch:packages/db/migrations/${branchTag}.sql`,
-      );
-      writeFileSync(join(migrations, `${branchTag}.sql`), `${sql}\n`);
-      git("add", ".");
-      git("commit", "-qm", "rebased");
-      expect(await problems()).toContain(
-        `${branchTag}.sql has no journal entry`,
+        "collision-main:packages/db/migrations/meta/_journal.json",
       );
 
-      const due = bun(
-        "run",
-        "scripts/restack-migration.ts",
-        "--check",
-        "--base",
-        "collision-main",
-      );
-      expect(due.status, `${due.stdout}${due.stderr}`).toBe(1);
-      expect(due.stderr).toContain(
-        `should be number ${String(next + 1).padStart(4, "0")}`,
-      );
+      const result = restack();
+      expect(result.status, result.output).toBe(0);
+      expect(result.stdout).toContain("PASS");
 
-      const result = bun(
-        "run",
-        "scripts/restack-migration.ts",
-        "--base",
-        "collision-main",
+      const added = [
+        tag(next + 1, "restack_branch"),
+        tag(next + 2, "restack_fill"),
+      ];
+      const entries = readJournal(migrations);
+      expect(entries.slice(-3).map((entry) => entry.tag)).toEqual([
+        tag(next, "restack_main"),
+        ...added,
+      ]);
+      expect(sqlOn("HEAD", added[0] as string)).toBe(
+        sqlOn("HEAD^1", tag(next, "restack_branch")),
       );
-      expect(result.status, `${result.stdout}${result.stderr}`).toBe(0);
-      const moved = tag(next + 1, "restack_branch");
-      expect(result.stdout).toContain(`${branchTag} -> ${moved}`);
+      expect(sqlOn("HEAD", added[1] as string)).toBe(
+        sqlOn("HEAD^1", tag(next + 1, "restack_fill")),
+      );
+      // Against main the folder only gains: its SQL and its journal's bytes
+      // stand, and its superseded snapshot gives way to the branch's.
       expect(
-        readJournal(migrations)
-          .slice(-2)
-          .map((entry) => entry.tag),
-      ).toEqual([tag(next, "restack_main"), moved]);
-      expect(existsSync(join(migrations, `${branchTag}.sql`))).toBe(false);
-      expect(await problems()).toEqual([]);
-      git("add", ".");
-      git("commit", "-qm", "restacked");
-
-      // The branch was generated first but lands second. Once restacked it
-      // needs no more work, and a database that already ran main's migration
-      // (or only the fork) upgrades to have both tables.
-      const settled = bun(
-        "run",
-        "scripts/restack-migration.ts",
-        "--check",
-        "--base",
-        "collision-main",
+        git(
+          ...["diff", "--name-status", "--no-renames", "collision-main"],
+          ...["HEAD", "--", "packages/db/migrations"],
+        ).split("\n"),
+      ).toEqual([
+        `A\tpackages/db/migrations/${added[0]}.sql`,
+        `A\tpackages/db/migrations/${added[1]}.sql`,
+        `D\tpackages/db/migrations/meta/${tag(next, "snapshot")}.json`,
+        `A\tpackages/db/migrations/meta/${tag(next + 2, "snapshot")}.json`,
+        "M\tpackages/db/migrations/meta/_journal.json",
+      ]);
+      const end = mainJournal.lastIndexOf("\n    }\n  ]");
+      expect(read("packages/db/migrations/meta/_journal.json")).toStartWith(
+        `${mainJournal.slice(0, end)}\n    },\n`,
       );
-      expect(settled.status, `${settled.stdout}${settled.stderr}`).toBe(0);
-      for (const landed of [1, 2]) {
+      // In main's order, so the snapshot's diff is the branch's own table.
+      const tablesOn = (ref: string, number: number) =>
+        Object.keys(
+          JSON.parse(
+            git(
+              "show",
+              `${ref}:packages/db/migrations/meta/${tag(number, "snapshot")}.json`,
+            ),
+          ).tables,
+        );
+      expect(tablesOn("HEAD", next + 2)).toEqual([
+        ...tablesOn("collision-main", next),
+        "public.restack_branch",
+      ]);
+      expect(await problems()).toEqual([]);
+      expect(read(OPENAPI)).toBe("main;b;c;d;branch;");
+      expect(read(CLIENT_SCHEMA)).toBe("// main;b;c;d;branch;");
+      expect(git("rev-parse", "HEAD^2")).toBe(
+        git("rev-parse", "collision-main"),
+      );
+      expect(git("status", "--porcelain")).toBe("");
+
+      const settled = restack("--check", "--base", "collision-main");
+      expect(settled.status, settled.output).toBe(0);
+      // A database that stands at the fork, or already ran main's migration.
+      for (const landed of [3, 2]) {
         expect(await upgradeExisting(landed)).toEqual({
           tables: ["restack_branch", "restack_main"],
-          applied: readJournal(migrations).length,
+          applied: entries.length,
         });
       }
     },
@@ -232,91 +366,169 @@ describe("db:restack", () => {
   );
 
   test(
-    "--check fails a branch that changed the schema without a migration",
+    "a conflict in code is named and nothing is touched; the same call finishes once it is resolved, also after a run cut off between two renames, and shows the golden's lines",
+    () => {
+      mergeMain(
+        "code",
+        () => {
+          landTable("restack_code");
+          generate("restack_after", "--custom");
+          write("statements.txt", "branch\n");
+          write(STATEMENTS, "branch\n");
+        },
+        () => {
+          landTable("restack_main_code");
+          write("statements.txt", "main\n");
+          write(STATEMENTS, "main\n");
+        },
+      );
+      const before = git("status", "--porcelain");
+      const refused = restack();
+      expect(refused.status).toBe(1);
+      expect(refused.output).toContain(
+        "run this again; nothing was changed:\nstatements.txt\n",
+      );
+      expect(git("status", "--porcelain")).toBe(before);
+
+      write("statements.txt", "main and branch\n");
+      git("add", "statements.txt");
+      // The two share a number now, and by name the second would come first.
+      renameSync(
+        join(migrations, `${tag(next, "restack_code")}.sql`),
+        join(migrations, `${tag(next + 1, "restack_code")}.sql`),
+      );
+      const result = restack();
+      expect(result.status, result.output).toBe(0);
+      expect(
+        readJournal(migrations)
+          .slice(-2)
+          .map((entry) => entry.tag),
+      ).toEqual([
+        tag(next + 1, "restack_code"),
+        tag(next + 2, "restack_after"),
+      ]);
+      expect(read(STATEMENTS)).toBe("main and branch\n");
+      expect(result.stdout).toContain("\n1x +and branch\n");
+      expect(result.stdout).toContain("FAIL");
+      expect(result.stdout).toContain("- statements.txt:");
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
+    "a schema changed with no migration stops it before anything is written, until the caller says the SQL fits",
+    () => {
+      mergeMain(
+        "drift",
+        () => {
+          landTable("restack_drift");
+          addTable("restack_forgot");
+        },
+        () => landTable("restack_main_drift"),
+      );
+      const before = git("status", "--porcelain");
+      const stopped = restack();
+      expect(stopped.status).toBe(1);
+      expect(stopped.output).toContain(
+        'tables/public.restack_forgot/name: was unchanged, now "restack_forgot"',
+      );
+      expect(stopped.output).not.toContain("tables/public.restack_drift");
+      expect(git("status", "--porcelain")).toBe(before);
+
+      const told = restack("--sql-fits-main");
+      expect(told.status, told.output).toBe(0);
+      expect(told.stdout).toContain(
+        "the branch changes the schema otherwise now: tables/public.restack_forgot",
+      );
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
+    "a migration main already has is refused, whether the branch edits it or carries it under another number",
+    () => {
+      const first = readJournal(migrations)[0]?.tag as string;
+      mergeMain(
+        "edited",
+        () => appendFileSync(join(migrations, `${first}.sql`), "\nSELECT 1;\n"),
+        () => landTable("restack_main_edited"),
+      );
+      const edited = restack();
+      expect(edited.status).toBe(1);
+      expect(edited.output).toContain(`M\tpackages/db/migrations/${first}.sql`);
+      git("merge", "--abort");
+
+      mergeMain(
+        "landed",
+        () => landTable("restack_same"),
+        () => {
+          landTable("restack_main_first");
+          landTable("restack_same");
+        },
+      );
+      const landed = restack();
+      expect(landed.status).toBe(1);
+      expect(landed.output).toContain(
+        `main has a migration of that name, ${tag(next + 1, "restack_same")}`,
+      );
+      git("merge", "--abort");
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
+    "a branch with no migration takes main's folder as it is",
+    () => {
+      git("switch", "-q", "fork");
+      expect(restack().output).toContain("no merge is in progress");
+      mergeMain(
+        "api-only",
+        () => {
+          write("api.txt", "a\nb\nc\nd\nbranch\n");
+          write(OPENAPI, "a;b;c;d;branch;");
+        },
+        () => {
+          landTable("restack_main_api");
+          write(OPENAPI, "a;b;c;d;e;f;");
+        },
+      );
+      const result = restack();
+      expect(result.status, result.output).toBe(0);
+      expect(
+        git("diff", "api-only-main", "HEAD", "--", "packages/db/migrations"),
+      ).toBe("");
+      expect(read(OPENAPI)).toBe("a;b;c;d;branch;");
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
+    "--check fails a branch that changed the schema without a migration, and one whose number main took",
     () => {
       git("switch", "-qc", "forgot", "fork");
-      const clean = bun(
-        "run",
-        "scripts/restack-migration.ts",
-        "--check",
-        "--base",
-        "fork",
-      );
-      expect(clean.status, `${clean.stdout}${clean.stderr}`).toBe(0);
-
+      const clean = restack("--check", "--base", "fork");
+      expect(clean.status, clean.output).toBe(0);
       addTable("restack_forgot");
-      git("add", ".");
-      git("commit", "-qm", "schema only");
-      const forgot = bun(
-        "run",
-        "scripts/restack-migration.ts",
-        "--check",
-        "--base",
-        "fork",
-      );
-      expect(forgot.status, `${forgot.stdout}${forgot.stderr}`).toBe(1);
-      expect(forgot.stderr).toContain("the folder is not sound");
-    },
-    TIMEOUT_MS,
-  );
+      commit("schema only");
+      const forgot = restack("--check", "--base", "fork");
+      expect(forgot.status).toBe(1);
+      expect(forgot.output).toContain("schema.ts differs from the newest");
 
-  test(
-    "a refused restack leaves the tree as the branch committed it",
-    () => {
-      git("switch", "-qc", "refused", "fork");
-      addTable("restack_refused");
-      const own = generate("restack_refused");
-      appendFileSync(join(migrations, `${own}.sql`), "\nSELECT 1;\n");
-      git("add", ".");
-      git("commit", "-qm", "hand-written");
-
-      const result = bun(
-        "run",
-        "scripts/restack-migration.ts",
-        "--base",
-        "fork",
+      git("switch", "-qc", "taken-main", "fork");
+      expect(restack("--check", "--base", "forgot").output).toContain(
+        "HEAD does not contain forgot",
       );
-      expect(result.status, `${result.stdout}${result.stderr}`).toBe(1);
-      expect(result.stderr).toContain("--keep-handwritten");
-      expect(git("status", "--porcelain")).toBe("");
-    },
-    TIMEOUT_MS,
-  );
-
-  test(
-    "renumbers a migration that skips numbers to the next one",
-    async () => {
-      git("switch", "-qc", "gap", "fork");
-      addTable("restack_gap");
-      const generated = generate("restack_gap");
-      git("checkout", "fork", "--", "packages/db/migrations/meta");
-      git("clean", "-fdq", "--", "packages/db/migrations/meta");
-      const skipping = tag(next + 3, "restack_gap");
-      renameSync(
-        join(migrations, `${generated}.sql`),
-        join(migrations, `${skipping}.sql`),
+      landTable("restack_main_taken");
+      commit("main");
+      git("switch", "-qc", "taken");
+      const own = tag(next, "restack_taken");
+      write(`packages/db/migrations/${own}.sql`, "SELECT 1;\n");
+      commit("merged by hand");
+      const due = restack("--check", "--base", "taken-main");
+      expect(due.status).toBe(1);
+      expect(due.output).toContain(
+        `${own} should be ${tag(next + 1, "restack_taken")}`,
       );
-      git("add", ".");
-      git("commit", "-qm", "gap");
-      expect(await problems()).toContain(
-        `${skipping}.sql has no journal entry`,
-      );
-
-      const result = bun(
-        "run",
-        "scripts/restack-migration.ts",
-        "--base",
-        "fork",
-      );
-      expect(result.status, `${result.stdout}${result.stderr}`).toBe(0);
-      expect(result.stdout).toContain(
-        `${skipping} -> ${tag(next, "restack_gap")}`,
-      );
-      expect(readJournal(migrations).at(-1)?.tag).toBe(
-        tag(next, "restack_gap"),
-      );
-      expect(existsSync(join(migrations, `${skipping}.sql`))).toBe(false);
-      expect(await problems()).toEqual([]);
     },
     TIMEOUT_MS,
   );
