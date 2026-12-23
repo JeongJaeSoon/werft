@@ -28,7 +28,7 @@ KEY=<api-key>
 H=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
 ```
 
-権限リクエストや質問への回答には、ログインした人の Cookie を使います（第 3 節）。 コンソールに画面がまだない管理作業では、API キーの代わりにログイン Cookie（`WERFT_COOKIE`）を使います。管理者がコンソールにログインして受け取るセッション Cookie で、名前は `__Host-werft_session` です。コンソールにログインしたブラウザーの開発者ツールでこの Cookie の値をコピーし、`__Host-werft_session=<値>` の形で設定します。該当の例は `-H "Cookie: $WERFT_COOKIE"` で送ります。Cookie は API キーと同じ秘密情報として扱い、リポジトリ・ログ・チャットに残さないでください。
+権限リクエストや質問への回答には、ログインした人の Cookie を使います（第 3 節）。コンソールに画面がまだない管理作業では、API キーの代わりにログイン Cookie（`WERFT_COOKIE`）を使います。管理者がコンソールにログインして受け取るセッション Cookie で、名前は `__Host-werft_session` です。コンソールにログインしたブラウザーの開発者ツールでこの Cookie の値をコピーし、`__Host-werft_session=<値>` の形で設定します。該当の例は `-H "Cookie: $WERFT_COOKIE"` で送ります。Cookie は API キーと同じ秘密情報として扱い、リポジトリ・ログ・チャットに残さないでください。
 
 ```sh
 WERFT_COOKIE=<login-cookie>
