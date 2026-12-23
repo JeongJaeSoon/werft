@@ -1109,9 +1109,7 @@ function BudgetExceeded({
   const { usd } = OPERATIONS_MESSAGES[locale].format;
   // An older API answers the cost alone, without budget_short.
   const short =
-    owner !== undefined &&
     !usage?.budget_exceeded &&
-    !refused?.budget_zero &&
     (refused?.budget_short === true || reserve !== undefined);
   // UTC, or none as an older API answers, keeps the UTC words.
   const zone =

@@ -500,6 +500,9 @@ describe("웹 DM 화면", () => {
       const note = notes[index] as HTMLElement;
       expect(note.textContent).toContain(text);
       expect(note.querySelector("[data-failed]") !== null).toBe(failed);
+      expect(note.querySelector("a[href$='#set-budget']") !== null).toBe(
+        text.endsWith("월 예산 올리기"),
+      );
     });
     // Waiting a moment is just "answering"; the queued line waits ten seconds.
     expect(notes[0]?.textContent).not.toContain(dmKo["dm.wait.queued"]);
