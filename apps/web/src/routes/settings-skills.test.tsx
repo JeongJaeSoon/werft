@@ -136,7 +136,7 @@ describe("스킬 라이브러리 목록", () => {
     // Different marks, not one mark under two names.
     expect(github.innerHTML === upload.innerHTML).toBe(false);
     const rowOf = (icon: HTMLElement) =>
-      icon.closest("[role=row]") as HTMLElement;
+      icon.closest("tr") as HTMLElement;
     expect(within(rowOf(github)).getByRole("link").textContent).toBe("triage");
     expect(within(rowOf(upload)).getByRole("link").textContent).toBe(
       "release-notes",

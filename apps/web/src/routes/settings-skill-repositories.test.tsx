@@ -308,7 +308,7 @@ const librarySkill = (name: string, versionId = VERSION_ID): Skill => ({
 
 const toggle = (name: string) => screen.findByRole("switch", { name });
 const rowOf = async (name: string) =>
-  (await toggle(name)).closest("[role=row]") as HTMLElement;
+  (await toggle(name)).closest("tr") as HTMLElement;
 
 describe("저장소 주소", () => {
   test("owner/name과 github.com 주소를 API가 받는 주소로 바꾸고, 다른 꼴은 받지 않는다", () => {
@@ -367,7 +367,8 @@ describe("스킬 저장소 목록", () => {
     expect(first.textContent).toContain("추가 · 목록을 읽음");
     expect(first.textContent).toContain("따라가는 중");
     // A cell carries its column's name for the card a phone draws.
-    expect(within(first).getAllByRole("cell")[1]?.textContent).toBe("스킬5");
+    const count = within(first).getAllByRole("cell")[1];
+    expect([count?.dataset.label, count?.textContent]).toEqual(["스킬", "5"]);
     expect(second.textContent).toContain("acme/old-skills");
     expect(second.textContent).toContain("제거됨");
     // The settings nav and the page trail still read as the skills page.
@@ -1781,7 +1782,7 @@ describe("스킬 스위치", () => {
         ) !== null;
       await settle(running);
       expect(running()).toBe(true);
-      const row = () => control()?.closest("[role=row]")?.textContent ?? "";
+      const row = () => control()?.closest("tr")?.textContent ?? "";
       await settle(() => row().includes("유효"));
       expect(row()).toContain("유효");
     });
@@ -1814,7 +1815,7 @@ describe("스킬 스위치", () => {
             "pdf 스킬을 켰습니다. 검사가 끝나면 상태가 바뀝니다.",
           ) !== null,
       );
-      const row = () => control()?.closest("[role=row]")?.textContent ?? "";
+      const row = () => control()?.closest("tr")?.textContent ?? "";
       await settle(() => row().includes("검사 중"));
       expect(row()).toContain("검사 중");
       expect(row()).toContain("켠 뒤 아직 검사한 기록이 없습니다.");
@@ -1846,7 +1847,7 @@ describe("검사 중에 연 화면", () => {
           ),
       });
       const row = () =>
-        screen.queryByRole("switch", { name: "pdf" })?.closest("[role=row]")
+        screen.queryByRole("switch", { name: "pdf" })?.closest("tr")
           ?.textContent ?? "";
       await settle(() => row().includes("검사 중"));
       expect(row()).toContain("검사 중");
@@ -1885,7 +1886,7 @@ describe("검사 중에 연 화면", () => {
       const row = () =>
         screen
           .queryByRole("switch", { name: "web-artifacts-builder" })
-          ?.closest("[role=row]")?.textContent ?? "";
+          ?.closest("tr")?.textContent ?? "";
       const marked = () => screen.queryAllByText(/스킬 업데이트 알림 1개/);
       await settle(() => row().includes("검사 중") && listReads === 1);
       expect(row()).toContain("검사 중");
@@ -1937,7 +1938,7 @@ describe("검사 중에 연 화면", () => {
       const row = () =>
         screen
           .queryByRole("switch", { name: "web-artifacts-builder" })
-          ?.closest("[role=row]")?.textContent ?? "";
+          ?.closest("tr")?.textContent ?? "";
       const marked = () => screen.queryAllByText(/스킬 업데이트 알림 1개/);
       await settle(() => row().includes("실패") && first.answer !== null);
       expect(row()).toContain("실패");
@@ -3429,7 +3430,7 @@ describe("밀리거나 답이 없는 확인", () => {
       const control = () => screen.queryByRole("switch", { name: "pdf" });
       await settle(() => control() !== null);
       fireEvent.click(control() as HTMLElement);
-      const row = () => control()?.closest("[role=row]")?.textContent ?? "";
+      const row = () => control()?.closest("tr")?.textContent ?? "";
       await settle(() => row().includes("업데이트 막힘"));
       expect(row()).toContain("업데이트 막힘");
       expect(row()).toContain("a.tar.gz");
