@@ -1,7 +1,7 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { egressProxyConfigFromEnv } from "./config.ts";
 import { createProxyLogger } from "./logger.ts";
-import { listenerOptions, main, sizedFromMemory } from "./main.ts";
+import { drainCapOf, listenerOptions, main, sizedFromMemory } from "./main.ts";
 import { connectionsWithin, RSS_PER_TUNNEL_KIB } from "./open-files.ts";
 import { startEgressProxy } from "./proxy.ts";
 
@@ -217,6 +217,15 @@ test("stopped, the proxy says so to the authorizer while it still answers, and u
   await expect(
     fetch(`http://127.0.0.1:${credentialPort}/healthz`),
   ).rejects.toThrow();
+});
+
+test("--drain-seconds sets how long a stop waits, and takes no other value", () => {
+  expect(drainCapOf([])).toBeUndefined();
+  expect(drainCapOf(["--drain-seconds", "3"])).toBe(3000);
+  expect(drainCapOf(["--drain-seconds", "0"])).toBe(0);
+  for (const refused of ["--drain-seconds=-1", "--drain-seconds=soon"]) {
+    expect(() => drainCapOf([refused])).toThrow("number of seconds");
+  }
 });
 
 test("the proxy's lines name it werft-egress-proxy, at the image's version", async () => {

@@ -331,19 +331,25 @@ export function listenerOptions(
   return { forward, credential };
 }
 
-if (import.meta.main) {
-  // `--drain-seconds` shortens the wait where no other proxy takes the new
-  // calls meanwhile.
-  const given = parseArgs({ options: { "drain-seconds": { type: "string" } } })
-    .values["drain-seconds"];
-  const seconds = given === undefined ? undefined : Number(given);
-  if (seconds !== undefined && !(seconds >= 0)) {
+/**
+ * `--drain-seconds` shortens the wait where no other proxy takes the new calls
+ * meanwhile.
+ */
+export function drainCapOf(args: string[]): number | undefined {
+  const given = parseArgs({
+    args,
+    options: { "drain-seconds": { type: "string" } },
+  }).values["drain-seconds"];
+  if (given === undefined) return undefined;
+  const seconds = Number(given);
+  if (!(seconds >= 0)) {
     throw new Error("--drain-seconds takes a number of seconds");
   }
-  const server = await main(
-    process.env,
-    seconds === undefined ? undefined : seconds * 1000,
-  );
+  return seconds * 1000;
+}
+
+if (import.meta.main) {
+  const server = await main(process.env, drainCapOf(process.argv.slice(2)));
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     // Once: the same signal again ends the process without the drain.
     process.once(signal, () => {
