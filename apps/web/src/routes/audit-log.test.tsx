@@ -154,6 +154,9 @@ describe("설정 › 감사 기록", () => {
     expect(audited?.textContent).toContain(
       "보안 사고 · SEC-1\n<b>유출</b> 확인",
     );
+    expect(
+      screen.getByRole("button", { name: "내보내기" }).getAttribute("title"),
+    ).toContain("사유");
   });
 
   test("old row shows the free text only", async () => {

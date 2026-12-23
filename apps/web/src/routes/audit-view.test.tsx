@@ -12,7 +12,7 @@ import {
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
 const AT = "2026-12-20T05:00:00.000Z";
 const MATE = crypto.randomUUID();
@@ -194,6 +194,7 @@ test("another admin is told who may read, and no one is listed", async () => {
     await screen.findByText(/프라이머리 오너는 Owner 님입니다/),
   ).toBeTruthy();
   expect(screen.queryByRole("button", { name: "대상 보기" })).toBeNull();
+  expect(screen.queryByRole("switch")).toBeNull();
   expect(screen.queryByRole("link", { name: "감사 보기" })).toBeNull();
   expect(api.calls.some((c) => c.path === "/v1/admin/audit-targets")).toBe(
     false,
@@ -243,6 +244,80 @@ test("a read needs all three parts of the reason, sends them, and asks again aft
     ).value,
   ).toBe("");
   expect(reads(api.calls)).toHaveLength(1);
+});
+
+test("the next page carries the same reason, and nothing writes to the session", async () => {
+  let asked = 0;
+  const first = async () => {
+    const body = await sessionRead().json();
+    asked += 1;
+    body.turns.next_cursor = asked === 1 ? "next" : null;
+    if (asked > 1) body.turns.items[0].turn_id = "2";
+    return json(200, body);
+  };
+  const { api } = renderAt(
+    "/audit-log/view",
+    { ...routes(), [SESSION_READ]: first },
+    "ko",
+    "warn",
+  );
+  const user = await setupUser();
+  await pickMate(user);
+  await user.click(
+    await screen.findByRole("button", { name: "세션, 배포 지기 열람" }),
+  );
+  await giveReason(user);
+  await user.click(await screen.findByRole("button", { name: "더 보기" }));
+
+  await waitFor(() => expect(reads(api.calls)).toHaveLength(2));
+  expect(reads(api.calls)[1]?.body).toEqual({
+    ...(reads(api.calls)[0]?.body as object),
+    cursor: "next",
+  });
+  const read = screen.getByRole("region", { name: "감사 열람 중" });
+  expect(
+    within(read)
+      .queryAllByRole("button")
+      .map((button) => button.textContent),
+  ).toEqual(["열람 끝내기"]);
+  expect(within(read).queryAllByRole("textbox")).toEqual([]);
+});
+
+test("an empty list and a refused read are said in words", async () => {
+  const { api } = renderAt(
+    "/audit-log/view",
+    {
+      ...routes(),
+      [SESSION_READ]: () => apiError(403, "FORBIDDEN", "raw refusal"),
+    },
+    "ko",
+    "warn",
+  );
+  const user = await setupUser();
+  await pickMate(user);
+  await user.click(
+    await screen.findByRole("button", { name: "세션, 배포 지기 열람" }),
+  );
+  await giveReason(user);
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(screen.queryByText("raw refusal")).toBeNull();
+  expect(reads(api.calls)).toHaveLength(1);
+  cleanup();
+
+  renderAt(
+    "/audit-log/view",
+    {
+      ...routes(),
+      "GET /v1/admin/audit-targets": () =>
+        json(200, { items: [], next_cursor: null }),
+    },
+    "ko",
+    "warn",
+  );
+  await pickMate(user);
+  expect(
+    await screen.findByText("이 사람에게는 열람할 비공개 대화가 없습니다."),
+  ).toBeTruthy();
 });
 
 test("a conversation says why text is missing and asks a reason for its session", async () => {
