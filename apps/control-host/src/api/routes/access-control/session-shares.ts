@@ -2,7 +2,9 @@ import {
   adminTerminateSessionRequestSchema,
   auditReadRequestSchema,
   auditReadResponseSchema,
+  auditTargetsQuerySchema,
   listAdminSessionsResponseSchema,
+  listAuditTargetsResponseSchema,
   recoveryDecisionRequestSchema,
   recoveryDecisionResponseSchema,
   sessionIdParamsSchema,
@@ -18,7 +20,11 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
-import { requireIdempotencyKey, requireParams } from "../errors.ts";
+import {
+  requireIdempotencyKey,
+  requireParams,
+  requireQuery,
+} from "../errors.ts";
 
 export function registerSessionShareRoutes(
   router: ApiRouter,
@@ -59,6 +65,12 @@ export function registerSessionShareRoutes(
   apiRoute(router, "listAdminSessions", async (context) => {
     const page = await shares.listForAdmin(context.get("caller"));
     return jsonWithSchema(context, listAdminSessionsResponseSchema, page);
+  });
+
+  apiRoute(router, "listAuditTargets", async (context) => {
+    const query = requireQuery(context, auditTargetsQuerySchema);
+    const page = await shares.listAuditTargets(context.get("caller"), query);
+    return jsonWithSchema(context, listAuditTargetsResponseSchema, page);
   });
 
   apiRoute(router, "adminTerminateSession", async (context) => {

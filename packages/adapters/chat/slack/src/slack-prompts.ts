@@ -136,7 +136,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     classifierUnavailableReason:
       "자동 모드의 분류기를 쓸 수 없어 판정하지 못했어요",
     classifierOnce:
-      "허용하면 에이전트가 이번 턴에 같은 호출을 한 번 다시 실행할 수 있어요",
+      "허용하면 에이전트가 같은 호출을 한 번 다시 실행할 수 있어요",
     deny: "거부",
     approve: "승인",
     reject: "거절",
@@ -218,7 +218,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     classifierUnavailableReason:
       "自動モードの分類器が使えず、判定できませんでした",
     classifierOnce:
-      "許可すると、エージェントはこのターンで同じ呼び出しをもう一度だけ実行できます",
+      "許可すると、エージェントは同じ呼び出しをもう一度だけ実行できます",
     deny: "拒否",
     approve: "承認",
     reject: "却下",
@@ -300,8 +300,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     classifierReason: "Auto mode's reason: {reason}",
     classifierUnavailableReason:
       "Auto mode's classifier was unavailable, so it gave no verdict",
-    classifierOnce:
-      "If allowed, the agent may run the same call once more in this turn",
+    classifierOnce: "If allowed, the agent may run the same call once more",
     deny: "Deny",
     approve: "Approve",
     reject: "Reject",

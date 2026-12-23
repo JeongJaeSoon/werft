@@ -166,7 +166,7 @@ describe("the operator's resolve of reservations of unknown end", () => {
       db,
       workspaceId,
       { kind: "agent", agentId },
-      { costUsd: null, tokens: RESERVE.tokens * 1_000 },
+      { costUsd: RESERVE.costUsd * 1_000 },
     );
     const conversationId = conversationIdSchema.parse(crypto.randomUUID());
     await pool.query(
@@ -524,7 +524,7 @@ describe("the operator's resolve of reservations of unknown end", () => {
       db,
       workspaceId,
       { kind: "agent", agentId: other.agentId },
-      { costUsd: null, tokens: Math.floor(RESERVE.tokens * 1.5) },
+      { costUsd: RESERVE.costUsd * 1.5 },
     );
     const held = await unknownCall(other, person);
     expect((await issue(other, person)).outcome).toBe("refused");

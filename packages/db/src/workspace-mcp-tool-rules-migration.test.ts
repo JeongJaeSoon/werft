@@ -193,6 +193,10 @@ beforeAll(async () => {
   await connect(older);
 
   await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER });
+  // An agent with no monthly budget starts no session.
+  await client.exec(
+    "INSERT INTO budget_limits (workspace_id, subject, subject_id, cost_usd) SELECT workspace_id, 'agent', id, 1 FROM agents",
+  );
 
   await client.query(
     "INSERT INTO workspace_mcp_servers (id, workspace_id, name, url, auth_kind, tools, tools_read_only, tools_read_at, tools_hints_read_at) VALUES ($1, $2, 'fresh', 'https://fresh.example.com/mcp', 'none', $3, ARRAY['find'], $4, $4)",

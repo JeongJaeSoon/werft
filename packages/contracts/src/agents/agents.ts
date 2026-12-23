@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AGENT_BUDGET_COST_USD_MAX } from "../domain/budget.ts";
 import { costUsdSchema } from "../domain/cost.ts";
 import {
   AGENT_DESCRIPTION_MAX_LENGTH,
@@ -143,6 +144,18 @@ export const agentSchema = z
       .meta({
         description:
           "Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field.",
+      }),
+    awaiting_budget: z
+      .object({
+        admins: z.array(z.string()),
+        more_admins: z.number().int().nonnegative(),
+      })
+      .strict()
+      .nullable()
+      .optional()
+      .meta({
+        description:
+          "Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are.",
       }),
     active_release_id: agentReleaseIdSchema.nullable(),
     activation_revision: activationRevisionSchema,
@@ -565,6 +578,9 @@ export const listAgentsQuerySchema = paginationQuerySchema.extend({
     description:
       "Keeps the agents no one live administers now (`ownerless` true).",
   }),
+  awaiting_budget: z.literal("true").optional().meta({
+    description: "Keeps the agents whose monthly budget is 0.",
+  }),
   managing_team_id: z.uuid().optional().meta({
     description:
       "Keeps the agents this team manages (`managing_team_id`). A team of no agent, or of another workspace, gives an empty page.",
@@ -614,6 +630,10 @@ export const countAgentsResponseSchema = z.object({
         description:
           "How many of `all` no one live administers now (`ownerless` true).",
       }),
+      awaiting_budget: agentCountSchema.optional().meta({
+        description:
+          "How many of `all` have a monthly budget of 0. Absent from a server older than the field.",
+      }),
       slack_installed: agentCountSchema.optional().meta({
         description:
           "How many of `all`, archived ones aside, have their Slack app installed now, a hand-made app included: those whose summary `channels` has `slack`. Absent from a server older than the field.",
@@ -647,6 +667,15 @@ export const createAgentRequestSchema = z
      */
     connection_id: z.string().min(1).max(128).optional(),
     activate: saveActivateSchema,
+    monthly_budget_usd: z
+      .number()
+      .nonnegative()
+      .max(AGENT_BUDGET_COST_USD_MAX)
+      .optional()
+      .meta({
+        description:
+          "USD a month, to six decimals. Only a workspace admin may send it. Left out, it is 0.",
+      }),
   })
   .strict();
 /**

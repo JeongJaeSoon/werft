@@ -25,6 +25,7 @@ import { apiKeysKo } from "./api-keys.ts";
 import { auditLogKo } from "./audit-log.ts";
 import { authKo } from "./auth.ts";
 import { budgetTimeZoneKo } from "./budget-time-zone.ts";
+import { budgetZeroKo } from "./budget-zero.ts";
 import { commonKo } from "./common.ts";
 import { dmKo } from "./dm.ts";
 import { errorsKo } from "./errors.ts";
@@ -59,7 +60,6 @@ import { skillRepositorySkillsKo } from "./skill-repository-skills.ts";
 import { skillRepositoryWaitKo } from "./skill-repository-wait.ts";
 import { skillReviewKo } from "./skill-review.ts";
 import { slackChannelKindCheckKo } from "./slack-channel-kind-check.ts";
-import { teamBudgetKo } from "./team-budget.ts";
 import { teamsKo } from "./teams.ts";
 import { usageKo } from "./usage.ts";
 import { workspaceKo } from "./workspace.ts";
@@ -504,7 +504,6 @@ export const ko = {
   ...inboxKo,
   ...membersKo,
   ...teamsKo,
-  ...teamBudgetKo,
   ...agentListKo,
   ...agentNewKo,
   ...agentSettingsKo,
@@ -529,6 +528,7 @@ export const ko = {
   ...loginProvidersKo,
   ...executionLimitsKo,
   ...budgetTimeZoneKo,
+  ...budgetZeroKo,
   ...slackChannelKindCheckKo,
   ...auditLogKo,
   ...outputsKo,

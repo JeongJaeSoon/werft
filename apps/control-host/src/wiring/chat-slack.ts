@@ -4,6 +4,7 @@
 export {
   agentSlackBotToken,
   authorizeSlackInput,
+  budgetZeroNoticeTo,
   type ChannelGuests,
   classifySlackSendResult,
   composeSlackFinalize,

@@ -48,8 +48,31 @@ export const networkAccessKo = {
   "networkAccess.pending.editBody": "고친 값은 [저장]을 누를 때 보내집니다.",
   "networkAccess.pending.editSubmit": "고치기",
   "networkAccess.otherPaths":
-    "이 표는 WebFetch와 세션 안 프로그램(curl 등)이 여는 주소입니다. 웹 검색은 이 표와 따로 정합니다. 검색은 모델 제공사가 대신 하고 결과만 돌려주므로, 켜고 끄기와 검색할 도메인은 웹 검색 설정에서 바꿉니다.",
+    "이 표는 WebFetch와 세션 안 프로그램(curl 등)이 여는 주소입니다. 웹 검색은 이 표와 따로 정합니다. 검색은 모델 제공사가 대신 하고 결과만 돌려주므로, 켜고 끄기와 검색할 도메인은 아래의 웹 검색에서 바꿉니다.",
   "networkAccess.private": "사설 주소",
+  "networkAccess.block.scope":
+    "워크스페이스에 둔 차단은 에이전트의 허용도 닫습니다. 모델, Git, MCP 연결의 요청에는 듣지 않습니다.",
+  "networkAccess.block.badge": "차단",
+  "networkAccess.block.overrides": "차단이 앞섬",
+  "networkAccess.block.credentialRoute":
+    "이 차단은 모델, Git, MCP 요청에는 듣지 않습니다. 막으려면 그 연결을 지우세요.",
+  "networkAccess.block.added":
+    "{address}을(를) 차단했습니다. 새 연결은 바로 막히고, 열려 있던 연결은 보통 30초 안에 끊깁니다.",
+  "networkAccess.block.removed":
+    "{address} 차단을 뺐습니다. 이 차단이 덮고 있던 허용과 공개 웹 읽기는 다시 열립니다.",
+  "networkAccess.block.removeConsequence":
+    "차단을 빼면 덮여 있던 허용과 공개 웹 읽기가 다시 열립니다.",
+  "networkAccess.block.portOnly":
+    "이 이름의 이 포트만 막습니다. 다른 포트도 막으려면 줄을 하나씩 더하세요.",
+  "networkAccess.block.portOnlyPublic":
+    "공개 웹 읽기가 켜져 있으면 이 사이트의 다른 포트나 IP 주소는 읽기 전용으로 열려 있을 수 있습니다.",
+  "networkAccess.block.kind": "줄 종류",
+  "networkAccess.block.kind.allow": "허용",
+  "networkAccess.block.kind.block": "차단",
+  "networkAccess.block.noRequest":
+    "어드민이 차단한 주소라 허용을 요청할 수 없습니다.",
+  "networkAccess.error.address_blocked":
+    "차단 줄이 있는 주소입니다. 차단을 먼저 지우세요.",
   "publicWebRead.title": "공개 웹 읽기",
   "publicWebRead.note":
     "허용 주소 표와 따로입니다. 목록에 넣은 주소는 이 스위치와 상관없이 열립니다. 웹 검색은 따로 켜고 끕니다.",
@@ -89,10 +112,10 @@ export const networkAccessKo = {
     "{address}을(를) 뺐습니다. 다음 새 연결부터 막히고, 열린 연결은 30초 안에 끊깁니다.",
   "networkAccess.form.title": "주소 더하기",
   "networkAccess.form.body":
-    "정확한 이름이나 IP 주소 하나와 포트를 적습니다. 와일드카드, scheme, 경로는 받지 않습니다.",
+    "이름이나 IP 주소 하나와 포트를 적습니다. scheme과 경로는 받지 않습니다.",
   "networkAccess.form.host": "주소",
   "networkAccess.form.hostHint":
-    "예: api.example.com. *.docs.example.com은 docs.example.com 아래의 모든 이름을 엽니다(docs.example.com 자신은 아님).",
+    "예: api.example.com. *.docs.example.com은 docs.example.com 아래의 모든 이름입니다(docs.example.com 자신은 아님).",
   "networkAccess.form.port": "포트",
   "networkAccess.form.portHint": "비우면 443입니다.",
   "networkAccess.form.scope": "적용 범위",
@@ -170,16 +193,16 @@ export const networkAccessKo = {
   "networkAccess.error.web_session_required":
     "허용 주소는 콘솔에 로그인한 세션에서만 바꿀 수 있습니다.",
   "networkAccess.tab.allowed": "허용 주소",
-  "networkAccess.tab.denied": "막힌 주소",
+  "networkAccess.tab.denied": "막힌 기록",
   "networkAccess.denied.description":
     "허용 주소에 없거나 허용한 메서드·경로 밖이라 에이전트의 세션에서 막힌 주소입니다. 에이전트와 주소마다 한 줄이고, 최근에 막힌 것이 위에 옵니다. turn 수는 기록된 막힌 turn 수입니다. 같은 실행 시도에서 같은 주소가 5초 안에 다시 막히면 한 번만 기록됩니다. 주소와 포트, 막힌 까닭, 풀어 본 요청의 메서드만 남고 경로는 남지 않습니다.",
-  "networkAccess.denied.empty": "막힌 주소가 없습니다.",
+  "networkAccess.denied.empty": "막힌 기록이 없습니다.",
   "networkAccess.denied.noAgent": "에이전트 없는 세션",
   "networkAccess.denied.summary":
     "turn {count}개에서 막힘 · 처음 {first} · 마지막 {last}",
   "networkAccess.denied.reasons": "까닭: {reasons}",
   "networkAccess.denied.reason.not_listed": "허용한 주소가 아님",
-  "networkAccess.denied.reason.blocked": "차단 항목에 걸림",
+  "networkAccess.denied.reason.blocked": "어드민이 차단한 주소",
   "networkAccess.denied.reason.method": "허용한 메서드가 아님",
   "networkAccess.denied.reason.path": "허용한 경로가 아님",
   "networkAccess.denied.reason.traversal": "다르게 읽힐 수 있는 경로",
@@ -331,8 +354,31 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
     "Your changes are sent when you select Save.",
   "networkAccess.pending.editSubmit": "Update",
   "networkAccess.otherPaths":
-    "This table is the addresses WebFetch and programs in a session (curl and the like) open. Web search is set apart from it: the model provider searches and returns only the results, so turn it on or off and pick its domains in the web search settings.",
+    "This table is the addresses WebFetch and programs in a session (curl and the like) open. Web search is set apart from it: the model provider searches and returns only the results, so turn it on or off and pick its domains under Web search below.",
   "networkAccess.private": "Private address",
+  "networkAccess.block.scope":
+    "A block on the workspace also shuts an agent's allow. It does not apply to requests of model, Git or MCP connections.",
+  "networkAccess.block.badge": "Block",
+  "networkAccess.block.overrides": "Block wins",
+  "networkAccess.block.credentialRoute":
+    "This block does not apply to model, Git or MCP requests. To stop them, remove that connection.",
+  "networkAccess.block.added":
+    "Blocked {address}. New connections are refused at once, and open connections usually close within 30 seconds.",
+  "networkAccess.block.removed":
+    "Removed the block on {address}. The allows and public web reading it covered are open again.",
+  "networkAccess.block.removeConsequence":
+    "Removing the block opens again the allows and public web reading it covered.",
+  "networkAccess.block.portOnly":
+    "Only this port of this name is blocked. To block other ports too, add a row for each.",
+  "networkAccess.block.portOnlyPublic":
+    "If public web reading is on, other ports of this site or its IP address may still be open for reading only.",
+  "networkAccess.block.kind": "Row type",
+  "networkAccess.block.kind.allow": "Allow",
+  "networkAccess.block.kind.block": "Block",
+  "networkAccess.block.noRequest":
+    "An admin blocked this address, so it cannot be requested.",
+  "networkAccess.error.address_blocked":
+    "A block row covers this address. Remove the block first.",
   "publicWebRead.title": "Public web reading",
   "publicWebRead.note":
     "This is separate from the allowed address table. Listed addresses open whatever this switch says. Web search is turned on and off on its own.",
@@ -373,10 +419,10 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
     "Removed {address}. New connections are blocked from the next one, and open connections close within 30 seconds.",
   "networkAccess.form.title": "Add address",
   "networkAccess.form.body":
-    "Enter one exact name or IP address and a port. Wildcards, schemes and paths are not accepted.",
+    "Enter one name or IP address and a port. Schemes and paths are not accepted.",
   "networkAccess.form.host": "Address",
   "networkAccess.form.hostHint":
-    "For example: api.example.com. *.docs.example.com opens every name under docs.example.com (not docs.example.com itself).",
+    "For example: api.example.com. *.docs.example.com is every name under docs.example.com (not docs.example.com itself).",
   "networkAccess.form.port": "Port",
   "networkAccess.form.portHint": "Left empty, it is 443.",
   "networkAccess.form.scope": "Applies to",
@@ -453,16 +499,16 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.error.web_session_required":
     "Allowed addresses can be changed only from a signed-in console session.",
   "networkAccess.tab.allowed": "Allowed addresses",
-  "networkAccess.tab.denied": "Refused addresses",
+  "networkAccess.tab.denied": "Refusal log",
   "networkAccess.denied.description":
     "Addresses the agents' sessions were refused because they are not allowed or the request was outside the allowed methods and paths, one line per agent and address, the latest refused first. The turn count is the number of recorded turns. When the same attempt is refused the same address again within 5 seconds, it is recorded once. Only the host and port, why it was refused and the method of a request that was read are kept, never the path.",
-  "networkAccess.denied.empty": "No address was refused.",
+  "networkAccess.denied.empty": "No refusal is recorded.",
   "networkAccess.denied.noAgent": "Session without an agent",
   "networkAccess.denied.summary":
     "Refused in {count} turns · first {first} · last {last}",
   "networkAccess.denied.reasons": "Why: {reasons}",
   "networkAccess.denied.reason.not_listed": "not an allowed address",
-  "networkAccess.denied.reason.blocked": "a block entry matched",
+  "networkAccess.denied.reason.blocked": "blocked by an admin",
   "networkAccess.denied.reason.method": "method not allowed",
   "networkAccess.denied.reason.path": "path not allowed",
   "networkAccess.denied.reason.traversal":
@@ -618,8 +664,31 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
     "直した値は［保存］を押したときに送られます。",
   "networkAccess.pending.editSubmit": "直す",
   "networkAccess.otherPaths":
-    "この表は、WebFetch とセッション内のプログラム（curl など）が開くアドレスです。Web 検索はこの表とは別に決めます。検索はモデル提供元が代わりに行い結果だけを返すため、オン・オフと検索するドメインは Web 検索の設定で変えます。",
+    "この表は、WebFetch とセッション内のプログラム（curl など）が開くアドレスです。Web 検索はこの表とは別に決めます。検索はモデル提供元が代わりに行い結果だけを返すため、オン・オフと検索するドメインは下の Web 検索で変えます。",
   "networkAccess.private": "プライベートアドレス",
+  "networkAccess.block.scope":
+    "ワークスペースに置いた遮断は、エージェントの許可も閉じます。モデル・Git・MCP 接続のリクエストには適用されません。",
+  "networkAccess.block.badge": "遮断",
+  "networkAccess.block.overrides": "遮断が優先",
+  "networkAccess.block.credentialRoute":
+    "この遮断はモデル・Git・MCP のリクエストには適用されません。止めるにはその接続を削除してください。",
+  "networkAccess.block.added":
+    "{address} を遮断しました。新しい接続はすぐに拒否され、開いている接続は通常30秒以内に切れます。",
+  "networkAccess.block.removed":
+    "{address} の遮断を外しました。この遮断が覆っていた許可と公開 Web の読み取りは再び開きます。",
+  "networkAccess.block.removeConsequence":
+    "遮断を外すと、覆われていた許可と公開 Web の読み取りが再び開きます。",
+  "networkAccess.block.portOnly":
+    "この名前のこのポートだけを遮断します。ほかのポートも遮断するには、行を一つずつ追加してください。",
+  "networkAccess.block.portOnlyPublic":
+    "公開 Web の読み取りがオンの場合、このサイトのほかのポートや IP アドレスは読み取り専用で開いていることがあります。",
+  "networkAccess.block.kind": "行の種類",
+  "networkAccess.block.kind.allow": "許可",
+  "networkAccess.block.kind.block": "遮断",
+  "networkAccess.block.noRequest":
+    "管理者が遮断したアドレスのため、許可を申請できません。",
+  "networkAccess.error.address_blocked":
+    "遮断の行があるアドレスです。先に遮断を削除してください。",
   "publicWebRead.title": "公開 Web の読み取り",
   "publicWebRead.note":
     "許可アドレスの表とは別の設定です。表にあるアドレスはこのスイッチに関係なく開きます。Web 検索は別にオン・オフします。",
@@ -662,10 +731,10 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
     "{address} を外しました。次の新しい接続から遮断され、開いている接続は30秒以内に切れます。",
   "networkAccess.form.title": "アドレスを追加",
   "networkAccess.form.body":
-    "正確な名前か IP アドレス1つとポートを入力します。ワイルドカード、scheme、パスは受け付けません。",
+    "名前か IP アドレス1つとポートを入力します。scheme とパスは受け付けません。",
   "networkAccess.form.host": "アドレス",
   "networkAccess.form.hostHint":
-    "例: api.example.com。*.docs.example.com は docs.example.com の下のすべての名前を開きます（docs.example.com 自体は含みません）。",
+    "例: api.example.com。*.docs.example.com は docs.example.com の下のすべての名前です（docs.example.com 自体は含みません）。",
   "networkAccess.form.port": "ポート",
   "networkAccess.form.portHint": "空欄なら443です。",
   "networkAccess.form.scope": "適用範囲",
@@ -743,16 +812,16 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.error.web_session_required":
     "許可するアドレスは、コンソールにログインしたセッションからだけ変更できます。",
   "networkAccess.tab.allowed": "許可するアドレス",
-  "networkAccess.tab.denied": "拒否されたアドレス",
+  "networkAccess.tab.denied": "拒否の記録",
   "networkAccess.denied.description":
     "許可されていない、または許可したメソッド・パスの外にあるため、エージェントのセッションで拒否されたアドレスです。エージェントとアドレスごとに 1 行で、最近拒否されたものが上に来ます。ターン数は記録されたターンの数です。同じ実行の試行で同じアドレスが 5 秒以内にもう一度拒否された場合、記録は 1 回だけです。残るのはホストとポート、拒否の理由、検査したリクエストのメソッドだけでパスは残りません。",
-  "networkAccess.denied.empty": "拒否されたアドレスはありません。",
+  "networkAccess.denied.empty": "拒否の記録はありません。",
   "networkAccess.denied.noAgent": "エージェントのないセッション",
   "networkAccess.denied.summary":
     "{count} 回のターンで拒否 · 最初 {first} · 最後 {last}",
   "networkAccess.denied.reasons": "理由: {reasons}",
   "networkAccess.denied.reason.not_listed": "許可したアドレスではない",
-  "networkAccess.denied.reason.blocked": "ブロック項目に一致",
+  "networkAccess.denied.reason.blocked": "管理者が遮断したアドレス",
   "networkAccess.denied.reason.method": "許可したメソッドではない",
   "networkAccess.denied.reason.path": "許可したパスではない",
   "networkAccess.denied.reason.traversal": "別の読み方ができるパス",

@@ -3652,6 +3652,13 @@
     {
       "idx": 696,
       "version": "7",
+      "when": 1798017913253,
+      "tag": "0696_agent_budget_rest",
+      "breakpoints": true
+    },
+    {
+      "idx": 696,
+      "version": "7",
       "when": 1798019198940,
       "tag": "0696_mcp_agent_account",
       "breakpoints": true

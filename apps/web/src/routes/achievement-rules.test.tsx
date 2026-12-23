@@ -370,6 +370,41 @@ describe("성과 규칙", () => {
     );
   });
 
+  test("판정 설정: 이번 달 판정 호출 중 추정으로 센 것이 있으면 비용 줄 아래 세션 사용량의 '추정' 문장을 이번 달 수로 보인다", async () => {
+    // Today 1, this month 2 (today's included), the 30 days 7.
+    const estimated = async (request: Request) => {
+      const since = new URL(request.url).searchParams.get("since") ?? "";
+      const count = since.startsWith("2026-11-02")
+        ? 1
+        : since.startsWith("2026-11-01")
+          ? 2
+          : 7;
+      const body = await usage(request).json();
+      return json(200, { ...body, judge_estimated_call_count: count });
+    };
+    await opened({ "GET /v1/usage/achievements": estimated });
+    const card = section("판정 설정");
+    await waitFor(() =>
+      expect(
+        card?.querySelector('[data-slot="judge-estimated-calls"]')
+          ?.parentElement?.textContent,
+      ).toBe(
+        "오늘 판정 비용 $0.01 / $1.00 · 이번 달 $0.16 · 판정 1회 예상 약 $0.00025 (근거 요약만)추정 2건: 응답이 사용량을 알리지 않아 추정으로 센 호출입니다",
+      ),
+    );
+  });
+
+  test("판정 설정: 추정 수가 없는 옛 서버면 비용 줄에 '추정' 문장이 없다", async () => {
+    await opened();
+    const card = section("판정 설정");
+    await waitFor(() =>
+      expect(card?.textContent).toContain("오늘 판정 비용 $0.01"),
+    );
+    expect(
+      card?.querySelector('[data-slot="judge-estimated-calls"]'),
+    ).toBeNull();
+  });
+
   test("판정 비용과 지난 30일 수는 설치 전체(scope=installation)로만 묻는다", async () => {
     const { api } = await opened();
     await waitFor(() =>

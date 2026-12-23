@@ -4258,7 +4258,7 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
     expect(dropped).toEqual(["판단 없이 지움(누적)7", "판단 없이 지움(누적)0"]);
   });
 
-  test("the judgments' note names the listening setting, the instructions and the team's monthly budget, with no hourly limit", async () => {
+  test("the judgments' note names the listening setting, the instructions and the agent's monthly budget, with no hourly limit", async () => {
     renderAt(DETAIL, {
       ...routes(APP, true),
       [`GET ${PATH}/slack/judgments`]: () => json(200, JUDGMENTS),

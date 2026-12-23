@@ -257,7 +257,7 @@ export function SettingsTab({
           onReload={onReload}
         />
       </TabSection>
-      <AgentBudget agentId={detail.agent.id} />
+      <AgentBudget agent={detail.agent} />
       {manages ? <AgentDangerZone agent={detail.agent} /> : null}
     </>
   );

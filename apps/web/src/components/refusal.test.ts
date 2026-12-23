@@ -6,6 +6,10 @@ await setupDom();
 const { ApiError } = await import("@werft-ai/client");
 const { translate } = await import("../i18n/i18n.tsx");
 const { reasonCode, reasonKey } = await import("./refusal.ts");
+const { agentRefusal } = await import("./agent-refusal.ts");
+const { newSessionRefusal } = await import(
+  "../routes/agent-detail/new-session.tsx"
+);
 const { changeRefusal } = await import("../routes/achievement-rules.tsx");
 const { failureText } = await import("../routes/workspace-github-new-app.tsx");
 const { keyRefusal } = await import(
@@ -92,6 +96,24 @@ describe("reasonKey", () => {
 
 // One refusal each screen names and one it does not.
 describe("화면별 거절 문구", () => {
+  test("에이전트와 새 세션: 예산이 0이면 누가 정하는지 말하고, 모르는 이유는 공통 문구", () => {
+    const refusals = (reason: string) => {
+      const error = because(409, "AGENT_NOT_RUNNABLE", reason);
+      return [
+        agentRefusal(t, error, "admin"),
+        newSessionRefusal(error, t, "ko"),
+      ];
+    };
+    for (const line of refusals("agent_budget_zero")) {
+      expect(line).toBe(
+        "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 어드민이 예산을 정하면 쓸 수 있습니다.",
+      );
+    }
+    for (const line of refusals("something_else")) {
+      expect(line).toContain("이 에이전트는 지금 쓸 수 없습니다");
+    }
+  });
+
   test("성과 규칙: 이름이 겹치면 그 문구, 모르는 이유는 공통 문구", () => {
     expect(
       changeRefusal(

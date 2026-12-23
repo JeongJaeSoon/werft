@@ -26,6 +26,12 @@ export interface ImagePackagesStore {
   /** Every kept list, the most recently first kept first. */
   list(): Promise<KeptImagePackages[]>;
   /**
+   * The list of the image that started last, by the newest attempt's claim:
+   * an image rolled back to counts again, whenever its list was kept. Null
+   * when that attempt announced no list, or one not kept.
+   */
+  lastStarted(): Promise<ImagePackages | null>;
+  /**
    * Keeps the list when the fenced attempt's claim announced `digest`, in
    * the transaction that holds the fence. `stored` is false when a list was
    * already kept under it.

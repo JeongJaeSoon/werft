@@ -198,7 +198,7 @@ async function insertRow(
 
 /**
  * An added connection's per-model entries: a model with rates is `per_token`
- * with them, whether or not model_billing names it too.
+ * unless model_billing names it `none`.
  */
 function importedOverrides(
   add: Extract<SettingsImportAdd, { kind: "connection" }>,
@@ -210,10 +210,7 @@ function importedOverrides(
       (model) => {
         const rates = Object.hasOwn(rated, model) ? rated[model] : undefined;
         const billing = billings[model] ?? "per_token";
-        return [
-          model,
-          rates === undefined ? { billing } : { billing: "per_token", rates },
-        ];
+        return [model, rates === undefined ? { billing } : { billing, rates }];
       },
     ),
   );
@@ -361,8 +358,8 @@ export function createPostgresSettingsDocumentStore(
             }
             // A model the row no longer lists keeps its setting for when it
             // is listed again, but a document names only listed ones. A
-            // model with rates is named under `model_rates` alone, which
-            // makes it `per_token` again on import.
+            // `per_token` model with rates is named under `model_rates`
+            // alone, which makes it `per_token` again on import.
             const listed = Object.entries(row.billingOverrides).filter(
               ([model]) => row.models.includes(model),
             );
@@ -374,7 +371,9 @@ export function createPostgresSettingsDocumentStore(
               entries.connection_model_rates[row.id] =
                 Object.fromEntries(rated);
             }
-            const billing = listed.filter(([, set]) => set.rates === undefined);
+            const billing = listed.filter(
+              ([, set]) => set.rates === undefined || set.billing === "none",
+            );
             if (billing.length > 0) {
               entries.connection_model_billing ??= {};
               entries.connection_model_billing[row.id] = Object.fromEntries(
@@ -901,10 +900,10 @@ function consoleWrites(
         }
         // A connection that charges nothing for a priced model it now lists
         // says so, as setting that model's charge would.
-        const zeroedModels = paidModelsZeroed(
-          models.models,
-          billingOf(held, stored?.overrides),
-        );
+        const zeroedModels = paidModelsZeroed(models.models, {
+          ...billingOf(held, stored?.overrides),
+          rates: undefined,
+        });
         const receiptId = await consoleReceipt(
           tx,
           actor,
@@ -963,6 +962,7 @@ function consoleWrites(
           .where(eq(providerConnections.id, id));
         const zeroedModels = paidModelsZeroed([set.model], {
           ...before,
+          rates: previous === "per_token" ? before.rates : undefined,
           billingOverrides: {
             ...before.billingOverrides,
             [set.model]: set.billing,
