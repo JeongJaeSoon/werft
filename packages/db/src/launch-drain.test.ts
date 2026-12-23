@@ -16,7 +16,6 @@ import {
   createPostgresWorkerUnitOfWork,
 } from "./index.ts";
 import * as schema from "./schema.ts";
-import { NEW_WORKER_LINE } from "./sessions/cut-off-input.ts";
 import {
   executions,
   sessions,
@@ -24,6 +23,7 @@ import {
   unassignedSessions,
   workerLaunches,
 } from "./schema.ts";
+import { NEW_WORKER_LINE } from "./sessions/cut-off-input.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
 import { launchSession } from "./testing/launches.ts";
 import { claimedSession as claimedTestSession } from "./testing/sessions.ts";
