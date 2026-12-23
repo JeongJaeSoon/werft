@@ -116,10 +116,14 @@ afterEach(async () => {
   await client.close();
 });
 
-const principal = () => ({
-  ownerId,
-  actor: { principal: ownerId, userId: ACTOR },
-});
+// Only the owner and the person acting are read below the authorization.
+const principal = () =>
+  ({
+    ownerId,
+    actor: { principal: ownerId, userId: ACTOR },
+  }) as unknown as Parameters<
+    ReturnType<typeof createPostgresTurnInterrupts>["interruptAtomic"]
+  >[0]["principal"];
 
 async function told(): Promise<string[]> {
   const rows = await db.execute(sql`
