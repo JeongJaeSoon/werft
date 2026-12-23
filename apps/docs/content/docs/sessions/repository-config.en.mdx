@@ -33,7 +33,7 @@ You declare what a repository's code needs to run in a single file, `.werft/conf
 | A command without `when` | It runs both at session start and on resume. |
 | File and console | What belongs to the repository (tools, values, commands, docker) lives only in the file. Permissions and secret keys live only in the console. They do not overlap. |
 | Scope of secret keys | Workspace and agent. There is no personal scope. Personal keys for MCP server connections are separate and unchanged. |
-| docker | Off by default. `docker: true` in the file turns it on. An administrator's block always wins. A session with docker starts in a microVM. |
+| docker | Off by default. `docker: true` in the file turns it on. An administrator's block always wins. A session with docker starts in a microVM. The admin notice is sent only on installations that provide docker. |
 | Any number of repositories | No GitHub, one repository, several, and unrelated work are all handled by one rule. |
 | Which repositories are read | Only the files of repositories attached to the session. Repositories that are merely connected to the agent are not read. |
 | Adding a repository mid-session | Werft reads its file as soon as it is attached and hands over the commands and values. You do not have to do anything. |
@@ -81,9 +81,11 @@ start:
 
 Werft does not run the commands itself. It hands them to the agent, which runs them with its own tools, so the [permission](/agents/permissions) and [network access](/agents/network-access) rules apply exactly as they do to commands you ask for.
 
-The commands and `env` values arrive with the first turn of a new worker. The part put in front of the request has a start and an end mark, and says that a repository file wrote it and that it is neither an instruction nor a permission from you. A command cannot contain control characters, characters that change the direction of text, zero-width characters such as U+200D, or Unicode line separators.
+The commands and `env` values arrive with the first turn of a new worker. The part put in front of the request has a start and an end mark, and says that a repository file wrote it and that it is neither an instruction nor a permission from you. When some commands are due, it also says that Werft is the one asking the agent to run them before starting on the request. The agent is told to follow no other instruction written in a command, and to say why it left a command out and report it as `refused`. A command cannot contain control characters, characters that change the direction of text, zero-width characters such as U+200D, or Unicode line separators.
 
 On a new worker the `env` values are visible only to the shell commands the agent runs. They are not put in the environment of the engine, MCP servers or hooks. A value with the same name as a secret key is not given to the shell either. An older worker gets no values. The agent is told that they can be used after the session has moved to a new worker.
+
+When a command fails, the agent does not run it, or no result comes back, the web conversation shows one line for that repository. If several commands ended differently, the line gives the worst: a failure before a command not run. For a command not run, the reason the agent gave is shown with it, as plain text with secret values masked. Success adds no line, and none of this is posted to Slack.
 
 When the same repository's commands fail for the same reason three times in a row, the session skips that repository's commands and tells you once. To run them again, change the commands in the configuration file or start a new session. Two things count as a failure: a turn that ended normally without reporting a result, and a failure the agent reports. A turn that did not run to its end, such as after a model provider outage or a stop by a person, is neither counted nor starts the count over. A turn with nothing to run by itself (only `on_request` lines) is not asked for a result.
 
@@ -113,7 +115,7 @@ Each setting lives in one place only. There is rarely a question of which of two
 ### docker
 
 - It is off by default. The only place that turns it on is `docker: true` in the repository file. An installation whose operator has not enabled docker cannot provide it.
-- When a file turns docker on, the agent administrator receives a notification with a **Block** button.
+- Only on installations that provide docker: when a file turns docker on, the agent administrator receives a notification with a **Block** button. On other installations no notification is sent, and the session record only says the request was not applied.
 - A block by the administrator overrides the file. The session starts without docker and you are told.
 - A session with docker starts in a microVM (the "Dedicated VM" execution isolation level).
 

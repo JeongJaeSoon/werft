@@ -26,6 +26,7 @@ const { cleanup, renderAt, screen, waitFor, act, within, fireEvent } =
   await appHarness();
 // After the harness: the screen's kit has to see the DOM when it loads.
 const { withSessionsFilter } = await import("./sessions.tsx");
+const { formatSettingLabel } = await import("@werft-ai/ui");
 
 const SESSION_ID = "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01";
 const OTHER_ID = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
@@ -7683,17 +7684,13 @@ describe("세션의 릴리스", () => {
   };
 
   test.each([
-    [{}, "2026-10-30_14:30:28-2", "2026-10-30_14:30:28-2"],
+    [{}, "10월 30일 14:30 (2)", "10월 30일 14:30 (2)"],
     [
       { release_is_active: false },
-      "2026-10-30_14:30:28-2 · 지금 설정 아님",
-      "2026-10-30_14:30:28-2 지금 설정 아님",
+      "10월 30일 14:30 (2) · 지금 설정 아님",
+      "10월 30일 14:30 (2) 지금 설정 아님",
     ],
-    [
-      { release_is_active: null },
-      "2026-10-30_14:30:28-2",
-      "2026-10-30_14:30:28-2",
-    ],
+    [{ release_is_active: null }, "10월 30일 14:30 (2)", "10월 30일 14:30 (2)"],
   ])(
     "그 세션이 쓰는 릴리스는 상세 탭의 접힌 더 보기에 있고, 활성이 아니라고 할 때만 그렇게 적는다: %o",
     async (over, text, said) => {
@@ -7751,7 +7748,7 @@ describe("세션의 릴리스", () => {
       );
       await agentPiece();
       expect(release()?.textContent).toBe(
-        `이 세션이 쓰는 설정: 2026-10-30_14:30:28-2 · 새 설정을 적용하지 못함: ${why}`,
+        `이 세션이 쓰는 설정: 10월 30일 14:30 (2) · 새 설정을 적용하지 못함: ${why}`,
       );
     },
   );
@@ -7769,7 +7766,7 @@ describe("세션의 릴리스", () => {
     );
     await agentPiece();
     expect(release()?.textContent).toBe(
-      "이 세션이 쓰는 설정: 2026-10-30_14:30:28-2 · 새 설정을 적용하지 못함: 스킬을 실을 수 없음",
+      "이 세션이 쓰는 설정: 10월 30일 14:30 (2) · 새 설정을 적용하지 못함: 스킬을 실을 수 없음",
     );
   });
 
@@ -7791,7 +7788,7 @@ describe("세션의 릴리스", () => {
       );
       await agentPiece();
       expect(release()?.textContent).toBe(
-        "이 세션이 쓰는 설정: 2026-10-30_14:30:28-2",
+        "이 세션이 쓰는 설정: 10월 30일 14:30 (2)",
       );
     },
   );
@@ -7811,7 +7808,7 @@ describe("세션의 릴리스", () => {
     );
     await agentPiece();
     expect(release()?.textContent).toBe(
-      "이 세션이 쓰는 설정: 2026-10-30_14:30:28-2 · 지금 설정 아님",
+      "이 세션이 쓰는 설정: 10월 30일 14:30 (2) · 지금 설정 아님",
     );
   });
 
@@ -7834,10 +7831,10 @@ describe("세션의 릴리스", () => {
     expect(within(meta).getByText("Release helper")).toBeTruthy();
     const shown = release() as HTMLElement;
     expect(shown.textContent).toBe(
-      "이 세션이 쓰는 설정: 2026-10-30_14:30:28-2 · 지금 설정 아님",
+      "이 세션이 쓰는 설정: 10월 30일 14:30 (2) · 지금 설정 아님",
     );
     expect(spoken(shown)).toBe(
-      "이 세션이 쓰는 설정: 2026-10-30_14:30:28-2 지금 설정 아님",
+      "이 세션이 쓰는 설정: 10월 30일 14:30 (2) 지금 설정 아님",
     );
     expectMetaParts(shown);
   });
@@ -7867,7 +7864,9 @@ describe("세션의 릴리스", () => {
         (child) => child.getAttribute("data-slot") ?? child.tagName,
       );
       expect(order.indexOf("badge")).toBe(order.indexOf("A") + 1);
-      expect(release()?.textContent).toContain("2026-10-30_14:30:28-2");
+      expect(release()?.textContent).toContain(
+        formatSettingLabel(AGENT.release_label, locale),
+      );
     },
   );
 

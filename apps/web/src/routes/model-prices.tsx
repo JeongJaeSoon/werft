@@ -10,12 +10,6 @@ import {
   Badge,
   Code,
   EmptyState,
-  GridTable,
-  GridTableCell,
-  GridTableColumnHeader,
-  GridTableHeader,
-  GridTableRow,
-  GridTableRowOpener,
   KeyValueList,
   NativeSelect,
   NativeSelectOption,
@@ -25,17 +19,26 @@ import {
   Sheet,
   SheetContent,
   Skeleton,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
   Text,
 } from "@werft-ai/ui";
 import { useMemo, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { PHONE_LINE, PHONE_ROW } from "../components/stacked-cells.ts";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { providerOf, seriesOf } from "./model-price-names.ts";
 
 const PAGE_SIZE = 25;
 
-const COLUMNS = "minmax(0,5fr) repeat(5,minmax(0,1fr))";
+// A phone lists the rates three across, under the model.
+const RATE = `${PHONE_LINE} max-md:text-left max-md:group-data-[stack]/table:basis-[30%] max-md:data-[label]:before:block`;
 const RATE_COLUMNS = [
   ["input", "settings.prices.input"],
   ["output", "settings.prices.output"],
@@ -170,55 +173,75 @@ export function ModelPrices() {
             <EmptyState framed title={t("settings.prices.empty")} />
           ) : (
             <>
-              <GridTable
-                aria-label={t("settings.prices.title")}
-                columns={COLUMNS}
-                align={["start", "end", "end", "end", "end", "end"]}
-                narrowAt={640}
-                narrowCards
-                cardColumns={3}
-                framed
-              >
-                <GridTableHeader>
-                  <GridTableColumnHeader>
-                    {t("settings.prices.model")}
-                  </GridTableColumnHeader>
-                  {RATE_COLUMNS.map(([part, label]) => (
-                    <GridTableColumnHeader key={part}>
-                      {t(label)}
-                    </GridTableColumnHeader>
-                  ))}
-                </GridTableHeader>
-                {shown.map(({ price, provider }) => (
-                  <GridTableRow
-                    key={`${price.operator_connection ?? ""}:${price.model}`}
-                  >
-                    <GridTableCell>
-                      <GridTableRowOpener
-                        aria-label={t("settings.prices.open", {
-                          model: price.model,
-                        })}
-                        onClick={() => setPicked(price)}
-                      />
-                      <Avatar
-                        initials={provider.charAt(0).toUpperCase()}
-                        label={provider}
-                      />
-                      <Code className="min-w-0 [overflow-wrap:anywhere]">
-                        {price.model}
-                      </Code>
-                      {price.operator_connection === null ? null : (
-                        <Badge>{t("settings.prices.operator")}</Badge>
-                      )}
-                    </GridTableCell>
-                    {RATE_COLUMNS.map(([part, label]) => (
-                      <GridTableCell key={part} cardLabel={t(label)}>
-                        {perMtok(price[part])}
-                      </GridTableCell>
+              <TableContainer label={t("settings.prices.title")} framed>
+                <Table aria-label={t("settings.prices.title")} stackOnPhone>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead scope="col" ratio={5}>
+                        {t("settings.prices.model")}
+                      </TableHead>
+                      {RATE_COLUMNS.map(([part, label]) => (
+                        <TableHead
+                          key={part}
+                          scope="col"
+                          ratio={1}
+                          variant="numeric"
+                        >
+                          {t(label)}
+                        </TableHead>
+                      ))}
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {shown.map(({ price, provider }) => (
+                      <TableRow
+                        key={`${price.operator_connection ?? ""}:${price.model}`}
+                        className={`${PHONE_ROW} cursor-pointer`}
+                        onClick={(event) => {
+                          if ((event.target as HTMLElement).closest("button"))
+                            return;
+                          setPicked(price);
+                        }}
+                      >
+                        <TableCell
+                          className={`${PHONE_LINE} whitespace-normal`}
+                        >
+                          <button
+                            type="button"
+                            className="flex min-w-0 cursor-pointer items-center gap-2 text-left"
+                            aria-label={t("settings.prices.open", {
+                              model: price.model,
+                            })}
+                            onClick={() => setPicked(price)}
+                          >
+                            <Avatar
+                              initials={provider.charAt(0).toUpperCase()}
+                              label={provider}
+                            />
+                            <Code className="min-w-0 [overflow-wrap:anywhere]">
+                              {price.model}
+                            </Code>
+                            {price.operator_connection === null ? null : (
+                              <Badge>{t("settings.prices.operator")}</Badge>
+                            )}
+                          </button>
+                        </TableCell>
+                        {RATE_COLUMNS.map(([part, label]) => (
+                          <TableCell
+                            key={part}
+                            keepOnPhone
+                            variant="numeric"
+                            className={RATE}
+                            data-label={t(label)}
+                          >
+                            {perMtok(price[part])}
+                          </TableCell>
+                        ))}
+                      </TableRow>
                     ))}
-                  </GridTableRow>
-                ))}
-              </GridTable>
+                  </TableBody>
+                </Table>
+              </TableContainer>
               <Pagination
                 page={Math.min(page, pageCount)}
                 pageCount={pageCount}

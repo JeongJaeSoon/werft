@@ -1,6 +1,6 @@
 {
-  "id": "0c7ce476-fa99-491c-9893-4d4e32ea7e8e",
-  "prevId": "d48e973b-7e2c-4340-86f5-117e0eab140a",
+  "id": "e382fc38-05e4-4d25-b896-79daad5f5e1e",
+  "prevId": "0c7ce476-fa99-491c-9893-4d4e32ea7e8e",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -28181,6 +28181,12 @@
         "reported_at": {
           "name": "reported_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }

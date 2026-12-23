@@ -15,6 +15,8 @@ export const repositoryConfigKo = {
   "session.event.commandResult.succeeded": "{repository}의 명령이 끝났습니다.",
   "session.event.commandResult.refused":
     "에이전트가 {repository}의 명령을 실행하지 않았습니다.",
+  "session.event.commandResult.refused.reason":
+    "에이전트가 {repository}의 명령을 실행하지 않았습니다. 까닭: {reason}",
   "session.event.commandResult.command_failed":
     "{repository}의 명령이 실패했습니다.",
   "session.event.commandResult.no_result":
@@ -45,6 +47,8 @@ export const repositoryConfigEn: Record<
     "The commands of {repository} finished.",
   "session.event.commandResult.refused":
     "The agent did not run the commands of {repository}.",
+  "session.event.commandResult.refused.reason":
+    "The agent did not run the commands of {repository}. Reason: {reason}",
   "session.event.commandResult.command_failed":
     "The commands of {repository} failed.",
   "session.event.commandResult.no_result":
@@ -74,6 +78,8 @@ export const repositoryConfigJa: Record<
     "{repository} のコマンドが終わりました。",
   "session.event.commandResult.refused":
     "エージェントは {repository} のコマンドを実行しませんでした。",
+  "session.event.commandResult.refused.reason":
+    "エージェントは {repository} のコマンドを実行しませんでした。理由: {reason}",
   "session.event.commandResult.command_failed":
     "{repository} のコマンドが失敗しました。",
   "session.event.commandResult.no_result":
