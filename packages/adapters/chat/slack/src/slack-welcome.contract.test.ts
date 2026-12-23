@@ -33,6 +33,7 @@ const home = (
   ceiling: DEFAULT_SURFACE_CEILING as SurfaceBindingRecord["ceiling"],
   home: true,
   memoryWritePolicy: "deny",
+  agentAccount: false,
   status: "ready",
   approvedAt: null,
   membership: { state: "joined", error: null },
