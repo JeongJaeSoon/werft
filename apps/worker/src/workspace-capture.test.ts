@@ -36,6 +36,7 @@ import {
   DEFAULT_WORKSPACE_CAPTURE_LIMITS,
   LARGE_NEW_FILE_BYTES,
   type WorkspaceCapture,
+  workspaceFingerprint,
   workspaceRefusal,
 } from "./workspace-capture.ts";
 
@@ -398,6 +399,25 @@ exec "$REAL_GIT" "$@"`);
       expect({ at, moved: after !== before }).toEqual({ at, moved: true });
       before = after;
     }
+  });
+
+  test("the fingerprint alone is the one a capture reports, with nothing bundled", async () => {
+    await commitFiles({ "a.txt": "a\n" });
+    await writeFile(join(root, "a.txt"), "edited\n");
+    const alone = await workspaceFingerprint({
+      root,
+      signal: new AbortController().signal,
+      keepBranches: true,
+      instructionFiles: ["AGENTS.md", "CLAUDE.md"],
+    });
+
+    expect(alone).toEqual({
+      status: "captured",
+      fingerprint: (await captured()).fingerprint,
+    });
+    expect(existsSync(join(root, ".git", "werft-unwritten.bundle"))).toBe(
+      false,
+    );
   });
 
   // Reading an untracked file needs procfs, which macOS lacks.

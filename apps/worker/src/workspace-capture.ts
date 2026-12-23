@@ -391,7 +391,27 @@ type WorkspaceCaptureInput = {
    * ignored, and written again by every restore, so not listed as ignored.
    */
   instructionFiles?: readonly string[];
+  /** Set by `workspaceFingerprint` alone. */
+  fingerprintOnly?: boolean;
 };
+
+/** A capture's `fingerprint` alone, under the same refusals. */
+export async function workspaceFingerprint(
+  input: Omit<WorkspaceCaptureInput, "bundlePath" | "fingerprintOnly">,
+): Promise<
+  | { status: "captured"; fingerprint: string }
+  | { status: "refused"; reason: string }
+> {
+  // Never written: nothing is bundled.
+  const result = await captureWorkspace({
+    ...input,
+    bundlePath: join(input.root, ".git", "werft-unwritten.bundle"),
+    fingerprintOnly: true,
+  });
+  return result.status === "captured"
+    ? { status: "captured", fingerprint: result.capture.fingerprint }
+    : result;
+}
 
 export async function captureWorkspace(
   input: WorkspaceCaptureInput,
@@ -933,7 +953,11 @@ async function captureWorkspaceOnce(
         ? undefined
         : { ...digest, incremental: false, tips: refs.map(([, oid]) => oid) };
     };
-    let built = await build();
+    // No bundle where only the fingerprint is asked: writing one is most of
+    // what a capture costs.
+    let built = input.fingerprintOnly
+      ? { bytes: 0, sha256: "", tips: [], incremental: false }
+      : await build();
     const overLimit = built === undefined ? stashes.commits.length : 0;
     // A stash must not stop a checkpoint that fits without it.
     if (overLimit > 0) {
