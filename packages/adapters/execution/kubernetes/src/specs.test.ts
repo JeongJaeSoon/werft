@@ -765,19 +765,16 @@ describe("docker session Pod", () => {
     vmRuntimeClassName: "kata-qemu",
   };
   const dockerIntent: LaunchIntent = { ...intent, docker: true };
+  type DockerContainer = PodShape["spec"]["containers"][number] & {
+    command?: string[];
+    image: string;
+    imagePullPolicy: string;
+    name: string;
+  };
   type DockerPodShape = Omit<PodShape, "spec"> & {
     spec: Omit<PodShape["spec"], "containers" | "volumes"> & {
-      containers: Array<
-        PodShape["spec"]["containers"][number] & {
-          command?: string[];
-          image: string;
-          imagePullPolicy: string;
-          name: string;
-        }
-      >;
-      initContainers?: Array<
-        PodShape["spec"]["containers"][number] & { name: string }
-      >;
+      containers: DockerContainer[];
+      initContainers?: DockerContainer[];
       runtimeClassName?: string;
       volumes: Array<{ name: string }>;
     };
