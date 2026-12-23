@@ -1,6 +1,8 @@
 -- What a provider refuses now: a connection's key (401, model ''), or one
--- model to it (403). A new table, empty until a provider refuses. An image
--- before this one never reads or writes it.
+-- model to it (403). A new table, empty until a provider refuses, and the
+-- connection a judgment's open call goes on, null on the rows already there.
+-- An image before this one never reads or writes either.
+ALTER TABLE "achievement_judgment_exchanges" ADD COLUMN "connection_id" text;--> statement-breakpoint
 CREATE TABLE "provider_refusals" (
 	"connection_id" text NOT NULL,
 	"model" text NOT NULL,

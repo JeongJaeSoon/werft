@@ -23,6 +23,7 @@ import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import {
   createEgressAuthorizer,
   EGRESS_EXCHANGES_PATH,
+  EGRESS_USAGE_PATH,
 } from "../api/egress/egress-authorizer.ts";
 import {
   EGRESS_PROVIDER_ERROR_TYPE_HEADER,
@@ -59,13 +60,18 @@ const PROVIDER = {
 /** What the provider answers when asked which models it serves. */
 let providerAnswers: number;
 let providerAsked: number;
+/** Until it reads the settings again this server holds a key replaced since. */
+let settingsRead: boolean;
 const discovery: ConnectionDiscovery = {
   connection: () => ({ provider: PROVIDER, models: [] }),
+  caughtUp: async () => {
+    settingsRead = true;
+  },
   urlProblem: () => null,
   http: async () => {
     providerAsked += 1;
     return {
-      status: providerAnswers,
+      status: settingsRead ? providerAnswers : 401,
       headers: new Headers(),
       text: '{"data":[],"has_more":false}',
     };
@@ -80,6 +86,7 @@ let authorize: (request: Request) => Promise<Response>;
 beforeEach(async () => {
   providerAnswers = 200;
   providerAsked = 0;
+  settingsRead = false;
   client = await migratedPGlite();
   db = drizzle(client, { schema });
   gateway = createWorkerGateway({
@@ -122,9 +129,10 @@ afterEach(async () => {
 function open(
   body: Record<string, unknown>,
   headers: Record<string, string> = {},
+  path = EGRESS_EXCHANGES_PATH,
 ) {
   return authorize(
-    new Request(`http://authorizer.invalid${EGRESS_EXCHANGES_PATH}`, {
+    new Request(`http://authorizer.invalid${path}`, {
       method: "POST",
       headers: {
         ...headers,
@@ -144,7 +152,7 @@ const refusals = async () =>
   ]);
 
 describe("the egress ledgers the API server wires", () => {
-  test("a judgment's open reaches the judgment ledger and makes its row", async () => {
+  test("a judgment's open reaches the judgment ledger and makes its row, and its 401 stands for the connection it was opened on", async () => {
     const claim = await claimed(db, gateway);
     const workspaceId = crypto.randomUUID();
     await db.insert(schema.workspaces).values({
@@ -169,6 +177,14 @@ describe("the egress ledgers the API server wires", () => {
       leaseExpiresAt: new Date(Date.now() + 60_000),
       tokenHash: hashJudgmentToken(crypto.randomUUID()),
     });
+    const judgeOn = (connectionId: string) =>
+      db
+        .update(schema.workspaces)
+        .set({
+          settings: { achievement_judge: { connection_id: connectionId } },
+        })
+        .where(eq(schema.workspaces.id, workspaceId));
+    await judgeOn("judge");
     const exchangeId = crypto.randomUUID();
     const response = await open({
       exchange_id: exchangeId,
@@ -186,11 +202,9 @@ describe("the egress ledgers the API server wires", () => {
         .from(schema.achievementJudgmentExchanges),
     ).toEqual([{ exchangeId, judgmentId }]);
 
-    // The provider refused it: kept, without the provider asked of its key.
-    await db
-      .update(schema.workspaces)
-      .set({ settings: { achievement_judge: { connection_id: "judge" } } })
-      .where(eq(schema.workspaces.id, workspaceId));
+    // The provider refused it: kept, without the provider asked of its key,
+    // for the connection it went on, not the one chosen while it ran.
+    await judgeOn("judge-next");
     const released = await open(
       {
         op: "release",
@@ -226,9 +240,10 @@ describe("the egress ledgers the API server wires", () => {
     }
     // The authorizer answers a release before it looks into the refusal.
     await Bun.sleep(100);
+    return claim;
   }
 
-  test("a session's 401s have the connection's provider asked of its key once in ten minutes, and are kept only when it refuses the key itself", async () => {
+  test("a session's 401s have the connection's provider asked of its key as stored now once in ten minutes, and are kept only when it refuses the key itself", async () => {
     await sessionRefused("401", 3);
     expect(providerAsked).toBe(1);
     expect(await refusals()).toEqual([]);
@@ -238,15 +253,30 @@ describe("the egress ledgers the API server wires", () => {
     expect(providerAsked).toBe(2);
   });
 
-  test("a session's 401 on a key the provider refuses stands for the connection", async () => {
+  test("a session's 401 on a key the provider refuses stands for the connection until a session's call is answered", async () => {
     providerAnswers = 401;
-    await sessionRefused("401");
+    const claim = await sessionRefused("401");
     const [session] = await db
       .select({ spec: schema.sessions.runtimeSpec })
       .from(schema.sessions);
     expect(await refusals()).toEqual([
       [(session?.spec as { connection: { id: string } }).connection.id, ""],
     ]);
+
+    const call = {
+      exchange_id: crypto.randomUUID(),
+      session_id: claim.session_id,
+      attempt_id: claim.attempt_id,
+    };
+    const counted = { ...reserve, model: "claude-opus-5" };
+    await open({ ...call, reserve: counted });
+    const reported = await open(
+      { op: undefined, ...call, usage: { ...counted, estimated: false } },
+      {},
+      EGRESS_USAGE_PATH,
+    );
+    expect(reported.ok).toBe(true);
+    expect(await refusals()).toEqual([]);
   });
 
   test("a session's 403 says nothing: no provider is asked and nothing is kept", async () => {

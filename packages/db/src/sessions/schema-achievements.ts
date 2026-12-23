@@ -319,6 +319,9 @@ export const achievementJudgmentExchanges = pgTable(
   {
     exchangeId: text("exchange_id").primaryKey(),
     judgmentId: uuid("judgment_id").notNull(),
+    // The judge's connection as the call opened: the workspace may choose
+    // another while it runs. Null on a row an older API wrote.
+    connectionId: text("connection_id"),
     // What the request alone says the call may use; the estimate is a
     // quarter of its input.
     reserve: jsonb().$type<ProviderUsage>().notNull(),

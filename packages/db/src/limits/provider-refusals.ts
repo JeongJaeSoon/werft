@@ -3,12 +3,10 @@ import { and, eq, inArray, lt, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
   achievementJudgmentExchanges,
-  achievementJudgments,
   conversationCalls,
   providerExchanges,
   providerRefusals,
   sessions,
-  workspaces,
 } from "../schema.ts";
 import { secretChangedAt } from "../secrets/index.ts";
 import { sessionConnectionId } from "../sessions/index.ts";
@@ -75,18 +73,11 @@ async function callSent(
   }
   const [row] = await db
     .select({
-      connectionId: sql<
-        string | null
-      >`${workspaces.settings} -> 'achievement_judge' ->> 'connection_id'`,
+      connectionId: achievementJudgmentExchanges.connectionId,
       model: sql<string>`${achievementJudgmentExchanges.reserve} ->> 'model'`,
       startedAt: achievementJudgmentExchanges.openedAt,
     })
     .from(achievementJudgmentExchanges)
-    .innerJoin(
-      achievementJudgments,
-      eq(achievementJudgments.id, achievementJudgmentExchanges.judgmentId),
-    )
-    .innerJoin(workspaces, eq(workspaces.id, achievementJudgments.workspaceId))
     .where(
       and(
         eq(achievementJudgmentExchanges.exchangeId, call.exchangeId),
