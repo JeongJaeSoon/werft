@@ -178,7 +178,7 @@ EOF
 clusters="$(kind get clusters)"
 if ! grep -qx "$CLUSTER_NAME" <<<"$clusters"; then
   kind_config | kind create cluster --name "$CLUSTER_NAME" --kubeconfig "$KUBECONFIG" \
-    ${KIND_NODE_IMAGE:+--image "$KIND_NODE_IMAGE"} --config -
+    ${KIND_NODE_IMAGE:+--image "$KIND_NODE_IMAGE"} ${KIND_RETAIN:+--retain} --config -
 fi
 kind_nodes="$(kind get nodes --name "$CLUSTER_NAME")"
 if [ "$(grep -c . <<<"$kind_nodes")" != $((KIND_WORKERS + 1)) ]; then

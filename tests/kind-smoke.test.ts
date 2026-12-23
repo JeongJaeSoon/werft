@@ -50,6 +50,8 @@ beforeEach(() => {
   for (const name of ["smoke.sh", "netpol.sh", "lib.sh"]) {
     copyFileSync(join(kindDir, name), join(dir, "deploy/kind", name));
   }
+  // Never this machine's daemon.
+  fake("bin/docker", 'echo "docker $*"');
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -68,6 +70,34 @@ test("smoke.sh keeps the failed step's exit code through long, failing diagnosti
     "end of: -n werft logs deploy/werft-egress-proxy --tail=150 --all-containers",
   );
   expect(code).toBe(7);
+});
+
+test("smoke.sh keeps a cluster that failed to come up long enough to print its nodes' logs", () => {
+  fake(
+    "bin/kind",
+    'case "$*" in "get nodes"*) echo k8s-smoke-control-plane ;; esac',
+  );
+  fake("bin/helm", "exit 99");
+  fake("bin/kubectl", "exit 1");
+  fake("deploy/kind/up.sh", 'echo "retain=${KIND_RETAIN:-} $*" >&2; exit 7');
+
+  const { code, err } = run("smoke.sh");
+
+  expect(code).not.toBe(0);
+  expect(err).toContain("retain=1");
+  for (const command of [
+    "crictl ps -a",
+    "journalctl -u kubelet --no-pager -n 2000",
+    "journalctl -u containerd --no-pager -n 2000",
+  ])
+    expect(err).toContain(`docker exec k8s-smoke-control-plane ${command}`);
+  // The logs are read before the teardown deletes the node.
+  expect(err.indexOf("journalctl -u kubelet")).toBeLessThan(
+    err.indexOf("retain=1 down"),
+  );
+  expect(readFileSync(join(kindDir, "up.sh"), "utf8")).toContain(
+    "${KIND_RETAIN:+--retain} --config -",
+  );
 });
 
 /** kind_setup_link_token over a kubectl whose bootstrap-owner exec runs `issue`. */

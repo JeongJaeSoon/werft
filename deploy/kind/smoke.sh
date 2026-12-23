@@ -87,10 +87,27 @@ else
 fi
 forward=""
 auth="$STATE_DIR/smoke-auth-header"
+# A cluster this run creates stays when its creation fails, for the node logs
+# below; the teardown deletes it.
+[ -z "$created" ] || export KIND_RETAIN=1
+# What each kind node says of itself, API server or not. kubelet and containerd
+# log names and errors, not Secret values.
+node_logs() {
+  local node unit
+  for node in $(kind get nodes --name "$CLUSTER_NAME" 2>/dev/null); do
+    echo "-- node ${node}: containers" >&2
+    docker exec "$node" crictl ps -a >&2 || true
+    for unit in kubelet containerd; do
+      echo "-- node ${node}: ${unit}" >&2
+      docker exec "$node" journalctl -u "$unit" --no-pager -n 2000 >&2 || true
+    done
+  done
+}
 finish() {
   local status=$?
   [ -z "$forward" ] || kill "$forward" 2>/dev/null || true
   rm -f "$auth" "$auth.approve"
+  [ "$status" = 0 ] || [ "${CLUSTER_PROVIDER:-kind}" = orbstack ] || node_logs
   if [ "$status" != 0 ] && [ -f "$KUBECONFIG" ]; then
     echo "== k8s-smoke: state after the failure (step ${current:-none}, exit ${status})" >&2
     k get deploy,pods,pvc,networkpolicy -o wide >&2 || true
