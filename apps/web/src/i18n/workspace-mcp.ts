@@ -319,11 +319,11 @@ export const workspaceMcpKo = {
   "agentAccountChannels.saved": "에이전트 계정을 쓰는 채널을 저장했습니다.",
   "agentMcpConnection.title": "에이전트 계정",
   "agentMcpConnection.use":
-    "에이전트 계정을 켠 채널, DM, 나만 보거나 담당 팀만 보는 웹 세션의 호출은 누가 시켰든 이 계정으로 나갑니다. 나머지는 워크스페이스 연결로 나갑니다.",
+    "에이전트 계정을 켠 채널, DM, 나만 보거나 담당 팀만 보는 웹 세션의 호출은 이 계정으로 나갑니다. 나머지는 워크스페이스 연결로 나갑니다.",
   "agentMcpConnection.notTaken":
     "이 서버는 에이전트 계정을 받지 않습니다. 워크스페이스 어드민이 서버 설정에서 정합니다.",
   "agentMcpConnection.noToolsYet":
-    "아직은 워크스페이스 연결이 있어야 도구가 보입니다. 관리자에게 워크스페이스 연결을 요청하세요.",
+    "아직은 워크스페이스 연결이 있어야 도구가 보입니다. 워크스페이스 어드민에게 워크스페이스 연결을 요청하세요.",
   "agentMcpConnection.noToolsWorkspaceOff":
     "아직은 워크스페이스 연결로만 도구 목록을 읽습니다. 이 서버는 워크스페이스 연결을 받지 않아 도구가 나오지 않습니다.",
   "agentMcpConnection.connectedBy": "{name}이(가) 연결함",
@@ -679,11 +679,11 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "Saved the channels that use the agent's account.",
   "agentMcpConnection.title": "Agent's own account",
   "agentMcpConnection.use":
-    "Calls from channels with the agent account on, DMs, and web sessions only you or the responsible team sees go out on this account, whoever asked. The rest use the workspace connection.",
+    "Calls from channels with the agent account on, DMs, and web sessions only you or the responsible team sees go out on this account. The rest use the workspace connection.",
   "agentMcpConnection.notTaken":
     "This server does not take an agent account. A workspace admin decides that in the server's settings.",
   "agentMcpConnection.noToolsYet":
-    "For now, tools appear only once the workspace is connected. Ask an admin to connect the workspace.",
+    "For now, tools appear only once the workspace is connected. Ask a workspace admin to connect the workspace.",
   "agentMcpConnection.noToolsWorkspaceOff":
     "For now, the tool list is read only with the workspace's connection. This server does not take one, so no tools appear.",
   "agentMcpConnection.connectedBy": "Connected by {name}",
@@ -1043,11 +1043,11 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "エージェントのアカウントを使うチャンネルを保存しました。",
   "agentMcpConnection.title": "エージェントのアカウント",
   "agentMcpConnection.use":
-    "エージェントのアカウントをオンにしたチャンネル、DM、自分だけまたは担当チームだけが見る Web セッションの呼び出しは、誰が頼んでもこのアカウントで送られます。それ以外はワークスペースの接続を使います。",
+    "エージェントのアカウントをオンにしたチャンネル、DM、自分だけまたは担当チームだけが見る Web セッションの呼び出しは、このアカウントで送られます。それ以外はワークスペースの接続を使います。",
   "agentMcpConnection.notTaken":
     "このサーバーはエージェントのアカウントを受け付けません。ワークスペースのアドミンがサーバーの設定で決めます。",
   "agentMcpConnection.noToolsYet":
-    "今のところ、ツールはワークスペースの接続があるときだけ表示されます。アドミンにワークスペースの接続を依頼してください。",
+    "今のところ、ツールはワークスペースの接続があるときだけ表示されます。ワークスペースのアドミンにワークスペースの接続を依頼してください。",
   "agentMcpConnection.noToolsWorkspaceOff":
     "今のところ、ツール一覧はワークスペースの接続でのみ読みます。このサーバーはワークスペースの接続を受け付けないため、ツールは表示されません。",
   "agentMcpConnection.connectedBy": "{name} が接続",
