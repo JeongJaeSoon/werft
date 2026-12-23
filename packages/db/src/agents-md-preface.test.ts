@@ -10,6 +10,7 @@ import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import * as schema from "./schema.ts";
 import { agentReleases, agentVersions, sessions, turns } from "./schema.ts";
 import { cancelQueuedInput } from "./sessions/control-unit-of-work.ts";
+import { NEW_WORKER_LINE } from "./sessions/cut-off-input.ts";
 import {
   runNextTurn,
   type TestWorker,
@@ -169,7 +170,7 @@ describe("a turn's preface", () => {
     expect(claimed.runtime_config.agents_md).toBe(after);
     const second = await next(worker);
     expect(second.preface).toEqual({ agents_md: after });
-    expect(second.message).toBe("second input");
+    expect(second.message).toBe(`${NEW_WORKER_LINE}\n\nsecond input`);
     expect(await turnRow(sessionId, second.turn_id)).toEqual({
       digest: digestOf(after),
       message: "second input",
