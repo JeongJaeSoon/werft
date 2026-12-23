@@ -167,30 +167,35 @@ async function expectRunning(sessionId: string) {
 
 const told = () => notices.splice(0).includes(`permissions:${workspaceId}`);
 
-test("the turn an agent's key asked for stops once the key is revoked", async () => {
-  const keyId = randomUUID();
-  await db.insert(schema.apiKeys).values({
-    id: keyId,
-    keyHash: Buffer.from(randomUUID()),
-    ownerId: workspaceId,
-    workspaceId,
-    kind: "agent",
-    scopes: ["sessions:write"],
-    agentId,
-  });
-  const key = callerFor(
-    {
-      kind: "api_key",
+test("the turn an agent's key asked for stops once the key is revoked, and another key's does not", async () => {
+  const byKey = async (keyId: string) => {
+    await db.insert(schema.apiKeys).values({
       id: keyId,
-      owner_id: workspaceId,
-      workspace_id: workspaceId,
+      keyHash: Buffer.from(randomUUID()),
+      ownerId: workspaceId,
+      workspaceId,
+      kind: "agent",
       scopes: ["sessions:write"],
-    },
-    { kind: "api" },
-    randomUUID(),
-    { creatorId: null },
-  );
-  const sessionId = await running(key);
+      agentId,
+    });
+    return running(
+      callerFor(
+        {
+          kind: "api_key",
+          id: keyId,
+          owner_id: workspaceId,
+          workspace_id: workspaceId,
+          scopes: ["sessions:write"],
+        },
+        { kind: "api" },
+        randomUUID(),
+        { creatorId: null },
+      ),
+    );
+  };
+  const keyId = randomUUID();
+  const kept = await byKey(randomUUID());
+  const sessionId = await byKey(keyId);
   await expectRunning(sessionId);
   told();
   const revoked = await createPostgresWorkspaceKeyStore(db).revoke({
@@ -207,6 +212,7 @@ test("the turn an agent's key asked for stops once the key is revoked", async ()
   expect(revoked.outcome).toBe("revoked");
   expect(told()).toBe(true);
   await expectStopped(sessionId);
+  expect(await stoppedIn(kept)).toEqual([]);
 });
 
 test("the turn of a person the share named stops once it does not, unless they are inside the agent anyway", async () => {
