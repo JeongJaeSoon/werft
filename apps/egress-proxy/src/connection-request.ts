@@ -7,17 +7,23 @@ import type { UnlistedReply } from "./unlisted.ts";
 /**
  * A request on a connection to an API connection's address: the authorizer is
  * asked about each one, and the head that goes upstream carries only the key
- * headers it answers with. The client's own credentials are never sent there.
+ * headers it answers with. The usual credential headers are dropped; a
+ * client's credential under another name, or in the query, goes as sent.
  */
 
 /** Dropped from every such request, whatever the connection names. */
 const DROPPED = [
   "accept-encoding",
+  "api-key",
   "authorization",
   "cookie",
-  "x-api-key",
   "openai-organization",
   "openai-project",
+  "private-token",
+  "x-access-token",
+  "x-api-key",
+  "x-auth-token",
+  "x-goog-api-key",
 ];
 
 const ASK_TIMEOUT_MS = 5_000;

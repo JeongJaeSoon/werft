@@ -91,6 +91,31 @@ test("[보안] however an answer is cut, no key passes and everything else does"
   );
 });
 
+test("[보안] a chunked answer that splits a key between chunks is cut", () => {
+  const chunk = (data: string) => `${data.length.toString(16)}\r\n${data}\r\n`;
+  const head = "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n";
+  const got = through(
+    `${head}${chunk(key.slice(0, 9))}${chunk(key.slice(9))}0\r\n\r\n`,
+    [],
+  );
+  expect(got.error).toBe("response echoed a key");
+});
+
+test("closing an answer that carried no key, or has a framed body, hands over nothing", () => {
+  const plain = createResponseRewriter(16_384, { headOnly: false });
+  plain.push(bytes(`${HEAD}hello`));
+  expect(plain.close()).toHaveLength(0);
+  const short = createResponseRewriter(16_384, {
+    headOnly: false,
+    secrets: [key],
+  });
+  short.push(
+    bytes(`HTTP/1.1 200 OK\r\ncontent-length: 40\r\n\r\n${key.slice(0, 9)}`),
+  );
+  // Cut off short of its length: what was held stays held.
+  expect(short.close()).toHaveLength(0);
+});
+
 test("a large answer is not held back beyond about a key's length", () => {
   const body = "n".repeat(1 << 20);
   const cuts = Array.from({ length: 16 }, (_, i) => HEAD.length + i * 65_536);

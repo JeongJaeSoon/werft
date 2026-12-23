@@ -426,11 +426,20 @@ describe("a tunnel to an API connection's address", () => {
     authority.connections = { "api.example.com": ["authorization"] };
   });
 
+  const OTHER_CREDENTIAL_HEADERS = [
+    "api-key",
+    "private-token",
+    "x-access-token",
+    "x-auth-token",
+    "x-goog-api-key",
+  ];
+
   const withStandIn = (path: string) =>
     get(
       path,
       "authorization: Bearer werft_fake_stand_in",
       "cookie: own=1",
+      ...OTHER_CREDENTIAL_HEADERS.map((name) => `${name}: own`),
       "x-api-key: own",
     );
 
@@ -444,6 +453,9 @@ describe("a tunnel to an API connection's address", () => {
     });
     expect(upstreamHeaders[0]?.has("cookie")).toBe(false);
     expect(upstreamHeaders[0]?.has("x-api-key")).toBe(false);
+    for (const name of OTHER_CREDENTIAL_HEADERS) {
+      expect(upstreamHeaders[0]?.has(name)).toBe(false);
+    }
     expect(authority.asked).toEqual([
       {
         token,

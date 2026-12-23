@@ -220,7 +220,7 @@ export function createResponseRewriter(
           });
     },
     close() {
-      if (guard === null || !done || body !== null) return NOTHING;
+      if (guard === null || body !== null) return NOTHING;
       const rest = guard.release(NOTHING, true);
       return "error" in rest ? NOTHING : rest.bytes;
     },

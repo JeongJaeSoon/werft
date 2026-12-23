@@ -489,8 +489,23 @@ describe("API connections as stored", () => {
       ...request,
       hosts: [...request.hosts, ...request.hosts],
     });
+    for (const param_name of [
+      "host",
+      "content-length",
+      "transfer-encoding",
+      "proxy-authorization",
+    ]) {
+      await invalid({
+        ...request,
+        fields: request.fields.map((field) => ({
+          ...field,
+          placement: "header" as const,
+          param_name,
+        })),
+      });
+    }
     const { id } = await api.create(admin, null, request);
-    const repeated = { field_no: 1, value: fakeKey() };
+    const repeated ={ field_no: 1, value: fakeKey() };
     await expect(
       api.putKey(admin, null, id, { fields: [repeated, repeated] }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
@@ -502,23 +517,33 @@ describe("API connections as stored", () => {
     const actor = idOf(admin);
     const store = createPostgresApiConnectionStore(db, key);
     const rules = { methods: null, pathPatterns: [] };
+    const made = await store.create(admin, null, registration(), rules);
+    if (!("saved" in made)) throw new Error(made.refused);
+    const { id } = made.saved;
+    const writes = () => [
+      store.create(admin, null, registration(), rules),
+      store.putKey(admin, null, id, {
+        fields: [{ field_no: 1, value: fakeKey() }],
+      }),
+      store.remove(admin, null, id),
+    ];
     await db
       .update(memberships)
       .set({ role: "member" })
       .where(
         and(eq(memberships.workspaceId, ws), eq(memberships.userId, actor)),
       );
-    expect(await store.create(admin, null, registration(), rules)).toEqual({
-      refused: "outranked",
-    });
+    for (const write of writes()) {
+      expect(await write).toEqual({ refused: "outranked" });
+    }
     await db
       .delete(memberships)
       .where(
         and(eq(memberships.workspaceId, ws), eq(memberships.userId, actor)),
       );
-    expect(await store.create(admin, null, registration(), rules)).toEqual({
-      refused: "actor_inactive",
-    });
+    for (const write of writes()) {
+      expect(await write).toEqual({ refused: "actor_inactive" });
+    }
   });
 
   const inputOf = (

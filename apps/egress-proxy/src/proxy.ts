@@ -1164,7 +1164,7 @@ export async function startEgressProxy(
       // The upstream closing is how a close-delimited response ends — but
       // the tail of that response may still be queued for a slow client.
       const rest = broken ? undefined : answer?.close();
-      if (rest !== undefined && rest.byteLength > 0) {
+      if (rest?.byteLength) {
         enqueue(client, client.data.toClient, rest);
       }
       endClient();

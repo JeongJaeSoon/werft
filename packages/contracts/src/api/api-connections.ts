@@ -5,6 +5,8 @@ import { timestampSchema } from "../shared/index.ts";
 import { egressEntryMethodsSchema } from "./egress-destinations.ts";
 import { isStorableIdentifier } from "./workspace-mcp.ts";
 
+const UNUSABLE_HEADERS =
+  /^(?:accept-encoding|connection|content-length|host|keep-alive|te|trailer|transfer-encoding|upgrade|proxy-.*)$/;
 const fieldNo = z.number().int().min(1).max(2_147_483_647);
 // A field is one credential value the connection sends. The agent only sees a
 // stand-in, named by env_name and shaped by fake_prefix and fake_length.
@@ -24,7 +26,11 @@ const fieldSchema = z.discriminatedUnion("placement", [
   z.strictObject({
     ...fieldShape,
     placement: z.literal("header"),
-    param_name: z.string().regex(/^[a-z0-9][a-z0-9_-]*$/),
+    param_name: z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9_-]*$/)
+      // The proxy writes or strips these itself: no key travels in one.
+      .refine((name) => !UNUSABLE_HEADERS.test(name)),
   }),
 ]);
 
