@@ -38,11 +38,13 @@ import {
 } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { threadLinkSession } from "../surface/index.ts";
+import {
+  recordIntroductionDrafts,
+  threadLinkSession,
+} from "../surface/index.ts";
 import { lockedTurnReadDeleted } from "./conversation-turns.ts";
 import { directSourceDeletedAt, servedTitle } from "./deleted-sources.ts";
 import { turnAnswerTexts } from "./input-texts.ts";
-import { recordIntroductionDrafts } from "./introduction-drafts.ts";
 import { leaseHeldUnder } from "./runtime-tokens.ts";
 import { dmTaskHere, standaloneTaskOf } from "./standalone-tasks.ts";
 import {

@@ -7,12 +7,15 @@ import {
   conversationJudgmentIdSchema,
   type JudgmentFailedReason,
   type JudgmentNotCalledReason,
+  type JudgmentRule,
   type JudgmentVoidedReason,
   M1_PROMPT_VERSION,
   type TaskProposalStartResult,
 } from "@werft-ai/contracts";
 import {
+  CLOSED_WORK_ADMISSION_STATES,
   type ClaimedReplyJudgment,
+  type ConversationUnsolicitedTurnInput,
   JUDGMENT_BATCH_DEADLINE_MS,
   type JudgmentAnswerStore,
   type M1JudgmentStore,
@@ -46,9 +49,135 @@ import {
 } from "../conversations/index.ts";
 import { lastAttemptOfKeys } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
-import { fromSessions, joinTurn } from "../sessions/index.ts";
+import { fromSessions, joinTurn, sessionAdmission } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { TxSignal } from "../tx-abort.ts";
+
+/**
+ * Writes the waiting judgment of an unmentioned reply, in the transaction that
+ * takes it: `m1_to_task` while its session's work is open, `m1` once it is
+ * closed (`sessionWorkClosed`), `m1_engaged` for one held with no session, or
+ * the bound thread's grade a held one names (`heldAs`). A reply already waiting
+ * or judged adds none.
+ */
+export async function requestReplyJudgment(
+  tx: Database,
+  input: {
+    workspaceId: string;
+    agentId: string;
+    teamId: string;
+    channelId: string;
+    ts: string;
+    topicId: ConversationTopicId;
+    inputId: ConversationInputId;
+    /** The session the reply became a turn of; none for one held. */
+    sessionId: string | null;
+    /** A held reply of a thread bound to work. */
+    heldAs?: "m1" | "m1_to_task";
+    /** Of one held `m1_to_task`: the session whose work it waits on. */
+    workSessionId?: string;
+    rule: JudgmentRule;
+  },
+): Promise<void> {
+  let grade: string = input.heldAs ?? "m1_engaged";
+  let workSessionId = input.workSessionId ?? null;
+  if (input.sessionId !== null) {
+    workSessionId = input.sessionId;
+    const admission = await sessionAdmission(tx, input.sessionId);
+    grade = sessionWorkClosed(admission) ? "m1" : "m1_to_task";
+  }
+  await tx.execute(sql`
+    INSERT INTO conversation_judgments (
+      id, workspace_id, agent_id, conversation_id, grade, slack_team_id,
+      slack_channel_id, refs, input_id, prompt_version, rule_decision,
+      rule_reason, work_session_id
+    )
+    SELECT ${randomUUID()}::uuid, ${input.workspaceId}::uuid,
+      ${input.agentId}::uuid, t.conversation_id, ${grade}, ${input.teamId},
+      ${input.channelId}, ARRAY[${input.ts}]::text[], ${input.inputId}::uuid,
+      ${M1_PROMPT_VERSION}, ${input.rule.decision}, ${input.rule.reason},
+      ${grade === "m1_to_task" ? workSessionId : null}::uuid
+    FROM conversation_topics t
+    JOIN agents a ON a.id = t.agent_id
+    WHERE t.id = ${input.topicId}::uuid
+      -- The gate as far as this transaction can see it; the judge asks it
+      -- again before the call and the record.
+      AND a.conversation_rollout <> 'off'
+      AND NOT EXISTS (
+        SELECT 1 FROM surface_bindings b
+        WHERE b.agent_id = t.agent_id AND b.surface = 'slack'
+          AND b.external_surface_id = ${input.channelId} AND b.external_shared)
+    ON CONFLICT (input_id) WHERE input_id IS NOT NULL DO NOTHING`);
+}
+
+export async function takeJudgmentForTurn(
+  tx: Database,
+  input: ConversationUnsolicitedTurnInput,
+) {
+  const untaken = sql`NOT EXISTS (
+    SELECT 1 FROM conversation_inputs i
+    WHERE i.agent_id = ${input.agentId}::uuid
+      AND i.slack_team_id = ${input.teamId}
+      AND i.slack_channel_id = ${input.channelId}
+      AND i.slack_ts = conversation_judgments.target_ts
+      AND i.turn_id IS NOT NULL)`;
+  // The admission of the work the reply was held for (its session as
+  // the receive path read it; on a record from before that was kept,
+  // the thread's latest link by the time it was held), read unlocked:
+  // should a close fail back to open work after this, a session taking
+  // the reply then is refused by its answered judgment
+  // (takeSlackTurnInput). The receive path waits out a closing, so a
+  // close failing back before this leaves the reply to the work. No
+  // session there is closed work, as sessionWorkClosed reads it.
+  const workClosed = sql`COALESCE(CASE
+    WHEN conversation_judgments.work_session_id IS NOT NULL THEN (
+      SELECT s.admission_state FROM sessions s
+      WHERE s.id = conversation_judgments.work_session_id)
+    ELSE ${threadWorkAdmission(
+      sql`${input.agentId}::uuid`,
+      sql`${input.topicId}::uuid`,
+      sql`(SELECT i.received_at FROM conversation_inputs i
+        WHERE i.agent_id = ${input.agentId}::uuid
+          AND i.slack_team_id = ${input.teamId}
+          AND i.slack_channel_id = ${input.channelId}
+          AND i.slack_ts = conversation_judgments.target_ts)`,
+    )} END, 'closed') IN (${sql.join(
+      CLOSED_WORK_ADMISSION_STATES.map((state) => sql`${state}`),
+      sql`, `,
+    )})`;
+  return rowsOf(
+    await tx.execute(sql`
+      UPDATE conversation_judgments SET turn_id = ${input.turnId}::uuid
+      WHERE id = ${input.judgmentId}::uuid
+        AND agent_id = ${input.agentId}::uuid
+        -- A session owns any post it already took. Of its untaken replies,
+        -- only closed work and side questions can be answered here.
+        -- The answered judgment then keeps takeSlackTurnInput and the
+        -- receive path from handing that reply to the session.
+        AND (grade IN ('buffer_m1', 'm1_engaged')
+          OR (grade = 'm1' AND ${untaken})
+          OR (grade = 'm1_to_task' AND ${untaken}
+            AND (task_reply_kind = 'btw' OR ${workClosed})))
+        AND decision = 'speak' AND target_ts IS NOT NULL
+        -- A try again moves the judgment off the try it follows,
+        -- once: a second pass finds it moved.
+        AND turn_id IS NOT DISTINCT FROM ${input.retryOf ?? null}::uuid
+        AND answer IS NULL
+        -- One unasked turn a reply: the same post held again (a
+        -- second event of it) is not answered twice. The post's
+        -- mark, locked by the caller, orders two such issues.
+        AND NOT (grade IN ('m1', 'm1_engaged', 'm1_to_task') AND EXISTS (
+          SELECT 1 FROM conversation_judgments o
+          WHERE o.agent_id = ${input.agentId}::uuid
+            AND o.slack_team_id = ${input.teamId}
+            AND o.slack_channel_id = ${input.channelId}
+            AND o.target_ts = conversation_judgments.target_ts
+            AND o.grade IN ('m1', 'm1_engaged', 'm1_to_task')
+            AND o.turn_id IS NOT NULL
+            AND o.id <> conversation_judgments.id))
+      RETURNING id`),
+  );
+}
 
 const secs = (ms: number) => sql`make_interval(secs => ${ms / 1000})`;
 

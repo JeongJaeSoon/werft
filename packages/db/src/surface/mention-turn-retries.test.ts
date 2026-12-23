@@ -224,12 +224,72 @@ async function lineOf(turn: string, dedupeKey: string) {
   );
 }
 
-const waitedPast = (limit = 10) =>
+/** A runtime that last asked `agoMs` before AT. */
+async function runtimeAsked(agoMs: number) {
+  await client.query(
+    `INSERT INTO conversation_runtime_tokens (id, seat, token_hash, origin,
+       reported_at)
+     VALUES ($1, 'seat', $2, 'env', $3)`,
+    [randomUUID(), randomBytes(32), new Date(AT.getTime() - agoMs)],
+  );
+}
+
+const namedWaiting = (limit: number, read: Database = db) =>
   createPostgresMentionTurnRetries(
-    db,
+    read,
     SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
     () => AT,
   ).waitedPast(WAIT_MS, limit);
+
+/** As `namedWaiting`, with a runtime there. */
+const waitedPast = async (limit = 10) => {
+  await client.query("DELETE FROM conversation_runtime_tokens");
+  await runtimeAsked(0);
+  return namedWaiting(limit);
+};
+
+test("a waiting line is named only while a runtime asked in the last minute or holds a turn, and when that cannot be read", async () => {
+  const waited = await tryOf({ ageMs: WAIT_MS });
+
+  expect(await namedWaiting(10)).toEqual([]);
+  await runtimeAsked(60_001);
+  expect(await namedWaiting(10)).toEqual([]);
+  await runtimeAsked(60_000);
+  expect(await namedWaiting(10)).toEqual([waited.turn]);
+
+  const unreadable = Object.create(db) as Database;
+  unreadable.select = (() => {
+    throw new Error("the runtimes cannot be read");
+  }) as Database["select"];
+  await client.query("DELETE FROM conversation_runtime_tokens");
+  expect(await namedWaiting(10, unreadable)).toEqual([waited.turn]);
+});
+
+test("a runtime just taken back is not there for the waiting line", async () => {
+  await tryOf({ ageMs: WAIT_MS });
+  await runtimeAsked(0);
+  await client.query(
+    `UPDATE conversation_runtime_tokens
+     SET revoked_at = $1, revoke_reason = 'operator'`,
+    [AT],
+  );
+
+  expect(await namedWaiting(10)).toEqual([]);
+});
+
+test("a runtime whose turns all run long, so that it does not ask, is there for the waiting line", async () => {
+  const waited = await tryOf({ ageMs: WAIT_MS });
+  const held = await tryOf({ ageMs: WAIT_MS, state: "leased" });
+  await runtimeAsked(600_000);
+  await client.query(
+    `UPDATE conversation_turn_queue SET lease_expires_at = $2,
+       runtime_token_id =(SELECT id FROM conversation_runtime_tokens)
+     WHERE turn_id = $1`,
+    [held.turn, new Date(AT.getTime() + 1_000)],
+  );
+
+  expect(await namedWaiting(10)).toEqual([waited.turn]);
+});
 
 test("a mention waiting in its queue is named to tell once 10 s have passed since it came in, not before, oldest first and no more than the limit", async () => {
   const waited = await tryOf({ ageMs: WAIT_MS });
@@ -1596,6 +1656,8 @@ test("how long a mention has waited is read by the database's clock, for the lat
   const ago = (ms: number) => AT.getTime() - (Date.now() - ms);
   const late = await tryOf({ ageMs: ago(MENTION_TURN_LATE_LINE_MS + 60_000) });
   await tryOf({ ageMs: ago(MENTION_TURN_LATE_LINE_MS - 60_000) });
+  // One that asked just now by that clock, so the waiting line is looked for.
+  await runtimeAsked(ago(0));
 
   expect(await byDatabase.latePast(MENTION_TURN_LATE_LINE_MS, 10)).toEqual([
     late.turn,

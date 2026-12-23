@@ -782,7 +782,10 @@ describe("menu search", () => {
     for (const [word, rows] of [
       ["조직 설정", ["일반", "로그인", "역할과 권한", "조직 API 키"]],
       ["연결·도구", ["앱 연동", "MCP 서버", "스킬 라이브러리"]],
-      ["시스템 설정", ["AI 모델", "세션 규칙", "외부 사이트 접속"]],
+      [
+        "시스템 설정",
+        ["AI 모델", "세션 규칙", "응답 서버", "외부 사이트 접속"],
+      ],
     ] as const) {
       await user.clear(input() as HTMLInputElement);
       await user.type(input() as HTMLInputElement, word);
@@ -822,6 +825,7 @@ describe("menu search", () => {
         ["개인 설정", "내 계정"],
         ["로그인 세션", "로그인한 기기"],
         ["오래된 세션 정리", "삭제 예정·삭제됨"],
+        ["대화 런타임", "응답 서버"],
       ],
     ],
     [
@@ -835,6 +839,7 @@ describe("menu search", () => {
         ["Personal settings", "My account"],
         ["Sign-in sessions", "Signed-in devices"],
         ["Inactive session cleanup", "Expiring & deleted"],
+        ["Conversation runtime", "Response servers"],
       ],
     ],
     [
@@ -848,6 +853,7 @@ describe("menu search", () => {
         ["個人設定", "アカウント"],
         ["ログインセッション", "ログイン中の端末"],
         ["古いセッションの整理", "削除予定・削除済み"],
+        ["会話ランタイム", "応答サーバー"],
       ],
     ],
   ] as const)(

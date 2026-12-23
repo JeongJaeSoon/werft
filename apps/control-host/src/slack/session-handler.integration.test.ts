@@ -8185,6 +8185,13 @@ describe.each(ENGINES)(
         .orderBy(asc(schema.conversationTurnQueue.attempt));
     const MINUTE_MS = 60_000;
 
+    /** A runtime that is there but takes nothing: no waiting line without one. */
+    const runtimeThere = () =>
+      db.execute(sql`
+        INSERT INTO conversation_runtime_tokens (id, seat, token_hash, origin,
+          reported_at)
+        VALUES (gen_random_uuid(), 'full', sha256('full'), 'env', '2030-01-01')`);
+
     /** What was posted for one person alone: who, the thread, the words. */
     const toldAlone = () =>
       slack.messages
@@ -8205,8 +8212,8 @@ describe.each(ENGINES)(
       expect(await queuedOf(fixture)).toEqual([
         { state: "queued", keptUntil: null },
       ]);
-      // The waiting line at its 10 s alone.
-      expect(await conversationRepliesOf(fixture)).toHaveLength(1);
+      // No waiting line where no runtime is there.
+      expect(await conversationRepliesOf(fixture)).toHaveLength(0);
       expect(statusesOf("100.000100")).toEqual(["processing"]);
 
       const past = new Date(cameIn + PERSON_TURN_TAKE_MS + 1_000);
@@ -8237,9 +8244,7 @@ describe.each(ENGINES)(
       );
       slack.messages.length = 0;
       await sendOutbox();
-      expect(postsIn("100.000100").map((post) => post.text)).toEqual([
-        line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
-      ]);
+      expect(postsIn("100.000100")).toEqual([]);
       expect(toldAlone()).toEqual([
         [PERSON, null, line(SLACK_NOTICE_MESSAGES.en.mentionExpired)],
       ]);
@@ -8247,6 +8252,7 @@ describe.each(ENGINES)(
     });
 
     test("a mention told at 10 s that it waits ends at 2 min on the line that it cannot be answered alone: the waiting line is no part of the try", async () => {
+      await runtimeThere();
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
@@ -8302,9 +8308,7 @@ describe.each(ENGINES)(
 
       slack.messages.length = 0;
       await sendOutbox();
-      // Answered before a pass saw it taken: the answer says it was picked up.
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
-        line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
         expect.stringContaining("Here it is."),
       ]);
       expect(toldAlone()).toEqual([]);
@@ -8315,6 +8319,7 @@ describe.each(ENGINES)(
     });
 
     test("a mention still waiting 2 min after it came in is told once it runs late, two passes at once or not; once a runtime takes it, once that it is picked up, then its answer", async () => {
+      await runtimeThere();
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
@@ -9157,6 +9162,7 @@ describe.each(ENGINES)(
     });
 
     test("a mention whose try waits past 10 s in its queue gets the waiting line once, however many passes, then its answer", async () => {
+      await runtimeThere();
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
@@ -9193,6 +9199,7 @@ describe.each(ENGINES)(
     });
 
     test("two passes at once short of a mention's 10 s write no waiting line, and the next pass past it writes the one: late, never lost", async () => {
+      await runtimeThere();
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
@@ -9217,6 +9224,7 @@ describe.each(ENGINES)(
     });
 
     test("a try told it waits that then ends with no decision is tried again: the waiting line is no part of the try", async () => {
+      await runtimeThere();
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
