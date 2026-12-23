@@ -326,6 +326,12 @@ test("muting edits the progress message into one saying its guidance stopped", a
   });
   expect(more).toEqual([]);
   if (claim === undefined) throw new Error("no claim");
+  // One close written, however many updates the message had.
+  const closes = await client.query(
+    `SELECT 1 FROM slack_outbox
+     WHERE dedupe_key LIKE 'mention_retry_notice:closed:%'`,
+  );
+  expect(closes.rows).toHaveLength(1);
   expect(claim.body.text).toBe(
     slackNoticeText("ko", { message: "mentionMuted" }),
   );
