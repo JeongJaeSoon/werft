@@ -172,6 +172,32 @@ describe("a workspace stamp is sealed", () => {
     expect(await sealWorkspaceStamp(db, fenceOf(worker), SEAL)).toBeNull();
   });
 
+  test.each([
+    ["member", true],
+    ["guest", false],
+    ["external", false],
+    [undefined, false],
+  ])("by who asked for the turns the attempt ran: %s", async (kind, seals) => {
+    const auth = {
+      method: "slack_link",
+      installation_id: crypto.randomUUID(),
+      linked_account_id: crypto.randomUUID(),
+      linked_account_revision: 0,
+      slack_user_kind: kind,
+    };
+    const worker = await claimed();
+    await commit(worker);
+    await gateway.nextInput(worker.principal, worker.scope);
+    await client.query(
+      "UPDATE turns SET status = 'completed', requester_auth = $1::jsonb WHERE session_id = $2",
+      [JSON.stringify(auth), worker.sessionId],
+    );
+
+    const nonce = await sealWorkspaceStamp(db, fenceOf(worker), SEAL);
+
+    expect(nonce !== null).toBe(seals);
+  });
+
   test("not for a session launched with Docker", async () => {
     const worker = await claimed();
     await commit(worker);

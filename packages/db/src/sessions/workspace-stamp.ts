@@ -1,6 +1,10 @@
 import { randomBytes } from "node:crypto";
 import { INSTALLATION_CONFIG } from "@werft-ai/contracts";
-import type { WorkerFence, WorkspaceSeal } from "@werft-ai/platform";
+import {
+  attemptRequesterRefusal,
+  type WorkerFence,
+  type WorkspaceSeal,
+} from "@werft-ai/platform";
 import { and, eq } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
@@ -10,6 +14,7 @@ import {
   turns,
   workerLaunches,
 } from "../schema.ts";
+import { attemptRequestersOf } from "./attempt-requesters.ts";
 import { readCheckpointPointer } from "./checkpoint-pointer.ts";
 import { acquireFence } from "./fence.ts";
 
@@ -54,6 +59,14 @@ export function sealWorkspaceStamp(
       .where(and(eq(turns.sessionId, session.id), eq(turns.status, "running")))
       .limit(1);
     if (running !== undefined) return null;
+    const asked = await attemptRequestersOf(tx, {
+      sessionId: session.id,
+      attemptId: fence.attemptId,
+    });
+    // `connecting`: an attempt that ran no turn is sealed again.
+    if (attemptRequesterRefusal(asked, { connecting: true }) !== null) {
+      return null;
+    }
     const [launch] = await tx
       .select({ image: workerLaunches.image, docker: launchPlans.docker })
       .from(workerLaunches)
