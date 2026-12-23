@@ -836,9 +836,11 @@ services:
       postgres:
         condition: service_healthy
       # In a restored database the API deletes again what was deleted since
-      # the backup, before it answers ready: unsent messages of it too.
+      # the backup, before it answers ready: unsent messages of it too. Not
+      # required, as the slack profile alone has no api.
       api:
         condition: service_healthy
+        required: false
 
 networks:
   # Worker networks are not declared here: the scheduler creates one per
