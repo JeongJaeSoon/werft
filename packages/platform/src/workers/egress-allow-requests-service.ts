@@ -243,10 +243,9 @@ export function createEgressAllowRequestService(
       const address = await store.openAddress(change.workspaceId, id);
       if (address === null) throw NOT_FOUND();
       if (address === "closed") throw REQUEST_CLOSED();
-      // Judged now, not when it was asked: a credential route or an answer
-      // that changed since refuses it here, and the request stays open.
+      // Judged now, not when it was asked: an answer that changed since
+      // refuses it here, and the request stays open.
       const { network } = await deps.judge(
-        change.workspaceId,
         address.host,
         address.port,
         body.acknowledge_private === true,

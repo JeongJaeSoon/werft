@@ -41,7 +41,10 @@ import { createApiApp } from "../app.ts";
 import { connectionNetworkCheck } from "../installation/connection-network.ts";
 import { installationConfigStoreOf } from "../installation-config.ts";
 import { savedAddressRefusals, skillGateHosts } from "./egress-allowlist.ts";
-import { egressRoutedHosts } from "./egress-credential-route.ts";
+import {
+  egressModelEndpoints,
+  egressRoutedHosts,
+} from "./egress-credential-route.ts";
 import { egressDestinationRoutes } from "./egress-destination-routes.ts";
 
 // Allowed addresses over the real policy, store, address judgment and
@@ -282,6 +285,7 @@ beforeEach(async () => {
       lookup,
     ),
     routedHosts: egressRoutedHosts(sources),
+    directHosts: egressModelEndpoints(sources),
     redirectHosts: async () => redirectHosts,
     resolve: async (host) =>
       (await lookup(host)).map((answer) => answer.address),
@@ -789,8 +793,19 @@ describe("what is never an allowed address", () => {
   test("[보안] an address a credential is carried to for the workspace is saved and marked: a repository's git host, a model connection, an MCP server", async () => {
     for (const host of ["github.com", "llm.example.com", "mcp.example.com"]) {
       const { destination } = await service.add(admin(), { host });
-      expect([host, destination.notice]).toEqual([host, "credential_route"]);
+      // Only the model connection's opens to the session's own calls.
+      expect([host, destination.notice, destination.direct_calls]).toEqual([
+        host,
+        "credential_route",
+        host === "llm.example.com" ? true : undefined,
+      ]);
     }
+    expect(
+      (await service.list(admin())).items.map((item) => [
+        item.host,
+        item.direct_calls,
+      ]),
+    ).toContainEqual(["llm.example.com", true]);
     expect((await receipts(ws.a)).map(({ operation }) => operation)).toEqual(
       Array(3).fill("allow_egress_destination"),
     );

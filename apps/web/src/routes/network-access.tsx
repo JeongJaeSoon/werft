@@ -387,12 +387,16 @@ function DestinationRow({
         {destination.kind === "block" ? null : (
           <RulesLine row={destination} unnarrowed={unnarrowed} />
         )}
-        {destination.notice === "credential_route" ? (
+        {/* A row a block covers opens nothing, so it says nothing of calls. */}
+        {destination.notice === "credential_route" &&
+        !(overridden && destination.direct_calls === true) ? (
           <Text as="span" variant="meta">
             {t(
               destination.kind === "block"
                 ? "networkAccess.block.credentialRoute"
-                : "networkAccess.notice.credentialRoute",
+                : destination.direct_calls === true
+                  ? "networkAccess.notice.directCalls"
+                  : "networkAccess.notice.credentialRoute",
             )}
           </Text>
         ) : null}

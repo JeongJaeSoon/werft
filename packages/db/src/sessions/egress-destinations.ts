@@ -46,9 +46,9 @@ type EntryInsert = typeof egressBundleEntries.$inferInsert;
 
 /**
  * Every entry is written through here. An allow may name methods and paths,
- * which the proxy holds each request to. No API takes a block yet, and the
- * console lists none, so a block naming one is refused: nobody could see or
- * remove it.
+ * which the proxy holds each request to. A block names the whole address: the
+ * API takes none narrowed and the console could not show one, so it is
+ * refused here too.
  */
 export async function insertEgressBundleEntries(
   tx: Database,

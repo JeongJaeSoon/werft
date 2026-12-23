@@ -109,10 +109,30 @@ describe("허용 주소 화면", () => {
     });
     renderAt(PAGE, routes([registry, PUBLIC]));
     const rows = within(await list()).getAllByRole("listitem");
-    const notice =
-      "이 주소는 이미 열려 있고 Werft가 처리합니다. 모델 연결 주소라면 세션이 자기 키로 직접 부를 수도 있게 되며, 그 호출은 사용량과 비용에 잡히지 않습니다.";
+    const notice = "이 주소는 이미 열려 있고 Werft가 처리합니다.";
     expect(rows[0]?.textContent).toContain(notice);
     expect(rows[1]?.textContent).not.toContain(notice);
+  });
+
+  test("[보안] 직접 열리는 모델 연결 주소의 줄은 직접 부를 수 있다고, 다른 자격 증명 주소의 줄은 Werft가 처리한다고 말한다", async () => {
+    const direct = destination({
+      host: "llm.example.com",
+      notice: "credential_route",
+      direct_calls: true,
+    });
+    const git = destination({
+      id: "00000000-0000-4000-8000-000000000009",
+      host: "github.com",
+      notice: "credential_route",
+    });
+    renderAt(PAGE, routes([direct, git]));
+    const rows = within(await list()).getAllByRole("listitem");
+    const calls =
+      "세션이 이 주소를 직접 부를 수 있습니다. 설치의 키는 붙지 않고, 이 호출은 사용량과 비용에 잡히지 않습니다.";
+    expect(rows[0]?.textContent).toContain(calls);
+    expect(rows[0]?.textContent).not.toContain("Werft가 처리합니다");
+    expect(rows[1]?.textContent).toContain("Werft가 처리합니다");
+    expect(rows[1]?.textContent).not.toContain(calls);
   });
 
   for (const [status, code] of [

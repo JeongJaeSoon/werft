@@ -46,16 +46,29 @@ function fixedCredentialKeys(objectStoreUrl: string | null): Set<string> {
 export function egressModelEndpoint(
   deps: CredentialSources,
 ): (workspaceId: string, host: string, port: number) => Promise<boolean> {
+  const hostsOf = egressModelEndpoints(deps);
+  return async (workspaceId, host, port) =>
+    (await hostsOf(workspaceId))(host, port);
+}
+
+/** `egressModelEndpoint` for one workspace's list, read once. */
+export function egressModelEndpoints(
+  deps: CredentialSources,
+): (workspaceId: string) => Promise<(host: string, port: number) => boolean> {
   const others = credentialKeys({
     ...deps,
     connectionEndpoints: async () => [],
   });
-  return async (workspaceId, host, port) => {
-    const key = `${host}:${port}`;
-    return (
-      (await deps.connectionEndpoints()).map(keyOf).includes(key) &&
-      !(await others(workspaceId)).has(key)
-    );
+  return async (workspaceId) => {
+    const [endpoints, held] = await Promise.all([
+      deps.connectionEndpoints(),
+      others(workspaceId),
+    ]);
+    const models = new Set(endpoints.map(keyOf));
+    return (host, port) => {
+      const key = `${host}:${port}`;
+      return models.has(key) && !held.has(key);
+    };
   };
 }
 
@@ -146,5 +159,6 @@ export function egressCredentialRoutesOf(
     hosts: egressCredentialHosts(sources),
     routed: egressRoutedHosts(sources),
     modelEndpoint: egressModelEndpoint(sources),
+    modelEndpoints: egressModelEndpoints(sources),
   };
 }

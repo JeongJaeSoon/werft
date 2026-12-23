@@ -70,6 +70,7 @@ export function egressDestinationRoutes(deps: {
     store: createPostgresEgressDestinationStore(deps.db),
     network: deps.network,
     routedHosts: credential.routed,
+    directHosts: credential.modelEndpoints,
     redirectHosts: deps.redirectHosts ?? (() => savedRedirectHosts(deps.db)),
     resolve: async (host) =>
       (await freshLookup(host)).map((answer) => answer.address),

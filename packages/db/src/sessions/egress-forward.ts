@@ -147,12 +147,27 @@ async function findForEntryRules(
   if (entries.some((entry) => entry.kind === "block" && !narrowed(entry))) {
     return { outcome: "unlisted", blocked: true };
   }
-  const rules = entries.map((entry) => ({
+  const ruleOf = (entry: (typeof entries)[number]) => ({
     kind: entry.kind,
     methods: entry.methods,
     pathPatterns: entry.pathPatterns,
-  }));
-  const allow = entries.find((entry) => entry.kind === "allow");
+  });
+  const rules = entries.map(ruleOf);
+  const allows = entries.filter((entry) => entry.kind === "allow");
+  const [allow] = allows;
+  const own = allows.filter((entry) => entry.host === where.host);
+  const ownNetwork = own[0]?.network;
+  // The exact rows without the wildcard's allows; blocks all still hold.
+  const scoped = entries.filter(
+    (entry) => entry.kind === "block" || entry.host === where.host,
+  );
+  const exact =
+    ownNetwork == null || own.length === allows.length
+      ? undefined
+      : {
+          network: ownNetwork,
+          ...(scoped.some(narrowed) ? { rules: scoped.map(ruleOf) } : {}),
+        };
   if (allow?.network == null) {
     if (!where.publicWebRead || isIP(where.host) !== 0) {
       return { outcome: "unlisted" };
@@ -174,6 +189,7 @@ async function findForEntryRules(
     network: allow.network,
     ...(allow.host === where.host ? {} : { allowedBy: allow.host }),
     ...(entries.some(narrowed) ? { rules } : {}),
+    ...(exact === undefined ? {} : { exact }),
   };
 }
 
@@ -270,7 +286,7 @@ export function createPostgresEgressForwardRead(
               ),
             ),
         );
-      const [row] = await db
+      const rows = await db
         // An allow, which the check gives a network.
         .select({
           network: sql<"public" | "private">`${egressBundleEntries.network}`,
@@ -304,8 +320,9 @@ export function createPostgresEgressForwardRead(
         .orderBy(
           sql`${egressBundlePlaces.agentId} NULLS LAST`,
           sql`${egressBundleEntries.host} = ${host} DESC`,
-        )
-        .limit(1);
+        );
+      const [row] = rows;
+      const own = rows.find((one) => one.host === host);
       return row === undefined
         ? { outcome: "unlisted" }
         : {
@@ -313,6 +330,9 @@ export function createPostgresEgressForwardRead(
             workspaceId: token.workspaceId,
             network: row.network,
             ...(row.host === host ? {} : { allowedBy: row.host }),
+            ...(row.host === host || own === undefined
+              ? {}
+              : { exact: { network: own.network } }),
           };
     },
 
