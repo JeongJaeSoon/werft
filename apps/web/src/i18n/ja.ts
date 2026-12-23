@@ -26,6 +26,7 @@ import { auditLogJa } from "./audit-log.ts";
 import { authJa } from "./auth.ts";
 import { budgetTimeZoneJa } from "./budget-time-zone.ts";
 import { commonJa } from "./common.ts";
+import { conversationRuntimesJa } from "./conversation-runtimes.ts";
 import { dmJa } from "./dm.ts";
 import { errorsJa } from "./errors.ts";
 import { executionLimitsJa } from "./execution-limits.ts";
@@ -479,6 +480,7 @@ export const slackJa = {
 export const ja: Record<MessageKey, string> = {
   ...slackJa,
   ...commonJa,
+  ...conversationRuntimesJa,
   ...shellJa,
   ...authJa,
   ...homeJa,

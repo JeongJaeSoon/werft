@@ -908,6 +908,13 @@ function TurnsRow({
               ]
         }
       />
+      <Text variant="meta">
+        <TextLink asChild underline="always">
+          <Link to="/settings/workspace/conversation-runtimes">
+            {t("conversationRuntimes.title")}
+          </Link>
+        </TextLink>
+      </Text>
     </FormRow>
   );
 }
