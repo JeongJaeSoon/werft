@@ -27,6 +27,7 @@ import {
 import * as schema from "@werft-ai/db";
 import {
   createPostgresAgentEmergencyStopStore,
+  createPostgresAuditLogReader,
   createPostgresGitHubGateStore,
   createPostgresGitHubMcpStore,
   createPostgresLookAroundProposals,
@@ -2361,7 +2362,8 @@ describe("the built-in github MCP server by who asked for the attempt's turns", 
           turn: (row.target as { turn_id: string }).turn_id,
           reason: (row.result as { reason: string }).reason,
           tool: (row.result as { tool: string }).tool,
-          person: (row.actor as { actor_user_id: string }).actor_user_id,
+          agent: (row.result as { agent_id: string }).agent_id,
+          actor: row.actor,
         }))
         .sort((a, b) => a.turn.localeCompare(b.turn)),
     ).toEqual([
@@ -2370,16 +2372,42 @@ describe("the built-in github MCP server by who asked for the attempt's turns", 
         turn: "1",
         reason: "mcp_place_external",
         tool: "request_push",
-        person: world.speaker,
+        agent: world.agentId,
+        actor: {
+          principal: { kind: "user", id: world.speaker },
+          actor_user_id: world.speaker,
+          agent_id: world.agentId,
+        },
       },
       {
         status: "failed",
         turn: "2",
         reason: "attempt_outside_requester",
         tool: "request_push",
-        person: member as string,
+        agent: world.agentId,
+        actor: null,
       },
     ]);
+    const [session] = await db
+      .select({ ownerId: schema.sessions.ownerId })
+      .from(schema.sessions)
+      .where(eq(schema.sessions.id, world.claim.session_id));
+    if (session === undefined) throw new Error("no session");
+    const listed = async (filter: Record<string, string>) => {
+      const { items } = await createPostgresAuditLogReader(db as never).page(
+        session.ownerId,
+        { action: "call_mcp", ...filter },
+        undefined,
+        10,
+      );
+      return items.map(({ actor }) => [actor.user_id, actor.agent_id]);
+    };
+    const first = [world.speaker, world.agentId];
+    const next = [null, world.agentId];
+    expect(await listed({})).toEqual([next, first]);
+    expect(await listed({ agent_id: world.agentId })).toEqual([next, first]);
+    expect(await listed({ actor_user_id: world.speaker })).toEqual([first]);
+    expect(await listed({ actor_user_id: member as string })).toEqual([]);
   });
 
   test("a push in a member's turn of a new attempt", async () => {

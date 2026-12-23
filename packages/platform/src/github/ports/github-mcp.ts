@@ -101,8 +101,15 @@ export interface GitHubMcpStore {
 
 export type GitHubRequesterRefusalRecord = Omit<
   GitHubToolCallRecord,
-  "requestId"
-> & { reason: AttemptRequesterRefusal; message: string };
+  "requestId" | "actor"
+> & {
+  /** The session's agent, which the record names whoever its actor is. */
+  agentId: string;
+  /** `refusedCallActor`. */
+  actor: ReceiptActor | null;
+  reason: AttemptRequesterRefusal;
+  message: string;
+};
 
 export type GitHubToolCallRecord = {
   ownerId: string;

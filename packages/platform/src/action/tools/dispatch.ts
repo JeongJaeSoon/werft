@@ -23,7 +23,10 @@ import {
   SessionServiceError,
 } from "../../access-control/index.ts";
 import type { GitHubMcpStore } from "../../github/ports/github-mcp.ts";
-import type { AttemptRequesterRefusal } from "../../workers/index.ts";
+import {
+  type AttemptRequesterRefusal,
+  refusedCallActor,
+} from "../../workers/index.ts";
 import type { PushActor } from "../change-request/push-decision.ts";
 import {
   type PersonRejection,
@@ -198,6 +201,7 @@ export type ToolCall = {
   github: AgentGitHub;
   state: {
     ownerId: string;
+    agentId: string;
     actor: ReceiptActor;
     source: GitHubPolicySource;
     enabled: boolean;
@@ -314,7 +318,8 @@ export function createToolDispatcher(deps: {
           sessionId: grant.sessionId,
           attemptId: grant.attemptId,
           tool,
-          actor: state.actor,
+          agentId: state.agentId,
+          actor: refusedCallActor(state.requesterRefusal, state.actor),
           reason: state.requesterRefusal,
           message,
         });

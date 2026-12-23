@@ -43,3 +43,15 @@ export function attemptRequesterRefusal(
     ? "attempt_no_turn"
     : null;
 }
+
+/**
+ * Who a refused call is recorded as made by: `actor`, whom the running turn
+ * acts as, or nobody where the call may be work an earlier turn left. The
+ * record then names the agent alone, in its result.
+ */
+export function refusedCallActor<Actor>(
+  reason: string,
+  actor: Actor,
+): Actor | null {
+  return reason === "attempt_outside_requester" ? null : actor;
+}

@@ -1,4 +1,7 @@
-export type { AttemptRequesterRefusal } from "./attempt-requesters.ts";
+export {
+  type AttemptRequesterRefusal,
+  refusedCallActor,
+} from "./attempt-requesters.ts";
 export {
   type EgressEntryRules,
   egressEntryRulesOf,

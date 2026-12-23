@@ -257,6 +257,7 @@ export function createGitHubMcpServer(deps: {
           github: state.github,
           state: {
             ownerId: state.ownerId,
+            agentId: state.agentId,
             actor: state.actor,
             source: state.source,
             enabled: state.enabled,

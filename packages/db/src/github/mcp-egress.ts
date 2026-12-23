@@ -339,6 +339,7 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
         actor: input.actor,
         result: {
           attempt_id: attemptId,
+          agent_id: input.agentId,
           server_id: GITHUB_MCP_SERVER,
           tool,
           reason,
