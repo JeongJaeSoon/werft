@@ -4,6 +4,7 @@ import type {
   RoutineSchedule,
   RoutineSkipReason,
   RoutineTimeZone,
+  TaskProposalState,
   TurnStatus,
 } from "@werft-ai/contracts";
 import { AppError } from "@werft-ai/runtime-core";
@@ -17,8 +18,11 @@ import type { RoutineTick } from "../routine-tick.ts";
  * run is over; `deleted` keeps the row and its runs.
  */
 export type RoutineState = "on" | "paused" | "ended" | "deleted";
-/** A person stopped it, or it stopped itself after runs missed in a row. */
-export type RoutinePausedReason = "person" | "misses";
+/**
+ * A person stopped it, or it stopped itself after runs missed in a row, or
+ * (a look-around one) after runs in a row whose proposals were all ignored.
+ */
+export type RoutinePausedReason = "person" | "misses" | "ignored";
 /**
  * `skipped` is recorded ended; only `open` moves, to `ended`, `failed`, or
  * `skipped` when the server was down past its time.
@@ -117,6 +121,20 @@ export type RoutineRunRead = RoutineRunRecord & {
    * joined was paused so.
    */
   pausedForInput: boolean;
+  /**
+   * The proposals it made, by how each stands, and how many of them all never
+   * went up in the channel and will not; all 0 on a `task` one's.
+   */
+  proposals: Record<TaskProposalState | "unposted", number>;
+};
+
+/** A look-around routine's runs since a time, summed. */
+export type RoutineRunSums = {
+  runs: number;
+  proposals: number;
+  started: number;
+  /** What the runs' own sessions cost, as a decimal string. */
+  costUsd: string;
 };
 
 export type RoutineRunPage = {
@@ -316,6 +334,8 @@ export interface RoutineStore {
     routineId: string,
     page: { cursor?: string; size: number },
   ): Promise<RoutineRunPage>;
+  /** The routine's runs scheduled at `since` or after, summed. */
+  runSums(routineId: string, since: number): Promise<RoutineRunSums>;
   /**
    * `create` with a `create_routine` receipt, once per idempotency key: the
    * key again with the same payload answers the routine it made.

@@ -103,6 +103,16 @@ The new role takes effect immediately and writes a `change_member_role` receipt 
 
 For session takeover and suspending an account across the installation, see [Offboarding members and taking over sessions](/run-server/self-hosting/users-and-keys#5-offboarding-members-and-taking-over-sessions).
 
+### Revoke a member's personal API key
+
+When a member's personal API key has leaked, you can revoke that one key. Their web sign-in and other keys keep working.
+
+1. On the **Members** screen, choose **Personal API keys** in the member's row menu. You see each key's name, when it was created and when it was last used; the key value appears nowhere.
+2. Choose **Revoke** on the key, enter a reason (1–1,000 characters) and choose **Revoke key**. This cannot be undone, and the key gets `401` from its next request.
+3. The key's owner sees under **Personal settings › API keys** that an admin revoked it, when, and why. Who revoked it is kept in the audit log only.
+
+Another admin can revoke the primary owner's key too. Only a signed-in admin can do this, never an API key. It writes a `revoke_api_key` receipt.
+
 ### Member change error codes
 
 | Status · Code | Cause |
@@ -131,7 +141,7 @@ Teams group members for agent administration and responsible-team ownership. Onl
 2. Open the team page and click **Add members** to add active members (`add_team_member` receipt). Added members join immediately as `member` without needing to accept; disabled members return `404`.
 3. To change a member's **Team role**, switch between **Lead** (`lead`) and **Member** (`member`) (`set_team_member_role` receipt). In regular responsible teams, every member manages the team's agents regardless of role; `lead` vs `member` distinguishes management rights only in the legacy holding team ([Permissions](/agents/permissions)).
 4. Rename a team (`rename_team`), remove members (`remove_team_member`), or delete a team (`delete_team`) from the same team page.
-5. On the team page, **Managing channel** names the Slack channel for the publication notices of the agents the team is responsible for. When the workspace has a Slack app installed, type part of a public channel's name to find and pick it (`GET /v1/teams/{team_id}/slack-channels`). A private channel never appears in the search results, even when another agent's app is in it, so paste its channel ID (it starts with `C` or `G`) or a channel link. Without an installed app, pasting is the only way; a bare channel name or a direct message is refused. A workspace admin or a live member of the team sets it (`set_team_managing_channel` receipt); save the box empty to take it off. A published agent whose team has no channel, and whose Slack app is installed, shows **Managing channel needed** in the agent list and in Home's to-do list; the agent keeps running. When a new agent is published, the [publish confirmation](/agents/create) asks for the channel. Each agent's publish notice card goes to the channel once ([Publish notice](/integrations/slack-use#publish-notice)). When the app is not in a private channel, or in a public channel a person removed it from, the notice waits and the list and Home show **Invite the app to the managing channel**; run `/invite @agent-name` in that channel and the notice goes out.
+5. On the team page, **Managing channel** names the Slack channel for the publication notices of the agents the team is responsible for. When the workspace has a Slack app installed, type part of a public channel's name to find and pick it (`GET /v1/teams/{team_id}/slack-channels`). A private channel never appears in the search results, even when another agent's app is in it, so paste its channel ID (it starts with `C` or `G`) or a channel link. Without an installed app, pasting is the only way; a bare channel name or a direct message is refused. A workspace admin or a live member of the team sets it (`set_team_managing_channel` receipt); save the box empty to take it off. A published agent whose team has no channel, and whose Slack app is installed, shows **Managing channel needed** in the agent list and in Overview's to-do list; the agent keeps running. When a new agent is published, the [publish confirmation](/agents/create) asks for the channel. Each agent's publish notice card goes to the channel once ([Publish notice](/integrations/slack-use#publish-notice)). When the app is not in a private channel, or in a public channel a person removed it from, the notice waits and the list and Overview show **Invite the app to the managing channel**; run `/invite @agent-name` in that channel and the notice goes out.
 
 Deleting a team archives it (`404` thereafter) and immediately removes its team-level administration from agents on the next request while leaving members' individual rights intact.
 

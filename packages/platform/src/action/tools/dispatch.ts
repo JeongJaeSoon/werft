@@ -17,7 +17,10 @@ import {
   type ReceiptActor,
 } from "@werft-ai/contracts";
 import { z } from "zod";
-import { SessionServiceError } from "../../access-control/index.ts";
+import {
+  type AuthorizationPolicy,
+  SessionServiceError,
+} from "../../access-control/index.ts";
 import type { GitHubMcpStore } from "../../github/ports/github-mcp.ts";
 import type { PushActor } from "../change-request/push-decision.ts";
 import {
@@ -25,6 +28,7 @@ import {
   refusalFromServiceError,
   refusalOf,
 } from "../refusal.ts";
+import { callApproved } from "./approval.ts";
 import {
   type GitHubMcpServices,
   refused,
@@ -76,10 +80,10 @@ export function switchOffDetails(
     switch_labels: SWITCH_LABELS[feature],
     hint:
       offIn === "agent"
-        ? `"${label}" is off in this agent's GitHub settings; a workspace admin turns it on there. A session that started with it off keeps it off; a new session takes the change.`
+        ? `"${label}" is off in this agent's GitHub settings; a workspace admin turns it on there. This session takes the change at its next turn; only a preview session, or one the agent's new settings could not be applied to, needs a new session.`
         : offIn === "ceiling"
           ? `"${label}" is off in the workspace GitHub ceiling; only a workspace admin turns it on. The ceiling is read on every call, so the next call takes the change.`
-          : `"${label}" is off in both the workspace GitHub ceiling and this agent's GitHub settings; a workspace admin turns on the ceiling first, then the agent's settings. The ceiling applies from the next call; a session that started with the agent's switch off keeps it off, and a new session takes the change.`,
+          : `"${label}" is off in both the workspace GitHub ceiling and this agent's GitHub settings; a workspace admin turns on the ceiling first, then the agent's settings. The ceiling applies from the next call, and the agent's settings from this session's next turn; only a preview session, or one the agent's new settings could not be applied to, needs a new session.`,
   };
 }
 
@@ -209,7 +213,17 @@ export type ToolCall = {
  */
 export function createToolDispatcher(deps: {
   handlers: ToolHandlers;
-  store: Pick<GitHubMcpStore, "runningTurn" | "recordToolCall">;
+  store: Pick<
+    GitHubMcpStore,
+    "runningTurn" | "recordToolCall" | "spendApproval"
+  >;
+  /** What a kept allow is judged again on (`callApproved`). */
+  authorization: AuthorizationPolicy;
+  /** Where a policy that throws while judging a kept allow is logged. */
+  onJudgeError?: (
+    error: unknown,
+    context: { sessionId: string; requestId: string },
+  ) => void;
   /** The session services for a call bound to this session. */
   services: (sessionId: string) => GitHubMcpServices;
 }) {
@@ -278,6 +292,17 @@ export function createToolDispatcher(deps: {
             })),
           }),
         ),
+      );
+    }
+    const unapproved = await callApproved(deps, {
+      grant,
+      tool,
+      args,
+      requestId,
+    });
+    if (unapproved !== null) {
+      return toolAnswer(
+        refused(refusalOf(tool, "forbidden", { reason_code: unapproved })),
       );
     }
     const actor = actorFor(state.ownerId, state.actor, requestId);

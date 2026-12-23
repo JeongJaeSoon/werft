@@ -44,6 +44,11 @@ export const SLACK_INTERACTION_ACTIONS = {
    */
   routinePause: "routine.pause",
   /**
+   * [Turn back on] on the line of a routine that paused itself: the presser
+   * asks to resume it. Its value is a {@link slackRoutineValueSchema}.
+   */
+  routineResume: "routine.resume",
+  /**
    * The second button of a task proposal's post: the presser asks that the
    * channel answer only when mentioned. Its value is a
    * {@link slackProposalValueSchema}.

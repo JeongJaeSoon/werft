@@ -5,6 +5,7 @@ import type { JSX, ReactNode } from "react";
 import type { OperationsFormat, UsageTrendMessages } from "./messages.ts";
 import { Box, Value } from "./placeholders.tsx";
 import { UsageCard } from "./usage-card.tsx";
+import { spentOn } from "./usage-kpis.tsx";
 import { useOperationsMessages } from "./use-messages.ts";
 
 type Bucket = UsageSeriesResponse["buckets"][number];
@@ -199,6 +200,51 @@ function TrendLine({
       </svg>
       <ChartXAxis labels={labels} place="point" />
     </div>
+  );
+}
+
+/**
+ * Each bucket's whole spend as a line, with the same buckets in a table for
+ * screen readers.
+ */
+export function CostLine({
+  buckets,
+  unit,
+  label,
+  usd,
+}: {
+  readonly buckets: readonly Bucket[];
+  readonly unit: Unit;
+  /** Names the chart to screen readers. */
+  readonly label: string;
+  readonly usd: (value: number) => string;
+}): JSX.Element {
+  const labels = buckets.map((bucket) => bucketLabel(bucket, unit));
+  const values = buckets.map(spentOn);
+  const { step, intervals } = axisScale(Math.max(0, ...values), false);
+  return (
+    <>
+      <TrendLine
+        values={values}
+        labels={labels}
+        top={step * intervals}
+        ticks={Array.from(
+          { length: intervals + 1 },
+          (_, index) => `$${axisNumber(step * (intervals - index), step)}`,
+        )}
+      />
+      <table className="sr-only">
+        <caption>{label}</caption>
+        <tbody>
+          {values.map((value, index) => (
+            <tr key={buckets[index]?.since ?? buckets[index]?.date}>
+              <th scope="row">{labels[index]}</th>
+              <td>{usd(value)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
   );
 }
 

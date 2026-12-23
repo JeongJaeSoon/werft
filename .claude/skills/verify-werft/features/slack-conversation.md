@@ -320,6 +320,27 @@ a0_sql "select requester_kind, state, count(*) as turns, count(*) filter (where 
 
 기대: `threadTs`가 없는 글은 `welcome`과 `channel_notice`뿐이다(종류별 수를 보고한다). 종류별 수의 합이 `no_thread_ts`와 같고 `unmatched`는 0이다. 둘은 설계상 맨 위 글이다: `packages/adapters/chat/slack/src/slack-welcome.ts`와 `slack-channel-notice.ts`가 `threadTs: ""`로 넣는다. 그 밖의 종류(답, 진행 메시지, 작업 보고, 안내)는 0이다. 상태를 받은 스레드마다 마지막 값은 `active`이고 `processing`으로 남은 스레드는 없다. 대화 턴은 모두 `ended`이고 `reset` = `turns`다(청하지 않은 턴도 되돌림 시각은 찍힌다).
 
+## T3. 런타임 강제 종료 뒤 대화 턴 재시도
+
+CI의 `integration (surface …)`에서 PostgreSQL을 사용하는 Slack 멘션 시험을 실행한다. 같은 CI 환경에서 여섯 장면만 볼 때는 아래 명령을 쓴다.
+
+```sh
+bun test apps/control-host/src/slack/session-handler.integration.test.ts --test-name-pattern 'T-(C|D2|D3|E|F|G):'
+```
+
+각 장면은 가짜 Slack의 멘션을 넣고 실제 런타임 프로세스를 시작한다. 대기 중인 모델 요청이나 결정 요청을 확인한 뒤 `SIGKILL`을 보내고, 끊긴 lease의 끝 시각을 앞당겨 큐의 만료 처리를 실행한다. 같은 입력의 시도 번호, 가짜 모델이 받은 요청, Slack 스레드에 전송된 줄을 확인한다.
+
+| 장면 | 종료 지점 | 확인할 결과 |
+| --- | --- | --- |
+| T-C | `read_thread` 결과를 받은 다음 모델 요청 | 재시도의 첫 요청에 새로 읽은 스레드가 첨부된다. 재시도의 모델 요청 수가 줄고 안내와 답이 각각 한 번 간다. |
+| T-D2 | API가 결정을 저장한 직후 | 첫 결정의 답이 한 번 가고 재시도는 없다. |
+| T-D3 | 가짜 모델이 낸 `reply`가 결정 경로에 닿기 전 | 다음 시도가 결정해 답이 한 번 간다. |
+| T-E | 첫 시도의 읽기 다음과 두 번째 시도의 모델 요청 중 | 세 번째 시도의 첫 요청에도 다시 읽은 스레드가 첨부되고 답이 한 번 간다. |
+| T-F | 첫 시도가 끊긴 뒤 읽었던 Slack 글을 삭제 | 새 시도가 생기지 않고 안내나 답도 가지 않는다. |
+| T-G | 새 API에 기능 도입 전 `v0.6.13` 런타임 이미지 연결 | 런타임이 `reads_first`를 요청하지 않는다. 재시도 첫 요청에 첨부가 없고 모델이 도구를 불러 스레드를 읽은 뒤 답한다. |
+
+T-G에서 `v0.6.13`을 고정한다. `v0.6.14`와 `v0.6.15`는 모두 `reads_first`를 알린다. 보고에는 실행 명령과 CI run 링크, 여섯 장면의 결과를 남긴다.
+
 ## Gotchas
 
 - `mode:"off"`와 `listen:"off"`는 다르다. `mode:"off"` 채널은 멘션도 받지 않고(`not_received`) 아무 말도 하지 않는다. 하루 한 번 안내는 `mode:"on"`·`listen:"off"`에서 온다.

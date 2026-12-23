@@ -24,12 +24,14 @@ const PROPOSAL_STARTED: Readonly<Record<UserLocale, string>> = {
  * A task the agent proposes in a thread on its own: its words as plain text,
  * escaped in the notification text too, so they mention no one, and the
  * [Start] button whoever presses asks for it, beside the one that asks the
- * channel to answer only when mentioned.
+ * channel to answer only when mentioned. A look-around's card has [Start]
+ * alone: its routine runs on whatever the channel hears.
  */
 export function slackTaskProposalMessage(input: {
   locale: UserLocale;
   proposalId: string;
   text: string;
+  lookAround?: boolean;
 }): { text: string; blocks: unknown[] } {
   const value: SlackProposalValue = { p: input.proposalId };
   const section = plain(input.text);
@@ -46,11 +48,15 @@ export function slackTaskProposalMessage(input: {
             JSON.stringify(value),
             "primary",
           ),
-          button(
-            SLACK_NOTICE_MESSAGES[input.locale].listenMentionOnly,
-            SLACK_INTERACTION_ACTIONS.listenMentionOnly,
-            JSON.stringify(value),
-          ),
+          ...(input.lookAround
+            ? []
+            : [
+                button(
+                  SLACK_NOTICE_MESSAGES[input.locale].listenMentionOnly,
+                  SLACK_INTERACTION_ACTIONS.listenMentionOnly,
+                  JSON.stringify(value),
+                ),
+              ]),
         ],
       },
     ],

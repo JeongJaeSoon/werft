@@ -10,7 +10,9 @@ import {
   type BoundaryTurn,
   boundaryGateOf,
   boundaryVerdict,
+  stoppedTurnReason,
 } from "./boundary-stop.ts";
+import { stopUncovered } from "./yield-preflight.ts";
 
 const READY: ParkReadiness = { ok: true, resume: "s-1" };
 
@@ -23,6 +25,41 @@ function stopOf(turnId: string): ControlIntent {
     reason: "yield",
   };
 }
+
+test("what held a worker's own ask back stands for a while; a platform's is judged each time", async () => {
+  let looks = 0;
+  const judge = (ask?: BoundaryStopAsk) =>
+    stopUncovered(
+      {
+        ready: async () =>
+          ({ effective: { checkpoint: true } }) as Awaited<
+            ReturnType<Parameters<typeof stopUncovered>[0]["ready"]>
+          >,
+      },
+      "s-1",
+      {
+        checkpoints: {
+          parkBlocked: async () => {
+            looks += 1;
+            return "held";
+          },
+        },
+        timeouts: {},
+        now: () => new Date(0),
+      },
+      ask,
+    );
+  for (const ask of [
+    { reason: "drain" },
+    { reason: "yield" },
+    undefined,
+  ] as const) {
+    const before = looks;
+    await judge(ask);
+    await judge(ask);
+    expect(looks - before).toBe(ask?.reason === "drain" ? 1 : 2);
+  }
+});
 
 describe("boundaryVerdict", () => {
   const verdict = (
@@ -144,6 +181,29 @@ describe("askOver", () => {
   test("a turn already cut keeps the ask it was cut for", () => {
     const cut: BoundaryStopAsk = { reason: "long_run", cut: true };
     expect(askOver(cut, "yield")).toBe(cut);
+    expect(askOver(cut, "drain")).toBe(cut);
+  });
+
+  test("a drain takes the place of every ask that has not cut the turn, and nothing takes its place", () => {
+    for (const standing of [
+      { reason: "yield" },
+      { reason: "yield", declined: true },
+      { reason: "long_run", waits: "a task" },
+    ] satisfies BoundaryStopAsk[]) {
+      expect(askOver(standing, "drain")).toEqual({ reason: "drain" });
+    }
+    const drain: BoundaryStopAsk = { reason: "drain", waits: "a task" };
+    expect(askOver(drain, "yield")).toBe(drain);
+    expect(askOver(drain, "long_run")).toBe(drain);
+    expect(askOver(drain, "drain")).toBe(drain);
+  });
+
+  test("a drain is the worker's own: no poll drops it, and it ends the turn as worker_drained", () => {
+    const own: BoundaryStopAsk = { reason: "drain" };
+    expect(askAfterPoll(own, null, "1")).toBe(own);
+    expect(stoppedTurnReason("drain")).toBe("worker_drained");
+    expect(stoppedTurnReason("long_run")).toBe("ran_long");
+    expect(stoppedTurnReason("yield")).toBe("slot_yielded");
   });
 });
 

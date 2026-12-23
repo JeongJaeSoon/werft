@@ -3,6 +3,7 @@ import {
   CUT_OFF_TURN_REASONS,
   type SessionAttention,
 } from "@werft-ai/contracts";
+import type { StructuredLogger } from "@werft-ai/observability";
 import {
   and,
   eq,
@@ -226,6 +227,21 @@ export async function raiseContextGap(
     },
     turnRowId: null,
     now,
+  });
+}
+
+/**
+ * Counts a gap raised by a transaction that committed: one rolled back
+ * raised nothing.
+ */
+export function logContextGap(
+  logger: Pick<StructuredLogger, "warn"> | undefined,
+  detectedAt: "claim" | "execution_gone",
+): void {
+  logger?.warn("Session context gap raised", {
+    detected_at: detectedAt,
+    metric: "context_gaps_total",
+    value: 1,
   });
 }
 

@@ -31,7 +31,8 @@ export type EgressForwardFinding =
       rules?: EgressEntryRule[];
       /**
        * The wildcard row's host (`*.example.com`) when no row for the
-       * exact host allowed it; absent otherwise.
+       * exact host allowed it, or `ALLOWED_BY_PUBLIC_WEB_READ` when no row
+       * did; absent otherwise.
        */
       allowedBy?: string;
     };

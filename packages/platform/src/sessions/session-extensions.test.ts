@@ -255,7 +255,7 @@ describe("a release whose tools do not list Skill", () => {
       reason_code: "skill_tool_not_allowed",
       bundle: "lint",
     });
-    expect(error.message).toContain("this release's tools do not list it");
+    expect(error.message).toContain("this agent's tools do not list it");
   });
 
   test("still runs a session with no bundles", async () => {

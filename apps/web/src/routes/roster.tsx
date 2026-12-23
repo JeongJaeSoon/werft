@@ -45,6 +45,7 @@ import {
 } from "../api/queries.ts";
 import { useRole } from "../auth/guard.tsx";
 import { AgentTile } from "../components/agent-avatar.tsx";
+import { AgentLastChange } from "../components/agent-columns.tsx";
 import { listedAgentState } from "../components/agent-state.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { sessionStatusLabel } from "../components/work-nav.tsx";
@@ -534,7 +535,7 @@ function AgentPanel({
           { label: t("roster.team"), value: agent.managing_team_name },
           {
             label: t("roster.release"),
-            value: summary?.release_label ?? dash,
+            value: <AgentLastChange agent={agent} />,
           },
           {
             label: t("roster.connections"),

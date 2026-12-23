@@ -60,12 +60,14 @@ const taskDraftOf = (
 
 const routineDraftOf = (
   decision: Extract<ConversationDecision, { tool: "propose_routine" }>,
+  sources: ConversationRoutineDraft["sources"],
 ): ConversationRoutineDraft => ({
   name: normalizeSessionTitle(decision.name),
   instructions: decision.instructions,
   schedule: decision.schedule,
   timeZone: decision.time_zone,
   runTokenMax: decision.run_token_max ?? null,
+  sources,
 });
 
 type AdmitRow = {
@@ -230,7 +232,8 @@ export function createPostgresConversationReadToolStore(
       });
     },
 
-    async recordDecision({ turnId, leaseId, runtimeId, decision, token }) {
+    async recordDecision(input) {
+      const { turnId, leaseId, runtimeId, decision, sources, token } = input;
       // A read that joined the sources after the check takes it all again:
       // checking under the turn's row lock would turn the lock order round.
       // Each read is a counted tool call, so the sources settle.
@@ -295,7 +298,7 @@ export function createPostgresConversationReadToolStore(
                   },
                   routine_draft = ${
                     decision.tool === "propose_routine"
-                      ? JSON.stringify(routineDraftOf(decision))
+                      ? JSON.stringify(routineDraftOf(decision, sources))
                       : null
                   }::jsonb,
                   task_draft = ${

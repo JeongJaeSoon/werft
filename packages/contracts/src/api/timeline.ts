@@ -37,7 +37,7 @@ export const timelineQuerySchema = paginationQuerySchema
   })
   .strict();
 
-/** One thing that happened. Nobody's text: no title, prompt, question or reply. */
+/** One thing that happened. No prompt, question, answer or reply text. */
 export const timelineItemSchema = z
   .object({
     id: z.string().min(1),
@@ -50,6 +50,12 @@ export const timelineItemSchema = z
       .nullable(),
     /** Null for a conversation reply. */
     session_id: sessionIdSchema.nullable(),
+    /**
+     * The session's title as `GET /v1/sessions` serves it to the same
+     * reader. Null for an untitled session, a title that is withheld and a
+     * conversation reply. A server older than this field leaves it out.
+     */
+    session_title: z.string().nullable().optional(),
     /** Set on `turn_ended` only. */
     outcome: timelineOutcomeSchema.nullable(),
     /** Set on `input_requested` only. */

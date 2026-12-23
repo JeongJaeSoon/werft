@@ -207,6 +207,7 @@ import { wireEgressLedgers } from "../wiring/egress-ledgers.ts";
 import { executionSeatsOf } from "../wiring/execution-seats.ts";
 import { githubAgentContextOn } from "../wiring/github-agent-context.ts";
 import {
+  githubMcpLogs,
   wireAppBotUsers,
   wireGitHubAppDirectory,
   wireGitHubAppHookConfig,
@@ -239,7 +240,10 @@ import {
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
 import { startConfigReads } from "../wiring/werft-config-pass.ts";
-import { werftMcpStores } from "../wiring/werft-mcp-stores.ts";
+import {
+  werftMcpStores,
+  wireLookAroundTargetReader,
+} from "../wiring/werft-mcp-stores.ts";
 import { createAccountLinkCookies } from "./account-link-cookie.ts";
 import {
   createAddressPool,
@@ -1601,8 +1605,7 @@ const pullRequestsFor = (authorization: AuthorizationPolicy) =>
     logger,
   });
 const pullRequests = pullRequestsFor(authorization);
-// The built-in `github` MCP server: the same services as the session API,
-// each made with the authorization of the one session a grant names.
+// The built-in `github` MCP server: session API services per grant's session.
 const githubMcpStore = createPostgresGitHubMcpStore(db);
 const repositoryAttachmentStore = createPostgresRepositoryAttachments(db);
 const repositoryPinStore = createPostgresRepositoryPins(db);
@@ -1615,15 +1618,8 @@ const repositoryAttachments = createRepositoryAttachmentService({
 });
 const githubMcp = createGitHubMcpServer({
   store: githubMcpStore,
-  // The same fields the egress authorizer logs for a failed call: no message,
-  // which can carry a connection string or GitHub's text.
-  onInternalError: (error, { tool, sessionId, requestId }) =>
-    logger.error("GitHub MCP call failed", {
-      session_id: sessionId,
-      tool,
-      request_id: requestId,
-      error: error instanceof Error ? error.name : "error",
-    }),
+  authorization,
+  ...githubMcpLogs(logger),
   services: (bound) => ({
     pushRequests: pushRequestsFor(bound),
     pullRequests: pullRequestsFor(bound),
@@ -1695,6 +1691,18 @@ const achievementJudge = createAchievementJudge({
         },
       }),
 }).start();
+// What starts a task proposal, for a reply M1 read so and for a press.
+const proposalStarts = {
+  secrets: slackSecretStore,
+  botApi: slackBotApi,
+  authorization,
+  agents: slackIdentityStore,
+  bindings: surfaceBindingStore,
+  sessions,
+  outbox: createPostgresSlackOutboxStore(db),
+  consoleOrigin,
+  lookAroundTargets: wireLookAroundTargetReader(db, github),
+};
 // M1 judges unmentioned Slack posts; without it they wait for the disk's floor.
 const m1Judgments =
   judgeEgressUrl === null
@@ -1706,16 +1714,7 @@ const m1Judgments =
         catalog,
         egressUrl: judgeEgressUrl,
         logger,
-        proposals: {
-          secrets: slackSecretStore,
-          botApi: slackBotApi,
-          authorization,
-          agents: slackIdentityStore,
-          bindings: surfaceBindingStore,
-          sessions,
-          outbox: createPostgresSlackOutboxStore(db),
-          consoleOrigin,
-        },
+        proposals: proposalStarts,
       }).start();
 const interrupts = createInterruptService({
   authorization,
@@ -1740,7 +1739,7 @@ const githubMcpGrantKey =
 const werftVersion = werftVersionOf(process.env);
 const werftMcpServerParts = werftMcpParts(
   { version: werftVersion },
-  { ...werftMcpStores(db, installationConfig), authorization },
+  { ...werftMcpStores(db, installationConfig, github, logger), authorization },
 );
 const werftMcp = createWerftMcpServer({
   parts: werftMcpServerParts,
@@ -2168,19 +2167,13 @@ const auth = {
   logger,
 };
 const slackPresses = wireSlackPresses({
-  secrets: slackSecretStore,
+  ...proposalStarts,
   signingSecrets: slackSigningSecrets,
   gate: slackEventsGateOf(installationConfig),
-  botApi: slackBotApi,
-  authorization,
-  agents: slackIdentityStore,
   db,
-  bindings: surfaceBindingStore,
   pending: pendingRequests,
-  sessions,
   catalog,
   tasks: createTaskClose({ authorization, closes: taskCloses }),
-  consoleOrigin,
   logger,
 });
 const probePool = createProbePool(databaseUrl, logger);

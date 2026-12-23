@@ -45,7 +45,7 @@ describe("초대 수락", () => {
       },
     });
     await accept("처음", SECRET, "Newcomer");
-    expect(await screen.findByRole("heading", { name: "홈" })).toBeDefined();
+    expect(await screen.findByRole("heading", { name: "현황" })).toBeDefined();
     expect(history.location.pathname).toBe("/");
     const call = api.calls.find((c) => c.path === "/v1/invites/accept");
     expect(call?.body).toEqual({
@@ -993,7 +993,7 @@ describe("공급자 가입의 콜백", () => {
         apiError(409, "LOGIN_LINK_REQUIRED", "An account exists"),
     });
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "이 공급자 계정을 같은 이메일의 콘솔 계정에 자동으로 연결할 수 없습니다 — 그 계정에 쓰던 수단으로 로그인하거나 어드민에게 요청하세요.",
+      "이 공급자 계정을 같은 이메일의 콘솔 계정에 자동으로 연결할 수 없습니다 — 그 계정에 쓰던 수단으로 로그인한 뒤 개인 설정 > 로그인 수단에서 연결하세요. 그 수단으로 로그인할 수 없으면 어드민에게 요청하세요.",
     );
     expect(
       screen

@@ -11,6 +11,7 @@ import {
   type PushRequestState,
   type ReceiptActor,
 } from "@werft-ai/contracts";
+import { approvalInputHash } from "@werft-ai/runtime-core";
 import { testCaller } from "@werft-ai/testkit";
 import { SessionServiceError } from "../../access-control/index.ts";
 import {
@@ -22,7 +23,11 @@ import {
   GitHubGateError,
   type GitHubWork,
 } from "../../github/ports/github-gate.ts";
-import type { GitHubMcpSessionState } from "../../github/ports/github-mcp.ts";
+import type {
+  CallApproval,
+  GitHubMcpSessionState,
+  GitHubMcpStore,
+} from "../../github/ports/github-mcp.ts";
 import { createRepositoryAttachmentService } from "../../sessions/repository-attachment-service.ts";
 import {
   attachCatalog,
@@ -133,7 +138,25 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     gateRefusal: GitHubRefusal | null;
     /** The merge service refuses with merge_off, off on this side. */
     mergeOffIn: "agent" | "ceiling" | "both" | null;
+    /** What the store finds for a call a person must approve. */
+    approval: CallApproval;
+    /** What it was asked for that. */
+    approvalsAsked: Parameters<GitHubMcpStore["spendApproval"]>[0][];
+    /** Whether the person who kept an allow may still approve. */
+    approverMayApprove: boolean;
+    /** The authorizer cannot decide. */
+    authorizerFails: boolean;
+    /** What the authorizer was asked of the person who gave an allow. */
+    judged: Parameters<AuthorizationPolicy["authorize"]>[0][];
+    /** What was logged of an authorizer that threw. */
+    judgeErrors: { message: string; sessionId: string; requestId: string }[];
   } = {
+    judgeErrors: [],
+    approval: { kind: "not_needed" },
+    approvalsAsked: [],
+    approverMayApprove: true,
+    authorizerFails: false,
+    judged: [],
     hangRun: false,
     gateRefusal: null,
     mergeOffIn: null,
@@ -154,6 +177,7 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
   const api: GitHubApi = {
     maxBodyLength: 65_536,
     getRepository: unused,
+    itemState: unused,
     getBranchHead: unused,
     readTree: unused,
     readBlob: unused,
@@ -462,8 +486,35 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
         outcome: "recorded",
         receiptId: "receipt-call",
       }),
+      spendApproval: async (input) => {
+        control.approvalsAsked.push(input);
+        return control.approval;
+      },
     },
     services,
+    authorization: {
+      async authorize(request) {
+        control.judged.push(request);
+        if (control.authorizerFails) throw new Error("storage unavailable");
+        const allowed =
+          control.approverMayApprove &&
+          request.action === "session.approve" &&
+          request.resource.kind === "session" &&
+          request.resource.id === SESSION;
+        return {
+          outcome: allowed ? "allow" : "deny",
+          reason_code: allowed ? "ok" : "surface_ceiling",
+          effective_scopes: [],
+          policy_version: "test",
+          decision_id: "decision-1",
+        };
+      },
+    },
+    onJudgeError: (error, context) =>
+      control.judgeErrors.push({
+        message: error instanceof Error ? error.message : "",
+        ...context,
+      }),
   });
   const call = (name: string, args: unknown) =>
     handle(
@@ -915,7 +966,7 @@ describe("a session under the agent's settings", () => {
           ko: "workflow 파일 수정과 CI 결과 보기",
           ja: "ワークフローファイルの変更と CI 結果の確認",
         },
-        hint: '"Edit workflow files and see CI results" is off in this agent\'s GitHub settings; a workspace admin turns it on there. A session that started with it off keeps it off; a new session takes the change.',
+        hint: "\"Edit workflow files and see CI results\" is off in this agent's GitHub settings; a workspace admin turns it on there. This session takes the change at its next turn; only a preview session, or one the agent's new settings could not be applied to, needs a new session.",
       },
     });
 
@@ -925,7 +976,7 @@ describe("a session under the agent's settings", () => {
     ).toMatchObject({
       reason_code: "actions_off",
       off_in: "both",
-      hint: "\"Run workflows directly (run, rerun, cancel)\" is off in both the workspace GitHub ceiling and this agent's GitHub settings; a workspace admin turns on the ceiling first, then the agent's settings. The ceiling applies from the next call; a session that started with the agent's switch off keeps it off, and a new session takes the change.",
+      hint: "\"Run workflows directly (run, rerun, cancel)\" is off in both the workspace GitHub ceiling and this agent's GitHub settings; a workspace admin turns on the ceiling first, then the agent's settings. The ceiling applies from the next call, and the agent's settings from this session's next turn; only a preview session, or one the agent's new settings could not be applied to, needs a new session.",
     });
 
     // On for the agent, off in the ceiling: the same code, not the gate's
@@ -1440,7 +1491,9 @@ describe("tools/call", () => {
           outcome: "recorded",
           receiptId: "receipt-call",
         }),
+        spendApproval: async () => ({ kind: "not_needed" }),
       },
+      authorization: sessionBoundAuthorization(SESSION),
       services: () => ({
         ...({} as GitHubMcpServices),
         attachments: {
@@ -1500,7 +1553,9 @@ describe("tools/call", () => {
           outcome: "recorded",
           receiptId: "receipt-call",
         }),
+        spendApproval: async () => ({ kind: "not_needed" }),
       },
+      authorization: sessionBoundAuthorization(SESSION),
       services: () => ({}) as GitHubMcpServices,
     });
     await handle(
@@ -1529,7 +1584,9 @@ describe("tools/call", () => {
           outcome: "recorded",
           receiptId: "receipt-call",
         }),
+        spendApproval: async () => ({ kind: "not_needed" }),
       },
+      authorization: sessionBoundAuthorization(SESSION),
       services: () => ({
         ...({} as GitHubMcpServices),
         pushRequests: {
@@ -1578,7 +1635,9 @@ describe("tools/call", () => {
           outcome: "recorded",
           receiptId: "receipt-call",
         }),
+        spendApproval: async () => ({ kind: "not_needed" }),
       },
+      authorization: sessionBoundAuthorization(SESSION),
       services: () => ({}) as GitHubMcpServices,
     });
     const rpc = (method: string, params: unknown) =>
@@ -2349,5 +2408,159 @@ describe("sessionBoundAuthorization", () => {
     expect((await ask("session.read", SESSION)).outcome).toBe("allow");
     expect((await ask("session.submit", OTHER)).outcome).toBe("deny");
     expect((await ask("session.approve", SESSION)).outcome).toBe("deny");
+  });
+});
+
+describe("a call the engine asks a person for", () => {
+  const under = () =>
+    harness({ source: "agent", github: github({ review: true }) });
+  const review = {
+    number: 1,
+    event: "COMMENT",
+    commit_id: "a".repeat(40),
+    body: "looks right",
+  };
+
+  test("is checked against the server's records by its engine name and the hash of the arguments sent", async () => {
+    const h = under();
+    expect(payload(await h.call("submit_review", review)).body.ok).toBe(true);
+    expect(h.control.approvalsAsked).toEqual([
+      {
+        ...grant,
+        tool: "mcp__github__submit_review",
+        inputHash: approvalInputHash("mcp__github__submit_review", review),
+      },
+    ]);
+  });
+
+  test("with no allow on record it is refused, and GitHub is not called", async () => {
+    const h = under();
+    h.control.approval = { kind: "none" };
+    expect(payload(await h.call("submit_review", review)).body).toMatchObject({
+      ok: false,
+      refusal: {
+        code: "forbidden",
+        retryable: false,
+        details: { reason_code: "approval_missing" },
+      },
+    });
+    expect(h.forge.reviews).toEqual([]);
+  });
+
+  test("an allow kept for the session runs it while the person who gave it may still approve", async () => {
+    const h = under();
+    h.control.approval = {
+      kind: "kept",
+      ownerScope: "owner-a",
+      allows: [
+        { requestId: "req-kept", subject: testCaller("owner-a").subject },
+      ],
+    };
+    expect(payload(await h.call("submit_review", review)).body.ok).toBe(true);
+    h.control.approverMayApprove = false;
+    expect(
+      payload(await h.call("submit_review", review)).body.refusal?.details,
+    ).toEqual({ reason_code: "approval_missing" });
+    expect(h.forge.reviews).toHaveLength(1);
+  });
+
+  describe("a person's allow, judged again as the call arrives", () => {
+    const own = testCaller("owner-a").subject;
+    const clicked = {
+      ...own,
+      surface: { kind: "slack" as const, channel_id: "C0CLICK" },
+    };
+    const kept = (subject: unknown): CallApproval => ({
+      kind: "kept",
+      ownerScope: "owner-a",
+      allows: [{ requestId: "req-kept", subject }],
+    });
+    const once = (subject: unknown): CallApproval => ({
+      kind: "spent",
+      ownerScope: "owner-a",
+      allow: { requestId: "req-once", subject },
+    });
+    const changed = { reason_code: "approval_changed" };
+
+    test("is asked without their Slack click's channel", async () => {
+      for (const approval of [kept(clicked), once(clicked)]) {
+        const h = under();
+        h.control.approval = approval;
+        expect(payload(await h.call("submit_review", review)).body.ok).toBe(
+          true,
+        );
+        expect(h.control.judged.map(({ subject }) => subject.surface)).toEqual([
+          { kind: "slack" },
+        ]);
+      }
+    });
+
+    test("is asked on the request they answered, to approve in the session", async () => {
+      for (const approval of [kept(clicked), once(clicked)]) {
+        const h = under();
+        h.control.approval = approval;
+        await h.call("submit_review", review);
+        expect(h.control.judged.map(({ action }) => action)).toEqual([
+          "session.approve",
+        ]);
+        expect(h.control.judged[0]?.resource).toMatchObject({
+          id: SESSION,
+          owner_scope: "owner-a",
+          pending_request_id:
+            approval.kind === "kept" ? "req-kept" : "req-once",
+        });
+      }
+    });
+
+    test("a one-time allow runs the call while its giver may approve", async () => {
+      const h = under();
+      h.control.approval = once(own);
+      expect(payload(await h.call("submit_review", review)).body.ok).toBe(true);
+    });
+
+    test("a one-time allow whose giver may not approve now tells the agent to ask again", async () => {
+      const h = under();
+      h.control.approval = once(own);
+      h.control.approverMayApprove = false;
+      expect(
+        payload(await h.call("submit_review", review)).body.refusal?.details,
+      ).toEqual(changed);
+      expect(h.forge.reviews).toEqual([]);
+    });
+
+    test("a one-time allow whose giver cannot be judged runs nothing", async () => {
+      const h = under();
+      h.control.approval = once(own);
+      h.control.authorizerFails = true;
+      expect(
+        payload(await h.call("submit_review", review)).body.refusal?.details,
+      ).toEqual(changed);
+      expect(h.forge.reviews).toEqual([]);
+      expect(h.control.judgeErrors).toEqual([
+        {
+          message: "storage unavailable",
+          sessionId: SESSION,
+          requestId: "req-1",
+        },
+      ]);
+    });
+
+    test("a one-time allow whose giver is not on record runs nothing", async () => {
+      const h = under();
+      h.control.approval = once({ unreadable: true });
+      expect(
+        payload(await h.call("submit_review", review)).body.refusal?.details,
+      ).toEqual(changed);
+      expect(h.forge.reviews).toEqual([]);
+      expect(h.control.judgeErrors).toEqual([]);
+    });
+  });
+
+  test("a tool the server judges itself is not looked up", async () => {
+    const h = under();
+    await h.call("get_push_request", {
+      push_request_id: "11111111-1111-4111-8111-111111111111",
+    });
+    expect(h.control.approvalsAsked).toEqual([]);
   });
 });

@@ -38,7 +38,7 @@ export const rawUiValuesAllowlist: RawUiCounts = {
   "apps/web/src/routes/decision-model.tsx": { "raw-length": 1 },
   "apps/web/src/routes/dm.tsx": { "raw-length": 1 },
   "apps/web/src/routes/home-timeline.tsx": { "raw-length": 3 },
-  "apps/web/src/routes/home.tsx": { "raw-length": 7 },
+  "apps/web/src/routes/home.tsx": { "raw-length": 3 },
   "apps/web/src/routes/linked-accounts.tsx": { "raw-length": 1 },
   "apps/web/src/routes/model-billing.tsx": { "raw-length": 1 },
   "apps/web/src/routes/operations.tsx": { "raw-length": 1 },

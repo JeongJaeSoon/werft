@@ -193,7 +193,7 @@ describe("a built-in MCP server's refusal receipt", () => {
       [
         {},
         rpc("github", "tools/call", "delete_repository"),
-        "The release does not expose this GitHub tool",
+        "The agent's settings do not offer this GitHub tool",
         "tool_not_allowed",
       ],
     ];
@@ -227,7 +227,7 @@ describe("a built-in MCP server's refusal receipt", () => {
         kind: "refused",
         status: 403,
         code: "FORBIDDEN",
-        message: "The session's release carries no GitHub settings",
+        message: "This session has no GitHub settings",
       });
     }
     expect(reads()).toBe(0);
