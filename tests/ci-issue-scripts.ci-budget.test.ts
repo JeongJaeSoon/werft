@@ -204,6 +204,7 @@ describe("over budget", () => {
         { name: "check (unit: web)", started_at: at(0), completed_at: at(10) },
         { name: "e2e (scenario 1/3)", started_at: at(0), completed_at: at(11) },
         { name: "k8s-smoke", started_at: at(0), completed_at: at(21) },
+        { name: "k8s-smoke-levels", started_at: at(0), completed_at: at(21) },
         {
           name: "integration (db 1/4)",
           started_at: at(0),
@@ -222,6 +223,7 @@ describe("over budget", () => {
       "job check (unit: db 1/2)",
       "job e2e (scenario 1/3)",
       "job k8s-smoke",
+      "job k8s-smoke-levels",
     ]);
   });
 

@@ -871,6 +871,10 @@
       "status": 200,
       "json": { "items": [] }
     },
+    "/v1/task-proposals": {
+      "status": 200,
+      "json": { "items": [], "next_cursor": null }
+    },
     "/v1/pending-requests": {
       "status": 200,
       "json": {

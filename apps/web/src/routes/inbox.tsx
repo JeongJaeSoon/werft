@@ -36,6 +36,7 @@ import {
   ArrowRight,
   CircleHelp,
   CirclePause,
+  Lightbulb,
   type LucideIcon,
   ShieldCheck,
   Wrench,
@@ -49,6 +50,7 @@ import {
   useState,
 } from "react";
 import { AgentTile } from "../components/agent-avatar.tsx";
+import { useInboxProposals } from "../components/inbox-proposals.ts";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
 import {
   useInboxDockerNotices,
@@ -62,9 +64,17 @@ import {
 } from "../i18n/i18n.tsx";
 import { objectParticle } from "../i18n/korean-particle.ts";
 import { BudgetStopHelp } from "./agent-detail/budget.tsx";
+import { type InboxProposal, ProposalInboxDetail } from "./inbox-proposal.tsx";
 import { loadError, useUnavailable } from "./sessions.tsx";
 
-const TABS = ["all", "approval", "question", "stopped", "setup"] as const;
+const TABS = [
+  "all",
+  "approval",
+  "question",
+  "stopped",
+  "suggestion",
+  "setup",
+] as const;
 type InboxTab = (typeof TABS)[number];
 
 const TAB_LABEL = {
@@ -72,6 +82,7 @@ const TAB_LABEL = {
   approval: "inbox.tab.approval",
   question: "inbox.tab.question",
   stopped: "inbox.tab.stopped",
+  suggestion: "inbox.tab.suggestion",
   setup: "inbox.tab.setup",
 } as const satisfies Record<InboxTab, MessageKey>;
 
@@ -83,17 +94,18 @@ type Kind = Exclude<InboxTab, "all">;
 
 /**
  * One line of the list: a request to answer, work of the reader's that
- * stopped waiting, or setup an agent waits on.
+ * stopped waiting, a proposal, or setup an agent waits on.
  */
 interface Row {
   readonly id: string;
   readonly kind: Kind;
   readonly title: string;
   readonly agent: string;
-  /** When it began waiting; setup has no start the API tells. */
+  /** When it began waiting; a proposal waits on no one, and setup has no start the API tells. */
   readonly since: string | null;
   readonly request?: AnswerablePendingRequest;
   readonly stopped?: StoppedWaitItem;
+  readonly proposal?: InboxProposal;
   readonly setup?: {
     readonly agent: AgentListItem;
     readonly action: AgentSlackAction;
@@ -105,6 +117,7 @@ const KIND_ICON = {
   approval: ShieldCheck,
   question: CircleHelp,
   stopped: CirclePause,
+  suggestion: Lightbulb,
   setup: Wrench,
 } as const satisfies Record<Kind, LucideIcon>;
 
@@ -159,6 +172,7 @@ function Inbox() {
   const search = useSearch({ strict: false });
   const read = useQuery(answerablePendingRequestsQuery(client));
   const setups = useInboxSetups();
+  const proposals = useInboxProposals();
   const now = useMinute(true);
 
   const requestRows: Row[] = [...(read.data?.items ?? [])]
@@ -206,8 +220,22 @@ function Inbox() {
     since: null,
     docker: { agentId: notice.agent_id, repository: notice.repository_id },
   }));
-  // What waits on a person comes first, longest first; setup waits on no one.
-  const items = [...requestRows, ...stoppedRows, ...setupRows, ...dockerRows];
+  const proposalRows: Row[] = proposals.items.map((proposal) => ({
+    id: `proposal:${proposal.id}`,
+    kind: "suggestion",
+    title: proposal.title ?? "",
+    agent: proposal.agent_name,
+    since: null,
+    proposal,
+  }));
+  // What waits on a person comes first, longest first; the rest waits on no one.
+  const items = [
+    ...requestRows,
+    ...stoppedRows,
+    ...proposalRows,
+    ...setupRows,
+    ...dockerRows,
+  ];
   const count = (kind: Kind) =>
     items.filter((item) => item.kind === kind).length;
   const counts = {
@@ -215,6 +243,7 @@ function Inbox() {
     approval: count("approval"),
     question: count("question"),
     stopped: count("stopped"),
+    suggestion: count("suggestion"),
     setup: count("setup"),
   };
   // A kind with nothing waiting has no tab; "all" always stays.
@@ -247,6 +276,11 @@ function Inbox() {
   const picked = holding
     ? going.item
     : listed.find((item) => item.id === effectiveId);
+
+  // What the panel shows now, for a proposal's answer that comes later: the
+  // pick moves only if the person still looks at that proposal.
+  const viewingRef = useRef(effectiveId);
+  viewingRef.current = effectiveId;
 
   // After an answer, the keyboard goes to the request now picked.
   useEffect(() => {
@@ -315,8 +349,30 @@ function Inbox() {
   const isLate = (since: string | null) =>
     since !== null && now - Date.parse(since) > LATE_AFTER;
   const kindWord = (kind: Kind) => t(TAB_LABEL[kind]);
+  const received = (proposal: InboxProposal) =>
+    t("inbox.received", {
+      time: formatTableDateTime(proposal.opened_at, locale, {
+        now,
+        inSentence: true,
+      }),
+    });
+  // The row after, else before. The last row of a tab takes the tab with it:
+  // "all" shows, and the next row is one of its rows.
+  const nextAfter = (id: string) => {
+    const among = listed.length > 1 ? listed : items;
+    const at = among.findIndex((item) => item.id === id);
+    return (among[at + 1] ?? among[at - 1])?.id;
+  };
+  const leave = (next: string | undefined) => {
+    setGoing(null);
+    setPickedId(next);
+    setSheet(false);
+    setFocusId(next ?? null);
+  };
   const waited = (item: Row) =>
-    item.since === null ? (
+    item.proposal ? (
+      <span>{received(item.proposal)}</span>
+    ) : item.since === null ? (
       <>
         <span aria-hidden="true">—</span>
         <span className="sr-only">{t("inbox.setup.noWait")}</span>
@@ -443,6 +499,15 @@ function Inbox() {
                             >
                               {item.title}
                             </Link>
+                          ) : item.proposal ? (
+                            <Link
+                              to="/agents/$id"
+                              params={{ id: item.proposal.agent_id }}
+                              search={{ tab: "proposals" }}
+                              {...linkProps}
+                            >
+                              {item.title}
+                            </Link>
                           ) : item.setup ? (
                             <Link {...setupTarget(item.setup)} {...linkProps}>
                               {item.title}
@@ -475,6 +540,27 @@ function Inbox() {
           <p className="m-0 text-caption text-muted-foreground">
             {t("inbox.more", { count: read.data.items.length })}
           </p>
+        ) : null}
+        {proposals.more ? (
+          <p className="m-0 text-caption text-muted-foreground">
+            {t("inbox.proposal.more", { count: proposals.items.length })}
+          </p>
+        ) : null}
+        {proposals.error ? (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground"
+          >
+            {t("inbox.proposal.loadFailed")}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={proposals.retry}
+            >
+              {t("inbox.proposal.retry")}
+            </Button>
+          </div>
         ) : null}
       </>
     );
@@ -510,7 +596,21 @@ function Inbox() {
                       {picked.agent}
                     </span>
                     <span aria-hidden="true">·</span>
-                    {picked.since === null ? (
+                    {picked.proposal ? (
+                      <>
+                        <span>{received(picked.proposal)}</span>
+                        {picked.proposal.routine ? (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>
+                              {t("inbox.proposal.routine", {
+                                routine: picked.proposal.routine.name,
+                              })}
+                            </span>
+                          </>
+                        ) : null}
+                      </>
+                    ) : picked.since === null ? (
                       <span>{t("inbox.setup.role")}</span>
                     ) : (
                       <span className={cn(isLate(picked.since) && LATE)}>
@@ -552,25 +652,17 @@ function Inbox() {
                         showInput: t("inbox.showInput"),
                       }}
                       onSend={() => {
-                        // The last row of a tab takes the tab with it: "all" shows,
-                        // and the next row is one of its rows.
-                        const among = listed.length > 1 ? listed : items;
-                        const at = among.findIndex(
-                          (item) => item.id === picked.id,
-                        );
-                        const next = among[at + 1] ?? among[at - 1];
-                        nextRef.current = next?.id;
+                        nextRef.current = nextAfter(picked.id);
                         setPickedId(picked.id);
                         setGoing({ id: picked.id, item: picked });
                       }}
                       onSettled={(taken) => {
-                        const next = nextRef.current;
-                        setGoing(null);
-                        if (!taken) return;
-                        setPickedId(next);
+                        if (!taken) {
+                          setGoing(null);
+                          return;
+                        }
                         notify(t("inbox.answered"));
-                        setSheet(false);
-                        setFocusId(next ?? null);
+                        leave(nextRef.current);
                       }}
                     />
                     <InboxContext
@@ -589,6 +681,20 @@ function Inbox() {
                   </>
                 ) : picked.stopped ? (
                   <StoppedDetail wait={picked.stopped} />
+                ) : picked.proposal ? (
+                  <ProposalInboxDetail
+                    key={picked.id}
+                    proposal={picked.proposal}
+                    onPressed={() => {
+                      if (viewingRef.current !== picked.id) return;
+                      setPickedId(picked.id);
+                      setGoing({ id: picked.id, item: picked });
+                    }}
+                    onSkipped={() => {
+                      if (viewingRef.current === picked.id)
+                        leave(nextAfter(picked.id));
+                    }}
+                  />
                 ) : picked.setup ? (
                   <SetupDetail setup={picked.setup} />
                 ) : picked.docker ? (

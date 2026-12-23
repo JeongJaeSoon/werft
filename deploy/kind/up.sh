@@ -47,6 +47,8 @@
 #                 run `down` first.
 #   KIND_SLOTS    config.limits.EXECUTION_SLOT_LIMIT, laid over every values file
 #
+# KIND_SHORT_GRACE=1 lays values-short-grace.yaml over the release.
+#
 # RELEASE_POD_SECURITY (restricted, baseline or privileged) labels NAMESPACE
 # to enforce that Pod Security level on the chart's Pods. The label goes on
 # once the stand-ins are up: they would not pass restricted, and a label
@@ -161,37 +163,6 @@ if [ -z "$(docker ps -q --filter "name=^${REGISTRY_NAME}$")" ]; then
   docker run -d --restart=always -p "127.0.0.1:${REGISTRY_PORT}:5000" \
     --network bridge --name "$REGISTRY_NAME" "$REGISTRY_IMAGE" >/dev/null
 fi
-
-kind_config() {
-  printf '%s\n' "kind: Cluster" "apiVersion: kind.x-k8s.io/v1alpha4"
-  if [ "$KIND_WORKERS" != 0 ]; then
-    printf '%s\n' "nodes:" "  - role: control-plane"
-    for ((i = 0; i < KIND_WORKERS; i++)); do printf '%s\n' "  - role: worker"; done
-  fi
-  cat <<'EOF'
-containerdConfigPatches:
-  - |-
-    [plugins."io.containerd.grpc.v1.cri".registry]
-      config_path = "/etc/containerd/certs.d"
-EOF
-}
-clusters="$(kind get clusters)"
-if ! grep -qx "$CLUSTER_NAME" <<<"$clusters"; then
-  kind_config | kind create cluster --name "$CLUSTER_NAME" --kubeconfig "$KUBECONFIG" \
-    ${KIND_NODE_IMAGE:+--image "$KIND_NODE_IMAGE"} --config -
-fi
-kind_nodes="$(kind get nodes --name "$CLUSTER_NAME")"
-if [ "$(grep -c . <<<"$kind_nodes")" != $((KIND_WORKERS + 1)) ]; then
-  echo "cluster ${CLUSTER_NAME} has nodes ${kind_nodes//$'\n'/ }, not ${KIND_WORKERS} workers and a control plane: run \`$0 down\` first" >&2
-  exit 1
-fi
-# Pods pull localhost:<port>/... from the registry container by its name.
-for node in $kind_nodes; do
-  dir="/etc/containerd/certs.d/localhost:${REGISTRY_PORT}"
-  docker exec "$node" mkdir -p "$dir"
-  printf '[host."http://%s:5000"]\n' "$REGISTRY_NAME" | docker exec -i "$node" cp /dev/stdin "$dir/hosts.toml"
-done
-docker network connect kind "$REGISTRY_NAME" 2>/dev/null || true
 fi
 
 image_repo="localhost:${REGISTRY_PORT}/werft"
@@ -230,12 +201,14 @@ publish() {
   docker push -q "$ref" >/dev/null || return
   docker inspect --format '{{index .RepoDigests 0}}' "$ref" | sed 's/.*@//'
 }
-image_values=()
+building=""
 if [ -z "${CHART_PACKAGE:-}" ] || [ "$KIND_MODEL" != none ]; then
   # The three builds share nothing but their base images, so they run side by
   # side: one after another they took ~130s of a CI k8s-smoke run, most of it
-  # each image's own apt and download layers. Each writes its digest to a
+  # each image's own apt and download layers. They run while the cluster starts,
+  # too: they need the registry, not the cluster. Each writes its digest to a
   # file; a build that fails is named and stops the install.
+  building=1
   built="$(mktemp -d)"
   pids=()
   apps=(control-host egress-proxy worker)
@@ -243,6 +216,45 @@ if [ -z "${CHART_PACKAGE:-}" ] || [ "$KIND_MODEL" != none ]; then
     publish "$app" >"$built/$app" &
     pids+=("$!")
   done
+  # A cluster that fails to start leaves no build running behind it.
+  trap wait EXIT
+fi
+
+if [ "$CLUSTER_PROVIDER" = kind ]; then
+kind_config() {
+  printf '%s\n' "kind: Cluster" "apiVersion: kind.x-k8s.io/v1alpha4"
+  if [ "$KIND_WORKERS" != 0 ]; then
+    printf '%s\n' "nodes:" "  - role: control-plane"
+    for ((i = 0; i < KIND_WORKERS; i++)); do printf '%s\n' "  - role: worker"; done
+  fi
+  cat <<'EOF'
+containerdConfigPatches:
+  - |-
+    [plugins."io.containerd.grpc.v1.cri".registry]
+      config_path = "/etc/containerd/certs.d"
+EOF
+}
+clusters="$(kind get clusters)"
+if ! grep -qx "$CLUSTER_NAME" <<<"$clusters"; then
+  kind_config | kind create cluster --name "$CLUSTER_NAME" --kubeconfig "$KUBECONFIG" \
+    ${KIND_NODE_IMAGE:+--image "$KIND_NODE_IMAGE"} ${KIND_RETAIN:+--retain} --config -
+fi
+kind_nodes="$(kind get nodes --name "$CLUSTER_NAME")"
+if [ "$(grep -c . <<<"$kind_nodes")" != $((KIND_WORKERS + 1)) ]; then
+  echo "cluster ${CLUSTER_NAME} has nodes ${kind_nodes//$'\n'/ }, not ${KIND_WORKERS} workers and a control plane: run \`$0 down\` first" >&2
+  exit 1
+fi
+# Pods pull localhost:<port>/... from the registry container by its name.
+for node in $kind_nodes; do
+  dir="/etc/containerd/certs.d/localhost:${REGISTRY_PORT}"
+  docker exec "$node" mkdir -p "$dir"
+  printf '[host."http://%s:5000"]\n' "$REGISTRY_NAME" | docker exec -i "$node" cp /dev/stdin "$dir/hosts.toml"
+done
+docker network connect kind "$REGISTRY_NAME" 2>/dev/null || true
+fi
+
+image_values=()
+if [ -n "$building" ]; then
   failed=()
   for i in "${!apps[@]}"; do
     wait "${pids[$i]}" || failed+=("${apps[$i]}")
@@ -301,6 +313,7 @@ if [ "$KIND_MODEL" != none ]; then
   deps+=(fake-git)
   values+=(-f "$root/deploy/kind/values-${KIND_MODEL}-model.yaml")
 fi
+[ -z "${KIND_SHORT_GRACE:-}" ] || values+=(-f "$root/deploy/kind/values-short-grace.yaml")
 if [ "$KIND_MODEL" = fake ]; then
   testkit="$root/packages/testkit/src/fakes"
   kubectl -n "$NAMESPACE" create configmap fake-messages-source \

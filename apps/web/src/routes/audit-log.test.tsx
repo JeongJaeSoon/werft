@@ -242,9 +242,15 @@ describe("설정 › 감사 기록", () => {
     expect(denied?.textContent).toContain("거절");
     expect(denied?.textContent).toContain("role");
     expect(denied?.textContent).toContain("member.manage");
-    expect(within(receipt as HTMLElement).getByTitle(long).textContent).toBe(
-      long,
-    );
+    const whole = within(receipt as HTMLElement).getByTitle(long);
+    expect(whole.textContent).toBe(long);
+    // A phone card wraps it and lets the cell be narrower than the words.
+    for (const name of [
+      "max-md:whitespace-normal",
+      "max-md:[overflow-wrap:anywhere]",
+    ])
+      expect(whole.classList).toContain(name);
+    expect(whole.closest("td")?.classList).toContain("max-md:min-w-0");
     expect(receipt?.textContent).toContain("성공");
     expect(screen.getByText(/최근 90일의 기록이 보입니다/)).toBeTruthy();
     // The phone toolbar keeps its one row: only the agents list stacks it.
