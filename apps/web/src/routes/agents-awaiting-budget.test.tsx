@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentListItem } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { TEAM } from "../test-support/fake-agents.ts";
 import { json, me, memberMe } from "../test-support/fake-api.ts";
 import { workAgent } from "../test-support/fake-work.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
@@ -100,6 +101,45 @@ describe("월 예산이 0인 에이전트: 관리 목록", () => {
       await screen.findByText("예산이 0인 에이전트가 없습니다."),
     ).toBeDefined();
     expect(screen.queryByText("검색어에 맞는 에이전트가 없습니다")).toBeNull();
+  });
+
+  test("팀이나 예산으로 좁힌 목록이 다음 쪽으로 이어지면, 거르지 않은 전체 수를 좁힌 목록의 수로 말하지 않는다", async () => {
+    const agents = Array.from({ length: 15 }, (_, i) =>
+      unbudgeted(workAgent(`정산 도우미 ${i}`)),
+    );
+    renderAt("/agents", {
+      ...server(agents),
+      "GET /v1/agents": (request) =>
+        json(
+          200,
+          new URL(request.url).searchParams.has("cursor")
+            ? { items: [], next_cursor: null }
+            : { items: agents, next_cursor: "next" },
+        ),
+      "GET /v1/agents/counts": () =>
+        json(200, {
+          counts: {
+            all: 90,
+            administered: 0,
+            active: 90,
+            draft: 0,
+            inactive: 0,
+            ownerless: 0,
+            slack_installed: 0,
+            awaiting_budget: 40,
+          },
+        }),
+      "GET /v1/teams": () => json(200, { items: [TEAM], next_cursor: null }),
+    });
+    const user = await setupUser();
+    const picker = await budgetPicker();
+    const team = await screen.findByRole("combobox", { name: "팀" });
+    const said = () => document.querySelector("output")?.textContent;
+    await user.selectOptions(picker, "0");
+    await waitFor(() => expect(said()).toBe("15개 표시"));
+    await user.selectOptions(picker, "");
+    await user.selectOptions(team, TEAM.id);
+    await waitFor(() => expect(said()).toBe("15개 표시"));
   });
 
   test("수를 세지 않는 옛 서버에는 고르는 칸을 두지 않는다", async () => {
