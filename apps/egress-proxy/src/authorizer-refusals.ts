@@ -1,8 +1,17 @@
 import {
   BUDGET_EXCEEDED,
+  CREDENTIAL_REFUSAL_REASONS,
   PACKAGES_OFF_REASONS,
 } from "./credential-constants.ts";
-import { RECEIPT_ID } from "./provider-line-hold.ts";
+import { hasReasonCode, RECEIPT_ID } from "./provider-line-hold.ts";
+
+/** What the agent is told of the refusal, when it is one with words for it. */
+export function toldOf(body: unknown): string | undefined {
+  for (const [code, told] of CREDENTIAL_REFUSAL_REASONS) {
+    if (hasReasonCode(body, code)) return told;
+  }
+  return undefined;
+}
 
 export type PackagesOff = { agentId: string | null; cause: string | null };
 

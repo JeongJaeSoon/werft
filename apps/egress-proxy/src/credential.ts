@@ -14,6 +14,7 @@ import {
   isBudgetRefusal,
   type PackagesOff,
   packagesOffOf,
+  toldOf,
 } from "./authorizer-refusals.ts";
 import {
   arrivingBody,
@@ -377,6 +378,8 @@ type Refused = {
   // The session's agent has the public package registries off.
   packagesOff?: PackagesOff;
   receiptId?: string;
+  // The proxy's own words for the agent (CREDENTIAL_REFUSAL_REASONS).
+  told?: string;
   // Larger than all its provider gives in a minute: no wait lets it go.
   tooLarge?: true;
   unreachable?: { reasonCode: string; retryAfterSeconds?: number };
@@ -546,9 +549,13 @@ export function startCredentialProxy(
         return { kind: "refused", status, packagesOff: packagesOffOf(refusal) };
       }
       const receiptId = receiptOf(refusal);
-      return receiptId === null
-        ? { kind: "refused", status }
-        : { kind: "refused", status, receiptId };
+      const told = status === 403 ? toldOf(refusal) : undefined;
+      return {
+        kind: "refused",
+        status,
+        ...(receiptId === null ? {} : { receiptId }),
+        ...(told === undefined ? {} : { told }),
+      };
     }
     const grant = parseGrant(granted, authorizeUrl);
     if (grant === null) {
@@ -1689,11 +1696,13 @@ export function startCredentialProxy(
             refused.headers.set("x-werft-refusal", reason);
             return refused;
           }
-          return reply(
-            answer.status,
+          const refused =
             answer.receiptId === undefined
               ? "egress token refused"
-              : `egress denied: credential_unbound (receipt ${answer.receiptId})`,
+              : `egress denied: credential_unbound (receipt ${answer.receiptId})`;
+          return reply(
+            answer.status,
+            answer.told === undefined ? refused : `${refused}: ${answer.told}`,
             route.purpose,
           );
         };

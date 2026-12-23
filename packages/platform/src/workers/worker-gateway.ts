@@ -2209,6 +2209,7 @@ export function createWorkerGateway(deps: {
           decision.message,
           false,
           decision.receiptId,
+          decision.reasonCode,
         );
       }
       return {

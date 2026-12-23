@@ -10,8 +10,8 @@ import { agentIdOfRelease, memoryLevelsOf } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import { attempts, sessions, turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { requesterSlackKindOf } from "./attempt-requesters.ts";
 import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
-import { requesterSlackKindOf } from "./workspace-mcp-egress.ts";
 
 /**
  * What a memory harvest reads of the turn that ends it: how the turn was
