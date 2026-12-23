@@ -18,7 +18,6 @@ const WORKSPACE = crypto.randomUUID();
 const AGENT = crypto.randomUUID();
 const MEMBER = crypto.randomUUID();
 const SEEN = crypto.randomUUID() as ConversationId;
-const UNSEEN = crypto.randomUUID() as ConversationId;
 
 const person = (id: string): Caller =>
   callerFor(
@@ -48,21 +47,23 @@ const keyMadeBy = (creatorId: string): Caller =>
     { creatorId },
   );
 
+const VIEWER = { userId: MEMBER, agentIds: [AGENT], presentIn: [SEEN] };
+
 /**
- * Allows conversation.view of SEEN alone, and agent.read of `readable`,
- * keeping what it was asked.
+ * A viewer of SEEN alone, and agent.read of `readable`, keeping what it was
+ * asked: the agents a viewer was asked of, and each decision.
  */
 function policy(readable?: string) {
   const asked: { request: AuthorizationRequest; record: unknown }[] = [];
+  const viewed: (readonly string[])[] = [];
   const authorization: AuthorizationPolicy = {
     authorize: async (
       request: AuthorizationRequest,
       options?: { record?: unknown },
     ) => {
       asked.push({ request, record: options?.record });
-      return ((request.action === "conversation.view" &&
-        request.resource.id === SEEN) ||
-      (request.action === "agent.read" && request.resource.id === readable)
+      return (request.action === "agent.read" &&
+      request.resource.id === readable
         ? { outcome: "allow", reason_code: "ok", effective_scopes: [] }
         : {
             outcome: "deny",
@@ -70,8 +71,12 @@ function policy(readable?: string) {
             effective_scopes: [],
           }) as unknown as AuthorizationDecision;
     },
+    conversationViewerOf: async (_subject, _ownerScope, agentIds) => {
+      viewed.push(agentIds);
+      return VIEWER;
+    },
   } as AuthorizationPolicy;
-  return { authorization, asked };
+  return { authorization, asked, viewed };
 }
 
 const OPENED = new Date("2026-11-24T00:00:09.000Z");
@@ -120,7 +125,15 @@ function store(
   skippable = true,
 ) {
   const asked: unknown[] = [];
-  const proposals: Pick<TaskProposalStore, "openPage" | "skip"> = {
+  const proposals: Pick<
+    TaskProposalStore,
+    "openAgentIds" | "openPage" | "skip"
+  > = {
+    async openAgentIds(input) {
+      return input.workspaceId === WORKSPACE && input.userId === MEMBER
+        ? [AGENT]
+        : [];
+    },
     async openPage(input) {
       asked.push(input);
       return { items, nextCursor };
@@ -136,7 +149,7 @@ function store(
 describe("open task proposals, as the list shows them", () => {
   test("a proposal of a conversation the reader may view shows all it says", async () => {
     const seen = row(SEEN);
-    const { authorization } = policy();
+    const { authorization, viewed } = policy();
     const { proposals, asked } = store([seen], "next");
     const service = createTaskProposalListService({ authorization, proposals });
 
@@ -177,103 +190,55 @@ describe("open task proposals, as the list shows them", () => {
       ],
       next_cursor: "next",
     });
+    // The store leaves out what this viewer, of the listed agents, may not see.
+    expect(viewed).toEqual([[AGENT]]);
     expect(asked).toEqual([
-      { workspaceId: WORKSPACE, userId: MEMBER, cursor: "here", limit: 10 },
+      {
+        workspaceId: WORKSPACE,
+        userId: MEMBER,
+        viewer: VIEWER,
+        cursor: "here",
+        limit: 10,
+      },
     ]);
   });
 
   test("narrowed to one agent, the store is asked for that agent alone", async () => {
-    const { authorization } = policy();
+    const other = crypto.randomUUID();
+    const { authorization, viewed } = policy();
     const { proposals, asked } = store([]);
     const service = createTaskProposalListService({ authorization, proposals });
 
-    await service.list(person(MEMBER), { agent_id: AGENT, limit: 10 });
+    await service.list(person(MEMBER), { agent_id: other, limit: 10 });
 
+    expect(viewed).toEqual([[other]]);
     expect(asked).toEqual([
-      { workspaceId: WORKSPACE, userId: MEMBER, agentId: AGENT, limit: 10 },
+      {
+        workspaceId: WORKSPACE,
+        userId: MEMBER,
+        viewer: VIEWER,
+        agentId: other,
+        limit: 10,
+      },
     ]);
   });
 
-  test("a proposal of a conversation the reader may not view keeps its agent and times alone, withheld", async () => {
-    const unseen = row(UNSEEN);
-    const { authorization } = policy();
-    const { proposals } = store([unseen]);
-    const service = createTaskProposalListService({ authorization, proposals });
-
-    expect(await service.list(person(MEMBER), { limit: 10 })).toEqual({
-      items: [
-        {
-          id: unseen.proposalId,
-          agent_id: AGENT,
-          agent_name: "Release helper",
-          routine: null,
-          opened_at: "2026-11-24T00:00:09.000Z",
-          expires_at: "2026-11-25T00:00:09.000Z",
-          title: null,
-          goal: null,
-          done_when: null,
-          words: null,
-          reason: null,
-          repository_reads: null,
-          slack_thread: null,
-          withheld: true,
-        },
-      ],
-      next_cursor: null,
-    });
-  });
-
-  test("each conversation is judged once, on conversation.view, recording nothing", async () => {
-    const { authorization, asked } = policy();
-    const { proposals } = store([row(SEEN), row(UNSEEN), row(SEEN)]);
-    const service = createTaskProposalListService({ authorization, proposals });
-
-    const page = await service.list(person(MEMBER), { limit: 10 });
-
-    expect(page.items.map((item) => item.withheld)).toEqual([
-      false,
-      true,
-      false,
-    ]);
-    expect(
-      asked.map(({ request, record }) => [
-        request.action,
-        request.resource.kind,
-        request.resource.id,
-        record,
-      ]),
-    ).toEqual([
-      ["conversation.view", "conversation", SEEN, false],
-      ["conversation.view", "conversation", UNSEEN, false],
-    ]);
-  });
-
-  test("a look-around proposal's routine and run are named to a reader of its agent alone, whether or not what it says is withheld", async () => {
+  test("a look-around proposal's routine and run are named to a reader of its agent alone", async () => {
     const id = crypto.randomUUID();
     const runId = crypto.randomUUID();
     const kept = { id, name: "advisories", runId };
     const routine = { id, name: "advisories", run_id: runId };
-    const rows = [
-      { ...row(SEEN), routine: kept },
-      { ...row(UNSEEN), routine: kept },
-    ];
     const listed = async (readable?: string) => {
       const { authorization } = policy(readable);
-      const { proposals } = store(rows);
+      const { proposals } = store([{ ...row(SEEN), routine: kept }]);
       const page = await createTaskProposalListService({
         authorization,
         proposals,
       }).list(person(MEMBER), { limit: 10 });
       return page.items.map((item) => [item.routine, item.title]);
     };
-    expect(await listed(AGENT)).toEqual([
-      [routine, "Bump the lodash fix"],
-      [routine, null],
-    ]);
-    expect(await listed()).toEqual([
-      [null, "Bump the lodash fix"],
-      [null, null],
-    ]);
+    expect(await listed(AGENT)).toEqual([[routine, "Bump the lodash fix"]]);
+    expect(await listed()).toEqual([[null, "Bump the lodash fix"]]);
   });
 
   test("one routine's proposals are asked for by its id", async () => {
@@ -283,7 +248,13 @@ describe("open task proposals, as the list shows them", () => {
     const routineId = crypto.randomUUID();
     await service.list(person(MEMBER), { routine_id: routineId, limit: 10 });
     expect(asked).toEqual([
-      { workspaceId: WORKSPACE, userId: MEMBER, routineId, limit: 10 },
+      {
+        workspaceId: WORKSPACE,
+        userId: MEMBER,
+        viewer: VIEWER,
+        routineId,
+        limit: 10,
+      },
     ]);
   });
 
@@ -316,7 +287,7 @@ describe("skipping an open task proposal", () => {
     await service.skip(person(MEMBER), proposalId);
 
     expect(written).toEqual([
-      { workspaceId: WORKSPACE, userId: MEMBER, proposalId },
+      { workspaceId: WORKSPACE, userId: MEMBER, viewer: VIEWER, proposalId },
     ]);
     expect(asked).toEqual([]);
   });

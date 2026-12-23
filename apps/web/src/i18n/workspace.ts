@@ -27,7 +27,7 @@ export const workspaceKo = {
   "workspace.guestOn": "켜짐",
   "workspace.guestOff": "꺼짐",
   "workspace.guestHint":
-    "켜도 게스트는 먼저 웹에서 자기 Slack 계정을 연결해야 합니다. Slack Connect로 들어온 다른 조직 사람은 켜져 있어도 에이전트를 쓸 수 없습니다. 어드민이 바꿀 수 있습니다.",
+    "이 설정은 Slack, 콘솔, API에 똑같이 적용됩니다. 꺼져 있으면 게스트는 에이전트를 쓰거나 Slack에서 온 대화와 세션을 볼 수 없습니다. 켜면 지금 들어가 있는 채널의 것만 봅니다. 켜도 게스트는 먼저 웹에서 자기 Slack 계정을 연결해야 합니다. Slack Connect로 들어온 다른 조직 사람은 켜져 있어도 에이전트를 쓸 수 없습니다. 어드민이 바꿀 수 있습니다.",
   "workspace.guestSavedOn": "이제 Slack 게스트도 에이전트를 쓸 수 있습니다.",
   "workspace.guestSavedOff": "이제 Slack 게스트는 에이전트를 쓸 수 없습니다.",
   "workspace.webFetch": "WebFetch 사전 도메인 확인(Anthropic)",
@@ -253,7 +253,7 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.guestOn": "On",
   "workspace.guestOff": "Off",
   "workspace.guestHint":
-    "Even when this is on, a guest must first link their Slack account on the web. People from other organizations joining through Slack Connect can never use agents. An admin can change this.",
+    "This applies alike in Slack, the console and the API. While it is off, guests can't use agents or see conversations and sessions that came from Slack. While it is on, they see only those of the channels they are in now. Even when this is on, a guest must first link their Slack account on the web. People from other organizations joining through Slack Connect can never use agents. An admin can change this.",
   "workspace.guestSavedOn": "Slack guests can now use agents.",
   "workspace.guestSavedOff": "Slack guests can no longer use agents.",
   "workspace.webFetch": "WebFetch domain pre-check (Anthropic)",
@@ -481,7 +481,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.guestOn": "オン",
   "workspace.guestOff": "オフ",
   "workspace.guestHint":
-    "オンの場合でも、ゲストは先に Web で Slack アカウントを連携する必要があります。Slack コネクトで参加したほかの組織の人は、エージェントを利用できません。変更できるのは管理者です。",
+    "この設定は Slack、コンソール、API に同じように適用されます。オフの間、ゲストはエージェントを利用できず、Slack から来た会話とセッションも見られません。オンにすると、今参加しているチャンネルのものだけが見られます。オンの場合でも、ゲストは先に Web で Slack アカウントを連携する必要があります。Slack コネクトで参加したほかの組織の人は、エージェントを利用できません。変更できるのは管理者です。",
   "workspace.guestSavedOn":
     "Slack ゲストがエージェントを利用できるようになりました。",
   "workspace.guestSavedOff":

@@ -334,7 +334,7 @@ describe("a proposal's [Start] pressed in the console", () => {
     expect(wired.created).toHaveLength(1);
   });
 
-  test("a member inside the agent who may not view the proposal's conversation presses nothing: 403 conversation_withheld, the decision recorded", async () => {
+  test("a member inside the agent who may not view the proposal's conversation presses nothing: 404, the decision recorded", async () => {
     const stage = await proposalPressStage(db);
     const { userId } = await stage.member();
     const wired = wiredProposalPresses(db, stage, (request) =>
@@ -346,10 +346,7 @@ describe("a proposal's [Start] pressed in the console", () => {
       (error: unknown) => error,
     );
     expect(refused).toBeInstanceOf(SessionServiceError);
-    expect(refused).toMatchObject({
-      code: "FORBIDDEN",
-      details: { reason_code: "conversation_withheld" },
-    });
+    expect(refused).toMatchObject({ code: "NOT_FOUND" });
     const viewed = wired.asked.filter(
       (request) => request.action === "conversation.view",
     );
@@ -389,7 +386,7 @@ describe("a proposal's [Start] pressed in the console", () => {
     });
   });
 
-  test("a look-around run's card is judged on its channel's conversation: one who may not view it presses nothing, 403 conversation_withheld", async () => {
+  test("a look-around run's card is judged on its channel's conversation: one who may not view it presses nothing, 404", async () => {
     const stage = await lookAroundCardStage(
       db,
       await proposalPressStage(db),
@@ -401,8 +398,7 @@ describe("a proposal's [Start] pressed in the console", () => {
     );
 
     await expect(wired.web(userId)).rejects.toMatchObject({
-      code: "FORBIDDEN",
-      details: { reason_code: "conversation_withheld" },
+      code: "NOT_FOUND",
     });
     expect(
       wired.asked

@@ -513,7 +513,6 @@ export function useHomeTodos(now: number, live = true) {
       sessions: waits.partial,
       agents: !!slackActions.data?.more,
     },
-    privateChannels: [slackActions.data, agents.data],
     settled: waits.settled && !slackActions.isLoading && !keys.isLoading,
   };
 }

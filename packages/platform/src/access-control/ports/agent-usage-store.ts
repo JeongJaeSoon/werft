@@ -51,6 +51,11 @@ export interface AgentAuthority {
     agentId: string,
     who: UsageRequester,
   ): Promise<UsageDecision>;
+  /**
+   * Every agent of the workspace `usageOf` would allow, in one read. Without
+   * it none is known, so no channel's sessions are seen.
+   */
+  usableAgents?(workspaceId: string, who: UsageRequester): Promise<string[]>;
 }
 
 /** The caller as the usage decision sees them. */

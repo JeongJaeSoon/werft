@@ -218,7 +218,7 @@ describe("preview sessions in the achievement and outcome reads", () => {
         period,
         recentLimit: 20,
         ownerId: workspace,
-        viewer: { userId: user, apiKeyId: null },
+        viewer: { userId: user, apiKeyId: null, agentIds: [] },
       },
     );
     expect(read.sessionCount).toBe(2);
@@ -236,7 +236,7 @@ describe("preview sessions in the achievement and outcome reads", () => {
         period,
         recentLimit: 20,
         ownerId: workspace,
-        viewer: { userId: user, apiKeyId: null },
+        viewer: { userId: user, apiKeyId: null, agentIds: [] },
       },
     );
     expect([

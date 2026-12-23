@@ -19,9 +19,10 @@ import type {
   FollowUpListed,
   FollowUpRecord,
   FollowUpStore,
+  FollowUpsSeen,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { channelKindOf } from "../access-control/index.ts";
+import { conversationSeenBy } from "../access-control/index.ts";
 import {
   decodeCreatedAtCursor,
   encodeCreatedAtCursor,
@@ -178,18 +179,18 @@ async function heldNow(
 
 type ListedRow = FollowUpRow & {
   cursor_at: string;
-  closed: boolean;
   team_id: string | null;
   channel_id: string | null;
   thread_ts: string | null;
 };
 
-// A channel no binding calls public is held closed, as a DM is: as the
-// conversation turns' list reads it.
+const seenRows = (input: FollowUpsSeen) => sql`
+  f.workspace_id = ${input.workspaceId}::uuid
+  AND f.agent_id = ${input.agentId}::uuid
+  AND ${conversationSeenBy(input.viewer, sql`c`)}`;
+
 const listedRows = (where: SQL, tail: SQL = sql``) => sql`
   SELECT f.*, f.created_at::text AS cursor_at,
-    (c.kind <> 'channel'
-      OR ${channelKindOf(sql`c`)} IS DISTINCT FROM 'public_channel') AS closed,
     tp.slack_team_id AS team_id, tp.slack_channel_id AS channel_id,
     tp.slack_thread_ts AS thread_ts
   FROM conversation_follow_ups f
@@ -201,7 +202,6 @@ const listedRows = (where: SQL, tail: SQL = sql``) => sql`
 function listedOf(row: ListedRow): FollowUpListed {
   return {
     ...recordOf(row),
-    closed: row.closed,
     thread:
       row.team_id === null || row.channel_id === null || row.thread_ts === null
         ? null
@@ -415,49 +415,21 @@ export function createPostgresFollowUpStore(db: Database): FollowUpStore {
         return { followUp, receiptId };
       }),
     find: (workspaceId, id) => findListed(db, workspaceId, id),
-    async conversations(workspaceId, agentId) {
-      const rows = rowsOf<{
-        conversation_id: ConversationId;
-        closed: boolean;
-        pending: string | number;
-      }>(
+    async openCount(input) {
+      const [row] = rowsOf<{ open: string | number }>(
         await db.execute(sql`
-          SELECT f.conversation_id,
-            (c.kind <> 'channel'
-              OR ${channelKindOf(sql`c`)} IS DISTINCT FROM 'public_channel')
-              AS closed,
-            count(*) FILTER (WHERE f.state IN ${OPEN}) AS pending
+          SELECT count(*) AS open
           FROM conversation_follow_ups f
           JOIN conversations c ON c.id = f.conversation_id
-          WHERE f.workspace_id = ${workspaceId}::uuid
-            AND f.agent_id = ${agentId}::uuid
-          GROUP BY f.conversation_id, c.id`),
+          WHERE ${seenRows(input)} AND f.state IN ${OPEN}`),
       );
-      return rows.map((row) => ({
-        conversationId: row.conversation_id,
-        closed: row.closed,
-        pending: Number(row.pending),
-      }));
+      return Number(row?.open ?? 0);
     },
     async page(input) {
       const cursor = input.cursor ? decodeCreatedAtCursor(input.cursor) : null;
-      const where = [
-        sql`f.workspace_id = ${input.workspaceId}::uuid`,
-        sql`f.agent_id = ${input.agentId}::uuid`,
-      ];
+      const where = [seenRows(input)];
       if (input.state === "pending") where.push(sql`f.state IN ${OPEN}`);
       if (input.state === "ended") where.push(sql`f.state NOT IN ${OPEN}`);
-      if (input.conversationIds !== null) {
-        if (input.conversationIds.length === 0) {
-          return { items: [], nextCursor: null };
-        }
-        where.push(
-          sql`f.conversation_id IN (${sql.join(
-            input.conversationIds.map((id) => sql`${id}::uuid`),
-            sql`, `,
-          )})`,
-        );
-      }
       if (cursor !== null) {
         where.push(
           sql`(f.created_at, f.id) < (${cursor.created_at}::timestamptz, ${cursor.id}::uuid)`,
