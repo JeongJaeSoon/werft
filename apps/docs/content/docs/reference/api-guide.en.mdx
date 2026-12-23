@@ -16,11 +16,11 @@ For every field and error code, see the [HTTP API reference](/reference/http-api
 
 ## Before you start [#before-you-start]
 
-Every example uses the three variables below. Set them once.
+For requests that use an API key, set these three variables once.
 
 - `API`: the address of your Werft server.
 - `KEY`: a key made on the **API keys** screen of the console.
-- `H`: the auth and format headers every request carries.
+- `H`: the headers for API key authentication and JSON content.
 
 ```sh
 API=https://werft.example.com
@@ -28,7 +28,7 @@ KEY=<api-key>
 H=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
 ```
 
-Only for admin tasks that have no console screen yet, use a login cookie (`WERFT_COOKIE`) instead of an API key. It is the session cookie an admin gets by signing in to the console, and its name is `__Host-werft_session`. In the browser where you are signed in to the console, copy the cookie's value from the developer tools and set it as `__Host-werft_session=<value>`. Those examples send it as `-H "Cookie: $WERFT_COOKIE"`. Treat the cookie as a secret like an API key: keep it out of repositories, logs, and chat.
+To answer a permission request or question, use your own session cookie (section 3). For admin tasks that have no console screen yet, use a login cookie (`WERFT_COOKIE`) instead of an API key. It is the session cookie an admin gets by signing in to the console, and its name is `__Host-werft_session`. In the browser where you are signed in to the console, copy the cookie's value from the developer tools and set it as `__Host-werft_session=<value>`. Those examples send it as `-H "Cookie: $WERFT_COOKIE"`. Treat the cookie as a secret like an API key: keep it out of repositories, logs, and chat.
 
 ```sh
 WERFT_COOKIE=<login-cookie>
@@ -148,7 +148,7 @@ SID=$(echo "$created" | jq -r .session_id)
 - With `model`, the session uses that model instead of the one on the agent's card.
 - When no worker is free, the session waits as `queued` instead of being refused.
 - An agent in another workspace, a private agent you may not use, and an agent not yet published all answer `404 NOT_FOUND`, the same as an agent that does not exist.
-- The old `agent_release_id` is still accepted for one release. A session created with it gets a `Deprecation: true` header on the `201` response, and the field goes away in the next release, so move to `agent_id`. Sending both fields, or neither, is `400 BAD_REQUEST`. Only a preview (`preview: true`) still names the release to try with `agent_release_id`.
+- The old `agent_release_id` is still accepted for one release. A session created with it gets a `Deprecation: true` header on the `201` response, and the field goes away in the next release, so move to `agent_id`. Sending both fields, or neither, is `400 BAD_REQUEST`. Only a preview before publishing (`preview: true`) still names the settings to try with `agent_release_id`.
 
 Common errors:
 

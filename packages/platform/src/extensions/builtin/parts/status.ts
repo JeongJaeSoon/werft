@@ -354,7 +354,7 @@ export function statusPart(
               content: [
                 {
                   type: "text",
-                  text: "This session runs no agent release, so it has no status to read.",
+                  text: "This session runs no agent, so it has no status to read.",
                 },
               ],
             };

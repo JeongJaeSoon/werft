@@ -7,7 +7,11 @@ import {
 } from "../apps/web/src/test-support/old-menu-names.ts";
 
 const root = join(import.meta.dir, "..");
-const DEFINITIONS = "apps/web/src/test-support/old-menu-names.ts";
+const DEFINITIONS = [
+  "apps/web/src/test-support/old-menu-names.ts",
+  // What the menu search still finds a renamed screen by.
+  "apps/web/src/components/former-names.ts",
+];
 // The only lines that may match. The test expects exactly these, so an entry
 // whose line changes or moves has to be updated or removed.
 const ALLOWED_LINES = [
@@ -15,7 +19,7 @@ const ALLOWED_LINES = [
   "apps/docs/content/docs/integrations/meta.en.json:2",
   // Still says "작업 중" until the open pull requests that rewrite the ui
   // gallery merge.
-  "packages/ui/src/__fixtures__/app-nav-examples.tsx:156",
+  "packages/ui/src/__fixtures__/app-nav-examples.tsx:146",
 ];
 
 // Outside the catalogs (i18n.test.ts reads those) the same names sit in
@@ -23,7 +27,7 @@ const ALLOWED_LINES = [
 // scripts, docs, changelog fragments and comments. The words that are plain
 // nouns are not read here; the names and paths are. From apps/docs only the
 // published pages in content/ are read. Tests and snapshots quote old texts,
-// and so does the file that defines the names. The catalog files are read for
+// and so do the files that define the names. The catalog files are read for
 // their comments. .claude holds the verify skill an agent follows to check the
 // console, so an old path there sends it to a page that is gone. Files not yet
 // committed are read too, so a new changelog fragment is checked before it is
@@ -52,7 +56,7 @@ test("no source outside the catalogs names a settings menu by its old name", () 
     .filter(
       (path) =>
         /\.(ts|tsx|sh|md|mdx|json|ya?ml)$/.test(path) &&
-        path !== DEFINITIONS &&
+        !DEFINITIONS.includes(path) &&
         (!path.startsWith("apps/docs/") ||
           path.startsWith("apps/docs/content/")) &&
         !path.startsWith("packages/react/src/messages/") &&

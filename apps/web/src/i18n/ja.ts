@@ -5,7 +5,6 @@ import { agentAccessJa } from "./agent-access.ts";
 import { agentAdminsJa } from "./agent-admins.ts";
 import { agentBudgetJa } from "./agent-budget.ts";
 import { agentConversationsJa } from "./agent-conversations.ts";
-import { agentCredentialsJa } from "./agent-credentials.ts";
 import { agentDockerJa } from "./agent-docker.ts";
 import { agentEmergencyStopJa } from "./agent-emergency-stop.ts";
 import { agentFollowUpsJa } from "./agent-follow-ups.ts";
@@ -15,6 +14,7 @@ import { agentListJa } from "./agent-list.ts";
 import { agentMemoryJa } from "./agent-memory.ts";
 import { agentNewJa } from "./agent-new.ts";
 import { agentOverviewJa } from "./agent-overview.ts";
+import { agentPackagesJa } from "./agent-packages.ts";
 import { agentProposalsJa } from "./agent-proposals.ts";
 import { agentReleasesJa } from "./agent-releases.ts";
 import { agentRoutinesJa } from "./agent-routines.ts";
@@ -78,7 +78,7 @@ export const slackJa = {
   "slack.error.consoleOrigin":
     "コンソールの公開アドレス(CONSOLE_ORIGIN)が未設定のため、Slack アプリを作成できません。管理者に設定を依頼してください。",
   "slack.error.eventsUrl":
-    "Slack がイベントを送る https アドレスが分かりません。運用者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はワークスペースの管理者が 設定 > 接続・ツール > アプリ連携 > Slack のイベントの入口アドレスを入力してください。",
+    "Slack がイベントを送る https アドレスが分かりません。運用者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はワークスペースの管理者が 設定 > 連携・ツール > アプリ連携 > Slack のイベントの入口アドレスを入力してください。",
   "slack.error.creating":
     "アプリの作成結果を確認中です。管理者に Slack 上のアプリを確認してもらい、更新してください。",
   "slack.error.notInstalled":
@@ -491,8 +491,8 @@ export const ja: Record<MessageKey, string> = {
   ...agentNewJa,
   ...agentSettingsJa,
   ...agentReleasesJa,
-  ...agentCredentialsJa,
   ...agentDockerJa,
+  ...agentPackagesJa,
   ...agentOverviewJa,
   ...agentAdminsJa,
   ...agentBudgetJa,

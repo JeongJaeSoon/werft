@@ -43,6 +43,7 @@ import type {
   SessionDetailRecord,
   SessionReader,
   StartingRoutine,
+  TurnRecord,
 } from "./ports/session-unit-of-work.ts";
 import {
   agentRefsOf,
@@ -57,21 +58,69 @@ import type { SessionServiceDeps } from "./session-service-deps.ts";
 import { startChannelReads } from "./session-start-channel-reads.ts";
 import { pendingField, viewerFor, viewerOf } from "./session-viewer.ts";
 
-async function routineSource(
+/**
+ * What the caller may know of the routine that opened a session or a turn;
+ * null when none did. That it was deleted is told only to who may read its
+ * agent, so a hidden routine never reads as deleted.
+ */
+async function routineShown(
   startingRoutine: StartingRoutine | null | undefined,
   canReadAgent: (id: string) => Promise<boolean>,
-): Promise<NonNullable<SessionSummary["routine_source"]> | null> {
+) {
   if (startingRoutine === undefined) return null;
   if (
     startingRoutine === null ||
     !(await canReadAgent(startingRoutine.agentId))
   ) {
-    return { withheld: true };
+    return { withheld: true as const };
   }
+  return startingRoutine.deleted ? { deleted: true as const } : startingRoutine;
+}
+
+async function sessionRoutine(
+  startingRoutine: StartingRoutine | null | undefined,
+  canReadAgent: (id: string) => Promise<boolean>,
+): Promise<Pick<SessionSummary, "routine_source" | "routine_deleted">> {
+  const shown = await routineShown(startingRoutine, canReadAgent);
+  if (shown !== null && "id" in shown) {
+    const { id, name, scheduleText } = shown;
+    return { routine_source: { id, name, schedule_text: scheduleText } };
+  }
+  if (shown === null || shown.withheld) return { routine_source: shown };
+  // An older web reads no third shape in `routine_source`.
+  return { routine_source: { withheld: true }, routine_deleted: true };
+}
+
+/** Whether the caller may read each routine's agent, asked once per agent. */
+function routineAgentReader(
+  authorization: SessionServiceDeps["authorization"],
+  actor: Caller,
+) {
+  const asked = new Map<string, Promise<boolean>>();
+  return (id: string) => {
+    let readable = asked.get(id);
+    if (readable === undefined) {
+      readable = wouldAllow(authorization, actor, "agent.read", {
+        kind: "agent",
+        id,
+      });
+      asked.set(id, readable);
+    }
+    return readable;
+  };
+}
+
+async function withRoutine<T extends TurnRecord>(
+  { startingRoutine, ...turn }: T,
+  canReadAgent: (id: string) => Promise<boolean>,
+) {
+  const shown = await routineShown(startingRoutine, canReadAgent);
   return {
-    id: startingRoutine.id,
-    name: startingRoutine.name,
-    schedule_text: startingRoutine.scheduleText,
+    ...turn,
+    routine:
+      shown !== null && "id" in shown
+        ? { id: shown.id, name: shown.name }
+        : shown,
   };
 }
 
@@ -106,7 +155,7 @@ export function sessionDetails(
   function catalogMismatch(record: SessionDetailRecord): string | null {
     const spec = record.spec;
     if (spec === null) {
-      return "This session has no spec to run; start a new session on the agent's current release";
+      return "This session has no spec to run; start a new session, which runs the agent's current settings";
     }
     const refusal = placementRefusal(
       {
@@ -128,11 +177,11 @@ export function sessionDetails(
       case null:
         return null;
       case "connection_missing":
-        return `Connection ${spec.connection.id}, which served model ${spec.model}, is disabled or no longer in this host's settings; messages will not run until an operator restores it, or you start a new session on another release`;
+        return `Connection ${spec.connection.id}, which served model ${spec.model}, is disabled or no longer in this host's settings; messages will not run until an operator restores it, or you start a new session once the agent's settings name another connection`;
       case "model_removed":
         return `Model ${spec.model} was taken off the model list of connection ${spec.connection.id}; the messages sent wait, and run once an operator adds it back and one more message is sent, or you start a new session on another model`;
       case "runtime_unshipped":
-        return `The session runs ${spec.runtime.kind} ${spec.runtime.version}, which the worker images no longer ship; start a new session on the agent's current release`;
+        return `The session runs ${spec.runtime.kind} ${spec.runtime.version}, which the worker images no longer ship; start a new session, which runs the agent's current settings`;
       case "repository_moved":
         return "The session's repository is no longer in this host's catalog as the session was created on it; messages will not run until an operator restores it";
     }
@@ -204,9 +253,9 @@ export function sessionDetails(
     const mismatch = detail.attention == null ? catalogMismatch(record) : null;
     return {
       ...detail,
-      routine_source: await routineSource(startingRoutine, (id) =>
+      ...(await sessionRoutine(startingRoutine, (id) =>
         wouldAllow(authorization, actor, "agent.read", { kind: "agent", id }),
-      ),
+      )),
       // Who stopped the agent and why are the agent's to show (GET
       // /v1/agents/{id}); a reader of the session alone learns when.
       ...(detail.agent_emergency_stop &&
@@ -284,6 +333,16 @@ export function sessionReads(
   const { startChannelsOf, startChannelOf, turnsPageOf } = startChannelReads(
     deps.slackChannels,
   );
+  async function shownTurns(
+    actor: Caller,
+    page: { items: TurnRecord[]; next_cursor: string | null },
+  ) {
+    const canReadAgent = routineAgentReader(authorization, actor);
+    const items = await Promise.all(
+      page.items.map((item) => withRoutine(item, canReadAgent)),
+    );
+    return turnsPageOf(actor, { ...page, items });
+  }
   return {
     async listSessions(
       actor: Caller,
@@ -299,17 +358,7 @@ export function sessionReads(
         actor,
         page.items.map((item) => item.slackPlace),
       );
-      const routineVisibility = new Map<string, Promise<boolean>>();
-      const canReadAgent = (id: string) => {
-        const known = routineVisibility.get(id);
-        if (known !== undefined) return known;
-        const readable = wouldAllow(authorization, actor, "agent.read", {
-          kind: "agent",
-          id,
-        });
-        routineVisibility.set(id, readable);
-        return readable;
-      };
+      const canReadAgent = routineAgentReader(authorization, actor);
       return {
         ...pendingField(pending),
         items: await Promise.all(
@@ -321,10 +370,7 @@ export function sessionReads(
               );
               return {
                 ...item,
-                routine_source: await routineSource(
-                  startingRoutine,
-                  canReadAgent,
-                ),
+                ...(await sessionRoutine(startingRoutine, canReadAgent)),
                 slack_channel: channels[index] ?? null,
                 ...(attached === undefined
                   ? {}
@@ -401,7 +447,7 @@ export function sessionReads(
       if (!turns) {
         throw NOT_FOUND();
       }
-      return { session, turns: await turnsPageOf(actor, turns) };
+      return { session, turns: await shownTurns(actor, turns) };
     },
 
     async listTurns(
@@ -417,7 +463,7 @@ export function sessionReads(
       if (!page) {
         throw NOT_FOUND();
       }
-      return turnsPageOf(actor, page);
+      return shownTurns(actor, page);
     },
 
     async getTurn(
@@ -433,7 +479,10 @@ export function sessionReads(
       if (!turn) {
         throw NOT_FOUND();
       }
-      const { slackPlace, ...detail } = turn;
+      const { slackPlace, ...detail } = await withRoutine(
+        turn,
+        routineAgentReader(authorization, actor),
+      );
       return {
         ...detail,
         slack_channel: await startChannelOf(actor, slackPlace),

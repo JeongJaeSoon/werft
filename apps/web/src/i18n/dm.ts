@@ -71,7 +71,8 @@ export const dmKo = {
   "dm.ended.modelCalls": "모델을 너무 여러 번 불러 답을 멈췄습니다.",
   "dm.ended.toolCalls": "도구를 너무 여러 번 불러 답을 멈췄습니다.",
   "dm.ended.time": "답하는 데 너무 오래 걸려 멈췄습니다.",
-  "dm.ended.notTaken": "답할 실행기를 제때 찾지 못했습니다.",
+  "dm.ended.notTaken":
+    "지금은 답할 수 없습니다. 잠시 뒤 다시 불러 주세요. 계속되면 워크스페이스 어드민에게 알려 주세요.",
   "dm.ended.leaseExpired": "답하던 실행기가 응답하지 않아 멈췄습니다.",
   "dm.ended.stopped": "관리자가 멈춰 답하지 않았습니다.",
   "dm.ended.dmTurnedOff": "개인 대화가 꺼져 답하지 못했습니다.",
@@ -178,7 +179,8 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
   "dm.ended.modelCalls": "Stopped: it called the model too many times.",
   "dm.ended.toolCalls": "Stopped: it called tools too many times.",
   "dm.ended.time": "Stopped: answering took too long.",
-  "dm.ended.notTaken": "Not answered: no runner was free in time.",
+  "dm.ended.notTaken":
+    "I can't answer right now. Please call me again in a moment. If this keeps happening, tell your workspace admin.",
   "dm.ended.leaseExpired": "Stopped: the runner answering stopped responding.",
   "dm.ended.stopped": "Not answered: an administrator stopped it.",
   "dm.ended.dmTurnedOff":
@@ -289,7 +291,8 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
   "dm.ended.modelCalls": "モデルを呼び出しすぎたため、返答を止めました。",
   "dm.ended.toolCalls": "ツールを呼び出しすぎたため、返答を止めました。",
   "dm.ended.time": "返答に時間がかかりすぎたため、止めました。",
-  "dm.ended.notTaken": "返答する実行環境が時間内に見つかりませんでした。",
+  "dm.ended.notTaken":
+    "今はお答えできません。しばらくしてからもう一度呼んでください。続く場合はワークスペースの管理者に知らせてください。",
   "dm.ended.leaseExpired":
     "返答中の実行環境が応答しなくなったため、止めました。",
   "dm.ended.stopped": "管理者が止めたため、返答しませんでした。",

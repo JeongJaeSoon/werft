@@ -33,6 +33,9 @@ const notBeforeInput = sql`coalesce(${turns.terminalReason}, '') NOT IN (${sql.j
 export const CUT_OFF_INPUT_LINE =
   "The request before this one was cut off midway. It was:";
 
+/** The line between a cut-off turn's input and the turn's own. */
+export const NEW_REQUEST_LINE = "The new request:";
+
 /**
  * The line a turn's input starts with when the idle worker before it stopped
  * the background work the session had left running. Command names only.
@@ -104,7 +107,9 @@ export async function deliveredTurnInput(
   const stopped = await stoppedBackground(tx, input.turn);
   const lost = await lostWakeups(tx, input.turn);
   const message =
-    text === null ? own : `${CUT_OFF_INPUT_LINE}\n\n${text}\n\n${own}`;
+    text === null
+      ? own
+      : `${CUT_OFF_INPUT_LINE}\n\n${text}\n\n${NEW_REQUEST_LINE}\n\n${own}`;
   const lines = [
     ...(lost.length === 0 ? [] : [lostWakeupLine(lost)]),
     ...(stopped === null ? [] : [stoppedBackgroundLine(stopped)]),

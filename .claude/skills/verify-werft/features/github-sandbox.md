@@ -182,7 +182,7 @@ ap_compose exec -T postgres psql -U postgres -d sessions -At -c "select payload-
 ap_compose logs egress-proxy 2>&1 | grep -c "lfs"
 ```
 
-기대: `git-lfs/…` 한 줄, `werft-sandbox LFS object for `로 시작하는 파일 내용 한 줄, `sha256sum`이 위 oid와 같다. oid가 내용의 sha256이므로 내용은 이 일치로 확인한다. LFS batch는 저장소 route(`/repository/sandbox/.git/info/lfs/objects/batch`)로, 객체는 설치 설정 `packages_redirect_hosts`(설정 › 워크스페이스 › 실행 설정의 "패키지 다운로드 주소". L0이 넣은 값. egress proxy는 자기 목록이 없어 이 목록만 따른다)의 `github-cloud.githubusercontent.com`으로 받는다. API가 그 목록을 저장소 grant의 `redirect_hosts`로 보낸다. egress proxy 로그에는 `Credential route LFS object` 줄이 남는다. 객체 주소는 batch 응답에서 온다. 그 host를 빼면(관리자 세션으로 `PATCH /v1/installation-config`에 `{"packages_redirect_hosts": []}`를 보낸다. 몇 초 안에 다음 grant부터 빈 목록이 간다) proxy가 그 주소를 처음 검사할 때 거절해 객체 다운로드가 `502`다(`apps/egress-proxy/src/credential.ts`의 `lfsObject`). `git lfs pull`은 `Server error … from HTTP 502`로 exit 2다. 파일은 pointer 그대로였고, proxy 로그에 `Credential route denied`(`purpose: repository`, `host: github-cloud.…`)가 git-lfs의 재시도마다 남았다. 끝나면 세션을 terminate한다.
+기대: `git-lfs/…` 한 줄, `werft-sandbox LFS object for `로 시작하는 파일 내용 한 줄, `sha256sum`이 위 oid와 같다. oid가 내용의 sha256이므로 내용은 이 일치로 확인한다. LFS batch는 저장소 route(`/repository/sandbox/.git/info/lfs/objects/batch`)로, 객체는 설치 설정 `packages_redirect_hosts`(설정 › 시스템 설정 › 세션 규칙의 "패키지 다운로드 주소". L0이 넣은 값. egress proxy는 자기 목록이 없어 이 목록만 따른다)의 `github-cloud.githubusercontent.com`으로 받는다. API가 그 목록을 저장소 grant의 `redirect_hosts`로 보낸다. egress proxy 로그에는 `Credential route LFS object` 줄이 남는다. 객체 주소는 batch 응답에서 온다. 그 host를 빼면(관리자 세션으로 `PATCH /v1/installation-config`에 `{"packages_redirect_hosts": []}`를 보낸다. 몇 초 안에 다음 grant부터 빈 목록이 간다) proxy가 그 주소를 처음 검사할 때 거절해 객체 다운로드가 `502`다(`apps/egress-proxy/src/credential.ts`의 `lfsObject`). `git lfs pull`은 `Server error … from HTTP 502`로 exit 2다. 파일은 pointer 그대로였고, proxy 로그에 `Credential route denied`(`purpose: repository`, `host: github-cloud.…`)가 git-lfs의 재시도마다 남았다. 끝나면 세션을 terminate한다.
 
 ## npm 의존성 설치 (파생 worker 이미지)
 
@@ -227,12 +227,14 @@ ap_post "/v1/sessions/$SID/messages" "$(jq -nc --arg m "$M" '{message:$m}')"
 ap_compose exec -T postgres psql -U postgres -d sessions -At -c "select payload->>'content' from events where session_id='$SID' and turn_id='<n>' and type='tool_result'"
 # R5. 사람이 GitHub에서 본문을 고친 뒤 R4의 body_sha256으로 update_pull_request → body_changed, 본문·제목 그대로
 # R6. 지금 본문의 sha256(jq -j .body | shasum -a 256)으로 다시 부르면 성공하고 꼬리는 하나
+# R7. 사람이 연 PR을 번호로: input을 {number:<n>}, 붙인 저장소는 {number:<n>,repository_id:"<id>"}, 붙이지 않은 저장소도 하나
 ```
 
 기대:
 
 - R4의 `result.body`는 R1의 사람 글이고(꼬리와 그 위 `---` 없이, CRLF·주석 그대로), `body_sha256`은 `jq -j .body | shasum -a 256`과 같고, `untrusted: true`다.
 - R5는 `{"ok":false,"refusal":{"code":"body_changed","by":"platform","retryable":false,…}}`이고 receipt `update_pull_request` failed `refusal: body_changed`가 남는다. GitHub의 본문과 제목은 바뀌지 않는다.
+- R7은 제목, 상태, 본문을 답하고, 붙이지 않은 저장소는 `github_refused`(`reason_code: repository_not_allowed`)와 `attach_repository`를 말하는 `hint`다.
 - 토큰 receipt `mint_github_token`(`purpose: pull_request_read`, `permissions: {"pull_requests": "read"}`)는 새로 발급할 때만 남는다. 같은 저장소의 `outcome_refresh`가 같은 권한 조합의 토큰을 먼저 캐시에 두므로, 보려면 `ap_compose restart api`(Gotchas의 주소 갱신) 직후 R4를 부른다.
 - 에이전트 GitHub 스위치를 끄면(`PUT /v1/agents/{id}/github/enabled {"enabled":false}`) 읽기는 MCP 허가에서 막혀 `tool_result`가 `egress token refused`다. 게이트까지 가지 않으므로 receipt가 없다.
 

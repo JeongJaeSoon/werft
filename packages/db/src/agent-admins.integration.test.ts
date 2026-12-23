@@ -24,7 +24,6 @@ import { Pool } from "pg";
 import { createPostgresAgentAdminStore } from "./access-control/agent-admins.ts";
 import { createDatabaseAgentAuthority } from "./access-control/agent-authority.ts";
 import { createPostgresWorkspaceKeyStore } from "./access-control/api-keys.ts";
-import { createPostgresCredentialBindingStore } from "./access-control/credential-bindings.ts";
 import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
 import { createPostgresInviteStore } from "./access-control/invites.ts";
 import { createPostgresAgentStore } from "./agents/agents.ts";
@@ -153,7 +152,6 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
       authorization: policy(),
       store: createPostgresAgentStore(db),
       catalog: CATALOG,
-      credentials: createPostgresCredentialBindingStore(db),
       runtimes: TEST_RUNTIMES,
     });
   }

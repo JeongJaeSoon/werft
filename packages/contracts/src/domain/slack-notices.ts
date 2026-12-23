@@ -86,7 +86,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   startFreshContinue: "새 문맥으로 계속",
   startFreshContinued: "새 문맥에서 같은 요청을 다시 하고 있어요",
   repositoryRequired:
-    "이 에이전트의 릴리스에 쓸 수 있는 저장소가 없거나(저장소를 고르지 않았거나, 카탈로그에서 빠졌거나, 워크스페이스 상한이 허용하지 않아요) 에이전트의 GitHub 설정을 읽을 수 없어 시작하지 못했어요. 에이전트 관리자가 웹 콘솔에서 GitHub 설정을 확인하고, 저장소가 필요하면 골라 새 릴리스를 만들고 활성화해야 해요",
+    "이 에이전트가 쓸 수 있는 저장소가 없거나(저장소를 고르지 않았거나, 카탈로그에서 빠졌거나, 워크스페이스 상한이 허용하지 않아요) 에이전트의 GitHub 설정을 읽을 수 없어 시작하지 못했어요. 에이전트 관리자가 웹 콘솔에서 GitHub 설정을 확인하고, 저장소가 필요하면 골라 저장해야 해요",
   // The thread's connect card for a start a missing GitHub piece refused:
   // what is missing, who can connect it, and to mention again after, over
   // the [connectInConsole] button. The unknown one says the line above.
@@ -95,10 +95,10 @@ const SLACK_NOTICE_MESSAGES_KO = {
   githubRepositoryNotChosen:
     "이 에이전트가 쓸 저장소가 아직 골라지지 않았어요. 저장소는 에이전트 관리자가 고를 수 있어요. 연결한 뒤 다시 불러 주세요.",
   githubSetupUnknown:
-    "이 에이전트의 릴리스에 쓸 수 있는 저장소가 없거나(저장소를 고르지 않았거나, 카탈로그에서 빠졌거나, 워크스페이스 상한이 허용하지 않아요) 에이전트의 GitHub 설정을 읽을 수 없어 시작하지 못했어요. 연결은 워크스페이스 관리자나 에이전트 관리자가 할 수 있어요. 연결한 뒤 다시 불러 주세요.",
+    "이 에이전트가 쓸 수 있는 저장소가 없거나(저장소를 고르지 않았거나, 카탈로그에서 빠졌거나, 워크스페이스 상한이 허용하지 않아요) 에이전트의 GitHub 설정을 읽을 수 없어 시작하지 못했어요. 연결은 워크스페이스 관리자나 에이전트 관리자가 할 수 있어요. 연결한 뒤 다시 불러 주세요.",
   connectInConsole: "콘솔에서 연결",
   releaseUnavailable:
-    "이 에이전트의 릴리스가 쓰는 연결이 꺼졌거나 그 모델이 연결 목록에서 빠져 시작하지 못했어요. 에이전트 관리자가 웹 콘솔에서 쓸 수 있는 연결과 모델로 새 릴리스를 만들고 활성화해야 해요",
+    "이 에이전트가 쓰는 모델 연결이 꺼졌거나 그 모델이 연결 목록에서 빠져 시작하지 못했어요. 에이전트 관리자가 웹 콘솔의 에이전트 설정에서 쓸 수 있는 연결과 모델을 골라 저장해야 해요",
   noActiveRelease:
     "이 에이전트는 아직 게시되지 않았어요. 웹 콘솔에서 미리 써 본 뒤 게시하면 Slack에서 쓸 수 있어요",
   // A mention the agent does not hear (handling table rows 1 and 7, and
@@ -158,6 +158,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "승인을 기다리고 있어요({count}건). 이 스레드의 카드나 웹에서 답해 주세요.",
   statusCutOff:
     "하던 턴이 끊겨 있어요. 저를 멘션만 하면 마지막 저장 지점에서 이어서 해요.",
+  statusHeld: "하던 턴이 끊겨 있어요. 답하면 하던 곳에서 이어 갑니다.",
   statusIdle: "도는 일이 없어요. 마지막 턴은 {time}에 끝났어요.",
   statusNothing: "도는 일이 없어요.",
   statusAnswering: "지금 답을 만들고 있어요.",
@@ -248,7 +249,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   sessionLimitUnknownPrice:
     "비용을 셀 수 없어 모델을 부르지 않았어요. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 작업의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문이에요(앞선 호출 때문이면 이 작업에서는 모델을 더 부르지 않아요). 단가를 아는 모델로 새 작업을 맡기거나 워크스페이스 어드민에게 문의해 주세요",
   sessionLimitSpend:
-    "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도에 닿아 모델을 부르지 못했어요. 워크스페이스 어드민이 실행 설정에서 닿은 한도를 모두('세션 비용 한도 (USD)', '세션 토큰 한도' 가운데 하나나 둘 다) 올리면 풀려요",
+    "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도에 닿아 모델을 부르지 못했어요. 워크스페이스 어드민이 세션 규칙에서 닿은 한도를 모두('세션 비용 한도 (USD)', '세션 토큰 한도' 가운데 하나나 둘 다) 올리면 풀려요",
   // A task a conversation turn would start. The three refusals
   // go to the requester alone and name no permission; the rest are the
   // thread's.
@@ -256,6 +257,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   taskChannel: "이 채널에서는 작업을 시작할 수 없어요",
   taskNoRight: "이 요청으로는 작업을 시작할 권한이 없어요",
   taskFailed: "작업을 시작하지 못했어요.",
+  // Replies that waited too long on a task still opening. {people} are their
+  // writers' mentions.
+  replyUndelivered: "{people} 메시지를 전달하지 못했어요. 다시 보내 주세요.",
   // A mention in a task's thread while the task wraps up (closing): taken
   // up once it is done, said once per closing.
   taskClosingWait: "작업을 마무리하고 있어요. 끝나면 이 글에 이어서 답할게요.",
@@ -302,10 +306,12 @@ const SLACK_NOTICE_MESSAGES_KO = {
   mentionFailed: "시도했지만 답하지 못했어요. 잠시 뒤 다시 불러 주세요",
   // Its call was larger than all its provider gives: no try again follows.
   mentionTooLarge: "요청이 이 모델의 한도보다 커서 처리할 수 없어요",
-  // A mention's try no runtime took for its whole wait: said once, with
-  // no try after it.
+  // A mention's try no runtime took for its whole wait: said once to its
+  // caller, with no try after it. The short one is for a guest, and for a
+  // channel another organization shares.
   mentionExpired:
-    "답을 만드는 쪽이 오래 멈춰 있어 답하지 못했어요. 잠시 뒤 다시 불러 주세요",
+    "지금은 답할 수 없습니다. 잠시 뒤 다시 불러 주세요. 계속되면 워크스페이스 어드민에게 알려 주세요.",
+  mentionExpiredShort: "지금은 답할 수 없습니다. 잠시 뒤 다시 불러 주세요.",
   // Once for a mention whose turn has waited a while for its slot.
   mentionWaiting: "앞선 요청을 처리하고 있어요. 곧 답할게요",
   // Once for a mention still waiting a while after that: no button, it
@@ -454,6 +460,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
   routineProposalAlreadyStarted: "이 정해진 시간 실행은 이미 켜졌어요",
   routineProposalNoRight:
     "이 채널에서 정해진 시간 실행을 켤 권한이 없어요. 이 에이전트의 담당 팀에 켜 달라고 부탁해 주세요",
+  routineProposalSharingUnconfirmed:
+    "채널이 다른 조직과 공유됐는지 확인하지 못했어요. 잠시 뒤 다시 해 주세요",
   routinePauseRunOver: "이미 끝난 회차예요",
   // What the presser of [Turn back on] alone is told.
   routineResumed: "정해진 시간 실행을 다시 켰어요",
@@ -563,16 +571,16 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     startFreshContinue: "新しい文脈で続ける",
     startFreshContinued: "新しい文脈で同じ依頼をやり直しています",
     repositoryRequired:
-      "このエージェントのリリースで使えるリポジトリがないか(リポジトリが選ばれていない、カタログから外れている、またはワークスペースの上限が許可していません)、エージェントのGitHub設定を読み取れないため、開始できませんでした。エージェントの管理者がWebコンソールでGitHub設定を確認し、リポジトリが必要なら選んで、新しいリリースを作成して有効化する必要があります",
+      "このエージェントが使えるリポジトリがないか(リポジトリが選ばれていない、カタログから外れている、またはワークスペースの上限が許可していません)、エージェントのGitHub設定を読み取れないため、開始できませんでした。エージェントの管理者がWebコンソールでGitHub設定を確認し、リポジトリが必要なら選んで保存する必要があります",
     githubAppMissing:
       "PRを開くには、このリポジトリにGitHub Appが必要です。接続はワークスペースの管理者ができます。接続したあと、もう一度呼んでください。",
     githubRepositoryNotChosen:
       "このエージェントが使うリポジトリがまだ選ばれていません。リポジトリはエージェントの管理者が選べます。接続したあと、もう一度呼んでください。",
     githubSetupUnknown:
-      "このエージェントのリリースで使えるリポジトリがないか(リポジトリが選ばれていない、カタログから外れている、またはワークスペースの上限が許可していません)、エージェントのGitHub設定を読み取れないため、開始できませんでした。接続はワークスペースの管理者かエージェントの管理者ができます。接続したあと、もう一度呼んでください。",
+      "このエージェントが使えるリポジトリがないか(リポジトリが選ばれていない、カタログから外れている、またはワークスペースの上限が許可していません)、エージェントのGitHub設定を読み取れないため、開始できませんでした。接続はワークスペースの管理者かエージェントの管理者ができます。接続したあと、もう一度呼んでください。",
     connectInConsole: "コンソールで接続",
     releaseUnavailable:
-      "このエージェントのリリースが使う接続が無効になったか、そのモデルが接続の一覧から外れたため、開始できませんでした。エージェントの管理者がWebコンソールで使える接続とモデルの新しいリリースを作成して有効化する必要があります",
+      "このエージェントが使うモデル接続が無効になったか、そのモデルが接続の一覧から外れたため、開始できませんでした。エージェントの管理者がWebコンソールのエージェント設定で、使える接続とモデルを選んで保存する必要があります",
     noActiveRelease:
       "このエージェントはまだ公開されていません。Webコンソールで試してから公開すると、Slackで使えるようになります",
     channelOff: "このチャンネルではオフになっています",
@@ -616,6 +624,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "承認を待っています（{count}件）。このスレッドのカードかWebで答えてください。",
     statusCutOff:
       "途中のターンが途切れています。私をメンションだけすると、最後の保存地点から続けます。",
+    statusHeld:
+      "途中のターンが途切れています。返信すると中断したところから続けます。",
     statusIdle:
       "動いている作業はありません。最後のターンは{time}に終わりました。",
     statusNothing: "動いている作業はありません。",
@@ -680,12 +690,14 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     sessionLimitUnknownPrice:
       "費用を数えられないため、モデルを呼び出しませんでした。要求したモデルにこの呼び出しに合う単価がないか、この作業の前の呼び出しに費用を数えられないものがあったためです（後者の場合、この作業ではこれ以上モデルを呼び出しません）。単価が分かるモデルで新しい作業を依頼するか、ワークスペースの管理者に問い合わせてください",
     sessionLimitSpend:
-      "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限に達するため、モデルを呼び出せませんでした。ワークスペースの管理者が「実行の設定」で、達した上限をすべて(「セッションの費用上限 (USD)」「セッションのトークン上限」のどちらか、または両方)上げると解除されます",
+      "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限に達するため、モデルを呼び出せませんでした。ワークスペースの管理者が「セッションルール」で、達した上限をすべて(「セッションの費用上限 (USD)」「セッションのトークン上限」のどちらか、または両方)上げると解除されます",
     taskConnect:
       "作業を始めるには、Webコンソールで Slack アカウントを連携してください。",
     taskChannel: "このチャンネルでは作業を始められません",
     taskNoRight: "このリクエストでは作業を始める権限がありません",
     taskFailed: "作業を始められませんでした。",
+    replyUndelivered:
+      "{people} メッセージをお届けできませんでした。もう一度送ってください。",
     taskClosingWait:
       "作業をまとめています。終わったら、この投稿に続けて返信します。",
     workStopped:
@@ -717,7 +729,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mentionTooLarge:
       "リクエストがこのモデルの上限より大きいため、処理できません",
     mentionExpired:
-      "答えを作る仕組みが長く止まっていたため、お答えできませんでした。しばらくしてからもう一度呼んでください",
+      "今はお答えできません。しばらくしてからもう一度呼んでください。続く場合はワークスペースの管理者に知らせてください。",
+    mentionExpiredShort:
+      "今はお答えできません。しばらくしてからもう一度呼んでください。",
     mentionWaiting: "先の依頼を処理しています。まもなくお答えします",
     mentionLate:
       "お答えが遅れています。順番が来たらこのスレッドで続けてお答えします",
@@ -823,6 +837,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineProposalAlreadyStarted: "この定期実行はすでに開始されています",
     routineProposalNoRight:
       "このチャンネルで定期実行を開始する権限がありません。このエージェントの担当チームに開始を依頼してください",
+    routineProposalSharingUnconfirmed:
+      "チャンネルが他の組織と共有されているか確認できませんでした。しばらくしてからもう一度お試しください",
     routinePauseRunOver: "この回はすでに終了しています",
     routineResumed: "定期実行を再開しました",
     routineAlreadyOn: "この定期実行はすでに動いています",
@@ -921,16 +937,16 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     startFreshContinue: "Continue in a new context",
     startFreshContinued: "Running the same request again in a new context",
     repositoryRequired:
-      "The agent couldn't start because its release has no repository it can use (none was chosen, it was removed from the catalog, or the workspace ceiling does not allow it) or its GitHub settings can't be read. An agent admin needs to check the GitHub settings in the web console and, if a repository is needed, choose one, then create and activate a new release",
+      "The agent couldn't start because it has no repository it can use (none was chosen, it was removed from the catalog, or the workspace ceiling does not allow it) or its GitHub settings can't be read. An agent admin needs to check the GitHub settings in the web console and, if a repository is needed, choose one and save",
     githubAppMissing:
       "Opening a pull request needs the GitHub App on this repository. A workspace admin can connect it. Mention me again once it is connected.",
     githubRepositoryNotChosen:
       "No repository has been chosen for this agent yet. An agent admin can choose one. Mention me again once it is connected.",
     githubSetupUnknown:
-      "The agent couldn't start because its release has no repository it can use (none was chosen, it was removed from the catalog, or the workspace ceiling does not allow it) or its GitHub settings can't be read. A workspace admin or an agent admin can connect it. Mention me again once it is connected.",
+      "The agent couldn't start because it has no repository it can use (none was chosen, it was removed from the catalog, or the workspace ceiling does not allow it) or its GitHub settings can't be read. A workspace admin or an agent admin can connect it. Mention me again once it is connected.",
     connectInConsole: "Connect in the console",
     releaseUnavailable:
-      "The agent couldn't start because its release's connection was disabled or its model left the connection's list. An agent admin needs to create and activate a new release on an available connection and model in the web console",
+      "The agent couldn't start because its model connection was disabled or its model left the connection's list. An agent admin needs to choose an available connection and model in the agent's settings in the web console and save",
     noActiveRelease:
       "This agent is not published yet. Try it in the web console and publish it to use it in Slack",
     channelOff: "This agent is turned off in this channel",
@@ -973,6 +989,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Waiting for approval ({count}). Answer on the card in this thread or on the web.",
     statusCutOff:
       "The turn I was on was cut off. Mention me with nothing else and I'll go on from the last save point.",
+    statusHeld:
+      "The turn I was on was cut off. Reply and I'll go on from where I was.",
     statusIdle: "Nothing is running. The last turn ended at {time}.",
     statusNothing: "Nothing is running.",
     statusAnswering: "Writing an answer now.",
@@ -1036,11 +1054,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     sessionLimitUnknownPrice:
       "The cost can't be counted, so the model was not called: the requested model has no known price for this call, or an earlier call in this task had a cost that could not be counted (in that case this task calls no further model). Start a new task on a model with a known price or ask a workspace admin",
     sessionLimitSpend:
-      "With this call's expected usage, this session would reach its cost or token limit, so the model could not be called. It lifts when a workspace admin raises every limit reached (“Session cost limit (USD)”, “Session token limit”, or both) under Execution settings",
+      "With this call's expected usage, this session would reach its cost or token limit, so the model could not be called. It lifts when a workspace admin raises every limit reached (“Session cost limit (USD)”, “Session token limit”, or both) under Session rules",
     taskConnect: "To start a task, link your Slack account in the web console.",
     taskChannel: "Tasks can't be started in this channel",
     taskNoRight: "This request doesn't have permission to start a task",
     taskFailed: "The task couldn't be started.",
+    replyUndelivered:
+      "{people} Your message couldn't be delivered. Please send it again.",
     taskClosingWait:
       "I'm wrapping up the task. Once it's done, I'll reply to this message.",
     workStopped:
@@ -1072,7 +1092,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mentionTooLarge:
       "This request is larger than this model's limit, so it can't be processed.",
     mentionExpired:
-      "The part that writes my answers was stopped for a long time, so I couldn't answer. Please mention me again in a moment.",
+      "I can't answer right now. Please call me again in a moment. If this keeps happening, tell your workspace admin.",
+    mentionExpiredShort:
+      "I can't answer right now. Please call me again in a moment.",
     mentionWaiting: "I'm working on an earlier request. I'll answer soon.",
     mentionLate:
       "My answer is running late. I'll reply in this thread when it's my turn.",
@@ -1179,6 +1201,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineProposalAlreadyStarted: "This scheduled run is already on",
     routineProposalNoRight:
       "You don't have permission to turn on a scheduled run in this channel. Ask the agent's managing team to turn it on",
+    routineProposalSharingUnconfirmed:
+      "Couldn't check whether another organization shares this channel. Try again in a moment",
     routinePauseRunOver: "This run is already over",
     routineResumed: "The scheduled run is back on",
     routineAlreadyOn: "This scheduled run is already on",
@@ -1390,6 +1414,16 @@ export function listenChangedText(
   return SLACK_NOTICE_MESSAGES[locale].listenChanged
     .replaceAll("{person}", () => who.person)
     .replaceAll("{bot}", () => who.bot);
+}
+
+export function replyUndeliveredText(
+  locale: UserLocale,
+  people: readonly string[],
+): string {
+  return SLACK_NOTICE_MESSAGES[locale].replyUndelivered.replaceAll(
+    "{people}",
+    () => people.join(" "),
+  );
 }
 
 /**

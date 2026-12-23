@@ -128,6 +128,21 @@ describe("slackNoticeFor", () => {
     expect(SLACK_NOTICE_MESSAGES.ja.connect).toMatch(/[ぁ-ん]/);
   });
 
+  test("no notice speaks of a release: an agent has settings its admins save", () => {
+    for (const locale of USER_LOCALE_VALUES)
+      for (const text of Object.values(SLACK_NOTICE_MESSAGES[locale]))
+        expect(text).not.toMatch(/릴리스|リリース|\breleases?\b/i);
+    expect(SLACK_NOTICE_MESSAGES.ko.releaseUnavailable).toEndWith(
+      "에이전트 설정에서 쓸 수 있는 연결과 모델을 골라 저장해야 해요",
+    );
+    expect(SLACK_NOTICE_MESSAGES.en.releaseUnavailable).toEndWith(
+      "choose an available connection and model in the agent's settings in the web console and save",
+    );
+    expect(SLACK_NOTICE_MESSAGES.ja.releaseUnavailable).toEndWith(
+      "エージェント設定で、使える接続とモデルを選んで保存する必要があります",
+    );
+  });
+
   test("every refusal reason has a notice; an allow or a redact has none", () => {
     for (const reason of AUTHORIZATION_REASON_VALUES) {
       if (reason === "ok") continue;
@@ -511,16 +526,16 @@ describe("cost notices send people to a workspace admin", () => {
 
   test("the session-limit notice says an admin raises the limits, in every locale", () => {
     expect(SLACK_NOTICE_MESSAGES.ko.sessionLimitSpend).toContain(
-      "워크스페이스 어드민이 실행 설정에서 닿은 한도를",
+      "워크스페이스 어드민이 세션 규칙에서 닿은 한도를",
     );
     expect(SLACK_NOTICE_MESSAGES.en.sessionLimitSpend).toContain(
       "It lifts when a workspace admin raises every limit reached",
     );
     expect(SLACK_NOTICE_MESSAGES.en.sessionLimitSpend).toContain(
-      "under Execution settings",
+      "under Session rules",
     );
     expect(SLACK_NOTICE_MESSAGES.ja.sessionLimitSpend).toContain(
-      "ワークスペースの管理者が「実行の設定」で",
+      "ワークスペースの管理者が「セッションルール」で",
     );
   });
 

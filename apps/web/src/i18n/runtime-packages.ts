@@ -1,10 +1,10 @@
 /**
- * Settings > Connections & tools > Packages: what this installation's worker images can
- * run, as each image announced it.
+ * Settings > System > Session rules > Installed software: what this
+ * installation's worker images can run, as each image announced it.
  */
 export const runtimePackagesKo = {
-  "runtimePackages.nav": "패키지",
-  "runtimePackages.title": "패키지",
+  "runtimePackages.title": "설치된 프로그램",
+  "runtimePackages.open": "목록 보기",
   "runtimePackages.description":
     "이 설치의 worker 이미지가 알린 패키지 목록입니다. 에이전트가 세션에서 쓸 수 있는 Python 패키지, 시스템 패키지, 명령을 이미지별로 보여 줍니다. 모든 워크스페이스가 같은 목록을 봅니다.",
   "runtimePackages.image": "이미지",
@@ -28,8 +28,8 @@ export const runtimePackagesKo = {
 
 export const runtimePackagesEn: Record<keyof typeof runtimePackagesKo, string> =
   {
-    "runtimePackages.nav": "Packages",
-    "runtimePackages.title": "Packages",
+    "runtimePackages.title": "Installed software",
+    "runtimePackages.open": "Open the list",
     "runtimePackages.description":
       "The package lists this installation's worker images announced: the Python packages, system packages and commands agents can use in a session, by image. Every workspace sees the same lists.",
     "runtimePackages.image": "Image",
@@ -53,8 +53,8 @@ export const runtimePackagesEn: Record<keyof typeof runtimePackagesKo, string> =
 
 export const runtimePackagesJa: Record<keyof typeof runtimePackagesKo, string> =
   {
-    "runtimePackages.nav": "パッケージ",
-    "runtimePackages.title": "パッケージ",
+    "runtimePackages.title": "インストール済みソフト",
+    "runtimePackages.open": "一覧を見る",
     "runtimePackages.description":
       "このインストールの worker イメージが知らせたパッケージ一覧です。エージェントがセッションで使える Python パッケージ、システムパッケージ、コマンドをイメージごとに表示します。すべてのワークスペースで同じ一覧が表示されます。",
     "runtimePackages.image": "イメージ",

@@ -257,6 +257,12 @@ export const SURFACE_PROGRESS_SUPERSEDED_CODE = "superseded";
  */
 export const SURFACE_PROGRESS_STOPPED_CODE = "progress_stopped";
 /**
+ * Why a look-around's post or card never went up: another organization shares
+ * its channel, or Slack would not say whether one does.
+ */
+export const LOOK_AROUND_CHANNEL_SHARED_CODE = "look_around_shared_channel";
+export const LOOK_AROUND_SHARING_UNCONFIRMED_CODE = "sharing_unconfirmed";
+/**
  * A send the channel turned away for its rate limit. Its row waits the time
  * asked, and so does every row of the install that limit covers; the call
  * does not count as an attempt, so a row never fails from 429s alone.
@@ -348,6 +354,8 @@ export type SurfaceOutboxBody = {
    * thread when Slack will not show it to them alone.
    */
   thread_if_refused?: true;
+  /** On a `progress` row: the post it names is deleted, not edited. */
+  remove_post?: true;
   /** On a `task_proposal` or `look_around_proposal`: the proposal its [Start] names. */
   proposal_id?: TaskProposalId;
   /**

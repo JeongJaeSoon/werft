@@ -460,8 +460,8 @@ grep -Eq '^ *[1-9][0-9]* pass$' "$log" || fail "no test ran"
 ! grep -Eq '^ *[1-9][0-9]* (skip|todo|fail)$' "$log" || fail "a test skipped or failed"
 pass
 
-# The highest level's own isolation-check Job (`-vm`), the last step because
-# the release keeps the setting: a RuntimeClass over runc stands in for the
+# The highest level's own isolation-check Job (`-vm`), among the last steps
+# because the release keeps the setting: a RuntimeClass over runc stands in for the
 # microVM class, since kind has no /dev/kvm. The verdict proves the worker
 # NetworkPolicy holds for a Pod under that class's own name; it does not prove
 # microVM isolation, which no step here can.
@@ -479,6 +479,30 @@ helm upgrade "$RELEASE" "$root/deploy/helm/werft" \
 [ "$(helm_status)" = deployed ] || fail "the upgrade left the release $(helm_status)"
 isolation_verdict isolated -vm
 isolation_runtime "$vm_class" -vm
+pass
+
+# The docker namespace's admission rules on a real API server (docker_rules),
+# after the step above since it needs that RuntimeClass by name: kind has no
+# Kata, so nothing starts. The Pod is the scheduler's, printed by
+# docker-pod-shape.ts from the scheduler's own env.
+step docker-rules
+helm upgrade "$RELEASE" "$root/deploy/helm/werft" \
+  --namespace "$NAMESPACE" --reuse-values --set worker.vm.docker.enabled=true --timeout 10m
+[ "$(helm_status)" = deployed ] || fail "the upgrade left the release $(helm_status)"
+proxy_ip="$(k get service "${fullname}-egress-proxy" -o jsonpath='{.spec.clusterIP}')"
+shape="$(
+  eval "$(k get deploy "${fullname}-scheduler" -o json | jq -r '
+    .spec.template.spec.containers[] | select(.name == "scheduler") | .env[]
+    | select(has("value") and (.name | test("^[A-Z][A-Z0-9_]*$")))
+    | "export \(.name)=\(.value | @sh)"')"
+  cd "$root"
+  bun packages/adapters/execution/kubernetes/src/docker-pod-shape.ts \
+    --image "$PROBE_IMAGE" --proxy-address "$proxy_ip"
+)" || fail "docker-pod-shape.ts printed no shape"
+start="$(jq -r '.items[] | select(.kind == "ConfigMap") | "-n \(.metadata.namespace) configmap/\(.metadata.name)"' <<<"$shape")"
+# shellcheck disable=SC2086 # two words and a name, all from the shape
+kubectl get $start -o name || fail "the chart drew no start script ConfigMap the scheduler names (${start})"
+docker_rules "$(jq -c '.items[] | select(.kind == "Pod")' <<<"$shape")" "${fullname}-docker-pods-"
 pass
 
 echo

@@ -15,7 +15,7 @@ import { appHarness, type Routes } from "../test-support/render-app.tsx";
 const { renderAt, screen, waitFor, within } = await appHarness();
 
 const NOW = new Date("2026-11-02T02:10:00.000Z");
-const PATH = "/settings/workspace/achievement-rules";
+const PATH = "/achievements/rules";
 const JUDGE = `/v1/workspaces/${WORKSPACE_ID}/achievement-judge`;
 const AT = "2026-10-28T03:00:00.000Z";
 
@@ -339,20 +339,21 @@ describe("성과 규칙", () => {
     setSystemTime();
   });
 
-  test("설정 메뉴의 '성과 규칙'에 있고, 성과 화면 머리에서도 연다", async () => {
+  test("성과 화면의 '성과 규칙' 탭에서 연다", async () => {
     setSystemTime(NOW);
     renderAt("/achievements", routes());
     const link = await screen.findByRole("link", { name: "성과 규칙" });
     expect(link.getAttribute("href")).toBe(PATH);
     const user = await setupUser();
     await user.click(link);
-    await screen.findByRole("heading", { level: 1, name: "성과 규칙" });
-    const nav = screen.getByRole("navigation", { name: "주요 메뉴" });
-    expect(
-      within(nav)
-        .getByRole("link", { name: "성과 규칙" })
-        .getAttribute("aria-current"),
-    ).toBe("page");
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("link", { name: "성과 규칙" })
+          .getAttribute("aria-current"),
+      ).toBe("page"),
+    );
+    await screen.findByRole("combobox", { name: "Luna 연결" });
   });
 
   test("판정 설정: 켜진 판정 모델을 고를 수 있고, 오늘·이번 달 판정 비용을 보인다", async () => {

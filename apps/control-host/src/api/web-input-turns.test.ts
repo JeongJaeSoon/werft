@@ -152,8 +152,8 @@ describe("a web input's turn start", () => {
       attempt: 1,
       priorityClass: "called",
       requester: { kind: "user", id: asked.requesterUserId },
-      // A person's post: 30 min for a runtime, as a mention's.
-      takeBy: new Date("2026-12-07T00:30:00.000Z"),
+      // A person's post: 2 min for a runtime, as a mention's.
+      takeBy: new Date("2026-12-07T00:02:00.000Z"),
       now: new Date("2026-12-07T00:00:00.000Z"),
     });
     expect(d.ended).toEqual([]);

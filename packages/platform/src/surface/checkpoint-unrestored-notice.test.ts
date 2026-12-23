@@ -3,9 +3,16 @@ import {
   checkpointStashNoticeText,
   checkpointUnrestoredNoticeText,
   remoteBaseRefusedNoticeText,
+  seatStopNoticeText,
   unrestoredPathsList,
   workspaceReplacedNoticeText,
 } from "./checkpoint-unrestored-notice.ts";
+
+test("says background work stopped in each language, English where none is set", () => {
+  expect(seatStopNoticeText("ko")).toBe("배경 작업을 멈췄어요.");
+  expect(seatStopNoticeText("ja")).toBe("バックグラウンド作業を停止しました。");
+  expect(seatStopNoticeText(null)).toBe(seatStopNoticeText("en"));
+});
 
 test("says what a merge onto a replaced base left, only the counts there are, in each language", () => {
   const none = {

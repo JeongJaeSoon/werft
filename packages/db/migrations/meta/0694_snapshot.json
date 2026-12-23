@@ -1,6 +1,6 @@
 {
-  "id": "9e4bacbe-088d-4bef-a503-628bc6d5bce4",
-  "prevId": "9b79b3f1-166d-4a73-9c9d-88846970e62e",
+  "id": "96bd1369-d0f1-403e-8d92-ccc4e7184523",
+  "prevId": "2f6e9a6f-7885-49cb-be58-4ad368edcee3",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -8968,6 +8968,19 @@
         "task_effect": {
           "name": "task_effect",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "task_failures": {
+          "name": "task_failures",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "task_failed_at": {
+          "name": "task_failed_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -18545,7 +18558,7 @@
         },
         "routine_runs_reason_check": {
           "name": "routine_runs_reason_check",
-          "value": "(\"routine_runs\".\"state\" <> 'skipped' OR \"routine_runs\".\"reason\" IS NOT NULL) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"state\" IN ('skipped', 'failed')) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"reason\" IN ('previous_run_open','server_down','failed','agent_stopped','no_agent_admin','place_unreachable','thread_work_stopped','budget_refused','membership_unconfirmed','unchanged','source_unreadable','awaited_input'))"
+          "value": "(\"routine_runs\".\"state\" <> 'skipped' OR \"routine_runs\".\"reason\" IS NOT NULL) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"state\" IN ('skipped', 'failed')) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"reason\" IN ('agent_stopped','awaited_input','budget_refused','budget_zero','failed','membership_unconfirmed','no_agent_admin','place_unreachable','previous_run_open','provider_refused','server_down','sharing_unconfirmed','source_unreadable','thread_work_stopped','unchanged'))"
         },
         "routine_runs_missed_check": {
           "name": "routine_runs_missed_check",
@@ -21464,6 +21477,12 @@
         "task_closed_reason": {
           "name": "task_closed_reason",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "task_closed_at": {
+          "name": "task_closed_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         }

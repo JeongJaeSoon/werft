@@ -23,7 +23,6 @@ import { RevisionDiff } from "../../components/revision-diff.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { AgentBudget } from "./budget.tsx";
 import { CardEditor } from "./card-editor.tsx";
-import { CredentialUnbound, unboundRefs } from "./credentials.tsx";
 import { AgentDangerZone } from "./delete-agent.tsx";
 import { AgentDocker } from "./docker.tsx";
 import { EffectiveBehavior } from "./effective-behavior.tsx";
@@ -48,10 +47,7 @@ interface Conflict {
   readonly seenActiveReleaseId: string | null;
 }
 
-/**
- * Activating a release. Its state outlives the settings tab: the permissions
- * tab reads the credential names a refused activation found unbound.
- */
+/** Activating a release. */
 export function useReleaseActivation({
   detail,
   onOutcome,
@@ -67,8 +63,6 @@ export function useReleaseActivation({
   const role = useRole();
   const { agent } = detail;
   const [conflict, setConflict] = useState<Conflict | null>(null);
-  // The names the last refused activation found unbound.
-  const [unbound, setUnbound] = useState<readonly string[] | null>(null);
   const releaseLabel = (releaseId: string | null) => {
     const release = detail.releases.find((r) => r.id === releaseId);
     return release
@@ -105,10 +99,7 @@ export function useReleaseActivation({
           body: { release_id: release.id, expected_revision: expected },
         }),
       ),
-    onMutate: () => {
-      onOutcome(null);
-      setUnbound(null);
-    },
+    onMutate: () => onOutcome(null),
     onSuccess: async (result) => {
       setConflict(null);
       if (result.receipt_id === null) {
@@ -184,12 +175,6 @@ export function useReleaseActivation({
         openRelease();
         return;
       }
-      const missing = unboundRefs(error, detail);
-      if (missing) {
-        setUnbound(missing);
-        openRelease();
-        return;
-      }
       onOutcome({
         kind: "error",
         text: `${agentRefusal(t, error, role)} ${t("agent.rollback.kept")}`,
@@ -198,7 +183,6 @@ export function useReleaseActivation({
   });
 
   return {
-    unbound,
     conflict,
     releaseLabel,
     activating: activate.isPending ? activate.variables?.release.id : undefined,
@@ -219,7 +203,6 @@ export function SettingsTab({
   outcomeAt,
   activation,
   onReload,
-  onGoCredentials,
   releaseSection,
 }: {
   readonly detail: AgentDetail;
@@ -229,7 +212,6 @@ export function SettingsTab({
   readonly outcomeAt: (at: Place) => (outcome: Outcome | null) => void;
   readonly activation: ReturnType<typeof useReleaseActivation>;
   readonly onReload: () => void;
-  readonly onGoCredentials: () => void;
   readonly releaseSection: RefObject<HTMLDivElement | null>;
 }) {
   const { t } = useI18n();
@@ -271,7 +253,6 @@ export function SettingsTab({
           placed={placed}
           activation={activation}
           onReload={onReload}
-          onGoCredentials={onGoCredentials}
         />
       </TabSection>
       <AgentBudget agentId={detail.agent.id} />
@@ -361,18 +342,16 @@ function ReleaseSection({
   placed,
   activation,
   onReload,
-  onGoCredentials,
 }: {
   readonly detail: AgentDetail;
   readonly shown: boolean;
   readonly placed: Placed | null;
   readonly activation: ReturnType<typeof useReleaseActivation>;
   readonly onReload: () => void;
-  readonly onGoCredentials: () => void;
 }) {
   const { t } = useI18n();
   const { agent } = detail;
-  const { conflict, unbound, releaseLabel } = activation;
+  const { conflict, releaseLabel } = activation;
   const seenRelease = detail.releases.find(
     (release) => release.id === conflict?.seenActiveReleaseId,
   );
@@ -385,11 +364,6 @@ function ReleaseSection({
       result={
         <>
           <PlacedOutcome placed={placed} at="releases" />
-          <TakesFocus on={unbound}>
-            {unbound ? (
-              <CredentialUnbound missing={unbound} onGo={onGoCredentials} />
-            ) : null}
-          </TakesFocus>
           <TakesFocus on={conflict}>
             {conflict ? (
               <Alert asChild variant="red" data-status="conflict" role="alert">

@@ -202,6 +202,14 @@ describe("the acceptance and the part a surface has in it", () => {
         calls.push("handedOnEnded");
         return (await answers.handedOnEnded?.(tx, from)) ?? false;
       },
+      async threadLinkGone() {
+        calls.push("threadLinkGone");
+        return false;
+      },
+      async linkTaskEnded() {
+        calls.push("linkTaskEnded");
+        return false;
+      },
       async lockBeforeSession() {
         calls.push("lockBeforeSession");
       },

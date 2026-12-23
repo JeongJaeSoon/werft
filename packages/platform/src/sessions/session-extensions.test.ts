@@ -128,7 +128,6 @@ function setup(options: {
   const policy = createAuthorizationPolicy({
     // The caller is on the agent's managing team.
     agents: { ...noAgentAuthority, isInside: async () => true },
-    credentials: { unboundRefs: async () => [] },
   });
   const service = createSessionService({
     place: { observe: async () => {} },
@@ -255,7 +254,7 @@ describe("a release whose tools do not list Skill", () => {
       reason_code: "skill_tool_not_allowed",
       bundle: "lint",
     });
-    expect(error.message).toContain("this release's tools do not list it");
+    expect(error.message).toContain("this agent's tools do not list it");
   });
 
   test("still runs a session with no bundles", async () => {
