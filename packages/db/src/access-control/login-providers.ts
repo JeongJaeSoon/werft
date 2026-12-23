@@ -38,7 +38,7 @@ import {
   writeOperatorReceipt,
   writeUserWorkspaceReceipt,
 } from "./login-settings.ts";
-import { lockPrimaryOwner } from "./people-locks.ts";
+import { holdPrimaryOwner, lockPrimaryOwner } from "./people-locks.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
 export const LOGIN_CLIENT_SECRET_PURPOSE = "login_client_secret";
@@ -314,6 +314,7 @@ export function createPostgresLoginProviderAdminStore(
 
     create(input) {
       return db.transaction(async (tx) => {
+        await holdPrimaryOwner(tx, input.audit);
         const { endpoints } = input;
         const [row] = await tx
           .insert(loginProviders)
@@ -352,6 +353,7 @@ export function createPostgresLoginProviderAdminStore(
 
     update(input) {
       return db.transaction(async (tx) => {
+        await holdPrimaryOwner(tx, input.audit);
         const row = await lockedProvider(tx, input.id);
         if (!row) return { outcome: "not_found" as const };
         if (row.revision !== input.ifMatch) {
@@ -457,6 +459,7 @@ export function createPostgresLoginProviderAdminStore(
 
     refreshDiscovery(input) {
       return db.transaction(async (tx) => {
+        await holdPrimaryOwner(tx, input.audit);
         const row = await lockedProvider(tx, input.id);
         if (!row) return { outcome: "not_found" as const };
         if (row.enabled) return { outcome: "locked" as const };
@@ -496,6 +499,7 @@ export function createPostgresLoginProviderAdminStore(
 
     setClientSecret(input) {
       return db.transaction(async (tx) => {
+        await holdPrimaryOwner(tx, input.audit);
         const row = await lockedProvider(tx, input.id);
         if (!row) return { outcome: "not_found" as const };
         const workspaceId = await secretOwnerWorkspace(tx);
@@ -709,6 +713,7 @@ export function createPostgresLoginProviderAdminStore(
 
     enable(input) {
       return db.transaction(async (tx) => {
+        await holdPrimaryOwner(tx, input.audit);
         const row = await lockedProvider(tx, input.id);
         if (!row) return { outcome: "not_found" as const };
         if (row.enabled) {
@@ -757,6 +762,7 @@ export function createPostgresLoginProviderAdminStore(
 
     disable(input) {
       return db.transaction(async (tx) => {
+        await holdPrimaryOwner(tx, input.audit);
         // For update, and ahead of the provider row: two providers going off at
         // once, or one going off as passwords are closed, queue here and the
         // later one counts what is left.
@@ -804,6 +810,7 @@ export function createPostgresLoginProviderAdminStore(
 
     delete(input) {
       return db.transaction(async (tx) => {
+        await holdPrimaryOwner(tx, input.audit);
         const row = await lockedProvider(tx, input.id);
         if (!row) return { outcome: "not_found" as const };
         if (row.enabled) return { outcome: "enabled" as const };
