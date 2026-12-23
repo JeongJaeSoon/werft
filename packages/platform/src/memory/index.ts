@@ -34,6 +34,16 @@ export {
   memoryFolderFull,
 } from "./limits.ts";
 export { type MemoryTurnPlace, turnMemoryAccess } from "./memory-access.ts";
+export {
+  appliedRecordId,
+  DELETION_RECORDS_PREFIX,
+  type DeletionRecord,
+  type DeletionRecordStore,
+  type DeletionRecords,
+  deletionRecord,
+  deletionRecordKey,
+  parseDeletionRecord,
+} from "./ports/deletion-records.ts";
 export type {
   MemoryAccessStore,
   SetAgentMemoryAccessResult,
