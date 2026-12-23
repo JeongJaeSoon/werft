@@ -48,6 +48,7 @@ import {
   memberships,
   memberTeamMembers,
   memberTeams,
+  userPhotos,
   users,
   webSessions,
   workspaces,
@@ -679,11 +680,13 @@ export function createPostgresInviteStore(db: Database): InviteStore {
           membershipDisabledAt: memberships.disabledAt,
           userDisabledAt: users.disabledAt,
           primaryOwner: sql<boolean>`${workspaces.primaryOwnerUserId} is not distinct from ${users.id}`,
+          photoVersion: userPhotos.version,
           cursorAt: sql<string>`${memberships.createdAt}::text`,
         })
         .from(memberships)
         .innerJoin(users, eq(users.id, memberships.userId))
         .innerJoin(workspaces, eq(workspaces.id, memberships.workspaceId))
+        .leftJoin(userPhotos, eq(userPhotos.userId, memberships.userId))
         .where(
           and(
             eq(memberships.workspaceId, workspaceId),
@@ -729,10 +732,12 @@ export function createPostgresInviteStore(db: Database): InviteStore {
             membershipDisabledAt,
             userDisabledAt,
             primaryOwner,
+            photoVersion,
             ...row
           }) => ({
             ...memberRecord(row),
             primaryOwner,
+            photoVersion,
             membershipDisabled: membershipDisabledAt !== null,
             accountDisabled: userDisabledAt !== null,
             administeredAgents: administered.get(row.userId) ?? [],

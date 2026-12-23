@@ -3662,6 +3662,13 @@
       "when": 1798028424379,
       "tag": "0697_memory_deletion_records",
       "breakpoints": true
+    },
+    {
+      "idx": 698,
+      "version": "7",
+      "when": 1798031615948,
+      "tag": "0698_user_photos",
+      "breakpoints": true
     }
   ]
 }
