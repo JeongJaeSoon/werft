@@ -37,6 +37,7 @@ import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { AgentTile } from "./agent-avatar.tsx";
 import { EmergencyStopWord, listedAgentState } from "./agent-state.tsx";
 import { NewConversation } from "./new-conversation.tsx";
+import { useSlackApprovals } from "./slack-approvals.tsx";
 
 /** An emergency stop holds the agent, whatever else it is. */
 export function emergencyStopped(agent: AgentListItem): boolean {
@@ -286,10 +287,16 @@ export function useInboxCount() {
   }).data;
   const setup = useSetupRead();
   const docker = useDockerNoticeRead();
-  const known = setup.known && docker.known;
+  const approvals = useSlackApprovals();
+  const known = setup.known && docker.known && approvals.known;
   // The list shows no line until the requests are read, so neither does the badge.
   if (requests === undefined) return undefined;
-  const count = requests.count + setup.setups.length + docker.notices.length;
+  const count =
+    requests.count +
+    setup.setups.length +
+    docker.notices.length +
+    // One line, however many apps it stands for.
+    (approvals.left > 0 ? 1 : 0);
   // Nor does it say 0 while the setups are unread; a count stops short then.
   if (!known && count === 0) return undefined;
   return { count, more: requests.more || !known };

@@ -83,6 +83,10 @@ import { PrivateChannelsPending } from "../components/private-channels-pending.t
 import { TABLE_ROW_LINK } from "../components/row-link.ts";
 import { ScreenTabs } from "../components/screen-tabs.tsx";
 import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
+import {
+  SLACK_APPROVALS_PATH,
+  useSlackApprovals,
+} from "../components/slack-approvals.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
 
@@ -99,26 +103,47 @@ export function agentsSearch(search: Record<string, unknown>): AgentsSearch {
   return page ? { page } : {};
 }
 
-/** Every agent, and the ones waiting for an admin, for those who name one. */
+/**
+ * Every agent, the ones waiting for an admin, for those who name one, and the
+ * Slack apps to approve, for those who manage an agent.
+ */
 export function AgentTabs({
   current,
 }: {
-  readonly current: "/agents" | "/agents/ownerless";
+  readonly current:
+    | "/agents"
+    | "/agents/ownerless"
+    | typeof SLACK_APPROVALS_PATH;
 }) {
   const { client } = useWerft();
   const counts = useQuery(agentCountsQuery(client)).data?.counts;
-  if (!useHasPermission("agent.ownerless.manage")) return null;
+  const namesAdmins = useHasPermission("agent.ownerless.manage");
+  const approvals = useSlackApprovals();
+  if (!namesAdmins && approvals.access !== "some") return null;
   return (
     <ScreenTabs
       label="agents.title"
       current={current}
       tabs={[
         { to: "/agents", label: "agents.tabs.all", count: counts?.all },
-        {
-          to: "/agents/ownerless",
-          label: "ownerlessAgents.nav",
-          count: counts?.ownerless,
-        },
+        ...(namesAdmins
+          ? [
+              {
+                to: "/agents/ownerless",
+                label: "ownerlessAgents.nav",
+                count: counts?.ownerless,
+              } as const,
+            ]
+          : []),
+        ...(approvals.access === "some"
+          ? [
+              {
+                to: SLACK_APPROVALS_PATH,
+                label: "slackApprovals.nav",
+                count: approvals.left || undefined,
+              } as const,
+            ]
+          : []),
       ]}
     />
   );

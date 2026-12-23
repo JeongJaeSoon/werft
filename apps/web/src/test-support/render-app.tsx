@@ -54,11 +54,14 @@ export async function appHarness() {
   const { createMemoryHistory } = await import("@tanstack/react-router");
   const { App } = await import("../app.tsx");
   const { createServices } = await import("../services.tsx");
-  const { fakeApi, json } = await import("./fake-api.ts");
+  const { fakeApi, json, SLACK_APPROVALS, slackApprovals } = await import(
+    "./fake-api.ts"
+  );
   const nothingWaiting: Routes = {
     [WAITING_SESSIONS]: () => json(200, { items: [], next_cursor: null }),
     "GET /v1/pending-requests": () => json(200, { items: [], more: false }),
     "GET /v1/repository-docker-notices": () => json(200, { items: [] }),
+    [`GET ${SLACK_APPROVALS}`]: () => json(200, slackApprovals([])),
   };
 
   // `null` leaves the language to the app: stored choice, then the browser.

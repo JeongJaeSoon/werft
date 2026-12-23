@@ -2306,93 +2306,49 @@ describe("Slack management", () => {
     expect(within(app).queryByText("갱신 필요")).toBeNull();
   });
 
-  test("asks for a Slack reapproval in the app section, sends the manifest and leaves for Slack's consent screen", async () => {
-    const events = { state: "verified", checked_at: AT, url: SENT } as const;
-    const reauthorization = { missing_scopes: ["reactions:write"] };
-    const posts: string[] = [];
-    const { left } = renderAt(DETAIL, {
-      ...routes(APP, true),
-      [`GET ${PATH}/slack/app`]: () =>
-        json(200, {
-          ...appResponse(APP),
-          event_url: SENT,
-          events,
-          reauthorization,
-        }),
-      [`POST ${PATH}/slack/app/events/recheck`]: () => {
-        posts.push("recheck");
-        return json(200, {
-          ...appResponse(APP),
-          event_url: SENT,
-          events,
-          reauthorization,
-          reinstall_required: true,
-        });
-      },
-      [`POST ${PATH}/slack/install/start`]: () => {
-        posts.push("install");
-        return json(200, {
-          authorize_url: "https://slack.com/oauth/v2/authorize",
-          expires_at: AT,
-        });
-      },
-    });
-    const user = await setupUser();
-    const app = await screen.findByRole("region", {
-      name: "자동으로 만든 Slack 앱",
-    });
-    await within(app).findByText("Slack 재승인 필요");
-    within(app).getByText(/새 권한\(reactions:write\)/);
-    await user.click(within(app).getByRole("button", { name: "다시 승인" }));
-    await waitFor(() =>
-      expect(left).toEqual(["https://slack.com/oauth/v2/authorize"]),
-    );
-    expect(posts).toEqual(["recheck", "install"]);
-  });
+  const REACTIONS_OFF: components["schemas"]["GetSlackAppResponse"]["missing_features"] =
+    [{ feature: "reactions", scopes: ["reactions:write"] }];
 
-  test("the row's reinstall sends the manifest first while a reapproval is needed", async () => {
-    const posts: string[] = [];
-    const { left } = renderAt(DETAIL, {
-      ...routes(APP, true),
-      [`GET ${PATH}/slack/app`]: () =>
-        json(200, {
-          ...appResponse(APP),
-          reauthorization: { missing_scopes: ["reactions:write"] },
-        }),
-      [`POST ${PATH}/slack/app/events/recheck`]: () => {
-        posts.push("recheck");
-        return json(200, { ...appResponse(APP), reinstall_required: true });
-      },
-      [`POST ${PATH}/slack/install/start`]: () => {
-        posts.push("install");
-        return json(200, {
-          authorize_url: "https://slack.com/oauth/v2/authorize",
-          expires_at: AT,
-        });
-      },
+  for (const action of ["Slack에서 승인", "다시 설치"])
+    test(`while a feature waits for a new approval, "${action}" starts the approval and comes back to this tab`, async () => {
+      const { api, left } = renderAt(DETAIL, {
+        ...routes(APP, true),
+        [`GET ${PATH}/slack/app`]: () =>
+          json(200, { ...appResponse(APP), missing_features: REACTIONS_OFF }),
+        [`POST ${PATH}/slack/app/approval/start`]: () =>
+          json(200, {
+            authorize_url: "https://slack.com/oauth/v2/authorize",
+            expires_at: AT,
+          }),
+      });
+      const user = await setupUser();
+      await screen.findByText(
+        "승인하기 전에는 이 기능만 꺼져 있습니다: 답할 글에 👀 달기.",
+      );
+      expect(
+        screen.getByRole("link", { name: "모든 앱 보기" }).getAttribute("href"),
+      ).toBe("/agents/slack-approvals");
+      await user.click(await screen.findByRole("button", { name: action }));
+      await waitFor(() =>
+        expect(left).toEqual(["https://slack.com/oauth/v2/authorize"]),
+      );
+      expect(
+        api.calls.flatMap((call) =>
+          call.method === "POST" ? [[call.path, call.body]] : [],
+        ),
+      ).toEqual([[`${PATH}/slack/app/approval/start`, { return_to: "agent" }]]);
     });
-    const user = await setupUser();
-    const app = await screen.findByRole("region", {
-      name: "자동으로 만든 Slack 앱",
-    });
-    await within(app).findByText("Slack 재승인 필요");
-    await user.click(within(app).getByRole("button", { name: "다시 설치" }));
-    await waitFor(() =>
-      expect(left).toEqual(["https://slack.com/oauth/v2/authorize"]),
-    );
-    expect(posts).toEqual(["recheck", "install"]);
-  });
 
-  test("says nothing about a reapproval once the install holds every scope", async () => {
+  test("says nothing about an approval once the install holds every scope", async () => {
     renderAt(DETAIL, { ...routes(APP, true) });
     const app = await screen.findByRole("region", {
       name: "자동으로 만든 Slack 앱",
     });
     await within(app).findByText("A123");
-    expect(within(app).queryByText("Slack 재승인 필요")).toBeNull();
+    expect(screen.queryByText("승인 필요")).toBeNull();
   });
 
-  test("shows no reapproval or its button to someone who does not manage the agent", async () => {
+  test("shows no approval or its button to someone who does not manage the agent", async () => {
     renderAt(DETAIL, {
       ...routes(APP, true),
       "GET /v1/auth/me": () => json(200, memberMe()),
@@ -2400,12 +2356,12 @@ describe("Slack management", () => {
       [`GET ${PATH}/slack/app`]: () =>
         json(200, {
           ...appResponse(APP),
-          reauthorization: { missing_scopes: ["reactions:write"] },
+          missing_features: REACTIONS_OFF,
         }),
     });
     await screen.findByRole("table", { name: "연결된 채널" });
-    expect(screen.queryByText("Slack 재승인 필요")).toBeNull();
-    expect(screen.queryByRole("button", { name: "다시 승인" })).toBeNull();
+    expect(screen.queryByText("승인 필요")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Slack에서 승인" })).toBeNull();
   });
 
   test("locks picking the home until Slack checks the Request URL", async () => {
@@ -3064,7 +3020,9 @@ describe("Slack management", () => {
   test("does not load Slack endpoints from the overview tab", async () => {
     const { api } = renderAt(`/agents/${AGENT_ID}`, routes());
     await screen.findByRole("tab", { name: "Slack" });
-    expect(api.calls.some((call) => call.path.includes("/slack"))).toBe(false);
+    expect(
+      api.calls.some((call) => call.path.startsWith(`${PATH}/slack`)),
+    ).toBe(false);
   });
   test("starts an existing app installation and leaves through app services", async () => {
     const { left, api } = renderAt(DETAIL, {

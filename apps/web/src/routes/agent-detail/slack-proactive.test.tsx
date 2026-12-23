@@ -114,6 +114,7 @@ function routes({ view, items, extra }: Setup = {}) {
         events: { state: "verified", checked_at: AT, url: null },
         manifest_sync: null,
         reauthorization: null,
+        missing_features: [],
         warnings: [],
         config_token: "active",
       }),

@@ -34,6 +34,11 @@ import {
 } from "../api/queries.ts";
 import { useHasPermission, useRole } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import {
+  SLACK_APPROVALS_PATH,
+  slackApprovalsTodo,
+  useSlackApprovals,
+} from "../components/slack-approvals.tsx";
 import { useInboxCount } from "../components/work-nav.tsx";
 import { knownCodeLabel, useI18n } from "../i18n/i18n.tsx";
 import { objectParticle, subjectParticle } from "../i18n/korean-particle.ts";
@@ -182,6 +187,7 @@ export function useHomeTodos(now: number, live = true) {
     ...agentSlackActionsQuery(client),
     enabled: managesAgents || (administered.data?.items.length ?? 0) > 0,
   });
+  const slackApprovals = useSlackApprovals();
   const pendingSkills = usePendingSkillCount();
   const egress = useOpenEgressRequestCount();
   // The same reads as the two counts, for whether they answered.
@@ -314,6 +320,13 @@ export function useHomeTodos(now: number, live = true) {
         ),
     });
   }
+
+  if (slackApprovals.approvals && slackApprovals.left > 0)
+    todos.push({
+      id: "slack-approvals",
+      ...slackApprovalsTodo(t, slackApprovals.approvals),
+      link: <Link to={SLACK_APPROVALS_PATH}>{t("slackApprovals.go")}</Link>,
+    });
 
   const parked = slack.filter(
     (agent) => (agent.summary?.parked_wait_count ?? 0) > 0,
@@ -477,6 +490,7 @@ export function useHomeTodos(now: number, live = true) {
     ...waits.reads,
     administered,
     slackActions,
+    slackApprovals.read,
     skills,
     egressRead,
     limits,

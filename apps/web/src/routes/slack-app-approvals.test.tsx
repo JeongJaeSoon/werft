@@ -1,0 +1,505 @@
+import { describe, expect, test } from "bun:test";
+import type { components } from "@werft-ai/client";
+import type { SlackAppApproval } from "@werft-ai/contracts";
+import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { agentServer } from "../test-support/fake-agents.ts";
+import {
+  apiError,
+  json,
+  me,
+  memberMe,
+  SLACK_APPROVALS,
+  slackApprovals,
+} from "../test-support/fake-api.ts";
+import { appHarness, type Routes } from "../test-support/render-app.tsx";
+
+const { renderAt, screen, waitFor, within } = await appHarness();
+
+const PAGE = "/agents/slack-approvals";
+const COMPLETE = "POST /v1/slack/install/complete";
+const base = agentServer().detail().agent;
+
+const REACTIONS = {
+  feature: "reactions",
+  scopes: ["reactions:write"],
+} as const satisfies SlackAppApproval["missing_features"][number];
+const DIRECT_MESSAGES = {
+  feature: "direct_messages",
+  scopes: ["im:write"],
+} as const satisfies SlackAppApproval["missing_features"][number];
+
+const step = (display_name: string, at: string) => ({
+  at,
+  by: { user_id: crypto.randomUUID(), display_name },
+});
+
+function app(
+  name: string,
+  rest: Partial<SlackAppApproval> = {},
+): SlackAppApproval {
+  return {
+    slack_app_id: crypto.randomUUID(),
+    agent: { id: crypto.randomUUID(), name },
+    team_name: "결제팀",
+    state: "needs_approval",
+    missing_features: [REACTIONS],
+    last_started: null,
+    last_approved: null,
+    ...rest,
+  };
+}
+const approved = (name: string, by = "Mina", at = "2026-12-01T03:00:00.000Z") =>
+  app(name, {
+    state: "approved",
+    missing_features: [],
+    last_approved: step(by, at),
+  });
+const many = (count: number, make: (name: string) => SlackAppApproval) =>
+  Array.from({ length: count }, (_, at) => make(`봇 ${at + 1}`));
+
+const startOf = (one: SlackAppApproval) =>
+  `POST /v1/agents/${one.agent.id}/slack/app/approval/start`;
+const authorizeUrl = (one: SlackAppApproval) =>
+  `https://slack.test/oauth?agent=${one.agent.id}`;
+
+/** The server over `apps`: a start leads to Slack, and a return approves. */
+function server(
+  apps: SlackAppApproval[],
+  configToken: "active" | "unset" | "needs_reentry" = "active",
+): Routes {
+  return {
+    ...agentServer().routes,
+    "GET /v1/auth/me": () => json(200, me()),
+    [`GET ${SLACK_APPROVALS}`]: (request) =>
+      json(
+        200,
+        slackApprovals(apps, new URL(request.url).searchParams, configToken),
+      ),
+    ...Object.fromEntries(
+      apps.flatMap((one) => [
+        [
+          `GET /v1/agents/${one.agent.id}`,
+          () =>
+            json(200, {
+              ...agentServer().detail(),
+              agent: { ...base, id: one.agent.id, name: one.agent.name },
+            }),
+        ],
+        [
+          startOf(one),
+          () =>
+            json(200, {
+              authorize_url: authorizeUrl(one),
+              expires_at: "2026-12-24T00:10:00.000Z",
+            }),
+        ],
+      ]),
+    ),
+    [COMPLETE]: async (request) => {
+      const { agent_id } = (await request.json()) as { agent_id: string };
+      const at = apps.findIndex((one) => one.agent.id === agent_id);
+      const done = apps.splice(at, 1)[0] as SlackAppApproval;
+      apps.push({ ...done, ...approved(done.agent.name), agent: done.agent });
+      return json(200, completed(agent_id));
+    },
+  };
+}
+
+function completed(
+  agentId: string,
+): components["schemas"]["CompleteSlackInstallResponse"] {
+  const id = crypto.randomUUID();
+  const at = "2026-12-24T00:00:00.000Z";
+  const kept = {
+    configured: false,
+    last4: null,
+    updated_at: null,
+    updated_by: null,
+  };
+  return {
+    slack_app: {
+      id,
+      kind: "agent",
+      agent_id: agentId,
+      state: "created",
+      app_id: "A123",
+      client_id: "123",
+      redirect_url: `https://console.test/agents/${agentId}/slack/callback`,
+      created_by_token_user: "U123",
+      created_at: at,
+      updated_at: at,
+      secrets: {
+        slack_signing_secret: kept,
+        slack_client_secret: kept,
+        slack_bot_token: kept,
+      },
+    },
+    installation: {
+      id,
+      app_id: "A123",
+      team_id: "T123",
+      bot_user_id: "U123",
+      status: "verified",
+    },
+    agent_identity: {
+      id,
+      agent_id: agentId,
+      provider: "slack_bot",
+      app_id: "A123",
+      team_id: "T123",
+      bot_user_id: "U123",
+      credential_ref: "slack/bot",
+      status: "active",
+      revision: 0,
+      created_by: null,
+      created_at: at,
+      revoked_at: null,
+    },
+    receipt_id: null,
+    finalized: true,
+    warnings: [],
+    return_to: "approvals",
+  };
+}
+
+const backFromSlack = (one: SlackAppApproval) =>
+  `/agents/${one.agent.id}/slack/callback?state=state1&code=code1`;
+/** An agent's admin with no workspace role: their agents are read by name. */
+const agentAdmin: Routes = {
+  "GET /v1/auth/me": () => json(200, memberMe()),
+  "GET /v1/administered-agents": () => json(200, { items: [base] }),
+};
+const rowOf = async (name: string) =>
+  (await screen.findByRole("link", { name })).closest("tr") as HTMLElement;
+const button = (name: string | RegExp) =>
+  screen.getByRole("button", { name }) as HTMLButtonElement;
+/** Compared as a number: a failed match on an element prints the whole page. */
+const count = (role: string, name?: string | RegExp) =>
+  screen.queryAllByRole(role, name === undefined ? {} : { name }).length;
+
+describe("에이전트 관리 › Slack 앱 승인", () => {
+  test("an admin and an agent's admin have the tab with the apps left; someone who manages no agent has neither the tab nor the screen", async () => {
+    const apps = [app("배포 봇"), approved("분류 봇")];
+    renderAt(PAGE, server(apps));
+    await screen.findByRole("link", { name: "배포 봇" });
+    const tab = screen.getByRole("link", { name: /^Slack 앱 승인/ });
+    expect(tab.getAttribute("aria-current")).toBe("page");
+    expect(tab.textContent).toBe("Slack 앱 승인 1");
+    expect(count("link", /관리자 지정 필요/)).toBe(1);
+    expect(document.body.textContent).toContain("앱마다 Slack에서 한 번");
+    document.body.replaceChildren();
+
+    renderAt(PAGE, { ...server(apps), ...agentAdmin });
+    await screen.findByRole("link", { name: /^Slack 앱 승인/ });
+    expect(document.body.textContent).toContain(
+      "내가 관리하는 에이전트의 앱만 보입니다.",
+    );
+    // Naming an admin for agents without one stays the workspace's.
+    expect(count("link", /관리자 지정 필요/)).toBe(0);
+    document.body.replaceChildren();
+
+    const none = renderAt(PAGE, {
+      ...server(apps),
+      ...agentAdmin,
+      "GET /v1/administered-agents": () => json(200, { items: [] }),
+    });
+    await screen.findByText("찾을 수 없는 화면입니다");
+    expect(count("link", /Slack 앱 승인/)).toBe(0);
+    expect(none.api.calls.some((call) => call.path === SLACK_APPROVALS)).toBe(
+      false,
+    );
+  });
+
+  test("12 apps are all shown with nothing to narrow them; a 13th brings the search, the filters and pages, on the apps left", async () => {
+    const few = [...many(11, app), approved("끝난 봇")];
+    renderAt(PAGE, server(few));
+    await screen.findByRole("link", { name: "봇 11" });
+    await screen.findByRole("link", { name: "끝난 봇" });
+    screen.getByText("12개 가운데 1개 끝남");
+    expect(
+      ["searchbox", "combobox", "meter"].map((role) => count(role)),
+    ).toEqual([0, 0, 0]);
+    document.body.replaceChildren();
+
+    const user = await setupUser();
+    const { api, history } = renderAt(
+      PAGE,
+      server([...many(11, app), approved("끝난 봇"), approved("또 끝난 봇")]),
+    );
+    await screen.findByRole("link", { name: "봇 11" });
+    // The apps left come first; the approved are one link away.
+    expect(count("link", "끝난 봇")).toBe(0);
+    expect(screen.getByRole("meter").getAttribute("aria-valuenow")).toBe("2");
+    await user.click(screen.getByRole("link", { name: "승인된 앱 2개 보기" }));
+    await screen.findByRole("link", { name: "끝난 봇" });
+    expect(history.location.search).toBe("?state=approved");
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "상태" }),
+      "모든 앱 13",
+    );
+    await screen.findByRole("link", { name: "봇 11" });
+    await user.click(screen.getByRole("button", { name: "2페이지" }));
+    await screen.findByRole("link", { name: "또 끝난 봇" });
+    expect(history.location.search).toBe("?state=all&page=2");
+    // A new search starts over on its first page.
+    await user.type(screen.getByRole("searchbox"), "봇 7");
+    await screen.findByRole("link", { name: "봇 7" });
+    await waitFor(() => expect(count("link", "봇 11")).toBe(0));
+    expect(history.location.search).toBe("?state=all");
+    expect(api.calls.at(-1)?.search).toContain("page=1");
+  });
+
+  test("a page past the end moves to the last one, and a feature no app waits for narrows nothing", async () => {
+    const { history } = renderAt(
+      `${PAGE}?page=9&feature=base`,
+      server(many(13, app)),
+    );
+    await screen.findByRole("link", { name: "봇 13" });
+    await waitFor(() =>
+      expect(new URLSearchParams(history.location.search).get("page")).toBe(
+        "2",
+      ),
+    );
+    expect(
+      (screen.getByRole("combobox", { name: "기능" }) as HTMLSelectElement)
+        .value,
+    ).toBe("");
+  });
+
+  test("the feature filter lists only what some app waits for and narrows the rows to it", async () => {
+    const user = await setupUser();
+    renderAt(
+      PAGE,
+      server([
+        ...many(12, app),
+        app("메신저 봇", { missing_features: [DIRECT_MESSAGES] }),
+      ]),
+    );
+    const filter = await screen.findByRole("combobox", { name: "기능" });
+    expect(
+      within(filter)
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual([
+      "모든 기능",
+      "답할 글에 👀 달기",
+      "웹에서 쓴 글을 Slack DM에 남기기",
+    ]);
+    await user.selectOptions(filter, "direct_messages");
+    await screen.findByRole("link", { name: "메신저 봇" });
+    await waitFor(() => expect(count("link", "봇 1")).toBe(0));
+  });
+
+  test("a button leads to Slack, asks to come back here, and holds the others meanwhile", async () => {
+    const user = await setupUser();
+    const [first, second] = [app("배포 봇"), app("분류 봇")];
+    const { api, left } = renderAt(PAGE, server([first, second]));
+    await user.click(
+      await screen.findByRole("button", { name: "Slack에서 승인: 배포 봇" }),
+    );
+    await waitFor(() => expect(left).toEqual([authorizeUrl(first)]));
+    expect(api.calls.filter((call) => call.method === "POST")).toMatchObject([
+      { body: { return_to: "approvals" } },
+    ]);
+    expect(button("Slack에서 승인: 분류 봇").disabled).toBe(true);
+  });
+
+  test("back from Slack it names the app just approved and offers the next in the same place, until none is left", async () => {
+    const user = await setupUser();
+    const [first, second] = [app("배포 봇"), app("분류 봇")];
+    const routes = server([first, second]);
+    const { left, history } = renderAt(backFromSlack(first), routes);
+    await screen.findByText("배포 봇 앱이 끝났습니다. 1개 남았습니다.");
+    expect(history.location.pathname).toBe(PAGE);
+    expect(history.location.search).toBe("");
+    screen.getByText("2개 가운데 1개 끝남");
+    await user.click(button("다음: 분류 봇"));
+    await waitFor(() => expect(left).toEqual([authorizeUrl(second)]));
+    document.body.replaceChildren();
+
+    renderAt(backFromSlack(second), routes);
+    await screen.findByText(
+      "남은 앱이 없습니다. 꺼져 있던 기능을 이제 쓸 수 있습니다.",
+    );
+    expect(count("button", /^다음:/)).toBe(0);
+    // What is finished stays in sight.
+    await screen.findByRole("link", { name: "배포 봇" });
+  });
+
+  test("an approval Slack refused leads back here and to the agent, and says why", async () => {
+    const one = app("배포 봇");
+    renderAt(backFromSlack(one), {
+      ...server([one]),
+      [COMPLETE]: () =>
+        apiError(409, "SLACK_INSTALL_DENIED", "denied", false, {
+          return_to: "approvals",
+        }),
+    });
+    await screen.findByText(/^Slack에서 설치를 허용하지 않았습니다/);
+    expect(
+      within(document.querySelector("main") as HTMLElement)
+        .getByRole("link", { name: "Slack 앱 승인" })
+        .getAttribute("href"),
+    ).toBe(PAGE);
+  });
+
+  test("coming back later, whoever it is reads who approved last and goes on from the apps left", async () => {
+    renderAt(PAGE, {
+      ...server([
+        ...many(12, app),
+        approved("먼저 끝난 봇", "Joon", "2026-11-03T03:00:00.000Z"),
+        approved("나중에 끝난 봇", "Mina", "2026-12-05T03:00:00.000Z"),
+      ]),
+      ...agentAdmin,
+    });
+    const text = await screen.findByText(/^마지막 승인은/);
+    expect(text.textContent).toMatch(
+      /12월 5일 .*Mina 님입니다\. 남은 12개를 이어서 합니다\./,
+    );
+    screen.getByText("14개 가운데 2개 끝남");
+    expect(button("다음: 봇 1").disabled).toBe(false);
+  });
+
+  test("a row's features open what is off, what happens until then and the names Slack shows", async () => {
+    const user = await setupUser();
+    renderAt(
+      PAGE,
+      server([
+        app("배포 봇", { missing_features: [REACTIONS, DIRECT_MESSAGES] }),
+      ]),
+    );
+    const row = await rowOf("배포 봇");
+    await user.click(
+      within(row).getAllByRole("button", {
+        name: /^배포 봇의 꺼진 기능 보기/,
+      })[0] as HTMLElement,
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "배포 봇: 꺼진 기능",
+    });
+    expect(
+      within(dialog)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual([
+      "답할 글에 👀 달기에이전트가 답할 글에 👀를 답니다. 승인 전에는 👀 없이 답합니다.reactions:write",
+      "웹에서 쓴 글을 Slack DM에 남기기웹에서 먼저 말을 건 사람의 Slack DM에도 그 글을 남깁니다. 승인 전에는 이미 열린 DM에만 남깁니다.im:write",
+    ]);
+  });
+
+  test("an app not finished in Slack says who started it and offers another try", async () => {
+    renderAt(
+      PAGE,
+      server([
+        app("분류 봇", {
+          state: "unfinished",
+          last_started: step("Joon", "2026-12-05T03:00:00.000Z"),
+        }),
+        app("고아 봇", {
+          state: "unfinished",
+          last_started: { at: "2026-12-05T03:00:00.000Z", by: null },
+        }),
+      ]),
+    );
+    const row = await rowOf("분류 봇");
+    expect(row.textContent).toContain("Slack에서 끝나지 않음");
+    expect(row.textContent).toMatch(/12월 5일 \S+ Joon 님이 시작/);
+    within(row).getByRole("button", { name: "다시 승인: 분류 봇" });
+    expect((await rowOf("고아 봇")).textContent).toMatch(/12월 5일 \S+ 시작/);
+  });
+
+  for (const [token, reason] of [
+    ["needs_reentry", "Slack 앱을 만드는 토큰이 끊겨 승인할 수 없습니다."],
+    ["unset", "Slack 앱을 만드는 토큰이 없어 승인할 수 없습니다."],
+  ] as const)
+    test(`with the token ${token} no approval starts: an admin is led to it, an agent's admin is told whom to ask`, async () => {
+      const apps = [app("배포 봇")];
+      const ASK =
+        "워크스페이스 어드민에게 앱 연동에서 토큰을 넣어 달라고 부탁하세요.";
+      renderAt(PAGE, server(apps, token));
+      await screen.findByText(reason);
+      expect(
+        screen
+          .getByRole("link", { name: "앱 연동에서 토큰 넣기" })
+          .getAttribute("href"),
+      ).toBe("/settings/workspace/integrations/slack");
+      expect(button("Slack에서 승인: 배포 봇").disabled).toBe(true);
+      expect(document.body.textContent).not.toContain(ASK);
+      document.body.replaceChildren();
+
+      renderAt(PAGE, { ...server(apps, token), ...agentAdmin });
+      await screen.findByText(`${reason} ${ASK}`);
+      expect(button("Slack에서 승인: 배포 봇").disabled).toBe(true);
+      expect(count("link", "앱 연동에서 토큰 넣기")).toBe(0);
+    });
+
+  test("with nothing left it says so, dead token or not", async () => {
+    renderAt(PAGE, server([approved("끝난 봇")], "needs_reentry"));
+    await screen.findByText("지금 필요한 새 권한이 없습니다.");
+    expect(count("link", "끝난 봇")).toBe(0);
+    expect(document.body.textContent).not.toContain("토큰이 끊겨");
+  });
+
+  test("a refused start says why, lets go of the buttons and reads the list again", async () => {
+    const user = await setupUser();
+    const apps = [app("배포 봇"), app("분류 봇")];
+    const { left } = renderAt(PAGE, {
+      ...server(apps),
+      [startOf(apps[0] as SlackAppApproval)]: () => {
+        apps.shift();
+        return apiError(409, "SLACK_APP_GONE", "gone");
+      },
+    });
+    await user.click(
+      await screen.findByRole("button", { name: "Slack에서 승인: 배포 봇" }),
+    );
+    expect((await screen.findByRole("alert")).textContent).not.toBe("");
+    await waitFor(() => expect(count("link", "배포 봇")).toBe(0));
+    expect(button("Slack에서 승인: 분류 봇").disabled).toBe(false);
+    expect(left).toEqual([]);
+  });
+});
+
+describe("Slack 앱 승인으로 가는 길", () => {
+  const TITLE = "Slack에서 승인할 앱이 3개 있습니다";
+  const apps = () => [
+    app("배포 봇"),
+    app("분류 봇", { missing_features: [REACTIONS, DIRECT_MESSAGES] }),
+    app("메신저 봇", { state: "unfinished" }),
+    approved("끝난 봇"),
+  ];
+
+  test("the overview has one to-do for every app left, with what is off", async () => {
+    renderAt("/", server(apps()));
+    const todo = (await screen.findByText(TITLE)).closest("li") as HTMLElement;
+    expect(todo.textContent).toContain(
+      "승인하기 전에는 그 에이전트에서 꺼져 있는 기능: 답할 글에 👀 달기, 웹에서 쓴 글을 Slack DM에 남기기.",
+    );
+    expect(
+      within(todo)
+        .getByRole("link", { name: "승인하러 가기" })
+        .getAttribute("href"),
+    ).toBe(PAGE);
+  });
+
+  test("the inbox has one line for them, counted once in its badge", async () => {
+    renderAt("/inbox", server(apps()));
+    const row = (await screen.findByRole("link", { name: TITLE })).closest(
+      "tr",
+    ) as HTMLElement;
+    expect(row.textContent).toContain("배포 봇 외 2개");
+    await screen.findByText(
+      /앱마다 관리하는 사람 가운데 한 명만 하면 됩니다\./,
+    );
+    expect(
+      screen.getByRole("link", { name: "승인하러 가기" }).getAttribute("href"),
+    ).toBe(PAGE);
+    await screen.findByRole("link", { name: "수신함 할 일 1개" });
+  });
+
+  test("neither says anything once every app is approved", async () => {
+    renderAt("/inbox", server([approved("끝난 봇")]));
+    await screen.findAllByText("받은 것이 없습니다.");
+    expect(document.body.textContent).not.toContain("Slack에서 승인할 앱");
+  });
+});

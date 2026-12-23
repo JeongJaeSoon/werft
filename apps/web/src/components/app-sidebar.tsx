@@ -84,6 +84,7 @@ import { MAIN_CONTENT_ID } from "./main.tsx";
 import { MenuSearch } from "./menu-search.tsx";
 import { useSidebarFold } from "./sidebar-fold.ts";
 import { type Attention, useSkillAttention } from "./skill-pending-marker.tsx";
+import { SLACK_APPROVALS_PATH, useSlackApprovals } from "./slack-approvals.tsx";
 import { chooseTheme, THEMES, type Theme, useTheme } from "./theme.ts";
 import { isWorkPath, WorkNavList } from "./work-nav.tsx";
 
@@ -94,6 +95,7 @@ type NavPath =
   | "/sessions/cleanups"
   | "/agents"
   | "/agents/ownerless"
+  | typeof SLACK_APPROVALS_PATH
   | "/dm"
   | "/teams"
   | "/operations"
@@ -372,11 +374,18 @@ export function useUnlistedScreens(): readonly UnlistedScreen[] {
   const ownerless = useHasPermission("agent.ownerless.manage");
   const cleanups = useHasPermission("session.admin_list");
   const packages = useHasPermission("workspace.manage");
+  const slackApprovals = useSlackApprovals().access === "some";
   return allowed<UnlistedScreen>(
     ownerless && {
       to: "/agents/ownerless",
       label: "ownerlessAgents.nav",
       icon: User,
+      under: "nav.agents",
+    },
+    slackApprovals && {
+      to: SLACK_APPROVALS_PATH,
+      label: "slackApprovals.nav",
+      icon: MessageSquare,
       under: "nav.agents",
     },
     cleanups && {
