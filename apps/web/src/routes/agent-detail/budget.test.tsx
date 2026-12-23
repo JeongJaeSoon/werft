@@ -18,6 +18,7 @@ import {
   memberMe,
   RECEIPT_ID,
 } from "../../test-support/fake-api.ts";
+import { workAgent } from "../../test-support/fake-work.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 import { usagePeriod } from "../usage.tsx";
 import {
@@ -411,10 +412,16 @@ describe("에이전트 월 예산", () => {
 
   test("$0으로 낮추면 무엇이 멈추는지 먼저 묻고, 취소하면 보내지 않는다", async () => {
     const user = await setupUser();
-    const { api } = renderAt(
-      CARD,
-      budgetServer({ limit: { cost_usd: 50 } }).routes,
-    );
+    const other = workAgent("다른 에이전트", { running: 7 });
+    let own = workAgent("결제 담당", { running: 1, waiting: 2 });
+    const { api } = renderAt(CARD, {
+      ...budgetServer({ limit: { cost_usd: 50 } }).routes,
+      "GET /v1/agents": () =>
+        json(200, {
+          items: [other, { ...own, id: AGENT_ID }],
+          next_cursor: null,
+        }),
+    });
     const box = await section();
     const lower = async () => {
       const field = amountField(box);
@@ -427,10 +434,19 @@ describe("에이전트 월 예산", () => {
     };
     const asked = await lower();
     expect(asked.textContent).toContain("새 일을 시작하지 않습니다.");
+    await waitFor(() =>
+      expect(asked.textContent).toContain(
+        "지금 열린 세션 3개도 다음 모델 호출부터 멈춥니다.",
+      ),
+    );
     await user.click(within(asked).getByRole("button", { name: "취소" }));
     expect(budgetCalls(api, "PUT")).toEqual([]);
 
+    own = workAgent("결제 담당");
     const again = await lower();
+    await waitFor(() =>
+      expect(again.textContent).not.toContain("지금 열린 세션"),
+    );
     await user.click(
       within(again).getByRole("button", { name: "$0으로 바꾸기" }),
     );
@@ -448,12 +464,21 @@ describe("에이전트 월 예산", () => {
     );
     const box = await section();
     const field = amountField(box);
+    // What a screen reader reads after the field's name.
+    const described = () =>
+      field
+        .getAttribute("aria-describedby")
+        ?.split(" ")
+        .map((id) => document.getElementById(id)?.textContent)
+        .join(" ");
+    const reason =
+      "0부터 99,999,999까지의 금액을 적으세요. 센트는 두 자리까지 됩니다.";
+    expect(field.getAttribute("aria-invalid")).toBeNull();
+    expect(described()).toContain("정하지 않으면 0이고");
     await user.clear(field);
     await user.click(within(box).getByRole("button", { name: "저장" }));
     expect(field.getAttribute("aria-invalid")).toBe("true");
-    expect(box.textContent).toContain(
-      "0부터 99,999,999까지의 금액을 적으세요. 센트는 두 자리까지 됩니다.",
-    );
+    expect(described()).toContain(reason);
     expect(document.activeElement === field).toBe(true);
     expect(budgetCalls(api, "PUT")).toEqual([]);
   });
@@ -503,6 +528,42 @@ describe("에이전트 월 예산", () => {
     ]);
     expect(server.held).toEqual({ cost_usd: 90 });
     await waitFor(() => expect(field.value).toBe("90.00"));
+  });
+
+  test("적는 동안 새 값을 다시 읽어도 적기 시작한 때의 revision으로 보내, 남의 값을 모르고 덮지 않는다", async () => {
+    const user = await setupUser();
+    const server = budgetServer({ limit: { cost_usd: 66 } });
+    const { api, services } = renderAt(CARD, server.routes);
+    const box = await section();
+    const field = amountField(box);
+    await user.clear(field);
+    await user.type(field, "70");
+    server.elsewhere({ cost_usd: 90 });
+    await services.queryClient.invalidateQueries();
+    await waitFor(() => expect(box.textContent).toContain("/ $90.00"));
+    expect(field.value).toBe("70");
+    await user.click(within(box).getByRole("button", { name: "저장" }));
+    await said(box, "error");
+    expect(budgetCalls(api, "PUT").map((c) => c.body)).toEqual([
+      { cost_usd: 70, expected_revision: "1" },
+    ]);
+  });
+
+  test("진행 중인 호출이 잡아 둔 금액은 있을 때만 보인다", async () => {
+    const limit = { cost_usd: 100 };
+    for (const [reserved, shown] of [
+      [2.5, true],
+      [0, false],
+    ] as const) {
+      renderAt(
+        CARD,
+        budgetServer({ limit, usage: usageOf(limit, { reserved }) }).routes,
+      );
+      const { textContent } = await section();
+      expect(textContent?.includes("잡아 둔 금액"), `${reserved}`).toBe(shown);
+      expect(textContent?.includes("잡아 둔 금액 $2.50")).toBe(shown);
+      cleanup();
+    }
   });
 });
 

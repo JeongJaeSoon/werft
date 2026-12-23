@@ -415,6 +415,17 @@ describe("presentTurnEvent", () => {
         presentTurnEvent({ event: "error", data: refused(owner) }).summary,
       ).toEqual([{ text: "refused" }]);
     }
+    // A budget of 0 lifts when it is set, so no month is named.
+    expect(
+      presentTurnEvent({
+        event: "error",
+        data: { ...refused("agent"), budget_zero: "true" },
+      }),
+    ).toEqual({
+      label: { key: "session.event.kind.error" },
+      summary: [{ key: "session.event.error.agentBudgetZero" }],
+      error: true,
+    });
   });
 
   test("a budget account's refusal names the budget time zone it was cut in; UTC, or none an older image kept, keeps the UTC key", () => {

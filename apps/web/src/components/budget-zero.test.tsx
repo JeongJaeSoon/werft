@@ -58,15 +58,18 @@ function openSession({
   admins = ["정서윤"],
   more = 0,
   shown = session(),
+  budgeted = () => false,
 }: {
   who?: ReturnType<typeof me>;
   admins?: string[];
   more?: number;
   shown?: SessionDetail;
+  /** Asked at each read of the agent. */
+  budgeted?: () => boolean;
 } = {}) {
   return renderAt(`/sessions/${SESSION_ID}`, {
     ...agentServer({
-      awaitingBudget: () => ({ admins, more_admins: more }),
+      awaitingBudget: () => (budgeted() ? null : { admins, more_admins: more }),
     }).routes,
     "GET /v1/auth/me": () => json(200, who),
     [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, shown),
@@ -149,5 +152,64 @@ describe("a session whose agent has a budget of 0", () => {
     expect(document.querySelector("[data-status=budget-zero]") === null).toBe(
       true,
     );
+  });
+
+  const agentReads = ({ api }: ReturnType<typeof openSession>) =>
+    api.calls
+      .map((call) => call.path)
+      .filter((path) => path.startsWith("/v1/agents/"));
+  const composer = () =>
+    waitFor(() => {
+      const field = document.querySelector("textarea");
+      if (!field) throw new Error("no composer yet");
+      return field;
+    });
+
+  test("with a budget the composer is open; a stop at a used-up budget does not read the agent again", async () => {
+    const opened = openSession({
+      budgeted: () => true,
+      shown: session({
+        attention: {
+          code: "BUDGET_EXCEEDED",
+          reason: "refused",
+          budget_owner: "agent",
+        },
+      }),
+    });
+    const field = await composer();
+    await waitFor(() => expect(agentReads(opened)).toHaveLength(1));
+    await waitFor(() =>
+      expect(opened.services.queryClient.isFetching()).toBe(0),
+    );
+    expect(field.disabled).toBe(false);
+    expect(document.querySelector("[data-status=budget-zero]") === null).toBe(
+      true,
+    );
+    expect(agentReads(opened)).toEqual([`/v1/agents/${AGENT_ID}`]);
+  });
+
+  test("a turn stopped at a budget of 0 has the agent read again, so one read before it was lowered does not hide why", async () => {
+    let reads = 0;
+    openSession({
+      budgeted: () => reads++ === 0,
+      shown: session({
+        attention: {
+          code: "BUDGET_EXCEEDED",
+          reason: "refused",
+          budget_owner: "agent",
+          budget_zero: true,
+        },
+      }),
+    });
+    await banner();
+  });
+
+  test("a session with no agent reads none", async () => {
+    const opened = openSession({ shown: session({ agent: null }) });
+    await composer();
+    await waitFor(() =>
+      expect(opened.services.queryClient.isFetching()).toBe(0),
+    );
+    expect(agentReads(opened)).toEqual([]);
   });
 });

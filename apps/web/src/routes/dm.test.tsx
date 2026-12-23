@@ -2422,14 +2422,22 @@ describe("웹 DM 입력창", () => {
     });
     routes[`GET /v1/agents/${reviewer.id}/dm/topics/${id}`] = () =>
       json(200, topicRead(id, [message()], { dm_enabled: enabled }));
-    const { services } = renderAt(`/dm/${reviewer.id}?topic=${id}`, routes);
+    const { api, services } = renderAt(
+      `/dm/${reviewer.id}?topic=${id}`,
+      routes,
+    );
     const messages = await pane("글");
     const field = (await within(messages).findByRole("textbox", {
       name: FIELD,
     })) as HTMLTextAreaElement;
+    const listReads = () =>
+      api.calls.filter((call) => call.path === "/v1/agents").length;
+    const before = listReads();
     write(field, "꺼졌던 글");
     await within(messages).findByText(dmKo["dm.composerOff"]);
     expect(field.disabled).toBe(true);
+    // The roster beside it learns of the switch too.
+    await waitFor(() => expect(listReads()).toBeGreaterThan(before));
     expect(
       within(messages).getByText(dmKo["dm.notStarted.dmOff"]),
     ).toBeDefined();
@@ -2500,6 +2508,9 @@ describe("웹 DM 입력창", () => {
     );
     expect(field.disabled).toBe(true);
     expect(field.value).toBe("보내려던 글");
+    expect(
+      within(messages).getByText(dmKo["dm.ended.budgetZero"]),
+    ).toBeDefined();
     zero = false;
     await services.queryClient.invalidateQueries();
     await waitFor(() => expect(field.disabled).toBe(false));

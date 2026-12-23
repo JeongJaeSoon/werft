@@ -1,10 +1,17 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { BudgetAmount, BudgetChoice, Caller } from "@werft-ai/platform";
+import { AGENT_NAME_MAX_LENGTH } from "@werft-ai/contracts";
+import {
+  type BudgetAmount,
+  type BudgetChoice,
+  type Caller,
+  InvalidCursorError,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { encodeNameCursor } from "../cursors.ts";
 import { markBudgetUnknownIn } from "../limits/budget-accounts.ts";
 import { resolveUnknownBudget } from "../limits/budget-unknown.ts";
 import type { Database } from "../queries.ts";
@@ -334,6 +341,19 @@ describe("every agent's budget this month, with what its account was charged eac
       await client.query(
         "DELETE FROM installation_config WHERE key = 'budget_time_zone'",
       );
+    }
+  });
+
+  test("a cursor whose name no agent can have is refused", async () => {
+    const { workspaceId } = await workspace();
+    const from = (name: string) =>
+      createPostgresAgentBudgetStore(db).list(workspaceId, {
+        limit: 1,
+        cursor: encodeNameCursor({ name, id: randomUUID() }),
+      });
+    expect((await from("a".repeat(AGENT_NAME_MAX_LENGTH))).items).toEqual([]);
+    for (const name of ["", "a".repeat(AGENT_NAME_MAX_LENGTH + 1), "a\0b"]) {
+      await expect(from(name)).rejects.toThrow(InvalidCursorError);
     }
   });
 
