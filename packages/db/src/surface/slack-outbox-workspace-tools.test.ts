@@ -75,6 +75,10 @@ const SCENES: Record<string, Scene> = {
     requesterAuth: member,
     refused: "attempt_outside_requester",
   },
+  "a turn the agent carried on in work another person took part in": {
+    requesterAuth: member,
+    refused: "session_outside_requester",
+  },
   "a guest's own turn in work another person took part in": {
     requesterAuth: { method: "slack_link", slack_user_kind: "guest" },
     refused: "mcp_place_external",
@@ -221,6 +225,9 @@ test.each(Object.keys(READS))(
       ],
       "a member's turn in work another person took part in": [
         "earlier_requester",
+      ],
+      "a turn the agent carried on in work another person took part in": [
+        "agent_turn",
       ],
       "a guest's own turn in work another person took part in": ["requester"],
       "another attempt's refusal naming no turn": [null],

@@ -3,9 +3,15 @@ import type { SlackUserKind } from "@werft-ai/contracts";
 /**
  * Who asked for the turns an attempt has run, all together: `none` before it
  * ran one, `outside` once a guest, a person of another organization or one
- * nobody could confirm asked for any of them.
+ * nobody could confirm asked for any of them, and `session_outside` while the
+ * attempt is on a turn no person started and such a person asked for a turn
+ * of the session before it, in whichever attempt.
  */
-export type AttemptRequesters = "none" | "inside" | "outside";
+export type AttemptRequesters =
+  | "none"
+  | "inside"
+  | "outside"
+  | "session_outside";
 
 /** Why a credential is not lent to an attempt for who asked for its turns. */
 export type AttemptRequesterRefusal =
@@ -15,6 +21,8 @@ export type AttemptRequesterRefusal =
   | "mcp_place_unconfirmed"
   // Such a person asked for another turn the attempt ran.
   | "attempt_outside_requester"
+  // Such a person asked for a turn of the session, and no person started this.
+  | "session_outside_requester"
   // No turn has run, so nobody has asked for the call.
   | "attempt_no_turn";
 
@@ -39,6 +47,9 @@ export function attemptRequesterRefusal(
   }
   if (asked.requesterSlackKind === "unknown") return "mcp_place_unconfirmed";
   if (asked.attemptRequesters === "outside") return "attempt_outside_requester";
+  if (asked.attemptRequesters === "session_outside") {
+    return "session_outside_requester";
+  }
   return asked.attemptRequesters === "none" && !call.connecting
     ? "attempt_no_turn"
     : null;

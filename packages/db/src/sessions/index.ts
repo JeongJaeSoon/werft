@@ -3,6 +3,11 @@ export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
 export type { ApprovalWaitNotice } from "./approval-reminders.ts";
 export { spendCallApproval } from "./approval-spends.ts";
 export { type AskerKindParticipation, askerNow } from "./asker-now.ts";
+export {
+  attemptRequestersOf,
+  carryingOnNeedsPerson,
+  requesterSlackKindOf,
+} from "./attempt-requesters.ts";
 export { auditSlackTextHidden } from "./audit-reads.ts";
 export { parentRevisionOf } from "./checkpoint-changes.ts";
 export { sessionCleanedUp, sessionCleanedUpAt } from "./cleanup-hidden.ts";
@@ -346,4 +351,3 @@ export {
   readCheckpointPointer,
   type WorkerSources,
 } from "./worker-unit-of-work.ts";
-export { requesterSlackKindOf } from "./workspace-mcp-egress.ts";

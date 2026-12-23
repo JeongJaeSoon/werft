@@ -759,6 +759,7 @@ export async function enqueueSlackTurnAnswers(deps: {
                 requester: "workspaceToolsRequester",
                 unconfirmed: "workspaceToolsUnconfirmed",
                 earlier_requester: "workspaceToolsEarlierRequester",
+                agent_turn: "workspaceToolsAgentTurn",
               } as const
             )[turn.workspaceToolsSkipped]
           ];

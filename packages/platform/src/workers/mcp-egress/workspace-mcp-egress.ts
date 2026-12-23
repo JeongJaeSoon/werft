@@ -62,6 +62,8 @@ const REFUSAL_MESSAGES: Record<WorkspaceMcpRefusalReason, string> = {
     "Workspace MCP servers are not called until Slack says whether the session's channel is shared with another organization, or who asked for the turn",
   attempt_outside_requester:
     "Workspace MCP servers are not called for now: a guest, or someone who could not be confirmed, took part in this work",
+  session_outside_requester:
+    "Workspace MCP servers are not called while the agent carries on by itself: a guest, or someone who could not be confirmed, took part in this work",
   attempt_no_turn:
     "Workspace MCP servers' tools are not called before the session's worker has taken a turn",
   address_not_allowed:
@@ -162,8 +164,10 @@ export function createWorkspaceMcpEgress(deps: {
         },
         deps,
       );
-      // The one the agent is told of: it can call again later.
-      return refused.kind === "refused" && why === "attempt_outside_requester"
+      // The two the agent is told of: it can go on later.
+      return refused.kind === "refused" &&
+        (why === "attempt_outside_requester" ||
+          why === "session_outside_requester")
         ? { ...refused, reasonCode: why }
         : refused;
     };

@@ -181,7 +181,8 @@ export const turnAskedByOutsider = sql`${slackRequesterKind} IN ('guest', 'exter
  * `mcp_place_external`: `requester` when a Slack guest or a person of another
  * organization asked for it, else `shared_channel`. Only
  * `mcp_place_unconfirmed`: `unconfirmed`. Only for who asked for another turn
- * of the attempt: `earlier_requester`. Null when none was refused so.
+ * of the attempt: `earlier_requester`; of the session, for a turn no person
+ * started: `agent_turn`. Null when none was refused so.
  */
 export const workspaceToolsSkippedOfTurn = sql<NonNullable<
   SurfaceUnansweredTurn["workspaceToolsSkipped"]
@@ -193,6 +194,8 @@ export const workspaceToolsSkippedOfTurn = sql<NonNullable<
     THEN 'unconfirmed'
     WHEN bool_or(mr.result->>'reason' = 'attempt_outside_requester')
     THEN 'earlier_requester'
+    WHEN bool_or(mr.result->>'reason' = 'session_outside_requester')
+    THEN 'agent_turn'
   END
   FROM receipts mr
   WHERE mr.owner_id = ${sessions.ownerId}
@@ -200,7 +203,7 @@ export const workspaceToolsSkippedOfTurn = sql<NonNullable<
     AND mr.created_at <= coalesce(${turns.endedAt}, now()) + interval '1 minute'
     AND mr.operation = 'call_mcp'
     AND mr.target_ref->>'session_id' = ${turns.sessionId}::text
-    AND mr.result->>'reason' IN ('mcp_place_external', 'mcp_place_unconfirmed', 'attempt_outside_requester')
+    AND mr.result->>'reason' IN ('mcp_place_external', 'mcp_place_unconfirmed', 'attempt_outside_requester', 'session_outside_requester')
     AND (
       mr.target_ref->>'turn_id' = ${turns.sequence}::text
       OR (

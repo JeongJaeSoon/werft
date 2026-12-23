@@ -639,7 +639,8 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
    * asked for it: `shared_channel`, its place is shared with another organization;
    * `requester`, a Slack guest or a person of another organization asked
    * for it; `unconfirmed`, Slack could not tell either; `earlier_requester`,
-   * such a person asked for another turn of the same work. Null or absent
+   * such a person asked for another turn of the same work; `agent_turn`, the
+   * same, where the agent carried on by itself. Null or absent
    * when none of its exchanges was refused so.
    */
   workspaceToolsSkipped?:
@@ -647,6 +648,7 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
     | "requester"
     | "unconfirmed"
     | "earlier_requester"
+    | "agent_turn"
     | null;
   /**
    * The addresses off the lists that the egress refused in the turn, in any

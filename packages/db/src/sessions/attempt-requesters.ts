@@ -1,10 +1,11 @@
 import {
+  type PushRoot,
   ROOTED_REQUESTER_METHODS,
   requesterAuthSchema,
   type SlackUserKind,
 } from "@werft-ai/contracts";
 import type { AttemptRequesters } from "@werft-ai/platform";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, lt, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { turns } from "../schema.ts";
 
@@ -23,15 +24,18 @@ export function requesterSlackKindOf(value: unknown): TurnRequesterKind {
   const method = (value as { method?: unknown } | null)?.method;
   if (!parsed.success) return method === "slack_link" ? "unknown" : null;
   if (parsed.data.method === "push_decision" || parsed.data.method === "wait") {
-    const root = parsed.data.root;
-    if (root?.requester_auth != null) {
-      return requesterSlackKindOf(root.requester_auth);
-    }
-    return root?.requester_kind === "routine" ? null : "unknown";
+    return rootSlackKindOf(parsed.data.root);
   }
   return parsed.data.method === "slack_link"
     ? (parsed.data.slack_user_kind ?? "unknown")
     : null;
+}
+
+function rootSlackKindOf(root: PushRoot | undefined): TurnRequesterKind {
+  if (root?.requester_auth != null) {
+    return requesterSlackKindOf(root.requester_auth);
+  }
+  return root?.requester_kind === "routine" ? null : "unknown";
 }
 
 /**
@@ -54,6 +58,40 @@ const ROOTED = sql.join(
   sql`, `,
 );
 
+/** Whether such a person asked for a turn the session ran before `sequence`. */
+async function outsiderAskedBefore(
+  db: Database,
+  sessionId: string,
+  sequence: number | null,
+): Promise<boolean> {
+  const asked = await db
+    .selectDistinct({ requesterAuth: turns.requesterAuth })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, sessionId),
+        isNotNull(turns.attemptId),
+        sequence === null ? undefined : lt(turns.sequence, sequence),
+      ),
+    );
+  return asked.some((turn) => outside(turnRequesterKindOf(turn)));
+}
+
+/**
+ * Whether the agent may not carry on by itself for `root`: they, or anyone
+ * who asked for a turn the session has run, are not known to be a member. A
+ * person has to write first.
+ */
+export async function carryingOnNeedsPerson(
+  db: Database,
+  { sessionId, root }: { sessionId: string; root: PushRoot },
+): Promise<boolean> {
+  return (
+    outside(rootSlackKindOf(root)) ||
+    (await outsiderAskedBefore(db, sessionId, null))
+  );
+}
+
 /**
  * Who asked for the turns an attempt has run, read in one statement: the
  * running one's requester, and all of them together. What a turn started may
@@ -62,6 +100,11 @@ const ROOTED = sql.join(
  * the last input before it that was not the agent's (`causeOfTurn`), and one
  * delivered with a cut-off turn's input first (`cutOffInput`) counts that
  * turn, whose own input it was given and not what was put before it.
+ *
+ * While the attempt is on a turn of the agent's, or between turns after one,
+ * every turn the session ran before it counts as well (`session_outside`): no
+ * person is there who chose to go on. The next person's turn is judged on its
+ * attempt alone again.
  */
 export async function attemptRequestersOf(
   db: Database,
@@ -107,6 +150,7 @@ export async function attemptRequestersOf(
       sequence: turns.sequence,
       status: turns.status,
       attemptId: turns.attemptId,
+      requesterKind: turns.requesterKind,
       requesterAuth: turns.requesterAuth,
     })
     .from(turns)
@@ -114,15 +158,21 @@ export async function attemptRequestersOf(
     .orderBy(asc(turns.sequence));
   const own = rows.filter((turn) => turn.attemptId === input.attemptId);
   const running = own.find((turn) => turn.status === "running");
+  const latest = running ?? own.at(-1);
+  const all = async (): Promise<AttemptRequesters> => {
+    if (latest === undefined) return "none";
+    if (rows.some((turn) => outside(turnRequesterKindOf(turn)))) {
+      return "outside";
+    }
+    return latest.requesterKind === "agent" &&
+      (await outsiderAskedBefore(db, input.sessionId, latest.sequence))
+      ? "session_outside"
+      : "inside";
+  };
   return {
     turnId: running === undefined ? null : String(running.sequence),
     requesterSlackKind:
       running === undefined ? null : turnRequesterKindOf(running),
-    attemptRequesters:
-      own.length === 0
-        ? "none"
-        : rows.some((turn) => outside(turnRequesterKindOf(turn)))
-          ? "outside"
-          : "inside",
+    attemptRequesters: await all(),
   };
 }
