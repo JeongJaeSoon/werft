@@ -15778,6 +15778,15 @@
                         }
                       ]
                     },
+                    "workspace_tools_skipped": {
+                      "description": "Why the turn did not use the workspace's MCP servers: `shared_channel`, its Slack channel is shared with another organization or one is invited to it; `requester`, a Slack guest or a person of another organization took part in the request; `unconfirmed`, Slack could not tell either. Absent when none was held back so, and from a server before the field.",
+                      "type": "string",
+                      "enum": [
+                        "shared_channel",
+                        "requester",
+                        "unconfirmed"
+                      ]
+                    },
                     "message_hidden": {
                       "default": false,
                       "description": "True when `audit_slack_text_hidden` emptied `message`.",
