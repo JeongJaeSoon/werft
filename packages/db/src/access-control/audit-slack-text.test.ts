@@ -122,6 +122,8 @@ test("an audit read counts each tool call of the session's turns once", async ()
     call(id, "t:2", "Bash"),
     call(id, "t:3", "Read"),
     call(other, "t:4", "Write"),
+    // A turn that was not asked for.
+    { ...call(id, "t:5", "Write"), turnId: 2 },
   ]);
   const read = (ownerId: string) =>
     auditReads(db).auditToolCalls(ownerId, id, ["1"]);

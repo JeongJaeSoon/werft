@@ -176,6 +176,26 @@ test("an audit read names each turn's tools and how often they ran", async () =>
   ]);
 });
 
+test("a refused audit read reaches no answer and no tool call", async () => {
+  // A reader with no methods: any read would fail with another error.
+  const reads = sessionReads(
+    {
+      authorization: {
+        authorize: async () => ({
+          outcome: "deny",
+          reason_code: "justification_required",
+        }),
+      },
+      reader: {},
+    } as never,
+    {} as never,
+  );
+  const caller = { ownerId: "w", subject: {} } as never as Caller;
+  await expect(
+    reads.auditRead(caller, SESSION, { limit: 50 }),
+  ).rejects.toMatchObject({ code: "FORBIDDEN" });
+});
+
 test("where answers were typed decides over the turn's channel", async () => {
   const { read } = auditRead(
     new Set(),

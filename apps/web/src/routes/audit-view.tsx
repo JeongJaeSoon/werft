@@ -83,10 +83,6 @@ const targetOf = (item: TargetItem): Target => ({
         : "auditView.kind.channel",
 });
 
-const membersQuery = (q: string) => ({
-  params: { query: { limit: 20, ...(q ? { q } : {}) } },
-});
-
 /** The log and the audit view, for the only person who has both. */
 export function AuditTabs({ view }: { readonly view: boolean }) {
   const { t } = useI18n();
@@ -198,7 +194,11 @@ function FindPerson({ onPick }: { readonly onPick: (person: Person) => void }) {
     queryKey: scopedKey(client, "audit-view", "members", q.trim()),
     queryFn: () =>
       unwrap(
-        client.GET("/v1/members", membersQuery(q.trim())),
+        client.GET("/v1/members", {
+          params: {
+            query: { limit: 20, ...(q.trim() ? { q: q.trim() } : {}) },
+          },
+        }),
       ) as Promise<ListMembersResponse>,
   });
   // One's own reads need no audit view.
