@@ -1,7 +1,10 @@
 import type { AuthorizationPolicy, Caller } from "../access-control/index.ts";
-import type { SessionViewer } from "./ports/session-share-store.ts";
+import type {
+  SessionViewer,
+  SessionViewerIdentity,
+} from "./ports/session-share-store.ts";
 
-export const viewerOf = (actor: Caller): SessionViewer => ({
+export const viewerOf = (actor: Caller): SessionViewerIdentity => ({
   userId: actor.actor?.userId ?? null,
   apiKeyId: actor.actor?.apiKeyId ?? null,
   keyAgentId: actor.actor?.agentId ?? null,

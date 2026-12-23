@@ -40,7 +40,7 @@ afterEach(async () => {
 });
 
 const admin = () => createPostgresSessionCleanupAdmin(db);
-const VIEWER = { userId: null, apiKeyId: null };
+const VIEWER = { userId: null, apiKeyId: null, agentIds: [] };
 
 /** A session of a workspace of its own, in the cleanup's `state`. */
 async function sessionIn(state: CleanupState | null, purgeAfter?: Date) {
@@ -189,7 +189,7 @@ describe("an admin's restore of a session the cleanup hid", () => {
 describe("the session reads while the cleanup hides a session", () => {
   test("the list and its count leave it out, and show it again once restored", async () => {
     const at = await sessionIn(null);
-    const viewer = { userId: null, apiKeyId: null };
+    const viewer = { userId: null, apiKeyId: null, agentIds: [] };
     const reader = createPostgresSessionReader(db);
     const listed = async () =>
       (
@@ -418,7 +418,7 @@ describe("the admin's list of the cleanup", () => {
     const named = async (userId: string) => {
       const { counts, items } = await admin().list({
         workspaceId: at.workspaceId,
-        viewer: { userId, apiKeyId: null },
+        viewer: { userId, apiKeyId: null, agentIds: [] },
         list: "notified",
         cursor: undefined,
         limit: 10,

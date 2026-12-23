@@ -48,6 +48,7 @@ import type {
   SessionRecord,
   SessionUnitOfWork,
   SessionViewer,
+  SessionViewerIdentity,
   UsageDecision,
 } from "@werft-ai/platform";
 import {
@@ -1370,7 +1371,7 @@ export function createPostgresSessionReader(
     line: LineRead | undefined,
     // Whose eyes: a session whose agent this viewer may not use shows no
     // agent. Absent for a read that never reaches a person (internal).
-    viewer?: SessionViewer,
+    viewer?: SessionViewerIdentity,
   ): Promise<SessionRecord[]> {
     if (rows.length === 0) return [];
     const ids = rows.map(({ session }) => session.id);

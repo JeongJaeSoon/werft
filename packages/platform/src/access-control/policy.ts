@@ -24,7 +24,7 @@ import type {
   RequestPlace,
   SessionOrigin,
   SessionShareStore,
-  SessionViewer,
+  SessionViewerIdentity,
 } from "../sessions/ports/session-share-store.ts";
 import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
 import type { LinkedSurfaceKindCheckable } from "../surface/ports/linked-surface-people.ts";
@@ -321,7 +321,7 @@ function viewerOf(reading: {
   principal: AuthenticatedPrincipal;
   keyCreator?: { userId: string };
   keyAgentId?: string;
-}): SessionViewer {
+}): SessionViewerIdentity {
   const { principal } = reading;
   if (principal.kind === "user")
     return { userId: principal.id, apiKeyId: null, keyAgentId: null };

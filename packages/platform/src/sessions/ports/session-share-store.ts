@@ -14,18 +14,24 @@ import type { Principal } from "../../access-control/index.ts";
  * sessions of agents with no managing team (or every one, under axis B
  * `workspace`), and an agent key also its own agent's.
  */
-export type SessionViewer = {
+export type SessionViewerIdentity = {
   userId: string | null;
   apiKeyId: string | null;
   /** The agent an agent key reaches; inside that agent. */
   keyAgentId?: string | null;
+};
+
+/**
+ * The identity with what the policy judged for this request, as
+ * ConversationViewer has it: the door of the conversation a session came
+ * from. What is not named here is hidden.
+ */
+export type SessionViewer = SessionViewerIdentity & {
   /**
-   * The rest is what the policy judged for this request, as ConversationViewer
-   * has it: the door of the conversation a session came from. Absent or empty,
-   * every session behind such a door is hidden.
+   * The agents the viewer may use, whose public channels are open to them.
+   * Left empty, no public channel's session is seen: a caller says so.
    */
-  /** The agents the viewer may use, whose public channels are open to them. */
-  agentIds?: readonly string[];
+  agentIds: readonly string[];
   /**
    * The conversations of the private channels the viewer is in now; a key
    * never has any.
@@ -222,7 +228,7 @@ export interface SessionShareStore {
     ownerId: string;
     workspaceId: string;
     userId: string;
-    viewerUserId: string;
+    viewer: SessionViewer;
     cursor?: string;
     limit: number;
   }): Promise<ListAuditTargetsResponse>;

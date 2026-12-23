@@ -74,7 +74,12 @@ describe("the fleet reads the sessions the list shows", () => {
   const viewerOf = (
     userId: string,
     privateChannels: string[] = [],
-  ): SessionViewer => ({ userId, apiKeyId: null, privateChannels });
+  ): SessionViewer => ({
+    userId,
+    apiKeyId: null,
+    agentIds: [],
+    privateChannels,
+  });
 
   async function openRequest(sessionId: string) {
     const [turn] = await db
@@ -857,7 +862,7 @@ describe("the fleet reads the sessions the list shows", () => {
       ...all,
       other: "not seen",
     });
-    const key = { userId: null, apiKeyId: randomUUID() };
+    const key = { userId: null, apiKeyId: randomUUID(), agentIds: [] };
     expect(await costsTo({ ...key, keyAgentId: agentB })).toEqual({
       ...all,
       other: "not seen",

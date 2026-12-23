@@ -15,6 +15,7 @@ import type {
   SessionShare,
   SessionShareStore,
   SessionViewer,
+  SessionViewerIdentity,
   SetSessionShareInput,
   SetSessionShareResult,
 } from "@werft-ai/platform";
@@ -100,7 +101,7 @@ export const behindPrivateChannel = sql`(${shareScope} = 'private_channel' OR EX
 
 // The creator branches of sessionVisibleTo: the caller holds the session
 // now, which a takeover hands to someone else.
-function ownedBy(viewer: SessionViewer): SQL[] {
+function ownedBy(viewer: SessionViewerIdentity): SQL[] {
   const userId = uuidOrNull(viewer.userId);
   const apiKeyId = uuidOrNull(viewer.apiKeyId);
   return [
@@ -116,7 +117,7 @@ function ownedBy(viewer: SessionViewer): SQL[] {
 
 // The share branches of sessionVisibleTo: a people or team share names the
 // caller.
-function sharedWith(viewer: SessionViewer): SQL[] {
+function sharedWith(viewer: SessionViewerIdentity): SQL[] {
   const userId = uuidOrNull(viewer.userId);
   if (userId === null) return [];
   return [
@@ -130,7 +131,7 @@ function sharedWith(viewer: SessionViewer): SQL[] {
 const starter = sql`coalesce((SELECT t.actor_id FROM ${turns} t WHERE t.session_id = ${sessions}.id AND t.sequence = 1), ${sessions}.created_by_user_id)`;
 
 // relation=started: the caller started the session, whoever holds it now.
-function startedBy(viewer: SessionViewer): SQL[] {
+function startedBy(viewer: SessionViewerIdentity): SQL[] {
   const userId = uuidOrNull(viewer.userId);
   const apiKeyId = uuidOrNull(viewer.apiKeyId);
   return [
@@ -154,7 +155,10 @@ const managedAgentSession = sql`EXISTS (SELECT 1 FROM ${agentReleases} mar JOIN 
 
 // The viewer is inside the session's agent: an agent key of that agent, or a
 // person inside it, read at this decision.
-function insideSessionAgent(db: Database, viewer: SessionViewer): SQL[] {
+function insideSessionAgent(
+  db: Database,
+  viewer: SessionViewerIdentity,
+): SQL[] {
   const userId = uuidOrNull(viewer.userId);
   const keyAgentId = uuidOrNull(viewer.keyAgentId ?? null);
   return [
@@ -177,7 +181,10 @@ function insideSessionAgent(db: Database, viewer: SessionViewer): SQL[] {
  * read the agent's usage, and whoever started it, whose own usage it is.
  * Everyone else it is open to sees the session without a cost.
  */
-export function sessionCostSeenBy(db: Database, viewer: SessionViewer): SQL {
+export function sessionCostSeenBy(
+  db: Database,
+  viewer: SessionViewerIdentity,
+): SQL {
   const userId = uuidOrNull(viewer.userId);
   return anyOf([
     sql`${sessions}.workspace_id IS NULL`,
@@ -193,7 +200,7 @@ export function sessionCostSeenBy(db: Database, viewer: SessionViewer): SQL {
 /** Those of `ids` whose cost `viewer` is told. */
 export async function sessionCostsSeen(
   db: Database,
-  viewer: SessionViewer,
+  viewer: SessionViewerIdentity,
   ids: string[],
 ): Promise<Set<string>> {
   const rows = await db
@@ -228,7 +235,7 @@ export function sessionVisibleTo(db: Database, viewer: SessionViewer): SQL {
       ELSE EXISTS (SELECT 1 FROM ${conversations} oc WHERE oc.id = ${at} AND ${conversationSeenBy(
         {
           userId: viewer.userId,
-          agentIds: viewer.agentIds ?? [],
+          agentIds: viewer.agentIds,
           presentIn: present,
           ...(viewer.guest && { guest: viewer.guest }),
         },
@@ -250,7 +257,7 @@ const presentIn = (viewer: SessionViewer): readonly string[] =>
 export async function submittedSessionsInShare(
   db: Database,
   sessionIds: readonly string[],
-  viewer: SessionViewer,
+  viewer: SessionViewerIdentity,
 ): Promise<Set<string>> {
   const person = viewer.userId !== null && viewer.apiKeyId === null;
   const rows = await db
@@ -270,7 +277,11 @@ export async function submittedSessionsInShare(
 }
 
 // Past `door`, the share's own rule; a channel's share has no other.
-const withinShare = (db: Database, viewer: SessionViewer, door: SQL): SQL =>
+const withinShare = (
+  db: Database,
+  viewer: SessionViewerIdentity,
+  door: SQL,
+): SQL =>
   sql`(${door} AND ${anyOf([
     sql`${shareScope} = 'private_channel'`,
     sql`(${shareScope} = 'workspace' AND ${workspaceWide(db, viewer)})`,
@@ -278,7 +289,7 @@ const withinShare = (db: Database, viewer: SessionViewer, door: SQL): SQL =>
     ...sharedWith(viewer),
   ])})`;
 
-const workspaceWide = (db: Database, viewer: SessionViewer): SQL =>
+const workspaceWide = (db: Database, viewer: SessionViewerIdentity): SQL =>
   anyOf([
     sql`${sessions}.workspace_id IS NULL`,
     sql`NOT ${managedAgentSession}`,
@@ -322,7 +333,7 @@ export function sessionVisibilityBranches(
  */
 export function sessionRelationIs(
   db: Database,
-  viewer: SessionViewer,
+  viewer: SessionViewerIdentity,
   relation: Exclude<SessionRelation, "all">,
 ): SQL {
   switch (relation) {
@@ -850,11 +861,7 @@ async function auditTargetsPage(
 ): Promise<ListAuditTargetsResponse> {
   const cursor =
     input.cursor === undefined ? null : decodeAuditTargetCursor(input.cursor);
-  // No channel is passed: a private channel's session counts as out of reach.
-  const seen = sessionVisibleTo(db, {
-    userId: input.viewerUserId,
-    apiKeyId: null,
-  });
+  const seen = sessionVisibleTo(db, input.viewer);
   const rows = rowsOf<AuditTargetRow>(
     await db
       .execute(sql`

@@ -244,7 +244,7 @@ const requestAt = (session: string): RequestPlace => {
 /** The conversations open by each way there is to read one; they must agree. */
 async function open(options: World): Promise<string[]> {
   const { policy, subject, reason } = world(options);
-  const viewer: SessionViewer = {
+  const viewer = {
     userId: options.key ? null : ME,
     apiKeyId: options.key ? KEY : null,
   };

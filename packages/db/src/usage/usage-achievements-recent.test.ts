@@ -149,7 +149,7 @@ describe("recent achievements of a session the viewer may not read", () => {
         period,
         recentLimit,
         ownerId: workspace,
-        viewer: { userId, apiKeyId: null },
+        viewer: { userId, apiKeyId: null, agentIds: [] },
       },
     );
   const row = (

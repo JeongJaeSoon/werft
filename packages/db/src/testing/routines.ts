@@ -32,7 +32,11 @@ export async function routineWorld(db: Database): Promise<RoutineWorld> {
 }
 
 /** A reader of a routine's runs when which sessions it may open is not asked. */
-export const RUN_READER: SessionViewer = { userId: null, apiKeyId: null };
+export const RUN_READER: SessionViewer = {
+  userId: null,
+  apiKeyId: null,
+  agentIds: [],
+};
 
 /** A daily routine posting in channel C1, due a minute ago unless told. */
 export const routineInput = (

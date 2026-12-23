@@ -22,6 +22,7 @@ const CHANNEL = crypto.randomUUID();
 const viewer: SessionViewer = {
   userId: null,
   apiKeyId: "owner-a",
+  agentIds: [],
   privateChannels: [],
 };
 

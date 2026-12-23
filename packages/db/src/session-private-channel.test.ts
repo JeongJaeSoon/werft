@@ -161,7 +161,7 @@ describe("private_channel sessions on the reads", () => {
   afterAll(() => client.close());
 
   // Everyone here may use the agent.
-  const seen = async (viewer: SessionViewer) =>
+  const seen = async (viewer: Omit<SessionViewer, "agentIds">) =>
     (
       await createPostgresSessionReader(db).listSessions(
         ws,
@@ -172,7 +172,7 @@ describe("private_channel sessions on the reads", () => {
       .map((item) => item.id)
       .filter((id) => (Object.values(ids) as string[]).includes(id))
       .sort();
-  const counted = async (viewer: SessionViewer) => {
+  const counted = async (viewer: Omit<SessionViewer, "agentIds">) => {
     const counts = await createPostgresSessionReader(db).countSessions(
       ws,
       {},
@@ -478,6 +478,7 @@ describe("private_channel sessions on the reads", () => {
       shares.visibleTo(ws, widened, {
         userId,
         apiKeyId: null,
+        agentIds: [agentId],
         privateChannels,
       });
     expect(await sees(member, [privateChannel])).toBe(true);
@@ -583,12 +584,17 @@ describe("private_channel sessions on the reads", () => {
     });
     const shares = createPostgresSessionShareStore(db);
     expect(
-      await shares.visibleTo(ws, session, { userId: member, apiKeyId: null }),
+      await shares.visibleTo(ws, session, {
+        userId: member,
+        apiKeyId: null,
+        agentIds: [agentId],
+      }),
     ).toBe(false);
     expect(
       await shares.visibleTo(ws, session, {
         userId: member,
         apiKeyId: null,
+        agentIds: [agentId],
         privateChannels: [shared],
       }),
     ).toBe(true);
@@ -705,7 +711,12 @@ describe("private_channel sessions on the reads", () => {
     });
     const shares = createPostgresSessionShareStore(db);
     const sees = (userId: string, privateChannels: string[]) =>
-      shares.visibleTo(ws, named, { userId, apiKeyId: null, privateChannels });
+      shares.visibleTo(ws, named, {
+        userId,
+        apiKeyId: null,
+        agentIds: [agentId],
+        privateChannels,
+      });
     expect(await sees(member, [privateChannel])).toBe(true);
     expect(await sees(member, [])).toBe(false);
     expect(await sees(requester, [privateChannel])).toBe(true);

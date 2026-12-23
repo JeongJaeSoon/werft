@@ -2793,6 +2793,7 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
       await shares.visibleTo(fixture.workspaceId, id, {
         userId: creator?.userId ?? null,
         apiKeyId: randomUUID(),
+        agentIds: [fixture.agentId],
         privateChannels: [place?.conversationId ?? ""],
       }),
     ).toBe(false);
@@ -2801,6 +2802,7 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
         userId: null,
         apiKeyId: randomUUID(),
         keyAgentId: fixture.agentId,
+        agentIds: [fixture.agentId],
         privateChannels: [place?.conversationId ?? ""],
       }),
     ).toBe(false);
@@ -2809,6 +2811,7 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
       await shares.visibleTo(fixture.workspaceId, id, {
         userId: creator?.userId ?? null,
         apiKeyId: null,
+        agentIds: [fixture.agentId],
         privateChannels: [place?.conversationId ?? ""],
       }),
     ).toBe(true);
@@ -2816,6 +2819,7 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
       await shares.visibleTo(fixture.workspaceId, id, {
         userId: creator?.userId ?? null,
         apiKeyId: null,
+        agentIds: [fixture.agentId],
       }),
     ).toBe(false);
   });
@@ -7196,6 +7200,7 @@ describe.each(ENGINES)(
             viewer: {
               userId: fixture.ownerId,
               apiKeyId: null,
+              agentIds: [],
               privateChannels: [],
             },
             limit: 20,

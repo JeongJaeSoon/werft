@@ -443,7 +443,11 @@ describe("a session passes the door of where it was asked for, then its share", 
   });
 
   test("a viewer the policy judged nothing for is shut out of every conversation's", async () => {
-    const seen = await listed({ userId: people.inside, apiKeyId: null });
+    const seen = await listed({
+      userId: people.inside,
+      apiKeyId: null,
+      agentIds: [],
+    });
     expect(seen).toEqual(["console/workspace"]);
   });
 

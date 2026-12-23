@@ -829,7 +829,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
         unposted: async () => {
           const { runs } = await createPostgresRoutineStore(db).runPage(
             routine.id,
-            { viewer: { userId: null, apiKeyId: null }, size: 1 },
+            { viewer: { userId: null, apiKeyId: null, agentIds: [] }, size: 1 },
           );
           const said = runs[0]?.proposals;
           return [
