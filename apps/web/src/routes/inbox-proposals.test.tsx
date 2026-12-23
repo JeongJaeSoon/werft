@@ -45,16 +45,6 @@ function proposal(id: string, title: string, over: object = {}) {
   };
 }
 
-const HIDDEN = {
-  title: null,
-  goal: null,
-  done_when: null,
-  words: null,
-  reason: null,
-  repository_reads: [],
-  withheld: true,
-};
-
 function routes(
   items: () => readonly object[],
   extra: Record<string, () => Response | Promise<Response>> = {},
@@ -130,7 +120,10 @@ test("what an older server withholds is neither listed nor counted", async () =>
   renderAt(
     "/inbox",
     routes(
-      () => [proposal(FIRST, "", HIDDEN), proposal(SECOND, "용량 점검")],
+      () => [
+        proposal(FIRST, "", { title: null, withheld: true }),
+        proposal(SECOND, "용량 점검"),
+      ],
       NO_AGENTS,
     ),
   );
@@ -184,6 +177,27 @@ test("a start that needs an account link keeps both buttons", async () => {
   await within(detail).findByRole("status");
   expect(within(detail).getByRole("button", { name: "시작" })).toBeTruthy();
   expect(within(detail).getByRole("button", { name: "넘기기" })).toBeTruthy();
+});
+
+test("a start that fails keeps both buttons to press again", async () => {
+  const { api } = renderAt(
+    "/inbox",
+    routes(() => [proposal(FIRST, "보안 경고")], {
+      [`POST /v1/agents/${AGENT}/task-proposals/${FIRST}/start`]: () =>
+        apiError(500, "INTERNAL", "boom"),
+    }),
+  );
+  const user = await setupUser();
+  const detail = await panel();
+  await user.click(await within(detail).findByRole("button", { name: "시작" }));
+  await within(detail).findByRole("alert");
+  expect(within(detail).getByRole("button", { name: "넘기기" })).toBeTruthy();
+  await user.click(within(detail).getByRole("button", { name: "시작" }));
+  await waitFor(() =>
+    expect(
+      api.calls.filter((call) => call.path.endsWith("/start")),
+    ).toHaveLength(2),
+  );
 });
 
 test("the second click of a double click does not skip the next one", async () => {
@@ -299,6 +313,18 @@ test("the badge stops short while the proposals cannot be read", async () => {
   );
   await screen.findByRole("button", { name: "다시 시도" });
   await waitFor(() => expect(badge()).toContain("1+"));
+});
+
+test("a reader without sessions:read asks for no proposals", async () => {
+  const { api } = renderAt("/inbox", {
+    ...routes(() => []),
+    "GET /v1/auth/me": () => json(200, me([])),
+  });
+  await screen.findByRole("heading", { level: 1 });
+  await new Promise((done) => setTimeout(done, 100));
+  expect(api.calls.map((call) => call.path)).not.toContain(
+    "/v1/task-proposals",
+  );
 });
 
 test("skip drops the row and picks the next", async () => {
