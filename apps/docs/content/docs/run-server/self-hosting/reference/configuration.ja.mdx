@@ -367,6 +367,7 @@ TRACE_INGEST_URL=http://api:4319
 
   2. 取り上げる行の `id` を使い、同じコマンドの `list` を `revoke --id <id>` に置き換えて実行する。その bearer はすぐ拒否され、処理中のターンは中断する。まだ返信もタスク作成もしていないメンションと個人の会話は、もう一度試す。誰が実行したかは API ログの `conversation_runtime.revoked_by_operator` に残る。
   3. 取り上げた Pod・hostname は再登録できない。ランタイムをもう一度動かすには作り直す。Kubernetes は `kubectl -n <namespace> delete pod <seat>`、単一サーバーは `docker stop <seat>`、`docker rm -v <seat>` の後に `scripts/test-ops.sh start`。
+- **状態と自動削除**: コンソールの応答サーバー画面は「接続中」、「応答なし」（最後に要求した日時も表示）、「切断済み」（人が切った、または別のプロセスが使ったため取り消した）を表示します。Kubernetes で登録したランタイムが 1 日のあいだ api を呼ばず、処理中のターンもなければ、reconciler が一覧から削除して登録を終えます。起動し直したランタイムは新しく登録します。運用者が切った行、別のプロセスが使ったため取り消した行、Compose（ソケット）と env の値の行は自動では削除されません。登録と自動削除は監査記録に残ります。
 - **エンジンと登録の資格**: エンジンの子プロセスはランタイムと同じユーザー（`uid 1000`）で動くため、登録トークンのファイルや登録ソケットに届く。防げないが痕跡は残る。同じ席が再登録すると前の bearer は取り上げられてそのターンは終わり、登録した bearer を別の `runtime_id` で使うと api が取り上げる。
 - **ツールと決定**: workspace volume や組み込みツールなしで、読み取りツール五つ（`read_thread`・`read_channel_summary`・`read_turns`・`list_open_tasks`・`read_task_progress`、出力最大 `12` KiB）と決定ツール（`reply`・`route_to_task`・`spawn_task`・`no_reply`）のみ許可します（1 ターンにモデル最大 `8` 回・ツール最大 `12` 回）。
 - **メモリ・終了・時計**: トピックセッションは `10` 分アイドルまたは `96` KiB 超で初期化され、既定 `2560Mi` コンテナで `8` セッションを保持します。SIGTERM 時は実行中ターンを最大 `150` 秒 lease まで完了してから終了します（猶予 `165` 秒）。`api`・`slack`・DB ホストの時計は NTP で同期します。
