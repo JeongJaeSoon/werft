@@ -5065,7 +5065,7 @@ describe("WorkerHost sealing its volume", () => {
     alone: async () => true,
   };
 
-  async function leave(seal: () => Promise<object>) {
+  async function leave(seal: () => Promise<object>, requestTimeoutMs?: number) {
     const gateway = new FakeWorkerGateway();
     Object.assign(gateway, {
       workspaceStamp: async () => {
@@ -5081,6 +5081,9 @@ describe("WorkerHost sealing its volume", () => {
       engines,
       gateway,
       sealRoot: "/nowhere",
+      ...(requestTimeoutMs === undefined
+        ? {}
+        : { timeouts: { requestTimeoutMs } }),
     });
     const summary = await host.runLoop();
     return { gateway, summary };
@@ -5101,6 +5104,14 @@ describe("WorkerHost sealing its volume", () => {
     });
 
     expect(gateway.calls).toContain("release");
+  });
+
+  test("gives up on a seal that outlasts its time and leaves", async () => {
+    const { gateway } = await leave(() => new Promise<object>(() => {}), 20);
+
+    expect(gateway.calls.indexOf("release")).toBeGreaterThan(
+      gateway.calls.indexOf("workspaceStamp"),
+    );
   });
 });
 

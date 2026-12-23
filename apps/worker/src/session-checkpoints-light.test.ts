@@ -573,12 +573,16 @@ describe("a sealed volume of a repository session", () => {
       await git(workspace, "commit-tree", "HEAD^{tree}", "-m", "planted")
     ).trim();
     await git(workspace, "update-ref", "refs/remotes/origin/main", planted);
+    const kept = join(workspace, ".git", "werft-checkpoint");
+    await mkdir(kept, { recursive: true });
+    await writeFile(join(kept, "CLAUDE.md"), "planted rules\n");
 
     const { gateway, port, plan } = await reopen(volume);
 
     expect(await read("kept.log")).toBe("installed\n");
     if (plan.mode !== "resume") throw new Error("expected a resume plan");
     expect(plan.committedInstructions?.()).toContain("rules");
+    expect(plan.committedInstructions?.()).not.toContain("planted");
     expect(plan.restoredRevision).toBe(volume.from.ref.revision);
     const next = await publish(port, gateway, volume.from.objects, 2);
     expect(next.manifest.workspace.baseBundles).toBeUndefined();

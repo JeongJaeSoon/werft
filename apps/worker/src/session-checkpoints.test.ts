@@ -3745,9 +3745,13 @@ describe("SessionCheckpoints taking a sealed volume as it is", () => {
     return { from, offer };
   }
 
-  async function reopen({ from, offer }: Awaited<ReturnType<typeof sealed>>) {
-    const h = restoring(from);
-    const claim = await claimOf(h.gateway);
+  async function reopen(
+    { from, offer }: Awaited<ReturnType<typeof sealed>>,
+    options: Parameters<typeof restoring>[1] = {},
+    switched = (claim: BootstrapClaimResponse) => claim,
+  ) {
+    const h = restoring(from, options);
+    const claim = switched(await claimOf(h.gateway));
     const plan = await h.port.restorePlan(
       {
         ...claim,
@@ -3775,6 +3779,27 @@ describe("SessionCheckpoints taking a sealed volume as it is", () => {
     expect(h.infos.map(({ event }) => event)).not.toContain(
       "worker.workspace.reuse_declined",
     );
+  });
+
+  test("is kept after a change of model", async () => {
+    const volume = await sealed();
+
+    await reopen(
+      volume,
+      {
+        fingerprint: (claim) =>
+          claim.runtime_config.model === "claude-haiku-5"
+            ? { ...runtime, profileSha256: "c".repeat(64) }
+            : runtime,
+      },
+      (claim) => ({
+        ...claim,
+        runtime_config: { ...claim.runtime_config, model: "claude-haiku-5" },
+        restore_runtime_configs: [claim.runtime_config],
+      }),
+    );
+
+    expect(existsSync(ignored())).toBe(true);
   });
 
   test.each([
