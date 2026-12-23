@@ -12,7 +12,7 @@
 | --- | --- |
 | LLM API | Werft가 부르는 모델 API. Werft 밖에 있고, 설치한 쪽이 자기 key로 잇는다(BYOK) |
 | Kiel | 세션을 격리해 돌리고, 제어하고, 한도·권한을 강제하고, 끊겨도 되살리는 실행 기반 |
-| Wache | 늘 켜져 있는 층. 듣기(Slack intake), 판단(attention loop, 대화 runtime), 말하기(outbox), 세션 띄우기(spawn_task)를 맡고, 앞으로 들어올 loop와 둘러보기도 여기에 둔다 |
+| Wache | 늘 켜져 있는 층. 듣기(Slack intake), 판단(attention loop, 대화 runtime), 말하기(outbox), 세션 띄우기(spawn_task), 둘러보기를 맡는다. 앞으로 들어올 일 루프도 여기에 둔다 |
 
 ## import 방향
 
@@ -28,7 +28,7 @@ Kiel은 Wache를 import하지 않습니다. Wache는 Kiel을 쓸 수 있습니�
 | --- | --- | --- |
 | Kollegium | 에이전트 명부(정의, release, 관리 팀, 채널 연결 설정) | `agents` |
 | Musterrolle | 누구인지 확인하고, 해도 되는지 판정하고, 그 판정을 기록 | `access-control` |
-| Takelage | 에이전트에 달 것(skill, 원격 MCP 서버)을 들이고, 검사하고, 내줌 | `extensions/{skills,bundles,mcp,builtin}` |
+| Takelage | 스킬, 원격 MCP 서버, HTTP API 연결을 등록하고 검사해 에이전트에 제공한다 | `extensions` |
 | Logbuch | 에이전트 기억: 종류(agent, channel, person), 범위 판정, 세션에 넣기, 쓰기, 콘솔에서 보기와 고치기, 보존. 이것은 맡을 범위이고, 지금 코드에는 에이전트 기억 폴더의 거두기·되돌리기·격리 풀기·영구 삭제, 받지 않은 기록 목록, 세션의 attempt와 대화 turn에 폴더를 펴는 길이 있음 | `memory` |
 | Lotse | 세션과 세션 사이의 협업. 앞으로 올 모듈이고 아직 폴더가 없음 | 없음 |
 
@@ -107,7 +107,7 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 | `agents` | Kollegium | contracts · platform · db · route |  |
 | `conversations` | Wache | contracts · platform · db | 결정·문맥은 대화 기능, 턴 큐·permit·호출 정산은 실행 책임(Kiel) |
 | `surface` | Wache | contracts · platform · db · route | 채널 연결 설정(binding, Slack 앱)은 Kollegium과 맞닿음. Slack 바깥 계약은 contracts의 `surface/slack/`(Kiel도 읽는 `slack-notices.ts`는 `domain/`) |
-| `routines` | Wache | contracts · platform · db | 정해진 시간 실행(routine). 낱말과 일정 셈(시간대, 서머타임), routine과 회차의 표와 store |
+| `routines` | Wache | contracts · platform · db | 정해진 시간에 실행할 루틴과 회차의 용어·표·store, 시간대와 서머타임을 반영한 일정 계산, 둘러보기 대상 확인 |
 | `waits` | Wache | contracts · platform · db | 기다리기(에이전트가 "이 일이 생기면 이어서 할게요"를 거는 것). 낱말과 순수 규칙(같은 꼴 세 번, 예산 멈춤, 끝나는 날, 이어 갈 세션 고르기), 기다리기 표와 store(걸기, 거두기, 읽기, 상태 바꾸기). 이벤트 박스(바깥 일이 턴이 되기까지 남는 줄)의 낱말과 같은 것을 가르는 열쇠도 여기 둔다 |
 | `extensions` | Takelage | platform · db · route | `skills` `bundles` `mcp` `builtin` `api-connections`. `builtin`(내장 werft MCP 서버와 그 안내)은 걸침: 제품 표면이고 호출 허가에 Kiel·Musterrolle이 관여 |
 | `memory` | Logbuch | platform · db · route | 에이전트 기억 폴더의 검사·상태 기계·store와, 에이전트 관리자가 받지 않은 기록을 읽는 콘솔 route(`GET /v1/agents/{id}/memory/refusals`). worker가 폴더를 받는 `/memory-files`와 turn이 바꾼 파일을 넘기는 `/memory-harvest`는 `workers`의 worker protocol에 있음 |

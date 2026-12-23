@@ -54,19 +54,37 @@ export const MENTION_TURN_PLACE_RETRY_MS = 5_000;
 export const MENTION_TURN_WAIT_LINE_MS = 10_000;
 /**
  * How long after a mention came in its try, still in its queue, has its
- * thread told, once for the mention, that its answer runs late; a runtime
- * there or not. From then the console's installation readers see it waiting,
- * and once a runtime takes it its thread is told it is picked up.
+ * thread told, once for the mention, that its answer runs late, while a
+ * runtime is there (`PERSON_TURN_RUNTIME_SEEN_MS`). From then the console's
+ * installation readers see it waiting, and once a runtime takes it its thread
+ * is told it is picked up.
  */
 export const MENTION_TURN_LATE_LINE_MS = 120_000;
 /**
- * How long the try of a person's post (a mention, a DM, a reply in a thread
- * the agent is in) waits in its queue with no runtime there to take it. While
- * one is, it waits for its place however long that is. A mention's try that
- * waits it out ends on the line to call again, with no try after it: the next
- * would wait as long.
+ * How long the try of a mention, a DM or a web input waits in its queue with
+ * no runtime there to take it. While one is, it waits for its place however
+ * long that is. A mention's try that waits it out tells its caller it cannot
+ * be answered, and ends with no try after it: a runtime back later answers
+ * none of it.
  */
-export const PERSON_TURN_TAKE_MS = 30 * 60_000;
+export const PERSON_TURN_TAKE_MS = 2 * 60_000;
+/**
+ * The same wait for a try that would end with nothing said (a reply in a
+ * thread the agent is in, a mention with no one to show the line to): nothing
+ * is given up early that no one hears of.
+ */
+export const UNTOLD_TURN_TAKE_MS = 30 * 60_000;
+/**
+ * How long after the wait of a `PERSON_TURN_TAKE_MS` try last started again
+ * the queue starts it again, while a runtime is there: the take time runs from
+ * about when one was last seen. A longer wait starts again at its half.
+ */
+export const PERSON_TURN_WAIT_RENEW_MS = 30_000;
+/**
+ * A waiting try whose take time started again this lately has a runtime there.
+ * Longer than the renewal and a runtime's longest quiet between two asks.
+ */
+export const PERSON_TURN_RUNTIME_SEEN_MS = 60_000;
 
 /** Where a mention turn stands as a try of its input. */
 export type MentionTurnAttempt = {

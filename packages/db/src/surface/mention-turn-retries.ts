@@ -29,6 +29,7 @@ import type {
 import {
   asWerftNotice,
   MENTION_TURN_CALL_SETTLE_WAIT_MS,
+  PERSON_TURN_RUNTIME_SEEN_MS,
   PERSON_TURN_TAKE_MS,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
@@ -80,7 +81,8 @@ const lineKey: Partial<
 };
 /**
  * The mention tries still in their queue `waitMs` after their mention came
- * in whose line on the wait, keyed by `keyOf`, is not written yet.
+ * in whose line on the wait, keyed by `keyOf`, is not written yet. With
+ * `runtimeSeen`, only those whose wait a runtime started again lately.
  */
 async function waitedPastFor(
   db: Database,
@@ -88,6 +90,7 @@ async function waitedPastFor(
   waitMs: number,
   limit: number,
   at: SQL,
+  runtimeSeen = false,
 ): Promise<ConversationTurnId[]> {
   return rowsOf<{ id: ConversationTurnId }>(
     await db.execute(sql`
@@ -101,6 +104,12 @@ async function waitedPastFor(
         AND t.slack_installation_id IS NOT NULL
         AND ${receivedAt(sql`q.input_id`)}
           <= ${at} - ${waitMs}::int * interval '1 millisecond'
+        ${
+          runtimeSeen
+            ? sql`AND q.take_by >= ${at} + (q.take_ms - ${PERSON_TURN_RUNTIME_SEEN_MS}::int)
+                * interval '1 millisecond'`
+            : sql``
+        }
         AND ${mentionOf(sql`t.id`)}
         -- One such line per mention; none once its thread was told it is
         -- tried again, which says it is on its way.
@@ -282,6 +291,10 @@ export function createPostgresMentionTurnRetries(
         queued: boolean;
         leased: boolean;
         rollout: string;
+        caller_id: string | null;
+        top_level: boolean;
+        outsider: boolean;
+        members_only: boolean;
       }>(
         await db.execute(sql`
           SELECT t.workspace_id, t.agent_id, t.sources,
@@ -318,7 +331,40 @@ export function createPostgresMentionTurnRetries(
             coalesce(q.state = 'queued', false) AS queued,
             coalesce(q.state = 'leased', false) AS leased,
             (SELECT a.conversation_rollout FROM agents a
-              WHERE a.id = t.agent_id) AS rollout
+              WHERE a.id = t.agent_id) AS rollout,
+            t.slack_subject ->> 'slackUserId' AS caller_id,
+            EXISTS (SELECT 1 FROM conversation_engagements e
+              WHERE e.conversation_turn_id = t.id
+                AND e.ts = tp.slack_thread_ts) AS top_level,
+            (EXISTS (SELECT 1 FROM surface_bindings b
+              WHERE b.installation_id = t.slack_installation_id
+                AND b.external_surface_id = tp.slack_channel_id
+                AND b.external_shared)
+              OR EXISTS (SELECT 1 FROM slack_people_kinds k
+                WHERE k.installation_id = t.slack_installation_id
+                  AND k.slack_user_id = t.slack_subject ->> 'slackUserId'
+                  AND k.kind <> 'member')
+              -- The kind the turn was judged on: a guest may have no row yet.
+              OR coalesce(t.slack_subject
+                #>> '{subject,surface,slack_user_kind}', 'member')
+                <> 'member') AS outsider,
+            -- A line everyone there reads: only members, as far as is known.
+            -- A sharing never heard, or a person of no kind, is not that.
+            (coalesce(t.slack_subject
+                #>> '{subject,surface,slack_user_kind}' = 'member', false)
+              AND (left(tp.slack_channel_id, 1) = 'D' OR EXISTS (
+                SELECT 1 FROM surface_bindings b
+                WHERE b.installation_id = t.slack_installation_id
+                  AND b.external_surface_id = tp.slack_channel_id
+                  AND b.revoked_at IS NULL
+                  AND b.external_shared_at IS NOT NULL))
+              AND NOT EXISTS (SELECT 1 FROM slack_channel_member_cache mc
+                JOIN slack_people_kinds k
+                  ON k.installation_id = mc.installation_id
+                  AND k.slack_user_id = ANY(mc.member_ids)
+                WHERE mc.installation_id = t.slack_installation_id
+                  AND mc.channel_id = tp.slack_channel_id
+                  AND k.kind <> 'member')) AS members_only
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id
           LEFT JOIN users u
@@ -366,6 +412,10 @@ export function createPostgresMentionTurnRetries(
         !turn.unknown_price_too
           ? Number(turn.reserve_cost_usd)
           : undefined;
+      // In a channel, that it cannot be answered is its caller's alone to
+      // see; in a DM no one else is there. A bot reads no such message.
+      const toCaller = line === "expired" && !turn.channel_id.startsWith("D");
+      if (toCaller && turn.caller_id === null) return "silent";
       const text: SlackNoticeMessage =
         line === "waiting"
           ? "mentionWaiting"
@@ -380,9 +430,13 @@ export function createPostgresMentionTurnRetries(
                   : line === "too_large"
                     ? "mentionTooLarge"
                     : line === "provider_refused"
-                      ? "mentionProviderRefused"
+                      ? turn.members_only && !turn.outsider
+                        ? "mentionProviderRefused"
+                        : "mentionExpiredShort"
                       : line === "expired"
-                        ? "mentionExpired"
+                        ? turn.outsider
+                          ? "mentionExpiredShort"
+                          : "mentionExpired"
                         : line === "unfinished"
                           ? "mentionUnfinished"
                           : turn.refused_by === "unknown_price_tokens"
@@ -406,10 +460,12 @@ export function createPostgresMentionTurnRetries(
           agentId: turn.agent_id,
           appId: slack_app_id,
           installationId: installation_id,
-          kind: "conversation_reply",
+          kind: toCaller ? "notice" : "conversation_reply",
           channelId: channel_id,
-          threadTs: thread_ts,
-          surfaceUserId: null,
+          // A line only its person sees, in a thread nothing is in yet,
+          // shows nowhere they look: beside the mention then.
+          threadTs: toCaller && turn.top_level ? "" : thread_ts,
+          surfaceUserId: toCaller ? turn.caller_id : null,
           sessionLinkId: null,
           sessionId: null,
           body: asWerftNotice({
@@ -428,8 +484,9 @@ export function createPostgresMentionTurnRetries(
             turn.input_id === null || keyOfInput === undefined
               ? conversationReplyDedupeKey(turnId)
               : keyOfInput(turn.input_id),
-          sources: turn.sources,
-          conversationTurnId: turnId,
+          sources: toCaller ? null : turn.sources,
+          // No notice row is a turn's.
+          ...(toCaller ? {} : { conversationTurnId: turnId }),
         });
       // The picked-up line is read again as it is written, its turn locked
       // against a decision: the pass chose it before, and its answer may have
@@ -521,7 +578,8 @@ export function createPostgresMentionTurnRetries(
     },
 
     latePast(waitMs, limit) {
-      return waitedPastFor(db, lateNoticeKeyOf, waitMs, limit, clock());
+      // With none there, the line to the caller is what is said instead.
+      return waitedPastFor(db, lateNoticeKeyOf, waitMs, limit, clock(), true);
     },
 
     async takenAfterLate(limit) {
