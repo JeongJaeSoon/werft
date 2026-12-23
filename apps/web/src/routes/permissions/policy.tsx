@@ -10,18 +10,21 @@ import type {
 import {
   Button,
   Checkbox,
-  GridTable,
-  GridTableCell,
-  GridTableColumnHeader,
-  GridTableHeader,
-  GridTableRow,
   Input,
   NativeSelect,
   SettingRow,
   SettingsSection,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
 } from "@werft-ai/ui";
 import { Plus } from "lucide-react";
 import { useState } from "react";
+import { PHONE_LINE, PHONE_ROW } from "../../components/stacked-cells.ts";
 import {
   isMessageKey,
   type MessageKey,
@@ -58,60 +61,78 @@ export function PermissionMatrix({ matrix }: { matrix: Matrix }) {
         value={filter}
         onChange={(e) => setFilter(e.target.value)}
       />
-      <GridTable
-        aria-label={t("permissions.base")}
-        columns="minmax(0,1fr) max-content max-content max-content max-content"
-        narrowAt={640}
-        narrowCards
-      >
-        <GridTableHeader>
-          {fields.map((f) => (
-            <GridTableColumnHeader key={f}>{f}</GridTableColumnHeader>
-          ))}
-        </GridTableHeader>
-        {matrix.map((row) => {
-          const title = label(t, row.action);
-          if (
-            ![title, row.action, row.scope]
-              .join(" ")
-              .toLowerCase()
-              .includes(filter.trim().toLowerCase())
-          )
-            return null;
-          function initial(role: "admin" | "member") {
-            if (row.check === "unavailable")
-              return t("permissions.unavailable");
-            if (row.primary_owner && row.roles.includes(role))
-              return t("permissions.reason");
-            if (row.check === "resource" && row.action !== "workspace.read")
-              return t("permissions.conditional");
-            if (!row.roles.includes(role)) return t("permissions.unset");
-            return row.scope ? t("permissions.scope") : t("permissions.allow");
-          }
-          const cells = [
-            initial("admin"),
-            initial("member"),
-            row.agent_admin ? t("permissions.conditional") : "—",
-            row.assignable
-              ? t("permissions.assignable")
-              : t("permissions.locked"),
-          ];
-          return (
-            <GridTableRow key={row.action}>
-              <GridTableCell className="[overflow-wrap:anywhere]">
-                <strong>{title}</strong>
-                {title !== row.action && <div>{row.action}</div>}
-                {row.scope && <div>{row.scope}</div>}
-              </GridTableCell>
-              {cells.map((v, i) => (
-                <GridTableCell key={fields[i + 1]} cardLabel={fields[i + 1]}>
-                  {v}
-                </GridTableCell>
+      <TableContainer label={t("permissions.base")} framed>
+        <Table aria-label={t("permissions.base")} stackOnPhone>
+          <TableHeader>
+            <TableRow>
+              {fields.map((f, i) => (
+                <TableHead
+                  key={f}
+                  scope="col"
+                  ratio={i === 0 ? 1 : 0}
+                  variant={i === 0 ? "default" : "nowrap"}
+                >
+                  {f}
+                </TableHead>
               ))}
-            </GridTableRow>
-          );
-        })}
-      </GridTable>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {matrix.map((row) => {
+              const title = label(t, row.action);
+              if (
+                ![title, row.action, row.scope]
+                  .join(" ")
+                  .toLowerCase()
+                  .includes(filter.trim().toLowerCase())
+              )
+                return null;
+              function initial(role: "admin" | "member") {
+                if (row.check === "unavailable")
+                  return t("permissions.unavailable");
+                if (row.primary_owner && row.roles.includes(role))
+                  return t("permissions.reason");
+                if (row.check === "resource" && row.action !== "workspace.read")
+                  return t("permissions.conditional");
+                if (!row.roles.includes(role)) return t("permissions.unset");
+                return row.scope
+                  ? t("permissions.scope")
+                  : t("permissions.allow");
+              }
+              const cells = [
+                initial("admin"),
+                initial("member"),
+                row.agent_admin ? t("permissions.conditional") : "—",
+                row.assignable
+                  ? t("permissions.assignable")
+                  : t("permissions.locked"),
+              ];
+              return (
+                <TableRow key={row.action} className={PHONE_ROW}>
+                  <TableCell
+                    className={`${PHONE_LINE} whitespace-normal wrap-anywhere py-2`}
+                  >
+                    <strong>{title}</strong>
+                    {title !== row.action && <div>{row.action}</div>}
+                    {row.scope && <div>{row.scope}</div>}
+                  </TableCell>
+                  {cells.map((v, i) => (
+                    <TableCell
+                      key={fields[i + 1]}
+                      keepOnPhone
+                      variant="nowrap"
+                      className={PHONE_LINE}
+                      data-label={fields[i + 1]}
+                    >
+                      {v}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </TableContainer>
     </SettingsSection>
   );
 }
