@@ -229,7 +229,7 @@ describe("the phone's header line", () => {
     const opener = await within(line).findByRole("button", {
       name: "옆 칸 열기",
     });
-    const start = within(line).getByRole("link", { name: "새 대화" });
+    const start = within(line).getByRole("button", { name: "새 대화" });
     expect(
       opener.compareDocumentPosition(start) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
