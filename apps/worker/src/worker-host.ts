@@ -576,7 +576,6 @@ export class WorkerHost {
             ...(this.startup.memoryDirectory === undefined
               ? {}
               : { memoryDirectory: this.startup.memoryDirectory }),
-            ...this.approvals.refusedCallAllows(),
             principal: claim.principal,
             runtimeConfig: claim.runtime_config,
             toolDecisions: toolAudit,
@@ -1378,6 +1377,7 @@ export class WorkerHost {
     );
     const turn = this.beginTurn(input.turn_id, uuid);
     turn.stallAfterSec = input.stall_after_sec;
+    turn.refusedCalls = input.refused_calls;
     const telemetry = claim?.telemetry;
     if (this.tracing !== undefined && telemetry?.enabled === true) {
       turn.spans = this.tracing.emitter.beginTurn(
@@ -1629,7 +1629,8 @@ export class WorkerHost {
       this.settleTurn(unknownOutcome("input_already_consumed"));
       return;
     }
-    run.send({ message, uuid: turn.uuid });
+    const { uuid } = turn;
+    run.send({ message, uuid, ...this.approvals.carriedAnswers(turn) });
     turn.sent = true;
     this.checkpoints.inputSent?.();
     this.armStall(run, turn);

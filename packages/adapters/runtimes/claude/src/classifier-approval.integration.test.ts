@@ -2,7 +2,11 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type HookCallback, query } from "@anthropic-ai/claude-agent-sdk";
-import { approvalInputHash, type TranscriptKey } from "@werft-ai/runtime-core";
+import {
+  approvalInputHash,
+  type CarriedAnswers,
+  type TranscriptKey,
+} from "@werft-ai/runtime-core";
 import { createMemoryCheckpointObjectStore } from "@werft-ai/testkit/checkpoint-objects";
 import {
   type FakeAnthropicServer,
@@ -342,7 +346,7 @@ test("an allow goes to the first of two same calls in one reply; the other is ju
   expect(effects).toBe(1);
 }, 120_000);
 
-test("the third refusal in a row reaches canUseTool as the denial limit's ask, which no grant or session allow may answer", async () => {
+test("the third refusal in a row reaches canUseTool as the denial limit's ask, which no grant or session allow may answer, marked refused like the two before; denied, the same call is refused with nobody asked", async () => {
   const { asked } = await runAuto(
     [
       [
@@ -369,6 +373,7 @@ test("the third refusal in a row reaches canUseTool as the denial limit's ask, w
           verdict: "flagged",
         },
       ],
+      [{ id: "four", name: "Bash", input: { command: "hostname -f" } }],
     ],
     () => ({ behavior: "deny", message: "no" }),
   );
@@ -382,7 +387,7 @@ test("the third refusal in a row reaches canUseTool as the denial limit's ask, w
   ).toEqual([
     ["toolu_one", "blocked", false],
     ["toolu_two", "blocked", false],
-    ["toolu_three", null, true],
+    ["toolu_three", "blocked", true],
   ]);
 }, 120_000);
 
@@ -652,7 +657,10 @@ async function cutWhileRefused(
 }
 
 /** Sends one input to a run and waits for it to end; the last result's subtype. */
-async function carryOn(run: ReturnType<ClaudeSdkRuntime["start"]>) {
+async function carryOn(
+  run: ReturnType<ClaudeSdkRuntime["start"]>,
+  answers: CarriedAnswers = {},
+) {
   let ended: unknown;
   const consume = (async () => {
     for await (const frame of run) {
@@ -660,7 +668,7 @@ async function carryOn(run: ReturnType<ClaudeSdkRuntime["start"]>) {
       if (message.type === "result") ended = message.subtype;
     }
   })();
-  run.send({ message: "carry on", uuid: crypto.randomUUID() });
+  run.send({ message: "carry on", uuid: crypto.randomUUID(), ...answers });
   run.finishInput();
   await consume;
   return ended;
@@ -744,7 +752,6 @@ test("a new engine started with the allow carried for a refused call asks the ho
         localTranscriptResume: true,
         mode: "resume",
         resume: parked.sessionId,
-        refusedCallAllows: [approvalInputHash("Bash", EFFECT)],
       },
       {
         onPermission: async (request) => {
@@ -755,6 +762,7 @@ test("a new engine started with the allow carried for a refused call asks the ho
         },
       },
     ),
+    { refusedCallAllows: [approvalInputHash("Bash", EFFECT)] },
   );
 
   expect(ended).toBe("success");
@@ -778,6 +786,35 @@ test("a new engine started with the allow carried for a refused call asks the ho
   expect(await parked.effects()).toBe(1);
 }, 120_000);
 
+test("a call a person denied while the turn was parked is not run by the engine that carries it on, though auto mode would let it through, and nobody is asked", async () => {
+  const parked = await cutWhileRefused([
+    [BLOCKED],
+    [{ id: "again", name: "Bash", input: EFFECT }],
+  ]);
+  const asked: PermissionRequest[] = [];
+  await carryOn(
+    parked.runtime.start(
+      {
+        ...parked.config,
+        localTranscriptResume: true,
+        mode: "resume",
+        resume: parked.sessionId,
+      },
+      {
+        onPermission: async (request) => {
+          asked.push(request);
+          return { behavior: "allow" };
+        },
+      },
+    ),
+    { refusedCalls: [approvalInputHash("Bash", EFFECT)] },
+  );
+
+  expect(asked).toEqual([]);
+  expect(parked.errored.has("toolu_again")).toBe(true);
+  expect(await parked.effects()).toBe(0);
+}, 120_000);
+
 test("a call the host does not allow in a refusal's place is not run, nor is the same call made again that auto mode would let through", async () => {
   const parked = await cutWhileRefused([
     [BLOCKED],
@@ -792,7 +829,6 @@ test("a call the host does not allow in a refusal's place is not run, nor is the
         localTranscriptResume: true,
         mode: "resume",
         resume: parked.sessionId,
-        refusedCallAllows: [approvalInputHash("Bash", EFFECT)],
       },
       {
         onPermission: async (request) => {
@@ -801,6 +837,7 @@ test("a call the host does not allow in a refusal's place is not run, nor is the
         },
       },
     ),
+    { refusedCallAllows: [approvalInputHash("Bash", EFFECT)] },
   );
 
   expect(

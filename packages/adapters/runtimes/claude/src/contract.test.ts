@@ -514,6 +514,97 @@ describe("claudeContractRun", () => {
     script.end();
   });
 
+  test.each([
+    ["allow_once", true],
+    ["reject_once", false],
+  ] as const)(
+    "a refused call answered %s hands its approval on for the call made again only when allowed, and takes no note",
+    async (optionKind, handedOn) => {
+      const script = scriptedDriver();
+      let onPermission: RuntimeHooks["onPermission"] | undefined;
+      const run = claudeContractRun((hooks) => {
+        onPermission = hooks.onPermission;
+        return script.start(hooks);
+      });
+      const events = run.events()[Symbol.asyncIterator]();
+      script.push(toolUseFrame("toolu_a"));
+      await collect(events, 2);
+      const decision = onPermission?.({
+        classifier: { verdict: "blocked", reason: "Looks risky" },
+        input: { command: "ls" },
+        requestId: "toolu_a",
+        signal: new AbortController().signal,
+        tool: "Bash",
+        toolUseId: "toolu_a",
+      });
+      const request = requestOf((await collect(events, 1))[0]);
+      expect(request).not.toHaveProperty("acceptsNote");
+      await run.answer({
+        localId: request.localId,
+        inputHash: request.inputHash,
+        kind: "selected",
+        optionKind,
+      });
+      expect((await decision) as object).toEqual(
+        handedOn
+          ? {
+              behavior: "allow",
+              approval: {
+                localId: request.localId,
+                inputHash: request.inputHash,
+              },
+            }
+          : expect.not.objectContaining({ approval: expect.anything() }),
+      );
+      script.end();
+    },
+  );
+
+  test("a call the engine holds at auto mode's denial limit is put to a person as refused, takes a note, and is allowed itself: it is reported as run on that approval", async () => {
+    const observed: ObservedToolDecision[] = [];
+    const script = scriptedDriver();
+    let onPermission: RuntimeHooks["onPermission"] | undefined;
+    const run = claudeContractRun(
+      (hooks) => {
+        onPermission = hooks.onPermission;
+        return script.start(hooks);
+      },
+      { toolDecisions: { observe: (decision) => observed.push(decision) } },
+    );
+    const events = run.events()[Symbol.asyncIterator]();
+    script.push(toolUseFrame("toolu_a"));
+    await collect(events, 2);
+    const classifier = { verdict: "blocked" as const, reason: "Looks risky" };
+    const decision = onPermission?.({
+      classifier,
+      held: true,
+      input: { command: "ls" },
+      requestId: "toolu_a",
+      signal: new AbortController().signal,
+      suggestedRules: [{ toolName: "Bash", ruleContent: "ls" }],
+      tool: "Bash",
+      toolUseId: "toolu_a",
+    });
+    const request = requestOf((await collect(events, 1))[0]);
+    expect(request).toMatchObject({
+      classifier,
+      held: true,
+      acceptsNote: true,
+    });
+    expect(request).not.toHaveProperty("rememberOffer");
+    await run.answer({
+      localId: request.localId,
+      inputHash: request.inputHash,
+      kind: "selected",
+      optionKind: "allow_once",
+    });
+    expect(await decision).not.toHaveProperty("approval");
+    expect(observed.map((d) => [d.toolUseId, d.decision, d.basis])).toEqual([
+      ["toolu_a", "allow", "approval"],
+    ]);
+    script.end();
+  });
+
   test("tells the engine a cancellation's words, or the reason's own", async () => {
     const script = scriptedDriver();
     const run = claudeContractRun((hooks) => script.start(hooks));
@@ -683,6 +774,7 @@ describe("claudeContractRun", () => {
         { question_id: "q1", options: [] },
       ],
     });
+    expect(question).not.toHaveProperty("acceptsNote");
     await run.answer({
       localId: question.localId,
       inputHash: question.inputHash,
@@ -1080,23 +1172,6 @@ describe("gitEnvironment", () => {
       config: { ...start.config, gitEnvironment: git },
     };
     expect(claudeRuntimeModule.fingerprint(withGit)).toEqual(
-      claudeRuntimeModule.fingerprint(start),
-    );
-  });
-
-  test("refusedCallAllows reaches the run's config and leaves the fingerprint as it is", () => {
-    const refusedCallAllows = ["a".repeat(64)];
-    const carrying = {
-      ...start,
-      config: { ...start.config, refusedCallAllows },
-    };
-    expect(claudeStartConfig(carrying, deps).refusedCallAllows).toEqual(
-      refusedCallAllows,
-    );
-    expect(claudeStartConfig(start, deps)).not.toHaveProperty(
-      "refusedCallAllows",
-    );
-    expect(claudeRuntimeModule.fingerprint(carrying)).toEqual(
       claudeRuntimeModule.fingerprint(start),
     );
   });

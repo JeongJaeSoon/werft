@@ -13,6 +13,7 @@ import type {
   PauseBlockedReason,
   PermissionGrant,
   PlatformPrompt,
+  RefusedCall,
   ReplacedBase,
   RuntimeKind,
   SanitizedToolDecision,
@@ -487,6 +488,8 @@ export type DeliveredInput = {
   memoryAccess: MemoryAccess;
   /** The agent's instructions changed since the session's previous turn. */
   preface?: { agents_md: string | null };
+  /** The refusals of the parked turn this one carries on that stay in it. */
+  refusedCalls?: RefusedCall[] | undefined;
 };
 export type NextInputResult =
   | {

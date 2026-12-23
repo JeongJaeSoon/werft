@@ -1,6 +1,7 @@
 import { CLAUDE_AGENT_SDK_VERSION } from "@werft-ai/runtime-claude-codec";
 import type {
   AdmissionHold,
+  CarriedAnswers,
   CheckpointLeaseGrant,
   CheckpointPoint,
   CheckpointPreparation,
@@ -92,6 +93,8 @@ export class TurnLedger {
   #startConfirmed: Promise<boolean> = Promise.resolve(true);
   readonly #resultListeners: (() => void)[] = [];
   readonly #unpromptedListeners: (() => void)[] = [];
+  /** Takes the answers an input brings for its own turn, as it is sent. */
+  carryAnswers: ((answers: CarriedAnswers) => void) | undefined;
 
   constructor(resume?: string) {
     this.sessionId = resume;

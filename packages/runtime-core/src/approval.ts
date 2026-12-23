@@ -62,6 +62,7 @@ export type ApprovalRequested = {
       /**
        * Auto mode already refused the call. An allow lets the same call
        * through once if the model makes it again; nothing else answers it.
+       * With `held`, the call itself waits and an allow runs it.
        */
       classifier?: PermissionClassifier;
       /**

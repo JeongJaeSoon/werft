@@ -347,7 +347,7 @@ const NOTICE_RULES: readonly SkillGateRule[] = [
 const PYTHON_SCRIPT = /^skills\/[^/]+\/scripts\/.+\.py$/;
 const MODULE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const IMPORT_LINE = /^import\s+(.+)$/;
-const FROM_LINE = /^from\s+([A-Za-z_][A-Za-z0-9_]*)[\w.]*\s+import\b/;
+const FROM_LINE = /^from\s+([A-Za-z_][A-Za-z0-9_]*)(?:\.[\w.]*)?\s+import\b/;
 /**
  * A comment or a string of a Python script, whichever starts first; a group
  * holds a string's closing quotes. Every branch also ends without them, so an
@@ -356,22 +356,54 @@ const FROM_LINE = /^from\s+([A-Za-z_][A-Za-z0-9_]*)[\w.]*\s+import\b/;
 const PYTHON_TEXT =
   /#[^\n]*|"""(?:[^"\\]+|\\[\s\S]|"(?!""))*(""")?|'''(?:[^'\\]+|\\[\s\S]|'(?!''))*(''')?|"(?:[^"\\\n]+|\\[\s\S])*(")?|'(?:[^'\\\n]+|\\[\s\S])*(')?/g;
 
+const F_STRING_PREFIX = /(?:^|\W)(?:f|fr|rf)$/i;
+
 /**
- * The top-level modules a Python script imports, read line by line: `import
- * a.b, c as d` and `from a.b import x`, wherever they are indented. Relative
- * imports, comments and strings are left out; an import built at run time is
- * not seen. Null when a string never closes: what is code cannot be told.
+ * An f-string's text, up to the first quote like its own, ends inside a
+ * `{ }`: that quote may open a string of the code in there (Python 3.12), so
+ * where the f-string ends cannot be told.
+ */
+function endsInField(body: string): boolean {
+  let depth = 0;
+  for (let at = 0; at < body.length; at += 1) {
+    const char = body.charAt(at);
+    if (depth > 0 && (char === '"' || char === "'")) {
+      at = body.indexOf(char, at + 1);
+      if (at === -1) return true;
+    } else if (char === "{") {
+      if (depth === 0 && body.charAt(at + 1) === "{") at += 1;
+      else depth += 1;
+    } else if (char === "}" && depth > 0) {
+      depth -= 1;
+    }
+  }
+  return depth > 0;
+}
+
+/**
+ * The top-level modules a Python script imports, read by logical line:
+ * `import a.b, c as d` and `from a.b import x`, wherever they are indented.
+ * Relative imports, comments and strings are left out; an import built at run
+ * time is not seen. Null when a string never closes, or an f-string holds a
+ * quote like its own in a `{ }`: what is code cannot be told.
  */
 function pythonImports(text: string): Set<string> | null {
-  let unclosed = false;
-  const source = text.replace(PYTHON_TEXT, (found, ...groups) => {
+  let unclear = false;
+  const script = text.replace(/\r\n?/g, "\n");
+  const source = script.replace(PYTHON_TEXT, (found, ...rest) => {
     if (found.startsWith("#")) return "";
-    unclosed ||= groups.slice(0, 4).every((quote) => quote === undefined);
+    const close = rest.slice(0, 4).find((quote) => quote !== undefined);
+    const at = Number(rest[4]);
+    unclear ||=
+      close === undefined ||
+      (F_STRING_PREFIX.test(script.slice(Math.max(0, at - 3), at)) &&
+        endsInField(found.slice(close.length, -close.length)));
     return '""';
   });
-  if (unclosed) return null;
+  if (unclear) return null;
   const names = new Set<string>();
-  for (const line of source.split("\n")) {
+  // Joined once comments are gone: a "\" that ends one continues nothing.
+  for (const line of source.replaceAll("\\\n", " ").split("\n")) {
     for (const statement of line.split(";")) {
       const code = statement.trim();
       const from = FROM_LINE.exec(code)?.[1];

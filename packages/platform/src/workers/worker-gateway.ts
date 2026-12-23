@@ -2742,9 +2742,8 @@ export function createWorkerGateway(deps: {
                         ? {}
                         : { stall_after_sec: stallAfterSec }),
                       // Sent to every worker: an older one drops it.
-                      ...(result.input.preface === undefined
-                        ? {}
-                        : { preface: result.input.preface }),
+                      preface: result.input.preface,
+                      refused_calls: result.input.refusedCalls,
                     }
                   : null,
                 lease_expires_at: result.leaseExpiresAt.toISOString(),

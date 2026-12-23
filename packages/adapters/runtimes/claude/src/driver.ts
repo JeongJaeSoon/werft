@@ -64,7 +64,10 @@ export type PermissionRequest = {
    * the session, already filtered; empty when there are none.
    */
   suggestedRules?: readonly EngineRule[];
-  /** Auto mode refused the call already; an allow lets it through once more. */
+  /**
+   * Auto mode refused the call already; an allow lets it through once more,
+   * or, with `held`, runs the call that waits.
+   */
   classifier?: PermissionClassifier;
   /** No grant or session allow may answer it (`heldAsk`). */
   held?: true;

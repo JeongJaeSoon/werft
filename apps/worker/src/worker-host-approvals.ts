@@ -10,6 +10,7 @@ import {
   type AnswerResult,
   type ApprovalDecisionPayload,
   type ApprovalRequested,
+  type CarriedAnswers,
   rulesCover,
 } from "@werft-ai/runtime-core";
 import {
@@ -167,12 +168,13 @@ export class TurnApprovals {
     if (held === undefined || turnId === undefined) {
       // The engine waits for a refused call's answer in a hook. Only a
       // server that parks such a wait is sent a checkpoint for it; under
-      // any other the request never parks.
+      // any other the request never parks. A held one waits as any ask does.
       pending.request(
         request,
         answer,
         request.kind === "permission" &&
           request.classifier !== undefined &&
+          request.held !== true &&
           !this.parksRefused
           ? undefined
           : this.approvalCheckpointer(run),
@@ -599,16 +601,22 @@ export class TurnApprovals {
   }
 
   /**
-   * What the engine is started with: the calls it is to ask about in auto
-   * mode's place. One allowed under another policy is among them: no grant
-   * answers its ask, so the refusal stands instead of auto mode judging the
-   * call afresh.
+   * What the engine is told with the turn's input: the calls it is to ask
+   * about in auto mode's place, and those it is to refuse. A call allowed
+   * under another policy is among the first: no grant answers its ask, so
+   * the refusal stands instead of auto mode judging the call afresh.
    */
-  refusedCallAllows(): { refusedCallAllows?: string[] } {
-    const hashes = this.grants
-      .filter((grant) => grant.refused_call === true)
+  carriedAnswers(turn: Turn): CarriedAnswers {
+    const allows = this.grants
+      .filter(
+        (grant) => grant.turn_id === turn.turnId && grant.refused_call === true,
+      )
       .map((grant) => grant.input_hash);
-    return hashes.length === 0 ? {} : { refusedCallAllows: hashes };
+    const refused = turn.refusedCalls?.map((call) => call.input_hash);
+    return {
+      ...(allows.length === 0 ? {} : { refusedCallAllows: allows }),
+      ...(refused === undefined ? {} : { refusedCalls: refused }),
+    };
   }
 
   // Answered under another policy, or under none this worker can compare:

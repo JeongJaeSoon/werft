@@ -58,6 +58,7 @@ import {
   turnIdSchema,
 } from "../shared/index.ts";
 import { claimAgentsMdSchema, turnPrefaceSchema } from "./agents-md.ts";
+import { permissionGrantSchema, refusedCallSchema } from "./answered-calls.ts";
 import { egressTrustSchema, workerCapabilitiesSchema } from "./capabilities.ts";
 import { checkpointBlockReasonSchema } from "./checkpoint-block-reason.ts";
 import {
@@ -83,6 +84,7 @@ import {
 } from "./turn-reasons.ts";
 import { workerScopeSchema } from "./worker-scope.ts";
 
+export * from "./answered-calls.ts";
 export * from "./capabilities.ts";
 export * from "./checkpoint-block-reason.ts";
 export * from "./claim-git-identity.ts";
@@ -515,24 +517,6 @@ export const MAX_RESTORE_CONFIGS = 16;
 // reads this limit is up before a worker sends past the old one.
 export const MAX_RESTORE_ALTERNATES = 4 * (MAX_RESTORE_CONFIGS + 1);
 
-export const permissionGrantSchema = z
-  .object({
-    request_id: requestIdSchema,
-    turn_id: turnIdSchema,
-    tool: z.string().min(1),
-    input_hash: sha256HexSchema,
-    // The rules the person agreed to keep allowing for the session. Present
-    // only for a worker that announced `approval_remember`; the resumed
-    // engine asks again, and installs a rule only if it offers exactly these.
-    remember_offer: z.array(rememberRuleSchema).min(1).optional(),
-    // The policy the request was registered under, for a worker that announced
-    // `grant_policy`: it spends only a grant that names its own run's policy.
-    policy_digest: sha256HexSchema.optional(),
-    // The allow is for a call auto mode refused (`classifier_park`).
-    refused_call: z.literal(true).optional(),
-  })
-  .strict();
-
 // No CR, LF or NUL: each value becomes one trailer line.
 const trailerValueSchema = z
   .string()
@@ -788,6 +772,9 @@ export const nextInputResponseSchema = z.object({
         .max(MAX_TURN_SECONDS_MAX)
         .optional(),
       preface: turnPrefaceSchema,
+      // On a turn that carries a parked one on: calls that stay refused in
+      // it. A worker older than the field drops it, and auto mode judges them.
+      refused_calls: z.array(refusedCallSchema).min(1).optional(),
     })
     .nullable(),
   lease_expires_at: timestampSchema,
@@ -1763,7 +1750,6 @@ export type FinalizeRequest = z.infer<typeof finalizeRequestSchema>;
 export type TurnContextReport = z.infer<typeof turnContextReportSchema>;
 export type TurnCompactionReport = z.infer<typeof turnCompactionReportSchema>;
 export type TurnPhasesReport = z.infer<typeof turnPhasesReportSchema>;
-export type PermissionGrant = z.infer<typeof permissionGrantSchema>;
 export type PermissionClassifier = z.infer<typeof permissionClassifierSchema>;
 export type ParkedDelivery = z.infer<typeof parkedDeliverySchema>;
 export type RepositoryAttachOrder = z.infer<typeof repositoryAttachOrderSchema>;

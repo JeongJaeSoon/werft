@@ -626,6 +626,23 @@ describe("modules a script imports (notices, whole version)", () => {
     ["a string continued on the next line", 'A = "abc \\\nfrom the start"\n'],
     ["an escaped quote", 'A = "\\"; import foo; \\""\n'],
     ["a raise continued on the next line", "raise A() \\\n  from error\n"],
+    [
+      "a from line continued before its import",
+      "from json.decoder \\\n    import JSONDecoder\n",
+    ],
+    [
+      "the same with Windows line ends",
+      "from json.decoder \\\r\n    import JSONDecoder\r\n",
+    ],
+    [
+      "an f-string whose fields hold other quotes and doubled braces",
+      "A = f\"{{ {b['k']:{w}} }}; import nothere\"\n",
+    ],
+    [
+      "an f-string with a quote outside its fields and a brace in a field's string",
+      'A = f"it\'s {{ {b}; import nothere"\nC = f"{b[\'{\']}"\n',
+    ],
+    ["a string that is no f-string", 'A = "{"\nB = buf"{"\n'],
   ])("words that are no code are no import: %s", (_what, before) => {
     const script = text(
       "skills/pdf/scripts/words.py",
@@ -645,8 +662,55 @@ describe("modules a script imports (notices, whole version)", () => {
     ]);
   });
 
-  test("a script with a string that never closes is not judged, and is said so", () => {
-    for (const open of ['A = """a\n', "A = '''a\n", 'A = "a\n', "A = 'a\n"]) {
+  test("an import continued on the next line is read whole, and one after a comment that ends in a backslash too", () => {
+    const script = text(
+      "skills/pdf/scripts/long.py",
+      "import json, \\\n    pandas\nfrom \\\n  numpy import array\n# a path \\\nimport scipy\n",
+    );
+    expect(
+      gate({
+        after: [...licensed("pdf"), script],
+        pythonModules: new Set(["json"]),
+      }).notices.map((notice) => notice.samples),
+    ).toEqual([["pandas", "numpy", "scipy"]]);
+  });
+
+  // The gate has 11 s for a whole version; the quadratic reading this holds
+  // off took over a minute for the first line alone.
+  test("a line as long as a file may be is read in time that grows with its length", () => {
+    const long = "a".repeat(250_000);
+    const startedAt = performance.now();
+    for (const line of [
+      `from ${long}`,
+      `from ${long} ${long}`,
+      `from a${".a".repeat(125_000)} `,
+      `from ${" ".repeat(250_000)}`,
+      `import ${long}`,
+      `A = f"${"{'a'}".repeat(50_000)}"`,
+      `A = f"${"{".repeat(249_999)}"`,
+    ]) {
+      gate({
+        after: [
+          ...licensed("pdf"),
+          text("skills/pdf/scripts/long.py", `${line}\n`),
+        ],
+        pythonModules: new Set(["json"]),
+      });
+    }
+    expect(performance.now() - startedAt).toBeLessThan(5_000);
+  });
+
+  test("a script whose strings cannot be told from its code is not judged, and is said so", () => {
+    for (const open of [
+      'A = """a\n',
+      "A = '''a\n",
+      'A = "a\n',
+      "A = 'a\n",
+      'A = f"{"; import nothere; "}"\n',
+      'A = rF"{b["k"]}"\n',
+      'A = f"""{ """\nimport nothere\n""" }"""\n',
+      'A = f"{\'"\'}"\n',
+    ]) {
       expect(
         gate({
           after: [

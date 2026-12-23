@@ -21,6 +21,7 @@ import {
   ClassifierGrants,
   classifierOf,
   heldAsk,
+  refusedAtLimit,
 } from "./classifier-grants.ts";
 import type { ClaudeRuntimeConfig } from "./config.ts";
 import type { DriverRun, RuntimeHooks } from "./driver.ts";
@@ -434,12 +435,12 @@ export function buildSdkOptions(
   // Calls a person allowed whose batch has not reached the model yet.
   const untold = new Set<string>();
   ledger.onResult(() => {
-    grants.turnEnded();
+    grants.turnEnded({ unprompted: ledger.endedUnprompted() });
     untold.clear();
   });
   ledger.onUnpromptedStart(() => hooks.unpromptedAnswerBegan?.());
-  for (const inputHash of config.refusedCallAllows ?? []) {
-    if (config.classifierApproval === true) grants.carry(inputHash);
+  if (config.classifierApproval === true) {
+    ledger.carryAnswers = (answers) => grants.carry(answers);
   }
   const askOfRefusal: HookCallback = async (input, _toolUseId, { signal }) => {
     if (
@@ -571,6 +572,10 @@ export function buildSdkOptions(
                 tool,
                 input: toolInput,
               });
+        const classifier =
+          config.classifierApproval === true
+            ? refusedAtLimit(options)
+            : undefined;
         const decision = await hooks.onPermission({
           input: toolInput,
           requestId: options.requestId,
@@ -578,6 +583,7 @@ export function buildSdkOptions(
           tool,
           toolUseId: options.toolUseID,
           ...(suggestedRules.length === 0 ? {} : { suggestedRules }),
+          ...(classifier === undefined ? {} : { classifier }),
           ...(heldAsk(options) ? { held: true as const } : {}),
           ...(granted === CARRIED ? { refusedBefore: true as const } : {}),
         });
@@ -588,6 +594,15 @@ export function buildSdkOptions(
           const { note, ...engine } = decision;
           if (note !== undefined) notes.set(options.toolUseID, note);
           return { ...engine, toolUseID: options.toolUseID };
+        }
+        // As a refusal the hook put to a person: only one set aside for a
+        // park is nobody's.
+        if (
+          classifier !== undefined &&
+          key !== null &&
+          decision.interrupt !== true
+        ) {
+          grants.refuse(key);
         }
         return { ...decision, toolUseID: options.toolUseID };
       } finally {

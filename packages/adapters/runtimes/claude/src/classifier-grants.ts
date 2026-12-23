@@ -1,5 +1,5 @@
 import { canonicalJson, type PermissionClassifier } from "@werft-ai/contracts";
-import { approvalInputHash } from "@werft-ai/runtime-core";
+import { approvalInputHash, type CarriedAnswers } from "@werft-ai/runtime-core";
 
 /** The approval a let-through call ran by, for the audit. */
 export type GrantApproval = { localId: string; inputHash: string };
@@ -25,7 +25,8 @@ export const CARRIED = "carried";
  */
 export class ClassifierGrants {
   private readonly grants = new Map<string, Grant>();
-  private readonly refused = new Set<string>();
+  /** Refused calls; `carried` ones came with an input, for its turn. */
+  private readonly refused = new Map<string, "turn" | "carried">();
 
   /** Null for arguments that are not JSON: nothing is granted for them. */
   keyOf(tool: string, input: unknown, agentId: string | undefined) {
@@ -42,16 +43,21 @@ export class ClassifierGrants {
   }
 
   /**
-   * An allow given after its turn was parked, for the main thread's next
-   * call with these arguments in the run's first turn.
+   * What people answered after the turn was parked, for the main thread's
+   * calls in the turn of the input that brings it.
    */
-  carry(inputHash: string): void {
-    this.grants.set(keyOfHash(inputHash, undefined), {});
+  carry({ refusedCallAllows = [], refusedCalls = [] }: CarriedAnswers): void {
+    for (const inputHash of refusedCallAllows) {
+      this.grants.set(keyOfHash(inputHash, undefined), {});
+    }
+    for (const inputHash of refusedCalls) {
+      this.refuse(keyOfHash(inputHash, undefined), "carried");
+    }
   }
 
-  refuse(key: string): void {
+  refuse(key: string, source: "turn" | "carried" = "turn"): void {
     this.grants.delete(key);
-    this.refused.add(key);
+    this.refused.set(key, source);
   }
 
   wasRefused(key: string): boolean {
@@ -67,7 +73,7 @@ export class ClassifierGrants {
     const grant = this.grants.get(key);
     if (grant === undefined || grant.reservedFor !== undefined) return false;
     grant.reservedFor = toolUseId;
-    if (grant.approval === undefined) this.refused.add(key);
+    if (grant.approval === undefined) this.refused.set(key, "carried");
     return true;
   }
 
@@ -102,9 +108,18 @@ export class ClassifierGrants {
     return false;
   }
 
-  turnEnded(): void {
-    this.grants.clear();
-    this.refused.clear();
+  /**
+   * `unprompted`: what ended is an answer the engine began on its own. An
+   * input sent while it ran has its turn still to come, and what that input
+   * carried stays for it.
+   */
+  turnEnded({ unprompted }: { unprompted: boolean }): void {
+    for (const [key, grant] of this.grants) {
+      if (!unprompted || grant.approval !== undefined) this.grants.delete(key);
+    }
+    for (const [key, source] of this.refused) {
+      if (!unprompted || source === "turn") this.refused.delete(key);
+    }
   }
 }
 
@@ -151,6 +166,19 @@ const PERSON_ONLY_REASONS = new Set([
   "safetyCheck",
   "subcommandResults",
 ]);
+
+/**
+ * Auto mode refused this call too, and at its denial limit the engine hands
+ * the call to a person instead of the PermissionDenied hook.
+ */
+export function refusedAtLimit(options: {
+  decisionReason?: string;
+}): PermissionClassifier | undefined {
+  return (options as { decisionReasonType?: unknown }).decisionReasonType ===
+    "classifier"
+    ? classifierOf(options.decisionReason ?? "")
+    : undefined;
+}
 
 /**
  * The engine wants a person's own answer, which nothing a host holds may

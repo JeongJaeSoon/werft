@@ -31,7 +31,7 @@ describe("an allow carried from a parked turn", () => {
 
   function carried() {
     const grants = new ClassifierGrants();
-    grants.carry(approvalInputHash("Bash", INPUT));
+    grants.carry({ refusedCallAllows: [approvalInputHash("Bash", INPUT)] });
     const key = grants.keyOf("Bash", INPUT, undefined);
     if (key === null) throw new Error("no key");
     return { grants, key };
@@ -57,9 +57,22 @@ describe("an allow carried from a parked turn", () => {
     }
   });
 
-  test("ends with the first turn, spent or not", () => {
+  test("ends with its turn, spent or not", () => {
     const { grants, key } = carried();
-    grants.turnEnded();
+    grants.turnEnded({ unprompted: false });
     expect(grants.reserve(key, "toolu_1")).toBe(false);
+  });
+
+  test("a carried refusal is of the main thread's same call, not of other arguments, another tool's or a subagent's", () => {
+    const grants = new ClassifierGrants();
+    grants.carry({ refusedCalls: [approvalInputHash("Bash", INPUT)] });
+    expect(
+      [
+        grants.keyOf("Bash", INPUT, undefined),
+        grants.keyOf("Bash", { command: "ls -a" }, undefined),
+        grants.keyOf("Read", INPUT, undefined),
+        grants.keyOf("Bash", INPUT, "agent-1"),
+      ].map((key) => key !== null && grants.wasRefused(key)),
+    ).toEqual([true, false, false, false]);
   });
 });
