@@ -1,14 +1,20 @@
-import type {
-  OutboundHttp,
-  OutboundRequest,
-  OutboundResponse,
-  WorkspaceMcpCredential,
-  WorkspaceMcpFlow,
-  WorkspaceMcpPerson,
-  WorkspaceMcpRevocation,
-  WorkspaceMcpServerRecord,
-  WorkspaceMcpStore,
-  WorkspaceMcpSubject,
+import {
+  WORKSPACE_MCP_CONNECTION_LAYERS,
+  type WorkspaceMcpConnectionLayer,
+} from "@werft-ai/contracts";
+import {
+  type OutboundHttp,
+  type OutboundRequest,
+  type OutboundResponse,
+  type WorkspaceMcpConnectionAuthKind,
+  type WorkspaceMcpCredential,
+  type WorkspaceMcpFlow,
+  type WorkspaceMcpPerson,
+  type WorkspaceMcpRevocation,
+  type WorkspaceMcpServerRecord,
+  type WorkspaceMcpStore,
+  type WorkspaceMcpSubject,
+  workspaceMcpAcceptedAuthKinds,
 } from "../extensions/ports/workspace-mcp-store.ts";
 
 export const FAKE_MCP_URL = "https://mcp.example.com/v1/mcp";

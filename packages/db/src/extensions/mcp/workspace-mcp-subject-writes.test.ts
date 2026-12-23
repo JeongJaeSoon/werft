@@ -377,6 +377,216 @@ describe("writing a person's workspace MCP connection", () => {
     });
   });
 
+  /** A server that takes both kinds; the workspace itself has no connection. */
+  async function bothServer(ws: string, admin: Caller) {
+    const serverId = await oauthServer(ws, admin);
+    const set = await store().setAcceptedAuthKinds({
+      ...as(admin),
+      workspaceId: ws,
+      serverId,
+      accepted: ["bearer", "oauth"],
+      oauth: null,
+      acknowledgeDisconnects: false,
+    });
+    if (set.outcome !== "saved") throw new Error(set.outcome);
+    return serverId;
+  }
+  const setLayers = (
+    ws: string,
+    admin: Caller,
+    serverId: string,
+    layers: ("workspace" | "agent" | "user")[],
+  ) =>
+    store().setAcceptedAuthKinds({
+      ...as(admin),
+      workspaceId: ws,
+      serverId,
+      layers,
+      oauth: null,
+      acknowledgeDisconnects: true,
+    });
+  const kindsOf = (serverId: string) =>
+    db
+      .select({
+        subject: workspaceMcpConnections.subject,
+        authKind: workspaceMcpConnections.authKind,
+      })
+      .from(workspaceMcpConnections)
+      .where(eq(workspaceMcpConnections.serverId, serverId))
+      .orderBy(workspaceMcpConnections.subject);
+
+  test("a person's row names its own kind, whichever they use, and the server's stays", async () => {
+    const { ws, admin, member } = await world();
+    const serverId = await bothServer(ws, admin);
+    const subject = userOf(member);
+    const ref = `user:${idOf(member)}`;
+    const put = () =>
+      store().setBearerToken({
+        ...as(member),
+        subject,
+        workspaceId: ws,
+        serverId,
+        token: fresh(),
+      });
+
+    expect((await put()).outcome).toBe("saved");
+    expect(await kindsOf(serverId)).toEqual([
+      { subject: ref, authKind: "bearer" },
+      { subject: "workspace", authKind: null },
+    ]);
+    const kept = fresh();
+    const signedIn = await signIn(ws, serverId, member, subject, fresh(), kept);
+    expect(signedIn.outcome).toBe("connected");
+    expect(await kindsOf(serverId)).toEqual([
+      { subject: ref, authKind: "oauth" },
+      { subject: "workspace", authKind: null },
+    ]);
+    expect((await store().get(ws, serverId, subject))?.bearerLast4).toBe(null);
+    const back = await put();
+    if (back.outcome !== "saved") throw new Error(back.outcome);
+    // The sign-in the token replaced is handed back to revoke.
+    expect(back.revocation?.token).toBe(kept);
+    expect(await kindsOf(serverId)).toEqual([
+      { subject: ref, authKind: "bearer" },
+      { subject: "workspace", authKind: null },
+    ]);
+    expect((await store().get(ws, serverId))?.authKind).toBe("oauth");
+  });
+
+  test("a server that does not take people's connections refuses theirs and holds none", async () => {
+    const { ws, admin, member } = await world();
+    const serverId = await bothServer(ws, admin);
+    const subject = userOf(member);
+    const flowId = randomUUID();
+    const begin = () =>
+      store().beginFlow({
+        ...as(member),
+        subject,
+        workspaceId: ws,
+        serverId,
+        flowId,
+        stateSha256: randomBytes(32),
+        expiresAt: new Date(Date.now() + HOUR),
+        verifier: fresh(),
+        expectedClientId: "client-1",
+        registered: null,
+      });
+    expect((await begin()).outcome).toBe("started");
+    expect(
+      (await setLayers(ws, admin, serverId, ["workspace", "agent"])).outcome,
+    ).toBe("saved");
+
+    const finished = await store().completeFlow({
+      ...as(member),
+      subject,
+      workspaceId: ws,
+      serverId,
+      flowId,
+      tokens: {
+        accessToken: fresh(),
+        refreshToken: null,
+        expiresAt: null,
+        scope: null,
+      },
+      now: new Date(),
+    });
+    expect(finished.outcome).toBe("flow_gone");
+    expect((await begin()).outcome).toBe("layer_off");
+    const put = await store().setBearerToken({
+      ...as(member),
+      subject,
+      workspaceId: ws,
+      serverId,
+      token: fresh(),
+    });
+    expect(put.outcome).toBe("layer_off");
+    expect(await secretOwnersOf(serverId)).toEqual([]);
+    expect(await kindsOf(serverId)).toEqual([
+      { subject: "workspace", authKind: null },
+    ]);
+  });
+
+  test("a person's own layer is theirs: the workspace's off leaves it open", async () => {
+    const { ws, admin, member } = await world();
+    const serverId = await bothServer(ws, admin);
+    await setLayers(ws, admin, serverId, ["user"]);
+
+    const put = await store().setBearerToken({
+      ...as(member),
+      subject: userOf(member),
+      workspaceId: ws,
+      serverId,
+      token: fresh(),
+    });
+
+    expect(put.outcome).toBe("saved");
+  });
+
+  test("disconnecting where nothing was connected writes no row and no receipt", async () => {
+    const { ws, admin, member } = await world();
+    const serverId = await bothServer(ws, admin);
+
+    const cut = await store().disconnect({
+      ...as(member),
+      subject: userOf(member),
+      workspaceId: ws,
+      serverId,
+    });
+
+    expect(cut).toMatchObject({ outcome: "disconnected", revocation: null });
+    expect(await kindsOf(serverId)).toEqual([
+      { subject: "workspace", authKind: null },
+    ]);
+    expect(
+      await db
+        .select({ id: receipts.id })
+        .from(receipts)
+        .where(
+          and(
+            eq(receipts.ownerId, ws),
+            eq(receipts.operation, "disconnect_workspace_mcp_server"),
+          ),
+        ),
+    ).toEqual([]);
+  });
+
+  test("a new client leaves a connection made with a token as it is", async () => {
+    const { ws, admin, member } = await world();
+    const serverId = await bothServer(ws, admin);
+    const other = await person(db, ws, "member");
+    const own = fresh();
+    await store().setBearerToken({
+      ...as(member),
+      subject: userOf(member),
+      workspaceId: ws,
+      serverId,
+      token: own,
+    });
+    await signIn(ws, serverId, other, userOf(other), fresh(), fresh());
+
+    const saved = await store().setOAuthClient({
+      ...as(admin),
+      workspaceId: ws,
+      serverId,
+      client: {
+        registration: "manual",
+        clientId: "client-2",
+        authMethod: "none",
+      },
+      clientSecret: null,
+    });
+
+    expect(saved.outcome).toBe("saved");
+    expect(await store().credentialOf(ws, serverId, userOf(member))).toEqual({
+      kind: "bearer",
+      token: own,
+    });
+    expect(await store().credentialOf(ws, serverId, userOf(other))).toBe(null);
+    expect(await secretOwnersOf(serverId)).toEqual([
+      `workspace_mcp:${serverId}:user:${idOf(member)}`,
+    ]);
+  });
+
   test("a new client takes every subject's tokens with the old one", async () => {
     const { ws, admin, member } = await world();
     const serverId = await oauthServer(ws, admin);

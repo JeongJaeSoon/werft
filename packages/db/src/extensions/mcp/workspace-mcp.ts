@@ -150,24 +150,56 @@ async function lockedConnection(
   return row ?? null;
 }
 
-/**
- * `subject`'s connection row, locked. The workspace's is made with the
- * server; another subject's on its first write.
- */
-async function heldConnection(
-  tx: Database,
-  serverId: string,
-  subject: string = SUBJECT,
-) {
-  if (subject !== SUBJECT) {
-    await tx
-      .insert(workspaceMcpConnections)
-      .values({ serverId, subject })
-      .onConflictDoNothing();
-  }
-  const row = await lockedConnection(tx, serverId, subject);
+/** The workspace's connection row, locked: made with the server. */
+async function heldConnection(tx: Database, serverId: string) {
+  const row = await lockedConnection(tx, serverId, SUBJECT);
   if (!row) throw new Error("a workspace MCP server has no connection row");
   return row;
+}
+
+/**
+ * `subject`'s connection row, locked, for a write that connects with `kind`.
+ * Another subject's row than the workspace's is made on its first write, and
+ * names its kind; one that is there keeps the kind it has.
+ */
+async function connectionFor(
+  tx: Database,
+  serverId: string,
+  subject: string,
+  kind: "bearer" | "oauth",
+) {
+  if (subject === SUBJECT) return heldConnection(tx, serverId);
+  await tx
+    .insert(workspaceMcpConnections)
+    .values({ serverId, subject, authKind: kind })
+    .onConflictDoNothing();
+  const row = await lockedConnection(tx, serverId, subject);
+  if (!row) throw new Error("the connection row just made is gone");
+  return row;
+}
+
+/**
+ * Notes that `subject` now signs in with `kind`: on the server for the
+ * workspace, whose row names none, and on the subject's own row otherwise.
+ * No one else's sign-in moves the server's kind.
+ */
+async function signsInWith(
+  tx: Database,
+  serverId: string,
+  subject: string,
+  kind: "bearer" | "oauth",
+): Promise<void> {
+  if (subject === SUBJECT) {
+    await tx
+      .update(workspaceMcpServers)
+      .set({ authKind: kind })
+      .where(eq(workspaceMcpServers.id, serverId));
+  } else {
+    await tx
+      .update(workspaceMcpConnections)
+      .set({ authKind: kind })
+      .where(connectionOf(serverId, subject));
+  }
 }
 
 const DISCONNECTED = {
@@ -556,7 +588,31 @@ export function createPostgresWorkspaceMcpStore(
         }
         if (!acceptedOf(server).includes("bearer")) {
           return { outcome: "not_bearer" as const };
-        await heldConnection(tx, server.id, ref);
+        }
+        if (!layersOf(server).includes(subject.kind)) {
+          return { outcome: "layer_off" as const };
+        }
+        const connection = await connectionFor(tx, server.id, ref, "bearer");
+        // The subject signed in with OAuth until now: that sign-in goes.
+        let revocation: WorkspaceMcpRevocation | null = null;
+        if ((connection.authKind ?? server.authKind) !== "bearer") {
+          revocation = await revocationOf(
+            tx,
+            secretKey,
+            workspaceId,
+            server.id,
+            server.oauth,
+            ref,
+          );
+          await deleteSecrets(
+            tx,
+            workspaceId,
+            server.id,
+            PERSON_PURPOSES,
+            ref,
+          );
+          await signsInWith(tx, server.id, ref, "bearer");
+        }
         await writeSecretInTx(
           tx,
           secretKey,
@@ -623,23 +679,28 @@ export function createPostgresWorkspaceMcpStore(
             input.actorUserId,
           );
         }
-        // Every subject's tokens were issued to the old client.
-        const subjects = await tx
-          .update(workspaceMcpConnections)
-          .set({
-            ...DISCONNECTED,
-            generation: sql`${workspaceMcpConnections.generation} + 1`,
-          })
+        // Every subject's OAuth tokens were issued to the old client. One that
+        // signs in with a token keeps its connection: only a sign-in under
+        // way goes with the old client, its verifier here.
+        const rows = await tx
+          .select()
+          .from(workspaceMcpConnections)
           .where(eq(workspaceMcpConnections.serverId, server.id))
-          .returning({ subject: workspaceMcpConnections.subject });
-        for (const { subject } of subjects) {
+          .orderBy(asc(workspaceMcpConnections.subject))
+          .for("update");
+        for (const row of rows) {
           await deleteSecrets(
             tx,
             workspaceId,
             server.id,
             PERSON_PURPOSES,
-            subject,
+            row.subject,
           );
+          if ((row.authKind ?? server.authKind) !== "oauth") continue;
+          await tx
+            .update(workspaceMcpConnections)
+            .set({ ...DISCONNECTED, generation: row.generation + 1 })
+            .where(connectionOf(server.id, row.subject));
         }
         await writeReceipt(
           tx,
@@ -672,7 +733,13 @@ export function createPostgresWorkspaceMcpStore(
         if (server === null || server.oauth === null) {
           return { outcome: "not_found" as const };
         }
-        await heldConnection(tx, server.id, ref);
+        if (!acceptedOf(server).includes("oauth")) {
+          return { outcome: "not_oauth" as const };
+        }
+        if (!layersOf(server).includes(subject.kind)) {
+          return { outcome: "layer_off" as const };
+        }
+        await connectionFor(tx, server.id, ref, "oauth");
         // The authorization URL names the client the service saw; a late
         // registration must not replace one that landed since, whose tokens
         // may already be in use.
@@ -802,8 +869,10 @@ export function createPostgresWorkspaceMcpStore(
         // The clock once the locks are held, so waiting for them counts.
         const at = Math.max(input.now.getTime(), Date.now());
         if (
-          // The server stopped taking OAuth while the sign-in was under way.
+          // The server stopped taking OAuth, or this layer's connections,
+          // while the sign-in was under way.
           !acceptedOf(server).includes("oauth") ||
+          !layersOf(server).includes(subject.kind) ||
           connection.pendingFlowId !== input.flowId ||
           connection.pendingExpiresAt === null ||
           connection.pendingExpiresAt.getTime() <= at
@@ -813,17 +882,13 @@ export function createPostgresWorkspaceMcpStore(
         if (connection.pendingStartedByUserId !== input.actorUserId) {
           return { outcome: "actor_inactive" as const };
         }
-        // The workspace signed in with a token until now: it goes, and the
-        // server's kind follows its connection.
-        if (server.authKind !== "oauth") {
+        // The subject signed in with a token until now: it goes.
+        if ((connection.authKind ?? server.authKind) !== "oauth") {
+          await signsInWith(tx, server.id, ref, "oauth");
           await deleteSecretInTx(
             tx,
-            slotOf(workspaceId, server.id, "mcp_bearer_token", SUBJECT),
+            slotOf(workspaceId, server.id, "mcp_bearer_token", ref),
           );
-          await tx
-            .update(workspaceMcpServers)
-            .set({ authKind: "oauth" })
-            .where(eq(workspaceMcpServers.id, server.id));
         }
         const { tokens } = input;
         await writeSecretInTx(
@@ -907,7 +972,15 @@ export function createPostgresWorkspaceMcpStore(
         if (server.authKind !== "bearer" && server.authKind !== "oauth") {
           return { outcome: "unsupported_kind" as const };
         }
-        const connection = await heldConnection(tx, server.id, ref);
+        const connection =
+          ref === SUBJECT
+            ? await heldConnection(tx, server.id)
+            : await lockedConnection(tx, server.id, ref);
+        if (connection === null) {
+          const record = await readRecord(tx, workspaceId, server.id, ref);
+          if (record === null) throw new Error("the server is not readable");
+          return { outcome: "disconnected" as const, record, revocation: null };
+        }
         const revocation = await revocationOf(
           tx,
           secretKey,

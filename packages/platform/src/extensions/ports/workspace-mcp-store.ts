@@ -22,7 +22,14 @@ export const WORKSPACE_MCP_WORKSPACE: WorkspaceMcpSubject = {
  */
 export type WorkspaceMcpSubjectInput = { subject?: WorkspaceMcpSubject };
 
-/** The subject as `workspace_mcp_connections.subject` and secret owners hold it. */
+/** The workspace's own subject, as `workspaceMcpSubjectRef` writes it. */
+export const WORKSPACE_MCP_WORKSPACE_REF = "workspace";
+
+/**
+ * The subject as `workspace_mcp_connections.subject` and secret owners hold
+ * it. A kind this release does not know throws: it names no one's connection,
+ * least of all the workspace's.
+ */
 export function workspaceMcpSubjectRef(subject: WorkspaceMcpSubject): string {
   switch (subject.kind) {
     case "workspace":
