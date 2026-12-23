@@ -479,27 +479,6 @@ export async function lockAgent(
   return agent;
 }
 
-/** A deleted agent's row with this id; any other id answers false. */
-export async function agentDeleted(
-  db: Database,
-  workspaceId: string,
-  agentId: string,
-): Promise<boolean> {
-  if (!UUID.test(agentId) || !UUID.test(workspaceId)) return false;
-  const [row] = await db
-    .select({ id: agents.id })
-    .from(agents)
-    .where(
-      and(
-        eq(agents.id, agentId.toLowerCase()),
-        eq(agents.workspaceId, workspaceId),
-        isNotNull(agents.deletedAt),
-      ),
-    )
-    .limit(1);
-  return row !== undefined;
-}
-
 /**
  * The agent row for a change to its settings, with the acting person's right
  * to make it read again under locks: their membership first, then the agent,

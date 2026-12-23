@@ -1,6 +1,5 @@
 import type { SecretPurpose, UserId } from "@werft-ai/contracts";
 import {
-  type ManagerCheck,
   type Principal,
   type SecretKey,
   WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
@@ -14,8 +13,7 @@ import {
   workspaceMcpSubjectRef,
 } from "@werft-ai/platform";
 import { and, asc, eq, isNull, like, ne, or, sql } from "drizzle-orm";
-import { lockedRole, lockManager } from "../../access-control/index.ts";
-import { lockAgentToChange } from "../../agents/index.ts";
+import { lockManager } from "../../access-control/index.ts";
 import { DB_NOW } from "../../db-clock.ts";
 import type { Database } from "../../queries.ts";
 import {
@@ -44,8 +42,10 @@ import {
   readRecords,
   slotOf,
 } from "./workspace-mcp-records.ts";
+import { stillWriter } from "./workspace-mcp-writer.ts";
 
-// Workspace MCP servers and their one connection. Every write by a person re-reads their role under
+// Workspace MCP servers and their connections: the workspace's, an agent's
+// or a person's. Every write by a person re-reads their right to it under
 // lock and writes a receipt in the same transaction; no receipt or error
 // carries a credential.
 
@@ -60,40 +60,6 @@ const ALL_PURPOSES = [
   "mcp_client_secret",
   "mcp_bearer_token",
 ] as const satisfies readonly SecretPurpose[];
-
-/**
- * Whether the actor may still write `subject`'s connection, under the lock
- * on their membership: the workspace's, a manager; a person's, that person
- * while still a member; an agent's, whoever manages that agent, with the
- * agent's row held so its delete waits for the write and then drops it.
- */
-async function stillWriter(
-  tx: Database,
-  workspaceId: string,
-  check: ManagerCheck,
-  subject: WorkspaceMcpSubject,
-): Promise<boolean> {
-  const { actorUserId } = check;
-  switch (subject.kind) {
-    case "workspace":
-      return lockManager(tx, workspaceId, actorUserId);
-    case "user":
-      return (
-        subject.userId.toLowerCase() === actorUserId.toLowerCase() &&
-        (await lockedRole(tx, workspaceId, actorUserId)) !== null
-      );
-    case "agent":
-      return (
-        check.principal.actor?.userId === actorUserId &&
-        "agent" in
-          (await lockAgentToChange(
-            tx,
-            { principal: check.principal, workspaceId },
-            subject.agentId.toLowerCase(),
-          ))
-      );
-  }
-}
 
 /** A receipt's word on whose connection it was, when not the workspace's. */
 const subjectOfReceipt = (ref: string) =>
