@@ -405,11 +405,21 @@ export async function stopExecution(
 export function stoppedAdmission(
   session: Pick<SessionRow, "admissionState">,
   pendingKill: boolean,
-) {
-  if (session.admissionState === "recovery_required") return {};
+): {
+  workspaceStamp: null;
+  admissionState?: "stopping" | "stopped";
+  status?: "stopped";
+} {
+  // A stopped session comes back from its checkpoint, never from its volume.
+  const unsealed = { workspaceStamp: null };
+  if (session.admissionState === "recovery_required") return unsealed;
   return pendingKill
-    ? { admissionState: "stopping" as const }
-    : { admissionState: "stopped" as const, status: "stopped" as const };
+    ? { ...unsealed, admissionState: "stopping" as const }
+    : {
+        ...unsealed,
+        admissionState: "stopped" as const,
+        status: "stopped" as const,
+      };
 }
 
 /**

@@ -78,7 +78,7 @@ How to fix these is decided after the owner's decision.
 - **A key that came in through chat is redacted in events and logs but stays in the originals.** A credential pasted into input shows unchanged on screen and in the public API (D1, D9).
 - **A credential pasted into a web DM stays as is, with no way to delete it** (D14).
 - **A key of unknown shape is redacted nowhere.** If it is neither a secret Werft gave that run nor a known secret shape, it stays as is.
-- **`.gitignore` files do not go into checkpoints, but stay in the working folder while the worker is alive, and the next turn reads them.** The worker ends after its idle time (`120` seconds by default) and lives longer while a background program runs. Even after that they stay on the volume (D12).
+- **`.gitignore` files do not go into checkpoints, but stay in the working folder while the worker is alive, and the next turn reads them.** The worker ends after its idle time (`120` seconds by default) and lives longer while a background program runs. Even after that they stay on the volume (D12), and when a session that comes back uses its working folder as it is (`workspace_reuse`), the next worker's turns read them too.
 - **Untracked files that are not ignored go into checkpoints.** A file with a key that is not on the ignore list stays in the bucket (D10).
 - **Permission and access records have no deletion path.** D4 through D8 pile up indefinitely.
 

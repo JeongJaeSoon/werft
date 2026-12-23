@@ -1,14 +1,46 @@
-import type { CheckpointRef } from "@werft-ai/contracts";
+import type {
+  BootstrapClaimResponse,
+  CheckpointRef,
+} from "@werft-ai/contracts";
 import type { CheckpointPointer } from "../checkpoints/ports/checkpoint-store.ts";
+import type { WorkerBinding } from "./ports/worker-unit-of-work.ts";
 import type { RestorePlanInput } from "./restorable-runtimes.ts";
 
-/** The claim's `workspace_restore`: only a session that holds one carries it. */
-export function workspaceRestoreOnWire(binding: {
-  workspaceRestore?: CheckpointRef | undefined;
-}): { workspace_restore?: CheckpointRef } {
-  return binding.workspaceRestore === undefined
-    ? {}
-    : { workspace_restore: binding.workspaceRestore };
+/**
+ * The claim's `workspace_restore` and `workspace_reuse`, where it has them. A
+ * volume is reused only by a claim handed every additional repository the
+ * session ever had: a restore is what leaves one out of the disk.
+ */
+export function workspaceRestoreOnWire(
+  binding: {
+    workspaceRestore?: CheckpointRef | undefined;
+    workspaceReuse?: WorkerBinding["workspaceReuse"];
+  },
+  handed: ReadonlyArray<{ id: string }>,
+): {
+  workspace_restore?: CheckpointRef;
+  workspace_reuse?: BootstrapClaimResponse["workspace_reuse"];
+} {
+  const { workspaceRestore, workspaceReuse } = binding;
+  return {
+    ...(workspaceRestore === undefined
+      ? {}
+      : { workspace_restore: workspaceRestore }),
+    ...(workspaceReuse === undefined ||
+    !workspaceReuse.heldRepositoryIds.every((id) =>
+      handed.some((repository) => repository.id === id),
+    )
+      ? {}
+      : {
+          workspace_reuse: {
+            nonce: workspaceReuse.nonce,
+            fingerprint: workspaceReuse.fingerprint,
+            ...(workspaceReuse.instructionsCommit === undefined
+              ? {}
+              : { instructions_commit: workspaceReuse.instructionsCommit }),
+          },
+        }),
+  };
 }
 
 /**

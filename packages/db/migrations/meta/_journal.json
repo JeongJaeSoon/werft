@@ -3697,6 +3697,13 @@
       "when": 1798055606821,
       "tag": "0702_api_connection_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 703,
+      "version": "7",
+      "when": 1798064659043,
+      "tag": "0703_workspace_stamp",
+      "breakpoints": true
     }
   ]
 }

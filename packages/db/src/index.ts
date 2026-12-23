@@ -717,6 +717,7 @@ export {
   type SessionPlaceParticipation,
   sessionWorkspaceMcpOf,
 } from "./sessions/workspace-mcp-egress.ts";
+export { sealWorkspaceStamp } from "./sessions/workspace-stamp.ts";
 export { notDeleted } from "./soft-delete.ts";
 export * from "./surface/agent-proactive.ts";
 export * from "./surface/bot-talk-facts.ts";
