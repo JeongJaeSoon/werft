@@ -244,10 +244,16 @@ function Inbox() {
     ? going.item
     : listed.find((item) => item.id === effectiveId);
 
-  // What the panel shows now, for a proposal's answer that comes later: the
-  // pick moves only if the person still looks at that proposal.
-  const viewingRef = useRef(effectiveId);
-  viewingRef.current = effectiveId;
+  // What the panel shows now, for a proposal's answer that comes later: it
+  // moves the pick or the screen only if the person still looks at that
+  // proposal, so not once they have left the inbox.
+  const viewingRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    viewingRef.current = effectiveId;
+    return () => {
+      viewingRef.current = undefined;
+    };
+  }, [effectiveId]);
 
   // After an answer, the keyboard goes to the request now picked.
   useEffect(() => {
@@ -626,8 +632,15 @@ function Inbox() {
                   <ProposalInboxDetail
                     key={picked.id}
                     proposal={picked.proposal}
-                    onPressed={() => {
+                    onPressed={(sessionId) => {
                       if (viewingRef.current !== picked.id) return;
+                      if (sessionId !== undefined) {
+                        void navigate({
+                          to: "/sessions/$id",
+                          params: { id: sessionId },
+                        });
+                        return;
+                      }
                       setPickedId(picked.id);
                       setGoing({ id: picked.id, item: picked });
                     }}
