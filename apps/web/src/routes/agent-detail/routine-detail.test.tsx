@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { PRIVATE_CHANNELS_PENDING_REFETCH_MS } from "@werft-ai/core";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import { apiError, json, USER_ID } from "../../test-support/fake-api.ts";
+import { pacesOf } from "../../test-support/paces.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 import {
   detailAt,
@@ -862,9 +864,9 @@ describe("둘러보기의 열린 제안", () => {
       "li",
     ) as HTMLElement;
 
-  test("lists this routine's alone, oldest first, each with its words and times; one withheld says why and has no [시작]", async () => {
+  test("lists this routine's alone, oldest first, each with its words and times, without one an older server withholds, and reads once more soon", async () => {
     const line = watching();
-    const { api } = renderAt(detailAt(line.id), {
+    const { api, services } = renderAt(detailAt(line.id), {
       ...page(line),
       [`GET ${PROPOSALS}`]: () =>
         listing([
@@ -879,8 +881,9 @@ describe("둘러보기의 열린 제안", () => {
         ]),
     });
     const list = await section();
-    expect(list.querySelector("[data-slot=item-count]")?.textContent).toBe("2");
+    expect(list.querySelector("[data-slot=item-count]")?.textContent).toBe("1");
     const rows = within(list).getAllByRole("listitem");
+    expect(rows).toHaveLength(1);
     expect(rows[0]?.textContent).toContain("패키지 둘에 보안 경고가 떴습니다");
     expect(rows[0]?.textContent).toContain("둘 다 올려 봅니다.");
     expect(rows[0]?.textContent).toContain("끝났다고 볼 때: 테스트가 통과한다");
@@ -889,15 +892,14 @@ describe("둘러보기의 열린 제안", () => {
         time.getAttribute("datetime"),
       ),
     ).toEqual(["2026-12-17T02:02:00.000Z", "2026-12-18T02:02:00.000Z"]);
-    const buttons = (row?: HTMLElement) =>
-      within(row as HTMLElement)
+    expect(
+      within(rows[0] as HTMLElement)
         .getAllByRole("button")
-        .map((button) => button.textContent);
-    expect(buttons(rows[0])).toEqual(["시작", "넘기기"]);
-    expect(rows[1]?.textContent).toContain(
-      "이 대화의 내용은 참여한 사람만 볼 수 있습니다",
-    );
-    expect(buttons(rows[1])).toEqual(["넘기기"]);
+        .map((button) => button.textContent),
+    ).toEqual(["시작", "넘기기"]);
+    expect(pacesOf(services.queryClient, "agent-task-proposals")).toEqual([
+      PRIVATE_CHANNELS_PENDING_REFETCH_MS,
+    ]);
     expect(
       api.calls
         .filter((call) => call.path === PROPOSALS)

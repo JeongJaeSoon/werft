@@ -132,7 +132,7 @@ Slack・Web どちらで処理してもボタンは消え、結果（`許可済�
 
 ### 判断記録
 
-エージェント管理者とワークスペースの管理者はコンソールの **Slack > 判断記録**（`GET /v1/agents/{id}/slack/judgments`、Web セッション専用）で直近 7 日の M1 判断集計と最新 50 件を理由・結果で絞り込んで見られる。本文は保存せず Slack リンクのみ表示する。割り込みは投稿から 3 分以内のみ行い、遅れた分はチャンネル要約へ取り込む（上限 `JUDGMENT_BUFFER_DISK_MB`、[環境変数リファレンス](/run-server/self-hosting/reference/configuration)）。
+エージェント管理者とワークスペースの管理者はコンソールの **Slack > 判断記録**（`GET /v1/agents/{id}/slack/judgments`、Web セッション専用）で直近 7 日の M1 判断集計と最新 50 件を理由・結果で絞り込んで見られる。非公開チャンネルの記録は今そのチャンネルにいる人だけに表示され、集計も見られるチャンネルだけを数える。本文は保存せず Slack リンクのみ表示する。割り込みは投稿から 3 分以内のみ行い、遅れた分はチャンネル要約へ取り込む（上限 `JUDGMENT_BUFFER_DISK_MB`、[環境変数リファレンス](/run-server/self-hosting/reference/configuration)）。
 
 会話スイッチを `shadow` から `on` に上げるか決めるときは、判断記録の shadow の行を見る。判断から 1 日経った判断だけを数える。
 

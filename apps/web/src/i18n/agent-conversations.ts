@@ -2,9 +2,11 @@ export const agentConversationsKo = {
   "agent.tabs.conversations": "대화",
   "agent.conversations.title": "대화",
   "agent.conversations.hint":
-    "이 에이전트가 받은 대화 턴을 최근 것부터 봅니다. 언제, 누구의 요청으로, 어떻게 끝났고 얼마가 들었는지 보입니다. 줄을 누르면 주고받은 글을 봅니다. 비공개 채널과 DM의 턴도 함께 보이지만, 그 글과 판단 까닭은 대화에 참여한 사람만 봅니다.",
+    "이 에이전트가 받은 대화 턴을 최근 것부터 봅니다. 언제, 누구의 요청으로, 어떻게 끝났고 얼마가 들었는지 보입니다. 줄을 누르면 주고받은 글을 봅니다. DM은 그 본인에게만 보입니다.",
+  "agent.conversations.privateChannels":
+    "비공개 채널의 대화는 그 채널에 있는 사람에게만 보입니다.",
   "agent.conversations.forbidden":
-    "대화 기록은 워크스페이스 어드민과 이 에이전트의 관리자만 봅니다.",
+    "대화 기록은 워크스페이스 어드민, 이 에이전트의 관리자와 담당 팀 구성원만 봅니다.",
   "agent.conversations.dm.title": "개인 대화",
   "agent.conversations.dm.hint":
     "켜면 이 에이전트를 쓸 수 있는 사람이 에이전트와 1:1로 대화할 수 있습니다. 웹 콘솔과 Slack DM에 함께 적용됩니다.",
@@ -157,9 +159,11 @@ export const agentConversationsEn: Record<
   "agent.tabs.conversations": "Conversations",
   "agent.conversations.title": "Conversations",
   "agent.conversations.hint":
-    "The conversation turns this agent took, newest first: when, at whose request, how each ended and what it cost. Open a row to read what was said. Turns in private channels and DMs are listed too, but their messages and reasons are shown only to the people in that conversation.",
+    "The conversation turns this agent took, newest first: when, at whose request, how each ended and what it cost. Open a row to read what was said. A DM is shown only to the person in it.",
+  "agent.conversations.privateChannels":
+    "Conversations in a private channel are shown only to people in that channel.",
   "agent.conversations.forbidden":
-    "Only workspace admins and this agent's admins see its conversations.",
+    "Only workspace admins, this agent's admins and its managing team's members see its conversations.",
   "agent.conversations.dm.title": "One-to-one conversations",
   "agent.conversations.dm.hint":
     "When on, people who can use this agent can talk with it one to one. This applies to the web console and Slack DMs alike.",
@@ -315,9 +319,11 @@ export const agentConversationsJa: Record<
   "agent.tabs.conversations": "会話",
   "agent.conversations.title": "会話",
   "agent.conversations.hint":
-    "このエージェントが受けた会話ターンを新しい順に表示します。いつ、誰の依頼で、どう終わり、いくらかかったかを表示します。行を開くとやり取りした内容を見られます。プライベートチャンネルとDMのターンも含みますが、その内容と判断の理由は会話の参加者だけが見られます。",
+    "このエージェントが受けた会話ターンを新しい順に表示します。いつ、誰の依頼で、どう終わり、いくらかかったかを表示します。行を開くとやり取りした内容を見られます。DMは本人だけに表示されます。",
+  "agent.conversations.privateChannels":
+    "非公開チャンネルの会話は、そのチャンネルにいる人だけに表示されます。",
   "agent.conversations.forbidden":
-    "会話の記録は、ワークスペースの管理者とこのエージェントの管理者だけが見られます。",
+    "会話の記録は、ワークスペースの管理者、このエージェントの管理者と担当チームのメンバーだけが見られます。",
   "agent.conversations.dm.title": "1対1の会話",
   "agent.conversations.dm.hint":
     "オンにすると、このエージェントを使える人が1対1で会話できます。ウェブコンソールと Slack の DM の両方に適用されます。",

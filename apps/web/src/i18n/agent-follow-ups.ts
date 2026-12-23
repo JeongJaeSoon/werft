@@ -39,8 +39,6 @@ export const agentFollowUpsKo = {
     "같은 답이 세 번 이어져 사람을 기다립니다",
   "agent.followUps.reason.server_down": "서버가 쉬는 동안 때가 지났습니다",
   "agent.followUps.reason.thread_quiet": "7일 동안 스레드에 새 글이 없습니다",
-  "agent.followUps.withheld":
-    "비공개 채널의 메모라 그 채널에 있는 사람만 봅니다.",
   "agent.followUps.cancel": "끄기",
   "agent.followUps.cancelOf": "{time} 리마인드 끄기",
   "agent.followUps.cancelHeldOf": "{time}에 건 멈춘 리마인드 끄기",
@@ -92,8 +90,6 @@ export const agentFollowUpsEn: Record<keyof typeof agentFollowUpsKo, string> = {
   "agent.followUps.reason.server_down":
     "Its time passed while the server was down",
   "agent.followUps.reason.thread_quiet": "No new post in the thread for 7 days",
-  "agent.followUps.withheld":
-    "A private channel's note: only people in that channel see it.",
   "agent.followUps.cancel": "Turn off",
   "agent.followUps.cancelOf": "Turn off the reminder at {time}",
   "agent.followUps.cancelHeldOf": "Turn off the paused reminder set at {time}",
@@ -145,8 +141,6 @@ export const agentFollowUpsJa: Record<keyof typeof agentFollowUpsKo, string> = {
     "サーバーが止まっている間に時刻が過ぎました",
   "agent.followUps.reason.thread_quiet":
     "7 日間スレッドに新しい投稿がありません",
-  "agent.followUps.withheld":
-    "非公開チャンネルのメモのため、そのチャンネルにいる人だけが見られます。",
   "agent.followUps.cancel": "オフにする",
   "agent.followUps.cancelOf": "{time} のリマインドをオフにする",
   "agent.followUps.cancelHeldOf":

@@ -6,6 +6,7 @@ import {
 import { type ApiClient, type components, unwrap } from "@werft-ai/client";
 import { queryKeysOf } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
+import { readOnceMore } from "../../../api/conversation-lists.ts";
 import type { JudgmentAnswer, JudgmentReason } from "./judgment-reasons.ts";
 import { UNVERIFIED_POLL_MS } from "./shared.ts";
 
@@ -114,6 +115,7 @@ export function useSlackJudgments(
         }),
       ),
     staleTime: 30_000,
+    refetchInterval: readOnceMore,
     retry: false,
   });
 }

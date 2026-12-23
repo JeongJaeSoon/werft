@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { components } from "@werft-ai/client";
+import { PRIVATE_CHANNELS_PENDING_REFETCH_MS } from "@werft-ai/core";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   AGENT_ID,
@@ -15,6 +16,7 @@ import {
   USER_ID,
   WORKSPACE_ID,
 } from "../../test-support/fake-api.ts";
+import { pacesOf } from "../../test-support/paces.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 import { expectStackGap } from "../../test-support/stack-gap.ts";
 
@@ -3923,8 +3925,8 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
     };
   };
 
-  test("counts each channel and lists the newest judgments as Slack links and reasons only", async () => {
-    renderAt(DETAIL, {
+  test("counts each channel and lists the newest judgments as Slack links and reasons only, says whose channels it counts, and reads once more soon", async () => {
+    const { services } = renderAt(DETAIL, {
       ...routes(APP, true),
       [`GET ${PATH}/slack/judgments`]: () => json(200, JUDGMENTS),
       ...withRelease({
@@ -3957,6 +3959,12 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
     expect(document.body.textContent).toContain(
       "M1 지침: 설정 2026-10-11_10:01:00, commit abcdef0",
     );
+    expect(document.body.textContent).toContain(
+      "숫자는 내가 볼 수 있는 채널만 센 것입니다.",
+    );
+    expect(pacesOf(services.queryClient, "judgments")).toEqual([
+      PRIVATE_CHANNELS_PENDING_REFETCH_MS,
+    ]);
   });
 
   test("each channel's deferred judgments are a column of their own, read from its reasons; the judgment count stays every record", async () => {

@@ -24,6 +24,7 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { type ReactNode, useState } from "react";
+import { readOnceMore, shownOnly } from "../../api/conversation-lists.ts";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import {
@@ -51,19 +52,22 @@ export function ProposalsTab({
   const { client } = useWerft();
   const pages = useInfiniteQuery({
     queryKey: proposalsKey(client, agentId),
-    queryFn: ({ pageParam }) =>
-      unwrap(
-        client.GET("/v1/task-proposals", {
-          params: {
-            query: {
-              agent_id: agentId,
-              ...(pageParam ? { cursor: pageParam } : {}),
+    queryFn: async ({ pageParam }) =>
+      shownOnly(
+        await unwrap(
+          client.GET("/v1/task-proposals", {
+            params: {
+              query: {
+                agent_id: agentId,
+                ...(pageParam ? { cursor: pageParam } : {}),
+              },
             },
-          },
-        }),
+          }),
+        ),
       ),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
+    refetchInterval: readOnceMore,
     enabled: mounted,
     retry: false,
   });
@@ -126,17 +130,11 @@ export function ProposalsTab({
                     <button
                       type="button"
                       aria-current={item.id === picked?.id || undefined}
-                      className={
-                        item.withheld
-                          ? "block w-full truncate text-left text-subtle-foreground hover:underline"
-                          : "block w-full truncate text-left hover:underline"
-                      }
+                      className="block w-full truncate text-left hover:underline"
                       title={item.title ?? undefined}
                       onClick={() => pick(item)}
                     >
-                      {item.withheld
-                        ? t("agent.proposals.withheld")
-                        : item.title}
+                      {item.title}
                     </button>
                   </TableCell>
                   <TableCell variant="nowrap">
@@ -178,7 +176,7 @@ export function ProposalsTab({
   return (
     <Section
       title={t("agent.proposals.title")}
-      description={t("agent.proposals.hint")}
+      description={`${t("agent.proposals.hint")} ${t("agent.conversations.privateChannels")}`}
     >
       <DetailPanelRoot open={sheet} onOpenChange={setSheet}>
         <DetailLayout>
@@ -243,17 +241,6 @@ function ProposalDetail({
       value: <TableTime value={proposal.expires_at} locale={locale} />,
     },
   ];
-  if (proposal.withheld) {
-    return (
-      <div className="flex min-w-0 flex-col gap-3">
-        <Heading level={3} size="section" className="wrap-anywhere">
-          {t("agent.proposals.withheld")}
-        </Heading>
-        <Text variant="sub">{t("agent.proposals.withheldHint")}</Text>
-        <KeyValueList items={times} />
-      </div>
-    );
-  }
   const places = proposal.repository_reads ?? [];
   return (
     <div className="flex min-w-0 flex-col gap-4">
