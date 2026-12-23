@@ -63,7 +63,9 @@ export const networkAccessKo = {
   "networkAccess.block.removeConsequence":
     "차단을 빼면 덮여 있던 허용과 공개 웹 읽기가 다시 열립니다.",
   "networkAccess.block.portOnly":
-    "이 이름의 이 포트만 막습니다. 다른 포트도 막으려면 줄을 하나씩 더하세요. 공개 웹 읽기가 켜져 있으면 이 사이트의 다른 포트나 IP 주소는 읽기 전용으로 열려 있을 수 있습니다.",
+    "이 이름의 이 포트만 막습니다. 다른 포트도 막으려면 줄을 하나씩 더하세요.",
+  "networkAccess.block.portOnlyPublic":
+    "공개 웹 읽기가 켜져 있으면 이 사이트의 다른 포트나 IP 주소는 읽기 전용으로 열려 있을 수 있습니다.",
   "networkAccess.block.kind": "줄 종류",
   "networkAccess.block.kind.allow": "허용",
   "networkAccess.block.kind.block": "차단",
@@ -367,7 +369,9 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.block.removeConsequence":
     "Removing the block opens again the allows and public web reading it covered.",
   "networkAccess.block.portOnly":
-    "Only this port of this name is blocked. To block other ports too, add a row for each. If public web reading is on, other ports of this site or its IP address may still be open for reading only.",
+    "Only this port of this name is blocked. To block other ports too, add a row for each.",
+  "networkAccess.block.portOnlyPublic":
+    "If public web reading is on, other ports of this site or its IP address may still be open for reading only.",
   "networkAccess.block.kind": "Row type",
   "networkAccess.block.kind.allow": "Allow",
   "networkAccess.block.kind.block": "Block",
@@ -675,7 +679,9 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.block.removeConsequence":
     "遮断を外すと、覆われていた許可と公開 Web の読み取りが再び開きます。",
   "networkAccess.block.portOnly":
-    "この名前のこのポートだけを遮断します。ほかのポートも遮断するには、行を一つずつ追加してください。公開 Web の読み取りがオンの場合、このサイトのほかのポートや IP アドレスは読み取り専用で開いていることがあります。",
+    "この名前のこのポートだけを遮断します。ほかのポートも遮断するには、行を一つずつ追加してください。",
+  "networkAccess.block.portOnlyPublic":
+    "公開 Web の読み取りがオンの場合、このサイトのほかのポートや IP アドレスは読み取り専用で開いていることがあります。",
   "networkAccess.block.kind": "行の種類",
   "networkAccess.block.kind.allow": "許可",
   "networkAccess.block.kind.block": "遮断",

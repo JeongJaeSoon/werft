@@ -584,7 +584,7 @@ describe("허용 주소 화면", () => {
         block: "遮断",
         submit: "追加",
         portOnly:
-          "この名前のこのポートだけを遮断します。ほかのポートも遮断するには、行を一つずつ追加してください。公開 Web の読み取りがオンの場合、このサイトのほかのポートや IP アドレスは読み取り専用で開いていることがあります。",
+          "この名前のこのポートだけを遮断します。ほかのポートも遮断するには、行を一つずつ追加してください。 公開 Web の読み取りがオンの場合、このサイトのほかのポートや IP アドレスは読み取り専用で開いていることがあります。",
         added:
           "llm.example.com:443 を遮断しました。新しい接続はすぐに拒否され、開いている接続は通常30秒以内に切れます。",
       },
@@ -638,6 +638,33 @@ describe("허용 주소 화면", () => {
         within(dialog).getByRole("button", { name: words.submit }),
       );
       expect(await screen.findByText(words.added)).toBeDefined();
+    });
+  }
+
+  for (const [own, workspace, warns] of [
+    [false, false, false],
+    [true, false, true],
+    [false, true, true],
+  ] as const) {
+    test(`[보안] 에이전트 차단의 공개 웹 읽기 안내: 에이전트 ${own}, 워크스페이스 ${workspace}면 ${warns ? "보인다" : "보이지 않는다"}`, async () => {
+      renderAt(PAGE, {
+        ...routes([PUBLIC]),
+        [`GET /v1/agents/${AGENT}/public-web-read`]: () =>
+          json(200, {
+            public_web_read: own,
+            workspace_public_web_read: workspace,
+          }),
+      });
+      const { user, dialog } = await openForm();
+      await user.click(within(dialog).getByRole("radio", { name: "차단" }));
+      await user.selectOptions(
+        dialog.querySelector('select[name="agent_id"]') as HTMLElement,
+        AGENT,
+      );
+      await waitFor(() =>
+        expect(dialog.textContent?.includes("공개 웹 읽기가 켜져")).toBe(warns),
+      );
+      expect(dialog.textContent).toContain("이 이름의 이 포트만 막습니다.");
     });
   }
 

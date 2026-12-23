@@ -530,6 +530,26 @@ function AddDestination({
   const [host, setHost] = useState("");
   const [port, setPort] = useState(String(DEFAULT_PORT));
   const [block, setBlock] = useState(false);
+  const [scope, setScope] = useState("");
+  const { client } = useWerft();
+  const scopeRead = useQuery({
+    queryKey: scopedKey(client, "agent-public-web-read", scope),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/agents/{id}/public-web-read", {
+          params: { path: { id: scope } },
+        }),
+      ),
+    enabled: open && block && scope !== "",
+    retry: false,
+  });
+  // A workspace block reaches agents whose own switch this screen cannot
+  // list, so only one agent's answer can say public web reading is off.
+  const publicReadOff =
+    scope !== "" &&
+    scopeRead.data !== undefined &&
+    !scopeRead.data.public_web_read &&
+    !scopeRead.data.workspace_public_web_read;
   const kindId = useId();
   const [rules, setRules] = useState(NEW_ENTRY_RULES);
   const [noMethod, setNoMethod] = useState(false);
@@ -586,6 +606,7 @@ function AddDestination({
           setPort(String(DEFAULT_PORT));
           setRules(NEW_ENTRY_RULES);
           setBlock(false);
+          setScope("");
         }
         onOpenChange(next);
       }}
@@ -662,6 +683,9 @@ function AddDestination({
         {block ? (
           <FieldDescription>
             {t("networkAccess.block.portOnly")}
+            {publicReadOff
+              ? null
+              : ` ${t("networkAccess.block.portOnlyPublic")}`}
           </FieldDescription>
         ) : null}
       </Field>
@@ -672,7 +696,11 @@ function AddDestination({
       ) : null}
       <Field>
         <FieldLabel>{t("networkAccess.form.scope")}</FieldLabel>
-        <NativeSelect name="agent_id" defaultValue="">
+        <NativeSelect
+          name="agent_id"
+          defaultValue=""
+          onChange={(event) => setScope(event.currentTarget.value)}
+        >
           <NativeSelectOption value="">
             {t("networkAccess.scope.workspace")}
           </NativeSelectOption>
