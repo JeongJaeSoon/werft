@@ -62,12 +62,28 @@ test("audit read fills a turn whose Slack source was deleted", async () => {
   const id = await session(workspaceId, "slack", "derived");
   await db
     .update(schema.turns)
-    .set({
-      message: "deleted in Slack",
-      terminalReason: "because",
-      resultJson: { result: "the answer" },
-    })
+    .set({ message: "deleted in Slack", terminalReason: "because" })
     .where(eq(schema.turns.sessionId, id));
+  const [first] = await db
+    .select({ id: schema.turns.id })
+    .from(schema.turns)
+    .where(eq(schema.turns.sessionId, id));
+  const said = (type: string, text: string, parent: string | null = null) => ({
+    sessionId: id,
+    turnId: first?.id,
+    type,
+    payload: { type, parent_tool_use_id: parent },
+    neutral: { text },
+  });
+  await db
+    .insert(schema.events)
+    .values([
+      said("assistant", "the answer"),
+      said("assistant", "a subagent's words", "toolu_1"),
+      said("tool_result", "a tool's output"),
+      said("assistant", ""),
+      said("assistant", "and its end"),
+    ]);
   // Its turn has the same number and must stay out of the first one's read.
   const other = await session(workspaceId, "slack", "derived");
   await db
@@ -82,7 +98,7 @@ test("audit read fills a turn whose Slack source was deleted", async () => {
       {
         message: "deleted in Slack",
         terminal_reason: "because",
-        result: "the answer",
+        answer: "the answer\n\nand its end",
       },
     ],
   ]);

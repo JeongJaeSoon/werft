@@ -532,7 +532,7 @@ export function sessionReads(
               // agent's own words, which the setting does not cover.
               message: hidden ? "" : (kept?.message ?? turn.message),
               message_hidden: hidden,
-              result: kept?.result ?? null,
+              answer: kept?.answer ?? null,
               tools: tools.get(turn.turn_id) ?? [],
             };
           }),

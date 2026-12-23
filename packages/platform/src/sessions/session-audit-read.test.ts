@@ -63,12 +63,12 @@ function auditRead(
                   ? {
                       message: "deleted in Slack",
                       terminal_reason: "because",
-                      result: "answer",
+                      answer: "answer",
                     }
                   : {
                       message: read?.message,
                       terminal_reason: null,
-                      result: "answer",
+                      answer: "answer",
                     },
               ];
             }),
@@ -156,7 +156,7 @@ test("the agent's answer stays while Slack instructions are hidden", async () =>
     deletedTurn,
   ]).read;
   expect(
-    answer.turns.items.map((item) => [item.message_hidden, item.result]),
+    answer.turns.items.map((item) => [item.message_hidden, item.answer]),
   ).toEqual([
     [true, "answer"],
     [true, "answer"],

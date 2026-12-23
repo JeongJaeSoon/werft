@@ -681,13 +681,9 @@ function SessionPage({
               <Text variant="meta">{t("auditView.toolBodies")}</Text>
             </Block>
           ) : null}
-          {turn.result === null || turn.result === undefined ? null : (
-            <Block label={t("auditView.answer")}>
-              {typeof turn.result === "string"
-                ? turn.result
-                : JSON.stringify(turn.result, null, 2)}
-            </Block>
-          )}
+          {turn.answer ? (
+            <Block label={t("auditView.answer")}>{turn.answer}</Block>
+          ) : null}
         </article>
       ))}
     </>

@@ -85,7 +85,7 @@ const sessionRead = () =>
           message_hidden: false,
           source_deleted_at: AT,
           slack_permalink: null,
-          result: "에이전트의 답",
+          answer: "에이전트의 답",
           tools: [{ name: "Bash", count: 2 }],
         },
       ],

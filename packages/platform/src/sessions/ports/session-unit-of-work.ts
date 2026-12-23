@@ -418,7 +418,7 @@ export interface SessionReader {
   ): Promise<
     ReadonlyMap<
       string,
-      { message: string; terminal_reason: string | null; result: unknown }
+      { message: string; terminal_reason: string | null; answer: string | null }
     >
   >;
   // Of the turns named, those that carry answers: whether a person wrote any

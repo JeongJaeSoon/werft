@@ -15782,14 +15782,12 @@
                       "description": "True when `audit_slack_text_hidden` emptied `message`.",
                       "type": "boolean"
                     },
-                    "result": {
+                    "answer": {
                       "default": null,
-                      "description": "The agent's answer, as `getTurn` gives it. It stays when `audit_slack_text_hidden` is on, and when Slack deleted the instruction. Null while the turn has none, and from a server before the field.",
-                      "anyOf": [
-                        {},
-                        {
-                          "type": "null"
-                        }
+                      "description": "The text the agent wrote in the turn, without what its subagents wrote. It stays when `audit_slack_text_hidden` is on, and when Slack deleted the instruction. Null when there is none, when the events were moved to the archive, and from a server before the field.",
+                      "type": [
+                        "string",
+                        "null"
                       ]
                     },
                     "tools": {
@@ -15838,7 +15836,7 @@
                     "context",
                     "timing",
                     "message_hidden",
-                    "result",
+                    "answer",
                     "tools"
                   ],
                   "additionalProperties": false

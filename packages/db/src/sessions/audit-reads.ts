@@ -2,8 +2,8 @@ import type { SessionReader } from "@werft-ai/platform";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { workspaces } from "../schema.ts";
-import { resultParts } from "./result-parts.ts";
 import {
+  events,
   pendingRequests,
   sessions,
   toolCallAudits,
@@ -82,7 +82,6 @@ async function auditStoredTexts(
       sequence: turns.sequence,
       message: turns.message,
       terminalReason: turns.terminalReason,
-      resultJson: turns.resultJson,
     })
     .from(turns)
     .innerJoin(sessions, eq(sessions.id, turns.sessionId))
@@ -93,13 +92,34 @@ async function auditStoredTexts(
         inArray(turns.sequence, turnIds.map(Number)),
       ),
     );
+  // The engine's end of a turn holds no text: the answer is what the agent
+  // wrote in it, subagents aside. Events moved to the archive are not read.
+  const written = await db
+    .select({
+      sequence: turns.sequence,
+      answer: sql<
+        string | null
+      >`string_agg(nullif(${events.neutral} ->> 'text', ''), E'\n\n' ORDER BY ${events.id})`,
+    })
+    .from(events)
+    .innerJoin(turns, eq(turns.id, events.turnId))
+    .where(
+      and(
+        eq(events.sessionId, sessionId),
+        eq(events.type, "assistant"),
+        sql`${events.payload} ->> 'parent_tool_use_id' IS NULL`,
+        inArray(turns.sequence, turnIds.map(Number)),
+      ),
+    )
+    .groupBy(turns.sequence);
+  const answers = new Map(written.map((row) => [row.sequence, row.answer]));
   return new Map(
-    rows.map(({ sequence, message, terminalReason, resultJson }) => [
+    rows.map(({ sequence, message, terminalReason }) => [
       String(sequence),
       {
         message,
         terminal_reason: terminalReason,
-        result: resultParts(resultJson).result,
+        answer: answers.get(sequence) ?? null,
       },
     ]),
   );
