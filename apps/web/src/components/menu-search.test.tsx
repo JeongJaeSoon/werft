@@ -782,7 +782,10 @@ describe("menu search", () => {
     for (const [word, rows] of [
       ["조직 설정", ["일반", "로그인", "역할과 권한", "조직 API 키"]],
       ["연결·도구", ["앱 연동", "MCP 서버", "스킬 라이브러리"]],
-      ["시스템 설정", ["AI 모델", "세션 규칙", "외부 사이트 접속"]],
+      [
+        "시스템 설정",
+        ["AI 모델", "세션 규칙", "응답 서버", "외부 사이트 접속"],
+      ],
     ] as const) {
       await user.clear(input() as HTMLInputElement);
       await user.type(input() as HTMLInputElement, word);

@@ -1,5 +1,5 @@
 /**
- * Settings > Workspace > Response servers: the conversation runtimes that
+ * The response servers screen: the conversation runtimes that
  * connected to answer turns, disconnecting one and removing a disconnected
  * one. People read "response server"; the key prefix keeps the code's name.
  */
