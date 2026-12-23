@@ -25,6 +25,7 @@ import type { SessionRow } from "./fence.ts";
 import { APPEND_MESSAGE } from "./postgres-unit-of-work.ts";
 import { carriedTurnQueue } from "./queue-keys.ts";
 import { insertAcceptance, systemReceipt } from "./receipt-writes.ts";
+import { standingRequesterOf } from "./request-places.ts";
 import type { RoutineRunTokensParticipation } from "./token-pause.ts";
 
 type TurnRow = typeof turns.$inferSelect;
@@ -303,7 +304,8 @@ async function turnBehind(
  * Whether whoever the cut-off turn ran for could ask for it now: the
  * session's agent is active, and the person (their user and membership),
  * the key, the routine or the Slack bot the turn names is still there and
- * may use the agent. Read, not locked: the session row is held, and these
+ * may use the agent. A turn that carries a request on, a push follow-up or
+ * one a wait woke, is judged by who asked first. Read, not locked: the session row is held, and these
  * rows come before it in the lock order a revocation takes them in. A turn
  * with no requester of its own (the platform's, or a session with no
  * workspace) asks for nothing beyond the agent.
@@ -311,12 +313,10 @@ async function turnBehind(
 export async function requesterStands(
   tx: Database,
   session: Pick<SessionRow, "id" | "workspaceId" | "agentReleaseId">,
-  cut: Pick<
-    TurnRow,
-    "actorId" | "requesterKind" | "requesterId" | "requesterAuth"
-  >,
+  turn: SubmittedTurn,
   requesters: CutTurnRequesterParticipation,
 ): Promise<boolean> {
+  const cut = standingRequesterOf(turn);
   const [agent] =
     session.agentReleaseId === null
       ? []
@@ -357,7 +357,8 @@ export async function requesterStands(
       .limit(1);
     return allows !== undefined;
   }
-  // The agent's own turn, a push follow-up: the agent is all it needs.
+  // The agent's own turn, with no one's request behind it: the agent is all
+  // it needs.
   return kind === "agent";
 }
 

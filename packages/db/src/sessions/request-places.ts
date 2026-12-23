@@ -39,6 +39,28 @@ export function requesterRootOf(turn: {
   };
 }
 
+/**
+ * Whose standing a turn runs on: its root's where it carries someone's
+ * request on, as the agent it names as its requester answers for no one.
+ */
+export function standingRequesterOf<
+  T extends {
+    actorId: string | null;
+    requesterKind: string | null;
+    requesterId: string | null;
+    requesterAuth: unknown;
+  },
+>(turn: T) {
+  if (rootOf(turn.requesterAuth) === null) return turn;
+  const root = requesterRootOf(turn);
+  return {
+    actorId: null,
+    requesterKind: root.requester_kind,
+    requesterId: root.requester_id,
+    requesterAuth: root.requester_auth as T["requesterAuth"],
+  };
+}
+
 /** The kind of the turn that asked: a push follow-up's or a woken turn's root's. */
 function askingKind(row: { turnKind: string | null; turnAuth: unknown }) {
   const root = rootOf(row.turnAuth);

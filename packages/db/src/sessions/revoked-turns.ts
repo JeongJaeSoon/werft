@@ -1,5 +1,8 @@
-import { TURN_PERMISSION_REVOKED_REASON } from "@werft-ai/contracts";
-import { and, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
+import {
+  ROOTED_REQUESTER_METHODS,
+  TURN_PERMISSION_REVOKED_REASON,
+} from "@werft-ai/contracts";
+import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { OPEN_TURN_STATUSES } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -11,13 +14,26 @@ import {
 } from "./cut-turn-retry.ts";
 import { interruptTurn } from "./interrupt-control.ts";
 import type { ContinuationSources } from "./parked-group.ts";
+import { standingRequesterOf } from "./request-places.ts";
 import { turnInterruptPending } from "./turn-interrupts.ts";
+
+const SUBMITTER_KINDS = ["user", "api_key"];
 
 const submitted = and(
   isNotNull(turns.attemptId),
   inArray(turns.status, OPEN_TURN_STATUSES),
   or(
-    inArray(turns.requesterKind, ["user", "api_key"]),
+    inArray(turns.requesterKind, SUBMITTER_KINDS),
+    // A push follow-up, or a turn a wait woke, of a person's or a key's.
+    and(
+      inArray(sql`${turns.requesterAuth} ->> 'method'`, [
+        ...ROOTED_REQUESTER_METHODS,
+      ]),
+      inArray(
+        sql`${turns.requesterAuth} #>> '{root,requester_kind}'`,
+        SUBMITTER_KINDS,
+      ),
+    ),
     and(isNull(turns.requesterKind), isNotNull(turns.actorId)),
   ),
 );
@@ -25,7 +41,8 @@ const submitted = and(
 /**
  * Interrupts the running turns whose person or key could not ask for them
  * now, by what keeps a queued turn from being handed out. A turn an agent,
- * a routine or a bot asked for is not judged here. Whoever asked for several
+ * a routine or a bot asked for is not judged here, but one that carries a
+ * person's request on is, by that person. Whoever asked for several
  * is judged once for all of them. A change notification and a recovery pass
  * may race: only a session whose requester no longer stands is locked, and
  * the turn, the judgement and the intent are read again under that lock.
@@ -60,7 +77,8 @@ export async function interruptRevokedTurns(
       ),
     );
   const bySubmitter = new Map<string, typeof candidates>();
-  for (const running of candidates) {
+  for (const candidate of candidates) {
+    const running = { ...candidate, ...standingRequesterOf(candidate) };
     const key = submitterKey(running.workspaceId, running);
     bySubmitter.set(key, [...(bySubmitter.get(key) ?? []), running]);
   }
@@ -116,7 +134,12 @@ function interruptIfRevoked(
     if (
       !turn ||
       (await turnInterruptPending(tx, turn.id)) ||
-      (await submitterStands(tx, session, running.agentId, turn))
+      (await submitterStands(
+        tx,
+        session,
+        running.agentId,
+        standingRequesterOf(turn),
+      ))
     )
       return 0;
     await interruptTurn(
