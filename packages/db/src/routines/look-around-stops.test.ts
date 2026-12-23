@@ -272,6 +272,7 @@ describe("look-around runs as the console reads them", () => {
       [refused],
     );
     const page = await createPostgresRoutineStore(db).runPage(routine.id, {
+      viewer: RUN_READER,
       size: 1,
     });
     expect(page.runs[0]?.proposals).toMatchObject({
@@ -297,6 +298,7 @@ describe("look-around runs as the console reads them", () => {
       );
       await client.query("UPDATE slack_outbox SET error_code = $1", [code]);
       const page = await createPostgresRoutineStore(db).runPage(routine.id, {
+        viewer: RUN_READER,
         size: 1,
       });
       expect(page.runs[0]?.proposals).toMatchObject({

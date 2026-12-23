@@ -11,6 +11,7 @@ import type {
   TimelinePosition,
   TimelineStore,
 } from "./ports/timeline-store.ts";
+import { viewerOf } from "./session-viewer.ts";
 import { createTimelineService } from "./timeline-service.ts";
 
 const WORKSPACE = randomUUID();
@@ -169,7 +170,7 @@ describe("the timeline service", () => {
     };
     expect(await viewerWith(true)).toEqual(asSeen);
     expect(await viewerWith(false)).toEqual({
-      userId: testCaller(WORKSPACE).actor?.userId ?? null,
+      userId: viewerOf(testCaller(WORKSPACE)).userId,
       agentIds,
       presentIn: [],
     });
