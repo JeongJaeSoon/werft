@@ -8,7 +8,7 @@ import { linkedAccounts, sessionLinks } from "../schema.ts";
 import { budgetRefusalOfTurn, turnAskedByOutsider } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { noticeLocale } from "./notice-locale.ts";
-import { channelInside } from "./slack-channel-left.ts";
+import { channelReadByMembersOnly } from "./slack-channel-left.ts";
 
 /**
  * The line each agent stands at, with the home channel to tell of it: only a
@@ -66,14 +66,14 @@ export async function untoldBudgetAlerts(
  * beside the `linked_accounts` row of who asked: what they are to an agent
  * whose budget refused the turn. Null when it was refused for something
  * else, and for whoever learns no reason: a guest, a person of another
- * organization, and anyone in a channel not known to be the workspace's alone.
+ * organization, and anyone in a channel not known to be read by members alone.
  */
 export const budgetZeroReaderOfTurn = (
   db: Database,
 ) => sql<BudgetZeroReader | null>`(
   CASE WHEN ${budgetRefusalOfTurn} IS NOT NULL
     AND NOT coalesce(${turnAskedByOutsider}, false)
-    AND ${channelInside(
+    AND ${channelReadByMembersOnly(
       sql`${sessionLinks.installationId}`,
       sql`${sessionLinks.channelId}`,
     )}
@@ -90,7 +90,7 @@ export const budgetZeroReaderOfTurn = (
  * who asked, so the place decides, and a guest who did ask.
  */
 export const budgetTellableInThread = sql<boolean>`(
-  ${channelInside(sql`${sessionLinks.installationId}`, sql`${sessionLinks.channelId}`)}
+  ${channelReadByMembersOnly(sql`${sessionLinks.installationId}`, sql`${sessionLinks.channelId}`)}
   AND NOT coalesce(${turnAskedByOutsider}, false))`;
 
 /**

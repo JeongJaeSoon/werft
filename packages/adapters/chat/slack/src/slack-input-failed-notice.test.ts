@@ -253,7 +253,7 @@ describe("a start a missing GitHub piece refused: the thread's connect card", ()
     {
       refusal: "app_missing" as const,
       message: "githubAppMissing",
-      text: "PR을 열려면 이 저장소에 GitHub App이 필요해요. 연결은 워크스페이스 관리자가 할 수 있어요. 연결한 뒤 다시 불러 주세요.",
+      text: "PR을 열려면 이 저장소에 GitHub App이 필요해요. 연결은 워크스페이스 어드민이 할 수 있어요. 연결한 뒤 다시 불러 주세요.",
       url: "https://console.example/settings/workspace/integrations/github",
     },
     {
@@ -265,7 +265,7 @@ describe("a start a missing GitHub piece refused: the thread's connect card", ()
     {
       refusal: "unknown" as const,
       message: "githubSetupUnknown",
-      text: "이 에이전트가 쓸 수 있는 저장소가 없거나(저장소를 고르지 않았거나, 카탈로그에서 빠졌거나, 워크스페이스 상한이 허용하지 않아요) 에이전트의 GitHub 설정을 읽을 수 없어 시작하지 못했어요. 연결은 워크스페이스 관리자나 에이전트 관리자가 할 수 있어요. 연결한 뒤 다시 불러 주세요.",
+      text: "이 에이전트가 쓸 수 있는 저장소가 없거나(저장소를 고르지 않았거나, 카탈로그에서 빠졌거나, 워크스페이스 상한이 허용하지 않아요) 에이전트의 GitHub 설정을 읽을 수 없어 시작하지 못했어요. 연결은 워크스페이스 어드민이나 에이전트 관리자가 할 수 있어요. 연결한 뒤 다시 불러 주세요.",
       url: "https://console.example/agents/agent-1?tab=github",
     },
   ])(

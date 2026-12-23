@@ -9,6 +9,7 @@ import {
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
+import { sessionPinColumns } from "@werft-ai/db/testing/spec-pins";
 import { SessionServiceError, STARTER_WORDS_LABEL } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
@@ -225,6 +226,58 @@ describe("a proposal's [Start] through the API role's interactions", () => {
         text: SLACK_NOTICE_MESSAGES.en.proposalAlreadyStarted,
       },
     ]);
+  });
+
+  test.each([
+    { reads: true },
+    { reads: false },
+  ])("a thread another message's work holds: the presser gets its link only if they may read it (may: $reads)", async ({
+    reads,
+  }) => {
+    const stage = await proposalPressStage(db);
+    const { slackUserId } = await stage.member();
+    const wired = wiredProposalPresses(db, stage, (request) =>
+      request.action === "session.read" && !reads
+        ? ({
+            outcome: "deny",
+            reason_code: "role",
+            effective_scopes: [],
+          } as unknown as AuthorizationDecision)
+        : ({
+            outcome: "allow",
+            reason_code: "role",
+            effective_scopes: [],
+            policy_version: "test",
+          } as unknown as AuthorizationDecision),
+    );
+    const sessionId = randomUUID();
+    await db.insert(schema.sessions).values({
+      agentReleaseId: stage.releaseId,
+      ...sessionPinColumns(),
+      branch: `session/${sessionId}`,
+      id: sessionId,
+      ownerId: stage.workspaceId,
+      repoUrl: "https://example.invalid/app.git",
+      workspaceId: stage.workspaceId,
+    });
+    await db.execute(sql`
+      INSERT INTO session_links (id, workspace_id, owner_id, installation_id,
+        surface_binding_id, surface_ref, channel_id, thread_id, opened_by_ts,
+        agent_id, release_id, session_id)
+      SELECT ${randomUUID()}::uuid, b.workspace_id, b.workspace_id::text,
+        b.installation_id, b.id,
+        b.external_surface_id || ':' || ${stage.threadTs}::text,
+        b.external_surface_id, ${stage.threadTs}::text,
+        ${stage.threadTs}::text, b.agent_id, ${randomUUID()},
+        ${sessionId}::uuid
+      FROM surface_bindings b WHERE b.agent_id = ${stage.agentId}::uuid`);
+
+    await wired.press(slackUserId);
+    expect(await wired.results(1)).toEqual(["proposal:thread_taken"]);
+    expect(wired.created).toEqual([]);
+    expect(wired.ephemerals).toHaveLength(1);
+    const link = `https://console.example/sessions/${sessionId}`;
+    expect(wired.ephemerals[0]?.text.includes(link)).toBe(reads);
   });
 });
 

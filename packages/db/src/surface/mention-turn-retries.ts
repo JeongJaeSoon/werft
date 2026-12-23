@@ -63,7 +63,10 @@ import {
   mentionOf,
   receivedAt,
 } from "./ports/mentions-waiting.ts";
-import { channelInside } from "./slack-channel-left.ts";
+import {
+  channelInside,
+  channelReadByMembersOnly,
+} from "./slack-channel-left.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 export {
@@ -333,9 +336,9 @@ export function createPostgresMentionTurnRetries(
               sql`t.agent_id`,
               sql`u.id`,
             )} END AS budget_zero_reader,
-            -- Why a budget refused is said only where the workspace alone
-            -- reads, to a turn someone asked: the agent's own turn has no one.
-            (${channelInside(
+            -- Why a budget refused is said only where members alone read, to
+            -- a turn someone asked: the agent's own turn has no one.
+            (${channelReadByMembersOnly(
               sql`t.slack_installation_id`,
               sql`tp.slack_channel_id`,
             )}
@@ -375,26 +378,13 @@ export function createPostgresMentionTurnRetries(
               OR coalesce(t.slack_subject
                 #>> '{subject,surface,slack_user_kind}', 'member')
                 <> 'member') AS outsider,
-            -- A line everyone there reads, known to be members alone. In a
-            -- channel a sharing never heard, no list of who is in it (a void
-            -- empties the list) or a person of no kind is not that.
+            -- A line everyone there reads, known to be members alone.
             (coalesce(t.slack_subject
                 #>> '{subject,surface,slack_user_kind}' = 'member', false)
-              AND ${channelInside(
+              AND ${channelReadByMembersOnly(
                 sql`t.slack_installation_id`,
                 sql`tp.slack_channel_id`,
               )}
-              AND (tp.slack_channel_id LIKE 'D%'
-                OR EXISTS (SELECT 1 FROM slack_channel_member_cache mc
-                  WHERE mc.installation_id = t.slack_installation_id
-                    AND mc.channel_id = tp.slack_channel_id
-                    AND cardinality(mc.member_ids) > 0
-                    AND NOT EXISTS (
-                      SELECT 1 FROM unnest(mc.member_ids) AS m (id)
-                      LEFT JOIN slack_people_kinds k
-                        ON k.installation_id = mc.installation_id
-                        AND k.slack_user_id = m.id
-                      WHERE k.kind IS DISTINCT FROM 'member')))
             ) AS members_only
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id

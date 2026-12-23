@@ -103,6 +103,11 @@ beforeEach(async () => {
     [INSTALLATION],
   );
   await client.query(
+    `INSERT INTO slack_people_kinds (installation_id, slack_user_id, kind,
+       seen_at) VALUES ($1, 'U1', 'member', now())`,
+    [INSTALLATION],
+  );
+  await client.query(
     `INSERT INTO session_links (id, workspace_id, owner_id, session_id,
        installation_id, surface_binding_id, surface_ref, channel_id,
        thread_id, opened_by_ts, agent_id, release_id, created_at)
@@ -249,10 +254,14 @@ for (const [place, change] of [
     "UPDATE slack_channel_member_cache SET fetched_at = NULL, invalidated_at = now()",
   ],
   [
-    "a channel with a guest",
-    `INSERT INTO slack_people_kinds (installation_id, slack_user_id, kind,
-       seen_at) VALUES ('${INSTALLATION}', 'U1', 'guest', now())`,
+    "a channel somebody just joined, its list voided and not yet read again",
+    "UPDATE slack_channel_member_cache SET member_ids = '{}', invalidated_at = now()",
   ],
+  [
+    "a channel with a person of no known kind",
+    "DELETE FROM slack_people_kinds",
+  ],
+  ["a channel with a guest", "UPDATE slack_people_kinds SET kind = 'guest'"],
 ] as const) {
   test(`no name is said in ${place}`, async () => {
     await client.exec(change);

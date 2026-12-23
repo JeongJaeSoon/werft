@@ -24,7 +24,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   noRequestRight: "이 채널에서 이 에이전트에게 요청할 권한이 없어요",
   noApproveRight: "이 요청을 승인할 권한이 없어요",
   restrictedByAdmin:
-    "워크스페이스 관리자가 이 일을 할 권한을 제한했어요. 필요하면 관리자에게 문의하세요",
+    "워크스페이스 어드민이 이 일을 할 권한을 제한했어요. 필요하면 어드민에게 문의하세요",
   guestDisabled: "이 워크스페이스는 게스트의 에이전트 사용을 허용하지 않아요",
   membersOnly: "이 에이전트는 이 워크스페이스 구성원만 쓸 수 있어요",
   outOfShare:
@@ -98,16 +98,16 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // what is missing, who can connect it, and to mention again after, over
   // the [connectInConsole] button. The unknown one says the line above.
   githubAppMissing:
-    "PR을 열려면 이 저장소에 GitHub App이 필요해요. 연결은 워크스페이스 관리자가 할 수 있어요. 연결한 뒤 다시 불러 주세요.",
+    "PR을 열려면 이 저장소에 GitHub App이 필요해요. 연결은 워크스페이스 어드민이 할 수 있어요. 연결한 뒤 다시 불러 주세요.",
   githubRepositoryNotChosen:
     "이 에이전트가 쓸 저장소가 아직 골라지지 않았어요. 저장소는 에이전트 관리자가 고를 수 있어요. 연결한 뒤 다시 불러 주세요.",
   githubSetupUnknown:
-    "이 에이전트가 쓸 수 있는 저장소가 없거나(저장소를 고르지 않았거나, 카탈로그에서 빠졌거나, 워크스페이스 상한이 허용하지 않아요) 에이전트의 GitHub 설정을 읽을 수 없어 시작하지 못했어요. 연결은 워크스페이스 관리자나 에이전트 관리자가 할 수 있어요. 연결한 뒤 다시 불러 주세요.",
+    "이 에이전트가 쓸 수 있는 저장소가 없거나(저장소를 고르지 않았거나, 카탈로그에서 빠졌거나, 워크스페이스 상한이 허용하지 않아요) 에이전트의 GitHub 설정을 읽을 수 없어 시작하지 못했어요. 연결은 워크스페이스 어드민이나 에이전트 관리자가 할 수 있어요. 연결한 뒤 다시 불러 주세요.",
   connectInConsole: "콘솔에서 연결",
   releaseUnavailable:
     "이 에이전트가 쓰는 모델 연결이 꺼졌거나 그 모델이 연결 목록에서 빠져 시작하지 못했어요. 에이전트 관리자가 웹 콘솔의 에이전트 설정에서 쓸 수 있는 연결과 모델을 골라 저장해야 해요",
   releaseUnreadable:
-    "에이전트의 지금 설정을 이 판이 읽지 못해 시작하지 못했어요. 워크스페이스 관리자가 새 판으로 올리거나, 에이전트 관리자가 웹 콘솔의 변경 이력에서 다른 설정을 써야 해요",
+    "에이전트의 지금 설정을 이 판이 읽지 못해 시작하지 못했어요. 워크스페이스 어드민이 새 판으로 올리거나, 에이전트 관리자가 웹 콘솔의 변경 이력에서 다른 설정을 써야 해요",
   noActiveRelease:
     "이 에이전트는 아직 게시되지 않았어요. 웹 콘솔에서 미리 써 본 뒤 게시하면 Slack에서 쓸 수 있어요",
   // A mention the agent does not hear (handling table rows 1 and 7, and
@@ -120,11 +120,11 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 에이전트는 지금 멈춰 있어요. 에이전트 관리자에게 문의하세요",
   // A mention while the agent's whole workspace is emergency-stopped.
   workspaceStopped:
-    "워크스페이스 관리자가 이 워크스페이스를 긴급 정지했어요. 다시 켤 때까지 새 요청을 받지 않아요. 워크스페이스 관리자에게 문의하세요",
+    "워크스페이스 어드민이 이 워크스페이스를 긴급 정지했어요. 다시 켤 때까지 새 요청을 받지 않아요. 워크스페이스 어드민에게 문의하세요",
   // A mention in a channel the agent has no binding for, once a day per
   // person in the channel; only that person sees it.
   channelUnbound:
-    "이 채널은 아직 이 에이전트에 연결되지 않았어요. 워크스페이스 관리자에게 에이전트의 Slack 탭에서 이 채널을 연결해 달라고 요청하세요",
+    "이 채널은 아직 이 에이전트에 연결되지 않았어요. 워크스페이스 어드민에게 에이전트의 Slack 탭에서 이 채널을 연결해 달라고 요청하세요",
   pendingApproval:
     "이 채널은 승인을 기다리고 있어요. 이 에이전트의 관리자가 웹 콘솔의 Slack 탭에서 승인하면 답해요.",
   callerLimitedRepository:
@@ -151,9 +151,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   budgetAccountUser:
     "요청한 사람의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀려요",
   budgetAccountTeam:
-    "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀려요",
+    "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 어드민이 한도를 올리면 풀려요",
   budgetAccountAgent:
-    "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀려요",
+    "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 어드민이 한도를 올리면 풀려요",
   ...AGENT_BUDGET_NOTICE_MESSAGES.ko,
   // The call's model has no known price, or a call of the account (with
   // none, the agent's) this month had a cost that could not be counted: no
@@ -165,9 +165,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   budgetAccountUserAndUnknownPrice:
     "요청한 사람의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이거나 이번 달 이 예산에 비용을 셀 수 없는 호출이 있어 모델을 부르지 않았어요. 예산 한도와 뒤의 경우는 다음 달 1일(UTC)에 풀려요. 단가를 모르는 모델이면 단가를 아는 모델로 바꿔 주세요",
   budgetAccountTeamAndUnknownPrice:
-    "에이전트 팀의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이거나 이번 달 이 예산에 비용을 셀 수 없는 호출이 있어 모델을 부르지 않았어요. 예산 한도와 뒤의 경우는 다음 달 1일(UTC)에 풀리고, 예산 한도는 그 전에 워크스페이스 관리자가 올릴 수 있어요. 단가를 모르는 모델이면 단가를 아는 모델로 바꾸거나 워크스페이스 어드민에게 문의해 주세요",
+    "에이전트 팀의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이거나 이번 달 이 예산에 비용을 셀 수 없는 호출이 있어 모델을 부르지 않았어요. 예산 한도와 뒤의 경우는 다음 달 1일(UTC)에 풀리고, 예산 한도는 그 전에 워크스페이스 어드민이 올릴 수 있어요. 단가를 모르는 모델이면 단가를 아는 모델로 바꾸거나 워크스페이스 어드민에게 문의해 주세요",
   budgetAccountAgentAndUnknownPrice:
-    "에이전트의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이거나 이번 달 이 예산에 비용을 셀 수 없는 호출이 있어 모델을 부르지 않았어요. 예산 한도와 뒤의 경우는 다음 달 1일(UTC)에 풀리고, 예산 한도는 그 전에 워크스페이스 관리자가 올릴 수 있어요. 단가를 모르는 모델이면 단가를 아는 모델로 바꾸거나 워크스페이스 어드민에게 문의해 주세요",
+    "에이전트의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이거나 이번 달 이 예산에 비용을 셀 수 없는 호출이 있어 모델을 부르지 않았어요. 예산 한도와 뒤의 경우는 다음 달 1일(UTC)에 풀리고, 예산 한도는 그 전에 워크스페이스 어드민이 올릴 수 있어요. 단가를 모르는 모델이면 단가를 아는 모델로 바꾸거나 워크스페이스 어드민에게 문의해 주세요",
   // A session calls no model of unknown price, and none after an answer
   // named one: no month ends it and no limit lifts it.
   sessionLimitUnknownPrice:
@@ -211,7 +211,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // that pause is told why, alone.
   workPausedHeavyTokenUse: "토큰을 많이 썼어요. 계속하려면 한 줄 남겨 주세요",
   workPausedOverBudget:
-    "관리자가 정한 이 작업의 한도에 닿아 이어 갈 수 없어요. 관리자에게 한도를 올려 달라고 해 주세요.",
+    "어드민이 정한 이 작업의 한도에 닿아 이어 갈 수 없어요. 어드민에게 한도를 올려 달라고 해 주세요.",
   taskRepository:
     "고른 저장소는 이 에이전트가 쓸 수 없어서 작업을 시작하지 않았어요",
   // A message a conversation turn hands to an open task. The two
@@ -267,7 +267,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // Under a turn's answer, once: the addresses the egress refused in it
   // (egressDeniedText).
   egressDenied:
-    "막힌 주소: {hosts}. 워크스페이스 관리자만 열 수 있고, 에이전트 관리자는 허용을 요청할 수 있어요",
+    "막힌 주소: {hosts}. 워크스페이스 어드민만 열 수 있고, 에이전트 관리자는 허용을 요청할 수 있어요",
   egressDeniedMore: "{hosts} 외 {count}곳",
   // Instead of egressDenied where someone outside the company may read it.
   egressDeniedWithheld:
@@ -438,7 +438,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   listenUndone: "{person} 님이 되돌렸어요 · 이 채널에서 다시 먼저 제안해요",
   listenUndoneAgentOff:
     "{person} 님이 되돌렸어요 · 에이전트의 먼저 제안하기가 꺼져 있어 제안은 나가지 않아요",
-  listenNoRight: "에이전트 관리자나 워크스페이스 관리자만 바꿀 수 있어요.",
+  listenNoRight: "에이전트 관리자나 워크스페이스 어드민만 바꿀 수 있어요.",
   listenAlready: "이 채널에서는 이미 먼저 제안하지 않아요",
   listenUndoAlready: "이 채널의 설정이 이미 바뀌어 있어서 되돌릴 것이 없어요",
   listenUndoShared: "다른 조직과 공유한 채널이라 여기서는 되돌릴 수 없어요",
