@@ -86,6 +86,7 @@ function app(
       hiddenAgentRefs,
       auditHiddenTitles: async () => null,
       auditStoredTexts: async () => new Map(),
+      auditToolCalls: async () => new Map(),
       auditAnsweredInSlack: async () => new Map(),
       readEvents: async () => null,
     },

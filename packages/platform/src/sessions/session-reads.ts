@@ -461,6 +461,11 @@ export function sessionReads(
         sessionId,
         page.items.map((turn) => turn.turn_id),
       );
+      const tools = await reader.auditToolCalls(
+        actor.ownerId,
+        sessionId,
+        page.items.map((turn) => turn.turn_id),
+      );
       // A turn that carries answers on holds what was typed where they were
       // given, whatever channel its request came from.
       const answeredInSlack =
@@ -513,6 +518,7 @@ export function sessionReads(
               message: hidden ? "" : (kept?.message ?? turn.message),
               message_hidden: hidden,
               result: kept?.result ?? null,
+              tools: tools.get(turn.turn_id) ?? [],
             };
           }),
         },

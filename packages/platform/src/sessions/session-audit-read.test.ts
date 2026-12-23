@@ -27,12 +27,12 @@ const deletedTurn = {
 };
 
 const LINK_ITEMS = [
-  turn("slack", LINK),
+  turn("slack", LINK, "a"),
   // A platform rerun of a Slack input: no link.
-  turn("slack", null),
-  turn("web", null),
+  turn("slack", null, "b"),
+  turn("web", null, "c"),
   // A link alone marks Slack words too.
-  turn("web", LINK),
+  turn("web", LINK, "d"),
 ];
 const FORK = "0b3f1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2f";
 
@@ -73,6 +73,8 @@ function auditRead(
               ];
             }),
           ),
+        auditToolCalls: async () =>
+          new Map([["a", [{ name: "Bash", count: 2 }]]]),
         auditAnsweredInSlack: async () => new Map(answered),
         auditHiddenTitles: async (_owner: string, ids: string[]) => {
           asked.push(ids);
@@ -161,6 +163,16 @@ test("the agent's answer stays while Slack instructions are hidden", async () =>
     [false, "answer"],
     [true, "answer"],
     [true, "answer"],
+  ]);
+});
+
+test("an audit read names each turn's tools and how often they ran", async () => {
+  const answer = await auditRead(null).read;
+  expect(answer.turns.items.map((item) => item.tools)).toEqual([
+    [{ name: "Bash", count: 2 }],
+    [],
+    [],
+    [],
   ]);
 });
 

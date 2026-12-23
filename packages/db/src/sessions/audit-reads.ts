@@ -6,6 +6,7 @@ import { resultParts } from "./result-parts.ts";
 import {
   pendingRequests,
   sessions,
+  toolCallAudits,
   turnContinuations,
   turns,
 } from "./schema.ts";
@@ -148,13 +149,54 @@ async function auditAnsweredInSlack(
   );
 }
 
+/**
+ * How often each tool was called in the turns named, by turn id, from the
+ * tool-call audit: names and counts only, no input or result.
+ */
+async function auditToolCalls(
+  db: Database,
+  ownerId: string,
+  sessionId: string,
+  turnIds: readonly string[],
+) {
+  const calls = new Map<string, { name: string; count: number }[]>();
+  if (turnIds.length === 0) return calls;
+  const rows = await db
+    .select({
+      turnId: toolCallAudits.turnId,
+      name: toolCallAudits.toolName,
+      // A call that was asked about has two rows.
+      count: sql<number>`count(DISTINCT (${toolCallAudits.attemptId}, ${toolCallAudits.callKey}))::int`,
+    })
+    .from(toolCallAudits)
+    .where(
+      and(
+        eq(toolCallAudits.ownerId, ownerId),
+        eq(toolCallAudits.sessionId, sessionId),
+        inArray(toolCallAudits.turnId, turnIds.map(Number)),
+      ),
+    )
+    .groupBy(toolCallAudits.turnId, toolCallAudits.toolName)
+    .orderBy(toolCallAudits.turnId, toolCallAudits.toolName);
+  for (const { turnId, name, count } of rows) {
+    const id = String(turnId);
+    calls.set(id, [...(calls.get(id) ?? []), { name, count }]);
+  }
+  return calls;
+}
+
 /** The session reader's reads that only an audit read makes. */
 export const auditReads = (
   db: Database,
 ): Pick<
   SessionReader,
-  "auditHiddenTitles" | "auditStoredTexts" | "auditAnsweredInSlack"
+  | "auditHiddenTitles"
+  | "auditStoredTexts"
+  | "auditToolCalls"
+  | "auditAnsweredInSlack"
 > => ({
+  auditToolCalls: (ownerId, sessionId, turnIds) =>
+    auditToolCalls(db, ownerId, sessionId, turnIds),
   auditAnsweredInSlack: (ownerId, sessionId, turnIds) =>
     auditAnsweredInSlack(db, ownerId, sessionId, turnIds),
   auditHiddenTitles: (ownerId, sessionIds) =>

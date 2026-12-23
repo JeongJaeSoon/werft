@@ -23,6 +23,7 @@ import { agentSkillsJa } from "./agent-skills.ts";
 import { agentUsageJa } from "./agent-usage.ts";
 import { apiKeysJa } from "./api-keys.ts";
 import { auditLogJa } from "./audit-log.ts";
+import { auditViewJa } from "./audit-view.ts";
 import { authJa } from "./auth.ts";
 import { budgetTimeZoneJa } from "./budget-time-zone.ts";
 import { commonJa } from "./common.ts";
@@ -513,6 +514,7 @@ export const ja: Record<MessageKey, string> = {
   ...budgetTimeZoneJa,
   ...slackChannelKindCheckJa,
   ...auditLogJa,
+  ...auditViewJa,
   ...outputsJa,
   ...sessionTaskJa,
   ...agentEmergencyStopJa,

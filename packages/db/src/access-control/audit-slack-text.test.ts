@@ -93,6 +93,52 @@ test("audit read fills a turn whose Slack source was deleted", async () => {
   expect(await read(randomUUID())).toEqual(new Map());
 });
 
+test("an audit read counts each tool call of the session's turns once", async () => {
+  const workspaceId = randomUUID();
+  const id = await session(workspaceId, "web", "derived");
+  const other = await session(workspaceId, "web", "derived");
+  const call = (
+    sessionId: string,
+    callKey: string,
+    toolName: string,
+    phase: "asked" | "decided" = "decided",
+  ) => ({
+    ownerId: workspaceId,
+    sessionId,
+    turnId: 1,
+    attemptId: "attempt",
+    callKey,
+    phase,
+    toolName,
+    decision: phase === "asked" ? "require_approval" : "allow",
+    basis: phase === "asked" ? "approval_asked" : "trusted_tool",
+    source: "platform",
+    recordVersion: 1,
+  });
+  await db.insert(schema.toolCallAudits).values([
+    // Asked about and then decided: one call.
+    call(id, "t:1", "Bash", "asked"),
+    call(id, "t:1", "Bash"),
+    call(id, "t:2", "Bash"),
+    call(id, "t:3", "Read"),
+    call(other, "t:4", "Write"),
+  ]);
+  const read = (ownerId: string) =>
+    auditReads(db).auditToolCalls(ownerId, id, ["1"]);
+  expect(await read(workspaceId)).toEqual(
+    new Map([
+      [
+        "1",
+        [
+          { name: "Bash", count: 2 },
+          { name: "Read", count: 1 },
+        ],
+      ],
+    ]),
+  );
+  expect(await read(randomUUID())).toEqual(new Map());
+});
+
 /** Turns added after a session's first, numbered from 2. */
 function turnsOf(sessionId: string) {
   let sequence = 1;

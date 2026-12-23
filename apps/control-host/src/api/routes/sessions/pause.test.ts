@@ -53,6 +53,7 @@ function pause(
       hiddenAgentRefs: notReached,
       auditHiddenTitles: notReached,
       auditStoredTexts: notReached,
+      auditToolCalls: notReached,
       auditAnsweredInSlack: notReached,
       readEvents: notReached,
     },

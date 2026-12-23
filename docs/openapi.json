@@ -15774,6 +15774,30 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "tools": {
+                      "default": [],
+                      "description": "The tools the turn called and how often, from the tool call audit. Their inputs and results are not part of an audit read. Empty for a turn without calls, and from a server before the field.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "count": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "count"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -15797,7 +15821,8 @@
                     "context",
                     "timing",
                     "message_hidden",
-                    "result"
+                    "result",
+                    "tools"
                   ],
                   "additionalProperties": false
                 }

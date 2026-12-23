@@ -53,6 +53,7 @@ import {
   type Translate,
   useI18n,
 } from "../i18n/i18n.tsx";
+import { AuditTabs } from "./audit-view.tsx";
 import { AuditRetention } from "./workspace-settings.tsx";
 
 /** Rows on one page of the list. */
@@ -271,6 +272,7 @@ export function AuditLogScreen() {
       title={t("auditLog.title")}
       description={t(reads ? "auditLog.description" : "auditLog.denied")}
     >
+      <AuditTabs view={false} />
       {/* Another link opens the list afresh with its own filters. */}
       {reads ? <AuditLog key={JSON.stringify(search)} search={search} /> : null}
       <OutcomeLine outcome={outcome} />

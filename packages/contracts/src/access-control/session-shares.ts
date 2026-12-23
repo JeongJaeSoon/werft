@@ -161,6 +161,18 @@ export const auditReadResponseSchema = z
           description:
             "The agent's answer, as `getTurn` gives it. It stays when `audit_slack_text_hidden` is on, and when Slack deleted the instruction. Null while the turn has none, and from a server before the field.",
         }),
+        tools: z
+          .array(
+            z.strictObject({
+              name: z.string().min(1),
+              count: z.number().int().positive(),
+            }),
+          )
+          .default([])
+          .meta({
+            description:
+              "The tools the turn called and how often, from the tool call audit. Their inputs and results are not part of an audit read. Empty for a turn without calls, and from a server before the field.",
+          }),
       }),
     ),
     title_hidden: z.boolean().default(false).meta({

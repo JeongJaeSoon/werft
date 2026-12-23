@@ -311,6 +311,7 @@ function setup(
       hiddenAgentRefs: unreached,
       auditHiddenTitles: unreached,
       auditStoredTexts: unreached,
+      auditToolCalls: unreached,
       auditAnsweredInSlack: unreached,
       readEvents: unreached,
     },

@@ -211,6 +211,7 @@ function harness(
       getReceipt: async () => null,
       auditHiddenTitles: async () => null,
       auditStoredTexts: async () => new Map(),
+      auditToolCalls: async () => new Map(),
       auditAnsweredInSlack: async () => new Map(),
       hiddenAgentRefs: async () => ({
         agentIds: new Set<string>(),
@@ -579,6 +580,7 @@ describe("GET /v1/sessions/{id}/events", () => {
         getReceipt: async () => null,
         auditHiddenTitles: async () => null,
         auditStoredTexts: async () => new Map(),
+        auditToolCalls: async () => new Map(),
         auditAnsweredInSlack: async () => new Map(),
         hiddenAgentRefs: async () => ({
           agentIds: new Set<string>(),
@@ -733,6 +735,7 @@ describe("GET /v1/sessions/{id}/events", () => {
         getReceipt: async () => null,
         auditHiddenTitles: async () => null,
         auditStoredTexts: async () => new Map(),
+        auditToolCalls: async () => new Map(),
         auditAnsweredInSlack: async () => new Map(),
         hiddenAgentRefs: async () => ({
           agentIds: new Set<string>(),
@@ -796,6 +799,7 @@ describe("GET /v1/sessions/{id}/events", () => {
         getReceipt: async () => null,
         auditHiddenTitles: async () => null,
         auditStoredTexts: async () => new Map(),
+        auditToolCalls: async () => new Map(),
         auditAnsweredInSlack: async () => new Map(),
         hiddenAgentRefs: async () => ({
           agentIds: new Set<string>(),
@@ -870,6 +874,7 @@ describe("GET /v1/sessions/{id}/events", () => {
         getReceipt: async () => null,
         auditHiddenTitles: async () => null,
         auditStoredTexts: async () => new Map(),
+        auditToolCalls: async () => new Map(),
         auditAnsweredInSlack: async () => new Map(),
         hiddenAgentRefs: async () => ({
           agentIds: new Set<string>(),
@@ -965,6 +970,7 @@ describe("GET /v1/sessions/{id}/events", () => {
         getReceipt: async () => null,
         auditHiddenTitles: async () => null,
         auditStoredTexts: async () => new Map(),
+        auditToolCalls: async () => new Map(),
         auditAnsweredInSlack: async () => new Map(),
         hiddenAgentRefs: async () => ({
           agentIds: new Set<string>(),
@@ -1037,6 +1043,7 @@ describe("GET /v1/sessions/{id}/events", () => {
         getReceipt: async () => null,
         auditHiddenTitles: async () => null,
         auditStoredTexts: async () => new Map(),
+        auditToolCalls: async () => new Map(),
         auditAnsweredInSlack: async () => new Map(),
         hiddenAgentRefs: async () => ({
           agentIds: new Set<string>(),
@@ -1115,6 +1122,7 @@ describe("GET /v1/sessions/{id}/events", () => {
         getReceipt: async () => null,
         auditHiddenTitles: async () => null,
         auditStoredTexts: async () => new Map(),
+        auditToolCalls: async () => new Map(),
         auditAnsweredInSlack: async () => new Map(),
         hiddenAgentRefs: async () => ({
           agentIds: new Set<string>(),
@@ -1202,6 +1210,7 @@ describe("GET /v1/sessions/{id}/events", () => {
         getReceipt: async () => null,
         auditHiddenTitles: async () => null,
         auditStoredTexts: async () => new Map(),
+        auditToolCalls: async () => new Map(),
         auditAnsweredInSlack: async () => new Map(),
         hiddenAgentRefs: async () => ({
           agentIds: new Set<string>(),
@@ -1303,6 +1312,7 @@ describe("GET /v1/sessions/{id}/events", () => {
         getReceipt: async () => null,
         auditHiddenTitles: async () => null,
         auditStoredTexts: async () => new Map(),
+        auditToolCalls: async () => new Map(),
         auditAnsweredInSlack: async () => new Map(),
         hiddenAgentRefs: async () => ({
           agentIds: new Set<string>(),

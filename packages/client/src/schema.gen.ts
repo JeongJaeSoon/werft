@@ -11342,6 +11342,14 @@ export interface components {
                      * @default null
                      */
                     result: unknown | null;
+                    /**
+                     * @description The tools the turn called and how often, from the tool call audit. Their inputs and results are not part of an audit read. Empty for a turn without calls, and from a server before the field.
+                     * @default []
+                     */
+                    tools: {
+                        name: string;
+                        count: number;
+                    }[];
                 }[];
                 next_cursor: string | null;
             };

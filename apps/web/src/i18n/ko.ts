@@ -23,6 +23,7 @@ import { agentSkillsKo } from "./agent-skills.ts";
 import { agentUsageKo } from "./agent-usage.ts";
 import { apiKeysKo } from "./api-keys.ts";
 import { auditLogKo } from "./audit-log.ts";
+import { auditViewKo } from "./audit-view.ts";
 import { authKo } from "./auth.ts";
 import { budgetTimeZoneKo } from "./budget-time-zone.ts";
 import { commonKo } from "./common.ts";
@@ -514,6 +515,7 @@ export const ko = {
   ...budgetTimeZoneKo,
   ...slackChannelKindCheckKo,
   ...auditLogKo,
+  ...auditViewKo,
   ...outputsKo,
   ...sessionTaskKo,
   ...agentEmergencyStopKo,
