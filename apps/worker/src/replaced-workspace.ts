@@ -24,6 +24,8 @@ export type ReplacedWorkspace = {
   staged: string[];
   /** The subjects of the commits that are uncommitted changes now. */
   commits: string[];
+  /** The local branch the session was on, when the clone is on another. */
+  head?: string;
   /** Other local branches whose commits stay in the old checkpoint only. */
   branches: string[];
   /** Stash entries that stay in the old checkpoint only. */
@@ -218,6 +220,12 @@ export async function mergeOntoClone(input: {
     branches: [],
     stashes: staged.stashes.length,
   };
+  const cloned = (
+    await required(git(["symbolic-ref", "--quiet", "HEAD"]), "symbolic-ref")
+  ).trim();
+  if (staged.branch !== null && staged.branch !== cloned) {
+    result.head = staged.branch.slice("refs/heads/".length);
+  }
   for (const source of staged.sources) {
     if (`refs/heads/${source.name}` === staged.branch) continue;
     if ((await log(source.commit, `^${base}`)).length > 0) {

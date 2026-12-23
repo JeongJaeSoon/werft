@@ -40,6 +40,11 @@ export function replacedBaseInputLine(replaced: ReplacedWorkspace): string {
       "Staged content that differed from the file, which is beside each as .staged",
       replaced.staged,
     ),
+    ...(replaced.head === undefined
+      ? []
+      : [
+          `You were on the local branch ${replaced.head}, which this clone does not have.`,
+        ]),
     ...listed("Commits of yours that are now uncommitted", replaced.commits),
     ...listed(
       "Local branches whose commits were not carried",

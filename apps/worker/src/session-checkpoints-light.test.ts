@@ -629,6 +629,19 @@ describe("a light checkpoint whose base commit is gone", () => {
     expect(await read("edited.txt")).toBe("staged\n");
   });
 
+  test("names the local branch the session was on", async () => {
+    const from = await session(async () => {
+      await git(workspace, "switch", "--quiet", "--create", "feature");
+      await commit(workspace, { "feature.txt": "on a branch of its own\n" });
+    });
+    await rewriteRemote(rewritten);
+
+    const plan = await (await replacement(from)).restore();
+
+    expect(plan.replacedBase?.head).toBe("feature");
+    expect(plan.replacedBase?.branches).toEqual([]);
+  });
+
   test("keeps what the branch deleted or added under the session's files", async () => {
     const from = await session(async () => {
       await git(workspace, "switch", "--quiet", "--create", "side");
