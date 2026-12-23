@@ -18,6 +18,7 @@ import {
   Field,
   FieldError,
   FieldLabel,
+  formatTableDateTime,
   GridTable,
   GridTableCell,
   GridTableColumnHeader,
@@ -51,7 +52,12 @@ import {
 } from "../../../components/agent-access.tsx";
 import { LoadFailure } from "../../../components/load-failure.tsx";
 import type { Notify } from "../../../components/toast.tsx";
-import { type MessageKey, useI18n } from "../../../i18n/i18n.tsx";
+import {
+  type MessageKey,
+  type Translate,
+  useI18n,
+} from "../../../i18n/i18n.tsx";
+import { reasonCodeOf } from "../../workspace-slack.tsx";
 import type { SlackApp } from "./actions.ts";
 import { Outcome, RecheckButton, RecheckError } from "./app.tsx";
 import {
@@ -234,6 +240,97 @@ function ChannelName({ children }: { readonly children: string }) {
   return <span className="[overflow-wrap:anywhere]">{children}</span>;
 }
 
+/** Why the server would not turn the agent's account on, in the row's words. */
+function agentAccountRefusal(error: unknown, t: Translate): string {
+  switch (reasonCodeOf(error)) {
+    case "agent_account_external_shared":
+      return t("slack.agentAccount.external");
+    case "sharing_unknown":
+      return t("slack.agentAccount.sharingUnknown");
+    case "guest_in_channel":
+      return t("slack.agentAccount.guest");
+    case "guest_unknown":
+      return t("slack.agentAccount.guestUnknown");
+    default:
+      return slackFailure(error, t);
+  }
+}
+
+/** When a guest paused the channel's agent account; null while it is not. */
+function guestPausedAt(row: Binding): string | null {
+  return row.agent_account === true
+    ? (row.agent_account_guest_paused_at ?? null)
+    : null;
+}
+
+/** The pause as the channel's own state, beside its other badges. */
+function GuestPauseLine({ at }: { readonly at: string }) {
+  const { t, locale } = useI18n();
+  return (
+    <Text as="span" variant="sub">
+      {t("slack.agentAccount.pausedAt", {
+        at: formatTableDateTime(at, locale),
+      })}
+    </Text>
+  );
+}
+
+/**
+ * Whether the channel's MCP calls may use the agent's own account. Only
+ * turning it on again ends a guest's pause, and the server decides whether
+ * that is allowed while guests remain, so a paused row always offers it and
+ * shows the server's refusal.
+ */
+function AgentAccountCell({
+  row,
+  name,
+  manages,
+  busy,
+  refusalId,
+  onChange,
+}: {
+  readonly row: Binding;
+  readonly name: string;
+  readonly manages: boolean;
+  readonly busy: boolean;
+  /** The refusal's id while it is this row's. */
+  readonly refusalId: string | undefined;
+  readonly onChange: (on: boolean) => void;
+}) {
+  const { t } = useI18n();
+  const on = row.agent_account === true;
+  if (!manages)
+    return (
+      <Text as="span" variant="sub">
+        {t(on ? "slack.on" : "slack.off")}
+      </Text>
+    );
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <Switch
+        aria-label={t("slack.agentAccount.of", { channel: name })}
+        checked={on}
+        aria-disabled={busy}
+        aria-invalid={refusalId !== undefined}
+        aria-describedby={refusalId}
+        onCheckedChange={onChange}
+      />
+      {guestPausedAt(row) ? (
+        <RowAction
+          aria-label={t("slack.agentAccount.resumeOf", { channel: name })}
+          disabled={busy}
+          onClick={() => onChange(true)}
+        >
+          {t("slack.agentAccount.resume")}
+        </RowAction>
+      ) : null}
+      {refusalId ? (
+        <Badge variant="red">{t("slack.listenRefused")}</Badge>
+      ) : null}
+    </span>
+  );
+}
+
 function ChannelSkeleton() {
   const { t } = useI18n();
   return (
@@ -341,7 +438,9 @@ export function SlackChannels({
               ? "slack.homeSaved"
               : change.kind === "report"
                 ? "slack.reportSaved"
-                : "slack.saved",
+                : change.kind === "account"
+                  ? "slack.agentAccount.saved"
+                  : "slack.saved",
           ),
         );
       setPicking(false);
@@ -465,6 +564,23 @@ export function SlackChannels({
       },
     });
   };
+  // On again is also how a guest's pause ends.
+  const changeAccount = (row: Binding, name: string, on: boolean) => {
+    if (update.isPending || locked) return;
+    update.mutate({
+      kind: "account",
+      row: { id: row.id, name },
+      body: {
+        channel_id: row.external_surface_id,
+        mode: row.mode,
+        agent_account: on,
+        home: row.home,
+        ceiling: row.ceiling,
+      },
+    });
+  };
+  // An older server sends no switch and would refuse one in a save.
+  const accountKnown = rows.some((row) => row.agent_account !== undefined);
   const actions =
     // Until the bindings load, it is not known which step this is.
     bindings.isPending || !manages || locked ? null : (
@@ -552,12 +668,17 @@ export function SlackChannels({
             {update.error ? (
               <div>
                 <FieldError id={refusalId}>
-                  {refusedRow
-                    ? t("slack.reportFailed", {
-                        channel: refusedRow.name,
-                        reason: slackFailure(update.error, t),
-                      })
-                    : slackFailure(update.error, t)}
+                  {refusedRow === undefined
+                    ? slackFailure(update.error, t)
+                    : update.variables?.kind === "account"
+                      ? t("slack.agentAccount.failed", {
+                          channel: refusedRow.name,
+                          reason: agentAccountRefusal(update.error, t),
+                        })
+                      : t("slack.reportFailed", {
+                          channel: refusedRow.name,
+                          reason: slackFailure(update.error, t),
+                        })}
                 </FieldError>
               </div>
             ) : null}
@@ -577,9 +698,13 @@ export function SlackChannels({
             ) : (
               <GridTable
                 aria-label={t("slack.connectedChannels")}
-                columns={COLUMNS}
-                align={["start", "start", "end"]}
-                // On a phone each channel is a card: three columns do not fit.
+                columns={accountKnown ? ACCOUNT_COLUMNS : COLUMNS}
+                align={
+                  accountKnown
+                    ? ["start", "start", "start", "end"]
+                    : ["start", "start", "end"]
+                }
+                // On a phone each channel is a card: the columns do not fit.
                 narrowAt={640}
                 narrowCards
                 framed
@@ -591,6 +716,11 @@ export function SlackChannels({
                   <GridTableColumnHeader>
                     {t("slack.reportColumn")}
                   </GridTableColumnHeader>
+                  {accountKnown ? (
+                    <GridTableColumnHeader>
+                      {t("slack.agentAccount.column")}
+                    </GridTableColumnHeader>
+                  ) : null}
                   <GridTableColumnHeader>
                     {t("slack.useColumn")}
                   </GridTableColumnHeader>
@@ -619,6 +749,7 @@ export function SlackChannels({
                               id: row.external_surface_id ?? "",
                             });
                   const trouble = joinTroubleOf(row);
+                  const paused = guestPausedAt(row);
                   const meta =
                     row.status === "gone" ? (
                       <Text as="span" variant="sub">
@@ -671,6 +802,11 @@ export function SlackChannels({
                                 {t("slack.emergencyStop.badge")}
                               </Badge>
                             ) : null}
+                            {paused ? (
+                              <Badge variant="amber">
+                                {t("slack.agentAccount.paused")}
+                              </Badge>
+                            ) : null}
                             {row.status === "pending_approval" ? (
                               <Badge variant="amber">
                                 {t("slack.pendingApproval")}
@@ -682,6 +818,7 @@ export function SlackChannels({
                             ) : null}
                           </div>
                           {meta}
+                          {paused ? <GuestPauseLine at={paused} /> : null}
                         </div>
                       </GridTableCell>
                       <GridTableCell cardLabel={t("slack.reportColumn")}>
@@ -734,6 +871,26 @@ export function SlackChannels({
                           </Text>
                         )}
                       </GridTableCell>
+                      {accountKnown ? (
+                        <GridTableCell
+                          cardLabel={t("slack.agentAccount.column")}
+                        >
+                          <AgentAccountCell
+                            row={row}
+                            name={name}
+                            manages={
+                              manages &&
+                              row.status !== "left" &&
+                              row.status !== "gone"
+                            }
+                            busy={update.isPending}
+                            refusalId={
+                              refused(row, "account") ? refusalId : undefined
+                            }
+                            onChange={(on) => changeAccount(row, name, on)}
+                          />
+                        </GridTableCell>
+                      ) : null}
                       <GridTableCell cardLabel={t("slack.useColumn")}>
                         {
                           // A left or gone binding takes no input and sends
@@ -949,6 +1106,8 @@ export function SlackChannels({
 // in-use switch and any approve button beside it, as wide as the widest
 // row's.
 const COLUMNS = "minmax(0,1fr) max-content max-content";
+// The same with the agent's account before the in-use switch.
+const ACCOUNT_COLUMNS = "minmax(0,1fr) max-content max-content max-content";
 
 // A channel that hears nothing is not in use, whatever its mode says.
 const inUse = (row: Binding) => row.mode !== "off" && row.listen !== "off";

@@ -10,7 +10,7 @@ import {
   USER_ID,
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
-import { markMcpSignIn, mcpSignInOf } from "./workspace-mcp-servers.tsx";
+import { markMcpSignIn, mcpSignInOf } from "./mcp-sign-in-mark.ts";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
@@ -240,11 +240,8 @@ describe("워크스페이스 MCP 서버", () => {
   });
 
   test("connect leaves for the authorization server the API names", async () => {
-    // A person's own sign-in left unfinished in this tab.
-    sessionStorage.setItem(
-      "werft.mcp-sign-in",
-      JSON.stringify({ kind: "user", serverId: WIKI }),
-    );
+    // An agent's sign-in left unfinished in this tab.
+    markMcpSignIn(WIKI, { kind: "agent", id: AGENT_ID });
     const authorization = "https://auth.example.com/authorize?state=s1";
     const { api, left } = renderAt(PAGE, {
       ...routes([oauthServer({ connection: UNCONNECTED })]),
@@ -259,11 +256,8 @@ describe("워크스페이스 MCP 서버", () => {
     expect(writes(api.calls).map((call) => call.path)).toEqual([
       `${LIST}/${WIKI}/oauth/start`,
     ]);
-    // The callback then finishes it as the workspace's, not that person's.
-    expect(
-      JSON.parse(sessionStorage.getItem("werft.mcp-sign-in") ?? "null"),
-    ).toEqual({ kind: "workspace", serverId: WIKI });
-    sessionStorage.clear();
+    // The callback then finishes it as the workspace's, not that agent's.
+    expect(mcpSignInOf(WIKI)).toBe(null);
   });
 
   test("a refused start says the server's reason", async () => {
@@ -1213,7 +1207,10 @@ describe("OAuth 콜백", () => {
       tool_default: "read_only" as const,
       tools: [],
       agent_connection: {
-        auth_kind: "oauth",
+        allowed: true,
+        accepted_auth_kinds: ["oauth" as const],
+        auth_kind: "oauth" as const,
+        bearer_last4: null,
         state: "active" as const,
         reauth_reason: null,
         connected_by: OWNER,

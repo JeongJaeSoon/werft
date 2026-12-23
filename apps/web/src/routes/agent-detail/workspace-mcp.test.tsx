@@ -15,7 +15,7 @@ import {
   USER_ID,
 } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
-import { mcpSignInOf } from "../workspace-mcp-servers.tsx";
+import { mcpSignInOf } from "../mcp-sign-in-mark.ts";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
@@ -191,9 +191,12 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
 describe("에이전트 계정 연결", () => {
   const ko = (key: keyof typeof workspaceMcpKo, name: string) =>
     workspaceMcpKo[key].replace("{name}", name);
-  const UNUSED = workspaceMcpKo["agentMcpConnection.unused"];
+  const USE = workspaceMcpKo["agentMcpConnection.use"];
   const own = (over: Partial<AgentMcpConnection> = {}): AgentMcpConnection => ({
-    auth_kind: "oauth",
+    allowed: true,
+    accepted_auth_kinds: ["bearer", "oauth"],
+    auth_kind: null,
+    bearer_last4: null,
     state: "none",
     reauth_reason: null,
     connected_by: null,
@@ -208,11 +211,12 @@ describe("에이전트 계정 연결", () => {
     calls: { method: string; path: string; body: unknown }[];
   }) => api.calls.filter((c) => c.method !== "GET");
 
-  test("a row shows the agent's own account apart, says it is not used yet; a release before it shows nothing", async () => {
+  test("a row shows the agent's own account apart: how it signs in, its last four and where it is used; a server before it shows nothing", async () => {
     const items = [
       server(1, {
         agent_connection: own({
           auth_kind: "bearer",
+          bearer_last4: "x9k2",
           state: "active",
           connected_by: { user_id: USER_ID, display_name: "Ada" },
           connected_at: "2026-12-01T00:00:00.000Z",
@@ -232,7 +236,13 @@ describe("에이전트 계정 연결", () => {
       workspaceMcpKo["agentMcpConnection.title"],
     );
     expect(first.textContent).toContain("Ada이(가) 연결함");
-    expect(first.textContent).toContain(UNUSED);
+    expect(first.textContent).toContain(
+      workspaceMcpKo["workspaceMcp.auth.bearer"],
+    );
+    expect(first.textContent).toContain(
+      `${workspaceMcpKo["workspaceMcp.lastFour"]} x9k2`,
+    );
+    expect(first.textContent).toContain(USE);
     expect(
       within(first).getByRole("button", {
         name: ko("agentMcpConnection.tokenFor", "srv-1"),
@@ -243,14 +253,72 @@ describe("에이전트 계정 연결", () => {
         name: ko("agentMcpConnection.disconnectFor", "srv-1"),
       }),
     ).toBeDefined();
-    expect(rowIn(mcp, "srv-2").textContent).not.toContain(UNUSED);
+    expect(rowIn(mcp, "srv-2").textContent).not.toContain(USE);
+  });
+
+  test("a server that takes both offers the token before the sign-in; one that takes a token alone offers no sign-in", async () => {
+    renderAt(ACCESS, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${SERVERS}`]: () =>
+        json(200, {
+          items: [
+            server(1, { agent_connection: own() }),
+            server(2, {
+              agent_connection: own({ accepted_auth_kinds: ["bearer"] }),
+            }),
+          ],
+        }),
+    });
+    const mcp = await section();
+    const button = (key: keyof typeof workspaceMcpKo, name: string) =>
+      within(mcp).queryByRole("button", { name: ko(key, name) });
+    await within(mcp).findByRole("button", {
+      name: ko("agentMcpConnection.tokenFor", "srv-1"),
+    });
+    const put = button("agentMcpConnection.tokenFor", "srv-1") as HTMLElement;
+    const signIn = button(
+      "agentMcpConnection.signInFor",
+      "srv-1",
+    ) as HTMLElement;
+    expect(
+      put.compareDocumentPosition(signIn) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+    // Nothing to end yet.
+    expect(button("agentMcpConnection.disconnectFor", "srv-1")).toBe(null);
+    expect(button("agentMcpConnection.tokenFor", "srv-2")).not.toBe(null);
+    expect(button("agentMcpConnection.signInFor", "srv-2")).toBe(null);
+  });
+
+  test("a server that takes no agent account says so and offers no buttons, to someone who manages the agent too", async () => {
+    renderAt(ACCESS, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${SERVERS}`]: () =>
+        json(200, {
+          items: [server(1, { agent_connection: own({ allowed: false }) })],
+        }),
+    });
+    const mcp = await section();
+    expect(
+      await within(mcp).findByText(
+        workspaceMcpKo["agentMcpConnection.notTaken"],
+      ),
+    ).toBeDefined();
+    for (const key of [
+      "agentMcpConnection.tokenFor",
+      "agentMcpConnection.signInFor",
+      "agentMcpConnection.disconnectFor",
+    ] as const)
+      expect(
+        within(mcp).queryByRole("button", { name: ko(key, "srv-1") }),
+      ).toBe(null);
+    expect(mcp.textContent).not.toContain(USE);
   });
 
   test("a manager puts in the agent's token on the agent's path, and the answer shows", async () => {
     const value = crypto.randomUUID();
-    const before = [
-      server(1, { agent_connection: own({ auth_kind: "bearer" }) }),
-    ];
+    const before = [server(1, { agent_connection: own() })];
     const after = [
       server(1, {
         agent_connection: own({
@@ -295,7 +363,7 @@ describe("에이전트 계정 연결", () => {
     );
   });
 
-  test("connect leaves for the authorization server and marks the sign-in as this agent's", async () => {
+  test("a sign-in asks first, then leaves for the authorization server marked as this agent's", async () => {
     const authorization = "https://auth.example.com/authorize?state=s1";
     sessionStorage.clear();
     const { api, left } = renderAt(ACCESS, {
@@ -313,7 +381,17 @@ describe("에이전트 계정 연결", () => {
     const mcp = await section();
     await user.click(
       await within(mcp).findByRole("button", {
-        name: ko("agentMcpConnection.connectFor", "srv-1"),
+        name: ko("agentMcpConnection.signInFor", "srv-1"),
+      }),
+    );
+    const confirm = await screen.findByRole("dialog");
+    expect(confirm.textContent).toContain(
+      workspaceMcpKo["agentMcpConnection.signInConsequence"],
+    );
+    expect(writes(api)).toEqual([]);
+    await user.click(
+      within(confirm).getByRole("button", {
+        name: workspaceMcpKo["agentMcpConnection.signIn"],
       }),
     );
     await waitFor(() => expect(left).toEqual([authorization]));
@@ -381,7 +459,7 @@ describe("에이전트 계정 연결", () => {
         }),
     });
     const mcp = await section();
-    expect(await within(mcp).findByText(UNUSED)).toBeDefined();
+    expect(await within(mcp).findByText(USE)).toBeDefined();
     expect(
       within(mcp).queryByRole("button", {
         name: ko("agentMcpConnection.tokenFor", "srv-1"),

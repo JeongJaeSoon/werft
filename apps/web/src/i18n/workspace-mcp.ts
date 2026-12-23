@@ -308,6 +308,13 @@ export const workspaceMcpKo = {
     "에이전트에서는 도구를 허용으로 넓힐 수 없습니다. 막기만 더할 수 있습니다.",
   "agentWorkspaceMcp.error.tool_unknown":
     "서버의 도구 목록에 없는 도구입니다. 새로고침하세요.",
+  "agentAccountChannels.title": "에이전트 계정을 쓰는 채널",
+  "agentAccountChannels.label": "모든 공개 채널에서 에이전트 계정 사용",
+  "agentAccountChannels.hint":
+    "켜면 봇이 들어간 공개 채널의 MCP 호출이 에이전트 계정으로 나갑니다. 나중에 들어가는 공개 채널도 포함됩니다. 외부 조직과 공유한 채널, 게스트가 있거나 게스트가 있는지 확인하지 못한 채널에서는 쓰지 않습니다. 채널마다 Slack 탭에서 따로 켜고 끕니다.",
+  "agentAccountChannels.on": "켜짐",
+  "agentAccountChannels.off": "꺼짐",
+  "agentAccountChannels.saved": "에이전트 계정을 쓰는 채널을 저장했습니다.",
   "agentMcpConnection.title": "에이전트 계정",
   "agentMcpConnection.use":
     "에이전트 계정을 켠 채널, DM, 나만 보거나 관리 팀만 보는 웹 세션의 호출은 누가 시켰든 이 계정으로 나갑니다. 나머지는 워크스페이스 연결로 나갑니다.",
@@ -651,6 +658,14 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "An agent cannot widen a tool to allowed; it can only add blocks.",
   "agentWorkspaceMcp.error.tool_unknown":
     "That tool is not in the server's tool list. Reload.",
+  "agentAccountChannels.title": "Channels that use the agent's account",
+  "agentAccountChannels.label": "Use the agent's account in all public channels",
+  "agentAccountChannels.hint":
+    "When on, MCP calls in public channels the bot is in go out as the agent's account, including public channels it joins later. It isn't used in channels shared with another organization, or where a guest is present or Slack can't say whether one is. Turn single channels on or off in the Slack tab.",
+  "agentAccountChannels.on": "On",
+  "agentAccountChannels.off": "Off",
+  "agentAccountChannels.saved":
+    "Saved the channels that use the agent's account.",
   "agentMcpConnection.title": "Agent's own account",
   "agentMcpConnection.use":
     "Calls from channels with the agent account on, DMs, and web sessions only you or the managing team sees go out on this account, whoever asked. The rest use the workspace connection.",
@@ -998,6 +1013,15 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "エージェントではツールを許可に広げられません。ブロックを足すことだけができます。",
   "agentWorkspaceMcp.error.tool_unknown":
     "サーバーのツール一覧にないツールです。再読み込みしてください。",
+  "agentAccountChannels.title": "エージェントのアカウントを使うチャンネル",
+  "agentAccountChannels.label":
+    "すべての公開チャンネルでエージェントのアカウントを使用",
+  "agentAccountChannels.hint":
+    "オンにすると、ボットが参加している公開チャンネルの MCP 呼び出しがエージェントのアカウントで行われます。後から参加する公開チャンネルも含まれます。外部の組織と共有しているチャンネル、ゲストがいるチャンネル、ゲストの有無を確認できないチャンネルでは使いません。チャンネルごとのオン・オフは Slack タブで切り替えます。",
+  "agentAccountChannels.on": "オン",
+  "agentAccountChannels.off": "オフ",
+  "agentAccountChannels.saved":
+    "エージェントのアカウントを使うチャンネルを保存しました。",
   "agentMcpConnection.title": "エージェントのアカウント",
   "agentMcpConnection.use":
     "エージェントのアカウントをオンにしたチャンネル、DM、自分だけまたは管理チームだけが見る Web セッションの呼び出しは、誰が頼んでもこのアカウントで送られます。それ以外はワークスペースの接続を使います。",
