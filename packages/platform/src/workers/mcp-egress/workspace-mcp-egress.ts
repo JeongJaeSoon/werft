@@ -163,7 +163,7 @@ export function createWorkspaceMcpEgress(deps: {
         deps,
       );
       // The one the agent is told of: it can call again later.
-      return why === "attempt_outside_requester"
+      return refused.kind === "refused" && why === "attempt_outside_requester"
         ? { ...refused, reasonCode: why }
         : refused;
     };

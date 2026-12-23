@@ -39,7 +39,6 @@ import {
 import type { Database } from "../queries.ts";
 import {
   sessions,
-  turns,
   workspaceMcpConnections,
   workspaceMcpServers,
 } from "../schema.ts";
