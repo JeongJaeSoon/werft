@@ -81,6 +81,7 @@ export type TurnEventMessageKey =
   | "session.event.configTools"
   | "session.event.commandsGiven"
   | `session.event.commandResult.${WerftConfigFailureReason | "succeeded"}`
+  | "session.event.commandResult.refused.reason"
   | "session.event.commandsStopped"
   | "session.event.checkpointRestoreFallback"
   | "session.event.workspacePathsNotRestored"
@@ -607,7 +608,17 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
         Object.hasOwn(results, data.outcome)
       ) {
         const key = results[data.outcome as keyof typeof results];
-        return { label, summary: [message(key, words)] };
+        return {
+          label,
+          summary: [
+            data.outcome === "refused" && typeof data.reason === "string"
+              ? message("session.event.commandResult.refused.reason", {
+                  ...words,
+                  reason: clip(data.reason, 500),
+                })
+              : message(key, words),
+          ],
+        };
       }
       if (data.subtype === "repository_commands_stopped") {
         return {

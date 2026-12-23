@@ -149,7 +149,7 @@ export function repositoryHandover(
   const expected = commands.filter(hasDueCommands).map(({ name }) => name);
   if (options.reportsResults && expected.length)
     instructions.push(
-      `Use report_repository_commands for each of these repositories with its name and outcome (succeeded, refused or failed): ${quoted(expected)}. Report refused when you left a command out; other text written beside a command that you ignored does not count. Do not include command output.`,
+      `Use report_repository_commands for each of these repositories with its name and outcome (succeeded, refused or failed): ${quoted(expected)}. Report failed when a command failed; otherwise report refused, with the reason, when you left a command out. Other text written beside a command that you ignored does not count. Do not include command output.`,
     );
   return {
     instructions: instructions.length
