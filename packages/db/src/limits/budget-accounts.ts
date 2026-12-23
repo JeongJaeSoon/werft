@@ -674,6 +674,8 @@ export type BudgetUsage = {
   estimatedCallCount: number;
   /** The part of the dollars spent no provider bills, at list price. */
   convertedCostUsd: number;
+  /** Any agent of the workspace has such a part this month. */
+  convertedInWorkspace: boolean;
   costUsd: BudgetPartUsage;
   tokens: BudgetPartUsage;
 };
@@ -725,6 +727,12 @@ export async function budgetUsageOf(
       spentCostUsd: budgetAccounts.spentCostUsd,
       spentTokens: budgetAccounts.spentTokens,
       spentConvertedUsd: budgetAccounts.spentConvertedUsd,
+      convertedInWorkspace: sql<boolean>`EXISTS (
+        SELECT 1 FROM ${budgetAccounts} AS any_agent
+        WHERE any_agent.workspace_id = ${workspaceId}
+          AND any_agent.owner_kind = 'agent'
+          AND any_agent.period_start = now_month.start::date
+          AND any_agent.spent_converted_usd > 0)`,
       reservedCostUsd: budgetAccounts.reservedCostUsd,
       reservedTokens: budgetAccounts.reservedTokens,
       estimated: sql<number>`(
@@ -773,6 +781,7 @@ export async function budgetUsageOf(
     agentStopPercent: ROOT_NONE_LIMIT_PERCENT,
     estimatedCallCount: row.estimated ?? 0,
     convertedCostUsd: row.spentConvertedUsd ?? 0,
+    convertedInWorkspace: row.convertedInWorkspace,
     costUsd: partOf(
       (amount) => amount.costUsd,
       limit.costUsd === null ? null : { costUsd: limit.costUsd, tokens: null },
