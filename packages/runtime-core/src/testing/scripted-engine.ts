@@ -22,7 +22,12 @@ export type ScriptedPermission = {
 /** What the engine's own permission gate answered a scripted request. */
 export type ScriptedDecision =
   | { behavior: "allow"; updatedInput?: Record<string, unknown> }
-  | { behavior: "deny"; message: string; interrupt?: boolean };
+  | {
+      behavior: "deny";
+      message: string;
+      interrupt?: boolean;
+      byPeople?: true;
+    };
 
 export type ScriptedAdmission =
   | { allowed: true }

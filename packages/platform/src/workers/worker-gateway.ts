@@ -82,7 +82,7 @@ import {
   type JudgeConnections,
   type JudgmentEgressStore,
 } from "../achievements/index.ts";
-import { giverMayApprove } from "../action/index.ts";
+import { judgeGiver } from "../action/index.ts";
 import type { CommitAttributionLedger } from "../action/ports/commit-attributions.ts";
 import { repoRefOf } from "../action/ports/forge.ts";
 import type {
@@ -537,7 +537,7 @@ export function createWorkerGateway(deps: {
     observePlace?: SessionPlaceObserver;
   };
   onMcpReceiptError?: (error: unknown) => void;
-  onAnswerJudgeError?: Parameters<typeof standingAnswers>[3];
+  onAnswerJudgeError?: Parameters<typeof standingAnswers>[4];
   // Called when the note on why a model was cut could not be written; the
   // cut stands either way, and a lost note is not retried by a later regrant.
   onModelCutError?: (
@@ -1670,7 +1670,7 @@ export function createWorkerGateway(deps: {
       return { allowed: false };
     }
     const { ownerScope, subject } = before.grant;
-    const stands = await giverMayApprove(deps.authorization, {
+    const judged = await judgeGiver(deps.authorization, {
       sessionId: fence.sessionId,
       ownerScope,
       allow: { requestId: request.request_id, subject },
@@ -1695,8 +1695,23 @@ export function createWorkerGateway(deps: {
     // no: refused, it is not put to a person.
     const after = await read();
     if (after.outcome !== "ok") return rejected(after);
+    if (judged === "refused" && request.allow === "grant") {
+      await withdrawAllow(fence, request.request_id);
+    }
     if (after.callerLimited !== undefined) return limited(after.callerLimited);
-    return { allowed: stands && after.grant !== null };
+    return { allowed: judged === "allowed" && after.grant !== null };
+  }
+
+  /** Before the no goes out: a worker that hears it has it on record. */
+  async function withdrawAllow(
+    fence: WorkerFence,
+    requestId: string,
+  ): Promise<void> {
+    const written = await requirePending().withdrawAllowAtomic({
+      fence,
+      requestId,
+    });
+    if (written.outcome !== "ok") rejected(written);
   }
 
   const imagePackages = imagePackagesCalls(deps.imagePackages);
@@ -2961,6 +2976,7 @@ export function createWorkerGateway(deps: {
         deps.authorization,
         fence.sessionId,
         result.answers,
+        (requestId) => withdrawAllow(fence, requestId),
         deps.onAnswerJudgeError,
       );
       return pendingControlResponseOf(

@@ -8,6 +8,7 @@ import * as schema from "../schema.ts";
 import { pendingRequests, turnContinuations, turns } from "../schema.ts";
 import { queuedSession } from "../testing/sessions.ts";
 import { fixtureRelease } from "../testing/spec-pins.ts";
+import { START_FRESH_RERUN_REASON } from "./recovery-control.ts";
 import { standingRefusals } from "./standing-refusals.ts";
 
 const HASH = "c".repeat(64);
@@ -206,6 +207,24 @@ describe("which turn ends the refusals before it", () => {
     const turn = await nextTurn({ sentByPerson: true });
     await carries(turn.id, first.id);
     expect(await standingRefusals(db, turn)).toEqual(DENIED);
+  });
+
+  test("a message run again by a start_fresh decision does not; the same words sent anew after it do", async () => {
+    await db
+      .update(turns)
+      .set({ status: "cancelled", terminalReason: START_FRESH_RERUN_REASON })
+      .where(eq(turns.id, first.id));
+    await asked(first.id);
+    const { message } = first;
+    const again = await nextTurn({ sentByPerson: true, message });
+    expect(await standingRefusals(db, again)).toEqual(DENIED);
+    const anew = await nextTurn({
+      sequence: first.sequence + 2,
+      sentByPerson: true,
+      message,
+      deliveryStartedAt: at(20),
+    });
+    expect(await standingRefusals(db, anew)).toBeUndefined();
   });
 
   test("a person's message still in the queue does not", async () => {

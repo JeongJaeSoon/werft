@@ -99,9 +99,22 @@ describe("an allow carried from a parked turn", () => {
   });
 
   test.each([
-    ["denied", "denied it."],
-    ["expired", "nobody answered in time."],
-    [undefined, "denied it or did not answer in time."],
+    [
+      "denied",
+      "A person was asked about this same call before, and denied it.",
+    ],
+    [
+      "expired",
+      "A person was asked about this same call before, and nobody answered in time.",
+    ],
+    [
+      "withdrawn",
+      "The person who allowed this same call before may no longer approve here.",
+    ],
+    [
+      undefined,
+      "A person was asked about this same call before, and denied it or did not answer in time.",
+    ],
   ] as const)(
     "the model is told how a carried refusal came (%s), and to say why and ask instead of repeating it",
     (outcome, said) => {
@@ -113,7 +126,7 @@ describe("an allow carried from a parked turn", () => {
       );
       const key = grants.keyOf("Bash", INPUT, undefined) as string;
       expect(grants.refusalOf(key)).toBe(
-        `A person was asked about this same call before, and ${said} It was not run, and the same call stays refused until a person sends a new message. Do not make it again: if you still need it, tell them why and ask.`,
+        `${said} It was not run, and the same call stays refused until a person sends a new message. Do not make it again: if you still need it, tell them why and ask.`,
       );
     },
   );

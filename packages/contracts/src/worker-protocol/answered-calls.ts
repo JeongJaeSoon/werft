@@ -25,14 +25,15 @@ export const permissionGrantSchema = z
   .strict();
 
 /**
- * A call auto mode refused that a person then denied, or that nobody
- * answered in time: made again, it is refused and nobody is asked.
+ * A call auto mode refused that a person then denied, that nobody answered in
+ * time, or whose allow was withdrawn because its giver may no longer approve:
+ * made again, it is refused and nobody is asked.
  */
 export const refusedCallSchema = z.object({
   input_hash: sha256HexSchema,
-  // Which of the two, for what the model is told. Absent from a control host
+  // Which of them, for what the model is told. Absent from a control host
   // that predates it, and dropped by a worker that does.
-  outcome: z.enum(["denied", "expired"]).optional(),
+  outcome: z.enum(["denied", "expired", "withdrawn"]).optional(),
 });
 
 export type PermissionGrant = z.infer<typeof permissionGrantSchema>;

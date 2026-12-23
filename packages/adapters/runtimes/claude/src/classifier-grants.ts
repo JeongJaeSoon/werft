@@ -13,8 +13,8 @@ type Grant = {
 
 /**
  * What ends a refusal: an input that brings none (`input`), the end of
- * whatever the engine answers (`turn`), or that of the turn whose input
- * brought the allow that no longer counts (`carried`).
+ * whatever the engine answers (`turn`), or, for a carried allow that no
+ * longer counts, an input after the turn whose input brought it (`carried`).
  */
 type Refusal = { until: "input" | "turn" | "carried"; message: string };
 
@@ -28,6 +28,8 @@ const ANSWERED = {
   denied: "A person was asked about this same call before, and denied it.",
   expired:
     "A person was asked about this same call before, and nobody answered in time.",
+  withdrawn:
+    "The person who allowed this same call before may no longer approve here.",
   unsaid:
     "A person was asked about this same call before, and denied it or did not answer in time.",
 };
@@ -174,12 +176,11 @@ export class ClassifierGrants {
     for (const [key, grant] of this.grants) {
       if (!unprompted || grant.approval !== undefined) this.grants.delete(key);
     }
-    for (const [key, { until }] of this.refused) {
-      if (until === "turn" || (until === "carried" && !unprompted)) {
-        this.refused.delete(key);
-      }
-    }
     this.release();
+    for (const [key, refusal] of this.refused) {
+      if (refusal.until === "turn") this.refused.delete(key);
+      if (refusal.until === "carried" && !unprompted) refusal.until = "input";
+    }
   }
 }
 

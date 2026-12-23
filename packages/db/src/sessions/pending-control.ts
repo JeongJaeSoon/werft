@@ -24,8 +24,18 @@ import type {
   WorkerFence,
   WorkerPendingStore,
 } from "@werft-ai/platform";
-import { publicStatus } from "@werft-ai/platform";
-import { and, asc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { ALLOW_WITHDRAWN, publicStatus } from "@werft-ai/platform";
+import {
+  and,
+  asc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  notExists,
+  sql,
+} from "drizzle-orm";
 import { requestPlace, turnPlace } from "../access-control/index.ts";
 import { runtimeColumns } from "../checkpoints/index.ts";
 import { OPEN_TURN_STATUSES, parseTurnSequence } from "../control-shared.ts";
@@ -545,6 +555,7 @@ export function createPostgresWorkerPendingStore(
               : pendingRequests.sessionAllowSubject,
             settled: pendingRequests.settledOutcome,
             settledAt: pendingRequests.settledAt,
+            settledReason: pendingRequests.settledReason,
             inputHash: pendingRequests.inputHash,
             parkedAt: pendingRequests.parkedAt,
             parkedGrant: permissionGrants.requestId,
@@ -607,6 +618,7 @@ export function createPostgresWorkerPendingStore(
             ? // Left for this very turn, handed to this attempt and not spent,
               // for the very call it was asked for.
               row.settledAt === null &&
+              row.settledReason !== ALLOW_WITHDRAWN &&
               row.inputHash === input.inputHash &&
               (await grantUnspent(
                 tx,
@@ -657,6 +669,38 @@ export function createPostgresWorkerPendingStore(
       });
     },
 
+    withdrawAllowAtomic({ fence, requestId }) {
+      return db.transaction(async (tx) => {
+        const fenced = await acquireFence(tx, fence);
+        if (fenced.outcome !== "ok") return fenced;
+        await tx
+          .update(pendingRequests)
+          .set({ settledReason: ALLOW_WITHDRAWN })
+          .where(
+            and(
+              eq(pendingRequests.requestId, requestId),
+              eq(pendingRequests.sessionId, fence.sessionId),
+              isNull(pendingRequests.settledAt),
+              isNull(pendingRequests.settledReason),
+              sql`${pendingRequests.answer} ->> 'decision' = 'allow'`,
+              sql`${pendingRequests.payload} ->> 'classifier' IS NOT NULL`,
+              notExists(
+                tx
+                  .select({ one: sql`1` })
+                  .from(permissionGrants)
+                  .where(
+                    and(
+                      eq(permissionGrants.requestId, pendingRequests.requestId),
+                      isNotNull(permissionGrants.consumedAt),
+                    ),
+                  ),
+              ),
+            ),
+          );
+        return { outcome: "ok" as const };
+      });
+    },
+
     pendingControlAtomic(
       input: PendingControlInput,
     ): Promise<PendingControlResult> {
@@ -701,6 +745,7 @@ export function createPostgresWorkerPendingStore(
             answerSurface: pendingRequests.answerSurface,
             allowSubject: pendingRequests.allowSubject,
             refusedCall: sql<boolean>`${pendingRequests.payload} ->> 'classifier' IS NOT NULL`,
+            settledReason: pendingRequests.settledReason,
           })
           .from(pendingRequests)
           .where(
@@ -753,7 +798,8 @@ export function createPostgresWorkerPendingStore(
             .set({
               settledAt: at,
               settledOutcome: settlement.outcome,
-              settledReason: settlement.reason ?? null,
+              // An allow withdrawn before stays so, whatever its denial met.
+              settledReason: row.settledReason ?? settlement.reason ?? null,
               settledAnswerResult: settlement.answer_result ?? null,
               resolvedAt: row.resolvedAt ?? at,
             })
@@ -853,6 +899,7 @@ export function createPostgresWorkerPendingStore(
               ownerScope: fenced.session.ownerId,
               subject: row.allowSubject,
               refusedCall: row.refusedCall,
+              withdrawn: row.settledReason === ALLOW_WITHDRAWN,
             },
           })),
         };

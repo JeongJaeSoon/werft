@@ -26,17 +26,18 @@ export type CarriedAnswers = {
   /**
    * Allowed: the run sends the next same call to the host as a
    * `refusedBefore` ask instead of to auto mode, once; one the host does not
-   * allow there stays refused for the turn.
+   * allow there stays refused as those below do.
    */
   refusedCallAllows?: readonly string[];
   /**
-   * Denied, or not answered in time: refused, asking neither auto mode nor
-   * the host, until an input brings none. Those the run holds itself stand
-   * beside them. Counts over an allow for the same call.
+   * Denied, not answered in time, or allowed by someone who may no longer
+   * approve: refused, asking neither auto mode nor the host, until an input
+   * brings none. Those the run holds itself stand beside them. Counts over
+   * an allow for the same call.
    */
   refusedCalls?: readonly {
     inputHash: string;
-    outcome?: "denied" | "expired" | undefined;
+    outcome?: "denied" | "expired" | "withdrawn" | undefined;
   }[];
 };
 export type AgentInputAttachment = { title: string; text: string };

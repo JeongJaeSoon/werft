@@ -302,11 +302,24 @@ export type DeliveredAnswer = {
   inputHash: string;
   answerSurface?: SurfaceKind | null;
   /**
-   * On an allow, whom it is judged on again before it is handed over, and
-   * whether auto mode refused the call (`classifier`).
+   * On an allow, whom it is judged on again before it is handed over,
+   * whether auto mode refused the call (`classifier`), and whether the allow
+   * was withdrawn before (`withdrawAllowAtomic`).
    */
-  allow?: { ownerScope: string; subject: unknown; refusedCall?: boolean };
+  allow?: {
+    ownerScope: string;
+    subject: unknown;
+    refusedCall?: boolean;
+    withdrawn?: boolean;
+  };
 };
+
+/**
+ * The settled reason of an allow whose giver the policy no longer lets
+ * approve: its call, which auto mode refused, stays refused as if denied.
+ * Written before the request settles; the settling keeps it.
+ */
+export const ALLOW_WITHDRAWN = "allow_refused";
 
 export type PendingControlInput = {
   fence: WorkerFence;
@@ -442,4 +455,14 @@ export interface WorkerPendingStore {
   ): Promise<InvalidateApprovalCheckpointResult>;
   /** The giver of a session allow, read under this attempt's fence. */
   sessionAllowAtomic(input: SessionAllowInput): Promise<SessionAllowResult>;
+  /**
+   * Records that the policy refused the giver of an allow for a call auto
+   * mode refused: `sessionAllowAtomic` then finds no grant, and the call
+   * stands refused. Changes nothing for an allow spent, a request settled or
+   * one that has a reason already.
+   */
+  withdrawAllowAtomic(input: {
+    fence: WorkerFence;
+    requestId: string;
+  }): Promise<{ outcome: "ok" } | FenceRejection>;
 }

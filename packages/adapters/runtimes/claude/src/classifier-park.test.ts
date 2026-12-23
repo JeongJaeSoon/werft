@@ -132,7 +132,11 @@ describe("answers an input brings for its own turn", () => {
     expect((await ask("toolu_1"))?.behavior).toBe("deny");
     expect(await hook("PreToolUse", "toolu_2")).toEqual(refuses);
     ledger.observe(result);
-    expect(await hook("PreToolUse", "toolu_3")).toEqual({});
+    // What the engine begins on its own after it is nobody's new word.
+    expect(await hook("PreToolUse", "toolu_3")).toEqual(refuses);
+    ledger.observe(result);
+    ledger.carryAnswers?.({});
+    expect(await hook("PreToolUse", "toolu_4")).toEqual({});
   });
 
   test("a call denied or left unanswered is refused with nobody asked, past the turn and in what the engine answers on its own, until an input brings none", async () => {
@@ -351,6 +355,7 @@ describe("a run started with an allow carried for a refused call", () => {
     expect(await hook("PreToolUse", "toolu_2")).toEqual(refuses);
 
     ledger.observe({ type: "result", session_id: "s1" });
+    ledger.carryAnswers?.({});
     expect(await hook("PreToolUse", "toolu_3")).toEqual({});
     await hook("PermissionDenied", "toolu_3");
     expect(await hook("PreToolUse", "toolu_4")).toEqual(asksInstead);

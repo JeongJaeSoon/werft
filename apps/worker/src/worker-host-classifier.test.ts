@@ -159,7 +159,9 @@ describe("WorkerHost: a call auto mode refused", () => {
       decision: "deny",
     });
     await loop;
-    expect(runtime.permissionDecisions).toEqual([DENIED]);
+    expect(runtime.permissionDecisions).toEqual([
+      { ...DENIED, byPeople: true },
+    ]);
     expect(gateway.delivered).toEqual([
       { request_id: "req_parked_curl", outcome: "grant_unused" },
     ]);

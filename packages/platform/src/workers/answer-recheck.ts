@@ -1,5 +1,5 @@
 import type { AuthorizationPolicy } from "../access-control/index.ts";
-import { allowStillStands } from "../action/index.ts";
+import { judgeGiverSafely } from "../action/index.ts";
 import type { DeliveredAnswer } from "../sessions/ports/pending-requests.ts";
 
 const NOT_RUN =
@@ -21,6 +21,8 @@ export function standingAnswers(
   authorization: AuthorizationPolicy | undefined,
   sessionId: string,
   answers: readonly DeliveredAnswer[],
+  /** Records the policy's no on the allow of a call auto mode refused. */
+  withdraw: (requestId: string) => Promise<void>,
   /** A policy that threw: the allow is denied for it, as for a no. */
   onError?: (
     error: unknown,
@@ -33,10 +35,12 @@ export function standingAnswers(
       if (answer.kind !== "permission" || answer.decision !== "allow") {
         return item;
       }
-      const stands =
+      if (
         authorization !== undefined &&
         allow !== undefined &&
-        (await allowStillStands(
+        allow.withdrawn !== true
+      ) {
+        const judged = await judgeGiverSafely(
           authorization,
           {
             sessionId,
@@ -46,8 +50,12 @@ export function standingAnswers(
           },
           (error) =>
             onError?.(error, { sessionId, requestId: answer.request_id }),
-        ));
-      if (stands) return item;
+        );
+        if (judged === "allowed") return item;
+        if (judged === "refused" && allow.refusedCall === true) {
+          await withdraw(answer.request_id);
+        }
+      }
       return {
         ...item,
         answer: {
