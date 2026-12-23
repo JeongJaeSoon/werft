@@ -30,6 +30,7 @@ import {
   createRoutineService,
   createShadowDayResultService,
   createWorkspaceEmergencyStopService,
+  type DeletionRecords,
   type RoutineThreadFinder,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "./app.ts";
@@ -61,6 +62,7 @@ export function agentSettingRoutes(
     agents: Pick<AgentStore, "get">;
     routineThreads: RoutineThreadFinder;
     channelMembers: ChannelMemberCheckable;
+    deletionRecords: DeletionRecords;
   },
   logger: StructuredLogger,
 ): (router: ApiRouter) => void {
@@ -68,7 +70,7 @@ export function agentSettingRoutes(
   const refusals = createMemoryRefusalListService({
     authorization,
     agents,
-    store: createPostgresMemoryRefusalListStore(db),
+    store: createPostgresMemoryRefusalListStore(db, deps.deletionRecords),
   });
   const access = createMemoryAccessService({
     authorization,

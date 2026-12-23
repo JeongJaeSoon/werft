@@ -46,7 +46,7 @@ describe("an agent's memory folder in the database", () => {
   beforeAll(async () => {
     client = await migratedPGlite();
     db = drizzle(client, { schema }) as unknown as Database;
-    memory = createMemoryService(createPostgresMemoryStore(db));
+    memory = createMemoryService(createPostgresMemoryStore(db, "disabled"));
     await client.query(
       "INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, 'ws')",
       [workspaceId, `ws-${workspaceId}`],
@@ -576,7 +576,7 @@ describe("an agent's memory folder in the database", () => {
   test("a conversation turn reads the folder and never writes it, whatever the agent's setting; off stays off", async () => {
     const access = async (setting: string) => {
       const { agentId } = await agentWithSession(setting);
-      return createPostgresMemoryStore(db).conversationAccess(
+      return createPostgresMemoryStore(db, "disabled").conversationAccess(
         workspaceId,
         agentId,
       );
@@ -585,7 +585,7 @@ describe("an agent's memory folder in the database", () => {
     expect(await access("read_only")).toBe("read_only");
     expect(await access("off")).toBe("off");
     expect(
-      await createPostgresMemoryStore(db).conversationAccess(
+      await createPostgresMemoryStore(db, "disabled").conversationAccess(
         workspaceId,
         randomUUID() as AgentId,
       ),
@@ -807,7 +807,7 @@ describe("an agent's memory folder in the database", () => {
       const { agentId, turn } = await agentWithSession();
       const APART = "- cannot be lined up";
       const forced = createMemoryService(
-        createPostgresMemoryStore(db, (input) =>
+        createPostgresMemoryStore(db, "disabled", (input) =>
           input.mine.includes(APART) ? null : mergeMemoryLines(input),
         ),
       );
@@ -1029,7 +1029,7 @@ describe("an agent's memory folder in the database", () => {
       // The real merge, but for a file with the line above: that one is
       // never lined up, as one changed past the budget is not.
       const forced = createMemoryService(
-        createPostgresMemoryStore(db, (input) =>
+        createPostgresMemoryStore(db, "disabled", (input) =>
           input.mine.includes(APART) ? null : mergeMemoryLines(input),
         ),
       );
@@ -1184,7 +1184,7 @@ describe("an agent's memory folder in the database", () => {
     test("a file two sessions changed is lined up once a harvest, and one only this session changed not at all", async () => {
       let lined = 0;
       const counted = createMemoryService(
-        createPostgresMemoryStore(db, (input) => {
+        createPostgresMemoryStore(db, "disabled", (input) => {
           lined += 1;
           return mergeMemoryLines(input);
         }),
@@ -1416,7 +1416,7 @@ describe("an agent's memory folder in the database", () => {
       // other writes would be: the insert that failed took only itself back.
       const answered = await db.transaction(async (tx) => {
         const within = createMemoryService(
-          createPostgresMemoryStore(tx as unknown as Database),
+          createPostgresMemoryStore(tx as unknown as Database, "disabled"),
         );
         const answer = await within.harvest(ref, [put("a.md", "- one\n")]);
         const after = (await tx.execute(sql`SELECT 1 AS still`)) as {
@@ -1513,10 +1513,9 @@ describe("an agent's memory folder in the database", () => {
       schema,
       logger: { logQuery: (query) => queries.push(query) },
     }) as unknown as Database;
-    await createMemoryService(createPostgresMemoryStore(logged)).harvest(
-      await turn(),
-      [put("order.md", "- a\n")],
-    );
+    await createMemoryService(
+      createPostgresMemoryStore(logged, "disabled"),
+    ).harvest(await turn(), [put("order.md", "- a\n")]);
     const source = queries.findIndex((query) =>
       query.includes("'slack_source_marks'"),
     );

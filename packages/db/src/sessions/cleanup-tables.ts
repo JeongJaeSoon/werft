@@ -18,6 +18,7 @@ export const SESSION_TABLES_ON_PURGE = {
   // What a session waited for and how it ended. The note, its one text, is
   // empty once the wait has ended, and a session that is purged is long closed.
   agent_waits: "keep",
+  applied_deletion_records: "keep",
   approval_checkpoint_voids: "purge",
   approval_spends: "purge",
   approval_checkpoints: "purge",

@@ -118,6 +118,7 @@ describe("database schema", () => {
       "api_connection_keys",
       "api_connections",
       "api_keys",
+      "applied_deletion_records",
       "approval_checkpoint_voids",
       "approval_checkpoints",
       "approval_spends",

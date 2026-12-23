@@ -413,7 +413,10 @@ export function extensionBundleSource(
   };
 }
 
-/** Where bundle tars live: the checkpoint bucket, or nowhere when it is off. */
+/**
+ * Where bundle tars and deletion records live: the checkpoint bucket, or
+ * nowhere when it is off.
+ */
 export function extensionBundleObjects(
   config: CheckpointStorageConfig | "disabled",
 ) {

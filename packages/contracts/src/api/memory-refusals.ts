@@ -57,8 +57,9 @@ export const memoryHeldRevisionItemSchema = z
     turn_id: z.number().int().min(0).nullable(),
     created_at: timestampSchema,
     /**
-     * When its text was erased and by whom; null while it has its text. An
-     * api from before erasing leaves both out.
+     * When its text was erased and by whom; null while it has its text. Only
+     * the person is null for one erased again after a restore from an older
+     * backup. An api from before erasing leaves both out.
      */
     erased_at: timestampSchema.nullable().optional(),
     erased_by: memoryRevisionEraserSchema.nullable().optional(),
@@ -86,13 +87,24 @@ export const memoryHeldRevisionResponseSchema = memoryHeldRevisionItemSchema
 
 export const eraseMemoryRevisionParamsSchema = memoryHeldRevisionParamsSchema;
 
-/** The revision whose text is gone: the first erasure's time and person, however often it is asked. */
+/**
+ * `details.reason_code` of a 503 BACKEND_UNAVAILABLE for an erasure that did
+ * not happen: the record that keeps it from being undone by a restore could
+ * not be written. The text is as it was.
+ */
+export const MEMORY_DELETION_RECORD_NOT_WRITTEN = "deletion_record_not_written";
+
+/**
+ * The revision whose text is gone: the first erasure's time and person,
+ * however often it is asked. No person when it was erased again after a
+ * restore from an older backup.
+ */
 export const eraseMemoryRevisionResponseSchema = z
   .object({
     document_id: z.uuid(),
     revision: z.number().int().min(1),
     erased_at: timestampSchema,
-    erased_by: memoryRevisionEraserSchema,
+    erased_by: memoryRevisionEraserSchema.nullable(),
   })
   .strict();
 

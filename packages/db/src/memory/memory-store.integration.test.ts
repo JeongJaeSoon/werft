@@ -43,7 +43,7 @@ integration("a memory harvest on PostgreSQL", () => {
     database = await createTempDatabase({ prefix: "memory_store" });
     pool = new Pool({ connectionString: database.url, max: 2 });
     db = drizzle(pool, { schema }) as unknown as Database;
-    memory = createMemoryService(createPostgresMemoryStore(db));
+    memory = createMemoryService(createPostgresMemoryStore(db, "disabled"));
     await pool.query(
       "INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, 'ws')",
       [workspaceId, `ws-${workspaceId}`],

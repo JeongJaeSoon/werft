@@ -297,6 +297,7 @@ import {
 import { startConversationRuntimeEnrollment } from "./conversation-runtime-enrollment.ts";
 import { startConversationTurnNotifier } from "./conversation-turn-notifier.ts";
 import { apiDatabases } from "./databases.ts";
+import { deletionRecordsAtStart } from "./deletion-records.ts";
 import { skillGateHosts } from "./egress/egress-allowlist.ts";
 import {
   createEgressAuthorizer,
@@ -724,6 +725,12 @@ if (checkpointStorage !== "disabled") {
     );
   }
 }
+const deletionRecords = await deletionRecordsAtStart({
+  objects: extensionBundleObjects(checkpointStorage),
+  db,
+  startupWait,
+  logger,
+});
 const checkpoints = createApiCheckpoints(
   db,
   checkpointStorage,
@@ -882,6 +889,7 @@ const agentSettings = agentSettingRoutes(
     agents: agentStore,
     routineThreads: slackThreads,
     channelMembers: slackChannelMembers,
+    deletionRecords,
   },
   logger,
 );
@@ -1866,7 +1874,9 @@ const conversationTurnNotifier =
   conversationRuntime === null
     ? undefined
     : startConversationTurnNotifier(databaseUrl, db, logger);
-const agentMemory = createMemoryService(createPostgresMemoryStore(db));
+const agentMemory = createMemoryService(
+  createPostgresMemoryStore(db, deletionRecords),
+);
 const conversationTurns = createConversationRuntimeTurns({
   queue: conversationTurnQueue,
   beats: turnQueueOn(heartbeatDb),
