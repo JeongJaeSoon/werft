@@ -1,12 +1,8 @@
-# Test Pod for the question "does rootless Docker run as a sidecar inside a
-# Kata microVM without privileged". Two containers share one unix socket: the
-# worker slot keeps the worker's current rights, the docker slot is the only
-# one whose securityContext moves, one rung at a time (see run.sh and the
-# ticket 94S-3296 ladder). run.sh replaces __HYPERVISOR__ and __MTU__.
-#
-# Current rung: 2 (the docker slot adds SETUID and SETGID and allows privilege
-# escalation, so the setuid newuidmap/newgidmap can write the uid map; rung 1
-# stopped at "newuidmap: Could not set caps").
+# The Pod measure.sh makes both sessions from: a worker slot and a rootless
+# docker slot sharing one unix socket. It is the shape deploy/kata-check
+# measured before it took the scheduler's own docker Pod, which lives in the
+# docker namespace and not among the workers this probe is about.
+# measure.sh replaces __HYPERVISOR__ and __MTU__.
 apiVersion: v1
 kind: Pod
 metadata:

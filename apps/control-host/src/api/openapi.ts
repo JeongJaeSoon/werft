@@ -118,6 +118,7 @@ import {
   credentialLifetimesResponseSchema,
   decideEgressAllowRequestSchema,
   deleteAgentResponseSchema,
+  deleteApiConnectionResponseSchema,
   deleteConversationRuntimeTokenResponseSchema,
   deleteEgressDestinationResponseSchema,
   deleteGitHubAppResponseSchema,
@@ -203,6 +204,7 @@ import {
   listAchievementTypesResponseSchema,
   listAdministeredAgentsResponseSchema,
   listAdminSessionsResponseSchema,
+  listAgentApiConnectionsResponseSchema,
   listAgentBudgetAlertsResponseSchema,
   listAgentBudgetsQuerySchema,
   listAgentBudgetsResponseSchema,
@@ -213,6 +215,7 @@ import {
   listAgentsQuerySchema,
   listAgentsResponseSchema,
   listAnswerablePendingRequestsResponseSchema,
+  listApiConnectionsResponseSchema,
   listApiKeysQuerySchema,
   listApiKeysResponseSchema,
   listAuditActorsResponseSchema,
@@ -458,7 +461,6 @@ import {
   sessionUsageResponseSchema,
   setAccessRequestSchema,
   setAccessResponseSchema,
-  setAgentApiConnectionRequestSchema,
   setAgentManagingTeamRequestSchema,
   setAgentManagingTeamResponseSchema,
   setAgentProactiveRequestSchema,
@@ -506,6 +508,7 @@ import {
   slackInteractionsParamsSchema,
   slackLinkCallbackRequestSchema,
   slackLinkCallbackResponseSchema,
+  slackOverduePurgesSchema,
   slackSecretSummarySchema,
   slackSettingsSchema,
   sseEventSchema,
@@ -913,6 +916,7 @@ const responseComponents = {
   PutSlackSecretResponse: putSlackSecretResponseSchema,
   DeleteSlackSecretResponse: deleteSlackSecretResponseSchema,
   SlackConfigTokenSummary: slackConfigTokenSummarySchema,
+  SlackOverduePurges: slackOverduePurgesSchema,
   PutSlackConfigTokenResponse: putSlackConfigTokenResponseSchema,
   SlackSettings: slackSettingsSchema,
   UpdateSlackSettingsResponse: updateSlackSettingsResponseSchema,
@@ -1051,7 +1055,9 @@ const responseComponents = {
   CreateApiConnectionResponse: createApiConnectionResponseSchema,
   PutApiConnectionKeyRequest: putApiConnectionKeyRequestSchema,
   PutApiConnectionKeyResponse: putApiConnectionKeyResponseSchema,
-  SetAgentApiConnection: setAgentApiConnectionRequestSchema,
+  DeleteApiConnectionResponse: deleteApiConnectionResponseSchema,
+  ListApiConnectionsResponse: listApiConnectionsResponseSchema,
+  ListAgentApiConnectionsResponse: listAgentApiConnectionsResponseSchema,
   PutWorkspaceMcpBearerTokenRequest: putWorkspaceMcpBearerTokenRequestSchema,
   PutWorkspaceMcpOAuthClientRequest: putWorkspaceMcpOAuthClientRequestSchema,
   StartWorkspaceMcpOAuthResponse: startWorkspaceMcpOAuthResponseSchema,
@@ -2718,11 +2724,10 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "setAuditSlackText",
     tag: "Workspace settings",
     summary:
-      "Hide or show what people wrote in Slack in audit reads (primary owner only)",
+      "Hide or show what people wrote in Slack in Audit view (primary owner only)",
     description:
       "Off by default. While on, an audit read of a conversation or a session leaves out the text a person wrote in Slack and keeps the link to it in Slack. Text written on the web, the agent's answers and the rest of the session record still show, and so does any of the Slack text that an answer or a summary repeats. Everyone's own reads of their conversations and sessions do not change. A change writes a `set_audit_slack_text` receipt in the same transaction. The current value is `workspace.settings.audit_slack_text_hidden` in GET /v1/auth/me.",
     auth: "session",
-    screenPending: true,
     body: "AuditSlackTextRequest",
     requestExample: { audit_slack_text_hidden: true },
     success: {
@@ -3053,6 +3058,32 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errors: [401, 403, 404, 503],
     idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/workspaces/{id}/slack/overdue-purges",
+    operationId: "getSlackOverduePurges",
+    tag: "Workspace settings",
+    summary: "Removed Slack installs whose delete is past its deadline (admin)",
+    description:
+      "A removed Slack app's content is deleted within 14 business days. This lists the installs where that deadline has passed and the delete has not finished, oldest first: the install, its Slack team and the deadline, and nothing of what was in them. Empty when none is overdue. API keys are refused.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "SlackOverduePurges",
+      description: "The overdue deletions.",
+      example: {
+        items: [
+          {
+            installation_id: "0b9c6f3e-2b0a-4f7e-9d6a-1c2b3a4d5e6f",
+            team_id: "T0EXAMPLE",
+            agent_name: "Helper",
+            due_at: "2026-12-01T00:00:00.000Z",
+          },
+        ],
+      },
+    },
+    errors: [401, 403, 404, 503],
   },
   {
     method: "get",
@@ -5348,7 +5379,6 @@ export const API_ROUTE_DECLARATIONS = [
     method: "post",
     path: "/v1/sessions/{id}/audit-read",
     operationId: "auditReadSession",
-    screenPending: true,
     tag: "Admin",
     summary: "Read a session outside its share, with a reason",
     description:
@@ -5376,9 +5406,8 @@ export const API_ROUTE_DECLARATIONS = [
     method: "get",
     path: "/v1/admin/audit-targets",
     operationId: "listAuditTargets",
-    screenPending: true,
     tag: "Admin",
-    summary: "What an audit read of one person can open, metadata only",
+    summary: "What Audit view can open for one person, metadata only",
     description:
       "The primary owner, signed in. Lists the DM conversations of the person named by `user_id`, the private channel conversations they asked something in, and the sessions they started that are frozen or that your own sharing does not reach. Newest activity first. Each row holds ids, the kind, the agent, the last activity and either the turn count or the session's status and share scope. It holds no text, title or summary, and nothing can be searched by content. Sessions hidden by the unused-session cleanup are left out. A person of another workspace lists nothing. Opening a row is a separate audit read with a reason.",
     auth: "session",
@@ -7794,7 +7823,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Workspace settings",
     summary: "Register an API connection",
     description:
-      "Workspace administrators can register exact HTTPS hosts and a port for each host. The port defaults to 443. Register each field as a Bearer credential or a named request header. Any specified stand-in length must leave at least 14 characters after its prefix. Connections start disabled for every agent. This writes a create_api_connection receipt.",
+      "Workspace administrators can register exact HTTPS hosts and a port for each host. The port defaults to 443. Register each field as a Bearer credential or a named request header. Any specified stand-in length must leave at least 14 characters after its prefix. Every agent uses the connection once it has a key, and its hosts are open to requests that carry that key. This writes a create_api_connection receipt.",
     auth: "session",
     screenPending: true,
     body: "CreateApiConnectionRequest",
@@ -7818,45 +7847,188 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspace/api-connections/{id}/key",
     operationId: "putApiConnectionKey",
     tag: "Workspace settings",
-    summary: "Register or replace a connection key",
+    summary: "Set or replace a connection's key",
     description:
-      "Workspace administrators can set a key for the workspace or for one agent in it. Supply a printable ASCII value of at least eight bytes for every registered field. The response and set_api_connection_key receipt include only each value's last four characters. Each successful save creates a new version.",
+      "Workspace administrators can set the workspace connection's key. Supply a printable ASCII value of at least eight bytes for every registered field. A saved value is never returned, not even in part. Each successful save creates a new version and writes a set_api_connection_key receipt.",
     auth: "session",
     screenPending: true,
     body: "PutApiConnectionKeyRequest",
     requestExample: {
-      subject: { kind: "workspace" },
       fields: [{ field_no: 1, value: "example-value-0000" }],
     },
     success: {
       status: 200,
       schema: "PutApiConnectionKeyResponse",
-      description:
-        "The saved version and the last four characters of each field value.",
-      example: { version: 1, fields: [{ field_no: 1, last4: "0000" }] },
+      description: "The saved version.",
+      example: { version: 1 },
     },
     errors: [400, 401, 403, 404, 413, 503],
     idempotent: false,
   },
   {
-    method: "put",
-    path: "/v1/workspace/api-connections/{id}/agents/{agent_id}",
-    operationId: "setAgentApiConnection",
+    method: "delete",
+    path: "/v1/workspace/api-connections/{id}",
+    operationId: "deleteApiConnection",
     tag: "Workspace settings",
-    summary: "Enable or disable a connection for an agent",
+    summary: "Delete an API connection",
     description:
-      "Workspace administrators can change the switch for an agent in this workspace. This writes a set_agent_api_connection receipt.",
+      "Workspace administrators can delete a workspace connection with its key. No agent's session gets it from its next request, and its hosts close unless they are allowed apart. This writes a delete_api_connection receipt.",
     auth: "session",
     screenPending: true,
-    body: "SetAgentApiConnection",
-    requestExample: { enabled: true },
     success: {
       status: 200,
-      schema: "SetAgentApiConnection",
-      description: "The saved switch state.",
-      example: { enabled: true },
+      schema: "DeleteApiConnectionResponse",
+      description: "The ID of the connection that is gone.",
+      example: { id: "019a0000-0000-7000-8000-0000000000c1" },
+    },
+    errors: [401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/workspace/api-connections",
+    operationId: "listApiConnections",
+    tag: "Workspace settings",
+    summary: "List API connections",
+    description:
+      "Workspace administrators can list the workspace's connections: their hosts, their fields, who last changed them and when a key last went out. No key or part of a key is returned.",
+    auth: "session",
+    screenPending: true,
+    success: {
+      status: 200,
+      schema: "ListApiConnectionsResponse",
+      description: "The connections, by name.",
+      example: {
+        connections: [
+          {
+            id: "019a0000-0000-7000-8000-0000000000c1",
+            name: "METRICS_TOKEN",
+            hosts: [{ host: "metrics.example.com", port: 443 }],
+            fields: [
+              {
+                env_name: "METRICS_TOKEN",
+                env_name_usable: true,
+                placement: "bearer",
+                param_name: null,
+              },
+            ],
+            opens_hosts: true,
+            updated_at: "2026-01-01T00:00:00.000Z",
+            updated_by: "019a0000-0000-7000-8000-0000000000a1",
+            last_used_at: null,
+          },
+        ],
+      },
+    },
+    errors: [401, 403, 503],
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/api-connections",
+    operationId: "listAgentApiConnections",
+    tag: "Agents",
+    summary: "List an agent's API connections",
+    description:
+      "Agent administrators can list the agent's own connections and the workspace's. A workspace connection that shares a variable name with one of the agent's is marked overridden: the agent's sessions do not use it. No key or part of a key is returned.",
+    auth: "session",
+    screenPending: true,
+    success: {
+      status: 200,
+      schema: "ListAgentApiConnectionsResponse",
+      description: "The connections, by name.",
+      example: {
+        connections: [
+          {
+            id: "019a0000-0000-7000-8000-0000000000c2",
+            name: "METRICS_TOKEN",
+            hosts: [{ host: "metrics.example.com", port: 443 }],
+            fields: [
+              {
+                env_name: "METRICS_TOKEN",
+                env_name_usable: true,
+                placement: "bearer",
+                param_name: null,
+              },
+            ],
+            opens_hosts: false,
+            updated_at: "2026-01-01T00:00:00.000Z",
+            updated_by: "019a0000-0000-7000-8000-0000000000a1",
+            level: "agent",
+            overridden: false,
+          },
+        ],
+      },
+    },
+    errors: [401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/agents/{id}/api-connections",
+    operationId: "createAgentApiConnection",
+    tag: "Agents",
+    summary: "Register an API connection for an agent",
+    description:
+      "Agent administrators can register a connection only this agent uses. It replaces a workspace connection of the same variable name, with its own key, hosts and placement. When an agent administrator registers it, it opens no address: the key goes only where the address is already allowed. This writes a create_api_connection receipt.",
+    auth: "session",
+    screenPending: true,
+    body: "CreateApiConnectionRequest",
+    requestExample: {
+      name: "METRICS_TOKEN",
+      hosts: [{ host: "metrics.example.com" }],
+      fields: [{ field_no: 1, env_name: "METRICS_TOKEN", placement: "bearer" }],
+    },
+    success: {
+      status: 201,
+      schema: "CreateApiConnectionResponse",
+      description: "The ID of the registered connection.",
+      example: { id: "019a0000-0000-7000-8000-0000000000c2" },
+    },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["ALREADY_EXISTS"] },
+    idempotent: false,
+  },
+  {
+    method: "put",
+    path: "/v1/agents/{id}/api-connections/{connection_id}/key",
+    operationId: "putAgentApiConnectionKey",
+    tag: "Agents",
+    summary: "Set or replace the key of an agent's connection",
+    description:
+      "Agent administrators can set the key of the agent's own connection. The connection's hosts stay as they were registered. This writes a set_api_connection_key receipt.",
+    auth: "session",
+    screenPending: true,
+    body: "PutApiConnectionKeyRequest",
+    requestExample: {
+      fields: [{ field_no: 1, value: "example-value-0000" }],
+    },
+    success: {
+      status: 200,
+      schema: "PutApiConnectionKeyResponse",
+      description: "The saved version.",
+      example: { version: 1 },
     },
     errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "delete",
+    path: "/v1/agents/{id}/api-connections/{connection_id}",
+    operationId: "deleteAgentApiConnection",
+    tag: "Agents",
+    summary: "Delete an agent's API connection",
+    description:
+      "Agent administrators can delete the agent's own connection with its key. A workspace connection of the same variable name applies again from the next request. This writes a delete_api_connection receipt.",
+    auth: "session",
+    screenPending: true,
+    success: {
+      status: 200,
+      schema: "DeleteApiConnectionResponse",
+      description: "The ID of the connection that is gone.",
+      example: { id: "019a0000-0000-7000-8000-0000000000c2" },
+    },
+    errors: [401, 403, 404, 503],
     idempotent: false,
   },
   {
@@ -9261,7 +9433,6 @@ export const API_ROUTE_DECLARATIONS = [
     method: "post",
     path: "/v1/conversations/{conversation_id}/audit-read",
     operationId: "auditReadConversation",
-    screenPending: true,
     tag: "Admin",
     summary: "Read a DM or private channel conversation, with a reason",
     description:
@@ -13832,9 +14003,9 @@ function queryParameters(schema: JsonSchema, operation: string) {
 }
 
 function paramsSchemaFor(path: string): z.ZodObject {
-  if (path === "/v1/workspace/api-connections/{id}/key")
+  if (path.startsWith("/v1/workspace/api-connections/{id}"))
     return apiConnectionParamsSchema;
-  if (path === "/v1/workspace/api-connections/{id}/agents/{agent_id}")
+  if (path.startsWith("/v1/agents/{id}/api-connections/{connection_id}"))
     return agentApiConnectionParamsSchema;
   if (path === "/v1/receipts/{id}") return receiptIdParamsSchema;
   if (path.startsWith("/v1/admin/session-cleanups/"))

@@ -25,14 +25,16 @@ import {
 } from "../schema.ts";
 import { retireOffboardedAttempt } from "./execution-gone.ts";
 import { interruptTurn } from "./interrupt-control.ts";
+import type { OutsideStopParticipation } from "./outside-stop.ts";
 import type { ContinuationSources } from "./parked-group.ts";
 import { cancelQueuedInput } from "./recovery-control.ts";
 import { shareScopeOf } from "./session-projections.ts";
 
 /** The surface's part in stopping what a departed person asked for. */
-export type DepartedTurnsSurface = ContinuationSources & {
-  queuedInputCancelled(tx: Database, sessionId: string): Promise<void>;
-};
+export type DepartedTurnsSurface = ContinuationSources &
+  OutsideStopParticipation & {
+    queuedInputCancelled(tx: Database, sessionId: string): Promise<void>;
+  };
 
 /**
  * Stops the turns `userId` asked for, in any session: queued ones are
@@ -199,6 +201,15 @@ export async function stopRequesterTurns(
           }
         }
       }
+    }
+    const first = open[0]?.id ?? cancelled[0]?.id;
+    if (first !== undefined) {
+      await surface.stoppedOutside(tx, {
+        sessionId: session.id,
+        kind: "stopped",
+        actorUserId: null,
+        key: `departed:${first}`,
+      });
     }
     stopped += cancelled.length + open.length;
   }

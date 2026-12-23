@@ -8,6 +8,7 @@ import type { Database } from "../queries.ts";
 import { receipts, sessions } from "../schema.ts";
 import { closeAtomic, OPERATOR_CLI } from "./close-control.ts";
 import { openDrainReceipt } from "./drain.ts";
+import type { OutsideStopParticipation } from "./outside-stop.ts";
 
 export type OperatorCloseResult =
   | {
@@ -42,6 +43,7 @@ const REVISION_ATTEMPTS = 3;
 export async function closeSessionAsOperator(
   db: Database,
   input: { sessionId: string; reason: string; now: Date },
+  told: OutsideStopParticipation,
 ): Promise<OperatorCloseResult> {
   const sessionId = input.sessionId.toLowerCase();
   for (let attempt = 1; ; attempt++) {
@@ -73,6 +75,7 @@ export async function closeSessionAsOperator(
       reason: input.reason,
       now: input.now,
       by: OPERATOR_CLI,
+      told,
     });
     switch (result.outcome) {
       case "accepted":

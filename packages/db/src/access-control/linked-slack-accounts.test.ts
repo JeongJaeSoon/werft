@@ -274,6 +274,25 @@ test("a requester is held by what is stored of the person behind them", async ()
   expect(await held()).toEqual([null, null]);
 });
 
+test("a person of another organization is told apart, whatever their role; a guest of any team is a guest", async () => {
+  const { id } = await install(1);
+  await db
+    .insert(schema.memberships)
+    .values({ workspaceId: ws, userId, role: "admin" });
+  const held = () => heldRequesterKind(db, ws, { kind: "user", id: userId });
+  await told(id, "external");
+  expect(await held()).toBe("external");
+  const elsewhere = { teamId: "T0OTHER" };
+  await link(userId, "U0B", elsewhere);
+  const other = await install(1, elsewhere);
+  // Nothing is known of the second account yet.
+  expect(await held()).toBe("external");
+  await told(other.id, "guest", 0, "U0B");
+  expect(await held()).toBe("guest");
+  await db.update(slackPeopleKinds).set({ kind: "member" });
+  expect(await held()).toBeNull();
+});
+
 test("a linked guest outlives the app that said so; a member and one nobody linked do not", async () => {
   const { id, key } = await install(1);
   const member = randomUUID();
