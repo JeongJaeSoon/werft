@@ -5,7 +5,13 @@ import {
   recordInstallationHostsHeld,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
-import type { createWorkerGateway } from "@werft-ai/platform";
+import type {
+  createWorkerGateway,
+  RepositorySkillGate,
+} from "@werft-ai/platform";
+import { gitleaksScanner } from "../wiring/gitleaks.ts";
+import { skillGateProcess } from "../wiring/skill-gate.ts";
+import { skillGateHosts } from "./egress/egress-allowlist.ts";
 import { egressCaStoreOf } from "./egress/egress-ca.ts";
 
 type GatewayDeps = Parameters<typeof createWorkerGateway>[0];
@@ -33,6 +39,31 @@ export function workerReportStores(
   return {
     imagePackages: { store: createPostgresImagePackages(db), logger },
     startups: { store: createPostgresWorkerStartups(db), logger },
+  };
+}
+
+/**
+ * The modules a skill's gate checks a script's imports against: those of the
+ * worker image that started last. Null while its list is not kept, or when
+ * that image was built before lists named modules.
+ */
+export function skillGateModules(
+  db: Database,
+): () => Promise<ReadonlySet<string> | null> {
+  const store = createPostgresImagePackages(db);
+  return async () => {
+    const modules = (await store.lastStarted())?.python_modules;
+    return modules === undefined ? null : new Set(modules);
+  };
+}
+
+/** The checks a repository skill's version meets before it is stored. */
+export function repositorySkillGate(db: Database): RepositorySkillGate {
+  return {
+    runner: skillGateProcess(),
+    secrets: gitleaksScanner(),
+    allowedHosts: skillGateHosts(db),
+    pythonModules: skillGateModules(db),
   };
 }
 

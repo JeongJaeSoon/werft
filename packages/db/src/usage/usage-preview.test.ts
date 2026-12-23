@@ -7,6 +7,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   achievementCategories,
+  achievementJudgments,
   achievementRules,
   achievementTypes,
   agentReleases,
@@ -161,6 +162,26 @@ describe("preview sessions in the achievement and outcome reads", () => {
       await mergedPullRequest(id, i + 1);
       await achievement(id);
     }
+    // The real session's judge: 3 calls, one of them settled from an
+    // estimate, $0.00015 in all.
+    for (const [calls, estimatedCalls, costUsd] of [
+      [2, 1, 0.0001],
+      [1, 0, 0.00005],
+    ]) {
+      await db.insert(achievementJudgments).values({
+        id: randomUUID(),
+        workspaceId: workspace,
+        ownerId: workspace,
+        sessionId: real,
+        trigger: "evidence",
+        status: "succeeded",
+        calls,
+        estimatedCalls,
+        costUsd,
+        nextAttemptAt: new Date("2026-10-20T11:00:00Z"),
+        finishedAt: new Date("2026-10-20T11:00:00Z"),
+      });
+    }
     await db.insert(turns).values({
       sessionId: previewOpen,
       sequence: 1,
@@ -206,6 +227,24 @@ describe("preview sessions in the achievement and outcome reads", () => {
     expect(Number(read.costUsd)).toBe(31);
     expect(read.incompleteTurnCount).toBe(1);
     expect(read.byAgent.map((a) => a.sessionCount)).toEqual([2]);
+  });
+
+  test("the achievement read counts the judge's estimated calls among its calls, and their cost once", async () => {
+    const read = await reader().usageAchievements(
+      { kind: "installation" },
+      {
+        period,
+        recentLimit: 20,
+        ownerId: workspace,
+        viewer: { userId: user, apiKeyId: null },
+      },
+    );
+    expect([
+      read.judgmentCount,
+      read.judgeCalls,
+      read.judgeEstimatedCalls,
+      read.judgeCostUsd,
+    ]).toEqual([2, 3, 1, "0.000150"]);
   });
 
   test("the cost of a preview session stays in the totals and keeps an unreported turn visible", async () => {

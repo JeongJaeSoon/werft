@@ -222,6 +222,7 @@ export class ClaudeSdkRun implements DriverRun {
       this.ledger.release(input.uuid);
       throw error;
     }
+    this.ledger.carryAnswers?.(input);
   }
 
   finishInput(): void {

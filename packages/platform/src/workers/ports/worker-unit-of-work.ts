@@ -14,6 +14,7 @@ import type {
   PauseBlockedReason,
   PermissionGrant,
   PlatformPrompt,
+  RefusedCall,
   ReplacedBase,
   RuntimeKind,
   SanitizedToolDecision,
@@ -160,7 +161,7 @@ export type WorkerBinding = {
   // launch on the previous image runs that image's engine.
   launchRuntime?: ImageRuntime | undefined;
   // What its claim response adds from the repositories' configuration files;
-  // empty for a worker that did not announce `session_environment`.
+  // empty for a worker that did not announce `session_shell_environment`.
   repositoryOnWire?: Pick<BootstrapClaimResponse, "session_environment">;
 };
 
@@ -242,7 +243,7 @@ export type ClaimInput = {
   // The worker announced `egress_start_bind`: its `egress_report` token waits
   // for the worker's own bind, and no `/forward` question binds it.
   egressStartBind?: true;
-  // The worker announced `session_environment`: its claim may carry the
+  // The worker announced `session_shell_environment`: its claim may carry the
   // public values of its repositories' configuration files.
   sessionEnvironment?: true;
   // It also announced `werft_mcp`, so it can report how their commands went.
@@ -497,6 +498,8 @@ export type DeliveredInput = {
   memoryAccess: MemoryAccess;
   /** The agent's instructions changed since the session's previous turn. */
   preface?: { agents_md: string | null };
+  /** The refusals of the parked turn this one carries on that stay in it. */
+  refusedCalls?: RefusedCall[] | undefined;
 };
 export type NextInputResult =
   | {

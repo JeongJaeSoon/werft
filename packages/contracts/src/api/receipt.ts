@@ -248,6 +248,9 @@ export const RECEIPT_OPERATION_VALUES = [
   "set_agent_dm_enabled",
   // A workspace's audit retention changed; the result holds both values.
   "set_audit_retention",
+  // Whether audit reads leave out what people wrote in Slack; the result
+  // holds the value before and after.
+  "set_audit_slack_text",
   "rejudge_session",
   "review_achievement",
   // User variables (E-41). Names, kinds and versions only: a value is never

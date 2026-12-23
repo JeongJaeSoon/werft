@@ -21,7 +21,7 @@ import type { WorkerLogger } from "./console-logger.ts";
 import { messageOf as describe } from "./message-of.ts";
 import type { PendingRequestRegistry } from "./pending-requests.ts";
 import { goPrivateModules } from "./repository-routes.ts";
-import { engineSessionEnvironment } from "./session-environment.ts";
+import { sessionEnvironments } from "./session-environment.ts";
 import type { Stop, WorkerHostOptions } from "./worker-host-types.ts";
 import { AttachLimitError } from "./workspace.ts";
 import { firstInputLine, leftOutInputLine } from "./workspace-mcp-left-out.ts";
@@ -146,16 +146,16 @@ export class WorkerStartup {
   ): Promise<
     Pick<
       RuntimeStartConfig,
-      "gitEnvironment" | "egressTrust" | "sessionEnvironment"
+      | "gitEnvironment"
+      | "egressTrust"
+      | "sessionEnvironment"
+      | "shellEnvironment"
     >
   > {
     const gitEnvironment = this.deps.options.gitEnvironment?.(claim);
-    const sessionEnvironment = engineSessionEnvironment(
-      claim.session_environment,
-    );
     const egressTrust = await this.deps.options.egressTrust?.(claim);
     return {
-      ...(sessionEnvironment === undefined ? {} : { sessionEnvironment }),
+      ...sessionEnvironments(claim.session_environment),
       ...(gitEnvironment === undefined ? {} : { gitEnvironment }),
       ...(egressTrust === undefined ? {} : { egressTrust }),
     };

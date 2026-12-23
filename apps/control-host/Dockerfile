@@ -42,6 +42,7 @@ RUN --mount=type=bind,source=scripts/bun-install.sh,target=/tmp/bun-install.sh \
 COPY apps ./apps
 COPY packages ./packages
 COPY docs/api/index.html docs/api/scalar.js ./docs/api/
+COPY assets/branding/favicon/werft-face-32.png ./assets/branding/favicon/
 
 # What is published: deps without test sources, testkit and the demo tools
 # (scripts/image-prune.sh). `deps` itself stays whole for the `local` target.

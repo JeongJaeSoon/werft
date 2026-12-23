@@ -283,6 +283,9 @@ export function claudeStartConfig(
     ...(config.sessionEnvironment === undefined
       ? {}
       : { sessionEnvironment: config.sessionEnvironment }),
+    ...(config.shellEnvironment === undefined
+      ? {}
+      : { shellEnvironment: config.shellEnvironment }),
     // Same reason: a token is the attempt's.
     ...(config.egressReportToken === undefined
       ? {}
@@ -688,8 +691,9 @@ class ClaudeContractRun implements AgentRun {
         ? { rememberOffer: shown }
         : {}),
       // The call the note would follow is a later one, if any: a refused
-      // call's card takes none.
-      ...(view.kind === "permission" && request.classifier === undefined
+      // call's card takes none, unless the engine holds that very call.
+      ...(view.kind === "permission" &&
+      (request.classifier === undefined || request.held === true)
         ? { acceptsNote: true as const }
         : {}),
       ...(view.kind === "permission" && request.classifier !== undefined
@@ -697,6 +701,9 @@ class ClaudeContractRun implements AgentRun {
         : {}),
       ...(view.kind === "permission" && request.held === true
         ? { held: true as const }
+        : {}),
+      ...(view.kind === "permission" && request.refusedBefore === true
+        ? { refusedBefore: true as const }
         : {}),
     };
     const answered = this.channel.request(approval, request.signal);
@@ -715,7 +722,11 @@ class ClaudeContractRun implements AgentRun {
     if (decision.behavior === "allow" && decision.note !== undefined) {
       this.notes.set(request.toolUseId, request.tool);
     }
-    if (decision.behavior === "allow" && request.classifier !== undefined) {
+    if (
+      decision.behavior === "allow" &&
+      request.classifier !== undefined &&
+      request.held !== true
+    ) {
       return {
         ...decision,
         approval: { localId: approval.localId, inputHash: approval.inputHash },
@@ -758,9 +769,10 @@ class ClaudeContractRun implements AgentRun {
     // the request is on its row, and the resumed turn reports the call it makes.
     if (answer.kind === "cancelled" && answer.reason === "park") return;
     // The refused call never runs: the call an allow lets through is
-    // reported when it does.
+    // reported when it does. One the engine holds for the answer runs itself.
     if (
       approval.classifier !== undefined &&
+      approval.held !== true &&
       answer.kind === "selected" &&
       answer.optionKind === "allow_once"
     ) {

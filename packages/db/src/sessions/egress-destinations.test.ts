@@ -1,6 +1,4 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type EgressDestinationId,
@@ -19,7 +17,6 @@ import { fixtureTeam } from "../testing/fixture-team.ts";
 import {
   addEgressDestination,
   createPostgresEgressDestinationStore,
-  EGRESS_DELETE_SOURCE,
   insertEgressBundleEntries,
   placedBundle,
 } from "./egress-destinations.ts";
@@ -268,19 +265,7 @@ describe("the one way in for a bundle entry", () => {
   });
 });
 
-test("the store and the migration's trigger name one delete source", () => {
-  const migrations = join(import.meta.dir, "../../migrations");
-  const [file] = readdirSync(migrations).filter((name) =>
-    name.endsWith("_egress_bundles.sql"),
-  );
-  if (file === undefined) throw new Error("no egress bundles migration");
-  const { setting, bundleApi } = EGRESS_DELETE_SOURCE;
-  expect(readFileSync(join(migrations, file), "utf8")).toContain(
-    `IF current_setting('${setting}', true) = '${bundleApi}' THEN\n    RETURN NULL;`,
-  );
-});
-
-describe("a row taken from the old table, by an older image or this one", () => {
+describe("the old table, which only older images still write", () => {
   // The address allowed in every place there is, next to what must stay:
   // a block, another port, another workspace.
   const everywhere = async () => {
@@ -325,10 +310,9 @@ describe("a row taken from the old table, by an older image or this one", () => 
     expect(await left()).toEqual(STAYS);
   });
 
-  test("this store taking one bundle's entry takes both tables' row of that place, fails on nothing and leaves the other bundle's", async () => {
-    const { agentId } = await everywhere();
+  test("this store taking one bundle's entry leaves the old table and the other bundle's as they are", async () => {
+    await everywhere();
     await oldRow(null);
-    await oldRow(agentId);
     const store = createPostgresEgressDestinationStore(db);
     const [whole] = (await store.list(ws)).filter(
       (row) => row.agentId === null && row.port === 443,
@@ -348,17 +332,10 @@ describe("a row taken from the old table, by an older image or this one", () => 
       "ws default 443 block",
       "ws default 8443 allow",
     ]);
-    // The old table keeps only the other place's row.
-    const { rows } = await pool.query<{ agent_id: string | null }>(
-      "SELECT agent_id FROM workspace_egress_destinations",
+    const { rows } = await pool.query(
+      "SELECT 1 FROM workspace_egress_destinations",
     );
-    expect(rows).toEqual([{ agent_id: agentId }]);
-    // The setting was the removal's transaction's alone.
-    const { rows: after } = await pool.query<{ source: string | null }>(
-      "SELECT current_setting($1, true) AS source",
-      [EGRESS_DELETE_SOURCE.setting],
-    );
-    expect(after[0]?.source ?? "").toBe("");
+    expect(rows).toHaveLength(1);
   });
 });
 
@@ -441,7 +418,7 @@ describe("an allowed address narrowed to methods or paths", () => {
     ]);
   });
 
-  test("removing it leaves the whole address's row in both tables; removing that one takes the old table's", async () => {
+  test("removing it leaves the whole address's row, and its receipt names what went", async () => {
     const store = createPostgresEgressDestinationStore(db);
     const narrowed = await addEgressDestination(db, {
       ...change(),
@@ -451,7 +428,6 @@ describe("an allowed address narrowed to methods or paths", () => {
     if (narrowed.outcome !== "added" || whole.outcome !== "added") {
       throw new Error("not added");
     }
-    await oldRow(null);
     const remove = (id: EgressDestinationId) =>
       store.remove({
         principal: change().principal,
@@ -459,17 +435,10 @@ describe("an allowed address narrowed to methods or paths", () => {
         workspaceId: ws,
         id,
       });
-    const oldRows = async () =>
-      (
-        await pool.query<{ n: number }>(
-          "SELECT count(*)::int AS n FROM workspace_egress_destinations",
-        )
-      ).rows[0]?.n;
     expect(await remove(narrowed.record.id)).toEqual({ outcome: "removed" });
     expect((await store.list(ws)).map((row) => row.id)).toEqual([
       whole.record.id,
     ]);
-    expect(await oldRows()).toBe(1);
     expect(await receiptResults("remove_egress_destination")).toEqual([
       {
         destination_id: narrowed.record.id,
@@ -484,7 +453,7 @@ describe("an allowed address narrowed to methods or paths", () => {
       },
     ]);
     expect(await remove(whole.record.id)).toEqual({ outcome: "removed" });
-    expect(await oldRows()).toBe(0);
+    expect(await store.list(ws)).toEqual([]);
   });
 
   test("[보안] it is an allowed address the package download hosts are held apart from, and no host a skill's gate takes as allowed", async () => {
