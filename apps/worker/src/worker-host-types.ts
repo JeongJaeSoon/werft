@@ -233,7 +233,7 @@ export type WorkerHostOptions = {
     workspace: WorkspaceDescriptor,
     token?: string,
   ) => Promise<boolean>;
-  closeRepositoryRelay?: () => void;
+  closeCredentialRelay?: () => void;
   /** Points the engine's package managers at the claim's packages route. */
   packageManagers?: (
     token: string,

@@ -85,6 +85,8 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   "execution_restored",
   "source_deleted",
   "emergency_stopped",
+  // Its agent was deleted: what ran or waited in the session ended.
+  "agent_deleted",
   "recovery_decision",
   "transcript_limit_reached",
   "workspace_limit_mode",

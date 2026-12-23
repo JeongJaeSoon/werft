@@ -1,4 +1,3 @@
-import type { WorkspaceRole } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 import type { EmergencyStopCounts } from "../../surface/ports/surface-binding-store.ts";
 
@@ -7,7 +6,6 @@ type AgentStopInput = {
   agentId: string;
   reason: string;
   principal: Principal;
-  managerRoles: readonly WorkspaceRole[];
 };
 
 type Refused = { outcome: "not_found" | "actor_inactive" | "outranked" };

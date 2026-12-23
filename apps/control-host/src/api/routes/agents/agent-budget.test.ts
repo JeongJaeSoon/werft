@@ -25,7 +25,6 @@ import {
   callerFor,
   createAgentBudgetService,
   createAuthorizationPolicy,
-  MANAGEMENT_ROLES,
   type Principal,
   SessionServiceError,
 } from "@werft-ai/platform";
@@ -404,7 +403,6 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
       workspaceId: ws.a,
       agentId: agentOf.a,
       principal,
-      managerRoles: MANAGEMENT_ROLES["agent.budget.manage"] ?? [],
       agentAdmins,
       receiptId: crypto.randomUUID(),
       limit: { costUsd: 5, tokens: null },

@@ -4,7 +4,6 @@ import type {
   AuthorizationReason,
 } from "../access-control/authorization.ts";
 import type { SlackSurfaceAction } from "../agents/surfaces.ts";
-import type { ApprovalPlace } from "../api/event.ts";
 import {
   TURN_STORAGE_UNAVAILABLE_REASON,
   TURN_WORKER_GONE_REASON,
@@ -20,6 +19,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
   connect: "웹에서 Slack 계정을 연결해 주세요",
   noRequestRight: "이 채널에서 이 에이전트에게 요청할 권한이 없어요",
   noApproveRight: "이 요청을 승인할 권한이 없어요",
+  restrictedByAdmin:
+    "워크스페이스 관리자가 이 일을 할 권한을 제한했어요. 필요하면 관리자에게 문의하세요",
   guestDisabled: "이 워크스페이스는 게스트의 에이전트 사용을 허용하지 않아요",
   membersOnly: "이 에이전트는 이 워크스페이스 구성원만 쓸 수 있어요",
   outOfShare:
@@ -448,6 +449,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noRequestRight:
       "このチャンネルでこのエージェントにリクエストする権限がありません",
     noApproveRight: "このリクエストを承認する権限がありません",
+    restrictedByAdmin:
+      "ワークスペースの管理者がこの操作の権限を制限しています。必要な場合は管理者にお問い合わせください",
     guestDisabled:
       "このワークスペースでは、ゲストによるエージェントの利用が許可されていません",
     membersOnly:
@@ -761,6 +764,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noRequestRight:
       "You don't have permission to make requests to this agent in this channel",
     noApproveRight: "You don't have permission to approve this request",
+    restrictedByAdmin:
+      "A workspace admin restricted your permission to do this. Contact an admin if you need it",
     guestDisabled: "This workspace doesn't allow guests to use agents",
     membersOnly: "Only members of this workspace can use this agent",
     outOfShare:
@@ -1088,6 +1093,7 @@ const NOTICE_FOR: Record<
   // Linking again is what clears a link that went stale.
   stale_link: "connect",
   role: "noRight",
+  restricted_by_admin: "restrictedByAdmin",
   surface_ceiling: "noRight",
   surface_mismatch: "pressMismatch",
   agent_ceiling: "noRight",
@@ -1161,6 +1167,13 @@ export function slackCutOffWords(
     return { said: copy.storageUnavailable, note: "" };
   }
   return undefined;
+}
+
+/** A Slack date each reader sees in their own time zone, UTC where Slack cannot. */
+export function slackDateTime(at: Date): string {
+  const seconds = Math.floor(at.getTime() / 1000);
+  const fallback = `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+  return `<!date^${seconds}^{date_short_pretty} {time}|${fallback}>`;
 }
 
 /** A notice's words in one language, its `{count}`, `{time}` and `{cost}` filled in. */
@@ -1290,76 +1303,4 @@ export function slackNoticeFor(
     };
   }
   return { message: key };
-}
-
-// Where a request asked in Slack was asked has a thread to go on in; one
-// asked on the web, through the API or by a schedule has its session.
-const SLACK_PLACES: ReadonlySet<ApprovalPlace> = new Set([
-  "public_channel",
-  "private_channel",
-  "dm",
-]);
-
-/** A Slack date each reader sees in their own time zone, UTC where Slack cannot. */
-function slackDateTime(at: Date): string {
-  const seconds = Math.floor(at.getTime() / 1000);
-  const fallback = `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
-  return `<!date^${seconds}^{date_short_pretty} {time}|${fallback}>`;
-}
-
-/**
- * A parked turn's approval wait line for its stage: when its group lapses,
- * as a Slack date each reader sees in their own time zone, and where the
- * work goes on after that, by where the request was asked.
- */
-export function approvalWaitText(
-  locale: UserLocale,
-  input:
-    | {
-        stage: "parked" | "reminder" | "last";
-        expiresAt: Date;
-        place: ApprovalPlace;
-      }
-    | { stage: "expired"; place: ApprovalPlace },
-): string {
-  const messages = SLACK_NOTICE_MESSAGES[locale];
-  let text: string = messages.approvalWaitExpired;
-  if (input.stage !== "expired") {
-    const time = slackDateTime(input.expiresAt);
-    text = messages[
-      input.stage === "parked"
-        ? "approvalWaitParked"
-        : input.stage === "last"
-          ? "approvalWaitLastDay"
-          : "approvalWaitReminder"
-    ].replaceAll("{time}", time);
-  }
-  return text.replaceAll(
-    "{continue}",
-    messages[
-      SLACK_PLACES.has(input.place)
-        ? "approvalWaitContinueThread"
-        : "approvalWaitContinueWeb"
-    ],
-  );
-}
-
-/**
- * The line told in the thread of a session long unused: how many whole days
- * it went unused and the earliest it is deleted, as a Slack date.
- */
-export function cleanupNoticeText(
-  locale: UserLocale,
-  input: { task: boolean; idleDays: number; deleteAfter: Date },
-): string {
-  if (!Number.isSafeInteger(input.idleDays) || input.idleDays < 1) {
-    throw new RangeError("idleDays must be a whole number of days, 1 or more");
-  }
-  if (Number.isNaN(input.deleteAfter.getTime())) {
-    throw new RangeError("deleteAfter must be a valid date");
-  }
-  const messages = SLACK_NOTICE_MESSAGES[locale];
-  return messages[input.task ? "cleanupNoticeTask" : "cleanupNoticeSession"]
-    .replaceAll("{days}", String(input.idleDays))
-    .replaceAll("{time}", slackDateTime(input.deleteAfter));
 }

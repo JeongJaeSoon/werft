@@ -4,7 +4,6 @@ import type {
   PushAttached,
   Receipt,
   RepositoryCeiling,
-  WorkspaceRole,
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
@@ -76,8 +75,6 @@ export interface AgentGitHubStore {
     agentId: string;
     enabled: boolean;
     principal: Principal;
-    /** Roles holding the right outright; anyone else must administer the agent. */
-    managerRoles: readonly WorkspaceRole[];
   }): Promise<SetAgentGitHubResult>;
   /**
    * Replaces the agent's settings row in one transaction: the agent row is
@@ -97,7 +94,6 @@ export interface AgentGitHubStore {
     pushAttached?: PushAttached | undefined;
     userId: string;
     principal: Principal;
-    managerRoles: readonly WorkspaceRole[];
     check: (
       current: AgentGitHubSettingsRow | null,
       ceiling: RepositoryCeiling,
@@ -140,7 +136,6 @@ export interface AgentGitHubStore {
         };
     userId: string;
     principal: Principal;
-    managerRoles: readonly WorkspaceRole[];
     check: (
       repository: RepositoryBeingEnabled,
       ceiling: RepositoryCeiling,

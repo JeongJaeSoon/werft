@@ -651,6 +651,7 @@ export const AUTHORIZATION_OUTCOME_VALUES = [
 ] as const;
 export const authorizationOutcomeSchema = z.enum(AUTHORIZATION_OUTCOME_VALUES);
 
+export const RESTRICTED_BY_ADMIN_REASON = "restricted_by_admin";
 export const AUTHORIZATION_REASON_VALUES = [
   "ok",
   "not_found",
@@ -659,6 +660,9 @@ export const AUTHORIZATION_REASON_VALUES = [
   // autonomous runs, so this is always a refusal.
   "no_requester",
   "role",
+  // A workspace admin denied the act to this person in the permission policy,
+  // whatever their role holds.
+  RESTRICTED_BY_ADMIN_REASON,
   "surface_ceiling",
   // A Slack press whose value names a session or a link other than the
   // ones of the message pressed: judged before the policy, kept as its deny.

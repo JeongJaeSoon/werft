@@ -36,7 +36,6 @@ import {
   type AgentAuthority,
   callerFor,
   createAuthorizationPolicy,
-  MANAGEMENT_ROLES,
   type SecretAudit,
   SecretKey,
   SessionServiceError,
@@ -52,8 +51,6 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
-const MANAGERS = MANAGEMENT_ROLES["workspace.manage"] ?? [];
-const BINDERS = MANAGEMENT_ROLES["binding.manage"] ?? [];
 const ORIGIN = "https://console.example.ts.net";
 
 integration("Slack apps and the config token on PostgreSQL", () => {
@@ -104,7 +101,6 @@ integration("Slack apps and the config token on PostgreSQL", () => {
     const audit: SecretAudit = {
       principal,
       receiptId: randomUUID(),
-      roles: MANAGERS,
     };
     return { userId, principal, audit };
   }
@@ -421,7 +417,10 @@ integration("Slack apps and the config token on PostgreSQL", () => {
       const owner = await person(workspaceId, "admin");
       // Keeps the workspace with a live admin once `owner` is demoted.
       await person(workspaceId, "admin");
-      const actor = { principal: owner.principal, managerRoles: BINDERS };
+      const actor = {
+        principal: owner.principal,
+        action: "binding.manage" as const,
+      };
       expect(await store().getSettings(workspaceId, agentId)).toEqual({
         mention_only: true,
       });
@@ -491,7 +490,10 @@ integration("Slack apps and the config token on PostgreSQL", () => {
         const workspaceId = await workspace();
         const agentId = await agent(workspaceId, false);
         const owner = await person(workspaceId, "admin");
-        const actor = { principal: owner.principal, managerRoles: BINDERS };
+        const actor = {
+          principal: owner.principal,
+          action: "binding.manage" as const,
+        };
 
         expect(await put(workspaceId, agentId, actor, ["U0A", "U0B"])).toBe(
           "saved",
@@ -529,7 +531,10 @@ integration("Slack apps and the config token on PostgreSQL", () => {
         const workspaceId = await workspace();
         const agentId = await agent(workspaceId, false);
         const owner = await person(workspaceId, "admin");
-        const actor = { principal: owner.principal, managerRoles: BINDERS };
+        const actor = {
+          principal: owner.principal,
+          action: "binding.manage" as const,
+        };
         await put(workspaceId, agentId, actor, ["U0A", "U0B"]);
         await put(workspaceId, agentId, actor, ["U0A", "U0B"]);
         await put(workspaceId, agentId, actor, ["U0B", "U0A"]);
@@ -543,10 +548,13 @@ integration("Slack apps and the config token on PostgreSQL", () => {
         const agentId = await agent(workspaceId, false);
         const member = await person(workspaceId, "member");
         const owner = await person(workspaceId, "admin");
-        const actor = { principal: member.principal, managerRoles: BINDERS };
+        const actor = {
+          principal: member.principal,
+          action: "binding.manage" as const,
+        };
         const ownerActor = {
           principal: owner.principal,
-          managerRoles: BINDERS,
+          action: "binding.manage" as const,
         };
         expect(await put(workspaceId, agentId, actor, ["U0A"])).toBe(
           "outranked",
@@ -565,7 +573,10 @@ integration("Slack apps and the config token on PostgreSQL", () => {
         const workspaceId = await workspace();
         const agentId = await agent(workspaceId, false);
         const owner = await person(workspaceId, "admin");
-        const actor = { principal: owner.principal, managerRoles: BINDERS };
+        const actor = {
+          principal: owner.principal,
+          action: "binding.manage" as const,
+        };
         let release: () => void = () => {};
         const gate = new Promise<void>((resolve) => {
           release = resolve;
@@ -993,7 +1004,7 @@ integration("Slack apps and the config token on PostgreSQL", () => {
       expect(
         await begin(workspaceId, agentId, {
           principal: member.principal,
-          managerRoles: BINDERS,
+          action: "binding.manage" as const,
         }),
       ).toEqual({ outcome: "outranked" });
       await db
@@ -1002,7 +1013,7 @@ integration("Slack apps and the config token on PostgreSQL", () => {
       expect(
         await begin(workspaceId, agentId, {
           principal: member.principal,
-          managerRoles: BINDERS,
+          action: "binding.manage" as const,
         }),
       ).toMatchObject({ outcome: "begun" });
     });
@@ -1102,14 +1113,14 @@ integration("Slack apps and the config token on PostgreSQL", () => {
       expect(
         await beginLink(workspaceId, {
           principal: member.principal,
-          managerRoles: MANAGERS,
+          action: "workspace.manage",
         }),
       ).toEqual({ outcome: "outranked" });
       const admin = await person(workspaceId, "admin");
       expect(
         await beginLink(workspaceId, {
           principal: admin.principal,
-          managerRoles: MANAGERS,
+          action: "workspace.manage",
         }),
       ).toMatchObject({ outcome: "begun" });
     });

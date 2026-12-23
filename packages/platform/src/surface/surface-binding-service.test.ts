@@ -709,7 +709,6 @@ describe("a member of a stopped private channel turns it on (reenable)", () => {
         agentId: AGENT,
         bindingId: "binding-1",
         reason: "checked",
-        managerRoles: ["admin", "member"],
       }),
     ]);
   });

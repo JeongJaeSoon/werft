@@ -101,7 +101,7 @@ async function set(
         input.principal,
         workspaceId,
         agentId,
-        input.managerRoles,
+        "binding.manage",
       );
       if ("outcome" in right) return right;
       const [agent] = await tx
@@ -339,7 +339,7 @@ async function emergencyStop(
       input.principal,
       workspaceId,
       agentId,
-      input.managerRoles,
+      "binding.manage",
     );
     if ("outcome" in right) return right;
     const [agent] = await tx
@@ -467,7 +467,7 @@ async function findBinding(
 
 // A member's turn-on writes the one live binding asked for, never its
 // manager's settings: another install's binding keeps its own stop.
-// `managerRoles` only re-reads a role; the right was decided before.
+// The right was the channel's, decided before; only membership is re-read.
 async function endEmergencyStop(
   db: Database,
   input: Parameters<SurfaceBindingStore["endEmergencyStop"]>[0],
@@ -479,14 +479,10 @@ async function endEmergencyStop(
   const agentId = input.agentId.toLowerCase();
   const bindingId = input.bindingId.toLowerCase();
   return db.transaction(async (tx) => {
-    const right = await callerHoldsRight(
-      tx,
-      input.principal,
-      workspaceId,
-      agentId,
-      input.managerRoles,
-    );
-    if ("outcome" in right) return { outcome: "actor_inactive" };
+    const userId = input.principal.actor?.userId;
+    if (!userId || (await lockedRole(tx, workspaceId, userId)) === null) {
+      return { outcome: "actor_inactive" };
+    }
     const [agent] = await tx
       .select({ status: agents.status })
       .from(agents)

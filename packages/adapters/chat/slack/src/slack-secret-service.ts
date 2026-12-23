@@ -13,7 +13,6 @@ import {
   type AuthorizationPolicy,
   type Caller,
   type ConfigTokenSummary,
-  MANAGEMENT_ROLES,
   NOT_FOUND,
   OUTRANKED,
   type PutSecretResult,
@@ -49,8 +48,6 @@ const FORBIDDEN_WEB_ONLY = () =>
     undefined,
     { reason_code: "web_session_required" },
   );
-
-const MANAGERS = MANAGEMENT_ROLES["workspace.manage"] ?? [];
 
 export function slackSecretSummaryOf(
   summary: SecretSummary | null,
@@ -145,7 +142,6 @@ export function createSlackSecretService(deps: {
   const auditOf = (caller: Caller): SecretAudit => ({
     principal: caller,
     receiptId: newId(),
-    roles: MANAGERS,
   });
 
   return {

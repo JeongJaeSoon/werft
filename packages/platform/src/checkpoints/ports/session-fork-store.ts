@@ -1,4 +1,5 @@
 import type { RuntimeFingerprint } from "@werft-ai/runtime-core";
+import type { Principal } from "../../access-control/index.ts";
 
 /**
  * A request to open a new session from another session's checkpoint.
@@ -118,8 +119,12 @@ export type SessionForkAsker = { ownerId: string; userId: string };
 export type SessionForkRequested =
   /** `existing`: the same person asked with the same key before. */
   | { fork: SessionForkRecord; outcome: "requested" | "existing" }
-  /** No such session of this owner. */
+  /** No such session of this owner, or none the asker still sees. */
   | { outcome: "not_found" }
+  /** The asker may not write to the session any more. */
+  | { outcome: "actor_inactive" }
+  /** The session's agent was deleted: the session is only read. */
+  | { outcome: "agent_deleted" }
   /**
    * The session has no checkpoint a restore would resume, or one whose
    * versions nothing holds: there is nothing to copy from.
@@ -129,10 +134,12 @@ export type SessionForkRequested =
 export interface SessionForkStore {
   /**
    * Records a request to fork `sourceSessionId` at its pointer checkpoint,
-   * under the id the asker and the key derive. Nothing is copied here.
+   * under the id the asker and the key derive. `principal`, the asker as the
+   * policy judged them, is judged again in the write. Nothing is copied here.
    */
   request(input: {
     asker: SessionForkAsker;
+    principal: Principal;
     firstInput: string;
     origin?: unknown;
     requestKey: string;

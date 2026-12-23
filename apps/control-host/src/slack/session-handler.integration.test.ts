@@ -117,6 +117,7 @@ import {
   createSurfaceBindingService,
   createTopicSessionChecks,
   createWorkerGateway,
+  emptyPermissionPolicy,
   hashConversationCallToken,
   hashToken,
   type M1Judge,
@@ -178,7 +179,6 @@ const BOT_USER = "U0BOT";
 const PERSON = "U0OWNER";
 const CHANNEL = "C0OPS";
 const BOT_CREDENTIAL = "fake-bot-credential";
-const MANAGERS = ["admin"] as const;
 const LIMITS = {
   EXECUTION_SLOT_LIMIT: "10",
   SESSION_COST_LIMIT_USD: "25",
@@ -404,7 +404,6 @@ async function agentInSlack(
     agentId,
     key: { appId, teamId: TEAM },
     credentialRef: "slack_bot_token",
-    managerRoles: MANAGERS,
   });
   if (linked.outcome !== "linked") throw new Error(linked.outcome);
   const bound = await createPostgresSurfaceBindingStore(db).set({
@@ -416,7 +415,6 @@ async function agentInSlack(
     mode: options.mode ?? "on",
     home: false,
     ceiling: DEFAULT_SURFACE_CEILING,
-    managerRoles: MANAGERS,
   });
   if (bound.outcome !== "set") throw new Error(bound.outcome);
   // Set after the channel was connected: it covers that channel too.
@@ -3592,7 +3590,6 @@ describe.each(ENGINES)("Slack judgment buffer on %s", (engine) => {
             mode: "off",
             home: false,
             ceiling: DEFAULT_SURFACE_CEILING,
-            managerRoles: MANAGERS,
           });
           expect(saved.outcome).toBe("set");
         } else if ("agentPaused" in step) {
@@ -10292,7 +10289,6 @@ describe.each(ENGINES)(
           agentId: fixture.agentId,
           bindingId: fixture.bindingId,
           reason: "test",
-          managerRoles: MANAGERS,
         },
       );
       expect(stopped.outcome).toBe("stopped");
@@ -10394,7 +10390,6 @@ describe.each(ENGINES)(
           agentId: fixture.agentId,
           bindingId: fixture.bindingId,
           reason: "test",
-          managerRoles: MANAGERS,
         },
       );
       // The waiting try counts among the turns the stop ended.
@@ -10455,7 +10450,6 @@ describe.each(ENGINES)(
           agentId: fixture.agentId,
           bindingId: fixture.bindingId,
           reason: "test",
-          managerRoles: MANAGERS,
         },
       );
       expect(stopped.outcome).toBe("stopped");
@@ -10666,7 +10660,6 @@ describe.each(ENGINES)(
           agentId: fixture.agentId,
           bindingId: fixture.bindingId,
           reason: "test",
-          managerRoles: MANAGERS,
         },
       );
       // The second try, queued; the first is already that try's.
@@ -10744,7 +10737,6 @@ describe.each(ENGINES)(
           agentId: fixture.agentId,
           bindingId: fixture.bindingId,
           reason: "test",
-          managerRoles: MANAGERS,
         },
       );
       expect(stopped.outcome).toBe("stopped");
@@ -10795,7 +10787,6 @@ describe.each(ENGINES)(
                 agentId: fixture.agentId,
                 bindingId: fixture.bindingId,
                 reason: "test",
-                managerRoles: MANAGERS,
               });
               if (stopped.outcome !== "stopped")
                 throw new Error(stopped.outcome);
@@ -10916,7 +10907,6 @@ describe.each(ENGINES)(
                 agentId: fixture.agentId,
                 bindingId: fixture.bindingId,
                 reason: "test",
-                managerRoles: MANAGERS,
               });
               if (stopped.outcome !== "stopped")
                 throw new Error(stopped.outcome);
@@ -12634,6 +12624,37 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
       },
     ]);
     expect(view.threadNotices).toEqual([]);
+  });
+
+  test("someone a workspace admin denied stopping work is told of that, not that the work is another's", async () => {
+    const { fixture, view, session, post } = await workingThread();
+    const userId = await member(fixture, "U0MEMBER");
+    await db.insert(schema.workspacePermissionPolicies).values({
+      workspaceId: fixture.workspaceId,
+      revision: 1,
+      changedBy: userId,
+      policy: {
+        ...emptyPermissionPolicy(fixture.workspaceId),
+        assignments: [
+          {
+            target: { kind: "user", id: userId },
+            roles: [],
+            groups: [],
+            permissions: [{ action: "session.control", effect: "deny" }],
+          },
+        ],
+      },
+    });
+    await deliver(fixture, post(at(1), { user: "U0MEMBER", text: "stop" }));
+    await drain(view.handle);
+    expect(await interruptsOf(session.id)).toEqual([]);
+    expect(view.notices).toMatchObject([
+      {
+        slackUserId: "U0MEMBER",
+        reason: "stop_not_permitted",
+        notice: { message: "restrictedByAdmin" },
+      },
+    ]);
   });
 
   test("a stop the session refuses for good ends dropped at once, says so to the writer alone, and the thread's next post is taken", async () => {
@@ -17136,7 +17157,6 @@ describe.each(ENGINES)(
           agentId: fixture.agentId,
           bindingId: fixture.bindingId,
           reason: "test",
-          managerRoles: MANAGERS,
         },
       );
       expect(stopped.outcome).toBe("stopped");

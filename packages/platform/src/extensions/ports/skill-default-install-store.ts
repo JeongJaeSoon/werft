@@ -1,4 +1,3 @@
-import type { WorkspaceRole } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 
 /** The skills, by name, an agent created from now on starts with. */
@@ -15,7 +14,6 @@ export interface SkillDefaultInstallStore {
     name: string;
     defaultInstall: boolean;
     principal: Principal;
-    managerRoles: readonly WorkspaceRole[];
   }): Promise<
     | { outcome: "saved"; receiptId: string | null }
     | { outcome: "not_found" | "actor_inactive" | "outranked" }

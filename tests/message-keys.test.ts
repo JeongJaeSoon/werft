@@ -121,10 +121,10 @@ const BUILT = [
  * Keys nothing read when this check came in. The list only shrinks: a key
  * read again or deleted leaves it, and no new key joins it.
  */
-const UNREAD = ["session.control"];
+const UNREAD: string[] = [];
 
 /** Lowered as UNREAD shrinks, so a key added to the list fails. */
-const UNREAD_AT_MOST = 1;
+const UNREAD_AT_MOST = 0;
 
 function matcher(built: string): RegExp {
   const parts = built
