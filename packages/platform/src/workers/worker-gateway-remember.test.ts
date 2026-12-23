@@ -103,10 +103,12 @@ function wired(
     after?: "lease_expired" | null;
     /** A caller limit the store finds: before the policy, or only after. */
     callerLimited?: { dimension: "tool" | "mcp_server"; after?: true };
+    /** The stored answer, an allow kept for the session when left out. */
+    stored?: PostSessionAnswerRequest;
   } = {},
 ) {
   const reads: { allow: string; grantRequestId: string }[] = [];
-  const stored: PostSessionAnswerRequest = {
+  const stored: PostSessionAnswerRequest = options.stored ?? {
     request_id: "req_1",
     kind: "permission",
     decision: "allow",
@@ -317,6 +319,19 @@ describe("an answer remembered for the session, across worker versions", () => {
       ]);
     },
   );
+
+  test("a denial keeps its own words when whoever gave it may no longer approve", async () => {
+    const stored = {
+      request_id: "req_1",
+      kind: "permission",
+      decision: "deny",
+      reason: "not on main",
+    } as const;
+    const response = pendingControlResponseSchema.parse(
+      await wired({ stored, outcome: "deny" }).poll(BOUND),
+    );
+    expect(response.answers.map(({ answer }) => answer)).toEqual([stored]);
+  });
 
   test("a claim that announces it carries the rules a parked allow keeps", async () => {
     const claimed = bootstrapClaimResponseSchema.parse(
