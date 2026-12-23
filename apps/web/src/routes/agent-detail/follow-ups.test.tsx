@@ -192,6 +192,10 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     expect(second?.textContent).toContain("지켜보는 중");
     expect(second?.textContent).toContain("다음 리마인드");
     expect(second?.textContent).toContain("Slack 사용자");
+    // Only Werft people are looked up by name.
+    const names = api.calls.filter(({ search }) => search.includes(OTHER_ID));
+    expect(names.length).toBe(1);
+    expect(names[0]?.search).not.toContain("undefined");
     const section = screen.getByRole("region", { name: "지켜보는 일" });
     // Slack's answer to a press of [Turn off] links to #watch.
     expect(section.id).toBe("watch");
@@ -302,6 +306,68 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       expect(details.textContent).toContain(below);
     },
   );
+
+  test("a line still at work is marked so, and a stopped or ended one is not", async () => {
+    const lines: [Watch, string][] = [
+      [wait(), "run"],
+      [wait({ state: "waking" }), "run"],
+      [wait({ state: "held", held_reason: "budget" }), "idle"],
+      [followUp(), "run"],
+      [followUp({ state: "held", held_at: SET_AT }), "idle"],
+    ];
+    renderAt(
+      TAB,
+      adminRoutes(() => page(lines.map(([line]) => line))),
+    );
+    const rows = await bodyRows(await table(), lines.length);
+    expect(
+      rows.map((row) =>
+        row.querySelector("[data-status]")?.getAttribute("data-status"),
+      ),
+    ).toEqual(lines.map(([, status]) => status));
+  });
+
+  test("a wait that ended while the budget held it reads as ended, not as stopped by it", async () => {
+    renderAt(
+      TAB,
+      adminRoutes(() =>
+        page([
+          wait({
+            state: "ended",
+            held_reason: "budget",
+            end_reason: "expired",
+            ended_at: SET_AT,
+          }),
+        ]),
+      ),
+    );
+    const { row, details } = await opened();
+    expect(row.textContent).not.toContain("월 예산의 80%를 씀");
+    expect(
+      within(details).queryByRole("link", { name: "월 예산 올리기" }),
+    ).toBeNull();
+  });
+
+  test("the lines read stay when a later read of them fails", async () => {
+    const line = wait();
+    let reads = 0;
+    renderAt(TAB, {
+      ...adminRoutes(() => {
+        reads += 1;
+        return reads === 1 ? page([line]) : apiError(500, "INTERNAL", "down");
+      }),
+      [`POST ${cancelWait(line.wait.id)}`]: () =>
+        json(200, { wait: line.wait, receipt_id: null }),
+    });
+    const [row] = await bodyRows(await table(), 1);
+    const user = await setupUser();
+    await user.click(within(row).getByRole("button", { name: /끄기/ }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "끄기" }));
+    await screen.findByText("이미 끝난 기다리기입니다.");
+    expect(reads).toBeGreaterThan(1);
+    await bodyRows(await table(), 1);
+  });
 
   test("only work the budget stopped shows the way to raise the budget", async () => {
     for (const [held_reason, links] of [
@@ -454,6 +520,9 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       ["머지되지 않고 닫힘", "넘기지 않음 · 기다리기가 먼저 끝남"],
     ];
     expect(lines.length).toBe(expected.length);
+    expect(
+      within(details).getByRole("heading", { name: /^들어온 것/ }).textContent,
+    ).toBe("들어온 것7");
     expected.forEach(([what, result], index) => {
       expect(lines[index]).toEndWith(`GitHub${what}${result}`);
     });
