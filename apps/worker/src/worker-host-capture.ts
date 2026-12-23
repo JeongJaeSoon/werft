@@ -326,16 +326,17 @@ export class OwedCapture {
   }
 
   /**
-   * A spent budget's exit takes what the last turn is owed when the run is
-   * quiet, and logs how that came out as a drain's capture does: `failed`
-   * goes down with the turn uncovered, background work still running too.
+   * A spent budget's exit stops background work, tries the capture the last
+   * turn is owed, and logs how that came out as a drain's capture does:
+   * `failed` goes down with the turn uncovered, as no turn will run here
+   * again to cover it.
    */
   async captureBeforeBudgetExit(run: AgentRun): Promise<void> {
     this.oweForOutput();
     const owed = this.owed;
     if (owed === undefined) return;
     const startedAt = performance.now();
-    await this.captureOwedWhenQuiet(run, "before_idle_exit");
+    await this.readyToIdleOut(run, "budget_spent");
     this.deps.logger.info("worker.budget.capture_owed_settled", {
       turn_id: owed.turnId,
       result: this.owed === undefined ? "captured" : "failed",
@@ -617,10 +618,12 @@ export class OwedCapture {
    * `overMs` is how far past the idle timeout this is, or null when a person
    * waits for the slot: the grace is over at once and the stopped commands
    * say so. That is no drain: a capture that fails keeps the worker on too.
+   * With the budget spent the work is stopped at once, whatever the setting,
+   * and the caller goes whatever the answer.
    */
   async readyToIdleOut(
     run: AgentRun,
-    overMs: number | null,
+    overMs: number | null | "budget_spent",
   ): Promise<"exit" | "uncovered" | "wait"> {
     // The last turn is covered: nothing to capture, so nothing to wait for.
     this.oweForOutput();
@@ -635,8 +638,9 @@ export class OwedCapture {
       (verdict.status === "rejected" && verdict.reason === "background_writer");
     if (background) {
       if (
-        (overMs !== null && overMs < config.idleBackgroundGraceMs) ||
-        config.afterIdleGrace === "wait"
+        overMs !== "budget_spent" &&
+        ((overMs !== null && overMs < config.idleBackgroundGraceMs) ||
+          config.afterIdleGrace === "wait")
       ) {
         if (overMs === null) this.handoverKept("not_stopped");
         if (!this.idleGraceLogged) {
@@ -668,6 +672,7 @@ export class OwedCapture {
     }
     const owed = this.uncoveredTurn();
     if (owed === undefined || this.deps.stopping !== undefined) return "exit";
+    if (overMs === "budget_spent") return "uncovered";
     this.deps.logger.warn("worker.idle.stop_blocked", {
       reason: "uncovered_turn",
       turn_id: owed.turnId,

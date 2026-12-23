@@ -34,6 +34,7 @@ describe("slackWorkStatus", () => {
         {
           on: { startedAt: new Date(0), run: 1 },
           lastEndedAt: null,
+          lastInterrupted: false,
           muted: false,
         },
         new Date(0),
@@ -42,6 +43,34 @@ describe("slackWorkStatus", () => {
         pending === 0 ? { message } : { message, count: pending },
       );
       expect(rest).toEqual([]);
+    },
+  );
+
+  test.each([
+    [false, "statusCutOff"],
+    [true, "statusHeld"],
+  ] as const)(
+    "cut-off work whose last turn is interrupted: %p, says %s",
+    (lastInterrupted, message) => {
+      expect(
+        slackWorkStatus(
+          {
+            admission_state: "active",
+            pause_reason: null,
+            pending_request_count: 0,
+            last_turn_cut_off: true,
+            current_turn_id: null,
+            queued_turn_count: 0,
+          },
+          {
+            on: null,
+            lastEndedAt: new Date(0),
+            lastInterrupted,
+            muted: false,
+          },
+          new Date(0),
+        ),
+      ).toEqual([{ message }]);
     },
   );
 });
@@ -154,7 +183,12 @@ describe("`!status` in a thread whose progress lines are muted", () => {
         }),
       },
       sessionLinks: {
-        statusOf: async () => ({ on: null, lastEndedAt: null, muted }),
+        statusOf: async () => ({
+          on: null,
+          lastEndedAt: null,
+          lastInterrupted: false,
+          muted,
+        }),
       },
       notices: {
         record: async (line: { notice: unknown; more?: unknown[] }) => {

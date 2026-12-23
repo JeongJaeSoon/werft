@@ -70,7 +70,7 @@ describe("the banner for checkpoints a test installation gave up at start", () =
     ["owner", me()],
     ["admin", me(undefined, "admin")],
   ] as const) {
-    for (const path of ["/", "/agents", "/settings/preferences"]) {
+    for (const path of ["/", "/agents", "/account"]) {
       test(`an ${role} sees it at the top of ${path}, counting the sessions of every start`, async () => {
         renderAt(path, {
           [ME]: () => json(200, signedInAs),
@@ -302,7 +302,7 @@ describe("the note for an installation without a disk quota", () => {
       });
     }
 
-    for (const path of ["/", "/agents", "/settings/preferences"]) {
+    for (const path of ["/", "/agents", "/account"]) {
       test(`an ${role} is not shown it on ${path}, and the status is not asked for`, async () => {
         const { api } = renderAt(path, answers("production", signedInAs));
         await shell();

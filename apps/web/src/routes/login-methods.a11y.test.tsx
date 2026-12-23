@@ -4,14 +4,14 @@ import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { en } from "../i18n/en.ts";
 import { ja } from "../i18n/ja.ts";
 import { ko, type MessageKey } from "../i18n/ko.ts";
-import { apiError, json, me } from "../test-support/fake-api.ts";
+import { apiError, EMPTY_ACCOUNT, json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
 // The screen's roles, names, focus and announcements, as a screen reader or a
 // keyboard meets them.
 const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
-const PAGE = "/settings/login-methods";
+const PAGE = "/account";
 const KEYCLOAK = { id: crypto.randomUUID(), display_name: "Keycloak" };
 
 type Method = ListMyLoginMethodsResponse["methods"][number];
@@ -39,6 +39,7 @@ function methods(remove?: () => Response) {
   });
   let linked = [own, keycloak];
   const routes: Record<string, () => Response> = {
+    ...EMPTY_ACCOUNT,
     "GET /v1/auth/me": () => json(200, me()),
     "GET /v1/auth/me/login-methods": () =>
       json(200, {

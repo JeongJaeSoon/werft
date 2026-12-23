@@ -587,6 +587,7 @@ describe("fake Slack interactivity, for a local stack", () => {
           blocks: [{ type: "section" }],
         },
       ],
+      deletions: [],
       viewUpdates: [],
       views: [{ triggerId: "t1", view: { type: "modal" } }],
     });
@@ -736,6 +737,7 @@ describe("fake Slack takes a card with a folded container and its one-line settl
           ],
         },
       ],
+      deletions: [],
       viewUpdates: [],
       views: [],
     });

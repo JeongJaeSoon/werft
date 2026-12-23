@@ -11,13 +11,13 @@ import {
   loginSessionsJa,
   loginSessionsKo,
 } from "../i18n/login-sessions.ts";
-import { apiError, json, me } from "../test-support/fake-api.ts";
+import { apiError, EMPTY_ACCOUNT, json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import { browserOf } from "./login-sessions.tsx";
 
 const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
-const PAGE = "/settings/login-sessions";
+const PAGE = "/account";
 const LIST = "/v1/auth/me/login-sessions";
 const OTHERS = `${LIST}/revoke-others`;
 
@@ -72,6 +72,7 @@ function sessionServer(
   let live = [...start];
   let signedOut = false;
   const routes: Record<string, () => Response | Promise<Response>> = {
+    ...EMPTY_ACCOUNT,
     "GET /v1/auth/me": () =>
       signedOut
         ? apiError(401, "UNAUTHORIZED", "Authentication is required")
@@ -102,7 +103,7 @@ function sessionServer(
   };
 }
 
-const list = () => screen.findByRole("list", { name: "로그인 세션 목록" });
+const list = () => screen.findByRole("list", { name: "로그인한 기기 목록" });
 const rows = async () =>
   within(await list()).getAllByRole("listitem") as HTMLElement[];
 const at = (iso: string) => formatTimestamp(iso, "ko");
@@ -484,12 +485,14 @@ describe("로그인 세션", () => {
         read: () => new Promise<Response>(() => {}) as unknown as Response,
       }).routes,
     );
-    await screen.findByRole("heading", { level: 1, name: "로그인 세션" });
-    expect((await screen.findByRole("status")).textContent).toBe(
+    const section = await screen.findByRole("region", {
+      name: "로그인한 기기",
+    });
+    expect((await within(section).findByRole("status")).textContent).toBe(
       "불러오는 중입니다",
     );
     expect(
-      screen.queryByRole("list", { name: "로그인 세션 목록" }) === null,
+      screen.queryByRole("list", { name: "로그인한 기기 목록" }) === null,
     ).toBe(true);
     expect(
       screen.queryByRole("button", { name: "다른 곳 모두 끊기" }) === null,
@@ -498,7 +501,7 @@ describe("로그인 세션", () => {
 
   test("세션이 없으면 빈 상태 문구를 보인다", async () => {
     renderAt(PAGE, sessionServer([]).routes);
-    expect(await screen.findByText("로그인된 세션이 없습니다.")).toBeDefined();
+    expect(await screen.findByText("로그인한 기기가 없습니다.")).toBeDefined();
   });
 
   test("읽기에 실패하면 다시 시도를 보이고, 누르면 다시 읽어 목록을 그린다", async () => {
