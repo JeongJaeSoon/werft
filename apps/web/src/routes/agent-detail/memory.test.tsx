@@ -430,6 +430,8 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
       "지시문이나 숨은 문자로 보이는 글이 있음",
     );
     expect(held?.textContent).toContain("없음");
+    // A stacked phone row writes the column name, or "없음" would say nothing.
+    expect(held?.querySelector('[data-label="턴"]')?.textContent).toBe("없음");
     expect(bodies).toEqual([]);
     await user.click(
       within(list).getByRole("button", { name: "plan.md 본문 보기" }),

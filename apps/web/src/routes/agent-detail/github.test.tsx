@@ -3,7 +3,13 @@ import type { components } from "@werft-ai/client";
 import { putAgentGitHubSettingsRequestSchema } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
-import { apiError, json, me, RECEIPT_ID } from "../../test-support/fake-api.ts";
+import {
+  apiError,
+  json,
+  me,
+  memberMe,
+  RECEIPT_ID,
+} from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 import { expectStackGap } from "../../test-support/stack-gap.ts";
 
@@ -1876,6 +1882,26 @@ describe("에이전트 GitHub 탭", () => {
       1,
     );
     expect(rows.find((row) => row.key === "werft-sandbox")?.on).toBe(true);
+  });
+
+  test("에이전트를 맡지 않은 구성원에게는 저장소 스위치와 허용 목록의 빼기 칸이 없다", async () => {
+    const { server } = await activeAgent();
+    renderAt(
+      DETAIL,
+      routesFor(server, TAB, {
+        "GET /v1/auth/me": () => json(200, memberMe()),
+        "GET /v1/my-teams": () =>
+          json(200, { items: [], next_cursor: null }),
+      }),
+    );
+    await screen.findByText(/볼 수만 있습니다/);
+    const repositories = await screen.findByRole("table", {
+      name: "에이전트가 쓰는 저장소",
+    });
+    expect(within(repositories).queryByRole("switch")).toBeNull();
+    const allowlist = screen.getByRole("table", { name: "Actions 허용 목록" });
+    expect(within(allowlist).getAllByRole("columnheader")).toHaveLength(2);
+    expect(within(allowlist).queryByRole("button")).toBeNull();
   });
 
   test("저장소 행은 owner/repo 링크와 스위치 하나뿐이다", async () => {

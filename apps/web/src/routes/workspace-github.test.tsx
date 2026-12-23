@@ -135,6 +135,8 @@ describe("GitHub 연결 › 카드와 설치 표", () => {
     renderAt(PATH, routes(members, {}, memberMe()));
     const rows = within(await installationTable()).getAllByRole("row");
     for (const row of rows) expect(cellsOf(row)).toHaveLength(4);
+    // Nor does the phone line under the name say who connected it.
+    expect(rows.map((row) => row.textContent).join()).not.toContain("연결:");
     expect(
       within(rows[0] as HTMLElement)
         .getAllByRole("columnheader")

@@ -154,19 +154,20 @@ export function ModelConnections() {
             <Table aria-label={t("settings.connections.title")}>
               <TableHeader>
                 <TableRow>
-                  <TableHead scope="col" ratio={1}>
+                  {/* The id and address are never cut; the model list gives way first. */}
+                  <TableHead scope="col" ratio={0}>
                     {t("settings.column.id")}
                   </TableHead>
-                  <TableHead scope="col" ratio={1.2} className="max-md:hidden">
+                  <TableHead scope="col" ratio={0} className="max-md:hidden">
                     {t("settings.connections.endpoint")}
                   </TableHead>
-                  <TableHead scope="col" ratio={1.6} className="max-md:hidden">
+                  <TableHead scope="col" ratio={1} className="max-md:hidden">
                     {t("settings.connections.kind")}
                   </TableHead>
-                  <TableHead scope="col" ratio={1.1} className="max-md:hidden">
+                  <TableHead scope="col" ratio={1} className="max-md:hidden">
                     {t("settings.column.credential")}
                   </TableHead>
-                  <TableHead scope="col" ratio={0.9} className="max-md:hidden">
+                  <TableHead scope="col" ratio={2} className="max-md:hidden">
                     {t("settings.connections.models")}
                   </TableHead>
                   <TableHead scope="col" ratio={0} className="max-md:hidden">

@@ -154,6 +154,7 @@ export function Releases({
   const manages = useManagesAgent();
   const [confirming, setConfirming] = useState<AgentRelease | null>(null);
   const used = everUsed(detail);
+  const labels = used.flatMap((item) => (item.label ? [item.label] : []));
   // Only roles that list members get names; anyone else reads "a member".
   // Read when the tab opens, not with every visit to the agent, and only
   // for the people who made a listed release.
@@ -290,6 +291,7 @@ export function Releases({
                   const name = formatSettingLabel(
                     item.label ?? item.created_at,
                     locale,
+                    labels,
                   );
                   const label = t("agent.releaseLabel", {
                     release: name,
@@ -420,6 +422,7 @@ export function Releases({
       </div>
       <RollbackConfirm
         release={confirming}
+        labels={labels}
         onClose={() => setConfirming(null)}
         onActivate={onActivate}
       />
@@ -430,10 +433,12 @@ export function Releases({
 /** The question a rollback asks first. Null `release` keeps it closed. */
 function RollbackConfirm({
   release,
+  labels,
   onClose,
   onActivate,
 }: {
   readonly release: AgentRelease | null;
+  readonly labels: readonly string[];
   readonly onClose: () => void;
   readonly onActivate: (release: AgentRelease) => void;
 }) {
@@ -445,7 +450,7 @@ function RollbackConfirm({
         if (!open) onClose();
       }}
       title={t("agent.rollback.title", {
-        release: formatSettingLabel(release?.label ?? "", locale),
+        release: formatSettingLabel(release?.label ?? "", locale, labels),
       })}
       consequence={
         <RollbackConsequence

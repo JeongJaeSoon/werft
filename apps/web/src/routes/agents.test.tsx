@@ -3492,6 +3492,42 @@ describe("게시 전 에이전트", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  test("에이전트를 맡지 않은 구성원에게는 변경 기록에 되돌리기가 없다", async () => {
+    const server = agentServer();
+    await releasedTwice(server);
+    renderAt(RELEASE_TAB, {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      ...server.routes,
+      // The fake's own team manages the agent; this member is in none.
+      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
+    });
+    const tab = await findReleaseSection();
+    await screen.findByText(/볼 수만 있습니다/);
+    await within(tab).findAllByRole("row");
+    expect(tab.querySelectorAll("tr[data-active]")).toHaveLength(2);
+    expect(within(tab).queryByRole("button", { name: /되돌리기/ })).toBeNull();
+  });
+
+  test("같은 분에 저장한 설정 둘은 되돌리기 줄과 창에서 초까지 말해 가른다", async () => {
+    const server = agentServer();
+    await releasedTwice(server);
+    const labels = ["2026-11-12_03:04:23", "2026-11-12_03:04:50"];
+    server.releases.forEach((release, i) => {
+      release.label = labels[i] ?? "";
+    });
+    renderAt(RELEASE_TAB, { ...meOk, ...server.routes });
+    const user = await setupUser();
+    const tab = await findReleaseSection();
+    const older = formatSettingLabel(labels[0] ?? "", "ko", labels);
+    expect(older).toEndWith(":23");
+    await user.click(
+      await within(tab).findByRole("button", {
+        name: `${older} · ${CONNECTION}의 설정으로 되돌리기`,
+      }),
+    );
+    expect((await screen.findByRole("dialog")).textContent).toContain(older);
+  });
+
   test("변경 기록에는 쓴 적 있는 설정만 보이고, 지금 설정이 아닌 줄의 단추는 [이 설정으로 되돌리기] 하나다", async () => {
     const server = agentServer();
     await releasedTwice(server);

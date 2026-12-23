@@ -178,6 +178,33 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
     ).toBe(`/agents/${AGENT_ID}?tab=routines`);
   });
 
+  test("a click outside the link opens the routine too, a modified one stays", async () => {
+    const line = routine();
+    renderAt(TAB, {
+      ...agentServer().routes,
+      ...managerRoutes,
+      [`GET ${LIST}`]: () => listed([line]),
+      [`GET ${routinePath(line.id)}`]: () => detailOf(line),
+    });
+    const [row] = (await bodyRows(await table(), 1)) as [HTMLElement];
+    const [, cell] = within(row).getAllByRole("cell") as HTMLElement[];
+    const user = await setupUser();
+    for (const key of ["Meta", "Control", "Shift"]) {
+      await user.keyboard(`{${key}>}`);
+      await user.click(cell as HTMLElement);
+      await user.keyboard(`{/${key}}`);
+    }
+    // The page change is not immediate; give a wrong one time to show.
+    await Bun.sleep(100);
+    expect(
+      screen.queryByRole("table", { name: "정해진 시간 실행" }),
+    ).not.toBeNull();
+    await user.click(cell as HTMLElement);
+    expect(
+      await screen.findByRole("heading", { name: "어제 실패한 배포" }),
+    ).toBeDefined();
+  });
+
   test("an agent with none says so, and tells a reader who makes them", async () => {
     renderAt(TAB, {
       ...agentServer().routes,

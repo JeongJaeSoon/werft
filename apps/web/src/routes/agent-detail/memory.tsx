@@ -432,7 +432,11 @@ function HeldTable({
                   {shownPath(row.path)}
                 </Text>
               </TableCell>
-              <TableCell keepOnPhone className={PHONE_LINE}>
+              <TableCell
+                keepOnPhone
+                className={PHONE_LINE}
+                data-label={column.session}
+              >
                 {row.session_id ? (
                   <Link asChild variant="table">
                     <RouterLink

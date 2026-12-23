@@ -114,6 +114,16 @@ describe("model price names", () => {
 });
 
 describe("model prices table", () => {
+  test("a click on a rate opens that model's detail", async () => {
+    const { user, table } = await open();
+    const [, , opus] = within(table).getAllByRole("row");
+    const [, rate] = within(opus as HTMLElement).getAllByRole("cell");
+    await user.click(rate as HTMLElement);
+    expect(
+      await screen.findByRole("complementary", { name: "claude-opus-5-5" }),
+    ).toBeDefined();
+  });
+
   test("rows show the provider's mark and the table's rates, 25 a page", async () => {
     const { user, table } = await open();
     const [, , opus] = within(table).getAllByRole("row");

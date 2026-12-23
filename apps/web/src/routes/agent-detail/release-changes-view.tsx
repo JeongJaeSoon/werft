@@ -92,8 +92,10 @@ export function ReleaseChangesSummary({
   )
     .map((area) => t(AREA[area]))
     .join(" · ");
-  const before = formatSettingLabel(previous.label, locale);
-  const after = formatSettingLabel(release.label, locale);
+  // `??`: an API from before the label omits it mid-rollout.
+  const pair = [previous.label ?? "", release.label ?? ""];
+  const before = formatSettingLabel(previous.label, locale, pair);
+  const after = formatSettingLabel(release.label, locale, pair);
   return (
     <Dialog>
       <DialogTrigger asChild>
