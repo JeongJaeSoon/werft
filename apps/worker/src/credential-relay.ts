@@ -1,16 +1,56 @@
-/** A worker-local repository route. Git uses the loopback URL while the
- * worker, whose memory is protected at startup, holds the attempt's token.
- * Every request still meets the egress proxy's repository authorization. */
+type Route = "repository" | "packages";
+
+const REQUEST_HEADERS = [
+  "accept",
+  "content-encoding",
+  "content-length",
+  "content-type",
+  "git-protocol",
+  "if-modified-since",
+  "if-none-match",
+  "range",
+  // The proxy fits npm's package document to Bun by it.
+  "user-agent",
+];
+const RESPONSE_HEADERS = [
+  "accept-ranges",
+  "cache-control",
+  "content-range",
+  "content-type",
+  // Bundler checks an index file against these.
+  "digest",
+  "etag",
+  "last-modified",
+  "repr-digest",
+  "retry-after",
+  "vary",
+  "x-werft-refusal",
+];
+
+/** The worker-local end of the egress proxy's repository and packages routes.
+ * Git and the package managers use the loopback URL while the worker, whose
+ * memory is protected at startup, holds the attempt's tokens. Every request
+ * still meets the egress proxy's own authorization. */
 export class CredentialRelay {
   private server: ReturnType<typeof Bun.serve> | undefined;
-  private token: string | undefined;
+  private tokens: Partial<Record<Route, string>> = {};
   private stopped = false;
 
   constructor(private readonly credentialUrl: string) {}
 
-  originFor = (token: string): string => {
+  originFor = (token: string): string => this.open("repository", token);
+
+  packagesOriginFor = (token: string): string => this.open("packages", token);
+
+  stop = (): void => {
+    this.stopped = true;
+    this.tokens = {};
+    void this.server?.stop(true);
+  };
+
+  private open(route: Route, token: string): string {
     if (this.stopped) throw new Error("The credential relay has stopped");
-    this.token = token;
+    this.tokens[route] = token;
     this.server ??= Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
@@ -19,21 +59,21 @@ export class CredentialRelay {
     });
     this.server.unref();
     return this.server.url.origin;
-  };
-
-  stop = (): void => {
-    this.stopped = true;
-    this.token = undefined;
-    void this.server?.stop(true);
-  };
+  }
 
   private async forward(request: Request, origin: URL): Promise<Response> {
-    const token = this.token;
-    if (token === undefined) return new Response(null, { status: 401 });
     const { pathname, search } = new URL(request.url);
-    if (pathname !== "/repository" && !pathname.startsWith("/repository/")) {
+    const route = /^\/(repository|packages)(?:\/|$)/.exec(pathname)?.[1] as
+      | Route
+      | undefined;
+    if (
+      route === undefined ||
+      (route === "packages" && !["GET", "HEAD"].includes(request.method))
+    ) {
       return new Response(null, { status: 404 });
     }
+    const token = this.tokens[route];
+    if (token === undefined) return new Response(null, { status: 401 });
     const target = new URL(this.credentialUrl);
     target.pathname = pathname;
     target.search = search;
@@ -43,14 +83,7 @@ export class CredentialRelay {
       // back here with the bound address, independent of the caller's Host.
       host: origin.host,
     });
-    for (const name of [
-      "accept",
-      "content-encoding",
-      "content-length",
-      "content-type",
-      "git-protocol",
-      "range",
-    ]) {
+    for (const name of REQUEST_HEADERS) {
       const value = request.headers.get(name);
       if (value !== null) headers.set(name, value);
     }
@@ -63,13 +96,7 @@ export class CredentialRelay {
         signal: request.signal,
       });
       const answer = new Headers();
-      for (const name of [
-        "accept-ranges",
-        "cache-control",
-        "content-range",
-        "content-type",
-        "retry-after",
-      ]) {
+      for (const name of RESPONSE_HEADERS) {
         const value = response.headers.get(name);
         if (value !== null) answer.set(name, value);
       }
@@ -78,7 +105,7 @@ export class CredentialRelay {
         headers: answer,
       });
     } catch {
-      return new Response("Repository transport unavailable", { status: 502 });
+      return new Response("Egress transport unavailable", { status: 502 });
     }
   }
 }

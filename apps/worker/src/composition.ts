@@ -243,11 +243,10 @@ export function createWorkerHost(
         signal,
         files: instructionFiles,
       }),
-    packageManagers: (token, github, privateModules) =>
+    packageManagers: async (token, github, privateModules) =>
       writePackageManagerConfig(
         config.runtime.home,
-        config.egressCredentialUrl,
-        token,
+        credentialRelay.packagesOriginFor(token),
         github,
         privateModules,
       ),
