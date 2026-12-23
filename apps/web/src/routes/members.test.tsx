@@ -151,23 +151,26 @@ function rowOf(name: string) {
   // Also while a dialog hides the page from the accessibility tree.
   return screen
     .getByRole("button", { name: `${name} 메뉴`, hidden: true })
-    .closest("[role=row]") as HTMLElement;
+    .closest("tr") as HTMLElement;
 }
 
-/** A cell's text without the label a narrow card shows before it. */
+/** A cell's text without the line a phone shows under the first one. */
 function cellText(cell: Element | undefined) {
   if (cell === undefined) return undefined;
   return [...cell.childNodes]
     .filter(
-      (node) => (node as Element).getAttribute?.("aria-hidden") !== "true",
+      (node) =>
+        (node as Element).getAttribute?.("data-slot") !== "table-summary",
     )
     .map((node) => node.textContent)
     .join("");
 }
 
+const cellsOf = (row: Element) => [...row.querySelectorAll("td")];
+
 /** The role badge in a member's row: name | email | role | status | ⋯. */
 function roleIn(name: string) {
-  return cellText(rowOf(name).querySelectorAll("[role=cell]")[2]);
+  return cellText(cellsOf(rowOf(name))[2]);
 }
 
 /** Whether 구성원 편집 lets the role change, and the reason when not. */
@@ -273,23 +276,24 @@ describe("구성원 화면", () => {
     const headers = within(region).getAllByRole("columnheader");
     expect(headers.at(-1)?.querySelector(".sr-only")?.textContent).toBe("관리");
     const mateRow = rowOf("Mate");
-    const cells = (row: HTMLElement) =>
-      [...row.querySelectorAll("[role=cell]")].map(cellText);
-    expect(cells(mateRow).slice(0, 4)).toEqual([
+    expect(cellsOf(mateRow).map(cellText).slice(0, 4)).toEqual([
       "Mate",
       "mate@example.com",
       "구성원",
       "활성",
     ]);
-    // On a phone each row is a card: the name and email head it, the other
-    // cells carry their column's name, hidden from screen readers.
-    expect(region.getAttribute("data-narrow-cards")).toBe("true");
+    // On a phone a row is its name, one line for the hidden cells and ⋯.
+    expect(region.getAttribute("data-stack")).toBe("true");
     expect(
-      [...mateRow.querySelectorAll("[role=cell]")].map(
-        (cell) =>
-          cell.querySelector(":scope > [aria-hidden=true]")?.textContent,
-      ),
-    ).toEqual([undefined, undefined, "역할", "상태", "관리"]);
+      mateRow.querySelector("[data-slot=table-summary]")?.textContent,
+    ).toBe("구성원·활성·mate@example.com");
+    expect(cellsOf(mateRow).map((cell) => cell.dataset.keep)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      "true",
+    ]);
     // No initials mark beside the name.
     expect(mateRow.querySelector("[data-slot=avatar]") === null).toBe(true);
     expect(roleIn("Mate")).toBe("구성원");
@@ -330,11 +334,7 @@ describe("구성원 화면", () => {
     });
     await screen.findByRole("button", { name: "Mate 메뉴" });
     const goneRow = rowOf("Gone");
-    // No row opener on any row: a click on the row opens nothing; every
-    // action is in the row's ⋯ menu.
-    expect(document.querySelector("[data-slot=grid-table-row-opener]")).toBe(
-      null,
-    );
+    // A click on the row opens nothing; every action is in its ⋯ menu.
     expect(
       within(goneRow)
         .getAllByRole("button")
@@ -958,7 +958,7 @@ describe("되돌리기 어려운 동작의 확인", () => {
     // No "›" beside the name: the row itself does not open.
     expect(rowOf("Owner").textContent).not.toContain("›");
     // Only the ⋯ button in the last cell.
-    const cell = button.closest("[role=cell]") as HTMLElement;
+    const cell = button.closest("td") as HTMLElement;
     expect(within(cell).getAllByRole("button")).toEqual([button]);
     const user = await setupUser();
     expect(await itemRule(user, "Owner", "비활성화")).toEqual({
@@ -1660,10 +1660,14 @@ describe("구성원 · 팀 탭", () => {
     const table = screen.getByRole("table", { name: "구성원 표" });
     expect(within(table).getAllByRole("row")).toHaveLength(3);
     const row = rowOf("late@example.com");
-    const cells = [...row.querySelectorAll("[role=cell]")];
+    const cells = cellsOf(row);
     // No name until it is accepted: the email stands in.
-    expect(cells[0]?.textContent).toBe("late@example.com");
-    expect(cells[1]?.textContent).toBe("late@example.com");
+    expect(cellText(cells[0])).toBe("late@example.com");
+    expect(cellText(cells[1])).toBe("late@example.com");
+    // A phone has no status column, so the line under the email says the expiry.
+    expect(row.querySelector("[data-slot=table-summary]")?.textContent).toBe(
+      "구성원·초대 중·2026년 10월 18일 09:00:00 GMT+9에 만료",
+    );
     expect(roleIn("late@example.com")).toBe("구성원");
     const status = row.querySelector("[data-slot=status-text]");
     expect(status?.textContent).toBe("초대 중");

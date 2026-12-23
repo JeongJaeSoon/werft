@@ -147,7 +147,7 @@ describe("an agent's memory refusals over the real policy and store", () => {
             ? ({ id: agentId } as unknown as AgentRecord)
             : null,
       },
-      store: createPostgresMemoryRefusalListStore(db),
+      store: createPostgresMemoryRefusalListStore(db, "disabled"),
     });
     await db
       .insert(workspaces)

@@ -33,6 +33,18 @@ const { ADMINISTERED_LIST_LIMIT } = await import(
   "../components/agent-admins.tsx"
 );
 
+/** A row's cells, without the line a phone shows under the first one. */
+const cellTexts = (row: Element) =>
+  [...row.querySelectorAll("td")].map((cell) =>
+    [...cell.childNodes]
+      .filter(
+        (node) =>
+          (node as Element).getAttribute?.("data-slot") !== "table-summary",
+      )
+      .map((node) => node.textContent)
+      .join(""),
+  );
+
 const TEAM_ID = "9e0f1a2b-3c4d-4e5f-8a6b-7c8d9e0f1a2b";
 const MATE_ID = "2c7e1d4a-5b6f-4a8e-9d0c-1e2f3a4b5c6d";
 const DANA_ID = "5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f80";
@@ -308,29 +320,16 @@ describe("팀 화면", () => {
   // end, the count just before the arrow that closes the row. The header
   // keeps the arrow's room so both end at one x.
   test("팀 표는 팀 이름이 시작에, 구성원 수는 머리글과 함께 끝에 붙고 화살표가 행을 닫는다", async () => {
-    const align = (cell: HTMLElement) => [
-      cell.dataset.align,
-      /\bjustify-end\b/.test(cell.className),
-      /\btabular-nums\b/.test(cell.className),
-    ];
     const server = teamServer();
     renderAt("/members/teams", server.routes);
     await screen.findByRole("link", { name: "팀 열기: 결제팀" });
     const teams = screen.getByRole("table", { name: "팀 표" });
-    expect(teams.style.getPropertyValue("--grid-table-columns")).toBe(
-      "minmax(0,1fr) max-content",
-    );
-    for (const row of within(teams).getAllByRole("row")) {
-      const cells = [
-        ...row.querySelectorAll<HTMLElement>(
-          "[role=columnheader], [role=cell]",
+    for (const row of teams.querySelectorAll("tr"))
+      expect(
+        [...row.querySelectorAll<HTMLElement>("th, td")].map(
+          (cell) => cell.dataset.variant,
         ),
-      ];
-      expect(cells.map(align)).toEqual([
-        ["start", false, false],
-        ["end", true, true],
-      ]);
-    }
+      ).toEqual(["default", "numeric"]);
     const header = within(teams).getByRole("columnheader", { name: "구성원" });
     expect(header.className.split(/\s+/).includes("pr-6")).toBe(true);
     const count = within(teams).getAllByText(
@@ -344,24 +343,52 @@ describe("팀 화면", () => {
     ).toContain("size-4");
   });
 
+  test("팀 표의 행은 링크 밖을 눌러도 팀을 열고, 새 탭을 여는 조합키는 링크에만 맡긴다", async () => {
+    const server = teamServer({
+      members: [
+        {
+          user_id: MATE_ID,
+          email: mate.email,
+          display_name: mate.display_name,
+          role: "member",
+          added_by: USER_ID,
+          added_at: AT,
+          disabled_at: null,
+        },
+      ],
+    });
+    renderAt("/members/teams", server.routes);
+    const link = await screen.findByRole("link", { name: "팀 열기: 결제팀" });
+    const count = within(link.closest("tr") as HTMLElement).getByText(
+      /^구성원 \d+명$/,
+    );
+    const user = await setupUser();
+    for (const key of ["Meta", "Control", "Shift"]) {
+      await user.keyboard(`{${key}>}`);
+      await user.click(count);
+      await user.keyboard(`{/${key}}`);
+    }
+    expect(screen.queryByRole("table", { name: "팀 구성원" })).toBeNull();
+    await user.click(count);
+    await screen.findByRole("table", { name: "팀 구성원" });
+  });
+
   test("헤더의 팀 만들기가 대화상자를 열어 만든다. 같은 이름은 대화상자 안에서 말한다", async () => {
     const server = teamServer();
     const { api } = renderAt("/members/teams", server.routes);
     const link = await screen.findByRole("link", { name: "팀 열기: 결제팀" });
     expect(link.getAttribute("href")).toBe(`/members/teams/${TEAM_ID}`);
-    // Same table as 구성원: a header row, and the row opens as a whole
-    // through one link that covers it.
+    // Same table as 구성원: a header row, and one link per row.
     const table = screen.getByRole("table", { name: "팀 표" });
     expect(
       within(table)
         .getAllByRole("columnheader")
         .map((header) => header.textContent),
     ).toEqual(["팀", "구성원"]);
-    expect(link.getAttribute("data-slot")).toBe("grid-table-row-opener");
     // Keyboard reachable, and a list link is not the current page.
     expect(link.getAttribute("tabindex")).toBeNull();
     expect(link.getAttribute("aria-current")).toBeNull();
-    const row = link.closest("[role=row]") as HTMLElement;
+    const row = link.closest("tr") as HTMLElement;
     expect(row.querySelectorAll("a").length).toBe(1);
     expect(row.textContent).toContain("결제팀");
     expect(row.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
@@ -886,9 +913,7 @@ describe("팀 화면", () => {
         .map((h) => h.textContent),
     ).toEqual(["이름", "이메일", "팀 역할", "상태", "추가한 날"]);
     expect(
-      within(within(table).getAllByRole("row")[1] as HTMLElement)
-        .getAllByRole("cell")
-        .map((c) => c.textContent),
+      cellTexts(within(table).getAllByRole("row")[1] as HTMLElement),
     ).toEqual([
       "Mate",
       "mate@example.com",
@@ -909,7 +934,7 @@ describe("팀 화면", () => {
     expect(api.calls.some((c) => c.path === "/v1/members")).toBe(false);
   });
 
-  test("관리자의 팀 상세 표는 ⋯ 열을 고정 폭으로 두어 머리글과 모든 행의 열이 같은 자리에 선다", async () => {
+  test("관리자의 팀 상세 표는 ⋯ 열이 머리글과 모든 행의 끝에 서고, 폰에서도 남는다", async () => {
     const teamMember = (person: MemberView): TeamDetail["members"][number] => ({
       user_id: person.user_id,
       email: person.email,
@@ -929,18 +954,15 @@ describe("팀 화면", () => {
     await waitFor(() =>
       expect(within(table).getAllByRole("row")).toHaveLength(3),
     );
-    // The rows are subgrids of one template, so the ⋯ button's track is as
-    // wide as the buttons and ends the row, wide and narrow, as on 구성원.
-    for (const [name, count] of [
-      ["--grid-table-columns", 6],
-      ["--grid-table-narrow-columns", 3],
-    ] as const) {
-      const template = (table as HTMLElement).style
-        .getPropertyValue(name)
-        .split(" ");
-      expect(template, name).toHaveLength(count);
-      expect(template.at(-1), name).toBe("max-content");
+    for (const row of table.querySelectorAll("tr")) {
+      const cells = [...row.querySelectorAll<HTMLElement>("th, td")];
+      expect(cells).toHaveLength(6);
+      expect(cells.at(-1)?.dataset.variant).toBe("actions");
     }
+    for (const row of table.querySelectorAll("tbody tr"))
+      expect(
+        row.querySelector<HTMLElement>("td:last-child")?.dataset.keep,
+      ).toBe("true");
   });
 
   test("팀 상세를 볼 수 없는 사람에게도 화면 제목이 있다", async () => {
@@ -1144,19 +1166,15 @@ describe("팀 화면", () => {
     ).toBe(false);
     const mateRow = within(table).getAllByRole("row")[1] as HTMLElement;
     // Every header and cell starts its column; only the row menu sits at the end.
-    for (const row of within(table).getAllByRole("row")) {
-      const cells = [
-        ...row.querySelectorAll<HTMLElement>(
-          "[role=columnheader], [role=cell]",
-        ),
-      ];
-      expect(cells.map((cell) => cell.dataset.align)).toEqual([
-        "start",
-        "start",
-        "start",
-        "start",
-        "start",
-        "action",
+    for (const row of table.querySelectorAll("tr")) {
+      const cells = [...row.querySelectorAll<HTMLElement>("th, td")];
+      expect(cells.map((cell) => cell.dataset.variant)).toEqual([
+        "default",
+        "default",
+        "default",
+        "default",
+        "nowrap",
+        "actions",
       ]);
       for (const cell of cells.slice(0, -1))
         expect(cell.className).not.toMatch(
@@ -1164,11 +1182,7 @@ describe("팀 화면", () => {
         );
     }
     // One line per cell, as on 구성원: the team role is a badge, not a select.
-    expect(
-      within(mateRow)
-        .getAllByRole("cell")
-        .map((c) => c.textContent),
-    ).toEqual([
+    expect(cellTexts(mateRow)).toEqual([
       "Mate",
       "mate@example.com",
       "구성원",
@@ -1616,19 +1630,13 @@ describe("팀 화면", () => {
     expect(activeRow.className.split(" ")).not.toContain("bg-hover");
     // The status column says it, as on 구성원; no 비활성 badge by the name.
     expect(within(inactiveRow).queryByText("비활성")).toBeNull();
-    const cellsOf = (row: HTMLElement) =>
-      within(row)
-        .getAllByRole("cell")
-        .map((cell) => cell.textContent);
-    expect(cellsOf(activeRow)).toContain("활성");
-    expect(cellsOf(inactiveRow)).toContain("정지됨");
-    // Narrow, the status column goes and the name cell carries it instead.
-    const narrowStatus = within(inactiveRow)
-      .getAllByRole("cell")[0]
-      ?.querySelector("[class*='@container(max-width:820px)']");
-    expect(narrowStatus?.textContent).toBe("정지됨");
-    expect(narrowStatus?.className.split(" ")).toContain("hidden");
-    expect(within(activeRow).getAllByRole("cell")[0]?.textContent).toBe("Mate");
+    expect(cellTexts(activeRow)).toContain("활성");
+    expect(cellTexts(inactiveRow)).toContain("정지됨");
+    // On a phone the status column goes and the line under the name says it.
+    expect(
+      inactiveRow.querySelector("[data-slot=table-summary]")?.textContent,
+    ).toBe(`구성원·정지됨·${owner.email}`);
+    expect(cellTexts(activeRow)[0]).toBe("Mate");
     expect(table.querySelector('[data-slot="avatar"]')).toBeNull();
     // The server refuses both changes on a disabled member: its team role
     // reads as a badge and its ⋯ is there, named and focusable, but inert.
@@ -1660,22 +1668,17 @@ describe("팀 화면", () => {
     expect(api.calls.some((c) => c.method !== "GET")).toBe(false);
   });
 
-  test("팀 상세 표의 행은 셀마다 한 줄이고, 말줄임이 나도 전체 글이 title에 남는다", async () => {
+  test("팀 상세 표의 행은 셀마다 한 줄이고, 이메일은 이름 칸이 아니라 제 칸에 선다", async () => {
     const server = teamServer({ members: [mateMember] });
     renderAt(`/members/teams/${TEAM_ID}`, server.routes);
     const table = await screen.findByRole("table", { name: "팀 구성원" });
-    const name = within(table).getByText("Mate");
-    expect(name.getAttribute("title")).toBe("Mate");
-    expect(name.className.split(" ")).toContain("truncate");
-    expect(name.className.split(" ")).not.toContain("line-clamp-2");
-    // No stacked cell: the email is its own column, not a second line.
-    expect(table.querySelector("[data-lines]")).toBeNull();
-    const email = within(table).getByText("mate@example.com");
-    expect(email.getAttribute("title")).toBe("mate@example.com");
-    expect(email.className.split(" ")).toContain("truncate");
-    expect(
-      within(table).getAllByRole("cell")[0]?.contains(email) === false,
-    ).toBe(true);
+    const cells = [...table.querySelectorAll("tbody td")];
+    // The Table primitive cuts with "…" and titles a cell it cut.
+    for (const cell of cells)
+      expect(cell.className.split(" ")).toContain("whitespace-nowrap");
+    expect(cellTexts(table.querySelector("tbody tr") as Element)[1]).toBe(
+      "mate@example.com",
+    );
   });
 
   test("담당 팀인 팀을 지우려 하면 지우지 않고 그 에이전트 이름을 링크로 알린다", async () => {

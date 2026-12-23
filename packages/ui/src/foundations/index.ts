@@ -7,6 +7,7 @@ export {
 export {
   formatClockTime,
   formatDuration,
+  formatSettingLabel,
   formatTableDateTime,
   formatTimestamp,
   type TimestampLocale,

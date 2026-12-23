@@ -7,6 +7,7 @@ import type {
 import {
   Badge,
   Button,
+  formatSettingLabel,
   formatTableDateTime,
   type KeyValueItem,
   KeyValueList,
@@ -621,11 +622,11 @@ function AgentRelease({
 }: {
   readonly agent: SessionDetailData["agent"];
 }) {
-  const { t } = useBlockText();
+  const { t, locale } = useBlockText();
   // Named by when it was saved; an older server without the label names it
   // by nothing a person reads.
   if (!agent || agent.release_label == null) return null;
-  const name = agent.release_label;
+  const name = formatSettingLabel(agent.release_label, locale);
   const reason = agent.release_unapplied_reason;
   // A reason a newer server sends that this build does not know reads as
   // the plain "not active". A known one shows on the active release too:

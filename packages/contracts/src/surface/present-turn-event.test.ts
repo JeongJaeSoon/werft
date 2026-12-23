@@ -1146,6 +1146,23 @@ test("a repository's command events say which repository and what came of them",
       { key: `session.event.commandResult.${outcome}`, params },
     ]);
   }
+  expect(
+    presentTurnEvent({
+      event: "system",
+      data: {
+        type: "system",
+        subtype: "repository_command_result",
+        repository: "docs",
+        outcome: "refused",
+        reason: "it deletes files",
+      },
+    }).summary,
+  ).toEqual([
+    {
+      key: "session.event.commandResult.refused.reason",
+      params: { repository: "docs", reason: "it deletes files" },
+    },
+  ]);
   // Another line about the repository is not read as a result.
   expect(said("repository_commands_stopped", "succeeded")).toEqual([
     { key: "session.event.commandsStopped", params },

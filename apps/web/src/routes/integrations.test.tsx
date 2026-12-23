@@ -168,6 +168,8 @@ describe("탭의 구역 목차", () => {
         main
           .getAllByRole("region")
           .filter((region) => region.tagName === "SECTION" && region.id === "")
+          // A table's frame is named for the table, not a section of the page.
+          .filter((region) => region.dataset.slot !== "table-container")
           .map((region) => region.textContent),
       ).toEqual([]);
     },

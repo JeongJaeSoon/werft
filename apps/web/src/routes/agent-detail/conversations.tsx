@@ -19,17 +19,19 @@ import {
   Button,
   EmptyState,
   FilterMenu,
-  GridTable,
-  GridTableCell,
-  GridTableColumnHeader,
-  GridTableHeader,
-  GridTableRow,
   Link,
   RowLines,
   Section,
   Skeleton,
   type StatusDotStatus,
   StatusText,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
   TableTime,
   Text,
 } from "@werft-ai/ui";
@@ -42,6 +44,7 @@ import {
   useCursorPage,
 } from "../../components/list-pages.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
+import { PHONE_LINE, PHONE_ROW } from "../../components/stacked-cells.ts";
 import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 import {
   TurnDetailDialog,
@@ -246,19 +249,8 @@ export function ConversationsTab({
   );
 }
 
-// Started | requester | outcome | model | tokens | cost | links; one card per
-// row at 640px or less.
-const COLUMNS =
-  "max-content minmax(0,1fr) minmax(0,1.2fr) minmax(0,1fr) max-content max-content max-content";
-const ALIGN = [
-  "start",
-  "start",
-  "start",
-  "start",
-  "end",
-  "end",
-  "start",
-] as const;
+const WRAPPED = `${PHONE_LINE} whitespace-normal wrap-anywhere`;
+const NUMBER = `${PHONE_LINE} max-md:text-left`;
 
 const short = (id: string) => id.slice(0, 8);
 
@@ -312,207 +304,233 @@ function TurnTable({
   };
   return (
     <>
-      <GridTable
-        aria-label={t("agent.conversations.title")}
-        columns={COLUMNS}
-        align={ALIGN}
-        narrowAt={640}
-        narrowCards={true}
-        framed={true}
-      >
-        <GridTableHeader>
-          <GridTableColumnHeader>{column.started}</GridTableColumnHeader>
-          <GridTableColumnHeader>{column.requester}</GridTableColumnHeader>
-          <GridTableColumnHeader>{column.outcome}</GridTableColumnHeader>
-          <GridTableColumnHeader>{column.model}</GridTableColumnHeader>
-          <GridTableColumnHeader>{column.tokens}</GridTableColumnHeader>
-          <GridTableColumnHeader>{column.cost}</GridTableColumnHeader>
-          <GridTableColumnHeader>
-            <span className="sr-only">{column.links}</span>
-          </GridTableColumnHeader>
-        </GridTableHeader>
-        {rows.map((row) => (
-          <GridTableRow
-            key={row.id}
-            data-state={row.state}
-            className="cursor-pointer"
-            // A pointer's shortcut; the row's own button is the keyboard's way.
-            onClick={(event) => {
-              if ((event.target as HTMLElement).closest("a, button")) return;
-              open(
-                row.id,
-                event.currentTarget.querySelector<HTMLElement>(
-                  "[data-turn-details]",
-                ),
-              );
-            }}
-          >
-            <GridTableCell>
-              <RowLines>
-                <TableTime value={row.started_at} locale={locale} />
-                <Text variant="meta">
-                  {row.ended_at ? (
-                    <>
-                      {t("agent.conversations.endedAt")}{" "}
-                      <TableTime value={row.ended_at} locale={locale} />
-                    </>
-                  ) : (
-                    t("agent.conversations.notEnded")
-                  )}
-                </Text>
-              </RowLines>
-            </GridTableCell>
-            <GridTableCell cardLabel={column.requester} className="min-w-0">
-              <Text
-                as="span"
-                className="min-w-0 truncate"
-                title={requesterLabel(t, row, nameOf)}
+      <TableContainer label={t("agent.conversations.title")} framed>
+        <Table aria-label={t("agent.conversations.title")} stackOnPhone>
+          <TableHeader>
+            <TableRow>
+              <TableHead scope="col" ratio={0}>
+                {column.started}
+              </TableHead>
+              <TableHead scope="col" ratio={1}>
+                {column.requester}
+              </TableHead>
+              <TableHead scope="col" ratio={3}>
+                {column.outcome}
+              </TableHead>
+              <TableHead scope="col" ratio={1}>
+                {column.model}
+              </TableHead>
+              <TableHead scope="col" ratio={0} variant="numeric">
+                {column.tokens}
+              </TableHead>
+              <TableHead scope="col" ratio={0} variant="numeric">
+                {column.cost}
+              </TableHead>
+              <TableHead scope="col" ratio={0}>
+                <span className="sr-only">{column.links}</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((row) => (
+              <TableRow
+                key={row.id}
+                data-state={row.state}
+                className={`cursor-pointer ${PHONE_ROW}`}
+                // A pointer's shortcut; the row's own button is the keyboard's way.
+                onClick={(event) => {
+                  if ((event.target as HTMLElement).closest("a, button"))
+                    return;
+                  open(
+                    row.id,
+                    event.currentTarget.querySelector<HTMLElement>(
+                      "[data-turn-details]",
+                    ),
+                  );
+                }}
               >
-                {requesterLabel(t, row, nameOf)}
-              </Text>
-            </GridTableCell>
-            <GridTableCell cardLabel={column.outcome} className="min-w-0">
-              <RowLines>
-                <StatusText
-                  status={STATE_DOT[row.state]}
-                  className="whitespace-normal"
+                <TableCell className={PHONE_LINE}>
+                  <RowLines>
+                    <TableTime value={row.started_at} locale={locale} />
+                    <Text variant="meta">
+                      {row.ended_at ? (
+                        <>
+                          {t("agent.conversations.endedAt")}{" "}
+                          <TableTime value={row.ended_at} locale={locale} />
+                        </>
+                      ) : (
+                        t("agent.conversations.notEnded")
+                      )}
+                    </Text>
+                  </RowLines>
+                </TableCell>
+                <TableCell
+                  keepOnPhone
+                  className={WRAPPED}
+                  data-label={column.requester}
                 >
-                  {row.decision
-                    ? t(DECISION_LABEL[row.decision])
-                    : t(STATE_LABEL[row.state])}
-                </StatusText>
-                {row.waiting ? (
-                  <Text variant="meta">{t(WAITING_LABEL[row.waiting])}</Text>
-                ) : null}
-                {row.limit ? (
-                  <Text variant="meta">
-                    {t("agent.conversations.limitReached", {
-                      limit: t(LIMIT_LABEL[row.limit.reached]),
-                      by: t(LIMIT_SIDE_LABEL[row.limit.by]),
-                    })}
-                  </Text>
-                ) : null}
-                {row.refusal ? (
-                  <Text variant="meta" className="whitespace-normal">
-                    {row.refusal === "budget" &&
-                    row.refusal_reserve_cost_usd != null
-                      ? row.budget_left_usd == null
-                        ? t("agent.conversations.refusal.budgetShort")
-                        : t("agent.conversations.refusal.budgetReserve", {
-                            cost: format.usd(row.refusal_reserve_cost_usd),
-                            left: format.usd(row.budget_left_usd),
-                          })
-                      : t(REFUSAL_LABEL[row.refusal])}
-                  </Text>
-                ) : null}
-                {!row.limit &&
-                !row.refusal &&
-                row.decision &&
-                row.state !== "decided" ? (
-                  <Text variant="meta">{t(STATE_LABEL[row.state])}</Text>
-                ) : null}
-                {row.withheld ? (
-                  <Text variant="meta" className="whitespace-normal">
-                    {t("agent.conversations.withheld")}
-                  </Text>
-                ) : row.decision_reason ? (
-                  <Text
-                    variant="meta"
-                    className="line-clamp-2 whitespace-normal wrap-anywhere"
-                    title={row.decision_reason}
-                  >
-                    {row.decision_reason}
-                  </Text>
-                ) : null}
-                {row.read_tools && row.read_tools.length > 0 ? (
-                  <Text variant="meta" className="whitespace-normal">
-                    {t("agent.conversations.readTools", {
-                      tools: row.read_tools
-                        .map((tool) => toolLabel(t, tool))
-                        .join(", "),
-                    })}
-                  </Text>
-                ) : null}
-              </RowLines>
-            </GridTableCell>
-            <GridTableCell cardLabel={column.model} className="min-w-0">
-              <Text
-                as="span"
-                className="min-w-0 wrap-anywhere"
-                title={row.models.join(", ") || undefined}
-              >
-                {row.models.length > 0
-                  ? row.models.join(", ")
-                  : t("agent.conversations.noModel")}
-              </Text>
-            </GridTableCell>
-            <GridTableCell cardLabel={column.tokens} className="tabular-nums">
-              <RowLines>
-                <span>
-                  {t("agent.conversations.tokensIn", {
-                    count: format.tokens(row.input_tokens),
-                  })}
-                </span>
-                <Text variant="meta" className="whitespace-normal">
-                  {t("agent.conversations.tokensOut", {
-                    count: format.tokens(row.output_tokens),
-                  })}
-                </Text>
-              </RowLines>
-            </GridTableCell>
-            <GridTableCell cardLabel={column.cost} className="tabular-nums">
-              <RowLines>
-                <span>{format.usd(row.cost_usd)}</span>
-                {/* The sums can still grow while a call has no usage report. */}
-                {row.unpriced_calls > 0 ? (
-                  <Text variant="meta" className="whitespace-normal">
-                    {t("agent.conversations.unpriced", {
-                      count: row.unpriced_calls,
-                    })}
-                  </Text>
-                ) : null}
-              </RowLines>
-            </GridTableCell>
-            <GridTableCell cardLabel={column.links}>
-              <span className="flex flex-col items-start gap-1">
-                <Button
-                  variant="link"
-                  size="sm"
-                  className="h-auto p-0"
-                  data-turn-details=""
-                  aria-label={t("agent.conversations.detailsOf", {
-                    time: new Date(row.started_at).toLocaleString(locale),
-                  })}
-                  onClick={(event) => open(row.id, event.currentTarget)}
-                >
-                  {t("agent.conversations.details")}
-                </Button>
-                {row.slack_thread ? (
-                  <Link
-                    href={row.slack_thread.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    variant="table"
-                  >
-                    {t("agent.conversations.slackThread")}
-                  </Link>
-                ) : null}
-                {row.thread_task_session_id ? (
-                  <Link asChild variant="table">
-                    <RouterLink
-                      to="/sessions/$id"
-                      params={{ id: row.thread_task_session_id }}
-                      title={row.thread_task_session_id}
+                  {requesterLabel(t, row, nameOf)}
+                </TableCell>
+                <TableCell keepOnPhone className={WRAPPED}>
+                  <RowLines>
+                    <StatusText
+                      status={STATE_DOT[row.state]}
+                      className="whitespace-normal"
                     >
-                      {t("agent.conversations.taskSession")}
-                    </RouterLink>
-                  </Link>
-                ) : null}
-              </span>
-            </GridTableCell>
-          </GridTableRow>
-        ))}
-      </GridTable>
+                      {row.decision
+                        ? t(DECISION_LABEL[row.decision])
+                        : t(STATE_LABEL[row.state])}
+                    </StatusText>
+                    {row.waiting ? (
+                      <Text variant="meta">
+                        {t(WAITING_LABEL[row.waiting])}
+                      </Text>
+                    ) : null}
+                    {row.limit ? (
+                      <Text variant="meta">
+                        {t("agent.conversations.limitReached", {
+                          limit: t(LIMIT_LABEL[row.limit.reached]),
+                          by: t(LIMIT_SIDE_LABEL[row.limit.by]),
+                        })}
+                      </Text>
+                    ) : null}
+                    {row.refusal ? (
+                      <Text variant="meta" className="whitespace-normal">
+                        {row.refusal === "budget" &&
+                        row.refusal_reserve_cost_usd != null
+                          ? row.budget_left_usd == null
+                            ? t("agent.conversations.refusal.budgetShort")
+                            : t("agent.conversations.refusal.budgetReserve", {
+                                cost: format.usd(row.refusal_reserve_cost_usd),
+                                left: format.usd(row.budget_left_usd),
+                              })
+                          : t(REFUSAL_LABEL[row.refusal])}
+                      </Text>
+                    ) : null}
+                    {!row.limit &&
+                    !row.refusal &&
+                    row.decision &&
+                    row.state !== "decided" ? (
+                      <Text variant="meta">{t(STATE_LABEL[row.state])}</Text>
+                    ) : null}
+                    {row.withheld ? (
+                      <Text variant="meta" className="whitespace-normal">
+                        {t("agent.conversations.withheld")}
+                      </Text>
+                    ) : row.decision_reason ? (
+                      <Text
+                        variant="meta"
+                        className="line-clamp-2 whitespace-normal wrap-anywhere"
+                        title={row.decision_reason}
+                      >
+                        {row.decision_reason}
+                      </Text>
+                    ) : null}
+                    {row.read_tools && row.read_tools.length > 0 ? (
+                      <Text variant="meta" className="whitespace-normal">
+                        {t("agent.conversations.readTools", {
+                          tools: row.read_tools
+                            .map((tool) => toolLabel(t, tool))
+                            .join(", "),
+                        })}
+                      </Text>
+                    ) : null}
+                  </RowLines>
+                </TableCell>
+                <TableCell
+                  keepOnPhone
+                  className={WRAPPED}
+                  data-label={column.model}
+                >
+                  <Text
+                    as="span"
+                    className="wrap-anywhere"
+                    title={row.models.join(", ") || undefined}
+                  >
+                    {row.models.length > 0
+                      ? row.models.join(", ")
+                      : t("agent.conversations.noModel")}
+                  </Text>
+                </TableCell>
+                <TableCell
+                  keepOnPhone
+                  variant="numeric"
+                  className={NUMBER}
+                  data-label={column.tokens}
+                >
+                  <RowLines>
+                    <span>
+                      {t("agent.conversations.tokensIn", {
+                        count: format.tokens(row.input_tokens),
+                      })}
+                    </span>
+                    <Text variant="meta" className="whitespace-normal">
+                      {t("agent.conversations.tokensOut", {
+                        count: format.tokens(row.output_tokens),
+                      })}
+                    </Text>
+                  </RowLines>
+                </TableCell>
+                <TableCell
+                  keepOnPhone
+                  variant="numeric"
+                  className={NUMBER}
+                  data-label={column.cost}
+                >
+                  <RowLines>
+                    <span>{format.usd(row.cost_usd)}</span>
+                    {/* The sums can still grow while a call has no usage report. */}
+                    {row.unpriced_calls > 0 ? (
+                      <Text variant="meta" className="whitespace-normal">
+                        {t("agent.conversations.unpriced", {
+                          count: row.unpriced_calls,
+                        })}
+                      </Text>
+                    ) : null}
+                  </RowLines>
+                </TableCell>
+                <TableCell keepOnPhone className={PHONE_LINE}>
+                  <span className="flex flex-col items-start gap-1">
+                    <Button
+                      variant="link"
+                      size="sm"
+                      className="h-auto p-0"
+                      data-turn-details=""
+                      aria-label={t("agent.conversations.detailsOf", {
+                        time: new Date(row.started_at).toLocaleString(locale),
+                      })}
+                      onClick={(event) => open(row.id, event.currentTarget)}
+                    >
+                      {t("agent.conversations.details")}
+                    </Button>
+                    {row.slack_thread ? (
+                      <Link
+                        href={row.slack_thread.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        variant="table"
+                      >
+                        {t("agent.conversations.slackThread")}
+                      </Link>
+                    ) : null}
+                    {row.thread_task_session_id ? (
+                      <Link asChild variant="table">
+                        <RouterLink
+                          to="/sessions/$id"
+                          params={{ id: row.thread_task_session_id }}
+                          title={row.thread_task_session_id}
+                        >
+                          {t("agent.conversations.taskSession")}
+                        </RouterLink>
+                      </Link>
+                    ) : null}
+                  </span>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TableContainer>
       {opened === null ? null : (
         // Mounted only while open: each opening reads the turn as it is now.
         <TurnDetailDialog

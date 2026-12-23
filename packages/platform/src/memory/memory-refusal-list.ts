@@ -26,7 +26,8 @@ export type MemoryRevisionErasure =
   | {
       outcome: "erased";
       erasedAt: Date;
-      erasedBy: { id: UserId; name: string };
+      /** Null for a revision erased again after a restore. */
+      erasedBy: { id: UserId; name: string } | null;
     }
   | { outcome: "not_found" }
   | { outcome: "current" };
@@ -72,9 +73,10 @@ export interface MemoryRefusalListStore {
     agentId: string;
   }): Promise<MemoryIndexResponse["index"]>;
   /**
-   * Overwrites an earlier revision's text for good, with its receipt, in one
-   * transaction. One already erased is answered with its first erasure, and
-   * no second receipt is written.
+   * Overwrites an earlier revision's text for good, with its receipt and its
+   * deletion record, in one transaction: a record that cannot be written is
+   * a 503 and nothing is erased. One already erased is answered with its
+   * first erasure, and no second receipt is written.
    */
   erase(input: {
     principal: Principal;
