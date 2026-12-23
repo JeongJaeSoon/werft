@@ -19064,6 +19064,62 @@ describe.each(ENGINES)("`!mute` and `!unmute` on %s", (engine) => {
     ]);
   });
 
+  test("a guest's command, in work's thread, one with no work or a DM, is answered as their mention is and does nothing; with guest use open it runs", async () => {
+    const GUEST = "U0GUEST";
+    slack.users.set(GUEST, { isRestricted: true });
+    try {
+      const fixture = await agentInSlack();
+      const at = { fixture, view: handler() };
+      await post(at, mention(ROOT));
+      const served = await sessionsOf(fixture);
+      const refused = {
+        slackUserId: GUEST,
+        reason: "guest_disabled",
+        message: "guestDisabled",
+      };
+      const commands = ["!mute", "!unmute", "!status", "!help", "!nothing"];
+      for (const [n, command] of commands.entries()) {
+        const text = `<@${BOT_USER}> ${command}`;
+        const from = at.view.notices.length;
+        await post(
+          at,
+          mention(`100.00020${n}`, say(command, { user: GUEST })),
+          mention(`100.00030${n}`, { text, user: GUEST }),
+          message(`100.00040${n}`, {
+            text: command,
+            user: GUEST,
+            channel: "D0GUEST",
+            channel_type: "im",
+          }),
+        );
+        // Told once in a thread, as for their mentions.
+        expect(alone(at.view).slice(from), command).toEqual(
+          Array(n === 0 ? 3 : 2).fill(refused),
+        );
+      }
+      expect(at.view.threadNotices).toEqual([]);
+      expect(await linkState()).toEqual({ muted: false, revision: 1 });
+      expect(await sessionsOf(fixture)).toEqual(served);
+
+      await db
+        .update(workspaces)
+        .set({ settings: { slack_guest_enabled: true } })
+        .where(eq(workspaces.id, fixture.workspaceId));
+      // A guest who linked their account.
+      slack.users.set(PERSON, { isRestricted: true });
+      await withGuestUseOpen(() =>
+        post(at, mention("100.000500", say("!mute"))),
+      );
+      expect(inThread(at.view)).toEqual([MUTED_LINE]);
+      expect(await linkState()).toEqual({ muted: true, revision: 2 });
+      const [session] = served;
+      expect(await turnsOf(session?.id)).toHaveLength(1);
+    } finally {
+      slack.users.delete(GUEST);
+      slack.users.delete(PERSON);
+    }
+  });
+
   test("`!mute` in a channel thread with no work makes its topic, muted: its status says so, and a person's mention there unmutes it", async () => {
     const fixture = await agentInSlack("main", { rollout: "on" });
     const at = { fixture, view: handler() };

@@ -54,7 +54,7 @@ Members must link their Slack account to their Werft web account to request work
 
 Slack multi-channel and single-channel guests cannot use agents. This includes workspaces that had turned guest use on before.
 
-In Slack, on the console and over the API, personal keys included, a guest cannot give an agent work or answer its requests, and cannot see conversations or sessions that came from Slack. Whether someone is a guest is known from the Slack account they linked. A guest who calls an agent in Slack is told they cannot use it, in a message only they see. Members use agents as usual in a channel that has guests. External organization users on Slack Connect cannot use agents in Slack either.
+In Slack, on the console and over the API, personal keys included, a guest cannot give an agent work or answer its requests, and cannot see conversations or sessions that came from Slack. Whether someone is a guest is known from the Slack account they linked. A guest who calls an agent in Slack, or writes a `!` command, is told they cannot use it, in a message only they see. Members use agents as usual in a channel that has guests. External organization users on Slack Connect cannot use agents in Slack either.
 
 - A session started on the console has no channel, so its share decides who sees it.
 - When Slack cannot confirm whether a linked account is a guest's, the person is treated as a guest until it is confirmed. A workspace admin is not blocked meanwhile.
