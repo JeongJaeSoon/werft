@@ -542,7 +542,7 @@ scene_n12() {
 }
 
 scene_n13() {
-  local disk driver pw out
+  local disk driver pw out got
   in_slot sh -c 'for f in volume-mount loop-driver disk disk-error disk-mount; do echo "## $f"; cat /run/kcheck/$f 2>/dev/null; done' |
     tee "$OUT_DIR/n13-disk.txt"
   note "docker disk volume, as the VM mounts it" "$(in_slot cat /run/kcheck/volume-mount 2>/dev/null)"
@@ -556,24 +556,37 @@ scene_n13() {
   row N13 "storage driver" slot overlay "$driver"
   pw="$(openssl rand -hex 16)"
   echo "::add-mask::${pw}" >&3
-  compose() { in_worker env POSTGRES_PASSWORD="$pw" docker compose -p kcheck -f /tmp/compose.yaml "$@"; }
-  compose up --wait db
+  compose() { in_worker env POSTGRES_PASSWORD="$pw" docker compose -p kcheck -f /tmp/compose.yaml "$@" </dev/null; }
+  # Output through an exec that holds stdin came back cut mid-line in earlier
+  # runs, so the worker writes each step to a file and an exec without stdin
+  # reads it back.
+  in_file() { # in_file <title> <shell>: the shell's output and exit code, appended to n13-client.txt
+    in_worker env POSTGRES_PASSWORD="$pw" sh -c "{ $2; } >/tmp/n13.out 2>&1; echo \"rc=\$?\" >>/tmp/n13.out" </dev/null
+    { echo "== $1"; kubectl -n "$DOCKER_NS" exec "$POD" -c worker -- cat /tmp/n13.out; } >>"$OUT_DIR/n13-client.txt" 2>&1
+  }
+  local c="docker compose -p kcheck -f /tmp/compose.yaml" i start
+  start=$(date +%s)
+  in_file "up --wait db" "$c up --wait db"
+  echo "db healthy after $(($(date +%s) - start))s" >>"$OUT_DIR/n13-client.txt"
   # Healthy inside its own container is not yet reachable from the next one:
   # ask until it answers, for at most two minutes.
-  local i
   for ((i = 1; i <= 24; i++)); do
-    out="$(compose run --rm client 2>&1)"
-    printf '== try %s\n%s\n' "$i" "$out" >>"$OUT_DIR/n13-client.txt"
-    [ "$(last_line "$out")" = 1 ] && break
+    in_file "try ${i} ($(($(date +%s) - start))s after up)" "$c run --rm -T client"
+    out="$(kubectl -n "$DOCKER_NS" exec "$POD" -c worker -- cat /tmp/n13.out 2>&1)"
+    # compose says which containers it started before psql answers.
+    got="$(printf '%s\n' "$out" | grep -x -m 1 1 || printf '%s\n' "$out" | grep -v '^rc=' | tail -n 1)"
+    [ "$got" = 1 ] && break
     sleep 5
   done
-  row N13 "postgres pulled and run, SELECT 1" compose 1 "$(last_line "${out:-none}")" "n13-client.txt, ${i} tries"
-  if [ "$(last_line "$out")" != 1 ]; then
-    # Diagnosis only, the row above stands: the same client with no terminal
-    # attached, then what the database said.
-    { echo "== diag: run -T"; compose run --rm -T client 2>&1; echo "rc=$?"
-      echo "== diag: ps"; compose ps -a 2>&1
-      echo "== diag: db logs"; compose logs --no-color db 2>&1; } >>"$OUT_DIR/n13-client.txt"
+  row N13 "postgres pulled and run, SELECT 1" compose 1 "${got:-none}" "n13-client.txt, ${i} tries"
+  if [ "$got" != 1 ]; then
+    # Diagnosis only, the row above stands.
+    in_file "client: can it reach db" "$c run --rm -T client pg_isready -h db -U postgres; $c run --rm -T client getent hosts db"
+    in_file "ps" "$c ps -a"
+    in_file "db state" "docker inspect --format '{{json .State}}' kcheck-db-1"
+    in_file "db logs" "docker logs kcheck-db-1"
+    in_file "room" "docker system df; cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.current; head -n 3 /proc/meminfo"
+    in_slot sh -c 'df -h /var/lib/docker /disk 2>&1; head -n 3 /proc/meminfo' >>"$OUT_DIR/n13-client.txt" 2>&1 </dev/null
   fi
   compose down --volumes
 }
