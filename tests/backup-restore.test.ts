@@ -264,7 +264,8 @@ describe("restore.sh over fake docker and bun", () => {
    * step as "<bucket>@<endpoint> <command>", an upload with the keys it
    * would write; the steps `failing` matches fail. `tables`, `journal` and
    * `count` are what the new database and bucket answer in place of a
-   * restore's own; `docker` is a case of the fake docker before its others.
+   * restore's own; `docker` is cases of the fake docker before its others;
+   * `store` is where the original kept its objects.
    */
   async function restoreWithMigrateLog(
     migrateLog: string,
@@ -277,6 +278,7 @@ describe("restore.sh over fake docker and bun", () => {
       journal,
       count = backedUp.length,
       docker = "",
+      store = "env",
     }: {
       original?: readonly string[] | null;
       backedUp?: readonly string[];
@@ -286,6 +288,7 @@ describe("restore.sh over fake docker and bun", () => {
       journal?: string;
       count?: number;
       docker?: string;
+      store?: "env" | "localstack";
     } = {},
   ) {
     const fake = await mkdtemp(join(tmpdir(), "backup-restore-fake-"));
@@ -368,7 +371,7 @@ esac
           bucket: "claude-sessions",
           count: backedUp.length,
           endpoint: "http://original",
-          store: "env",
+          store,
         },
       );
       steps = (await readFile(join(fake, "steps"), "utf8"))
@@ -398,6 +401,22 @@ esac
       "claude-sessions@http://original download deletions/",
       "fresh@http://target upload deletions/memory/1.json",
       "fresh@http://target upload deletions/memory/2.json deletions/memory/3.json",
+    ]);
+  }, 30_000);
+
+  test("reads the deletion records of an original on its own LocalStack from there, on the port it has now, and writes them to the store the restore goes into", async () => {
+    const result = await restoreWithMigrateLog(NOOP, {
+      original: ["1.json"],
+      store: "localstack",
+      docker: `*"-p fixture "*" port localstack 4566") echo 127.0.0.1:4599 ;;
+  *"-p fixture "*" ps -aq localstack") echo original-localstack ;;
+  inspect*original-localstack) printf 'AWS_%s=unused\\n' DEFAULT_REGION ACCESS_KEY_ID SECRET_ACCESS_KEY ;;`,
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.steps).toEqual([
+      "claude-sessions@http://127.0.0.1:4599 download deletions/",
+      "fresh@http://target upload",
+      "fresh@http://target upload deletions/memory/1.json",
     ]);
   }, 30_000);
 
