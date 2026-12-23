@@ -81,6 +81,7 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { NewAgentFlow } from "../components/new-agent-flow.tsx";
 import { PrivateChannelsPending } from "../components/private-channels-pending.tsx";
 import { TABLE_ROW_LINK } from "../components/row-link.ts";
+import { ScreenTabs } from "../components/screen-tabs.tsx";
 import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
@@ -96,6 +97,31 @@ export const AGENTS_PAGE_SIZE = 15;
 export function agentsSearch(search: Record<string, unknown>): AgentsSearch {
   const page = pageParam(search.page);
   return page ? { page } : {};
+}
+
+/** Every agent, and the ones waiting for an admin, for those who name one. */
+export function AgentTabs({
+  current,
+}: {
+  readonly current: "/agents" | "/agents/ownerless";
+}) {
+  const { client } = useWerft();
+  const counts = useQuery(agentCountsQuery(client)).data?.counts;
+  if (!useHasPermission("agent.ownerless.manage")) return null;
+  return (
+    <ScreenTabs
+      label="agents.title"
+      current={current}
+      tabs={[
+        { to: "/agents", label: "agents.tabs.all", count: counts?.all },
+        {
+          to: "/agents/ownerless",
+          label: "ownerlessAgents.nav",
+          count: counts?.ownerless,
+        },
+      ]}
+    />
+  );
 }
 
 export function AgentsScreen() {
@@ -144,6 +170,7 @@ export function AgentsScreen() {
         )
       }
     >
+      <AgentTabs current="/agents" />
       {counts.isPending ? (
         <StatusScreen kind="loading" />
       ) : counts.error ? (
@@ -285,7 +312,7 @@ function AgentList({
               </Button>
               {canAssign ? (
                 <Button asChild size="sm" variant="outline">
-                  <Link to="/settings/workspace/ownerless-agents">
+                  <Link to="/agents/ownerless">
                     {t("agents.ownerless.assign")}
                   </Link>
                 </Button>

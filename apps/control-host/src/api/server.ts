@@ -313,7 +313,7 @@ import { extensionDepsFor, skillStoresFor } from "./extension-deps.ts";
 import {
   egressTrustSource,
   installationHostsHeldRecorder,
-  toolAuditLogger,
+  workerAnswerLogs,
   workerReportStores,
 } from "./gateway-wiring.ts";
 import {
@@ -1943,19 +1943,13 @@ const workers = createWorkerGateway({
     logger.error("MCP refusal receipt not recorded", {
       error: error instanceof Error ? error.name : "error",
     }),
-  onToolAudit: toolAuditLogger(logger),
+  ...workerAnswerLogs(logger),
   onTurnStopped: (refused) =>
     logger.info("Egress refused: turn stopped", {
       session_id: refused.sessionId,
       attempt_id: refused.attemptId,
       purpose: refused.purpose,
       reason_code: EGRESS_TURN_STOPPED_REASON,
-    }),
-  onAnswerJudgeError: (error, answer) =>
-    logger.warn("An approval could not be judged, so it was not used", {
-      session_id: answer.sessionId,
-      request_id: answer.requestId,
-      error: error instanceof Error ? error.name : "error",
     }),
   onModelCutError: (error, cut) =>
     logger.error("Model cut note not recorded", {

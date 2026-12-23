@@ -5,7 +5,7 @@
 # local layer: `local.sh` commands that name no mode start migrate too, and
 # must not add it to a --fake-model stack. The session cost and turn time
 # that bound what one session can spend are the console's: both scripts save
-# them as the owner (Settings > Workspace > Execution settings). The cost
+# them as the owner (Settings > System > Session rules). The cost
 # must stay above what one call reserves at its open (its request priced at
 # the dearest cache write, plus its whole output cap), or the first call is
 # refused.

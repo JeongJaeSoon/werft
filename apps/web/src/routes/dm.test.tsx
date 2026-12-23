@@ -1904,7 +1904,7 @@ describe("웹 DM 입력창", () => {
         within(band)
           .getByRole("link", { name: dmKo["dm.composer.slackLink"] })
           .getAttribute("href"),
-      ).toBe("/settings/linked-accounts");
+      ).toBe("/account#linked-accounts");
       view.container.remove();
       document.body.innerHTML = "";
     }

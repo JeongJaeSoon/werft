@@ -1,6 +1,5 @@
 export const preferencesKo = {
-  "preferences.lead":
-    "이 콘솔을 어떻게 보여 줄지 정합니다. 나에게만 적용됩니다.",
+  "preferences.lead": "나에게만 적용되는 설정입니다.",
   "preferences.languageHint":
     "메뉴와 안내 문구, 나에게 오는 Slack 알림에 쓰는 언어입니다. Slack 알림은 저장한 언어를 쓰고, 저장하지 않으면 영어입니다. 직접 입력한 내용은 바뀌지 않습니다.",
   "preferences.languageNote.ko": "한국어",
@@ -18,7 +17,7 @@ export const preferencesKo = {
 };
 
 export const preferencesEn: Record<keyof typeof preferencesKo, string> = {
-  "preferences.lead": "How this console looks to you. Applies only to you.",
+  "preferences.lead": "Settings that apply to you alone.",
   "preferences.languageHint":
     "The language for menus, guidance text and the Slack notices you get. Slack notices use the saved language, or English when none is saved. What you type stays as is.",
   "preferences.languageNote.ko": "Korean",
@@ -36,8 +35,7 @@ export const preferencesEn: Record<keyof typeof preferencesKo, string> = {
 };
 
 export const preferencesJa: Record<keyof typeof preferencesKo, string> = {
-  "preferences.lead":
-    "このコンソールの表示方法を決めます。自分にだけ適用されます。",
+  "preferences.lead": "自分だけに適用される設定です。",
   "preferences.languageHint":
     "メニューや案内文、自分に届くSlack通知に使う言語です。Slack通知は保存した言語を使い、保存していないときは英語です。自分で入力した内容は変わりません。",
   "preferences.languageNote.ko": "韓国語",

@@ -54,7 +54,7 @@ const DANA_NAMED = {
   emergency_admin: { ...owner(OTHER, "Dana"), eligible: true },
 };
 const LOCKED_OUT =
-  "아직 닫을 수 없습니다. 켜진 공급자가 내 계정에 연결되어 있지 않아, 닫으면 내가 다시 들어올 수 없습니다. 개인 설정 > 로그인 수단에서 연결하세요. 공급자가 확인한 이메일이 내 계정의 이메일과 같으면 그 공급자로 한 번 로그인해도 연결됩니다.";
+  "아직 닫을 수 없습니다. 켜진 공급자가 내 계정에 연결되어 있지 않아, 닫으면 내가 다시 들어올 수 없습니다. 내 계정 > 로그인 수단에서 연결하세요. 공급자가 확인한 이메일이 내 계정의 이메일과 같으면 그 공급자로 한 번 로그인해도 연결됩니다.";
 
 const LIFETIMES: CredentialLifetimes = {
   web_session_max_days: 30,
@@ -665,7 +665,7 @@ describe("로그인·API 키 최대 수명", () => {
       "로그인 세션30일바꾸기",
       "개인 API 키365일바꾸기",
       "에이전트 키제한 없음바꾸기",
-      "조직 관리 키(아직 발급 안 됨)90일바꾸기",
+      "조직 API 키(아직 발급 안 됨)90일바꾸기",
     ]);
     // No operator key is issued any more, so its maximum is no row.
     expect(document.querySelectorAll("[data-lifetime]")).toHaveLength(4);
@@ -736,18 +736,18 @@ describe("로그인·API 키 최대 수명", () => {
     ]);
   });
 
-  test("조직 관리 키에는 제한 없음을 고를 수 없다", async () => {
+  test("조직 API 키에는 제한 없음을 고를 수 없다", async () => {
     renderAt(LIST_PAGE, routes(read()));
     const user = await setupUser();
     await user.click(
       await screen.findByRole("button", {
-        name: "조직 관리 키(아직 발급 안 됨) 최대 수명 바꾸기",
+        name: "조직 API 키(아직 발급 안 됨) 최대 수명 바꾸기",
       }),
     );
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).queryByRole("checkbox")).toBe(null);
     expect(dialog.textContent).toContain(
-      "조직 관리 키는 제한 없음을 고를 수 없습니다.",
+      "조직 API 키는 제한 없음을 고를 수 없습니다.",
     );
   });
 

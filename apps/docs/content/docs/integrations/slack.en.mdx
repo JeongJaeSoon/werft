@@ -38,7 +38,7 @@ When the bot cannot join a channel, the row shows a tag and retry guidance based
 
 Members must link their Slack account to their Werft web account to request work, answer approvals, or use DMs. Linking uses Sign in with Slack (OpenID Connect) and requires `CONSOLE_ORIGIN`, an App Configuration Token, and a verified Slack installation.
 
-1. Open **Personal settings > Linked accounts** and click **Connect** on Slack (`POST /v1/linked-accounts/slack/start`, web cookie session only).
+1. Open **My account > Linked accounts** and click **Connect** on Slack (`POST /v1/linked-accounts/slack/start`, web cookie session only).
 2. Finish Slack consent in the same browser within 10 minutes.
 3. `GET /v1/linked-accounts` records `external_user_name` and `external_tenant_name`. Werft does not store Slack user tokens.
 
@@ -52,7 +52,7 @@ Members must link their Slack account to their Werft web account to request work
 
 ## Enable guest use
 
-A workspace admin controls whether Slack multi-channel or single-channel guests can use agents. Guest use is off by default and is changed only on the console's workspace settings screen (API keys and scripts get `403`).
+A workspace admin controls whether Slack multi-channel or single-channel guests can use agents. Guest use is off by default and is changed only in the console under **Settings > Connections & tools > App integrations > Slack** (API keys and scripts get `403`).
 
 Even when enabled, guests must link their Slack accounts. External organization users on Slack Connect cannot use agents regardless of this setting.
 
@@ -86,7 +86,7 @@ Pushes are governed by policy, so no push approval cards are posted. Only linked
 Once resolved (in Slack or on the web), buttons are replaced with the outcome (`Allowed · @name` or `Allowed on the web · @name`). Free-text answers show `Typed answer` in the thread rather than the text itself. Interactions arrive at `/v1/slack/interactions/{agent_id}` and verify the signing secret and 300-second timestamp window.
 
 - **Sender display name**: Messages in session threads use `chat:write.customize` to show `Agent name [Session title]` (up to 80 characters).
-- **Retries and queueing**: Conversation turns retry on external errors at 10s, 30s, 1m, 2m, and 5m (then every 5m up to 30m), or up to 3 times on model-side endings. Queued mentions post wait notices at 10s and 2m. With no runtime for 2m in a row, whoever called with a mention or a DM is told once that the agent cannot answer right now, and the request ends (in a channel only the caller sees it; a guest, and a channel shared with another organization, get it without the sentence naming the workspace admin). A runtime that comes back later does not answer it. A request that is told nothing (such as a reply without a mention in a thread the agent is in) waits 30m, not 2m.
+- **Retries and queueing**: Conversation turns retry on external errors at 10s, 30s, 1m, 2m, and 5m (then every 5m up to 30m), or up to 3 times on model-side endings. Queued mentions post wait notices at 10s and 2m. With no runtime for 2m in a row, whoever called with a mention or a DM is told once that the agent cannot answer right now, and the request ends (in a channel only the caller sees it; a guest, and a channel shared with another organization, get it without the sentence naming the workspace admin). A wait notice posted earlier is deleted. A runtime that comes back later does not answer it. A request that is told nothing (such as a reply without a mention in a thread the agent is in) waits 30m, not 2m.
 - **Slow-response notice on the web**: When sending a message or answering an approval takes more than 3 seconds on the web session screen, it shows "Working through earlier requests." The server has queued the request; it has not failed. This 3-second notice appears only on the web screen.
 
 ## Task reports
@@ -105,7 +105,7 @@ When the conversation switch is `on`, DM turns can start new `private` tasks (`s
 
 When the conversation switch is `on`, messages posted in an open task's channel thread go through conversation judgment (M1) first. Quick questions that only ask about progress (`How far along is this?`) are answered directly without interrupting the running work.
 
-If judgment or the answer turn fails or exceeds the "Judgment wait for a reply to work going on" in the [execution settings](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도) (default 30 seconds), mentions proceed to the task session as usual. Stop words bypass the wait and stop the task immediately.
+If judgment or the answer turn fails or exceeds the "Judgment wait for a reply to work going on" in the [session rules](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도) (default 30 seconds), mentions proceed to the task session as usual. Stop words bypass the wait and stop the task immediately.
 
 ## Stop a task
 
