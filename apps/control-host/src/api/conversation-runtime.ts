@@ -5,6 +5,7 @@ import { dirname } from "node:path";
 import {
   agentIdSchema,
   CONVERSATION_RUNTIME_ENROLL_SOCKET,
+  CONVERSATION_TOPIC_SESSION_MAX_BYTES,
   CONVERSATION_TURN_DECISION_VALUES,
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_TEXT_MAX,
@@ -80,9 +81,12 @@ export const DEFAULT_CONVERSATION_TURN_SOCKET =
 export const OPERATOR_RUNTIME_TOKENS_PATH = "/conversation-runtime-tokens";
 
 // What an operator's turn may use at most. The engine's own request (its
-// system prompt, with no tools) is about 16 KiB before the input.
+// system prompt, with no tools) is about 16 KiB before the input. What its
+// agent's instructions add is allowed as a runtime takes the turn
+// (createTopicSessionChecks).
 export const OPERATOR_TURN_MAX_TOKENS = 4_096;
-export const OPERATOR_TURN_MAX_REQUEST_BYTES = 96 * 1024;
+export const OPERATOR_TURN_MAX_REQUEST_BYTES =
+  CONVERSATION_TOPIC_SESSION_MAX_BYTES;
 // How long an operator's queued turn, or an overheard post's, waits with no
 // runtime there to take it (a person's post waits `PERSON_TURN_TAKE_MS`).
 // While one is, it waits for its place however long that is.

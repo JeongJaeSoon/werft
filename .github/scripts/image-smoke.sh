@@ -410,6 +410,18 @@ case "$app" in
     # entrypoint: every tool its script calls must be here.
     docker run --rm --entrypoint /bin/sh "$image" -c \
       'xfs_io -V && xfs_quota -V && command -v awk sed stat mknod mkdir >/dev/null'
+    # The docker session's docker-disk init container runs this image as the
+    # worker does, with the command the scheduler gives it
+    # (DOCKER_DISK_COMMAND, specs.ts): the docker disk's XFS image file.
+    disk="$(mktemp -d)"
+    chmod 0777 "$disk"
+    docker run --rm --network none --read-only --cap-drop ALL \
+      --security-opt no-new-privileges --user 1000:1000 \
+      --env WERFT_DOCKER_DISK_BYTES=$((512 * 1024 * 1024)) \
+      --volume "$disk:/disk" --entrypoint /bin/sh "$image" -c \
+      'set -e; truncate -s "$WERFT_DOCKER_DISK_BYTES" /disk/docker.img; exec mkfs.xfs -q -f /disk/docker.img'
+    [ "$(head -c 4 "$disk/docker.img")" = XFSB ] || { echo "the docker disk image is no XFS file system" >&2; exit 1; }
+    rm -rf "$disk"
     ;;
   control-host)
     # git: the checkpoint bundle verifier spawns it.
