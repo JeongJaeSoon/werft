@@ -6045,9 +6045,7 @@ describe.each(ENGINES)(
         nonce: null,
       });
       // A new mention in the channel: shown there, under no thread.
-      expect(ephemerals()).toMatchObject([
-        { userId: PERSON, threadTs: null },
-      ]);
+      expect(ephemerals()).toMatchObject([{ userId: PERSON, threadTs: null }]);
       expect(ephemerals()[0]?.text).toContain(
         SLACK_NOTICE_MESSAGES.en.taskConnect,
       );
@@ -7445,9 +7443,7 @@ describe.each(ENGINES)(
         effect: "refused",
         nonce: null,
       });
-      expect(ephemerals()).toMatchObject([
-        { userId: PERSON, threadTs: null },
-      ]);
+      expect(ephemerals()).toMatchObject([{ userId: PERSON, threadTs: null }]);
       expect(ephemerals()[0]?.text).toContain(
         SLACK_NOTICE_MESSAGES.en.routeConnect,
       );

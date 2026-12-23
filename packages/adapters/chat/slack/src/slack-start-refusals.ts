@@ -44,6 +44,18 @@ export function callerLimitedNotice(details: unknown): SlackNotice {
   return { message: callerLimitedMessage(details) };
 }
 
+/** A release that cannot be read is told apart from a model connection off. */
+export function releaseNotice(details: unknown): SlackNotice {
+  const reason = (details as { reason_code?: unknown } | undefined)
+    ?.reason_code;
+  return {
+    message:
+      reason === "release_unreadable"
+        ? "releaseUnreadable"
+        : "releaseUnavailable",
+  };
+}
+
 /**
  * What the person who asked an agent with a budget of 0 is told. A guest, and
  * anyone in a channel shared with another organization or never heard not to

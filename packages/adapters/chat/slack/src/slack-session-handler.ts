@@ -69,7 +69,7 @@ import {
   slackTaskReplyWaitMs,
   slackTraceOf,
 } from "./slack-inbox.ts";
-import { mentionsBot, withoutBotMention } from "./slack-mention.ts";
+import { mentionsBot, placeOf, withoutBotMention } from "./slack-mention.ts";
 import { slackMessageSchema, unreadablePlace } from "./slack-message-place.ts";
 import type { SlackThreadNoticeRecord } from "./slack-notice-sink.ts";
 import { slackThreadNoticeDedupeKey } from "./slack-outbox-enqueue.ts";
@@ -86,6 +86,7 @@ import {
   budgetZeroNoticeTo,
   callerLimitedNotice,
   githubConnectNotice,
+  releaseNotice,
 } from "./slack-start-refusals.ts";
 import {
   closedNotice,
@@ -222,18 +223,12 @@ export function createSlackSessionHandler(
     const surfaceRef = formatSurfaceRef(event.channel, threadTs);
     // A stop word's key ends in its Slack ts.
     const stopKeyPrefix = `slack-stop:${claim.teamId}:${event.channel}:`;
-    // A post in the channel itself: its thread is one nobody has opened yet.
-    const inChannel =
-      !dm && threadTs === event.ts
-        ? { aloneInChannel: true as const }
-        : undefined;
     /** Where a line for this post's writers goes. */
     const writtenAt = {
       ...agent,
       slackAppId: claim.slackAppId,
       teamId: claim.teamId,
-      channelId: event.channel,
-      ...inChannel,
+      ...placeOf(event.channel, dm, threadTs, event.ts),
     };
     // Not told who wrote, to the last try: the post ends with no turn made,
     // and its writer is told so once in the thread.
@@ -2430,19 +2425,8 @@ export function createSlackSessionHandler(
       await dayLine(mentionTable.notice, {});
       return;
     }
-    // After the channel checks, before the decision to submit: `!help` asks
-    // for no linked account.
-    const asked = {
-      ...agent,
-      ...inChannel,
-      claim,
-      event,
-      user,
-      threadTs,
-      dm,
-      ids,
-      route,
-    };
+    // After the channel checks, before the submit: `!help` needs no account.
+    const asked = { ...agent, claim, event, user, threadTs, dm, ids, route };
     if (await runThreadCommand(deps, command, asked)) return;
     let release: { id: string } | null = null;
     let resource: SlackInput["resource"];
@@ -2915,12 +2899,7 @@ export function createSlackSessionHandler(
           connectCard: true,
         });
       } else if (error.code === "RELEASE_SPEC_UNAVAILABLE") {
-        await notice("release_unavailable", {
-          message:
-            reasonCodeOf(error.details) === "release_unreadable"
-              ? "releaseUnreadable"
-              : "releaseUnavailable",
-        });
+        await notice("release_unavailable", releaseNotice(error.details));
       } else if (reasonCodeOf(error.details) === AGENT_BUDGET_ZERO_REASON) {
         await notice(
           AGENT_BUDGET_ZERO_REASON,
