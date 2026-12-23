@@ -416,6 +416,7 @@ describe("the MCP egress route of a workspace server", () => {
     turnId: null,
     place: "internal",
     requesterSlackKind: null,
+    attemptRequesters: "inside",
     actor: null,
     routine: null,
   };
@@ -489,6 +490,18 @@ describe("the MCP egress route of a workspace server", () => {
       allow: "public_https",
     });
     expect(catalogAsked).toEqual([]);
+  });
+
+  test("a refusal for who asked for another turn of the attempt names its reason to the proxy", async () => {
+    const { gateway } = routed({ attemptRequesters: "outside" });
+    await expect(
+      gateway.authorizeMcpEgress(ask("docs", "search")),
+    ).rejects.toMatchObject({
+      status: 403,
+      code: "CREDENTIAL_UNBOUND",
+      retryable: false,
+      reasonCode: "attempt_outside_requester",
+    });
   });
 
   test("the retired catalog server's call is refused for good with its catalog_moved receipt, and goes nowhere", async () => {
@@ -582,6 +595,7 @@ describe("a workspace server's own refusal, reported by the egress proxy", () =>
     turnId: "7",
     place: "internal",
     requesterSlackKind: null,
+    attemptRequesters: "inside",
     actor: null,
     routine: null,
   };
