@@ -8,7 +8,10 @@ import { createPostgresTaskProposalStore } from "../conversations/task-proposals
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { taskProposals, users } from "../schema.ts";
-import { lookAroundProposalKey } from "../surface/look-around-posts.ts";
+import {
+  lookAroundPostKey,
+  lookAroundProposalKey,
+} from "../surface/look-around-posts.ts";
 import {
   type RoutineWorld,
   routineInput,
@@ -19,8 +22,9 @@ import {
   createPostgresRoutineStore,
 } from "./routine-store.ts";
 
-// Where a look-around routine's runs stand since it last came on, and the
-// pause for ignored runs that holds only while it was not turned on since.
+// How a look-around routine's runs and their proposals stand: as the console
+// reads them, since it last came on, and the pause for ignored runs that
+// holds only while it was not turned on since.
 
 let client: PGlite;
 let db: Database;
@@ -78,32 +82,45 @@ async function person(): Promise<string> {
   return row.id;
 }
 
+type Send = "sent" | "pending" | "sending" | "failed" | "uncertain";
+
+async function outboxRow(
+  kind: "look_around_post" | "look_around_proposal",
+  dedupeKey: string,
+  status: Send,
+) {
+  await client.query(
+    `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+       installation_id, kind, channel_id, thread_ts, body, dedupe_key,
+       status, slack_ts, claim_token, lease_expires_at)
+     SELECT $1, $2, a.agent_id, a.id, $4, $5, 'C1', '',
+       '{"text":"x"}', $6, $7, $8,
+       CASE WHEN $7 = 'sending' THEN gen_random_uuid() END,
+       CASE WHEN $7 = 'sending' THEN now() + interval '1 minute' END
+     FROM slack_apps a WHERE a.agent_id = $3`,
+    [
+      crypto.randomUUID(),
+      world.workspaceId,
+      world.agentId,
+      world.installationId,
+      kind,
+      dedupeKey,
+      status,
+      status === "sent" ? "100.000300" : null,
+    ],
+  );
+}
+
 /** `card` is how its card's send stands; null when none was ever written. */
 async function propose(
   runId: string,
   state: "open" | "started" | "expired" | "withdrawn",
-  card: "sent" | "pending" | "failed" | "uncertain" | null = "sent",
+  card: Send | null = "sent",
 ) {
   const ended = state === "expired" || state === "withdrawn";
   const id = crypto.randomUUID() as TaskProposalId;
   if (card !== null) {
-    await client.query(
-      `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
-         installation_id, kind, channel_id, thread_ts, body, dedupe_key,
-         status, slack_ts)
-       SELECT $1, $2, a.agent_id, a.id, $4, 'look_around_proposal', 'C1', '',
-         '{"text":"x"}', $5, $6, $7
-       FROM slack_apps a WHERE a.agent_id = $3`,
-      [
-        crypto.randomUUID(),
-        world.workspaceId,
-        world.agentId,
-        world.installationId,
-        lookAroundProposalKey(id),
-        card,
-        card === "sent" ? "100.000300" : null,
-      ],
-    );
+    await outboxRow("look_around_proposal", lookAroundProposalKey(id), card);
   }
   await db.insert(taskProposals).values({
     id,
@@ -122,6 +139,154 @@ async function propose(
   });
   return id;
 }
+
+describe("look-around runs as the console reads them", () => {
+  test("each run counts its own proposals by how they stand, one open past its time as expired", async () => {
+    const routine = await lookAround();
+    const quiet = await run(routine.id);
+    const busy = await run(routine.id);
+    for (const state of [
+      "open",
+      "open",
+      "open",
+      "started",
+      "started",
+      "expired",
+      "withdrawn",
+    ] as const) {
+      await propose(busy, state);
+    }
+    await client.query(
+      `UPDATE task_proposals SET opened_at = now() - interval '2 days',
+         expires_at = now() - interval '1 minute'
+       WHERE id = (SELECT id FROM task_proposals WHERE state = 'open' LIMIT 1)`,
+    );
+    const page = await createPostgresRoutineStore(db).runPage(routine.id, {
+      size: 10,
+    });
+    expect(page.runs.map((r) => [r.id, r.proposals])).toEqual([
+      [busy, { open: 2, started: 2, expired: 2, withdrawn: 1, unposted: 0 }],
+      [quiet, { open: 0, started: 0, expired: 0, withdrawn: 0, unposted: 0 }],
+    ]);
+  });
+
+  test("a run counts the proposals that never went up and will not, and none still being sent or to be sent", async () => {
+    const routine = await lookAround();
+    const unposted = async (
+      proposals: readonly (readonly [
+        "open" | "started" | "expired" | "withdrawn",
+        Send | null,
+      ])[],
+      post: Send | null = null,
+    ) => {
+      const runId = await run(routine.id);
+      if (post !== null) {
+        await outboxRow("look_around_post", lookAroundPostKey(runId), post);
+      }
+      for (const [state, card] of proposals) await propose(runId, state, card);
+      const page = await createPostgresRoutineStore(db).runPage(routine.id, {
+        size: 1,
+      });
+      expect(page.runs[0]?.id).toBe(runId);
+      return page.runs[0]?.proposals.unposted;
+    };
+    // By the card's own send, the post it goes under being up.
+    expect(
+      await unposted(
+        [
+          ["open", "sent"],
+          ["expired", "sent"],
+        ],
+        "sent",
+      ),
+    ).toBe(0);
+    expect(
+      await unposted(
+        [
+          ["open", "sent"],
+          ["open", "failed"],
+          ["withdrawn", "uncertain"],
+          ["open", "pending"],
+          ["open", "sending"],
+          ["open", null],
+        ],
+        "sent",
+      ),
+    ).toBe(2);
+    // With no card: by the post its cards wait for, or by its time.
+    for (const [post, count] of [
+      ["pending", 0],
+      ["sending", 0],
+      ["failed", 2],
+      ["uncertain", 2],
+    ] as const) {
+      expect([
+        post,
+        await unposted(
+          [
+            ["open", null],
+            ["open", null],
+          ],
+          post,
+        ),
+      ]).toEqual([post, count]);
+    }
+    expect(
+      await unposted([
+        ["open", null],
+        ["expired", null],
+        ["started", null],
+        ["withdrawn", null],
+      ]),
+    ).toBe(1);
+    await client.query(
+      `UPDATE task_proposals SET opened_at = now() - interval '2 days',
+         expires_at = now() - interval '1 minute'`,
+    );
+    const [last] = (
+      await createPostgresRoutineStore(db).runPage(routine.id, { size: 1 })
+    ).runs;
+    expect(last?.proposals.unposted).toBe(2);
+  });
+
+  test("the sums take the routine's runs from the time told, their proposals, and each of their sessions' cost once", async () => {
+    const routine = await lookAround();
+    const before = await run(routine.id);
+    await propose(before, "started");
+    const first = await run(routine.id);
+    const second = await run(routine.id);
+    await propose(first, "started");
+    await propose(first, "expired");
+    await propose(second, "open");
+    const other = await run((await lookAround()).id);
+    await propose(other, "started");
+    await client.query("UPDATE sessions SET cost_usd = 0.42 WHERE id = $1", [
+      world.sessionId,
+    ]);
+    const since = Date.now() - 60_000;
+    await client.query(
+      "UPDATE routine_runs SET scheduled_at = to_timestamp($2) WHERE id = $1",
+      [first, since / 1000],
+    );
+    await client.query(
+      "UPDATE routine_runs SET scheduled_at = to_timestamp($2) WHERE id = ANY($1)",
+      [[second, other], since / 1000 + 1],
+    );
+    const store = createPostgresRoutineStore(db);
+    expect(await store.runSums(routine.id, since)).toEqual({
+      runs: 2,
+      proposals: 3,
+      started: 1,
+      costUsd: "0",
+    });
+    await client.query(
+      "UPDATE routine_runs SET session_id = $1 WHERE id = ANY($2)",
+      [world.sessionId, [first, second]],
+    );
+    const { costUsd } = await store.runSums(routine.id, since);
+    expect(Number(costUsd)).toBe(0.42);
+  });
+});
 
 describe("look-around standings", () => {
   test("each run since it came on, oldest first, with its proposals read as ignored when expired and as they are otherwise", async () => {

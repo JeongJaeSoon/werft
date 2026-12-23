@@ -31,7 +31,7 @@ When the bot cannot join a channel, the row shows a tag and retry guidance based
 ### Events URL checks, action notices, and removal
 
 - **Verify Events Request URL**: Check `pending`, `verified`, or `failed` under **Addresses for your Slack app**. If it remains `pending`, click **Recheck** or click Verify in Slack's Event Subscriptions screen.
-- **Created apps and action notices**: Workspace admins view the link app and agent apps under **Settings > Connections & tools > App integrations > Slack → Slack apps created automatically** (`GET /v1/workspaces/{id}/slack/apps`). Agents needing setup show a **Slack action needed** link (`summary.slack_action`) on **Agents > All** and up to 3 items in admin **Home > Now to do**.
+- **Created apps and action notices**: Workspace admins view the link app and agent apps under **Settings > Connections & tools > App integrations > Slack → Slack apps created automatically** (`GET /v1/workspaces/{id}/slack/apps`). Agents needing setup show a **Slack action needed** link (`summary.slack_action`) on **Agents > All**, and admin **Overview > To do** lists them, one row for each kind of action.
 - **Danger zone**: **Disconnect Slack** revokes the agent's Slack identity and channel bindings while leaving the Slack app installed. **Delete Slack app** closes Werft's installation, bindings, queued messages, judgment buffer, and secrets first, then calls `auth.revoke` and `apps.manifest.delete` on Slack (if Slack cleanup fails, remove the app manually at `api.slack.com/apps`).
 
 ## Link a Slack account
@@ -168,6 +168,13 @@ When you mention the agent in a channel and ask for something to repeat at set t
 - The person who presses **Start** becomes the owner of that scheduled run, and the card is drawn again as started. A draft starts only once: if two people press at the same moment, only one routine is made.
 - If someone without permission to turn on scheduled runs in this channel presses it, nothing is turned on, and only that person is told to ask the managing team. Only those who can create a scheduled run (workspace admins, the agent's admins and members of its managing team) can turn it on. Someone who may only use the agent cannot.
 - After the draft's open time passes, it expires and the card's **Start** button disappears.
+
+Ask it to look and propose, such as "every weekday morning look around this repository's issues and CI and propose what is worth doing", and the draft is a **look-around draft**.
+
+- The card also shows the places it looks at: a repository's code, its issues and pull requests, its CI results, a workspace MCP server or the agent's past tasks, each one the agent can use now. If you did not say where to look, or named a place the agent cannot use, it asks again instead of posting a card.
+- Once turned on, its runs only read. Work it finds is posted in the channel as a proposal, and starts only when a person presses **Start** on that proposal. Even if you asked in a thread, proposals go to the channel.
+- No draft is made in a channel another organization shares. If the channel was shared after the draft was made, pressing **Start** turns nothing on.
+- Its runs and places follow the same rules as a [look-around routine](/integrations/slack-use) made in the console or through the API.
 
 ### Mentions from other bots
 

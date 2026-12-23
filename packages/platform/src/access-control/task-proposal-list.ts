@@ -16,11 +16,16 @@ import type { AuthorizationPolicy, Caller } from "./policy.ts";
 import { wouldAllow } from "./require-permitted.ts";
 import { SessionServiceError } from "./service-errors.ts";
 
-function itemOf(row: OpenTaskProposal, shown: boolean): OpenTaskProposalItem {
+function itemOf(
+  row: OpenTaskProposal,
+  shown: boolean,
+  routineShown: boolean,
+): OpenTaskProposalItem {
   const base = {
     id: row.proposalId,
     agent_id: row.agentId,
     agent_name: row.agentName,
+    routine: routineShown ? row.routine : null,
     opened_at: row.openedAt.toISOString(),
     expires_at: row.expiresAt.toISOString(),
   };
@@ -58,10 +63,11 @@ function itemOf(row: OpenTaskProposal, shown: boolean): OpenTaskProposalItem {
 /**
  * The open proposals of the agents a signed-in person is inside: a
  * workspace manager, one of the agent's admins, or a member of its managing
- * team. A proposal is made of its thread, so what it says is shown only to
- * those who may view that conversation; to the rest it is its agent and its
- * times. A list offers a line, so no decision is kept; a press of [Start]
- * judges again.
+ * team. A proposal is made of its thread, or posted in its routine's channel,
+ * so what it says is shown only to those who may view that conversation; to
+ * the rest it is its agent, its routine and its times. The routine is named
+ * to those who may read it, as its own page is. A list offers a line, so no
+ * decision is kept; a press of [Start] judges again.
  */
 export function createTaskProposalListService(deps: {
   authorization: AuthorizationPolicy;
@@ -78,22 +84,40 @@ export function createTaskProposalListService(deps: {
         userId,
         ...(query.agent_id === undefined ? {} : { agentId: query.agent_id }),
         ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
+        ...(query.routine_id === undefined
+          ? {}
+          : { routineId: query.routine_id }),
         limit: query.limit,
       });
       const viewed = new Map<ConversationId, boolean>();
+      const read = new Map<string, boolean>();
       for (const row of page.items) {
-        if (viewed.has(row.conversationId)) continue;
-        viewed.set(
-          row.conversationId,
-          await wouldAllow(deps.authorization, caller, "conversation.view", {
-            kind: "conversation",
-            id: row.conversationId,
-          }),
-        );
+        if (!viewed.has(row.conversationId)) {
+          viewed.set(
+            row.conversationId,
+            await wouldAllow(deps.authorization, caller, "conversation.view", {
+              kind: "conversation",
+              id: row.conversationId,
+            }),
+          );
+        }
+        if (row.routine !== null && !read.has(row.agentId)) {
+          read.set(
+            row.agentId,
+            await wouldAllow(deps.authorization, caller, "agent.read", {
+              kind: "agent",
+              id: row.agentId,
+            }),
+          );
+        }
       }
       return {
         items: page.items.map((row) =>
-          itemOf(row, viewed.get(row.conversationId) === true),
+          itemOf(
+            row,
+            viewed.get(row.conversationId) === true,
+            read.get(row.agentId) === true,
+          ),
         ),
         next_cursor: page.nextCursor,
       };

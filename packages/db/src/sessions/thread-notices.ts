@@ -1,6 +1,8 @@
 import type {
   ModelCutCause,
   ReleaseUnappliedReason,
+  ReplacedBase,
+  StashLeftOut,
   UserLocale,
   WerftConfigFailureReason,
 } from "@werft-ai/contracts";
@@ -143,6 +145,26 @@ export type SessionThreadNotices = {
       restoredRevision: number;
       unrestored: { paths: readonly string[]; count: number };
     },
+  ): Promise<number>;
+  enqueueCheckpointStashNotices(
+    tx: Database,
+    input: {
+      sessionId: string;
+      restoredRevision: number;
+      stashLeftOut: StashLeftOut;
+    },
+  ): Promise<number>;
+  enqueueWorkspaceReplacedNotices(
+    tx: Database,
+    input: {
+      sessionId: string;
+      restoredRevision: number;
+      replacedBase: ReplacedBase;
+    },
+  ): Promise<number>;
+  enqueueRemoteBaseRefusedNotices(
+    tx: Database,
+    input: { sessionId: string; checkpointRevision: number },
   ): Promise<number>;
   /** Only a muted thread: the others hear the cut turn's own line. */
   enqueueMutedUnsavedDrainNotice(

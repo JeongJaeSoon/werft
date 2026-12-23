@@ -518,6 +518,7 @@ describe("PendingRequestRegistry", () => {
           agents_md: true,
           session_environment: true,
           workspace_restore: true,
+          remote_base_restore: true,
         });
       }
     });

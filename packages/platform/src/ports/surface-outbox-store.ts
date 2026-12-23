@@ -286,7 +286,8 @@ export type SurfaceOutboxStatus =
  * A routine draft's card as its row keeps it. `thread_ts`: the thread its
  * runs go on in, else null for a new notice each run; `next_run_at`, and
  * the agent's routines on and runs within a day with this one, are as the
- * server counted them when the card was written.
+ * server counted them when the card was written; `sources`, the places a
+ * look-around watches by the names it had then, are absent for a task.
  */
 export type SurfaceRoutineProposalCard = {
   id: string;
@@ -299,6 +300,12 @@ export type SurfaceRoutineProposalCard = {
   on_count: number;
   runs_within_day: number;
   run_token_max: number | null;
+  sources?:
+    | (
+        | { kind: "code" | "issues" | "ci" | "connector"; name: string }
+        | { kind: "past_tasks" }
+      )[]
+    | undefined;
 };
 
 /**

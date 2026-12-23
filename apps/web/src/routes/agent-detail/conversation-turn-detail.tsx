@@ -293,10 +293,13 @@ export function ProposalStart({
   agentId,
   proposalId,
   open,
+  onPressed,
 }: {
   readonly agentId: string;
   readonly proposalId: string;
   readonly open: boolean;
+  /** The press is answered, before anything is read again. */
+  readonly onPressed?: () => void;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -325,6 +328,7 @@ export function ProposalStart({
     } finally {
       setBusy(false);
     }
+    onPressed?.();
     await Promise.all([
       queryClient.invalidateQueries({
         queryKey: scopedKey(client, "agent-conversation-turn", agentId),

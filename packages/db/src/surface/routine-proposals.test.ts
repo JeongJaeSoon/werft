@@ -6,7 +6,10 @@ import {
   type RoutineSchedule,
   type RoutineTimeZone,
 } from "@werft-ai/contracts";
-import type { ConversationRoutineDraft } from "@werft-ai/platform";
+import type {
+  ConversationRoutineDraft,
+  SurfaceRoutineProposalCard,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
@@ -248,6 +251,39 @@ describe("a person's propose_routine decision, as its effect runs", () => {
     const [card] = await cardsOf(turn);
     expect(card?.thread_ts).toBe(root);
     expect(card?.body.routine_proposal).toMatchObject({ thread_ts: root });
+  });
+
+  test("a look-around asked inside a thread proposes in the channel, and its card names its places without their ids", async () => {
+    const root = ts();
+    const draft: ConversationRoutineDraft = {
+      ...DRAFT,
+      sources: [
+        { kind: "issues", repositoryId: "r1", name: "acme/app" },
+        {
+          kind: "connector",
+          serverId: crypto.randomUUID(),
+          name: "tracker",
+        },
+        { kind: "past_tasks" },
+      ],
+    };
+    const turn = await turnOf({
+      topic: await topicOf(root),
+      askedTs: ts(),
+      draft,
+    });
+    expect(await routines().propose(turn)).toBe("proposed");
+    expect(await proposalsOf(turn)).toMatchObject([{ thread_ts: null, draft }]);
+    const [card] = await cardsOf(turn);
+    // The card itself still answers in the thread.
+    expect(card?.thread_ts).toBe(root);
+    const shown = card?.body.routine_proposal as SurfaceRoutineProposalCard;
+    expect(shown.thread_ts).toBeNull();
+    expect(shown.sources).toEqual([
+      { kind: "issues", name: "acme/app" },
+      { kind: "connector", name: "tracker" },
+      { kind: "past_tasks" },
+    ]);
   });
 
   test("the card and the proposal are the draft the decision recorded, as it is", async () => {

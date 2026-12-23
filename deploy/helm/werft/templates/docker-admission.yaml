@@ -1,0 +1,29 @@
+{{- $docker := include "ap.dockerNamespaces" . | fromJson }}
+{{- if or $docker.current $docker.previous }}
+{{- if .Values.worker.vm.docker.namespace.create }}
+{{- range $namespace, $enforce := dict $docker.current "privileged" $docker.previous "restricted" }}
+{{- if $namespace }}
+# A docker sessions' namespace, kept on uninstall as the worker namespace is.
+# Pod Security Admission lets a docker slot in only while docker uses it
+# (privileged); one docker left is restricted. The rules in _docker.tpl are
+# what keep privileged Pods to the VM.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $namespace }}
+  labels:
+    {{- include "ap.labels" (dict "root" $ "component" "worker") | nindent 4 }}
+    pod-security.kubernetes.io/enforce: {{ $enforce }}
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/audit: {{ ternary "baseline" "restricted" (eq $enforce "privileged") }}
+    pod-security.kubernetes.io/audit-version: latest
+    pod-security.kubernetes.io/warn: {{ ternary "baseline" "restricted" (eq $enforce "privileged") }}
+    pod-security.kubernetes.io/warn-version: latest
+  annotations:
+    helm.sh/resource-policy: keep
+---
+{{- end }}
+{{- end }}
+{{- end }}
+{{ include "ap.dockerPolicies" . }}
+{{- end }}

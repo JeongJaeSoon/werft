@@ -71,7 +71,11 @@ export async function changesBasis(
     const basis = await store.checkpointBasis(fence);
     if (basis === null || !basis.repository) return undefined;
     const parent = basis.parentRevision;
-    if (parent === null || parent === CHECKPOINT_ROOT_PARENT) {
+    if (
+      parent === null ||
+      parent === CHECKPOINT_ROOT_PARENT ||
+      basis.replacedBase
+    ) {
       return {
         baseRevision: parent,
         baseUntracked: [],

@@ -248,6 +248,20 @@ describe("changesBasis", () => {
     expect(await changesBasis(odd, fence, async () => read)).toBeUndefined();
   });
 
+  test("counts against the new base after the workspace was replaced", async () => {
+    const { asked, store: built } = store(
+      { parentRevision: 4, repository: true, replacedBase: true },
+      [parentRow(4)],
+    );
+
+    expect(await changesBasis(built, fence, async () => manifest)).toEqual({
+      baseRevision: 4,
+      baseUntracked: [],
+      from: { upstream: true },
+    });
+    expect(asked).toEqual([]);
+  });
+
   test("a store that fails, or cannot say, leaves the commit uncounted rather than failed", async () => {
     const failing = {
       checkpointBasis: async () => {
