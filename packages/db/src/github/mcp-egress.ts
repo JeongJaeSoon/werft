@@ -261,7 +261,6 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
           sessionId,
           attemptId,
           agentId: session.agentId,
-          running: turnId === null ? undefined : cause,
         }),
         requesterRefusal: attemptRequesterRefusal(asked, { connecting: false }),
       };

@@ -760,7 +760,7 @@ describe("which turn of a session reads only", () => {
       )
     )?.readsOnly;
 
-  test("a look-around run's turn, the agent's own after it, and the engine's answers between turns after either, also from an attempt that ran none; not a task routine's or a person's, nor before a look-around turn", async () => {
+  test("a look-around run's turn, and what comes after it in its attempt", async () => {
     const store = createPostgresRoutineStore(db);
     const lookAround = await store.create(
       routineInput(world, {
@@ -805,14 +805,29 @@ describe("which turn of a session reads only", () => {
     expect(await readsOnlyAt(attemptId)).toBe(true);
     await ends(2);
     expect(await readsOnlyAt(attemptId)).toBe(true);
-    await runningTurn(attemptId, { kind: "routine", id: task.id });
-    expect(await readsOnlyAt(attemptId)).toBe(false);
-    await ends(1);
-    expect(await readsOnlyAt(attemptId)).toBe(false);
-    await runningTurn(attemptId, { kind: "user", id: await person() });
-    expect(await readsOnlyAt(attemptId)).toBe(false);
-    await ends(1);
-    expect(await readsOnlyAt(attemptId)).toBe(false);
+    await db.insert(turns).values(
+      [3, 4, 5].map((sequence) => ({
+        sessionId: world.sessionId,
+        sequence,
+        message: `turn ${sequence}`,
+        status: "queued" as const,
+      })),
+    );
+    // What the look-around turn started may still run in its attempt.
+    await runningTurn(attemptId, { kind: "user", id: await person() }, 3);
+    expect(await readsOnlyAt(attemptId)).toBe(true);
+    await ends(3);
+    expect(await readsOnlyAt(attemptId)).toBe(true);
+    // An attempt that ran no such turn is not held to it.
+    const next = crypto.randomUUID();
+    await runningTurn(next, { kind: "routine", id: task.id }, 4);
+    expect(await readsOnlyAt(next)).toBe(false);
+    await ends(4);
+    expect(await readsOnlyAt(next)).toBe(false);
+    await runningTurn(next, { kind: "user", id: await person() }, 5);
+    expect(await readsOnlyAt(next)).toBe(false);
+    await ends(5);
+    expect(await readsOnlyAt(next)).toBe(false);
   });
 
   test("another agent's look-around routine makes no turn of this agent read only", async () => {

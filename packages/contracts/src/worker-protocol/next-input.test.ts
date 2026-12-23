@@ -51,6 +51,40 @@ describe("nextInputResponseSchema trace_context", () => {
   });
 });
 
+describe("nextInputResponseSchema stop_background_for", () => {
+  const stop = (extra: Record<string, unknown>) => ({
+    input: null,
+    lease_expires_at: "2026-11-10T00:00:30.000Z",
+    stop_background: true,
+    ...extra,
+  });
+
+  test("carries what the stop is for", () => {
+    expect(
+      nextInputResponseSchema.parse(
+        stop({ stop_background_for: "worker_change" }),
+      ),
+    ).toMatchObject({
+      stop_background: true,
+      stop_background_for: "worker_change",
+    });
+  });
+
+  test("a worker still stops for a reason it does not know, and one from before the field for any", () => {
+    for (const stop_background_for of ["something_new", 7, null]) {
+      const parsed = nextInputResponseSchema.parse(
+        stop({ stop_background_for }),
+      );
+      expect(parsed.stop_background).toBe(true);
+      expect(parsed.stop_background_for).toBeUndefined();
+    }
+    const older = nextInputResponseSchema.omit({ stop_background_for: true });
+    expect(older.parse(stop({ stop_background_for: "worker_change" }))).toEqual(
+      stop({}) as never,
+    );
+  });
+});
+
 describe("nextInputResponseSchema queued_at", () => {
   test("an answer without the field still parses, as older control hosts send it", () => {
     expect(

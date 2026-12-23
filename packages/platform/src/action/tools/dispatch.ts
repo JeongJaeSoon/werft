@@ -211,7 +211,7 @@ export type ToolCall = {
 };
 
 const OUTSIDE_REQUESTER_HINT =
-  "The GitHub tools (pull requests, issues, reviews, CI, pushes, workflow runs), reading included, are off for now, because a guest or someone who could not be confirmed took part in this work. Attaching an allowed repository, cloning and fetching still work. A member of the workspace can ask for this in a new session.";
+  "The GitHub tools (pull requests, issues, reviews, CI, pushes, workflow runs), reading included, are off for now, because a guest or someone who could not be confirmed took part in this work. Attaching an allowed repository, cloning and fetching still work. A member of the workspace can ask to go on with this work.";
 /** What the agent is told of a refused call. It never says who took part. */
 const REQUESTER_REFUSAL_HINTS: Record<AttemptRequesterRefusal, string> = {
   mcp_place_external: OUTSIDE_REQUESTER_HINT,

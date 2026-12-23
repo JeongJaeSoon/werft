@@ -1,7 +1,12 @@
-import type { CheckpointRef, WorkerScope } from "@werft-ai/contracts";
+import type {
+  CheckpointRef,
+  NextInputResponse,
+  WorkerScope,
+} from "@werft-ai/contracts";
 import {
   BACKGROUND_TASKS_STOPPED_SUBTYPE,
   SEAT_HANDOVER_REASON,
+  WORKER_CHANGE_REASON,
 } from "@werft-ai/contracts";
 import {
   type AgentRun,
@@ -62,9 +67,20 @@ export type OwedCaptureDeps = {
   withRetry<T>(call: () => Promise<T>, giveUp?: () => boolean): Promise<T>;
 };
 
-/** Why an idle worker goes: handed over to a waiting person, or idleness. */
-export function idleStopReason(handover: boolean, idleMs: number): string {
-  return handover
+/** Why the gateway asked an idle worker to stop its background work and go. */
+export type StopAskedFor =
+  | typeof SEAT_HANDOVER_REASON
+  | typeof WORKER_CHANGE_REASON;
+
+/** Why an idle worker goes: what the gateway asked it for, or idleness. */
+export function idleStopReason(
+  asked: StopAskedFor | null,
+  idleMs: number,
+): string {
+  if (asked === WORKER_CHANGE_REASON) {
+    return "Background work stopped so a new worker takes the next turn";
+  }
+  return asked === SEAT_HANDOVER_REASON
     ? "Background work stopped to give the slot to a waiting person"
     : `No input for ${Math.round(idleMs / 1000)}s`;
 }
@@ -107,6 +123,14 @@ export class OwedCapture {
   });
 
   constructor(private readonly deps: OwedCaptureDeps) {}
+
+  /** Why this answer to a poll asks the background work to stop, if it does. */
+  stopAskedBy(
+    next: Pick<NextInputResponse, "stop_background" | "stop_background_for">,
+  ): StopAskedFor | null {
+    if (next.stop_background !== true) return null;
+    return next.stop_background_for ?? SEAT_HANDOVER_REASON;
+  }
 
   /** Told once: the mirror tells of its first lost batch only. */
   loseStorage(reason: string): void {
@@ -616,16 +640,20 @@ export class OwedCapture {
    * decision, so the worker stays on (`uncovered`) and the session's next
    * input carries on here; the debt is tried again at the next idle
    * timeout, and once a capture lands, or a turn's own does, it may go.
-   * `overMs` is how far past the idle timeout this is, or null when a person
-   * waits for the slot: the grace is over at once and the stopped commands
+   * `overMs` is how far past the idle timeout this is, or what the gateway
+   * asked the stop for: the grace is over at once and the stopped commands
    * say so. That is no drain: a capture that fails keeps the worker on too.
    * With the budget spent the work is stopped at once, whatever the setting,
    * and the caller goes whatever the answer.
    */
   async readyToIdleOut(
     run: AgentRun,
-    overMs: number | null | "budget_spent",
+    overMs: number | StopAskedFor | "budget_spent",
   ): Promise<"exit" | "uncovered" | "wait"> {
+    const asked =
+      overMs === SEAT_HANDOVER_REASON || overMs === WORKER_CHANGE_REASON
+        ? overMs
+        : undefined;
     // The last turn is covered: nothing to capture, so nothing to wait for.
     this.oweForOutput();
     if (this.uncoveredTurn() === undefined) return "exit";
@@ -640,10 +668,11 @@ export class OwedCapture {
     if (background) {
       if (
         overMs !== "budget_spent" &&
-        ((overMs !== null && overMs < config.idleBackgroundGraceMs) ||
+        ((typeof overMs === "number" &&
+          overMs < config.idleBackgroundGraceMs) ||
           config.afterIdleGrace === "wait")
       ) {
-        if (overMs === null) this.handoverKept("not_stopped");
+        if (asked !== undefined) this.stopKept(asked, "not_stopped");
         if (!this.idleGraceLogged) {
           this.idleGraceLogged = true;
           this.deps.logger.info("worker.idle.background_grace", {
@@ -654,11 +683,7 @@ export class OwedCapture {
         }
         return "wait";
       }
-      await this.stopBackground(
-        run,
-        below,
-        overMs === null ? SEAT_HANDOVER_REASON : undefined,
-      );
+      await this.stopBackground(run, below, asked);
       if (this.deps.stopping !== undefined) return "exit";
     }
     this.captureCutInto = false;
@@ -681,24 +706,33 @@ export class OwedCapture {
       metric: "idle_stop_blocked_total",
       value: 1,
     });
-    if (overMs === null) this.handoverKept("capture_failed", owed);
+    if (asked !== undefined) this.stopKept(asked, "capture_failed", owed);
     return "uncovered";
   }
 
   /**
-   * Counts a seat handover this worker kept its slot through: it is set to
-   * stop its background work for no one, or the capture after the stop
-   * failed, for the reason the last capture gave when it gave one.
+   * Logs a stop the gateway asked for that this worker stayed through, and
+   * counts it when it was a seat handover: it is set to stop its background
+   * work for no one, or the capture after the stop failed, for the reason the
+   * last capture gave when it gave one.
    */
-  private handoverKept(
+  private stopKept(
+    asked: StopAskedFor,
     reason: "capture_failed" | "not_stopped",
     owed?: OwedCheckpoint,
   ): void {
-    this.deps.logger.info("worker.handover.kept", {
+    const why = {
       reason,
       ...(owed === undefined
         ? {}
         : { turn_id: owed.turnId, capture_refused: owed.refused ?? null }),
+    };
+    if (asked === WORKER_CHANGE_REASON) {
+      this.deps.logger.info("worker.change.kept", why);
+      return;
+    }
+    this.deps.logger.info("worker.handover.kept", {
+      ...why,
       metric: "seat_handover_kept_total",
       value: 1,
     });
@@ -721,7 +755,7 @@ export class OwedCapture {
   private async stopBackground(
     run: AgentRun,
     below: number[],
-    reason?: typeof SEAT_HANDOVER_REASON,
+    reason?: StopAskedFor,
   ): Promise<void> {
     const engines = this.deps.options.engines;
     const config = this.outsideTurn;
@@ -729,14 +763,22 @@ export class OwedCapture {
     const commands =
       (naming === undefined ? [] : await this.deps.untilAbandoned(naming)) ??
       [];
-    // For a person's seat the thread is told the work was stopped, so the
-    // engine must not then answer it as finished.
-    if (reason === SEAT_HANDOVER_REASON && run.stopShellTasks) {
+    // For a stop the gateway asked for the thread is told the work was
+    // stopped, so the engine must not then answer it as finished. A subagent
+    // is no process a signal reaches, and none may outlive a worker change.
+    let subagents = 0;
+    if (reason !== undefined && run.stopBackgroundTasks) {
+      const told = run
+        .stopBackgroundTasks({ subagents: reason === WORKER_CHANGE_REASON })
+        .then((count) => {
+          subagents = count;
+        });
       await settledWithin(
-        run.stopShellTasks().catch(() => {}),
+        told.catch(() => {}),
         config.stopSignalWaitMs,
       );
     }
+    if (subagents > 0) commands.push("subagent");
     // Named again right before each signal: only what is under the run then.
     // Undefined is a scan that did not answer, so nothing is known to be left.
     // Every read is cut at a signal window: a scan that never answers must
@@ -787,7 +829,7 @@ export class OwedCapture {
       ];
       return;
     }
-    if (below.length > 0 && !this.backgroundStopAnnounced) {
+    if (below.length + subagents > 0 && !this.backgroundStopAnnounced) {
       this.backgroundStopAnnounced = true;
       const named = [...new Set([...this.cutShortCommands, ...commands])];
       this.cutShortCommands = [];

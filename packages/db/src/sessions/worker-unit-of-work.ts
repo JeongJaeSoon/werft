@@ -247,7 +247,7 @@ import {
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { parkTurnRequests } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
-import { followActiveRelease, leavesForRelease } from "./release-follow.ts";
+import { followActiveRelease } from "./release-follow.ts";
 import {
   finishTurnRepositoryCommands,
   withRepositoryInstructions,
@@ -288,6 +288,7 @@ import {
   unspentGrants,
 } from "./unspent-grants.ts";
 import { builtinToolsOf } from "./web-search.ts";
+import { leavesAtBoundary } from "./worker-change.ts";
 import {
   sessionWorkspaceMcpLeftOutOf,
   sessionWorkspaceMcpOf,
@@ -2277,15 +2278,10 @@ export function createPostgresWorkerUnitOfWork(
         if (!redelivery && (await handsSlotBack(tx, seat))) {
           return { ...none, draining: true as const };
         }
-        // A turn boundary: the turn about to be handed over runs the agent's
-        // settings as they are now, on the worker the next claim binds. So
-        // does one after a restart: this engine holds the context given up.
-        if (
-          !redelivery &&
-          (session.contextRestartRequestedAt !== null ||
-            (await leavesForRelease(tx, notices, session, attempt, input, now)))
-        ) {
-          return { ...none, draining: true as const };
+        if (!redelivery) {
+          const boundary = { session, attempt, turn, host: input, now };
+          const leaves = await leavesAtBoundary(tx, notices, boundary);
+          if (leaves !== null) return { ...none, ...leaves };
         }
         const handoff = await prepareTurnHandoff(tx, sources, {
           session,

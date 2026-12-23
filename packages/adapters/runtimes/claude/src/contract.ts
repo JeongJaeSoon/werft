@@ -600,8 +600,8 @@ class ClaudeContractRun implements AgentRun {
     return this.driver.interrupt();
   }
 
-  stopShellTasks(): Promise<void> {
-    return this.driver.stopShellTasks?.() ?? Promise.resolve();
+  stopBackgroundTasks(which: { subagents: boolean }): Promise<number> {
+    return this.driver.stopBackgroundTasks?.(which) ?? Promise.resolve(0);
   }
 
   parkable(): ParkReadiness {

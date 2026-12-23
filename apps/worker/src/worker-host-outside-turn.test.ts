@@ -116,12 +116,23 @@ function namingPort(
   return { captures, port, refusals };
 }
 
-/** A run whose engine can be told to stop its background commands. */
-function withShellStop(told: () => void): (run: AgentRun) => AgentRun {
+/**
+ * A run whose engine can be told to stop its background tasks, `subagents` of
+ * them no process.
+ */
+function withTaskStop(
+  told: (which: { subagents: boolean }) => void,
+  subagents = 0,
+): (run: AgentRun) => AgentRun {
   return (run) =>
     new Proxy(run, {
       get(target, key, receiver) {
-        if (key === "stopShellTasks") return async () => told();
+        if (key === "stopBackgroundTasks") {
+          return async (which: { subagents: boolean }) => {
+            told(which);
+            return subagents;
+          };
+        }
         const value = Reflect.get(target, key, receiver);
         return typeof value === "function" ? value.bind(target) : value;
       },
@@ -298,7 +309,7 @@ describe("WorkerHost checkpoints outside a turn", () => {
       {
         engines,
         outsideTurnCheckpoint: { idleBackgroundGraceMs: 0 },
-        wrapRun: withShellStop(() => told.push("engine")),
+        wrapRun: withTaskStop(() => told.push("engine")),
       },
     );
     gateway.enqueue("start a dev server and leave it");
@@ -2191,7 +2202,7 @@ describe("WorkerHost asked to stop its background work for a person waiting for 
     const { gateway, host, log } = harness(oneTurn, {
       ...unhurried,
       engines: work.engines,
-      wrapRun: withShellStop(() => told.push(work.signals.length)),
+      wrapRun: withTaskStop(() => told.push(work.signals.length)),
       port: (fake) => {
         snapshot = snapshotPort(fake, root);
         return snapshot.port;
@@ -2233,6 +2244,103 @@ describe("WorkerHost asked to stop its background work for a person waiting for 
     );
     expect(gateway.releases.map((release) => release.stop_kind)).toEqual([
       undefined,
+    ]);
+  });
+
+  test("a worker asked to go for a new one stops the work, says so, captures, and leaves the way an idle one does", async () => {
+    const work = running();
+    const { captures, gateway, host } = harness(oneTurn, {
+      ...unhurried,
+      engines: work.engines,
+      wrapRun: withTaskStop(() => work.signals.push("told")),
+    });
+    gateway.enqueue("start a dev server and leave it");
+    const loop = host.runLoop();
+    await eventually(() => gateway.finalized.length === 1);
+
+    gateway.askBackgroundStop({ stop_background_for: "worker_change" });
+    const summary = await loop;
+
+    expect(summary.outcome).toBe("idle");
+    expect(summary.reason).toContain("new worker");
+    expect(work.signals).toEqual(["told", "SIGTERM"]);
+    expect(stoppedNotices(gateway).map((notice) => notice.reason)).toEqual([
+      "worker_change",
+    ]);
+    expect(captures.at(-1)?.kind).toBe("before_idle_exit");
+    expect(gateway.releases).toHaveLength(1);
+  });
+
+  // The engine's own subagent is no process: a signal does not reach it, and
+  // it holds the capture back until the engine stops it.
+  test.each([
+    [
+      "a new worker",
+      { stop_background_for: "worker_change" },
+      { subagents: true },
+      1,
+      [["subagent"]],
+    ],
+    ["someone waiting", undefined, { subagents: false }, 0, []],
+  ] as const)(
+    "asked to go for %s, which of the engine's tasks it is told to stop",
+    async (_for, asked, which, count, named) => {
+      const told: unknown[] = [];
+      const { captures, gateway, host } = harness(backgroundTurn(150), {
+        ...unhurried,
+        wrapRun: withTaskStop((what) => told.push(what), count),
+      });
+      gateway.enqueue("have a helper look around");
+      const loop = host.runLoop();
+      await eventually(() => gateway.finalized.length === 1);
+
+      gateway.askBackgroundStop(asked);
+      expect((await loop).outcome).toBe("idle");
+
+      expect(told).toEqual([which]);
+      expect(stoppedNotices(gateway).map(({ commands }) => commands)).toEqual(
+        named.map((names) => [...names]),
+      );
+      expect(captures.at(-1)).toEqual({
+        status: "ready",
+        kind: "before_idle_exit",
+      });
+    },
+  );
+
+  test("a worker asked to go for a new one stays when its capture fails, runs the next input, and is no seat handover", async () => {
+    const work = running();
+    const { entries, gateway, host, log } = harness(twoTurns, {
+      ...unhurried,
+      engines: work.engines,
+      failures: [REFUSED],
+    });
+    gateway.enqueue("start a build and leave it");
+    const loop = host.runLoop();
+    await eventually(() => gateway.finalized.length === 1);
+
+    gateway.askBackgroundStop({ stop_background_for: "worker_change" });
+    await untilLogged(log, "worker.idle.stop_blocked");
+    expect(gateway.releases).toEqual([]);
+    expect(log).not.toContain("worker.handover.kept");
+    expect(
+      entries.filter((entry) => entry.event === "worker.change.kept"),
+    ).toEqual([
+      {
+        event: "worker.change.kept",
+        fields: {
+          reason: "capture_failed",
+          turn_id: "1",
+          capture_refused: "publish_failed",
+        },
+      },
+    ]);
+    gateway.enqueue("go on");
+    await eventually(() => gateway.finalized.length === 2);
+    gateway.requestDrain();
+    expect((await loop).turns.map((turn) => turn.status)).toEqual([
+      "completed",
+      "completed",
     ]);
   });
 

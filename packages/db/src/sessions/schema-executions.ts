@@ -399,6 +399,10 @@ export const attempts = pgTable(
     // stays open across turns, so a later turn of the attempt may use it
     // unmarked. Null when none was let out, and on attempts from before it.
     forwardAllowedAt: timestamp("forward_allowed_at", { withTimezone: true }),
+    // The queued turn this attempt's worker was last asked to leave to a new
+    // one (worker-change.ts): asked again about it, the worker stayed, and is
+    // handed it. Null when none was, and on attempts from before it.
+    stopAskedTurnId: bigint("stop_asked_turn_id", { mode: "number" }),
   },
   (table) => [
     index("attempts_session_started_idx").on(table.sessionId, table.startedAt),

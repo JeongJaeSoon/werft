@@ -4,7 +4,7 @@ import {
   type SlackUserKind,
 } from "@werft-ai/contracts";
 import type { AttemptRequesters } from "@werft-ai/platform";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { turns } from "../schema.ts";
 
@@ -55,37 +55,25 @@ const ROOTED = sql.join(
 );
 
 /**
- * Who asked for the turns an attempt has run, read in one statement: the
- * running one's requester, and all of them together. What a turn started may
- * outlive it, so a call is judged on every turn of its attempt. Three of them
- * count a turn that may be of an earlier attempt too: the agent's own counts
- * the last input before it that was not the agent's (`causeOfTurn`), one
- * that goes on from another (`carried_from`) counts that turn with all it was
- * delivered with, and one delivered with a cut-off turn's input first
- * (`cutOffInput`) counts that turn, whose own input it was given and not what
- * was put before it.
+ * The turns of a session that `which` picks, by the name it is given for the
+ * table, and every turn each of them counts (`attemptRequestersOf`).
  */
-export async function attemptRequestersOf(
+function turnsAndCauses(
   db: Database,
-  input: { sessionId: string; attemptId: string },
-): Promise<{
-  /** The running turn's public id; null between turns. */
-  turnId: string | null;
-  /** The running turn's own requester; null between turns. */
-  requesterSlackKind: TurnRequesterKind;
-  attemptRequesters: AttemptRequesters;
-}> {
+  sessionId: string,
+  which: (turn: SQL) => SQL,
+) {
   // `delivered`: the turn counts with what it was delivered with, not for its
   // own input alone. Each step goes to a lower sequence, so it ends.
   const counted = sql`${turns.sequence} IN (
     WITH RECURSIVE counted (sequence, delivered) AS (
       SELECT own.sequence, true FROM turns own
-      WHERE own.session_id = ${input.sessionId}
-        AND own.attempt_id = ${input.attemptId}
+      WHERE own.session_id = ${sessionId}
+        AND ${which(sql`own`)}
       UNION
       SELECT before.sequence, before.delivered
       FROM counted
-      JOIN turns t ON t.session_id = ${input.sessionId}
+      JOIN turns t ON t.session_id = ${sessionId}
         AND t.sequence = counted.sequence
       CROSS JOIN LATERAL (
         SELECT t.prepended_turn AS sequence, false AS delivered
@@ -113,7 +101,7 @@ export async function attemptRequestersOf(
       ) before
     )
     SELECT counted.sequence FROM counted)`;
-  const rows = await db
+  return db
     .select({
       sequence: turns.sequence,
       status: turns.status,
@@ -121,8 +109,52 @@ export async function attemptRequestersOf(
       requesterAuth: turns.requesterAuth,
     })
     .from(turns)
-    .where(and(eq(turns.sessionId, input.sessionId), counted))
+    .where(and(eq(turns.sessionId, sessionId), counted))
     .orderBy(asc(turns.sequence));
+}
+
+/**
+ * Whether a turn, run or not yet, is asked for by someone whose attempt is
+ * lent no credential: what `attemptRequesters: "outside"` says of it alone.
+ */
+export async function turnAskedFromOutside(
+  db: Database,
+  turn: { id: number; sessionId: string },
+): Promise<boolean> {
+  const rows = await turnsAndCauses(
+    db,
+    turn.sessionId,
+    (named) => sql`${named}.id = ${turn.id}`,
+  );
+  return rows.some((row) => outside(turnRequesterKindOf(row)));
+}
+
+/**
+ * Who asked for the turns an attempt has run, read in one statement: the
+ * running one's requester, and all of them together. What a turn started may
+ * outlive it, so a call is judged on every turn of its attempt. Three of them
+ * count a turn that may be of an earlier attempt too: the agent's own counts
+ * the last input before it that was not the agent's (`causeOfTurn`), one
+ * that goes on from another (`carried_from`) counts that turn with all it was
+ * delivered with, and one delivered with a cut-off turn's input first
+ * (`cutOffInput`) counts that turn, whose own input it was given and not what
+ * was put before it.
+ */
+export async function attemptRequestersOf(
+  db: Database,
+  input: { sessionId: string; attemptId: string },
+): Promise<{
+  /** The running turn's public id; null between turns. */
+  turnId: string | null;
+  /** The running turn's own requester; null between turns. */
+  requesterSlackKind: TurnRequesterKind;
+  attemptRequesters: AttemptRequesters;
+}> {
+  const rows = await turnsAndCauses(
+    db,
+    input.sessionId,
+    (turn) => sql`${turn}.attempt_id = ${input.attemptId}`,
+  );
   const own = rows.filter((turn) => turn.attemptId === input.attemptId);
   const running = own.find((turn) => turn.status === "running");
   return {

@@ -1,6 +1,6 @@
 {
-  "id": "3f42ce5f-945b-4c37-8390-32b0c34a8bbd",
-  "prevId": "e382fc38-05e4-4d25-b896-79daad5f5e1e",
+  "id": "fddfd5b4-968e-4463-8e97-49f48ca143f2",
+  "prevId": "3f42ce5f-945b-4c37-8390-32b0c34a8bbd",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -25393,6 +25393,12 @@
         "forward_allowed_at": {
           "name": "forward_allowed_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "stop_asked_turn_id": {
+          "name": "stop_asked_turn_id",
+          "type": "bigint",
           "primaryKey": false,
           "notNull": false
         }

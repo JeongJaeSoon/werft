@@ -1,0 +1,440 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
+import { testCaller } from "@werft-ai/testkit/callers";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { and, eq } from "drizzle-orm";
+import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import { createPostgresGitHubMcpStore } from "../github/mcp-egress.ts";
+import { createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork } from "../index.ts";
+import * as schema from "../schema.ts";
+import { attempts, routines, sessions, turns } from "../schema.ts";
+import { type TestWorker, testWorkerGateway } from "../testing/gateway.ts";
+import { confirmExecutionGone } from "../testing/launches.ts";
+import { claimedSession, claimLaunch } from "../testing/sessions.ts";
+import {
+  RELEASE_SPEC_SQL_COLUMNS,
+  releaseSpecSqlValues,
+  testSessionCatalog,
+} from "../testing/spec-pins.ts";
+import { attemptRequestersOf } from "./attempt-requesters.ts";
+
+// The turn boundary where a worker is asked to go so that a new one takes a
+// turn with fewer limits than its attempt has.
+
+const OWNER = testCaller("00000000-0000-4000-8000-00000000000a");
+const AGENT = randomUUID();
+const CATALOG: SessionCatalog = testSessionCatalog({
+  provider: {
+    kind: "litellm",
+    endpoint: "https://litellm.invalid",
+    auth: {
+      kind: "api_key",
+      value: "provider-key",
+      ref: { stored: "connection:test-connection" },
+    },
+  },
+  models: ["claude-sonnet-5"],
+  repositories: {
+    "sample-app": {
+      url: "https://example.invalid/app.git",
+      branch: "main",
+      auth: { kind: "github_app", registered: true },
+    },
+  },
+});
+
+let client: PGlite;
+let db: PgliteDatabase<typeof schema>;
+let gateway: WorkerGateway;
+let worker: TestWorker & { sessionId: string };
+let routineIds: { look_around: string; task: string };
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  // The rows a routine and a release hang from are not under test.
+  await client.exec("SET session_replication_role = replica");
+  db = drizzle(client, { schema });
+  gateway = testWorkerGateway(db, CATALOG);
+  worker = await claimedSession(db, gateway, OWNER);
+  const releaseId = `rel-${randomUUID()}`;
+  await client.query(
+    `INSERT INTO agent_releases (id, agent_id, version_id, card_sha256,
+       runtime_config_snapshot, effective_tools, policy_pins,
+       ${RELEASE_SPEC_SQL_COLUMNS})
+     VALUES ($1, $2, $3, $4, '{}', '{}', '{}', ${releaseSpecSqlValues()})`,
+    [releaseId, AGENT, randomUUID(), "0".repeat(64)],
+  );
+  await db
+    .update(sessions)
+    .set({ agentReleaseId: releaseId })
+    .where(eq(sessions.id, worker.sessionId));
+  await db
+    .update(attempts)
+    .set({ agentReleaseId: releaseId })
+    .where(eq(attempts.id, worker.scope.attempt_id));
+  routineIds = { look_around: randomUUID(), task: randomUUID() };
+  for (const [kind, id] of Object.entries(routineIds)) {
+    await db.insert(routines).values({
+      id,
+      workspaceId: randomUUID(),
+      agentId: AGENT,
+      name: kind,
+      instructions: "look",
+      kind,
+      sources:
+        kind === "task" ? null : [{ id: randomUUID(), kind: "past_tasks" }],
+      schedule: { kind: "daily", time: "09:00" },
+      timeZone: "Asia/Seoul",
+      installationId: randomUUID(),
+      channelId: "C1",
+      state: "on",
+    } as typeof routines.$inferInsert);
+  }
+}, 60_000);
+
+afterEach(() => client.close());
+
+const slack = (kind?: string) => ({
+  requesterKind: "user",
+  requesterId: randomUUID(),
+  requesterAuth: {
+    method: "slack_link",
+    installation_id: randomUUID(),
+    linked_account_id: randomUUID(),
+    linked_account_revision: 1,
+    ...(kind === undefined ? {} : { slack_user_kind: kind }),
+  },
+});
+/** A turn a wait woke, carrying on the request of `root`. */
+const woken = (root: ReturnType<typeof slack>) => ({
+  requesterKind: "agent",
+  requesterId: AGENT,
+  requesterAuth: {
+    method: "wait",
+    wait_id: randomUUID(),
+    root: {
+      requester_kind: root.requesterKind,
+      requester_id: root.requesterId,
+      requester_auth: root.requesterAuth,
+      via: [],
+    },
+  },
+});
+type Requester = Pick<
+  typeof turns.$inferInsert,
+  "requesterKind" | "requesterId" | "requesterAuth"
+>;
+const REQUESTERS = {
+  guest: () => slack("guest"),
+  member: () => slack("member"),
+  unconfirmed: () => slack(),
+  console: () => ({
+    requesterKind: "user",
+    requesterId: randomUUID(),
+    requesterAuth: { method: "web_session", web_session_id: randomUUID() },
+  }),
+  "look-around": () => ({
+    requesterKind: "routine",
+    requesterId: routineIds.look_around,
+    requesterAuth: null,
+  }),
+  routine: () => ({
+    requesterKind: "routine",
+    requesterId: routineIds.task,
+    requesterAuth: null,
+  }),
+  "the agent": () => ({
+    requesterKind: "agent",
+    requesterId: AGENT,
+    requesterAuth: null,
+  }),
+  "a guest's wait": () => woken(slack("guest")),
+  "a member's wait": () => woken(slack("member")),
+} satisfies Record<string, () => Requester>;
+type Asker = keyof typeof REQUESTERS;
+
+let sequence = 0;
+beforeEach(() => {
+  sequence = 0;
+});
+
+/** Queues a turn `by` asked for; the session's first is there already. */
+async function queue(by: Asker) {
+  sequence += 1;
+  if (sequence > 1) {
+    const appended = await createPostgresSessionUnitOfWork(
+      db,
+    ).appendInputAtomic({
+      principal: OWNER,
+      sessionId: worker.sessionId,
+      idempotencyKey: randomUUID(),
+      payloadHash: randomUUID(),
+      message: `turn ${sequence}`,
+      limits: { storageLimitBytes: 1e15 },
+    });
+    expect(appended.outcome).toBe("accepted");
+  }
+  await db
+    .update(turns)
+    .set(REQUESTERS[by]())
+    .where(
+      and(eq(turns.sessionId, worker.sessionId), eq(turns.sequence, sequence)),
+    );
+}
+
+const poll = () => gateway.nextInput(worker.principal, worker.scope);
+
+/** The turn the worker holds ends, under a checkpoint. */
+async function finish() {
+  const revision = sequence - 1;
+  await gateway.finalize(worker.principal, {
+    ...worker.scope,
+    turn_id: String(sequence),
+    finalize_key: `${worker.scope.attempt_id}:${sequence}`,
+    final_source_sequence: 0,
+    terminal: { status: "completed", reason: null, result: null, usage: null },
+    checkpoint: {
+      revision,
+      manifest_ref: `manifests/${worker.sessionId}/${revision}`,
+      manifest_sha256: "c".repeat(64),
+    },
+  });
+}
+
+const sessionState = async () =>
+  (
+    await db
+      .select({ admission: sessions.admissionState, status: sessions.status })
+      .from(sessions)
+      .where(eq(sessions.id, worker.sessionId))
+  )[0];
+
+/** Runs a turn of each in order on this worker, asked or not. */
+async function ran(...by: Asker[]) {
+  for (const asker of by) {
+    await queue(asker);
+    let answer = await poll();
+    if (answer.stop_background) answer = await poll();
+    expect(answer.input?.turn_id).toBe(String(sequence));
+    await finish();
+  }
+}
+
+const ASKED = {
+  input: null,
+  stop_background: true,
+  stop_background_for: "worker_change",
+};
+
+describe("a turn with fewer limits than the attempt", () => {
+  for (const [before, next] of [
+    [["guest"], "member"],
+    [["guest"], "console"],
+    [["guest"], "routine"],
+    [["unconfirmed"], "member"],
+    [["guest", "the agent"], "member"],
+    [["member", "guest"], "member"],
+    [["look-around"], "member"],
+    [["look-around"], "routine"],
+    [["look-around", "the agent"], "member"],
+    [["look-around"], "guest"],
+    [["guest"], "look-around"],
+    [["look-around", "guest"], "guest"],
+    [["a guest's wait"], "member"],
+    [["guest"], "a member's wait"],
+  ] as [Asker[], Asker][]) {
+    test(`${before.join(", ")}, then ${next}: the worker is asked to go, and the turn waits`, async () => {
+      await ran(...before);
+      await queue(next);
+      const answer = await poll();
+      expect(answer).toMatchObject(ASKED);
+      expect(answer.draining).toBeUndefined();
+      const [waiting] = await db
+        .select({ status: turns.status, attemptId: turns.attemptId })
+        .from(turns)
+        .where(
+          and(
+            eq(turns.sessionId, worker.sessionId),
+            eq(turns.sequence, sequence),
+          ),
+        );
+      expect(waiting).toEqual({ status: "queued", attemptId: null });
+    });
+  }
+});
+
+describe("a turn with every limit the attempt has", () => {
+  for (const [before, next] of [
+    [["guest"], "guest"],
+    [["guest"], "unconfirmed"],
+    [["guest"], "the agent"],
+    [["member"], "guest"],
+    [["member"], "member"],
+    [["member"], "look-around"],
+    [["routine"], "member"],
+    [["look-around"], "look-around"],
+    [["look-around"], "the agent"],
+    [["guest"], "a guest's wait"],
+    [["member"], "a guest's wait"],
+  ] as [Asker[], Asker][]) {
+    test(`${before.join(", ")}, then ${next}: it is handed over`, async () => {
+      await ran(...before);
+      await queue(next);
+      const answer = await poll();
+      expect(answer.stop_background).toBeUndefined();
+      expect(answer.input?.turn_id).toBe(String(sequence));
+    });
+  }
+
+  test("a worker's first turn is handed over, whatever ran before it", async () => {
+    await queue("guest");
+    await db
+      .update(turns)
+      .set({ status: "completed", attemptId: "att_before" })
+      .where(eq(turns.sessionId, worker.sessionId));
+    await db
+      .delete(schema.queueMessages)
+      .where(eq(schema.queueMessages.sessionId, worker.sessionId));
+    await queue("member");
+    expect((await poll()).input?.turn_id).toBe("2");
+  });
+});
+
+test.each(["guest", "member"] as const)(
+  "a worker whose context is given up drains, after a turn of %s alike",
+  async (before) => {
+    await ran(before);
+    await db
+      .update(sessions)
+      .set({ contextRestartRequestedAt: new Date() })
+      .where(eq(sessions.id, worker.sessionId));
+    await queue("member");
+    const answer = await poll();
+    expect(answer).toMatchObject({ input: null, draining: true });
+    expect(answer.stop_background).toBeUndefined();
+  },
+);
+
+// The model: an attempt has the limits of every turn it ran, a new one none. A
+// worker is asked once, before a turn that lacks one of them; staying it runs
+// the turn as it is, going it leaves the turn to the next attempt.
+describe("model check: every order of three turns", () => {
+  const LIMIT = { guest: "outside", "look-around": "reads", member: null };
+  const kinds = Object.keys(LIMIT) as (keyof typeof LIMIT)[];
+  const orders = kinds.flatMap((a) =>
+    kinds.flatMap((b) =>
+      kinds.flatMap((c) =>
+        (["stays", "goes"] as const).map((asked) => ({
+          asked,
+          order: [a, b, c],
+        })),
+      ),
+    ),
+  );
+  test.each(orders)(
+    "%j",
+    async ({ asked, order }) => {
+      let limits = new Set<string>();
+      for (const kind of order) {
+        const own = LIMIT[kind];
+        await queue(kind);
+        const answer = await poll();
+        if ([...limits].some((limit) => limit !== own)) {
+          expect(answer).toMatchObject(ASKED);
+          if (asked === "goes") {
+            await gateway.release(worker.principal, {
+              ...worker.scope,
+              turn_id: null,
+              reason: "asked",
+            });
+            await confirmExecutionGone(db, worker.executionId);
+            const claimed = await claimLaunch(db, gateway, worker.sessionId);
+            worker = { ...claimed.worker, sessionId: worker.sessionId };
+            limits = new Set();
+          }
+          expect((await poll()).input?.turn_id).toBe(String(sequence));
+        } else {
+          expect(answer.stop_background).toBeUndefined();
+          expect(answer.input?.turn_id).toBe(String(sequence));
+        }
+        if (own !== null) limits.add(own);
+        const state = await createPostgresGitHubMcpStore(db).sessionState(
+          worker.sessionId,
+          worker.scope.attempt_id,
+        );
+        expect(state?.readsOnly).toBe(limits.has("reads"));
+        expect(state?.requesterRefusal !== null).toBe(limits.has("outside"));
+        expect(await sessionState()).toEqual({
+          admission: "active",
+          status: "running",
+        });
+        await finish();
+      }
+    },
+    30_000,
+  );
+});
+
+describe("a worker asked to go", () => {
+  test("that polls again stayed: it is handed the turn once, with the limits on, and asked anew at the next boundary", async () => {
+    await ran("guest");
+    await queue("member");
+    expect(await poll()).toMatchObject(ASKED);
+    const handed = await poll();
+    expect(handed.stop_background).toBeUndefined();
+    expect(handed.input?.turn_id).toBe("2");
+    // Redelivered to the same attempt, never asked again for it.
+    expect((await poll()).input?.turn_id).toBe("2");
+    expect(
+      (
+        await attemptRequestersOf(db, {
+          sessionId: worker.sessionId,
+          attemptId: worker.scope.attempt_id,
+        })
+      ).attemptRequesters,
+    ).toBe("outside");
+    expect(await sessionState()).toEqual({
+      admission: "active",
+      status: "running",
+    });
+    await finish();
+    await queue("member");
+    expect(await poll()).toMatchObject(ASKED);
+  });
+
+  test.each(["guest", "look-around"] as const)(
+    "that goes leaves the turn after one of %s to the next worker, and the session active",
+    async (limited) => {
+      const limitsOn = async (attemptId: string) => {
+        const state = await createPostgresGitHubMcpStore(db).sessionState(
+          worker.sessionId,
+          attemptId,
+        );
+        return state?.readsOnly || state?.requesterRefusal !== null;
+      };
+      await ran(limited);
+      await queue("member");
+      expect(await poll()).toMatchObject(ASKED);
+      expect(await limitsOn(worker.scope.attempt_id)).toBe(true);
+      expect(
+        await gateway.release(worker.principal, {
+          ...worker.scope,
+          turn_id: null,
+          reason: "Background work stopped so a new worker takes the next turn",
+        }),
+      ).toMatchObject({ released: true });
+      expect(await sessionState()).toEqual({
+        admission: "active",
+        status: "idle",
+      });
+      await confirmExecutionGone(db, worker.executionId);
+      const { worker: next } = await claimLaunch(db, gateway, worker.sessionId);
+      const answer = await gateway.nextInput(next.principal, next.scope);
+      expect(answer.stop_background).toBeUndefined();
+      expect(answer.input?.turn_id).toBe("2");
+      expect(await limitsOn(next.scope.attempt_id)).toBe(false);
+    },
+  );
+});

@@ -101,8 +101,8 @@ describe("Claude SDK run", () => {
     expect(carried).toEqual([input]);
   });
 
-  test("stops each live shell task, one the engine refuses not holding the others", async () => {
-    const asked: string[] = [];
+  test("stops each live shell task, and the subagents when asked, one the engine refuses not holding the others", async () => {
+    let asked: string[] = [];
     const ledger = new TurnLedger("s1");
     ledger.observe({
       type: "system",
@@ -111,6 +111,7 @@ describe("Claude SDK run", () => {
       tasks: [
         { task_id: "ended", task_type: "local_bash" },
         { task_id: "live", task_type: "local_bash" },
+        { task_id: "helper", task_type: "local_agent" },
       ],
     });
     const run = new ClaudeSdkRun(
@@ -126,8 +127,11 @@ describe("Claude SDK run", () => {
       ResumedHistory.empty(),
       ledger,
     );
-    await run.stopShellTasks();
+    expect(await run.stopBackgroundTasks({ subagents: false })).toBe(0);
     expect(asked).toEqual(["ended", "live"]);
+    asked = [];
+    expect(await run.stopBackgroundTasks({ subagents: true })).toBe(1);
+    expect(asked).toEqual(["ended", "live", "helper"]);
   });
 
   test("labels the init's tools with the relays' descriptions, read on init only", async () => {

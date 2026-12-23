@@ -312,13 +312,17 @@ export class ClaudeSdkRun implements DriverRun {
     return (await this.history.uuids()).has(uuid);
   }
 
-  async stopShellTasks(): Promise<void> {
+  async stopBackgroundTasks(which: { subagents: boolean }): Promise<number> {
+    const subagents = which.subagents
+      ? this.ledger.backgroundTaskIds("subagent")
+      : [];
     // One that ended meanwhile is refused; its answer is on its way.
     await Promise.allSettled(
-      this.ledger
-        .backgroundShellTaskIds()
-        .map((id) => this.sdkQuery.stopTask(id)),
+      [...this.ledger.backgroundTaskIds("shell"), ...subagents].map((id) =>
+        this.sdkQuery.stopTask(id),
+      ),
     );
+    return subagents.length;
   }
 
   async interrupt(): Promise<{ stillQueued: string[] }> {
