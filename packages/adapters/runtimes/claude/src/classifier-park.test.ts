@@ -10,7 +10,7 @@ const OFFERED = [{ toolName: "Bash", ruleContent: "npm publish" }];
 const CARRIED_CALLS = [approvalInputHash("Bash", INPUT)];
 
 function gates(
-  extra: Partial<ClaudeRuntimeConfig>,
+  extra: Partial<Omit<ClaudeRuntimeConfig, "mode" | "resume">>,
   onPermission: (request: PermissionRequest) => Promise<PermissionDecision>,
 ) {
   const options = buildSdkOptions(
