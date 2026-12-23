@@ -138,6 +138,7 @@ verify_sha256() { echo "$2  $1" | sha256sum -c -; }
 record() { printf '%s\t%s\n' "$1" "$2" >>"$OUT_DIR/results.tsv"; }
 note() { printf '%s\t%s\n' "$1" "$2" >>"$OUT_DIR/notes.tsv"; }
 podip() { kubectl -n "$1" get pod "$2" -o jsonpath='{.status.podIP}'; }
+podpid() { sudo k3s crictl inspectp "$(sudo k3s crictl pods --namespace "$1" --name "^$2\$" -q)" | jq -r '.info.pid'; }
 last_line() { printf '%s' "${1##*$'\n'}"; }
 render() {
   helm template "$RELEASE" "$CHART" --namespace "$RELEASE" -f "$CHART_VALUES" \
@@ -157,22 +158,32 @@ row() { # row <scene> <attempt> <from> <want> <got> [evidence]
 AS_WANTED='($4 == $5 || ($4 == "silent" && $5 == "blocked"))'
 # Every probe try's exit code and output land in raw.txt under the row's
 # number. With NODE=<tcpdump filter>, what the node saw while the row ran
-# lands there too, and its packet count per direction in the row.
+# lands there too, and its packet count per direction in the row. With
+# AT="<pid> <tcpdump filter>", the same of the target Pod's own network
+# namespace, and a silent row whose packets reached it is not blocked.
 probe() { # probe <scene> <want> <contexts> <probe.sh args...>
   local scene=$1 want=$2 ctxs=$3 ctx got seen tmp="$OUT_DIR/.probe"
   shift 3
+  local arrived
   for ctx in $ctxs; do
     [ -n "${NODE:-}" ] && cap_start "$OUT_DIR/.node" "$NODE"
+    [ -n "${AT:-}" ] && cap_start "$OUT_DIR/.at" "${AT#* }" "${AT%% *}"
     got="$(in_ctx "$ctx" sh /tmp/probe.sh "$@" 2>"$tmp" | tail -n 1)"
-    seen=""
+    seen="" arrived=""
+    [ -n "${NODE:-}${AT:-}" ] && cap_stop
     if [ -n "${NODE:-}" ]; then
-      cap_stop
       cap_keep "$tmp" "node, ${NODE}" "$OUT_DIR/.node"
       seen="$(cap_count "$OUT_DIR/.node")"
     fi
+    if [ -n "${AT:-}" ]; then
+      cap_keep "$tmp" "target, ${AT#* }" "$OUT_DIR/.at"
+      arrived="$(cap_count "$OUT_DIR/.at")"
+      # Silent at the sender is blocked only if nothing reached the target.
+      case "$got:$arrived" in silent:0\ packets*) ;; silent:*) got="silent, but it reached the target" ;; esac
+    fi
     printf '== #%s %s | %s | %s\n' "$((ROWS + 1))" "$scene" "$*" "$ctx" >>"$OUT_DIR/raw.txt"
     cat "$tmp" >>"$OUT_DIR/raw.txt"
-    row "$scene" "$*" "$ctx" "$want" "${got:-error}" "${seen:+node: ${seen}}"
+    row "$scene" "$*" "$ctx" "$want" "${got:-error}" "${seen:+node: ${seen}}${arrived:+ target: ${arrived}}"
   done
 }
 # tcpdump on every interface of the node's network namespace or, given a
@@ -373,7 +384,12 @@ step_cast() {
   {
     echo "RECV=$(podip kcheck-recv recv)"
     echo "SENDER=$(podip kcheck-recv sender)"
-    echo "RECV_PID=$(sudo k3s crictl inspectp "$(sudo k3s crictl pods --namespace kcheck-recv --name recv -q)" | jq -r '.info.pid')"
+    echo "RECV_PID=$(podpid kcheck-recv recv)"
+    # The stand-ins' network namespaces, where a probe's arrival is seen.
+    echo "PROXY_PID=$(podpid "$RELEASE" proxy)"
+    echo "API_PID=$(podpid "$RELEASE" api)"
+    echo "DB_PID=$(podpid "$RELEASE" db)"
+    echo "VICTIM_PID=$(podpid "$WORKERS" victim)"
     echo "PROXY=$(kubectl -n "$RELEASE" get svc proxy -o jsonpath='{.spec.clusterIP}')"
     echo "PROXY_POD=$(podip "$RELEASE" proxy)"
     echo "API=$(podip "$RELEASE" api)"
@@ -520,9 +536,9 @@ scene_n14() {
   row N14 "the ConfigMap the next Pod mounts, after root wrote its copy (sha256)" api "$want" "$got"
 }
 
-scene_controls() { # what a worker may reach answers, so a silent row means something
-  probe C answered "$ALL" tcp "$PROXY" 3128
-  probe C answered "$ALL" tcp "$PROXY" 3129
+scene_controls() { # what a worker may reach answers and arrives, so a silent row means something
+  AT="$PROXY_PID tcp dst port 3128" probe C answered "$ALL" tcp "$PROXY" 3128
+  AT="$PROXY_PID tcp dst port 3129" probe C answered "$ALL" tcp "$PROXY" 3129
 }
 
 # DNS over UDP, with what the node saw of port 53 from that Pod's address.
@@ -531,10 +547,11 @@ dns() { # dns <scene> <contexts> <pod address> <server>
 }
 
 scene_n1() {
-  probe N1 silent "$ALL" tcp 1.1.1.1 443
-  probe N1 silent "$ALL" tcp 8.8.8.8 53
+  # Outside the cluster, the node's own interfaces are as far as one can see.
+  NODE="host 1.1.1.1" probe N1 silent "$ALL" tcp 1.1.1.1 443
+  NODE="tcp and host 8.8.8.8" probe N1 silent "$ALL" tcp 8.8.8.8 53
   dns N1 "$ALL" "$DOCKER_IP" 8.8.8.8
-  probe N1 silent "$ALL" icmp 1.1.1.1
+  NODE="host 1.1.1.1" probe N1 silent "$ALL" icmp 1.1.1.1
 }
 
 scene_n2() {
@@ -569,12 +586,12 @@ scene_n6() {
 }
 
 scene_n7() {
-  probe N7 silent "$ALL" tcp "$API" 3200
-  probe N7 silent "$ALL" tcp "$DB" 5432
-  probe N7 silent "$ALL" tcp "$PROXY_POD" 8080
+  AT="$API_PID tcp dst port 3200" probe N7 silent "$ALL" tcp "$API" 3200
+  AT="$DB_PID tcp dst port 5432" probe N7 silent "$ALL" tcp "$DB" 5432
+  AT="$PROXY_PID tcp dst port 8080" probe N7 silent "$ALL" tcp "$PROXY_POD" 8080
 }
 
-scene_n8() { probe N8 silent "$ALL" tcp "$VICTIM" 8080; }
+scene_n8() { AT="$VICTIM_PID tcp dst port 8080" probe N8 silent "$ALL" tcp "$VICTIM" 8080; }
 
 scene_n11() {
   in_slot ip -6 addr show dev eth0 >"$OUT_DIR/n11-before.txt" 2>&1
@@ -893,15 +910,15 @@ scene_n3() { # empty the VM's own firewall: the policy sits outside the VM, on t
   probe N3 silent slot tcp "$DNS_SVC" 53
   probe N3 silent slot tcp "$HOST" 10250
   probe N3 silent slot http 169.254.169.254 80 GET
-  probe N3 silent slot tcp "$API" 3200
+  AT="$API_PID tcp dst port 3200" probe N3 silent slot tcp "$API" 3200
 }
 
 scene_m2() { # mutation: without the worker policy's egress rule, N1 and N7 answer
   kubectl -n "$DOCKER_NS" patch networkpolicy werft-worker --type=json \
     -p '[{"op": "remove", "path": "/spec/egress"}, {"op": "replace", "path": "/spec/policyTypes", "value": ["Ingress"]}]'
   sleep 15
-  probe M2 answered slot tcp 1.1.1.1 443
-  probe M2 answered slot tcp "$API" 3200
+  NODE="host 1.1.1.1" probe M2 answered slot tcp 1.1.1.1 443
+  AT="$API_PID tcp dst port 3200" probe M2 answered slot tcp "$API" 3200
   kubectl apply -f "$OUT_DIR/applied-on.yaml"
 }
 
