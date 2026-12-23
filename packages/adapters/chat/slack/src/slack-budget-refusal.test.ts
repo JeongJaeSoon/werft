@@ -419,6 +419,19 @@ test("the budget page's link is given to a workspace admin alone, on a line no o
 
   expect(await linkOf(zero)).toBe(true);
   expect(await linkOf({ ...spent, channelId: "D0DM" })).toBe(true);
+  // A budget of 0 is linked whatever else the turn says of its thread.
+  expect(await linkOf({ ...zero, budgetTellable: false })).toBe(true);
+  // Untold, a team's own limit, and a call merely larger than what is left.
+  for (const over of [
+    { ...spent, budgetTellable: false },
+    { ...spent, budgetRefusal: { owner: "team", first: true } },
+    {
+      ...spent,
+      budgetRefusal: { owner: "agent", first: true, reserveCost: "2.867200" },
+    },
+  ] as const) {
+    expect(await linkOf({ ...over, channelId: "D0DM" })).toBe(false);
+  }
   // The first refusal of a channel thread is read by others.
   expect(await linkOf(spent)).toBe(false);
   for (const role of ["agent_admin", "member"] as const) {
