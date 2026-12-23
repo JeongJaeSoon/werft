@@ -16,9 +16,11 @@ import {
   CONVERSATION_RUNTIME_ENROLL_SOCKET,
   IMAGE_PACKAGES_FILE,
   imagePackagesSchema,
+  WORKER_LEASE_SAFETY_MARGIN_MS,
 } from "@werft-ai/contracts";
 import { REMOVED_TIMER_SETTINGS } from "@werft-ai/contracts/settings";
 import {
+  DEFAULT_LEASE_TTL_MS,
   DEFAULT_MAX_CONCURRENT_BUNDLE_VERIFICATIONS,
   uninstalledImageEngines,
 } from "@werft-ai/platform";
@@ -37,7 +39,6 @@ import {
 } from "../apps/control-host/src/api/shutdown.ts";
 import { PASS_LOOP_ROLES } from "../apps/control-host/src/pass-loop/loop.ts";
 import { DEFAULT_MAX_BODY_BYTES_IN_FLIGHT } from "../apps/egress-proxy/src/credential.ts";
-import { DEFAULT_DRAIN_CAP_MS } from "../apps/egress-proxy/src/drain.ts";
 import {
   bodyRoomsFor,
   DEFAULT_OTHER_BODY_BYTES_IN_FLIGHT,
@@ -641,11 +642,19 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     );
   });
 
-  test("compose gives the egress proxy longer to stop than it waits for its calls", () => {
+  test("compose's only egress proxy waits less than a worker's lease allows, inside its grace", () => {
+    const proxy = localStack()["egress-proxy"];
+    const command = proxy?.command ?? [];
+    const drain = Number(command[command.indexOf("--drain-seconds") + 1]);
     const graceSeconds = Number(
-      localStack()["egress-proxy"]?.stop_grace_period?.match(/^(\d+)s$/)?.[1],
+      proxy?.stop_grace_period?.match(/^(\d+)s$/)?.[1],
     );
-    expect(graceSeconds * 1000).toBeGreaterThan(DEFAULT_DRAIN_CAP_MS);
+    expect(graceSeconds).toBeGreaterThan(drain);
+    // Nothing else takes its calls: the worker lets go this long after its
+    // last heartbeat.
+    expect(drain * 1000).toBeLessThan(
+      DEFAULT_LEASE_TTL_MS - WORKER_LEASE_SAFETY_MARGIN_MS,
+    );
   });
 
   test("the workflow, the chart and compose name the same images", () => {

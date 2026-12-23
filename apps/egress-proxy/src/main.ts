@@ -1,3 +1,5 @@
+import { parseArgs } from "node:util";
+
 import { startAccessReports } from "./access-report.ts";
 import { startAddressReports } from "./address-report.ts";
 import { createWaitRoom } from "./admission.ts";
@@ -62,6 +64,8 @@ const MIB = 1024 * 1024;
  */
 export async function main(
   environment: NodeJS.ProcessEnv = process.env,
+  /** How long a stop waits for the calls under way; DEFAULT_DRAIN_CAP_MS. */
+  drainCapMs?: number,
 ): Promise<{ readonly port: number; stop(): void | Promise<void> }> {
   const config = egressProxyConfigFromEnv(environment);
   const logger = createProxyLogger(config.logLevel, undefined, {
@@ -183,7 +187,13 @@ export async function main(
     );
     return {
       port: forward.port,
-      stop: () => drainThenStop({ credential: null, forward, logger }),
+      stop: () =>
+        drainThenStop({
+          credential: null,
+          forward,
+          logger,
+          capMs: drainCapMs,
+        }),
     };
   }
   const credential = startCredentialProxy(options.credential);
@@ -201,7 +211,7 @@ export async function main(
     // leave a row that stands for whatever takes its address.
     async stop(): Promise<void> {
       await reports.stop();
-      await drainThenStop({ credential, forward, logger });
+      await drainThenStop({ credential, forward, logger, capMs: drainCapMs });
       await access?.stop();
       forwardAllow?.stop();
       holds.stop();
@@ -322,7 +332,18 @@ export function listenerOptions(
 }
 
 if (import.meta.main) {
-  const server = await main();
+  // `--drain-seconds` shortens the wait where no other proxy takes the new
+  // calls meanwhile.
+  const given = parseArgs({ options: { "drain-seconds": { type: "string" } } })
+    .values["drain-seconds"];
+  const seconds = given === undefined ? undefined : Number(given);
+  if (seconds !== undefined && !(seconds >= 0)) {
+    throw new Error("--drain-seconds takes a number of seconds");
+  }
+  const server = await main(
+    process.env,
+    seconds === undefined ? undefined : seconds * 1000,
+  );
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     // Once: the same signal again ends the process without the drain.
     process.once(signal, () => {
