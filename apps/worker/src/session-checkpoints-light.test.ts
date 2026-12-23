@@ -629,6 +629,49 @@ describe("a light checkpoint whose base commit is gone", () => {
     expect(await read("edited.txt")).toBe("staged\n");
   });
 
+  // Only Linux takes a file name that is not UTF-8.
+  test.skipIf(!procfs)(
+    "reports a deletion it cannot apply to a name that is not UTF-8",
+    async () => {
+      const named = (root: string) =>
+        Buffer.concat([
+          Buffer.from(`${root}/caf`),
+          Buffer.from([0xe9]),
+          Buffer.from(".txt"),
+        ]);
+      await writeFile(named(other), "latin-1\n");
+      await git(other, "add", "--all");
+      await git(other, "commit", "--quiet", "-m", "a latin-1 name");
+      await git(other, "push", "--quiet", origin, "main");
+      const from = await session(async () => {
+        await git(workspace, "rm", "--quiet", "caf*");
+      });
+      await rewriteRemote(rewritten);
+
+      const plan = await (await replacement(from)).restore();
+
+      expect(await readFile(named(workspace), "utf8")).toBe("latin-1\n");
+      expect(plan.replacedBase?.kept).toEqual(["caf\uFFFD.txt"]);
+    },
+  );
+
+  test.skipIf(!procfs)(
+    "clears a workspace holding a name that is not UTF-8",
+    async () => {
+      const from = await session(everyKindOfChange);
+      const next = await replacement(from);
+      const stale = Buffer.concat([
+        Buffer.from(`${workspace}/stale`),
+        Buffer.from([0xe9]),
+      ]);
+      await writeFile(stale, "stale\n");
+
+      await next.restore();
+
+      expect(existsSync(stale)).toBe(false);
+    },
+  );
+
   test("names the local branch the session was on", async () => {
     const from = await session(async () => {
       await git(workspace, "switch", "--quiet", "--create", "feature");

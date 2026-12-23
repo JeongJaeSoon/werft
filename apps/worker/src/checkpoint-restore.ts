@@ -17,6 +17,7 @@ import { restoreStashes } from "./checkpoint-stash.ts";
 import {
   type CommittedInstructions,
   check,
+  entriesIn,
   type Git,
   readCommittedInstructions,
   runGit,
@@ -444,9 +445,16 @@ export async function clearWorkspace(
       if (batch.length === CLEAR_BATCH) break;
     }
     if (batch.length === 0) break;
-    for (const name of batch) {
+    // A name that was not UTF-8 came back with U+FFFD in it, and removing
+    // that removes nothing: this loop would never end. Ask for the bytes.
+    const paths = batch.some((name) => name.includes("\uFFFD"))
+      ? (await entriesIn(root))
+          .filter(({ name }) => name !== spared)
+          .map(({ path }) => path)
+      : batch.map((name) => join(root, name));
+    for (const path of paths) {
       signal.throwIfAborted();
-      await rm(join(root, name), { force: true, recursive: true });
+      await rm(path, { force: true, recursive: true });
     }
   }
 }

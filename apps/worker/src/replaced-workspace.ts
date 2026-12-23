@@ -258,6 +258,9 @@ export async function mergeOntoClone(input: {
   ).trim();
 
   const merge = async ({ path, before, after }: Change) => {
+    // git's listing came through as text: a name that is not UTF-8 is no
+    // longer its name, so nothing here can be applied to it.
+    if (path.includes("\uFFFD")) return void result.kept.push(path);
     const now = current.get(path);
     const keep = () => {
       result.kept.push(path);

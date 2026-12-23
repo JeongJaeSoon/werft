@@ -792,13 +792,13 @@ export class GitWorkspace implements WorkspacePreparer {
       if (!keepUntilCloned || !isDiskFull(error)) throw error;
     });
     // The root is the backend's mount point: empty it, keep it.
-    for (const entry of await readdir(this.root)) {
-      if (entry === ".git") continue;
-      await rm(join(this.root, entry), { force: true, recursive: true });
+    for (const { name, path } of await entriesIn(this.root)) {
+      if (name === ".git") continue;
+      await rm(path, { force: true, recursive: true });
     }
-    for (const entry of await readdir(gitDirectory)) {
-      if (entry === CLONE_STAGING) continue;
-      await rm(join(gitDirectory, entry), { force: true, recursive: true });
+    for (const { name, path } of await entriesIn(gitDirectory)) {
+      if (name === CLONE_STAGING) continue;
+      await rm(path, { force: true, recursive: true });
     }
     if (!downloaded) await download();
     // Cloned through the proxy's route, origin names the route; the
@@ -811,9 +811,11 @@ export class GitWorkspace implements WorkspacePreparer {
       );
     }
     const stagedGit = join(staging, ".git");
-    for (const entry of await readdir(staging)) {
-      if (entry === ".git") continue;
-      await rename(join(staging, entry), join(this.root, entry));
+    const root = Buffer.from(`${this.root}/`);
+    for (const { name, path } of await entriesIn(staging)) {
+      if (name === ".git") continue;
+      const moved = path.subarray(Buffer.byteLength(`${staging}/`));
+      await rename(path, Buffer.concat([root, moved]));
     }
     for (const entry of await readdir(stagedGit)) {
       await rename(join(stagedGit, entry), join(gitDirectory, entry));
@@ -868,6 +870,21 @@ export class GitWorkspace implements WorkspacePreparer {
       signal,
     );
   }
+}
+
+/**
+ * The entries of `directory` with their paths as bytes: a name that is not
+ * UTF-8 does not survive a string, and the file under it could then be neither
+ * moved nor removed. `name` is for comparing with names the worker knows.
+ */
+export async function entriesIn(
+  directory: string,
+): Promise<{ name: string; path: Buffer }[]> {
+  const base = Buffer.from(`${directory}/`);
+  return (await readdir(directory, { encoding: "buffer" })).map((raw) => ({
+    name: raw.toString(),
+    path: Buffer.concat([base, raw]),
+  }));
 }
 
 /** Whether `error` is the volume running out, from Node or from git's own words. */
