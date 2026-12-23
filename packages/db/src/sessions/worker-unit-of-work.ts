@@ -2174,7 +2174,6 @@ export function createPostgresWorkerUnitOfWork(
     },
 
     startCommands: (sessionId) => sessionStartCommands(db, sessionId),
-
     nextInputAtomic(input: NextInputInput): Promise<NextInputResult> {
       const { fence, now } = input;
       return db.transaction(async (tx) => {
@@ -2190,9 +2189,8 @@ export function createPostgresWorkerUnitOfWork(
         // stops the way an idle timeout stops it, its room free for another.
         const asks = await launchAsks(tx, fenced.attempt);
         const draining = fenced.attempt.state === "draining" || asks.drain;
-        // The session's model left its connection's list after this attempt
-        // claimed it: it finishes what it holds and goes, and the session's
-        // next claim stops it with the reason, its queue kept.
+        // The model left its connection's list after this attempt claimed: it
+        // finishes what it holds; the next claim stops it, the queue kept.
         const modelGone =
           input.runnable !== undefined &&
           placementRefusal(placementOf(fenced.session), input.runnable) ===
@@ -2216,10 +2214,9 @@ export function createPostgresWorkerUnitOfWork(
         // owns, which is the one thing the fence exists to prevent.
         const at = await dbNow(tx);
         if (!leaseHeld(fenced.attempt, at)) return { outcome: "lease_expired" };
-        // A worker asks for input only once it has started up, restore or
-        // not, and every worker version does: its later exit is not
-        // a failed startup, and the ones before it no longer count. Only an
-        // answered poll says so; one refused here may be the last it sends.
+        // A worker of any version asks for input only once it has started up:
+        // its later exit is not a failed startup, and earlier ones no longer
+        // count. Only an answered poll says so; a refused one may be its last.
         if (fenced.session.restoreAttemptId === fence.attemptId) {
           await tx
             .update(sessions)

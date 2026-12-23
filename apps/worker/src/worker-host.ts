@@ -1069,10 +1069,9 @@ export class WorkerHost {
         await this.owedCapture.retryHeld(run);
         continue;
       }
-      // Not raced with a drain: an input the gateway hands over is this
-      // attempt's to finish, and one dropped here stays open until the
-      // reconciler decides it. The draining heartbeat `stop` sends makes the
-      // gateway answer the poll empty, so waiting costs one poll interval.
+      // Not raced with a drain: an input handed over is this attempt's to
+      // finish, and one dropped here stays open until the reconciler decides
+      // it. `stop`'s heartbeat empties the poll, so the wait is one interval.
       const next = await this.untilAbandoned(this.nextInput());
       if (next === undefined || next === null || this.ownerLost) return;
       this.owedCapture.startLines = next.start_commands ?? [];
