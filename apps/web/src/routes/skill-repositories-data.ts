@@ -349,7 +349,39 @@ export const gateRuleText = (t: Translate, rule: string) => {
 const NOTICE_RULE_LABEL = {
   license_changed: "skills.repos.rule.license_changed",
   binary_added: "skills.repos.rule.binary_added",
+  module_missing: "skills.repos.rule.module_missing",
+  modules_unjudged: "skills.repos.rule.modules_unjudged",
 } as const satisfies Record<string, MessageKey>;
+
+const MODULE_RULES: ReadonlySet<string> = new Set([
+  "module_missing",
+  "modules_unjudged",
+]);
+
+/**
+ * What a skill's row says of its last check: the warnings, then what its
+ * scripts import that the worker image lacks, or that nothing could tell.
+ */
+export function checkLines(
+  t: Translate,
+  check: {
+    readonly warnings: readonly SkillGateFindingView[];
+    readonly notices: readonly SkillGateFindingView[];
+  },
+): string[] {
+  const modules = check.notices
+    .filter((finding) => MODULE_RULES.has(finding.rule))
+    .map((finding) => noticeFindingText(t, finding));
+  if (check.warnings.length === 0) return modules;
+  const rules = check.warnings.map((finding) => gateRuleText(t, finding.rule));
+  return [
+    t("skills.repos.skills.warnings", {
+      count: check.warnings.length,
+      rules: rules.join(", "),
+    }),
+    ...modules,
+  ];
+}
 
 const SAMPLES_SHOWN = 3;
 

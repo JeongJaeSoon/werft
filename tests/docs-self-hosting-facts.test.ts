@@ -197,3 +197,39 @@ describe("self-hosting translation facts", () => {
     expect(new Set(duplicate).size).toBeLessThan(duplicate.length);
   });
 });
+
+test("the capacity page's minimum memory is what the chart's defaults request", () => {
+  type Part = {
+    replicas?: number;
+    resources: { requests: { memory: string } };
+  };
+  const values = Bun.YAML.parse(
+    readFileSync(
+      join(import.meta.dir, "../deploy/helm/werft/values.yaml"),
+      "utf8",
+    ),
+  ) as Record<string, Part> & { worker: { memoryMb: number } };
+  let chart = 0;
+  for (const name of [
+    "api",
+    "egressProxy",
+    "scheduler",
+    "reconciler",
+    "slack",
+    "conversationRuntime",
+  ]) {
+    const { replicas = 1, resources } = values[name] as Part;
+    chart += replicas * Number.parseInt(resources.requests.memory, 10);
+  }
+  const page = readFileSync(
+    join(root, "run-server/self-hosting/capacity.mdx"),
+    "utf8",
+  );
+  expect(page).toContain(`free allocatable memory = ${chart} MiB`);
+  for (const workers of [1, 2, 6, 10]) {
+    const row = [values.worker.memoryMb, 2048].map(
+      (each) => `${chart + workers * each}MiB`,
+    );
+    expect(page).toContain(`| ${row.join(" | ")} |`);
+  }
+});

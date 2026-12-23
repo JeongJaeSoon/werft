@@ -1,0 +1,132 @@
+{{- $runtime := (include "ap.workerRuntimeClasses" . | fromJson).vm }}
+{{- if and .Values.scheduler.enabled .Values.isolationCheck.enabled $runtime }}
+{{- /*
+Runs the isolation check once more under worker.vm.runtimeClassName, as Job
+<fullname>-isolation-check-vm beside the standard one, and prints its log. A
+Pod whose class names a handler its node lacks never starts and logs nothing,
+and helm waits for one hook at a time, so this hook makes that Job itself and
+reads its Pod's events: a missing handler ends it at once with what to fix.
+
+Its Role is in the workers' namespace. Making a Job cannot be limited by name,
+so with this account a Pod could be made there, as with the scheduler's: the
+token is on this hook's Pod alone, and a hook that succeeds takes the account
+and the Role with it.
+*/}}
+{{- $namespace := (include "ap.workerNamespaces" . | fromJson).current }}
+{{- $check := printf "%s-isolation-check" (include "ap.fullname" .) }}
+{{- $name := printf "%s-isolation-vm" (include "ap.fullname" .) }}
+{{- $component := "isolation-check-vm" }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ap.labels" (dict "root" . "component" $component) | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  namespace: {{ $namespace }}
+  labels:
+    {{- include "ap.labels" (dict "root" . "component" $component) | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+rules:
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [create]
+  - apiGroups: [batch]
+    resources: [jobs]
+    resourceNames: [{{ $check }}, {{ $check }}-vm]
+    verbs: [get]
+  - apiGroups: [batch]
+    resources: [jobs]
+    resourceNames: [{{ $check }}-vm]
+    verbs: [delete]
+  - apiGroups: [""]
+    resources: [pods, events]
+    verbs: [list]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  namespace: {{ $namespace }}
+  labels:
+    {{- include "ap.labels" (dict "root" . "component" $component) | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ap.labels" (dict "root" . "component" $component) | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    # After the standard check (10), whose Job it copies.
+    helm.sh/hook-weight: "11"
+    helm.sh/hook-delete-policy: before-hook-creation
+    # helm's own output says why the check failed.
+    helm.sh/hook-output-log-policy: hook-succeeded,hook-failed
+spec:
+  backoffLimit: 0
+  # Past the copied Job's 240, inside helm's default --timeout of 5m.
+  activeDeadlineSeconds: 285
+  template:
+    metadata:
+      labels:
+        {{- include "ap.labels" (dict "root" . "component" $component) | nindent 8 }}
+        {{- include "ap.meshExcludedLabels" . | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ $name }}
+      automountServiceAccountToken: true
+      securityContext:
+        {{- include "ap.podSecurityContext" . | nindent 8 }}
+      {{- include "ap.imagePullSecrets" . | nindent 6 }}
+      containers:
+        - name: isolation-check-vm
+          image: {{ include "ap.image" (dict "root" . "name" "controlHost") }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          args:
+            - bun
+            - run
+            - apps/control-host/src/cli/isolation-check-vm.ts
+            - --namespace
+            - {{ $namespace }}
+            - --job
+            - {{ $check }}
+            - --runtime-class
+            - {{ $runtime | quote }}
+          resources:
+            {{- toYaml .Values.upgrade.resources | nindent 12 }}
+          securityContext:
+            {{- include "ap.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            {{- include "ap.tmpMount" . | nindent 12 }}
+      volumes:
+        {{- include "ap.tmpVolume" . | nindent 8 }}
+{{- end }}
