@@ -609,7 +609,11 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
 
     const page = await reader().page(ownerId, {}, undefined, 10);
     expect(page.items).toMatchObject([
-      { id: decisionId, target: { kind: "session", id: sessionId }, turn_id: 3 },
+      {
+        id: decisionId,
+        target: { kind: "session", id: sessionId },
+        turn_id: 3,
+      },
     ]);
   });
 });

@@ -580,8 +580,8 @@ function Reading({
       </div>
       {pages.map((page, index) =>
         "turns" in page ? (
-          // biome-ignore lint/suspicious/noArrayIndexKey: pages only append
           <SessionPage
+            // biome-ignore lint/suspicious/noArrayIndexKey: pages only append
             key={index}
             page={page}
             first={index === 0}
@@ -702,10 +702,7 @@ function ToolBodies({
         <Text variant="meta">{t("auditView.toolRecorded")}</Text>
         {asked && read.isPending ? <StatusScreen kind="loading" /> : null}
         {read.error ? (
-          <LoadFailure
-            error={read.error}
-            onRetry={() => void read.refetch()}
-          />
+          <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
         ) : null}
         {read.data?.withheld ? (
           <Text variant="meta">{t("auditView.toolWithheld")}</Text>

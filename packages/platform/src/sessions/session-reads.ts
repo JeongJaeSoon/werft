@@ -479,9 +479,7 @@ export function sessionReads(
             truncated = chars > AUDIT_TOOL_CALLS_MAX_CHARS;
             if (truncated) break;
             withheld ||= deleted;
-            chars += deleted
-              ? 0
-              : (JSON.stringify(call.input)?.length ?? 0);
+            chars += deleted ? 0 : (JSON.stringify(call.input)?.length ?? 0);
             calls.set(call.id, {
               tool_call_id: call.id,
               name: call.name,

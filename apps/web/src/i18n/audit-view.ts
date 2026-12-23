@@ -265,8 +265,7 @@ export const auditViewJa = {
   "auditView.toolNotRun": "実行されていません",
   "auditView.toolWithheld":
     "Slack で指示が削除されたターンのため、ツール名だけを表示します。",
-  "auditView.toolTruncated":
-    "内容が多いため、後の呼び出しは表示されません。",
+  "auditView.toolTruncated": "内容が多いため、後の呼び出しは表示されません。",
   "auditView.opened": "この会話から開かれたセッション",
   "auditView.settings": "監査の設定",
   "auditView.slack": "閲覧時に Slack の原文を表示",

@@ -205,13 +205,10 @@ export const auditToolCallsResponseSchema = z
         input: z.unknown().optional().meta({
           description: "Absent when `withheld` is true.",
         }),
-        result: toolResultSchema
-          .omit({ tool_call_id: true })
-          .nullable()
-          .meta({
-            description:
-              "Null when the turn's events hold no result for the call, and when `withheld` is true.",
-          }),
+        result: toolResultSchema.omit({ tool_call_id: true }).nullable().meta({
+          description:
+            "Null when the turn's events hold no result for the call, and when `withheld` is true.",
+        }),
       }),
     ),
     withheld: z.boolean().meta({
