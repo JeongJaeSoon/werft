@@ -1916,12 +1916,12 @@ const workers = createWorkerGateway({
     },
   },
   mcp: createPostgresMcpEgressStore(db),
-  workspaceMcp: wireMcpEgress(db, logger, {
-    access,
+  workspaceMcp: {
+    ...wireMcpEgress(db, logger, access),
     credentialFor: workspaceMcp.credentialFor,
-    judge: publicUpstreamJudge(connectionNetwork),
+    publicUpstream: { judge: publicUpstreamJudge(connectionNetwork) },
     observePlace: sessionPlace,
-  }),
+  },
   privateUpstream: {
     deny: installationHosts,
   },

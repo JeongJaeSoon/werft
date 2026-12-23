@@ -375,7 +375,6 @@ export * from "./sessions/session-work.ts";
 export * from "./usage/usage-service.ts";
 export * from "./workers/mcp-egress/github-mcp-egress.ts";
 export * from "./workers/mcp-egress/werft-mcp-egress.ts";
-export type { WorkspaceMcpEgressDeps } from "./workers/mcp-egress/workspace-mcp-egress.ts";
 export {
   EXCHANGE_REFUSED_BY,
   exchangeBudgetRefusal,

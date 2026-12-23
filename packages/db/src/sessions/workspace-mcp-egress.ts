@@ -51,7 +51,7 @@ import { notDeleted } from "../soft-delete.ts";
 import { holdAttemptFence } from "./fence.ts";
 import { recordMcpRefusal } from "./mcp-egress.ts";
 import { insertReceipt, unlinkedReceipt } from "./receipt-writes.ts";
-import { sessionMcpAudience } from "./workspace-mcp-audience.ts";
+import { sessionMcpAudience } from "./session-mcp-audience.ts";
 
 /**
  * Who a turn's Slack requester is to the workspace: its own credential's,

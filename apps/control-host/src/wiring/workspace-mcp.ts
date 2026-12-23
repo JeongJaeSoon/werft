@@ -7,7 +7,6 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AuthorizationPolicy,
   createAgentWorkspaceMcpService,
-  type WorkspaceMcpEgressDeps,
   type WorkspaceMcpStore,
 } from "@werft-ai/platform";
 import type { wireAuthorization } from "./authorization.ts";
@@ -24,23 +23,17 @@ export const wireAgentMcp = (
     connections,
   });
 
-/** What decides a call to a workspace server, and whose connection it uses. */
+/** Whose connection a call to a workspace server uses, and what it reads for that. */
 export function wireMcpEgress(
   db: Database,
   logger: StructuredLogger,
-  deps: Pick<WorkspaceMcpEgressDeps, "credentialFor" | "observePlace"> & {
-    access: Pick<
-      ReturnType<typeof wireAuthorization>,
-      "channelGuests" | "guestPauses"
-    >;
-    judge: NonNullable<WorkspaceMcpEgressDeps["publicUpstream"]>["judge"];
-  },
+  access: Pick<
+    ReturnType<typeof wireAuthorization>,
+    "channelGuests" | "guestPauses"
+  >,
 ) {
-  const { access, judge, ...rest } = deps;
   return {
-    ...rest,
     store: createPostgresWorkspaceMcpEgressStore(db),
-    publicUpstream: { judge },
     agentAccount: {
       guestsIn: access.channelGuests.guestsIn,
       pause: access.guestPauses.pause,
