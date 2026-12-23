@@ -158,6 +158,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "승인을 기다리고 있어요({count}건). 이 스레드의 카드나 웹에서 답해 주세요.",
   statusCutOff:
     "하던 턴이 끊겨 있어요. 저를 멘션만 하면 마지막 저장 지점에서 이어서 해요.",
+  statusHeld: "하던 턴이 끊겨 있어요. 답하면 하던 곳에서 이어 갑니다.",
   statusIdle: "도는 일이 없어요. 마지막 턴은 {time}에 끝났어요.",
   statusNothing: "도는 일이 없어요.",
   statusAnswering: "지금 답을 만들고 있어요.",
@@ -606,6 +607,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "承認を待っています（{count}件）。このスレッドのカードかWebで答えてください。",
     statusCutOff:
       "途中のターンが途切れています。私をメンションだけすると、最後の保存地点から続けます。",
+    statusHeld:
+      "途中のターンが途切れています。返信すると中断したところから続けます。",
     statusIdle:
       "動いている作業はありません。最後のターンは{time}に終わりました。",
     statusNothing: "動いている作業はありません。",
@@ -954,6 +957,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Waiting for approval ({count}). Answer on the card in this thread or on the web.",
     statusCutOff:
       "The turn I was on was cut off. Mention me with nothing else and I'll go on from the last save point.",
+    statusHeld:
+      "The turn I was on was cut off. Reply and I'll go on from where I was.",
     statusIdle: "Nothing is running. The last turn ended at {time}.",
     statusNothing: "Nothing is running.",
     statusAnswering: "Writing an answer now.",
