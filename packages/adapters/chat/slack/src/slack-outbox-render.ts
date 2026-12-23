@@ -205,9 +205,19 @@ export function slackOutboxText(
   const link = outboxLink(body) === "" ? "" : `\n\n${outboxLink(body)}`;
   const escaped = outboxEscaper(body, guard);
   // Converted before the cut: the loop below re-escapes pieces of this text.
-  const text = escaped(markdownToSlackMrkdwn(body.text));
-  const room = SLACK_TEXT_MAX - link.length - 1 - reserve;
+  let text = escaped(markdownToSlackMrkdwn(body.text));
+  let room = SLACK_TEXT_MAX - link.length - 1 - reserve;
   if (text.length <= room + 1) return text + link;
+  // Too long: the body is cut ahead of its last lines, which go whole.
+  let after = link;
+  if (body.tail !== undefined && body.text.endsWith(body.tail)) {
+    const tail = `\n\n${escaped(markdownToSlackMrkdwn(body.tail))}`;
+    text = escaped(
+      markdownToSlackMrkdwn(body.text.slice(0, -body.tail.length).trimEnd()),
+    );
+    room -= tail.length;
+    after = tail + link;
+  }
   let piece = text;
   let cut = room;
   while (piece.length > room) {
@@ -223,7 +233,7 @@ export function slackOutboxText(
     piece = escaped(text.slice(0, cut));
     cut -= piece.length - room;
   }
-  return `${piece}…${link}`;
+  return `${piece}…${after}`;
 }
 
 export function sessionUrl(consoleOrigin: string | null, sessionId: string) {

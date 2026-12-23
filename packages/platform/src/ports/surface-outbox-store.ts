@@ -325,6 +325,11 @@ export type SurfaceRoutineProposalCard = {
  */
 export type SurfaceOutboxBody = {
   text: string;
+  /**
+   * The last lines of `text`, Werft's own, kept whole where a long `text` is
+   * cut. `text` still holds them: a sender that reads no `tail` sends it all.
+   */
+  tail?: string;
   link_url?: string;
   locale?: UserLocale;
   mention_user_ids?: string[];

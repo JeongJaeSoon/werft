@@ -774,6 +774,7 @@ export async function enqueueSlackTurnAnswers(deps: {
       sessionLinkId: turn.sessionLinkId,
       body: {
         text: [text, ...below].join("\n\n"),
+        ...(below.length === 0 ? {} : { tail: below.join("\n\n") }),
         locale,
         ...(link_url === undefined ? {} : { link_url }),
         ...(card === null ? {} : { blocks: card.blocks }),
