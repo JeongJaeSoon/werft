@@ -19,7 +19,7 @@ Memory reaches a turn at one of three levels.
 | `read_only` | Folder is laid out, but changes are discarded and reverted when the turn ends |
 | `read_write` | Folder is laid out and changed files are harvested when the turn ends |
 
-The effective level is the lowest of three values: the **agent setting** (default `off`), the **workspace ceiling** (default `read_write`), and the **per-turn judgment**. A turn is judged `read_write` only when a member sends it directly in a workspace-visible session (and for Slack, in a channel not shared with outside organizations); all other turns and conversation turns are `read_only`. Within a session the level can only go down, and the server re-checks the setting and ceiling at harvest time so lowering them to `read_only` mid-turn refuses that turn's harvest.
+The effective level is the lowest of three values: the **agent setting** (default `off`), the **workspace ceiling** (default `read_write`), and the **per-turn judgment**. A turn is judged `read_write` only when a member sends it directly in a workspace-visible session (and for Slack, in a channel neither shared with an outside organization nor with a pending invitation to one); all other turns and conversation turns are `read_only`. Within a session the level can only go down, and the server re-checks the setting and ceiling at harvest time so lowering them to `read_only` mid-turn refuses that turn's harvest.
 
 ### Configure access levels
 
@@ -84,9 +84,10 @@ Paths are stored sanitized up to 200 characters (longer paths truncate and drop 
 
 Revisions held apart for line alignment (`held_apart`) and revisions quarantined for instruction-like text or hidden characters (`instructions`) are stored outside `.memory`. Read permissions match refused records, and revisions cannot be promoted into `.memory` from here.
 
-- **Console**: **Held outside the folder** table on the **Memory** tab shows time, reason, path, and the turn link. Click **View body** to read one revision (format characters display as names like `⟨U+202E⟩`).
+- **Console**: **Held outside the folder** table on the **Memory** tab shows time, reason, path, and, for a session you can see, the turn link. Click **View body** to read one revision (format characters display as names like `⟨U+202E⟩`).
 - **API**: `GET /v1/agents/{id}/memory/held` lists held revisions; `GET /v1/agents/{id}/memory/held/{document_id}/{revision}` returns one body.
 
+<a id="옛-판-내용-지우기" />
 ### Erase an earlier revision's text
 
 Workspace admins and the agent's admins (managing team members) can erase the text of any non-current revision. Other members, other teams' admins, and API keys get `403`; attempting to erase the current revision returns `409 MEMORY_REVISION_CURRENT`. Re-erasing an already erased revision returns the original eraser and timestamp.

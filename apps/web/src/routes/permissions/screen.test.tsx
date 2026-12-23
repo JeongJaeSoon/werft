@@ -81,16 +81,17 @@ test("what a team member may do inside their agent is conditional in the table, 
     within(await screen.findByRole("row", { name }))
       .getAllByRole("cell")
       .slice(1)
-      .map((cell) => cell.textContent);
+      // A stacked phone row writes the column name from data-label.
+      .map((cell) => `${cell.getAttribute("data-label")}${cell.textContent}`);
   expect(await cells(/usage\.agent_read/)).toEqual([
     "어드민허용",
-    "멤버대상 확인",
+    "구성원대상 확인",
     "에이전트 관리자대상 확인",
     "할당고정",
   ]);
   expect(await cells(/usage\.people_read/)).toEqual([
     "어드민허용",
-    "멤버미지정",
+    "구성원미지정",
     "에이전트 관리자—",
     "할당고정",
   ]);

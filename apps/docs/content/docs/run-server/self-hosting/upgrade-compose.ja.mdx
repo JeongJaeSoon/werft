@@ -42,11 +42,13 @@ docker rm bun-copy
 
 protocol または[実行前ゲート](#실행-전-게이트)のフィールド変更がある場合、同じ `source_commit` と settings digest を持つ三つの中間・最終 release ファイルで順に `scripts/test-ops.sh upgrade` を実行します。
 
-1. `control_host` のみ対象 digest へ替え、`egress_proxy`・`worker` は現行のまま適用します（`conversation-runtime` 有効時は先に停止）。全 API インスタンスの `/readyz` が新版で ready になるのを待ちます。
+1. `control_host` のみ対象 digest へ替え、`egress_proxy`・`worker` は現行のまま適用します。`conversation-runtime` は停止しません。全 API インスタンスの `/readyz` が新版で ready になるのを待ちます。
 2. `egress_proxy` も対象 digest へ替え、`worker` は現行のまま適用します。
-3. `worker` も対象 digest へ替えた最終 release を適用し、停止していた `conversation-runtime` を新しい worker イメージで再起動します。
+3. `worker` も対象 digest へ替えた最終 release を適用します。`upgrade` が最後に `conversation-runtime` を 1 台ずつ新しい worker イメージへ入れ替えます。2 台以上なら入れ替え中も別のランタイムが応答し、1 台なら新しいコンテナが起動するまでメンション・DM への応答が遅れます。
 
 `control-host` を先に上げると新 `egress-proxy` が呼ぶ API 経路が先に揃い `503` 区間を防げます。`worker` を最後に上げることで旧 API が新 worker フィールドを拒否するのを防ぎます。`compose up` で一度に上げると `egress-proxy` が api より先に起動し直すことがあり、その間は外へ出るリクエストが短いあいだ `503` を受けることがあります。上の順序で上げればこれは起きません。
+
+compose の `egress-proxy` は 1 つだけで、worker の heartbeat もこの proxy を通ります。そのため停止するときに進行中の呼び出しを待つのは 3 秒だけです（それより長く止まると worker が lease を失い、turn が失敗します）。3 秒を超えた呼び出しは切断し、切断した数をログに残します。切れたモデル呼び出しはエンジンが再試行しますが、実行中の git コマンドは失敗することがあります。切れたモデル呼び出しは実際の使用量が記録されず予約した金額が残るため、その費用は実際と異なることがあります（[storage リファレンス](/run-server/self-hosting/reference/storage)）。この動作は v0.6.17 以降の proxy を停止するときから適用されます。
 
 ### 3. upgrade と影響セッション [#3-upgrade와-영향-세션]
 
@@ -240,9 +242,9 @@ spec:
 ### `v0.6.15` へ上げるとき
 
 <a id="대화-런타임이-등록으로-bearer를-받는-릴리스" />
-#### 会話ランタイムが登録で bearer を受け取るリリース
+#### 応答サーバーが登録で bearer を受け取るリリース
 
-このリリースから会話ランタイムは起動時に api へ登録し、自分用の bearer を受け取る。`CONVERSATION_RUNTIME_TOKEN` はこのリリースでも api とランタイムにそのまま置き、次のリリースで外す。会話ランタイムを使っていない設置では何も変わらない。
+このリリースから応答サーバーは起動時に api へ登録し、自分用の bearer を受け取る。`CONVERSATION_RUNTIME_TOKEN` はこのリリースでも api とランタイムにそのまま置き、次のリリースで外す。応答サーバーを使っていない設置では何も変わらない。
 
 - **api をランタイムより先に上げる。** 登録を知らない古い api に対しては、ランタイムは `CONVERSATION_RUNTIME_TOKEN` で動き、警告を一行残す。
 - **`infra/compose.conversation-runtime.yml` を使うなら何もしなくてよい。** そのファイルがメモリボリューム `conversation-runtime-enroll` を作り、api の `/run/werft-conversation-runtime` と、ランタイムの同じパスに読み取り専用で付ける。自前の compose ファイルでは、同じボリューム（`type: tmpfs`、`o: uid=1000,gid=1000,mode=0700`）をこの二つのサービスにだけ付け、ランタイムに `depends_on: api: condition: service_healthy` を置く。ほかのサービスに付けると、そのサービスがランタイムになりすまして登録できる。

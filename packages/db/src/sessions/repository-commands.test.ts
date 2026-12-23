@@ -31,6 +31,7 @@ import {
   finishRepositoryCommands,
   finishTurnRepositoryCommands,
   repositoryTurnInstructions,
+  sessionStartCommands,
 } from "./repository-commands.ts";
 
 let client: PGlite;
@@ -149,6 +150,25 @@ afterEach(async () => {
   await client.close();
 });
 
+test("the worker is told the start lines a resume runs again, and no other line", async () => {
+  expect(await sessionStartCommands(db, id)).toEqual(["restart"]);
+  expect(await sessionStartCommands(db, crypto.randomUUID())).toEqual([]);
+
+  const [row] = await db.select().from(schema.repositoryConfigs);
+  if (!row?.goodConfig) throw new Error("no config");
+  await db.update(schema.repositoryConfigs).set({
+    goodConfig: {
+      ...row.goodConfig,
+      start: [
+        { run: "both", when: ["session_start", "resume"] },
+        { run: "once", when: ["session_start"] },
+        { run: "asked", when: "on_request" },
+      ],
+    },
+  });
+  expect(await sessionStartCommands(db, id)).toEqual(["both"]);
+});
+
 test("only names cross the API connection boundary and history holds no commands or variable values", async () => {
   queries.length = 0;
   const response = await claimRepositoryEnvironment(db, scope, true, false);
@@ -195,6 +215,7 @@ test("only names cross the API connection boundary and history holds no commands
     "createdAt",
     "moment",
     "outcome",
+    "reason",
     "reportedAt",
     "repositoryId",
     "sessionId",
@@ -287,6 +308,32 @@ async function deliver(sequence: number, canReport = true) {
   await claimRepositoryEnvironment(db, scope, true, canReport);
   return repositoryTurnInstructions(db, scope, sequence, "web");
 }
+
+test.each([
+  ["refused", true],
+  ["failed", false],
+] as const)(
+  "the agent's reason is kept, masked, only on a refusal (%s)",
+  async (outcome, kept) => {
+    await deliver(1);
+    const value = crypto.randomUUID();
+    const store = createPostgresRepositoryCommandStore(db);
+    await store.record(grant, {
+      repository: "web",
+      outcome,
+      reason: ` it wants token=${value} first `,
+    });
+    await closeTurn();
+    const [result] = (await db.select().from(schema.events))
+      .map((event) => event.payload as Record<string, unknown>)
+      .filter((data) => data.subtype === "repository_command_result");
+    expect(result?.reason).toBe(
+      kept ? "it wants token=[REDACTED] first" : undefined,
+    );
+    const rows = await db.select().from(schema.sessionRepositoryCommands);
+    expect(JSON.stringify([rows, result])).not.toContain(value);
+  },
+);
 
 test("a new worker still gets the setup of a delivery whose turn was cut before it was judged", async () => {
   expect(await deliver(1)).toContain("prepare");

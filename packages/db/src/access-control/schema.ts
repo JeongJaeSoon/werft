@@ -16,6 +16,8 @@ import {
   LINKED_ACCOUNT_STATUS_VALUES,
   NEW_SESSION_SHARE_SCOPE_VALUES,
   type NewSessionShareScope,
+  PHOTO_CONTENT_TYPE_VALUES,
+  type PhotoContentType,
   TEAM_MEMBER_ROLE_VALUES,
   USER_LOCALE_VALUES,
   type UserLocale,
@@ -228,6 +230,36 @@ export const loginMethods = pgTable(
     check(
       "login_methods_external_check",
       sql`CASE WHEN ${table.kind} = 'password' THEN ${table.issuer} IS NULL AND ${table.subject} IS NULL ELSE ${table.issuer} IS NOT NULL AND ${table.subject} IS NOT NULL END`,
+    ),
+  ],
+);
+
+/**
+ * The photo a person's external account gave at their last sign-in with it.
+ * `login_method_id` names that account: unlinking it deletes the row.
+ */
+export const userPhotos = pgTable(
+  "user_photos",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id),
+    loginMethodId: uuid("login_method_id")
+      .notNull()
+      .references(() => loginMethods.id),
+    contentType: text("content_type").$type<PhotoContentType>().notNull(),
+    bytes: bytea().notNull(),
+    /** The start of the bytes' sha256, for the address a browser caches by. */
+    version: text().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("user_photos_login_method_idx").on(table.loginMethodId),
+    check(
+      "user_photos_content_type_check",
+      sql`${table.contentType} IN (${sqlLiterals(PHOTO_CONTENT_TYPE_VALUES)})`,
     ),
   ],
 );

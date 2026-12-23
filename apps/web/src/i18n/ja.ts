@@ -23,10 +23,12 @@ import { agentSkillsJa } from "./agent-skills.ts";
 import { agentUsageJa } from "./agent-usage.ts";
 import { apiKeysJa } from "./api-keys.ts";
 import { auditLogJa } from "./audit-log.ts";
+import { auditViewJa } from "./audit-view.ts";
 import { authJa } from "./auth.ts";
 import { budgetTimeZoneJa } from "./budget-time-zone.ts";
 import { budgetZeroJa } from "./budget-zero.ts";
 import { commonJa } from "./common.ts";
+import { conversationRuntimesJa } from "./conversation-runtimes.ts";
 import { dmJa } from "./dm.ts";
 import { errorsJa } from "./errors.ts";
 import { executionLimitsJa } from "./execution-limits.ts";
@@ -253,7 +255,7 @@ export const slackJa = {
   "slack.proactive.revertOf": "{channel} を元に戻す",
   "slack.proactive.reverted": "そのチャンネルでまた先に提案します。",
   "slack.proactive.revertFailed": "元に戻せませんでした: {channel}。{reason}",
-  "slack.proactive.shared": "外部の組織と共有しているチャンネル",
+  "slack.proactive.shared": "他の組織と共有中、または招待中のチャンネル",
   "slack.proactive.changedSlackBy": "{name} さんが Slack で変更",
   "slack.proactive.changedSlack": "Slack で変更",
   "slack.proactive.changedWebBy": "{name} さんがウェブで変更",
@@ -279,7 +281,9 @@ export const slackJa = {
   "slack.reportFailed": "{channel} の報告方式を保存できませんでした。{reason}",
   "slack.judgments": "判断の記録",
   "slack.judgments.hint":
-    "直近{days}日間に、このエージェントがチャンネルの会話に加わるかを判断した記録です。メッセージの本文はリンクからSlackで読みます。非公開チャンネルの記録と数も表示されます。",
+    "直近{days}日間に、このエージェントがチャンネルの会話に加わるかを判断した記録です。メッセージの本文はリンクからSlackで読みます。",
+  "slack.judgments.visibleOnly":
+    "非公開チャンネルの記録はそのチャンネルにいる人だけに表示され、数は自分が見られるチャンネルだけを数えたものです。",
   "slack.judgments.hintQuiet": "今はSlackに投稿しません。",
   "slack.judgments.hintOn":
     "「呼ばれたら答える」がオンなので、加わると判断したメッセージには会話ターンが答えます(ターンが答えないと決めることもあります)。",
@@ -479,6 +483,7 @@ export const slackJa = {
 export const ja: Record<MessageKey, string> = {
   ...slackJa,
   ...commonJa,
+  ...conversationRuntimesJa,
   ...shellJa,
   ...authJa,
   ...homeJa,
@@ -513,6 +518,7 @@ export const ja: Record<MessageKey, string> = {
   ...budgetZeroJa,
   ...slackChannelKindCheckJa,
   ...auditLogJa,
+  ...auditViewJa,
   ...outputsJa,
   ...sessionTaskJa,
   ...agentEmergencyStopJa,

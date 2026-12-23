@@ -5,7 +5,7 @@ import type {
   ListAchievementCategoriesResponse,
   UsageAchievementsResponse,
 } from "@werft-ai/contracts";
-import { privateChannelsPending, refetchWhilePending } from "@werft-ai/core";
+import { readOnceMore } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   OPERATIONS_MESSAGES,
@@ -36,7 +36,6 @@ import { type ReactNode, useState } from "react";
 import { agentsQuery, scopedKey } from "../api/queries.ts";
 import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { PrivateChannelsPending } from "../components/private-channels-pending.tsx";
 import { ScreenTabs } from "../components/screen-tabs.tsx";
 import { SelectFilter } from "../components/select-filter.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
@@ -139,7 +138,7 @@ export function AchievementsScreen() {
         client.GET("/v1/usage/achievements", { params: { query } }),
       ) as Promise<UsageAchievementsResponse>,
     placeholderData: keepPreviousData,
-    refetchInterval: refetchWhilePending(),
+    refetchInterval: readOnceMore(),
     retry: false,
   });
   const agents = useQuery(agentsQuery(client));
@@ -152,6 +151,8 @@ export function AchievementsScreen() {
     retry: false,
   });
   const data = figures.data;
+  // An older server also lists rows for the sessions the reader cannot see.
+  const recent = data?.recent.filter((row) => !row.hidden) ?? [];
   const value = (text: (data: UsageAchievementsResponse) => ReactNode) =>
     data ? (
       text(data)
@@ -185,7 +186,6 @@ export function AchievementsScreen() {
     >
       <AchievementTabs current="/achievements" />
 
-      <PrivateChannelsPending pending={privateChannelsPending(figures.data)} />
       <div data-slot="achievements-top" className="flex min-w-0 flex-col gap-4">
         <div className="flex flex-wrap gap-2">
           <SelectFilter
@@ -456,7 +456,7 @@ export function AchievementsScreen() {
                     </span>
                   }
                 >
-                  {data.recent.length === 0 ? (
+                  {recent.length === 0 ? (
                     <EmptyState title={t("achievements.empty")} />
                   ) : (
                     <TableContainer label={t("achievements.recent")}>
@@ -487,7 +487,7 @@ export function AchievementsScreen() {
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {data.recent.map((row) => (
+                          {recent.map((row) => (
                             <RecentRow key={row.id} row={row} />
                           ))}
                         </TableBody>
@@ -542,22 +542,7 @@ function RecentRow({ row }: { readonly row: Recent }) {
       </TableCell>
       <TableCell variant="nowrap">{status}</TableCell>
       <TableCell className="text-subtle-foreground">
-        {row.hidden ? (
-          row.link === undefined ? (
-            OPERATIONS_MESSAGES[locale].toolCalls.hidden
-          ) : (
-            <Link
-              href={row.link}
-              target="_blank"
-              rel="noreferrer"
-              variant="table"
-            >
-              {pullRequestName(row.link)}
-            </Link>
-          )
-        ) : row.title === null || row.link === null ? (
-          OPERATIONS_MESSAGES[locale].toolCalls.hidden
-        ) : github ? (
+        {github ? (
           <Link
             href={row.link}
             target="_blank"
@@ -576,9 +561,6 @@ function RecentRow({ row }: { readonly row: Recent }) {
 }
 
 function SessionName({ row }: { readonly row: Recent }) {
-  const { locale } = useI18n();
-  if (row.hidden || row.session_id === null)
-    return OPERATIONS_MESSAGES[locale].toolCalls.hidden;
   return (
     <Link asChild variant="table">
       <RouterLink
@@ -613,10 +595,4 @@ function FileChanges({
       )}
     </Text>
   );
-}
-
-// The server sends a hidden row's link only as https://github.com/<owner>/<repo>/pull/<n>.
-function pullRequestName(link: string): string {
-  const [, owner, repo, , number] = new URL(link).pathname.split("/");
-  return `${owner}/${repo}#${number}`;
 }

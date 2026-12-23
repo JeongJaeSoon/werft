@@ -826,6 +826,22 @@ export function isObjectStoreUnreachable(error: unknown): boolean {
   );
 }
 
+/**
+ * The store answered a write with a verdict and holds nothing of it: a 4xx
+ * other than the two that say "later", to the only request sent. After a
+ * retry the verdict covers the last request alone, and one before it may
+ * have been stored.
+ */
+export function isObjectStoreRefusal(error: unknown): boolean {
+  const { attempts, httpStatusCode = 0 } = awsError(error)?.$metadata ?? {};
+  return (
+    attempts === 1 &&
+    httpStatusCode >= 400 &&
+    // A 5xx is no verdict either.
+    !isObjectStoreUnreachable(error)
+  );
+}
+
 async function readIterable(
   body: AsyncIterable<Uint8Array | string>,
   bounds: BodyReadBounds,

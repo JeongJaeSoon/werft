@@ -22,8 +22,6 @@ import {
   inArray,
   isNotNull,
   isNull,
-  lt,
-  lte,
   notInArray,
   or,
   sql,
@@ -39,7 +37,6 @@ import {
   deleteChannelSummary,
   dropUnlistenedBuffer,
   holdChannelSummary,
-  lockAgentsForTally,
   lockBindingAgents,
 } from "../conversations/index.ts";
 import { DB_NOW, dbNow } from "../db-clock.ts";
@@ -58,7 +55,9 @@ import {
   channelBindingKind,
   lockChannelKind,
   lockChannelSessions,
+  lockPlaceAgent,
   moveChannelSessionScope,
+  moveRevokedBindings,
 } from "./channel-scope.ts";
 import {
   cancelChannelPosts,
@@ -68,6 +67,7 @@ import {
   stopChannelWork,
 } from "./channel-stop.ts";
 import { heardListen, insertDmBindingRow } from "./dm-rows.ts";
+import { externalSharingRecords } from "./external-sharing.ts";
 import {
   noteOf,
   noteUntimedLeave,
@@ -737,52 +737,7 @@ export function createPostgresSurfaceBindingStore(
       channelNotFound(db, installationId, channelId, askedAt),
     approve: (input) => resolve(db, input, "approve"),
     reject: (input) => resolve(db, input, "reject"),
-    async recordExternalShared(agentId, channelId, shared, at) {
-      if (!UUID.test(agentId)) return false;
-      return db.transaction(async (tx) => {
-        if (shared) await lockAgentsForTally(tx, sql`${agentId}::uuid`);
-        const written = await tx
-          .update(surfaceBindings)
-          .set({ externalShared: shared, externalSharedAt: at })
-          .where(
-            and(
-              eq(surfaceBindings.agentId, agentId.toLowerCase()),
-              eq(surfaceBindings.surface, "slack"),
-              eq(surfaceBindings.externalSurfaceId, channelId),
-              isNull(surfaceBindings.revokedAt),
-              or(
-                isNull(surfaceBindings.externalSharedAt),
-                // At the same instant a share wins: holding is what must not slip.
-                shared
-                  ? lte(surfaceBindings.externalSharedAt, at)
-                  : lt(surfaceBindings.externalSharedAt, at),
-              ),
-            ),
-          )
-          .returning({ id: surfaceBindings.id });
-        if (shared && written.length > 0) {
-          await dropUnlistenedBuffer(tx, { agentId, channelId });
-        }
-        return written.length > 0;
-      });
-    },
-
-    async unconfirmExternalShared(agentId, channelId, at) {
-      if (!UUID.test(agentId)) return;
-      await db
-        .update(surfaceBindings)
-        .set({ externalSharedAt: null })
-        .where(
-          and(
-            eq(surfaceBindings.agentId, agentId.toLowerCase()),
-            eq(surfaceBindings.surface, "slack"),
-            eq(surfaceBindings.externalSurfaceId, channelId),
-            isNull(surfaceBindings.revokedAt),
-            eq(surfaceBindings.externalShared, false),
-            lt(surfaceBindings.externalSharedAt, at),
-          ),
-        );
-    },
+    ...externalSharingRecords(db),
 
     async setMembership(bindingId, membership, expected, leaveNoted) {
       if (!UUID.test(bindingId)) return;
@@ -1321,11 +1276,7 @@ async function channelKindChanged(
     // session before the agent, and an archive the agent before the binding.
     // A conversation made below needs the agent too (its foreign key).
     const held = await lockChannelSessions(tx, place);
-    if (UUID.test(place.agentId)) {
-      await tx.execute(sql`
-        SELECT id FROM agents WHERE id = ${place.agentId.toLowerCase()}::uuid
-        FOR SHARE`);
-    }
+    await lockPlaceAgent(tx, place);
     // Who loses each session, read before the binding or a share is written:
     // the visibility the plan read.
     const losing =
@@ -1381,6 +1332,7 @@ async function channelKindChanged(
         binding = nowPrivate ? "now_private" : "now_public";
       }
     }
+    await moveRevokedBindings(tx, place, kind);
     const plan = await moveChannelSessionScope(
       tx,
       place,

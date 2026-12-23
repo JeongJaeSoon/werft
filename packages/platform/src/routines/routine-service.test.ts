@@ -179,6 +179,7 @@ function world(
   const unused = () => {
     throw new Error("not used by the console");
   };
+  const runViewers: (string | null)[] = [];
   const store: RoutineStore = {
     create: unused,
     due: unused,
@@ -206,7 +207,10 @@ function world(
           r.agentId === agentId &&
           r.state !== "deleted",
       ),
-    runPage: async () => ({ runs, nextCursor: null }),
+    runPage: async (_routineId, { viewer }) => {
+      runViewers.push(viewer.userId);
+      return { runs, nextCursor: null };
+    },
     runSums: async (_routineId, since) => {
       summedSince.push(new Date(since).toISOString());
       return { runs: 9, proposals: 3, started: 1, costUsd: "0.42" };
@@ -289,6 +293,7 @@ function world(
     moves,
     checks,
     runs,
+    runViewers,
     summedSince,
     threadAsks,
     memberAsks,
@@ -880,11 +885,13 @@ describe("making a look-around routine", () => {
       kind: "look_around",
       sources: [{ id: place, kind: "past_tasks" }],
     });
-    const { service } = world(
+    const { service, runViewers } = world(
       [readAgent(READER), startIn(BINDING, OUTSIDER)],
       [watching],
     );
     const read = await service.get(person(READER), watching.id, { limit: 20 });
+    // The runs are read as that person: a session they may not see is not named.
+    expect(runViewers).toEqual([READER]);
     const stopped = await service.pause(person(OUTSIDER), watching.id);
     expect([read.routine.kind, read.routine.sources]).toEqual([
       "look_around",
@@ -1475,6 +1482,7 @@ describe("a routine's runs", () => {
       unposted: 0,
       unposted_channel_shared: 0,
       unposted_sharing_unconfirmed: 0,
+      unposted_refused: 0,
     },
     endedAt: NOW,
     ...over,
@@ -1498,6 +1506,7 @@ describe("a routine's runs", () => {
       unposted: 5,
       unposted_channel_shared: 2,
       unposted_sharing_unconfirmed: 1,
+      unposted_refused: 1,
     };
     runs.push(run({ proposals }));
     const read = (id: string) => service.get(person(READER), id, { limit: 20 });

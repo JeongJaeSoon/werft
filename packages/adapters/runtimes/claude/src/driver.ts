@@ -141,7 +141,8 @@ export interface DriverRun extends AsyncIterable<AgentFrame> {
   holdsInput(uuid: string): Promise<boolean>;
   ready(): Promise<void>;
   interrupt(): Promise<{ stillQueued: string[] }>;
-  stopShellTasks?(): Promise<void>;
+  stopShellTasks?(only?: (command: string) => boolean): Promise<void>;
+  backgroundTasks?(): readonly { id: string; command: string | null }[];
   leaseCheckpoint(point?: CheckpointPoint): Promise<CheckpointLeaseGrant>;
   /** Nothing runs but tools waiting on a permission callback. */
   parkable(): ParkReadiness;

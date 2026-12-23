@@ -1097,6 +1097,7 @@ describe("a session detail's forks", () => {
   const viewerOf = (caller: typeof ASKER): SessionViewer => ({
     userId: caller.actor.userId,
     apiKeyId: null,
+    agentIds: [],
   });
 
   beforeEach(async () => {

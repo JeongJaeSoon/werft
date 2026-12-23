@@ -20,16 +20,26 @@ import {
   SessionServiceError,
 } from "../access-control/index.ts";
 import type { AgentStore } from "../agents/ports/agent-store.ts";
+import { viewerFor } from "../sessions/index.ts";
+import type { SessionViewer } from "../sessions/ports/session-share-store.ts";
 
 /** What erasing an earlier revision's text came to. */
 export type MemoryRevisionErasure =
   | {
       outcome: "erased";
       erasedAt: Date;
-      erasedBy: { id: UserId; name: string };
+      /** Null for a revision erased again after a restore. */
+      erasedBy: { id: UserId; name: string } | null;
     }
   | { outcome: "not_found" }
   | { outcome: "current" };
+
+/** Whose held revisions, and who reads them. */
+export type MemoryHeldReader = {
+  workspaceId: string;
+  agentId: string;
+  viewer: SessionViewer;
+};
 
 /**
  * An agent's harvest refusals and held revisions, for its admins: a refusal
@@ -49,32 +59,30 @@ export interface MemoryRefusalListStore {
     items: ListMemoryHarvestRefusalsResponse["items"];
     nextCursor: string | null;
   }>;
-  /** Newest first, as `page` pages. */
-  heldPage(input: {
-    workspaceId: string;
-    agentId: string;
-    cursor: string | undefined;
-    limit: number;
-  }): Promise<{
+  /**
+   * Newest first, as `page` pages. A session the viewer may not see is not
+   * named, nor its turn.
+   */
+  heldPage(
+    input: MemoryHeldReader & { cursor: string | undefined; limit: number },
+  ): Promise<{
     items: ListMemoryHeldRevisionsResponse["items"];
     nextCursor: string | null;
   }>;
   /** Null when the agent's folder holds no such revision apart. */
-  held(input: {
-    workspaceId: string;
-    agentId: string;
-    documentId: string;
-    revision: number;
-  }): Promise<MemoryHeldRevisionResponse | null>;
+  held(
+    input: MemoryHeldReader & { documentId: string; revision: number },
+  ): Promise<MemoryHeldRevisionResponse | null>;
   /** The folder's index file as it stands; null when there is none. */
   index(input: {
     workspaceId: string;
     agentId: string;
   }): Promise<MemoryIndexResponse["index"]>;
   /**
-   * Overwrites an earlier revision's text for good, with its receipt, in one
-   * transaction. One already erased is answered with its first erasure, and
-   * no second receipt is written.
+   * Overwrites an earlier revision's text for good, with its receipt and its
+   * deletion record, in one transaction: a record that cannot be written is
+   * a 503 and nothing is erased. One already erased is answered with its
+   * first erasure, and no second receipt is written.
    */
   erase(input: {
     principal: Principal;
@@ -132,6 +140,7 @@ export function createMemoryRefusalListService(deps: {
       const page = await store.heldPage({
         workspaceId: caller.ownerId,
         agentId,
+        ...(await viewerFor(authorization, caller)),
         cursor: query.cursor,
         limit: query.limit,
       });
@@ -148,6 +157,7 @@ export function createMemoryRefusalListService(deps: {
       const held = await store.held({
         workspaceId: caller.ownerId,
         agentId,
+        ...(await viewerFor(authorization, caller)),
         documentId,
         revision,
       });

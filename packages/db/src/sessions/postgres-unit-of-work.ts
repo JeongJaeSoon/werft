@@ -48,6 +48,7 @@ import type {
   SessionRecord,
   SessionUnitOfWork,
   SessionViewer,
+  SessionViewerIdentity,
   UsageDecision,
 } from "@werft-ai/platform";
 import {
@@ -78,8 +79,8 @@ import {
   sql,
 } from "drizzle-orm";
 import {
-  agentNamedInSession,
   agentReachable,
+  agentsNamedInSessions,
   inputRefusal,
   keyReaches,
   lockAgentUsage,
@@ -93,6 +94,7 @@ import {
   pinnedLimitOf,
   recordCallerLimited,
   requesterAuthOf,
+  sessionCostsSeen,
   sessionReach,
   sessionVisibilityBranches,
   startReach,
@@ -221,7 +223,7 @@ import {
 import { readSessionTask } from "./task-close.ts";
 import { writeTaskRequest } from "./task-open.ts";
 import { wakeForInput } from "./token-pause.ts";
-import { slackPlaceOf, summarizeTurn } from "./turn-summary.ts";
+import { slackPlaceOf, summarizeTurn, turnBeside } from "./turn-summary.ts";
 import { finishedTurnTimes } from "./turn-timing.ts";
 import { startingRoutinesOf, usageRecord } from "./usage-record.ts";
 import { withheldEventPayload, withoutTitle } from "./withheld-events.ts";
@@ -1324,11 +1326,11 @@ export function createPostgresSessionReader(
       .select({
         turn: turns,
         awaitingInput: sql<boolean>`exists (${actionableOfTurn(db)})`,
-        creatorName: users.displayName,
+        ...turnBeside(),
         sourceDeletedAt: turnSourceDeletedAt(sources),
-        launchedAt: workerLaunches.createdAt,
       })
       .from(turns)
+      .innerJoin(sessions, eq(sessions.id, turns.sessionId))
       .leftJoin(users, eq(users.id, turns.actorId))
       .leftJoin(attempts, eq(attempts.id, turns.attemptId))
       .leftJoin(
@@ -1369,7 +1371,7 @@ export function createPostgresSessionReader(
     line: LineRead | undefined,
     // Whose eyes: a session whose agent this viewer may not use shows no
     // agent. Absent for a read that never reaches a person (internal).
-    viewer?: SessionViewer,
+    viewer?: SessionViewerIdentity,
   ): Promise<SessionRecord[]> {
     if (rows.length === 0) return [];
     const ids = rows.map(({ session }) => session.id);
@@ -1454,27 +1456,8 @@ export function createPostgresSessionReader(
     const usable =
       viewer === undefined || agentIds.length === 0
         ? null
-        : new Set(
-            (
-              await executor
-                .select({ id: agents.id })
-                .from(agents)
-                .where(
-                  and(
-                    inArray(agents.id, agentIds),
-                    agentNamedInSession(
-                      executor,
-                      agents.workspaceId,
-                      {
-                        userId: viewer.userId,
-                        keyAgentId: viewer.keyAgentId ?? null,
-                      },
-                      agents.id,
-                    ),
-                  ),
-                )
-            ).map((agent) => agent.id),
-          );
+        : await agentsNamedInSessions(executor, viewer, agentIds);
+    const costSeen = viewer && (await sessionCostsSeen(executor, viewer, ids));
     const wakeups = await sessionWakeups(executor, ids);
     return rows.map(({ session: row, awaitingInput, lastEventAt }) => {
       const mine = openTurns.filter((turn) => turn.sessionId === row.id);
@@ -1532,7 +1515,9 @@ export function createPostgresSessionReader(
         parent_conversation_id:
           row.parentConversationId as ConversationId | null,
         // numeric(14, 6) read as a number: toFixed(6) gives back its digits.
-        cost_usd: row.costUsd.toFixed(6),
+        ...(costSeen?.has(row.id) === false
+          ? {}
+          : { cost_usd: row.costUsd.toFixed(6) }),
         last_event_at: lastEventAt?.toISOString() ?? null,
         created_at: row.createdAt.toISOString(),
         updated_at: row.updatedAt.toISOString(),

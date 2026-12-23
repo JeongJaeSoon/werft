@@ -108,10 +108,12 @@ Werft はセッション削除 API を持ちません。[未使用セッショ�
 | 会話ターンキュー（`conversation_turn_queue`） | PostgreSQL | 待機中は暗号化保管（効果待ち最大 `60` 分、終了 `10` 分後整理） | sweep | なし |
 | Slack 送信行（`slack_outbox`） | PostgreSQL | 無期限 | 未使用セッション整理の purge 時 | なし |
 | Web DM・ターン詳細 Slack 本文キャッシュ | API メモリ | `30` 秒（最大 `1,000` スレッド） | 期限・LRU・API 再起動 | なし |
-| 削除・編集マーカー（`deleted_sources`・`edited_sources`） | PostgreSQL | `70` 分（参照が残る間は維持） | reconciler | なし |
+| 削除・編集マーカー（`deleted_sources`・`edited_sources`） | PostgreSQL | `70` 分（参照が残る間は維持。管理者削除の `admin_deleted` マーカーは Slack の削除通知まで維持） | reconciler | なし |
 | API key・ユーザー・招待・連携・暗号化シークレット | PostgreSQL | 無期限 | シークレットは接続・App 削除時 | なし |
 | transcript・checkpoint オブジェクト | bucket `sessions/<id>/` | ポインター + 親 `3` 世代 + 未完了 push 固定分 | [checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)・purge job | `checkpointGc.*`、セッションルール |
 | 保管済みセッションイベント | bucket `session-archive/` | 無期限 | purge job | セッションルール「未使用セッション整理」 |
+| 削除の記録（id・リビジョン番号・Slack メッセージの位置・日時） | bucket `deletions/` | 無期限。[バックアップより長く残す必要があります](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) | なし | なし |
+| まだ bucket に書けていない削除の記録（`pending_deletion_records`） | PostgreSQL | bucket に書くまで | API・reconciler | なし |
 | 作業領域 volume | Docker volume / PVC | `stopped`・`paused` `24` 時間、自動終了 `14` 日 | scheduler | セッションルールの作業領域 TTL |
 | プロセス stdout ログ | json-file / ノード log driver | Compose コンテナあたり `50` MB × `5` ファイル | ローテーション | `x-logging`・ノード設定 |
 | 未精算 provider 使用量予約 | PostgreSQL | 精算時即時（非課金解放 `7` 日、未解放は維持） | API・reconciler・運用者 CLI | なし |
@@ -130,6 +132,8 @@ Werft はセッション削除 API を持ちません。[未使用セッショ�
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/session-purge.ts
 ```
 
+purge job はセッションの内容を消す前に[削除の記録](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)を書きます。書けない場合はそのセッションと残りを次回に回すため、object store が止まっている間は保持期間を過ぎた内容が長く残ります。整理が 1 日を超えて動いていなかった場合は、予告済みまたは非表示のセッションを再び表示し、予告からやり直します。
+
 設定を読めない場合、reconciler は整理を飛ばし purge job は何も削除せず exit `1` で終了します。有効化前に全コンポーネントを対応リリースへ上げてください。
 
 <a id="대화-기록의-관리자-삭제" />
@@ -142,7 +146,7 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/conversation-reco
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/conversation-records.ts delete --conversation <conversation-id> --by admin@example.com
 ```
 
-会話 ID は `SELECT id FROM conversations WHERE agent_id = '<agent-id>' AND channel_id = '<channel-id>';` で調べます。セッション・入力原文・checkpoint・receipt・Web 入力行は残り、削除記録を出典とするセッションは `admin_deleted` マーカーで停止します（`SOURCE_DELETED`）。`--by` は有効なワークスペースの管理者である必要があり、完了時に監査 receipt `delete_conversation_records` と JSON 結果（終了コード `0` 完了、`1` エラー、`2` 使用法、`3` なし、`4` 拒否）を出力します。
+会話 ID は `SELECT id FROM conversations WHERE agent_id = '<agent-id>' AND channel_id = '<channel-id>';` で調べます。セッション・入力原文・checkpoint・receipt・Web 入力行は残り、削除記録を出典とするセッションは `admin_deleted` マーカーで停止します（`SOURCE_DELETED`）。このマーカーは Slack にメッセージが残っている間は削除しないため、そのメッセージが再び出典や参考に使われることはありません。Slack からそのメッセージの削除が通知されると、他の削除マーカーと同じように整理します。マーカーにメッセージの本文は含まれません。`--by` は有効なワークスペースの管理者である必要があり、完了時に監査 receipt `delete_conversation_records` と JSON 結果（終了コード `0` 完了、`1` エラー、`2` 使用法、`3` なし、`4` 拒否）を出力します。[削除の記録](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)を object store に書けない場合は何も消さず、`4`（`deletion_record_not_written`）で終了します。応答がなく、書けたかどうか分からない場合も `4`（`deletion_record_unconfirmed`）で終了します。このとき記録が残っていれば、API の次の起動時に削除されます。
 
 ## 終了不明の予算予約の解放 [#끝을-모르는-예산-예약-풀기]
 

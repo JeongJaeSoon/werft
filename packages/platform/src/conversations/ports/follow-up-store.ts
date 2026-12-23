@@ -7,6 +7,7 @@ import type {
   ConversationTopicId,
   ConversationTurnId,
   ConversationTurnLeaseId,
+  SlackChannelSharing,
   SlackUserKind,
   UserId,
 } from "@werft-ai/contracts";
@@ -16,7 +17,9 @@ import type {
   FollowUpState,
 } from "@werft-ai/contracts/follow-ups";
 import type { Principal } from "../../access-control/index.ts";
+import type { ConversationViewer } from "../../access-control/ports/conversation-access.ts";
 import type { ConversationRuntimeTokenCaller } from "../../ports/conversation-turn-queue.ts";
+import type { HeardChannel } from "../../surface/index.ts";
 import type { ChannelMembership } from "../../surface/ports/channel-member-checkable.ts";
 import type { FollowUpTry } from "../follow-up-rules.ts";
 
@@ -120,7 +123,7 @@ export type FollowUpDropReason = Exclude<
 /** A reason no turn wakes that is read outside the store. */
 export type FollowUpBlock = Extract<
   FollowUpDropReason,
-  "agent_stopped" | "no_admin" | "budget_refused"
+  "agent_stopped" | "no_admin" | "budget_refused" | "provider_refused"
 >;
 
 /** A pending follow-up whose time has come, and where its turn would go. */
@@ -129,7 +132,12 @@ export type DueFollowUp = {
   /** Null for a conversation that is no channel's. */
   channelId: string | null;
   /** The channel's live binding of the agent; null with none. */
-  binding: { installationId: string; private: boolean } | null;
+  binding:
+    | ({ installationId: string; private: boolean } & Pick<
+        HeardChannel,
+        "externalShared" | "sharingObservedAt"
+      >)
+    | null;
 };
 
 /** A follow-up's latest try in its thread's line, and its turn. */
@@ -158,6 +166,8 @@ export type FollowUpWakeInput = {
    * asked: a private channel's follow-up wakes on `member` alone.
    */
   asker: ChannelMembership | null;
+  /** Whether another organization shares the channel now; null: not known. */
+  sharing: SlackChannelSharing | null;
   /** Past the grace of its time: nothing runs late, and no wait goes on. */
   late: boolean;
   /** Judges and writes nothing. */
@@ -181,7 +191,11 @@ export type FollowUpLine = {
 export type FollowUpWake =
   // Not pending, not due, or another workspace's.
   | { outcome: "gone" }
-  | { outcome: "wait"; on: "arming_turn" | "asker" | "writer" }
+  // `connection`: its provider refuses it now.
+  | {
+      outcome: "wait";
+      on: "arming_turn" | "sharing" | "asker" | "connection" | "writer";
+    }
   // With `dryRun`, as it would be dropped. `line` with `server_down` alone.
   | {
       outcome: "dropped";
@@ -203,26 +217,19 @@ export type FollowUpWake =
 
 /** A follow-up as the console lists it, with where it is. */
 export type FollowUpListed = FollowUpRecord & {
-  /** A DM, or a channel no binding calls public: its note is not every admin's. */
-  closed: boolean;
   thread: { teamId: string; channelId: string; ts: string } | null;
 };
 
-/** One conversation an agent's follow-ups are in. */
-export type FollowUpConversation = {
-  conversationId: ConversationId;
-  closed: boolean;
-  /** Its open follow-ups: pending and held. */
-  pending: number;
-};
-
-export type FollowUpPageInput = {
+/** An agent's follow-ups in the conversations the viewer may see. */
+export type FollowUpsSeen = {
   workspaceId: string;
   agentId: string;
+  viewer: ConversationViewer;
+};
+
+export type FollowUpPageInput = FollowUpsSeen & {
   /** `pending`: the open ones, pending and held. */
   state: "pending" | "ended" | null;
-  /** Only these conversations' follow-ups; null for every one. */
-  conversationIds: readonly ConversationId[] | null;
   cursor: string | undefined;
   limit: number;
 };
@@ -295,11 +302,8 @@ export interface FollowUpStore {
   ): Promise<{ followUp: FollowUpListed; receiptId: string | null } | null>;
   /** One follow-up of the workspace; null for any other. */
   find(workspaceId: string, id: string): Promise<FollowUpListed | null>;
-  /** The conversations the agent's follow-ups are in, with open counts. */
-  conversations(
-    workspaceId: string,
-    agentId: string,
-  ): Promise<FollowUpConversation[]>;
+  /** How many of them are open: pending and held. */
+  openCount(input: FollowUpsSeen): Promise<number>;
   /**
    * Newest first by when set, then id. A cursor the store did not mint
    * throws InvalidCursorError.

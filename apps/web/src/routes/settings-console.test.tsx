@@ -1,4 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import type { SettingsConnection } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me } from "../test-support/fake-api.ts";
@@ -57,8 +64,8 @@ const expectNarrowActions = (table: HTMLElement) => {
   const buttons = within(table).getAllByRole("button");
   expect(buttons.length).toBeGreaterThan(0);
   for (const button of buttons) {
-    expect(button.closest('[role="cell"]')?.className ?? "").not.toContain(
-      ":hidden",
+    expect(button.closest("td")?.classList.contains("max-md:hidden")).toBe(
+      false,
     );
   }
 };
@@ -80,7 +87,10 @@ async function expectNoticeInStandingRegion(
   act: () => Promise<void>,
   text: string,
 ) {
-  const section = table.closest("section") ?? screen.getByRole("main");
+  // The table's own scroller is a section too; take the one around it.
+  const section =
+    table.parentElement?.parentElement?.closest("section") ??
+    screen.getByRole("main");
   const [region] = emptyLiveRegions(section);
   if (!region) throw new Error("no empty live region");
   expect(within(section).getAllByRole("status").includes(region)).toBe(true);
@@ -1294,7 +1304,15 @@ describe("모델 연결", () => {
   });
 
   describe("a connection its provider refuses says so above the table", () => {
-    const since = new Date(Date.now() - 3 * 3_600_000).toISOString();
+    // The words name the day once it is another one: midday, so it never is.
+    const now = new Date(2026, 11, 19, 12);
+    const since = new Date(now.getTime() - 3 * 3_600_000).toISOString();
+    beforeEach(() => {
+      setSystemTime(now);
+    });
+    afterEach(() => {
+      setSystemTime();
+    });
     const refused = (
       refusals: SettingsConnection["refusals"],
       rest: Partial<SettingsConnection> = {},

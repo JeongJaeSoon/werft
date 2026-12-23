@@ -748,8 +748,8 @@ describe("ToolCalls loading", () => {
 });
 
 describe("ToolCalls", () => {
-  test("볼 수 없는 세션은 링크가 없고, 결과 모름은 성공으로 그리지 않는다", () => {
-    const { getAllByRole, getAllByText, queryAllByRole } = withPlatform(
+  test("세션마다 링크가 있고, 결과 모름은 성공으로 그리지 않는다", () => {
+    const { getAllByRole, queryAllByRole } = withPlatform(
       <ToolCalls
         timeZone="Asia/Seoul"
         calls={[
@@ -764,7 +764,7 @@ describe("ToolCalls", () => {
           {
             occurred_at: "2026-10-24T12:36:41Z",
             agent: "배포 도우미",
-            session_id: null,
+            session_id: "ses_07",
             title: null,
             duration_ms: 41200,
             outcome: "ok",
@@ -782,13 +782,13 @@ describe("ToolCalls", () => {
     );
     expect(queryAllByRole("link").map((a) => a.getAttribute("href"))).toEqual([
       "/session/ses_05",
+      "/session/ses_07",
       "/session/ses_06",
     ]);
-    expect(getAllByText("볼 수 없는 세션")).toHaveLength(1);
     const rows = getAllByRole("listitem").map((item) => item.textContent);
     expect(rows).toEqual([
       "PR #813 리뷰리뷰 봇 · 21:39—결과 모름",
-      "볼 수 없는 세션배포 도우미 · 21:3641.2초완료",
+      "ses_07배포 도우미 · 21:3641.2초완료",
       "릴리스 노트 초안21:313.4초실패",
     ]);
   });
@@ -830,11 +830,11 @@ describe("InstallationLimits", () => {
       <InstallationLimits limits={LIMITS} timeZone="Asia/Seoul" />,
     );
     const rows = [
-      ...getByRole("table", { name: "한도" }).querySelectorAll("[role=row]"),
+      ...getByRole("table", { name: "한도" }).querySelectorAll("tr"),
     ]
       .slice(1)
       .map((row) =>
-        [...row.querySelectorAll("[role=cell]")]
+        [...row.querySelectorAll("td")]
           .slice(0, 3)
           .map((cell) => cell.textContent),
       );
@@ -858,11 +858,11 @@ describe("InstallationLimits", () => {
         <InstallationLimits limits={limits} timeZone="Asia/Seoul" />,
       );
       const cells = [
-        ...getByRole("table", { name: "한도" }).querySelectorAll("[role=row]"),
+        ...getByRole("table", { name: "한도" }).querySelectorAll("tr"),
       ]
         .slice(2, 4)
         .map((row) =>
-          [...row.querySelectorAll("[role=cell]")]
+          [...row.querySelectorAll("td")]
             .filter((_, i) => i !== 2)
             .map((cell) => cell.textContent),
         );
@@ -917,12 +917,10 @@ describe("InstallationLimits", () => {
     },
   };
   const tableRows = (getByRole: (role: string, o: object) => HTMLElement) =>
-    [...getByRole("table", { name: "한도" }).querySelectorAll("[role=row]")]
+    [...getByRole("table", { name: "한도" }).querySelectorAll("tr")]
       .slice(1)
       .map((row) =>
-        [...row.querySelectorAll("[role=cell]")].map(
-          (cell) => cell.textContent,
-        ),
+        [...row.querySelectorAll("td")].map((cell) => cell.textContent),
       );
   // The "—" is hidden from screen readers, which read the words after it.
   const STATIC_MEMBER_ROWS = [
@@ -984,11 +982,11 @@ describe("InstallationLimits", () => {
     // The value cell holds a decorative skeleton and no value yet; the one
     // status below is what a screen reader hears.
     const pending = [
-      ...getByRole("table", { name: "한도" }).querySelectorAll("[role=row]"),
+      ...getByRole("table", { name: "한도" }).querySelectorAll("tr"),
     ]
       .slice(1 + STATIC_MEMBER_ROWS.length)
       .map((row) => {
-        const cells = row.querySelectorAll("[role=cell]");
+        const cells = row.querySelectorAll("td");
         return [
           cells[1]?.textContent,
           cells[2]?.querySelector(".werft-skeleton") !== null,

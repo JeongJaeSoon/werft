@@ -5,6 +5,7 @@
  *
  *   bun run scripts/lib/checkpoint-pins-cli.ts capture <backup>/objects
  *   bun run scripts/lib/checkpoint-pins-cli.ts repin <backup>/objects [<recorded-dir>]
+ *   bun run scripts/lib/checkpoint-pins-cli.ts restart-cleanups
  *   bun run scripts/lib/checkpoint-pins-cli.ts plans [--image <worker image> [--record | --restorable-runtimes <file>]]
  *
  * Environment: DATABASE_URL, S3_BUCKET, AWS_REGION, AWS_ACCESS_KEY_ID,
@@ -57,6 +58,7 @@ import {
   planProblems,
   planRepin,
   planRuntime,
+  RESTORED_CLEANUPS_SQL,
   recordRepinned,
   restorableBuildsOf,
   restoreClaims,
@@ -92,12 +94,13 @@ if (
   !(
     (command === "capture" && objectsDir && imageName === undefined) ||
     (command === "repin" && objectsDir) ||
+    (command === "restart-cleanups" && objectsDir === undefined) ||
     (command === "plans" && objectsDir === undefined) ||
     (command === "plans" && objectsDir === "--image" && imageName)
   )
 ) {
   console.error(
-    "usage: checkpoint-pins-cli.ts capture <objects-dir> | repin <objects-dir> [<recorded-dir>] | plans [--image <worker image> [--record | --restorable-runtimes <file>]]",
+    "usage: checkpoint-pins-cli.ts capture <objects-dir> | repin <objects-dir> [<recorded-dir>] | restart-cleanups | plans [--image <worker image> [--record | --restorable-runtimes <file>]]",
   );
   process.exit(2);
 }
@@ -785,7 +788,9 @@ let exitCode = 0;
 try {
   if (command === "capture") await capture(objectsDir as string);
   else if (command === "repin") await repin(objectsDir as string, imageName);
-  else if ((await plans(image)) > 0) exitCode = EXIT_VERIFY_FAILED;
+  else if (command === "restart-cleanups") {
+    console.log((await pool.query(RESTORED_CLEANUPS_SQL)).rowCount);
+  } else if ((await plans(image)) > 0) exitCode = EXIT_VERIFY_FAILED;
 } catch (error) {
   if (error instanceof CheckpointPinError) {
     console.error(`${command}: ${error.message}`);

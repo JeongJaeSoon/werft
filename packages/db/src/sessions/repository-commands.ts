@@ -14,6 +14,7 @@ import {
   type WorkerBinding,
   type WorkerFence,
 } from "@werft-ai/platform";
+import { sanitizeText } from "@werft-ai/system";
 import { and, eq, isNull, lt, sql } from "drizzle-orm";
 import { dbNow } from "../db-clock.ts";
 import { causeIsLookAround, causeOfTurn } from "../github/index.ts";
@@ -26,7 +27,10 @@ import {
   sessions,
   turns,
 } from "../schema.ts";
-import { sessionRepositoryInputs } from "./repository-inputs.ts";
+import {
+  mayHaveRepositories,
+  sessionRepositoryInputs,
+} from "./repository-inputs.ts";
 import { recordEvent } from "./session-events.ts";
 import type { SessionThreadNotices } from "./thread-notices.ts";
 
@@ -129,6 +133,21 @@ async function sources(db: Database, sessionId: string) {
   );
   return repositories.flatMap(({ repositoryId, good }) =>
     good ? [{ repositoryId, ...good }] : [],
+  );
+}
+
+/** What a worker tells its repositories' servers apart by. */
+export async function sessionStartCommands(db: Database, sessionId: string) {
+  const [repositories] = await db
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(and(eq(sessions.id, sessionId), mayHaveRepositories));
+  if (!repositories) return [];
+  // Only what a resume runs again is safe to stop without a word.
+  return (await sources(db, sessionId)).flatMap(({ config }) =>
+    config.start.flatMap(({ run, when }) =>
+      when !== "on_request" && when.includes("resume") ? [run] : [],
+    ),
   );
 }
 
@@ -342,6 +361,10 @@ export function createPostgresRepositoryCommandStore(
             outcome:
               input.outcome === "failed" ? "command_failed" : input.outcome,
             reportedAt: await dbNow(tx),
+            reason:
+              input.outcome === "refused" && input.reason?.trim()
+                ? sanitizeText(input.reason.trim()).slice(0, 500)
+                : null,
           })
           .where(
             and(
@@ -407,6 +430,7 @@ export async function finishRepositoryCommands(
         repository,
         moment,
         outcome,
+        ...(row.reason ? { reason: row.reason } : {}),
       },
     });
     const failed =

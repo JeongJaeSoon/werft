@@ -328,6 +328,7 @@ export function SlackEventsSetting({
                   type="button"
                   variant="outline"
                   aria-disabled={busy || undefined}
+                  once={true}
                   onClick={() => {
                     if (!busy) {
                       retry.mutate(failed.map((one) => one.slack_app_id));

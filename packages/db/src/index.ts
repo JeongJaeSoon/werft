@@ -1,4 +1,8 @@
-import type { SecretKey, SessionReader } from "@werft-ai/platform";
+import type {
+  DeletionRecords,
+  SecretKey,
+  SessionReader,
+} from "@werft-ai/platform";
 import { createPostgresMemberStore as createMemberStoreWith } from "./access-control/members.ts";
 import { sessionAudienceCount } from "./access-control/session-shares.ts";
 import { createPullRequestDrainWith } from "./action/pull-request-drain.ts";
@@ -39,6 +43,7 @@ import { releaseSharedTakeoverMarks as releaseSharedTakeoverMarksWith } from "./
 import { egressCaKeyRewrap } from "./sessions/egress-ca.ts";
 import { settleEstimatedIn } from "./sessions/ended-attempt-exchanges.ts";
 import { createPostgresTurnInterrupts as createTurnInterruptsWith } from "./sessions/interrupt-control.ts";
+import { closeSessionAsOperator as closeSessionAsOperatorWith } from "./sessions/operator-close.ts";
 import { expireParkedGroups as expireParkedGroupsWith } from "./sessions/parked-group.ts";
 import { createPostgresWorkerPendingStore as createWorkerPendingStoreWith } from "./sessions/pending-control.ts";
 import { createPostgresPendingRequests as createPendingRequestsWith } from "./sessions/pending-requests.ts";
@@ -69,6 +74,7 @@ import {
   emergencyStopHolds,
 } from "./surface/emergency-stop-hold.ts";
 import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
+import { slackOutsideStopNotices } from "./surface/outside-stop-notices.ts";
 import { slackSessionCleanupNotices } from "./surface/session-cleanup-notice.ts";
 import { slackSessionCloseParticipation } from "./surface/session-close-participation.ts";
 import { slackSessionInputParticipation } from "./surface/session-input-participation.ts";
@@ -92,6 +98,7 @@ export * from "./access-control/identity-reader.ts";
 export * from "./access-control/identity-store.ts";
 export * from "./access-control/invites.ts";
 export * from "./access-control/linked-accounts.ts";
+export { createPostgresLinkedSlackAccountStore } from "./access-control/linked-slack-accounts.ts";
 export * from "./access-control/login-methods.ts";
 export * from "./access-control/login-providers.ts";
 export * from "./access-control/login-sessions.ts";
@@ -99,6 +106,7 @@ export * from "./access-control/login-settings.ts";
 export * from "./access-control/member-teams.ts";
 export { createPostgresPermissionStore } from "./access-control/permission-store.ts";
 export * from "./access-control/primary-owner.ts";
+export { createPostgresProfileStore } from "./access-control/profiles.ts";
 export * from "./access-control/session-shares.ts";
 export * from "./access-control/view-marks.ts";
 export * from "./access-control/workspace-settings.ts";
@@ -109,6 +117,7 @@ export * from "./action/push-requests.ts";
 export * from "./agents/agents.ts";
 export * from "./agents/release-mcp.ts";
 export * from "./agents/repository-configs.ts";
+export { applyDeletionRecords } from "./apply-deletion-records.ts";
 export * from "./checkpoints/checkpoint-history.ts";
 export {
   listSlotHoldingWorkerSessions,
@@ -162,6 +171,10 @@ export { createPostgresTaskProposalStore } from "./conversations/task-proposals.
 export { recordTurnRepositoryRead } from "./conversations/turn-repository-reads.ts";
 export * from "./conversations/turn-telemetry.ts";
 export { decodeEventCursor, encodeEventCursor } from "./cursors.ts";
+export {
+  deletionRecordNotWritten,
+  storePendingRecords,
+} from "./deletion-records.ts";
 export * from "./extensions/api-connections/store.ts";
 export * from "./extensions/builtin/status.ts";
 export { createPostgresSkillDefaultInstallStore } from "./extensions/bundles/default-installs.ts";
@@ -262,11 +275,8 @@ export {
   createPostgresEgressDestinationStore,
   savedRedirectHosts,
 } from "./sessions/egress-destinations.ts";
-export {
-  createPostgresEgressForwardBinding,
-  createPostgresEgressForwardRead,
-  SOURCE_ADDRESS_CHANGED,
-} from "./sessions/egress-forward.ts";
+export { createPostgresEgressForwardRead } from "./sessions/egress-forward.ts";
+export { createPostgresEgressForwardBinding } from "./sessions/egress-token-address.ts";
 export * from "./sessions/ended-attempt-exchanges.ts";
 export { purgeExpiredEnvStart } from "./sessions/env-start-purge.ts";
 export * from "./sessions/execution-revocation.ts";
@@ -281,7 +291,11 @@ export { createPostgresLaunchRecordRead } from "./sessions/launch-record-reads.t
 export * from "./sessions/lease-reconcile.ts";
 export * from "./sessions/mcp-egress.ts";
 export * from "./sessions/neutral-fields.ts";
-export * from "./sessions/operator-close.ts";
+export type { OperatorCloseResult } from "./sessions/operator-close.ts";
+export const closeSessionAsOperator = (
+  db: Database,
+  input: Parameters<typeof closeSessionAsOperatorWith>[1],
+) => closeSessionAsOperatorWith(db, input, slackOutsideStopNotices);
 export {
   type PackageHoldOutcome,
   type PackageHoldReport,
@@ -480,6 +494,7 @@ export const createPostgresSessionReader = (
 const departedTurnsSurface = {
   ...continuationSources,
   queuedInputCancelled: slackSessionStopParticipation.queuedInputCancelled,
+  ...slackOutsideStopNotices,
 };
 
 /**
@@ -527,6 +542,7 @@ export const createPostgresSessionControl = (
       sessionHeld: slackSessionInputParticipation.sessionHeld,
       continuedSources: sessionSources.continuedSources,
       notices: slackSessionThreadNotices,
+      ...slackOutsideStopNotices,
     },
     options,
   );
@@ -580,15 +596,16 @@ export const createPostgresSessionCleanup = (db: Database) =>
 
 /** The admin's list and restore of the sessions the cleanup told or hid. */
 export const createPostgresSessionCleanupAdmin = (db: Database) =>
-  createSessionCleanupAdminWith(db, {
-    servedTitle: sessionSources.servedTitle,
-    conversationIsDm,
-  });
+  createSessionCleanupAdminWith(db, sessionSources);
 
 /** The purge of deleted sessions, with what Slack holds of them. */
-export const createPostgresSessionPurge = (db: Database) =>
+export const createPostgresSessionPurge = (
+  db: Database,
+  records: DeletionRecords,
+) =>
   createSessionPurgeWith(
     db,
+    records,
     slackSessionCloseParticipation,
     slackSessionPurgeParticipation,
   );
@@ -618,7 +635,12 @@ export const expireParkedGroups = (
 export const createPostgresTurnInterrupts = (
   db: Database,
   options?: Parameters<typeof createTurnInterruptsWith>[2],
-) => createTurnInterruptsWith(db, continuationSources, options);
+) =>
+  createTurnInterruptsWith(
+    db,
+    { ...continuationSources, ...slackOutsideStopNotices },
+    options,
+  );
 
 /**
  * The worker's side: a delivered input leaves out a deleted source's, and a

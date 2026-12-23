@@ -129,7 +129,7 @@ describe("a worker's POST /egress-bind", () => {
     expect(dialled).toEqual([]);
   });
 
-  test("a refusal is 403, a revoke for another address's bind 409, and nothing is dialled", async () => {
+  test("a refusal is 403, a token held to another address 409, and nothing is dialled", async () => {
     for (const [body, status] of [
       [{ bound: false, elsewhere: false }, 403],
       [{ bound: false, elsewhere: true }, 409],

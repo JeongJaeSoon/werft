@@ -60,23 +60,31 @@ describe("listAuditTargets: the primary owner's alone", () => {
     const person = crypto.randomUUID();
     const recorded: string[] = [];
     const read: unknown[] = [];
+    const usable = crypto.randomUUID();
     const service = createSessionShareService({
-      authorization: createAuthorizationPolicy({
-        identity: {
-          reread: async ({ principal }) => ({
-            status: "ok",
-            principal,
-            ...(principal.id === primary && { primaryOwner: true as const }),
-          }),
-        },
-        decisions: {
-          async record({ request, decision }) {
-            recorded.push(
-              `${request.subject.principal?.kind} ${decision.outcome} ${request.resource.kind} ${request.resource.id}`,
-            );
+      authorization: {
+        privateChannelsOf: async () => ({
+          conversationIds: [crypto.randomUUID()],
+          agentIds: [usable],
+          pending: false,
+        }),
+        authorize: createAuthorizationPolicy({
+          identity: {
+            reread: async ({ principal }) => ({
+              status: "ok",
+              principal,
+              ...(principal.id === primary && { primaryOwner: true as const }),
+            }),
           },
-        },
-      }),
+          decisions: {
+            async record({ request, decision }) {
+              recorded.push(
+                `${request.subject.principal?.kind} ${decision.outcome} ${request.resource.kind} ${request.resource.id}`,
+              );
+            },
+          },
+        }).authorize,
+      },
       store: {
         auditTargets: async (input: unknown) => {
           read.push(input);
@@ -126,8 +134,18 @@ describe("listAuditTargets: the primary owner's alone", () => {
     ]);
 
     await service.listAuditTargets(caller("admin", primary), query);
+    // Told what the reader may use, and no private channel they are in.
     expect(read).toMatchObject([
-      { ownerId: workspace, workspaceId: workspace, userId: person },
+      {
+        ownerId: workspace,
+        workspaceId: workspace,
+        userId: person,
+        viewer: {
+          userId: primary,
+          agentIds: [usable],
+          privateChannels: [],
+        },
+      },
     ]);
     expect(recorded.at(-1)).toBe(`user allow ${looked}`);
   });

@@ -19,7 +19,7 @@ import {
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { renderAt, screen, within, waitFor } = await appHarness();
+const { cleanup, renderAt, screen, within, waitFor } = await appHarness();
 // After the harness: Radix Popover portals only when it found a DOM at import.
 const {
   AUDIT_EXPORT_MEDIA_TYPE,
@@ -115,6 +115,71 @@ describe("설정 › 감사 기록", () => {
     expect(revoked?.textContent).toContain("저장소에 올라감");
   });
 
+  test("only the primary owner gets the way to the audit view", async () => {
+    renderAt(
+      PAGE,
+      routes(() => page([row({})])),
+    );
+    await table();
+    expect(screen.queryByRole("link", { name: "감사 보기" })).toBeNull();
+    cleanup();
+
+    const owner = me();
+    renderAt(PAGE, {
+      ...routes(() => page([row({})])),
+      "GET /v1/auth/me": () =>
+        json(200, { ...owner, user: { ...owner.user, primary_owner: true } }),
+    });
+    expect(
+      (await screen.findByRole("link", { name: "감사 보기" })).getAttribute(
+        "href",
+      ),
+    ).toContain("/audit-log/view");
+  });
+
+  test("audit log row shows the reason", async () => {
+    renderAt(
+      PAGE,
+      routes(() =>
+        page([
+          row({
+            justification: "<b>유출</b> 확인",
+            justification_category: "security_incident",
+            justification_reference: "SEC-1",
+          }),
+        ]),
+      ),
+    );
+    const [, audited] = within(await table()).getAllByRole("row");
+    expect(audited?.textContent).toContain(
+      "보안 사고 · SEC-1\n<b>유출</b> 확인",
+    );
+    expect(
+      screen.getByRole("button", { name: "내보내기" }).getAttribute("title"),
+    ).toContain("사유");
+  });
+
+  test("old row shows the free text only", async () => {
+    renderAt(
+      PAGE,
+      routes(() => page([row({ justification: "예전 사유" })])),
+    );
+    const [, old] = within(await table()).getAllByRole("row");
+    expect(old?.textContent).toContain("예전 사유");
+    expect(old?.textContent).not.toContain("·예전");
+  });
+
+  test("the reason-kind filter in the address is sent to the list", async () => {
+    const { api } = renderAt(
+      `${PAGE}?justification_category=legal_request`,
+      routes(() => page([row({})])),
+    );
+    await table();
+    expect(
+      api.calls.find((call) => call.path === "/v1/audit/events")?.search,
+    ).toContain("justification_category=legal_request");
+  });
+
   test("[보안] 차단 줄의 추가와 삭제는 이름으로, 허용 줄은 받은 동작 그대로 보인다", async () => {
     const egress = (action: string, egress_block?: true) =>
       row({
@@ -181,7 +246,7 @@ describe("설정 › 감사 기록", () => {
       long,
     );
     expect(receipt?.textContent).toContain("성공");
-    expect(screen.getByText(/보존 기간 안의 기록만 보입니다/)).toBeTruthy();
+    expect(screen.getByText(/최근 90일의 기록이 보입니다/)).toBeTruthy();
     // The phone toolbar keeps its one row: only the agents list stacks it.
     const end = document.querySelector("[data-slot=list-toolbar-end]");
     expect(end).not.toBeNull();
@@ -261,6 +326,9 @@ describe("설정 › 감사 기록", () => {
     expect(second?.textContent).toContain("같은 요청");
     expect(within(second as HTMLElement).queryByTitle(REQUEST)).toBeNull();
     expect(third?.getAttribute("data-same-request")).toBeNull();
+    // A narrow card keeps the request line, which has something to say.
+    const request = within(first as HTMLElement).getByTitle(REQUEST);
+    expect(request.closest("td")?.hasAttribute("data-keep")).toBe(true);
   });
 
   test("맞는 기록이 없으면 빈 상태를 보인다", async () => {
@@ -295,7 +363,7 @@ describe("설정 › 감사 기록", () => {
       within(panel)
         .getAllByRole("button", { expanded: false })
         .map((header) => header.textContent),
-    ).toEqual(["종류", "사람", "에이전트"]);
+    ).toEqual(["종류", "사람", "에이전트", "사유 종류"]);
   });
 
   test("기간·종류 값마다 개수 API가 같은 조건으로 센 수가 붙고, 고른 기간은 목록과 같은 창을 센다", async () => {
@@ -738,6 +806,41 @@ describe("설정 › 감사 기록", () => {
     }
   });
 
+  test.each([
+    ["ko", "알 수 없음"],
+    ["en", "Unknown"],
+    ["ja", "不明"],
+  ] as const)(
+    "서버가 시작하며 다시 지운 기억의 줄은 누가 지웠는지 모른다고 보인다(%s)",
+    async (locale, nobody) => {
+      renderAt(
+        PAGE,
+        routes(() =>
+          page([
+            row({
+              kind: "receipt",
+              action: "delete_memory_again",
+              outcome: "succeeded",
+              surface: null,
+              actor: {
+                principal_kind: null,
+                principal_id: null,
+                user_id: null,
+                agent_id: null,
+              },
+              target: { kind: "agent", id: AGENT_ID },
+            }),
+          ]),
+        ),
+        locale,
+      );
+      await screen.findByText("delete_memory_again");
+      const line = screen.getAllByRole("row")[1] as HTMLElement;
+      const who = within(line).getAllByRole("cell")[1];
+      expect(who?.lastElementChild?.textContent).toBe(nobody);
+    },
+  );
+
   test("MCP 호출 줄은 서버와 도구를 제 열에 보이고, 다른 줄의 두 칸은 비어 있다", async () => {
     renderAt(
       PAGE,
@@ -778,16 +881,10 @@ describe("설정 › 감사 기록", () => {
       "요청",
     ]);
     const [, call, other] = within(grid).getAllByRole("row");
-    // What each cell shows, without the label a narrow card puts before it.
     const cells = (line: HTMLElement | undefined) =>
       within(line as HTMLElement)
         .getAllByRole("cell")
-        .map((cell) =>
-          [...cell.children]
-            .filter((part) => part.getAttribute("aria-hidden") !== "true")
-            .map((part) => part.textContent)
-            .join(""),
-        );
+        .map((cell) => cell.textContent);
     await waitFor(() => expect(cells(call)[1]).toBe("배포 지기"));
     expect(cells(call).slice(4, 7)).toEqual(["linear", "create_issue", "접수"]);
     expect(cells(other).slice(4, 6)).toEqual(["", ""]);
@@ -797,12 +894,17 @@ describe("설정 › 감사 기록", () => {
       within(line as HTMLElement)
         .getAllByRole("cell")
         .slice(4, 6)
-        .map(
-          (cell) =>
-            cell.querySelector("[aria-hidden=true]")?.textContent ?? null,
-        );
+        .map((cell) => cell.dataset.label ?? null);
     expect(cardLabels(call)).toEqual(["MCP 서버", "도구"]);
     expect(cardLabels(other)).toEqual([null, null]);
+    // And keeps them on the card only then.
+    const kept = (line: HTMLElement | undefined) =>
+      within(line as HTMLElement)
+        .getAllByRole("cell")
+        .slice(4, 6)
+        .map((cell) => cell.hasAttribute("data-keep"));
+    expect(kept(call)).toEqual([true, true]);
+    expect(kept(other)).toEqual([false, false]);
   });
 
   test("routine의 실행이 낸 호출은 누가 칸에 'routine 이름, 에이전트 이름'을 보이고, 지워진 routine은 id로, 나머지 줄은 에이전트만 보인다", async () => {
@@ -1249,6 +1351,7 @@ describe("exportEnd", () => {
         actor: undefined,
         agent: undefined,
         action: undefined,
+        reason: undefined,
       }),
     ).toEqual({});
     expect(
@@ -1259,6 +1362,7 @@ describe("exportEnd", () => {
         actor: MEMBER_ID,
         agent: AGENT_ID,
         action: "call_mcp",
+        reason: undefined,
       }),
     ).toEqual({
       from: "2026-11-13T00:00:00.000Z",

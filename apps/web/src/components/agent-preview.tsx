@@ -28,6 +28,7 @@ import {
   Field,
   FieldError,
   FieldLabel,
+  formatSettingLabel,
   Text,
   Textarea,
 } from "@werft-ai/ui";
@@ -335,7 +336,7 @@ export function PreviewDialog({
   /** Where focus goes on close when the button that opened it is gone. */
   readonly returnTo?: RefObject<HTMLElement | null>;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const open = release !== null;
   // The screens open it from their own buttons, with no Dialog.Trigger for
   // Radix to give focus back to. A layout effect runs before Radix's focus
@@ -370,7 +371,7 @@ export function PreviewDialog({
         <DialogHeader>
           <DialogTitle>
             {t("agents.preview.dialogTitle", {
-              release: release?.label ?? "",
+              release: formatSettingLabel(release?.label ?? "", locale),
             })}
           </DialogTitle>
           <DialogDescription>

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { components } from "@werft-ai/client";
+import { READ_ONCE_MORE_MS } from "@werft-ai/core";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   AGENT_ID,
@@ -15,6 +16,7 @@ import {
   USER_ID,
   WORKSPACE_ID,
 } from "../../test-support/fake-api.ts";
+import { pacesOf } from "../../test-support/paces.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 import { expectStackGap } from "../../test-support/stack-gap.ts";
 
@@ -846,7 +848,7 @@ describe("Slack management", () => {
     const user = await setupUser();
     const list = await screen.findByRole("table", { name: "연결된 채널" });
     const use = within(list).getByRole("switch");
-    const connected = within(use.closest("[role=row]") as HTMLElement);
+    const connected = within(use.closest("tr, [role=row]") as HTMLElement);
     const tag = connected.getByText("공개");
     expect(use.parentElement?.contains(tag)).toBe(false);
     // On the name's line, in the channel cell.
@@ -1053,7 +1055,7 @@ describe("Slack management", () => {
         .queryAllByText("/invite 필요")
         .map(
           (badge) =>
-            badge.closest("[data-slot=setting-row], li, [role=row]")
+            badge.closest("[data-slot=setting-row], li, tr, [role=row]")
               ?.textContent ?? "",
         );
     expect(hinted(list).map((text) => text.match(/#[a-z-]+/)?.[0])).toEqual([
@@ -1160,7 +1162,7 @@ describe("Slack management", () => {
           each.membership.error === "is_archived" ? " (보관됨)" : "";
         said(
           (await within(list).findByText(`#trouble${archived}`)).closest(
-            "[role=row]",
+            "tr, [role=row]",
           ) as HTMLElement,
         );
         await user.click(
@@ -1809,9 +1811,10 @@ describe("Slack management", () => {
         },
       });
       try {
-        const advanced = await screen.findByRole("region", {
+        // The section first; the table's scroller inside it shares the name.
+        const [advanced] = (await screen.findAllByRole("region", {
           name: "연결된 채널",
-        });
+        })) as [HTMLElement];
         const button = within(advanced).getByRole("button", {
           name: "/invite 명령 복사",
         });
@@ -2664,9 +2667,9 @@ describe("Slack management", () => {
       DETAIL,
       subscribed({ state: "verified", checked_at: AT, url: SENT }),
     );
-    const channels = await screen.findByRole("region", {
+    const [channels] = (await screen.findAllByRole("region", {
       name: "연결된 채널",
-    });
+    })) as [HTMLElement];
     await screen.findByRole("table", { name: "앱 목록" });
     const add = await within(channels).findByRole("button", {
       name: "채널 추가",
@@ -3923,8 +3926,8 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
     };
   };
 
-  test("counts each channel and lists the newest judgments as Slack links and reasons only", async () => {
-    renderAt(DETAIL, {
+  test("counts each channel and lists the newest judgments as Slack links and reasons only, says whose channels it counts, and reads once more soon", async () => {
+    const { services } = renderAt(DETAIL, {
       ...routes(APP, true),
       [`GET ${PATH}/slack/judgments`]: () => json(200, JUDGMENTS),
       ...withRelease({
@@ -3955,8 +3958,14 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
     expect(recent.textContent).toContain("끼어들기");
     expect(recent.textContent).toContain("에이전트가 필요함");
     expect(document.body.textContent).toContain(
-      "M1 지침: 설정 2026-10-11_10:01:00, commit abcdef0",
+      "M1 지침: 설정 10월 11일 10:01, commit abcdef0",
     );
+    expect(document.body.textContent).toContain(
+      "숫자는 내가 볼 수 있는 채널만 센 것입니다.",
+    );
+    expect(pacesOf(services.queryClient, "judgments")).toEqual([
+      READ_ONCE_MORE_MS,
+    ]);
   });
 
   test("each channel's deferred judgments are a column of their own, read from its reasons; the judgment count stays every record", async () => {
@@ -4006,12 +4015,18 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
         within(row)
           .getAllByRole("cell")
           .slice(1, 3)
-          .map((cell) => cell.textContent),
+          .map((cell) => [cell.dataset.label, cell.textContent]),
       );
-    // Each cell carries its column's card label, hidden from screen readers.
+    // Each cell carries its column's name, which a phone draws before it.
     expect(counts).toEqual([
-      ["판단 수8", "미룸3"],
-      ["판단 수2", "미룸0"],
+      [
+        ["판단 수", "8"],
+        ["미룸", "3"],
+      ],
+      [
+        ["판단 수", "2"],
+        ["미룸", "0"],
+      ],
     ]);
   });
 
@@ -4033,10 +4048,7 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
       .getAllByRole("row")
       .slice(1)
       .map((row) => within(row).getAllByRole("cell")[3]?.textContent);
-    expect(dropped).toEqual([
-      "듣기 끔으로 지움(누적)5",
-      "듣기 끔으로 지움(누적)0",
-    ]);
+    expect(dropped).toEqual(["5", "0"]);
   });
 
   test("each channel's posts removed with no judgment are a column of their own; an api that sends none reads as 0", async () => {
@@ -4057,7 +4069,7 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
       .getAllByRole("row")
       .slice(1)
       .map((row) => within(row).getAllByRole("cell")[4]?.textContent);
-    expect(dropped).toEqual(["판단 없이 지움(누적)7", "판단 없이 지움(누적)0"]);
+    expect(dropped).toEqual(["7", "0"]);
   });
 
   test("the judgments' note names the listening setting, the instructions and the agent's monthly budget, with no hourly limit", async () => {
@@ -4627,7 +4639,7 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
         ).toBe(true),
       );
       expect(document.body.textContent).toContain(
-        "M1 지침: 설정 2026-10-11_10:01:00, commit abcdef0",
+        "M1 지침: 설정 10월 11일 10:01, commit abcdef0",
       );
       expect(screen.queryByText(NEWER)).toBeNull();
     });
@@ -4696,7 +4708,7 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
     await waitFor(() => expect(heads()).toBe(2));
     await waitFor(() => expect(screen.queryByText(NEWER)).toBeNull());
     expect(document.body.textContent).toContain(
-      "M1 지침: 설정 2026-10-11_10:01:00, commit abcdef0",
+      "M1 지침: 설정 10월 11일 10:01, commit abcdef0",
     );
   });
 
@@ -4831,7 +4843,10 @@ describe("Slack emergency stop", () => {
       within(table).getByRole("switch", { name: "#general에서 사용" }),
     ).toBeDefined();
     // The home step still leads: its hint and button, and nothing past it.
-    const section = table.closest("section") as HTMLElement;
+    // The table's own scroller is a section too; take the one around it.
+    const section = table.parentElement?.parentElement?.closest(
+      "section",
+    ) as HTMLElement;
     expect(
       within(section).getByRole("heading", { name: "연결된 채널" }),
     ).toBeDefined();

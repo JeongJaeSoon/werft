@@ -14,6 +14,7 @@ import {
 } from "../surface/look-around-posts.ts";
 import {
   type RoutineWorld,
+  RUN_READER,
   routineInput,
   routineWorld,
 } from "../testing/routines.ts";
@@ -162,6 +163,7 @@ describe("look-around runs as the console reads them", () => {
        WHERE id = (SELECT id FROM task_proposals WHERE state = 'open' LIMIT 1)`,
     );
     const page = await createPostgresRoutineStore(db).runPage(routine.id, {
+      viewer: RUN_READER,
       size: 10,
     });
     expect(page.runs.map((r) => [r.id, r.proposals])).toMatchObject([
@@ -185,6 +187,7 @@ describe("look-around runs as the console reads them", () => {
       }
       for (const [state, card] of proposals) await propose(runId, state, card);
       const page = await createPostgresRoutineStore(db).runPage(routine.id, {
+        viewer: RUN_READER,
         size: 1,
       });
       // None was held back for who shares the channel.
@@ -251,9 +254,86 @@ describe("look-around runs as the console reads them", () => {
          expires_at = now() - interval '1 minute'`,
     );
     const [last] = (
-      await createPostgresRoutineStore(db).runPage(routine.id, { size: 1 })
+      await createPostgresRoutineStore(db).runPage(routine.id, {
+        viewer: RUN_READER,
+        size: 1,
+      })
     ).runs;
     expect(last?.proposals.unposted).toBe(2);
+  });
+
+  test("a run counts apart the proposals taken back because Slack did not take them: they went to nobody, whatever took back the rest", async () => {
+    const routine = await lookAround();
+    const runId = await run(routine.id);
+    await propose(runId, "withdrawn", "sent");
+    const refused = await propose(runId, "withdrawn", "failed");
+    await client.query(
+      "UPDATE task_proposals SET withdrawn_reason = 'unposted' WHERE id = $1",
+      [refused],
+    );
+    const page = await createPostgresRoutineStore(db).runPage(routine.id, {
+      viewer: RUN_READER,
+      size: 1,
+    });
+    expect(page.runs[0]?.proposals).toMatchObject({
+      withdrawn: 2,
+      unposted: 1,
+      unposted_refused: 1,
+    });
+    const standing =
+      await createPostgresLookAroundStops(db).standingsOfRun(runId);
+    expect(standing?.runs.map((r) => r.standings)).toEqual([
+      ["withdrawn", "withdrawn"],
+    ]);
+  });
+
+  test.each(["emergency_stopped", "not_addressed"])(
+    "a proposal whose card Werft closed itself (%s) counts as not up, and not as one Slack did not take",
+    async (code) => {
+      const routine = await lookAround();
+      const id = await propose(await run(routine.id), "withdrawn", "failed");
+      await client.query(
+        "UPDATE task_proposals SET withdrawn_reason = 'unposted' WHERE id = $1",
+        [id],
+      );
+      await client.query("UPDATE slack_outbox SET error_code = $1", [code]);
+      const page = await createPostgresRoutineStore(db).runPage(routine.id, {
+        viewer: RUN_READER,
+        size: 1,
+      });
+      expect(page.runs[0]?.proposals).toMatchObject({
+        unposted: 1,
+        unposted_refused: 0,
+      });
+    },
+  );
+
+  test("the next run compares with no marks when Slack did not take one of the latest run's proposals: not with an older run's, nor for longer than that run is the latest", async () => {
+    const routine = await lookAround();
+    const lastMarks = () =>
+      createPostgresRoutineStore(db).lastMarks(routine.id);
+    const runMarked = async (mark: string) => {
+      const runId = await run(routine.id);
+      const marks = [{ sourceId: "s", mark }];
+      await client.query("UPDATE routine_runs SET marks = $2 WHERE id = $1", [
+        runId,
+        JSON.stringify(marks),
+      ]);
+      return { runId, marks };
+    };
+    await runMarked("older");
+    const latest = await runMarked("latest");
+    await propose(latest.runId, "open", "sent");
+    const other = await propose(latest.runId, "withdrawn", "failed");
+    // Taken back for another reason, it asks for nothing.
+    expect(await lastMarks()).toEqual(latest.marks);
+    await client.query(
+      "UPDATE task_proposals SET withdrawn_reason = 'unposted' WHERE id = $1",
+      [other],
+    );
+    expect(await lastMarks()).toBeNull();
+    const next = await runMarked("next");
+    expect(await lastMarks()).toEqual(next.marks);
   });
 
   test("the sums take the routine's runs from the time told, their proposals, and each of their sessions' cost once", async () => {

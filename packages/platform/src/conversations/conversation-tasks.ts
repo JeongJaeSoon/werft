@@ -44,6 +44,16 @@ export type ConversationTaskDraft = {
   doneWhen: string;
   /** The model's pick; null for the release's own. */
   repository: string | null;
+  /**
+   * What a look-around's card tells its channel in place of the goal, which
+   * is the task's instructions; absent on one drafted before cards had it.
+   */
+  offer?: string;
+  /**
+   * Whether a proposed task would change files, GitHub or another service, as
+   * the model says: its card tells whoever may start it. Absent when unsaid.
+   */
+  changes?: boolean | undefined;
 };
 
 /**
@@ -516,6 +526,8 @@ export type UnopenedThreadTask = {
   effect: "refused" | "voided" | "failed";
   line: SlackNoticeMessage | null;
   reason: string;
+  /** The session refusal itself, for a caller that says more of it. */
+  cause: SessionServiceError;
 };
 
 /**
@@ -550,15 +562,22 @@ export async function openThreadTask(
         effect: "refused",
         line: "taskRepository",
         reason: reason ?? error.code,
+        cause: error,
       };
     }
     if (error.code === "SOURCE_DELETED") {
-      return { effect: "voided", line: null, reason: "source_deleted" };
+      return {
+        effect: "voided",
+        line: null,
+        reason: "source_deleted",
+        cause: error,
+      };
     }
     return {
       effect: "failed",
       line: "taskFailed",
       reason: reason ?? error.code,
+      cause: error,
     };
   }
 }

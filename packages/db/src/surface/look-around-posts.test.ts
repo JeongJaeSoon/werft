@@ -7,9 +7,13 @@ import {
   slackNoticeText,
   type TaskProposalId,
   type UserId,
-  type UserLocale,
 } from "@werft-ai/contracts";
-import type { ClaimedRoutine } from "@werft-ai/platform";
+import {
+  type ClaimedRoutine,
+  LOOK_AROUND_CHANNEL_SHARED_CODE,
+  LOOK_AROUND_SHARING_UNCONFIRMED_CODE,
+  type SurfaceOutboxBody,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
@@ -26,7 +30,6 @@ import {
 } from "../testing/routines.ts";
 import {
   createPostgresLookAroundPosts,
-  lookAroundCardText,
   lookAroundPostKey,
   lookAroundProposalKey,
 } from "./look-around-posts.ts";
@@ -55,11 +58,13 @@ describe("what a look-around run proposed, in its routine's channel", () => {
     kind: "issues",
     repositoryId: randomUUID(),
   };
+  const MARKS = [{ sourceId: SOURCE.id, mark: "2026-12-20" }];
 
   const startDue = ({ routine }: ClaimedRoutine) => ({
     start: routine.nextRunAt ?? Date.now(),
     skipped: null,
     nextRunAt: (routine.nextRunAt ?? Date.now()) + DAY,
+    marks: MARKS,
   });
 
   /** A look-around routine's run, over and in channel C1 unless told. */
@@ -86,14 +91,14 @@ describe("what a look-around run proposed, in its routine's channel", () => {
   // Each proposal opens a millisecond after the one before, as it is posted.
   let made = 0;
 
-  /** An open proposal of the run, or past its time when told. */
+  /** An open proposal offering `offer`, or past its time when told. */
   async function proposal(
     runId: string,
-    goal: string,
+    offer: string,
     expired = false,
     importance: LookAroundImportance | null = null,
   ) {
-    const id = randomUUID();
+    const id = randomUUID() as TaskProposalId;
     made += 1;
     await client.query(
       `INSERT INTO task_proposals (id, workspace_id, agent_id, source_kind,
@@ -107,7 +112,13 @@ describe("what a look-around run proposed, in its routine's channel", () => {
         world.agentId,
         runId,
         `issue:${id}`,
-        { goal, doneWhen: `${goal} is done`, repository: null },
+        {
+          goal: "Work on it and answer in this thread; push nothing.",
+          doneWhen: "it is done",
+          repository: null,
+          offer,
+          changes: true,
+        },
         new Date(Date.now() + (expired ? -60_000 : DAY) + made),
         importance,
       ],
@@ -122,7 +133,10 @@ describe("what a look-around run proposed, in its routine's channel", () => {
         kind: string;
         channel_id: string;
         thread_ts: string;
-        body: { text: string; locale: UserLocale; proposal_id?: string };
+        body: Pick<
+          SurfaceOutboxBody,
+          "text" | "locale" | "proposal_id" | "starts"
+        >;
       }>(
         "SELECT dedupe_key, kind, channel_id, thread_ts, body FROM slack_outbox WHERE kind LIKE 'look_around_%' ORDER BY seq",
       )
@@ -131,13 +145,7 @@ describe("what a look-around run proposed, in its routine's channel", () => {
   const post = () =>
     createPostgresLookAroundPosts(db, createPostgresSlackOutboxStore(db))(50);
 
-  const draftOf = (goal: string) => ({
-    goal,
-    doneWhen: `${goal} is done`,
-    repository: null,
-  });
-
-  test("a run's one proposal goes once to the top of the channel as its card, however often it is asked for", async () => {
+  test("a run's one proposal goes once to the top of the channel as its card, with what it offers and never the task's instructions, however often it is asked for", async () => {
     const { runId } = await run();
     const id = await proposal(runId, "fix the flaky test");
     await post();
@@ -151,10 +159,26 @@ describe("what a look-around run proposed, in its routine's channel", () => {
       channel_id: "C1",
       thread_ts: "",
       body: {
-        text: lookAroundCardText(locale, draftOf("fix the flaky test")),
+        text: "fix the flaky test",
         proposal_id: id,
+        // Its task goes on in the card's own thread.
+        starts: { changes: true, new_thread: false },
         locale,
       },
+    });
+  });
+
+  test("a proposal drafted before cards had an offer goes up as its goal, saying only where its task goes on", async () => {
+    const { runId } = await run();
+    const id = await proposal(runId, "unsaid");
+    await client.query(`UPDATE task_proposals SET draft = $2 WHERE id = $1`, [
+      id,
+      { goal: "fix it", doneWhen: "it is done", repository: null },
+    ]);
+    await post();
+    expect((await rows())[0]?.body).toMatchObject({
+      text: "fix it",
+      starts: { new_thread: false },
     });
   });
 
@@ -193,9 +217,13 @@ describe("what a look-around run proposed, in its routine's channel", () => {
     await post();
     await post();
     const cards = (await rows()).slice(1);
-    expect(cards.map((card) => [card.dedupe_key, card.thread_ts])).toEqual([
-      [lookAroundProposalKey(first), "100.000200"],
-      [lookAroundProposalKey(second), "100.000200"],
+    // The task of a card in the list goes on under a post of its own.
+    const starts = { changes: true, new_thread: true };
+    expect(
+      cards.map((card) => [card.dedupe_key, card.thread_ts, card.body.starts]),
+    ).toEqual([
+      [lookAroundProposalKey(first), "100.000200", starts],
+      [lookAroundProposalKey(second), "100.000200", starts],
     ]);
   });
 
@@ -272,6 +300,105 @@ describe("what a look-around run proposed, in its routine's channel", () => {
         [lookAroundPostKey(stuck.runId), "C1"],
         [lookAroundProposalKey(id), "C2"],
       ]);
+    },
+  );
+
+  const statesOf = async (runId: string) =>
+    (
+      await client.query<{ state: string; withdrawn_reason: string | null }>(
+        "SELECT state, withdrawn_reason FROM task_proposals WHERE routine_run_id = $1 ORDER BY opened_at",
+        [runId],
+      )
+    ).rows.map((row) => [row.state, row.withdrawn_reason]);
+  /** What the routine's next run compares its places with; null opens it. */
+  const lastMarks = (routineId: string) =>
+    createPostgresRoutineStore(db).lastMarks(routineId);
+  const failed = (key: string, code: string | null, status = "failed") =>
+    client.query(
+      "UPDATE slack_outbox SET status = $2, error_code = $3 WHERE dedupe_key = $1",
+      [key, status, code],
+    );
+
+  test.each([
+    ["Slack refused it", "failed", "channel_not_found", true],
+    ["it was given up with no code", "failed", null, true],
+    ["Slack took it without naming its post", "failed", "missing_ts", false],
+    ["its answer alone was lost", "uncertain", null, false],
+    ["the channel is shared", "failed", LOOK_AROUND_CHANNEL_SHARED_CODE, false],
+    [
+      "nobody could say whether the channel is shared",
+      "failed",
+      LOOK_AROUND_SHARING_UNCONFIRMED_CODE,
+      false,
+    ],
+    ["it is still to go out", "pending", null, false],
+  ])(
+    "a proposal whose card did not go up is taken back when Slack did not take it, and only then does the next run look again at places that did not change: %s",
+    async (_, status, code, taken) => {
+      const { runId, routineId } = await run();
+      const id = await proposal(runId, "fix the flaky test");
+      await post();
+      await failed(lookAroundProposalKey(id), code, status);
+      await post();
+      expect(await statesOf(runId)).toEqual([
+        taken ? ["withdrawn", "unposted"] : ["open", null],
+      ]);
+      expect(await lastMarks(routineId)).toEqual(taken ? null : MARKS);
+      expect(await rows()).toHaveLength(1);
+    },
+  );
+
+  test("the post a run's cards go under not going up takes all of them back; one card of a post that did, that one alone, and never one already over", async () => {
+    const unlisted = await run();
+    await proposal(unlisted.runId, "one");
+    await proposal(unlisted.runId, "two");
+    const listed = await run();
+    const refused = await proposal(listed.runId, "three");
+    const started = await proposal(listed.runId, "four");
+    await proposal(listed.runId, "five");
+    await post();
+    await failed(lookAroundPostKey(unlisted.runId), "channel_not_found");
+    await sent(lookAroundPostKey(listed.runId), "100.000200");
+    await post();
+    await failed(lookAroundProposalKey(refused), "channel_not_found");
+    await failed(lookAroundProposalKey(started), "channel_not_found");
+    await client.query(
+      "UPDATE task_proposals SET state = 'expired', ended_at = now() WHERE id = $1",
+      [started],
+    );
+    await post();
+    expect(await statesOf(unlisted.runId)).toEqual([
+      ["withdrawn", "unposted"],
+      ["withdrawn", "unposted"],
+    ]);
+    expect(await statesOf(listed.runId)).toEqual([
+      ["withdrawn", "unposted"],
+      ["expired", null],
+      ["open", null],
+    ]);
+  });
+
+  test.each([
+    ["the post of its cards did not go up", true, ["withdrawn", "withdrawn"]],
+    ["its post did, and one card alone did not", false, ["withdrawn", "open"]],
+  ])(
+    "after a run whose proposals did not all go up, the next one looks again at places that did not change: %s",
+    async (_, postLost, states) => {
+      const { runId, routineId } = await run();
+      const first = await proposal(runId, "one");
+      await proposal(runId, "two");
+      await post();
+      expect(await lastMarks(routineId)).toEqual(MARKS);
+      if (postLost) {
+        await failed(lookAroundPostKey(runId), "channel_not_found");
+      } else {
+        await sent(lookAroundPostKey(runId), "100.000200");
+        await post();
+        await failed(lookAroundProposalKey(first), "channel_not_found");
+      }
+      await post();
+      expect((await statesOf(runId)).map(([state]) => state)).toEqual(states);
+      expect(await lastMarks(routineId)).toBeNull();
     },
   );
 
@@ -405,11 +532,17 @@ describe("what a look-around run proposed, in its routine's channel", () => {
       return userId;
     };
     const admin = await joined("admin");
+    const present = (userId: string) => ({
+      userId,
+      agentIds: [world.agentId],
+      presentIn: [conversationId],
+    });
     const listed = async (userId: string, routineId?: string) =>
       (
         await proposals.openPage({
           workspaceId: world.workspaceId,
           userId,
+          viewer: present(userId),
           ...(routineId === undefined ? {} : { routineId }),
           limit: 10,
         })
@@ -423,6 +556,7 @@ describe("what a look-around run proposed, in its routine's channel", () => {
       proposals.skip({
         workspaceId: world.workspaceId,
         userId: admin,
+        viewer: present(admin),
         proposalId: id,
       });
     await post();
@@ -434,7 +568,7 @@ describe("what a look-around run proposed, in its routine's channel", () => {
         agentId: world.agentId,
         routine: { id: routineId, name, runId },
         conversationId,
-        draft: draftOf("fix the flaky test"),
+        draft: { offer: "fix the flaky test", doneWhen: "it is done" },
         words: null,
         reason: null,
         repositoryReads: [],
@@ -568,6 +702,7 @@ describe("what a look-around run proposed, in its routine's channel", () => {
     expect(card?.settle_state).toBe("due");
     expect(await proposalCardOf(db, card?.id ?? "")).toMatchObject({
       state: "started",
+      startPostTs: "100.000800",
     });
   });
 

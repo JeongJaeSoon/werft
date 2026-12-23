@@ -310,7 +310,8 @@ function setup(
       getReceipt: unreached,
       hiddenAgentRefs: unreached,
       auditHiddenTitles: unreached,
-      auditDeletedTexts: unreached,
+      auditStoredTexts: unreached,
+      auditToolCalls: unreached,
       auditAnsweredInSlack: unreached,
       readEvents: unreached,
     },
@@ -453,7 +454,7 @@ describe("a session pinned to an agent release", () => {
     );
   });
 
-  test("a detail reads other sessions, its forks, with the private channels the policy found its caller a member of, and says while some are still being confirmed", async () => {
+  test("a detail reads other sessions, its forks, with the private channels the policy found its caller a member of, and does not say some are still being confirmed", async () => {
     const channel = crypto.randomUUID();
     const confirming = setup({
       session: sessionOn(),
@@ -468,21 +469,11 @@ describe("a session pinned to an agent release", () => {
         userId: MEMBER,
         apiKeyId: null,
         keyAgentId: null,
+        agentIds: [],
         privateChannels: [channel],
       },
     ]);
-    expect(detail.private_channels_pending).toBe(true);
-
-    const confirmed = setup({
-      session: sessionOn(),
-      privateChannels: { conversationIds: [], pending: false },
-    });
-    expect(
-      Object.hasOwn(
-        await confirmed.service.getSession(confirmed.caller, SESSION),
-        "private_channels_pending",
-      ),
-    ).toBe(false);
+    expect(detail).not.toHaveProperty("private_channels_pending");
   });
 
   test("a detail says whether its reader may read the refused destinations, the reached addresses and the launch records, without a record", async () => {

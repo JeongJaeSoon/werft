@@ -38,7 +38,7 @@ sidecar 注入や ambient が有効なクラスタでは、chart と scheduler �
 | Pod | mesh の外に置く理由 |
 | --- | --- |
 | worker | worker NetworkPolicy が sidecar を istiod と DNS から遮断します。注入された sidecar は設定を受け取れず、egress proxy への接続まで切ります。従来型の sidecar は、worker が終わっても Pod を Running のままにします。 |
-| 会話ランタイム | 専用の NetworkPolicy（`-conversation-runtime`）が、worker と同じく egress proxy だけを許可し、DNS も遮断します。そのため同じ理由で sidecar は設定を受け取れません。 |
+| 応答サーバー | 専用の NetworkPolicy（`-conversation-runtime`）が、worker と同じく egress proxy だけを許可し、DNS も遮断します。そのため同じ理由で sidecar は設定を受け取れません。 |
 | 隔離点検 Job | worker と同じ位置から点検する必要があります。sidecar が付くと Job が終わらず、release が失敗します。 |
 | 隔離点検のアドレス受け渡し Job（`worker.namespace.name` を別にしたときだけ） | post-install・post-upgrade の hook です。従来型の sidecar は仕事が終わっても Pod を終わらせないため、hook が deadline で失敗し、release も失敗します。 |
 | egress proxy | proxy は worker の egress report token を接続の送信元アドレスに結び付けます。sidecar が付くと全 worker の送信元が 1 つのアドレス（REDIRECT モードの sidecar では `127.0.0.6`）に見え、この保護が弱まります。 |
@@ -49,7 +49,7 @@ api・scheduler・reconciler・slack・metrics の Pod にはこの label を付
 
 これらの Pod を mesh の外に置くことで、運用者が知っておくことが 3 つあります。
 
-- **可観測性**: mesh の外の Pod（worker、egress proxy、会話ランタイム、hook Job、CronJob、イメージの事前取得）は、Istio の telemetry（metrics、trace、access log）にも Kiali のグラフにも表示されません。
+- **可観測性**: mesh の外の Pod（worker、egress proxy、応答サーバー、hook Job、CronJob、イメージの事前取得）は、Istio の telemetry（metrics、trace、access log）にも Kiali のグラフにも表示されません。
 - **通信の暗号化**: worker → egress proxy → api の経路は mesh の mTLS ではなく平文です。すべての Pod 間で mTLS を求めるポリシーでは、この経路は対象外になります。
 - **DB と object store の mTLS**: mesh の外の hook Job（migrate、アップグレード前検査、cut-turn-retry-since）と CronJob（checkpoint-gc、session-archive、session-purge）は、DB と object store へ平文を送ります。クラスタ内の DB や object store が mesh の中にあり mTLS が STRICT だと、この接続が拒否され、設置とアップグレードが失敗します。そのサービスの該当ポートだけを PERMISSIVE にする PeerAuthentication を作るか、sidecar モードならそのポートを inbound の横取りから外します（`traffic.sidecar.istio.io/excludeInboundPorts`）。DB や object store がクラスタの外（マネージドサービス）にある場合は対象外です。
 
@@ -306,7 +306,7 @@ worker:
   runtimeClassName: gvisor
 ```
 
-scheduler は、セッションごとに作る worker Pod にこの値を `runtimeClassName` として付けます。隔離確認 Job の Pod と、`conversationRuntime.enabled` で有効にした会話ランタイムの Pod も、同じ名前で起動します。会話ランタイムの Pod には専用VMレベルの名前（`worker.vm.runtimeClassName`）を付けません。api・egress proxy・scheduler などそれ以外の chart Pod と pre-pull DaemonSet はノードの既定 runtime のままです。起動中の worker は、他の worker 設定を変えたときと同じく新しい設定で作り直されます。gVisor ノードに taint を付けている場合は RuntimeClass の `scheduling` で worker Pod をそのノードへ送り、pre-pull を使うなら `worker.nodeSelector`・`worker.tolerations` も合わせます。会話ランタイムの Pod もこの二つの値で配置されるため、そのノードに gVisor（`runsc`）が必要です。クラスターにない名前だと worker Pod と会話ランタイム Pod の作成が拒否され、セッションが始まらず会話の turn も処理されないため、有効にした後でセッションを一つ実行して worker Pod の runtime を確認します。
+scheduler は、セッションごとに作る worker Pod にこの値を `runtimeClassName` として付けます。隔離確認 Job の Pod と、`conversationRuntime.enabled` で有効にした応答サーバーの Pod も、同じ名前で起動します。応答サーバーの Pod には専用VMレベルの名前（`worker.vm.runtimeClassName`）を付けません。api・egress proxy・scheduler などそれ以外の chart Pod と pre-pull DaemonSet はノードの既定 runtime のままです。起動中の worker は、他の worker 設定を変えたときと同じく新しい設定で作り直されます。gVisor ノードに taint を付けている場合は RuntimeClass の `scheduling` で worker Pod をそのノードへ送り、pre-pull を使うなら `worker.nodeSelector`・`worker.tolerations` も合わせます。応答サーバーの Pod もこの二つの値で配置されるため、そのノードに gVisor（`runsc`）が必要です。クラスターにない名前だと worker Pod と応答サーバー Pod の作成が拒否され、セッションが始まらず会話の turn も処理されないため、有効にした後でセッションを一つ実行して worker Pod の runtime を確認します。
 
 ```bash
 kubectl get runtimeclass gvisor
@@ -513,7 +513,7 @@ Job やその Pod が削除されてログを読めない場合は、手順 4 �
 
 - **初日の点検項目**: 設置直後・1 時間後・終業前に `kubectl -n werft get job,deploy,pods,pvc`、api・scheduler・reconciler のログ、各 `--health`、ディスク・inode・PVC の空き容量を確認し、バックアップ失敗通知・checkpoint GC スケジュール・key 失効連絡経路・provider 費用上限も点検します（release・namespace が例と異なる場合は実際の名前に合わせます）。
 - **Pod・Job の失敗と CNI 隔離**: Pod と Job のログから Secret キー不足、不正な `installationId`、S3 保護設定エラー、image pull 失敗を切り分けます。NetworkPolicy を強制しない CNI には worker 隔離がなく、fixture chart の render 成功は公開 chart 設置の成功と異なります。
-- **egress トークンが繰り返し失効する（`Egress token revoked: its source address changed`、`revoke_egress_token`）**: worker は chart が作った ClusterIP Service のみを通じて egress proxy に接続させます。proxy は attempt のトークンを worker 開始時の送信元アドレスに紐づけ、別アドレスから来ると失効させます。NodePort や LoadBalancer で proxy を公開する際に `externalTrafficPolicy` が `Cluster` だと SNAT で送信元アドレスが変わり、正常な worker のトークンも失効してその attempt が終わるまで [許可アドレス](/agents/network-access)が開かなくなるため、`externalTrafficPolicy: Local` のみを使います。デュアルスタック Service を名前で呼ぶとアドレスファミリが揺れることがありますが、Werft は worker Pod 作成時に proxy 名を単一の ClusterIP に解決して `hostAliases` に書くため既定設置では起きません。
+- **api のログに `Egress token refused: it is held to another address` が出る**: worker は chart が作った ClusterIP Service のみを通じて egress proxy に接続させます。proxy は attempt のトークンを worker 開始時の送信元アドレスに紐づけ、別アドレスから来たリクエストはそのリクエストだけを拒否します。トークンは別のアドレスでは使えず、紐づいたアドレスの worker はそのまま使い続けます。ログの行には attempt（`attempt_id`）、紐づいたアドレス（`bound_address`）、要求元のアドレス（`asking_address`）が入り、api プロセスごとに同じ attempt と要求元アドレスは 1 度だけ記録します。NodePort や LoadBalancer で proxy を公開する際に `externalTrafficPolicy` が `Cluster` だと、SNAT で送信元アドレスが変わって worker 自身のリクエストも拒否され、複数の worker が 1 つのアドレスに見えると互いに区別できないため、`externalTrafficPolicy: Local` のみを使います。拒否されたリクエストには[許可アドレス](/agents/network-access)が開きません。デュアルスタック Service を名前で呼ぶとアドレスファミリが揺れることがありますが、Werft は worker Pod 作成時に proxy 名を単一の ClusterIP に解決して `hostAliases` に書くため既定設置では起きません。
 - **ノード再起動後の api 準備遅延**: api は起動時に object store と PostgreSQL の応答を最大 90 秒間リトライし、`Waiting for the object store before starting` または `Waiting for the database before starting` を記録します。90 秒以内に応答がなければ `Refusing to start` で終了し Kubernetes が再起動します。この間 `kubectl rollout status` は再起動前の状態を見て成功で終わることがあるため、[確認](#확인)ブロックで `/readyz` を直接確認し、30 回以内に ready にならなければ数分後に再実行しながら `kubectl -n werft get pods`（`RESTARTS` 含む）と `kubectl -n werft logs deploy/werft-api` を確認します。
 - **手順 5 のコンソール接続断**: `sudo journalctl -u werft-console.service` でログを確認します。`lost connection to pod` のあとに `Forwarding from 127.0.0.1:3000` が再び出ていれば新しい api Pod に再接続されています。
 
