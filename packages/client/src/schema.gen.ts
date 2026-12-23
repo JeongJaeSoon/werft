@@ -5433,7 +5433,7 @@ export interface paths {
         };
         /**
          * Agents stopped by their monthly budget
-         * @description Lists the agents you may read the budget of whose work the monthly budget has stopped, one alert per agent, oldest first. Workspace admins see every agent and an agent's admins see their own. Anyone else gets an empty list.
+         * @description Lists agents whose monthly budget has stopped some or all of their work, one alert per agent, oldest first. Workspace admins see every agent, and an agent's admins see their own. Anyone else gets an empty list.
          *
          *     `percent` is 80 when the agent's own work has stopped (routines, watched items, stepping into conversations) and 100 when work that people, API keys and Slack bots ask for has stopped too.
          *
