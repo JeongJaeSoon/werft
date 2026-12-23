@@ -214,7 +214,7 @@ log "restore: $RESTORED_OBJECTS objects in $BUCKET, $(printf '%s\n' "$MANIFEST_K
 # After the count, which is the backup's alone.
 COPIED_DELETIONS="$(object_store "$INTO" "$BUCKET" upload "$DELETIONS" "$BACKED_UP_DELETIONS")" \
   || die "the deletion records made since the backup could not be copied to $BUCKET; project '$INTO' is unusable — tear it down and restore into a fresh project and bucket"
-log "restore: ${COPIED_DELETIONS:-0} deletion records made since the backup copied; the API makes those deletions again when it starts"
+log "restore: $COPIED_DELETIONS deletion records made since the backup copied; the API makes those deletions again when it starts"
 
 # --- migration state ---------------------------------------------------------
 # The schema check already proved the dump's journal equals this checkout, so
