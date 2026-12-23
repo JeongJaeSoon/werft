@@ -338,6 +338,9 @@ beforeEach(() => {
       goal: "find why the nightly build fails",
       doneWhen: "the cause is written up in the thread",
       repository: null,
+      // The card's alone: every task below is asked the goal and its end.
+      offer: "The nightly build keeps failing; may I look into it?",
+      changes: false,
     },
     state: "open" as TaskProposalState,
     expired: false,

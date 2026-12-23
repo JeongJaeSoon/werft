@@ -12,6 +12,7 @@ import {
   type ConversationProposalStore,
   type ConversationTaskDraft,
   type StoredSourceSet,
+  type SurfaceOutboxBody,
   taskProposalSkip,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
@@ -28,6 +29,15 @@ import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 /** One turn's proposal row: the same turn twice enqueues once. */
 export const taskProposalDedupeKey = (turnId: ConversationTurnId) =>
   `task_proposal:${turnId}`;
+
+/** What a proposal's card says its [Start] opens. */
+export const startsOf = (
+  { changes }: ConversationTaskDraft,
+  newThread: boolean,
+): NonNullable<SurfaceOutboxBody["starts"]> => ({
+  ...(changes === undefined ? {} : { changes }),
+  new_thread: newThread,
+});
 
 // A Slack ts is the second its message was posted in, and a counter.
 const postedAt = (ts: string) => Math.floor(Number(ts) * 1000);
@@ -182,6 +192,7 @@ export function createPostgresConversationProposals(
           body: {
             text: turn.answer_text,
             proposal_id: proposalId,
+            starts: startsOf(turn.task_draft, false),
             ...(turn.locale === null ? {} : { locale: turn.locale }),
           },
           dedupeKey: taskProposalDedupeKey(turnId),

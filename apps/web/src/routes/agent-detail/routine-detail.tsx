@@ -437,9 +437,11 @@ function RoutineView({
                       ...(month.cost_usd === null
                         ? []
                         : [
-                            OPERATIONS_MESSAGES[locale].format.usd(
-                              month.cost_usd,
-                            ),
+                            t("agent.routines.month.cost", {
+                              cost: OPERATIONS_MESSAGES[locale].format.usd(
+                                month.cost_usd,
+                              ),
+                            }),
                           ]),
                     ].join(" · "),
                   },

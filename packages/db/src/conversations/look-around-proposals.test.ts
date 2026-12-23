@@ -261,6 +261,8 @@ describe("a look-around run's turn", () => {
           source_id,
           item: { kind: "issue", number: 7 },
           changed_at: new Date().toISOString(),
+          offer: "The deploy test is flaky; may I look into it?",
+          changes: false,
           goal: "fix the flaky test",
           done_when: "CI is green",
         },

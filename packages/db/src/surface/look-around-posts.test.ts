@@ -7,12 +7,12 @@ import {
   slackNoticeText,
   type TaskProposalId,
   type UserId,
-  type UserLocale,
 } from "@werft-ai/contracts";
 import {
   type ClaimedRoutine,
   LOOK_AROUND_CHANNEL_SHARED_CODE,
   LOOK_AROUND_SHARING_UNCONFIRMED_CODE,
+  type SurfaceOutboxBody,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -30,7 +30,6 @@ import {
 } from "../testing/routines.ts";
 import {
   createPostgresLookAroundPosts,
-  lookAroundCardText,
   lookAroundPostKey,
   lookAroundProposalKey,
 } from "./look-around-posts.ts";
@@ -90,14 +89,14 @@ describe("what a look-around run proposed, in its routine's channel", () => {
   // Each proposal opens a millisecond after the one before, as it is posted.
   let made = 0;
 
-  /** An open proposal of the run, or past its time when told. */
+  /** An open proposal offering `offer`, or past its time when told. */
   async function proposal(
     runId: string,
-    goal: string,
+    offer: string,
     expired = false,
     importance: LookAroundImportance | null = null,
   ) {
-    const id = randomUUID();
+    const id = randomUUID() as TaskProposalId;
     made += 1;
     await client.query(
       `INSERT INTO task_proposals (id, workspace_id, agent_id, source_kind,
@@ -111,7 +110,13 @@ describe("what a look-around run proposed, in its routine's channel", () => {
         world.agentId,
         runId,
         `issue:${id}`,
-        { goal, doneWhen: `${goal} is done`, repository: null },
+        {
+          goal: "Work on it and answer in this thread; push nothing.",
+          doneWhen: "it is done",
+          repository: null,
+          offer,
+          changes: true,
+        },
         new Date(Date.now() + (expired ? -60_000 : DAY) + made),
         importance,
       ],
@@ -126,7 +131,10 @@ describe("what a look-around run proposed, in its routine's channel", () => {
         kind: string;
         channel_id: string;
         thread_ts: string;
-        body: { text: string; locale: UserLocale; proposal_id?: string };
+        body: Pick<
+          SurfaceOutboxBody,
+          "text" | "locale" | "proposal_id" | "starts"
+        >;
       }>(
         "SELECT dedupe_key, kind, channel_id, thread_ts, body FROM slack_outbox WHERE kind LIKE 'look_around_%' ORDER BY seq",
       )
@@ -135,13 +143,7 @@ describe("what a look-around run proposed, in its routine's channel", () => {
   const post = () =>
     createPostgresLookAroundPosts(db, createPostgresSlackOutboxStore(db))(50);
 
-  const draftOf = (goal: string) => ({
-    goal,
-    doneWhen: `${goal} is done`,
-    repository: null,
-  });
-
-  test("a run's one proposal goes once to the top of the channel as its card, however often it is asked for", async () => {
+  test("a run's one proposal goes once to the top of the channel as its card, with what it offers and never the task's instructions, however often it is asked for", async () => {
     const { runId } = await run();
     const id = await proposal(runId, "fix the flaky test");
     await post();
@@ -155,10 +157,26 @@ describe("what a look-around run proposed, in its routine's channel", () => {
       channel_id: "C1",
       thread_ts: "",
       body: {
-        text: lookAroundCardText(locale, draftOf("fix the flaky test")),
+        text: "fix the flaky test",
         proposal_id: id,
+        // Its task goes on in the card's own thread.
+        starts: { changes: true, new_thread: false },
         locale,
       },
+    });
+  });
+
+  test("a proposal drafted before cards had an offer goes up as its goal, saying only where its task goes on", async () => {
+    const { runId } = await run();
+    const id = await proposal(runId, "unsaid");
+    await client.query(`UPDATE task_proposals SET draft = $2 WHERE id = $1`, [
+      id,
+      { goal: "fix it", doneWhen: "it is done", repository: null },
+    ]);
+    await post();
+    expect((await rows())[0]?.body).toMatchObject({
+      text: "fix it",
+      starts: { new_thread: false },
     });
   });
 
@@ -197,9 +215,13 @@ describe("what a look-around run proposed, in its routine's channel", () => {
     await post();
     await post();
     const cards = (await rows()).slice(1);
-    expect(cards.map((card) => [card.dedupe_key, card.thread_ts])).toEqual([
-      [lookAroundProposalKey(first), "100.000200"],
-      [lookAroundProposalKey(second), "100.000200"],
+    // The task of a card in the list goes on under a post of its own.
+    const starts = { changes: true, new_thread: true };
+    expect(
+      cards.map((card) => [card.dedupe_key, card.thread_ts, card.body.starts]),
+    ).toEqual([
+      [lookAroundProposalKey(first), "100.000200", starts],
+      [lookAroundProposalKey(second), "100.000200", starts],
     ]);
   });
 
@@ -509,7 +531,7 @@ describe("what a look-around run proposed, in its routine's channel", () => {
         agentId: world.agentId,
         routine: { id: routineId, name, runId },
         conversationId,
-        draft: draftOf("fix the flaky test"),
+        draft: { offer: "fix the flaky test", doneWhen: "it is done" },
         words: null,
         reason: null,
         repositoryReads: [],
@@ -643,6 +665,7 @@ describe("what a look-around run proposed, in its routine's channel", () => {
     expect(card?.settle_state).toBe("due");
     expect(await proposalCardOf(db, card?.id ?? "")).toMatchObject({
       state: "started",
+      startPostTs: "100.000800",
     });
   });
 

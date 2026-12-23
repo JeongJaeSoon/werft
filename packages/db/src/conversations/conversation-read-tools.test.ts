@@ -422,6 +422,7 @@ describe("the read tools' store on PostgreSQL", () => {
         body: "The deploy keeps failing. I can look into it.",
         goal: "find why the deploy fails",
         done_when: "the cause is written up in the thread",
+        changes: false,
         evidence: ["41.0"],
         reason: "three reports of the same failure",
       };
@@ -447,6 +448,7 @@ describe("the read tools' store on PostgreSQL", () => {
             goal: decision.goal,
             doneWhen: decision.done_when,
             repository: null,
+            changes: false,
           },
           task_effect: null,
         },

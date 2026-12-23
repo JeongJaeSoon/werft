@@ -818,29 +818,62 @@ describe("둘러보기 회차의 결과와 이번 달", () => {
   }
 
   const month = { runs: 1214, proposals: 6, started: 4, cost_usd: "7.8" };
-  for (const [what, this_month, said] of [
+  for (const [what, locale, term, this_month, said] of [
     [
-      "is one line of the facts",
+      "is one line of the facts, its cost named as the runs'",
+      "ko",
+      "이번 달",
       month,
-      "회차 1,214 · 제안 6 · 시작됨 4 · $7.80",
+      "회차 1,214 · 제안 6 · 시작됨 4 · 회차에 든 비용 $7.80",
+    ],
+    [
+      "names its cost in en",
+      "en",
+      "This month",
+      month,
+      "Runs 1,214 · Proposals 6 · Started 4 · Cost of the runs $7.80",
+    ],
+    [
+      "names its cost in ja",
+      "ja",
+      "今月",
+      month,
+      "実行 1,214 · 提案 6 · 開始済み 4 · 実行にかかった費用 $7.80",
     ],
     [
       "leaves out a cost the reader is not told",
+      "ko",
+      "이번 달",
       { ...month, cost_usd: null },
       "회차 1,214 · 제안 6 · 시작됨 4",
     ],
-    ["has no line from a server without it", undefined, undefined],
+    [
+      "has no line from a server without it",
+      "ko",
+      "이번 달",
+      undefined,
+      undefined,
+    ],
   ] as const) {
     test(`the month ${what}`, async () => {
       const line = watching();
-      renderAt(detailAt(line.id), {
-        ...page(line),
-        [`GET ${routinePath(line.id)}`]: () =>
-          json(200, { routine: line, runs: [], next_cursor: null, this_month }),
-      });
+      renderAt(
+        detailAt(line.id),
+        {
+          ...page(line),
+          [`GET ${routinePath(line.id)}`]: () =>
+            json(200, {
+              routine: line,
+              runs: [],
+              next_cursor: null,
+              this_month,
+            }),
+        },
+        locale,
+      );
       await screen.findByRole("heading", { level: 1 });
       const label = [...document.querySelectorAll("dl dt")].find(
-        (term) => term.textContent === "이번 달",
+        ({ textContent }) => textContent === term,
       );
       expect(label?.nextElementSibling?.textContent).toBe(said);
     });

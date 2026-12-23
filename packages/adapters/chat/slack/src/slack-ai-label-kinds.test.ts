@@ -383,7 +383,12 @@ describe("the AI line on outbox rows", () => {
       const claim = row(kind, {
         sessionId: null,
         sessionLinkId: null,
-        body: { text: words, locale: "en", proposal_id: proposalId },
+        body: {
+          text: words,
+          locale: "en",
+          proposal_id: proposalId,
+          starts: { changes: true, new_thread: false },
+        },
       });
       const label = { requestedBy: null };
       expect(slackOutboxPresentation(claim, undefined, label)).toEqual({
@@ -393,6 +398,16 @@ describe("the AI line on outbox rows", () => {
           {
             type: "section",
             text: { type: "plain_text", text: words, emoji: false },
+          },
+          {
+            type: "context",
+            elements: [
+              {
+                type: "plain_text",
+                text: "This task changes files, GitHub or another service. Once started, it goes on in this thread.",
+                emoji: false,
+              },
+            ],
           },
           {
             type: "actions",
@@ -427,7 +442,7 @@ describe("the AI line on outbox rows", () => {
       });
       // While the rollout is not on there is no line, and the button stays.
       const bare = slackOutboxPresentation(claim, undefined, undefined);
-      expect(bare.kind === "blocks" ? bare.blocks.length : 0).toBe(2);
+      expect(bare.kind === "blocks" ? bare.blocks.length : 0).toBe(3);
     });
   }
 

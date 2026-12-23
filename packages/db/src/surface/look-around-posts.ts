@@ -1,6 +1,5 @@
 import {
   DEFAULT_USER_LOCALE,
-  SLACK_NOTICE_MESSAGES,
   slackNoticeText,
   type TaskProposalId,
   type UserLocale,
@@ -14,6 +13,7 @@ import {
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { startsOf } from "./conversation-proposals.ts";
 import { noticeLocale } from "./notice-locale.ts";
 
 export const lookAroundPostKey = (runId: string) => `look_around_post:${runId}`;
@@ -36,13 +36,8 @@ type Owed = {
   post_ts: string | null;
 };
 
-/** A card's words: the draft's goal, and how a person would know it is done. */
-export function lookAroundCardText(
-  locale: UserLocale,
-  draft: ConversationTaskDraft,
-): string {
-  return `${draft.goal}\n\n${SLACK_NOTICE_MESSAGES[locale].lookAroundDoneWhen} ${draft.doneWhen}`;
-}
+/** What the channel reads of a draft: never how its task ends. */
+const offered = (draft: ConversationTaskDraft) => draft.offer ?? draft.goal;
 
 /**
  * Withdraws the open proposals whose card, or the post it was to go under,
@@ -127,8 +122,9 @@ export function createPostgresLookAroundPosts(
           kind: "look_around_proposal",
           threadTs,
           body: {
-            text: lookAroundCardText(locale, row.draft),
+            text: offered(row.draft),
             proposal_id: row.id,
+            starts: startsOf(row.draft, threadTs !== ""),
             locale,
           },
           dedupeKey: lookAroundProposalKey(row.id),
@@ -138,9 +134,9 @@ export function createPostgresLookAroundPosts(
         continue;
       }
       // Every proposal of the run asks for the one post: its key keeps it one.
-      const goals = owed
+      const offers = owed
         .filter((other) => other.run_id === row.run_id)
-        .map((other, index) => `${index + 1}. ${other.draft.goal}`);
+        .map((other, index) => `${index + 1}. ${offered(other.draft)}`);
       const heading = slackNoticeText(locale, {
         message: "lookAroundPostHeading",
         count: row.run_count,
@@ -149,7 +145,7 @@ export function createPostgresLookAroundPosts(
         ...place,
         kind: "look_around_post",
         threadTs: "",
-        body: { text: [heading, "", ...goals].join("\n"), locale },
+        body: { text: [heading, "", ...offers].join("\n"), locale },
         dedupeKey: lookAroundPostKey(row.run_id),
       });
     }

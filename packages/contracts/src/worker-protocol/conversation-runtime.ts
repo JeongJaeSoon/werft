@@ -284,6 +284,9 @@ export const conversationDecisionSchema = z.discriminatedUnion("tool", [
       body: z.string().trim().min(1).max(CONVERSATION_PROPOSAL_TEXT_MAX),
       // The task a person may start, drafted as spawn_task drafts its own.
       ...taskDraftShape,
+      // Whether that task would change files, GitHub or another service, which
+      // the post says; a runtime from before the field leaves it out.
+      changes: z.boolean().optional(),
       // The messages it rests on, by the ts a read gave: places, never text.
       evidence: z
         .array(slackTsSchema)

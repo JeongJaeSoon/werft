@@ -36,7 +36,7 @@ export function followUpPlaces(deps: {
         : detail.agent.ownerless
           ? "no_admin"
           : null;
-    if (detail === null || stopped !== null) {
+    if (release === null || stopped !== null) {
       return { block: stopped, asker: null, sharing: null, release };
     }
     const sharing =

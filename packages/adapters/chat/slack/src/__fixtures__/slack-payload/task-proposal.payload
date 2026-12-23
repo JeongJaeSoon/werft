@@ -118,5 +118,103 @@
       ],
       "text": "The nightly build has failed three times since &lt;@U0ASKER&gt; merged; I can look into it."
     }
+  },
+  "starts": {
+    "en": [
+      {
+        "elements": [
+          {
+            "emoji": false,
+            "text": "This task only reads and answers. Once started, it goes on in this thread.",
+            "type": "plain_text"
+          }
+        ],
+        "type": "context"
+      },
+      {
+        "elements": [
+          {
+            "emoji": false,
+            "text": "This task changes files, GitHub or another service. Once started, it goes on in a new thread.",
+            "type": "plain_text"
+          }
+        ],
+        "type": "context"
+      },
+      {
+        "elements": [
+          {
+            "emoji": false,
+            "text": "Once started, it goes on in this thread.",
+            "type": "plain_text"
+          }
+        ],
+        "type": "context"
+      }
+    ],
+    "ja": [
+      {
+        "elements": [
+          {
+            "emoji": false,
+            "text": "読んで答えるだけの作業です。 開始すると、このスレッドで進めます。",
+            "type": "plain_text"
+          }
+        ],
+        "type": "context"
+      },
+      {
+        "elements": [
+          {
+            "emoji": false,
+            "text": "ファイルやGitHub、ほかのサービスを変更する作業です。 開始すると、新しいスレッドを開いて進めます。",
+            "type": "plain_text"
+          }
+        ],
+        "type": "context"
+      },
+      {
+        "elements": [
+          {
+            "emoji": false,
+            "text": "開始すると、このスレッドで進めます。",
+            "type": "plain_text"
+          }
+        ],
+        "type": "context"
+      }
+    ],
+    "ko": [
+      {
+        "elements": [
+          {
+            "emoji": false,
+            "text": "읽고 답하기만 하는 작업입니다. 시작하면 이 스레드에서 진행합니다.",
+            "type": "plain_text"
+          }
+        ],
+        "type": "context"
+      },
+      {
+        "elements": [
+          {
+            "emoji": false,
+            "text": "파일이나 GitHub, 다른 서비스를 바꾸는 작업입니다. 시작하면 새 스레드를 열어 진행합니다.",
+            "type": "plain_text"
+          }
+        ],
+        "type": "context"
+      },
+      {
+        "elements": [
+          {
+            "emoji": false,
+            "text": "시작하면 이 스레드에서 진행합니다.",
+            "type": "plain_text"
+          }
+        ],
+        "type": "context"
+      }
+    ]
   }
 }
