@@ -27,7 +27,6 @@ import { createPostgresAgentAdminStore } from "./agent-admins.ts";
 import { reconcileAgentOwnership } from "./agent-ownership.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
-const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
 
 integration("agent ownership on PostgreSQL", () => {
   let database: TempDatabase;
@@ -260,7 +259,6 @@ integration("agent ownership on PostgreSQL", () => {
       receiptId: randomUUID(),
       agentId,
       subject: { kind: "user", id: userId },
-      managerRoles: MANAGERS,
     });
     expect(removed.outcome).toBe("removed");
     expect((await pass()).flagged).not.toContain(agentId);
@@ -277,7 +275,6 @@ integration("agent ownership on PostgreSQL", () => {
         receiptId: randomUUID(),
         agentId,
         subject: { kind: "user", id: userId },
-        managerRoles: MANAGERS,
       });
     expect((await remove()).outcome).toBe("last_admin");
     await emptyAdminTeam(db, workspaceId, agentId);
@@ -295,7 +292,6 @@ integration("agent ownership on PostgreSQL", () => {
       receiptId: randomUUID(),
       agentId: removedCase.agentId,
       subject: { kind: "team", id: removedCase.lentTeam ?? "" },
-      managerRoles: MANAGERS,
     });
     expect(removed.outcome).toBe("removed");
     await flaggedAfterPass(removedCase.agentId);
@@ -317,7 +313,6 @@ integration("agent ownership on PostgreSQL", () => {
         receiptId: randomUUID(),
         agentId,
         teamId,
-        managerRoles: MANAGERS,
       });
     expect(await move(await team(workspaceId))).toEqual({
       outcome: "team_empty",
@@ -381,7 +376,6 @@ integration("agent ownership on PostgreSQL", () => {
       receiptId: randomUUID(),
       agentId: byUser.agentId,
       subject: { kind: "user", id: byUser.userId },
-      managerRoles: MANAGERS,
     });
     expect(added.outcome).toBe("added");
     expect(await since(byUser.agentId)).toBeInstanceOf(Date);
@@ -392,7 +386,6 @@ integration("agent ownership on PostgreSQL", () => {
       receiptId: randomUUID(),
       agentId: byTeam.agentId,
       subject: { kind: "team", id: lent },
-      managerRoles: MANAGERS,
     });
     expect(addedTeam.outcome).toBe("added");
     expect(await since(byTeam.agentId)).toBeInstanceOf(Date);
@@ -414,7 +407,6 @@ integration("agent ownership on PostgreSQL", () => {
       receiptId: randomUUID(),
       agentId: ctx.agentId,
       teamId: led,
-      managerRoles: MANAGERS,
     });
     expect(moved.outcome).toBe("set");
     if (moved.outcome === "set") {
@@ -450,14 +442,12 @@ integration("agent ownership on PostgreSQL", () => {
       receiptId: randomUUID(),
       agentId: ctx.agentId,
       subject: { kind: "user", id: ctx.userId },
-      managerRoles: MANAGERS,
     });
     await admins().remove({
       actor: ctx.actor,
       receiptId: randomUUID(),
       agentId: ctx.agentId,
       subject: { kind: "user", id: ctx.userId },
-      managerRoles: MANAGERS,
     });
     await pass();
     expect(await since(ctx.agentId)).toEqual(first);

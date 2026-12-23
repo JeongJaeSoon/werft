@@ -24,7 +24,7 @@ export function createTaskClose(deps: {
       actor: Caller,
       sessionId: string,
       reason: RequesterCloseReason,
-    ): Promise<TaskCloseOutcome | "not_permitted"> {
+    ): Promise<TaskCloseOutcome> {
       try {
         await requirePermitted(deps.authorization, actor, "session.control", {
           kind: "session",

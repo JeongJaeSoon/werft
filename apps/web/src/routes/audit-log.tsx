@@ -13,7 +13,6 @@ import type {
   AuditExportWaiting,
   CountAuditEventsResponse,
   ListAuditEventsResponse,
-  ListMembersResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import { ListToolbar } from "@werft-ai/react/components";
@@ -247,24 +246,11 @@ function auditPagesQuery(client: ApiClient, filter: Filter) {
   });
 }
 
-/** Every member a person can be picked from, read 100 at a time to the end. */
+/** Every member a person can be picked from. */
 function auditActorsQuery(client: ApiClient) {
   return {
     queryKey: scopedKey(client, "audit-actors"),
-    queryFn: async () => {
-      const items: ListMembersResponse["items"][number][] = [];
-      let cursor: string | null = null;
-      do {
-        const page = (await unwrap(
-          client.GET("/v1/members", {
-            params: { query: { limit: 100, ...(cursor ? { cursor } : {}) } },
-          }),
-        )) as ListMembersResponse;
-        items.push(...page.items);
-        cursor = page.next_cursor;
-      } while (cursor !== null);
-      return items;
-    },
+    queryFn: async () => (await unwrap(client.GET("/v1/audit/actors"))).items,
     retry: false,
   };
 }

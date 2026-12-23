@@ -2,18 +2,16 @@ import { randomUUID } from "node:crypto";
 import type {
   EgressDestinationId,
   EgressEntryMethod,
-  WorkspaceRole,
 } from "@werft-ai/contracts";
 import {
   type EgressDestinationRecord,
   type EgressDestinationStore,
   egressHostsOpening,
-  MANAGEMENT_ROLES,
   type Principal,
   redirectHostOverlaps,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { lockedRole, userDisplayName } from "../access-control/index.ts";
+import { lockManager, userDisplayName } from "../access-control/index.ts";
 import { unarchivedAgents } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -31,9 +29,6 @@ import { placedFor, plainAllow } from "./egress-bundle-match.ts";
 // workspace's in its bundle "default", one agent's in "agent:<agent id>",
 // each placed there alone. Every change re-reads the person's role under lock
 // and writes its receipt in the same transaction.
-
-const MANAGERS: readonly WorkspaceRole[] =
-  MANAGEMENT_ROLES["workspace.manage"] ?? [];
 
 /** Postgres's foreign key violation: the agent went between check and insert. */
 const FOREIGN_KEY_VIOLATION = "23503";
@@ -206,16 +201,6 @@ const receiptResult = (
   path_patterns: row.pathPatterns,
 });
 
-/** Whether the person is still an owner or admin, read under lock. */
-export async function stillManager(
-  tx: Database,
-  workspaceId: string,
-  userId: string,
-): Promise<boolean> {
-  const role = await lockedRole(tx, workspaceId, userId);
-  return role !== null && MANAGERS.includes(role);
-}
-
 async function writeReceipt(
   tx: Database,
   principal: Principal,
@@ -346,7 +331,7 @@ export async function addEgressDestination(
       await tx.execute(
         sql`SELECT pg_advisory_xact_lock(hashtext('installation_config'))`,
       );
-      if (!(await stillManager(tx, ws, input.actorUserId))) {
+      if (!(await lockManager(tx, ws, input.actorUserId))) {
         return { outcome: "actor_inactive" as const };
       }
       if (
@@ -439,7 +424,7 @@ export function createPostgresEgressDestinationStore(db: Database) {
     remove(input) {
       const ws = input.workspaceId.toLowerCase();
       return db.transaction(async (tx) => {
-        if (!(await stillManager(tx, ws, input.actorUserId))) {
+        if (!(await lockManager(tx, ws, input.actorUserId))) {
           return { outcome: "actor_inactive" as const };
         }
         const [row] = await placedRows(tx)

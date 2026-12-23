@@ -1,4 +1,5 @@
 import type {
+  ListAuditActorsResponse,
   ListAuditEventsQuery,
   ListAuditEventsResponse,
 } from "@werft-ai/contracts";
@@ -20,6 +21,8 @@ export interface AuditLogReader {
     cursor: string | undefined,
     limit: number,
   ): Promise<AuditLogPage>;
+  /** Every member of the workspace, disabled ones too, by name alone. */
+  actors(workspaceId: string): Promise<ListAuditActorsResponse["items"]>;
   /**
    * How many of the rows page() would list for this filter come from each
    * table, each read no further than `stopAt`, so a count of `stopAt` means

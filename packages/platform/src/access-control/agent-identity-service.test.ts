@@ -171,7 +171,6 @@ describe("linking an agent to its Slack app", () => {
         agentId: AGENT,
         key: { appId: "A0APP", teamId: "T0TEAM" },
         credentialRef: "slack-bot-token",
-        managerRoles: ["admin"],
       },
     ]);
   });

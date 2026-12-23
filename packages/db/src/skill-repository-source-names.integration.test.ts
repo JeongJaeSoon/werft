@@ -1,12 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { scopesForRole } from "@werft-ai/contracts";
-import {
-  callerFor,
-  EXTENSION_MANAGER_ROLES,
-  sourceKeyOf,
-  sourceNamesFor,
-} from "@werft-ai/platform";
+import { callerFor, sourceKeyOf, sourceNamesFor } from "@werft-ai/platform";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -89,7 +84,6 @@ integration("source names of registrations sent at once", () => {
             id: randomUUID(),
             receiptId: randomUUID(),
             principal: at.principal,
-            managerRoles: EXTENSION_MANAGER_ROLES,
             url: `https://github.com/${repository}`,
             github: { repositoryId, repository, ownerId: repositoryId },
             sourceNames: sourceNamesFor(repository),

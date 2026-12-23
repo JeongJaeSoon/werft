@@ -77,7 +77,7 @@ test("a list names every key's issuer in one statement, departed ones included",
   statements = [];
   const { items: listed } = await createPostgresWorkspaceKeyStore(db).list(
     workspaceId,
-    { personalOf: owner, allAgentKeysFor: ["admin"] },
+    { personalOf: owner },
     { limit: 10 },
   );
 

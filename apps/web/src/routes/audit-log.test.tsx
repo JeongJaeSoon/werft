@@ -59,30 +59,12 @@ const row = (over: Partial<AuditEvent>): AuditEvent => ({
 const page = (items: AuditEvent[], next: string | null = null) =>
   json(200, { items, next_cursor: next, retention_start: RETENTION });
 
-const member = (user_id: string, display_name: string) => ({
-  user_id,
-  email: `${display_name.toLowerCase()}@example.com`,
-  display_name,
-  role: "member",
-  disabled_at: null,
-  created_at: "2026-10-01T00:00:00.000Z",
-  actions: {
-    change_role: {
-      admin: { allowed: true },
-      member: { allowed: true },
-    },
-    disable: { allowed: true },
-    enable: { allowed: true },
-  },
-  administered_agents: [],
-  last_active_at: null,
-});
-
-const members = () =>
+const actors = () =>
   json(200, {
-    items: [member(USER_ID, "Owner"), member(MEMBER_ID, "Mina")],
-    next_cursor: null,
-    assignable_roles: ["admin", "member"],
+    items: [
+      { user_id: USER_ID, display_name: "Owner" },
+      { user_id: MEMBER_ID, display_name: "Mina" },
+    ],
   });
 
 const AGENT_ID = crypto.randomUUID();
@@ -101,7 +83,7 @@ const routes = (
   role: "admin" | "member" = "admin",
 ) => ({
   "GET /v1/auth/me": () => json(200, me(undefined, role)),
-  "GET /v1/members": members,
+  "GET /v1/audit/actors": actors,
   "GET /v1/agents": agents,
   [API]: events,
 });
@@ -1174,41 +1156,41 @@ describe("설정 › 감사 기록", () => {
     }
   });
 
-  test("구성원 목록을 끝까지 읽어 두 번째 페이지의 사람도 이름으로 보인다", async () => {
-    const LATE = "0b1d0c7e-1f27-4a3e-8a8e-9c1b2d3e4f52";
+  test("audit_log.read만 받은 구성원도 사람을 이름으로 보고 거르며, 구성원 목록은 읽지 않는다", async () => {
+    const self = me(undefined, "member");
     const { api } = renderAt(PAGE, {
       ...routes(() =>
         page([
           row({
             actor: {
               principal_kind: "user",
-              principal_id: LATE,
-              user_id: LATE,
+              principal_id: MEMBER_ID,
+              user_id: MEMBER_ID,
               agent_id: null,
             },
           }),
         ]),
       ),
-      "GET /v1/members": (request: Request) =>
-        new URL(request.url).searchParams.get("cursor") === "m2"
-          ? json(200, {
-              items: [member(LATE, "Late")],
-              next_cursor: null,
-              assignable_roles: ["admin", "member"],
-            })
-          : json(200, {
-              items: [member(USER_ID, "Owner")],
-              next_cursor: "m2",
-              assignable_roles: ["admin", "member"],
-            }),
+      "GET /v1/auth/me": () =>
+        json(200, {
+          ...self,
+          permissions: [...self.permissions, "audit_log.read"],
+        }),
     });
-    const grid = await table();
-    await within(grid).findByText("Late · web");
-    expect(
-      api.calls
-        .filter((call) => call.path === "/v1/members")
-        .map((call) => new URLSearchParams(call.search).get("cursor")),
-    ).toEqual([null, "m2"]);
+    await within(await table()).findByText("Mina · web");
+    const user = await setupUser();
+    await user.click(screen.getByRole("button", { name: "필터" }));
+    const panel = await screen.findByRole("dialog", { name: "필터" });
+    await user.click(within(panel).getByRole("button", { name: "사람" }));
+    await user.click(within(panel).getByRole("button", { name: /^Mina/ }));
+    await waitFor(() =>
+      expect(
+        api.calls.some((call) =>
+          call.search.includes(`actor_user_id=${MEMBER_ID}`),
+        ),
+      ).toBe(true),
+    );
+    expect(api.calls.some((call) => call.path === "/v1/members")).toBe(false);
   });
 
   test("줄 서기 전 API가 둘째 내보내기를 429로 거절하면 다른 내보내기가 진행 중이라고 말한다", async () => {

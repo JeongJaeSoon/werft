@@ -6,7 +6,7 @@ import type {
 } from "@werft-ai/contracts";
 import type { EgressAllowRequestStore, Principal } from "@werft-ai/platform";
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
-import { userDisplayName } from "../access-control/index.ts";
+import { lockManager, userDisplayName } from "../access-control/index.ts";
 import { unarchivedAgents } from "../agents/index.ts";
 import {
   decodeCreatedAtCursor,
@@ -24,11 +24,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { placedFor, plainAllow } from "./egress-bundle-match.ts";
 import { createPostgresEgressDenialRead } from "./egress-denials.ts";
-import {
-  addEgressDestination,
-  egressBlocked,
-  stillManager,
-} from "./egress-destinations.ts";
+import { addEgressDestination, egressBlocked } from "./egress-destinations.ts";
 
 // Requests to allow a host:port the workspace's agents were refused. One open
 // request per address (a partial unique index), each agent's ask a row of its
@@ -456,7 +452,7 @@ export function createPostgresEgressAllowRequestStore(
           await tx.execute(
             sql`SELECT pg_advisory_xact_lock(hashtext('installation_config'))`,
           );
-          if (!(await stillManager(tx, ws, input.actorUserId))) {
+          if (!(await lockManager(tx, ws, input.actorUserId))) {
             return { outcome: "actor_inactive" as const };
           }
           const [request] = await tx
@@ -557,7 +553,7 @@ export function createPostgresEgressAllowRequestStore(
     return(input) {
       const ws = input.workspaceId.toLowerCase();
       return db.transaction(async (tx) => {
-        if (!(await stillManager(tx, ws, input.actorUserId))) {
+        if (!(await lockManager(tx, ws, input.actorUserId))) {
           return { outcome: "actor_inactive" as const };
         }
         const [request] = await tx
@@ -606,7 +602,7 @@ export function createPostgresEgressAllowRequestStore(
     returnOpen(input) {
       const ws = input.workspaceId.toLowerCase();
       return db.transaction(async (tx) => {
-        if (!(await stillManager(tx, ws, input.actorUserId))) {
+        if (!(await lockManager(tx, ws, input.actorUserId))) {
           return { outcome: "actor_inactive" as const };
         }
         const closed = await tx

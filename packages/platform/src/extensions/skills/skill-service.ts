@@ -21,7 +21,6 @@ import {
   type Caller,
   consoleSessionRequired,
   consoleUserOf,
-  MANAGEMENT_ROLES,
   NOT_FOUND,
   OUTRANKED,
   requirePermitted,
@@ -29,7 +28,6 @@ import {
 } from "../../access-control/index.ts";
 import {
   createExtensionBundleService,
-  EXTENSION_MANAGER_ROLES,
   type RepositoryAccess,
 } from "../bundles/bundle-service.ts";
 import type {
@@ -321,7 +319,6 @@ export function createSkillService(deps: SkillServiceDeps) {
   const bundles = createExtensionBundleService(deps);
   const workspace = (caller: Caller) =>
     ({ kind: "workspace", id: caller.ownerId }) as const;
-  const agentManagerRoles = MANAGEMENT_ROLES["agent.manage"] ?? [];
 
   function webUser(caller: Caller): void {
     if (consoleUserOf(caller) === null || !caller.actor?.userId) {
@@ -388,8 +385,6 @@ export function createSkillService(deps: SkillServiceDeps) {
       mode: request.mode,
       kind: "attach",
       principal: caller,
-      managerRoles:
-        scope === null ? EXTENSION_MANAGER_ROLES : agentManagerRoles,
     });
     if (result.outcome !== "recorded") attachmentRefusal(result);
     // Read again: an approval since the read above may have moved it.
@@ -448,8 +443,6 @@ export function createSkillService(deps: SkillServiceDeps) {
         : { scope: "agent" as const, agentId: scope.agentId }),
       kind: "detach",
       principal: caller,
-      managerRoles:
-        scope === null ? EXTENSION_MANAGER_ROLES : agentManagerRoles,
     });
     // An agent deleted since the read took its attachments with it.
     if (
@@ -541,7 +534,6 @@ export function createSkillService(deps: SkillServiceDeps) {
           name,
           defaultInstall: request.default_install,
           principal: caller,
-          managerRoles: EXTENSION_MANAGER_ROLES,
         }),
       );
       switch (result.outcome) {
@@ -768,7 +760,6 @@ export function createSkillService(deps: SkillServiceDeps) {
           workspaceId: caller.ownerId,
           bundleId: id,
           principal: caller,
-          managerRoles: EXTENSION_MANAGER_ROLES,
         }),
       );
       switch (result.outcome) {
@@ -793,7 +784,6 @@ export function createSkillService(deps: SkillServiceDeps) {
           workspaceId: caller.ownerId,
           name,
           principal: caller,
-          managerRoles: EXTENSION_MANAGER_ROLES,
         }),
       );
       switch (result.outcome) {

@@ -21,11 +21,11 @@ import {
   sealWithKey,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { lockManager } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { attempts, egressCas } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
-import { stillManager } from "./egress-destinations.ts";
 import { secretOwnerWorkspace } from "./installation-settings.ts";
 import { insertSystemReceipt } from "./receipt-writes.ts";
 
@@ -400,7 +400,7 @@ export function createPostgresEgressCaStore(
       return db.transaction(async (tx) => {
         const at = now();
         const rows = await sweep(tx, await lockedRows(tx), at);
-        if (!(await stillManager(tx, workspaceId, input.actorUserId))) {
+        if (!(await lockManager(tx, workspaceId, input.actorUserId))) {
           return { outcome: "actor_inactive" as const };
         }
         const current = rows.find((row) => row.state === "current");

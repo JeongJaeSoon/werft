@@ -43,7 +43,7 @@ import {
   useState,
 } from "react";
 import { agentQuery } from "../api/queries.ts";
-import { useCan, useMe } from "../auth/guard.tsx";
+import { useCan, useMe, useScopeReason } from "../auth/guard.tsx";
 import { ReasonButton } from "../auth/reason-button.tsx";
 import { useLeaveSignedOut } from "../auth/signed-out.ts";
 import {
@@ -440,8 +440,8 @@ function ShellPhoneHeader({
 
 function ShellNewChat({ work }: { readonly work: boolean }) {
   const { t } = useI18n();
-  const canWrite = useCan("sessions:write");
-  return !work ? null : canWrite ? (
+  const reason = useScopeReason("sessions:write");
+  return !work ? null : reason === undefined ? (
     // The start dialog is the work side's to add; until then the
     // conversations are where a new one starts.
     <PhoneHeaderButton
@@ -462,9 +462,7 @@ function ShellNewChat({ work }: { readonly work: boolean }) {
       className="aria-disabled:opacity-50 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground"
       aria-label={t("shell.newChat")}
     >
-      <ReasonButton
-        reason={t("guard.missingScope", { scope: "sessions:write" })}
-      >
+      <ReasonButton reason={reason}>
         <SquarePen aria-hidden="true" />
       </ReasonButton>
     </PhoneHeaderButton>
