@@ -222,6 +222,7 @@ const ended = (
   httpStatus: 200,
   streamError: null,
   providerRequestId: null,
+  providerMessageId: null,
   firstHeaderMs: 700,
   durationMs: 9_000,
   endedAgoMs: 0,

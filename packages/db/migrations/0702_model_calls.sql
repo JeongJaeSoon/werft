@@ -16,6 +16,7 @@ CREATE TABLE "model_calls" (
 	"http_status" integer,
 	"stream_error" text,
 	"provider_request_id" text,
+	"provider_message_id" text,
 	"first_header_ms" integer,
 	"duration_ms" integer,
 	"started_at" timestamp with time zone NOT NULL,

@@ -219,6 +219,10 @@ export const modelCalls = pgTable(
     // The provider's own number for the request, to ask it about one; null
     // when it gave none or one of another shape.
     providerRequestId: text("provider_request_id"),
+    // The provider's own number for the message it answered with, the
+    // `message.id` of the session's events (events.payload): it joins a call
+    // to the tools it asked for. Null when no message came, or as above.
+    providerMessageId: text("provider_message_id"),
     // The answer's head, not its first word, in ms from the request's going:
     // provider_usage's first_header_ms. Null when no head came.
     firstHeaderMs: integer("first_header_ms"),

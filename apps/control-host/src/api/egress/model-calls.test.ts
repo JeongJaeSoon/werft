@@ -17,6 +17,7 @@ const SEEN = {
   http_status: 200,
   stream_error: null,
   provider_request_id: "req_01-Ab",
+  provider_message_id: "msg_01-Ab",
   first_header_ms: 700,
   duration_ms: 9_000,
   ended_ago_ms: 5,
@@ -86,6 +87,7 @@ describe("the route the proxies tell how a model call ended", () => {
           httpStatus: 200,
           streamError: null,
           providerRequestId: "req_01-Ab",
+          providerMessageId: "msg_01-Ab",
           firstHeaderMs: 700,
           durationMs: 9_000,
           endedAgoMs: 5,
@@ -136,7 +138,7 @@ describe("the route the proxies tell how a model call ended", () => {
     }
   });
 
-  test("a provider's number for the request is kept up to 128 letters, digits, _ and -, and left empty otherwise", async () => {
+  test("a provider's number for the request or the message is kept up to 128 letters, digits, _ and -, and left empty otherwise", async () => {
     const longest = "r".repeat(128);
     for (const [given, id] of [
       [longest, longest],
@@ -151,9 +153,12 @@ describe("the route the proxies tell how a model call ended", () => {
         ...SEEN,
         ...OWNERS.session,
         provider_request_id: given,
+        provider_message_id: given,
       });
       expect(status).toBe(200);
-      expect(kept.map((call) => call.providerRequestId)).toEqual([id]);
+      expect(kept).toMatchObject([
+        { providerRequestId: id, providerMessageId: id },
+      ]);
     }
   });
 

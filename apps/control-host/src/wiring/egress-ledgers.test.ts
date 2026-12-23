@@ -325,10 +325,11 @@ describe("the egress ledgers the API server wires", () => {
         op: undefined,
         ...call,
         model: "claude-opus-5",
-        ended_as: "error",
-        http_status: 500,
-        stream_error: null,
+        ended_as: "broken",
+        http_status: 200,
+        stream_error: "api_error",
         provider_request_id: "req_1",
+        provider_message_id: "msg_1",
         first_header_ms: 40,
         duration_ms: 40,
         ended_ago_ms: 0,
@@ -342,9 +343,11 @@ describe("the egress ledgers the API server wires", () => {
       {
         exchangeId: call.exchange_id,
         attemptId: claim.attempt_id,
-        endedAs: "error",
-        httpStatus: 500,
+        endedAs: "broken",
+        httpStatus: 200,
+        streamError: "api_error",
         providerRequestId: "req_1",
+        providerMessageId: "msg_1",
       },
     ]);
     expect(dropped).toEqual([3]);

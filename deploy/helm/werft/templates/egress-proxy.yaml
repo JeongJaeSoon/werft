@@ -24,6 +24,7 @@ spec:
       securityContext:
         {{- include "ap.podSecurityContext" . | nindent 8 }}
       {{- include "ap.imagePullSecrets" . | nindent 6 }}
+      terminationGracePeriodSeconds: {{ .Values.egressProxy.terminationGracePeriodSeconds }}
       containers:
         - name: egress-proxy
           image: {{ include "ap.image" (dict "root" . "name" "egressProxy") }}
@@ -52,6 +53,12 @@ spec:
             - name: LOG_LEVEL
               value: {{ .Values.config.logLevel | quote }}
             {{- include "ap.extraEnv" .Values.egressProxy.extraEnv | nindent 12 }}
+          # The proxy stops taking connections the moment it is told to stop;
+          # the Service needs a moment to stop sending it new ones.
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
           readinessProbe:
             exec:
               command: {{ toJson $healthcheck }}

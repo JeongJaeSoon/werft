@@ -20,6 +20,13 @@ const ms = z.number().int().nonnegative().max(999_999_999);
 
 const streamErrors = z.enum(MODEL_CALL_STREAM_ERROR_VALUES);
 
+const providerNumber = z
+  .string()
+  .nullable()
+  .transform((id) =>
+    id !== null && /^[A-Za-z0-9_-]{1,128}$/.test(id) ? id : null,
+  );
+
 // Unknown fields are dropped, not refused: a newer proxy may say more.
 const seen = {
   exchange_id: z.uuid(),
@@ -38,12 +45,8 @@ const seen = {
     .transform((type) =>
       type === null ? null : (streamErrors.safeParse(type).data ?? "other"),
     ),
-  provider_request_id: z
-    .string()
-    .nullable()
-    .transform((id) =>
-      id !== null && /^[A-Za-z0-9_-]{1,128}$/.test(id) ? id : null,
-    ),
+  provider_request_id: providerNumber,
+  provider_message_id: providerNumber,
   first_header_ms: ms.nullable(),
   duration_ms: ms,
   ended_ago_ms: ms,
@@ -101,6 +104,7 @@ export function answerModelCall(
         httpStatus: report.http_status,
         streamError: report.stream_error,
         providerRequestId: report.provider_request_id,
+        providerMessageId: report.provider_message_id,
         firstHeaderMs: report.first_header_ms,
         durationMs: report.duration_ms,
         endedAgoMs: report.ended_ago_ms,

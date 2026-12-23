@@ -41,6 +41,7 @@ export type EndedModelCall = {
   httpStatus: number | null;
   streamError: ModelCallStreamError | null;
   providerRequestId: string | null;
+  providerMessageId: string | null;
   firstHeaderMs: number | null;
   durationMs: number;
   /** How long ago it ended, in ms. */

@@ -230,6 +230,7 @@ test("a number finds its own calls alone, newest first and of any time", async (
     attemptId,
     turnSequence: 2,
     providerRequestId: "req_late",
+    providerMessageId: "msg_late",
   });
   await it.call({ sessionId, attemptId: "att-other", turnSequence: 3 });
   const found = async (of: Parameters<typeof modelCallsNumbered>[2]) =>
@@ -247,6 +248,7 @@ test("a number finds its own calls alone, newest first and of any time", async (
       attemptId,
       turnSequence: 2,
       providerRequestId: "req_late",
+      providerMessageId: "msg_late",
       endedAs: "succeeded",
     },
   ]);

@@ -25,8 +25,32 @@ type Zod = {
 };
 export type ContractsModule = {
   WORKER_PROTOCOL_ROUTES: Record<string, { request: Schema; response: Schema }>;
+  // Absent from a release made before the conversation runtime had them.
+  CONVERSATION_RUNTIME_ROUTES?: Record<
+    string,
+    { request: Schema; response: Schema }
+  >;
+  CONVERSATION_RUNTIME_ENROLL_ROUTE?: {
+    path: string;
+    request: Schema;
+    response: Schema;
+  };
   apiErrorResponseSchema: Schema;
 };
+
+/** The workers' routes and the conversation runtime's, which share paths. */
+function protocolRoutes(contracts: ContractsModule) {
+  const enroll = contracts.CONVERSATION_RUNTIME_ENROLL_ROUTE;
+  return Object.entries({
+    ...contracts.WORKER_PROTOCOL_ROUTES,
+    ...Object.fromEntries(
+      [
+        ...Object.entries(contracts.CONVERSATION_RUNTIME_ROUTES ?? {}),
+        ...(enroll === undefined ? [] : [[enroll.path, enroll] as const]),
+      ].map(([path, route]) => [`conversation-runtime${path}`, route]),
+    ),
+  });
+}
 
 export type Message = { schema: JsonSchema; opaque: string[] };
 export type Protocol = {
@@ -90,15 +114,13 @@ export function describeProtocol(
   return {
     ...head,
     routes: Object.fromEntries(
-      Object.entries(contracts.WORKER_PROTOCOL_ROUTES).map(
-        ([path, { request, response }]) => [
-          path,
-          {
-            request: message(z, request, "input"),
-            response: message(z, response, responseIo),
-          },
-        ],
-      ),
+      protocolRoutes(contracts).map(([path, { request, response }]) => [
+        path,
+        {
+          request: message(z, request, "input"),
+          response: message(z, response, responseIo),
+        },
+      ]),
     ),
     error: message(z, contracts.apiErrorResponseSchema, responseIo),
   };

@@ -1,3 +1,4 @@
+import type { BodyEnd } from "./answer-body.ts";
 import type { EgressGrant } from "./credential-grant.ts";
 import { secretsOf } from "./credential-headers.ts";
 import type { ProxyLogger } from "./logger.ts";
@@ -27,6 +28,8 @@ export type ModelCall = {
   stream_error: string | null;
   /** The provider's own number for the request, as its answer's head gave it. */
   provider_request_id: string | null;
+  /** The provider's own number for the message a successful answer carried. */
+  provider_message_id: string | null;
   /** The answer's head, in ms from the request's going; null before one. */
   first_header_ms: number | null;
   /** The answer's end or its cut, from the same instant. */
@@ -65,22 +68,23 @@ export function modelCallRecord(
   let status: number | null = null;
   let requestId: string | null = null;
   let headMs: number | null = null;
-  const ended = (
-    as: ModelCallEnd,
-    streamError: string | null = null,
-    answeredBy = model,
-  ): void => {
+  // One that echoes the call's credential is no number of the provider's.
+  const numbered = (given: string | null) =>
+    secretsOf(grant).some((secret) => given?.includes(secret)) ? null : given;
+  const ended = (as: ModelCallEnd, said: Partial<ModelCall> = {}): void => {
     const endedAt = performance.now();
     report?.(grant, {
       exchange_id: exchangeId,
-      model: answeredBy,
+      model,
       ended_as: as,
       http_status: status,
-      stream_error: streamError,
+      stream_error: null,
       provider_request_id: requestId,
+      provider_message_id: null,
       first_header_ms: headMs,
       duration_ms: Math.round(endedAt - sentAt),
       endedAt,
+      ...said,
     });
   };
   return {
@@ -89,12 +93,19 @@ export function modelCallRecord(
       status = response.status;
       headMs = firstHeaderMs;
       const { headers } = response;
-      const given = headers.get("request-id") ?? headers.get("x-request-id");
-      // One that echoes the call's credential is no number of the request.
-      if (!secretsOf(grant).some((secret) => given?.includes(secret))) {
-        requestId = given;
-      }
+      requestId = numbered(
+        headers.get("request-id") ?? headers.get("x-request-id"),
+      );
       if (!response.ok) ended(providerBusy(response) ? "busy" : "error");
+    },
+    /** A successful answer's body was read to `read`, by the model it named. */
+    answered(meter: UsageMeter, read: BodyEnd, answeredBy: string): void {
+      const end = meter.end();
+      ended(answerEnd(end, read), {
+        model: answeredBy,
+        stream_error: end.streamError,
+        provider_message_id: numbered(end.messageId),
+      });
     },
     /** No answer came. One that never went out because Werft held it is no call. */
     unanswered(why: { ended: boolean; held: boolean; sent: boolean }): void {
@@ -104,24 +115,20 @@ export function modelCallRecord(
   };
 }
 
-/** How reading a body ended: `cut` with its exchange, or by its reader. */
-export type BodyEnd = "whole" | "failed" | "cut";
-
 /**
  * How a successful answer ended. A provider that named its error inside the
  * stream broke it, whoever closed it then. One the exchange's own end cut
  * short is no fault of the provider's.
  */
-export function answerEnd(
-  meter: UsageMeter,
+function answerEnd(
+  { complete, streamError }: ReturnType<UsageMeter["end"]>,
   read: BodyEnd,
-): [ModelCallEnd, string | null] {
-  const { complete, streamError } = meter.end();
-  if (streamError !== null) return ["broken", streamError];
+): ModelCallEnd {
+  if (streamError !== null) return "broken";
   // The engine may hang up at the last event, before the body's own end.
-  if (complete) return ["succeeded", null];
-  if (read === "cut") return ["cut", null];
-  return [complete === null && read === "whole" ? "succeeded" : "broken", null];
+  if (complete) return "succeeded";
+  if (read === "cut") return "cut";
+  return complete === null && read === "whole" ? "succeeded" : "broken";
 }
 
 /**

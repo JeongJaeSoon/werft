@@ -171,7 +171,7 @@ export async function seedModelCalls(
   await query(
     `INSERT INTO model_calls (exchange_id, kind, workspace_id, agent_id, connection_id,
        session_id, conversation_id, attempt_id, turn_sequence, model, ended_as, http_status,
-       provider_request_id, first_header_ms, duration_ms, started_at)
+       provider_request_id, provider_message_id, first_header_ms, duration_ms, started_at)
      SELECT gen_random_uuid()::text, CASE WHEN talk THEN 'm2' ELSE 'session' END,
        m.workspace_id, CASE WHEN talk THEN c.agent_id ELSE m.agent_id END,
        'connection-' || m.agent_n % 5,
@@ -183,6 +183,8 @@ export async function seedModelCalls(
          WHEN 'unreported' THEN NULL ELSE 200 END,
        CASE WHEN ended_as NOT IN ('unreached', 'unreported')
          THEN 'req_' || replace(gen_random_uuid()::text, '-', '') END,
+       CASE WHEN ended_as IN ('succeeded', 'broken', 'stopped', 'cut')
+         THEN 'msg_' || replace(gen_random_uuid()::text, '-', '') END,
        CASE WHEN ended_as NOT IN ('unreached', 'unreported')
          THEN (300 + exp(6 + 2 * r2))::integer END,
        CASE WHEN ended_as <> 'unreported' THEN (3000 + exp(7 + 4 * r2))::integer END,
@@ -232,7 +234,7 @@ export async function seedModelCalls(
       "아무것도 못 보는 구성원": reader(stranger, []),
     },
     open: rows.rows,
-    until,
+    until: new Date(until.getTime() - 4 * 3_600_000),
   };
 }
 

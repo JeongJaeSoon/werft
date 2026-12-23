@@ -1,5 +1,5 @@
 {
-  "id": "82d99297-39f2-4964-8d99-4d7d2d82dc64",
+  "id": "94d1d9b4-0b33-49e1-9cbd-6f4ae945e82d",
   "prevId": "61aff45b-25a9-4614-a631-a682f4a1bc31",
   "version": "7",
   "dialect": "postgresql",
@@ -16557,6 +16557,12 @@
         },
         "provider_request_id": {
           "name": "provider_request_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "provider_message_id": {
+          "name": "provider_message_id",
           "type": "text",
           "primaryKey": false,
           "notNull": false

@@ -453,6 +453,7 @@ try {
         httpStatus: 200,
         streamError: null,
         providerRequestId: `req_${randomUUID()}`,
+        providerMessageId: `msg_${randomUUID()}`,
         firstHeaderMs: 900,
         durationMs: 9_000,
         endedAgoMs: 5,

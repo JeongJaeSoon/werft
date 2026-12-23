@@ -51,6 +51,7 @@ export type ModelCallRow = {
   httpStatus: number | null;
   streamError: ModelCallStreamError | null;
   providerRequestId: string | null;
+  providerMessageId: string | null;
   firstHeaderMs: number | null;
   durationMs: number | null;
   /** As the database writes it, to the microsecond a page goes on from. */
@@ -257,6 +258,7 @@ const COLUMNS = sql`c.exchange_id AS "exchangeId", c.kind,
   c.ended_as AS "endedAs", c.http_status AS "httpStatus",
   c.stream_error AS "streamError",
   c.provider_request_id AS "providerRequestId",
+  c.provider_message_id AS "providerMessageId",
   c.first_header_ms AS "firstHeaderMs", c.duration_ms AS "durationMs",
   c.started_at::text AS "startedAt"`;
 

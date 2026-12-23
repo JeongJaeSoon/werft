@@ -2,6 +2,7 @@ import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { startModelCallFakes } from "@werft-ai/testkit/fakes/model-calls";
 import { startCredentialProxy } from "./credential.ts";
+import { drainThenStop } from "./drain.ts";
 import { createProxyLogger } from "./logger.ts";
 import { createModelCallReporter } from "./model-call-report.ts";
 
@@ -165,6 +166,7 @@ describe("how a model call ended", () => {
       http_status: 200,
       stream_error: null,
       provider_request_id: null,
+      provider_message_id: null,
       first_header_ms: expect.any(Number),
       duration_ms: expect.any(Number),
       ended_ago_ms: expect.any(Number),
@@ -219,6 +221,27 @@ describe("how a model call ended", () => {
     ] as const) {
       const { record } = await recordOf(answer);
       expect(record.provider_request_id).toBe(id);
+    }
+  });
+
+  test("the message's own number is told of a stream and of a plain answer, and of no error", async () => {
+    const begun = (id: unknown) =>
+      event("message_start", { message: { id, model: "m-answered" } });
+    const longest = "m".repeat(128);
+    for (const [answer, id] of [
+      [() => stream(begun("msg_01-Ab") + event("message_stop")), "msg_01-Ab"],
+      [() => opened(begun("msg_cut") + DELTA, "breaks"), "msg_cut"],
+      [() => stream(begun(longest)), longest],
+      [() => stream(begun(`${longest}m`)), null],
+      [() => stream(begun("msg.1")), null],
+      [() => stream(begun(7)), null],
+      [() => stream(begun(`msg_${PROVIDER_SECRET}`)), null],
+      [() => Response.json({ id: "msg_1", model: "m" }), "msg_1"],
+      [() => Response.json({ id: "msg 1", model: "m" }), null],
+      [() => Response.json({ id: "msg_1" }, { status: 500 }), null],
+    ] as const) {
+      const { record } = await recordOf(answer);
+      expect(record.provider_message_id).toBe(id);
     }
   });
 
@@ -512,6 +535,53 @@ describe("a control host that does not take the records", () => {
         .reduce((sum, call) => sum + Number(call.dropped), 0),
     ).toBe(3);
   });
+});
+
+test("a call that ends while the proxy drains is told whole, with both of its numbers", async () => {
+  const last = Promise.withResolvers<void>();
+  const encoder = new TextEncoder();
+  const it = stack([
+    () => {
+      const answer = stream(
+        new ReadableStream({
+          async start(controller) {
+            const message = { id: "msg_late", model: "m-answered" };
+            controller.enqueue(
+              encoder.encode(event("message_start", { message })),
+            );
+            await last.promise;
+            controller.enqueue(encoder.encode(event("message_stop")));
+            controller.close();
+          },
+        }),
+      );
+      answer.headers.set("request-id", "req_late");
+      return answer;
+    },
+  ]);
+  const response = await it.call();
+  const text = response.text();
+  const stopping = drainThenStop({
+    credential: it.server,
+    forward: {
+      drain: async () => undefined,
+      open: () => 0,
+      stop: () => undefined,
+    },
+    logger: createProxyLogger("error", () => undefined),
+  });
+  expect(it.calls).toEqual([]);
+  last.resolve();
+  await stopping;
+  await text;
+  await it.reporter.settled();
+  expect(it.calls).toMatchObject([
+    {
+      ended_as: "succeeded",
+      provider_request_id: "req_late",
+      provider_message_id: "msg_late",
+    },
+  ]);
 });
 
 test("the calls a stopping proxy cut are told before it settles", async () => {

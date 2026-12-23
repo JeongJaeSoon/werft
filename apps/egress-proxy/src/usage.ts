@@ -50,6 +50,7 @@ const MAX_EVENT_LINE_BYTES = 256 * 1024;
 const UNKNOWN_MODEL = "unknown";
 /** A type's name; anything else could be the provider's words. */
 const ERROR_TYPE = /^[a-z][a-z_]{0,63}$/;
+const MESSAGE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 /** The longest model name the API's report schema accepts. */
 const MAX_MODEL_LENGTH = 256;
 
@@ -74,6 +75,10 @@ function modelOf(value: unknown): string | undefined {
     storable(value)
     ? value
     : undefined;
+}
+
+function messageIdOf(value: unknown): string | null {
+  return typeof value === "string" && MESSAGE_ID.test(value) ? value : null;
 }
 /** Longer than any speed's or geo's name; what the API's report schema accepts. */
 const MAX_NAME_LENGTH = 64;
@@ -301,9 +306,15 @@ export type UsageMeter = {
   result(request: Uint8Array | null): MessagesUsage;
   /**
    * Whether a stream said its last event, null for an answer that is none,
-   * and the type of the error the provider named inside it, never its words.
+   * the type of the error the provider named inside it, never its words, and
+   * the provider's number for the message. Asked after `result`, which reads
+   * an answer that is no stream.
    */
-  end(): { complete: boolean | null; streamError: string | null };
+  end(): {
+    complete: boolean | null;
+    streamError: string | null;
+    messageId: string | null;
+  };
 };
 
 /**
@@ -321,6 +332,7 @@ export function usageMeter(
     let counts: Counts = {};
     let stopped = false;
     let streamError: string | null = null;
+    let messageId: string | null = null;
     let delivered = 0;
     let searched = 0;
     let line = "";
@@ -336,6 +348,7 @@ export function usageMeter(
       const { type, message, usage, delta } = parsed as Record<string, unknown>;
       if (type === "message_start" && typeof message === "object") {
         const started = message as Record<string, unknown> | null;
+        messageId = messageIdOf(started?.id);
         model = modelOf(started?.model) ?? model;
         counts = { ...counts, ...countsOf(started?.usage) };
       } else if (type === "message_delta") {
@@ -381,7 +394,7 @@ export function usageMeter(
       }
     };
     return {
-      end: () => ({ complete: stopped, streamError }),
+      end: () => ({ complete: stopped, streamError, messageId }),
       observe(chunk) {
         const lines = decoder.decode(chunk, { stream: true }).split("\n");
         const last = lines.pop() ?? "";
@@ -444,8 +457,9 @@ export function usageMeter(
 
   const chunks: Uint8Array[] = [];
   let total = 0;
+  let messageId: string | null = null;
   return {
-    end: () => ({ complete: null, streamError: null }),
+    end: () => ({ complete: null, streamError: null, messageId }),
     observe(chunk) {
       total += chunk.byteLength;
       if (total <= MAX_JSON_BYTES) chunks.push(chunk);
@@ -454,6 +468,7 @@ export function usageMeter(
       if (total <= MAX_JSON_BYTES) {
         try {
           const body = JSON.parse(decoder.decode(Buffer.concat(chunks)));
+          messageId = messageIdOf(body?.id);
           const model = options.requestModel
             ? requested(request).model
             : modelOf(body?.model);
