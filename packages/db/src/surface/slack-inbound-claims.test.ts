@@ -281,6 +281,11 @@ describe("claiming the Slack inbox", () => {
     const thread = "1792800000.000100";
     const later = await mention(app, { ts: "1792800000.900000", thread });
     const earlier = await mention(app, { ts: "1792800000.100000", thread });
+    // PGlite's clock moves by the millisecond: the arrival order is set here.
+    await db
+      .update(slackInboundEvents)
+      .set({ receivedAt: sql`now() - interval '1 second'` })
+      .where(eq(slackInboundEvents.eventId, later));
 
     const [first, ...none] = await inbox.claim({ limit: 10, ...LEASE });
     expect([first?.eventId, none]).toEqual([earlier, []]);
