@@ -789,16 +789,11 @@ export const nextInputResponseSchema = z.object({
     })
     .nullable(),
   lease_expires_at: timestampSchema,
-  // Nothing more comes to this attempt: release and exit. `reason` says why
-  // when it is not its own drain. Optional so older workers still parse it.
+  // No more input comes: release and exit; `reason` when it is not its drain.
   draining: z.boolean().optional(),
   reason: z.enum(["BUDGET_EXCEEDED"]).optional(),
   stop_background: z.literal(true).optional(), // a person waits for the slot
-  // The session waits for a pull request's checks, at the latest until then:
-  // an idle worker stays past its idle time, as long as it lets background
-  // work run on. An older worker drops it and goes at its idle time; the
-  // wait wakes the session either way.
-  hold_until: timestampSchema.optional(),
+  hold_until: timestampSchema.optional(), // idle, it may stay for a wait till then
 });
 
 // The worker's view of its transcript mirror, reported with each heartbeat.

@@ -11,7 +11,7 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { waitWorkerHold } from "./wait-worker-hold.ts";
+import { waitWorkerHold } from "./waits.ts";
 
 let client: PGlite;
 let db: Database;

@@ -115,22 +115,23 @@ export class WakeupNotices {
    * to begin the answer. A person waiting for the slot does not wait for it
    * (`stop_background`), nor does a run of woken answers that keep coming
    * back the same: that ends as idle, not refused. A wait of the session's
-   * holds it too, until `holdUntil` (`hold_until`) and no longer than idle
-   * background work would, whatever date the gateway sends.
+   * holds it too, until `hold_until` and no longer than idle background work
+   * would, whatever date the gateway sends.
    */
   idledOut(
     run: AgentRun,
     idleFor: number,
     timeouts: Pick<WorkerTimeouts, "idleTimeoutMs" | "nextInputWaitMs">,
-    holdUntil?: string,
+    next: Pick<NextInputResponse, "stop_background" | "hold_until"> = {},
   ): boolean {
+    if (next.stop_background === true) return true;
     if (idleFor < timeouts.idleTimeoutMs) return false;
     if (this.repeating()) return true;
     const now = this.clock().getTime();
     const { idleBackgroundGraceMs } = OUTSIDE_TURN_CHECKPOINT;
     if (
-      holdUntil !== undefined &&
-      Date.parse(holdUntil) > now &&
+      next.hold_until !== undefined &&
+      Date.parse(next.hold_until) > now &&
       idleFor < timeouts.idleTimeoutMs + idleBackgroundGraceMs
     ) {
       return false;

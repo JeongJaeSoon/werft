@@ -3,7 +3,12 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { conversationChannelOf } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { sessionLinks, surfaceBindings } from "../schema.ts";
-import { turnAskedByOutsider, turnNoteColumns } from "../sessions/index.ts";
+import {
+  turnAskedByOutsider,
+  turnNoteColumns,
+  turnsJoined,
+} from "../sessions/index.ts";
+import { turnEndsWait, wokenTurnAsker } from "../waits/index.ts";
 
 // Whether someone outside the company may read the outer statement's
 // `session_links` thread answering its `turns` row: a guest or a person of
@@ -31,12 +36,20 @@ const readOutside = sql`(
 
 /**
  * `turnNoteColumns` of a Slack thread: `egressWithheld` when the refused
- * addresses are not to be named there.
+ * addresses are not to be named there, `endsWait` when the turn is the
+ * result of a wait.
  */
 export const slackTurnNoteColumns = {
+  endsWait: turnEndsWait,
   ...turnNoteColumns,
   egressWithheld: sql<true | null>`CASE WHEN ${readOutside} THEN true END`,
 };
+
+/**
+ * Whom a turn's reply calls: who sent it, or whose wait woke it, or else who
+ * opened the thread.
+ */
+export const turnRequesterId = sql`coalesce(${turnsJoined().actorId}, ${wokenTurnAsker}, ${sessionLinks.createdBy})`;
 
 /**
  * Where a session's answers land in Slack, as its channels' bindings last

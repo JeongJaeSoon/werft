@@ -1101,11 +1101,7 @@ export class WorkerHost {
         const { timeouts } = this.options;
         const idleFor = performance.now() - lastInputAt;
         const handover = next.stop_background === true;
-        const { hold_until } = next;
-        if (
-          handover ||
-          this.wakeups.idledOut(run, idleFor, timeouts, hold_until)
-        ) {
+        if (this.wakeups.idledOut(run, idleFor, timeouts, next)) {
           const ready = await this.owedCapture.readyToIdleOut(
             run,
             handover ? null : idleFor - timeouts.idleTimeoutMs,

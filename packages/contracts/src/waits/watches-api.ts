@@ -29,97 +29,83 @@ export * from "./watches-query.ts";
 const countSchema = z.number().int().nonnegative();
 
 /** One thing that came in for a wait, and what became of it. */
-export const waitEventSchema = z
-  .object({
-    id: z.uuid(),
-    kind: z.enum(INBOUND_KIND_VALUES),
-    received_at: timestampSchema,
-    state: z.enum(INBOUND_STATE_VALUES),
-    /** Why a `dropped` event woke no one; null for any other. */
-    drop_reason: z.enum(INBOUND_DROP_REASON_VALUES).nullable(),
-    /** The turn of the wait's session a `delivered` event started. */
-    turn_id: turnIdSchema.nullable(),
-    /** What finished, for `pr_checks`: the first 20 failed names. */
-    checks: z
-      .object({ failed_count: countSchema, failed: z.array(z.string()) })
-      .strict()
-      .nullable(),
-    /** For `pr_review`, with the state as GitHub names it. */
-    review: z
-      .object({ author: z.string().nullable(), state: z.string() })
-      .strict()
-      .nullable(),
-    /** For `pr_merged`: false when it was closed unmerged. */
-    merged: z.boolean().nullable(),
-    /** Why the push it waited on did not go through; null for any other. */
-    push_failure: z.string().nullable(),
-  })
-  .strict();
+export const waitEventSchema = z.object({
+  id: z.uuid(),
+  kind: z.enum(INBOUND_KIND_VALUES),
+  received_at: timestampSchema,
+  state: z.enum(INBOUND_STATE_VALUES),
+  /** Why a `dropped` event woke no one; null for any other. */
+  drop_reason: z.enum(INBOUND_DROP_REASON_VALUES).nullable(),
+  /** The turn of the wait's session a `delivered` event started. */
+  turn_id: turnIdSchema.nullable(),
+  /** What finished, for `pr_checks`: the first 20 failed names. */
+  checks: z
+    .object({ failed_count: countSchema, failed: z.array(z.string()) })
+    .nullable(),
+  /** For `pr_review`, with the state as GitHub names it. */
+  review: z
+    .object({ author: z.string().nullable(), state: z.string() })
+    .nullable(),
+  /** For `pr_merged`: false when it was closed unmerged. */
+  merged: z.boolean().nullable(),
+  /** Why the push it waited on did not go through; null for any other. */
+  push_failure: z.string().nullable(),
+});
 
-export const waitItemSchema = z
-  .object({
-    id: waitIdSchema,
-    agent_id: agentIdSchema,
-    /** The session that carries on. */
-    session_id: sessionIdSchema,
-    state: z.enum(WAIT_STATE_VALUES),
-    held_reason: z.enum(WAIT_HELD_REASON_VALUES).nullable(),
-    end_reason: z.enum(WAIT_END_REASON_VALUES).nullable(),
-    /** What it waits for. */
-    target: z
-      .object({
-        kind: z.enum(WAIT_TARGET_KIND_VALUES),
-        /** `owner/name`. */
-        repository: z.string(),
-        /** Null while the session's own pull request is still to be opened. */
-        pull_request_number: z.number().int().positive().nullable(),
-        /** The branch of the push it waits on; null where it waits on none. */
-        branch: z.string().nullable(),
-        url: z.url().nullable(),
-      })
-      .strict(),
-    asked_by: followUpItemSchema.shape.asked_by,
-    created_at: timestampSchema,
-    /** When it ends if nothing happens. */
-    expires_at: timestampSchema,
-    held_at: timestampSchema.nullable(),
-    ended_at: timestampSchema.nullable(),
-    slack_thread: followUpItemSchema.shape.slack_thread,
-    /** Null once it ended. */
-    note: z.string().nullable(),
-    /** The last 50, oldest first. */
-    events: z.array(waitEventSchema),
-  })
-  .strict();
+export const waitItemSchema = z.object({
+  id: waitIdSchema,
+  agent_id: agentIdSchema,
+  /** The session that carries on. */
+  session_id: sessionIdSchema,
+  state: z.enum(WAIT_STATE_VALUES),
+  held_reason: z.enum(WAIT_HELD_REASON_VALUES).nullable(),
+  end_reason: z.enum(WAIT_END_REASON_VALUES).nullable(),
+  /** What it waits for. */
+  target: z.object({
+    kind: z.enum(WAIT_TARGET_KIND_VALUES),
+    /** `owner/name`. */
+    repository: z.string(),
+    /** Null while the session's own pull request is still to be opened. */
+    pull_request_number: z.number().int().positive().nullable(),
+    /** The branch of the push it waits on; null where it waits on none. */
+    branch: z.string().nullable(),
+    url: z.url().nullable(),
+  }),
+  asked_by: followUpItemSchema.shape.asked_by,
+  created_at: timestampSchema,
+  /** When it ends if nothing happens. */
+  expires_at: timestampSchema,
+  held_at: timestampSchema.nullable(),
+  ended_at: timestampSchema.nullable(),
+  slack_thread: followUpItemSchema.shape.slack_thread,
+  /** Null once it ended. */
+  note: z.string().nullable(),
+  /** The last 50, oldest first. */
+  events: z.array(waitEventSchema),
+});
 
 export const watchItemSchema = z.discriminatedUnion("type", [
-  z
-    .object({
-      type: z.literal("follow_up"),
-      agent_id: agentIdSchema,
-      /** The newest session of its Slack thread; null when it has none. */
-      session_id: sessionIdSchema.nullable(),
-      follow_up: followUpItemSchema.omit({ withheld: true }),
-    })
-    .strict(),
-  z.object({ type: z.literal("wait"), wait: waitItemSchema }).strict(),
+  z.object({
+    type: z.literal("follow_up"),
+    agent_id: agentIdSchema,
+    /** The newest session of its Slack thread; null when it has none. */
+    session_id: sessionIdSchema.nullable(),
+    follow_up: followUpItemSchema.omit({ withheld: true }),
+  }),
+  z.object({ type: z.literal("wait"), wait: waitItemSchema }),
 ]);
 
-export const listWatchesResponseSchema = pageSchema(watchItemSchema)
-  .extend({
-    /** The rows this reader sees in each state, whatever the page holds. */
-    open_count: countSchema,
-    ended_count: countSchema,
-  })
-  .strict();
+export const listWatchesResponseSchema = pageSchema(watchItemSchema).extend({
+  /** The rows this reader sees in each state, whatever the page holds. */
+  open_count: countSchema,
+  ended_count: countSchema,
+});
 
-export const cancelWaitResponseSchema = z
-  .object({
-    wait: waitItemSchema,
-    /** Null when it had ended already: nothing changed. */
-    receipt_id: receiptIdSchema.nullable(),
-  })
-  .strict();
+export const cancelWaitResponseSchema = z.object({
+  wait: waitItemSchema,
+  /** Null when it had ended already: nothing changed. */
+  receipt_id: receiptIdSchema.nullable(),
+});
 
 export type WaitEventItem = z.infer<typeof waitEventSchema>;
 export type WaitItem = z.infer<typeof waitItemSchema>;

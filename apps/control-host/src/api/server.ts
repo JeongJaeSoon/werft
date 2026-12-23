@@ -5,7 +5,6 @@ import {
 } from "@werft-ai/contracts";
 import {
   agentDeleted,
-  branchPushesOf,
   COMPONENT_ADDRESS_TIMES,
   checkStorageCounter,
   closeLostCheckpointNotices,
@@ -51,7 +50,6 @@ import {
   createPostgresMcpEgressStore,
   createPostgresMemberStore,
   createPostgresMemoryStore,
-  createPostgresPendingRequests,
   createPostgresPullRequestDrain,
   createPostgresPullRequests,
   createPostgresPushIntents,
@@ -78,13 +76,11 @@ import {
   createPostgresSlackInstallStore,
   createPostgresSlackOutboxStore,
   createPostgresSlackSettingsStore,
-  createPostgresStoppedWaitStore,
   createPostgresSurfaceBindingStore,
   createPostgresTaskCloses,
   createPostgresTimelineStore,
   createPostgresTurnInterrupts,
   createPostgresUsageReader,
-  createPostgresWaitReadStore,
   createPostgresWebFetchPreflightSetting,
   createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
@@ -157,7 +153,6 @@ import {
   createMemberService,
   createMemoryService,
   createOutcomeRefresher,
-  createPendingRequestService,
   createPullRequestDrain,
   createPullRequestService,
   createPushExecutor,
@@ -175,13 +170,10 @@ import {
   createSettingsDocumentService,
   createSkillRepositoryService,
   createSkillService,
-  createStoppedWaitService,
   createTaskClose,
   createThreadPostTexts,
   createTimelineService,
   createUsageService,
-  createWaitGitHubReader,
-  createWaitReadPass,
   createWerftMcpServer,
   createWorkerGateway,
   createWorkspaceMcpService,
@@ -245,7 +237,7 @@ import {
   wireSlackServices,
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
-import { waitWorkerHold } from "../wiring/wait-worker-hold.ts";
+import { startWaitReads, waitWorkerHold, wireInbox } from "../wiring/waits.ts";
 import { startConfigReads } from "../wiring/werft-config-pass.ts";
 import {
   werftMcpStores,
@@ -838,15 +830,7 @@ const usage = createUsageService({
     ...(await installationConfig.workerLimits()),
   }),
 });
-const stoppedWaits = createStoppedWaitService({
-  authorization,
-  stopped: createPostgresStoppedWaitStore(db),
-});
-const pendingRequests = createPendingRequestService({
-  authorization,
-  store: createPostgresPendingRequests(db),
-  stoppedWaits,
-});
+const { pendingRequests, stoppedWaits } = wireInbox(db, authorization);
 const members = createMemberService({
   authorization,
   store: createPostgresMemberStore(db),
@@ -1679,18 +1663,7 @@ const outcomeRefresher = createOutcomeRefresher({
   resolver: githubResolver,
   logger,
 }).start();
-// Each replica reads the waits that are due, on the same rate-limit budget.
-const waitReader = createWaitGitHubReader({
-  gate: github,
-  quota: sessionOutcomes,
-  branchPushes: (target) => branchPushesOf(db, target),
-});
-const waitReadPass = createWaitReadPass({
-  store: createPostgresWaitReadStore(db),
-  reader: waitReader,
-  members: slackChannelMembers,
-  logger,
-}).start();
+const waitReads = startWaitReads(db, github, slackChannelMembers, logger);
 // A replica judges sessions with new evidence; only it writes achievements.
 const achievementJudgments = createPostgresAchievementJudgments(db);
 const judgmentEgress = createPostgresJudgmentEgress(db);
@@ -1764,11 +1737,7 @@ const githubMcpGrantKey =
 const werftVersion = werftVersionOf(process.env);
 const werftMcpServerParts = werftMcpParts(
   { version: werftVersion },
-  {
-    ...werftMcpStores(db, installationConfig, github, logger),
-    waitReader,
-    authorization,
-  },
+  { ...werftMcpStores(db, installationConfig, github, logger), authorization },
 );
 const werftMcp = createWerftMcpServer({
   parts: werftMcpServerParts,
@@ -2524,7 +2493,7 @@ onStopSignals(
         { name: "push-intent-runner", close: () => pushIntentRunner.stop() },
         { name: "pull-request-drain", close: () => pullRequestDrain.stop() },
         { name: "outcome-refresher", close: () => outcomeRefresher.stop() },
-        { name: "wait-read-pass", close: () => waitReadPass.stop() },
+        { name: "wait-reads", close: () => waitReads.stop() },
         { name: "achievement-judge", close: () => achievementJudge.stop() },
         ...(m1Judgments === undefined
           ? []

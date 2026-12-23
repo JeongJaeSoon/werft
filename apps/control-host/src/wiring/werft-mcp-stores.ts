@@ -10,6 +10,7 @@ import {
 } from "@werft-ai/platform";
 import type { WerftMcpPartDeps } from "../api/routes/extensions/builtin/werft-mcp.ts";
 import type { createInstallationConfigSource } from "./installation-config.ts";
+import { waitReaderOf } from "./waits.ts";
 import { wireWerftMcpStores } from "./werft-mcp.ts";
 
 /** How long one read of a look-around target may take before it is unknown. */
@@ -32,11 +33,13 @@ export function wireLookAroundTargetReader(
 export function werftMcpStores(
   db: Database,
   config: Pick<ReturnType<typeof createInstallationConfigSource>, "get">,
-  github: Pick<GitHubConversationReadGate, "conversationRead">,
+  github: Pick<GitHubConversationReadGate, "conversationRead"> &
+    Parameters<typeof waitReaderOf>[1],
   logger: StructuredLogger,
-): Omit<WerftMcpPartDeps, "authorization" | "waitReader"> {
+): Omit<WerftMcpPartDeps, "authorization"> {
   return {
     ...wireWerftMcpStores(db),
+    waitReader: waitReaderOf(db, github),
     // How long a proposal opened now stays open, read as each one opens.
     lookAroundProposals: createPostgresLookAroundProposals(db, {
       openForMs: async () =>

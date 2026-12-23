@@ -797,7 +797,7 @@ describe("WakeupNotices", () => {
         fakeRun(wakeups),
         idleFor,
         idle,
-        until === undefined ? undefined : iso(until),
+        until === undefined ? {} : { hold_until: iso(until) },
       );
     const nextWeek = NOW + 7 * 86_400_000;
     expect(idledOut(at(1, 59))).toBe(false);
@@ -815,7 +815,17 @@ describe("WakeupNotices", () => {
   test("a wait does not keep a worker whose woken answers come back the same", () => {
     const { notices } = noticesAt(NOW);
     const run = wokenAnswers(notices, [[said("a")], [said("a")], [said("a")]]);
-    expect(notices.idledOut(run, 60, IDLE, iso(NOW + 60_000))).toBe(true);
+    const hold_until = iso(NOW + 60_000);
+    expect(notices.idledOut(run, 60, IDLE, { hold_until })).toBe(true);
+  });
+
+  test("a person waiting for the slot gets it at once, whatever holds the worker", () => {
+    const { notices } = noticesAt(NOW);
+    const next = {
+      stop_background: true,
+      hold_until: iso(NOW + 60_000),
+    } as const;
+    expect(notices.idledOut(fakeRun([NOW + 60_000]), 0, IDLE, next)).toBe(true);
   });
 
   test.each<[string, unknown, number[], unknown[]]>([

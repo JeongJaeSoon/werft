@@ -148,7 +148,6 @@ import {
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { turnEndsWait, wokenTurnAsker } from "../waits/index.ts";
 import {
   closingReportMode,
   mirrorsInstructions,
@@ -161,7 +160,10 @@ import {
 } from "./link-posting.ts";
 import { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
 import { passesMute } from "./session-cleanup-notice.ts";
-import { slackTurnNoteColumns } from "./session-slack-place.ts";
+import {
+  slackTurnNoteColumns,
+  turnRequesterId,
+} from "./session-slack-place.ts";
 import { SLACK_OUTBOX_APP_DELETED } from "./slack-app-close.ts";
 import { channelLeft } from "./slack-channel-left.ts";
 import {
@@ -1321,7 +1323,6 @@ export function createPostgresSlackOutboxStore(
           attemptId: joinedTurns.attemptId,
           requesterSlackUserId: linkedAccounts.externalUserId,
           locale: workLocale,
-          endsWait: turnEndsWait,
           budgetRefusal: budgetRefusalOfTurn,
           sessionLimit: sessionLimitOfTurn,
           ...slackTurnNoteColumns,
@@ -1344,10 +1345,7 @@ export function createPostgresSlackOutboxStore(
           linkedAccounts,
           and(
             eq(linkedAccounts.workspaceId, sessionLinks.workspaceId),
-            eq(
-              linkedAccounts.userId,
-              sql`coalesce(${joinedTurns.actorId}, ${wokenTurnAsker}, ${sessionLinks.createdBy})`,
-            ),
+            eq(linkedAccounts.userId, turnRequesterId),
             eq(linkedAccounts.provider, "slack"),
             eq(linkedAccounts.externalTenant, slackInstallations.teamId),
             eq(linkedAccounts.status, "active"),
