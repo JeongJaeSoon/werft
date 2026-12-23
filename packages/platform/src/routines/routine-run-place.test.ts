@@ -65,7 +65,11 @@ const PRIVATE = { channelKind: "private_channel" } as const;
 /** What each store answers; a good place unless told. */
 type World = {
   agent: { status: string; ownerless: boolean } | null;
-  release: { id: string } | null;
+  release: {
+    id: string;
+    connection_id: string;
+    runtime_config_snapshot: { model: string };
+  } | null;
   identity: { installationId: string; status: string } | null;
   resolved:
     | { status: "resolved"; agentId: string; installationId: string }
@@ -83,12 +87,18 @@ type World = {
   threadTs: string | null;
   inThread: Awaited<ReturnType<Deps["thread"]>>;
   budget: Budget;
+  /** Whether the provider refuses the release's connection or model. */
+  refused: boolean;
 };
 
 function placesOf(change: Partial<World> = {}) {
   const world: World = {
     agent: { status: "active", ownerless: false },
-    release: { id: ids.releaseId },
+    release: {
+      id: ids.releaseId,
+      connection_id: "anthropic",
+      runtime_config_snapshot: { model: "claude-sonnet-5" },
+    },
     identity: { installationId: ids.installationId, status: "active" },
     resolved: {
       status: "resolved",
@@ -102,6 +112,7 @@ function placesOf(change: Partial<World> = {}) {
     threadTs: null,
     inThread: null,
     budget: budget(false, null),
+    refused: false,
     ...change,
   };
   const asked: string[] = [];
@@ -165,6 +176,10 @@ function placesOf(change: Partial<World> = {}) {
         return world.budget;
       },
     },
+    providerRefused: async ({ connectionId, model }) => {
+      asked.push(`refused ${connectionId} ${model}`);
+      return world.refused;
+    },
     sharingOf: async () => {
       throw new Error("a task run asks no one who shares its channel");
     },
@@ -209,6 +224,7 @@ describe("routineRunPlaces", () => {
         channelId: "C0OPS",
       })}`,
       `budget ${ids.workspaceId} ${ids.agentId}`,
+      "refused anthropic claude-sonnet-5",
     ]);
   });
 
@@ -356,6 +372,11 @@ describe("routineRunPlaces", () => {
       "budget_refused",
     ],
     ["no live agent's budget to read", { budget: null }, "budget_refused"],
+    [
+      "a provider that refuses the release's connection",
+      { refused: true },
+      "provider_refused",
+    ],
   ];
   test.each(blocked)(
     "%s: no run opens, for %j → %s",
@@ -419,7 +440,7 @@ describe("routineRunPlaces", () => {
       threadTs: "1792700000.000900",
     });
     expect((await read()).block).toBeNull();
-    expect(asked.slice(4)).toEqual([
+    expect(asked.slice(4, 6)).toEqual([
       `thread ${routine.id} 1792700000.000900 ${ids.bindingId}`,
       `budget ${ids.workspaceId} ${ids.agentId}`,
     ]);

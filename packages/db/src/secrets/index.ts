@@ -14,6 +14,7 @@ export {
   openSecretsOf,
   readSecretInTx,
   secretAuditRefusal,
+  secretChangedAt,
   secretReceiptRow,
   secretSummaryKey,
   writeSecretInTx,

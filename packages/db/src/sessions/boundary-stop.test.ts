@@ -40,6 +40,7 @@ import {
   TURN_YIELD_RESUMED,
   TURN_YIELDED,
 } from "./boundary-stop.ts";
+import { NEW_WORKER_LINE } from "./cut-off-input.ts";
 
 /**
  * A boundary stop: the platform asks a running turn to stop before its next
@@ -444,7 +445,9 @@ describe("a turn stopped at a boundary", () => {
     const second = workerOf(claimed, next.executionId);
     const delivered = await gateway.nextInput(second.principal, second.scope);
     expect(delivered.input?.turn_id).toBe("2");
-    expect(delivered.input?.message).toBe(BOUNDARY_STOP_CONTINUATION_MESSAGE);
+    expect(delivered.input?.message).toBe(
+      `${NEW_WORKER_LINE}\n\n${BOUNDARY_STOP_CONTINUATION_MESSAGE}`,
+    );
   });
 
   test("a turn its session already had queued runs before the turn that carries on", async () => {
@@ -819,7 +822,7 @@ describe("a turn its worker stopped because the worker was told to stop", () => 
     const delivered = await gateway.nextInput(second.principal, second.scope);
     expect(delivered.input?.turn_id).toBe("2");
     expect(delivered.input?.message).toStartWith(
-      "This work was paused between two steps because the machine it ran on was shutting down, and now goes on in another one. Nothing is wrong.",
+      `${NEW_WORKER_LINE}\n\nThis work was paused between two steps because the machine it ran on was shutting down, and now goes on in another one. Nothing is wrong.`,
     );
     expect(await yieldRecords(worker.sessionId)).toEqual([
       {

@@ -104,6 +104,7 @@ function pass(options: {
           callInFlight: false,
           waitedOnProvider: false,
           callTooLarge: false,
+          providerRefused: false,
           waitedOut: false,
           ...options.attempt(turnId),
         }),
@@ -660,6 +661,7 @@ describe("unasked turns placed again, with the queue's order", () => {
                     callInFlight: false,
                     waitedOnProvider: false,
                     callTooLarge: false,
+                    providerRefused: false,
                     waitedOut: false,
                   };
                 },
