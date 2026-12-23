@@ -2235,6 +2235,28 @@ describe("WorkerHost with a repository's start servers running", () => {
     });
   });
 
+  test("stays on with them until a short wait's hold ends, then stops them, captures and goes", async () => {
+    const work = shells("bun dev");
+    const { captures, gateway, host, log } = started(work);
+    const until = Date.now() + 1_500;
+    gateway.holdUntil = new Date(until).toISOString();
+    let stoppedAt = 0;
+    work.slow.onStop = () => {
+      stoppedAt = Date.now();
+    };
+
+    expect((await host.runLoop()).outcome).toBe("idle");
+
+    expect(stoppedAt).toBeGreaterThanOrEqual(until);
+    expect(work.stopped).toEqual(["bun dev"]);
+    expect(log).not.toContain("worker.idle.background_grace");
+    expect(notices(gateway)).toEqual([]);
+    expect(captures.at(-1)).toEqual({
+      status: "ready",
+      kind: "before_idle_exit",
+    });
+  });
+
   test("leaves them while the agent's own work runs, and names only that work when a seat is wanted", async () => {
     const work = shells("bun dev", "bun test");
     const { gateway, host, log } = started(work);
