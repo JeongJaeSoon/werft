@@ -6447,7 +6447,7 @@ export interface paths {
         };
         /**
          * Read roles, groups, assignments and the permission matrix
-         * @description Signed-in workspace admins (`member.manage`). Returns the current revision, base role rules, active members and teams. Only actions marked `assignable` accept overrides. On a matrix row, `primary_owner` requires the workspace's primary owner. On a member, it identifies that person. Private resources also require a visibility check.
+         * @description Signed-in workspace admins (`member.manage`). Returns the current revision, base role rules, active members and teams. `inactive_targets` names the deactivated members and archived teams that still have an assignment. Only actions marked `assignable` accept overrides. On a matrix row, `primary_owner` requires the workspace's primary owner. On a member, it identifies that person. Private resources also require a visibility check.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -6519,7 +6519,7 @@ export interface paths {
         };
         /**
          * Explain a member’s saved permissions
-         * @description Signed-in workspace admins (`member.manage`). Returns effects and their direct, team, role and group sources. Denials take priority. A conditional result still needs the actual resource or scope check. An inactive or unknown member returns 404.
+         * @description Signed-in workspace admins (`member.manage`). Returns effects and their direct, team, role and group sources. Denials take priority, except for the primary owner: their denials are listed in `not_applied` and change nothing. A conditional result still needs the actual resource or scope check. An inactive or unknown member returns 404.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -9496,6 +9496,8 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 name: string;
+                /** @description Absent from a server older than the field. */
+                email?: string;
                 /** @enum {string} */
                 role: "admin" | "member";
                 /** @constant */
@@ -9505,6 +9507,22 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 name: string;
+            }[];
+            /** @description The deactivated members and archived teams of this workspace that the saved policy still assigns something to. Their assignments apply again once they are active. Absent from a server older than the field. */
+            inactive_targets?: {
+                target: {
+                    /** @constant */
+                    kind: "user";
+                    /** Format: uuid */
+                    id: string;
+                } | {
+                    /** @constant */
+                    kind: "team";
+                    /** Format: uuid */
+                    id: string;
+                };
+                name: string;
+                email?: string;
             }[];
         };
         PermissionExport: {
@@ -9635,6 +9653,26 @@ export interface components {
                 /** @enum {string} */
                 result: "allow" | "deny" | "unset" | "conditional" | "unavailable";
                 sources: {
+                    /** @enum {string} */
+                    action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                    /** @enum {string} */
+                    effect: "allow" | "deny";
+                    target: {
+                        /** @constant */
+                        kind: "user";
+                        /** Format: uuid */
+                        id: string;
+                    } | {
+                        /** @constant */
+                        kind: "team";
+                        /** Format: uuid */
+                        id: string;
+                    };
+                    role_id: string | null;
+                    group_id: string | null;
+                }[];
+                /** @description Only for the primary owner: the saved denials that do not apply to them. They apply again to this person once someone else is the primary owner. Absent when there are none. */
+                not_applied?: {
                     /** @enum {string} */
                     action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                     /** @enum {string} */
@@ -67714,9 +67752,11 @@ export interface operations {
                      *         {
                      *           "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *           "name": "Ada",
+                     *           "email": "ada@example.com",
                      *           "role": "member"
                      *         }
                      *       ],
+                     *       "inactive_targets": [],
                      *       "matrix": [
                      *         {
                      *           "action": "agent.create",

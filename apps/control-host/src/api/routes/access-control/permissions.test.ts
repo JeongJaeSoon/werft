@@ -23,6 +23,14 @@ const workspaceId = crypto.randomUUID(),
 const { identity, keyStore, cookieFor } = fakeWebSessions(workspaceId);
 const policy = emptyPermissionPolicy(workspaceId);
 const snapshot: PermissionPolicySnapshot = { revision: 3, policy };
+const inactive_targets = [
+  {
+    target: { kind: "user" as const, id: crypto.randomUUID() },
+    name: "Former",
+    email: "former@example.invalid",
+  },
+  { target: { kind: "team" as const, id: crypto.randomUUID() }, name: "Old" },
+];
 const service = createPermissionService({
   authorization: createAuthorizationPolicy(),
   store: {
@@ -30,8 +38,16 @@ const service = createPermissionService({
       return {
         ...snapshot,
         previous: null,
-        users: [{ id: userId, role: "member", name: "Member" }],
+        users: [
+          {
+            id: userId,
+            role: "member",
+            name: "Member",
+            email: "member@example.invalid",
+          },
+        ],
         teams: [],
+        inactive_targets,
       };
     },
     async teamIds() {
@@ -83,7 +99,11 @@ test("a member cannot inspect the catalog or another member, export, preview or 
 });
 
 test("a manager can export and review a versioned change before applying it", async () => {
-  expect(await (await request(path)).json()).toMatchObject(snapshot);
+  expect(await (await request(path)).json()).toMatchObject({
+    ...snapshot,
+    users: [{ id: userId, email: "member@example.invalid" }],
+    inactive_targets,
+  });
   expect(await (await request(effective)).json()).toMatchObject({
     user_id: userId,
     revision: 3,

@@ -11448,7 +11448,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Read roles, groups, assignments and the permission matrix",
     description:
-      "Signed-in workspace admins (`member.manage`). Returns the current revision, base role rules, active members and teams. Only actions marked `assignable` accept overrides. On a matrix row, `primary_owner` requires the workspace's primary owner. On a member, it identifies that person. Private resources also require a visibility check.",
+      "Signed-in workspace admins (`member.manage`). Returns the current revision, base role rules, active members and teams. `inactive_targets` names the deactivated members and archived teams that still have an assignment. Only actions marked `assignable` accept overrides. On a matrix row, `primary_owner` requires the workspace's primary owner. On a member, it identifies that person. Private resources also require a visibility check.",
     auth: "session",
     success: {
       status: 200,
@@ -11459,7 +11459,15 @@ export const API_ROUTE_DECLARATIONS = [
         revision: 1,
         policy: EXAMPLE_POLICY,
         teams: [],
-        users: [{ id: EXAMPLE_USER_ID, name: "Ada", role: "member" }],
+        users: [
+          {
+            id: EXAMPLE_USER_ID,
+            name: "Ada",
+            email: "ada@example.com",
+            role: "member",
+          },
+        ],
+        inactive_targets: [],
         matrix: [
           {
             action: "agent.create",
@@ -11555,7 +11563,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Explain a member’s saved permissions",
     description:
-      "Signed-in workspace admins (`member.manage`). Returns effects and their direct, team, role and group sources. Denials take priority. A conditional result still needs the actual resource or scope check. An inactive or unknown member returns 404.",
+      "Signed-in workspace admins (`member.manage`). Returns effects and their direct, team, role and group sources. Denials take priority, except for the primary owner: their denials are listed in `not_applied` and change nothing. A conditional result still needs the actual resource or scope check. An inactive or unknown member returns 404.",
     auth: "session",
     success: {
       status: 200,

@@ -106,12 +106,13 @@ export function createPermissionService({
       const user = users.find((u) => u.id === userId);
       if (!user) throw NOT_FOUND();
       const teams = await store.teamIds(caller.ownerId, userId);
-      const sources = permissionSources(
-        policy,
-        userId,
-        teams,
-        user.primary_owner === true,
-      );
+      const primaryOwner = user.primary_owner === true;
+      const sources = permissionSources(policy, userId, teams, primaryOwner);
+      const denials = primaryOwner
+        ? permissionSources(policy, userId, teams, false).filter(
+            ({ effect }) => effect === "deny",
+          )
+        : [];
       return {
         user_id: userId,
         role: user.role,
@@ -120,7 +121,12 @@ export function createPermissionService({
           ({ action, check, agent_admin, roles, primary_owner }) => {
             const permission = permissionFor(action);
             const paths = sources.filter((s) => s.action === permission);
-            const row = { action, sources: paths };
+            const kept = denials.filter((s) => s.action === permission);
+            const row = {
+              action,
+              sources: paths,
+              ...(kept.length ? { not_applied: kept } : {}),
+            };
             if (check === "unavailable")
               return { ...row, result: "unavailable" };
             if (permissionEffect(action, paths) === "deny")

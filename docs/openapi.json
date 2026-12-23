@@ -7225,6 +7225,10 @@
                 "name": {
                   "type": "string"
                 },
+                "email": {
+                  "description": "Absent from a server older than the field.",
+                  "type": "string"
+                },
                 "role": {
                   "type": "string",
                   "enum": [
@@ -7261,6 +7265,68 @@
               },
               "required": [
                 "id",
+                "name"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "inactive_targets": {
+            "description": "The deactivated members and archived teams of this workspace that the saved policy still assigns something to. Their assignments apply again once they are active. Absent from a server older than the field.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "target": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "user"
+                        },
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "id"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "team"
+                        },
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "id"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "email": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "target",
                 "name"
               ],
               "additionalProperties": false
@@ -8320,6 +8386,168 @@
                   ]
                 },
                 "sources": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "workspace.read",
+                          "workspace.manage",
+                          "workspace.emergency_stop",
+                          "audit_retention.manage",
+                          "audit_log.read",
+                          "member.manage",
+                          "team.manage",
+                          "api_key.manage",
+                          "api_key.manage_own",
+                          "account.link",
+                          "agent.create",
+                          "agent.read",
+                          "agent.settings_read",
+                          "agent.manage",
+                          "agent.emergency_stop",
+                          "agent.restore",
+                          "agent.admin.manage",
+                          "agent.ownerless.manage",
+                          "agent.usage.manage",
+                          "agent.budget_read",
+                          "agent.budget.manage",
+                          "credential.bind",
+                          "variable.workspace.manage",
+                          "api_connection.manage",
+                          "variable.agent.manage",
+                          "binding.manage",
+                          "binding.approve",
+                          "binding.reenable",
+                          "routine.manage",
+                          "routine.resume",
+                          "session.read",
+                          "session.submit",
+                          "session.approve",
+                          "session.control",
+                          "session.recover",
+                          "session.share",
+                          "session.rename",
+                          "session.audit_read",
+                          "session.admin_list",
+                          "audit_target.list",
+                          "audit_slack_text.manage",
+                          "session.cleanup_restore",
+                          "session.execution_revoke",
+                          "conversation.view",
+                          "conversation.post",
+                          "task.spawn",
+                          "usage.installation_read",
+                          "usage.agent_read",
+                          "usage.people_read",
+                          "judgment.read",
+                          "conversation_turn.read",
+                          "egress_denial.read",
+                          "egress_access.read",
+                          "launch_record.read",
+                          "egress_destination.read",
+                          "egress_request.create",
+                          "installation.settings.manage",
+                          "login_method.manage",
+                          "session_cleanup.manage",
+                          "primary_owner.transfer",
+                          "achievement_rule.manage",
+                          "achievement.review",
+                          "memory.read",
+                          "memory.write",
+                          "artifact.read",
+                          "delivery.send",
+                          "mcp.use"
+                        ]
+                      },
+                      "effect": {
+                        "type": "string",
+                        "enum": [
+                          "allow",
+                          "deny"
+                        ]
+                      },
+                      "target": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "user"
+                              },
+                              "id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "id"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "team"
+                              },
+                              "id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "id"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      },
+                      "role_id": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "group_id": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "effect",
+                      "target",
+                      "role_id",
+                      "group_id"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "not_applied": {
+                  "description": "Only for the primary owner: the saved denials that do not apply to them. They apply again to this person once someone else is the primary owner. Absent when there are none.",
                   "type": "array",
                   "items": {
                     "type": "object",
@@ -164530,7 +164758,7 @@
           "Members"
         ],
         "summary": "Read roles, groups, assignments and the permission matrix",
-        "description": "Signed-in workspace admins (`member.manage`). Returns the current revision, base role rules, active members and teams. Only actions marked `assignable` accept overrides. On a matrix row, `primary_owner` requires the workspace's primary owner. On a member, it identifies that person. Private resources also require a visibility check.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "description": "Signed-in workspace admins (`member.manage`). Returns the current revision, base role rules, active members and teams. `inactive_targets` names the deactivated members and archived teams that still have an assignment. Only actions marked `assignable` accept overrides. On a matrix row, `primary_owner` requires the workspace's primary owner. On a member, it identifies that person. Private resources also require a visibility check.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -164576,9 +164804,11 @@
                     {
                       "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                       "name": "Ada",
+                      "email": "ada@example.com",
                       "role": "member"
                     }
                   ],
+                  "inactive_targets": [],
                   "matrix": [
                     {
                       "action": "agent.create",
@@ -165636,7 +165866,7 @@
           "Members"
         ],
         "summary": "Explain a member’s saved permissions",
-        "description": "Signed-in workspace admins (`member.manage`). Returns effects and their direct, team, role and group sources. Denials take priority. A conditional result still needs the actual resource or scope check. An inactive or unknown member returns 404.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "description": "Signed-in workspace admins (`member.manage`). Returns effects and their direct, team, role and group sources. Denials take priority, except for the primary owner: their denials are listed in `not_applied` and change nothing. A conditional result still needs the actual resource or scope check. An inactive or unknown member returns 404.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
         "security": [
           {
             "cookieSession": []

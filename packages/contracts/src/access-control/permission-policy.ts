@@ -84,11 +84,27 @@ export const workspacePermissionsSchema = permissionPolicySnapshotSchema.extend(
       z.strictObject({
         id: userIdSchema,
         name: z.string(),
+        email: z.string().optional().meta({
+          description: "Absent from a server older than the field.",
+        }),
         role: workspaceRoleSchema,
         primary_owner: z.literal(true).optional(),
       }),
     ),
     teams: z.array(z.strictObject({ id: teamIdSchema, name: z.string() })),
+    inactive_targets: z
+      .array(
+        z.strictObject({
+          target: assignment.shape.target,
+          name: z.string(),
+          email: z.string().optional(),
+        }),
+      )
+      .optional()
+      .meta({
+        description:
+          "The deactivated members and archived teams of this workspace that the saved policy still assigns something to. Their assignments apply again once they are active. Absent from a server older than the field.",
+      }),
   },
 );
 export type WorkspacePermissions = z.infer<typeof workspacePermissionsSchema>;
@@ -134,6 +150,10 @@ export const effectivePermissionsSchema = z.strictObject({
       action: authorizationActionSchema,
       result: z.enum(["allow", "deny", "unset", "conditional", "unavailable"]),
       sources: z.array(permissionSourceSchema),
+      not_applied: z.array(permissionSourceSchema).optional().meta({
+        description:
+          "Only for the primary owner: the saved denials that do not apply to them. They apply again to this person once someone else is the primary owner. Absent when there are none.",
+      }),
     }),
   ),
 });
