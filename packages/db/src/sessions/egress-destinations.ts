@@ -22,7 +22,6 @@ import {
   egressBundles,
   installationConfig,
   providerConnections,
-  workspaceEgressDestinations,
 } from "../schema.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { placedFor, plainAllow } from "./egress-bundle-match.ts";
@@ -37,17 +36,6 @@ const MANAGERS: readonly WorkspaceRole[] =
 
 /** Postgres's foreign key violation: the agent went between check and insert. */
 const FOREIGN_KEY_VIOLATION = "23503";
-
-/**
- * The transaction setting this store's removal sets before it takes the old
- * table's row: the old table's delete trigger reads it and leaves the other
- * bundles' entries for the address alone. The migration that made the
- * trigger names the same setting and value.
- */
-export const EGRESS_DELETE_SOURCE = {
-  setting: "werft.egress_delete_source",
-  bundleApi: "bundle_api",
-} as const;
 
 /** The bundle that holds the rows of the whole workspace or of one agent. */
 export const bundleNameOf = (agentId: string | null): string =>
@@ -137,9 +125,6 @@ const rowColumns = {
  * and removes, and what a check that shuts more the more it counts reads.
  */
 const anyAllow = eq(egressBundleEntries.kind, "allow");
-
-const isPlain = (row: Pick<Row, "methods" | "pathPatterns">): boolean =>
-  row.methods === null && row.pathPatterns.length === 0;
 
 /** The entries with their places, as the console's rows. */
 const placedRows = (db: Database) =>
@@ -435,28 +420,6 @@ export function createPostgresEgressDestinationStore(db: Database) {
         await tx
           .delete(egressBundleEntries)
           .where(eq(egressBundleEntries.id, row.id));
-        // An older image still running reads the old table: its row of the
-        // same place goes too. Named as this store's, so the old table's
-        // trigger leaves the other bundles' entries for the address. The
-        // old table holds whole addresses alone, so a row narrowed to
-        // methods or paths has none there, and the whole address's stays.
-        if (isPlain(row)) {
-          await tx.execute(
-            sql`SELECT set_config(${EGRESS_DELETE_SOURCE.setting}, ${EGRESS_DELETE_SOURCE.bundleApi}, true)`,
-          );
-          await tx
-            .delete(workspaceEgressDestinations)
-            .where(
-              and(
-                eq(workspaceEgressDestinations.workspaceId, ws),
-                row.agentId === null
-                  ? isNull(workspaceEgressDestinations.agentId)
-                  : eq(workspaceEgressDestinations.agentId, row.agentId),
-                eq(workspaceEgressDestinations.host, row.host),
-                eq(workspaceEgressDestinations.port, row.port),
-              ),
-            );
-        }
         await writeReceipt(
           tx,
           input.principal,
