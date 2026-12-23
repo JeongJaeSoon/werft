@@ -1,12 +1,21 @@
 import { type CheckpointRef, CUT_OFF_TURN_REASONS } from "@werft-ai/contracts";
-import { and, eq, inArray, isNull, max, sql } from "drizzle-orm";
+import type { WorkerBinding } from "@werft-ai/platform";
+import { and, desc, eq, inArray, isNull, max, ne, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { checkpoints, sessions, turns } from "../schema.ts";
+import {
+  attempts,
+  checkpoints,
+  sessionRepositoryAttachments,
+  sessionRepositoryPins,
+  sessions,
+  turns,
+} from "../schema.ts";
 import { contextCoverage } from "./context-gap.ts";
 import type { SessionRow } from "./fence.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
 import { RESTORE_FAILURES_CLEARED } from "./restore-failures.ts";
+import { workspaceReuseOn } from "./workspace-stamp.ts";
 
 /**
  * What giving a session's context up writes on its row, whoever decides it
@@ -148,6 +157,67 @@ export function holdsWorkspaceRestore(
     session.workspaceRestoreRevision !== null &&
     session.workspaceRestoreRevision === session.checkpointRevision
   );
+}
+
+/**
+ * What a claim hands its worker of the seal on `session`: only to one that
+ * asks, for the revision it restores, on the image that made it, and only
+ * while the installation has reuse on.
+ */
+export async function reusableStamp(
+  tx: Database,
+  session: Pick<SessionRow, "id" | "workspaceStamp" | "revision">,
+  input: {
+    restore: CheckpointRef | null;
+    image: string | null;
+    asked: boolean;
+    /** The attempt this claim has just opened. */
+    attemptId: string;
+  },
+): Promise<WorkerBinding["workspaceReuse"]> {
+  const stamp = session.workspaceStamp;
+  if (
+    !input.asked ||
+    stamp === null ||
+    input.restore?.revision !== stamp.revision ||
+    input.restore.manifest_sha256 !== stamp.manifestSha256 ||
+    input.image !== stamp.image ||
+    session.revision !== stamp.sessionRevision ||
+    !(await workspaceReuseOn(tx))
+  ) {
+    return undefined;
+  }
+  // A control-host that knows no stamp clears none when it claims.
+  const [before] = await tx
+    .select({ id: attempts.id })
+    .from(attempts)
+    .where(
+      and(eq(attempts.sessionId, session.id), ne(attempts.id, input.attemptId)),
+    )
+    .orderBy(desc(attempts.leaseEpoch))
+    .limit(1);
+  if (before?.id !== stamp.attemptId) return undefined;
+  // A worker pins an additional repository before its engine sees it, and an
+  // attached one keeps its row after a detach: together, all the volume may
+  // hold something of.
+  const held = await tx
+    .select({ id: sessionRepositoryPins.repositoryId })
+    .from(sessionRepositoryPins)
+    .where(eq(sessionRepositoryPins.sessionId, session.id))
+    .union(
+      tx
+        .select({ id: sessionRepositoryAttachments.repositoryId })
+        .from(sessionRepositoryAttachments)
+        .where(eq(sessionRepositoryAttachments.sessionId, session.id)),
+    );
+  return {
+    heldRepositoryIds: held.map(({ id }) => id),
+    nonce: stamp.nonce,
+    fingerprint: stamp.fingerprint,
+    ...(stamp.instructionsCommit === undefined
+      ? {}
+      : { instructionsCommit: stamp.instructionsCommit }),
+  };
 }
 
 /** The claim's `workspace_restore`: that checkpoint, or nothing. */

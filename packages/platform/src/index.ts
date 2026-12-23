@@ -413,6 +413,7 @@ export * from "./workers/package-registries.ts";
 export { publicUpstreamJudge } from "./workers/private-upstream.ts";
 export * from "./workers/worker-gateway.ts";
 export * from "./workers/worker-gateway-lease.ts";
+export type { WorkspaceSeal } from "./workers/worker-report-calls.ts";
 export { restorePlanOnWire } from "./workers/restore-plan-wire.ts";
 export type {
   EgressAccess,

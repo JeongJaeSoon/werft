@@ -3701,8 +3701,15 @@
     {
       "idx": 703,
       "version": "7",
-      "when": 1798064888411,
-      "tag": "0703_inbound_events",
+      "when": 1798064659043,
+      "tag": "0703_workspace_stamp",
+      "breakpoints": true
+    },
+    {
+      "idx": 704,
+      "version": "7",
+      "when": 1798067329112,
+      "tag": "0704_inbound_events",
       "breakpoints": true
     }
   ]

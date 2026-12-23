@@ -1,6 +1,6 @@
 {
-  "id": "370f4ac4-6e01-40a7-b632-2deb45a06064",
-  "prevId": "b2932c2c-58d6-4319-acc9-ee91d2af6e35",
+  "id": "2c627171-1f06-4a0f-90d1-98ebca8afe60",
+  "prevId": "bdfa62f5-4cb2-4f7f-abb1-db5efe506ecd",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -22233,6 +22233,12 @@
         "task_closed_at": {
           "name": "task_closed_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "workspace_stamp": {
+          "name": "workspace_stamp",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         }
