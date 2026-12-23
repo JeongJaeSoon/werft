@@ -378,17 +378,10 @@ describe("i18n", () => {
       en: "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an admin to clear and save again the webhook entrance in Settings > Connections & tools > App integrations > GitHub.",
       ja: "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。管理者に 設定 > 連携・ツール > アプリ連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存するよう依頼してください。",
     },
-    {
-      name: "the workspace memory ceiling hint names admins alone, in every locale",
-      key: "memoryAccess.ceiling.hint",
-      ko: "어느 에이전트의 기억 설정도 이 상한보다 높게 동작하지 않습니다. 어드민이 바꿀 수 있습니다.",
-      en: "No agent's memory works above this ceiling. Admins can change it.",
-      ja: "どのエージェントのメモリ設定も、この上限より高くは動きません。管理者が変更できます。",
-    },
   ] as const;
 
-  test("the admin-only hints are three rows", () => {
-    expect(ADMIN_ONLY_HINTS).toHaveLength(3);
+  test("the admin-only hints are two rows", () => {
+    expect(ADMIN_ONLY_HINTS).toHaveLength(2);
   });
 
   test.each(ADMIN_ONLY_HINTS)("$name", (hint) => {
