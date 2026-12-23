@@ -311,6 +311,15 @@ export class ClaudeSdkRun implements DriverRun {
     return (await this.history.uuids()).has(uuid);
   }
 
+  async stopShellTasks(): Promise<void> {
+    // One that ended meanwhile is refused; its answer is on its way.
+    await Promise.allSettled(
+      this.ledger
+        .backgroundShellTaskIds()
+        .map((id) => this.sdkQuery.stopTask(id)),
+    );
+  }
+
   async interrupt(): Promise<{ stillQueued: string[] }> {
     // Sent ahead of its input, the interrupt finds nothing running, is
     // acknowledged, and the input then runs to completion.

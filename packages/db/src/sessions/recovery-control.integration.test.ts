@@ -50,6 +50,7 @@ import {
   TEST_MODEL,
   testSessionCatalog,
 } from "../testing/spec-pins.ts";
+import { NEW_WORKER_LINE } from "./cut-off-input.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
@@ -1601,7 +1602,7 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
         scopeOf(claimed),
       );
       expect(next.input?.turn_id).toBe("2");
-      expect(next.input?.message).toBe("first input");
+      expect(next.input?.message).toBe(`${NEW_WORKER_LINE}\n\nfirst input`);
     });
 
     test("the run again keeps what the first delivery put in front of the input", async () => {
