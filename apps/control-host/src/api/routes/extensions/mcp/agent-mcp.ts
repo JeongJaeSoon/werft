@@ -1,6 +1,11 @@
 import {
   agentIdParamsSchema,
+  agentMcpConnectionResponseSchema,
   agentWorkspaceMcpServerListSchema,
+  completeWorkspaceMcpOAuthRequestSchema,
+  disconnectAgentMcpConnectionResponseSchema,
+  putWorkspaceMcpBearerTokenRequestSchema,
+  startWorkspaceMcpOAuthResponseSchema,
   agentWorkspaceMcpToolsParamsSchema,
   putAgentWorkspaceMcpServersRequestSchema,
   putAgentWorkspaceMcpServersResponseSchema,
@@ -56,6 +61,68 @@ export function registerAgentWorkspaceMcpRoutes(
         params.id,
         params.server_id,
         body,
+      ),
+    );
+  });
+
+  apiRoute(router, "putAgentMcpToken", async (context) => {
+    const params = requireParams(context, agentWorkspaceMcpToolsParamsSchema);
+    const body = await parseJsonBody(
+      context,
+      putWorkspaceMcpBearerTokenRequestSchema,
+    );
+    return jsonWithSchema(
+      context,
+      agentMcpConnectionResponseSchema,
+      await service.putConnectionToken(
+        context.get("caller"),
+        params.id,
+        params.server_id,
+        body,
+      ),
+    );
+  });
+
+  apiRoute(router, "startAgentMcpOAuth", async (context) => {
+    const params = requireParams(context, agentWorkspaceMcpToolsParamsSchema);
+    return jsonWithSchema(
+      context,
+      startWorkspaceMcpOAuthResponseSchema,
+      await service.startConnectionOAuth(
+        context.get("caller"),
+        params.id,
+        params.server_id,
+      ),
+    );
+  });
+
+  apiRoute(router, "completeAgentMcpOAuth", async (context) => {
+    const params = requireParams(context, agentWorkspaceMcpToolsParamsSchema);
+    const body = await parseJsonBody(
+      context,
+      completeWorkspaceMcpOAuthRequestSchema,
+    );
+    return jsonWithSchema(
+      context,
+      agentMcpConnectionResponseSchema,
+      await service.completeConnectionOAuth(
+        context.get("caller"),
+        params.id,
+        params.server_id,
+        body,
+      ),
+    );
+  });
+
+  apiRoute(router, "disconnectAgentMcp", async (context) => {
+    const params = requireParams(context, agentWorkspaceMcpToolsParamsSchema);
+    return jsonWithSchema(
+      context,
+      disconnectAgentMcpConnectionResponseSchema,
+      await service.disconnectConnection(
+        context.get("caller"),
+        params.id,
+        params.server_id,
       ),
     );
   });
