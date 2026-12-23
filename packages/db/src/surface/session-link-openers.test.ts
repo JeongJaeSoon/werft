@@ -57,7 +57,7 @@ describe("who holds a reserved link whose session is not made", () => {
       `INSERT INTO routines (id, workspace_id, agent_id, name, instructions,
          schedule, time_zone, installation_id, channel_id, state)
        VALUES ($1, $2, $3, 'r', 'i', '{"kind":"daily","time":"09:00"}',
-         'Asia/Seoul', $4, $5, 'active')`,
+         'Asia/Seoul', $4, $5, 'on')`,
       [routine, WORKSPACE, AGENT, INSTALLATION, CHANNEL],
     );
     await client.query(
@@ -67,7 +67,7 @@ describe("who holds a reserved link whose session is not made", () => {
     );
     expect(await store().openingHold(link)).toBe("held");
     await client.query(
-      "UPDATE routine_runs SET state = 'completed', ended_at = now()",
+      "UPDATE routine_runs SET state = 'ended', ended_at = now()",
     );
     expect(await store().openingHold(link)).toBe("free");
   });
