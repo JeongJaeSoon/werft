@@ -91,7 +91,11 @@ describe("a workspace stamp is cleared", () => {
       now: new Date(),
     });
     // As after a worker that left cleanly, with a new input waiting.
-    await stamped(sessionId, { admissionState: "active", status: "idle" });
+    await stamped(sessionId, {
+      admissionState: "active",
+      status: "idle",
+      restoreRetryAt: null,
+    });
     const appended = await createPostgresSessionUnitOfWork(
       db,
     ).appendInputAtomic({
