@@ -7,6 +7,7 @@ import type { StoredSourceSet } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import {
   conversationSessionSourceParticipation,
+  deleteChannelEngagements,
   deleteChannelSummary,
   dropBufferedInputs,
   leaveMentionThreadResets,
@@ -324,14 +325,10 @@ export async function deleteConversationRecords(
           await tx.execute(leaveMentionThreadResets(conversation.id));
           // An engagement is written without the conversation's lock: all of
           // the conversation's go, and one not seen before starts again.
-          const engagementTs = rowsOf<{ ts: string }>(
-            await tx.execute(sql`
-            DELETE FROM conversation_engagements
-            WHERE (workspace_id, team_id, channel_id) =
-                (${place.workspaceId}::uuid, ${place.teamId}, ${place.channelId})
-              AND agent_id = ${conversation.agent_id}::uuid
-            RETURNING ts`),
-          ).map((row) => row.ts);
+          const engagementTs = await deleteChannelEngagements(tx, {
+            ...place,
+            agentId: conversation.agent_id,
+          });
           if (!within(engagementTs, seen.touched)) throw recordsMoved.abort();
           const engagements = engagementTs.length;
           // After the engagements that point at them, before the buffer, so
