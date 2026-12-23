@@ -1,9 +1,10 @@
 import { type SlackUserKind, slackUserKindOf } from "@werft-ai/contracts";
-import type {
-  LinkedSurfaceAccount,
-  LinkedSurfaceAccountStore,
-  LinkedSurfaceKindCheckable,
-  SurfacePeopleKindStore,
+import {
+  type LinkedSurfaceAccount,
+  type LinkedSurfaceAccountStore,
+  type LinkedSurfaceKindCheckable,
+  linkedKindOf,
+  type SurfacePeopleKindStore,
 } from "@werft-ai/platform";
 import { isTokenRefused } from "./slack-channel-join.ts";
 import {
@@ -111,21 +112,18 @@ export function createSlackLinkedKinds(deps: {
   return {
     ask,
     async kindOf({ workspaceId, userId }) {
-      const kinds = await Promise.all(
-        (await deps.accounts.accountsOf(workspaceId, userId)).map(
-          async (account) => {
+      const accounts = await deps.accounts.accountsOf(workspaceId, userId);
+      return linkedKindOf(
+        await Promise.all(
+          accounts.map(async (account) => {
             if (!account.ask) return account.kind;
             const answer = await ask(account);
             return answer === "unconfirmed" || answer === "unreadable"
               ? (account.kind ?? answer)
               : answer;
-          },
+          }),
         ),
       );
-      for (const kind of ["guest", "unconfirmed", "unreadable"] as const) {
-        if (kinds.includes(kind)) return kind;
-      }
-      return "member";
     },
   };
 }

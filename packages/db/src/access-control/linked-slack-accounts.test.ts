@@ -7,11 +7,14 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { slackPeopleKinds } from "../surface/schema-slack-people.ts";
+import { createPostgresSlackInstallStore } from "../surface/slack-install-states.ts";
+import { createPostgresSlackPeopleKindStore } from "../surface/slack-people-kinds.ts";
 import { makeFixtureRelease, TEST_MODEL } from "../testing/spec-pins.ts";
-import { createPostgresLinkedSlackAccountStore } from "./linked-slack-accounts.ts";
-import { slackPeopleKinds } from "./schema-slack-people.ts";
-import { createPostgresSlackInstallStore } from "./slack-install-states.ts";
-import { createPostgresSlackPeopleKindStore } from "./slack-people-kinds.ts";
+import {
+  createPostgresLinkedSlackAccountStore,
+  heldRequesterKind,
+} from "./linked-slack-accounts.ts";
 
 const ws = randomUUID();
 const userId = randomUUID();
@@ -137,6 +140,67 @@ test("the latest word of any install answers", async () => {
     .where(eq(slackPeopleKinds.installationId, first.id));
   expect(await mine()).toMatchObject({ kind: "guest", ask: false });
   expect(await due()).toEqual([]);
+});
+
+test.each(["team", "workspace"] as const)(
+  "what an app of another %s says of the same account id is not this account's",
+  async (other) => {
+    await install(1);
+    const elsewhere = randomUUID();
+    await db
+      .insert(schema.workspaces)
+      .values({ id: elsewhere, slug: elsewhere, name: "other" });
+    const id = randomUUID();
+    await db.insert(schema.slackInstallations).values({
+      id,
+      workspaceId: other === "workspace" ? elsewhere : ws,
+      appId: `A${id.slice(0, 8).toUpperCase()}`,
+      teamId: other === "team" ? "T0OTHER" : TEAM,
+    });
+    await told(id, "guest");
+    expect(await mine()).toMatchObject({ kind: null, ask: true });
+    expect(await heldRequesterKind(db, ws, { kind: "user", id: userId })).toBe(
+      "unconfirmed",
+    );
+  },
+);
+
+test("a requester is held by what is stored of the person behind them", async () => {
+  const { id } = await install(1);
+  const keyId = randomUUID();
+  await db.insert(schema.memberships).values({
+    workspaceId: ws,
+    userId,
+    role: "member",
+  });
+  await db.insert(schema.apiKeys).values({
+    id: keyId,
+    keyHash: Buffer.from(keyId),
+    ownerId: ws,
+    workspaceId: ws,
+    kind: "personal",
+    createdByUserId: userId,
+    scopes: ["sessions:write"],
+  });
+  const held = async () => [
+    await heldRequesterKind(db, ws, { kind: "user", id: userId }),
+    await heldRequesterKind(db, ws, { kind: "api_key", id: keyId }),
+  ];
+  expect(await held()).toEqual(["unconfirmed", "unconfirmed"]);
+  await told(id, "guest");
+  expect(await held()).toEqual(["guest", "guest"]);
+  await db.update(schema.memberships).set({ role: "admin" });
+  expect(await held()).toEqual(["guest", "guest"]);
+  await db.delete(slackPeopleKinds);
+  expect(await held()).toEqual([null, null]);
+  for (const requester of [
+    { kind: "agent", id: userId },
+    { kind: "slack_user", id: "U0A" },
+    { kind: "api_key", id: randomUUID() },
+    { kind: null, id: null },
+  ]) {
+    expect(await heldRequesterKind(db, ws, requester)).toBeNull();
+  }
 });
 
 test("a linked guest outlives the app that said so; a member and one nobody linked do not", async () => {

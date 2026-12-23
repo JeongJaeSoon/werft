@@ -109,6 +109,18 @@ describe("what a person's linked Slack accounts are", () => {
     );
   });
 
+  test("a guest of one team is a guest while Slack cannot tell of another", async () => {
+    for (const code of ["fatal_error", "invalid_auth"]) {
+      const accounts = [
+        account(),
+        account({ teamId: "T0B", kind: "guest", ask: false }),
+      ];
+      const w = world(accounts, () => refusedWith(code));
+      expect(await w.kinds.kindOf(WHO)).toBe("guest");
+      expect(w.asked).toEqual(["a1"]);
+    }
+  });
+
   test("a kind told before the app was installed again stands when Slack cannot be asked", async () => {
     const w = world([account({ kind: "guest" })], () =>
       refusedWith("fatal_error"),
