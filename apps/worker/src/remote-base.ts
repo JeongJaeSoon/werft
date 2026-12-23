@@ -42,7 +42,8 @@ const REFUSED =
 
 /** A network git command's failure, as refused or as not answered. */
 export function remoteFailure(said: string): Error {
-  return REFUSED.test(said)
+  // A host also answers 403 for too many requests, and says so in words.
+  return REFUSED.test(said) && !/rate limit/i.test(said)
     ? new RemoteBaseRefused(said)
     : new RemoteBaseUnreachable(said);
 }

@@ -85,6 +85,8 @@ let failingAsk = 0;
 let granted = Number.POSITIVE_INFINITY;
 /** Which request for the refs, counted from now, meets a full volume. */
 let fullOnAsk = 0;
+/** Which request for the refs, counted from now, is turned away as too many. */
+let limitedOnAsk = 0;
 /** The repository the claim names, when not the served one as it is. */
 let claimed: WorkspaceDescriptor | undefined;
 
@@ -96,6 +98,12 @@ const served = () =>
       if (request.url.includes("/info/refs")) {
         if (--failingAsk === 0) return new Response("no", { status: 503 });
         if (--granted < 0) return new Response("no", { status: 403 });
+        if (--limitedOnAsk === 0) {
+          return new Response("You have exceeded a secondary rate limit", {
+            status: 403,
+            headers: { "content-type": "text/plain" },
+          });
+        }
         // git repeats a plain-text error body, as it would its own ENOSPC.
         if (--fullOnAsk === 0) {
           return new Response("No space left on device", {
@@ -130,6 +138,7 @@ beforeEach(async () => {
   failingAsk = 0;
   granted = Number.POSITIVE_INFINITY;
   fullOnAsk = 0;
+  limitedOnAsk = 0;
   claimed = undefined;
   await git(
     scratch,
@@ -421,6 +430,22 @@ describe("a light checkpoint", () => {
 
     expect(releaseReason(failed)).toBe("remote_base_refused");
     expect(await read("left-behind.txt")).toBe("stale\n");
+  });
+
+  test("waits out a 403 that says it is a rate limit", async () => {
+    const from = await session(everyKindOfChange);
+    let waits = 0;
+    const next = await replacement(from, {
+      sleep: async () => {
+        waits += 1;
+      },
+    });
+    limitedOnAsk = 1;
+
+    await next.restore();
+
+    expect(waits).toBe(1);
+    expect(await read("edited.txt")).toBe("staged\n");
   });
 
   test("leaves the workspace alone when access goes after the check", async () => {
