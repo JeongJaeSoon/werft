@@ -112,11 +112,29 @@ case "$1 $2" in
 esac
 `,
   );
-  const run = up({ CHART_PACKAGE: "" });
-  expect(run.code).toBe(7);
+  // Counted the moment up.sh exits, with its output kept off this pipe: a
+  // build left running would hold the pipe open and be waited for here.
+  const result = Bun.spawnSync(
+    [
+      "bash",
+      "-c",
+      'bash "$1" >/dev/null 2>&1; code=$?; cp "$FAKE/builds-done" "$FAKE/done-at-exit"; exit $code',
+      "bash",
+      join(dir, "deploy/kind/up.sh"),
+    ],
+    {
+      env: {
+        PATH: `${join(dir, "bin")}:${Bun.env.PATH}`,
+        HOME: dir,
+        STATE_DIR: join(dir, "state"),
+        FAKE: dir,
+      },
+    },
+  );
+  expect(result.exitCode).toBe(7);
   expect(existsSync(join(dir, "overlapped"))).toBe(true);
   expect(
-    readFileSync(join(dir, "builds-done"), "utf8").match(/built/g),
+    readFileSync(join(dir, "done-at-exit"), "utf8").match(/built/g),
   ).toHaveLength(3);
 });
 
