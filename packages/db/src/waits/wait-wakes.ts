@@ -3,10 +3,10 @@ import { isDeepStrictEqual } from "node:util";
 import {
   type InboundDropReason,
   type RequesterAuth,
-  type SessionId,
   type TurnStatus,
   UNFINISHED_TURN_STATUSES,
   type WaitId,
+  type WaitNotice,
   type WorkspaceId,
 } from "@werft-ai/contracts";
 import {
@@ -55,10 +55,12 @@ import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   dropOpenEvent,
+  isSessionWait,
   moveWait,
   recordOf,
+  type SessionWait,
   timestamp,
-  type WaitRecord,
+  type WaitNotices,
   type WaitRow,
 } from "./wait-store.ts";
 
@@ -74,17 +76,10 @@ export type WaitWakeParts = CutTurnRequesterParticipation & {
     workspaceId: string,
     agentId: string,
   ): Promise<Parameters<typeof budgetTakesAgentWork>[0]>;
+  tell: WaitNotices;
 };
 
-type SessionWait = WaitRecord & {
-  place: { sessionId: SessionId; armedTurnSequence: number };
-  target: Exclude<WaitRecord["target"], { kind: "slack_reply" }>;
-};
 type SessionRow = typeof sessions.$inferSelect;
-
-function isSessionWait(wait: WaitRecord): wait is SessionWait {
-  return "sessionId" in wait.place && wait.target.kind !== "slack_reply";
-}
 
 /** The turn that armed the wait, by the session it is of. */
 async function armingTurnOf(db: Database, wait: SessionWait) {
@@ -172,14 +167,48 @@ const EVENT_DROPPED_AT_END: Readonly<
   asker_gone: "asker_gone",
 };
 
-/** Ends the wait, and with it the event it had not carried on from. */
+/** Tells the person who asked that the wait goes no further for now. */
+async function tellStopped(
+  tx: Database,
+  wait: SessionWait,
+  notice: WaitNotice,
+  parts: WaitWakeParts,
+  now: Date,
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE agent_waits SET told_at = ${timestamp(now)}
+    WHERE id = ${wait.id}::uuid`);
+  await parts.tell(tx, wait, notice, now);
+}
+
+/** What the line of an expired wait says of it, as it stood till then. */
+function expiredNotice(wait: SessionWait): WaitNotice {
+  if (wait.heldReason === "budget" && wait.state === "held" && wait.heldAt) {
+    return { is: "expired", while: "budget", heldAt: wait.heldAt };
+  }
+  // Something it has not carried on from leaves it nothing more to check.
+  const waiting = wait.state === "waiting" && wait.nextCheckAt !== null;
+  return { is: "expired", while: waiting ? "waiting" : "unfinished" };
+}
+
+/**
+ * Ends the wait, and with it the event it had not carried on from. One done
+ * is told by its last turn's reply, and one whose session closed by no one.
+ */
 async function endWait(
   tx: Database,
   wait: SessionWait,
   reason: keyof typeof EVENT_DROPPED_AT_END | "done",
+  parts: WaitWakeParts,
   now: Date,
 ): Promise<void> {
   await moveWait(tx, wait.workspaceId, wait.id, { to: "ended", reason, now });
+  if (reason === "expired") {
+    await tellStopped(tx, wait, expiredNotice(wait), parts, now);
+  }
+  if (reason === "asker_gone") {
+    await tellStopped(tx, wait, { is: "asker_gone" }, parts, now);
+  }
   if (reason === "done") return;
   await dropOpenEvent(
     tx,
@@ -245,7 +274,8 @@ export function createPostgresWaitReadStore(
   const endAskerGone = (due: DueWait) =>
     db.transaction(async (tx) => {
       const wait = await lockLeased(tx, due);
-      if (wait !== null) await endWait(tx, wait, "asker_gone", await dbNow(tx));
+      if (wait === null) return;
+      await endWait(tx, wait, "asker_gone", parts, await dbNow(tx));
     });
 
   return {
@@ -511,6 +541,7 @@ async function afterWokenTurn(
   tx: Database,
   wait: SessionWait,
   shapes: readonly string[],
+  parts: WaitWakeParts,
   now: Date,
 ): Promise<WaitStep> {
   const turn = await lastWokenTurn(tx, wait);
@@ -518,7 +549,7 @@ async function afterWokenTurn(
     case "completed":
     case "failed": {
       if (turn.status === "completed" && !turn.refused) {
-        await endWait(tx, wait, "done", now);
+        await endWait(tx, wait, "done", parts, now);
         return "ended";
       }
       // Read and judged again at once: the budget that refused it holds the
@@ -542,6 +573,13 @@ async function afterWokenTurn(
         now,
         nextCheckAt: null,
       });
+      await tellStopped(
+        tx,
+        wait,
+        { is: "held", reason: "work_stopped" },
+        parts,
+        now,
+      );
       return "held";
     default:
       return null;
@@ -586,6 +624,10 @@ async function resumeHeld(
         SET next_check_at = ${timestamp(await nextBudgetCheck(tx, wait, now))}
         WHERE id = ${wait.id}::uuid`);
       return null;
+    }
+    if (wait.heldAt !== null) {
+      const resumed = { is: "resumed", heldAt: wait.heldAt, now } as const;
+      await parts.tell(tx, wait, resumed, now);
     }
   }
   await moveWait(tx, wait.workspaceId, wait.id, {
@@ -634,7 +676,7 @@ async function judgeHappened(
   });
   switch (verdict.outcome) {
     case "end":
-      await endWait(tx, wait, "asker_gone", now);
+      await endWait(tx, wait, "asker_gone", parts, now);
       return "ended";
     case "hold":
       // The event stays received, to be judged again with the shape it has.
@@ -648,6 +690,13 @@ async function judgeHappened(
             : null,
         failureShapes: shapes,
       });
+      await tellStopped(
+        tx,
+        wait,
+        { is: "held", reason: verdict.reason },
+        parts,
+        now,
+      );
       return "held";
     case "wake": {
       const sequence = await queueWokenTurn(tx, wait, armedBy, event);
@@ -689,11 +738,11 @@ function judgeWait(
     if (wait === null) return null;
     const now = await dbNow(tx);
     if (wait.state !== "waking" && waitExpired(now, wait.expiresAt)) {
-      await endWait(tx, wait, "expired", now);
+      await endWait(tx, wait, "expired", parts, now);
       return "ended";
     }
     if (sessionWorkClosed(session.admissionState)) {
-      await endWait(tx, wait, "place_gone", now);
+      await endWait(tx, wait, "place_gone", parts, now);
       return "ended";
     }
     const [written] = await tx
@@ -709,7 +758,9 @@ function judgeWait(
       .limit(1);
     // A person writing starts the count of failures over.
     const shapes = written === undefined ? wait.failureShapes : [];
-    if (wait.state === "waking") return afterWokenTurn(tx, wait, shapes, now);
+    if (wait.state === "waking") {
+      return afterWokenTurn(tx, wait, shapes, parts, now);
+    }
     if (workspaceStopped || !(await agentActive(tx, wait.agentId))) return null;
     if (wait.state === "held") return resumeHeld(tx, wait, parts, now);
     if (wait.nextCheckAt !== null) return null;

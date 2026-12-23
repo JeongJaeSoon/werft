@@ -49,6 +49,11 @@ export const SLACK_INTERACTION_ACTIONS = {
    */
   routineResume: "routine.resume",
   /**
+   * [Turn off] on the line telling a thread what its agent waits for. Its
+   * value is a {@link slackWaitValueSchema}.
+   */
+  waitTurnOff: "wait.turn_off",
+  /**
    * The second button of a task proposal's post: the presser asks that the
    * channel answer only when mentioned. Its value is a
    * {@link slackProposalValueSchema}.
@@ -107,6 +112,9 @@ export const slackProposalValueSchema = z.object({ p: z.uuid() }).strict();
 
 /** A routine's [Pause] value: the routine, whose runs share no one session. */
 export const slackRoutineValueSchema = z.object({ t: z.uuid() }).strict();
+
+/** A wait's [Turn off] value. */
+export const slackWaitValueSchema = z.object({ w: z.uuid() }).strict();
 
 /** [Undo]'s value: the binding it changes back, the line's own row says more. */
 export const slackListenUndoValueSchema = z.object({ b: z.uuid() }).strict();
@@ -235,6 +243,7 @@ export const slackInteractionResponseSchema = z.union([
 export type SlackInteractionValue = z.infer<typeof slackInteractionValueSchema>;
 export type SlackProposalValue = z.infer<typeof slackProposalValueSchema>;
 export type SlackRoutineValue = z.infer<typeof slackRoutineValueSchema>;
+export type SlackWaitValue = z.infer<typeof slackWaitValueSchema>;
 export type SlackListenUndoValue = z.infer<typeof slackListenUndoValueSchema>;
 export type SlackMcpAskValue = z.infer<typeof slackMcpAskValueSchema>;
 export type SlackEphemeralBlockActionsPayload = z.infer<

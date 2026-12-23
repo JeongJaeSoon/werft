@@ -14,6 +14,7 @@ import {
   SLACK_QUESTION_VIEW_CALLBACK,
   scopesForRole,
   type TaskProposalStartResult,
+  type WaitTurnOffResult,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import {
@@ -97,6 +98,7 @@ let routineProposalStart: TaskProposalStartResult | Error;
 // What pausing a routine answers its run's [Pause]; an Error is thrown.
 let routinePause: RoutinePauseResult | Error;
 let routineResume: RoutineResumeResult | Error;
+let waitTurnOff: WaitTurnOffResult | Error;
 let presserLocale: "ko" | "ja" | "en";
 let progressLinks: Record<string, SurfaceProgressLink>;
 // The cards the outbox posted: a row with no `card` stands for any request.
@@ -139,6 +141,7 @@ beforeEach(() => {
   routineProposalStart = "started";
   routinePause = "paused";
   routineResume = "resumed";
+  waitTurnOff = "turned_off";
   presserLocale = "en";
   recorded = [];
   postedCards = [
@@ -459,6 +462,13 @@ function deps(): SlackInteractionDeps {
         calls.push({ method: "routine_resume", args: [input] });
         if (routineResume instanceof Error) throw routineResume;
         return routineResume;
+      },
+    },
+    waits: {
+      turnOff: async (input) => {
+        calls.push({ method: "wait_turn_off", args: [input] });
+        if (waitTurnOff instanceof Error) throw waitTurnOff;
+        return waitTurnOff;
       },
     },
     slack: {
@@ -1686,6 +1696,53 @@ describe("the [Start] button on a task the agent proposed", () => {
     expect(JSON.stringify(called("ephemeral")[0]?.args)).toContain(
       SLACK_NOTICE_MESSAGES.en.proposalUnavailable,
     );
+  });
+});
+
+describe("the [Turn off] button on a wait's line", () => {
+  test("a press names the wait, the presser and the channel it came from, once", async () => {
+    const waitId = crypto.randomUUID();
+    const outcome = await send(press("wait.turn_off", { w: waitId }));
+    expect((outcome as { result: string }).result).toBe("wait:turned_off");
+    expect(called("wait_turn_off").map((c) => c.args[0])).toEqual([
+      {
+        agentId: AGENT,
+        workspaceId: WORKSPACE,
+        slackAppId: SLACK_APP,
+        appId: APP,
+        teamId: TEAM,
+        slackUserId: LINKED,
+        channelId: CHANNEL,
+        messageTs: CARD_TS,
+        waitId,
+      },
+    ]);
+  });
+
+  test.each([
+    ["no wait", { t: crypto.randomUUID() }],
+    ["a wait that is no uuid", { w: "the-wait" }],
+    ["a session beside the wait", { w: crypto.randomUUID(), s: SESSION }],
+  ])("a value with %s is ignored", async (_name, value) => {
+    const outcome = await send(press("wait.turn_off", value));
+    expect((outcome as { result: string }).result).toBe("ignored");
+    expect(called("wait_turn_off")).toEqual([]);
+  });
+
+  test.each([
+    ["turned_off", "Turned off. The agent no longer waits for this"],
+    ["already_ended", "This wait has already ended"],
+    ["unlinked", "Only people with a linked Slack account can turn this off"],
+    ["refused", "Only the person who asked can turn this off here"],
+    ["unavailable", "This could not be turned off right now"],
+    [new Error("the database is gone"), "could not be turned off right now"],
+  ] as const)("%s is told to the presser alone", async (result, text) => {
+    waitTurnOff = result;
+    await send(press("wait.turn_off", { w: crypto.randomUUID() }));
+    const told = called("ephemeral");
+    expect(told).toHaveLength(1);
+    expect(JSON.stringify(told[0]?.args)).toContain(text);
+    expect(JSON.stringify(told[0]?.args)).toContain(LINKED);
   });
 });
 

@@ -6,9 +6,11 @@ export {
   getWait,
   listOpenWaitsOfPlace,
   moveWait,
+  type SessionWait,
   type WaitArmInput,
   type WaitAsker,
   type WaitMove,
+  type WaitNotices,
   type WaitPlace,
   type WaitRecord,
   type WaitTarget,
@@ -21,3 +23,4 @@ export {
   type WaitWakeParts,
   type WaitWakesApplied,
 } from "./wait-wakes.ts";
+export { turnEndsWait, wokenTurnAsker } from "./woken-turn.ts";

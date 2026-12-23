@@ -23,7 +23,9 @@ import {
   cancelWait,
   dropOpenEvent,
   getWait,
+  isSessionWait,
   type WaitAsker,
+  type WaitNotices,
 } from "./wait-store.ts";
 
 /** What arming a wait asks another domain. */
@@ -39,6 +41,7 @@ export type WaitArmParts = {
       })
     | null
   >;
+  tell: WaitNotices;
 };
 
 /** The session's agent and workspace, its row locked as the wakes lock it. */
@@ -149,8 +152,11 @@ export function createPostgresWaitArmStore(
           nextCheckAt: new Date(now.getTime() + reading.againInMs),
           now,
         });
-        if (armed === null) throw new Error("the wait is another workspace's");
+        if (armed === null || !isSessionWait(armed)) {
+          throw new Error("the wait is another workspace's");
+        }
         await dropOpenEvent(tx, workspaceId, armed.id, "superseded", now);
+        await parts.tell(tx, armed, { is: "armed" }, now);
         return { outcome: "armed", expiresAt: armed.expiresAt };
       }),
 

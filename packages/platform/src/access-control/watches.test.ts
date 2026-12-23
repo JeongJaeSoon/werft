@@ -53,6 +53,7 @@ const person = (id: string): Caller =>
 const RULES = [
   ...[ADMIN, MEMBER].map((id) => `agent.read ${AGENT} ${id}`),
   `routine.manage ${AGENT} ${ADMIN}`,
+  ...[ADMIN, READER].map((id) => `conversation_turn.read ${AGENT} ${id}`),
   ...[ADMIN, READER, ASKER, MEMBER].map(
     (id) => `session.read ${OPEN_SESSION} ${id}`,
   ),
@@ -340,6 +341,39 @@ describe("who turns a wait off", () => {
       receipt_id: RECEIPT,
       wait: { id: row.id, state: "ended", end_reason: "cancelled_by_person" },
     });
+    expect(cancelled).toEqual([row.id]);
+  });
+
+  /** `id` as a press in Slack hands them on; without a link, whoever pressed. */
+  const inSlack = (id: UserId, linked: boolean): Caller => {
+    const caller = person(id);
+    const principal = { kind: "installation" as const, id };
+    return {
+      ...caller,
+      subject: {
+        ...caller.subject,
+        principal: { ...principal, owner_id: WORKSPACE, scopes: [] } as never,
+        surface: { kind: "slack" },
+      },
+      actor: {
+        ...(caller.actor as NonNullable<Caller["actor"]>),
+        principal,
+        ...(linked && {
+          linkedAccount: { id: crypto.randomUUID(), revision: 1 },
+        }),
+      },
+    };
+  };
+
+  test("in Slack the linked person who asked does, and another person or an account with no link does not", async () => {
+    const row = wait();
+    const { watches, cancelled } = service([at("1", row)]);
+    const press = (id: UserId, linked: boolean) =>
+      codeOf(watches.cancel(inSlack(id, linked), row.id));
+    expect(await press(ASKER, false)).toBe("FORBIDDEN");
+    expect(await press(MEMBER, true)).toBe("NOT_FOUND");
+    expect(cancelled).toEqual([]);
+    expect(await press(ASKER, true)).toBe("ok");
     expect(cancelled).toEqual([row.id]);
   });
 

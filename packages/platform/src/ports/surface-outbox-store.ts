@@ -13,6 +13,7 @@ import type {
   TaskProposalId,
   TaskProposalState,
   UserLocale,
+  WaitId,
 } from "@werft-ai/contracts";
 import type { PushRequestDisplay } from "../action/ports/push-requests.ts";
 import type { StoredSourceSet } from "../conversations/index.ts";
@@ -376,6 +377,8 @@ export type SurfaceOutboxBody = {
   routine_id?: string;
   /** On a `listen_change`: the binding its [Undo] names. */
   binding_id?: string;
+  /** On the `failure_notice` line of a wait just armed: the wait its [Turn off] names. */
+  wait_id?: WaitId;
   /**
    * On the `routine_notice` line of a look-around routine that paused itself
    * for runs ignored in a row: the routine its [Turn back on] names.
@@ -542,6 +545,11 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
   state: "completed" | "failed";
   /** The Slack account linked to whoever asked for the turn, if any. */
   requesterSlackUserId: string | null;
+  /**
+   * A wait woke the turn and it armed none after it: its reply is the result
+   * the person who asked waited for, and calls them.
+   */
+  endsWait?: boolean;
   /** Why a failed turn ended (`no_capacity`); null or absent when unsaid. */
   terminalReason?: string | null;
   /** The session is paused: a resume that found no room went back to it. */

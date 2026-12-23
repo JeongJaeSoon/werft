@@ -148,6 +148,7 @@ import {
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { turnEndsWait, wokenTurnAsker } from "../waits/index.ts";
 import {
   closingReportMode,
   mirrorsInstructions,
@@ -1320,6 +1321,7 @@ export function createPostgresSlackOutboxStore(
           attemptId: joinedTurns.attemptId,
           requesterSlackUserId: linkedAccounts.externalUserId,
           locale: workLocale,
+          endsWait: turnEndsWait,
           budgetRefusal: budgetRefusalOfTurn,
           sessionLimit: sessionLimitOfTurn,
           ...slackTurnNoteColumns,
@@ -1344,7 +1346,7 @@ export function createPostgresSlackOutboxStore(
             eq(linkedAccounts.workspaceId, sessionLinks.workspaceId),
             eq(
               linkedAccounts.userId,
-              sql`coalesce(${joinedTurns.actorId}, ${sessionLinks.createdBy})`,
+              sql`coalesce(${joinedTurns.actorId}, ${wokenTurnAsker}, ${sessionLinks.createdBy})`,
             ),
             eq(linkedAccounts.provider, "slack"),
             eq(linkedAccounts.externalTenant, slackInstallations.teamId),

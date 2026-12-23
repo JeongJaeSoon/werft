@@ -11,6 +11,7 @@ import type { SessionCleanupNotices } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { sessionNoticeThread } from "./action-notices.ts";
+import { WAIT_TOLD_KEY_PREFIX } from "./wait-notices.ts";
 
 const SESSION_CLEANUP_NOTICE_KEY_PREFIX = "session_cleanup_notice:";
 
@@ -46,10 +47,13 @@ const cleanupNoticeRow = (row: SQL) => sql`(
   AND starts_with(${row}.dedupe_key, ${sqlLiterals([SESSION_CLEANUP_NOTICE_KEY_PREFIX])}))`;
 
 /**
- * Whether a muted thread takes row `row` all the same: the cleanup's line, or
- * the one for a turn a shutdown could not save (unsaved-drain-notice.ts).
+ * Whether a muted thread takes row `row` all the same: the cleanup's line, the
+ * one for a turn a shutdown could not save (unsaved-drain-notice.ts), or the
+ * ones telling that a wait goes no further (wait-notices.ts).
  */
 export const passesMute = (row: SQL) => sql`(${cleanupNoticeRow(row)} OR (
+  ${row}.kind = 'failure_notice'
+  AND starts_with(${row}.dedupe_key, ${sqlLiterals([WAIT_TOLD_KEY_PREFIX])})) OR (
   ${row}.kind = 'model_notice'
   AND starts_with(${row}.dedupe_key, ${sqlLiterals([UNSAVED_DRAIN_NOTICE_KEY_PREFIX])})))`;
 

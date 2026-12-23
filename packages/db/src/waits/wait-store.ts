@@ -7,6 +7,7 @@ import type {
   WaitEndReason,
   WaitHeldReason,
   WaitId,
+  WaitNotice,
   WaitState,
   WaitTargetKind,
   WorkspaceId,
@@ -57,6 +58,24 @@ export type WaitRecord = {
   endedAt: Date | null;
   endReason: WaitEndReason | null;
 };
+
+/** A wait on a pull request, armed in a session. */
+export type SessionWait = WaitRecord & {
+  place: { sessionId: SessionId; armedTurnSequence: number };
+  target: Exclude<WaitRecord["target"], { kind: "slack_reply" }>;
+};
+
+export function isSessionWait(wait: WaitRecord): wait is SessionWait {
+  return "sessionId" in wait.place && wait.target.kind !== "slack_reply";
+}
+
+/** Tells the wait's place what became of it, in the transaction it did. */
+export type WaitNotices = (
+  tx: Database,
+  wait: SessionWait,
+  notice: WaitNotice,
+  now: Date,
+) => Promise<void>;
 
 export type WaitRow = {
   id: WaitId;

@@ -1,0 +1,126 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import type { PGlite } from "@electric-sql/pglite";
+import type { UserId, WaitId } from "@werft-ai/contracts";
+import { createPostgresWaitListStore, type Database } from "@werft-ai/db";
+import { fixtureSessionThread } from "@werft-ai/db/testing/session-thread";
+import {
+  armedWait,
+  type WaitWorld,
+  waitWorld,
+} from "@werft-ai/db/testing/waits";
+import type { LinkedSubject } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { slackWaitTurner } from "./slack-wait-turn-off.ts";
+
+type Deps = Parameters<typeof slackWaitTurner>[0];
+
+let client: PGlite;
+let db: Database;
+let world: WaitWorld;
+let waitId: WaitId;
+let presser: LinkedSubject;
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client) as unknown as Database;
+  world = await waitWorld(db);
+  // The session's thread is in C1 of T1.
+  await fixtureSessionThread(db, world.sessionId);
+  waitId = await armedWait(db, world);
+  presser = linked(world.asker.actor?.userId as UserId);
+}, 60_000);
+
+afterEach(async () => {
+  await client.close();
+});
+
+const linked = (userId: string) =>
+  ({
+    status: "linked",
+    workspaceId: world.workspaceId,
+    userId,
+    role: "member",
+    linkedAccount: { id: crypto.randomUUID(), revision: 1 },
+  }) as unknown as LinkedSubject;
+
+const turner = () =>
+  slackWaitTurner({
+    db,
+    secrets: () => ({ get: async () => "a-token" }) as never,
+    botApi: {
+      userInfo: async (_token: string, id: string) => ({ id, team_id: "T1" }),
+    },
+    // What an agent's admin does is never decided for in Slack.
+    authorization: {
+      authorize: async ({ action }: { action: string }) => ({
+        outcome: ["session.submit", "session.read"].includes(action)
+          ? "allow"
+          : "deny",
+        reason_code: "ok",
+        effective_scopes: [],
+      }),
+    },
+    agents: {
+      resolveSlackEvent: async () => ({
+        status: "resolved",
+        workspaceId: world.workspaceId,
+        agentId: world.agentId,
+        installationId: crypto.randomUUID(),
+      }),
+    },
+    links: { resolveLinkedSubject: async () => presser },
+    bindings: {
+      resolveSlackChannel: async () => null,
+      findPendingApproval: async () => null,
+      findLiveSlackChannel: async () => null,
+    },
+    consoleOrigin: "https://console.example",
+  } as unknown as Deps);
+
+const press = (
+  over: Partial<Parameters<ReturnType<typeof turner>["turnOff"]>[0]> = {},
+) =>
+  turner().turnOff({
+    agentId: world.agentId,
+    workspaceId: world.workspaceId,
+    slackAppId: "app",
+    appId: "A1",
+    teamId: "T1",
+    slackUserId: "U1",
+    channelId: "C1",
+    messageTs: "1700000000.000100",
+    waitId,
+    ...over,
+  });
+
+const stateOf = async () =>
+  (await createPostgresWaitListStore(db).find(world.workspaceId, waitId))
+    ?.state;
+
+test("a press from another channel, team, workspace or agent's app does not reach the wait", async () => {
+  for (const elsewhere of [
+    { channelId: "C2" },
+    { teamId: "T2" },
+    { workspaceId: crypto.randomUUID() },
+    { agentId: crypto.randomUUID() },
+    { waitId: crypto.randomUUID() as WaitId },
+  ]) {
+    expect(await press(elsewhere)).toBe("unavailable");
+    expect(await stateOf()).toBe("waiting");
+  }
+});
+
+test("the person who asked turns it off once, from its own channel", async () => {
+  expect(await press()).toBe("turned_off");
+  expect(await stateOf()).toBe("ended");
+  expect(await press()).toBe("already_ended");
+});
+
+test("anyone else there does not, nor an account with no link", async () => {
+  presser = linked(crypto.randomUUID());
+  expect(await press()).toBe("refused");
+  presser = { status: "unlinked" } as LinkedSubject;
+  expect(await press()).toBe("unlinked");
+  expect(await stateOf()).toBe("waiting");
+});

@@ -756,6 +756,12 @@ export async function enqueueSlackTurnAnswers(deps: {
               agentAccessUrl(deps.consoleOrigin, turn.agentId),
             );
     const below = [skipped, denied].filter((line) => line !== null);
+    const called =
+      turn.state === "completed" &&
+      turn.endsWait === true &&
+      turn.requesterSlackUserId !== null
+        ? `${mention(turn.requesterSlackUserId)} `
+        : "";
     await deps.outbox.enqueue({
       workspaceId: turn.workspaceId,
       agentId: turn.agentId,
@@ -773,7 +779,7 @@ export async function enqueueSlackTurnAnswers(deps: {
       sessionId: turn.sessionId,
       sessionLinkId: turn.sessionLinkId,
       body: {
-        text: [text, ...below].join("\n\n"),
+        text: `${called}${[text, ...below].join("\n\n")}`,
         locale,
         ...(link_url === undefined ? {} : { link_url }),
         ...(card === null ? {} : { blocks: card.blocks }),

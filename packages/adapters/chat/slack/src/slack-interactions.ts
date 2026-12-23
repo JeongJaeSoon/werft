@@ -103,6 +103,7 @@ import {
   type RoutinePress,
 } from "./slack-routine-notice.ts";
 import type { SlackPromptResult } from "./slack-settled-result.ts";
+import { createWaitPress, type WaitTurner } from "./slack-wait-notice.ts";
 
 /** Redraws the card; `via` is "slack" when this press settled it. */
 type SettleCard = () => Promise<void>;
@@ -138,6 +139,8 @@ export type SlackInteractionDeps = {
   /** Pauses a routine for whoever pressed [Pause] on one of its runs. */
   routines?: RoutinePauser;
   routineProposals?: TaskProposalStarter;
+  /** Ends a wait for whoever pressed [Turn off] on its line. */
+  waits?: WaitTurner;
   /** Changes what a channel hears for whoever pressed the buttons that ask. */
   listen?: ListenChanger;
   /** The MCP account questions a turn's requester alone is asked. */
@@ -312,18 +315,22 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   const notice = (pressed: Pressed, message: SlackNoticeMessage) =>
     tell(pressed, SLACK_NOTICE_MESSAGES[pressed.locale][message]);
 
-  const pressListen = createListenPress({
-    changer: deps.listen,
+  const pressHost = {
     ok,
     defer,
     botToken: deps.botToken,
     localeOf,
-    channelLeftFor,
     tell,
-    edit: (botToken, message) => deps.slack.updateMessage(botToken, message),
     failed: failedQuietly,
     handled,
+  };
+  const pressListen = createListenPress({
+    ...pressHost,
+    changer: deps.listen,
+    channelLeftFor,
+    edit: (botToken, message) => deps.slack.updateMessage(botToken, message),
   });
+  const pressWait = createWaitPress(pressHost, deps);
 
   /**
    * Redraws a card from its request as stored, in the language it was
@@ -734,6 +741,9 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     }
     if (action?.action_id === SLACK_INTERACTION_ACTIONS.routineResume) {
       return pressRoutine(agentId, app, payload, action.value, "resume");
+    }
+    if (action?.action_id === SLACK_INTERACTION_ACTIONS.waitTurnOff) {
+      return pressWait(agentId, app, payload, action.value);
     }
     if (
       action?.action_id === SLACK_INTERACTION_ACTIONS.listenMentionOnly ||

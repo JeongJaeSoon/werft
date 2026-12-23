@@ -108,7 +108,62 @@ const byNewest = (
     : Number(a.at < b.at) - Number(a.at > b.at);
 
 /**
- * What agents watch, in one list: the follow-ups set for a time, as their own
+ * Turns a wait off as `caller`: a signed-in person, or the one linked to the
+ * Slack account that pressed [Turn off]. For the person who asked, and for
+ * those with `routine.manage` on the agent, which no one has in Slack.
+ */
+export function createWaitCancel({
+  authorization,
+  waits,
+}: {
+  authorization: AuthorizationPolicy;
+  waits: Pick<WaitListStore, "find" | "cancelAudited">;
+}) {
+  return async (caller: Caller, id: WaitId): Promise<CancelWaitResponse> => {
+    const person =
+      (caller.actor?.linkedAccount && caller.actor.userId) ||
+      watchReaderOf(caller);
+    const workspaceId = caller.ownerId as WorkspaceId;
+    const wait = await waits.find(workspaceId, id);
+    // A line the list would not show this person is not theirs to end.
+    if (
+      wait === null ||
+      !(await wouldAllow(authorization, caller, "session.read", {
+        kind: "session",
+        id: wait.sessionId,
+      }))
+    ) {
+      throw NOT_FOUND();
+    }
+    const asker =
+      wait.askedBy.kind === "user" &&
+      wait.askedBy.id.toLowerCase() === person.toLowerCase();
+    if (!asker) {
+      const agent = { kind: "agent", id: wait.agentId } as const;
+      // One who may not even read the agent's waits learns of none.
+      if (
+        !(await wouldAllow(
+          authorization,
+          caller,
+          "conversation_turn.read",
+          agent,
+        ))
+      ) {
+        throw NOT_FOUND();
+      }
+      await requirePermitted(authorization, caller, "routine.manage", agent);
+    }
+    const result = await waits.cancelAudited(
+      { workspaceId, id },
+      { principal: caller, receiptId: randomUUID() },
+    );
+    if (result === null) throw NOT_FOUND();
+    return { wait: waitItem(result.wait), receipt_id: result.receiptId };
+  };
+}
+
+/**
+ * What agents watch, in one list:the follow-ups set for a time, as their own
  * list shows them, and the waits set for something to happen. An agent's
  * admins read all its waits; anyone else those they asked for. A line of a DM
  * is its person's alone, and one of a private channel its members': to anyone
@@ -199,40 +254,7 @@ export function createWatchService(deps: {
       };
     },
 
-    async cancel(caller: Caller, id: WaitId): Promise<CancelWaitResponse> {
-      const person = watchReaderOf(caller);
-      const workspaceId = caller.ownerId as WorkspaceId;
-      const wait = await waits.find(workspaceId, id);
-      // A line the list would not show this person is not theirs to end.
-      if (
-        wait === null ||
-        !(await wouldAllow(authorization, caller, "session.read", {
-          kind: "session",
-          id: wait.sessionId,
-        }))
-      ) {
-        throw NOT_FOUND();
-      }
-      const asker =
-        wait.askedBy.kind === "user" &&
-        wait.askedBy.id.toLowerCase() === person.toLowerCase();
-      if (!asker) {
-        if (!(await followUps.isAdmin(caller, wait.agentId))) throw NOT_FOUND();
-        await requirePermitted(authorization, caller, "routine.manage", {
-          kind: "agent",
-          id: wait.agentId,
-        });
-      }
-      const result = await waits.cancelAudited(
-        { workspaceId, id },
-        { principal: caller, receiptId: randomUUID() },
-      );
-      if (result === null) throw NOT_FOUND();
-      return {
-        wait: waitItem(result.wait),
-        receipt_id: result.receiptId,
-      };
-    },
+    cancel: createWaitCancel(deps),
   };
 }
 

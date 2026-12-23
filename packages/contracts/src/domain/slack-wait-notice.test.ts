@@ -1,0 +1,99 @@
+import { expect, test } from "bun:test";
+import { USER_LOCALE_VALUES } from "../access-control/auth.ts";
+import {
+  type WaitNotice,
+  type WaitNoticeSubject,
+  waitNoticeText,
+} from "./slack-wait-notice.ts";
+
+const day = (at: string) => new Date(`${at}T03:00:00Z`);
+const shown = (at: string) =>
+  `<!date^${day(at).getTime() / 1000}^{date_short}|${at} UTC>`;
+
+const UNTIL = shown("2026-10-10");
+const HELD = shown("2026-10-03");
+const NOW = shown("2026-10-05");
+const heldAt = day("2026-10-03");
+const now = day("2026-10-05");
+
+const LINES: [WaitNoticeSubject["kind"], WaitNotice, string][] = [
+  [
+    "pr_checks",
+    { is: "armed" },
+    `PR #412의 CI가 끝나면 이어서 할게요. ${UNTIL}까지 기다려요.`,
+  ],
+  [
+    "pr_review",
+    { is: "armed" },
+    `PR #412의 리뷰가 오면 이어서 할게요. ${UNTIL}까지 기다려요.`,
+  ],
+  [
+    "pr_merged",
+    { is: "armed" },
+    `PR #412의 머지가 끝나면 이어서 할게요. ${UNTIL}까지 기다려요.`,
+  ],
+  [
+    "pr_checks",
+    { is: "held", reason: "same_failure" },
+    `같은 실패가 세 번 이어져 PR #412 일을 멈췄어요. 이 스레드에 글을 쓰면 ${UNTIL}까지 이어서 해요.`,
+  ],
+  [
+    "pr_checks",
+    { is: "held", reason: "budget" },
+    `이번 달 에이전트 예산이 부족해 PR #412 일을 멈췄어요. 예산이 다시 열리면 ${UNTIL}까지 이어서 해요.`,
+  ],
+  [
+    "pr_checks",
+    { is: "held", reason: "work_stopped" },
+    `작업이 멈춰 있어 PR #412 일을 이어서 하지 못했어요. 작업이 다시 이어지면 ${UNTIL}까지 이어서 해요.`,
+  ],
+  [
+    "pr_checks",
+    { is: "resumed", heldAt, now },
+    `${HELD} 예산 부족으로 멈췄다가 ${NOW} 예산이 열려 이어서 해요.`,
+  ],
+  [
+    "pr_checks",
+    { is: "expired", while: "waiting" },
+    `${UNTIL}까지 PR #412의 CI가 끝나지 않아서 그만 기다려요. 더 기다리려면 말해 주세요.`,
+  ],
+  [
+    "pr_review",
+    { is: "expired", while: "waiting" },
+    `${UNTIL}까지 PR #412의 리뷰가 없어서 그만 기다려요. 더 기다리려면 말해 주세요.`,
+  ],
+  [
+    "pr_merged",
+    { is: "expired", while: "waiting" },
+    `${UNTIL}까지 PR #412의 머지가 없어서 그만 기다려요. 더 기다리려면 말해 주세요.`,
+  ],
+  [
+    "pr_checks",
+    { is: "expired", while: "budget", heldAt },
+    `${HELD}부터 예산이 없어 멈춰 있다가 ${UNTIL} 끝나는 날이 지나 PR #412 일을 그만 기다려요. 이어 가려면 말해 주세요.`,
+  ],
+  [
+    "pr_checks",
+    { is: "expired", while: "unfinished" },
+    `${UNTIL} 끝나는 날이 지나 PR #412 일을 이어서 하지 않아요. 이어 가려면 말해 주세요.`,
+  ],
+  [
+    "pr_checks",
+    { is: "asker_gone" },
+    "요청한 사람이 이제 이 에이전트에 일을 맡길 수 없어 PR #412 일을 이어서 하지 않아요.",
+  ],
+];
+
+test.each(LINES)("%s %o reads as written", (kind, notice, text) => {
+  const subject = {
+    kind,
+    pullRequestNumber: 412,
+    expiresAt: day("2026-10-10"),
+  };
+  expect(waitNoticeText("ko", subject, notice)).toBe(text);
+  for (const locale of USER_LOCALE_VALUES) {
+    expect(waitNoticeText(locale, subject, notice)).not.toMatch(
+      /\{(number|until|held|now)\}/,
+    );
+  }
+});
