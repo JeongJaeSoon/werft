@@ -4,13 +4,18 @@ import type {
   AuthorizationReason,
 } from "../access-control/authorization.ts";
 import type { SlackSurfaceAction } from "../agents/surfaces.ts";
-import type { ApprovalPlace } from "../api/event.ts";
 import {
   TURN_STORAGE_UNAVAILABLE_REASON,
   TURN_WORKER_GONE_REASON,
 } from "../worker-protocol/turn-reasons.ts";
-import type { BudgetOwnerKind } from "./budget.ts";
-import { noticeUsd } from "./cost.ts";
+import {
+  type NamedAdmins,
+  namedAdminsText,
+  withNamedAdmins,
+} from "./budget.ts";
+import { AGENT_BUDGET_NOTICE_MESSAGES } from "./slack-budget-notices.ts";
+
+import { SLACK_THREAD_NOTICES } from "./slack-thread-notices.ts";
 
 // What the person a Slack decision refused sees, only them and once per
 // thread. Product copy: plain words, no internal module names.
@@ -18,6 +23,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
   connect: "웹에서 Slack 계정을 연결해 주세요",
   noRequestRight: "이 채널에서 이 에이전트에게 요청할 권한이 없어요",
   noApproveRight: "이 요청을 승인할 권한이 없어요",
+  restrictedByAdmin:
+    "워크스페이스 관리자가 이 일을 할 권한을 제한했어요. 필요하면 관리자에게 문의하세요",
   guestDisabled: "이 워크스페이스는 게스트의 에이전트 사용을 허용하지 않아요",
   membersOnly: "이 에이전트는 이 워크스페이스 구성원만 쓸 수 있어요",
   outOfShare:
@@ -126,72 +133,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션의 MCP 서버를 쓸 수 없어요",
   callerLimitedTool:
     "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션이 쓰는 도구를 쓸 수 없어요",
-  // A stop asked for in the work's thread (handling table row 12); `{count}`
-  // is the number of waiting messages it cancelled.
-  sessionStopped:
-    "요청하신 대로 작업을 멈췄어요. 이어서 하려면 이 스레드에 다시 써 주세요.",
-  sessionStoppedQueued:
-    "요청하신 대로 작업을 멈췄어요. 기다리던 글 {count}개도 처리하지 않았어요. 이어서 하려면 이 스레드에 다시 써 주세요.",
-  // The stop closed a task before its first turn: nothing to carry on.
-  // `{count}` is the messages waiting after the task's request.
-  taskStoppedBeforeStart:
-    "요청하신 대로 작업을 시작하기 전에 멈추고 닫았어요. 다시 하려면 새로 맡겨 주세요.",
-  taskStoppedBeforeStartQueued:
-    "요청하신 대로 작업을 시작하기 전에 멈추고 닫았어요. 기다리던 글 {count}개도 처리하지 않았어요. 다시 하려면 새로 맡겨 주세요.",
-  nothingToStop: "지금 멈출 작업이 없어요.",
-  // `!help`, to its writer alone: only the commands there are now. The stop
-  // line is for an agent whose rollout is on, the only one that hears a stop.
-  commandHelp:
-    "쓸 수 있는 명령이에요. 저를 멘션하고 명령만 써 주세요.\n• `!help` 쓸 수 있는 명령 보기(나에게만 보여요)\n• `!status` 지금 무엇을 하는지 보기(나에게만 보여요)\n• `!mute` / `!unmute` 이 스레드에서 조용히 있기 / 다시 답하기\n• 끊긴 일 이어 가기: 하던 턴이 끊긴 작업 스레드에서 저를 멘션만 하기",
-  commandHelpStop:
-    "쓸 수 있는 명령이에요. 저를 멘션하고 명령만 써 주세요.\n• `!help` 쓸 수 있는 명령 보기(나에게만 보여요)\n• `!status` 지금 무엇을 하는지 보기(나에게만 보여요)\n• `!mute` / `!unmute` 이 스레드에서 조용히 있기 / 다시 답하기\n• 끊긴 일 이어 가기: 하던 턴이 끊긴 작업 스레드에서 저를 멘션만 하기\n• 멈추기: 작업을 맡긴 사람이 작업 스레드에 `그만`, `멈춰`, `stop` 가운데 하나만 쓰기",
-  // A `!` word alone that names no command: no turn is made of it.
-  commandUnknown:
-    "모르는 명령이에요. `!help`로 쓸 수 있는 명령을 볼 수 있어요.",
-  // `!status`: its writer alone reads it, one line after another.
-  statusRunning: "일하는 중이에요. 이번 턴 {count}분째예요.",
-  statusStarting: "곧 시작해요.",
-  statusQueued: "기다리는 글 {count}개.",
-  // The platform's own run again of a cut-off turn: the request's `{count}`th run.
-  statusRetrying: "다시 시도하는 중이에요({count}번째).",
-  statusNeedsInput:
-    "승인을 기다리고 있어요({count}건). 이 스레드의 카드나 웹에서 답해 주세요.",
-  statusCutOff:
-    "하던 턴이 끊겨 있어요. 저를 멘션만 하면 마지막 저장 지점에서 이어서 해요.",
-  statusHeld: "하던 턴이 끊겨 있어요. 답하면 하던 곳에서 이어 갑니다.",
-  statusIdle: "도는 일이 없어요. 마지막 턴은 {time}에 끝났어요.",
-  statusNothing: "도는 일이 없어요.",
-  statusAnswering: "지금 답을 만들고 있어요.",
-  statusWaitingTurn: "차례를 기다리고 있어요({count}초째).",
-  statusMuted: "이 스레드는 음소거돼 있어요.",
-  statusLate: "답이 늦어지고 있어요.",
-  statusNoRead: "이 작업의 상태를 볼 수 없어요.",
-  // What a progress line or message already out is edited into as its thread
-  // is muted: the work goes on, only its guidance stops.
-  mentionMuted:
-    "음소거해서 진행 안내를 멈췄어요. 지금 상태는 !status로 볼 수 있어요.",
-  // `!mute` / `!unmute`: the first two said in the thread, the rest to the
-  // writer alone.
-  muteOn:
-    "이 스레드에는 글을 올리지 않을게요. 일이 실패하거나 답이 필요할 때만 알려요.",
-  muteOff: "다시 답할게요.",
-  muteAlready: "이미 조용히 있어요.",
-  unmuteAlready: "지금도 답하고 있어요.",
-  muteNotPermitted: "이 스레드를 음소거할 수 없어요.",
-  // A DM thread with no work and no conversation yet.
-  muteNothing: "이 스레드에는 아직 조용히 할 글이 없어요.",
-  // A bot's mention in a thread where bot talk repeated itself or made no
-  // progress with no person in it: no turn until a person writes there.
-  botTalkWaitsForPerson:
-    "사람 없이 봇과 같은 말을 되풀이하거나 진전 없이 주고받고 있어 여기서 기다려요. 사람이 이 스레드에 글을 쓰면 이어 가요",
-  stopNotPermitted: "작업을 맡긴 사람만 멈출 수 있어요",
-  // The session refused the stop for good. Input queued before the refused
-  // interrupt may already be cancelled, so the line does not promise either way.
-  stopFailed:
-    "작업을 멈추지 못했어요. 기다리던 글은 취소됐을 수 있어요. 웹의 세션에서 확인해 주세요",
-  // Every try of the stop failed in a way that may clear later.
-  stopGaveUp:
-    "작업을 멈추지 못했어요. 기다리던 글은 취소됐을 수 있어요. 잠시 뒤 다시 말해 주세요",
+  ...SLACK_THREAD_NOTICES.ko,
   taskCloseNotPermitted: "이 작업을 닫을 권한이 없어요",
   // A press whose value is not of the message pressed (surface_mismatch).
   pressMismatch: "이 메시지에서는 그 요청을 처리할 수 없어요",
@@ -210,13 +152,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀려요",
   budgetAccountAgent:
     "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀려요",
-  // The account's limit refused only for the call's reserve, its `{cost}`:
-  // what it spent is still under the line. The unasked line is an agent's
-  // own turn's, which a mention makes a person's request.
-  budgetReserve:
-    "이번 호출의 최대 예상 비용({cost})이 남은 예산 기준을 넘어 모델을 부르지 않았어요",
-  budgetReserveUnasked:
-    "이번 대화 호출의 최대 예상 비용({cost})이 남은 예산 기준을 넘어 답하지 않았어요. 멘션하면 사람 요청으로 처리돼요",
+  ...AGENT_BUDGET_NOTICE_MESSAGES.ko,
   // The call's model has no known price, or a call of the account (with
   // none, the agent's) this month had a cost that could not be counted: no
   // limit lifts that.
@@ -292,6 +228,11 @@ const SLACK_NOTICE_MESSAGES_KO = {
   mentionFailed: "시도했지만 답하지 못했어요. 잠시 뒤 다시 불러 주세요",
   // Its call was larger than all its provider gives: no try again follows.
   mentionTooLarge: "요청이 이 모델의 한도보다 커서 처리할 수 없어요",
+  // Its provider refused the connection's key, or its model to it. Neither
+  // that nor the connection is named: those are for the admins to read.
+  // Where not only members are known to read it, the short line below.
+  mentionProviderRefused:
+    "모델 연결에 문제가 있어 답할 수 없어요. 워크스페이스 어드민에게 알려 주세요",
   // A mention's try no runtime took for its whole wait: said once to its
   // caller, with no try after it. The short one is for a guest, and for a
   // channel another organization shares.
@@ -449,6 +390,12 @@ const SLACK_NOTICE_MESSAGES_KO = {
   routineProposalSharingUnconfirmed:
     "채널이 다른 조직과 공유됐는지 확인하지 못했어요. 잠시 뒤 다시 해 주세요",
   routinePauseRunOver: "이미 끝난 회차예요",
+  // [Block] on the notice that a repository file turned Docker on.
+  dockerBlock: "막기",
+  dockerBlockAlready: "이미 막혀 있습니다",
+  dockerBlockNoRight: "이 에이전트의 docker를 막을 권한이 없어요",
+  dockerBlockUnavailable:
+    "지금은 docker를 막지 못했어요. 잠시 뒤 다시 눌러 주세요",
   // What the presser of [Turn back on] alone is told.
   routineResumed: "정해진 시간 실행을 다시 켰어요",
   routineAlreadyOn: "이 정해진 시간 실행은 이미 켜져 있어요",
@@ -501,6 +448,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noRequestRight:
       "このチャンネルでこのエージェントにリクエストする権限がありません",
     noApproveRight: "このリクエストを承認する権限がありません",
+    restrictedByAdmin:
+      "ワークスペースの管理者がこの操作の権限を制限しています。必要な場合は管理者にお問い合わせください",
     guestDisabled:
       "このワークスペースでは、ゲストによるエージェントの利用が許可されていません",
     membersOnly:
@@ -587,55 +536,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "このエージェントを使う人に設定された制限のため、このセッションのMCPサーバーは使えません",
     callerLimitedTool:
       "このエージェントを使う人に設定された制限のため、このセッションが使うツールは使えません",
-    sessionStopped:
-      "ご依頼どおり作業を止めました。続けるにはこのスレッドにもう一度書いてください。",
-    sessionStoppedQueued:
-      "ご依頼どおり作業を止めました。待っていた{count}件のメッセージも処理していません。続けるにはこのスレッドにもう一度書いてください。",
-    taskStoppedBeforeStart:
-      "ご依頼どおり、作業を始める前に止めて閉じました。もう一度行うには、新しく依頼してください。",
-    taskStoppedBeforeStartQueued:
-      "ご依頼どおり、作業を始める前に止めて閉じました。待っていた{count}件のメッセージも処理していません。もう一度行うには、新しく依頼してください。",
-    nothingToStop: "今止める作業はありません。",
-    commandHelp:
-      "使えるコマンドです。私をメンションして、コマンドだけを書いてください。\n• `!help` 使えるコマンドを見る（自分にだけ表示されます）\n• `!status` 今何をしているかを見る（自分にだけ表示されます）\n• `!mute` / `!unmute` このスレッドで静かにする / また答える\n• 途切れた作業を続ける: ターンが途切れた作業スレッドで、私をメンションだけする",
-    commandHelpStop:
-      "使えるコマンドです。私をメンションして、コマンドだけを書いてください。\n• `!help` 使えるコマンドを見る（自分にだけ表示されます）\n• `!status` 今何をしているかを見る（自分にだけ表示されます）\n• `!mute` / `!unmute` このスレッドで静かにする / また答える\n• 途切れた作業を続ける: ターンが途切れた作業スレッドで、私をメンションだけする\n• 止める: 作業を依頼した人が、作業スレッドに `止めて`、`やめて`、`stop` のどれかだけを書く",
-    commandUnknown:
-      "知らないコマンドです。`!help`で使えるコマンドを見られます。",
-    statusRunning: "実行中です。このターンは{count}分目です。",
-    statusStarting: "まもなく始めます。",
-    statusQueued: "待っているメッセージ{count}件。",
-    statusRetrying: "もう一度試しています（{count}回目）。",
-    statusNeedsInput:
-      "承認を待っています（{count}件）。このスレッドのカードかWebで答えてください。",
-    statusCutOff:
-      "途中のターンが途切れています。私をメンションだけすると、最後の保存地点から続けます。",
-    statusHeld:
-      "途中のターンが途切れています。返信すると中断したところから続けます。",
-    statusIdle:
-      "動いている作業はありません。最後のターンは{time}に終わりました。",
-    statusNothing: "動いている作業はありません。",
-    statusAnswering: "今、答えを作っています。",
-    statusWaitingTurn: "順番を待っています（{count}秒目）。",
-    statusMuted: "このスレッドはミュートされています。",
-    statusLate: "回答が遅れています。",
-    statusNoRead: "この作業の状態は見られません。",
-    mentionMuted:
-      "ミュートしたため、進み具合のお知らせを止めました。今の状態は !status で確認できます。",
-    muteOn:
-      "このスレッドには投稿しません。作業が失敗したときと、回答が必要なときだけお知らせします。",
-    muteOff: "また答えます。",
-    muteAlready: "すでに静かにしています。",
-    unmuteAlready: "今も答えています。",
-    muteNotPermitted: "このスレッドをミュートすることはできません。",
-    muteNothing: "このスレッドには、まだ静かにするメッセージがありません。",
-    botTalkWaitsForPerson:
-      "人を挟まずにボットと同じやり取りを繰り返しているか、進展のないやり取りが続いているため、ここで待ちます。人がこのスレッドに書き込むと続けます",
-    stopNotPermitted: "作業を依頼した人だけが止められます",
-    stopFailed:
-      "作業を止められませんでした。待っていたメッセージは取り消された可能性があります。Webのセッションで確認してください",
-    stopGaveUp:
-      "作業を止められませんでした。待っていたメッセージは取り消された可能性があります。しばらくしてからもう一度伝えてください",
+    ...SLACK_THREAD_NOTICES.ja,
     taskCloseNotPermitted: "この作業を閉じる権限がありません",
     pressMismatch: "このメッセージからはその操作はできません",
     pressEarlierCard:
@@ -648,10 +549,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください",
     budgetAccountAgent:
       "エージェントの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください",
-    budgetReserve:
-      "この呼び出しの最大見込み費用（{cost}）が予算の残りの基準を超えるため、モデルを呼び出しませんでした",
-    budgetReserveUnasked:
-      "この会話の呼び出しの最大見込み費用（{cost}）が予算の残りの基準を超えるため、返信しませんでした。メンションすると人の依頼として処理されます",
+    ...AGENT_BUDGET_NOTICE_MESSAGES.ja,
     unknownPriceTokens:
       "費用を数えられないため、モデルを呼び出しませんでした。要求したモデルの単価が分からないか、今月この予算に費用を数えられない呼び出しがあったためです。前者の場合は、単価が分かるモデルに替えるか、ワークスペースの管理者に問い合わせてください。後者は来月1日（UTC）に解除されます",
     budgetAccountUserAndUnknownPrice:
@@ -701,6 +599,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "試しましたが、お答えできませんでした。しばらくしてからもう一度呼んでください",
     mentionTooLarge:
       "リクエストがこのモデルの上限より大きいため、処理できません",
+    mentionProviderRefused:
+      "モデル接続に問題があるため、お答えできません。ワークスペース管理者に知らせてください",
     mentionExpired:
       "今はお答えできません。しばらくしてからもう一度呼んでください。続く場合はワークスペースの管理者に知らせてください。",
     mentionExpiredShort:
@@ -813,6 +713,12 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineProposalSharingUnconfirmed:
       "チャンネルが他の組織と共有されているか確認できませんでした。しばらくしてからもう一度お試しください",
     routinePauseRunOver: "この回はすでに終了しています",
+    dockerBlock: "ブロック",
+    dockerBlockAlready: "すでにブロックされています",
+    dockerBlockNoRight:
+      "このエージェントのDockerをブロックする権限がありません",
+    dockerBlockUnavailable:
+      "今はDockerをブロックできませんでした。しばらくしてからもう一度押してください",
     routineResumed: "定期実行を再開しました",
     routineAlreadyOn: "この定期実行はすでに動いています",
     routineResumeNoRight: "この定期実行を再開する権限がありません",
@@ -855,6 +761,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noRequestRight:
       "You don't have permission to make requests to this agent in this channel",
     noApproveRight: "You don't have permission to approve this request",
+    restrictedByAdmin:
+      "A workspace admin restricted your permission to do this. Contact an admin if you need it",
     guestDisabled: "This workspace doesn't allow guests to use agents",
     membersOnly: "Only members of this workspace can use this agent",
     outOfShare:
@@ -939,54 +847,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "A limit set on the people who use this agent doesn't allow this session's MCP server",
     callerLimitedTool:
       "A limit set on the people who use this agent doesn't allow a tool this session uses",
-    sessionStopped:
-      "Stopped the task as you asked. Write in this thread again to carry on.",
-    sessionStoppedQueued:
-      "Stopped the task as you asked. {count} waiting messages were not processed either. Write in this thread again to carry on.",
-    taskStoppedBeforeStart:
-      "Stopped and closed the task before it started, as you asked. To do it again, ask for it as a new task.",
-    taskStoppedBeforeStartQueued:
-      "Stopped and closed the task before it started, as you asked. {count} waiting messages were not processed either. To do it again, ask for it as a new task.",
-    nothingToStop: "There's nothing to stop right now.",
-    commandHelp:
-      "Here are the commands you can use. Mention me and write only the command.\n• `!help` See the commands you can use (only you see this)\n• `!status` See what I'm doing now (only you see this)\n• `!mute` / `!unmute` Keep quiet in this thread / answer again\n• Continue cut-off work: in a task's thread whose turn was cut off, mention me with nothing else",
-    commandHelpStop:
-      "Here are the commands you can use. Mention me and write only the command.\n• `!help` See the commands you can use (only you see this)\n• `!status` See what I'm doing now (only you see this)\n• `!mute` / `!unmute` Keep quiet in this thread / answer again\n• Continue cut-off work: in a task's thread whose turn was cut off, mention me with nothing else\n• Stop: the person who asked for a task writes only `stop` in its thread",
-    commandUnknown:
-      "I don't know that command. Write `!help` to see the commands you can use.",
-    statusRunning: "Working on it. This turn has run {count} min.",
-    statusStarting: "Starting soon.",
-    statusQueued: "{count} messages waiting.",
-    statusRetrying: "Trying again (run {count}).",
-    statusNeedsInput:
-      "Waiting for approval ({count}). Answer on the card in this thread or on the web.",
-    statusCutOff:
-      "The turn I was on was cut off. Mention me with nothing else and I'll go on from the last save point.",
-    statusHeld:
-      "The turn I was on was cut off. Reply and I'll go on from where I was.",
-    statusIdle: "Nothing is running. The last turn ended at {time}.",
-    statusNothing: "Nothing is running.",
-    statusAnswering: "Writing an answer now.",
-    statusWaitingTurn: "Waiting for my turn ({count}s so far).",
-    statusMuted: "This thread is muted.",
-    statusLate: "The answer is running late.",
-    statusNoRead: "You can't see the status of this task.",
-    mentionMuted:
-      "Progress updates are off because this thread is muted. Use !status to see where things stand.",
-    muteOn:
-      "I won't post in this thread. I'll only tell you if the work fails or needs your answer.",
-    muteOff: "I'll answer here again.",
-    muteAlready: "I'm already quiet here.",
-    unmuteAlready: "I'm already answering here.",
-    muteNotPermitted: "You can't mute this thread.",
-    muteNothing: "There's nothing to keep quiet in this thread yet.",
-    botTalkWaitsForPerson:
-      "A bot and I have been repeating ourselves or talking with no progress and no person in between, so I'll wait here. I'll carry on once a person writes in this thread",
-    stopNotPermitted: "Only the person who asked for this task can stop it",
-    stopFailed:
-      "I couldn't stop the task. Waiting messages may have been cancelled. Check its session on the web",
-    stopGaveUp:
-      "I couldn't stop the task. Waiting messages may have been cancelled. Ask again in a moment",
+    ...SLACK_THREAD_NOTICES.en,
     taskCloseNotPermitted: "You don't have permission to close this task",
     pressMismatch: "That request can't be made from this message",
     pressEarlierCard:
@@ -999,10 +860,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
     budgetAccountAgent:
       "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
-    budgetReserve:
-      "This call's highest expected cost ({cost}) goes past what is left of the budget, so the model was not called",
-    budgetReserveUnasked:
-      "This conversation call's highest expected cost ({cost}) goes past what is left of the budget, so I did not answer. Mention me and it is handled as a person's request",
+    ...AGENT_BUDGET_NOTICE_MESSAGES.en,
     unknownPriceTokens:
       "The cost can't be counted, so the model was not called: the requested model has no known price, or this budget had a call this month whose cost could not be counted. In the first case, switch to a model with a known price or ask a workspace admin. The second case lifts on the 1st of next month (UTC)",
     budgetAccountUserAndUnknownPrice:
@@ -1051,6 +909,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "I tried but couldn't answer. Please mention me again in a moment.",
     mentionTooLarge:
       "This request is larger than this model's limit, so it can't be processed.",
+    mentionProviderRefused:
+      "There's a problem with the model connection, so I can't answer. Please let a workspace admin know.",
     mentionExpired:
       "I can't answer right now. Please call me again in a moment. If this keeps happening, tell your workspace admin.",
     mentionExpiredShort:
@@ -1164,6 +1024,12 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineProposalSharingUnconfirmed:
       "Couldn't check whether another organization shares this channel. Try again in a moment",
     routinePauseRunOver: "This run is already over",
+    dockerBlock: "Block",
+    dockerBlockAlready: "Docker is already blocked",
+    dockerBlockNoRight:
+      "You don't have permission to block Docker for this agent",
+    dockerBlockUnavailable:
+      "Docker couldn't be blocked right now. Press again in a moment",
     routineResumed: "The scheduled run is back on",
     routineAlreadyOn: "This scheduled run is already on",
     routineResumeNoRight:
@@ -1203,15 +1069,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
   },
 };
 
-/** Whose monthly limit a budget account's refusal names. */
-export const BUDGET_ACCOUNT_NOTICE: Readonly<
-  Record<BudgetOwnerKind, SlackNoticeMessage>
-> = {
-  user: "budgetAccountUser",
-  team: "budgetAccountTeam",
-  agent: "budgetAccountAgent",
-};
-
 // Every refusal has a notice, so a new reason code cannot reach Slack as
 // silence. A missing right reads differently for whoever pressed approve.
 const NOTICE_FOR: Record<
@@ -1222,6 +1079,7 @@ const NOTICE_FOR: Record<
   // Linking again is what clears a link that went stale.
   stale_link: "connect",
   role: "noRight",
+  restricted_by_admin: "restrictedByAdmin",
   surface_ceiling: "noRight",
   surface_mismatch: "pressMismatch",
   agent_ceiling: "noRight",
@@ -1273,8 +1131,8 @@ export type SlackNotice = {
   count?: number;
   /** What a message's `{time}` stands for, as a Slack date. */
   time?: Date;
-  /** What a message's `{cost}` stands for, in USD. */
-  cost?: number;
+  /** What a message's `{admins}` stands for. */
+  admins?: NamedAdmins;
   /** A console page the line points to: where the person links their Slack account, or the agent list. */
   link_url?: string;
 };
@@ -1297,17 +1155,29 @@ export function slackCutOffWords(
   return undefined;
 }
 
-/** A notice's words in one language, its `{count}`, `{time}` and `{cost}` filled in. */
+// A name is written by its owner: as Slack text it must not read as a mention
+// or a link.
+const slackEscaped = (text: string) =>
+  text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+
+/** A Slack date each reader sees in their own time zone, UTC where Slack cannot. */
+export function slackDateTime(at: Date): string {
+  const seconds = Math.floor(at.getTime() / 1000);
+  const fallback = `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+  return `<!date^${seconds}^{date_short_pretty} {time}|${fallback}>`;
+}
+
+/** A notice's words in one language, its `{count}`, `{time}` and `{admins}` filled in. */
 export function slackNoticeText(
   locale: UserLocale,
-  notice: Pick<SlackNotice, "message" | "count" | "time" | "cost">,
+  notice: Pick<SlackNotice, "message" | "count" | "time" | "admins">,
 ): string {
-  let text: string = SLACK_NOTICE_MESSAGES[locale][notice.message];
+  let text = withNamedAdmins(
+    SLACK_NOTICE_MESSAGES[locale][notice.message],
+    slackEscaped(namedAdminsText(locale, notice.admins)),
+  );
   if (notice.count !== undefined) {
     text = text.replaceAll("{count}", String(notice.count));
-  }
-  if (notice.cost !== undefined) {
-    text = text.replaceAll("{cost}", noticeUsd(notice.cost));
   }
   if (notice.time !== undefined) {
     if (Number.isNaN(notice.time.getTime())) {
@@ -1424,76 +1294,4 @@ export function slackNoticeFor(
     };
   }
   return { message: key };
-}
-
-// Where a request asked in Slack was asked has a thread to go on in; one
-// asked on the web, through the API or by a schedule has its session.
-const SLACK_PLACES: ReadonlySet<ApprovalPlace> = new Set([
-  "public_channel",
-  "private_channel",
-  "dm",
-]);
-
-/** A Slack date each reader sees in their own time zone, UTC where Slack cannot. */
-function slackDateTime(at: Date): string {
-  const seconds = Math.floor(at.getTime() / 1000);
-  const fallback = `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
-  return `<!date^${seconds}^{date_short_pretty} {time}|${fallback}>`;
-}
-
-/**
- * A parked turn's approval wait line for its stage: when its group lapses,
- * as a Slack date each reader sees in their own time zone, and where the
- * work goes on after that, by where the request was asked.
- */
-export function approvalWaitText(
-  locale: UserLocale,
-  input:
-    | {
-        stage: "parked" | "reminder" | "last";
-        expiresAt: Date;
-        place: ApprovalPlace;
-      }
-    | { stage: "expired"; place: ApprovalPlace },
-): string {
-  const messages = SLACK_NOTICE_MESSAGES[locale];
-  let text: string = messages.approvalWaitExpired;
-  if (input.stage !== "expired") {
-    const time = slackDateTime(input.expiresAt);
-    text = messages[
-      input.stage === "parked"
-        ? "approvalWaitParked"
-        : input.stage === "last"
-          ? "approvalWaitLastDay"
-          : "approvalWaitReminder"
-    ].replaceAll("{time}", time);
-  }
-  return text.replaceAll(
-    "{continue}",
-    messages[
-      SLACK_PLACES.has(input.place)
-        ? "approvalWaitContinueThread"
-        : "approvalWaitContinueWeb"
-    ],
-  );
-}
-
-/**
- * The line told in the thread of a session long unused: how many whole days
- * it went unused and the earliest it is deleted, as a Slack date.
- */
-export function cleanupNoticeText(
-  locale: UserLocale,
-  input: { task: boolean; idleDays: number; deleteAfter: Date },
-): string {
-  if (!Number.isSafeInteger(input.idleDays) || input.idleDays < 1) {
-    throw new RangeError("idleDays must be a whole number of days, 1 or more");
-  }
-  if (Number.isNaN(input.deleteAfter.getTime())) {
-    throw new RangeError("deleteAfter must be a valid date");
-  }
-  const messages = SLACK_NOTICE_MESSAGES[locale];
-  return messages[input.task ? "cleanupNoticeTask" : "cleanupNoticeSession"]
-    .replaceAll("{days}", String(input.idleDays))
-    .replaceAll("{time}", slackDateTime(input.deleteAfter));
 }

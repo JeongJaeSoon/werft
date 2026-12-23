@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { usableEnv } from "./env.ts";
+import { unusableEnvNames, usableEnv } from "./env.ts";
 
 const none = new Set<string>();
 
@@ -45,6 +45,106 @@ describe("which lines of env a session may take", () => {
     expect(result.skipped.map((skipped) => skipped.reason)).toEqual(
       names.map(() => "reserved"),
     );
+  });
+
+  test.each([
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "NPM_CONFIG_REGISTRY",
+    "PERL5OPT",
+    "PERL5LIB",
+    "SSH_ASKPASS",
+    "BASH_DEFAULT_TIMEOUT_MS",
+    "BASH_MAX_TIMEOUT_MS",
+    "DISABLE_PROMPT_CACHING",
+    "DISABLE_PROMPT_CACHING_OPUS",
+    "PYTHONHOME",
+    "PYTHONUSERBASE",
+    "PYTHONPATH",
+    "PYTHONSTARTUP",
+    "ENV",
+    "SHELLOPTS",
+    "BASHOPTS",
+    "PS4",
+    "GCONV_PATH",
+    "LOCPATH",
+    "IFS",
+    "UID",
+    "EUID",
+    "PPID",
+    "RANDOM",
+    "SRANDOM",
+    "OPTIND",
+    "HISTCMD",
+    "RUBYOPT",
+    "RUBYLIB",
+    "JAVA_TOOL_OPTIONS",
+    "JDK_JAVA_OPTIONS",
+    "RUSTC_WRAPPER",
+    "RUSTC_WORKSPACE_WRAPPER",
+    "RUSTFLAGS",
+    "CARGO_HOME",
+    "GOFLAGS",
+    "GOENV",
+    "MAKEFLAGS",
+    "OPENSSL_CONF",
+    "OPENSSL_MODULES",
+    "PROMPT_COMMAND",
+    "PAGER",
+    "EDITOR",
+    "VISUAL",
+    "LESSOPEN",
+    "LESSCLOSE",
+    "RIPGREP_CONFIG_PATH",
+    "API_FORCE_IDLE_TIMEOUT",
+    "API_TIMEOUT_MS",
+    "DISABLE_AUTO_COMPACT",
+    "DISABLE_COMPACT",
+    "DISABLE_INTERLEAVED_THINKING",
+    "ENABLE_BETA_TRACING_DETAILED",
+    "ENABLE_CLAUDEAI_MCP_SERVERS",
+    "ENABLE_ENHANCED_TELEMETRY_BETA",
+    "ENABLE_LSP_TOOL",
+    "ENABLE_MCP_LARGE_OUTPUT_FILES",
+    "ENABLE_PROMPT_CACHING_1H_BEDROCK",
+    "ENABLE_SESSION_BACKGROUNDING",
+    "ENABLE_SESSION_PERSISTENCE",
+    "ENABLE_STUB_TOOLS",
+    "ENABLE_TOOL_SEARCH",
+    "FALLBACK_FOR_ALL_PRIMARY_MODELS",
+    "FORCE_PROMPT_CACHING_5M",
+    "MAX_MCP_OUTPUT_TOKENS",
+    "MAX_STRUCTURED_OUTPUT_RETRIES",
+    "MAX_THINKING_TOKENS",
+    "MCP_CONNECTION_NONBLOCKING",
+    "MCP_CONNECT_TIMEOUT_MS",
+    "MCP_REMOTE_SERVER_CONNECTION_BATCH_SIZE",
+    "MCP_SERVER_CONNECTION_BATCH_SIZE",
+    "MCP_TIMEOUT",
+    "MCP_TOOL_TIMEOUT",
+    "MCP_TRUNCATION_PROMPT_OVERRIDE",
+    "TASK_MAX_OUTPUT_LENGTH",
+    "USE_API_CONTEXT_MANAGEMENT",
+    "USE_BUILTIN_RIPGREP",
+  ])("a repository file may not set %s", (name) => {
+    expect(
+      usableEnv({ [name]: "a" }, { connectionNames: none }).skipped,
+    ).toEqual([{ name, reason: "reserved" }]);
+    expect(unusableEnvNames({ [name]: "a" })).toEqual([name]);
+  });
+
+  test("names near the blocked ones pass, and only unusable names are listed", () => {
+    const env = {
+      API_URL: "a",
+      MAX_CONNECTIONS: "1",
+      ENABLE_SIGNUP: "1",
+      lower_case: "a",
+      SLACK_API_KEY: "a",
+    };
+    expect(
+      usableEnv(env, { connectionNames: none }).skipped.map((s) => s.name),
+    ).toEqual(["lower_case", "SLACK_API_KEY"]);
+    expect(unusableEnvNames(env)).toEqual(["lower_case"]);
   });
 
   test("a line that moves where libpq connects is left out, so a local login goes nowhere else", () => {

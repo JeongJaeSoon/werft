@@ -48,6 +48,7 @@ import {
   listModelPrices,
   modelBillingOf,
   modelBillingRefusal,
+  modelHasPrice,
   storedModelRates,
   WEB_SEARCH_MICRO_USD,
 } from "../limits/index.ts";
@@ -151,6 +152,7 @@ function modelBillingView(
       model,
       ...charge,
       ...(set?.rates === undefined ? {} : { rates: set.rates }),
+      priced: modelHasPrice(model, inputs.rates),
       changed_by: set?.changed_by ?? null,
       changed_at: set?.changed_at ?? null,
     };
@@ -184,6 +186,79 @@ function headerValue(kind: SettingsKind, id: string, value: string): string {
   return value;
 }
 
+/** Asking a connection's provider which models it serves. */
+export type ConnectionDiscovery = {
+  /** The connection with its credential resolved on this replica. */
+  connection: (id: string) => CatalogConnection | undefined;
+  /**
+   * Resolves once `connection` reads the settings as stored now, a key
+   * just changed on another replica included.
+   */
+  caughtUp?: () => Promise<void>;
+  /** Why the API may not send a key to this endpoint; null when it may. */
+  urlProblem: (url: string) => string | null;
+  http: OutboundHttp;
+  /**
+   * For a connection registered as private, in place of `urlProblem` and
+   * `http`: held to private addresses and off the installation's own,
+   * as the egress proxy holds its calls.
+   */
+  privateHttp?: OutboundHttp;
+  /**
+   * For a connection registered as public, in place of `http`: judged
+   * against the installation's own addresses on every request, and held
+   * while they cannot be told.
+   */
+  publicHttp?: OutboundHttp;
+  /** Ids, outcomes and counts only. */
+  log?: (fields: Record<string, unknown>) => void;
+};
+
+/** listProviderModels, held to the rules of the connection's network. */
+async function listConnectionModels(
+  discovery: ConnectionDiscovery,
+  { network, provider }: CatalogConnection,
+) {
+  const privateHttp = network === "private" ? discovery.privateHttp : undefined;
+  const problem =
+    privateHttp === undefined ? discovery.urlProblem(provider.endpoint) : null;
+  if (problem !== null) {
+    throw new SessionServiceError(
+      "BAD_REQUEST",
+      "This installation does not allow the connection's key to be sent to its endpoint",
+      undefined,
+      { reason_code: problem },
+    );
+  }
+  return listProviderModels(
+    provider,
+    privateHttp ??
+      (network === "public" ? discovery.publicHttp : undefined) ??
+      discovery.http,
+  );
+}
+
+/**
+ * Whether the connection's provider refuses its key now, asked with the one
+ * call that costs nothing. Only its 401 says so: a key may work and not be
+ * allowed to list models, and a gateway may list none.
+ */
+export async function connectionKeyRefused(
+  discovery: ConnectionDiscovery,
+  id: string,
+): Promise<boolean> {
+  await discovery.caughtUp?.();
+  const connection = discovery.connection(id);
+  if (connection === undefined) return false;
+  try {
+    await listConnectionModels(discovery, connection);
+    return false;
+  } catch (error) {
+    if (error instanceof ModelDiscoveryError) return error.status === 401;
+    throw error;
+  }
+}
+
 /**
  * The installation settings from the console: the owner makes connections
  * with a value they type, replaces that value or disables the row. Writes go through the settings
@@ -203,33 +278,7 @@ export function createSettingsConsoleService(deps: {
    * resolved and the row keeps no network: the proxy's lists then decide.
    */
   endpointNetwork?: (endpoint: string) => Promise<EndpointNetwork>;
-  /** Asking a connection's provider which models it serves. */
-  discovery: {
-    /** The connection with its credential resolved on this replica. */
-    connection: (id: string) => CatalogConnection | undefined;
-    /**
-     * Resolves once `connection` reads the settings as stored now, a key
-     * just changed on another replica included.
-     */
-    caughtUp?: () => Promise<void>;
-    /** Why the API may not send a key to this endpoint; null when it may. */
-    urlProblem: (url: string) => string | null;
-    http: OutboundHttp;
-    /**
-     * For a connection registered as private, in place of `urlProblem` and
-     * `http`: held to private addresses and off the installation's own,
-     * as the egress proxy holds its calls.
-     */
-    privateHttp?: OutboundHttp;
-    /**
-     * For a connection registered as public, in place of `http`: judged
-     * against the installation's own addresses on every request, and held
-     * while they cannot be told.
-     */
-    publicHttp?: OutboundHttp;
-    /** Ids, outcomes and counts only. */
-    log?: (fields: Record<string, unknown>) => void;
-  };
+  discovery: ConnectionDiscovery;
 }) {
   const { store } = deps;
 
@@ -535,6 +584,10 @@ export function createSettingsConsoleService(deps: {
             created_at: meta.created_at,
             disabled_at: meta.disabled_at,
             ...(view === undefined ? {} : { model_billing: view }),
+            refusals: (meta.row.refusals ?? []).map(({ model, since }) => ({
+              model,
+              since: since.toISOString(),
+            })),
           };
         },
       );
@@ -627,32 +680,9 @@ export function createSettingsConsoleService(deps: {
           { reason_code: "credential_unresolved" },
         );
       }
-      const privateHttp =
-        connection.network === "private"
-          ? deps.discovery.privateHttp
-          : undefined;
-      const problem =
-        privateHttp === undefined
-          ? deps.discovery.urlProblem(connection.provider.endpoint)
-          : null;
-      if (problem !== null) {
-        throw new SessionServiceError(
-          "BAD_REQUEST",
-          "This installation does not allow the connection's key to be sent to its endpoint",
-          undefined,
-          { reason_code: problem },
-        );
-      }
       let listed: Awaited<ReturnType<typeof listProviderModels>>;
       try {
-        listed = await listProviderModels(
-          connection.provider,
-          privateHttp ??
-            (connection.network === "public"
-              ? deps.discovery.publicHttp
-              : undefined) ??
-            deps.discovery.http,
-        );
+        listed = await listConnectionModels(deps.discovery, connection);
       } catch (error) {
         if (!(error instanceof ModelDiscoveryError)) throw error;
         deps.discovery.log?.({
@@ -799,7 +829,8 @@ export function createSettingsConsoleService(deps: {
      * One listed model's charge. Making one the price data prices cost
      * nothing is allowed only inside the operator's network, and the answer
      * warns of it; `per_token` only for a model with a list price, or with
-     * the operator's own rates for a model no price table names.
+     * the operator's own rates for a model no price table names. Rates on a
+     * `none` model set what its calls count for in an agent's budget.
      */
     setConnectionModelBilling(
       caller: Caller,
@@ -855,6 +886,21 @@ export function createSettingsConsoleService(deps: {
         store.enableConnection(id, actor),
       );
     },
+
+    /**
+     * Lets the agents' own calls go out on the connection again after its
+     * provider refused it. Calls nothing: the next call that is refused
+     * stops them again.
+     */
+    retryConnection(caller: Caller, id: string) {
+      return onRow(caller, "connection", id, (actor) =>
+        store.retryConnection(id, actor),
+      );
+    },
+
+    /** For the server itself, not a caller: see `connectionKeyRefused`. */
+    connectionKeyRefused: (id: string) =>
+      connectionKeyRefused(deps.discovery, id),
   };
 }
 

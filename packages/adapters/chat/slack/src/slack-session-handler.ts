@@ -1,9 +1,11 @@
 import {
+  AGENT_BUDGET_ZERO_REASON,
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationTopicId,
   type EngagementKind,
   formatSurfaceRef,
   messageTextSchema,
+  RESTRICTED_BY_ADMIN_REASON,
   type SlackMessageRef,
   type SlackNotice,
   type SlackNoticeMessage,
@@ -80,7 +82,11 @@ import {
   slackBatchMessage,
 } from "./slack-reply-batch.ts";
 import type { SlackSessionHandlerDeps } from "./slack-session-handler-deps.ts";
-import { githubConnectNotice } from "./slack-start-refusals.ts";
+import {
+  budgetZeroNoticeTo,
+  callerLimitedNotice,
+  githubConnectNotice,
+} from "./slack-start-refusals.ts";
 import {
   closedNotice,
   heldOf,
@@ -114,22 +120,6 @@ import { judgeThreadReply } from "./slack-thread-shadow.ts";
 
 /** The route of a reply a work's turn takes. */
 type TakenRoute = Exclude<TaskReplyRoute, { stopped: unknown }>;
-
-const CALLER_LIMITED_NOTICE = {
-  repository: "callerLimitedRepository",
-  credential: "callerLimitedCredential",
-  mcp_server: "callerLimitedMcpServer",
-  tool: "callerLimitedTool",
-} as const;
-
-function callerLimitDimensionOf(
-  details: unknown,
-): keyof typeof CALLER_LIMITED_NOTICE {
-  const dimension = (details as { dimension?: unknown } | null)?.dimension;
-  return typeof dimension === "string" && dimension in CALLER_LIMITED_NOTICE
-    ? (dimension as keyof typeof CALLER_LIMITED_NOTICE)
-    : "tool";
-}
 
 class SlackLeaseLost extends Error {
   constructor() {
@@ -1483,6 +1473,15 @@ export function createSlackSessionHandler(
         throw new SlackInboundDropped("installation_revoked");
       }
       await stopIfLeft();
+      const here = {
+        workspaceId: agent.workspaceId,
+        agentId: agent.agentId,
+        installationId: agent.installationId,
+        slackAppId: claim.slackAppId,
+        teamId: claim.teamId,
+        channelId: event.channel,
+        threadTs,
+      };
       // Input queued until now is cancelled: the thread's earlier posts are
       // in, and its later ones wait for this event's lease.
       let stopped: Awaited<ReturnType<typeof deps.stops.stop>>;
@@ -1511,13 +1510,7 @@ export function createSlackSessionHandler(
           });
         }
         await deps.notices.record({
-          workspaceId: agent.workspaceId,
-          agentId: agent.agentId,
-          installationId: agent.installationId,
-          slackAppId: claim.slackAppId,
-          teamId: claim.teamId,
-          channelId: event.channel,
-          threadTs,
+          ...here,
           slackUserId: event.user,
           reason: "stop_failed",
           notice: { message: refused === null ? "stopGaveUp" : "stopFailed" },
@@ -1536,18 +1529,20 @@ export function createSlackSessionHandler(
           : {}),
       });
       if (stopped.outcome === "closed") return false;
-      if (stopped.outcome === "not_permitted") {
+      if (
+        stopped.outcome === "not_permitted" ||
+        stopped.outcome === "restricted"
+      ) {
         await deps.notices.record({
-          workspaceId: agent.workspaceId,
-          agentId: agent.agentId,
-          installationId: agent.installationId,
-          slackAppId: claim.slackAppId,
-          teamId: claim.teamId,
-          channelId: event.channel,
-          threadTs,
+          ...here,
           slackUserId: event.user,
           reason: "stop_not_permitted",
-          notice: { message: "stopNotPermitted" },
+          notice: {
+            message:
+              stopped.outcome === "restricted"
+                ? "restrictedByAdmin"
+                : "stopNotPermitted",
+          },
           onceKey: `${agent.installationId}:${surfaceRef}:${event.user}:stop:${event.ts}`,
         });
         stopRefused = true;
@@ -1557,13 +1552,7 @@ export function createSlackSessionHandler(
         // Nothing to stop: the word is no input, and only whoever wrote it is
         // told, once per post.
         await deps.notices.record({
-          workspaceId: agent.workspaceId,
-          agentId: agent.agentId,
-          installationId: agent.installationId,
-          slackAppId: claim.slackAppId,
-          teamId: claim.teamId,
-          channelId: event.channel,
-          threadTs,
+          ...here,
           slackUserId: event.user,
           reason: "nothing_to_stop",
           notice: { message: "nothingToStop" },
@@ -1572,13 +1561,7 @@ export function createSlackSessionHandler(
         return true;
       }
       const line = {
-        workspaceId: agent.workspaceId,
-        agentId: agent.agentId,
-        installationId: agent.installationId,
-        slackAppId: claim.slackAppId,
-        teamId: claim.teamId,
-        channelId: event.channel,
-        threadTs,
+        ...here,
         sessionId,
         sessionLinkId: link.id,
         onceKey: `${agent.installationId}:${surfaceRef}:stop:${event.ts}`,
@@ -2917,9 +2900,20 @@ export function createSlackSessionHandler(
         });
       } else if (error.code === "RELEASE_SPEC_UNAVAILABLE") {
         await notice("release_unavailable", { message: "releaseUnavailable" });
+      } else if (reasonCodeOf(error.details) === AGENT_BUDGET_ZERO_REASON) {
+        await notice(
+          AGENT_BUDGET_ZERO_REASON,
+          await budgetZeroNoticeTo(deps, agent, {
+            channelId: event.channel,
+            userKind: slackUserKindOf(user, claim.teamId),
+            userId: caller.actor?.userId,
+          }),
+        );
       } else if (reasonCodeOf(error.details) === "caller_limited") {
-        await notice("caller_limited", {
-          message: CALLER_LIMITED_NOTICE[callerLimitDimensionOf(error.details)],
+        await notice("caller_limited", callerLimitedNotice(error.details));
+      } else if (reasonCodeOf(error.details) === RESTRICTED_BY_ADMIN_REASON) {
+        await notice(RESTRICTED_BY_ADMIN_REASON, {
+          message: "restrictedByAdmin",
         });
       } else if (error.code === "STORAGE_LIMIT_EXCEEDED") {
         // Refused at the check or at commit, with the turn rolled back: the

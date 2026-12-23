@@ -57,8 +57,8 @@ const expectNarrowActions = (table: HTMLElement) => {
   const buttons = within(table).getAllByRole("button");
   expect(buttons.length).toBeGreaterThan(0);
   for (const button of buttons) {
-    expect(button.closest('[role="cell"]')?.className ?? "").not.toContain(
-      ":hidden",
+    expect(button.closest("td")?.classList.contains("max-md:hidden")).toBe(
+      false,
     );
   }
 };
@@ -80,7 +80,10 @@ async function expectNoticeInStandingRegion(
   act: () => Promise<void>,
   text: string,
 ) {
-  const section = table.closest("section") ?? screen.getByRole("main");
+  // The table's own scroller is a section too; take the one around it.
+  const section =
+    table.parentElement?.parentElement?.closest("section") ??
+    screen.getByRole("main");
   const [region] = emptyLiveRegions(section);
   if (!region) throw new Error("no empty live region");
   expect(within(section).getAllByRole("status").includes(region)).toBe(true);
@@ -1290,6 +1293,87 @@ describe("모델 연결", () => {
       expect(menuLabels(await openMenu(user, table, "off-key"))).toEqual([
         "off-key 다시 켜기",
       ]);
+    });
+  });
+
+  describe("a connection its provider refuses says so above the table", () => {
+    const since = new Date(Date.now() - 3 * 3_600_000).toISOString();
+    const refused = (
+      refusals: SettingsConnection["refusals"],
+      rest: Partial<SettingsConnection> = {},
+    ) => ({
+      ...routes(),
+      [`GET ${CONNECTIONS}`]: () =>
+        json(200, {
+          items: [
+            connection("console-key", { ...rest, refusals }),
+            connection("fine", { refusals: [] }),
+            connection("older-api"),
+          ],
+          credential_hosts: null,
+          endpoint_defaults: {},
+        }),
+    });
+    const alerts = () =>
+      [...screen.getByRole("main").querySelectorAll('[data-slot="alert"]')]
+        .map((alert) => alert.textContent ?? "")
+        .filter((text) => text !== "");
+
+    test("a refused key names the connection and since when, not its models, and retrying posts to its route once", async () => {
+      const RETRY = `${CONNECTIONS}/console-key/retry`;
+      const { api } = renderAt(CONNECTIONS_PAGE, {
+        ...refused([
+          { model: null, since },
+          { model: "claude-sonnet-5", since: new Date().toISOString() },
+        ]),
+        [`POST ${RETRY}`]: () => json(200, CHANGE("console-key")),
+      });
+      const user = await setupUser();
+      const retry = await screen.findByRole("button", {
+        name: "console-key 다시 시도",
+      });
+      const [said, ...more] = alerts();
+      expect(more).toEqual([]);
+      expect(said).toContain(
+        "프로바이더가 console-key 연결의 키를 거절하고 있습니다.",
+      );
+      expect(said).toContain("둘러보기, 루틴, 성과 판정)을 멈췄습니다");
+      expect(said).toMatch(/3시간 전.*부터 거절되고 있습니다\./);
+      expect(said).not.toContain("claude-sonnet-5");
+      await user.click(retry);
+      await screen.findByText(
+        "console-key의 멈춤을 풀었습니다. 다음 호출이 또 거절되면 다시 멈춥니다.",
+      );
+      expect(writes(api.calls).map((call) => call.path)).toEqual([RETRY]);
+    });
+
+    test("refused models are named, from the first refusal", async () => {
+      renderAt(
+        CONNECTIONS_PAGE,
+        refused([
+          { model: "claude-haiku-5", since: new Date().toISOString() },
+          { model: "claude-sonnet-5", since },
+        ]),
+      );
+      await screen.findByRole("button", { name: "console-key 다시 시도" });
+      const [said] = alerts();
+      expect(said).toContain(
+        "프로바이더가 console-key 연결에서 이 모델을 거절하고 있습니다: claude-haiku-5, claude-sonnet-5",
+      );
+      expect(said).toContain("이 모델을 쓰는 것만 멈췄습니다");
+      expect(said).toMatch(/3시간 전.*부터 거절되고 있습니다\./);
+    });
+
+    test("a disabled connection, one with none and one an older server says nothing of show no line", async () => {
+      renderAt(
+        CONNECTIONS_PAGE,
+        refused([{ model: null, since }], {
+          state: "disabled",
+          disabled_at: AT,
+        }),
+      );
+      await screen.findByRole("table", { name: "AI 모델" });
+      expect(alerts()).toEqual([]);
     });
   });
 

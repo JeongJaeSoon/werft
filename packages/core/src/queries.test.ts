@@ -102,7 +102,7 @@ test("query options and the request each query makes", async () => {
     (entry): entry is [string, (client: ApiClient, id: string) => object] =>
       typeof entry[1] === "function" && entry[0].endsWith("Query"),
   );
-  expect(factories.length).toBe(44);
+  expect(factories.length).toBe(45);
   const out: Record<string, unknown> = {};
   for (const [name, factory] of factories.sort(([a], [b]) =>
     a.localeCompare(b),
@@ -321,6 +321,34 @@ test("an agent page of one team sends the team and is its own entry", async () =
     ],
   ]);
   expect(team.queryKey).not.toEqual(
+    queries.agentPagesQuery(client, undefined, 15).queryKey,
+  );
+});
+
+test("an agent page of a budget of 0 asks for those agents and is its own entry", async () => {
+  const { client, calls } = recordingClient();
+  const waiting = queries.agentPagesQuery(
+    client,
+    undefined,
+    15,
+    false,
+    undefined,
+    true,
+  );
+  await waiting.queryFn({ pageParam: null } as Parameters<
+    typeof waiting.queryFn
+  >[0]);
+  expect(calls).toEqual([
+    [
+      "/v1/agents",
+      {
+        params: {
+          query: { include: "summary", limit: 15, awaiting_budget: "true" },
+        },
+      },
+    ],
+  ]);
+  expect(waiting.queryKey).not.toEqual(
     queries.agentPagesQuery(client, undefined, 15).queryKey,
   );
 });

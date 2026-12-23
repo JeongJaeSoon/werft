@@ -86,6 +86,10 @@ integration("usage summary on PostgreSQL", () => {
     admin: crypto.randomUUID(),
     alice: crypto.randomUUID(),
     bob: crypto.randomUUID(),
+    // In no team: outside every test agent but the one dave is named an
+    // admin of.
+    carol: crypto.randomUUID(),
+    dave: crypto.randomUUID(),
   };
   const personalKey = crypto.randomUUID();
   const ownersKey = crypto.randomUUID();
@@ -127,6 +131,7 @@ integration("usage summary on PostgreSQL", () => {
         userId: id,
         role: who === "owner" || who === "admin" ? "admin" : "member",
       });
+      if (who === "carol" || who === "dave") continue;
       // Inside the test agents, so a member's start is taken.
       await joinFixtureTeam(db, workspaceId, id);
     }
@@ -387,7 +392,7 @@ integration("usage summary on PostgreSQL", () => {
     }
   });
 
-  test("scope=agent adds up the sessions of any of the agent's releases, for its managers alone", async () => {
+  test("scope=agent adds up the sessions of any of the agent's releases, for its managers and its managing team alone", async () => {
     const period = { since: "2004-01-01", until: "2005-01-01" };
     // A second release of the agent, and another agent beside it.
     async function release(agent: string) {
@@ -440,7 +445,7 @@ integration("usage summary on PostgreSQL", () => {
     });
     await db
       .insert(schema.agentAdmins)
-      .values({ workspaceId, agentId, userId: ids.bob });
+      .values({ workspaceId, agentId, userId: ids.dave });
 
     await session(
       key(agentKey, null),
@@ -477,7 +482,8 @@ integration("usage summary on PostgreSQL", () => {
     for (const [label, caller] of [
       ["owner", user("owner", "admin")],
       ["admin", user("admin", "admin")],
-      ["the agent's admin", user("bob", "member")],
+      ["the agent's admin", user("dave", "member")],
+      ["its managing team's member", user("alice", "member")],
     ] as const) {
       const body = await summary(caller, query);
       expect(body, label).toMatchObject({
@@ -525,8 +531,8 @@ integration("usage summary on PostgreSQL", () => {
     ]);
 
     for (const [label, caller] of [
-      ["member", user("alice", "member")],
-      ["another agent's admin", user("bob", "member")],
+      ["member", user("carol", "member")],
+      ["another agent's admin", user("dave", "member")],
       ["agent key", key(agentKey, null)],
       ["personal key", key(personalKey, ids.alice)],
     ] as const) {
@@ -656,11 +662,11 @@ integration("usage summary on PostgreSQL", () => {
       }),
     ]);
 
-    // Who reads which scope is the summary's: a member is refused the
-    // agent's figure, and an agent key reads none.
+    // Who reads which scope is the summary's: a member outside the agent is
+    // refused its figure, and an agent key reads none.
     const outcomes = (caller: Caller, read: Record<string, string>) =>
       service.getUsageOutcomes(caller, usageOutcomesQuerySchema.parse(read));
-    expect(await refusal(outcomes(user("alice", "member"), query))).toBe(
+    expect(await refusal(outcomes(user("carol", "member"), query))).toBe(
       "FORBIDDEN",
     );
     expect(
@@ -880,6 +886,7 @@ integration("usage summary on PostgreSQL", () => {
       sessionId: string,
       calls: number,
       costUsd: number,
+      estimatedCalls = 0,
     ) => {
       const id = crypto.randomUUID();
       await db.insert(schema.achievementJudgments).values({
@@ -890,6 +897,7 @@ integration("usage summary on PostgreSQL", () => {
         trigger: "evidence",
         status: "succeeded",
         calls,
+        estimatedCalls,
         costUsd,
         nextAttemptAt: new Date(),
         finishedAt: new Date(),
@@ -899,9 +907,10 @@ integration("usage summary on PostgreSQL", () => {
     const j1 = await judgment(s1, 2, 0.0001);
     // An `always` judgment calls nothing and is no judge run.
     await judgment(s1, 0, 0);
-    const j2 = await judgment(s2, 1, 0.00005);
+    // s2's one call was settled from an estimate; it is one of the 3 calls.
+    const j2 = await judgment(s2, 1, 0.00005, 1);
     const j3 = await judgment(s3, 0, 0);
-    const jLate = await judgment(late, 5, 1);
+    const jLate = await judgment(late, 5, 1, 2);
 
     let minute = 0;
     const achievement = async (
@@ -972,6 +981,7 @@ integration("usage summary on PostgreSQL", () => {
       judgment_count: 2,
       judge_calls: 3,
       judge_cost_usd: "0.000150",
+      judge_estimated_call_count: 1,
       cost_per_achievement_usd: "2.500000",
     });
     const whole = await summary(owner, installation);
@@ -1117,7 +1127,9 @@ integration("usage summary on PostgreSQL", () => {
         caller,
         usageAchievementsQuerySchema.parse(query),
       );
-    expect(await refusal(achievements(alice, agentScope))).toBe("FORBIDDEN");
+    expect(
+      await refusal(achievements(user("carol", "member"), agentScope)),
+    ).toBe("FORBIDDEN");
     expect(await refusal(achievements(alice, installation))).toBe("FORBIDDEN");
     await achievements(user("admin", "admin"), installation);
     const shown = await read(user("admin", "admin"), agentScope);

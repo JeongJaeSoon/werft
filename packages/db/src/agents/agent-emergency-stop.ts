@@ -69,7 +69,7 @@ async function stop(
       input.principal,
       input.workspaceId,
       agentId,
-      input.managerRoles,
+      "agent.emergency_stop",
     );
     if ("outcome" in right) return right;
     const agent = await readAgent(tx, scoped, "KEY SHARE");
@@ -143,7 +143,7 @@ async function reenable(
       input.principal,
       input.workspaceId,
       agentId,
-      input.managerRoles,
+      "agent.emergency_stop",
     );
     if ("outcome" in right) return right;
     const agent = await readAgent(tx, { ...input, agentId }, "NO KEY UPDATE");

@@ -1,6 +1,7 @@
 import {
   type TerminalTurnStatus,
   TURN_BUDGET_EXCEEDED_REASON,
+  TURN_PERMISSION_REVOKED_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
 } from "@werft-ai/contracts";
 
@@ -42,7 +43,9 @@ export function inputReceiptError(terminal: {
           ? "BUDGET_EXCEEDED"
           : failedFor(TURN_WORKSPACE_QUOTA_EXCEEDED_REASON)
             ? "WORKSPACE_QUOTA_EXCEEDED"
-            : "INTERNAL_ERROR",
+            : terminal.reason === TURN_PERMISSION_REVOKED_REASON
+              ? "FORBIDDEN"
+              : "INTERNAL_ERROR",
     message: terminal.reason ?? terminal.status,
   };
 }

@@ -13,7 +13,6 @@ import type {
   AuditExportWaiting,
   CountAuditEventsResponse,
   ListAuditEventsResponse,
-  ListMembersResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import { ListToolbar } from "@werft-ai/react/components";
@@ -21,19 +20,22 @@ import {
   AppliedFilters,
   Button,
   Code,
+  cn,
   EmptyState,
   formatTableDateTime,
-  GridTable,
-  GridTableCell,
-  GridTableColumnHeader,
-  GridTableHeader,
-  GridTableRow,
   type ListFilterChoice,
   type ListFilterFacet,
   ListFilters,
   Page,
   type StatusDotStatus,
   StatusText,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
   TableTime,
   Text,
 } from "@werft-ai/ui";
@@ -47,6 +49,7 @@ import {
 } from "../components/list-pages.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import { PHONE_LINE, PHONE_ROW } from "../components/stacked-cells.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import {
   errorKey,
@@ -247,24 +250,11 @@ function auditPagesQuery(client: ApiClient, filter: Filter) {
   });
 }
 
-/** Every member a person can be picked from, read 100 at a time to the end. */
+/** Every member a person can be picked from. */
 function auditActorsQuery(client: ApiClient) {
   return {
     queryKey: scopedKey(client, "audit-actors"),
-    queryFn: async () => {
-      const items: ListMembersResponse["items"][number][] = [];
-      let cursor: string | null = null;
-      do {
-        const page = (await unwrap(
-          client.GET("/v1/members", {
-            params: { query: { limit: 100, ...(cursor ? { cursor } : {}) } },
-          }),
-        )) as ListMembersResponse;
-        items.push(...page.items);
-        cursor = page.next_cursor;
-      } while (cursor !== null);
-      return items;
-    },
+    queryFn: async () => (await unwrap(client.GET("/v1/audit/actors"))).items,
     retry: false,
   };
 }
@@ -645,137 +635,177 @@ function AuditTable({
     request: t("auditLog.column.request"),
   };
   return (
-    <GridTable
-      // The settings layout zeroes the row inset; a framed table needs it.
-      className="[--werft-row-padding-x:var(--werft-space-4)]"
-      aria-label={t("auditLog.title")}
-      columns={COLUMNS}
-      align={ALIGN}
-      narrowAt={640}
-      narrowCards={true}
-      framed={true}
-    >
-      <GridTableHeader>
-        <GridTableColumnHeader>{t("auditLog.column.at")}</GridTableColumnHeader>
-        <GridTableColumnHeader>{column.actor}</GridTableColumnHeader>
-        <GridTableColumnHeader>{column.action}</GridTableColumnHeader>
-        <GridTableColumnHeader>{column.target}</GridTableColumnHeader>
-        <GridTableColumnHeader>{column.server}</GridTableColumnHeader>
-        <GridTableColumnHeader>{column.tool}</GridTableColumnHeader>
-        <GridTableColumnHeader>{column.outcome}</GridTableColumnHeader>
-        <GridTableColumnHeader>{column.request}</GridTableColumnHeader>
-      </GridTableHeader>
-      {rows.map((row, index) => {
-        const grouped = continuesRequest(rows, index);
-        const actor = actorLabel(t, row, nameOf, agentNameOf);
-        // An allow's reason is always "ok"; only a refusal's says why, and
-        // the one summary of a turn's refusals past the cap says so in words.
-        const reason =
-          row.reason_code === "more_refusals"
-            ? t("auditLog.moreRefusals")
-            : row.reason_code && row.outcome !== "allow"
-              ? row.reason_code
-              : null;
-        return (
-          <GridTableRow
-            key={`${row.kind}:${row.id}`}
-            data-same-request={grouped || undefined}
-            className={grouped ? "border-t-0" : undefined}
-          >
-            <GridTableCell className="min-w-0">
-              <TableTime
-                value={row.at}
-                locale={locale}
-                className="block min-w-0 truncate"
-                title={formatTableDateTime(row.at, locale)}
-              />
-            </GridTableCell>
-            <GridTableCell cardLabel={column.actor} className="min-w-0">
-              <Line text={row.surface ? `${actor} · ${row.surface}` : actor} />
-            </GridTableCell>
-            <GridTableCell cardLabel={column.action} className="min-w-0">
-              <Line text={row.action} code={true} />
-            </GridTableCell>
-            <GridTableCell cardLabel={column.target} className="min-w-0">
-              {row.key_revocation ? (
-                // The cell lays its children out in a row.
-                <div className="min-w-0">
-                  <Line
-                    text={row.key_revocation.name ?? t("apiKeys.unnamed")}
+    <TableContainer label={t("auditLog.title")} framed>
+      <Table aria-label={t("auditLog.title")} stackOnPhone>
+        <TableHeader>
+          <TableRow>
+            {[
+              t("auditLog.column.at"),
+              column.actor,
+              column.action,
+              column.target,
+              column.server,
+              column.tool,
+              column.outcome,
+              column.request,
+            ].map((name, i) => (
+              <TableHead key={name} scope="col" ratio={SHARES[i]}>
+                {name}
+              </TableHead>
+            ))}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((row, index) => {
+            const grouped = continuesRequest(rows, index);
+            const actor = actorLabel(t, row, nameOf, agentNameOf);
+            // An allow's reason is always "ok"; only a refusal's says why, and
+            // the one summary of a turn's refusals past the cap says so in words.
+            const reason =
+              row.reason_code === "more_refusals"
+                ? t("auditLog.moreRefusals")
+                : row.reason_code && row.outcome !== "allow"
+                  ? row.reason_code
+                  : null;
+            return (
+              <TableRow
+                key={`${row.kind}:${row.id}`}
+                data-same-request={grouped || undefined}
+                className={cn(PHONE_ROW, grouped && "border-t-0")}
+              >
+                <TableCell className={AUDIT_CELL}>
+                  <TableTime
+                    value={row.at}
+                    locale={locale}
+                    className="block min-w-0 truncate"
+                    title={formatTableDateTime(row.at, locale)}
                   />
-                  {/* The admin's own words, whole: cut text would hide why. */}
-                  <Text
-                    variant="meta"
-                    className="whitespace-pre-wrap [overflow-wrap:anywhere]"
-                  >
-                    {row.key_revocation.reason}
-                  </Text>
-                </div>
-              ) : (
-                <Line
-                  text={
-                    row.target.id
-                      ? `${row.target.kind} ${short(row.target.id)}`
-                      : row.target.kind
-                  }
-                />
-              )}
-            </GridTableCell>
-            <GridTableCell
-              cardLabel={row.mcp ? column.server : undefined}
-              className="min-w-0"
-            >
-              {row.mcp ? <Line text={row.mcp.server} code={true} /> : null}
-            </GridTableCell>
-            <GridTableCell
-              cardLabel={row.mcp?.tool ? column.tool : undefined}
-              className="min-w-0"
-            >
-              {row.mcp?.tool ? <Line text={row.mcp.tool} code={true} /> : null}
-            </GridTableCell>
-            <GridTableCell cardLabel={column.outcome}>
-              <StatusText status={outcomeDot(row.outcome)}>
-                {outcomeLabel(t, row.outcome)}
-              </StatusText>
-              {reason ? (
-                <Text
-                  variant="meta"
-                  className="min-w-0 truncate"
-                  title={reason}
+                </TableCell>
+                <TableCell
+                  keepOnPhone
+                  className={AUDIT_CELL}
+                  data-label={column.actor}
                 >
-                  {reason}
-                </Text>
-              ) : null}
-            </GridTableCell>
-            <GridTableCell cardLabel={column.request} className="min-w-0">
-              {row.request_id === null ? null : grouped ? (
-                <Text
-                  variant="meta"
-                  className="min-w-0 truncate"
-                  title={t("auditLog.sameRequest")}
+                  <Line
+                    text={row.surface ? `${actor} · ${row.surface}` : actor}
+                  />
+                </TableCell>
+                <TableCell
+                  keepOnPhone
+                  className={AUDIT_CELL}
+                  data-label={column.action}
                 >
-                  {t("auditLog.sameRequest")}
-                </Text>
-              ) : (
-                <Code className="block min-w-0 truncate" title={row.request_id}>
-                  {short(row.request_id)}
-                </Code>
-              )}
-            </GridTableCell>
-          </GridTableRow>
-        );
-      })}
-    </GridTable>
+                  {row.egress_block ? (
+                    <Line
+                      text={
+                        row.action === "remove_egress_destination"
+                          ? t("auditLog.action.removeBlock")
+                          : t("auditLog.action.addBlock")
+                      }
+                    />
+                  ) : (
+                    <Line text={row.action} code={true} />
+                  )}
+                </TableCell>
+                <TableCell
+                  keepOnPhone
+                  className={AUDIT_CELL}
+                  data-label={column.target}
+                >
+                  {row.key_revocation ? (
+                    // The cell lays its children out in a row.
+                    <div className="min-w-0">
+                      <Line
+                        text={row.key_revocation.name ?? t("apiKeys.unnamed")}
+                      />
+                      {/* The admin's own words, whole: cut text would hide why. */}
+                      <Text
+                        variant="meta"
+                        className="whitespace-pre-wrap [overflow-wrap:anywhere]"
+                      >
+                        {row.key_revocation.reason}
+                      </Text>
+                    </div>
+                  ) : (
+                    <Line
+                      text={
+                        row.target.id
+                          ? `${row.target.kind} ${short(row.target.id)}`
+                          : row.target.kind
+                      }
+                    />
+                  )}
+                </TableCell>
+                {/* A phone leaves out a cell with nothing to say. */}
+                <TableCell
+                  keepOnPhone={Boolean(row.mcp)}
+                  className={AUDIT_CELL}
+                  data-label={row.mcp ? column.server : undefined}
+                >
+                  {row.mcp ? <Line text={row.mcp.server} code={true} /> : null}
+                </TableCell>
+                <TableCell
+                  keepOnPhone={Boolean(row.mcp?.tool)}
+                  className={AUDIT_CELL}
+                  data-label={row.mcp?.tool ? column.tool : undefined}
+                >
+                  {row.mcp?.tool ? (
+                    <Line text={row.mcp.tool} code={true} />
+                  ) : null}
+                </TableCell>
+                <TableCell
+                  keepOnPhone
+                  className={AUDIT_CELL}
+                  data-label={column.outcome}
+                >
+                  <StatusText status={outcomeDot(row.outcome)}>
+                    {outcomeLabel(t, row.outcome)}
+                  </StatusText>
+                  {reason ? (
+                    <Text
+                      variant="meta"
+                      className="min-w-0 truncate"
+                      title={reason}
+                    >
+                      {reason}
+                    </Text>
+                  ) : null}
+                </TableCell>
+                <TableCell
+                  keepOnPhone={row.request_id !== null}
+                  className={AUDIT_CELL}
+                  data-label={column.request}
+                >
+                  {row.request_id === null ? null : grouped ? (
+                    <Text
+                      variant="meta"
+                      className="min-w-0 truncate"
+                      title={t("auditLog.sameRequest")}
+                    >
+                      {t("auditLog.sameRequest")}
+                    </Text>
+                  ) : (
+                    <Code
+                      className="block min-w-0 truncate"
+                      title={row.request_id}
+                    >
+                      {short(row.request_id)}
+                    </Code>
+                  )}
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
+    </TableContainer>
   );
 }
 
 // Time | who | what | target | server | tool | outcome | request, each a
-// share of the width, so the table fills it however short the rows are; one
-// card per row at 640px or less.
-const COLUMNS = [1.9, 1.2, 1.3, 1.1, 0.9, 1.2, 1.1, 1]
-  .map((share) => `minmax(0,${share}fr)`)
-  .join(" ");
-const ALIGN = Array.from({ length: 8 }, () => "start" as const);
+// share of the width, so the table fills it however short the rows are.
+const SHARES = [1.9, 1.2, 1.3, 1.1, 0.9, 1.2, 1.1, 1];
+const AUDIT_CELL = `${PHONE_LINE} whitespace-normal`;
 
 /** The export's last line, or null when the stream stopped before it. */
 export async function exportEnd(file: Blob): Promise<AuditExportEnd | null> {

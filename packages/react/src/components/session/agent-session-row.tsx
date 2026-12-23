@@ -5,6 +5,7 @@ import type {
 } from "@werft-ai/contracts";
 import {
   Code,
+  formatSettingLabel,
   GridTableCell,
   GridTableRow,
   RelativeTime,
@@ -62,7 +63,10 @@ export function AgentSessionRow({
   const cutOff = isSessionCutOff(session);
   // Named by when it was saved; an older server without the label names it
   // by nothing a person reads.
-  const release = session.agent ? session.agent.release_label : messages.none;
+  const release = !session.agent
+    ? messages.none
+    : session.agent.release_label &&
+      formatSettingLabel(session.agent.release_label, locale);
   return (
     <GridTableRow data-status={session.status}>
       <GridTableCell lines={true}>

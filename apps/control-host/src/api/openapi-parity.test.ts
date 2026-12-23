@@ -10,6 +10,7 @@ import type {
 import type {
   AchievementRuleService,
   AgentAdminService,
+  AgentBudgetAlertService,
   AgentBudgetService,
   AgentCallerLimitsService,
   AgentEmergencyStopService,
@@ -121,10 +122,12 @@ import { registerAgentPullRequestRoutes } from "./routes/action/agent-pull-reque
 import { registerPullRequestRoutes } from "./routes/action/pull-requests.ts";
 import { registerPushRequestRoutes } from "./routes/action/push-requests.ts";
 import { registerAgentBudgetRoutes } from "./routes/agents/agent-budget.ts";
+import { registerAgentBudgetAlertRoutes } from "./routes/agents/agent-budget-alerts.ts";
 import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergency-stop.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
 import { registerAgentPublicWebReadRoutes } from "./routes/agents/public-web-read.ts";
+import { registerRepositoryDockerNoticeRoutes } from "./routes/agents/repository-docker-notices.ts";
 import { registerRoutineRoutes } from "./routes/agents/routines.ts";
 import { registerAgentWebSearchRoutes } from "./routes/agents/web-search.ts";
 import { registerApiConnectionRoutes } from "./routes/extensions/api-connections/routes.ts";
@@ -303,6 +306,8 @@ function apiApp() {
         service: {} as WorkspaceEmergencyStopService,
       });
       registerAgentBudgetRoutes(router, {} as AgentBudgetService);
+      registerAgentBudgetAlertRoutes(router, {} as AgentBudgetAlertService);
+      registerRepositoryDockerNoticeRoutes(router, async () => []);
       registerSlackInstructionsHeadRoutes(
         router,
         {} as InstructionsHeadService,

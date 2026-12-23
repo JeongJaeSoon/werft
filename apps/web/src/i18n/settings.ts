@@ -49,6 +49,18 @@ export const settingsKo = {
     "같은 정의의 다른 연결이 사용 중이라 켤 수 없습니다. 그 연결을 먼저 사용 중지하세요.",
   "settings.error.needs_value":
     "저장된 키가 없어 다시 켤 수 없습니다. 새 연결을 만드세요.",
+  "settings.connections.refused.key":
+    "프로바이더가 {id} 연결의 키를 거절하고 있습니다.",
+  "settings.connections.refused.models":
+    "프로바이더가 {id} 연결에서 이 모델을 거절하고 있습니다: {models}",
+  "settings.connections.refused.since": "{since}부터 거절되고 있습니다.",
+  "settings.connections.refused.stopped":
+    "에이전트가 스스로 하는 모델 호출(대화 요약, 끼어들기, 둘러보기, 루틴, 성과 판정)을 멈췄습니다. 사람이 부른 호출은 그대로 보냅니다. 새 키를 저장하면 바로 풀립니다. 키는 그대로 두고 프로바이더에서 고쳤다면 [다시 시도]를 누르세요.",
+  "settings.connections.refused.stoppedModels":
+    "에이전트가 스스로 하는 호출 가운데 이 모델을 쓰는 것만 멈췄습니다. 다른 모델은 그대로 씁니다. 프로바이더에서 이 키가 이 모델을 쓸 수 있는지 확인하고, 고친 뒤 [다시 시도]를 누르세요.",
+  "settings.connections.refused.retryFor": "{id} 다시 시도",
+  "settings.connections.refused.done":
+    "{id}의 멈춤을 풀었습니다. 다음 호출이 또 거절되면 다시 멈춥니다.",
   "settings.connections.impact.checking": "영향을 확인하는 중…",
   "settings.connections.impact.failed":
     "영향 수를 확인하지 못했습니다. 그래도 사용 중지할 수 있습니다.",
@@ -87,7 +99,7 @@ export const settingsKo = {
   "settings.prices.cacheRead": "캐시 읽기",
   "settings.prices.cacheWrite": "단기 쓰기",
   "settings.prices.cacheWriteLong": "장기 쓰기",
-  "settings.prices.operator": "운영자 단가",
+  "settings.prices.operator": "어드민이 적은 단가",
   "settings.prices.empty": "조건에 맞는 모델이 없습니다.",
   "settings.prices.range": "전체 {total}개 중 {from}–{to}",
   "settings.prices.pages": "단가 표 페이지",
@@ -216,7 +228,7 @@ export const settingsKo = {
     "연결을 만들 때 비용 집계를 하지 않도록 둔 값입니다.",
   "settings.billing.basis.unknown": "이 콘솔이 모르는 근거로 정한 값입니다.",
   "settings.billing.zeroWarning":
-    "단가표가 아는 모델을 0원으로 바꿉니다: {models}. 이 모델의 호출은 비용과 비용 한도에 들어가지 않고, 사용량에 '관리자가 0원으로 바꿈'으로 따로 셉니다.",
+    "단가표가 아는 모델을 0원으로 바꿉니다: {models}. 이 모델의 호출은 청구된 비용과 세션 비용 한도에 들어가지 않고, 사용량에 '관리자가 0원으로 바꿈'으로 따로 셉니다. 에이전트의 월 예산에서는 정가로 환산해 뺍니다.",
   "settings.billing.empty": "고른 모델이 없습니다. 먼저 모델 목록을 정하세요.",
   "settings.billing.save": "비용 저장",
   "settings.done.billing": "{id}의 모델별 비용을 저장했습니다.",
@@ -273,6 +285,18 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
     "Another connection in use is exactly what this one is, so it cannot be enabled. Disable that one first.",
   "settings.error.needs_value":
     "Its stored key is gone, so it cannot be enabled again. Make a new connection.",
+  "settings.connections.refused.key":
+    "The provider is refusing the key of connection {id}.",
+  "settings.connections.refused.models":
+    "The provider is refusing these models on connection {id}: {models}",
+  "settings.connections.refused.since": "First refused {since}.",
+  "settings.connections.refused.stopped":
+    "Model calls agents make on their own (conversation summaries, interjections, look-arounds, routines, achievement judgments) are stopped. Calls people ask for still go out. Saving a new key ends this at once. If you keep the key and fixed it at the provider, choose [Try again].",
+  "settings.connections.refused.stoppedModels":
+    "Only the calls agents make on their own with these models are stopped. Other models are used as before. Check at the provider whether this key may use these models, and once that is fixed, choose [Try again].",
+  "settings.connections.refused.retryFor": "Retry {id}",
+  "settings.connections.refused.done":
+    "{id} is no longer stopped. If the next call is refused too, it stops again.",
   "settings.connections.impact.checking": "Checking what this affects…",
   "settings.connections.impact.failed":
     "Could not check what this affects. You can still disable it.",
@@ -311,7 +335,7 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.prices.cacheRead": "Cache read",
   "settings.prices.cacheWrite": "Short write",
   "settings.prices.cacheWriteLong": "Long write",
-  "settings.prices.operator": "Operator rate",
+  "settings.prices.operator": "Entered by an admin",
   "settings.prices.empty": "No model matches.",
   "settings.prices.range": "{from}–{to} of {total}",
   "settings.prices.pages": "Price table pages",
@@ -443,7 +467,7 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
     "Set when the connection was made without cost tracking.",
   "settings.billing.basis.unknown": "Set on a basis this console doesn't know.",
   "settings.billing.zeroWarning":
-    "This sets a model the price tables know to no cost: {models}. Its calls stay out of the cost and the cost limit, and usage counts them apart as “Set to no cost by an admin”.",
+    "This sets a model the price tables know to no cost: {models}. Its calls stay out of the billed cost and a session's cost limit, and usage counts them apart as “Set to no cost by an admin”. They still come out of an agent's monthly budget, converted at list price.",
   "settings.billing.empty": "No models are picked. Pick the model list first.",
   "settings.billing.save": "Save costs",
   "settings.done.billing": "Saved the cost per model for {id}.",
@@ -500,6 +524,18 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
     "同じ定義の別の接続が使用中のため、有効にできません。先にその接続を使用停止してください。",
   "settings.error.needs_value":
     "保存したキーがないため、再び有効にできません。新しい接続を作成してください。",
+  "settings.connections.refused.key":
+    "プロバイダーが接続 {id} のキーを拒否しています。",
+  "settings.connections.refused.models":
+    "プロバイダーが接続 {id} で次のモデルを拒否しています: {models}",
+  "settings.connections.refused.since": "{since}から拒否されています。",
+  "settings.connections.refused.stopped":
+    "エージェントが自分から行うモデル呼び出し（会話の要約、会話への参加、見回り、ルーティン、成果の判定）を止めました。人が頼んだ呼び出しはそのまま送ります。新しいキーを保存するとすぐに解除されます。キーはそのままでプロバイダー側で直した場合は、[再試行]を押してください。",
+  "settings.connections.refused.stoppedModels":
+    "エージェントが自分から行う呼び出しのうち、このモデルを使うものだけを止めました。ほかのモデルはそのまま使います。このキーでこのモデルを使えるかをプロバイダー側で確認し、直してから[再試行]を押してください。",
+  "settings.connections.refused.retryFor": "{id} を再試行",
+  "settings.connections.refused.done":
+    "{id} の停止を解除しました。次の呼び出しも拒否されると、再び止まります。",
   "settings.connections.impact.checking": "影響を確認しています…",
   "settings.connections.impact.failed":
     "影響の数を確認できませんでした。それでも使用停止できます。",
@@ -538,7 +574,7 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.prices.cacheRead": "キャッシュ読み取り",
   "settings.prices.cacheWrite": "短期書き込み",
   "settings.prices.cacheWriteLong": "長期書き込み",
-  "settings.prices.operator": "運用者の単価",
+  "settings.prices.operator": "管理者が入力した単価",
   "settings.prices.empty": "条件に合うモデルがありません。",
   "settings.prices.range": "全{total}件中 {from}–{to}",
   "settings.prices.pages": "単価表のページ",
@@ -669,7 +705,7 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.billing.basis.unknown":
     "このコンソールが知らない根拠で決めた値です。",
   "settings.billing.zeroWarning":
-    "単価表が知っているモデルを0円にします: {models}。このモデルの呼び出しは費用と費用上限に含まれず、使用量では「管理者が0円に変更」として別に数えます。",
+    "単価表が知っているモデルを0円にします: {models}。このモデルの呼び出しは請求された費用とセッションの費用上限に含まれず、使用量では「管理者が0円に変更」として別に数えます。エージェントの月間予算からは、定価で換算して差し引きます。",
   "settings.billing.empty":
     "選んだモデルがありません。先にモデル一覧を決めてください。",
   "settings.billing.save": "費用を保存",

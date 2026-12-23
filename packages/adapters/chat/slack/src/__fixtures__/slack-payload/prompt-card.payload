@@ -513,7 +513,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "If allowed, the agent may run the same call once more in this turn",
+              "text": "If allowed, the agent may run the same call once more",
               "type": "plain_text"
             }
           ],
@@ -614,7 +614,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "許可すると、エージェントはこのターンで同じ呼び出しをもう一度だけ実行できます",
+              "text": "許可すると、エージェントは同じ呼び出しをもう一度だけ実行できます",
               "type": "plain_text"
             }
           ],
@@ -715,7 +715,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "허용하면 에이전트가 이번 턴에 같은 호출을 한 번 다시 실행할 수 있어요",
+              "text": "허용하면 에이전트가 같은 호출을 한 번 다시 실행할 수 있어요",
               "type": "plain_text"
             }
           ],
@@ -817,7 +817,7 @@
         "elements": [
           {
             "emoji": false,
-            "text": "If allowed, the agent may run the same call once more in this turn",
+            "text": "If allowed, the agent may run the same call once more",
             "type": "plain_text"
           }
         ],

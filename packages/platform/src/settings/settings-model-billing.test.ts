@@ -85,6 +85,7 @@ function service(rows: SettingsRow[], result?: SettingsConsoleResult) {
     },
     disable: unused,
     enableConnection: unused,
+    retryConnection: unused,
   };
   const settings = createSettingsConsoleService({
     authorization: createAuthorizationPolicy({
@@ -364,22 +365,16 @@ describe("an operator gives a model no price table names its own rates", () => {
     expect(writes).toEqual([]);
   });
 
-  test("rates come only with per_token", async () => {
+  test("a model nobody is billed for takes rates too, which its calls are converted at", async () => {
     const { settings, writes } = service([RELAY]);
-    expect(
-      await refusal(
-        settings.setConnectionModelBilling(admin, "relay", {
-          model: UNLISTED,
-          billing: "none",
-          rates: RATES,
-        }),
-      ),
-    ).toEqual({
-      code: "BAD_REQUEST",
-      message: `connections.relay.model_billing.${UNLISTED}: rates need billing per_token`,
-      reason_code: "invalid_entry",
+    await settings.setConnectionModelBilling(admin, "relay", {
+      model: UNLISTED,
+      billing: "none",
+      rates: RATES,
     });
-    expect(writes).toEqual([]);
+    expect(writes).toMatchObject([
+      ["relay", { model: UNLISTED, billing: "none", rates: RATES }],
+    ]);
   });
 
   test("a member or an API key may not set rates", async () => {
@@ -435,6 +430,7 @@ describe("an operator gives a model no price table names its own rates", () => {
         model: UNLISTED,
         billing: "per_token",
         basis: "admin",
+        priced: true,
         rates: { input: "1.5", output: "6", cache_read: "0.15" },
         changed_by: ADMIN,
         changed_at: changedAt,
@@ -443,6 +439,7 @@ describe("an operator gives a model no price table names its own rates", () => {
         model: "claude-sonnet-5",
         billing: "per_token",
         basis: "table",
+        priced: true,
         changed_by: null,
         changed_at: null,
       },
@@ -542,18 +539,21 @@ describe("a model the LiteLLM snapshot priced, now that it is gone", () => {
         model: TIERED,
         billing: "none",
         basis: "private_unlisted",
+        priced: false,
         ...unset,
       },
       {
         model: "deepseek-chat",
         billing: "none",
         basis: "private_unlisted",
+        priced: false,
         ...unset,
       },
       {
         model: TIERED_SET,
         billing: "per_token",
         basis: "admin",
+        priced: true,
         rates: { input: "6", output: "22.5" },
         changed_by: ADMIN,
         changed_at: carriedAt,
@@ -562,6 +562,7 @@ describe("a model the LiteLLM snapshot priced, now that it is gone", () => {
         model: "qwen3-carried",
         billing: "per_token",
         basis: "admin",
+        priced: true,
         rates: { input: "0.5", output: "2" },
         changed_by: null,
         changed_at: carriedAt,
@@ -570,6 +571,7 @@ describe("a model the LiteLLM snapshot priced, now that it is gone", () => {
         model: TIERED_CHECKED,
         billing: "per_token",
         basis: "table",
+        priced: true,
         ...unset,
       },
     ]);
@@ -635,19 +637,28 @@ test("each listed model is listed with its charge, why, and who set it when", as
         model: "claude-sonnet-5",
         billing: "per_token",
         basis: "table",
+        priced: true,
         ...unset,
       },
       {
         model: "deepseek-chat",
         billing: "none",
         basis: "private_unlisted",
+        priced: false,
         ...unset,
       },
-      { model: UNLISTED, billing: "none", basis: "private_unlisted", ...unset },
+      {
+        model: UNLISTED,
+        billing: "none",
+        basis: "private_unlisted",
+        priced: false,
+        ...unset,
+      },
       {
         model: "claude-opus-5",
         billing: "none",
         basis: "admin",
+        priced: true,
         changed_by: ADMIN,
         changed_at: changedAt,
       },
@@ -657,11 +668,18 @@ test("each listed model is listed with its charge, why, and who set it when", as
         model: "claude-sonnet-5",
         billing: "none",
         basis: "admin_carried",
+        priced: true,
         ...unset,
       },
     ],
     "public-relay": [
-      { model: UNLISTED, billing: "per_token", basis: "unpriced", ...unset },
+      {
+        model: UNLISTED,
+        billing: "per_token",
+        basis: "unpriced",
+        priced: false,
+        ...unset,
+      },
     ],
     judge: undefined,
   });

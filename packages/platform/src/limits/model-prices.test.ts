@@ -1668,7 +1668,7 @@ describe("a settlement by the network of its connection", () => {
     ).toEqual({ costUsd: 0, pricedBy: "unknown" });
   });
 
-  test("a connection that declared billing: none charges nothing, priced model or not", () => {
+  test("a connection that declared billing: none is billed nothing and converted at the list price, or at 0 where none is known", () => {
     for (const network of ["private", "public"] as const) {
       expect(
         chargeSettledUsage(call("claude-sonnet-5"), {
@@ -1676,7 +1676,14 @@ describe("a settlement by the network of its connection", () => {
           network,
           requestModel: "claude-sonnet-5",
         }),
-      ).toEqual({ costUsd: 0, pricedBy: "unmetered" });
+      ).toEqual({ costUsd: 0, pricedBy: "unmetered", convertedUsd: 3 });
+      expect(
+        chargeSettledUsage(call("fast"), {
+          unmetered: true,
+          network,
+          requestModel: "fast",
+        }),
+      ).toEqual({ costUsd: 0, pricedBy: "unmetered", convertedUsd: 0 });
     }
     expect(
       chargeSettledUsage(call("claude-sonnet-5"), {
@@ -1685,6 +1692,28 @@ describe("a settlement by the network of its connection", () => {
         requestModel: "fast",
       }),
     ).toEqual({ costUsd: 3, pricedBy: "table" });
+  });
+
+  test("the same tokens on a connection that declared billing: none convert to more on a dearer model, cache reads and writes included", () => {
+    // A million each of plain input, short writes, long writes and reads,
+    // at 1, 1.25, 2 and 0.1 times the input price: $2 and $5.
+    const converted = (model: string) =>
+      chargeSettledUsage(
+        {
+          ...nothing,
+          model,
+          inputTokens: 1_000_000,
+          cacheCreationInputTokens: 2_000_000,
+          cacheCreation1hInputTokens: 1_000_000,
+          cacheReadInputTokens: 1_000_000,
+        },
+        { unmetered: true, network: "private", requestModel: model },
+      );
+    const cheap = converted("claude-sonnet-5");
+    const dear = converted("claude-opus-5");
+    expect([cheap.costUsd, dear.costUsd]).toEqual([0, 0]);
+    expect(cheap.convertedUsd).toBeCloseTo(8.7, 9);
+    expect(dear.convertedUsd).toBeCloseTo(21.75, 9);
   });
 
   test("a reserve of no price is charged nothing inside the operator's network and stays unpriced on a public one", () => {
@@ -1796,7 +1825,7 @@ describe("a settlement by the operator's own rates", () => {
     });
   });
 
-  test("a connection that declared billing: none charges nothing for a model with rates", () => {
+  test("a connection that declared billing: none is billed nothing for a model with rates and converted at them", () => {
     expect(
       chargeSettledUsage(call(OWN), {
         unmetered: true,
@@ -1804,7 +1833,7 @@ describe("a settlement by the operator's own rates", () => {
         requestModel: OWN,
         rates,
       }),
-    ).toEqual({ costUsd: 0, pricedBy: "unmetered" });
+    ).toEqual({ costUsd: 0, pricedBy: "unmetered", convertedUsd: 0.7 });
   });
 
   test("a call the rates priced records them with when they were set; one the table won records the table", () => {
@@ -1967,7 +1996,7 @@ describe("a settlement by the operator's own rates", () => {
     });
   });
 
-  test("a stored entry gives rates only with per_token and rates that parse", () => {
+  test("a stored entry gives its rates, whether the model is billed or not, when they parse", () => {
     expect(
       Object.keys(
         storedModelRates({
@@ -1989,7 +2018,7 @@ describe("a settlement by the operator's own rates", () => {
           },
         }),
       ),
-    ).toEqual(["kept"]);
+    ).toEqual(["kept", "none"]);
     expect(storedModelRates(null)).toEqual({});
   });
 });

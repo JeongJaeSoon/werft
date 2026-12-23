@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import { GITHUB_CEILING_DEFAULT, isRecord } from "@werft-ai/contracts";
+import {
+  BEFORE_INPUT_TURN_REASONS,
+  GITHUB_CEILING_DEFAULT,
+  isRecord,
+} from "@werft-ai/contracts";
 import {
   createWerftMcpServer,
   environmentStopped,
@@ -25,6 +29,7 @@ import {
   commandHistory,
   createPostgresRepositoryCommandStore,
   finishRepositoryCommands,
+  finishTurnRepositoryCommands,
   repositoryTurnInstructions,
 } from "./repository-commands.ts";
 
@@ -190,6 +195,7 @@ test("only names cross the API connection boundary and history holds no commands
     "createdAt",
     "moment",
     "outcome",
+    "reason",
     "reportedAt",
     "repositoryId",
     "sessionId",
@@ -228,13 +234,14 @@ test("a public-looking API connection name is excluded from claim and marked sec
   expect(event?.payload).toMatchObject({ skipped: ["secret_name"] });
 });
 
-test("old workers receive only safe values in the prompt, and a stale fence gets neither", async () => {
+test("old workers receive no values, only a note, and a stale fence gets neither", async () => {
   expect(await claimRepositoryEnvironment(db, scope, false, false)).toEqual({});
   const stale = { ...scope, auth_revision: 10 };
   expect(await claimRepositoryEnvironment(db, stale, true, true)).toEqual({});
   expect(await repositoryTurnInstructions(db, stale, 1)).toBeNull();
   const line = await repositoryTurnInstructions(db, scope, 1);
-  expect(line).toContain(publicValue);
+  expect(line).toContain("after the session has moved to a new worker");
+  expect(line).not.toContain(publicValue);
   expect(line).not.toContain(secret);
   expect(line).not.toContain("forbidden");
 });
@@ -242,12 +249,22 @@ test("old workers receive only safe values in the prompt, and a stale fence gets
 const grant = { sessionId: id, attemptId: scope.attempt_id };
 const failure = { repository: "web", outcome: "failed" } as const;
 
-async function closeTurn() {
+async function closeTurn(
+  status:
+    | "completed"
+    | "failed"
+    | "interrupted"
+    | "outcome_unknown" = "completed",
+) {
   await db.transaction(async (tx) => {
     const now = new Date();
     const [ended] = await tx
       .update(schema.turns)
-      .set({ status: "completed", endedAt: now })
+      .set({
+        status,
+        endedAt: now,
+        outcomeUnknown: status === "outcome_unknown",
+      })
       .where(eq(schema.turns.status, "running"))
       .returning({ id: schema.turns.id });
     if (!ended) throw new Error("missing turn");
@@ -272,6 +289,97 @@ async function deliver(sequence: number, canReport = true) {
   return repositoryTurnInstructions(db, scope, sequence, "web");
 }
 
+test.each([
+  ["refused", true],
+  ["failed", false],
+] as const)(
+  "the agent's reason is kept, masked, only on a refusal (%s)",
+  async (outcome, kept) => {
+    await deliver(1);
+    const value = crypto.randomUUID();
+    const store = createPostgresRepositoryCommandStore(db);
+    await store.record(grant, {
+      repository: "web",
+      outcome,
+      reason: ` it wants token=${value} first `,
+    });
+    await closeTurn();
+    const [result] = (await db.select().from(schema.events))
+      .map((event) => event.payload as Record<string, unknown>)
+      .filter((data) => data.subtype === "repository_command_result");
+    expect(result?.reason).toBe(
+      kept ? "it wants token=[REDACTED] first" : undefined,
+    );
+    const rows = await db.select().from(schema.sessionRepositoryCommands);
+    expect(JSON.stringify([rows, result])).not.toContain(value);
+  },
+);
+
+test("a new worker still gets the setup of a delivery whose turn was cut before it was judged", async () => {
+  expect(await deliver(1)).toContain("prepare");
+  // Cut and carried on: the turn ended with no judgment of its commands.
+  await db
+    .update(schema.turns)
+    .set({ status: "completed", endedAt: new Date() });
+  await db.update(schema.attempts).set({ endedAt: new Date(), state: "ended" });
+  await db.update(schema.sessions).set({ checkpointRevision: 1 });
+  await db.insert(schema.attempts).values({
+    id: "next",
+    sessionId: id,
+    executionId: "exec-2",
+    state: "running",
+    leaseEpoch: 1,
+    executionGeneration: 1,
+    authRevision: 0,
+    leaseExpiresAt: new Date(Date.now() + 60000),
+  });
+  await db.insert(schema.turns).values({
+    sessionId: id,
+    attemptId: "next",
+    sequence: 2,
+    status: "running",
+    message: "go on",
+  });
+  const line = await repositoryTurnInstructions(
+    db,
+    { ...scope, attempt_id: "next" },
+    2,
+  );
+  expect(line).toContain("prepare");
+  expect(line).not.toContain("restart");
+});
+
+test("a turn whose input never reached the engine records no judgment", async () => {
+  await deliver(1);
+  const fence = {
+    sessionId: id,
+    attemptId: scope.attempt_id,
+    leaseEpoch: 1,
+    executionGeneration: 1,
+    authRevision: 0,
+  } as Parameters<typeof finishTurnRepositoryCommands>[2];
+  const [turn] = await db.select().from(schema.turns);
+  const finish = (reason: string | null) =>
+    finishTurnRepositoryCommands(db, slackSessionThreadNotices, fence, turn, {
+      reason,
+      now: new Date(),
+    });
+  const outcome = async () =>
+    (await db.select().from(schema.sessionRepositoryCommands))[0]?.outcome;
+  await finish(BEFORE_INPUT_TURN_REASONS[0] ?? null);
+  expect(await outcome()).toBeNull();
+  await finish(null);
+  expect(await outcome()).toBe("no_result");
+});
+
+// An engine lists the server's tools once, before its first input.
+test("a worker that reports results sees the tool before anything is delivered to it", async () => {
+  const store = createPostgresRepositoryCommandStore(db);
+  await claimRepositoryEnvironment(db, scope, true, true);
+  expect(await store.available(grant)).toBe(true);
+  expect(await store.record(grant, failure)).toBeNull();
+});
+
 test("an attempt that supports reporting cannot report a delivery that does not", async () => {
   const store = createPostgresRepositoryCommandStore(db);
   await deliver(1, false);
@@ -282,7 +390,6 @@ test("an attempt that supports reporting cannot report a delivery that does not"
   expect(
     (await db.select().from(schema.sessionRepositoryCommands))[0]?.canReport,
   ).toBe(false);
-  expect(await store.available(grant)).toBe(false);
   expect(await store.record(grant, failure)).toBeNull();
 });
 
@@ -371,6 +478,79 @@ test("legacy silence never counts, and a new worker's three missing reports stop
   expect(await db.select().from(schema.slackOutbox)).toEqual([]);
 });
 
+test.each([
+  ["completed", false, 1],
+  ["failed", false, 0],
+  ["interrupted", false, 0],
+  ["outcome_unknown", false, 0],
+  ["completed", true, 1],
+  ["failed", true, 1],
+  ["interrupted", true, 1],
+] as const)(
+  "a turn that ended %s, failure reported %p, counts %p",
+  async (status, reported, counted) => {
+    const store = createPostgresRepositoryCommandStore(db);
+    await deliver(1);
+    if (reported) await store.record(grant, failure);
+    await closeTurn(status);
+    expect((await commandHistory(db, id, "web")).runs).toHaveLength(counted);
+    expect((await commandHistory(db, id, "web")).handedOver).toBe(
+      counted === 1,
+    );
+  },
+);
+
+test("an uncounted turn neither adds to the count nor starts it over", async () => {
+  let sequence = 0;
+  for (const status of [
+    "completed",
+    "completed",
+    "failed",
+    "interrupted",
+  ] as const) {
+    expect(await deliver(++sequence)).toContain("prepare");
+    await closeTurn(status);
+  }
+  const stops = async () =>
+    (await db.select().from(schema.events)).filter(
+      (e) =>
+        (e.payload as { subtype?: string }).subtype ===
+        "repository_commands_stopped",
+    ).length;
+  expect(await stops()).toBe(0);
+  expect(await deliver(++sequence)).toContain("prepare");
+  await closeTurn();
+  expect(await stops()).toBe(1);
+  // The stop was told once, and a later uncounted turn does not tell it again.
+  expect(await deliver(++sequence)).not.toContain("prepare");
+});
+
+test("a delivery with nothing due expects no result and counts none", async () => {
+  await db.update(schema.repositoryConfigs).set({
+    goodConfig: {
+      version: 1,
+      tools: {},
+      docker: false,
+      env: {},
+      setup: [],
+      start: [{ run: "serve", when: "on_request" }],
+    },
+  });
+  const store = createPostgresRepositoryCommandStore(db);
+  for (let n = 1; n <= 4; n++) {
+    expect(await deliver(n)).toContain("serve");
+    expect(await store.record(grant, failure)).toBeNull();
+    await closeTurn();
+  }
+  expect((await commandHistory(db, id, "web")).runs).toEqual([]);
+  expect((await commandHistory(db, id, "web")).handedOver).toBe(true);
+  expect(
+    (await db.select().from(schema.events)).map(
+      (e) => (e.payload as { subtype?: string }).subtype,
+    ),
+  ).toEqual(Array(4).fill("repository_commands"));
+});
+
 test("a success, a new reason or edited commands restart the count and a thread hears only the first stop", async () => {
   const [session] = await db.select().from(schema.sessions);
   const releaseId = session?.agentReleaseId;
@@ -426,14 +606,19 @@ test("a success, a new reason or edited commands restart the count and a thread 
     "succeeded",
     "failed",
     "failed",
+    // Silence is another reason, so the count starts over at one.
+    null,
+    "failed",
+    // A refusal is no failed command: it neither counts nor starts over.
     "refused",
-    "refused",
-    "refused",
+    "failed",
+    "failed",
   ] as const) {
     expect(await deliver(++sequence)).toContain("prepare");
-    expect(await store.record(grant, { repository: "web", outcome })).toBe(
-      outcome,
-    );
+    if (outcome !== null)
+      expect(await store.record(grant, { repository: "web", outcome })).toBe(
+        outcome,
+      );
     await closeTurn();
   }
   const { runs } = await commandHistory(db, id, "web");
@@ -448,6 +633,9 @@ test("a success, a new reason or edited commands restart the count and a thread 
       setup: [{ run: "changed", when: ["session_start"] }],
     },
   });
+  // The old stop is still the last thing counted, and is not told again.
+  expect(await deliver(++sequence)).toContain("changed");
+  await closeTurn("interrupted");
   for (let i = 0; i < 3; i++) {
     expect(await deliver(++sequence)).toContain("changed");
     expect(await store.record(grant, failure)).toBe("failed");
@@ -463,10 +651,10 @@ test("a success, a new reason or edited commands restart the count and a thread 
       type: "system",
       subtype: "repository_commands_stopped",
       repository: "web",
-      reason: "refused",
+      reason: "command_failed",
     },
   ]);
-  expect(events.filter((e) => e.outcome === "command_failed")).toHaveLength(7);
+  expect(events.filter((e) => e.outcome === "command_failed")).toHaveLength(10);
   const outbox = await db.select().from(schema.slackOutbox);
   expect(outbox).toHaveLength(1);
   expect(outbox[0]).toMatchObject({

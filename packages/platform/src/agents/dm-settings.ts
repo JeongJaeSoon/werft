@@ -3,7 +3,6 @@ import {
   ACTOR_INACTIVE,
   type AuthorizationPolicy,
   type Caller,
-  MANAGEMENT_ROLES,
   NOT_FOUND,
   OUTRANKED,
   requirePermitted,
@@ -44,7 +43,6 @@ export function createDmSettingsService(deps: {
         agentId,
         enabled: dm_enabled,
         principal: caller,
-        managerRoles: MANAGEMENT_ROLES["agent.manage"] ?? [],
       });
       switch (result.outcome) {
         case "saved":

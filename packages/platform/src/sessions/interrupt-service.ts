@@ -3,6 +3,7 @@ import type {
   InterruptSessionRequest,
 } from "@werft-ai/contracts";
 import {
+  ACTOR_INACTIVE,
   type AuthorizationPolicy,
   type Caller,
   NOT_FOUND,
@@ -59,6 +60,8 @@ export function createInterruptService(deps: {
           return idempotencyConflict();
         case "not_found":
           throw NOT_FOUND();
+        case "actor_inactive":
+          throw ACTOR_INACTIVE();
         case "not_started":
           throw new SessionServiceError(
             "TURN_NOT_STARTED",

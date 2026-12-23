@@ -423,6 +423,15 @@ test("docker_rules passes when the docker session Pod is admitted and each copy 
       "worker env from a ConfigMap",
       "another DOCKER_HOST",
       "another image",
+      "no init container",
+      "a second init container",
+      "an init container of another name",
+      "an init container off the worker's image",
+      "another init command",
+      "a privileged init container",
+      "the workspace in the init container",
+      "a second init env",
+      "an init sidecar",
     ].map((what) => `refused: ${what}`),
   );
 });

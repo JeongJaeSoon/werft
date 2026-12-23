@@ -28,7 +28,7 @@ import {
   releaseSpecColumns,
   TEST_CONNECTION_ID,
 } from "@werft-ai/db/testing/spec-pins";
-import { callerFor, MANAGEMENT_ROLES, SecretKey } from "@werft-ai/platform";
+import { callerFor, SecretKey } from "@werft-ai/platform";
 import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
 import {
   createTempDatabase,
@@ -118,7 +118,6 @@ integration("slack-app create on PostgreSQL against a fake Slack", () => {
         randomUUID(),
       ),
       receiptId: randomUUID(),
-      roles: MANAGEMENT_ROLES["workspace.manage"] ?? [],
     });
     expect(stored.outcome).toBe("stored");
     return workspaceId;

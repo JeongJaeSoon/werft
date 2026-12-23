@@ -332,6 +332,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspaces/{id}/audit-slack-text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Hide or show what people wrote in Slack in audit reads (primary owner only)
+         * @description Off by default. While on, an audit read of a conversation or a session leaves out the text a person wrote in Slack and keeps the link to it in Slack. Text written on the web, the agent's answers and the rest of the session record still show, and so does any of the Slack text that an answer or a summary repeats. Everyone's own reads of their conversations and sessions do not change. A change writes a `set_audit_slack_text` receipt in the same transaction. The current value is `workspace.settings.audit_slack_text_hidden` in GET /v1/auth/me.
+         *
+         *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.
+         */
+        post: operations["setAuditSlackText"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/audit/events": {
         parameters: {
             query?: never;
@@ -372,6 +394,28 @@ export interface paths {
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
         get: operations["countAuditEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/audit/actors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the names of the people the audit log can name
+         * @description Lists every member of the workspace, disabled ones too, oldest membership first, by `user_id` and `display_name` alone: match them to a row's `actor.user_id` or send one as `actor_user_id`. It needs `audit_log.read` as GET /v1/audit/events does, not the right to manage members that GET /v1/members needs, so it carries no email, role or team. Requires a signed-in member. Members without access receive 403. Each allowed or refused read records an access decision.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
+         */
+        get: operations["listAuditActors"];
         put?: never;
         post?: never;
         delete?: never;
@@ -611,7 +655,7 @@ export interface paths {
         };
         /**
          * One of the workspace's GitHub Apps and where it is installed (admin)
-         * @description `role` is `author` (the App that clones, pushes and opens pull requests; `…/github-app` is the same) or `reviewer` (an optional second App that only submits pull request reviews, since GitHub refuses an approval from the App that opened the pull request), served while the role has at most one connection (else 409 `GITHUB_APP_CONFLICT` `ambiguous_role`), or a connection id (`GET …/github-apps` lists them; 404 for one not the workspace's). `usage` says what removing it affects: repositories pinned to it, agents with GitHub on whose active release names one, sessions not ended on one, and whether people link their accounts with it. Answers as `GET …/github-app` does for that role's App: the App as registered, its permissions as GitHub reports them now, its installations, and for each catalog repository written as `auth: { kind: github_app }` the installation that covers it and what that installation grants (`installation_permissions`; it trails the App's own permissions until an owner approves a raise on GitHub). API keys are refused.
+         * @description `role` is `author` (the App that clones, pushes and opens pull requests; `…/github-app` is the same) or `reviewer` (an optional second App that only submits pull request reviews, since GitHub refuses an approval from the App that opened the pull request), served while the role has at most one connection (else 409 `GITHUB_APP_CONFLICT` `ambiguous_role`), or a connection id (`GET …/github-apps` lists them; 404 for one not the workspace's). `usage` says what removing it affects: repositories pinned to it, agents with GitHub on whose active settings name one, sessions not ended on one, and whether people link their accounts with it. Answers as `GET …/github-app` does for that role's App: the App as registered, its permissions as GitHub reports them now, its installations, and for each catalog repository written as `auth: { kind: github_app }` the installation that covers it and what that installation grants (`installation_permissions`; it trails the App's own permissions until an owner approves a raise on GitHub). API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -783,7 +827,7 @@ export interface paths {
         };
         /**
          * A page of the GitHub Apps' repositories, and the catalog's (admin)
-         * @description The repositories one installation of the workspace's GitHub Apps reaches, a page at a time as GitHub pages them (`GET /installation/repositories`): `installation_id` picks the installation (absent: the first not suspended, the author App's before the reviewer App's, by account; while the role read first has several connections, absent is 400 `installation_required`), `page` and `per_page` (at most 100) the page, and `total_count` is GitHub's count. `installations` lists the author App's installations, then the reviewer App's, each with its App's `connection_id` and `role`, the `permissions` the account approved, and `repository_count` (GitHub's count, asked for the first 20 installations; null past them or when GitHub did not give it). An App GitHub does not answer for leaves its installations out. Nothing is registered: a repository becomes a catalog row when an agent's manager picks it (`POST /v1/agents/{id}/github/repositories`), and `catalog_id` then names it; `agent_count` counts agents whose active release names it, and on a reviewer App's page only those that turn review on. `unavailable` says why the page is empty: `no_author_app`, `no_installation`, or, with no `installation_id` named, GitHub not answering (`github_unavailable` or `github_app_auth_failed`, the author App's cause first) or every installation suspended (`installation_suspended`); then `catalog` and the installations that were read still come back, to name one. `catalog` lists the rows picks resolved or a seed left (`source` `selection`, `console` or `seed`; their branch is changed with PATCH), each with its `agent_count`; `installed` says whether an installation of any author App covers a row now (asked for the first 100 rows; null past them, or when GitHub could not answer for an App and none said yes), and a row's `pins` names the connection each role's work uses (`GET …/app-pins` for the choices). An installation id no registered App has, or one GitHub no longer has, is 404 `installation_not_found`; a suspended one is 409 `INSTALLATION_SUSPENDED`; GitHub not answering for the App that may hold a named installation is 502 `GITHUB_UNAVAILABLE` (`github_unavailable` is worth retrying, `github_app_auth_failed` is not). API keys are refused.
+         * @description The repositories one installation of the workspace's GitHub Apps reaches, a page at a time as GitHub pages them (`GET /installation/repositories`): `installation_id` picks the installation (absent: the first not suspended, the author App's before the reviewer App's, by account; while the role read first has several connections, absent is 400 `installation_required`), `page` and `per_page` (at most 100) the page, and `total_count` is GitHub's count. `installations` lists the author App's installations, then the reviewer App's, each with its App's `connection_id` and `role`, the `permissions` the account approved, and `repository_count` (GitHub's count, asked for the first 20 installations; null past them or when GitHub did not give it). An App GitHub does not answer for leaves its installations out. Nothing is registered: a repository becomes a catalog row when an agent's manager picks it (`POST /v1/agents/{id}/github/repositories`), and `catalog_id` then names it; `agent_count` counts agents whose active settings name it, and on a reviewer App's page only those that turn review on. `unavailable` says why the page is empty: `no_author_app`, `no_installation`, or, with no `installation_id` named, GitHub not answering (`github_unavailable` or `github_app_auth_failed`, the author App's cause first) or every installation suspended (`installation_suspended`); then `catalog` and the installations that were read still come back, to name one. `catalog` lists the rows picks resolved or a seed left (`source` `selection`, `console` or `seed`; their branch is changed with PATCH), each with its `agent_count`; `installed` says whether an installation of any author App covers a row now (asked for the first 100 rows; null past them, or when GitHub could not answer for an App and none said yes), and a row's `pins` names the connection each role's work uses (`GET …/app-pins` for the choices). An installation id no registered App has, or one GitHub no longer has, is 404 `installation_not_found`; a suspended one is 409 `INSTALLATION_SUSPENDED`; GitHub not answering for the App that may hold a named installation is 502 `GITHUB_UNAVAILABLE` (`github_unavailable` is worth retrying, `github_app_auth_failed` is not). API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -871,14 +915,14 @@ export interface paths {
         };
         /**
          * The workspace's GitHub ceiling (members)
-         * @description What the workspace lets its agents turn on beyond writing a pull request: `workflows`, `actions`, `checks`, `issues`, `review`. `pull_request` and `pull_request_revision` are deprecated: pull request settings are retired and they read the defaults at revision 0 until they are removed. Until an admin saves the ceiling (`revision` 0 until then) it reads the default: `workflows` and `checks` on (workflow files and CI results), the rest off. `merge` is the ceiling's alone, no agent or release holds it: it lets the workspace's agents squash-merge the pull request their own session opened, it reads false when a stored ceiling lacks it, and GitHub's branch protection and required checks still apply. An agent's release may turn a feature on only under the ceiling, and every GitHub token is cut to the ceiling again when it is issued. `agents_using` counts, per feature, agents with GitHub on whose active release turns it on; sessions still running an earlier release are not counted. `connections` lists every registered App (author ones first; a role may have several) with its `name`, `app_id`, the `owner` account GitHub names, the `permissions` it asks for, `key_status`, and where it is installed: each installation's `account`, `account_type` and `status` (`suspended`, `approval_pending` when the account has not approved every permission the App asks for, `unknown` before the App's permissions were read or when the list could not be read now, else `active`). Installations are read from GitHub with each App's own key on every request, so one App failing does not hide another's: its `check` is `failed` with `reason_code` (`github_unavailable` or `github_app_auth_failed`), its `installations` is the last list read for that App with each `status` `unknown` (empty when none was ever read), and `installations_read_at` says when that list was read (null when never). An App whose stored key this server cannot open (sealed under another master key) is still listed and GitHub is not asked: `key_status` `unknown`, `check` `failed` with `github_app_auth_failed`, until its key is put again. An installation's `detail` (connection, account id, approved permissions, `approval`, `repository_count` for the first 20 when read now, `repository_selection`, its settings page, `created_at`, `suspended_at`, and `connected`: who finished installing it from the console and when, null when not recorded) is given to admins only; a member reads null. `apps` has each role's App permissions as last read from GitHub; it reads null for a role with several Apps, so read `connections`. Any member signed in to the console reads it; API keys are refused.
+         * @description What the workspace lets its agents turn on beyond writing a pull request: `workflows`, `actions`, `checks`, `issues`, `review`. `pull_request` and `pull_request_revision` are deprecated: pull request settings are retired and they read the defaults at revision 0 until they are removed. Until an admin saves the ceiling (`revision` 0 until then) it reads the default: `workflows` and `checks` on (workflow files and CI results), the rest off. `merge` is the ceiling's alone, no agent's settings hold it: it lets the workspace's agents squash-merge the pull request their own session opened, it reads false when a stored ceiling lacks it, and GitHub's branch protection and required checks still apply. An agent's settings may turn a feature on only under the ceiling, and every GitHub token is cut to the ceiling again when it is issued. `agents_using` counts, per feature, agents with GitHub on whose active settings turn it on; sessions still running earlier settings are not counted. `connections` lists every registered App (author ones first; a role may have several) with its `name`, `app_id`, the `owner` account GitHub names, the `permissions` it asks for, `key_status`, and where it is installed: each installation's `account`, `account_type` and `status` (`suspended`, `approval_pending` when the account has not approved every permission the App asks for, `unknown` before the App's permissions were read or when the list could not be read now, else `active`). Installations are read from GitHub with each App's own key on every request, so one App failing does not hide another's: its `check` is `failed` with `reason_code` (`github_unavailable` or `github_app_auth_failed`), its `installations` is the last list read for that App with each `status` `unknown` (empty when none was ever read), and `installations_read_at` says when that list was read (null when never). An App whose stored key this server cannot open (sealed under another master key) is still listed and GitHub is not asked: `key_status` `unknown`, `check` `failed` with `github_app_auth_failed`, until its key is put again. An installation's `detail` (connection, account id, approved permissions, `approval`, `repository_count` for the first 20 when read now, `repository_selection`, its settings page, `created_at`, `suspended_at`, and `connected`: who finished installing it from the console and when, null when not recorded) is given to admins only; a member reads null. `apps` has each role's App permissions as last read from GitHub; it reads null for a role with several Apps, so read `connections`. Any member signed in to the console reads it; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
         get: operations["getGitHubSettings"];
         /**
          * Change the workspace's GitHub ceiling (admin)
-         * @description Replaces the ceiling. `revision` is the one last read; a stale one is 409 `REVISION_CONFLICT` and nothing changes. Lowering a feature refuses it from the next GitHub token on (409 `GITHUB_REFUSED` `over_workspace_ceiling`), for sessions of every release that turns it on; raising it lets the same releases use it again. `merge` is read on every merge call, so turning it on needs no new release and applies from the next call, and turning it off refuses the next call before GitHub is called (the `merge_pull_request` tool answers `github_refused` with `details.reason_code` `merge_off`); a body without `merge` saves it as false. An agent merges only with its own `features.merge` on as well (`PUT /v1/agents/{id}/github/settings`); the refusal's `details.off_in` (`agent`, `ceiling` or `both`) names the side that is off. Writes a `set_github_ceiling` receipt with the ceiling before and after. API keys are refused.
+         * @description Replaces the ceiling. `revision` is the one last read; a stale one is 409 `REVISION_CONFLICT` and nothing changes. Lowering a feature refuses it from the next GitHub token on (409 `GITHUB_REFUSED` `over_workspace_ceiling`), for sessions of all settings that turn it on; raising it lets the same settings use it again. `merge` is read on every merge call, so turning it on needs no new agent settings and applies from the next call, and turning it off refuses the next call before GitHub is called (the `merge_pull_request` tool answers `github_refused` with `details.reason_code` `merge_off`); a body without `merge` saves it as false. An agent merges only with its own `features.merge` on as well (`PUT /v1/agents/{id}/github/settings`); the refusal's `details.off_in` (`agent`, `ceiling` or `both`) names the side that is off. Writes a `set_github_ceiling` receipt with the ceiling before and after. API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -1586,7 +1630,7 @@ export interface paths {
         };
         /**
          * The conversation runtimes' tokens
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. One row per token a conversation runtime was given, live ones first, then the newest. A runtime gets its token by enrolling when it starts: `seat` is its Pod's name (`enrolled_via: kubernetes`) or its container's hostname (`socket`), and `default` for a token read from the API's environment (`origin: env`). `reported_at` is when its runtime last asked for a turn or beat for one. A token's text and its hash are never returned.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. One row per token a conversation runtime was given, live ones first, then the newest. A runtime gets its token by enrolling when it starts: `seat` is its Pod's name (`enrolled_via: kubernetes`) or its container's hostname (`socket`), and `default` for a token read from the API's environment (`origin: env`). `reported_at` is when its runtime last asked for a turn or beat for one. A token's text and its hash are never returned. `unanswered` is there only once no runtime is there, none has asked for two minutes (one that stopped without saying so counts as there for 200 seconds after it last asked, so it shows about 3 minutes 20 seconds after), and the workspace has an agent whose conversation switch is `on`: those agents' ids and names, and `since`, when a runtime last asked (null when none ever did).
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -1862,7 +1906,7 @@ export interface paths {
         };
         /**
          * List the owner's sessions, newest first
-         * @description Lists the sessions of the credential's owner that the caller can read, newest `created_at` first, closed ones included, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. `status` keeps only sessions reporting that status, `needs_input` included; `relation` keeps the ones the caller started, was shared or administers the agent of; `q` searches titles and id prefixes; `agent_id` keeps the sessions of one agent, any of its releases. Every filter only narrows what the caller can read. It changes nothing. `status` and `admission_state` each accept one value or a comma-separated list. A session must match at least one value from each supplied filter.
+         * @description Lists the sessions of the credential's owner that the caller can read, newest `created_at` first, closed ones included, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. `status` keeps only sessions reporting that status, `needs_input` included; `relation` keeps the ones the caller started, was shared or administers the agent of; `q` searches titles and id prefixes; `agent_id` keeps the sessions of one agent, on any of its settings. Every filter only narrows what the caller can read. It changes nothing. `status` and `admission_state` each accept one value or a comma-separated list. A session must match at least one value from each supplied filter.
          *
          *     **Scope:** `sessions:read` (API key or cookie session).
          */
@@ -1870,7 +1914,7 @@ export interface paths {
         put?: never;
         /**
          * Durably accept a session and its first input
-         * @description Creates a session of an agent (`agent_id`) and queues `message` as turn `1`; the session starts on the agent's settings as they are now, the last saved. `agent_release_id`, the agent named by any release of it, is still taken for one release, and a session created with it answers with a `Deprecation: true` header; send one of the two, not both (400). A preview needs `agent_release_id`. A private agent (`GET /v1/agents/{id}/usage`) is used only by the members of its teams, the workspace's admins, its admins and the members of its managing team; for anyone else its release answers 404, the very answer of a release that does not exist, before the integrity and state refusals below and whatever else the caller lacks (a key without the scope, or bound to another agent, or a Slack channel past its ceiling, included). Only those inside the agent start it: the workspace's admins, its admins and its managing team's live members, or a personal key's creator who is one of them; anyone else is refused with 403 `FORBIDDEN`, `details.reason_code` `role`. The session runs the spec of the agent's active release (its connection, runtime and the card's model), whichever of its releases is sent as `agent_release_id` (a preview alone runs the release named). The session's detail shows that release in `agent` (`release_label`, `release_version_no`, `release_is_active`), and `GET /v1/admin/sessions` in `agent_release_id`. `repository_id` is optional; a repository named here is checked against the agent's GitHub settings list where those apply and against the workspace ceiling, else 403 GITHUB_REFUSED. A session created without one starts in an empty workspace, has no default push target (`POST /v1/sessions/{id}/push-requests` must name an attached repository, else it answers 409 PUSH_SOURCE_MISSING) and its detail's `repository_id` is null. The 201 means the input is stored, not that it ran: follow the turn with `GET /v1/sessions/{id}/turns/{turn_id}` or the event stream. `model` picks one of the models the release's connection offers; omitted, the model of the release's card runs. The session's detail reports it as `model`. A session waits in `queued` while no execution slot is free; it is never refused for that. A key bound to the agent may create it (it reads the agent's `id` from `GET /v1/usable-agents`). Omitted, an agent with GitHub settings starts without a repository and attaches what it needs, and an agent with none uses the release's `repository_id`. A release whose connection is disabled or gone, or whose model left the connection's list, answers 409 RELEASE_SPEC_UNAVAILABLE; so does a release row this build cannot read (one a newer build stored) when it is the release the session would run, with `details.reason_code` `release_unreadable` and its `release_id`. An agent that is paused or archived answers 409 AGENT_NOT_RUNNABLE with `details.reason_code` `agent_inactive`, and an agent with no active release, sent a release no activation ever approved, answers it with `release_unapproved`; sent as `agent_id`, such an agent answers 404. An active agent no one administers (`ownerless`) is not refused for that. An older release of the agent starts the session on the active release, and a retry of a session made earlier gets its first answer. The caller limits of the agent (`GET /v1/agents/{id}/caller-limits`) that reach the caller are merged (the workspace's, those of the teams the caller is in, and the Slack channel's) and fixed on the session as `caller_limit`; the first turn runs under the creator's limit, so a start is checked the way an input is: a repository outside the merged `repositories`, an MCP server outside `mcp_servers`, or a tool the release loads that `tools_deny` names answers 403 `FORBIDDEN` with `details` `{reason_code: caller_limited, dimension: repository | mcp_server | tool}` and no session. The write merges the limits again under lock, and its result wins over a rule changed since. The receipt settles with turn `1`: `succeeded` when it completes, parks to wait for a person's answers (`interrupted` with reason `input_wait_parked`; the turn that carries on is a turn of its own), gives its slot up (`interrupted` with reason `slot_yielded`; the turn that carries on is a turn of its own) goes on in a new turn after a long run (`interrupted` with reason `ran_long`; the turn that carries on is a turn of its own) or goes on in another worker because its own was told to stop (`interrupted` with reason `worker_drained`; the turn that carries on is a turn of its own. When the third turn in a row carried on this way is stopped again with no tool finished, no turn carries it on: the session waits for a person, its stream says `turn_drain_held`, and the receipt stays `succeeded`), `failed` when it fails, is otherwise interrupted, or is cancelled, `unknown` when its outcome is unknown. `succeeded` says the input was taken, not that the work is done: read the end from the session's state or its events (a stop that waits for a person is the `turn_drain_held` event).
+         * @description Creates a session of an agent (`agent_id`) and queues `message` as turn `1`; the session starts on the agent's settings as they are now, the last saved. `agent_release_id`, the agent named by the id of any of its settings, is still taken for one release, and a session created with it answers with a `Deprecation: true` header; send one of the two, not both (400). A preview needs `agent_release_id`. A private agent (`GET /v1/agents/{id}/usage`) is used only by the members of its teams, the workspace's admins, its admins and the members of its managing team; for anyone else its settings answer 404, the very answer of settings that do not exist, before the integrity and state refusals below and whatever else the caller lacks (a key without the scope, or bound to another agent, or a Slack channel past its ceiling, included). Only those inside the agent start it: the workspace's admins, its admins and its managing team's live members, or a personal key's creator who is one of them; anyone else is refused with 403 `FORBIDDEN`, `details.reason_code` `role`. The session runs the spec of the agent's active settings (their connection, runtime and the card's model), whichever of its settings ids is sent as `agent_release_id` (a preview alone runs the settings named). The session's detail shows those settings in `agent` (`release_label`, `release_version_no`, `release_is_active`), and `GET /v1/admin/sessions` in `agent_release_id`. `repository_id` is optional; a repository named here is checked against the agent's GitHub settings list where those apply and against the workspace ceiling, else 403 GITHUB_REFUSED. A session created without one starts in an empty workspace, has no default push target (`POST /v1/sessions/{id}/push-requests` must name an attached repository, else it answers 409 PUSH_SOURCE_MISSING) and its detail's `repository_id` is null. The 201 means the input is stored, not that it ran: follow the turn with `GET /v1/sessions/{id}/turns/{turn_id}` or the event stream. `model` picks one of the models the settings' connection offers; omitted, the model of the settings' card runs. The session's detail reports it as `model`. A session waits in `queued` while no execution slot is free; it is never refused for that. A key bound to the agent may create it (it reads the agent's `id` from `GET /v1/usable-agents`). Omitted, an agent with GitHub settings starts without a repository and attaches what it needs, and an agent with none uses the settings' `repository_id`. Settings whose connection is disabled or gone, or whose model left the connection's list, answer 409 RELEASE_SPEC_UNAVAILABLE; so do stored settings this build cannot read (ones a newer build stored) when they are the settings the session would run, with `details.reason_code` `release_unreadable` and its `release_id`. An agent that is paused or archived answers 409 AGENT_NOT_RUNNABLE with `details.reason_code` `agent_inactive`, and an agent with no active settings, sent settings no activation ever approved, answers it with `release_unapproved`; sent as `agent_id`, such an agent answers 404. An active agent no one administers (`ownerless`) is not refused for that. Older settings of the agent start the session on the active settings, and a retry of a session made earlier gets its first answer. The caller limits of the agent (`GET /v1/agents/{id}/caller-limits`) that reach the caller are merged (the workspace's, those of the teams the caller is in, and the Slack channel's) and fixed on the session as `caller_limit`; the first turn runs under the creator's limit, so a start is checked the way an input is: a repository outside the merged `repositories`, an MCP server outside `mcp_servers`, or a tool the settings load that `tools_deny` names answers 403 `FORBIDDEN` with `details` `{reason_code: caller_limited, dimension: repository | mcp_server | tool}` and no session. The write merges the limits again under lock, and its result wins over a rule changed since. The receipt settles with turn `1`: `succeeded` when it completes, parks to wait for a person's answers (`interrupted` with reason `input_wait_parked`; the turn that carries on is a turn of its own), gives its slot up (`interrupted` with reason `slot_yielded`; the turn that carries on is a turn of its own) goes on in a new turn after a long run (`interrupted` with reason `ran_long`; the turn that carries on is a turn of its own) or goes on in another worker because its own was told to stop (`interrupted` with reason `worker_drained`; the turn that carries on is a turn of its own. When the third turn in a row carried on this way is stopped again with no tool finished, no turn carries it on: the session waits for a person, its stream says `turn_drain_held`, and the receipt stays `succeeded`), `failed` when it fails, is otherwise interrupted, or is cancelled, `unknown` when its outcome is unknown. `succeeded` says the input was taken, not that the work is done: read the end from the session's state or its events (a stop that waits for a person is the `turn_drain_held` event).
          *
          *     **Scope:** `sessions:write` (API key or cookie session). **Idempotency-Key:** required.
          */
@@ -1992,7 +2036,7 @@ export interface paths {
         put?: never;
         /**
          * Read a session outside its share, with a reason
-         * @description The workspace's primary owner only; other admins get `403`. Returns the session detail and a page of its turns, whatever the share. Nothing on the session changes and no other action is opened by it.
+         * @description The workspace's primary owner only; other admins get `403`. Returns the session detail and a page of its turns, whatever the share. Nothing on the session changes and no other action is opened by it. A turn whose instruction was deleted in Slack keeps its `message` and `terminal_reason` here, with `source_deleted_at` set; every other read leaves them out. While the workspace's `audit_slack_text_hidden` setting is on, a turn written in Slack has an empty `message` and `message_hidden: true`, and a title made from a Slack message is null (`title_hidden: true` for the session's own).
          *
          *     Send `justification_category`, `justification` and `justification_reference` with every request, next pages included. A request whose note or reference is missing or only whitespace, or whose category is missing, reads nothing and answers 403 with `reason_code` `justification_required`. A category outside the five values, an empty or whitespace-only string included, answers 400. Allowed and refused reads are recorded with what was sent.
          *
@@ -2014,11 +2058,33 @@ export interface paths {
         };
         /**
          * Every session of the workspace, metadata only
-         * @description Admins. Who made each session, its agent release, state and share scope, newest first; no content, title or summary.
+         * @description Admins. Who made each session, its agent settings id, state and share scope, newest first; no content, title or summary.
          *
          *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope.
          */
         get: operations["listAdminSessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/audit-targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What an audit read of one person can open, metadata only
+         * @description The primary owner, signed in. Lists the DM conversations of the person named by `user_id`, the private channel conversations they asked something in, and the sessions they started that are frozen or that your own sharing does not reach. Newest activity first. Each row holds ids, the kind, the agent, the last activity and either the turn count or the session's status and share scope. It holds no text, title or summary, and nothing can be searched by content. Sessions hidden by the unused-session cleanup are left out. A person of another workspace lists nothing. Opening a row is a separate audit read with a reason.
+         *
+         *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope.
+         */
+        get: operations["listAuditTargets"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2460,7 +2526,7 @@ export interface paths {
         put?: never;
         /**
          * Answer a pending permission or question request
-         * @description Answers one pending request by `request_id`: a permission with `action` `allow` or `deny` (a denial needs a `reason` the model can act on), a question with one answer per question, by option ids or free text where the question allows it. The answer is stored and the request closes at once: the pending list drops it and a `status` event ends the wait. The worker then hands the answer to the engine, and the receipt settles when it reports: `succeeded` once delivered, `failed` if the request expired (`REQUEST_EXPIRED`) or was cancelled (`REQUEST_STALE`, with why in its message: an interrupt, a park, a shutdown, the worker refusing the answer, or the engine having closed the request already) first, `unknown` if the execution ended before it reported or the engine no longer knew the request, so it may or may not have acted on the answer.
+         * @description Answers one pending request by `request_id`: a permission with `action` `allow` or `deny` (a denial may carry a `reason`, which the model is given; an `allow` takes none), a question with one answer per question, by option ids or free text where the question allows it. The answer is stored and the request closes at once: the pending list drops it and a `status` event ends the wait. The worker then hands the answer to the engine, and the receipt settles when it reports: `succeeded` once delivered, `failed` if the request expired (`REQUEST_EXPIRED`) or was cancelled (`REQUEST_STALE`, with why in its message: an interrupt, a park, a shutdown, the worker refusing the answer, or the engine having closed the request already) first, `unknown` if the execution ended before it reported or the engine no longer knew the request, so it may or may not have acted on the answer.
          *
          *     A parked request (`state: parked`) is answered the same way, whichever worker asked. The answer is kept until every request of its `group` is answered or expired; the one that closes the group resumes the session (`resumed: true`), and the receipt settles once the turn that resumes it has the answer. `waiting_for` counts the group's requests still open. A parked request that expired unanswered while its session stays paused on it (`expired: true` in the list) still takes an answer, which carries the turn on with the session's other expired requests declined; once the session is resumed, written to or paused by a person instead, it answers `REQUEST_EXPIRED`. A session paused by a person rather than by its park keeps the answer and stays paused. A request an emergency stop of its agent cancelled takes no answer, the agent turned on again or not: 409 `REQUEST_EXPIRED` with `reason_code: agent_emergency_stopped`, and nothing changes; one an emergency stop of its workspace cancelled answers the same with `reason_code: workspace_emergency_stopped`.
          *
@@ -2492,7 +2558,7 @@ export interface paths {
         put?: never;
         /**
          * Ask for the session's latest checkpoint to be pushed
-         * @description Pins the session's latest committed checkpoint: its `checkpoint_revision`, the `git_commit` its verified manifest names, the repository and the target branch. The commit cannot be chosen. `checkpoint_revision` (default: the latest committed one) may name the revision you looked at; it is refused as `checkpoint_moved` once a newer one has been saved. Work the session did after that revision may not be in it. `repository_id` (default: the session's own) may name another catalog repository the session's release lists in `github.repositories` and the workspace ceiling allows; the session's workspace has it as a git remote of that name. `branch` (default: none) makes the target `agent/<session-id>-<branch>` instead of `agent/<session-id>`, so one session can push to several branches, each its own pull request. The session's push policy decides at once: a push it allows is created `approved` (its `resolved_by` is the policy) and the platform pushes it within seconds; one it refuses is 403 `repository_not_allowed`. No person approves a push. The push itself is the platform's, never the worker's.
+         * @description Pins the session's latest committed checkpoint: its `checkpoint_revision`, the `git_commit` its verified manifest names, the repository and the target branch. The commit cannot be chosen. `checkpoint_revision` (default: the latest committed one) may name the revision you looked at; it is refused as `checkpoint_moved` once a newer one has been saved. Work the session did after that revision may not be in it. `repository_id` (default: the session's own) may name another catalog repository the session's agent settings list in `github.repositories` and the workspace ceiling allows; the session's workspace has it as a git remote of that name. `branch` (default: none) makes the target `agent/<session-id>-<branch>` instead of `agent/<session-id>`, so one session can push to several branches, each its own pull request. The session's push policy decides at once: a push it allows is created `approved` (its `resolved_by` is the policy) and the platform pushes it within seconds; one it refuses is 403 `repository_not_allowed`. No person approves a push. The push itself is the platform's, never the worker's.
          *
          *     A session has at most one open request (`requested`, `approved` or `pushing`) per repository and branch; there is no limit on how many it makes. Every attempt, refused ones included, leaves a `request_push` receipt naming the repository and branch; a refusal's `error.details.receipt_id` names it. A replayed Idempotency-Key answers the request it created.
          *
@@ -2548,7 +2614,7 @@ export interface paths {
          *
          *     Safe to retry: a request opens at most one pull request. When one is already recorded, or GitHub already has an open one for the branch on the pushed commit, it is answered with `created: false` (200). An open one on another commit is not adopted: `PUSH_REQUEST_RESOLVED` with `refusal: head_moved` (`expected_sha`, `actual_sha`), or `BACKEND_UNAVAILABLE` when GitHub only lags behind the push. A pull request this call created on a moved head ends the stage for good: later calls answer the same `head_moved` without asking GitHub. Every attempt, refused ones included, leaves an `open_pull_request` receipt; `receipt_id` names this one, and a refusal's `error.details.receipt_id` names it.
          *
-         *     A verified credential that holds `sessions:approve` opens one, as for a push decision. One that may only submit to the session (an agent's key without `sessions:approve`, or the key that started the session) opens one too, since the request was already pushed. The token is issued through the agent's GitHub settings: with GitHub off for the agent, or the repository outside its release, the call is refused with `GITHUB_REFUSED`. Worker credentials are not accepted on `/v1` (401).
+         *     A verified credential that holds `sessions:approve` opens one, as for a push decision. One that may only submit to the session (an agent's key without `sessions:approve`, or the key that started the session) opens one too, since the request was already pushed. The token is issued through the agent's GitHub settings: with GitHub off for the agent, or the repository outside its agent settings, the call is refused with `GITHUB_REFUSED`. Worker credentials are not accepted on `/v1` (401).
          *
          *     **Scope:** `sessions:approve` (API key or cookie session). **Idempotency-Key:** ignored.
          */
@@ -2593,8 +2659,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Start a workflow the agent's release allows
-         * @description Starts a GitHub Actions run of `workflow` (a file under `.github/workflows/`) on `ref` in the session's repository. The agent's release must turn on `actions` under the workspace ceiling and list the pair in its allowlist: `ref` matches an entry's `ref` glob (`*` does not cross `/`), or is the catalog entry's `branch` when the entry has no `ref`. A ref under `agent/` is refused (`agent_ref_refused`) whatever the allowlist says. With `actions` off for the agent the call is refused `actions_off` (403), never passed to a person to approve. A call the session's GitHub policy refuses never reaches GitHub and leaves a `dispatch_workflow` receipt with the `reason_code`; GitHub refusing the `actions: write` token is `app_permission_missing` (409).
+         * Start a workflow the agent's settings allow
+         * @description Starts a GitHub Actions run of `workflow` (a file under `.github/workflows/`) on `ref` in the session's repository. The agent's settings must turn on `actions` under the workspace ceiling and list the pair in its allowlist: `ref` matches an entry's `ref` glob (`*` does not cross `/`), or is the catalog entry's `branch` when the entry has no `ref`. A ref under `agent/` is refused (`agent_ref_refused`) whatever the allowlist says. With `actions` off for the agent the call is refused `actions_off` (403), never passed to a person to approve. A call the session's GitHub policy refuses never reaches GitHub and leaves a `dispatch_workflow` receipt with the `reason_code`; GitHub refusing the `actions: write` token is `app_permission_missing` (409).
          *
          *     `inputs` go to GitHub as given and are never stored: the receipt keeps the workflow, the ref and the input names only. A run GitHub reports back is recorded with the session, so a later rerun can prove the platform started it; `run` is null when GitHub did not name it.
          *
@@ -2640,7 +2706,7 @@ export interface paths {
         put?: never;
         /**
          * Rerun a workflow run the platform started
-         * @description Reruns a run this platform dispatched, all jobs or only the failed ones (`failed_only`). A run the platform has no dispatch record of is refused (`run_ref_unprovable`), and so is one whose workflow and ref the release's current allowlist no longer names (`workflow_not_allowed`). Leaves a `rerun_workflow` receipt either way.
+         * @description Reruns a run this platform dispatched, all jobs or only the failed ones (`failed_only`). A run the platform has no dispatch record of is refused (`run_ref_unprovable`), and so is one whose workflow and ref the settings' current allowlist no longer names (`workflow_not_allowed`). Leaves a `rerun_workflow` receipt either way.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:write`. **Idempotency-Key:** ignored.
          */
@@ -2796,7 +2862,7 @@ export interface paths {
          * What the workspace's achievement rules counted in the session
          * @description The session's achievements in force, oldest first, and its latest judgment. Only the platform's judge writes achievements: when the session's evidence appears or changes (a pull request opened, merged or closed, a review submitted, a checkpoint whose `out/` files differ from its parent's) a judgment is queued in the same transaction, one queued per session, while the installation has a decision model (an enabled `openai_decisions` connection); without one nothing is queued, and a judgment already queued ends `skipped` with `judge_unavailable` and counts nothing, `always` rules included. The judge takes a queued judgment once two minutes have passed since the last such change. It pairs each rule in use with the session's evidence of its type's `evidence_kind`. An `always` rule counts every pair at no cost; one rule family counts a piece of evidence of a session once (`evidence_id`: the outcome id, the `out/` path, or null for the conversation). `title` and `link` are the pull request or review as `owner/repo#number` and its URL, the file's path and the session's console path, or the session's title and console path. `payload` is set only for the built-in types (`pull_request`, `code_review`, `document`). `review_state` is `auto` for pull request and review evidence, counted at once, and `needs_review` for `out/` files and the conversation, counted once a person confirms them; `confirmed` and `rejected` are a person's decision (`POST /v1/achievements/{id}/review`), which a later judgment never changes. `rule_title`, `rule_version` and `type_key` name the rule version that counted it and its type. `threshold` is the workspace threshold its judgment held a `luna` rule's `probability` against, kept with that judgment; null when that judgment asked the judge nothing. `rejudged_after_merge` is true for pull request evidence counted by a judgment made after the pull request merged, in a session with a judgment made before the merge.
          *
-         *     `judgment_count` is the session's finished judgments and `judge_cost_usd` what their judge calls cost, apart from the session's own cost.
+         *     `judgment_count` is the session's finished judgments and `judge_cost_usd` what their judge calls cost, apart from the session's own cost. `judge_estimated_call_count` counts those calls whose usage never came back, counted from an estimate (the request's bytes over four as input tokens, no output tokens); it is absent from a server older than the field.
          *
          *     `judgment` is null before the session's first. Its `trigger` is `evidence`, `turns` (every `every_n_turns` turns, with a rule of `conversation` evidence in use), `idle` (the session's run ended idle, paused or closed, with `on_idle` on) or `manual`; `evidence_change` is `pr_merged` for an `evidence` judgment when one of the session's pull requests merged after the judgment before it was made and by the time this one was, and null otherwise. Its `status` is `queued`, `running`, `succeeded` (with `error_code: judge_refused` when the judge refused a pair, which then is no achievement and is not asked again), `failed`, `deferred` (the workspace's judgment calls spent `daily_budget_usd` for the UTC day; taken again after the next UTC midnight, or two minutes after a new trigger, when `always` rules count the new evidence and `luna` pairs wait again) or `skipped` (`error_code: judge_unavailable`: a `luna` rule had evidence and the workspace's connection does not reach a judge; `session_limit`: the session's other judgments that called the judge reached `max_per_session`). A try that fails is queued again 1, 5 and 30 minutes later, then ends `failed`, with the `error_code` of its last failure: `judge_timeout` (no answer within 10 seconds), `judge_http_error` (an error status, or the judge was not reached), `judge_bad_response` (an answer of another shape); `error_code: outputs_unavailable` says the checkpoint's `out/` list could not be read, and the achievements that need no `out/` list are written all the same. Reading changes nothing.
          *
@@ -3335,7 +3401,7 @@ export interface paths {
         };
         /**
          * Sessions that go on without the person who asked for them
-         * @description The agent's open sessions whose requester is no longer a live member of the workspace, newest first, at most 200; `total` counts them all. Only sessions the caller may read are listed, so a private session of a departed member is not. Owners, admins and the agent's admins (`usage.people_read` on the agent); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404.
+         * @description The agent's open sessions whose requester is no longer a live member of the workspace, newest first, at most 200; `total` counts them all. Only sessions the caller may read are listed, so a private session of a departed member is not. Owners, admins and the agent's admins (`agent.manage` on the agent); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -3511,7 +3577,7 @@ export interface paths {
         };
         /**
          * The workspace's agents
-         * @description Lists the workspace's agents newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400; a cursor only positions the read, so one from another workspace shows nothing of it. A member lists only the agents they are inside (admins every agent, anyone else the agents they administer or whose managing team they are a live member of), and of those not a private agent they may not use, as if it did not exist (the same rule as `GET /v1/usable-agents` and a session start), each agent's row being its information (name, slug, description, managing team id and name, status, active release id) and its `activation`. `status` is the record's state, as before (a draft never switched on is `active` too), and does not say whether the agent is switched on: `activation` does, `active` for the agents `GET /v1/agents/counts` counts in `active` and `draft` for those it counts in `draft`. `include=summary` adds to each item a `summary` of what a card shows (the version people talk to, its connection, admins, and how many of the agent's sessions the caller can see are `needs_input` and `running`, as `GET /v1/sessions` shows them, and `pending_channel_count`: how many of its private channels wait for approval while its Slack app is installed, counted only for a caller who may approve them and 0 for anyone else, `session_count`: all of the agent's sessions the caller can see, `connection_counts`: its Slack channels in use and the repositories its GitHub settings name while the switch is on, and `routine_count`: its routines not deleted), read for the whole page at once, only on the agents whose settings the caller reads (`GET /v1/agents/{id}`); the other items come without it. Without `include` the items are as before. `q` keeps the agents whose name or slug contains it, ignoring case, `ids` the agents named (at most 100; an id of no agent in the workspace is left out), `ownerless=true` the agents no one live administers now (`ownerless` true: no admin of its own, no live member of an admin team and no lead of its live managing team; workspace admins do not count); each narrows the same order, so the cursor works as before. API keys are refused.
+         * @description Lists the workspace's agents newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400; a cursor only positions the read, so one from another workspace shows nothing of it. A member lists only the agents they are inside (admins every agent, anyone else the agents they administer or whose managing team they are a live member of), and of those not a private agent they may not use, as if it did not exist (the same rule as `GET /v1/usable-agents` and a session start), each agent's row being its information (name, slug, description, managing team id and name, status, active settings id) and its `activation`. `status` is the record's state, as before (a draft never switched on is `active` too), and does not say whether the agent is switched on: `activation` does, `active` for the agents `GET /v1/agents/counts` counts in `active` and `draft` for those it counts in `draft`. `include=summary` adds to each item a `summary` of what a card shows (the version people talk to, its connection, admins, and how many of the agent's sessions the caller can see are `needs_input` and `running`, as `GET /v1/sessions` shows them, and `pending_channel_count`: how many of its private channels wait for approval while its Slack app is installed, counted only for a caller who may approve them and 0 for anyone else, `session_count`: all of the agent's sessions the caller can see, `connection_counts`: its Slack channels in use and the repositories its GitHub settings name while the switch is on, and `routine_count`: its routines not deleted), read for the whole page at once, only on the agents whose settings the caller reads (`GET /v1/agents/{id}`); the other items come without it. Without `include` the items are as before. `q` keeps the agents whose name or slug contains it, ignoring case, `ids` the agents named (at most 100; an id of no agent in the workspace is left out), `ownerless=true` the agents no one live administers now (`ownerless` true: no admin of its own, no live member of an admin team and no lead of its live managing team; workspace admins do not count), `awaiting_budget=true` the agents whose monthly budget is 0; each narrows the same order, so the cursor works as before. API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:write`.
          */
@@ -3519,7 +3585,7 @@ export interface paths {
         put?: never;
         /**
          * Create an agent and its first card version
-         * @description Without `connection_id` nothing is released or activated. With it the save makes the first release on that connection and activates it, as `PATCH /v1/agents/{id}` does; the card's `model` must be one the connection offers (`GET /v1/connections`). The agent and its card are kept when the release is refused: `release.status` is then `failed` with the reason, and the agent's `draft` holds the request until a new save. The creator administers the agent. `managing_team_id` is required (400 BAD_REQUEST with a `details.issues` entry at `managing_team_id` when absent): an admin names any live team (404 when there is none by that id), anyone else only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`). A slug already used in the workspace answers 409 ALREADY_EXISTS. A team with no active member answers 409 LAST_AGENT_ADMIN (`details.agent_ids` empty): its members would be the agent's admins, and there would be none. API keys are refused. The body is at most 320 KiB for a console session of a workspace admin, so `card.agents_md` can reach its 256 KiB, and the usual 64 KiB for a member's console session (413 beyond it). An API key gets 403 `web_session_required` whatever the size.
+         * @description Without `connection_id` no settings are made or activated. With it the save makes the first settings on that connection and activates them, as `PATCH /v1/agents/{id}` does; the card's `model` must be one the connection offers (`GET /v1/connections`). The agent and its card are kept when the settings are refused: `release.status` is then `failed` with the reason, and the agent's `draft` holds the request until a new save. The creator administers the agent. `monthly_budget_usd` sets its monthly budget with it: only a workspace admin may send it, and from anyone else the request is 403 and no agent is made. Left out, the budget is 0 and the agent runs for no one until an admin sets one (`PUT /v1/agents/{id}/budget-limit`). `managing_team_id` is required (400 BAD_REQUEST with a `details.issues` entry at `managing_team_id` when absent): an admin names any live team (404 when there is none by that id), anyone else only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`). A slug already used in the workspace answers 409 ALREADY_EXISTS. A team with no active member answers 409 LAST_AGENT_ADMIN (`details.agent_ids` empty): its members would be the agent's admins, and there would be none. API keys are refused. The body is at most 320 KiB for a console session of a workspace admin, so `card.agents_md` can reach its 256 KiB, and the usual 64 KiB for a member's console session (413 beyond it). An API key gets 403 `web_session_required` whatever the size.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -3561,7 +3627,7 @@ export interface paths {
         };
         /**
          * How many agents the workspace has, by state, and how many the caller administers
-         * @description `all` is how many agents GET /v1/agents lists read to the last page; `administered` is how many of them the caller administers now, directly or through a team they are a live member of; `active` is how many are `active` with an `active_release_id`, and `draft` how many are not `archived` and have none yet; `ownerless` how many no one live administers now, the rows `ownerless=true` lists; `slack_installed` how many, archived ones aside, have their Slack app installed now, a hand-made app included. Answered for the same callers as the list, over the same agents: every member counts what the list shows them, so a private agent the caller may not use is in no count. API keys are refused. It changes nothing.
+         * @description `all` is how many agents GET /v1/agents lists read to the last page; `administered` is how many of them the caller administers now, directly or through a team they are a live member of; `active` is how many are `active` with an `active_release_id`, and `draft` how many are not `archived` and have none yet; `ownerless` how many no one live administers now, the rows `ownerless=true` lists; `awaiting_budget` how many have a monthly budget of 0, the rows `awaiting_budget=true` lists; `slack_installed` how many, archived ones aside, have their Slack app installed now, a hand-made app included. Answered for the same callers as the list, over the same agents: every member counts what the list shows them, so a private agent the caller may not use is in no count. API keys are refused. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -3582,8 +3648,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * An agent with its versions, releases and active release
-         * @description The agent's settings: its card versions, releases and active release. Read by the workspace's admins and by those inside the agent: its admins and the live members of its managing team. A member outside it gets 404, the answer of an id of no agent in the workspace: the agent is hidden from them. A private agent the caller may not use is 404 too, with the body of an id of no agent, whatever the caller's other rights outside it. A release row this build cannot read (one a newer build stored, which the insert-only table keeps) is left out of `releases` and named in `unreadable_releases` by its id and `reason_code` alone (`policy_pins_unreadable` or `row_unreadable`), never its values; while it is the active release, `active_release` is null and `agent.active_release_id` still names it. It changes nothing.
+         * An agent with its versions, settings history and active settings
+         * @description The agent's settings: its card versions, settings history and active settings. Read by the workspace's admins and by those inside the agent: its admins and the live members of its managing team. A member outside it gets 404, the answer of an id of no agent in the workspace: the agent is hidden from them. A private agent the caller may not use is 404 too, with the body of an id of no agent, whatever the caller's other rights outside it. Stored settings this build cannot read (ones a newer build stored, which the insert-only table keeps) are left out of `releases` and named in `unreadable_releases` by their id and `reason_code` alone (`policy_pins_unreadable` or `row_unreadable`), never their values; while they are the active settings, `active_release` is null and `agent.active_release_id` still names it. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -3592,7 +3658,7 @@ export interface paths {
         post?: never;
         /**
          * Delete an agent
-         * @description The agent starts no new session from then on, on the web, the API or Slack. In the same transaction its Slack app identities, its channel bindings and the API keys made for it are revoked. Its sessions stay readable, with the agent's name. From then on every `/v1/agents/{id}` route answers 404 for it, a second delete included, and lists and counts leave it out; its slug is free for a new agent. The row is kept. Admins and the agent's admins; API keys are refused. Writes a `delete_agent` receipt.
+         * @description The agent starts no new session from then on, on the web, the API or Slack. In the same transaction its Slack app identities, its channel bindings and the API keys made for it are revoked, and its sessions are stopped: a running turn ends `failed` and a queued one `cancelled`, both with `terminal_reason` `agent_deleted`, and open approvals and questions are cancelled with that `closed_reason`. Its sessions stay readable, with the agent's name, and take no message, continued turn, resume, `start_fresh`, `retry_restore` or fork: 403 with `details.reason_code` `agent_deleted`. Writing to GitHub from them (a push, a pull request, a comment, a review, a merge or a workflow run) is refused the same way, a push approved before the deletion included. Their title and sharing can still change. From then on every `/v1/agents/{id}` route answers 404 for it, a second delete included, and lists and counts leave it out; its slug is free for a new agent. The row is kept. Admins and the agent's admins; API keys are refused. Writes a `delete_agent` receipt.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -3601,7 +3667,7 @@ export interface paths {
         head?: never;
         /**
          * Rename or describe an agent, or save its card and connection
-         * @description `name` and `description` change the agent itself: no version is made, and `description: null` clears it. Neither reaches a run. A `card` becomes a new version; existing versions never change, and a card equal to one the agent already has reuses it. A card or `connection_id` changes what the agent does: unless it equals what the agent runs (`release.status: unchanged`, nothing released), the save makes a release of it and activates it (`applied`). `connection_id` alone saves the card the agent runs now on that connection; without a card or connection the agent's current ones are used. A refused release (`failed`, with its `reason`) keeps the card version and leaves the request as the agent's `draft`; a save a newer one replaced answers `superseded` and changes nothing. `security_level` (`reduced`, `standard` or `highest`) sets how strong a fence the agent's workers run inside: it changes the row only, makes no release, leaves the release id and `activation_revision` as they are, and applies from the next worker that starts, not to one already running. `reduced` and `standard` are accepted unless below the installation's lowest worker level, which is refused first with 400 and `details.reason_code` `isolation_level_below_lowest`; where the installation has prepared no standard runtime, workers start at `reduced` instead once launches read the level. `highest`, where the installation has prepared no runtime for it, is refused with 400 and `details.reason_code` `isolation_level_unavailable`; asking for the level the agent already has is never refused. A change writes an `update_agent` receipt with `security_level` and `security_level_before` in its result; saving the value already stored writes none. The body is at most 320 KiB for a console session of a workspace admin, so `card.agents_md` can reach its 256 KiB, and the usual 64 KiB for a member's console session (413 beyond it). An API key gets 403 `web_session_required` whatever the size. `docker_policy` (`repository` or `blocked`) says whether the agent's workers may be given Docker: `repository`, the default, leaves it to the attached repository's file, and `blocked` is the admin's refusal, which always wins; no value turns Docker on by itself. Nothing reads the value yet when a worker starts, so for now it changes no behavior. It changes the row only, makes no release, and a change writes an `update_agent` receipt with `docker_policy` and `docker_policy_before` in its result; saving the value already stored writes none. Admins and the agent's admins; API keys are refused.
+         * @description `name` and `description` change the agent itself: no version is made, and `description: null` clears it. Neither reaches a run. A `card` becomes a new version; existing versions never change, and a card equal to one the agent already has reuses it. A card or `connection_id` changes what the agent does: unless it equals what the agent runs (`release.status: unchanged`, no new settings), the save makes new settings of it and activates them (`applied`). `connection_id` alone saves the card the agent runs now on that connection; without a card or connection the agent's current ones are used. Refused settings (`failed`, with their `reason`) keeps the card version and leaves the request as the agent's `draft`; a save a newer one replaced answers `superseded` and changes nothing. `security_level` (`reduced`, `standard` or `highest`) sets how strong a fence the agent's workers run inside: it changes the row only, makes no new settings version, leaves the settings id and `activation_revision` as they are, and applies from the next worker that starts, not to one already running. `reduced` and `standard` are accepted unless below the installation's lowest worker level, which is refused first with 400 and `details.reason_code` `isolation_level_below_lowest`; where the installation has prepared no standard runtime, workers start at `reduced` instead once launches read the level. `highest`, where the installation has prepared no runtime for it, is refused with 400 and `details.reason_code` `isolation_level_unavailable`; asking for the level the agent already has is never refused. A change writes an `update_agent` receipt with `security_level` and `security_level_before` in its result; saving the value already stored writes none. The body is at most 320 KiB for a console session of a workspace admin, so `card.agents_md` can reach its 256 KiB, and the usual 64 KiB for a member's console session (413 beyond it). An API key gets 403 `web_session_required` whatever the size. `docker_policy` (`repository` or `blocked`) says whether the agent's workers may be given Docker: `repository`, the default, leaves it to the attached repository's file, and `blocked` is the admin's refusal, which always wins; no value turns Docker on by itself. Nothing reads the value yet when a worker starts, so for now it changes no behavior. It changes the row only, makes no new settings version, and a change writes an `update_agent` receipt with `docker_policy` and `docker_policy_before` in its result; saving the value already stored writes none. Admins and the agent's admins; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -3618,8 +3684,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Release a version on a provider connection
-         * @description The release id is a hash of the card, the connection and the resolved runtime settings; releasing the same content again returns the stored release with `created: false`. A model the connection does not offer, or a connection that is not enabled, answers 422. `repository_id` names the catalog repository the release pins, optional: 422 when the catalog has no such repository. Slack sessions and API sessions that send no `repository_id` start on it only while the agent has no GitHub settings; an agent with settings starts them without a repository. A request carrying `github` for an agent that already has GitHub settings answers 409 ALREADY_EXISTS with `reason_code: github_settings_exist`: those are saved with `PUT /v1/agents/{id}/github/settings`. A request without `github` for an agent without GitHub settings carries the active release's pin; while the active release is a row this build cannot read, it answers 409 RELEASE_SPEC_UNAVAILABLE with `details.reason_code` `release_unreadable` and the active `release_id`. Releasing approves and activates nothing.
+         * Save a version's settings on a provider connection
+         * @description The settings id is a hash of the card, the connection and the resolved runtime settings; saving the same content again returns the stored settings with `created: false`. A model the connection does not offer, or a connection that is not enabled, answers 422. `repository_id` names the catalog repository the settings pin, optional: 422 when the catalog has no such repository. Slack sessions and API sessions that send no `repository_id` start on it only while the agent has no GitHub settings; an agent with settings starts them without a repository. A request carrying `github` for an agent that already has GitHub settings answers 409 ALREADY_EXISTS with `reason_code: github_settings_exist`: those are saved with `PUT /v1/agents/{id}/github/settings`. A request without `github` for an agent without GitHub settings carries the active settings' pin; while the active settings are ones this build cannot read, it answers 409 RELEASE_SPEC_UNAVAILABLE with `details.reason_code` `release_unreadable` and the active `release_id`. This call approves and activates nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -3640,8 +3706,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Point the agent at a release (compare-and-swap)
-         * @description `expected_revision` is the agent's current `activation_revision` (-1 before the first activation); a stale one answers 409 REVISION_CONFLICT. Sending the same activation again is a no-op with a null `receipt_id`. A release whose connection is disabled or whose model left the connection's list answers 409 RELEASE_SPEC_UNAVAILABLE and has to be released again, and so does one a runtime this release no longer runs made (`details.reason_code` `connection_missing`, even when a connection of a current kind took its id since); a release row of this agent that this build cannot read answers it with `details.reason_code` `release_unreadable` (such a row of another agent answers 404). Sessions already pinned keep their release.
+         * Point the agent at saved settings (compare-and-swap)
+         * @description `expected_revision` is the agent's current `activation_revision` (-1 before the first activation); a stale one answers 409 REVISION_CONFLICT. Sending the same activation again is a no-op with a null `receipt_id`. Settings whose connection is disabled or whose model left the connection's list answer 409 RELEASE_SPEC_UNAVAILABLE and have to be saved again, and so do ones made by a runtime this release no longer runs (`details.reason_code` `connection_missing`, even when a connection of a current kind took its id since); stored settings of this agent that this build cannot read answer it with `details.reason_code` `release_unreadable` (such settings of another agent answer 404). Sessions already pinned keep their settings.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -3807,7 +3873,7 @@ export interface paths {
         put?: never;
         /**
          * Network access: add an allowed address
-         * @description Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403. `host` is one exact name or IP address, or `*.` and a name of two labels or more (`*.example.com`): every name under that name at any depth, not the name itself. `*` alone, a name of one label after `*.` (`*.com`), a `*` anywhere else (`docs.*.com`, `cdn*.example.com`, `*.*.example.com`), a scheme, path, port or zone id is 400 `host_invalid`. A wildcard is saved as `public` without a lookup: the egress proxy resolves each name it opens and refuses a non-public answer, and a credential route or package download host under it keeps taking its own requests first. A request is allowed when a row for its exact host or a wildcard above it allows it, and the access record names the wildcard in `allowed_by`. `port` defaults to 443. `agent_id` left out or null allows the address for the whole workspace, otherwise for that agent only; an id that is no agent of this workspace is 404 `agent_not_found`. An address a credential is carried to for the workspace (a model connection's endpoint, a repository's Git host, a workspace MCP server, a public package registry, GitHub Packages, the object store) is saved with `notice` `credential_route`: the credential route keeps serving it, with its checks. Only a model connection's endpoint that no other route holds also opens directly for the session's own calls with its own key, and is listed with `direct_calls`; those calls are not counted in the session's usage or cost. A row for that exact host opens it beside a wildcard above it, only as far as the exact host's rows allow. One of the installation's package download hosts (`packages_redirect_hosts`; the same host at the same port, case, a trailing dot and IPv6 brackets aside) is 400 `packages_redirect_host`: only the packages route follows a redirect there. An address allowed before it became one stays. The trace collector's host, on any port, is 400 `trace_collector_host`: workers send spans through the installation. The name is resolved and every address judged as a model connection's endpoint is: metadata, loopback, link-local, multicast, reserved and unspecified addresses, the installation's own hosts, and public and private answers mixed are 400 `address_not_allowed`, whatever is acknowledged. An IP address on the internal network is added as `private` only with `acknowledge_private: true`, else 400 `private_address_unacknowledged`; `acknowledge_private` applies to IP addresses alone. A name that resolves to a private address is 400 `resolves_to_private`, acknowledged or not: write a private destination as its IP address. A name that does not resolve is 503 `unreachable`; 503 `installation_hosts_unavailable` or `installation_hosts_pending` when the installation's own addresses cannot be told just then. `methods` (one or more of GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS; left out or null: read only, GET, HEAD and OPTIONS; all seven: every method, stored as null) and `path_patterns` (regular expressions matched anywhere in the path, so anchor with `^`; none: every path) allow the address for those requests only, as its own row beside any other row of the same host:port: a request passes when one row allows it, and a method override header counts as a method of its own. The egress proxy reads the HTTPS of such an address request by request, under a certificate of the workspace's certificate authority for inspected HTTPS, and refuses a websocket or any other connection upgrade there; an address written as an IP address cannot be read that way, so its HTTPS is refused. A pattern is of the kind the proxy runs in one pass: no lookaround, backreference, lazy quantifier or named group, at most 512 characters, a repeat count of 100 and 1,000 compiled states, else 400 `path_pattern_invalid` with `index`, `problem` (`syntax`, `too_long`, `repeat_too_large`, `too_complex`) and `at` in `details`. One row's patterns take 2,000 bytes together at most, each counted as its UTF-8 bytes and 4 more, else 400 `path_patterns_too_long`; split them over more rows. On an address with a pattern, a path holding a dot segment, an empty segment, a backslash or an encoded dot or separator is refused. A workspace may allow any number of addresses. A plain-text port such as 80 is not encrypted: what agents send there crosses the network as written. An added address opens from the next new connection, at most 5 s later; connections already open are asked about again every 30 s, and one whose address's rows name other methods or paths than when it opened is closed then. Writes an `allow_egress_destination` receipt with the host:port, scope, network, `private_acknowledged`, `methods` and `path_patterns`, and `preset` when the body names one: the address set (`npm`, `pypi`, `go`, `crates`, `maven`, `github_content`) the console brought the row in from. It is written on the receipt only; the row is saved as any other console row, and a later release's change to the set never reaches it.
+         * @description Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403. `host` is one exact name or IP address, or `*.` and a name of two labels or more (`*.example.com`): every name under that name at any depth, not the name itself. `*` alone, a name of one label after `*.` (`*.com`), a `*` anywhere else (`docs.*.com`, `cdn*.example.com`, `*.*.example.com`), a scheme, path, port or zone id is 400 `host_invalid`. A wildcard is saved as `public` without a lookup: the egress proxy resolves each name it opens and refuses a non-public answer, and a credential route or package download host under it keeps taking its own requests first. A request is allowed when a row for its exact host or a wildcard above it allows it, and the access record names the wildcard in `allowed_by`. `port` defaults to 443. `agent_id` left out or null allows the address for the whole workspace, otherwise for that agent only; an id that is no agent of this workspace is 404 `agent_not_found`. An address a credential is carried to for the workspace (a model connection's endpoint, a repository's Git host, a workspace MCP server, a public package registry, GitHub Packages, the object store) is saved with `notice` `credential_route`: the credential route keeps serving it, with its checks. Only a model connection's endpoint that no other route holds also opens directly for the session's own calls with its own key, and is listed with `direct_calls`; those calls are not counted in the session's usage or cost. A row for that exact host opens it beside a wildcard above it, only as far as the exact host's rows allow. One of the installation's package download hosts (`packages_redirect_hosts`; the same host at the same port, case, a trailing dot and IPv6 brackets aside) is 400 `packages_redirect_host`: only the packages route follows a redirect there. An address allowed before it became one stays. The trace collector's host, on any port, is 400 `trace_collector_host`: workers send spans through the installation. The name is resolved and every address judged as a model connection's endpoint is: metadata, loopback, link-local, multicast, reserved and unspecified addresses, the installation's own hosts, and public and private answers mixed are 400 `address_not_allowed`, whatever is acknowledged. An IP address on the internal network is added as `private` only with `acknowledge_private: true`, else 400 `private_address_unacknowledged`; `acknowledge_private` applies to IP addresses alone. A name that resolves to a private address is 400 `resolves_to_private`, acknowledged or not: write a private destination as its IP address. A name that does not resolve is 503 `unreachable`; 503 `installation_hosts_unavailable` or `installation_hosts_pending` when the installation's own addresses cannot be told just then. `methods` (one or more of GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS; left out or null: read only, GET, HEAD and OPTIONS; all seven: every method, stored as null) and `path_patterns` (regular expressions matched anywhere in the path, so anchor with `^`; none: every path) allow the address for those requests only, as its own row beside any other row of the same host:port: a request passes when one row allows it, and a method override header counts as a method of its own. The egress proxy reads the HTTPS of such an address request by request, under a certificate of the workspace's certificate authority for inspected HTTPS, and refuses a websocket or any other connection upgrade there; an address written as an IP address cannot be read that way, so its HTTPS is refused. A pattern is of the kind the proxy runs in one pass: no lookaround, backreference, lazy quantifier or named group, at most 512 characters, a repeat count of 100 and 1,000 compiled states, else 400 `path_pattern_invalid` with `index`, `problem` (`syntax`, `too_long`, `repeat_too_large`, `too_complex`) and `at` in `details`. One row's patterns take 2,000 bytes together at most, each counted as its UTF-8 bytes and 4 more, else 400 `path_patterns_too_long`; split them over more rows. On an address with a pattern, a path holding a dot segment, an empty segment, a backslash or an encoded dot or separator is refused. A workspace may allow any number of addresses. A plain-text port such as 80 is not encrypted: what agents send there crosses the network as written. `kind` `block` shuts host:port instead, over every allow for it, for the workspace or for the agent named; the host is checked for spelling only and nothing is resolved, and `methods`, `path_patterns` or `preset` with it is 400 `block_narrowed`. A block is listed with `kind` `block` and a null `network`. It does not apply to requests a credential route carries (model, Git, MCP): remove that connection to stop them. An added address opens from the next new connection, at most 5 s later; connections already open are asked about again every 30 s, and one whose address's rows name other methods or paths than when it opened is closed then. Writes an `allow_egress_destination` receipt with the host:port, scope, network, `private_acknowledged`, `methods` and `path_patterns`, and `preset` when the body names one: the address set (`npm`, `pypi`, `go`, `crates`, `maven`, `github_content`) the console brought the row in from. It is written on the receipt only; the row is saved as any other console row, and a later release's change to the set never reaches it.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -4856,6 +4922,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/conversations/{conversation_id}/audit-read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read a DM or private channel conversation, with a reason
+         * @description The workspace's primary owner only, signed in; other admins, members and API keys get `403`. Returns one conversation's turns, newest first, `limit` per page (default 50). Each turn reads as `GET /v1/agents/{id}/conversation-turns/{turn_id}` gives it, with nothing withheld, and adds `session_ids`: the sessions its thread opened or handed the message to, which a session audit read opens. A web message's text is Werft's own. A Slack message's text is not stored, so it is read from Slack on each request, and `body_state` says why when it cannot be read: `deleted` in Slack; `no_access` when the agent's app was removed from the channel or uninstalled; `loading`, `not_loaded` or `unavailable` otherwise. Text by a guest or another organization is left out as `unavailable`. `slack_only` is a Slack message whose record Werft has let go, read the same way. Only the message a turn answered is shown, not other posts it read as context. While the workspace's `audit_slack_text_hidden` setting is on, a Slack message is not read at all: its `body_state` is `hidden` and `slack` still links to it.
+         *
+         *     Send `justification_category`, `justification` and `justification_reference` with every request, next pages included, as for `POST /v1/sessions/{id}/audit-read`. A refused request reads nothing, from Slack included. Allowed and refused reads are each recorded. It only reads: there is no search by text and no way to read several conversations at once.
+         *
+         *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.
+         */
+        post: operations["auditReadConversation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/task-proposals": {
         parameters: {
             query?: never;
@@ -4865,7 +4955,7 @@ export interface paths {
         };
         /**
          * Open task proposals of the agents the caller is inside
-         * @description The tasks agents proposed on their own, in their Slack threads or on a look-around routine's run, that are still open and not past `expires_at`, oldest `opened_at` first (ties by `id`), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor`; it is null on the last page, and a cursor that does not decode answers 400. `agent_id` lists that agent's proposals alone, as its page in the console does; an agent the caller is not inside, or none, lists nothing. Only the agents the caller is inside are listed: the workspace's admins, the agent's admins and the live members of its managing team; anyone else gets no line and no count, and another workspace's proposals are never listed. A started, expired or withdrawn proposal is not listed, nor one the caller skipped (POST /v1/task-proposals/{proposal_id}/skip); others still see that one. A look-around run's proposal is listed once its card is in Slack; `routine` is the routine it came from, null for a thread's proposal, a deleted routine, or a caller who may not read the routine, and `routine_id` keeps one routine's proposals alone. What a proposal says comes from its thread, or was posted in its routine's channel, so it is returned only when the caller may view that conversation (a DM is its person's alone; a private channel's is its members' now): `title` (the first line of `goal`), `goal`, `done_when`, `words` (the proposing turn's answer), `reason` (its one-line reason), `repository_reads` (places it read, never what, as GET /v1/agents/{id}/conversation-turns/{turn_id} gives them) and `slack_thread`; a look-around run's has no `words` or `reason`. Otherwise `withheld` is true, those are null and the line keeps its agent, its routine and its times; `withheld` also means the caller may not start it (POST /v1/agents/{id}/task-proposals/{proposal_id}/start answers 403). No count for a badge is given. Signed in; API keys are refused. It changes nothing.
+         * @description The tasks agents proposed on their own, in their Slack threads or on a look-around routine's run, that are still open and not past `expires_at`, oldest `opened_at` first (ties by `id`), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor`; it is null on the last page, and a cursor that does not decode answers 400. `agent_id` lists that agent's proposals alone, as its page in the console does; an agent the caller is not inside, or none, lists nothing. Only the agents the caller is inside are listed: the workspace's admins, the agent's admins and the live members of its managing team; anyone else gets no line and no count, and another workspace's proposals are never listed. A started, expired or withdrawn proposal is not listed, nor one the caller skipped (POST /v1/task-proposals/{proposal_id}/skip); others still see that one. A look-around run's proposal is listed once its card is in Slack; `routine` is the routine it came from, with that run as `run_id` (GET /v1/routines/{id} lists it), null for a thread's proposal, a deleted routine, or a caller who may not read the routine, and `routine_id` keeps one routine's proposals alone. What a proposal says comes from its thread, or was posted in its routine's channel, so it is returned only when the caller may view that conversation (a DM is its person's alone; a private channel's is its members' now): `title` (the first line of `goal`), `goal`, `done_when`, `words` (the proposing turn's answer), `reason` (its one-line reason), `repository_reads` (places it read, never what, as GET /v1/agents/{id}/conversation-turns/{turn_id} gives them) and `slack_thread`; a look-around run's has no `words` or `reason`. Otherwise `withheld` is true, those are null and the line keeps its agent, its routine and its times; `withheld` also means the caller may not start it (POST /v1/agents/{id}/task-proposals/{proposal_id}/start answers 403). No count for a badge is given. Signed in; API keys are refused. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -5021,7 +5111,7 @@ export interface paths {
         put?: never;
         /**
          * Write to the agent in the caller's own DM
-         * @description Writes a message from the signed-in person to the agent in their own DM: `topic_id` null opens a new topic, otherwise the message goes to that topic of the caller's DM with the agent. The DM is made on the first message. `client_message_id` keys the message per agent and person, with no expiry: sent again with the same `body` and `topic_id` it answers the same message and starts no second turn; with another `body` or another `topic_id` it answers 409 `IDEMPOTENCY_CONFLICT` and keeps nothing, null and the topic it opened counting as another `topic_id`. While one-to-one conversations are off, a key sent before answers 409 `dm_off` as a new one does, not its message. `body` is 1 to 16,000 characters, as a turn's input takes it, holding no NUL and no lone surrogate (400), which the database would not keep as sent. A message taken is kept, and becomes a turn of its topic queued for the agent, paid from the caller's own budget; read GET /v1/agents/{id}/dm/topics/{topic_id} for its answer. The answer has the message's `id`, its `topic_id` and `seq` (from 1 in the topic), `mirror` (its Slack mirror: `pending`, or `not_target` with no Slack account linked) and `not_started`: null when its turn is queued, or why no turn started, in the words of the topic's read (`agent_paused`, `rollout_not_on`, `no_active_release`, …); such a message stays, and sending it again under its `client_message_id` once nothing stops it starts it. Who may not use the agent is refused before anything is kept: 403 with `details.reason_code` `agent_private` when they may see the agent, 404 as for an agent never there when they may not. While the agent's one-to-one conversations are off it answers 409 `AGENT_NOT_RUNNABLE` with `details.reason_code` `dm_off` and keeps nothing, no DM made either. A signed-in person only; API keys are refused before the body is read.
+         * @description Writes a message from the signed-in person to the agent in their own DM: `topic_id` null opens a new topic, otherwise the message goes to that topic of the caller's DM with the agent. The DM is made on the first message. `client_message_id` keys the message per agent and person, with no expiry: sent again with the same `body` and `topic_id` it answers the same message and starts no second turn; with another `body` or another `topic_id` it answers 409 `IDEMPOTENCY_CONFLICT` and keeps nothing, null and the topic it opened counting as another `topic_id`. While one-to-one conversations are off, a key sent before answers 409 `dm_off` as a new one does, not its message. `body` is 1 to 16,000 characters, as a turn's input takes it, holding no NUL and no lone surrogate (400), which the database would not keep as sent. A message taken is kept, and becomes a turn of its topic queued for the agent, paid from the agent's monthly budget; read GET /v1/agents/{id}/dm/topics/{topic_id} for its answer. The answer has the message's `id`, its `topic_id` and `seq` (from 1 in the topic), `mirror` (its Slack mirror: `pending`, or `not_target` with no Slack account linked) and `not_started`: null when its turn is queued, or why no turn started, in the words of the topic's read (`agent_paused`, `rollout_not_on`, `no_active_release`, …); such a message stays, and sending it again under its `client_message_id` once nothing stops it starts it. Who may not use the agent is refused before anything is kept: 403 with `details.reason_code` `agent_private` when they may see the agent, 404 as for an agent never there when they may not. While the agent's one-to-one conversations are off it answers 409 `AGENT_NOT_RUNNABLE` with `details.reason_code` `dm_off` and keeps nothing, no DM made either. A signed-in person only; API keys are refused before the body is read.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -5153,7 +5243,7 @@ export interface paths {
         put?: never;
         /**
          * Erase the text of an earlier revision of an agent's memory file
-         * @description Erases the text of one revision of an agent's memory file that is not the file's current revision. Its body is overwritten in the database with nothing and its unmerged lines are dropped, so no read carries it again: `GET /v1/agents/{id}/memory/held/{document_id}/{revision}` answers an empty `body`, and a harvest request a worker sends again is answered without it. The revision keeps its place: its number, time and author, and the hash of its body (never returned; a short body can still be confirmed by hashing a guess). `erased_at` and `erased_by` say when and who, here and in `GET /v1/agents/{id}/memory/held`, and one receipt `erase_memory_revision` records the erasure with the file's id and the revision number only. Asking again answers the first erasure and writes no second receipt. The file's current revision is refused with 409; a revision the agent's folder does not have is 404. What this does not reach: the records of the sessions that read the revision keep what the engine read (their events and checkpoints; deleting the session or its retention period removes them), the memory folder of an attempt running now keeps it until the attempt ends, and database backups, WAL and rows not yet vacuumed keep it until they are rotated. Admins and the agent's admins; API keys are refused.
+         * @description Erases the text of one revision of an agent's memory file that is not the file's current revision. Its body is overwritten in the database with nothing and its unmerged lines are dropped, so no read carries it again: `GET /v1/agents/{id}/memory/held/{document_id}/{revision}` answers an empty `body`, and a harvest request a worker sends again is answered without it. The revision keeps its place: its number, time and author, and the hash of its body (never returned; a short body can still be confirmed by hashing a guess). `erased_at` and `erased_by` say when and who, here and in `GET /v1/agents/{id}/memory/held`, and one receipt `erase_memory_revision` records the erasure with the file's id and the revision number only. Asking again answers the first erasure and writes no second receipt. The file's current revision is refused with 409; a revision the agent's folder does not have is 404. The erasure is first recorded in the object store, so that it is made again when a database backup from before it is restored; the record names the file's id and the revision, never the text or the person. When the object store refuses that record, nothing is erased and the answer is 503 `BACKEND_UNAVAILABLE` with `details.reason_code` `deletion_record_not_written`. When the store does not answer within 4 seconds, or it is not known whether it has the record, the answer is the same 503 with `deletion_record_unconfirmed`: the text is still there, and the API erases it when it next starts if the record was stored. The same call can be sent again after either. An installation without an object store keeps no such record. `erased_by` is null when the text was erased again after a restore. What this does not reach: the records of the sessions that read the revision keep what the engine read (their events and checkpoints; deleting the session or its retention period removes them), the memory folder of an attempt running now keeps it until the attempt ends, and database backups, WAL and rows not yet vacuumed keep it until they are rotated. Admins and the agent's admins; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -5180,7 +5270,7 @@ export interface paths {
         get: operations["getAgentMemoryAccess"];
         /**
          * Turn the agent's memory off, to read only, or to read and write
-         * @description Saves the agent's own memory setting on the agent; it makes no release. A value above the workspace's ceiling is 400 `MEMORY_ACCESS_ABOVE_CEILING`, the value already stored included; `off` is always taken. Turning memory off keeps the folder's files: a session started afterwards does not mount it. A change writes a `set_agent_memory_access` receipt with `memory_access_before` and `memory_access_after` in its result; saving the value already stored writes none. Admins and the agent's admins, signed in; API keys are refused, and the caller is refused before the body is read.
+         * @description Saves the agent's own memory setting on the agent; it makes no new settings version. A value above the workspace's ceiling is 400 `MEMORY_ACCESS_ABOVE_CEILING`, the value already stored included; `off` is always taken. Turning memory off keeps the folder's files: a session started afterwards does not mount it. A change writes a `set_agent_memory_access` receipt with `memory_access_before` and `memory_access_after` in its result; saving the value already stored writes none. Admins and the agent's admins, signed in; API keys are refused, and the caller is refused before the body is read.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -5202,7 +5292,7 @@ export interface paths {
         get?: never;
         /**
          * Turn the agent's one-to-one conversations on or off
-         * @description Saves on the agent whether people who may use it can talk with it one to one, in the web console's DMs and in Slack DMs alike; it makes no release, applies at once, and the agent's `dm_enabled` reads it. A new agent starts on. Turned off, a Slack DM to the agent starts no turn and its writer is told once a UTC day that the agent is not taking one-to-one conversations; the agent's DM turns not started yet (queued, or waiting to be tried again), a web message's as a Slack DM's, end unanswered as `dm_turned_off`, each of their Slack threads told the same line once and a web message's turn reading `end_reason` `dm_turned_off` in the DM reads; its channel turns go on; a turn a runtime took goes on to its answer, and open work goes on. Turned on, DMs written after it are taken; nothing ended comes back. Each of the agent's live Slack DM bindings takes the same `mode`. A change writes a `set_agent_dm_enabled` receipt with `dm_enabled_before`, `dm_enabled_after`, `cancelled_turns` and `untold_threads` in its result; saving the value already stored writes none. Admins and the agent's admins, signed in; API keys are refused, and the caller is refused before the body is read.
+         * @description Saves on the agent whether people who may use it can talk with it one to one, in the web console's DMs and in Slack DMs alike; it makes no new settings version, applies at once, and the agent's `dm_enabled` reads it. A new agent starts on. Turned off, a Slack DM to the agent starts no turn and its writer is told once a UTC day that the agent is not taking one-to-one conversations; the agent's DM turns not started yet (queued, or waiting to be tried again), a web message's as a Slack DM's, end unanswered as `dm_turned_off`, each of their Slack threads told the same line once and a web message's turn reading `end_reason` `dm_turned_off` in the DM reads; its channel turns go on; a turn a runtime took goes on to its answer, and open work goes on. Turned on, DMs written after it are taken; nothing ended comes back. Each of the agent's live Slack DM bindings takes the same `mode`. A change writes a `set_agent_dm_enabled` receipt with `dm_enabled_before`, `dm_enabled_after`, `cancelled_turns` and `untold_threads` in its result; saving the value already stored writes none. Admins and the agent's admins, signed in; API keys are refused, and the caller is refused before the body is read.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -5230,7 +5320,7 @@ export interface paths {
         get: operations["getAgentWebSearch"];
         /**
          * Turn WebSearch off or back on for one agent (admin)
-         * @description Saves on the agent whether its sessions are kept from WebSearch while their workspace has it on; it makes no release. A session claimed from then on runs without the tool, and its model calls carrying the web search tool are refused at the egress proxy from the next call on. Turned back on, the agent follows its workspace again; while the workspace has WebSearch off this changes nothing. A change writes a `set_agent_web_search` receipt with `web_search_off_before` and `web_search_off_after`; saving the value already stored writes none. Admins of the workspace, signed in; the agent's admins, members and API keys are 403, refused before the body is read.
+         * @description Saves on the agent whether its sessions are kept from WebSearch while their workspace has it on; it makes no new settings version. A session claimed from then on runs without the tool, and its model calls carrying the web search tool are refused at the egress proxy from the next call on. Turned back on, the agent follows its workspace again; while the workspace has WebSearch off this changes nothing. A change writes a `set_agent_web_search` receipt with `web_search_off_before` and `web_search_off_after`; saving the value already stored writes none. Admins of the workspace, signed in; the agent's admins, members and API keys are 403, refused before the body is read.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -5258,7 +5348,7 @@ export interface paths {
         get: operations["getAgentPublicWebRead"];
         /**
          * Turn public web read on or off for one agent (admin)
-         * @description Saves the agent's own switch; it makes no release. While on, the egress proxy opens a public address that no allowed address lists to the agent's sessions, for GET, HEAD and OPTIONS requests only, as the workspace's switch does (POST /v1/workspaces/{id}/public-web-read). Turning it off changes nothing while the workspace's switch is on. A change writes a `set_agent_public_web_read` receipt with `public_web_read_before` and `public_web_read_after`; saving the value already stored writes none. Admins of the workspace, signed in; the agent's admins, members and API keys are 403, refused before the body is read.
+         * @description Saves the agent's own switch; it makes no new settings version. While on, the egress proxy opens a public address that no allowed address lists to the agent's sessions, for GET, HEAD and OPTIONS requests only, as the workspace's switch does (POST /v1/workspaces/{id}/public-web-read). Turning it off changes nothing while the workspace's switch is on. A change writes a `set_agent_public_web_read` receipt with `public_web_read_before` and `public_web_read_after`; saving the value already stored writes none. Admins of the workspace, signed in; the agent's admins, members and API keys are 403, refused before the body is read.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -5322,19 +5412,77 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * An agent's monthly budget limit
-         * @description Admins and the agent's admins (`agent.budget_read`); anyone else is 403. An id that is no live agent of this workspace is 404. What the agent's calls are held to each month, months cut in the installation's budget time zone (`usage.time_zone`). Both parts `null` is no limit. `revision` is opaque: compare it, never read it as a number or a time. It changes on every write of the limit and is `null` while the agent has no limit. `usage` is the agent's account this month as the budget ledger keeps it: `spent` counts calls settled from an estimate, `reserved` what running calls hold. `agent_stopped` judges the two together against `agent_stop_percent` of the part's limit, and `stopped` against all of it, as a reservation does.
+         * An agent's monthly budget
+         * @description Admins and the agent's admins (`agent.budget_read`); anyone else is 403. An id that is no live agent of this workspace is 404. The budget is what the agent may spend each month in USD, months cut in the installation's budget time zone (`usage.time_zone`). It is 0 until an admin sets it, and at 0 the agent does not run for anyone. `revision` is opaque: compare it, never read it as a number or a time. It changes on every write of the budget and is `null` while none was ever set.
+         *
+         *     `usage` is the agent's account this month. `cost_usd.spent` is taken from the budget and is the sum of two parts: `billed`, what the provider charges, and `converted`, what calls on connections nobody is billed for (`billing: none`) would have cost at the model's list price. A call settled from an estimate counts too. `reserved` is what running calls hold. `agent_stopped` judges `spent` and `reserved` together against `agent_stop_percent` of the budget, where the agent's own work stops, and `stopped` against all of it.
+         *
+         *     `unpriced_model` names the model the agent runs on when nothing prices it: its calls take nothing from the budget until an admin enters its rates (`PUT /v1/installation/settings/connections/{id}/model-billing`). It is `null` otherwise.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
         get: operations["getAgentBudgetLimit"];
         /**
-         * Set an agent's monthly budget limit
-         * @description Admins (`agent.budget.manage`); the agent's admins and anyone else are 403. An id that is no live agent of this workspace is 404. Replaces both parts: `cost_usd` (USD, kept to six decimals) and `tokens`, each `null` for no limit on it; both `null` takes the limit off. A `cost_usd` above 0 and below 0.0000005 is kept as 0, a $0 limit. It holds from the next reservation on, against what the agent's account has spent and holds this month, and is no part of a release. Writes a `set_agent_budget_limit` receipt with the limit before and after unless nothing changed (`receipt_id` null). Send the `revision` you read as `expected_revision` (`null` when it was `null`): a limit changed since (another tab, another admin) is 409 REVISION_CONFLICT and nothing is written. Left out, the limit is replaced whatever it is now.
+         * Set an agent's monthly budget
+         * @description Admins (`agent.budget.manage`); the agent's admins and anyone else are 403. An id that is no live agent of this workspace is 404. `cost_usd` is the new budget in USD, kept to six decimals (an amount below 0.0000005 is kept as 0). There is no unlimited budget. At 0 the agent stops for everyone: it starts nothing new, and its open sessions stop at their next model call. The budget holds from the next model call on, against what the agent has spent and holds this month, so raising it lets the agent run at once. It is no part of the saved settings. Writes a `set_agent_budget_limit` receipt with the budget before and after unless nothing changed (`receipt_id` null). Send the `revision` you read as `expected_revision` (`null` when it was `null`): a budget changed since (another tab, another admin) is 409 REVISION_CONFLICT and nothing is written. Left out, the budget is replaced whatever it is now.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** required.
          */
         put: operations["putAgentBudgetLimit"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agent-budgets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every agent's monthly budget
+         * @description Admins only. An agent's admins read their own agent with `GET /v1/agents/{id}/budget-limit` and are 403 here, as is anyone else.
+         *
+         *     Lists every agent of this workspace that is not deleted, drafts included, with the fields of that route plus the agent's `name`, its managing `team` and `days`.
+         *
+         *     `days` is what the agent's account was charged each day this month, cut in `usage.time_zone`. Days with no charge are left out. A call counts on the day it ended, and a corrected amount that arrives later counts on the day it came, so a day can be negative. The days add up to `usage.cost_usd.spent` and `usage.tokens.spent`.
+         *
+         *     Sorted by `name`, then `agent_id`, `limit` per page. Pass `next_cursor` back as `cursor` for the next page. It is null on the last one. An agent renamed while you page can show twice or not at all.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["listAgentBudgets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agent-budget-alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Agents stopped by their monthly budget
+         * @description Lists agents whose monthly budget has stopped some or all of their work, one alert per agent, oldest first. Workspace admins see every agent, and an agent's admins see their own. Anyone else gets an empty list.
+         *
+         *     `percent` is 80 when the agent's own work has stopped (routines, watched items, stepping into conversations) and 100 when work that people, API keys and Slack bots ask for has stopped too.
+         *
+         *     An alert goes away when the month ends, or when the budget is raised enough for the work to go on. An agent with a budget of 0 has none.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["listAgentBudgetAlerts"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -5401,7 +5549,7 @@ export interface paths {
         };
         /**
          * A routine and its runs
-         * @description The routine and its runs, newest scheduled time first, `limit` per page; pass `next_cursor` back as `cursor` for the next page. Each run's `tokens_used` is what its session used from the run's start: to now while it is `open`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. A `skipped` run with `reason` `server_down` stands for `missed_count` scheduled times the server was down for. A `look_around` routine's run is skipped as `sharing_unconfirmed` when Slack could not say whether another organization shares the channel: it does not count toward the skips in a row that pause a routine, and its next time asks again. A `failed` run says why in `reason` too: `budget_refused` when a budget refused its model call, what was in the way when that stopped it, else `failed`; null only on one that failed before reasons were kept. A `look_around` routine's runs count their `proposals` by how each stands, and `this_month` sums its calendar month so far in its own time zone; its `cost_usd` is null for a caller who may not read the agent's usage. Both are null for a `task` routine. A paused routine's `next_run_at` is null: it does not run until it is on again. Whoever may read the agent sees its routines, instructions and watched places included. Someone who may start work in the routine's channel, or who made the routine, but not read the agent gets `instructions` and `sources` null in the answer to stopping or making one. A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.
+         * @description The routine and its runs, newest scheduled time first, `limit` per page; pass `next_cursor` back as `cursor` for the next page. Each run's `tokens_used` is what its session used from the run's start: to now while it is `open`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. A `skipped` run with `reason` `server_down` stands for `missed_count` scheduled times the server was down for. One with `reason` `budget_zero` came while the agent's monthly budget was 0: it does not count toward the skips in a row that pause a routine. Nor does a `look_around` routine's run skipped as `sharing_unconfirmed` when Slack could not say whether another organization shares the channel: its next time asks again. A `failed` run says why in `reason` too: `budget_refused` when a budget refused its model call, what was in the way when that stopped it, else `failed`; null only on one that failed before reasons were kept. A `look_around` routine's runs count their `proposals` by how each stands, and `this_month` sums its calendar month so far in its own time zone; its `cost_usd` is null for a caller who may not read the agent's usage. Both are null for a `task` routine. A paused routine's `next_run_at` is null: it does not run until it is on again. Whoever may read the agent sees its routines, instructions and watched places included. Someone who may start work in the routine's channel, or who made the routine, but not read the agent gets `instructions` and `sources` null in the answer to stopping or making one. A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -5500,8 +5648,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Whether the repository has newer instructions than the release
-         * @description The commit the active release's repository branch is at now (`commit`), read from GitHub through the release-read gate with a contents:read token, and whether it differs from the commit the release's instruction snapshot was taken at (`newer`). A new release takes the newer file; this makes none. `unread` names why nothing was compared: no active release (`no_release`), a snapshot without a commit (`no_commit`: none taken, no repository, or the read failed when the release was made), a repository not on GitHub or with no App to read it (`not_on_github`), or the branch gone (`branch_missing`). GitHub failing or not answering within 10 seconds is 503. Read only when asked. Admins and the agent's admins; API keys are refused.
+         * Whether the repository has newer instructions than the agent's settings
+         * @description The commit the active settings' repository branch is at now (`commit`), read from GitHub with a contents:read token, and whether it differs from the commit the settings' instruction snapshot was taken at (`newer`). Newly saved settings take the newer file; this saves none. `unread` names why nothing was compared: no active settings (`no_release`), a snapshot without a commit (`no_commit`: none taken, no repository, or the read failed when the settings were saved), a repository not on GitHub or with no App to read it (`not_on_github`), or the branch gone (`branch_missing`). GitHub failing or not answering within 10 seconds is 503. Read only when asked. Admins and the agent's admins; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -5569,7 +5717,7 @@ export interface paths {
         put?: never;
         /**
          * Stop the agent in one Slack channel at once
-         * @description For whoever may set the channel, in it or not: the binding goes `off` and records who stopped it, when and the `reason` (required; empty or blank answers 400), and so does every other live binding of the agent in the same channel of the same Slack team (another install's): one stop covers them all. In the same transaction every open task session of the channel is stopped: its running turn ends `failed` with `terminal_reason` `emergency_stopped`, its queued input is cancelled and its worker is fenced out at once. One with a committed checkpoint is paused with `pause_reason` `emergency_stopped`; one waiting on a recovery decision or a resume keeps its state, its queued input cancelled. While the stop holds no session of the channel takes a message, a resume or a `start_fresh` or `retry_restore` recovery decision (403 FORBIDDEN). Every conversation turn there, running or waiting in the queue, ends without a decision, every post to the channel not yet sent is cancelled (a progress message's next edit included), and the channel is told in one post, in a localized notice (the language of the agent's active release, else of the admin who stopped it): nothing else goes to it, through any of those installs, until a save sets it `on` again with a reason (PUT /v1/agents/{id}/slack-bindings), or, in a private channel, one of its members turns it on (POST /v1/agents/{id}/slack-bindings/{binding_id}/reenable), which ends the stop on that one binding. A binding saved or joined while the stop holds starts stopped, and the stop outlives a binding it marked that is refused or revoked. A paused session resumes only after that, when a person resumes it; its cut-off turn goes on only from its [Continue] (POST /v1/sessions/{id}/turns/{turn_id}/continue), never by itself. The answer is the binding and the counts of sessions, turns and posts stopped: nothing written in the channel or its sessions. The DM binding answers 400; a channel stopped already answers 409 REVISION_CONFLICT. Admins and the agent's admins; API keys are refused. Writes an `emergency_stop_surface_binding` receipt with the reason and the counts.
+         * @description For whoever may set the channel, in it or not: the binding goes `off` and records who stopped it, when and the `reason` (required; empty or blank answers 400), and so does every other live binding of the agent in the same channel of the same Slack team (another install's): one stop covers them all. In the same transaction every open task session of the channel is stopped: its running turn ends `failed` with `terminal_reason` `emergency_stopped`, its queued input is cancelled and its worker is fenced out at once. One with a committed checkpoint is paused with `pause_reason` `emergency_stopped`; one waiting on a recovery decision or a resume keeps its state, its queued input cancelled. While the stop holds no session of the channel takes a message, a resume or a `start_fresh` or `retry_restore` recovery decision (403 FORBIDDEN). Every conversation turn there, running or waiting in the queue, ends without a decision, every post to the channel not yet sent is cancelled (a progress message's next edit included), and the channel is told in one post, in a localized notice (the language of the agent's active settings, else of the admin who stopped it): nothing else goes to it, through any of those installs, until a save sets it `on` again with a reason (PUT /v1/agents/{id}/slack-bindings), or, in a private channel, one of its members turns it on (POST /v1/agents/{id}/slack-bindings/{binding_id}/reenable), which ends the stop on that one binding. A binding saved or joined while the stop holds starts stopped, and the stop outlives a binding it marked that is refused or revoked. A paused session resumes only after that, when a person resumes it; its cut-off turn goes on only from its [Continue] (POST /v1/sessions/{id}/turns/{turn_id}/continue), never by itself. The answer is the binding and the counts of sessions, turns and posts stopped: nothing written in the channel or its sessions. The DM binding answers 400; a channel stopped already answers 409 REVISION_CONFLICT. Admins and the agent's admins; API keys are refused. Writes an `emergency_stop_surface_binding` receipt with the reason and the counts.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -5756,7 +5904,7 @@ export interface paths {
         get: operations["getAgentProactive"];
         /**
          * Turn the agent's speaking first on or off
-         * @description Turns the agent's speaking first on or off. It applies at once and makes no release. Off stops only the proposals: the agent still answers a mention, a DM and what it was asked, and the messages it held for judgment are dropped. Turning it on puts the agent in `waiting` or `listening` while its first day is still to come or running, and in `on` otherwise; the agent's first day is not skipped. When a person had set the conversation switch to `off` or `shadow` (`switches_mention_path`), turning it on raises the switch to `on` in the same transaction, as `POST /v1/agents/{id}/slack/notice/rollout` would from `shadow`, and each open thread keeps the report mode it had; that is refused 409 with `details.reason_code` `conversation_runtime_missing`, and nothing changes, while no conversation runtime has ever reported. Asking for what already shows changes nothing and writes no receipt. A change writes one `set_agent_proactive` receipt (`{agent_id, before, after, by, buffered_dropped}`, `before` and `after` being the states above), and a raised switch its own `set_conversation_rollout` receipt. Answers as GET does. Workspace admins and the agent's admins (`binding.manage`), with a web session only.
+         * @description Turns the agent's speaking first on or off. It applies at once and makes no new settings version. Off stops only the proposals: the agent still answers a mention, a DM and what it was asked, and the messages it held for judgment are dropped. Turning it on puts the agent in `waiting` or `listening` while its first day is still to come or running, and in `on` otherwise; the agent's first day is not skipped. When a person had set the conversation switch to `off` or `shadow` (`switches_mention_path`), turning it on raises the switch to `on` in the same transaction, as `POST /v1/agents/{id}/slack/notice/rollout` would from `shadow`, and each open thread keeps the report mode it had; that is refused 409 with `details.reason_code` `conversation_runtime_missing`, and nothing changes, while no conversation runtime has ever reported. Asking for what already shows changes nothing and writes no receipt. A change writes one `set_agent_proactive` receipt (`{agent_id, before, after, by, buffered_dropped}`, `before` and `after` being the states above), and a raised switch its own `set_conversation_rollout` receipt. Answers as GET does. Workspace admins and the agent's admins (`binding.manage`), with a web session only.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -5805,7 +5953,7 @@ export interface paths {
         };
         /**
          * The agent's GitHub switch, settings and what may be turned on
-         * @description `enabled` is the switch that applies at once (`PUT …/github/enabled`). `github` is the agent's own GitHub settings, or the active release's pin while the agent has none; null when neither exists, when `legacy_defaults` is what a first save starts from (no repository, nothing optional). `settings_revision` is the row's revision (null without a row) and `start_repository_id` always null, kept for a console from before: a session naming no repository starts without one and attaches what the task needs. `push_attached` (`allow` or `deny`) is the push policy for every repository, as a new session would read it: `allow` for a row saved before the field existed or while there is no row, and `deny` where the retired push approval switch or `ask` was saved (on the row or the active release's pin). No person approves a push. Settings are saved with `PUT …/github/settings`, never as a release. `options.repositories` lists the catalog's GitHub repositories with why one cannot be picked (`repository_not_allowed` by the workspace's repository ceiling; `repository_ceiling_unset` is true while the workspace has none yet, and the list is then judged against the default the first save writes, without writing it on this read), and `installed`: whether the author and the reviewer App are installed on each, as GitHub answers now (null when there is no such App or no answer). `options.features` says, per optional permission, why it cannot be turned on: `github_host_unsupported` (every chosen repository is on a GitHub Enterprise host), `over_workspace_ceiling`, `no_reviewer_app`, or `app_permission_missing` (the App's permissions as last read lack it; the token request decides). Whoever manages the agent reads it, and so do the live members of its managing team.
+         * @description `enabled` is the switch that applies at once (`PUT …/github/enabled`). `github` is the agent's own GitHub settings, or the active settings' pin while the agent has none; null when neither exists, when `legacy_defaults` is what a first save starts from (no repository, nothing optional). `settings_revision` is the row's revision (null without a row) and `start_repository_id` always null, kept for a console from before: a session naming no repository starts without one and attaches what the task needs. `push_attached` (`allow` or `deny`) is the push policy for every repository, as a new session would read it: `allow` for a row saved before the field existed or while there is no row, and `deny` where the retired push approval switch or `ask` was saved (on the row or the active settings' pin). No person approves a push. GitHub settings are saved with `PUT …/github/settings`, never as part of a settings version. `options.repositories` lists the catalog's GitHub repositories with why one cannot be picked (`repository_not_allowed` by the workspace's repository ceiling; `repository_ceiling_unset` is true while the workspace has none yet, and the list is then judged against the default the first save writes, without writing it on this read), and `installed`: whether the author and the reviewer App are installed on each, as GitHub answers now (null when there is no such App or no answer). `options.features` says, per optional permission, why it cannot be turned on: `github_host_unsupported` (every chosen repository is on a GitHub Enterprise host), `over_workspace_ceiling`, `no_reviewer_app`, or `app_permission_missing` (the App's permissions as last read lack it; the token request decides). Whoever manages the agent reads it, and so do the live members of its managing team.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -5835,7 +5983,7 @@ export interface paths {
         put?: never;
         /**
          * Resolve an App repository to the catalog id the settings name
-         * @description Takes a repository from `GET …/github/repositories` and returns the catalog id to put in `settings.repositories` of the next `PUT /v1/agents/{id}/github/settings`; nothing about the agent's settings or releases changes. The server reads the repository by its GitHub id and checks that the named installation covers it, then takes its URL and default branch from GitHub. The same repository always resolves to the same id, by its GitHub id: the first pick writes a `resolve_repository` receipt (`receipt_id`), and so does a pick after a rename on GitHub, which moves the row to the new name and URL; other picks return null. A repository with no author pin yet is pinned to the connection whose App holds the installation (a `set_repository_github_app` receipt), and `connection_id` names the author connection it is pinned to; a pin made before stays. 400 `details.reason_code`: `repository_not_allowed` (the workspace's ceiling does not run on App repositories), `no_author_app`, `not_installed` (the author App has no such installation, or it does not cover the repository), or `name_held` (another row has that name: another GitHub repository's, whose pick after its rename frees the name, or one not yet tied to a GitHub id). GitHub not answering is 502 `GITHUB_UNAVAILABLE`, and an installation GitHub dropped while it was read is 404 `installation_not_found`; nothing stored changed. A signed-in manager of the agent; API keys are refused.
+         * @description Takes a repository from `GET …/github/repositories` and returns the catalog id to put in `settings.repositories` of the next `PUT /v1/agents/{id}/github/settings`; nothing about the agent's settings changes. The server reads the repository by its GitHub id and checks that the named installation covers it, then takes its URL and default branch from GitHub. The same repository always resolves to the same id, by its GitHub id: the first pick writes a `resolve_repository` receipt (`receipt_id`), and so does a pick after a rename on GitHub, which moves the row to the new name and URL; other picks return null. A repository with no author pin yet is pinned to the connection whose App holds the installation (a `set_repository_github_app` receipt), and `connection_id` names the author connection it is pinned to; a pin made before stays. 400 `details.reason_code`: `repository_not_allowed` (the workspace's ceiling does not run on App repositories), `no_author_app`, `not_installed` (the author App has no such installation, or it does not cover the repository), or `name_held` (another row has that name: another GitHub repository's, whose pick after its rename frees the name, or one not yet tied to a GitHub id). GitHub not answering is 502 `GITHUB_UNAVAILABLE`, and an installation GitHub dropped while it was read is 404 `installation_not_found`; nothing stored changed. A signed-in manager of the agent; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -5856,7 +6004,7 @@ export interface paths {
         get?: never;
         /**
          * Save the agent's GitHub settings
-         * @description Replaces the agent's whole settings row in one transaction and makes no release: a new session reads it at once, a session already running on the agent's settings takes a change that widens from its next turn, and a change that narrows reaches running sessions at once. `expected_revision` is `settings_revision` as read (null when there was no row); another value answers 409 `REVISION_CONFLICT`. `push_attached` (`allow` or `deny`) is optional: left out, a first save takes the active release's policy (`allow` without a release or its GitHub settings, `deny` where its pin had the retired push approval switch on or cannot be read) and a later save keeps the policy the row applies now (`deny` where the retired push approval switch or `ask` was saved). `push_approval` and `push_attached: ask` are refused (400): no person approves a push. `start_repository_id` is optional and read by nothing; the console sends null so an API from before, which requires it, still saves. `updated_by` is always the caller, so the first save of an agent also fixes the rollback floor at the snapshot-reading image. Only repositories the save adds are checked against the catalog and the workspace's repository ceiling, and features it turns on against the feature ceiling (400 with `reason_code`). `settings.features.merge` (optional; left out it is off) lets the agent squash-merge the pull request its own session opened, under the ceiling's `merge`; a release pin never carries it. Writes a `set_agent_github` receipt with `result.change = "settings"` and the values before and after; `receipt_id` is null when a person's row already held them. Agent managers with a web session only; API keys are refused.
+         * @description Replaces the agent's whole settings row in one transaction and makes no new settings version: a new session reads it at once, a session already running on the agent's settings takes a change that widens from its next turn, and a change that narrows reaches running sessions at once. `expected_revision` is `settings_revision` as read (null when there was no row); another value answers 409 `REVISION_CONFLICT`. `push_attached` (`allow` or `deny`) is optional: left out, a first save takes the active settings' policy (`allow` without active settings or GitHub settings in them, `deny` where its pin had the retired push approval switch on or cannot be read) and a later save keeps the policy the row applies now (`deny` where the retired push approval switch or `ask` was saved). `push_approval` and `push_attached: ask` are refused (400): no person approves a push. `start_repository_id` is optional and read by nothing; the console sends null so an API from before, which requires it, still saves. `updated_by` is always the caller, so the first save of an agent also fixes the rollback floor at the snapshot-reading image. Only repositories the save adds are checked against the catalog and the workspace's repository ceiling, and features it turns on against the feature ceiling (400 with `reason_code`). `settings.features.merge` (optional; left out it is off) lets the agent squash-merge the pull request its own session opened, under the ceiling's `merge`; a settings version's pin never carries it. Writes a `set_agent_github` receipt with `result.change = "settings"` and the values before and after; `receipt_id` is null when a person's row already held them. Agent managers with a web session only; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -5878,7 +6026,7 @@ export interface paths {
         get?: never;
         /**
          * Turn one GitHub repository on or off for the agent
-         * @description One toggle, one change, no release: a new session reads it at once, and turning a repository off reaches running sessions too. `repository` is a `ref` from `GET …/github` (`selected_repositories`, `options.repositories`) to turn a repository the catalog holds on or off, or `installation_id` with `github_repository_id` from `GET …/github/repositories` to turn on one the catalog may not hold yet; a repository is turned off by its `ref` only. The catalog row (added, or moved to a new name after a rename on GitHub), the settings, the receipts and the author App pin are written in one transaction, so a refusal or a failure anywhere leaves none of them. The change is applied to the row as it stands, so toggles of other repositories are kept and the last one of a repository stays. `expected_revision` is optional: left out, nothing is compared; given (null when there was no row) and different, the answer is 409 `REVISION_CONFLICT` with `details.revision`, and the caller reads `GET …/github` again. An agent with no settings row starts from its active release's GitHub pins, read under the agent's lock; with no active release, or pins this image cannot read, that is 409 `REVISION_CONFLICT` with `reason_code: settings_seed_unavailable`. 400 `reason_code`: `invalid_ref`, `repository_not_found`, `repository_not_allowed` (the workspace's repository ceiling; a repository picked from an installation also needs a ceiling that runs on the App's repositories), `app_required`, `name_held` (another row has that name), `no_author_app` or `not_installed` (as `POST …/github/repositories`). Writes a `set_agent_github` receipt with `result.change = "repository"` when the settings changed; `receipt_id` is null when the repository already was in that state. Agent managers with a web session only; API keys are refused.
+         * @description One toggle, one change, no new settings version: a new session reads it at once, and turning a repository off reaches running sessions too. `repository` is a `ref` from `GET …/github` (`selected_repositories`, `options.repositories`) to turn a repository the catalog holds on or off, or `installation_id` with `github_repository_id` from `GET …/github/repositories` to turn on one the catalog may not hold yet; a repository is turned off by its `ref` only. The catalog row (added, or moved to a new name after a rename on GitHub), the settings, the receipts and the author App pin are written in one transaction, so a refusal or a failure anywhere leaves none of them. The change is applied to the row as it stands, so toggles of other repositories are kept and the last one of a repository stays. `expected_revision` is optional: left out, nothing is compared; given (null when there was no row) and different, the answer is 409 `REVISION_CONFLICT` with `details.revision`, and the caller reads `GET …/github` again. An agent with no settings row starts from its active settings' GitHub pins, read under the agent's lock; with no active settings, or pins this image cannot read, that is 409 `REVISION_CONFLICT` with `reason_code: settings_seed_unavailable`. 400 `reason_code`: `invalid_ref`, `repository_not_found`, `repository_not_allowed` (the workspace's repository ceiling; a repository picked from an installation also needs a ceiling that runs on the App's repositories), `app_required`, `name_held` (another row has that name), `no_author_app` or `not_installed` (as `POST …/github/repositories`). Writes a `set_agent_github` receipt with `result.change = "repository"` when the settings changed; `receipt_id` is null when the repository already was in that state. Agent managers with a web session only; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -5906,7 +6054,7 @@ export interface paths {
         get: operations["listAgentWorkspaceMcpServers"];
         /**
          * Turn workspace MCP servers on or off for the agent
-         * @description `server_ids` is the servers the agent uses afterwards, up to 64 (what one session carries). `seen_server_ids` is the servers the client last read: when given, only a seen server not in `server_ids` is turned off, and a server outside both keeps the state it has (one added since the client's read is not turned off); a server in `server_ids` is on whether seen or not. Without `seen_server_ids` every other server of the workspace is turned off, and a server added later is on until an agent manager turns it off. Every id in `server_ids` must be one of the workspace's servers (400 `server_unknown`), each list naming an id once (`duplicate`); a seen id that is not a server of the workspace is ignored. It makes no release: a session that starts after the save takes the new set at once, a session already running takes a server turned on from its next turn, and a server turned off, disconnected or deleted is refused to a running session at its next request. Writes a `set_agent_workspace_mcp` receipt with the servers' ids and names before and after; `receipt_id` is null when the agent already had that set. Agent managers with a web session only; API keys are refused.
+         * @description `server_ids` is the servers the agent uses afterwards, up to 64 (what one session carries). `seen_server_ids` is the servers the client last read: when given, only a seen server not in `server_ids` is turned off, and a server outside both keeps the state it has (one added since the client's read is not turned off); a server in `server_ids` is on whether seen or not. Without `seen_server_ids` every other server of the workspace is turned off, and a server added later is on until an agent manager turns it off. Every id in `server_ids` must be one of the workspace's servers (400 `server_unknown`), each list naming an id once (`duplicate`); a seen id that is not a server of the workspace is ignored. It makes no new settings version: a session that starts after the save takes the new set at once, a session already running takes a server turned on from its next turn, and a server turned off, disconnected or deleted is refused to a running session at its next request. Writes a `set_agent_workspace_mcp` receipt with the servers' ids and names before and after; `receipt_id` is null when the agent already had that set. Agent managers with a web session only; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -5928,7 +6076,7 @@ export interface paths {
         get?: never;
         /**
          * Block tools of a workspace MCP server for the agent
-         * @description `tool_choices` names the tools of the server the agent may not call afterwards, each as `block`; every other tool follows the workspace's rules. An agent narrows those rules only: `allow` is refused with 400 `agent_cannot_allow`, so a tool the workspace blocks stays blocked. Every name must be one of the server's tools last read (400 `tool_unknown`); a server not in the workspace answers 404. It makes no release: a session that starts after the save leaves the tools out, and a running session's next call of one is refused (`tool_not_allowed`). Writes a `set_agent_workspace_mcp_tools` receipt with the blocked names before and after; `receipt_id` is null when nothing changed. Agent managers with a web session only; API keys are refused.
+         * @description `tool_choices` names the tools of the server the agent may not call afterwards, each as `block`; every other tool follows the workspace's rules. An agent narrows those rules only: `allow` is refused with 400 `agent_cannot_allow`, so a tool the workspace blocks stays blocked. Every name must be one of the server's tools last read (400 `tool_unknown`); a server not in the workspace answers 404. It makes no new settings version: a session that starts after the save leaves the tools out, and a running session's next call of one is refused (`tool_not_allowed`). Writes a `set_agent_workspace_mcp_tools` receipt with the blocked names before and after; `receipt_id` is null when nothing changed. Agent managers with a web session only; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -5980,7 +6128,7 @@ export interface paths {
         get?: never;
         /**
          * Turn the agent's GitHub use on or off
-         * @description Applies at once, without a release: off refuses every GitHub token for the agent's sessions from the next request on, running ones included (403 `GITHUB_REFUSED` `github_disabled`). Writes a `set_agent_github` receipt when the value changes; `receipt_id` is null when it already held. Agent managers with a web session only; API keys are refused.
+         * @description Applies at once, without a new settings version: off refuses every GitHub token for the agent's sessions from the next request on, running ones included (403 `GITHUB_REFUSED` `github_disabled`). Writes a `set_agent_github` receipt when the value changes; `receipt_id` is null when it already held. Agent managers with a web session only; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -6001,7 +6149,7 @@ export interface paths {
         };
         /**
          * The agent's latest GitHub receipts
-         * @description Up to 20 receipts, newest first: `set_agent_github`, `set_agent_mcp` (a save of the agent's MCP settings, with the names before and after and no values), the `create_agent_release` and `activate_agent` receipts that changed the GitHub settings (`result.github_changed`), and for the agent's sessions `mint_github_token` (a refusal is `failed` with `result.reason_code`), `dispatch_workflow`, `rerun_workflow` and `review_pull_request`. Found by target, not by actor, so a release a person made is listed. Session receipts come only from sessions the caller can see, filtered before the 20 are cut: an agent manager is not shown a private session nobody shared with them. Whoever manages the agent reads it, and so do the live members of its managing team.
+         * @description Up to 20 receipts, newest first: `set_agent_github`, `set_agent_mcp` (a save of the agent's MCP settings, with the names before and after and no values), the `create_agent_release` and `activate_agent` receipts that changed the GitHub settings (`result.github_changed`), and for the agent's sessions `mint_github_token` (a refusal is `failed` with `result.reason_code`), `dispatch_workflow`, `rerun_workflow` and `review_pull_request`. Found by target, not by actor, so settings a person saved are listed. Session receipts come only from sessions the caller can see, filtered before the 20 are cut: an agent manager is not shown a private session nobody shared with them. Whoever manages the agent reads it, and so do the live members of its managing team.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -6023,7 +6171,7 @@ export interface paths {
         };
         /**
          * The agent's Slack app, if the platform made one
-         * @description The agent's live Slack app (`creating`, `created` or `deleting`), or null when it has none. Secrets appear only as whether each is stored; `secrets.slack_bot_token.configured` says whether Slack handed over a bot token; an install refused after the code exchange keeps it, so the agent's `slack_bot` identity is what says the app is installed. The install link comes from `POST /v1/agents/{id}/slack/install/start`. `warnings` says why every Slack mention and DM would be refused with a notice in the thread: `no_active_release` before an activation, `release_unavailable` (with the `release_id`) while the active release's connection is disabled or gone, or its model left the connection's list, and `repository_required` (with the `release_id`) while a session cannot start: the release names a repository the catalog or the workspace's repository ceiling does not allow, or the agent's GitHub settings cannot be read. Connecting is not blocked. `config_token_issuer_changed` (with the app's maker as `previous_user_id` and the token's issuer as `user_id`) says the App Configuration Token now belongs to another Slack user than the one who made this app, who may not be able to manage it or install it. `config_token` is the workspace's App Configuration Token state (`unset`, `active`, `needs_reentry`), readable here by the agent's admins too: only `active` can create the app, and only an admin can set it. `events.last_received_at` is when a request signed by the app last reached the events route (kept to within a minute), absent before any; `events.state` stays `verified` when Slack stops sending, so an old `last_received_at` on an app that should be busy says events are being lost before they arrive. `manifest_sync` is the last check of the app's manifest against this server's build, null before any: each start of the API reads every agent app's manifest from Slack (`apps.manifest.export`) and, when only its bot events differ, sends the whole manifest again, which Slack takes without a new install; an app whose bot scopes differ is left for an admin. A recheck and an install's Finalize record their send too. `manifest_sync.error` null: nothing is left for the server to send on its own (the manifest was current or was sent, or it waits for an install: no event subscription yet, or bot scopes that changed). Otherwise the app needs an update: `config_token_inactive` (no active App Configuration Token, nothing was read or sent), `events_url_unset`, `slack_refused` or `no_answer`; the next start or a recheck tries again. `reauthorization` lists the bot scopes this build asks for that the installed app's bot token was not granted (`missing_scopes`), null when it holds them all or before the grant is known (the install records it, each start of the API reads it again from Slack with `auth.test`): Slack needs the manifest and a new install (OAuth) before they apply, so an admin sends the manifest (`POST /v1/agents/{id}/slack/app/events/recheck`) and then installs again (`POST /v1/agents/{id}/slack/install/start`); until then only what needs a missing scope is off. Admins, the agent's admins and the live members of its managing team; API keys are refused.
+         * @description The agent's live Slack app (`creating`, `created` or `deleting`), or null when it has none. Secrets appear only as whether each is stored; `secrets.slack_bot_token.configured` says whether Slack handed over a bot token; an install refused after the code exchange keeps it, so the agent's `slack_bot` identity is what says the app is installed. The install link comes from `POST /v1/agents/{id}/slack/install/start`. `warnings` says why every Slack mention and DM would be refused with a notice in the thread: `no_active_release` before an activation, `release_unavailable` (with the `release_id`) while the active settings' connection is disabled or gone, or its model left the connection's list, and `repository_required` (with the `release_id`) while a session cannot start: the settings name a repository the catalog or the workspace's repository ceiling does not allow, or the agent's GitHub settings cannot be read. Connecting is not blocked. `config_token_issuer_changed` (with the app's maker as `previous_user_id` and the token's issuer as `user_id`) says the App Configuration Token now belongs to another Slack user than the one who made this app, who may not be able to manage it or install it. `config_token` is the workspace's App Configuration Token state (`unset`, `active`, `needs_reentry`), readable here by the agent's admins too: only `active` can create the app, and only an admin can set it. `events.last_received_at` is when a request signed by the app last reached the events route (kept to within a minute), absent before any; `events.state` stays `verified` when Slack stops sending, so an old `last_received_at` on an app that should be busy says events are being lost before they arrive. `manifest_sync` is the last check of the app's manifest against this server's build, null before any: each start of the API reads every agent app's manifest from Slack (`apps.manifest.export`) and, when only its bot events differ, sends the whole manifest again, which Slack takes without a new install; an app whose bot scopes differ is left for an admin. A recheck and an install's Finalize record their send too. `manifest_sync.error` null: nothing is left for the server to send on its own (the manifest was current or was sent, or it waits for an install: no event subscription yet, or bot scopes that changed). Otherwise the app needs an update: `config_token_inactive` (no active App Configuration Token, nothing was read or sent), `events_url_unset`, `slack_refused` or `no_answer`; the next start or a recheck tries again. `reauthorization` lists the bot scopes this build asks for that the installed app's bot token was not granted (`missing_scopes`), null when it holds them all or before the grant is known (the install records it, each start of the API reads it again from Slack with `auth.test`): Slack needs the manifest and a new install (OAuth) before they apply, so an admin sends the manifest (`POST /v1/agents/{id}/slack/app/events/recheck`) and then installs again (`POST /v1/agents/{id}/slack/install/start`); until then only what needs a missing scope is off. Admins, the agent's admins and the live members of its managing team; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -6031,7 +6179,7 @@ export interface paths {
         put?: never;
         /**
          * Create the agent's Slack app
-         * @description Creates one Slack app for the agent with the workspace's App Configuration Token (`apps.manifest.create`): the agent's name, its bot, the agent view and the bot scopes, with no event subscriptions yet. The app is recorded as `creating` before Slack is asked; its signing and client secrets are stored by the server under the app and never returned. Asking again for an agent that has its app returns the same app with `created: false`. If Slack's answer was lost the app stays `creating` and the next request answers 409 SLACK_APP_CREATING; once `uncertain`, check api.slack.com/apps, delete any app made then, and retry with `replace_uncertain: true`. `warnings` says when the config token now belongs to another Slack user than the one who made the workspace's previous app (`config_token_issuer_changed`), and, as on GET, when the active release cannot start a session (`release_unavailable`, `repository_required`); none stops the request. The agent needs an active release. Installing it into Slack starts at `POST /v1/agents/{id}/slack/install/start`. Admins and the agent's admins from a signed-in console; API keys are refused.
+         * @description Creates one Slack app for the agent with the workspace's App Configuration Token (`apps.manifest.create`): the agent's name, its bot, the agent view and the bot scopes, with no event subscriptions yet. The app is recorded as `creating` before Slack is asked; its signing and client secrets are stored by the server under the app and never returned. Asking again for an agent that has its app returns the same app with `created: false`. If Slack's answer was lost the app stays `creating` and the next request answers 409 SLACK_APP_CREATING; once `uncertain`, check api.slack.com/apps, delete any app made then, and retry with `replace_uncertain: true`. `warnings` says when the config token now belongs to another Slack user than the one who made the workspace's previous app (`config_token_issuer_changed`), and, as on GET, when the active settings cannot start a session (`release_unavailable`, `repository_required`); none stops the request. The agent needs active settings. Installing it into Slack starts at `POST /v1/agents/{id}/slack/install/start`. Admins and the agent's admins from a signed-in console; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -6674,6 +6822,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/repository-docker-notices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Repositories whose files turned docker on
+         * @description For the agents the caller administers (workspace agent managers, while an agent has no administrator of its own): each repository whose `.werft/config.yaml` turned docker on, until the file turns it off or the agent blocks docker, oldest first. Signed in; API keys are refused.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["listRepositoryDockerNotices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/ownerless-agents": {
         parameters: {
             query?: never;
@@ -6727,7 +6897,7 @@ export interface paths {
         };
         /**
          * The agents the caller could start a session with now
-         * @description Every agent `POST /v1/sessions` would accept a start on for this caller at this request, oldest `created_at` first (ties by `id`), 200 per page. `next_cursor` is present only when more follow: pass it back as `cursor` for the next page; on the last page it is left out, so a reader that does not know it still gets the first page as before. The page is cut after every check below, so an agent left out never pushes a usable one off the page. A cursor that does not decode to a position in that order answers 400. The agent is `active` with an `active_release_id`, the caller may use it (open to the workspace; or a private agent whose teams the caller is in, or that the caller administers or manages, or a workspace admin), and the release's connection is still in the catalog and its spec verified. Only agents the caller is inside are listed: admins, the agent's admins and its managing team's live members. A key bound to an agent lists that agent alone when it could start there, and a service key bound to none lists the agents open to the workspace. A private agent the caller may not use is not in the list, and nothing in the answer tells that it exists. Caller limits (`GET /v1/agents/{id}/caller-limits`) remove no agent from the list. Needs `sessions:write`. `active_release_id` is what to send as `agent_release_id`.
+         * @description Every agent `POST /v1/sessions` would accept a start on for this caller at this request, oldest `created_at` first (ties by `id`), 200 per page. `next_cursor` is present only when more follow: pass it back as `cursor` for the next page; on the last page it is left out, so a reader that does not know it still gets the first page as before. The page is cut after every check below, so an agent left out never pushes a usable one off the page. A cursor that does not decode to a position in that order answers 400. The agent is `active` with an `active_release_id`, the caller may use it (open to the workspace; or a private agent whose teams the caller is in, or that the caller administers or manages, or a workspace admin), and the settings' connection is still in the catalog and their spec verified. Only agents the caller is inside are listed: admins, the agent's admins and its managing team's live members. A key bound to an agent lists that agent alone when it could start there, and a service key bound to none lists the agents open to the workspace. A private agent the caller may not use is not in the list, and nothing in the answer tells that it exists. Caller limits (`GET /v1/agents/{id}/caller-limits`) remove no agent from the list. Needs `sessions:write`. `active_release_id` is what to send as `agent_release_id`.
          *
          *     **Scope:** `sessions:write` (API key or cookie session).
          */
@@ -6748,8 +6918,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The enabled provider connections an agent release names
-         * @description Lists the enabled provider connections of the installation by `id`, with `kind`, `billing` and the `models` an agent's card may name on each. `model_successors` is always empty: a session whose model the connection dropped moves to no other model. A release names one of them as `connection_id` and runs the card's model on it. Never an endpoint or credential. Any member of the workspace reads it.
+         * The enabled provider connections an agent's settings name
+         * @description Lists the enabled provider connections of the installation by `id`, with `kind`, `billing` and the `models` an agent's card may name on each. `model_successors` is always empty: a session whose model the connection dropped moves to no other model. An agent's settings name one of them as `connection_id` and run the card's model on it. Never an endpoint or credential. Any member of the workspace reads it.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -7061,7 +7231,7 @@ export interface paths {
         put?: never;
         /**
          * Add the entries of a settings document the installation lacks
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Adds each entry whose id no row holds, in one transaction, and writes an `import_connection` or `import_repository` receipt for each. An id held with the same content is `unchanged` (`inactive` when that row is disabled or removed: it stays so), and nothing is overwritten: an id held with other content, a GitHub App repository another id already holds, or a new stored entry whose id already has a value is 409 REVISION_CONFLICT (`details.reason_code: settings_conflict`, `details.entries`) and nothing changes. A credential is `stored: true` only: an entry naming `value_env` or `secret_id` is 400 `invalid_document`, its message naming the field. A `stored: true` entry always means its own row's value and runs once the value is set (`needs_value`). A wrong outline (`version`, the top-level keys) is 400 with `details.issues`; an entry the settings rules refuse is 400 `invalid_document`. The installation catalog MCP is retired: a non-empty `mcp_servers` is 400 `invalid_document` naming its servers and no value; an empty or missing one is accepted. A connection's `model_billing` sets some of its `models` to `per_token` or `none` as the console does one: a model it does not list, `none` on an endpoint whose name is not on the internal network, or `per_token` for a model the price data do not price is 400 `invalid_document`. A connection's `model_rates` gives some of its `models` the operator's own rates, as the console's `rates` do, and makes them `per_token`; an export names a model with rates there and not under `model_billing`. An added connection that charges nothing for a model the price data price answers `warning: paid_model_zeroed` with `zeroed_models` by connection, and its receipt names them. An added repository is kept, and granted, as `private` or `public` by what its git host's name resolves to now, as a new connection's endpoint is: a git host at an address a repository may never be fetched from (loopback, metadata, the installation's own) is 400 `address_not_allowed`, a name that does not resolve is 503 `endpoint_unreachable`, and while the installation's own addresses cannot be told it is 503 `installation_hosts_unavailable` or `installation_hosts_pending`; nothing changes. `dry_run=true` answers the same without writing.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Adds each entry whose id no row holds, in one transaction, and writes an `import_connection` or `import_repository` receipt for each. An id held with the same content is `unchanged` (`inactive` when that row is disabled or removed: it stays so), and nothing is overwritten: an id held with other content, a GitHub App repository another id already holds, or a new stored entry whose id already has a value is 409 REVISION_CONFLICT (`details.reason_code: settings_conflict`, `details.entries`) and nothing changes. A credential is `stored: true` only: an entry naming `value_env` or `secret_id` is 400 `invalid_document`, its message naming the field. A `stored: true` entry always means its own row's value and runs once the value is set (`needs_value`). A wrong outline (`version`, the top-level keys) is 400 with `details.issues`; an entry the settings rules refuse is 400 `invalid_document`. The installation catalog MCP is retired: a non-empty `mcp_servers` is 400 `invalid_document` naming its servers and no value; an empty or missing one is accepted. A connection's `model_billing` sets some of its `models` to `per_token` or `none` as the console does one: a model it does not list, `none` on an endpoint whose name is not on the internal network, or `per_token` for a model the price data do not price is 400 `invalid_document`. A connection's `model_rates` gives some of its `models` the operator's own rates, as the console's `rates` do. Such a model is `per_token` unless `model_billing` sets it to `none`, which an export then names beside its rates. An added connection that charges nothing for a model the price data price answers `warning: paid_model_zeroed` with `zeroed_models` by connection, and its receipt names them. An added repository is kept, and granted, as `private` or `public` by what its git host's name resolves to now, as a new connection's endpoint is: a git host at an address a repository may never be fetched from (loopback, metadata, the installation's own) is 400 `address_not_allowed`, a name that does not resolve is 503 `endpoint_unreachable`, and while the installation's own addresses cannot be told it is 503 `installation_hosts_unavailable` or `installation_hosts_pending`; nothing changes. `dry_run=true` answers the same without writing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -7081,7 +7251,7 @@ export interface paths {
         };
         /**
          * The provider connections, from the file and the console
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. The database's rows, disabled ones included, by id. A credential is shown as `stored` with its `last4`; never a value. `state`: `needs_value` (stored, no value yet), `unresolved` (the credential did not resolve on the replica that answered), `disabled`, else `active`. Changes nothing.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. The database's rows, disabled ones included, by id. A credential is shown as `stored` with its `last4`; never a value. `state`: `needs_value` (stored, no value yet), `unresolved` (the credential did not resolve on the replica that answered), `disabled`, else `active`. Changes nothing. `refusals` is what the provider refuses now, and since when: its key (`model` null, a 401) or one model to it (a 403). What agents do unasked (summaries, interjections, look-arounds, routines, achievement judgments) does not call it until its key is replaced, a call a person asked for is answered, or an admin has it tried again.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -7131,7 +7301,7 @@ export interface paths {
         };
         /**
          * What disabling a connection would leave without a model
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Counts, read when the confirmation opens: the active agents whose active release runs on this connection, the sessions not yet failed or stopped that run on it, and whether a workspace's achievement judge setting names the connection. Counts only, no names. Changes nothing; disabling is never blocked by it. `404` for an id the console does not hold.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Counts, read when the confirmation opens: the active agents whose active settings run on this connection, the sessions not yet failed or stopped that run on it, and whether a workspace's achievement judge setting names the connection. Counts only, no names. Changes nothing; disabling is never blocked by it. `404` for an id the console does not hold.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -7177,7 +7347,7 @@ export interface paths {
         put?: never;
         /**
          * Set the models agents may name on a connection
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Replaces the connection's `models` (at most 64, none repeated). Changes that field only: the connection's definition stays. A body that names `model_families` is 400: a model's series is no longer stored. A release made afterwards checks its card's model against the new list. A session whose model was taken off the list finishes the turn it is running and starts no other: its messages wait, its stream says which model left which connection, and they run, oldest first, only once the model is listed again and one more message is sent to the session. A disabled connection is 409 `disabled`, a stored one of a kind this release no longer runs 409 `kind_unsupported`. When the connection charges nothing for a listed model the price data price (its definition's `billing: none`, or the model's own setting), the answer says `warning: paid_model_zeroed` with `zeroed_models`, and so does the receipt. Writes a `set_connection_models` receipt.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Replaces the connection's `models` (at most 64, none repeated). Changes that field only: the connection's definition stays. A body that names `model_families` is 400: a model's series is no longer stored. Settings saved afterwards check their card's model against the new list. A session whose model was taken off the list finishes the turn it is running and starts no other: its messages wait, its stream says which model left which connection, and they run, oldest first, only once the model is listed again and one more message is sent to the session. A disabled connection is 409 `disabled`, a stored one of a kind this release no longer runs 409 `kind_unsupported`. When the connection charges nothing for a listed model the price data price (its definition's `billing: none`, or the model's own setting), the answer says `warning: paid_model_zeroed` with `zeroed_models`, and so does the receipt. Writes a `set_connection_models` receipt.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -7199,7 +7369,7 @@ export interface paths {
         put?: never;
         /**
          * Set how one model of a connection is charged
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Sets one of the connection's `models` to `per_token` or `none`, beside its definition as the models are: the list answers it in `model_billing` with `basis: admin`, who and when. A value the definition already says (its `billing`, else `per_token`) drops the model's own setting, and the price data decide again. `none` is 400 `invalid_entry` on a connection that is not on the internal network; `per_token` is 400 `invalid_entry` for a model the price tables and the LiteLLM snapshot do not price, whose calls could not be charged, unless `rates` come with it; a model the connection does not list is 400 `invalid_entry`. `rates` are the operator's own, in USD per million tokens as decimal strings from `0` to `10000` with at most 6 decimal places (another value is 400 naming the range): `input` and `output`, and the cache parts, each left out charged from `input`. They come only with `per_token` and only for a model the price tables do not price (else 400 `invalid_entry`), and the list answers them in the model's `rates`; a write without `rates` drops the model's rates. A call that asked for the model is priced by them from its next open, recorded `priced_by: admin` with `price_version` `admin@<when they were set>`, even when the answer names a model nothing prices; an answer naming a model the price tables price is charged the dearer of the two. Making a model the price data price cost nothing answers `warning: paid_model_zeroed` with `zeroed_models`. A call reads the setting from its next open; a session keeps what it shows as unbilled, and its pause after many tokens, from when it was accepted. A disabled connection is 409 `disabled`, a stored one of a kind this release no longer runs 409 `kind_unsupported`. Writes a `set_connection_model_billing` receipt with the model, `billing` and the `previous` charge, also when the setting is dropped.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Sets one of the connection's `models` to `per_token` or `none`, beside its definition as the models are: the list answers it in `model_billing` with `basis: admin`, who and when. A value the definition already says (its `billing`, else `per_token`) drops the model's own setting, and the price data decide again. `none` is 400 `invalid_entry` on a connection that is not on the internal network; `per_token` is 400 `invalid_entry` for a model the price tables and the LiteLLM snapshot do not price, whose calls could not be charged, unless `rates` come with it; a model the connection does not list is 400 `invalid_entry`. `rates` are the operator's own, in USD per million tokens as decimal strings from `0` to `10000` with at most 6 decimal places (another value is 400 naming the range): `input` and `output`, and the cache parts, each left out charged from `input`. They come only for a model the price tables do not price (else 400 `invalid_entry`), and the list answers them in the model's `rates`. With `none` nobody is billed: calls take what they would cost at these rates from the agent's monthly budget, and without rates they take nothing (`priced: false` in the list); a write without `rates` drops the model's rates. A call that asked for the model is priced by them from its next open, recorded `priced_by: admin` with `price_version` `admin@<when they were set>`, even when the answer names a model nothing prices; an answer naming a model the price tables price is charged the dearer of the two. Making a model the price data price cost nothing answers `warning: paid_model_zeroed` with `zeroed_models`. A call reads the setting from its next open; a session keeps what it shows as unbilled, and its pause after many tokens, from when it was accepted. A disabled connection is 409 `disabled`, a stored one of a kind this release no longer runs 409 `kind_unsupported`. Writes a `set_connection_model_billing` receipt with the model, `billing` and the `previous` charge, also when the setting is dropped.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -7243,7 +7413,7 @@ export interface paths {
         put?: never;
         /**
          * Disable a provider connection
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Nothing is deleted: the id stays taken and the stored value stays sealed. Releases on it stop running anything until it is enabled again. Disabling one already disabled is 409 `disabled`. A connection of a kind this release no longer runs is still disabled, and is not enabled again. Writes a `disable_connection` receipt.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Nothing is deleted: the id stays taken and the stored value stays sealed. Agent settings on it stop running anything until it is enabled again. Disabling one already disabled is 409 `disabled`. A connection of a kind this release no longer runs is still disabled, and is not enabled again. Writes a `disable_connection` receipt.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -7265,11 +7435,33 @@ export interface paths {
         put?: never;
         /**
          * Enable a disabled provider connection again
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Brings a disabled connection back: releases on it run again once the settings are read again. It is refused with 409 `not_disabled` when the row is in use, 409 `definition_active` when another connection in use is exactly what this one is (disable that one first), and 409 `needs_value` when its stored value is gone (disabling keeps it, so this is rare). The destination never changes. Writes an `enable_connection` receipt. A stored connection of a kind this release no longer runs is 409 `kind_unsupported`: it may only be disabled.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Brings a disabled connection back: agent settings on it run again once the installation settings are read again. It is refused with 409 `not_disabled` when the row is in use, 409 `definition_active` when another connection in use is exactly what this one is (disable that one first), and 409 `needs_value` when its stored value is gone (disabling keeps it, so this is rare). The destination never changes. Writes an `enable_connection` receipt. A stored connection of a kind this release no longer runs is 409 `kind_unsupported`: it may only be disabled.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         post: operations["enableSettingsConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/installation/settings/connections/{id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let agents call a connection its provider refused again
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Clears the connection's `refusals`, so what agents do unasked goes out on it again. Calls no provider: the next call it refuses stops them again. Writes a `retry_connection` receipt.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
+         */
+        post: operations["retrySettingsConnection"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7371,7 +7563,7 @@ export interface paths {
          *
          *     - `scope=me`: the sessions the caller started. Sessions shared with the caller are not added.
          *     - `scope=installation`: every session of every owner. Only the workspace's admins read it: any other member gets 403.
-         *     - `scope=agent` with `agent_id`: the sessions started from any release of that agent, whoever started them. the workspace's admins and the agent's admins read it; anyone else gets 403, and an agent of another workspace, or none, is 404 for everyone. `agent_id` is required with it and refused with any other scope, and `group_by` is refused with it.
+         *     - `scope=agent` with `agent_id`: the sessions started from any settings of that agent, whoever started them. The workspace's admins, the agent's admins and the current members of its managing team read it; anyone else gets 403, and an agent of another workspace, or none, is 404 for everyone. `agent_id` is required with it and refused with any other scope, and `group_by` is refused with it.
          *
          *     `cost_usd` is the sum of `cost.amount_usd` from `GET /v1/sessions/{id}/usage` over the same sessions: an estimate, not a bill, of the calls whose price is known. `unknown_price` counts the sessions' calls no price is known for (a model neither the price tables nor the LiteLLM snapshot names, or a call outside the entry of one a table names) and their tokens: those calls have no amount and are not in `cost_usd`. `cost_complete: false` means one of them has a turn still open or one that ended without reporting its cost, so the true total is unknown. `run_seconds` is wall-clock turn time, waiting for an answer included; an open turn counts up to `refreshed_at`. Sessions from before tokens were metered count 0 tokens.
          *
@@ -7427,7 +7619,7 @@ export interface paths {
          * What the sessions created in a period cost and the achievements they earned
          * @description The sessions `GET /v1/usage/summary` would count for the same `scope`, `since`, `until` and `agent_id`, read by the same callers (403 and 404 alike), with the achievements the workspace's achievement rules counted for them (`GET /v1/sessions/{id}/achievements`). With `scope=installation` or `me`, `agent_id` narrows the sessions to that agent's. `cost_usd` is the summary's; each session's cost adds once however many achievements it has. `session_count` and `sessions_with_achievement_count` do not count preview sessions, whose cost `cost_usd` still holds, so `session_count` can be smaller than the summary's.
          *
-         *     `achievement_count` counts the achievements in force whose review state is `auto` or `confirmed`; `needs_review_count` and `rejected_count` count the others. `cost_per_achievement_usd` is every session's cost, those without an achievement included, over `achievement_count` (null with none). `judge_cost_usd`, `judge_calls` and `judgment_count` are the judge's spend on the same sessions, apart from the sessions' cost; `judgment_count` counts the judgments that called the judge.
+         *     `achievement_count` counts the achievements in force whose review state is `auto` or `confirmed`; `needs_review_count` and `rejected_count` count the others. `cost_per_achievement_usd` is every session's cost, those without an achievement included, over `achievement_count` (null with none). `judge_cost_usd`, `judge_calls` and `judgment_count` are the judge's spend on the same sessions, apart from the sessions' cost; `judgment_count` counts the judgments that called the judge. `judge_estimated_call_count` counts those of `judge_calls` whose usage never came back, counted from an estimate (the request's bytes over four as input tokens, no output tokens); it is absent from a server older than the field.
          *
          *     `type_id` and `category_id` narrow the achievements, never the sessions, their cost or the judge's cost. `by_category`, `by_type` and `by_rule` list the rows with an achievement counted or waiting for review, a category or type under its current name and a rule family once, under its latest version's category, title and `version` and with every version's achievements; `by_agent` lists every agent with a session in the period; `recent` the latest 20 achievements in force, rejected ones included. Every `recent` row carries its rule, type (`type_key`, `type_name`), evidence kind, judge, review state, agent (`agent_id`, `agent_name`, null for a session made without one), its session's cost (`session_cost_usd`) and its session's achievements in force under the same filters (`session_achievement_count`). An achievement of a session the caller may not read (one in another owner, one not shared with the caller, or a `workspace`-scoped session of an agent whose managing team the caller is outside) is a row with `hidden: true` and no `session_id`, `session_title` or `title`, since those can name the session; its `link` is there only when it is a GitHub pull request or one of its reviews, as the pull request's address `https://github.com/<owner>/<repo>/pull/<n>`, and absent otherwise. A pull request row's `file_changes` counts the files its merge `added`, `modified` and `removed`, as `GET /v1/sessions/{id}/outcomes` gives them, hidden rows included since they name nothing; it is null for any other row and for a pull request not merged or not recorded, and absent from a server older than the field. Hidden rows count toward the 20; the counts include them too. Rows the caller may read have `hidden: false` and the fields as before. The period cuts on when each session was created. It changes nothing.
          *
@@ -7520,7 +7712,7 @@ export interface paths {
          * What each of a page of agents cost in the last 30 days
          * @description For each agent named in `ids` (comma-separated, at most 100), what it cost since `since`, 00:00 UTC 30 days before today: its sessions created since then (`GET /v1/usage/breakdown` `by=agent`'s `cost_usd`) and its conversation calls made since then (that row's `conversation.cost_usd`), added up in millionths of a dollar (`cost_micros`, so 1.5 USD is 1500000). A call reserved, in flight or timed out adds 0 until it settles; a released call adds nothing. An agent with no session or call since then has `cost_micros` 0.
          *
-         *     Who reads which agent is as for `GET /v1/usage/summary` with `scope=agent`: the workspace's admins every agent, an agent's admins that agent. An agent the caller may not read, an agent of another workspace and an id of no agent are left out of `items` alike, with no error, so a list can ask for its whole page. `items` follow the order of `ids`, each agent once. More than 100 ids, or an id that is not a UUID, is 400.
+         *     Who reads which agent is as for `GET /v1/usage/summary` with `scope=agent`: the workspace's admins every agent, an agent's admins and the current members of its managing team that agent. An agent the caller may not read, an agent of another workspace and an id of no agent are left out of `items` alike, with no error, so a list can ask for its whole page. `items` follow the order of `ids`, each agent once. More than 100 ids, or an id that is not a UUID, is 400.
          *
          *     It changes nothing.
          *
@@ -7546,7 +7738,7 @@ export interface paths {
          * What each person's conversation calls cost in a period
          * @description Splits the person part of the conversation cost (`by_requester.person_usd` of `GET /v1/usage/breakdown`) per person: the conversation calls created in `[since, until)` whose chain a person started (budget root `user`, or `key` for a key a person made), one row per requester, largest cost first. `user_id` is the requester and `label` their display name; a key no person made is the row whose `user_id` and `label` are null. Calls count as the breakdown counts them: `cost_usd` is the settled calls' cost, a call reserved, in flight, timed out or resolved without a report adds 0 and makes `cost_complete` false, a report that came after its call was resolved is added as its adjustment, and a released call is not one. `totals` adds up the rows. `since` and `until` work as in `GET /v1/usage/summary`; the period spans at most 366 days.
          *
-         *     Without `agent_id` it reads the whole workspace: its admins only. With `agent_id` it reads that agent's calls: the workspace's admins and the agent's admins; an agent of another workspace, or none, is 404 for everyone. Anyone else gets 403; a member reads their own spend with `scope=me` on the other usage reads. Every place's calls count alike, a DM's and a private channel's too: what is returned is who asked and what it cost, never where or what anyone wrote.
+         *     Without `agent_id` it reads the whole workspace, with it that agent's calls; an agent of another workspace, or none, is 404 for everyone. The workspace's admins alone read either: anyone else, an agent's admins included, gets 403; a member reads their own spend with `scope=me` on the other usage reads. Every place's calls count alike, a DM's and a private channel's too: what is returned is who asked and what it cost, never where or what anyone wrote.
          *
          *     It changes nothing.
          *
@@ -7570,7 +7762,7 @@ export interface paths {
         };
         /**
          * Calls, failures and time per tool in a period
-         * @description Counts the tool calls whose `tool_use` event was stored in `[since, until)`, per tool name, the most-called first and at most 200 names. `scope`, `since` and `until` work as in `GET /v1/usage/summary`; `agent_id` narrows to the sessions pinned to a release of that agent. Subagent calls count too.
+         * @description Counts the tool calls whose `tool_use` event was stored in `[since, until)`, per tool name, the most-called first and at most 200 names. `scope`, `since` and `until` work as in `GET /v1/usage/summary`; `agent_id` narrows to the sessions pinned to any settings of that agent. Subagent calls count too.
          *
          *     A call is timed from its `tool_use` to the `tool_result` paired with it in the same session and attempt by `tool_use_id`. A call with no result yet, or with either event's time missing, counts in `calls` but in no `_ms` figure. `failed` counts results with `is_error: true`; a result without `is_error` is a success, and one whose `is_error` is not a boolean is neither. `median_ms` is read from a histogram: the middle call's time, or the mean of the two middle calls' for an even count, each read within 5% or 1 ms, except that a call of about 65 minutes or more reads as about 65 minutes, so a median that takes in such a call reads low. It is never above `max_ms`. Over whole UTC days `max_ms` is the largest time a call has had: if an earlier result later replaces a call's time, it does not come down there. Figures come from a table the reconciler fills on each pass, so a call shows up within one pass of being stored, usually seconds. Findings are chosen among every tool called in the period, past the 200 names `tools` lists too: `most_time` the largest `total_ms`, `fails_often` the highest `failed / calls`, `slowest` the largest `median_ms`; a kind no tool qualifies for is left out. A finding's `figures` are its tool's, as a row of `tools` gives them, so a finding naming a tool `tools` leaves out still shows its figures. `description` is the line an MCP server gave its tool when a session in the same scope started, the newest such session's, redacted, on one line and at most 200 characters; built-in tools, and tools no session in scope described, have `null`. The response names tools and figures only, never a session. It changes nothing.
          *
@@ -7631,7 +7823,7 @@ export interface paths {
          *     - `open_pull_request`, `update_pull_request`, `comment_pull_request`: `{push_request_id, verdict, refusal, repository_id, number, url, head, base, created}`, and for a comment also `{comment_id, comment_url, marker}`, and for an open or update whose body came from structured fields also `template` (`{commit, path?, blob_sha?, skipped?}`: the default branch's commit read, the template used or the reason one was passed over; never its text); `created` is false when the call answered an open pull request, edited the marked comment, or (always, for `update_pull_request`) changed the title or body of the pull request with the built-in `github` MCP server's `update_pull_request`.
          *     - `close_pull_request`, `reopen_pull_request`: the same fields plus `{state, changed}`, written when the session's agent closes or reopens the pull request of its push request with the built-in `github` MCP server's tools of those names; `state` is the pull request's state after the call and `changed` is false when it was already in that state. A merged pull request is refused with `pull_request_merged` (`PULL_REQUEST_MERGED`).
          *     - `merge_pull_request`: the same fields as `close_pull_request` plus `{merged, changed, head_sha, merge_commit_sha, method}`, written when the session's agent squash-merges the pull request of its push request with the built-in `github` MCP server's `merge_pull_request`; `method` is `squash`, or null when the pull request was already merged on the pushed commit (`changed` false). A refusal is `failed` with `reason_code` `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both, as `off_in` says; `GITHUB_REFUSED`) before GitHub is called, `not_own_pull_request` (in a repository the session attached, a pull request the platform did not open on GitHub for this session's push request, such as one it found on the branch and adopted; `GITHUB_REFUSED`) or `repository_not_allowed`, or `merge_blocked` (`PULL_REQUEST_MERGE_BLOCKED`), `head_moved` or `pull_request_closed` (`PULL_REQUEST_CLOSED`). A receipt refused with `merge_off` names no connection, App or role.
-         *     - `attach_repository`: `{session_id, attempt_id, agent_id, agent_release_id, repository_id, branch, commit, failure, reason_code}`, written when the session's agent attaches a repository with the built-in `github` MCP server's `attach_repository`. It is `accepted` until the worker reports the fetch, then `succeeded` with `commit` or `failed` with `failure` (`fetch_timeout`, `fetch_too_large`, `fetch_failed`). A refused call is `failed` at once with `reason_code` `repository_not_allowed` (not on the release's list, outside the workspace ceiling, or the agent's GitHub off; `error.code` `GITHUB_REFUSED`), `allowed_in_newer_release` (off the session's release but allowed by the agent's active release: the session takes that release at its next turn and can attach it then, and only a preview session or one that release could not be applied to needs a new session; `GITHUB_REFUSED`) or `attempt_ended` (`STALE_EPOCH`). `agent_release_id` is the release whose list allowed it.
+         *     - `attach_repository`: `{session_id, attempt_id, agent_id, agent_release_id, repository_id, branch, commit, failure, reason_code}`, written when the session's agent attaches a repository with the built-in `github` MCP server's `attach_repository`. It is `accepted` until the worker reports the fetch, then `succeeded` with `commit` or `failed` with `failure` (`fetch_timeout`, `fetch_too_large`, `fetch_failed`). A refused call is `failed` at once with `reason_code` `repository_not_allowed` (not on the list of the session's agent settings, outside the workspace ceiling, or the agent's GitHub off; `error.code` `GITHUB_REFUSED`), `allowed_in_newer_release` (off the session's settings but allowed by the agent's active settings: the session takes those settings at its next turn and can attach it then, and only a preview session or one those settings could not be applied to needs a new session; `GITHUB_REFUSED`) or `attempt_ended` (`STALE_EPOCH`). `agent_release_id` is the id of the settings whose list allowed it.
          *     - `set_slack_secret`, `delete_slack_secret`: `{purpose, last4}`; the value itself is never in a receipt.
          *     - `set_github_app`, `delete_github_app`: `{app_id}`; the private key is never in a receipt.
          *     - `share_session` written because a session's Slack channel changed between public and private: `{scope, previous_scope, reason, no_install, people_losing, by, run_id | event_id}`, with no `actor`. `reason` is `slack_channel_converted` (`by` `slack_event`), `operator_private_channel_migration` (`operator_cli`) or `daily_channel_kind_check` (`scheduled_check`, the check an installation setting schedules). `people_losing` is null where it was not counted.
@@ -7642,7 +7834,7 @@ export interface paths {
          *     - `delete_slack_app`: `{slack_app_id, app_id, kind, agent_id, closed, bot_token_unreadable, slack_cleanup}`: a Slack app deleted through the API, by the receipt's `actor`. `closed` counts what the delete closed in Werft (`installations`, `identities`, `bindings`, `outbox` messages cancelled as `app_deleted`, `buffered` messages dropped); `bot_token_unreadable` is true when the stored bot token did not open on this server (another master key, or a damaged stored value), so it was dropped without being revoked in Slack (a receipt written before this field lacks it, and so does the `slack_cleanup` object inside such a receipt); `slack_cleanup` is null until Slack's side was tried, then `{outcome, failed_steps, message, bot_token_unreadable}` as the delete answered. No token is in it.
          *     - `resolve_unknown_budget`: `{call_id, call_kind, session_id, agent_id, conversation_turn_id, account_id, owner_kind, owner_id, period_start, resolution, reason, held_cost_usd, held_tokens, charged_cost_usd, charged_tokens, unknown_at, run_id, by}`, written by the `budget-unknown.ts` operator command for each budget reservation of unknown end it resolves, or by the reconciler (`by` `reconciler`, no `actor`) for one whose turn ended and whose call can no longer run; `resolution` is `spent` (charged at what it held), `refunded` (charged nothing, with its `reason`) or `estimated` (the reconciler's: charged at what it held), and `target_ref` is the account's owner (a person, or a team) or, with no account, the workspace.
          *
-         *     Any credential of the same owner can read a receipt, except that a receipt about a session needs that session to be visible to the caller, and one that changed an agent's settings (`target_ref.resource` an agent or one of its Slack bindings, other than a refused `create_session`) is read only by those who read the agent's settings, signed in: its workspace's admins, its admins and the live members of its managing team. Anyone else gets 403, and so does every API key, their personal keys included. A receipt that names an agent or a release of one (`agent_id`, `agent_ids`, `release_id`, `agent_release_id`, or the agent as `target_ref` or `actor.agent_id`) is shown only with those ids to a reader who may use that agent (`GET /v1/usable-agents`); for anyone else a private agent's ids are left out (a list loses them, a single field is `null`) and a receipt whose target is that agent or one of its releases answers 404, as a receipt that does not exist does. It changes nothing.
+         *     Any credential of the same owner can read a receipt, except that a receipt about a session needs that session to be visible to the caller, and one that changed an agent's settings (`target_ref.resource` an agent or one of its Slack bindings, other than a refused `create_session`) is read only by those who read the agent's settings, signed in: its workspace's admins, its admins and the live members of its managing team. Anyone else gets 403, and so does every API key, their personal keys included. The agent's budget in the `result` of `create_agent` (`monthly_budget_usd`) and `set_agent_budget_limit` (`from`, `to`) is there only for those who may read that budget: the workspace's admins and the agent's. A receipt that names an agent or settings of one (`agent_id`, `agent_ids`, `release_id`, `agent_release_id`, or the agent as `target_ref` or `actor.agent_id`) is shown only with those ids to a reader who may use that agent (`GET /v1/usable-agents`); for anyone else a private agent's ids are left out (a list loses them, a single field is `null`) and a receipt whose target is that agent or any of its settings answers 404, as a receipt that does not exist does. It changes nothing.
          *
          *     **Scope:** `sessions:read` (API key or cookie session).
          */
@@ -7676,7 +7868,7 @@ export interface components {
                     name: string;
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -7687,7 +7879,7 @@ export interface components {
                     name: string;
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -7709,7 +7901,7 @@ export interface components {
                     groups: string[];
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -7729,7 +7921,7 @@ export interface components {
                     name: string;
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -7740,7 +7932,7 @@ export interface components {
                     name: string;
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -7762,7 +7954,7 @@ export interface components {
                     groups: string[];
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -7774,7 +7966,7 @@ export interface components {
             title?: string;
             /** @description The catalog repository the session works on, judged by the workspace ceiling and the agent's GitHub settings. Omitted, a session of an agent with GitHub settings starts without a repository and attaches what it needs, a session of an agent with none works on the `repository_id` of the agent's settings, else starts in an empty workspace with no repository of its own, pushing only to those in `attached_repository_ids`. */
             repository_id?: string;
-            /** @description Catalog repositories besides the session's own that it may fetch, push to and open pull requests on. Each one has to be listed in the agent release's GitHub settings (`github.repositories`), inside the workspace ceiling, and other than the session's repository; otherwise 403 `GITHUB_REFUSED` with `repository_not_allowed`, as is any list sent for an agent with no GitHub settings. A session started without a repository works on these alone, and names one in each push request. Omitted, the same as `[]`: the session starts with none besides its own, and its agent attaches others the release lists with the built-in MCP tool `attach_repository` when it needs them. */
+            /** @description Catalog repositories besides the session's own that it may fetch, push to and open pull requests on. Each one has to be listed in the agent settings' GitHub settings (`github.repositories`), inside the workspace ceiling, and other than the session's repository; otherwise 403 `GITHUB_REFUSED` with `repository_not_allowed`, as is any list sent for an agent with no GitHub settings. A session started without a repository works on these alone, and names one in each push request. Omitted, the same as `[]`: the session starts with none besides its own, and its agent attaches others those settings list with the built-in MCP tool `attach_repository` when it needs them. */
             attached_repository_ids?: string[];
             /** @description Accepted and ignored: a skill is on or off for the agent, and every session of the agent, from the web, Slack or the API, gets the same skills. The session runs with the bundles its workspace and agent require, unless one is forbidden; a required one that cannot be given refuses the create with `UNSUPPORTED_CAPABILITY`, `details.reason_code` naming why (`required_removed`, `required_replaced`, `forbidden_revived`, `bundle_not_approved`, `no_current_version`, `skill_name_collision`, `feature_unsupported`) and `details.bundle` the bundle name. An attachment that follows a skill's current version uses the version current at create. The resolved list is fixed at create and returned as `extensions`. */
             extensions?: {
@@ -7785,17 +7977,17 @@ export interface components {
             message: string;
             /**
              * Format: uuid
-             * @description The agent the session runs, as `id` from `GET /v1/agents`. The session starts on the agent's settings as they are now, the last saved; a save made later reaches it from its next turn. Send this or `agent_release_id`, not both (400). An agent in another workspace, one the caller may not use, one not there, or one with no settings in use yet answers 404, as a release that is not there does.
+             * @description The agent the session runs, as `id` from `GET /v1/agents`. The session starts on the agent's settings as they are now, the last saved; a save made later reaches it from its next turn. Send this or `agent_release_id`, not both (400). An agent in another workspace, one the caller may not use, one not there, or one with no settings in use yet answers 404, as settings that are not there do.
              */
             agent_id?: string;
             /**
              * @deprecated
-             * @description Deprecated: send `agent_id`; this field is removed in the next release, and a session created with it answers with a `Deprecation` header. Names the agent by any release of it; the session runs the agent's settings as they are now, whichever release is sent. A preview is the exception: it needs this field and runs the release named. An agent with no settings in use is judged on the release named. Send this or `agent_id`, not both (400).
+             * @description Deprecated: send `agent_id`; this field is removed in the next release, and a session created with it answers with a `Deprecation` header. Names the agent by the id of any of its settings; the session runs the agent's settings as they are now, whichever id is sent. A preview is the exception: it needs this field and runs the settings named. An agent with no settings in use is judged on the settings named. Send this or `agent_id`, not both (400).
              */
             agent_release_id?: string;
-            /** @description One of the models the release's connection offers. Omitted, the model of the agent release's card. */
+            /** @description One of the models the settings' connection offers. Omitted, the model of the agent settings' card. */
             model?: string;
-            /** @description Starts a preview: the agent's admin tries the release `agent_release_id` names before the agent is published; sent with `agent_id` instead, 400. For a published agent, 400 with `details.reason_code` `agent_published`: its sessions run the settings as saved. Only a person signed in to the console may send it (400 for an API key or Slack), and only one who manages the release's agent (403 `FORBIDDEN` with `reason_code: role`; someone who cannot see the agent gets 404 as for a release that is not there). The session is shared with its creator alone and cannot be widened (409), every later message and answer needs the sender to still manage the agent, and it counts toward no achievement. Omitted, false. */
+            /** @description Starts a preview: the agent's admin tries the settings `agent_release_id` names before the agent is published; sent with `agent_id` instead, 400. For a published agent, 400 with `details.reason_code` `agent_published`: its sessions run the settings as saved. Only a person signed in to the console may send it (400 for an API key or Slack), and only one who manages the settings' agent (403 `FORBIDDEN` with `reason_code: role`; someone who cannot see the agent gets 404 as for settings that are not there). The session is shared with its creator alone and cannot be widened (409), every later message and answer needs the sender to still manage the agent, and it counts toward no achievement. Omitted, false. */
             preview?: boolean;
             /**
              * @description Who sees the session: `private`, its creator alone, or `workspace`. Omitted, `workspace`; the server never fills in the sender's remembered choice. Sent by a person signed in to the console, it also becomes their choice for this workspace, `session_defaults.share_scope` of `GET /v1/auth/me`, in the same write as the session, unless `remember_share_scope` is false; an API key's choice is not remembered. A preview is always `private`.
@@ -7830,7 +8022,7 @@ export interface components {
             relation?: "all" | "started" | "shared" | "administered";
             /**
              * Format: uuid
-             * @description Keeps the sessions created for this agent, whichever of its releases they are pinned to. An agent with no session the caller can read, or no such agent, gives an empty page and zero counts.
+             * @description Keeps the sessions created for this agent, whichever of its settings they are pinned to. An agent with no session the caller can read, or no such agent, gives an empty page and zero counts.
              */
             agent_id?: string;
             /** @description Matches a session whose title contains it, ignoring case, or whose id starts with it. */
@@ -7846,13 +8038,18 @@ export interface components {
             q?: string;
             /** @description Comma-separated agent ids, at most 100: keeps those of them in the workspace, in the list's order. An id of no agent there is left out. */
             ids?: string;
-            /** @description Keeps the agents whose active release runs on this provider connection. An agent with no active release is left out, and so is one whose settings the caller does not read: the connection is one of them. */
+            /** @description Keeps the agents whose active settings run on this provider connection. An agent with no active settings is left out, and so is one whose settings the caller does not read: the connection is one of them. */
             connection_id?: string;
             /**
              * @description Keeps the agents no one live administers now (`ownerless` true).
              * @constant
              */
             ownerless?: "true";
+            /**
+             * @description Keeps the agents whose monthly budget is 0.
+             * @constant
+             */
+            awaiting_budget?: "true";
             /**
              * Format: uuid
              * @description Keeps the agents this team manages (`managing_team_id`). A team of no agent, or of another workspace, gives an empty page.
@@ -8026,6 +8223,16 @@ export interface components {
             /** @default 50 */
             limit: number;
         };
+        AuditTargetsQuery: {
+            /**
+             * Format: uuid
+             * @description Whose conversations and sessions to list.
+             */
+            user_id: string;
+            cursor?: string;
+            /** @default 50 */
+            limit: number;
+        };
         CountSessionsQuery: {
             /** @description Keeps sessions reporting any of these comma-separated statuses, including derived `needs_input`. For example, `idle,stopped,failed`. */
             status?: string;
@@ -8038,7 +8245,7 @@ export interface components {
             relation?: "all" | "started" | "shared" | "administered";
             /**
              * Format: uuid
-             * @description Keeps the sessions created for this agent, whichever of its releases they are pinned to. An agent with no session the caller can read, or no such agent, gives an empty page and zero counts.
+             * @description Keeps the sessions created for this agent, whichever of its settings they are pinned to. An agent with no session the caller can read, or no such agent, gives an empty page and zero counts.
              */
             agent_id?: string;
             /** @description Matches a session whose title contains it, ignoring case, or whose id starts with it. */
@@ -8580,6 +8787,9 @@ export interface components {
         AuditRetentionRequest: {
             audit_retention_days: number;
         };
+        AuditSlackTextRequest: {
+            audit_slack_text_hidden: boolean;
+        };
         ListAuditEventsQuery: {
             /**
              * Format: date-time
@@ -8615,6 +8825,8 @@ export interface components {
              * @constant
              */
             include_ordinary_allows?: "true";
+            /** @description Keeps decisions of this `justification_category`. */
+            justification_category?: string;
             cursor?: string;
             /** @default 50 */
             limit: number;
@@ -8654,6 +8866,8 @@ export interface components {
              * @constant
              */
             include_ordinary_allows?: "true";
+            /** @description Keeps decisions of this `justification_category`. */
+            justification_category?: string;
         };
         SlackGuestRequest: {
             slack_guest_enabled: boolean;
@@ -8870,7 +9084,7 @@ export interface components {
             card: {
                 role?: string;
                 instructions?: string;
-                /** @description The agent's own instructions in Markdown, written like a CLAUDE.md: who it is, its role and tone, the work it takes on and what it must not do. Refused past 262144 UTF-8 bytes; past 40000 characters it is stored and the save answers `warnings: ["agents_md_long"]`. Changing it alone makes a new release. The agent's work sessions, conversation turns and conversation judgments read the current settings' instructions, from the next turn on. */
+                /** @description The agent's own instructions in Markdown, written like a CLAUDE.md: who it is, its role and tone, the work it takes on and what it must not do. Refused past 262144 UTF-8 bytes; past 40000 characters it is stored and the save answers `warnings: ["agents_md_long"]`. Changing it alone makes new settings. The agent's work sessions, conversation turns and conversation judgments read the current settings' instructions, from the next turn on. */
                 agents_md?: string;
                 /**
                  * @default follow-user
@@ -8901,8 +9115,10 @@ export interface components {
                 }[];
             };
             connection_id?: string;
-            /** @description Whether a save that changes what the agent does activates the release it makes. Omitted, true. False is for an agent not published yet, one with no active release, which only its admins and the workspace's admins see: the release is made but not activated (`release.status: saved`), the agent's draft keeps the change, a preview session (`POST /v1/sessions` with `preview: true`) can try it, and `POST /v1/agents/{id}/activate` publishes it. A published agent runs what is saved, so false answers 400 with `details.reason_code` `agent_published` and nothing is saved. */
+            /** @description Whether a save that changes what the agent does activates the settings it makes. Omitted, true. False is for an agent not published yet, one with no active settings, which only its admins and the workspace's admins see: the settings are made but not activated (`release.status: saved`), the agent's draft keeps the change, a preview session (`POST /v1/sessions` with `preview: true`) can try it, and `POST /v1/agents/{id}/activate` publishes it. A published agent runs what is saved, so false answers 400 with `details.reason_code` `agent_published` and nothing is saved. */
             activate?: boolean;
+            /** @description USD a month, to six decimals. Only a workspace admin may send it. Left out, it is 0. */
+            monthly_budget_usd?: number;
         };
         UpdateAgentRequest: {
             name?: string;
@@ -8915,7 +9131,7 @@ export interface components {
             card?: {
                 role?: string;
                 instructions?: string;
-                /** @description The agent's own instructions in Markdown, written like a CLAUDE.md: who it is, its role and tone, the work it takes on and what it must not do. Refused past 262144 UTF-8 bytes; past 40000 characters it is stored and the save answers `warnings: ["agents_md_long"]`. Changing it alone makes a new release. The agent's work sessions, conversation turns and conversation judgments read the current settings' instructions, from the next turn on. */
+                /** @description The agent's own instructions in Markdown, written like a CLAUDE.md: who it is, its role and tone, the work it takes on and what it must not do. Refused past 262144 UTF-8 bytes; past 40000 characters it is stored and the save answers `warnings: ["agents_md_long"]`. Changing it alone makes new settings. The agent's work sessions, conversation turns and conversation judgments read the current settings' instructions, from the next turn on. */
                 agents_md?: string;
                 /**
                  * @default follow-user
@@ -8946,7 +9162,7 @@ export interface components {
                 }[];
             };
             connection_id?: string;
-            /** @description Whether a save that changes what the agent does activates the release it makes. Omitted, true. False is for an agent not published yet, one with no active release, which only its admins and the workspace's admins see: the release is made but not activated (`release.status: saved`), the agent's draft keeps the change, a preview session (`POST /v1/sessions` with `preview: true`) can try it, and `POST /v1/agents/{id}/activate` publishes it. A published agent runs what is saved, so false answers 400 with `details.reason_code` `agent_published` and nothing is saved. */
+            /** @description Whether a save that changes what the agent does activates the settings it makes. Omitted, true. False is for an agent not published yet, one with no active settings, which only its admins and the workspace's admins see: the settings are made but not activated (`release.status: saved`), the agent's draft keeps the change, a preview session (`POST /v1/sessions` with `preview: true`) can try it, and `POST /v1/agents/{id}/activate` publishes it. A published agent runs what is saved, so false answers 400 with `details.reason_code` `agent_published` and nothing is saved. */
             activate?: boolean;
         };
         CreateAgentReleaseRequest: {
@@ -9116,11 +9332,14 @@ export interface components {
             reason: string;
         };
         PutAgentBudgetLimitRequest: {
-            /** @description USD a month, to six decimals; null leaves cost unlimited. */
-            cost_usd: number | null;
-            /** @description Tokens a month; null leaves tokens unlimited. */
-            tokens: number | null;
+            /** @description USD a month, to six decimals. At 0, as it is until an admin sets one, the agent runs for no one. */
+            cost_usd: number;
             expected_revision?: string | null;
+        };
+        ListAgentBudgetsQuery: {
+            cursor?: string;
+            /** @default 50 */
+            limit: number;
         };
         WorkspacePermissions: {
             revision: number;
@@ -9135,7 +9354,7 @@ export interface components {
                     name: string;
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -9146,7 +9365,7 @@ export interface components {
                     name: string;
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -9168,7 +9387,7 @@ export interface components {
                     groups: string[];
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -9176,10 +9395,12 @@ export interface components {
             };
             matrix: {
                 /** @enum {string} */
-                action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                 roles: ("admin" | "member")[];
                 scope: ("sessions:read" | "sessions:write" | "sessions:approve" | "sessions:control" | "sessions:recover") | null;
                 agent_admin: boolean;
+                /** @description Whether everyone inside an agent, its admins and its managing team's members, may do it on that agent whatever their role. Absent from a server older than the field. */
+                agent_inside?: boolean;
                 primary_owner: boolean;
                 outside_share: boolean;
                 assignable: boolean;
@@ -9217,7 +9438,7 @@ export interface components {
                     name: string;
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -9228,7 +9449,7 @@ export interface components {
                     name: string;
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -9250,7 +9471,7 @@ export interface components {
                     groups: string[];
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -9270,7 +9491,7 @@ export interface components {
                     name: string;
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -9281,7 +9502,7 @@ export interface components {
                     name: string;
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -9303,7 +9524,7 @@ export interface components {
                     groups: string[];
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -9325,12 +9546,12 @@ export interface components {
             revision: number;
             permissions: {
                 /** @enum {string} */
-                action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                 /** @enum {string} */
                 result: "allow" | "deny" | "unset" | "conditional" | "unavailable";
                 sources: {
                     /** @enum {string} */
-                    action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                    action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                     /** @enum {string} */
                     effect: "allow" | "deny";
                     target: {
@@ -9486,7 +9707,7 @@ export interface components {
              */
             title_deleted_at: string | null;
             /**
-             * @description The agent the session was created for and the release it is pinned to: `release_version_no` is the card version that release runs, `release_label` the release's label (the Asia/Seoul second it was made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for a later release of the agent in the same second), `release_is_active` whether that release is the agent's active release when read (false while it has none; a session not started as a preview is pinned to the active release at its next turn), `release_unapplied_reason` why the session's last turn boundary could not pin it to the active release and its skills, so it keeps the release and skills it holds (null when nothing held it back; `skills_unresolved` may come while `release_is_active` is true), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for a session created without `agent_release_id`.
+             * @description The agent the session was created for and the settings it is pinned to: `release_version_no` is the card version those settings run, `release_label` their label (the Asia/Seoul second they were made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for later settings of the agent in the same second), `release_is_active` whether they are the agent's active settings when read (false while it has none; a session not started as a preview is pinned to the active settings at its next turn), `release_unapplied_reason` why the session's last turn boundary could not pin it to the active settings and their skills, so it keeps the settings and skills it holds (null when nothing held it back; `skills_unresolved` may come while `release_is_active` is true), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for a session created without `agent_release_id`.
              * @default null
              */
             agent: {
@@ -9504,7 +9725,7 @@ export interface components {
                 archived: boolean | null;
             } | null;
             /**
-             * @description True for a preview session: started with `preview: true` by an agent's admin to try a release before publishing it. Fixed at create. False from a server older than the field.
+             * @description True for a preview session: started with `preview: true` by an agent's admin to try settings before publishing them. Fixed at create. False from a server older than the field.
              * @default false
              */
             preview: boolean;
@@ -9564,14 +9785,14 @@ export interface components {
                 /** @enum {string} */
                 kind: "claude_agent_sdk" | "pi_coding_agent";
                 version: string;
-                /** @description The provider connection the session's model is called through, as its agent release named it. */
+                /** @description The provider connection the session's model is called through, as its agent settings named it. */
                 connection_id: string;
-                /** @description The model the session runs: the one named at create, or its agent release's card model. */
+                /** @description The model the session runs: the one named at create, or its agent settings' card model. */
                 model: string;
                 /** @enum {string} */
                 permission_mode: "default" | "acceptEdits" | "dontAsk" | "plan" | "bypassPermissions" | "auto";
             } | null;
-            /** @description The model the session was created to run: the one named at create, else the agent release's card model. Null for a session from before the field. */
+            /** @description The model the session was created to run: the one named at create, else the agent settings' card model. Null for a session from before the field. */
             model: string | null;
             repository_id: string | null;
             /**
@@ -9579,9 +9800,9 @@ export interface components {
              * @default null
              */
             repository: components["schemas"]["SessionRepository"] | null;
-            /** @description The catalog repositories besides `repository_id` the session works on: those it was created with (`attached_repository_ids` at create) and those its agent attached since with `attach_repository`. The session reaches only those of them its agent release's GitHub settings still list. Null on a session that attaches none (no agent release), and on one created before an omitted list meant `[]`: every repository the release lists, besides its own, is reachable. Absent from a server older than the field. */
+            /** @description The catalog repositories besides `repository_id` the session works on: those it was created with (`attached_repository_ids` at create) and those its agent attached since with `attach_repository`. The session reaches only those of them its agent settings' GitHub settings still list. Null on a session that attaches none (no agent settings), and on one created before an omitted list meant `[]`: every repository those settings list, besides its own, is reachable. Absent from a server older than the field. */
             attached_repository_ids?: string[] | null;
-            /** @description `attached_repository_ids` with a name for each, in id order. `[]` is a session confirmed to attach none; absent when the server cannot tell (a server older than the field, or a session whose `attached_repository_ids` is null, where the repositories of its agent release may be reachable). */
+            /** @description `attached_repository_ids` with a name for each, in id order. `[]` is a session confirmed to attach none; absent when the server cannot tell (a server older than the field, or a session whose `attached_repository_ids` is null, where the repositories of its agent settings may be reachable). */
             attached_repositories?: {
                 /** @description The catalog key. */
                 id: string;
@@ -9682,7 +9903,7 @@ export interface components {
              */
             title_deleted_at: string | null;
             /**
-             * @description The agent the session was created for and the release it is pinned to: `release_version_no` is the card version that release runs, `release_label` the release's label (the Asia/Seoul second it was made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for a later release of the agent in the same second), `release_is_active` whether that release is the agent's active release when read (false while it has none; a session not started as a preview is pinned to the active release at its next turn), `release_unapplied_reason` why the session's last turn boundary could not pin it to the active release and its skills, so it keeps the release and skills it holds (null when nothing held it back; `skills_unresolved` may come while `release_is_active` is true), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for a session created without `agent_release_id`.
+             * @description The agent the session was created for and the settings it is pinned to: `release_version_no` is the card version those settings run, `release_label` their label (the Asia/Seoul second they were made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for later settings of the agent in the same second), `release_is_active` whether they are the agent's active settings when read (false while it has none; a session not started as a preview is pinned to the active settings at its next turn), `release_unapplied_reason` why the session's last turn boundary could not pin it to the active settings and their skills, so it keeps the settings and skills it holds (null when nothing held it back; `skills_unresolved` may come while `release_is_active` is true), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for a session created without `agent_release_id`.
              * @default null
              */
             agent: {
@@ -9700,7 +9921,7 @@ export interface components {
                 archived: boolean | null;
             } | null;
             /**
-             * @description True for a preview session: started with `preview: true` by an agent's admin to try a release before publishing it. Fixed at create. False from a server older than the field.
+             * @description True for a preview session: started with `preview: true` by an agent's admin to try settings before publishing them. Fixed at create. False from a server older than the field.
              * @default false
              */
             preview: boolean;
@@ -9774,14 +9995,14 @@ export interface components {
                 /** @enum {string} */
                 kind: "claude_agent_sdk" | "pi_coding_agent";
                 version: string;
-                /** @description The provider connection the session's model is called through, as its agent release named it. */
+                /** @description The provider connection the session's model is called through, as its agent settings named it. */
                 connection_id: string;
-                /** @description The model the session runs: the one named at create, or its agent release's card model. */
+                /** @description The model the session runs: the one named at create, or its agent settings' card model. */
                 model: string;
                 /** @enum {string} */
                 permission_mode: "default" | "acceptEdits" | "dontAsk" | "plan" | "bypassPermissions" | "auto";
             } | null;
-            /** @description The model the session was created to run: the one named at create, else the agent release's card model. Null for a session from before the field. */
+            /** @description The model the session was created to run: the one named at create, else the agent settings' card model. Null for a session from before the field. */
             model: string | null;
             repository_id: string | null;
             /**
@@ -9789,9 +10010,9 @@ export interface components {
              * @default null
              */
             repository: components["schemas"]["SessionRepository"] | null;
-            /** @description The catalog repositories besides `repository_id` the session works on: those it was created with (`attached_repository_ids` at create) and those its agent attached since with `attach_repository`. The session reaches only those of them its agent release's GitHub settings still list. Null on a session that attaches none (no agent release), and on one created before an omitted list meant `[]`: every repository the release lists, besides its own, is reachable. Absent from a server older than the field. */
+            /** @description The catalog repositories besides `repository_id` the session works on: those it was created with (`attached_repository_ids` at create) and those its agent attached since with `attach_repository`. The session reaches only those of them its agent settings' GitHub settings still list. Null on a session that attaches none (no agent settings), and on one created before an omitted list meant `[]`: every repository those settings list, besides its own, is reachable. Absent from a server older than the field. */
             attached_repository_ids?: string[] | null;
-            /** @description `attached_repository_ids` with a name for each, in id order. `[]` is a session confirmed to attach none; absent when the server cannot tell (a server older than the field, or a session whose `attached_repository_ids` is null, where the repositories of its agent release may be reachable). */
+            /** @description `attached_repository_ids` with a name for each, in id order. `[]` is a session confirmed to attach none; absent when the server cannot tell (a server older than the field, or a session whose `attached_repository_ids` is null, where the repositories of its agent settings may be reachable). */
             attached_repositories?: {
                 /** @description The catalog key. */
                 id: string;
@@ -9949,9 +10170,14 @@ export interface components {
                 /** @constant */
                 code: "BUDGET_EXCEEDED";
                 reason: string;
+                /** @constant */
+                budget_zero?: true;
                 /** @enum {string} */
                 budget_owner?: "user" | "team" | "agent";
+                /** @constant */
+                budget_short?: true;
                 budget_reserve_cost_usd?: string;
+                budget_left_usd?: string;
                 budget_time_zone?: string;
                 /** Format: date */
                 budget_lifts_on?: string;
@@ -10005,7 +10231,7 @@ export interface components {
             isolation_level?: ("reduced" | "standard" | "highest") | null;
             /** @description Whether the caller may read `GET /v1/sessions/{id}/launch-records`: an admin of the workspace or of the session's agent. Absent from a server older than the field. */
             launch_records_readable?: boolean;
-            /** @description What the session's worker images ran, as recorded at launch and checkpoint; `runtime.version` is instead the version its agent release pinned. Absent from a server older than the field. */
+            /** @description What the session's worker images ran, as recorded at launch and checkpoint; `runtime.version` is instead the version its agent settings pinned. Absent from a server older than the field. */
             worker_runtime?: {
                 /** @description The worker image pinned for the session's first launch, by digest where the backend resolves one. Null before the first launch, and on a session from before the record. */
                 first_image: string | null;
@@ -10685,10 +10911,10 @@ export interface components {
                 /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
                 answerable?: boolean;
                 /**
-                 * @description Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`) cancelled the request, and it takes no answer again, turned on again or not.
+                 * @description Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`), or the agent's deletion (`agent_deleted`), cancelled the request, and it takes no answer again, turned on again or not.
                  * @enum {string}
                  */
-                closed_reason?: "agent_emergency_stopped" | "workspace_emergency_stopped";
+                closed_reason?: "agent_emergency_stopped" | "workspace_emergency_stopped" | "agent_deleted";
                 /** @constant */
                 kind: "permission";
                 tool: string;
@@ -10711,7 +10937,7 @@ export interface components {
                         value: string;
                     }[];
                 };
-                /** @description Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn; it is never remembered for the session. */
+                /** @description Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn, or in the turn that continues it when the session parked first; it is never remembered for the session. The third call in a row that auto mode refuses waits for the answer itself: unless the session parked first, an allow runs that call. */
                 classifier?: {
                     /** @enum {string} */
                     verdict: "blocked" | "unavailable";
@@ -10747,10 +10973,10 @@ export interface components {
                 /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
                 answerable?: boolean;
                 /**
-                 * @description Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`) cancelled the request, and it takes no answer again, turned on again or not.
+                 * @description Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`), or the agent's deletion (`agent_deleted`), cancelled the request, and it takes no answer again, turned on again or not.
                  * @enum {string}
                  */
-                closed_reason?: "agent_emergency_stopped" | "workspace_emergency_stopped";
+                closed_reason?: "agent_emergency_stopped" | "workspace_emergency_stopped" | "agent_deleted";
                 /** @constant */
                 kind: "question";
                 questions: {
@@ -10797,10 +11023,10 @@ export interface components {
                 /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
                 answerable?: boolean;
                 /**
-                 * @description Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`) cancelled the request, and it takes no answer again, turned on again or not.
+                 * @description Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`), or the agent's deletion (`agent_deleted`), cancelled the request, and it takes no answer again, turned on again or not.
                  * @enum {string}
                  */
-                closed_reason?: "agent_emergency_stopped" | "workspace_emergency_stopped";
+                closed_reason?: "agent_emergency_stopped" | "workspace_emergency_stopped" | "agent_deleted";
                 /** @constant */
                 kind: "permission";
                 tool: string;
@@ -10823,7 +11049,7 @@ export interface components {
                         value: string;
                     }[];
                 };
-                /** @description Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn; it is never remembered for the session. */
+                /** @description Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn, or in the turn that continues it when the session parked first; it is never remembered for the session. The third call in a row that auto mode refuses waits for the answer itself: unless the session parked first, an allow runs that call. */
                 classifier?: {
                     /** @enum {string} */
                     verdict: "blocked" | "unavailable";
@@ -10859,10 +11085,10 @@ export interface components {
                 /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
                 answerable?: boolean;
                 /**
-                 * @description Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`) cancelled the request, and it takes no answer again, turned on again or not.
+                 * @description Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`), or the agent's deletion (`agent_deleted`), cancelled the request, and it takes no answer again, turned on again or not.
                  * @enum {string}
                  */
-                closed_reason?: "agent_emergency_stopped" | "workspace_emergency_stopped";
+                closed_reason?: "agent_emergency_stopped" | "workspace_emergency_stopped" | "agent_deleted";
                 /** @constant */
                 kind: "question";
                 questions: {
@@ -10915,10 +11141,10 @@ export interface components {
                     /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
                     answerable?: boolean;
                     /**
-                     * @description Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`) cancelled the request, and it takes no answer again, turned on again or not.
+                     * @description Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`), or the agent's deletion (`agent_deleted`), cancelled the request, and it takes no answer again, turned on again or not.
                      * @enum {string}
                      */
-                    closed_reason?: "agent_emergency_stopped" | "workspace_emergency_stopped";
+                    closed_reason?: "agent_emergency_stopped" | "workspace_emergency_stopped" | "agent_deleted";
                     /** @constant */
                     kind: "permission";
                     tool: string;
@@ -10941,7 +11167,7 @@ export interface components {
                             value: string;
                         }[];
                     };
-                    /** @description Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn; it is never remembered for the session. */
+                    /** @description Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn, or in the turn that continues it when the session parked first; it is never remembered for the session. The third call in a row that auto mode refuses waits for the answer itself: unless the session parked first, an allow runs that call. */
                     classifier?: {
                         /** @enum {string} */
                         verdict: "blocked" | "unavailable";
@@ -10977,10 +11203,10 @@ export interface components {
                     /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
                     answerable?: boolean;
                     /**
-                     * @description Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`) cancelled the request, and it takes no answer again, turned on again or not.
+                     * @description Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`), or the agent's deletion (`agent_deleted`), cancelled the request, and it takes no answer again, turned on again or not.
                      * @enum {string}
                      */
-                    closed_reason?: "agent_emergency_stopped" | "workspace_emergency_stopped";
+                    closed_reason?: "agent_emergency_stopped" | "workspace_emergency_stopped" | "agent_deleted";
                     /** @constant */
                     kind: "question";
                     questions: {
@@ -11058,7 +11284,140 @@ export interface components {
         };
         AuditReadResponse: {
             session: components["schemas"]["SessionDetail"];
-            turns: components["schemas"]["ListTurnsResponse"];
+            turns: {
+                items: {
+                    turn_id: string;
+                    /** Format: uuid */
+                    session_id: string;
+                    /**
+                     * @description needs_input is derived when read, as for the session: a running turn with a pending request a client can still answer.
+                     * @enum {string}
+                     */
+                    status: "queued" | "running" | "needs_input" | "completed" | "failed" | "interrupted" | "cancelled" | "outcome_unknown";
+                    message: string;
+                    /**
+                     * @description Where the instruction came from: `slack` (a mention, DM or thread reply), `web` (the console) or `api` (an API key). Null for a turn from before it was recorded, or one the platform queued itself, such as an approval answered after its worker was gone, or the follow-up to a turn whose push request came before the session had a checkpoint.
+                     * @default null
+                     */
+                    channel: ("web" | "slack" | "api") | null;
+                    /**
+                     * @description Who sent the instruction: the signed-in person, the Slack user's linked account, or for an API key the person who created the key. Null when no person is recorded: an API key no person created, or a turn the platform queued itself.
+                     * @default null
+                     */
+                    created_by: {
+                        /** Format: uuid */
+                        user_id: string;
+                        display_name: string;
+                    } | null;
+                    /**
+                     * @description Who the instruction is recorded as coming from, as stored. `kind` is `user` (a person: console, linked Slack account or personal key), `api_key` (a key no person holds, `id` the key), `slack_bot` (an allowed Slack bot, `id` its Slack user id) or `agent` (work the platform queued as the agent's own, such as the follow-up to a push decision, `id` the agent); a client takes any other kind as unknown. `auth_method` is the credential it came in on: `web_session`, `personal_key`, `agent_key`, `service_key`, `slack_link`, `slack_bot`, `unauthenticated` or `push_decision` (not a credential: the push decision an `agent` turn follows), any other value read as unknown; null when none was recorded. `carried` is true for a turn that took its requester from an earlier one, such as the continuation after an approval. Null for a turn with no requester recorded: one from before it was, or one the platform queued itself.
+                     * @default null
+                     */
+                    requester: {
+                        kind: string;
+                        id: string;
+                        auth_method: string | null;
+                        carried: boolean;
+                    } | null;
+                    /**
+                     * @description The routine that opened this turn, by its name now. `{ deleted: true }` for a deleted routine, and `{ withheld: true }` if the caller cannot read the routine's agent, deleted or not. Null for a turn no routine opened, and from a server before the field.
+                     * @default null
+                     */
+                    routine: ({
+                        /** Format: uuid */
+                        id: string;
+                        name: string;
+                    } | {
+                        /** @constant */
+                        deleted: true;
+                    } | {
+                        /** @constant */
+                        withheld: true;
+                    }) | null;
+                    /**
+                     * @description The Slack message the instruction came from, as the link Slack gave for it (`chat.getPermalink`); it opens only for someone who can read that message in Slack. Null for an instruction not from Slack, one from before links were kept, or when Slack did not give a link.
+                     * @default null
+                     */
+                    slack_permalink: string | null;
+                    /**
+                     * @description The Slack channel the instruction came from. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for an instruction not from Slack, or when the channel is not known. Absent from a server older than the field.
+                     * @default null
+                     */
+                    slack_channel: {
+                        name: string | null;
+                        is_private: boolean;
+                    } | null;
+                    /**
+                     * @description When Slack deleted the message the instruction came from. Set, the turn's `message` is empty, its `result` and `terminal_reason` null, and its events carry `source_deleted_at` with their text left out: the instruction, the agent's replies and what its tools read and returned. Only the turn the message was the instruction of is withheld; a later turn of the session shows as it is. What is stored is kept until an admin deletes it. Null otherwise, and from a server before the field.
+                     * @default null
+                     */
+                    source_deleted_at: string | null;
+                    terminal_reason: string | null;
+                    /**
+                     * @description The turn right before this one, which ended `failed` with `terminal_reason` `worker_ownership_lost`, `worker_gone` or `storage_unavailable`, whose input the worker was given first, after a line saying that request was cut off midway: that input came after the checkpoint this turn starts from. Recorded when the turn is first handed to a worker, and a retried delivery gives it once, never twice. Null when no such turn came right before, when the turn was started by continuing it (`POST /v1/sessions/{id}/turns/{turn_id}/continue`, or the platform running it again by itself), when that turn left a trace of reaching outside (a call let out to an allowed address, an accepted MCP tool call), when its message was deleted, when the turn has not yet been handed over, and from a server before the field.
+                     * @default null
+                     */
+                    prepended_turn_id: string | null;
+                    /** @description The newest checkpoint this turn committed that a restore can still reach. A revision garbage collection removed, or one a start_fresh recovery decision retired, is not reported; null when none is left. */
+                    checkpoint_revision: number | null;
+                    /** Format: date-time */
+                    created_at: string;
+                    started_at: string | null;
+                    ended_at: string | null;
+                    /**
+                     * @description How much of the model's context the session held when the turn ended. Null while it runs, for a turn whose worker did not report it (one from before it was recorded, or from an older worker), and from a server before the field.
+                     * @default null
+                     */
+                    context: {
+                        /** @description Tokens of the last call the agent itself made in the turn, prompt and answer together: what the next turn sends the model again, before its own input. A subagent's calls are not counted. */
+                        tokens: number;
+                        /** @description The model's context window as the engine reported it at the end of the turn; null when it did not say. */
+                        window: number | null;
+                        /** @description The model that made that last call; null when unknown. */
+                        model: string | null;
+                        /** @description Set when the engine summarized the conversation's earlier part during the turn to make room: the tokens it held just before the last such summary. Null when it did not. */
+                        compacted_from_tokens: number | null;
+                        /** @description Where the engine summarizes the conversation's earlier part on its own, as it said at the end of the turn. Null when it does not summarize on its own, or did not say. */
+                        compaction: {
+                            /** @description The context size at which the engine summarizes on its own; null when it did not name one. */
+                            threshold_tokens: number | null;
+                            /** @description The window the engine fills: the model's, or a smaller auto-compact window when one applies. */
+                            max_tokens: number;
+                        } | null;
+                    } | null;
+                    /**
+                     * @description Where the turn's time went, in parts that do not overlap. Null until a worker took the turn. `model_ms`, `tool_ms`, `approval_wait_ms` and `finishing_ms` are null while it runs and for a turn whose worker did not report them; `queued_ms` and `startup_ms` come from the control plane's own clock and are always there.
+                     * @default null
+                     */
+                    timing: {
+                        /** @description From the turn's creation until it waited on no one but its worker: until the worker it ran on was launched when it waited for one, else until the worker took it. */
+                        queued_ms: number;
+                        /** @description From the launch of the worker the turn waited for until that worker took it: the container, its claim and the checkpoint restore. 0 when a worker already running took it. */
+                        startup_ms: number;
+                        /** @description Time in the worker with no tool call open and no answer awaited: the model's calls and the engine's own work. */
+                        model_ms: number | null;
+                        /** @description Time in the worker with a tool call open, a subagent's included, and no person's answer awaited. */
+                        tool_ms: number | null;
+                        /** @description Time in the worker awaiting a person's answer to a permission request or question. */
+                        approval_wait_ms: number | null;
+                        /** @description From the engine's result until the turn was recorded ended: the checkpoint and the control plane's finalize. */
+                        finishing_ms: number | null;
+                        /** @description From the turn's creation until it ended; null while it has not. The parts above add up to it when all are known. */
+                        total_ms: number | null;
+                    } | null;
+                    /**
+                     * @description True when `audit_slack_text_hidden` emptied `message`.
+                     * @default false
+                     */
+                    message_hidden: boolean;
+                }[];
+                next_cursor: string | null;
+            };
+            /**
+             * @description True when `audit_slack_text_hidden` removed `session.title`.
+             * @default false
+             */
+            title_hidden: boolean;
         };
         ListAdminSessionsResponse: {
             items: {
@@ -11077,6 +11436,36 @@ export interface components {
                 created_at: string;
                 takeover_required_at: string | null;
             }[];
+        };
+        ListAuditTargetsResponse: {
+            items: ({
+                /** @constant */
+                kind: "conversation";
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                conversation_kind: "channel" | "dm";
+                /** Format: uuid */
+                agent_id: string;
+                /** Format: date-time */
+                last_activity_at: string;
+                turn_count: number;
+            } | {
+                /** @constant */
+                kind: "session";
+                /** Format: uuid */
+                id: string;
+                agent_id: string | null;
+                /** Format: date-time */
+                last_activity_at: string;
+                /** @enum {string} */
+                status: "queued" | "running" | "needs_input" | "idle" | "failed" | "stopped";
+                /** @enum {string} */
+                share_scope: "private" | "people" | "team" | "workspace" | "private_channel";
+                /** @description Frozen when its owner was disabled. */
+                frozen: boolean;
+            })[];
+            next_cursor: string | null;
         };
         ListSessionCleanupsResponse: {
             counts: {
@@ -11239,6 +11628,8 @@ export interface components {
                     idle_pause_minutes: number;
                     /** @default 90 */
                     audit_retention_days: number;
+                    /** @default false */
+                    audit_slack_text_hidden: boolean;
                     /** @default false */
                     slack_guest_enabled: boolean;
                     /** @default false */
@@ -11775,7 +12166,7 @@ export interface components {
                 /** @enum {string} */
                 purpose: "clone" | "push" | "pull_request" | "actions_read" | "dispatch" | "rerun" | "review" | "outcome_refresh" | "merge" | "pull_request_read";
                 /** @enum {string} */
-                reason_code: "session_stopped" | "github_disabled" | "repository_not_allowed" | "feature_off" | "over_workspace_ceiling" | "app_permission_missing" | "no_reviewer_app" | "app_required" | "workflow_not_allowed" | "agent_ref_refused" | "run_ref_unprovable" | "actions_off" | "github_settings_unsupported" | "github_host_unsupported" | "repository_none" | "workflow_review_need_session_repository" | "ambiguous_app" | "pinned_app_removed" | "merge_off" | "review_off" | "not_own_pull_request";
+                reason_code: "session_stopped" | "github_disabled" | "repository_not_allowed" | "feature_off" | "over_workspace_ceiling" | "app_permission_missing" | "no_reviewer_app" | "app_required" | "workflow_not_allowed" | "agent_ref_refused" | "run_ref_unprovable" | "actions_off" | "github_settings_unsupported" | "github_host_unsupported" | "repository_none" | "workflow_review_need_session_repository" | "ambiguous_app" | "pinned_app_removed" | "merge_off" | "review_off" | "not_own_pull_request" | "agent_deleted";
                 /** Format: date-time */
                 created_at: string;
             }[];
@@ -11991,6 +12382,7 @@ export interface components {
             } | null;
             judgment_count: number;
             judge_cost_usd: number;
+            judge_estimated_call_count?: number;
         };
         RejudgeSessionResponse: {
             /** Format: uuid */
@@ -12222,7 +12614,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            operation: "create_session" | "append_message" | "answer" | "interrupt" | "pause" | "close" | "terminate" | "resume" | "recovery_decision" | "revoke_execution" | "issue_password_reset" | "reset_password" | "recover_admin" | "bootstrap_admin" | "recover_owner" | "bootstrap_owner" | "set_primary_owner" | "transfer_primary_owner" | "lock_login" | "takeover" | "link_account" | "unlink_account" | "invite_member" | "accept_invite" | "revoke_invite" | "change_member_role" | "disable_member" | "enable_member" | "disable_user" | "enable_user" | "create_agent" | "update_agent" | "create_agent_release" | "activate_agent" | "delete_agent" | "create_api_key" | "revoke_api_key" | "create_team" | "rename_team" | "set_team_managing_channel" | "delete_team" | "add_team_member" | "remove_team_member" | "set_team_member_role" | "set_agent_managing_team" | "set_team_budget_limit" | "set_agent_budget_limit" | "set_agent_usage" | "set_agent_caller_limits" | "set_agent_access_settings" | "add_agent_admin" | "remove_agent_admin" | "assign_ownerless_agent_admin" | "bind_credential" | "unbind_credential" | "link_agent_identity" | "revoke_agent_identity" | "set_surface_binding" | "request_surface_binding" | "resolve_surface_binding" | "share_session" | "request_push" | "resolve_push" | "decide_push" | "push" | "open_pull_request" | "update_pull_request" | "comment_pull_request" | "close_pull_request" | "reopen_pull_request" | "merge_pull_request" | "call_mcp" | "set_slack_secret" | "delete_slack_secret" | "delete_slack_app" | "set_github_app" | "delete_github_app" | "mint_github_token" | "set_github_ceiling" | "set_github_pull_request_settings" | "set_agent_pull_request_settings" | "add_repository" | "set_repository_branch" | "remove_repository" | "import_repository" | "import_connection" | "import_mcp_server" | "create_connection" | "create_mcp_server" | "set_settings_credential" | "set_connection_auto_mode" | "set_connection_models" | "set_connection_model_billing" | "disable_connection" | "enable_connection" | "disable_mcp_server" | "set_mcp_server_workspaces" | "resolve_repository" | "set_agent_github" | "set_agent_mcp" | "set_agent_workspace_mcp" | "set_agent_workspace_mcp_tools" | "set_repository_github_app" | "review_pull_request" | "dispatch_workflow" | "rerun_workflow" | "attach_repository" | "set_github_packages_token" | "delete_github_packages_token" | "set_github_packages_allowlist" | "fetch_github_package" | "fetch_package" | "create_achievement_category" | "update_achievement_category" | "archive_achievement_category" | "create_achievement_type" | "update_achievement_type" | "archive_achievement_type" | "create_achievement_rule" | "update_achievement_rule" | "disable_achievement_rule" | "enable_achievement_rule" | "set_achievement_judge" | "set_web_fetch_preflight" | "set_web_search" | "set_agent_web_search" | "set_public_web_read" | "set_agent_public_web_read" | "set_personal_mcp_review_all" | "set_workspace_permissions" | "set_agent_memory_access" | "set_memory_ceiling" | "set_agent_dm_enabled" | "set_audit_retention" | "rejudge_session" | "review_achievement" | "set_env_variable" | "delete_env_variable" | "set_env_variable_grants" | "resolve_session_env" | "reject_session_env" | "resolve_session_engine_settings" | "set_workspace_engine_settings" | "set_agent_engine_settings" | "register_extension" | "approve_extension" | "attach_extension" | "detach_extension" | "archive_extension" | "revert_extension" | "update_extension_sync" | "register_skill_repository" | "remove_skill_repository" | "update_skill_repository_ref" | "update_skill_repository_access" | "set_skill_repository_switch" | "acknowledge_skill_repository_notice" | "create_login_provider" | "update_login_provider" | "refresh_login_provider_discovery" | "set_login_provider_secret" | "test_login_provider" | "enable_login_provider" | "disable_login_provider" | "delete_login_provider" | "link_login_method" | "unlink_login_method" | "set_password_login" | "set_emergency_admin" | "set_credential_lifetimes" | "apply_credential_lifetimes" | "update_slack_settings" | "update_github_webhook_settings" | "update_installation_config" | "revoke_conversation_runtime_token" | "delete_conversation_runtime_token" | "create_workspace_mcp_server" | "delete_workspace_mcp_server" | "set_workspace_mcp_credential" | "create_api_connection" | "set_api_connection_key" | "set_agent_api_connection" | "connect_workspace_mcp_server" | "disconnect_workspace_mcp_server" | "set_workspace_mcp_tools" | "set_workspace_mcp_default_install" | "set_skill_default_install" | "set_workspace_mcp_accepted_auth_kinds" | "set_workspace_mcp_connection_layers" | "allow_egress_destination" | "remove_egress_destination" | "request_egress_destination" | "decide_egress_request" | "revoke_egress_token" | "create_egress_ca" | "rotate_egress_ca" | "delete_conversation_records" | "set_slack_allowed_bots" | "approve_slack_notice" | "revoke_slack_notice" | "resolve_unknown_budget" | "set_conversation_rollout" | "set_agent_proactive" | "emergency_stop_surface_binding" | "emergency_stop_agent" | "reenable_agent" | "emergency_stop_workspace" | "reenable_workspace" | "refuse_egress" | "revert_memory_file" | "purge_memory_file" | "release_memory_file" | "erase_memory_revision" | "delete_inactive_session" | "restore_inactive_session" | "purge_inactive_session" | "defer_inactive_session" | "create_routine" | "pause_routine" | "resume_routine" | "delete_routine" | "cancel_follow_up" | "interject_look_around";
+            operation: "create_session" | "append_message" | "answer" | "interrupt" | "pause" | "close" | "terminate" | "resume" | "recovery_decision" | "revoke_execution" | "issue_password_reset" | "reset_password" | "recover_admin" | "bootstrap_admin" | "recover_owner" | "bootstrap_owner" | "set_primary_owner" | "transfer_primary_owner" | "lock_login" | "takeover" | "link_account" | "unlink_account" | "invite_member" | "accept_invite" | "revoke_invite" | "change_member_role" | "disable_member" | "enable_member" | "disable_user" | "enable_user" | "create_agent" | "update_agent" | "create_agent_release" | "activate_agent" | "delete_agent" | "create_api_key" | "revoke_api_key" | "create_team" | "rename_team" | "set_team_managing_channel" | "delete_team" | "add_team_member" | "remove_team_member" | "set_team_member_role" | "set_agent_managing_team" | "set_team_budget_limit" | "set_agent_budget_limit" | "set_agent_usage" | "set_agent_caller_limits" | "set_agent_access_settings" | "add_agent_admin" | "remove_agent_admin" | "assign_ownerless_agent_admin" | "bind_credential" | "unbind_credential" | "link_agent_identity" | "revoke_agent_identity" | "set_surface_binding" | "request_surface_binding" | "resolve_surface_binding" | "share_session" | "request_push" | "resolve_push" | "decide_push" | "push" | "open_pull_request" | "update_pull_request" | "comment_pull_request" | "close_pull_request" | "reopen_pull_request" | "merge_pull_request" | "call_mcp" | "set_slack_secret" | "delete_slack_secret" | "delete_slack_app" | "set_github_app" | "delete_github_app" | "mint_github_token" | "set_github_ceiling" | "set_github_pull_request_settings" | "set_agent_pull_request_settings" | "add_repository" | "set_repository_branch" | "remove_repository" | "import_repository" | "import_connection" | "import_mcp_server" | "create_connection" | "create_mcp_server" | "set_settings_credential" | "set_connection_auto_mode" | "set_connection_models" | "set_connection_model_billing" | "disable_connection" | "enable_connection" | "retry_connection" | "disable_mcp_server" | "set_mcp_server_workspaces" | "resolve_repository" | "set_agent_github" | "set_agent_mcp" | "set_agent_workspace_mcp" | "set_agent_workspace_mcp_tools" | "set_repository_github_app" | "review_pull_request" | "dispatch_workflow" | "rerun_workflow" | "attach_repository" | "set_github_packages_token" | "delete_github_packages_token" | "set_github_packages_allowlist" | "fetch_github_package" | "fetch_package" | "create_achievement_category" | "update_achievement_category" | "archive_achievement_category" | "create_achievement_type" | "update_achievement_type" | "archive_achievement_type" | "create_achievement_rule" | "update_achievement_rule" | "disable_achievement_rule" | "enable_achievement_rule" | "set_achievement_judge" | "set_web_fetch_preflight" | "set_web_search" | "set_agent_web_search" | "set_public_web_read" | "set_agent_public_web_read" | "set_personal_mcp_review_all" | "set_workspace_permissions" | "set_agent_memory_access" | "set_memory_ceiling" | "set_agent_dm_enabled" | "set_audit_retention" | "set_audit_slack_text" | "rejudge_session" | "review_achievement" | "set_env_variable" | "delete_env_variable" | "set_env_variable_grants" | "resolve_session_env" | "reject_session_env" | "resolve_session_engine_settings" | "set_workspace_engine_settings" | "set_agent_engine_settings" | "register_extension" | "approve_extension" | "attach_extension" | "detach_extension" | "archive_extension" | "revert_extension" | "update_extension_sync" | "register_skill_repository" | "remove_skill_repository" | "update_skill_repository_ref" | "update_skill_repository_access" | "set_skill_repository_switch" | "acknowledge_skill_repository_notice" | "create_login_provider" | "update_login_provider" | "refresh_login_provider_discovery" | "set_login_provider_secret" | "test_login_provider" | "enable_login_provider" | "disable_login_provider" | "delete_login_provider" | "link_login_method" | "unlink_login_method" | "set_password_login" | "set_emergency_admin" | "set_credential_lifetimes" | "apply_credential_lifetimes" | "update_slack_settings" | "update_github_webhook_settings" | "update_installation_config" | "revoke_conversation_runtime_token" | "delete_conversation_runtime_token" | "create_workspace_mcp_server" | "delete_workspace_mcp_server" | "set_workspace_mcp_credential" | "create_api_connection" | "set_api_connection_key" | "set_agent_api_connection" | "connect_workspace_mcp_server" | "disconnect_workspace_mcp_server" | "set_workspace_mcp_tools" | "set_workspace_mcp_default_install" | "set_skill_default_install" | "set_workspace_mcp_accepted_auth_kinds" | "set_workspace_mcp_connection_layers" | "allow_egress_destination" | "remove_egress_destination" | "request_egress_destination" | "decide_egress_request" | "revoke_egress_token" | "create_egress_ca" | "rotate_egress_ca" | "delete_conversation_records" | "set_slack_allowed_bots" | "approve_slack_notice" | "revoke_slack_notice" | "resolve_unknown_budget" | "set_conversation_rollout" | "set_agent_proactive" | "emergency_stop_surface_binding" | "emergency_stop_agent" | "reenable_agent" | "emergency_stop_workspace" | "reenable_workspace" | "refuse_egress" | "revert_memory_file" | "purge_memory_file" | "release_memory_file" | "erase_memory_revision" | "delete_inactive_session" | "restore_inactive_session" | "purge_inactive_session" | "defer_inactive_session" | "create_routine" | "pause_routine" | "resume_routine" | "delete_routine" | "cancel_follow_up" | "interject_look_around";
             target_ref: {
                 /** Format: uuid */
                 session_id: string;
@@ -12231,7 +12623,7 @@ export interface components {
             } | {
                 resource: {
                     /** @enum {string} */
-                    kind: "workspace" | "session" | "invite" | "agent" | "agent_release" | "surface_binding" | "session_link" | "dispatch" | "memory" | "routine" | "artifact" | "mcp_server" | "api_key" | "team" | "extension_bundle" | "conversation";
+                    kind: "workspace" | "session" | "invite" | "agent" | "agent_release" | "surface_binding" | "session_link" | "dispatch" | "memory" | "routine" | "artifact" | "mcp_server" | "api_key" | "team" | "extension_bundle" | "conversation" | "user";
                     id: string;
                 };
                 workspace_id: string | null;
@@ -12277,7 +12669,7 @@ export interface components {
             } | {
                 resource: {
                     /** @enum {string} */
-                    kind: "workspace" | "session" | "invite" | "agent" | "agent_release" | "surface_binding" | "session_link" | "dispatch" | "memory" | "routine" | "artifact" | "mcp_server" | "api_key" | "team" | "extension_bundle" | "conversation";
+                    kind: "workspace" | "session" | "invite" | "agent" | "agent_release" | "surface_binding" | "session_link" | "dispatch" | "memory" | "routine" | "artifact" | "mcp_server" | "api_key" | "team" | "extension_bundle" | "conversation" | "user";
                     id: string;
                 };
                 workspace_id: string | null;
@@ -12329,6 +12721,8 @@ export interface components {
                     idle_pause_minutes: number;
                     /** @default 90 */
                     audit_retention_days: number;
+                    /** @default false */
+                    audit_slack_text_hidden: boolean;
                     /** @default false */
                     slack_guest_enabled: boolean;
                     /** @default false */
@@ -12749,6 +13143,18 @@ export interface components {
         AuditRetentionResponse: {
             audit_retention_days: number;
         };
+        AuditSlackTextResponse: {
+            audit_slack_text_hidden: boolean;
+            /** Format: uuid */
+            receipt_id: string;
+        };
+        ListAuditActorsResponse: {
+            items: {
+                /** Format: uuid */
+                user_id: string;
+                display_name: string;
+            }[];
+        };
         ListAuditEventsResponse: {
             items: {
                 /** @enum {string} */
@@ -12775,6 +13181,11 @@ export interface components {
                 outcome: string;
                 /** @description A decision's reason. Null on receipts (GET /v1/receipts/{id} has their error), except `more_refusals` on the one summary of a turn's MCP refusals past the cap: the later ones are not recorded one by one. */
                 reason_code: string | null;
+                /** @description The reason the person wrote. */
+                justification?: string | null;
+                justification_category?: string | null;
+                /** @description An audit read's outside record, such as a ticket. */
+                justification_reference?: string | null;
                 /** @description Where a decision's request came from (`web`, `api`, `slack`, …); null on receipts. */
                 surface: string | null;
                 /** @description The server and tool a `call_mcp` receipt names (`tool` null when the call named none); null on every other row. */
@@ -12794,6 +13205,11 @@ export interface components {
                     name: string | null;
                     reason: string;
                 };
+                /**
+                 * @description Only on an `allow_egress_destination` or `remove_egress_destination` receipt whose row is a block: the row that was added or removed shuts the address.
+                 * @constant
+                 */
+                egress_block?: true;
                 /** @description Only on an ordinary allow of a read: the row stands for every such read by the same principal of the same target within one hour (UTC). `count` is how many there were, `at` the first and `last_at` the last; `request_id` is the first one's. */
                 counted?: {
                     count: number;
@@ -12858,6 +13274,11 @@ export interface components {
             outcome: string;
             /** @description A decision's reason. Null on receipts (GET /v1/receipts/{id} has their error), except `more_refusals` on the one summary of a turn's MCP refusals past the cap: the later ones are not recorded one by one. */
             reason_code: string | null;
+            /** @description The reason the person wrote. */
+            justification?: string | null;
+            justification_category?: string | null;
+            /** @description An audit read's outside record, such as a ticket. */
+            justification_reference?: string | null;
             /** @description Where a decision's request came from (`web`, `api`, `slack`, …); null on receipts. */
             surface: string | null;
             /** @description The server and tool a `call_mcp` receipt names (`tool` null when the call named none); null on every other row. */
@@ -12877,6 +13298,11 @@ export interface components {
                 name: string | null;
                 reason: string;
             };
+            /**
+             * @description Only on an `allow_egress_destination` or `remove_egress_destination` receipt whose row is a block: the row that was added or removed shuts the address.
+             * @constant
+             */
+            egress_block?: true;
             /** @description Only on an ordinary allow of a read: the row stands for every such read by the same principal of the same target within one hour (UTC). `count` is how many there were, `at` the first and `last_at` the last; `request_id` is the first one's. */
             counted?: {
                 count: number;
@@ -13763,6 +14189,14 @@ export interface components {
                 revoke_reason: ("reenrolled" | "left" | "operator" | "misuse") | null;
                 held_turns: number;
             }[];
+            unanswered?: {
+                since: string | null;
+                agents: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                }[];
+            };
         };
         RevokeConversationRuntimeTokenResponse: {
             token: {
@@ -14650,6 +15084,8 @@ export interface components {
                     /** @default 90 */
                     audit_retention_days: number;
                     /** @default false */
+                    audit_slack_text_hidden: boolean;
+                    /** @default false */
                     slack_guest_enabled: boolean;
                     /** @default false */
                     web_fetch_preflight: boolean;
@@ -14691,7 +15127,8 @@ export interface components {
                 created_at: string;
             } | null;
             scopes: ("sessions:read" | "sessions:write" | "sessions:approve" | "sessions:control" | "sessions:recover")[];
-            permissions: ("workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use")[];
+            permissions: ("workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use")[];
+            restricted?: ("workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use")[];
             session_defaults?: {
                 /** @enum {string} */
                 share_scope: "private" | "workspace";
@@ -14928,6 +15365,7 @@ export interface components {
             judgment_count: number;
             judge_calls: number;
             judge_cost_usd: string;
+            judge_estimated_call_count?: number;
             cost_per_achievement_usd: string | null;
             by_category: {
                 /** Format: uuid */
@@ -15388,6 +15826,11 @@ export interface components {
                     } | null;
                     reason: string;
                 } | null;
+                /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are. */
+                awaiting_budget?: {
+                    admins: string[];
+                    more_admins: number;
+                } | null;
                 active_release_id: string | null;
                 activation_revision: number;
                 /** @constant */
@@ -15414,7 +15857,7 @@ export interface components {
                 /** Format: date-time */
                 updated_at: string;
                 /**
-                 * @description Whether people can talk to the agent, by the buckets of `GET /v1/agents/counts`: `active` once a release is active and the agent is not paused (counted in `active`), `draft` before any release (counted in `draft`), `inactive` for a paused agent that has a release or an archived one (counted in neither). More values may come within v1: read a value you do not know as not switched on.
+                 * @description Whether people can talk to the agent, by the buckets of `GET /v1/agents/counts`: `active` once settings are active and the agent is not paused (counted in `active`), `draft` before any settings are active (counted in `draft`), `inactive` for a paused agent that has active settings or an archived one (counted in neither). More values may come within v1: read a value you do not know as not switched on.
                  * @enum {string}
                  */
                 activation: "draft" | "active" | "inactive";
@@ -15449,7 +15892,7 @@ export interface components {
                     awaiting_me_more?: boolean;
                     slack_action: ("events_failed" | "events_unverified" | "install" | "reinstall" | "home_unset" | "channel_pending" | "managing_channel_unset" | "managing_channel_invite_needed") | null;
                     pending_channel_count: number;
-                    /** @description The runtime kind the active release runs, as stored, or null when the agent has no active release. A release an older server made may name a kind this server no longer runs: show it as unsupported. This server runs nothing on such a release. */
+                    /** @description The runtime kind the active settings run, as stored, or null when the agent has no active settings. Settings an older server made may name a kind this server no longer runs: show it as unsupported. This server runs nothing on such settings. */
                     engine: string | null;
                     channels: ("slack" | "github")[];
                 };
@@ -15475,6 +15918,8 @@ export interface components {
                 inactive: number;
                 /** @description How many of `all` no one live administers now (`ownerless` true). */
                 ownerless: number;
+                /** @description How many of `all` have a monthly budget of 0. Absent from a server older than the field. */
+                awaiting_budget?: number;
                 /** @description How many of `all`, archived ones aside, have their Slack app installed now, a hand-made app included: those whose summary `channels` has `slack`. Absent from a server older than the field. */
                 slack_installed?: number;
             };
@@ -15723,8 +16168,13 @@ export interface components {
                     basis: "table" | "litellm" | "private_unlisted" | "unpriced" | "admin" | "admin_carried";
                     /** @enum {string} */
                     not_carried?: "prompt_tiers";
+                    priced?: boolean;
                     changed_by: string | null;
                     changed_at: string | null;
+                }[];
+                refusals?: {
+                    model: string | null;
+                    since: string;
                 }[];
             }[];
             credential_hosts: string[] | null;
@@ -15838,6 +16288,11 @@ export interface components {
                     } | null;
                     reason: string;
                 } | null;
+                /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are. */
+                awaiting_budget?: {
+                    admins: string[];
+                    more_admins: number;
+                } | null;
                 active_release_id: string | null;
                 activation_revision: number;
                 /** @constant */
@@ -15875,6 +16330,7 @@ export interface components {
                     line: number | null;
                     wrong_name: boolean;
                     docker: boolean | null;
+                    unusable_names?: string[];
                 } | null;
             }[];
             docker_available?: boolean;
@@ -15887,7 +16343,7 @@ export interface components {
                 card: {
                     role?: string;
                     instructions?: string;
-                    /** @description The agent's own instructions in Markdown, written like a CLAUDE.md: who it is, its role and tone, the work it takes on and what it must not do. Refused past 262144 UTF-8 bytes; past 40000 characters it is stored and the save answers `warnings: ["agents_md_long"]`. Changing it alone makes a new release. The agent's work sessions, conversation turns and conversation judgments read the current settings' instructions, from the next turn on. */
+                    /** @description The agent's own instructions in Markdown, written like a CLAUDE.md: who it is, its role and tone, the work it takes on and what it must not do. Refused past 262144 UTF-8 bytes; past 40000 characters it is stored and the save answers `warnings: ["agents_md_long"]`. Changing it alone makes new settings. The agent's work sessions, conversation turns and conversation judgments read the current settings' instructions, from the next turn on. */
                     agents_md?: string;
                     /**
                      * @default follow-user
@@ -16145,6 +16601,11 @@ export interface components {
                     } | null;
                     reason: string;
                 } | null;
+                /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are. */
+                awaiting_budget?: {
+                    admins: string[];
+                    more_admins: number;
+                } | null;
                 active_release_id: string | null;
                 activation_revision: number;
                 /** @constant */
@@ -16182,6 +16643,7 @@ export interface components {
                     line: number | null;
                     wrong_name: boolean;
                     docker: boolean | null;
+                    unusable_names?: string[];
                 } | null;
             }[];
             docker_available?: boolean;
@@ -16194,7 +16656,7 @@ export interface components {
                 card: {
                     role?: string;
                     instructions?: string;
-                    /** @description The agent's own instructions in Markdown, written like a CLAUDE.md: who it is, its role and tone, the work it takes on and what it must not do. Refused past 262144 UTF-8 bytes; past 40000 characters it is stored and the save answers `warnings: ["agents_md_long"]`. Changing it alone makes a new release. The agent's work sessions, conversation turns and conversation judgments read the current settings' instructions, from the next turn on. */
+                    /** @description The agent's own instructions in Markdown, written like a CLAUDE.md: who it is, its role and tone, the work it takes on and what it must not do. Refused past 262144 UTF-8 bytes; past 40000 characters it is stored and the save answers `warnings: ["agents_md_long"]`. Changing it alone makes new settings. The agent's work sessions, conversation turns and conversation judgments read the current settings' instructions, from the next turn on. */
                     agents_md?: string;
                     /**
                      * @default follow-user
@@ -16432,7 +16894,7 @@ export interface components {
                 release_id: string | null;
                 version_id: string | null;
             };
-            /** @description What the save stored but warns about; absent when nothing is. `agents_md_long`: the card sent has `agents_md` longer than 40000 characters, which every run of the agent pays for. `agents_md_past_conversation_turn`: the card's `agents_md` is too long for a conversation turn (about 32000 characters, or 16,000 in Korean or Japanese), so the agent answers in conversations without it. Its work sessions still read it whole. `agents_md_secret_lines`: some lines of the card's `agents_md` look like a secret, listed in `agents_md_secret_lines`. Absent from a server older than the field. */
+            /** @description What the save stored but warns about; absent when nothing is. `agents_md_long`: the card sent has `agents_md` longer than 40000 characters, which every run of the agent pays for. `agents_md_past_conversation_turn`: the card's `agents_md` is too long for a conversation turn (120000 bytes as JSON text, about 40000 characters in Korean or Japanese), so the agent answers in conversations without it. Its work sessions still read it whole. `agents_md_secret_lines`: some lines of the card's `agents_md` look like a secret, listed in `agents_md_secret_lines`. Absent from a server older than the field. */
             warnings?: ("agents_md_long" | "agents_md_past_conversation_turn" | "agents_md_secret_lines")[];
             /** @description The line numbers (counting from 1) of the card's `agents_md` that look like a secret, such as an API token, a password after its name or a login in a URL. Only the first 20 are listed. The save still stores them, so move the secret to a connection's settings and save again. Only numbers are sent, never the lines. Present exactly when `warnings` holds `agents_md_secret_lines`. */
             agents_md_secret_lines?: number[];
@@ -16898,6 +17360,11 @@ export interface components {
                     } | null;
                     reason: string;
                 } | null;
+                /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are. */
+                awaiting_budget?: {
+                    admins: string[];
+                    more_admins: number;
+                } | null;
                 active_release_id: string | null;
                 activation_revision: number;
                 /** @constant */
@@ -16952,6 +17419,11 @@ export interface components {
                     } | null;
                     reason: string;
                 } | null;
+                /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are. */
+                awaiting_budget?: {
+                    admins: string[];
+                    more_admins: number;
+                } | null;
                 active_release_id: string | null;
                 activation_revision: number;
                 /** @constant */
@@ -17005,6 +17477,11 @@ export interface components {
                             name: string;
                         } | null;
                         reason: string;
+                    } | null;
+                    /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are. */
+                    awaiting_budget?: {
+                        admins: string[];
+                        more_admins: number;
                     } | null;
                     active_release_id: string | null;
                     activation_revision: number;
@@ -17062,6 +17539,11 @@ export interface components {
                         name: string;
                     } | null;
                     reason: string;
+                } | null;
+                /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are. */
+                awaiting_budget?: {
+                    admins: string[];
+                    more_admins: number;
                 } | null;
                 active_release_id: string | null;
                 activation_revision: number;
@@ -17344,8 +17826,9 @@ export interface components {
             agent_id: string | null;
             host: string;
             port: number;
-            /** @enum {string} */
-            network: "public" | "private";
+            /** @constant */
+            kind?: "block";
+            network: ("public" | "private") | null;
             /** @enum {string} */
             source?: "console" | "env_import";
             methods?: ("GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS")[] | null;
@@ -17368,6 +17851,8 @@ export interface components {
         CreateEgressDestinationRequest: {
             host: string;
             port?: number;
+            /** @enum {string} */
+            kind?: "allow" | "block";
             agent_id?: string | null;
             acknowledge_private?: boolean;
             methods?: ("GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS")[] | null;
@@ -17432,6 +17917,7 @@ export interface components {
                         [key: string]: string;
                     };
                     commands: string[];
+                    python_modules?: string[];
                 };
             }[];
         };
@@ -17800,11 +18286,11 @@ export interface components {
                     };
                     /** @description What changed that a manager should know, one entry per rule, merged over the versions the notice spans: `large_change`, `scripts_added`, `description_changed`, `new_url`, the gate's warnings (`hidden_unicode`, `instruction_like`, `host_not_allowlisted`, …) and notices (`license_changed`, `binary_added`). A later version may name more. */
                     findings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description GitHub's comparison of the two commits; null when either is unknown or they are the same. */
@@ -17841,20 +18327,20 @@ export interface components {
                     checked_at: string | null;
                     /** @description What the automatic check found and let through, in what changed since the baseline. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
-                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`). A later version may name more. */
+                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`, `module_missing`, `modules_unjudged`). A later version may name more. */
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description Why an approval would be refused now; null when it would be taken (GitHub is asked once more at approval). `baseline_changed` and `repository_changed` clear once the repository is checked again. */
@@ -17883,28 +18369,28 @@ export interface components {
                     }[];
                     /** @description The rules that refused the content; empty unless `blocked`. */
                     blocks: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description What the gate found and let through, in what changed since the approved version before it. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                 } | null;
@@ -18127,11 +18613,11 @@ export interface components {
                     };
                     /** @description What changed that a manager should know, one entry per rule, merged over the versions the notice spans: `large_change`, `scripts_added`, `description_changed`, `new_url`, the gate's warnings (`hidden_unicode`, `instruction_like`, `host_not_allowlisted`, …) and notices (`license_changed`, `binary_added`). A later version may name more. */
                     findings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description GitHub's comparison of the two commits; null when either is unknown or they are the same. */
@@ -18168,20 +18654,20 @@ export interface components {
                     checked_at: string | null;
                     /** @description What the automatic check found and let through, in what changed since the baseline. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
-                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`). A later version may name more. */
+                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`, `module_missing`, `modules_unjudged`). A later version may name more. */
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description Why an approval would be refused now; null when it would be taken (GitHub is asked once more at approval). `baseline_changed` and `repository_changed` clear once the repository is checked again. */
@@ -18210,28 +18696,28 @@ export interface components {
                     }[];
                     /** @description The rules that refused the content; empty unless `blocked`. */
                     blocks: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description What the gate found and let through, in what changed since the approved version before it. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                 } | null;
@@ -18449,11 +18935,11 @@ export interface components {
                     };
                     /** @description What changed that a manager should know, one entry per rule, merged over the versions the notice spans: `large_change`, `scripts_added`, `description_changed`, `new_url`, the gate's warnings (`hidden_unicode`, `instruction_like`, `host_not_allowlisted`, …) and notices (`license_changed`, `binary_added`). A later version may name more. */
                     findings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description GitHub's comparison of the two commits; null when either is unknown or they are the same. */
@@ -18490,20 +18976,20 @@ export interface components {
                     checked_at: string | null;
                     /** @description What the automatic check found and let through, in what changed since the baseline. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
-                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`). A later version may name more. */
+                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`, `module_missing`, `modules_unjudged`). A later version may name more. */
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description Why an approval would be refused now; null when it would be taken (GitHub is asked once more at approval). `baseline_changed` and `repository_changed` clear once the repository is checked again. */
@@ -18532,28 +19018,28 @@ export interface components {
                     }[];
                     /** @description The rules that refused the content; empty unless `blocked`. */
                     blocks: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description What the gate found and let through, in what changed since the approved version before it. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                 } | null;
@@ -18701,11 +19187,11 @@ export interface components {
                     };
                     /** @description What changed that a manager should know, one entry per rule, merged over the versions the notice spans: `large_change`, `scripts_added`, `description_changed`, `new_url`, the gate's warnings (`hidden_unicode`, `instruction_like`, `host_not_allowlisted`, …) and notices (`license_changed`, `binary_added`). A later version may name more. */
                     findings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description GitHub's comparison of the two commits; null when either is unknown or they are the same. */
@@ -18742,20 +19228,20 @@ export interface components {
                     checked_at: string | null;
                     /** @description What the automatic check found and let through, in what changed since the baseline. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
-                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`). A later version may name more. */
+                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`, `module_missing`, `modules_unjudged`). A later version may name more. */
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description Why an approval would be refused now; null when it would be taken (GitHub is asked once more at approval). `baseline_changed` and `repository_changed` clear once the repository is checked again. */
@@ -18784,28 +19270,28 @@ export interface components {
                     }[];
                     /** @description The rules that refused the content; empty unless `blocked`. */
                     blocks: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description What the gate found and let through, in what changed since the approved version before it. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                 } | null;
@@ -18956,11 +19442,11 @@ export interface components {
                     };
                     /** @description What changed that a manager should know, one entry per rule, merged over the versions the notice spans: `large_change`, `scripts_added`, `description_changed`, `new_url`, the gate's warnings (`hidden_unicode`, `instruction_like`, `host_not_allowlisted`, …) and notices (`license_changed`, `binary_added`). A later version may name more. */
                     findings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description GitHub's comparison of the two commits; null when either is unknown or they are the same. */
@@ -18997,20 +19483,20 @@ export interface components {
                     checked_at: string | null;
                     /** @description What the automatic check found and let through, in what changed since the baseline. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
-                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`). A later version may name more. */
+                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`, `module_missing`, `modules_unjudged`). A later version may name more. */
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description Why an approval would be refused now; null when it would be taken (GitHub is asked once more at approval). `baseline_changed` and `repository_changed` clear once the repository is checked again. */
@@ -19039,28 +19525,28 @@ export interface components {
                     }[];
                     /** @description The rules that refused the content; empty unless `blocked`. */
                     blocks: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description What the gate found and let through, in what changed since the approved version before it. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                 } | null;
@@ -19207,11 +19693,11 @@ export interface components {
                     };
                     /** @description What changed that a manager should know, one entry per rule, merged over the versions the notice spans: `large_change`, `scripts_added`, `description_changed`, `new_url`, the gate's warnings (`hidden_unicode`, `instruction_like`, `host_not_allowlisted`, …) and notices (`license_changed`, `binary_added`). A later version may name more. */
                     findings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description GitHub's comparison of the two commits; null when either is unknown or they are the same. */
@@ -19248,20 +19734,20 @@ export interface components {
                     checked_at: string | null;
                     /** @description What the automatic check found and let through, in what changed since the baseline. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
-                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`). A later version may name more. */
+                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`, `module_missing`, `modules_unjudged`). A later version may name more. */
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description Why an approval would be refused now; null when it would be taken (GitHub is asked once more at approval). `baseline_changed` and `repository_changed` clear once the repository is checked again. */
@@ -19290,28 +19776,28 @@ export interface components {
                     }[];
                     /** @description The rules that refused the content; empty unless `blocked`. */
                     blocks: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description What the gate found and let through, in what changed since the approved version before it. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                 } | null;
@@ -19947,8 +20433,9 @@ export interface components {
                     /** @enum {string} */
                     by: "runner" | "server";
                 } | null;
-                refusal: ("budget" | "unknown_price_tokens") | null;
+                refusal: ("budget" | "unknown_price_tokens" | "budget_zero") | null;
                 refusal_reserve_cost_usd?: string | null;
+                budget_left_usd?: string | null;
                 end_reason: ("completed_no_decision" | "engine_failed" | "runtime_failed" | "model_call_limit" | "tool_call_limit" | "time_limit" | "interrupted" | "not_taken" | "stale" | "lease_expired" | "emergency_stopped" | "rollout_lowered" | "dm_turned_off" | "not_queued" | "budget" | "concurrency" | "gave_up_after_retries") | null;
                 end_detail: string | null;
                 requester: ({
@@ -20012,8 +20499,9 @@ export interface components {
                     /** @enum {string} */
                     by: "runner" | "server";
                 } | null;
-                refusal: ("budget" | "unknown_price_tokens") | null;
+                refusal: ("budget" | "unknown_price_tokens" | "budget_zero") | null;
                 refusal_reserve_cost_usd?: string | null;
+                budget_left_usd?: string | null;
                 end_reason: ("completed_no_decision" | "engine_failed" | "runtime_failed" | "model_call_limit" | "tool_call_limit" | "time_limit" | "interrupted" | "not_taken" | "stale" | "lease_expired" | "emergency_stopped" | "rollout_lowered" | "dm_turned_off" | "not_queued" | "budget" | "concurrency" | "gave_up_after_retries") | null;
                 end_detail: string | null;
                 requester: ({
@@ -20101,6 +20589,128 @@ export interface components {
                 /** Format: date-time */
                 read_at: string;
             }[] | null;
+        };
+        ConversationAuditReadResponse: {
+            conversation: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                kind: "channel" | "dm";
+                /** Format: uuid */
+                agent_id: string;
+            };
+            items: {
+                turn: {
+                    /** Format: uuid */
+                    id: string;
+                    /** Format: date-time */
+                    started_at: string;
+                    ended_at: string | null;
+                    /** @enum {string} */
+                    state: "running" | "decided" | "no_decision" | "voided_by_delete";
+                    waiting?: ("retrying" | "late") | null;
+                    limit: {
+                        /** @enum {string} */
+                        reached: "model_call_limit" | "tool_call_limit" | "time_limit";
+                        /** @enum {string} */
+                        by: "runner" | "server";
+                    } | null;
+                    refusal: ("budget" | "unknown_price_tokens" | "budget_zero") | null;
+                    refusal_reserve_cost_usd?: string | null;
+                    budget_left_usd?: string | null;
+                    end_reason: ("completed_no_decision" | "engine_failed" | "runtime_failed" | "model_call_limit" | "tool_call_limit" | "time_limit" | "interrupted" | "not_taken" | "stale" | "lease_expired" | "emergency_stopped" | "rollout_lowered" | "dm_turned_off" | "not_queued" | "budget" | "concurrency" | "gave_up_after_retries") | null;
+                    end_detail: string | null;
+                    requester: ({
+                        /** @constant */
+                        kind: "user";
+                        /** Format: uuid */
+                        user_id: string;
+                    } | {
+                        /** @constant */
+                        kind: "slack_user";
+                    } | {
+                        /** @constant */
+                        kind: "slack_bot";
+                    } | {
+                        /** @constant */
+                        kind: "operator";
+                    } | {
+                        /** @constant */
+                        kind: "agent";
+                    } | {
+                        /** @constant */
+                        kind: "routine";
+                    }) | {
+                        kind: string;
+                    };
+                    decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task" | "propose_routine" | "introduce") | null;
+                    models: string[];
+                    input_tokens: number;
+                    output_tokens: number;
+                    cost_usd: string;
+                    unpriced_calls: number;
+                    slack_thread: {
+                        team_id: string;
+                        channel_id: string;
+                        thread_ts: string;
+                        /** Format: uri */
+                        url: string;
+                    } | null;
+                    thread_task_session_id: string | null;
+                    /** @enum {string} */
+                    place: "channel" | "dm";
+                    decision_reason: string | null;
+                    read_tools: string[] | null;
+                    withheld: boolean;
+                };
+                messages: {
+                    /** Format: uuid */
+                    id: string;
+                    /** @enum {string} */
+                    source: "web" | "slack";
+                    /** Format: date-time */
+                    sent_at: string;
+                    body: string | null;
+                    body_state: ("withheld" | "loading" | "not_loaded" | "unavailable" | "deleted" | "hidden" | "no_access") | null;
+                    slack: {
+                        ts: string;
+                        /** Format: uri */
+                        url: string;
+                    } | null;
+                }[];
+                answer: {
+                    body: string | null;
+                    body_state: ("withheld" | "loading" | "not_loaded" | "unavailable" | "deleted") | null;
+                } | null;
+                proposal?: {
+                    /** Format: uuid */
+                    id?: string;
+                    effect: ("proposed" | "open_proposal" | "open_work" | "expired_without_new_signal" | "rollout_not_on" | "no_thread" | "channel_mention_only" | "muted") | null;
+                    state: ("open" | "started" | "expired" | "withdrawn") | null;
+                    result: ("started" | "ignored" | "expired" | "completed" | "failed") | null;
+                } | null;
+                repository_reads?: {
+                    kind: string;
+                    repository: string;
+                    path: string | null;
+                    number: number | null;
+                    commit: string | null;
+                    /** Format: date-time */
+                    read_at: string;
+                }[] | null;
+                slack_only: {
+                    slack: {
+                        ts: string;
+                        /** Format: uri */
+                        url: string;
+                    } | null;
+                    body: string | null;
+                    body_state: ("withheld" | "loading" | "not_loaded" | "unavailable" | "deleted" | "hidden" | "no_access") | null;
+                } | null;
+                /** @description Sessions this turn's thread opened or messaged. */
+                session_ids: string[];
+            }[];
+            next_cursor: string | null;
         };
         ListFollowUpsResponse: {
             items: {
@@ -20197,6 +20807,8 @@ export interface components {
                     /** Format: uuid */
                     id: string;
                     name: string;
+                    /** @default null */
+                    run_id: string | null;
                 } | null;
                 /** Format: date-time */
                 opened_at: string;
@@ -20246,7 +20858,7 @@ export interface components {
                     /** @enum {string} */
                     state: "waiting" | "running" | "ended";
                     decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task" | "propose_routine" | "introduce") | null;
-                    end_reason: ("decided" | "deleted" | "budget" | "unknown_price_tokens" | "model_call_limit" | "tool_call_limit" | "time_limit" | "not_taken" | "lease_expired" | "stopped" | "dm_turned_off" | "failed") | null;
+                    end_reason: ("decided" | "deleted" | "budget" | "unknown_price_tokens" | "budget_zero" | "model_call_limit" | "tool_call_limit" | "time_limit" | "not_taken" | "lease_expired" | "stopped" | "dm_turned_off" | "failed") | null;
                 } | null;
                 slack_thread: {
                     /** Format: uri */
@@ -20305,8 +20917,11 @@ export interface components {
                     started_at: string;
                     ended_at: string | null;
                     decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task" | "propose_routine" | "introduce") | null;
-                    end_reason: ("decided" | "deleted" | "budget" | "unknown_price_tokens" | "model_call_limit" | "tool_call_limit" | "time_limit" | "not_taken" | "lease_expired" | "stopped" | "dm_turned_off" | "failed") | null;
+                    end_reason: ("decided" | "deleted" | "budget" | "unknown_price_tokens" | "budget_zero" | "model_call_limit" | "tool_call_limit" | "time_limit" | "not_taken" | "lease_expired" | "stopped" | "dm_turned_off" | "failed") | null;
+                    /** @constant */
+                    budget_short?: true;
                     refusal_reserve_cost_usd?: string | null;
+                    budget_left_usd?: string | null;
                     answer: string | null;
                 }[];
             }[];
@@ -20430,10 +21045,8 @@ export interface components {
             /** Format: uuid */
             agent_id: string;
             limit: {
-                /** @description USD a month, to six decimals; null leaves cost unlimited. */
-                cost_usd: number | null;
-                /** @description Tokens a month; null leaves tokens unlimited. */
-                tokens: number | null;
+                /** @description USD a month, to six decimals. At 0, as it is until an admin sets one, the agent runs for no one. */
+                cost_usd: number;
             };
             revision: string | null;
             usage: {
@@ -20444,43 +21057,121 @@ export interface components {
                 period_start: string;
                 /** @description The installation's budget time zone that cut this month: it starts at 00:00 on the 1st there. */
                 time_zone: string;
-                /** @description Where the agent's own work stops, in percent of a limit. */
+                /** @description Where the agent's own work stops, in percent of the budget. */
                 agent_stop_percent: number;
                 /** @description Calls in `spent` charged from an estimate. */
                 estimated_call_count: number;
                 cost_usd: {
-                    /** @description Charged this month, estimates included. */
+                    /** @description Charged this month, estimates included: `billed` and `converted` together. */
                     spent: number;
+                    /** @description What providers bill for. */
+                    billed?: number;
+                    /** @description What nobody bills for, counted at the model's price. */
+                    converted?: number;
                     /** @description Held by running calls. */
                     reserved: number;
-                    /** @description Spent and reserved together reached `agent_stop_percent` of this part's limit: the agent's own work is refused. Null: no limit. */
-                    agent_stopped: boolean | null;
-                    /** @description Spent and reserved together reached this part's limit: every call is refused. Null: no limit. */
-                    stopped?: boolean | null;
+                    /** @description Spent and reserved together reached `agent_stop_percent` of the budget: the agent's own work is refused. */
+                    agent_stopped: boolean;
+                    /** @description Spent and reserved together reached the budget: every call is refused. */
+                    stopped: boolean;
                 };
+                /** @description For information: tokens stop nothing. */
                 tokens: {
-                    /** @description Charged this month, estimates included. */
                     spent: number;
-                    /** @description Held by running calls. */
                     reserved: number;
-                    /** @description Spent and reserved together reached `agent_stop_percent` of this part's limit: the agent's own work is refused. Null: no limit. */
-                    agent_stopped: boolean | null;
-                    /** @description Spent and reserved together reached this part's limit: every call is refused. Null: no limit. */
-                    stopped?: boolean | null;
                 };
             };
+            /** @description The agent's current model when it has no price: its calls take nothing from the budget. */
+            unpriced_model?: string | null;
         };
         PutAgentBudgetLimitResponse: {
             /** Format: uuid */
             agent_id: string;
             limit: {
-                /** @description USD a month, to six decimals; null leaves cost unlimited. */
-                cost_usd: number | null;
-                /** @description Tokens a month; null leaves tokens unlimited. */
-                tokens: number | null;
+                /** @description USD a month, to six decimals. At 0, as it is until an admin sets one, the agent runs for no one. */
+                cost_usd: number;
             };
             revision: string | null;
             receipt_id: string | null;
+        };
+        ListAgentBudgetsResponse: {
+            items: {
+                /** Format: uuid */
+                agent_id: string;
+                limit: {
+                    /** @description USD a month, to six decimals. At 0, as it is until an admin sets one, the agent runs for no one. */
+                    cost_usd: number;
+                };
+                revision: string | null;
+                usage: {
+                    /**
+                     * Format: date
+                     * @description This month's first day in `time_zone`.
+                     */
+                    period_start: string;
+                    /** @description The installation's budget time zone that cut this month: it starts at 00:00 on the 1st there. */
+                    time_zone: string;
+                    /** @description Where the agent's own work stops, in percent of the budget. */
+                    agent_stop_percent: number;
+                    /** @description Calls in `spent` charged from an estimate. */
+                    estimated_call_count: number;
+                    cost_usd: {
+                        /** @description Charged this month, estimates included: `billed` and `converted` together. */
+                        spent: number;
+                        /** @description What providers bill for. */
+                        billed?: number;
+                        /** @description What nobody bills for, counted at the model's price. */
+                        converted?: number;
+                        /** @description Held by running calls. */
+                        reserved: number;
+                        /** @description Spent and reserved together reached `agent_stop_percent` of the budget: the agent's own work is refused. */
+                        agent_stopped: boolean;
+                        /** @description Spent and reserved together reached the budget: every call is refused. */
+                        stopped: boolean;
+                    };
+                    /** @description For information: tokens stop nothing. */
+                    tokens: {
+                        spent: number;
+                        reserved: number;
+                    };
+                };
+                /** @description The agent's current model when it has no price: its calls take nothing from the budget. */
+                unpriced_model?: string | null;
+                name: string;
+                /** @description Null when archived. */
+                team: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                } | null;
+                /** @description This month by day, oldest first. */
+                days: {
+                    /** Format: date */
+                    date: string;
+                    cost_usd: number;
+                    tokens: number;
+                }[];
+            }[];
+            next_cursor: string | null;
+        };
+        ListAgentBudgetAlertsResponse: {
+            items: {
+                /** Format: uuid */
+                agent_id: string;
+                agent_name: string;
+                /**
+                 * @description How much of the monthly budget the agent reached. At 80 its own work stops, at 100 every call does.
+                 * @enum {number}
+                 */
+                percent: 80 | 100;
+                /** Format: date */
+                period_start: string;
+                /**
+                 * Format: date-time
+                 * @description When it first reached that share this month.
+                 */
+                reached_at: string;
+            }[];
         };
         ListRoutinesResponse: {
             on_count: number;
@@ -20580,6 +21271,16 @@ export interface components {
                     resume: boolean;
                     delete: boolean;
                 };
+            }[];
+        };
+        ListRepositoryDockerNoticesResponse: {
+            items: {
+                /** Format: uuid */
+                agent_id: string;
+                agent_name: string;
+                repository_id: string;
+                /** Format: date-time */
+                notified_at: string;
             }[];
         };
         PreviewRoutineRequest: {
@@ -20899,7 +21600,7 @@ export interface components {
                 scheduled_at: string;
                 /** @enum {string} */
                 state: "open" | "ended" | "skipped" | "failed";
-                reason: ("previous_run_open" | "server_down" | "failed" | "agent_stopped" | "no_agent_admin" | "place_unreachable" | "thread_work_stopped" | "budget_refused" | "membership_unconfirmed" | "sharing_unconfirmed" | "unchanged" | "source_unreadable" | "awaited_input") | null;
+                reason: ("previous_run_open" | "server_down" | "failed" | "agent_stopped" | "no_agent_admin" | "place_unreachable" | "thread_work_stopped" | "budget_refused" | "budget_zero" | "provider_refused" | "membership_unconfirmed" | "sharing_unconfirmed" | "unchanged" | "source_unreadable" | "awaited_input") | null;
                 missed_count: number;
                 session_id: string | null;
                 tokens_used: number | null;
@@ -20959,7 +21660,7 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 name: string;
-            };
+            } | null;
         };
         GetSlackInstructionsHeadResponse: {
             /** @constant */
@@ -21571,6 +22272,7 @@ export interface operations {
                      *           "audit_retention_days": 90,
                      *           "slack_guest_enabled": false,
                      *           "web_fetch_preflight": false,
+                     *           "audit_slack_text_hidden": false,
                      *           "personal_mcp_review_all": false,
                      *           "achievement_judge": {
                      *             "connection_id": null,
@@ -22990,6 +23692,155 @@ export interface operations {
             };
         };
     };
+    setAuditSlackText: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path: {
+                /** @description The workspace's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "audit_slack_text_hidden": true
+                 *     }
+                 */
+                "application/json": components["schemas"]["AuditSlackTextRequest"];
+            };
+        };
+        responses: {
+            /** @description The setting as saved, with the receipt of the change. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "audit_slack_text_hidden": true,
+                     *       "receipt_id": "0199a0a0-1111-7000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AuditSlackTextResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+            413: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "PAYLOAD_TOO_LARGE";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
     listAuditEvents: {
         parameters: {
             query?: {
@@ -23001,6 +23852,7 @@ export interface operations {
                 action?: string;
                 outcome?: string;
                 include_ordinary_allows?: "true";
+                justification_category?: string;
                 /** @description The `next_cursor` of the page before; omit it for the first page. */
                 cursor?: string;
                 /** @description How many items a page holds at most. */
@@ -23127,6 +23979,7 @@ export interface operations {
                 action?: string;
                 outcome?: string;
                 include_ordinary_allows?: "true";
+                justification_category?: string;
             };
             header?: never;
             path?: never;
@@ -23175,6 +24028,84 @@ export interface operations {
                             code?: "BAD_REQUEST";
                         };
                     };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listAuditActors: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The workspace's members by name. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "user_id": "019a0000-0000-7000-8000-0000000000e1",
+                     *           "display_name": "Mina"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListAuditActorsResponse"];
                 };
             };
             /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
@@ -33340,6 +34271,7 @@ export interface operations {
                      *           "audit_retention_days": 90,
                      *           "slack_guest_enabled": false,
                      *           "web_fetch_preflight": false,
+                     *           "audit_slack_text_hidden": false,
                      *           "personal_mcp_review_all": false,
                      *           "achievement_judge": {
                      *             "connection_id": null,
@@ -34630,7 +35562,7 @@ export interface operations {
             };
             /**
              * @description - `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:write`, checked before the body or the resource is read.
-             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's release decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403; one an owner fixes outside the release (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called. `repository_not_allowed`: the agent's GitHub settings cannot be read, they do not list `repository_id`, the workspace ceiling does not allow the session's repository (one named, or the release's when the agent has no settings), or one of `attached_repository_ids` is the session's own repository, not listed there, or outside the workspace ceiling, or the list was sent for an agent with no GitHub settings. No receipt is written: `details.receipt_id` is null.
+             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called. `repository_not_allowed`: the agent's GitHub settings cannot be read, they do not list `repository_id`, the workspace ceiling does not allow the session's repository (one named, or the agent settings' one when the agent has no GitHub settings), or one of `attached_repository_ids` is the session's own repository, not listed there, or outside the workspace ceiling, or the list was sent for an agent with no GitHub settings. No receipt is written: `details.receipt_id` is null.
              */
             403: {
                 headers: {
@@ -34679,7 +35611,7 @@ export interface operations {
             /**
              * @description - `IDEMPOTENCY_CONFLICT`: This `Idempotency-Key` was already used for this operation and resource with a different body. Use a new key for a new intent.
              *     - `RELEASE_SPEC_UNAVAILABLE`: The connection the agent's settings name is disabled or gone, or its model left the connection's list; choose a connection and a model it offers in the agent's settings and save. `error.details.reason_code` is `connection_missing` or `model_removed`. `release_unreadable`: the settings were stored by a newer build and this build cannot read them (`details.release_id`, and `details.unreadable` `policy_pins_unreadable` or `row_unreadable`); upgrade to a newer build, or restore earlier settings from the agent's change history.
-             *     - `AGENT_NOT_RUNNABLE`: A new session cannot start: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived) or `release_unapproved` (`agent_release_id` names settings that never ran as the agent's own). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`ownerless`) is not refused for that.
+             *     - `AGENT_NOT_RUNNABLE`: The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `release_unapproved` (`agent_release_id` names settings that never ran as the agent's own) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace admin sets one; a session's next message and its resume answer this too). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`ownerless`) is not refused for that.
              */
             409: {
                 headers: {
@@ -34713,7 +35645,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `UNSUPPORTED_CAPABILITY`: This installation or the session's runtime cannot serve the request. The release's connection is disabled, its runtime is no longer shipped, its connection does not offer `model`, or `repository_id` is not in the catalog. */
+            /** @description - `UNSUPPORTED_CAPABILITY`: This installation or the session's runtime cannot serve the request. The settings' connection is disabled, its runtime is no longer shipped, its connection does not offer `model`, or `repository_id` is not in the catalog. */
             422: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -34861,7 +35793,7 @@ export interface operations {
                 since: string;
                 /** @description End of the period, exclusive, in the same forms as `since`. Without it the period ends when the figures are read. */
                 until?: string;
-                /** @description Counts only the sessions of this agent, any of its releases. */
+                /** @description Counts only the sessions of this agent, on any of its settings. */
                 agent_id?: string;
                 outcome?: "succeeded" | "failed" | "stopped";
             };
@@ -35719,6 +36651,110 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ListAdminSessionsResponse"];
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listAuditTargets: {
+        parameters: {
+            query: {
+                user_id: string;
+                /** @description The `next_cursor` of the page before; omit it for the first page. */
+                cursor?: string;
+                /** @description How many items a page holds at most. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of targets, newest activity first. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "kind": "conversation",
+                     *           "id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
+                     *           "conversation_kind": "dm",
+                     *           "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *           "last_activity_at": "2026-11-02T09:00:00Z",
+                     *           "turn_count": 4
+                     *         }
+                     *       ],
+                     *       "next_cursor": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListAuditTargetsResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
                 };
             };
             /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
@@ -37340,6 +38376,7 @@ export interface operations {
              *     - `CHECKPOINT_UNAVAILABLE`: The session has no committed checkpoint that can serve this request. A pending checkpoint problem holds new work, so a new turn could not be checkpointed; `message` names it.
              *     - `TAKEOVER_REQUIRED`: The session is private and the person who asked for it was disabled; it takes no input, answers or resume until they are enabled again or it is taken over.
              *     - `SOURCE_DELETED`: A Slack message the input or the session drew on was deleted, so no turn is made from it. A session stopped for it (attention SOURCE_DELETED) takes no input and does not resume; close is the only control left.
+             *     - `AGENT_NOT_RUNNABLE`: The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `release_unapproved` (`agent_release_id` names settings that never ran as the agent's own) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace admin sets one; a session's next message and its resume answer this too). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`ownerless`) is not refused for that. Here `details.reason_code` is `agent_budget_zero`: the agent's monthly budget is 0. Nothing is queued; send the message again once a workspace admin sets a budget.
              */
             409: {
                 headers: {
@@ -37350,7 +38387,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"] & {
                         error?: {
                             /** @enum {string} */
-                            code?: "IDEMPOTENCY_CONFLICT" | "SESSION_PAUSED" | "SESSION_RESUMING" | "SESSION_STOPPED" | "RECOVERY_REQUIRED" | "SESSION_CLOSING" | "SESSION_CLOSED" | "CHECKPOINT_UNAVAILABLE" | "TAKEOVER_REQUIRED" | "SOURCE_DELETED";
+                            code?: "IDEMPOTENCY_CONFLICT" | "SESSION_PAUSED" | "SESSION_RESUMING" | "SESSION_STOPPED" | "RECOVERY_REQUIRED" | "SESSION_CLOSING" | "SESSION_CLOSED" | "CHECKPOINT_UNAVAILABLE" | "TAKEOVER_REQUIRED" | "SOURCE_DELETED" | "AGENT_NOT_RUNNABLE";
                         };
                     };
                 };
@@ -38785,7 +39822,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:write`, checked before the body or the resource is read. Also with `details.refusal: repository_not_allowed` when `repository_id` names a repository the session's release does not list, the workspace ceiling does not allow, or its agent has GitHub off, or when the agent's push policy is `deny` (a retired push approval switch or `ask` saved before reads as `deny`). */
+            /** @description - `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:write`, checked before the body or the resource is read. Also with `details.refusal: repository_not_allowed` when `repository_id` names a repository the session's agent settings do not list, the workspace ceiling does not allow, or its agent has GitHub off, or when the agent's push policy is `deny` (a retired push approval switch or `ask` saved before reads as `deny`). */
             403: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -39101,7 +40138,7 @@ export interface operations {
             };
             /**
              * @description - `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:approve`, judged once the request is read. Also when the principal holds neither `sessions:approve` nor `sessions:write`, or the repository has no GitHub credential (a GitHub App).
-             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's release decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403; one an owner fixes outside the release (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
+             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
              */
             403: {
                 headers: {
@@ -39151,7 +40188,7 @@ export interface operations {
              * @description - `PUSH_NOT_PUSHED`: The push request has not been pushed (`state` is not `pushed`); a pull request opens only from a pushed branch.
              *     - `PUSH_REQUEST_RESOLVED`: The push request has already ended or been replaced, so the call has nothing left to act on. `error.details.refusal` says which: `already_resolved`, `superseded` (a later push request to the same target exists), `intent_ended` (the push intent ended before it became a request) or `head_moved` (the branch's open pull request holds another commit).
              *     - `CATALOG_MISMATCH`: The catalog no longer allows what the request depends on: the session's connection, model or repository, or the repository entry a push request pinned. Here: the catalog entry for the repository changed after the push request pinned it.
-             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's release decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403; one an owner fixes outside the release (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
+             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
              */
             409: {
                 headers: {
@@ -39292,7 +40329,7 @@ export interface operations {
             };
             /**
              * @description - `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:approve`, judged once the request is read. Also when the principal holds neither `sessions:approve` nor `sessions:write`, the deployment does not authenticate callers, or the repository has no GitHub credential.
-             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's release decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403; one an owner fixes outside the release (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
+             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
              */
             403: {
                 headers: {
@@ -39341,7 +40378,7 @@ export interface operations {
             /**
              * @description - `PULL_REQUEST_MISSING`: No pull request was opened from this push request yet; open it first.
              *     - `CATALOG_MISMATCH`: The catalog no longer allows what the request depends on: the session's connection, model or repository, or the repository entry a push request pinned. Here: the catalog entry for the repository changed after the push request pinned it.
-             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's release decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403; one an owner fixes outside the release (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
+             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
              */
             409: {
                 headers: {
@@ -39470,7 +40507,7 @@ export interface operations {
             };
             /**
              * @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.
-             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's release decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403; one an owner fixes outside the release (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
+             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
              */
             403: {
                 headers: {
@@ -39516,7 +40553,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's release decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403; one an owner fixes outside the release (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called. */
+            /** @description - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -39616,7 +40653,7 @@ export interface operations {
             };
             /**
              * @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.
-             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's release decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403; one an owner fixes outside the release (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
+             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
              */
             403: {
                 headers: {
@@ -39647,7 +40684,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's release decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403; one an owner fixes outside the release (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called. */
+            /** @description - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -39754,7 +40791,7 @@ export interface operations {
             };
             /**
              * @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.
-             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's release decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403; one an owner fixes outside the release (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
+             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
              */
             403: {
                 headers: {
@@ -39800,7 +40837,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's release decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403; one an owner fixes outside the release (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called. */
+            /** @description - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -40631,7 +41668,8 @@ export interface operations {
                      *         "finished_at": "2026-10-30T09:42:10.000Z"
                      *       },
                      *       "judgment_count": 1,
-                     *       "judge_cost_usd": 0
+                     *       "judge_cost_usd": 0,
+                     *       "judge_estimated_call_count": 0
                      *     }
                      */
                     "application/json": components["schemas"]["ListSessionAchievementsResponse"];
@@ -41100,7 +42138,7 @@ export interface operations {
             };
             /**
              * @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.
-             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's release decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403; one an owner fixes outside the release (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
+             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
              */
             403: {
                 headers: {
@@ -41146,7 +42184,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's release decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403; one an owner fixes outside the release (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called. */
+            /** @description - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -42231,6 +43269,7 @@ export interface operations {
              *     - `PENDING_REQUESTS_OPEN`: A request the parked turn waits on is neither answered nor expired yet. The session's parked turn still has a request that is neither answered nor expired: answer it, or wait for its `expires_at`. Its answer then resumes the session.
              *     - `TAKEOVER_REQUIRED`: The session is private and the person who asked for it was disabled; it takes no input, answers or resume until they are enabled again or it is taken over.
              *     - `SOURCE_DELETED`: A Slack message the input or the session drew on was deleted, so no turn is made from it. A session stopped for it (attention SOURCE_DELETED) takes no input and does not resume; close is the only control left. A Slack message among the sources of one of the session's turns was deleted. The session cannot resume; close it.
+             *     - `AGENT_NOT_RUNNABLE`: The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `release_unapproved` (`agent_release_id` names settings that never ran as the agent's own) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace admin sets one; a session's next message and its resume answer this too). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`ownerless`) is not refused for that. Here `details.reason_code` is `agent_budget_zero`: the agent's monthly budget is 0. The session stays as it is; resume it once a workspace admin sets a budget.
              */
             409: {
                 headers: {
@@ -42241,7 +43280,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"] & {
                         error?: {
                             /** @enum {string} */
-                            code?: "IDEMPOTENCY_CONFLICT" | "REVISION_CONFLICT" | "REQUEST_STALE" | "SESSION_RESUMING" | "SESSION_CLOSING" | "SESSION_CLOSED" | "RECOVERY_REQUIRED" | "CHECKPOINT_UNAVAILABLE" | "PAUSE_COMMITTING" | "PENDING_REQUESTS_OPEN" | "TAKEOVER_REQUIRED" | "SOURCE_DELETED";
+                            code?: "IDEMPOTENCY_CONFLICT" | "REVISION_CONFLICT" | "REQUEST_STALE" | "SESSION_RESUMING" | "SESSION_CLOSING" | "SESSION_CLOSED" | "RECOVERY_REQUIRED" | "CHECKPOINT_UNAVAILABLE" | "PAUSE_COMMITTING" | "PENDING_REQUESTS_OPEN" | "TAKEOVER_REQUIRED" | "SOURCE_DELETED" | "AGENT_NOT_RUNNABLE";
                         };
                     };
                 };
@@ -45125,6 +46164,7 @@ export interface operations {
                 ids?: string;
                 connection_id?: string;
                 ownerless?: "true";
+                awaiting_budget?: "true";
                 managing_team_id?: string;
             };
             header?: never;
@@ -45506,6 +46546,7 @@ export interface operations {
                      *         "draft": 24,
                      *         "inactive": 7,
                      *         "ownerless": 1,
+                     *         "awaiting_budget": 2,
                      *         "slack_installed": 12
                      *       }
                      *     }
@@ -48824,7 +49865,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. `reason_code` `already_allowed`: an allowed address already covers it. */
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. `reason_code` `already_allowed`: an allowed address already covers it. `address_blocked`: a block row covers it, so no allow would open it until an admin removes the block. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -49142,7 +50183,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. `reason_code` `request_closed`: it was already allowed or returned. `requesters_archived`: `scope` `agent`, and every agent that asked is archived; allow it for the workspace or return it. */
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. `reason_code` `request_closed`: it was already allowed or returned. `requesters_archived`: `scope` `agent`, and every agent that asked is archived; allow it for the workspace or return it. `address_blocked`: a block row covers the address; remove the block first. The request stays open. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -55635,6 +56676,161 @@ export interface operations {
             };
         };
     };
+    auditReadConversation: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "justification_category": "security_incident",
+                 *       "justification": "Checking a leaked token",
+                 *       "justification_reference": "SEC-12"
+                 *     }
+                 */
+                "application/json": components["schemas"]["AuditReadRequest"];
+            };
+        };
+        responses: {
+            /** @description One page of the conversation's turns. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "conversation": {
+                     *         "id": "019a0000-0000-7000-8000-0000000000f1",
+                     *         "kind": "dm",
+                     *         "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d"
+                     *       },
+                     *       "items": [],
+                     *       "next_cursor": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ConversationAuditReadResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+            413: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "PAYLOAD_TOO_LARGE";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
     listTaskProposals: {
         parameters: {
             query?: {
@@ -56639,7 +57835,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `AGENT_NOT_RUNNABLE`: A new session cannot start: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived) or `release_unapproved` (`agent_release_id` names settings that never ran as the agent's own). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`ownerless`) is not refused for that. Here `details.reason_code` is `dm_off`: the agent's one-to-one conversations are off.
+             * @description - `AGENT_NOT_RUNNABLE`: The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `release_unapproved` (`agent_release_id` names settings that never ran as the agent's own) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace admin sets one; a session's next message and its resume answer this too). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`ownerless`) is not refused for that. Here `details.reason_code` is `dm_off` (the agent's one-to-one conversations are off) or `agent_budget_zero` (its monthly budget is 0). Nothing is kept.
              *     - `IDEMPOTENCY_CONFLICT`: This `Idempotency-Key` was already used for this operation and resource with a different body. Use a new key for a new intent. Here the key is `client_message_id`, sent before with another `body` or `topic_id`.
              */
             409: {
@@ -57282,7 +58478,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The revision, with when and by whom its text was erased. */
+            /** @description The revision, with when and by whom its text was erased. `erased_by` is null for one erased again after a restore. */
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -58601,7 +59797,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The agent's limit and its account this month. */
+            /** @description The agent's budget and its account this month. */
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -58612,8 +59808,7 @@ export interface operations {
                      * @example {
                      *       "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
                      *       "limit": {
-                     *         "cost_usd": 50,
-                     *         "tokens": null
+                     *         "cost_usd": 50
                      *       },
                      *       "revision": "1764892800123456",
                      *       "usage": {
@@ -58623,17 +59818,18 @@ export interface operations {
                      *         "estimated_call_count": 1,
                      *         "cost_usd": {
                      *           "spent": 41.6,
+                     *           "billed": 30.2,
+                     *           "converted": 11.4,
                      *           "reserved": 0.5,
                      *           "agent_stopped": true,
                      *           "stopped": false
                      *         },
                      *         "tokens": {
                      *           "spent": 1250000,
-                     *           "reserved": 8000,
-                     *           "agent_stopped": null,
-                     *           "stopped": null
+                     *           "reserved": 8000
                      *         }
-                     *       }
+                     *       },
+                     *       "unpriced_model": null
                      *     }
                      */
                     "application/json": components["schemas"]["AgentBudgetLimitResponse"];
@@ -58723,7 +59919,6 @@ export interface operations {
                 /**
                  * @example {
                  *       "cost_usd": 50,
-                 *       "tokens": null,
                  *       "expected_revision": "1764892800123456"
                  *     }
                  */
@@ -58731,7 +59926,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The limit now held. */
+            /** @description The budget now held. */
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -58742,8 +59937,7 @@ export interface operations {
                      * @example {
                      *       "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
                      *       "limit": {
-                     *         "cost_usd": 50,
-                     *         "tokens": null
+                     *         "cost_usd": 50
                      *       },
                      *       "revision": "1764892800234567",
                      *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
@@ -58853,6 +60047,210 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "PAYLOAD_TOO_LARGE";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listAgentBudgets: {
+        parameters: {
+            query?: {
+                /** @description The `next_cursor` of the page before; omit it for the first page. */
+                cursor?: string;
+                /** @description How many items a page holds at most. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the workspace's agents and their budgets. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *           "name": "release keeper",
+                     *           "team": {
+                     *             "id": "019a0000-0000-7000-8000-00000000b0a1",
+                     *             "name": "research admins"
+                     *           },
+                     *           "limit": {
+                     *             "cost_usd": 50
+                     *           },
+                     *           "revision": "1764892800123456",
+                     *           "usage": {
+                     *             "period_start": "2026-12-01",
+                     *             "time_zone": "Asia/Seoul",
+                     *             "agent_stop_percent": 80,
+                     *             "estimated_call_count": 0,
+                     *             "cost_usd": {
+                     *               "spent": 12.75,
+                     *               "billed": 8.25,
+                     *               "converted": 4.5,
+                     *               "reserved": 0.5,
+                     *               "agent_stopped": false,
+                     *               "stopped": false
+                     *             },
+                     *             "tokens": {
+                     *               "spent": 410000,
+                     *               "reserved": 8000
+                     *             }
+                     *           },
+                     *           "unpriced_model": null,
+                     *           "days": [
+                     *             {
+                     *               "date": "2026-12-01",
+                     *               "cost_usd": 4.5,
+                     *               "tokens": 150000
+                     *             },
+                     *             {
+                     *               "date": "2026-12-03",
+                     *               "cost_usd": 8.25,
+                     *               "tokens": 260000
+                     *             }
+                     *           ]
+                     *         }
+                     *       ],
+                     *       "next_cursor": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListAgentBudgetsResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listAgentBudgetAlerts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The alerts of the agents you may read. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *           "agent_name": "release keeper",
+                     *           "percent": 80,
+                     *           "period_start": "2026-12-01",
+                     *           "reached_at": "2026-12-14T11:20:00.000Z"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListAgentBudgetAlertsResponse"];
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
                         };
                     };
                 };
@@ -69413,6 +70811,86 @@ export interface operations {
             };
         };
     };
+    listRepositoryDockerNotices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The repositories, per agent. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "agent_id": "019a0000-0000-7000-8000-0000000000a2",
+                     *           "agent_name": "Builder",
+                     *           "repository_id": "acme/billing",
+                     *           "notified_at": "2026-12-01T00:00:00.000Z"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListRepositoryDockerNoticesResponse"];
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
     listOwnerlessAgents: {
         parameters: {
             query?: never;
@@ -73630,6 +75108,131 @@ export interface operations {
             };
         };
     };
+    retrySettingsConnection: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path: {
+                /** @description The model connection's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The entry's id and the change's receipt. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "anthropic-console",
+                     *       "receipt_id": "019a0000-0000-7000-8000-0000000000f3"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SettingsChangeResponse"];
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REVISION_CONFLICT";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
     setSettingsRepositoryCredential: {
         parameters: {
             query?: never;
@@ -74272,7 +75875,7 @@ export interface operations {
                 since: string;
                 /** @description End of the period, exclusive, in the same forms as `since`. Without it the period ends when the figures are read. */
                 until?: string;
-                /** @description Counts only the sessions of this agent, any of its releases. */
+                /** @description Counts only the sessions of this agent, on any of its settings. */
                 agent_id?: string;
                 /** @description Counts only the achievements of this achievement type. */
                 type_id?: string;
@@ -74310,6 +75913,7 @@ export interface operations {
                      *       "judgment_count": 1,
                      *       "judge_calls": 2,
                      *       "judge_cost_usd": "0.000310",
+                     *       "judge_estimated_call_count": 1,
                      *       "cost_per_achievement_usd": "2.060000",
                      *       "by_category": [
                      *         {
@@ -74491,7 +76095,7 @@ export interface operations {
                 /** @description End of the period, exclusive, in the same forms as `since`. Without it the period ends when the figures are read. */
                 until?: string;
                 team_id?: string;
-                /** @description Counts only the sessions of this agent, any of its releases. */
+                /** @description Counts only the sessions of this agent, on any of its settings. */
                 agent_id?: string;
                 /** @description The size of one bucket: `hour`, `day`, `week` or `auto`; `day` when left out. */
                 bucket?: "hour" | "day" | "week" | "auto";
@@ -74645,7 +76249,7 @@ export interface operations {
                 /** @description End of the period, exclusive, in the same forms as `since`. Without it the period ends when the figures are read. */
                 until?: string;
                 team_id?: string;
-                /** @description Counts only the sessions of this agent, any of its releases. */
+                /** @description Counts only the sessions of this agent, on any of its settings. */
                 agent_id?: string;
                 /** @description Groups by the model the metered calls named, by agent, by the person who started the session, or by the agent's managing team now. */
                 by: "model" | "agent" | "user" | "team";
@@ -74874,7 +76478,7 @@ export interface operations {
                 /** @description End of the period, exclusive, in the same forms as `since`. Without it the period ends when the figures are read. */
                 until?: string;
                 team_id?: string;
-                /** @description Counts only the sessions of this agent, any of its releases. */
+                /** @description Counts only the sessions of this agent, on any of its settings. */
                 agent_id?: string;
             };
             header?: never;
@@ -75012,7 +76616,7 @@ export interface operations {
                 since: string;
                 /** @description End of the period, exclusive, in the same forms as `since`. Without it the period ends when the figures are read. */
                 until?: string;
-                /** @description Counts only the sessions of this agent, any of its releases. */
+                /** @description Counts only the sessions of this agent, on any of its settings. */
                 agent_id?: string;
             };
             header?: never;
@@ -75163,7 +76767,7 @@ export interface operations {
                 since: string;
                 /** @description End of the period, exclusive, in the same forms as `since`. Without it the period ends when the figures are read. */
                 until?: string;
-                /** @description Counts only the sessions of this agent, any of its releases. */
+                /** @description Counts only the sessions of this agent, on any of its settings. */
                 agent_id?: string;
                 /** @description `recent` lists the latest call first, `slowest` the longest first. */
                 sort?: "recent" | "slowest";

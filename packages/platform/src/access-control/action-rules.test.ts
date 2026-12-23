@@ -67,6 +67,8 @@ describe("the tables read off the action rules", () => {
       ["routine.resume", ["admin"]],
       ["session.audit_read", ["admin"]],
       ["session.admin_list", ["admin"]],
+      ["audit_target.list", ["admin"]],
+      ["audit_slack_text.manage", ["admin"]],
       ["session.cleanup_restore", ["admin"]],
       ["session.execution_revoke", ["admin"]],
       ["usage.installation_read", ["admin"]],
@@ -118,8 +120,6 @@ describe("the tables read off the action rules", () => {
       "launch_record.read",
       "routine.manage",
       "routine.resume",
-      "usage.agent_read",
-      "usage.people_read",
       "variable.agent.manage",
     ]);
   });
@@ -158,6 +158,8 @@ describe("the tables read off the action rules", () => {
       "api_key.manage_own",
       "audit_log.read",
       "audit_retention.manage",
+      "audit_slack_text.manage",
+      "audit_target.list",
       "binding.approve",
       "binding.manage",
       "binding.reenable",

@@ -153,6 +153,13 @@ export interface SessionDetailProps extends SessionActionProps {
    */
   readonly adminView?: ((label: ReactNode) => ReactNode) | undefined;
   /**
+   * The host's link to the budget of the session's agent, drawn after a
+   * refusal that tells its amounts: only who may read that budget gets them.
+   */
+  readonly budgetLink?: ReactNode;
+  /** The viewer may set that budget; anyone else is told to ask who may. */
+  readonly setsBudget?: boolean | undefined;
+  /**
    * The person viewing, by user id. A private session reads as theirs alone
    * only for the person who started it; anyone else who may see it (a key's
    * admin, one who took it over), or a host that does not say, reads it as
@@ -211,6 +218,8 @@ export function SessionDetail({
   noApproverAction,
   shareAction,
   adminView,
+  budgetLink,
+  setsBudget = false,
   viewerUserId,
   unavailable,
   refusal,
@@ -497,7 +506,12 @@ export function SessionDetail({
           refusal={refusal}
         />
       )}
-      <BudgetExceeded usage={usage.data} attention={detail.attention} />
+      <BudgetExceeded
+        usage={usage.data}
+        attention={detail.attention}
+        budgetLink={budgetLink}
+        setsBudget={setsBudget}
+      />
       {/* Held at the screen's end while the page scrolls under it, its box
           16px above that end. */}
       <div className="sticky bottom-0 bg-surface pb-4">
@@ -858,6 +872,15 @@ function useLapseClock(
 /** Names the chat's waiting requests, where focus lands once all are answered. */
 const WAITING_ID = "session-waiting";
 
+const CLOSED_BY = {
+  agent_emergency_stopped: "session.pending.closedEmergencyStop",
+  workspace_emergency_stopped: "session.pending.closedWorkspaceEmergencyStop",
+  agent_deleted: "session.pending.closedAgentDeleted",
+} as const satisfies Record<
+  NonNullable<PendingRequest["closed_reason"]>,
+  string
+>;
+
 /**
  * The session's requests closed unanswered and kept on it, under the open
  * ones; none takes an answer. Each says why by its `closed_reason` alone:
@@ -903,11 +926,9 @@ function ClosedRequests({
             : null}
           <Text variant="meta">
             {t(
-              request.closed_reason === "agent_emergency_stopped"
-                ? "session.pending.closedEmergencyStop"
-                : request.closed_reason === "workspace_emergency_stopped"
-                  ? "session.pending.closedWorkspaceEmergencyStop"
-                  : "session.pending.closed",
+              request.closed_reason === undefined
+                ? "session.pending.closed"
+                : CLOSED_BY[request.closed_reason],
             )}
           </Text>
         </li>
@@ -1095,42 +1116,60 @@ function CheckpointHeld({ session }: { readonly session: SessionDetailData }) {
 function BudgetExceeded({
   usage,
   attention,
+  budgetLink,
+  setsBudget,
 }: {
   readonly usage: SessionUsageResponse | undefined;
   readonly attention: SessionDetailData["attention"];
+  readonly budgetLink: ReactNode;
+  readonly setsBudget: boolean;
 }) {
   const { t, locale } = useBlockText();
   const refused = attention?.code === "BUDGET_EXCEEDED" ? attention : undefined;
   const owner = refused?.budget_owner;
   const reserve = refused?.budget_reserve_cost_usd;
+  const left = refused?.budget_left_usd;
+  const { usd } = OPERATIONS_MESSAGES[locale].format;
+  // An older API answers the cost alone, without budget_short.
+  const short =
+    !usage?.budget_exceeded &&
+    (refused?.budget_short === true || reserve !== undefined);
   // UTC, or none as an older API answers, keeps the UTC words.
   const zone =
     refused?.budget_time_zone === "UTC" ? undefined : refused?.budget_time_zone;
   const date = refused?.budget_lifts_on;
   const text = usage?.budget_exceeded
     ? t("session.usage.budgetExceeded")
-    : owner !== undefined && reserve !== undefined
-      ? t("session.event.error.budgetReserve", {
-          cost: OPERATIONS_MESSAGES[locale].format.usd(reserve),
-        })
-      : owner !== undefined &&
-          Object.hasOwn(BUDGET_ACCOUNT_EVENT_MESSAGES, owner)
-        ? date !== undefined
-          ? t(BUDGET_ACCOUNT_EVENT_MESSAGES[owner].dated, {
-              date,
-              zone: zone ?? "UTC",
-            })
-          : zone === undefined
-            ? t(BUDGET_ACCOUNT_EVENT_MESSAGES[owner].plain)
-            : t(BUDGET_ACCOUNT_EVENT_MESSAGES[owner].zoned, { zone })
-        : refused?.session_limit === "spend"
-          ? t("session.event.error.sessionSpend")
-          : refused?.session_limit === "unknown_price_tokens"
-            ? t("session.event.error.sessionUnknownPriceTokens")
-            : null;
+    : refused?.budget_zero
+      ? t("session.event.error.agentBudgetZero")
+      : short
+        ? reserve !== undefined && left !== undefined
+          ? t(
+              setsBudget
+                ? "session.event.error.budgetReserve"
+                : "session.usage.budgetReserveAsk",
+              { cost: usd(reserve), left: usd(left) },
+            )
+          : t("session.event.error.budgetShort")
+        : owner !== undefined &&
+            Object.hasOwn(BUDGET_ACCOUNT_EVENT_MESSAGES, owner)
+          ? date !== undefined
+            ? t(BUDGET_ACCOUNT_EVENT_MESSAGES[owner].dated, {
+                date,
+                zone: zone ?? "UTC",
+              })
+            : zone === undefined
+              ? t(BUDGET_ACCOUNT_EVENT_MESSAGES[owner].plain)
+              : t(BUDGET_ACCOUNT_EVENT_MESSAGES[owner].zoned, { zone })
+          : refused?.session_limit === "spend"
+            ? t("session.event.error.sessionSpend")
+            : refused?.session_limit === "unknown_price_tokens"
+              ? t("session.event.error.sessionUnknownPriceTokens")
+              : null;
   return text === null ? null : (
     <output className="rounded-control border border-[var(--werft-tone-attention-border)] bg-card px-3 py-2 text-body">
       {text}
+      {short && reserve !== undefined && budgetLink ? <> {budgetLink}</> : null}
     </output>
   );
 }

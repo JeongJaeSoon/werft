@@ -183,6 +183,7 @@ export * from "./github/github-settings.ts";
 export * from "./github/github-webhook-settings.ts";
 export * from "./github/mcp-egress.ts";
 export * from "./limits/budget-accounts.ts";
+export * from "./limits/budget-alerts.ts";
 export * from "./limits/budget-unknown.ts";
 export * from "./limits/conversation-calls.ts";
 export {
@@ -198,10 +199,15 @@ export {
   reconcileProviderExchanges,
 } from "./limits/provider-exchanges.ts";
 export {
+  createProviderRefusals,
+  providerRefused,
+} from "./limits/provider-refusals.ts";
+export {
   type ProviderThrottleReport,
   recordProviderThrottle,
 } from "./limits/provider-throttles.ts";
 export * from "./memory/access-settings.ts";
+export { applyDeletionRecords } from "./memory/deletion-records.ts";
 export * from "./memory/memory-store.ts";
 export * from "./memory/refusal-list.ts";
 export * from "./migration-head.ts";
@@ -645,6 +651,7 @@ export const settleDeadUnknownBudget = (
 
 export * from "./agents/agent-budget.ts";
 export * from "./agents/agent-emergency-stop.ts";
+export { agentsWithoutBudget } from "./agents/agents-without-budget.ts";
 export * from "./agents/dm-enabled.ts";
 export * from "./agents/public-web-read.ts";
 export { activeAgentsMd } from "./agents/session-agents-md.ts";

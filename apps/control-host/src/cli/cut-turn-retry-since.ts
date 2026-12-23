@@ -7,6 +7,7 @@ import {
   runDatabaseCommand,
   runIoCommand,
 } from "./database-command.ts";
+import { kubeRequest } from "./kube-request.ts";
 
 /**
  * Writes the time from which a cut-off turn that left no trace is run again
@@ -215,25 +216,12 @@ export async function cutTurnRetrySinceMain(
 if (import.meta.main) {
   const logger = createLogger();
   await runIoCommand(NAME, cutTurnRetrySinceMain, {
-    // A plain in-cluster read: only the scheduler reaches the Kubernetes backend.
     async readDeployment(namespace: string, name: string) {
       try {
-        const host = process.env.KUBERNETES_SERVICE_HOST;
-        const port = process.env.KUBERNETES_SERVICE_PORT;
-        if (!host || !port) throw new Error("not running in a cluster");
-        const account = "/var/run/secrets/kubernetes.io/serviceaccount";
-        const [credential, ca] = await Promise.all([
-          Bun.file(`${account}/token`).text(),
-          Bun.file(`${account}/ca.crt`).text(),
-        ]);
-        const response = await fetch(
-          `https://${host.includes(":") ? `[${host}]` : host}:${port}/apis/apps/v1/namespaces/${encodeURIComponent(namespace)}/deployments/${encodeURIComponent(name)}`,
-          {
-            headers: { authorization: `Bearer ${credential.trim()}` },
-            tls: { ca },
-            signal: AbortSignal.timeout(10_000),
-          },
-        );
+        const response = await kubeRequest({
+          method: "GET",
+          path: `/apis/apps/v1/namespaces/${encodeURIComponent(namespace)}/deployments/${encodeURIComponent(name)}`,
+        });
         if (response.status === 404) return null;
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         return (await response.json()) as DeploymentRead;

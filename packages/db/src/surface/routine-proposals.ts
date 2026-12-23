@@ -1,7 +1,5 @@
-import { randomUUID } from "node:crypto";
 import type {
   ConversationId,
-  ConversationRoutineProposalEffect,
   ConversationTopicId,
   ConversationTurnId,
   RoutineSchedule,
@@ -15,7 +13,9 @@ import {
   type StoredSourceSet,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
+import { proposalEffectWriter } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
+import { openRoutineProposal } from "../routines/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { turnNoticeLocale } from "./notice-locale.ts";
@@ -98,12 +98,7 @@ export function createPostgresConversationRoutineProposals(
         ) {
           return "none";
         }
-        const settle = async (effect: ConversationRoutineProposalEffect) => {
-          await tx.execute(sql`
-            UPDATE conversation_turns SET task_effect = ${effect}
-            WHERE id = ${turnId}::uuid`);
-          return effect;
-        };
+        const settle = proposalEffectWriter(tx, turnId);
         if (
           turn.installation_id === null ||
           turn.slack_app_id === null ||
@@ -149,18 +144,19 @@ export function createPostgresConversationRoutineProposals(
           timeZone: card.timeZone,
         };
         const name = turn.requester_name?.replace(/\s+/g, " ").trim();
-        const proposalId = randomUUID();
-        await tx.execute(sql`
-          INSERT INTO routine_proposals (id, workspace_id, agent_id,
-            conversation_id, topic_id, turn_id, installation_id, channel_id,
-            thread_ts, draft, state, opened_at, expires_at)
-          VALUES (${proposalId}::uuid, ${turn.workspace_id}::uuid,
-            ${turn.agent_id}::uuid, ${turn.conversation_id}::uuid,
-            ${turn.topic_id}::uuid, ${turnId}::uuid,
-            ${turn.installation_id}::uuid, ${turn.channel_id},
-            ${runThreadTs}, ${JSON.stringify(draft)}::jsonb, 'open',
-            ${new Date(nowMs).toISOString()}::timestamptz,
-            ${new Date(nowMs + openForMs).toISOString()}::timestamptz)`);
+        const proposalId = await openRoutineProposal(tx, {
+          workspaceId: turn.workspace_id,
+          agentId: turn.agent_id,
+          conversationId: turn.conversation_id,
+          topicId: turn.topic_id,
+          turnId,
+          installationId: turn.installation_id,
+          channelId: turn.channel_id,
+          threadTs: runThreadTs,
+          draft,
+          nowMs,
+          openForMs,
+        });
         await createPostgresSlackOutboxStore(tx).enqueue({
           workspaceId: turn.workspace_id,
           agentId: turn.agent_id,

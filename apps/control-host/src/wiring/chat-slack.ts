@@ -4,6 +4,7 @@
 export {
   agentSlackBotToken,
   authorizeSlackInput,
+  budgetZeroNoticeTo,
   classifySlackSendResult,
   composeSlackFinalize,
   createOutboxSlackNoticeSink,
@@ -44,6 +45,7 @@ export {
   createSlackTokenRevoked,
   createSlackWelcome,
   createSlackWelcomeSweep,
+  type DockerBlocker,
   drainSlackInbox,
   drainSlackOutbox,
   exchangeSlackCode,

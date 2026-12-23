@@ -39,7 +39,11 @@ type AccountRefusal = Parameters<
 
 /** The open the budget account refuses, and what the proxy kept of it. */
 async function refusedByAccount(
-  refused: { owner: BudgetOwnerKind | null; reserveCostUsd?: number },
+  refused: {
+    owner: BudgetOwnerKind | null;
+    reserveCostUsd?: number;
+    budgetLeftUsd?: number;
+  },
   turnId: string | null,
 ) {
   const call = callOf();
@@ -68,10 +72,10 @@ async function refusedByAccount(
 }
 
 describe("providerExchangesOf open, refused by a budget account", () => {
-  test("keeps the reserve cost that alone took the account over its line on the session's refusal", async () => {
+  test("keeps the reserve cost that alone took the account over its line, and what was left, on the session's refusal", async () => {
     const turnId = randomUUID();
     const { call, kept, error } = await refusedByAccount(
-      { owner: "team", reserveCostUsd: 0.056832 },
+      { owner: "team", reserveCostUsd: 0.056832, budgetLeftUsd: 0.01 },
       turnId,
     );
     expect(kept).toStrictEqual([
@@ -81,6 +85,7 @@ describe("providerExchangesOf open, refused by a budget account", () => {
         turnId,
         owner: "team",
         reserveCostUsd: 0.056832,
+        budgetLeftUsd: 0.01,
       },
     ]);
     expect(error).toMatchObject({ status: 403, code: "BUDGET_EXCEEDED" });

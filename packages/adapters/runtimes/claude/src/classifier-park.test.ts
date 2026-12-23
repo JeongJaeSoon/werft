@@ -1,0 +1,391 @@
+import { describe, expect, test } from "bun:test";
+import { approvalInputHash, type CarriedAnswers } from "@werft-ai/runtime-core";
+import type { ClaudeRuntimeConfig } from "./config.ts";
+import type { PermissionDecision, PermissionRequest } from "./driver.ts";
+import { buildSdkOptions } from "./runtime.ts";
+import { TurnLedger } from "./turn-ledger.ts";
+
+const INPUT = { command: "npm publish" };
+const OFFERED = [{ toolName: "Bash", ruleContent: "npm publish" }];
+const CARRIED_CALLS = [approvalInputHash("Bash", INPUT)];
+
+/** The gates of a run whose first input brought `refusedCallAllows` and `refusedCalls`. */
+function gates(
+  {
+    refusedCallAllows = [],
+    refusedCalls = [],
+    ...extra
+  }: Partial<Omit<ClaudeRuntimeConfig, "mode" | "resume">> & CarriedAnswers,
+  onPermission: (request: PermissionRequest) => Promise<PermissionDecision>,
+  ledger = new TurnLedger("s1"),
+) {
+  const options = buildSdkOptions(
+    {
+      claudeConfigDir: "/tenant/config",
+      correlationId: "classifier-park",
+      mode: "new",
+      cwd: "/workspace",
+      home: "/tenant/home",
+      model: "primary",
+      permissionMode: "auto",
+      profile: {
+        kind: "anthropic",
+        endpoint: "https://api.anthropic.com",
+        auth: { kind: "api_key", value: "placeholder" },
+        principal: { ownerScope: "owner-a" },
+      },
+      tools: ["Bash"],
+      ...extra,
+    },
+    { onPermission },
+    ledger,
+    new AbortController(),
+  );
+  ledger.carryAnswers?.({ refusedCallAllows, refusedCalls });
+  const hook = (
+    event: "PreToolUse" | "PermissionDenied",
+    id: string,
+    signal = new AbortController().signal,
+    extra: object = {},
+  ) => {
+    const callback = options.hooks?.[event]?.[0]?.hooks[0];
+    if (callback === undefined) throw new Error(`${event} hook is required`);
+    return callback(
+      {
+        hook_event_name: event,
+        tool_name: "Bash",
+        tool_input: INPUT,
+        tool_use_id: id,
+        reason: "Looks risky",
+        ...extra,
+      } as never,
+      id,
+      { signal },
+    );
+  };
+  const ask = (id: string, reason: object = {}) => {
+    const canUseTool = options.canUseTool;
+    if (canUseTool === undefined) throw new Error("canUseTool is required");
+    return canUseTool("Bash", INPUT, {
+      requestId: `request-${id}`,
+      signal: new AbortController().signal,
+      suggestions: [
+        {
+          type: "addRules",
+          behavior: "allow",
+          destination: "session",
+          rules: OFFERED,
+        },
+      ],
+      toolUseID: id,
+      ...reason,
+    } as Parameters<typeof canUseTool>[2]);
+  };
+  return { ask, hook };
+}
+
+const asksInstead = {
+  hookSpecificOutput: expect.objectContaining({ permissionDecision: "ask" }),
+};
+const refuses = {
+  hookSpecificOutput: expect.objectContaining({ permissionDecision: "deny" }),
+};
+
+/** Ends the turn, or the engine's own answer when nothing was sent. */
+const result = { type: "result", session_id: "s1" };
+
+describe("answers an input brings for its own turn", () => {
+  const classifierApproval = true;
+  const denies = async (): Promise<PermissionDecision> => ({
+    behavior: "deny",
+    message: "no allow is left",
+  });
+
+  test("two parked turns carried on by one run: the second's allow is not gone with the first turn, and voided it leaves the call refused", async () => {
+    const ledger = new TurnLedger("s1");
+    const { ask, hook } = gates({ classifierApproval }, denies, ledger);
+    // The first turn's own answers are about another call.
+    ledger.carryAnswers?.({ refusedCallAllows: ["b".repeat(64)] });
+    ledger.observe(result);
+    ledger.carryAnswers?.({ refusedCallAllows: CARRIED_CALLS });
+
+    expect(await hook("PreToolUse", "toolu_1")).toEqual(asksInstead);
+    expect((await ask("toolu_1"))?.behavior).toBe("deny");
+    expect(await hook("PreToolUse", "toolu_2")).toEqual(refuses);
+    ledger.observe(result);
+    expect(await hook("PreToolUse", "toolu_3")).toEqual({});
+  });
+
+  test("a call denied or left unanswered is refused in that turn with nobody asked, and judged anew in the next", async () => {
+    const ledger = new TurnLedger("s1");
+    const { hook } = gates(
+      { classifierApproval, refusedCalls: CARRIED_CALLS },
+      async () => {
+        throw new Error("nobody is to be asked");
+      },
+      ledger,
+    );
+    expect(await hook("PreToolUse", "toolu_1")).toEqual(refuses);
+    expect(await hook("PermissionDenied", "toolu_1")).toEqual({});
+    expect(await hook("PreToolUse", "toolu_2")).toEqual(refuses);
+    ledger.observe(result);
+    expect(await hook("PreToolUse", "toolu_3")).toEqual({});
+  });
+
+  test("a denial counts over an allow for the same call", async () => {
+    const { hook } = gates(
+      {
+        classifierApproval,
+        refusedCallAllows: CARRIED_CALLS,
+        refusedCalls: CARRIED_CALLS,
+      },
+      async () => ({ behavior: "allow" }),
+    );
+    expect(await hook("PreToolUse", "toolu_1")).toEqual(refuses);
+  });
+
+  test("outlive an answer the engine was giving on its own as the input came, which ends only what was answered in it", async () => {
+    for (const [answers, stands] of [
+      [{ refusedCallAllows: CARRIED_CALLS }, asksInstead],
+      [{ refusedCalls: CARRIED_CALLS }, refuses],
+    ] as const) {
+      const ledger = new TurnLedger("s1");
+      const { hook } = gates({ classifierApproval }, denies, ledger);
+      ledger.observe({ type: "assistant", session_id: "s1" });
+      ledger.queued("input");
+      ledger.carryAnswers?.(answers);
+      ledger.observe(result);
+      expect(await hook("PreToolUse", "toolu_1")).toEqual(stands);
+    }
+    const ledger = new TurnLedger("s1");
+    const { hook } = gates({ classifierApproval }, denies, ledger);
+    ledger.observe({ type: "assistant", session_id: "s1" });
+    await hook("PermissionDenied", "toolu_1");
+    expect(await hook("PreToolUse", "toolu_2")).toEqual(refuses);
+    ledger.observe(result);
+    expect(await hook("PreToolUse", "toolu_3")).toEqual({});
+  });
+
+  test("a voided allow stays refused past such an answer too", async () => {
+    const ledger = new TurnLedger("s1");
+    const { ask, hook } = gates({ classifierApproval }, denies, ledger);
+    ledger.observe({ type: "assistant", session_id: "s1" });
+    ledger.queued("input");
+    ledger.carryAnswers?.({ refusedCallAllows: CARRIED_CALLS });
+    await hook("PreToolUse", "toolu_1");
+    await ask("toolu_1");
+    ledger.observe(result);
+    expect(await hook("PreToolUse", "toolu_2")).toEqual(refuses);
+  });
+});
+
+describe("a subagent's call that waits on a person", () => {
+  test("keeps the run from parking while it waits, refused or held; the main thread's does not", async () => {
+    const parkable: boolean[] = [];
+    const ledger = new TurnLedger("s1");
+    const { ask, hook } = gates(
+      { classifierApproval: true },
+      async () => {
+        parkable.push(ledger.parkable().ok);
+        return { behavior: "allow" };
+      },
+      ledger,
+    );
+    await hook("PermissionDenied", "toolu_1");
+    await hook("PermissionDenied", "toolu_2", undefined, { agent_id: "a1" });
+    await ask("toolu_3");
+    await ask("toolu_4", { agentID: "a1" });
+    expect(parkable).toEqual([true, false, true, false]);
+    expect(ledger.parkable().ok).toBe(true);
+  });
+});
+
+describe("the call auto mode hands to a person at its denial limit", () => {
+  const LIMIT = {
+    decisionReasonType: "classifier",
+    decisionReason: "Looks risky",
+  };
+
+  test("is put to them as refused, with the engine's reason; any other held ask is not", async () => {
+    const asked: PermissionRequest[] = [];
+    const onPermission = async (request: PermissionRequest) => {
+      asked.push(request);
+      return { behavior: "allow" as const };
+    };
+    const { ask } = gates({ classifierApproval: true }, onPermission);
+    await ask("toolu_1", LIMIT);
+    await ask("toolu_2", { decisionReasonType: "safetyCheck" });
+    // A server that takes no mark is sent none.
+    await gates({}, onPermission).ask("toolu_3", LIMIT);
+    expect(asked.map((request) => [request.held, request.classifier])).toEqual([
+      [true, { verdict: "blocked", reason: "Looks risky" }],
+      [true, undefined],
+      [true, undefined],
+    ]);
+  });
+
+  test("denied or left unanswered, the same call is refused for the turn; allowed, or set aside for a park, it is not", async () => {
+    for (const [decision, stands] of [
+      [{ behavior: "deny", message: "no" }, refuses],
+      [{ behavior: "deny", message: "parked", interrupt: true }, {}],
+      [{ behavior: "allow" }, {}],
+    ] as const) {
+      const { ask, hook } = gates(
+        { classifierApproval: true },
+        async () => decision,
+      );
+      await hook("PreToolUse", "toolu_1");
+      await ask("toolu_1", LIMIT);
+      expect(await hook("PreToolUse", "toolu_2")).toEqual(stands);
+    }
+  });
+});
+
+describe("a run started with an allow carried for a refused call", () => {
+  test("sends that call to the host once, as one refused before and with no rule to remember; the next same call is auto mode's again", async () => {
+    const asked: PermissionRequest[] = [];
+    const { ask, hook } = gates(
+      { classifierApproval: true, refusedCallAllows: CARRIED_CALLS },
+      async (request) => {
+        asked.push(request);
+        return { behavior: "allow" };
+      },
+    );
+
+    expect(await hook("PreToolUse", "toolu_1")).toEqual(asksInstead);
+    await ask("toolu_1");
+    expect(await hook("PreToolUse", "toolu_2")).toEqual({});
+    await ask("toolu_2");
+
+    expect(
+      asked.map((request) => [
+        request.toolUseId,
+        request.refusedBefore,
+        request.suggestedRules,
+      ]),
+    ).toEqual([
+      ["toolu_1", true, undefined],
+      ["toolu_2", undefined, OFFERED],
+    ]);
+  });
+
+  test("the host refusing it leaves the call refused for the turn: made again, or beside the one it judges, the call never reaches auto mode", async () => {
+    const { ask, hook } = gates(
+      { classifierApproval: true, refusedCallAllows: CARRIED_CALLS },
+      async () => ({ behavior: "deny", message: "no allow is left" }),
+    );
+
+    expect(await hook("PreToolUse", "toolu_1")).toEqual(asksInstead);
+    expect(await hook("PreToolUse", "toolu_beside")).toEqual(refuses);
+    expect((await ask("toolu_1"))?.behavior).toBe("deny");
+    expect(await hook("PreToolUse", "toolu_again")).toEqual(refuses);
+  });
+
+  test("two such calls held at one admission guard: the host is asked about one, and the other is refused", async () => {
+    const ledger = new TurnLedger("s1");
+    const { hook } = gates(
+      { classifierApproval: true, refusedCallAllows: CARRIED_CALLS },
+      async () => ({ behavior: "allow" }),
+      ledger,
+    );
+    let open = () => {};
+    const opened = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    ledger.holdAdmission(() => opened);
+    const both = [hook("PreToolUse", "toolu_1"), hook("PreToolUse", "toolu_2")];
+    await Bun.sleep(5);
+    open();
+    expect(await Promise.all(both)).toEqual([asksInstead, refuses]);
+  });
+
+  test("the engine refusing its call before the host is asked leaves the call refused too", async () => {
+    const { hook } = gates(
+      { classifierApproval: true, refusedCallAllows: CARRIED_CALLS },
+      async () => ({ behavior: "allow" }),
+    );
+    expect(await hook("PreToolUse", "toolu_1")).toEqual(asksInstead);
+    expect(await hook("PermissionDenied", "toolu_1")).toEqual({});
+    expect(await hook("PreToolUse", "toolu_2")).toEqual(refuses);
+  });
+
+  test("refused by the host, the call is run by a new allow a person gives in a later turn", async () => {
+    const ledger = new TurnLedger("s1");
+    const approval = { localId: "local", inputHash: "a".repeat(64) };
+    const { ask, hook } = gates(
+      { classifierApproval: true, refusedCallAllows: CARRIED_CALLS },
+      async (request) =>
+        request.refusedBefore === true
+          ? { behavior: "deny", message: "no allow is left" }
+          : { behavior: "allow", approval },
+      ledger,
+    );
+    await hook("PreToolUse", "toolu_1");
+    await ask("toolu_1");
+    expect(await hook("PreToolUse", "toolu_2")).toEqual(refuses);
+
+    ledger.observe({ type: "result", session_id: "s1" });
+    expect(await hook("PreToolUse", "toolu_3")).toEqual({});
+    await hook("PermissionDenied", "toolu_3");
+    expect(await hook("PreToolUse", "toolu_4")).toEqual(asksInstead);
+    expect((await ask("toolu_4"))?.behavior).toBe("allow");
+  });
+
+  test("leaves the call to auto mode when no person is asked about refusals", async () => {
+    const { hook } = gates({ refusedCallAllows: CARRIED_CALLS }, async () => ({
+      behavior: "allow",
+    }));
+    expect(await hook("PreToolUse", "toolu_1")).toEqual({});
+  });
+});
+
+describe("a refusal put to a person", () => {
+  test("set aside for a park is held until the interrupt lands, and is no refusal of that person's", async () => {
+    const { hook } = gates({ classifierApproval: true }, async () => ({
+      behavior: "deny",
+      message: "The approval was set aside for a later turn",
+      interrupt: true,
+    }));
+    const interrupt = new AbortController();
+    let returned = false;
+    const held = hook("PermissionDenied", "toolu_1", interrupt.signal).then(
+      (output) => {
+        returned = true;
+        return output;
+      },
+    );
+    await Bun.sleep(20);
+    expect(returned).toBe(false);
+
+    interrupt.abort();
+    expect(await held).toEqual({});
+    expect(await hook("PreToolUse", "toolu_2")).toEqual({});
+  });
+
+  test("denied by that person returns at once and stands for the same call", async () => {
+    const { hook } = gates({ classifierApproval: true }, async () => ({
+      behavior: "deny",
+      message: "no",
+    }));
+    expect(await hook("PermissionDenied", "toolu_1")).toEqual({});
+    expect(await hook("PreToolUse", "toolu_2")).toEqual(refuses);
+  });
+
+  test("denied by that person, it stands though the same call made beside it is allowed later by an ordinary approval", async () => {
+    let allow = () => {};
+    const { ask, hook } = gates({ classifierApproval: true }, (request) =>
+      request.classifier === undefined
+        ? new Promise((resolve) => {
+            allow = () => resolve({ behavior: "allow" });
+          })
+        : Promise.resolve({ behavior: "deny", message: "no" }),
+    );
+    await hook("PreToolUse", "toolu_1");
+    await hook("PreToolUse", "toolu_2");
+    const beside = ask("toolu_2");
+    await hook("PermissionDenied", "toolu_1");
+    allow();
+    expect((await beside)?.behavior).toBe("allow");
+    expect(await hook("PreToolUse", "toolu_3")).toEqual(refuses);
+  });
+});

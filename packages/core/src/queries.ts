@@ -27,6 +27,7 @@ import type {
   ListMyTeamsResponse,
   ListPendingRequestsResponse,
   ListPushRequestsResponse,
+  ListRepositoryDockerNoticesResponse,
   ListSessionCheckpointsResponse,
   ListSessionEgressDenialsResponse,
   ListSessionOutcomesResponse,
@@ -223,6 +224,7 @@ export function queryKeysOf(client: ApiClient) {
       limit?: number,
       ownerless?: boolean,
       teamId?: string,
+      awaitingBudget?: boolean,
     ) =>
       [
         s,
@@ -232,12 +234,15 @@ export function queryKeysOf(client: ApiClient) {
           ...(limit ? { limit } : {}),
           ...(ownerless ? { ownerless } : {}),
           ...(teamId ? { teamId } : {}),
+          ...(awaitingBudget ? { awaitingBudget } : {}),
         },
       ] as const,
     agentCounts: [s, "agents", { counts: true }] as const,
     agentSummaries: (ids: readonly string[]) =>
       [s, "agents", { ids: [...ids].sort() }] as const,
     agentSlackActions: [s, "agents", { slackActions: true }] as const,
+    // Under "agents": saving an agent's docker policy reads it again.
+    repositoryDockerNotices: [s, "agents", { dockerNotices: true }] as const,
     // Under "agents", so a change to an agent's speaking first refreshes it.
     shadowDayResults: [s, "agents", { shadowDayResults: true }] as const,
     agent: (id: string) => [s, "agents", id] as const,
@@ -570,9 +575,11 @@ export function agentPagesQuery(
   ownerless?: boolean,
   /** Only the agents this team manages. */
   teamId?: string,
+  /** Only the agents whose monthly budget is 0. */
+  awaitingBudget?: boolean,
 ) {
   return infiniteQueryOptions(
-    queryKeysOf(client).agentPages(q, limit, ownerless, teamId),
+    queryKeysOf(client).agentPages(q, limit, ownerless, teamId, awaitingBudget),
     ({ pageParam }) =>
       unwrap(
         client.GET("/v1/agents", {
@@ -583,6 +590,7 @@ export function agentPagesQuery(
               ...(limit ? { limit } : {}),
               ...(ownerless ? { ownerless: "true" as const } : {}),
               ...(teamId ? { managing_team_id: teamId } : {}),
+              ...(awaitingBudget ? { awaiting_budget: "true" as const } : {}),
               ...(pageParam ? { cursor: pageParam } : {}),
             },
           },
@@ -593,6 +601,17 @@ export function agentPagesQuery(
       gcTime: 0,
       refetchInterval: refetchWhilePending(),
     },
+  );
+}
+
+/** The repositories whose files turned docker on for the reader's agents. */
+export function repositoryDockerNoticesQuery(client: ApiClient) {
+  return queryOptions(
+    queryKeysOf(client).repositoryDockerNotices,
+    () =>
+      unwrap(
+        client.GET("/v1/repository-docker-notices"),
+      ) as Promise<ListRepositoryDockerNoticesResponse>,
   );
 }
 

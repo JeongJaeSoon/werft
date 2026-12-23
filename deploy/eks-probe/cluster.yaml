@@ -1,0 +1,239 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Everything the EKS isolation measurement pays for (deploy/eks-probe): one
+  cluster, two nodes, their own VPC. up.sh creates it as the stack
+  werft-eks-probe with the roles of setup.yaml; down.sh or a schedule deletes
+  it. No NAT gateway, load balancer, EBS CSI volume, log group or CoreDNS: the
+  scenes speak to addresses.
+
+Parameters:
+  ApiFrom:
+    Type: String
+    Description: The one address the cluster API answers from outside the VPC.
+    AllowedPattern: "^([0-9]{1,3}\\.){3}[0-9]{1,3}/32$"
+  NodeType:
+    Type: String
+    AllowedValues: [m7i-flex.large, r8i-flex.large]
+    Default: m7i-flex.large
+  NodeImage:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/eks/optimized-ami/1.37/amazon-linux-2023/x86_64/standard/recommended/image_id
+
+Resources:
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.77.0.0/16
+      EnableDnsHostnames: true
+      EnableDnsSupport: true
+      Tags: [{Key: Name, Value: werft-eks-probe}]
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+
+  GatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref Vpc
+      InternetGatewayId: !Ref InternetGateway
+
+  RouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+
+  DefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: GatewayAttachment
+    Properties:
+      RouteTableId: !Ref RouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  # Both nodes live here.
+  NodeSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.77.0.0/24
+      AvailabilityZone: !Select [0, !GetAZs ""]
+
+  # EKS asks for subnets in two zones; nothing of ours runs in this one.
+  SecondSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.77.1.0/24
+      AvailabilityZone: !Select [1, !GetAZs ""]
+
+  # AWS gives none of these out by itself: measure.sh borrows one as the
+  # source address nobody holds.
+  UnusedAddresses:
+    Type: AWS::EC2::SubnetCidrReservation
+    Properties:
+      SubnetId: !Ref NodeSubnet
+      Cidr: 10.77.0.224/28
+      ReservationType: explicit
+
+  NodeSubnetRoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref NodeSubnet
+      RouteTableId: !Ref RouteTable
+
+  SecondSubnetRoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref SecondSubnet
+      RouteTableId: !Ref RouteTable
+
+  Cluster:
+    Type: AWS::EKS::Cluster
+    Properties:
+      Name: werft-eks-probe
+      Version: "1.37"
+      RoleArn: !Sub "arn:aws:iam::${AWS::AccountId}:role/werft-eks-probe-cluster"
+      BootstrapSelfManagedAddons: false
+      UpgradePolicy: {SupportType: STANDARD}
+      AccessConfig:
+        AuthenticationMode: API
+        BootstrapClusterCreatorAdminPermissions: false
+      KubernetesNetworkConfig:
+        ServiceIpv4Cidr: 172.20.0.0/16
+      ResourcesVpcConfig:
+        SubnetIds: [!Ref NodeSubnet, !Ref SecondSubnet]
+        EndpointPrivateAccess: true
+        EndpointPublicAccess: true
+        PublicAccessCidrs: [!Ref ApiFrom]
+
+  # The stack role creates the cluster, so nobody else can use it until said.
+  RunnerAccess:
+    Type: AWS::EKS::AccessEntry
+    Properties:
+      ClusterName: !Ref Cluster
+      PrincipalArn: !Sub "arn:aws:iam::${AWS::AccountId}:role/werft-eks-probe-runner"
+      AccessPolicies:
+        - PolicyArn: arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy
+          AccessScope: {Type: cluster}
+
+  NodeAccess:
+    Type: AWS::EKS::AccessEntry
+    Properties:
+      ClusterName: !Ref Cluster
+      PrincipalArn: !Sub "arn:aws:iam::${AWS::AccountId}:role/werft-eks-probe-node"
+      Type: EC2_LINUX
+
+  VpcCni:
+    Type: AWS::EKS::Addon
+    Properties:
+      ClusterName: !Ref Cluster
+      AddonName: vpc-cni
+      ConfigurationValues: '{"enableNetworkPolicy": "true"}'
+
+  KubeProxy:
+    Type: AWS::EKS::Addon
+    Properties:
+      ClusterName: !Ref Cluster
+      AddonName: kube-proxy
+
+  # Worn by worker Pods in the strict round alone: out to the proxy's two
+  # ports and nowhere else.
+  WorkerPodGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Worker Pods of the EKS isolation measurement
+      VpcId: !Ref Vpc
+      SecurityGroupEgress:
+        - Description: The egress proxy
+          IpProtocol: tcp
+          FromPort: 3128
+          ToPort: 3129
+          DestinationSecurityGroupId: !GetAtt Cluster.ClusterSecurityGroupId
+
+  # Nodes and receivers take everything a worker Pod sends, so only the
+  # sender's own rules can be what stops a packet.
+  FromWorkerPods:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      Description: Everything worker Pods send
+      GroupId: !GetAtt Cluster.ClusterSecurityGroupId
+      IpProtocol: "-1"
+      SourceSecurityGroupId: !Ref WorkerPodGroup
+
+  NodeTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateData:
+        ImageId: !Ref NodeImage
+        InstanceType: !Ref NodeType
+        CpuOptions: {NestedVirtualization: enabled}
+        IamInstanceProfile: {Name: werft-eks-probe-node}
+        # With the timer below: a node that powers off is gone, not stopped.
+        InstanceInitiatedShutdownBehavior: terminate
+        MetadataOptions: {HttpTokens: required, HttpPutResponseHopLimit: 1}
+        BlockDeviceMappings:
+          - DeviceName: /dev/xvda
+            Ebs: {VolumeType: gp3, VolumeSize: 30, Encrypted: true, DeleteOnTermination: true}
+        NetworkInterfaces:
+          - DeviceIndex: 0
+            SubnetId: !Ref NodeSubnet
+            AssociatePublicIpAddress: true
+            DeleteOnTermination: true
+            Groups: [!GetAtt Cluster.ClusterSecurityGroupId]
+        # Stack tags stop at the instance.
+        TagSpecifications:
+          - ResourceType: volume
+            Tags: [{Key: werft-probe, Value: eks-isolation}]
+          - ResourceType: network-interface
+            Tags: [{Key: werft-probe, Value: eks-isolation}]
+        UserData:
+          Fn::Base64: !Sub |
+            MIME-Version: 1.0
+            Content-Type: multipart/mixed; boundary="BOUNDARY"
+
+            --BOUNDARY
+            Content-Type: text/x-shellscript; charset="us-ascii"
+
+            #!/bin/sh
+            # The last guard: whatever else fails, the node ends in 9 hours.
+            shutdown -h +540
+
+            --BOUNDARY
+            Content-Type: application/node.eks.aws
+
+            apiVersion: node.eks.aws/v1alpha1
+            kind: NodeConfig
+            spec:
+              cluster:
+                name: ${Cluster}
+                apiServerEndpoint: ${Cluster.Endpoint}
+                certificateAuthority: ${Cluster.CertificateAuthorityData}
+                cidr: 172.20.0.0/16
+
+            --BOUNDARY--
+
+  # Single instances, not a scaling group, which would replace a node that
+  # ended itself.
+  NodeOne:
+    Type: AWS::EC2::Instance
+    DependsOn: [NodeAccess, VpcCni, KubeProxy, DefaultRoute, NodeSubnetRoutes]
+    Properties:
+      LaunchTemplate:
+        LaunchTemplateId: !Ref NodeTemplate
+        Version: !GetAtt NodeTemplate.LatestVersionNumber
+      Tags: [{Key: Name, Value: werft-eks-probe-1}]
+
+  NodeTwo:
+    Type: AWS::EC2::Instance
+    DependsOn: [NodeAccess, VpcCni, KubeProxy, DefaultRoute, NodeSubnetRoutes]
+    Properties:
+      LaunchTemplate:
+        LaunchTemplateId: !Ref NodeTemplate
+        Version: !GetAtt NodeTemplate.LatestVersionNumber
+      Tags: [{Key: Name, Value: werft-eks-probe-2}]
+
+Outputs:
+  WorkerPodGroup:
+    Value: !Ref WorkerPodGroup
+  NodeImage:
+    Value: !Ref NodeImage

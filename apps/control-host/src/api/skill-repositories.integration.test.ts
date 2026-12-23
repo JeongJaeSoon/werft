@@ -26,7 +26,6 @@ import {
   createExtensionBundleService,
   createSkillRepositoryService,
   createSkillService,
-  EXTENSION_MANAGER_ROLES,
   type ExtensionBundleStore,
   type GitHubAppCredential,
   plainTextHostExtractor,
@@ -125,6 +124,7 @@ integration("skill repositories against fake GitHub", () => {
             },
           },
           allowedHosts: async () => new Set(),
+          pythonModules: async () => null,
         },
       }),
     });
@@ -1014,7 +1014,6 @@ integration("skill repositories against fake GitHub", () => {
       mode: "required",
       kind: "attach",
       principal: caller,
-      managerRoles: EXTENSION_MANAGER_ROLES,
     });
     expect(attached.outcome).toBe("recorded");
     const offered = async () =>
@@ -1055,7 +1054,6 @@ integration("skill repositories against fake GitHub", () => {
       mode: "required",
       kind: "attach",
       principal: caller,
-      managerRoles: EXTENSION_MANAGER_ROLES,
     });
     expect(attached.outcome).toBe("recorded");
     const newSession = () =>

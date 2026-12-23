@@ -61,11 +61,15 @@ const pendingRequestBase = {
       "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
   }),
   closed_reason: z
-    .enum(["agent_emergency_stopped", "workspace_emergency_stopped"])
+    .enum([
+      "agent_emergency_stopped",
+      "workspace_emergency_stopped",
+      "agent_deleted",
+    ])
     .optional()
     .meta({
       description:
-        "Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`) cancelled the request, and it takes no answer again, turned on again or not.",
+        "Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`), or the agent's deletion (`agent_deleted`), cancelled the request, and it takes no answer again, turned on again or not.",
     }),
 };
 export const CLASSIFIER_REASON_MAX_LENGTH = 1000;
@@ -110,7 +114,7 @@ export const pendingRequestSchema = z.discriminatedUnion("kind", [
     }),
     classifier: permissionClassifierSchema.optional().meta({
       description:
-        "Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn; it is never remembered for the session.",
+        "Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn, or in the turn that continues it when the session parked first; it is never remembered for the session. The third call in a row that auto mode refuses waits for the answer itself: unless the session parked first, an allow runs that call.",
     }),
   }),
   z.object({

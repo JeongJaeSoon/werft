@@ -637,7 +637,7 @@ export async function endMentionTurns(deps: {
     const attempt = await deps.retries.attemptOf(turnId);
     if (attempt === null) return "none";
     const giveUp = async (
-      line: "failed" | "budget" | "too_large" | "expired",
+      line: "failed" | "budget" | "too_large" | "provider_refused" | "expired",
       triesUsed = false,
     ) => {
       // Before its line: a pass that fails after it writes the same again.
@@ -658,6 +658,7 @@ export async function endMentionTurns(deps: {
     if (ended.refusal === "budget") return giveUp("budget");
     // The next try's call would be as large.
     if (attempt.callTooLarge) return giveUp("too_large");
+    if (attempt.providerRefused) return giveUp("provider_refused");
     // No runtime all its wait: the next try would wait as long. Before
     // `wentOut`, so a line its thread was told while it waited, under
     // whatever key, never turns this into the failure line.
@@ -726,12 +727,14 @@ export async function endMentionTurns(deps: {
       await deps.retries.letGo(turnId);
       return "retried";
     }
-    // Deleted since, the channel stopped, the agent paused, its one-to-one
-    // conversations off, or the rollout off: as a first try, nothing said.
+    // Deleted since (its message or its agent), the channel stopped, the
+    // agent paused, its one-to-one conversations off, or the rollout off: as
+    // a first try, nothing said.
     // An input gone with a stop that came after this pass read the try's end
     // (and the channel on again) is said nothing too.
     if (
       started.outcome === "source_deleted" ||
+      started.outcome === "unknown_agent" ||
       started.outcome === "channel_stopped" ||
       started.outcome === "agent_inactive" ||
       started.outcome === "dm_off" ||
@@ -1176,6 +1179,10 @@ export function createConversationRuntimeTurns(deps: {
         input.takes?.includes(
           "instructions_notice" satisfies ConversationTurnTake,
         ) === true;
+      const takesInstructionsBytes =
+        input.takes?.includes(
+          "instructions_bytes" satisfies ConversationTurnTake,
+        ) === true;
       const deadline = now().getTime() + input.waitMs;
       for (;;) {
         if (input.stop?.aborted === true) return null;
@@ -1202,6 +1209,7 @@ export function createConversationRuntimeTurns(deps: {
                   turn,
                   input.runtimeId,
                   takesInstructionsNotice,
+                  takesInstructionsBytes,
                 );
             const handed: ConversationRuntimeTurn = {
               ...checked,

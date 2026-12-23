@@ -18,6 +18,7 @@ import {
 import type { WorkerTimeouts } from "./config.ts";
 import {
   deferredInputLine,
+  droppedInputLine,
   indexInputLine,
   sessionMemoryFolder,
 } from "./memory-folder.ts";
@@ -521,7 +522,7 @@ describe("the agent's memory folder through the worker host", () => {
     ]);
     expect(seen.filter((line) => line.startsWith("input "))).toEqual([
       "input one",
-      "input Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn. Make them again if they still matter:\n- MEMORY.md\n- notes.md\n\ntwo",
+      "input Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn, with any file you deleted in it again. Make them again if they still matter:\n- MEMORY.md\n- notes.md\n\ntwo",
       "input three",
     ]);
   });
@@ -546,7 +547,7 @@ describe("the agent's memory folder through the worker host", () => {
 
     expect(seen.filter((line) => line.startsWith("input "))).toEqual([
       "input one",
-      "input Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn. Make them again if they still matter:\n- notes.md\n\ntwo",
+      "input Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn, with any file you deleted in it again. Make them again if they still matter:\n- notes.md\n\ntwo",
       "input three",
     ]);
   });
@@ -656,7 +657,7 @@ describe("the agent's memory folder through the worker host", () => {
     await worker.runLoop();
 
     expect(seen.filter((line) => line.startsWith("input "))).toEqual([
-      "input Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn. Make them again if they still matter:\n- MEMORY.md\n- notes.md\n- and 3 more\n\none",
+      "input Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn, with any file you deleted in it again. Make them again if they still matter:\n- MEMORY.md\n- notes.md\n- and 3 more\n\none",
       "input two",
     ]);
     // Already the server's: the release does not hand them back.
@@ -736,7 +737,7 @@ describe("the agent's memory folder through the worker host", () => {
 
     expect(seen.filter((line) => line.startsWith("input "))).toEqual([
       "input The index is long.\n\none",
-      "input Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn. Make them again if they still matter:\n- notes.md\n\nThe index is long.\n\ntwo",
+      "input Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn, with any file you deleted in it again. Make them again if they still matter:\n- notes.md\n\nThe index is long.\n\ntwo",
       "input three",
     ]);
   });
@@ -873,31 +874,44 @@ describe("a turn's preface", () => {
     ]);
   });
 
-  // A known limit: the server recorded the change when it handed the turn
-  // out, so the next turn carries none and the engine keeps the earlier
-  // instructions until an attempt's claim puts the new ones in its prompt.
-  test("a preface whose turn ended before its input was sent is not carried to the next turn", async () => {
+  test("a turn that ended before its input was sent leaves its lines to the next one, which carries the files not merged, the changes not saved, the folder line and the instructions once each, in that order, ahead of its input", async () => {
     let checks = 0;
     const holder: { gateway?: FakeWorkerGateway } = {};
     const { gateway, worker, seen } = setup({
+      agentMemory: true,
+      notice: (turnId) => (turnId === "1" ? "b.md was not merged." : undefined),
+      dropped: ["a.md"],
+      folderNotice: () => "The index is long.",
       holds: () => {
         checks += 1;
-        if (checks !== 1) return Promise.resolve(false);
-        holder.gateway?.interrupt("1");
+        if (checks !== 2) return Promise.resolve(false);
+        holder.gateway?.interrupt("2");
         return new Promise((resolve) => setTimeout(() => resolve(false), 100));
       },
     });
     holder.gateway = gateway;
-    gateway.enqueue("one", { preface: { agents_md: "Be thorough." } });
-    gateway.enqueue("two");
+    // The server hands the instructions again: no turn that ran carried them.
+    const preface = { agents_md: "Be thorough." };
+    gateway.enqueue("one", { memoryAccess: "read_write" });
+    gateway.enqueue("two", { memoryAccess: "read_write", preface });
+    gateway.enqueue("three", { memoryAccess: "read_write", preface });
     const summary = await worker.runLoop();
 
     expect(summary.turns.map((turn) => turn.status)).toEqual([
+      "completed",
       "interrupted",
       "completed",
     ]);
     expect(seen.filter((line) => line.startsWith("input "))).toEqual([
-      "input two",
+      "input The index is long.\n\none",
+      `input ${[
+        "b.md was not merged.",
+        droppedInputLine(["a.md"]),
+        "The index is long.",
+        "Your instructions as this agent changed. These replace the ones you were given before:",
+        "Be thorough.",
+        "three",
+      ].join("\n\n")}`,
     ]);
   });
 });

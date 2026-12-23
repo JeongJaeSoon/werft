@@ -19,22 +19,25 @@ import {
   DangerZoneRow,
   EmptyState,
   formatTimestamp,
-  GridTable,
-  GridTableCell,
-  GridTableColumnHeader,
-  GridTableHeader,
-  GridTableRow,
   IntegrationHeader,
   Link,
   Popover,
   PopoverContent,
   PopoverTrigger,
   RelativeTime,
+  RowLines,
   RowMenu,
   RowMenuItem,
   RowMenuLink,
   SettingsSection,
   Skeleton,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
   Text,
   type TimestampLocale,
 } from "@werft-ai/ui";
@@ -99,19 +102,6 @@ import {
 } from "./workspace-settings.tsx";
 
 const GITHUB_WEB = "https://github.com/";
-// Installation table: name, type, repositories, App, connected by, status, menu.
-const MANAGER_COLUMNS =
-  "minmax(0,1.2fr) max-content max-content minmax(0,1fr) minmax(0,1.2fr) max-content max-content";
-const MEMBER_COLUMNS = "minmax(0,1.2fr) max-content minmax(0,1fr) max-content";
-// At and under 760px of table: name (with the rest moved under it), status, menu.
-const MANAGER_NARROW = "minmax(0,1fr) max-content max-content";
-const MEMBER_NARROW = "minmax(0,1fr) max-content";
-// App | state | menu at every width; the role and key line stay in the App cell.
-const APP_COLUMNS = "minmax(0,1fr) max-content max-content";
-const APP_COLUMNS_READ = "minmax(0,1fr) max-content";
-// Shown only while the table is narrow: the columns it dropped, in the name.
-const NARROW_ONLY = "[@container(min-width:761px)]:hidden";
-
 /** The address GitHub's setup URL brings the browser back to. */
 export type GitHubSetupSearch = {
   installation_id?: number;
@@ -584,40 +574,41 @@ function AppList({
           ) : null
         }
       >
-        <GridTable
-          aria-label={t("github.apps.label")}
-          columns={canManage ? APP_COLUMNS : APP_COLUMNS_READ}
-          align={["start", "start", "action"]}
-          framed
-        >
-          <GridTableHeader>
-            <GridTableColumnHeader>
-              {t("github.table.app")}
-            </GridTableColumnHeader>
-            <GridTableColumnHeader>
-              {t("github.table.status")}
-            </GridTableColumnHeader>
-            {canManage ? (
-              <GridTableColumnHeader>
-                {t("github.table.menu")}
-              </GridTableColumnHeader>
-            ) : null}
-          </GridTableHeader>
-          {settings.connections.map((connection) => (
-            <AppRow
-              key={connection.connection_id}
-              connection={connection}
-              settings={settings}
-              keyLine={keys.data?.github_apps.find(
-                (app) => app.connection_id === connection.connection_id,
-              )}
-              onNewKey={(opener) => {
-                setKeyOpener(opener);
-                setNewKey(connection);
-              }}
-            />
-          ))}
-        </GridTable>
+        <TableContainer label={t("github.apps.label")} framed>
+          <Table aria-label={t("github.apps.label")}>
+            <TableHeader>
+              <TableRow>
+                <TableHead scope="col" ratio={1}>
+                  {t("github.table.app")}
+                </TableHead>
+                <TableHead scope="col" ratio={0} variant="nowrap">
+                  {t("github.table.status")}
+                </TableHead>
+                {canManage ? (
+                  <TableHead scope="col" ratio={0} variant="actions">
+                    <span className="sr-only">{t("github.table.menu")}</span>
+                  </TableHead>
+                ) : null}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {settings.connections.map((connection) => (
+                <AppRow
+                  key={connection.connection_id}
+                  connection={connection}
+                  settings={settings}
+                  keyLine={keys.data?.github_apps.find(
+                    (app) => app.connection_id === connection.connection_id,
+                  )}
+                  onNewKey={(opener) => {
+                    setKeyOpener(opener);
+                    setNewKey(connection);
+                  }}
+                />
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
       </SettingsSection>
       <NewKeyDialog
         connection={newKey}
@@ -662,10 +653,9 @@ function AppRow({
         })
     : t("github.apps.idLine", { id: String(connection.app_id) });
   return (
-    <GridTableRow>
-      {/* Not a `lines` cell: that truncates every line after the first,
-          and what the App needs from its owner has to wrap. */}
-      <GridTableCell {...{ role: "rowheader" }}>
+    <TableRow>
+      {/* Wraps: what the App needs from its owner is read in full. */}
+      <TableCell role="rowheader" className="whitespace-normal py-2">
         <div className="flex w-full min-w-0 flex-col gap-2">
           <div className="flex min-w-0 flex-col gap-(--werft-row-line-gap)">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -687,12 +677,12 @@ function AppRow({
             canManage={canManage}
           />
         </div>
-      </GridTableCell>
-      <GridTableCell>
+      </TableCell>
+      <TableCell variant="nowrap">
         <AppStateBadge state={state} pending={pending.length} />
-      </GridTableCell>
+      </TableCell>
       {canManage ? (
-        <GridTableCell>
+        <TableCell variant="actions">
           {/* Disconnecting lives in the page's danger zone. */}
           <RowMenu label={t("github.apps.menu", { name: connection.name })}>
             {(close) => (
@@ -701,9 +691,9 @@ function AppRow({
               </RowMenuItem>
             )}
           </RowMenu>
-        </GridTableCell>
+        </TableCell>
       ) : null}
-    </GridTableRow>
+    </TableRow>
   );
 }
 
@@ -1130,119 +1120,129 @@ function Installations({
 
   return section(
     <div className="flex flex-col gap-2">
-      <GridTable
-        aria-label={t("github.table.label")}
-        columns={canManage ? MANAGER_COLUMNS : MEMBER_COLUMNS}
-        narrowAt={760}
-        narrowColumns={canManage ? MANAGER_NARROW : MEMBER_NARROW}
-        align={
-          canManage
-            ? ["start", "start", "end", "start", "start", "start", "action"]
-            : undefined
-        }
-        framed
-      >
-        <GridTableHeader>
-          <GridTableColumnHeader>
-            {t("github.table.name")}
-          </GridTableColumnHeader>
-          <GridTableColumnHeader hideNarrow>
-            {t("github.table.type")}
-          </GridTableColumnHeader>
-          {canManage ? (
-            <GridTableColumnHeader hideNarrow>
-              {t("github.table.repositories")}
-            </GridTableColumnHeader>
-          ) : null}
-          <GridTableColumnHeader hideNarrow>
-            {t("github.table.app")}
-          </GridTableColumnHeader>
-          {canManage ? (
-            <GridTableColumnHeader hideNarrow>
-              {t("github.table.connectedBy")}
-            </GridTableColumnHeader>
-          ) : null}
-          <GridTableColumnHeader>
-            {t("github.table.status")}
-          </GridTableColumnHeader>
-          {canManage ? (
-            <GridTableColumnHeader>
-              {t("github.table.menu")}
-            </GridTableColumnHeader>
-          ) : null}
-        </GridTableHeader>
-        {rows.map(({ connection, installation }) => {
-          const label = `${installation.account} · ${connection.name}`;
-          const moved = canManage
-            ? [type(installation), repos(installation), connection.name]
-            : [type(installation), connection.name];
-          return (
-            <GridTableRow
-              key={`${connection.connection_id}:${installation.id}`}
-            >
-              <GridTableCell {...{ role: "rowheader" }} lines>
-                <Text as="span" weight="medium" truncate>
-                  {installation.account}
-                </Text>
-                <Text as="span" variant="meta" className={NARROW_ONLY}>
-                  {moved.join(" · ")}
-                </Text>
-                {canManage ? (
-                  <Text as="span" variant="meta" className={NARROW_ONLY}>
-                    {t("github.table.connectedLine", {
-                      by: connectedBy(installation),
-                    })}
-                  </Text>
-                ) : null}
-              </GridTableCell>
-              <GridTableCell hideNarrow>
-                <Text as="span" variant="sub">
-                  {type(installation)}
-                </Text>
-              </GridTableCell>
+      <TableContainer label={t("github.table.label")} framed>
+        <Table aria-label={t("github.table.label")}>
+          <TableHeader>
+            <TableRow>
+              <TableHead scope="col" ratio={1.2}>
+                {t("github.table.name")}
+              </TableHead>
+              <TableHead
+                scope="col"
+                ratio={0}
+                variant="nowrap"
+                className="max-md:hidden"
+              >
+                {t("github.table.type")}
+              </TableHead>
               {canManage ? (
-                <GridTableCell hideNarrow>{repos(installation)}</GridTableCell>
+                <TableHead
+                  scope="col"
+                  ratio={0}
+                  variant="numeric"
+                  className="max-md:hidden"
+                >
+                  {t("github.table.repositories")}
+                </TableHead>
               ) : null}
-              <GridTableCell hideNarrow>
-                <Text as="span" truncate>
-                  {connection.name}
-                </Text>
-              </GridTableCell>
+              <TableHead scope="col" ratio={1} className="max-md:hidden">
+                {t("github.table.app")}
+              </TableHead>
               {canManage ? (
-                <GridTableCell hideNarrow>
-                  <Text as="span" truncate>
-                    {connectedBy(installation)}
-                  </Text>
-                </GridTableCell>
+                <TableHead scope="col" ratio={1.2} className="max-md:hidden">
+                  {t("github.table.connectedBy")}
+                </TableHead>
               ) : null}
-              <GridTableCell>
-                <InstallationBadge installation={installation} />
-              </GridTableCell>
+              <TableHead scope="col" ratio={0} variant="nowrap">
+                {t("github.table.status")}
+              </TableHead>
               {canManage ? (
-                <GridTableCell>
-                  {installation.detail?.html_url ? (
-                    <RowMenu label={t("github.table.rowMenu", { name: label })}>
-                      {(close) => (
-                        <RowMenuLink
-                          href={installation.detail?.html_url ?? GITHUB_WEB}
-                          newTabLabel={t("github.newTab")}
-                          onSelect={close}
-                        >
-                          {t(
-                            installation.status === "approval_pending"
-                              ? "github.table.approve"
-                              : "github.table.manage",
-                          )}
-                        </RowMenuLink>
-                      )}
-                    </RowMenu>
+                <TableHead scope="col" ratio={0} variant="actions">
+                  <span className="sr-only">{t("github.table.menu")}</span>
+                </TableHead>
+              ) : null}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map(({ connection, installation }) => {
+              const label = `${installation.account} · ${connection.name}`;
+              const moved = canManage
+                ? [type(installation), repos(installation), connection.name]
+                : [type(installation), connection.name];
+              return (
+                <TableRow
+                  key={`${connection.connection_id}:${installation.id}`}
+                >
+                  <TableCell
+                    role="rowheader"
+                    className="whitespace-normal py-2"
+                  >
+                    <RowLines>
+                      <Text as="span" weight="medium" truncate>
+                        {installation.account}
+                      </Text>
+                      <Text as="span" variant="meta" className="md:hidden">
+                        {moved.join(" · ")}
+                      </Text>
+                      {canManage ? (
+                        <Text as="span" variant="meta" className="md:hidden">
+                          {t("github.table.connectedLine", {
+                            by: connectedBy(installation),
+                          })}
+                        </Text>
+                      ) : null}
+                    </RowLines>
+                  </TableCell>
+                  <TableCell variant="nowrap" className="max-md:hidden">
+                    <Text as="span" variant="sub">
+                      {type(installation)}
+                    </Text>
+                  </TableCell>
+                  {canManage ? (
+                    <TableCell variant="numeric" className="max-md:hidden">
+                      {repos(installation)}
+                    </TableCell>
                   ) : null}
-                </GridTableCell>
-              ) : null}
-            </GridTableRow>
-          );
-        })}
-      </GridTable>
+                  <TableCell className="max-md:hidden">
+                    {connection.name}
+                  </TableCell>
+                  {canManage ? (
+                    <TableCell className="max-md:hidden">
+                      {connectedBy(installation)}
+                    </TableCell>
+                  ) : null}
+                  <TableCell variant="nowrap">
+                    <InstallationBadge installation={installation} />
+                  </TableCell>
+                  {canManage ? (
+                    <TableCell variant="actions">
+                      {installation.detail?.html_url ? (
+                        <RowMenu
+                          label={t("github.table.rowMenu", { name: label })}
+                        >
+                          {(close) => (
+                            <RowMenuLink
+                              href={installation.detail?.html_url ?? GITHUB_WEB}
+                              newTabLabel={t("github.newTab")}
+                              onSelect={close}
+                            >
+                              {t(
+                                installation.status === "approval_pending"
+                                  ? "github.table.approve"
+                                  : "github.table.manage",
+                              )}
+                            </RowMenuLink>
+                          )}
+                        </RowMenu>
+                      ) : null}
+                    </TableCell>
+                  ) : null}
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </TableContainer>
       {readAt ? (
         <Text variant="meta">
           {t("github.table.readAt")} ·{" "}

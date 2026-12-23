@@ -7,9 +7,9 @@ import {
   slackUserKindOf,
 } from "../access-control/authorization.ts";
 import { APPROVAL_PLACE_VALUES } from "../api/event.ts";
+import { budgetReserveNotice } from "./slack-budget-notices.ts";
+import { approvalWaitText, cleanupNoticeText } from "./slack-dated-notices.ts";
 import {
-  approvalWaitText,
-  cleanupNoticeText,
   listenChangedText,
   listenUndoneText,
   SLACK_NOTICE_MESSAGES,
@@ -32,6 +32,7 @@ describe("slackNoticeFor", () => {
     ["unlinked", "session.submit", "connect", true],
     ["stale_link", "session.submit", "connect", true],
     ["role", "session.submit", "noRequestRight", false],
+    ["restricted_by_admin", "session.submit", "restrictedByAdmin", false],
     ["surface_ceiling", "session.submit", "noRequestRight", false],
     ["role", "session.approve", "noApproveRight", false],
     ["surface_ceiling", "session.approve", "noApproveRight", false],
@@ -299,28 +300,41 @@ describe("a budget refusal's notice says when and by whom it lifts", () => {
 });
 
 describe("a refusal only the call's reserve made is told apart from a limit reached", () => {
-  const reserve = (message: "budgetReserve" | "budgetReserveUnasked") =>
+  const reserve = (insider: boolean, unasked?: boolean) =>
     Object.fromEntries(
       USER_LOCALE_VALUES.map((locale) => [
         locale,
-        slackNoticeText(locale, { message, cost: 2.8672 }),
+        slackNoticeText(locale, {
+          message: budgetReserveNotice(insider, unasked),
+        }),
       ]),
     );
 
-  test("a call's reserve names its cost, in every language", () => {
-    expect(reserve("budgetReserve")).toEqual({
-      ko: "이번 호출의 최대 예상 비용($2.87)이 남은 예산 기준을 넘어 모델을 부르지 않았어요",
-      en: "This call's highest expected cost ($2.87) goes past what is left of the budget, so the model was not called",
-      ja: "この呼び出しの最大見込み費用（$2.87）が予算の残りの基準を超えるため、モデルを呼び出しませんでした",
+  test("a call's reserve says the budget is short and whom to ask, with no amount, in every language", () => {
+    expect(reserve(true)).toEqual({
+      ko: "이 에이전트의 이번 달 예산이 모자라 모델을 부르지 않았어요. 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요",
+      en: "What is left of this agent's budget for this month is too little, so the model was not called. Ask a workspace admin to raise its monthly budget",
+      ja: "このエージェントの今月の予算が足りないため、モデルを呼び出しませんでした。ワークスペースの管理者に月間予算を上げてもらってください",
     });
   });
 
   test("an agent's own turn's says a mention makes it a person's request", () => {
-    expect(reserve("budgetReserveUnasked")).toEqual({
-      ko: "이번 대화 호출의 최대 예상 비용($2.87)이 남은 예산 기준을 넘어 답하지 않았어요. 멘션하면 사람 요청으로 처리돼요",
-      en: "This conversation call's highest expected cost ($2.87) goes past what is left of the budget, so I did not answer. Mention me and it is handled as a person's request",
-      ja: "この会話の呼び出しの最大見込み費用（$2.87）が予算の残りの基準を超えるため、返信しませんでした。メンションすると人の依頼として処理されます",
+    expect(reserve(true, true)).toEqual({
+      ko: "이 에이전트의 이번 달 예산이 모자라 답하지 않았어요. 멘션하면 사람 요청으로 처리돼요. 그래도 안 되면 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요",
+      en: "What is left of this agent's budget for this month is too little, so I did not answer. Mention me and it is handled as a person's request. If that doesn't work either, ask a workspace admin to raise its monthly budget",
+      ja: "このエージェントの今月の予算が足りないため、返信しませんでした。メンションすると人の依頼として処理されます。それでも動かない場合は、ワークスペースの管理者に月間予算を上げてもらってください",
     });
+  });
+
+  test("outside the workspace no reason is told, whoever's turn it was", () => {
+    const short = {
+      ko: SLACK_NOTICE_MESSAGES.ko.mentionExpiredShort,
+      en: SLACK_NOTICE_MESSAGES.en.mentionExpiredShort,
+      ja: SLACK_NOTICE_MESSAGES.ja.mentionExpiredShort,
+    };
+    expect(reserve(false)).toEqual(short);
+    expect(reserve(false, true)).toEqual(short);
+    expect(short.ko).toBe("지금은 답할 수 없습니다. 잠시 뒤 다시 불러 주세요.");
   });
 
   test("a limit reached keeps its own words, and names no cost", () => {
@@ -336,15 +350,6 @@ describe("a refusal only the call's reserve made is told apart from a limit reac
       en: "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
       ja: "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください",
     });
-  });
-
-  test("a cost under half a cent is not told as nothing, and no cost is no amount", () => {
-    expect(
-      slackNoticeText("en", { message: "budgetReserve", cost: 0.004 }),
-    ).toContain("(<$0.01)");
-    expect(() =>
-      slackNoticeText("en", { message: "budgetReserve", cost: Number.NaN }),
-    ).toThrow(RangeError);
   });
 });
 

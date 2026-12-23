@@ -30,8 +30,8 @@
 #   scripts/test-ops.sh backup [--stop]         stop admissions and writers, scripts/backup.sh, reopen
 #                                              (--stop: leave them stopped, before a planned restart)
 #   scripts/test-ops.sh restore-drill <backup-dir> [--bucket <new-empty-bucket>] [--port-base 25432] [--keep]
-#                                              restore into a new project (and on s3 the new bucket), verify,
-#                                              tear the project down
+#       [--allow-missing-deletions]            restore into a new project (and on s3 the new bucket), verify,
+#                                              tear the project down; the flag is restore.sh's
 #   scripts/test-ops.sh reseed <backup-dir>     localstack: put a backup's objects back into an emptied
 #                                              LocalStack (after a restart), then start
 #   scripts/test-ops.sh reset --yes             delete the installation and ALL its data; deploy again after
@@ -146,6 +146,7 @@ BACKUP_DIR=""
 DRILL_BUCKET=""
 PORT_BASE=25432
 KEEP=0
+ALLOW_MISSING_DELETIONS=""
 STOP=0
 SETUP_EMAIL=""
 SETUP_OUT=""
@@ -233,6 +234,7 @@ case "$VERB" in
         --bucket) [ $# -ge 2 ] || usage; DRILL_BUCKET="$2"; shift 2 ;;
         --port-base) [ $# -ge 2 ] || usage; PORT_BASE="$2"; shift 2 ;;
         --keep) KEEP=1; shift ;;
+        --allow-missing-deletions) ALLOW_MISSING_DELETIONS="$1"; shift ;;
         -*) usage ;;
         *) [ -z "$BACKUP_DIR" ] || usage; BACKUP_DIR="$1"; shift ;;
       esac
@@ -1430,7 +1432,7 @@ restore_drill() {
     log "restore-drill: $BACKUP_DIR into project $DRILL and bucket $DRILL_BUCKET; log $log_file"
     {
       with_api_store "${REPO_ROOT}/scripts/restore.sh" "$BACKUP_DIR" --into "$DRILL" --object-store env \
-        --bucket "$DRILL_BUCKET" --port-base "$PORT_BASE" \
+        --bucket "$DRILL_BUCKET" --port-base "$PORT_BASE" ${ALLOW_MISSING_DELETIONS:+"$ALLOW_MISSING_DELETIONS"} \
         && with_api_store "${REPO_ROOT}/scripts/verify-restore.sh" --project "$DRILL" --object-store env \
           --bucket "$DRILL_BUCKET"
     } 2>&1 | tee "$log_file" || status=$?
@@ -1440,6 +1442,7 @@ restore_drill() {
     log "restore-drill: $BACKUP_DIR into project $DRILL and its own LocalStack; log $log_file"
     {
       "${REPO_ROOT}/scripts/restore.sh" "$BACKUP_DIR" --into "$DRILL" --port-base "$PORT_BASE" \
+        ${ALLOW_MISSING_DELETIONS:+"$ALLOW_MISSING_DELETIONS"} \
         && "${REPO_ROOT}/scripts/verify-restore.sh" --project "$DRILL" --bucket "$DRILL_BUCKET"
     } 2>&1 | tee "$log_file" || status=$?
   fi

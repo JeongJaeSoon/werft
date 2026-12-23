@@ -17,6 +17,7 @@ export * from "./slack-channel-sharing.ts";
 export * from "./slack-config-api.ts";
 export * from "./slack-config-token.ts";
 export * from "./slack-decision.ts";
+export type { DockerBlocker } from "./slack-docker-block.ts";
 export * from "./slack-events-finalize.ts";
 export * from "./slack-events-service.ts";
 export * from "./slack-inbox.ts";
@@ -53,6 +54,7 @@ export * from "./slack-session-place.ts";
 export * from "./slack-session-status.ts";
 export * from "./slack-signature.ts";
 export * from "./slack-start-channels.ts";
+export { budgetZeroNoticeTo } from "./slack-start-refusals.ts";
 export {
   BOT_TALK_HELD_MORE_LINE,
   BOT_TALK_HELD_REFERENCE_LINE,

@@ -83,12 +83,10 @@ function wiring(
     budgets: {
       async get(workspaceId, agentId) {
         asked.budget.push([workspaceId, agentId]);
-        if (options.budget === "none") return null;
-        const stopped = options.budget === "stopped";
         return {
+          limit: { costUsd: options.budget === "none" ? 0 : 100 },
           usage: {
-            costUsd: { agentStopped: stopped },
-            tokens: { agentStopped: null },
+            costUsd: { agentStopped: (options.budget ?? "takes") !== "takes" },
           },
         } as never;
       },
@@ -169,7 +167,7 @@ describe("how the Slack role's pass writes an introduction's turn", () => {
     expect(asked.enqueue).toEqual([]);
   });
 
-  test("a team with no budget at all is greeted and no turn is written", async () => {
+  test("an agent with a budget of 0 is greeted and no turn is written", async () => {
     const none = wiring({ budget: "none" });
     expect(await none.wake(introOf(), how)).toEqual({ outcome: "no_budget" });
     expect(none.asked.placed).toBe(0);
@@ -177,7 +175,7 @@ describe("how the Slack role's pass writes an introduction's turn", () => {
     expect(none.asked.enqueue).toEqual([]);
   });
 
-  test("an agent with no release waits even when its team has no budget", async () => {
+  test("an agent with no release waits even when its budget is 0", async () => {
     const { wake } = wiring({ release: null, budget: "none" });
     expect(await wake(introOf(), how)).toEqual({ outcome: "wait" });
   });

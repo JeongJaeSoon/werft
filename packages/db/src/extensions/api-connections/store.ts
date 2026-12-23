@@ -3,12 +3,12 @@ import {
   parseUserId,
   parseWorkspaceId,
   type UserId,
-  WORKSPACE_MANAGER_ROLES,
 } from "@werft-ai/contracts";
 import {
   type ApiConnectionStore,
   type Caller,
   lastFour,
+  roleHolds,
   type SecretKey,
 } from "@werft-ai/platform";
 import { and, eq } from "drizzle-orm";
@@ -32,7 +32,7 @@ export function createPostgresApiConnectionStore(
     if (!userId) return { refused: "actor_inactive" };
     const role = await lockedRole(tx, caller.ownerId, userId);
     if (role === null) return { refused: "actor_inactive" };
-    if (!WORKSPACE_MANAGER_ROLES.some((manager) => manager === role))
+    if (!roleHolds(role, "api_connection.manage"))
       return { refused: "outranked" };
     return { userId: parseUserId(userId) };
   }

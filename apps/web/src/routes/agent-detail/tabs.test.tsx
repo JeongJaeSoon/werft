@@ -279,7 +279,7 @@ describe("에이전트 상세 탭", () => {
       "에이전트 관리자",
       "허용 주소",
       "공개 웹 읽기",
-      "막힌 주소",
+      "막힌 기록",
       "웹 검색",
     ]);
   });
@@ -631,14 +631,14 @@ describe("에이전트 상세 탭", () => {
         "배포 점검0f8b6a52",
         "작업 상태: 진행 중",
         "세션 상태: 열림",
-        "설정: 2026-10-30_14:30:28",
+        "설정: 10월 30일 14:30",
       ],
       ["1a2b3c4d", "작업 상태: 쉬는 중", "세션 상태: 일시 정지됨", ""],
       [
         "2b3c4d5e",
         "작업 상태: 중단됨",
         "세션 상태: 열림",
-        "설정: 2026-10-30_14:30:28",
+        "설정: 10월 30일 14:30",
       ],
     ]);
     expect(
@@ -1316,14 +1316,9 @@ describe("에이전트 상세 탭", () => {
     expect(
       within(table).getAllByRole("row").slice(1).map(releaseCells),
     ).toEqual([
+      ["10월 11일 10:01", "지금 설정", "2026-10-11T02:01:00.000Z", "구성원"],
       [
-        "2026-10-11_10:01:00",
-        "지금 설정",
-        "2026-10-11T02:01:00.000Z",
-        "구성원",
-      ],
-      [
-        "2026-10-11_10:00:00",
+        "10월 11일 10:00",
         "이전",
         "2026-10-11T02:00:00.000Z ~ 2026-10-11T02:01:00.000Z",
         "구성원",
@@ -1398,41 +1393,30 @@ describe("에이전트 상세 탭", () => {
     // The column and the saved-at cell's narrow-only list both say it.
     await within(row).findAllByText("이민호");
     expect(releaseCells(row)).toEqual([
-      "2026-10-11_10:00:00",
+      "10월 11일 10:00",
       "지금 설정",
       "2026-10-11T02:00:00.000Z",
       "이민호",
     ]);
     expect(row.textContent).toContain("지금 설정");
-    // A narrow table keeps the saved-at and action columns; the saved-at
-    // cell shows the status and lists every column it drops, the
-    // activation as a time.
-    expect(table.dataset.narrowAt).toBe("860");
+    // A phone keeps the saved-at and action columns; the saved-at cell
+    // shows the status and lists every column it drops, the activation as
+    // a time.
     expect(
       within(table)
         .getAllByRole("columnheader")
-        .filter((head) => head.dataset.hideNarrow !== "true")
+        .filter((head) => !head.classList.contains("max-md:hidden"))
         .map((head) => head.textContent),
     ).toEqual(["저장 시각", "동작"]);
-    expect(table.style.getPropertyValue("--grid-table-narrow-columns")).toBe(
-      "minmax(0,1fr) max-content",
-    );
     expect(
       within(row)
         .getAllByRole("cell")
-        .filter(
-          (cell) =>
-            !cell.className.includes("[@container(max-width:860px)]:hidden"),
-        ),
+        .filter((cell) => !cell.classList.contains("max-md:hidden")),
     ).toHaveLength(2);
-    const narrowStatus = row.querySelector(
-      "span[class*='[@container(max-width:860px)]:flex']",
-    );
-    expect(narrowStatus?.className).toContain("hidden");
+    const narrowStatus = row.querySelector("td span.md\\:hidden");
     expect(narrowStatus?.textContent).toBe("지금 설정");
     const narrow = row.querySelector("dl");
-    expect(narrow?.className).toContain("hidden");
-    expect(narrow?.className).toContain("[@container(max-width:860px)]:flex");
+    expect(narrow?.classList.contains("md:hidden")).toBe(true);
     expect(
       [...(narrow?.querySelectorAll("dt") ?? [])].map((term) => [
         term.textContent,

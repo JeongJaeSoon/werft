@@ -1,7 +1,10 @@
 import {
+  type ConversationKind,
+  type ListAuditTargetsResponse,
   type NewSessionShareScope,
   type SessionRelation,
   type SessionShareScope,
+  type SessionStatus,
   WORKSPACE_MANAGER_ROLES,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
@@ -33,6 +36,12 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import { notifyAfterCommit } from "../commit-notices.ts";
 import { parseTurnSequence, UUID } from "../control-shared.ts";
+import { listedTurns } from "../conversations/index.ts";
+import {
+  decodeAuditTargetCursor,
+  encodeAuditTargetCursor,
+  rethrowCursorCastError,
+} from "../cursors.ts";
 import { turnCarriesRoutine } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -40,6 +49,7 @@ import {
   agents,
   apiKeys,
   conversations,
+  conversationTurns,
   memberships,
   memberTeams,
   pendingRequests,
@@ -55,11 +65,13 @@ import {
   approvalPlaceOf,
   insertPrincipalReceipt,
   requesterOfPlace,
+  sessionCleanedUp,
   sessionCleanedUpAt,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { administers, insideAgent } from "./administers.ts";
 import { lockPeople } from "./people-locks.ts";
+import { notifyPermissionChange } from "./permission-store.ts";
 
 // The kind the channel of conversation `conversation` (a conversations row
 // or alias) has now, read from every binding of that channel in the
@@ -178,26 +190,27 @@ export function sessionVisibleTo(db: Database, viewer: SessionViewer): SQL {
   return withinShare(db, viewer, inViewerChannel(viewer));
 }
 
-/** Recheck the database share for a turn admitted under the channel policy.
- * Slack membership cannot be queried under the session lock. A key never
- * passes the channel check, including when a channel became private later.
+/** Recheck the database share for turns admitted under the channel policy:
+ * which of the sessions are still shared with who asked. Slack membership
+ * cannot be queried under the session lock. A key never passes the channel
+ * check, including when a channel became private later.
  */
-export async function submittedTurnInShare(
+export async function submittedSessionsInShare(
   db: Database,
-  sessionId: string,
+  sessionIds: readonly string[],
   viewer: SessionViewer,
-) {
+): Promise<Set<string>> {
   const person = viewer.userId !== null && viewer.apiKeyId === null;
-  const [row] = await db
+  const rows = await db
     .select({ id: sessions.id })
     .from(sessions)
     .where(
       and(
-        eq(sessions.id, sessionId),
+        inArray(sessions.id, [...sessionIds]),
         withinShare(db, viewer, person ? sql`true` : null),
       ),
     );
-  return !!row;
+  return new Set(rows.map((row) => row.id));
 }
 
 function withinShare(db: Database, viewer: SessionViewer, channel: SQL | null) {
@@ -519,6 +532,7 @@ async function setShare(
     // Open streams re-read on this wakeup, and one that can no longer see
     // the session is refused there and ends.
     await notifyAfterCommit(tx, "session_events", sessionId);
+    await notifyPermissionChange(tx, input.workspaceId);
     const share = await readShare(tx, input.ownerId, sessionId);
     if (!share) throw new Error("session share vanished inside its write");
     return { outcome: "changed", share };
@@ -753,6 +767,113 @@ export function createPostgresSessionShareStore(
           : "workspace") as SessionShareScope,
       }));
     },
+
+    async auditTargets(input) {
+      return auditTargetsPage(db, input);
+    },
+  };
+}
+
+type AuditTargetRow = {
+  id: string;
+  at: string;
+  agent_id: string | null;
+  conversation_kind: ConversationKind | null;
+  turn_count: number;
+  status: SessionStatus;
+  share_scope: SessionShareScope;
+  frozen: boolean;
+};
+
+// Conversations and sessions paged as one list on (last activity, id). A
+// session branch row has no conversation_kind.
+async function auditTargetsPage(
+  db: Database,
+  input: Parameters<SessionShareStore["auditTargets"]>[0],
+): Promise<ListAuditTargetsResponse> {
+  const cursor =
+    input.cursor === undefined ? null : decodeAuditTargetCursor(input.cursor);
+  // No channel is passed: a private channel's session counts as out of reach.
+  const seen = sessionVisibleTo(db, {
+    userId: input.viewerUserId,
+    apiKeyId: null,
+  });
+  const rows = rowsOf<AuditTargetRow>(
+    await db
+      .execute(sql`
+        SELECT t.id, to_char(t.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at,
+          t.agent_id, t.conversation_kind, t.turn_count, t.status,
+          t.share_scope, t.frozen
+        FROM (
+          SELECT c.id, coalesce(n.last_at, c.created_at) AS at, c.agent_id,
+            c.kind AS conversation_kind, n.turn_count, NULL::text AS status,
+            NULL::text AS share_scope, false AS frozen
+          FROM ${conversations} c
+          CROSS JOIN LATERAL (
+            SELECT count(*)::int AS turn_count, max(ct.created_at) AS last_at
+            FROM ${conversationTurns} ct
+            WHERE ct.conversation_id = c.id AND ct.agent_id = c.agent_id
+              AND ${listedTurns(input.workspaceId)}
+          ) n
+          WHERE c.workspace_id = ${input.workspaceId}::uuid AND (
+            c.person_user_id = ${input.userId}::uuid
+            OR (c.kind = 'channel'
+              AND ${channelKindOf(sql`c`)} IS DISTINCT FROM 'public_channel'
+              AND EXISTS (SELECT 1 FROM ${conversationTurns}
+                WHERE ${conversationTurns.conversationId} = c.id
+                  AND ${conversationTurns.requesterKind} = 'user'
+                  AND ${conversationTurns.requesterId} = ${input.userId}))
+          )
+          UNION ALL
+          SELECT ${sessions.id},
+            coalesce(${sessions.lastTurnAt}, ${sessions.createdAt}),
+            (SELECT ${agentReleases.agentId} FROM ${agentReleases}
+              WHERE ${agentReleases.id} = ${sessions.agentReleaseId}),
+            NULL, 0, ${sessions.status}::text,
+            coalesce((SELECT ${sessionShares.scope} FROM ${sessionShares}
+              WHERE ${sessionShares.sessionId} = ${sessions.id}
+                AND ${sessionShares.revision} > 0), 'workspace'),
+            ${sessions.takeoverRequiredAt} IS NOT NULL
+          FROM ${sessions}
+          WHERE ${sessions.ownerId} = ${input.ownerId}
+            AND ${sessions.createdByUserId} = ${input.userId}::uuid
+            AND NOT ${sessionCleanedUp(sessions.id)}
+            AND (${sessions.takeoverRequiredAt} IS NOT NULL OR ${seen} IS NOT TRUE)
+        ) t
+        ${cursor ? sql`WHERE (t.at, t.id) < (${cursor.at}::timestamptz, ${cursor.id}::uuid)` : sql``}
+        ORDER BY t.at DESC, t.id DESC
+        LIMIT ${input.limit + 1}`)
+      .catch(rethrowCursorCastError),
+  );
+  const page = rows.slice(0, input.limit);
+  const last = page.at(-1);
+  return {
+    items: page.map((row) => {
+      const shared = {
+        id: row.id,
+        last_activity_at: row.at,
+      };
+      return row.conversation_kind === null
+        ? {
+            ...shared,
+            kind: "session" as const,
+            agent_id: row.agent_id,
+            status: row.status,
+            share_scope: row.share_scope,
+            frozen: row.frozen,
+          }
+        : {
+            ...shared,
+            kind: "conversation" as const,
+            conversation_kind: row.conversation_kind,
+            agent_id: row.agent_id as string,
+            turn_count: row.turn_count,
+          };
+    }),
+    next_cursor:
+      rows.length > input.limit && last
+        ? encodeAuditTargetCursor({ at: last.at, id: last.id })
+        : null,
   };
 }
 

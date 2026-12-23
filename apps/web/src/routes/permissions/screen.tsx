@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useBlocker } from "@tanstack/react-router";
 import { isApiError, unwrap } from "@werft-ai/client";
 import type {
   PermissionPolicy,
@@ -9,6 +10,7 @@ import type {
 import { useWerft } from "@werft-ai/react";
 import {
   Button,
+  ConfirmDialog,
   NativeSelect,
   Page,
   SettingsSection,
@@ -19,7 +21,7 @@ import {
   Textarea,
 } from "@werft-ai/ui";
 import { ArrowDownToLine, ArrowUpFromLine } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import {
   memberPermissionsQuery,
   meQuery,
@@ -27,6 +29,7 @@ import {
 } from "../../api/queries.ts";
 import { useHasPermission } from "../../auth/guard.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
+import { reasonKey } from "../../components/refusal.ts";
 import { StatusScreen } from "../../components/status-screen.tsx";
 import { errorKey, useI18n } from "../../i18n/i18n.tsx";
 import {
@@ -47,11 +50,21 @@ export function WorkspacePermissionsScreen() {
   if (!allowed || isApiError(query.error, "FORBIDDEN"))
     return <StatusScreen kind="not-found" />;
   if (query.isPending) return <StatusScreen kind="loading" />;
-  if (query.error)
-    return (
-      <LoadFailure error={query.error} onRetry={() => void query.refetch()} />
-    );
-  return <Editor key={query.data.policy.workspace_id} data={query.data} />;
+  const failure = query.error && (
+    <LoadFailure
+      error={query.error}
+      onRetry={() => void query.refetch()}
+      kept={!!query.data}
+    />
+  );
+  if (!query.data) return failure;
+  return (
+    <Editor
+      key={query.data.policy.workspace_id}
+      data={query.data}
+      failure={failure}
+    />
+  );
 }
 
 function MemberAccess({ data }: { data: WorkspacePermissions }) {
@@ -98,7 +111,14 @@ const tabs = [
   ["effective", "permissions.effective"],
 ] as const;
 
-function Editor({ data }: { data: WorkspacePermissions }) {
+function Editor({
+  data,
+  failure,
+}: {
+  data: WorkspacePermissions;
+  /** The latest read again failed; `data` is from before it. */
+  failure: ReactNode;
+}) {
   const { t } = useI18n();
   const { client } = useWerft();
   const cache = useQueryClient();
@@ -159,6 +179,14 @@ function Editor({ data }: { data: WorkspacePermissions }) {
     revision !== data.revision ||
     (preview && preview.revision !== data.revision) ||
     isApiError(error, "REVISION_CONFLICT");
+  // An import holds a draft from the start, before anything is written in it.
+  const unsaved = stage === "import" ? documentText.trim() : draft;
+  const leaving = useBlocker({
+    shouldBlockFn: ({ current, next }) =>
+      !!unsaved && current.pathname !== next.pathname,
+    enableBeforeUnload: () => !!unsaved,
+    withResolver: true,
+  });
   const pending = save.isPending || review.isPending || download.isPending;
   function back() {
     setStage(null);
@@ -212,6 +240,19 @@ function Editor({ data }: { data: WorkspacePermissions }) {
         )
       }
     >
+      <ConfirmDialog
+        open={leaving.status === "blocked"}
+        onOpenChange={(open) => {
+          if (!open) leaving.reset?.();
+        }}
+        title={t("agents.flow.leaveTitle")}
+        consequence={t("permissions.leaveConsequence")}
+        confirmLabel={t("agents.flow.leave")}
+        cancelLabel={t("agents.flow.stay")}
+        tone="danger"
+        onConfirm={() => leaving.proceed?.()}
+      />
+      {failure}
       {saved && <output>{t("permissions.saved")}</output>}
       {stale ? (
         <div role="alert">
@@ -223,7 +264,9 @@ function Editor({ data }: { data: WorkspacePermissions }) {
           <p role="alert">
             {t(
               isApiError(error, "BAD_REQUEST")
-                ? "permissions.invalid"
+                ? (reasonKey(error, {
+                    primary_owner_denied: "permissions.primaryOwnerDenied",
+                  }) ?? "permissions.invalid")
                 : errorKey(isApiError(error) ? error.code : "UNKNOWN"),
             )}
           </p>

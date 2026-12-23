@@ -1,4 +1,4 @@
-import type { WebSearchDomains, WorkspaceRole } from "@werft-ai/contracts";
+import type { WebSearchDomains } from "@werft-ai/contracts";
 import type { EmergencyStopCounts } from "../../surface/ports/surface-binding-store.ts";
 import type { Principal } from "../policy.ts";
 
@@ -7,7 +7,6 @@ type WorkspaceStopInput = {
   actorUserId: string;
   reason: string;
   principal: Principal;
-  managerRoles: readonly WorkspaceRole[];
 };
 
 export type EmergencyStopWorkspaceResult =
@@ -37,6 +36,20 @@ export interface WorkspaceEmergencyStopStore {
    * a person resumes them.
    */
   reenable(input: WorkspaceStopInput): Promise<ReenableWorkspaceResult>;
+}
+
+export interface AuditChatTextSettingStore {
+  /**
+   * Saves the setting with its `set_audit_slack_text` receipt and returns
+   * the receipt's id. Null when the workspace does not exist or
+   * `actorUserId` is no longer its primary owner when the write commits.
+   */
+  setAuditSlackTextHidden(input: {
+    workspaceId: string;
+    actorUserId: string;
+    principal: Principal;
+    hidden: boolean;
+  }): Promise<string | null>;
 }
 
 export interface WebFetchPreflightSettingStore {

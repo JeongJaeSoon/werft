@@ -8,16 +8,11 @@ import {
   MODEL_NOT_ALLOWED_EVENT_CODE,
   type ModelCutCause,
   memoryAccessSchema,
-  type PendingRememberRule,
-  type PermissionGrant,
   RESPONSE_LANGUAGE_VALUES,
-  rememberRuleSchema,
-  sha256HexSchema,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
   TURN_WORKER_DRAINED_REASON,
   terminalTurnStatusSchema,
-  UNFINISHED_TURN_STATUSES,
   type WorkerEvent,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -143,7 +138,6 @@ import {
   executions,
   MAX_SESSION_COST_USD,
   pendingRequests,
-  permissionGrants,
   providerUsage,
   queueMessages,
   receipts,
@@ -153,7 +147,6 @@ import {
   turns,
   unassignedSessions,
   workerCredentials,
-  workerImageRefusals,
   workerLaunches,
 } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
@@ -165,7 +158,7 @@ import {
   turnWroteEvents,
 } from "./attempt-stream.ts";
 import { carriedOnUnsaved, endTurnAtBoundary } from "./boundary-stop.ts";
-import { budgetEnded } from "./budget-ended.ts";
+import { turnEnded } from "./budget-ended.ts";
 import {
   checkpointChangeColumns,
   insertCheckpointFileChanges,
@@ -239,7 +232,7 @@ import { leaseRemainingMs } from "./heartbeat.ts";
 import { type BeatBatcher, heartbeatLane } from "./heartbeat-batch.ts";
 import { launchRuntimeOf, withLaunchRuntime } from "./launch-binding.ts";
 import { launchable, launchRefusal } from "./launch-gate.ts";
-import { recordLaunch } from "./launch-record-writes.ts";
+import { recordLaunch, refuseWorkerImage } from "./launch-record-writes.ts";
 import {
   claimedExtensionsOfSession,
   extensionPluginNamesOf,
@@ -255,6 +248,11 @@ import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { parkTurnRequests } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { followActiveRelease, leavesForRelease } from "./release-follow.ts";
+import {
+  finishTurnRepositoryCommands,
+  withRepositoryInstructions,
+  withSessionEnvironment,
+} from "./repository-commands.ts";
 import {
   boundedReason,
   noticeIfRefused,
@@ -284,14 +282,17 @@ import {
   settleTurnInterrupts,
   turnInterruptPending,
 } from "./turn-interrupts.ts";
+import {
+  carriedRefusals,
+  grantMissedBy,
+  unspentGrants,
+} from "./unspent-grants.ts";
 import { builtinToolsOf } from "./web-search.ts";
 import {
   sessionWorkspaceMcpLeftOutOf,
   sessionWorkspaceMcpOf,
   workspaceMcpUncarried,
 } from "./workspace-mcp-egress.ts";
-
-type ImageRuntime = NonNullable<WorkerBinding["launchRuntime"]>;
 
 // finalize never reports `cancelled`: that terminal comes from an operator
 // recovery decision, not from the worker.
@@ -1399,50 +1400,6 @@ async function giveUpOnCatalogMismatch(
   return "catalog_mismatch";
 }
 
-/**
- * Records the refusal and gives the launch's slot back the way a kill does:
- * the bootstrap door shut and the execution asked to go. Its failure count
- * is left alone, and so is the session, which stays waiting for a launch.
- */
-async function refuseWorkerImage(
-  tx: Database,
-  launch: typeof workerLaunches.$inferSelect,
-  assumed: ImageRuntime,
-  claimed: ImageRuntime,
-): Promise<void> {
-  const image = launch.image ?? "(unpinned)";
-  await tx
-    .insert(workerImageRefusals)
-    .values({
-      image,
-      assumedEngine: assumed.engine,
-      assumedSdkVersion: assumed.sdkVersion,
-      assumedCliVersion: assumed.cliVersion,
-      assumedProfileScheme: assumed.profileDigestScheme,
-      claimed,
-      executionId: launch.executionId,
-    })
-    .onConflictDoNothing();
-  await tx
-    .update(workerLaunches)
-    .set({
-      nonceHash: null,
-      launchRetryAt: null,
-      replacementReason: null,
-      lastLaunchError: `worker image ${image} runs ${JSON.stringify(claimed)}, not the configured ${JSON.stringify(assumed)}`,
-    })
-    .where(eq(workerLaunches.executionId, launch.executionId));
-  await tx
-    .update(executions)
-    .set({ desiredState: "terminated" })
-    .where(
-      and(
-        eq(executions.id, launch.executionId),
-        eq(executions.generation, launch.generation),
-      ),
-    );
-}
-
 // `at` is a database instant read after the worker sent its request, which
 // is what lets the worker count the remainder from its own send time.
 
@@ -1610,115 +1567,6 @@ export function responseLanguageOf(
 ): (typeof RESPONSE_LANGUAGE_VALUES)[number] | null {
   const language = (snapshot as { language?: unknown } | undefined)?.language;
   return RESPONSE_LANGUAGE_VALUES.find((value) => value === language) ?? null;
-}
-
-// Only for a turn not yet finished: a grant outlives nothing past the turn
-// it was left for. Each is marked as handed to the claiming attempt, which
-// is how nextInput knows an attempt claimed before a grant existed.
-async function unspentGrants(
-  tx: Database,
-  sessionId: string,
-  attemptId: string,
-): Promise<PermissionGrant[]> {
-  const rows = await tx
-    .select({
-      requestId: permissionGrants.requestId,
-      sequence: turns.sequence,
-      tool: pendingRequests.tool,
-      payload: pendingRequests.payload,
-      answer: pendingRequests.answer,
-      inputHash: pendingRequests.inputHash,
-    })
-    .from(permissionGrants)
-    .innerJoin(turns, eq(turns.id, permissionGrants.turnId))
-    .innerJoin(
-      pendingRequests,
-      eq(pendingRequests.requestId, permissionGrants.requestId),
-    )
-    .where(
-      and(
-        eq(permissionGrants.sessionId, sessionId),
-        isNull(permissionGrants.consumedAt),
-        isNull(pendingRequests.settledAt),
-        inArray(turns.status, UNFINISHED_TURN_STATUSES),
-      ),
-    )
-    .orderBy(asc(permissionGrants.requestId));
-  if (rows.length > 0) {
-    await tx
-      .update(permissionGrants)
-      .set({ attemptId })
-      .where(
-        inArray(
-          permissionGrants.requestId,
-          rows.map((row) => row.requestId),
-        ),
-      );
-  }
-  // An allow for a call auto mode refused is the refusing run's to spend,
-  // never a resumed turn's.
-  return rows.flatMap((row) => {
-    const payload = row.payload as {
-      tool?: string;
-      classifier?: unknown;
-      policy_digest?: unknown;
-    };
-    if (payload.classifier !== undefined) return [];
-    const offer = rememberedOffer(row.payload, row.answer);
-    const digest = sha256HexSchema.safeParse(payload.policy_digest).data;
-    return [
-      {
-        request_id: row.requestId,
-        turn_id: String(row.sequence),
-        tool: payload.tool ?? row.tool ?? "",
-        input_hash: row.inputHash,
-        ...(offer === undefined ? {} : { remember_offer: offer }),
-        ...(digest === undefined ? {} : { policy_digest: digest }),
-      },
-    ];
-  });
-}
-
-// The rules a person agreed to keep for the session: the offer the row was
-// registered with, only when the stored answer asked to remember it.
-function rememberedOffer(
-  payload: unknown,
-  answer: unknown,
-): PendingRememberRule[] | undefined {
-  if ((answer as { remember?: unknown } | null)?.remember !== "session") {
-    return undefined;
-  }
-  const offer = rememberRuleSchema
-    .array()
-    .min(1)
-    .safeParse((payload as { remember_offer?: unknown }).remember_offer);
-  return offer.success ? offer.data : undefined;
-}
-
-async function grantMissedBy(
-  tx: Database,
-  turnRowId: number,
-  attemptId: string,
-): Promise<boolean> {
-  // Only a grant a claim would carry: one whose request a cancel settled
-  // goes to no worker, and waiting for it would hold the queue for good.
-  const [missed] = await tx
-    .select({ requestId: permissionGrants.requestId })
-    .from(permissionGrants)
-    .innerJoin(
-      pendingRequests,
-      eq(pendingRequests.requestId, permissionGrants.requestId),
-    )
-    .where(
-      and(
-        eq(permissionGrants.turnId, turnRowId),
-        isNull(permissionGrants.consumedAt),
-        isNull(pendingRequests.settledAt),
-        sql`${permissionGrants.attemptId} IS DISTINCT FROM ${attemptId}`,
-      ),
-    )
-    .limit(1);
-  return missed !== undefined;
 }
 
 // The configs the session ran before its model moved, for a restore that
@@ -2005,7 +1853,11 @@ export function createPostgresWorkerUnitOfWork(
           return {
             outcome: "replayed",
             binding: withLaunchRuntime(
-              await bindingOf(tx, session, attempt, at, undefined),
+              await withSessionEnvironment(
+                tx,
+                input,
+                await bindingOf(tx, session, attempt, at, undefined),
+              ),
               launch,
             ),
           };
@@ -2201,7 +2053,10 @@ export function createPostgresWorkerUnitOfWork(
         const claimedAt = claimed && new Date(Number(claimed.epochMs));
         return {
           outcome: "claimed",
-          binding: withLaunchRuntime({ ...binding, claimedAt }, launch),
+          binding: withLaunchRuntime(
+            await withSessionEnvironment(tx, input, { ...binding, claimedAt }),
+            launch,
+          ),
         };
       });
       return claim.then((result) => {
@@ -2507,7 +2362,12 @@ export function createPostgresWorkerUnitOfWork(
           input: {
             turnId: String(turn.sequence),
             inputId: String(message.id),
-            message: delivered.message,
+            message: await withRepositoryInstructions(
+              tx,
+              fence,
+              turn,
+              delivered,
+            ),
             deliveryStartedAt,
             actorId: turn.actorId,
             traceContext: turn.traceContext,
@@ -2519,6 +2379,7 @@ export function createPostgresWorkerUnitOfWork(
               memoryAccessSchema.nullable().parse(turn.memoryAccess) ??
               "off",
             ...(preface === undefined ? {} : { preface }),
+            refusedCalls: await carriedRefusals(tx, turn),
           },
         };
       });
@@ -2912,7 +2773,7 @@ export function createPostgresWorkerUnitOfWork(
           checkpointRevision = advanced.revision;
         }
 
-        const ended = await budgetEnded(tx, input, fenced.session, turn.id);
+        const ended = await turnEnded(tx, input, fenced.session, turn.id);
         const unknownOutcome = input.terminal.status === "outcome_unknown";
         const [terminal] = await tx
           .update(turns)
@@ -2994,6 +2855,13 @@ export function createPostgresWorkerUnitOfWork(
             ? "succeeded"
             : RECEIPT_STATUS_BY_TERMINAL[input.terminal.status];
         const succeeded = receiptStatus === "succeeded";
+        // A turn that carries on later, or waits for a person after repeated
+        // drains, says nothing about the commands.
+        if (parked.length === 0 && boundary === null)
+          await finishTurnRepositoryCommands(tx, notices, fence, terminal, {
+            reason: ended.reason,
+            now,
+          });
         // `result` stays the acceptance response (receiptSchema.result); the
         // turn's own result is read through target_ref.turn_id.
         await tx
@@ -3716,7 +3584,7 @@ export async function recordProviderUsageIn(
     tx,
     input,
   );
-  const priced = input.priceFor(reserved);
+  const { convertedUsd, ...priced } = input.priceFor(reserved);
   const priceVersion = input.priceVersion && priceVersionOf(priced);
   const tokens = reservationTokens(input.usage);
   // What makes two reports the same call. The price is left out: it
@@ -3788,7 +3656,7 @@ export async function recordProviderUsageIn(
     }
     const ledger = await settleProviderExchange(tx, {
       ...input,
-      actual: { costUsd, tokens },
+      actual: { costUsd, tokens, convertedUsd },
     });
     return {
       outcome: "replayed",
@@ -3805,7 +3673,7 @@ export async function recordProviderUsageIn(
     .where(eq(sessions.id, input.sessionId));
   const ledger = await settleProviderExchange(tx, {
     ...input,
-    actual: { costUsd: inserted.costUsd, tokens },
+    actual: { costUsd: inserted.costUsd, tokens, convertedUsd },
   });
   return {
     outcome: "recorded",

@@ -1626,8 +1626,10 @@ describe("login, logout, me", () => {
     const before = await me();
     expect(before.permissions).toContain("agent.create");
     expect(before.scopes).toContain("sessions:control");
+    expect(before.restricted).toBeUndefined();
     revoked = true;
     const after = await me();
+    expect(after.restricted).toEqual(["agent.create", "session.control"]);
     expect(after.permissions).not.toContain("agent.create");
     expect(after.scopes).not.toContain("sessions:control");
     expect(after.scopes).toContain("sessions:write");
@@ -1679,6 +1681,8 @@ describe("login, logout, me", () => {
     // Retention, sign-in methods and the role itself are the primary owner's.
     for (const action of [
       "audit_retention.manage",
+      "audit_target.list",
+      "audit_slack_text.manage",
       "login_method.manage",
       "session_cleanup.manage",
       "primary_owner.transfer",

@@ -11,8 +11,10 @@ import * as schema from "../schema.ts";
 import {
   agentReleases,
   authzDecisions,
+  memberships,
   receipts,
   sessions,
+  users,
   workspaces,
 } from "../schema.ts";
 import { routineInput, routineWorld } from "../testing/routines.ts";
@@ -40,7 +42,11 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
     return id;
   }
 
-  async function decision(ownerId: string, agentId: string | null) {
+  async function decision(
+    ownerId: string,
+    agentId: string | null,
+    fields: Partial<typeof authzDecisions.$inferInsert> = {},
+  ) {
     const id = randomUUID();
     await db.insert(authzDecisions).values({
       id,
@@ -56,6 +62,7 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
       reasonCode: "ok",
       policyVersion: "m17",
       requestId: `req-${id}`,
+      ...fields,
     });
     return id;
   }
@@ -77,6 +84,33 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
     });
     return id;
   }
+
+  test("an egress destination receipt says it was a block when its row was one", async () => {
+    const ownerId = await workspace();
+    const written = (operation: string, result: Record<string, unknown>) =>
+      receipt(ownerId, {
+        operation,
+        targetRef: { resource: { kind: "workspace", id: ownerId } },
+        result,
+      });
+    const added = await written("allow_egress_destination", { kind: "block" });
+    const removed = await written("remove_egress_destination", {
+      kind: "block",
+    });
+    const allowed = await written("allow_egress_destination", {});
+    const other = await written("update_agent", { kind: "block" });
+
+    const page = await createPostgresAuditLogReader(db).page(
+      ownerId,
+      {},
+      undefined,
+      10,
+    );
+    const marked = new Map(page.items.map((row) => [row.id, row.egress_block]));
+    expect(
+      [added, removed, allowed, other].map((id) => marked.get(id)),
+    ).toEqual([true, true, undefined, undefined]);
+  });
 
   const byAgent = (agentId: string) => ({
     principal: { kind: "user" as const, id: randomUUID() },
@@ -196,6 +230,31 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
         receipt: 11,
       });
     }
+  });
+
+  test("the people named are the workspace's members, disabled ones too, by id and name alone", async () => {
+    const [ours, theirs] = [await workspace(), await workspace()];
+    const join = async (
+      workspaceId: string,
+      displayName: string,
+      disabledAt: Date | null = null,
+    ) => {
+      const id = randomUUID();
+      await db
+        .insert(users)
+        .values({ id, email: `${id}@example.invalid`, displayName });
+      await db
+        .insert(memberships)
+        .values({ workspaceId, userId: id, role: "member", disabledAt });
+      return { user_id: id, display_name: displayName };
+    };
+    const mina = await join(ours, "Mina");
+    const gone = await join(ours, "Gone", new Date());
+    await join(theirs, "Elsewhere");
+    expect(await createPostgresAuditLogReader(db).actors(ours)).toEqual([
+      mina,
+      gone,
+    ]);
   });
 
   test("an MCP call lists its server and tool; a call naming no tool lists the server alone; no other row lists either", async () => {
@@ -461,5 +520,61 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
     for (const plan of await plansOf(withOrdinary)) {
       expect(plan).not.toContain("authz_decisions_listed_idx");
     }
+  });
+
+  test("audit events carry a decision's justification, and its category filters the pages", async () => {
+    const ownerId = await workspace();
+    const stated = {
+      justification: "Checking a leaked token",
+      justificationCategory: "security_incident",
+      justificationReference: "SEC-12",
+    };
+    // A category a newer release wrote is listed as it is stored.
+    const ids = await Promise.all(
+      [
+        stated,
+        stated,
+        { justificationCategory: "from_a_newer_release" },
+        {},
+      ].map((fields) => decision(ownerId, null, fields)),
+    );
+    await receipt(ownerId, {});
+
+    const all = await reader().page(ownerId, {}, undefined, 10);
+    const byId = new Map(all.items.map((item) => [item.id, item]));
+    expect(byId.get(ids[0] as string)).toMatchObject({
+      justification: stated.justification,
+      justification_category: "security_incident",
+      justification_reference: "SEC-12",
+    });
+    expect(byId.get(ids[2] as string)?.justification_category).toBe(
+      "from_a_newer_release",
+    );
+    for (const item of all.items.filter(
+      (row) => row.id === ids[3] || row.kind === "receipt",
+    )) {
+      expect(item).toMatchObject({
+        justification: null,
+        justification_category: null,
+        justification_reference: null,
+      });
+    }
+
+    const filter = { justification_category: "security_incident" };
+    const first = await reader().page(ownerId, filter, undefined, 1);
+    const second = await reader().page(
+      ownerId,
+      filter,
+      first.next_cursor ?? undefined,
+      1,
+    );
+    expect(second.next_cursor).toBeNull();
+    expect([...first.items, ...second.items].map((i) => i.id).sort()).toEqual(
+      ids.slice(0, 2).sort(),
+    );
+    expect(await reader().count(ownerId, filter, 10)).toEqual({
+      decision: 2,
+      receipt: 0,
+    });
   });
 });

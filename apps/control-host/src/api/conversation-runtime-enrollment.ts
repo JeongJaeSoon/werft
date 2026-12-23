@@ -4,6 +4,7 @@ import {
   REQUEST_BODY_MAX_BYTES,
 } from "@werft-ai/contracts";
 import {
+  answeringAgents,
   createPostgresConversationRuntimeTokenStore,
   type createPostgresConversationTurnQueue,
   type Database,
@@ -107,7 +108,7 @@ export function startConversationRuntimeEnrollment(deps: {
   /** Ends the turns a token taken back holds, and counts each token's. */
   queue: Pick<
     ReturnType<typeof createPostgresConversationTurnQueue>,
-    "endHeldByTokenIn" | "heldByToken"
+    "endHeldByTokenIn" | "heldByToken" | "runtimeReport"
   >;
   /** The runtime's launch settings: null while it is off, and no door opens. */
   config: ConversationRuntimeConfig | null;
@@ -154,6 +155,10 @@ export function startConversationRuntimeEnrollment(deps: {
       authorization: deps.authorization,
       tokens,
       held,
+      live: () =>
+        liveRuntimes({ rows: tokens, queue: deps.queue, now: new Date() }),
+      lastReport: deps.queue.runtimeReport,
+      answeringAgents: (workspaceId) => answeringAgents(deps.db, workspaceId),
       enrollment: service,
     }),
     /** The operator socket's errand: listing and revoking. */

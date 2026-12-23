@@ -490,6 +490,8 @@ const EARLIER_CONTEXT_LINE =
  */
 function topicTurnText(
   instructions: string,
+  /** What the instructions add to what a turn carries. */
+  room: number,
   current: CurrentPost,
   fragments: readonly ContextFragment[],
 ):
@@ -525,7 +527,7 @@ function topicTurnText(
     );
     const over = Math.max(
       fixed + bytesOf(earlier) - CONTEXT_CAP_BYTES,
-      conversationFreshTextExcess(text),
+      conversationFreshTextExcess(text, room),
     );
     if (over <= 0) {
       return { outcome: "assembled", text, sources: fitted.sources };
@@ -553,7 +555,12 @@ export function topicTurnContexts(source: ContextFragmentSource) {
   return {
     async assemble(
       topic: TopicRef,
-      input: { instructions: string; current: CurrentPost },
+      input: {
+        instructions: string;
+        /** What the instructions add to what a turn carries; absent, nothing. */
+        room?: number;
+        current: CurrentPost;
+      },
     ): Promise<TopicTurnContext> {
       const conversation = await source.conversationOf(topic);
       if (conversation === null) return { outcome: "unknown_conversation" };
@@ -562,9 +569,9 @@ export function topicTurnContexts(source: ContextFragmentSource) {
         conversation,
         topic.topicId,
       );
-      const textWith = (instructions: string) =>
-        topicTurnText(instructions, input.current, fragments);
-      const whole = textWith(input.instructions);
+      const textWith = (instructions: string, room = 0) =>
+        topicTurnText(instructions, room, input.current, fragments);
+      const whole = textWith(input.instructions, input.room);
       if (whole.outcome === "assembled") {
         return { ...whole, instructionsLeftOut: false };
       }

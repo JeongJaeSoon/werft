@@ -102,7 +102,7 @@ describe("the memory of a repository branch's config", () => {
         at: at(2),
         config: {
           ...config(true),
-          env: { COLOR: "red" },
+          env: { COLOR: "red", XDG_CONFIG_HOME: ".cfg" },
           setup: [{ run: "make", when: ["session_start"] }],
           start: [{ run: "serve", when: "on_request" }],
         },
@@ -118,6 +118,7 @@ describe("the memory of a repository branch's config", () => {
           line: null,
           wrong_name: false,
           docker: true,
+          unusable_names: ["XDG_CONFIG_HOME"],
         },
       },
     ]);

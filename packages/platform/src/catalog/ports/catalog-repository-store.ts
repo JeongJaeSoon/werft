@@ -1,4 +1,4 @@
-import type { ReceiptActor, WorkspaceRole } from "@werft-ai/contracts";
+import type { ReceiptActor } from "@werft-ai/contracts";
 
 /**
  * A repository that uses the console's GitHub App, as the database holds it.
@@ -51,10 +51,9 @@ export interface CatalogRepositoryStore {
     input: RepositoryWrite & {
       /**
        * The agent it is picked for: the right to manage it is read again
-       * under locks, `managerRoles` holding it outright.
+       * under locks.
        */
       agentId: string;
-      managerRoles: readonly WorkspaceRole[];
       base: string;
       githubRepositoryId: number;
       owner: string;

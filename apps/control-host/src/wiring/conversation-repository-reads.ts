@@ -1,6 +1,7 @@
 import type { ConversationRuntimeTurn } from "@werft-ai/contracts";
 import {
   activeAgentsMd,
+  allowTurnRequestBytes,
   createPostgresAgentBudgetStore,
   createPostgresAgentWorkspaceMcpStore,
   createPostgresToldFollowUps,
@@ -74,6 +75,8 @@ export function wireConversationReads(
       repositoryReads: repositories.readable,
       instructions: ({ scope }) =>
         activeAgentsMd(deps.db, scope.workspace_id, scope.agent_id),
+      allowRequestBytes: (turnId, bytes) =>
+        allowTurnRequestBytes(deps.db, turnId, bytes),
       logger: deps.logger,
     }),
     readTools: createConversationReadTools({

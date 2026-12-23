@@ -779,16 +779,16 @@ integration("usage breakdown on PostgreSQL", () => {
       expect(all.agent_id).toBeNull();
     }
 
-    // An agent's admin reads that agent's share, and nothing wider.
+    // One agent's share is theirs too, and not its own admin's.
     const docs = whole.rows.find((row) => row.key === agentY);
-    const alice = user("alice", "member");
-    const mine = await people(alice, { ...period, agent_id: agentY });
-    expect(rows(mine)).toEqual([["alice", 1, 50_000, true]]);
-    expect(micro(mine.totals.cost_usd)).toBe(
+    const share = await people(owner, { ...period, agent_id: agentY });
+    expect(rows(share)).toEqual([["alice", 1, 50_000, true]]);
+    expect(micro(share.totals.cost_usd)).toBe(
       micro(docs?.conversation?.by_requester.person_usd ?? "0"),
     );
+    const alice = user("alice", "member");
     for (const [label, caller, query] of [
-      ["agent admin, another agent", alice, { ...period, agent_id: agentX }],
+      ["agent admin, that agent", alice, { ...period, agent_id: agentY }],
       ["agent admin, the workspace", alice, period],
       ["member", user("bob", "member"), period],
       [
@@ -816,7 +816,7 @@ integration("usage breakdown on PostgreSQL", () => {
     ).toEqual([["Checkout fixer", 200_000]]);
 
     // No response carries anything anyone wrote.
-    expect(textKeys([whole, bobs, mine, await people(owner, period)])).toEqual(
+    expect(textKeys([whole, bobs, share, await people(owner, period)])).toEqual(
       [],
     );
   });

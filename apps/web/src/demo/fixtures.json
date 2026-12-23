@@ -1,6 +1,10 @@
 {
   "recorded_at": "2026-12-16T05:06:00.000Z",
   "responses": {
+    "/v1/conversation-runtime-tokens": {
+      "status": 200,
+      "json": { "tokens": [] }
+    },
     "/v1/auth/me": {
       "status": 200,
       "json": {
@@ -862,6 +866,10 @@
           "run_time": "turn_wall_clock"
         }
       }
+    },
+    "/v1/repository-docker-notices": {
+      "status": 200,
+      "json": { "items": [] }
     },
     "/v1/pending-requests": {
       "status": 200,
@@ -1822,10 +1830,6 @@
       }
     },
     "/v1/api-keys?limit=100": {"status":200,"json":{"items":[],"next_cursor":null}},
-    "/v1/agents/00000000-0000-4000-8000-000200000002/budget-limit": {"status":200,"json":{"agent_id":"00000000-0000-4000-8000-000200000002","limit":{"cost_usd":164,"tokens":null},"revision":"1","usage":{"period_start":"2026-12-01","time_zone":"Asia/Seoul","agent_stop_percent":80,"estimated_call_count":0,"cost_usd":{"spent":132.75,"reserved":0,"agent_stopped":true,"stopped":false},"tokens":{"spent":0,"reserved":0,"agent_stopped":null,"stopped":null}}}},
-    "/v1/agents/00000000-0000-4000-8000-000200000004/budget-limit": {"status":200,"json":{"agent_id":"00000000-0000-4000-8000-000200000004","limit":{"cost_usd":null,"tokens":null},"revision":null,"usage":{"period_start":"2026-12-01","time_zone":"Asia/Seoul","agent_stop_percent":80,"estimated_call_count":0,"cost_usd":{"spent":185.75,"reserved":0,"agent_stopped":null,"stopped":null},"tokens":{"spent":0,"reserved":0,"agent_stopped":null,"stopped":null}}}},
-    "/v1/agents/00000000-0000-4000-8000-000200000001/budget-limit": {"status":200,"json":{"agent_id":"00000000-0000-4000-8000-000200000001","limit":{"cost_usd":null,"tokens":null},"revision":null,"usage":{"period_start":"2026-12-01","time_zone":"Asia/Seoul","agent_stop_percent":80,"estimated_call_count":0,"cost_usd":{"spent":96.4,"reserved":0,"agent_stopped":null,"stopped":null},"tokens":{"spent":0,"reserved":0,"agent_stopped":null,"stopped":null}}}},
-    "/v1/agents/00000000-0000-4000-8000-000200000003/budget-limit": {"status":200,"json":{"agent_id":"00000000-0000-4000-8000-000200000003","limit":{"cost_usd":null,"tokens":null},"revision":null,"usage":{"period_start":"2026-12-01","time_zone":"Asia/Seoul","agent_stop_percent":80,"estimated_call_count":0,"cost_usd":{"spent":71.3,"reserved":0,"agent_stopped":null,"stopped":null},"tokens":{"spent":0,"reserved":0,"agent_stopped":null,"stopped":null}}}},
     "/v1/linked-accounts": {"status":200,"json":{"items":[]}},
     "/v1/installation/settings/connections": {
       "status": 200,
@@ -1861,6 +1865,12 @@
         "web_search_usd": 0.01
       }
     },
+    "/v1/agent-budget-alerts": {"status":200,"json":{"items":[]}},
+    "/v1/agents/00000000-0000-4000-8000-000200000001/budget-limit": {"status":200,"json":{"agent_id":"00000000-0000-4000-8000-000200000001","limit":{"cost_usd":150},"revision":"1","usage":{"period_start":"2026-12-01","time_zone":"Asia/Seoul","agent_stop_percent":80,"estimated_call_count":0,"cost_usd":{"spent":96.4,"billed":96.4,"converted":0,"reserved":0,"agent_stopped":false,"stopped":false},"tokens":{"spent":1860000,"reserved":0}},"unpriced_model":null}},
+    "/v1/agents/00000000-0000-4000-8000-000200000002/budget-limit": {"status":200,"json":{"agent_id":"00000000-0000-4000-8000-000200000002","limit":{"cost_usd":164},"revision":"1","usage":{"period_start":"2026-12-01","time_zone":"Asia/Seoul","agent_stop_percent":80,"estimated_call_count":0,"cost_usd":{"spent":132.75,"billed":132.75,"converted":0,"reserved":0,"agent_stopped":true,"stopped":false},"tokens":{"spent":2410000,"reserved":0}},"unpriced_model":null}},
+    "/v1/agents/00000000-0000-4000-8000-000200000003/budget-limit": {"status":200,"json":{"agent_id":"00000000-0000-4000-8000-000200000003","limit":{"cost_usd":120},"revision":"1","usage":{"period_start":"2026-12-01","time_zone":"Asia/Seoul","agent_stop_percent":80,"estimated_call_count":0,"cost_usd":{"spent":71.3,"billed":71.3,"converted":0,"reserved":0,"agent_stopped":false,"stopped":false},"tokens":{"spent":1320000,"reserved":0}},"unpriced_model":null}},
+    "/v1/agents/00000000-0000-4000-8000-000200000004/budget-limit": {"status":200,"json":{"agent_id":"00000000-0000-4000-8000-000200000004","limit":{"cost_usd":250},"revision":"1","usage":{"period_start":"2026-12-01","time_zone":"Asia/Seoul","agent_stop_percent":80,"estimated_call_count":0,"cost_usd":{"spent":185.75,"billed":185.75,"converted":0,"reserved":0,"agent_stopped":false,"stopped":false},"tokens":{"spent":3905000,"reserved":0}},"unpriced_model":null}},
+    "/v1/agents/00000000-0000-4000-8000-000200000005/budget-limit": {"status":200,"json":{"agent_id":"00000000-0000-4000-8000-000200000005","limit":{"cost_usd":50},"revision":"1","usage":{"period_start":"2026-12-01","time_zone":"Asia/Seoul","agent_stop_percent":80,"estimated_call_count":0,"cost_usd":{"spent":0,"billed":0,"converted":0,"reserved":0,"agent_stopped":false,"stopped":false},"tokens":{"spent":0,"reserved":0}},"unpriced_model":null}},
     "/v1/agents/counts": {
       "status": 200,
       "json": {"counts":{"all":5,"administered":5,"active":4,"draft":1,"inactive":0,"ownerless":0,"slack_installed":4}}

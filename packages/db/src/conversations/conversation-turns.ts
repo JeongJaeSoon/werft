@@ -1,6 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import type {
   ConversationId,
+  ConversationProposalEffect,
+  ConversationRouteEffect,
+  ConversationRoutineProposalEffect,
+  ConversationTaskEffect,
   ConversationTopicId,
   ConversationTurnId,
   EngagementKind,
@@ -78,6 +82,79 @@ export async function markTurnGaveUp(
   await tx.execute(sql`
     UPDATE conversation_turns SET end_reason = 'gave_up_after_retries'
     WHERE id = ${turnId}::uuid AND state = 'no_decision'`);
+}
+
+type ProposalEffect =
+  | ConversationProposalEffect
+  | ConversationRoutineProposalEffect;
+
+// The caller holds the turn lock and has checked the decision and task_effect IS NULL.
+export function proposalEffectWriter(tx: Database, turnId: ConversationTurnId) {
+  return async <E extends ProposalEffect>(effect: E): Promise<E> => {
+    await tx.execute(sql`
+      UPDATE conversation_turns SET task_effect = ${effect}
+      WHERE id = ${turnId}::uuid`);
+    return effect;
+  };
+}
+
+export async function recordRouteEffect(
+  tx: Database,
+  turnId: ConversationTurnId,
+  effect: ConversationRouteEffect,
+  handedInput: SQL,
+) {
+  return rowsOf<{ id: ConversationTurnId }>(
+    await tx.execute(sql`
+      UPDATE conversation_turns SET task_effect = ${effect}
+      WHERE id = ${turnId}::uuid AND decision = 'route_to_task'
+        AND task_effect IS NULL
+        AND (${effect} = 'routed' OR NOT ${handedInput})
+        -- No other end for a turn whose input its task took.
+      RETURNING id`),
+  );
+}
+
+export async function recordTaskEffect(
+  tx: Database,
+  turnId: ConversationTurnId,
+  effect: ConversationTaskEffect,
+) {
+  return rowsOf<{ id: ConversationTurnId }>(
+    await tx.execute(sql`
+      UPDATE conversation_turns SET task_effect = ${effect}
+      WHERE id = ${turnId}::uuid AND decision = 'spawn_task'
+        AND task_effect IS NULL
+      RETURNING id`),
+  );
+}
+
+export async function countTaskOpenFailure(
+  db: Database,
+  turnId: ConversationTurnId,
+  limit: { tries: number; afterMs: number },
+) {
+  const [tried] = rowsOf<{ spent: boolean }>(
+    await db.execute(sql`
+      UPDATE conversation_turns
+      SET task_failures = task_failures + 1,
+        task_failed_at = coalesce(task_failed_at, now())
+      WHERE id = ${turnId}::uuid AND decision = 'spawn_task'
+        AND task_effect IS NULL
+      RETURNING task_failures >= ${limit.tries}
+        AND task_failed_at <= now()
+          - ${limit.afterMs} * interval '1 millisecond' AS spent`),
+  );
+  return tried;
+}
+
+export async function deleteRuntimeTurns(tx: Database, conversationId: string) {
+  return rowsOf<{ sources: StoredSourceSet | null }>(
+    await tx.execute(sql`
+      DELETE FROM conversation_turns
+      WHERE conversation_id = ${conversationId}::uuid AND origin = 'm2'
+      RETURNING sources`),
+  );
 }
 
 const BEGUN_REQUESTER_KINDS: readonly string[] = [

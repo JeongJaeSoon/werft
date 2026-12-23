@@ -70,6 +70,7 @@ import {
   expireUnmirroredInputs,
   lockedDeletedSource,
   lockedTurnReadDeleted,
+  markMirrorUnconfirmed,
   outboxSources,
   proposalStateOfTurn,
   servedTitle,
@@ -149,6 +150,13 @@ import {
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
+  budgetNoticeHolds,
+  budgetTellableInThread,
+  budgetZeroReaderOfTurn,
+  untoldBudgetAlerts,
+} from "./budget-notices.ts";
+import { ofDeletedAgentsTurn, stopCovers } from "./emergency-stop-hold.ts";
+import {
   closingReportMode,
   endsProgressMessage,
   keepsProgressMessage,
@@ -163,7 +171,7 @@ import { beginMuted, mutedWorkTakes, passesMute } from "./muted-lines.ts";
 import { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
 import { slackTurnNoteColumns } from "./session-slack-place.ts";
 import { SLACK_OUTBOX_APP_DELETED } from "./slack-app-close.ts";
-import { channelLeft } from "./slack-channel-left.ts";
+import { channelLeft, channelNotWaiting } from "./slack-channel-left.ts";
 import {
   channelNoticeCurrent,
   channelNoticeListening,
@@ -172,7 +180,6 @@ import {
 import {
   closeHeldOfFailedMirror,
   inputMirrorThread,
-  markMirrorUnconfirmed,
   mirrorFailed,
   mirrorPosted,
 } from "./slack-input-holds.ts";
@@ -259,33 +266,6 @@ const promptRequestId = (row: SQL, prefix: "prompt:" | "push:") => {
   return sql`substr(${row}.dedupe_key, ${sql.raw(String(from))} + position(':' in substr(${row}.dedupe_key, ${sql.raw(String(from))})))`;
 };
 
-// Only the notice that a channel waits for approval (a `notice` of no
-// session) may go to a channel whose binding waits, or was rejected and has no live binding since. A
-// channel the bot left takes nothing at all, a notice included: the bot is
-// not in it.
-const channelNotWaiting = (row: SQL) => sql`(
-  NOT ${channelLeft(sql`${row}.installation_id`, sql`${row}.channel_id`)}
-  -- An emergency stop's line, and a publish notice (it only tells; approval
-  -- is for answering), go to a waiting channel too, never to one the bot left.
-  AND ((${row}.kind = 'notice' AND ${row}.session_id IS NULL)
-    OR ${row}.kind IN ('emergency_stop_notice', 'publish_notice') OR NOT EXISTS (
-    SELECT 1 FROM surface_bindings b
-    WHERE b.installation_id = ${row}.installation_id
-      AND b.external_surface_id = ${row}.channel_id
-      AND (
-        (b.status = 'pending_approval' AND b.revoked_at IS NULL)
-        OR (b.status = 'revoked' AND b.approved_at IS NULL
-            AND b.surface_kind = 'private_channel')
-      )
-      AND NOT EXISTS (
-        SELECT 1 FROM surface_bindings r
-        WHERE r.installation_id = b.installation_id
-          AND r.external_surface_id = b.external_surface_id
-          AND r.status = 'ready' AND r.revoked_at IS NULL
-      )
-  ))
-)`;
-
 // Where a row may still go: an installation not revoked, for a session's row
 // the link it names (a row from before the column: its session's link in its
 // thread) still taking it, and for an input notice its request still
@@ -314,10 +294,12 @@ const addressed = (
     JOIN slack_installations bi ON bi.id = b.installation_id
     WHERE ${stopCovers(row)} AND b.emergency_stopped_at IS NOT NULL
   ))
+  AND NOT ${ofDeletedAgentsTurn(row)}
   AND (${row}.kind <> 'channel_notice' OR ${channelNoticeCurrent(row, noticeVersions)})
   -- A line to an agent's admin has no session on its row: an image from
   -- before it closes every row with a session and no link in the thread.
   AND (${row}.kind <> 'agent_admin_dm' OR ${agentAdminDmHolds(db, row)})
+  AND (${row}.kind <> 'budget_notice' OR ${budgetNoticeHolds(row)})
   -- An approval wait's direct message goes to a person, not to a thread.
   AND (${row}.session_id IS NULL OR ${row}.kind = 'approval_dm' OR EXISTS (
     SELECT 1 FROM session_links l
@@ -332,18 +314,6 @@ const addressed = (
   )))
 )`;
 };
-
-// Binding `b` (its install `bi`) is one an emergency stop of row `row`'s
-// channel covers: its agent's in the channel in any install of the row's
-// Slack team, as one stop covers them all; a revoked one only while it holds
-// a stop, which outlives its binding.
-const stopCovers = (row: SQL) => sql`(
-  b.external_surface_id = ${row}.channel_id
-  AND (b.revoked_at IS NULL OR b.emergency_stopped_at IS NOT NULL)
-  AND b.agent_id = ${row}.agent_id
-  AND coalesce(bi.team_id, bi.id::text) = (
-    SELECT coalesce(ri.team_id, ri.id::text) FROM slack_installations ri
-    WHERE ri.id = ${row}.installation_id))`;
 
 // The rate limits Slack's 429s set (slack_outbox_rate_blocks) that still
 // cover row `row`: its channel's posts (a reaction: the install's reactions.add) and,
@@ -1305,6 +1275,8 @@ export function createPostgresSlackOutboxStore(
           requesterSlackUserId: linkedAccounts.externalUserId,
           locale: workLocale,
           budgetRefusal: budgetRefusalOfTurn,
+          budgetTellable: budgetTellableInThread,
+          budgetZeroReader: budgetZeroReaderOfTurn(db),
           sessionLimit: sessionLimitOfTurn,
           ...slackTurnNoteColumns,
         })
@@ -1578,6 +1550,7 @@ export function createPostgresSlackOutboxStore(
 
     unnoticedChannels: (limit) =>
       unnoticedSlackChannels(db, { limit, versions: noticeVersions }),
+    untoldBudgetAlerts: (limit) => untoldBudgetAlerts(db, limit),
 
     async capacityWaits(limit, waitedMs) {
       // The key the adapter's slackCapacityWaitDedupeKey makes, spelled in SQL.
@@ -2399,6 +2372,8 @@ export function createPostgresSlackOutboxStore(
               fenced(fence),
               eq(t.status, "pending"),
               sql`${t.leaseExpiresAt} > now()`,
+              // Deleted since the claim: left for closeUnaddressed to end.
+              sql`NOT ${ofDeletedAgentsTurn(outboxRow('"slack_outbox"'))}`,
             ),
           )
           .for("update");

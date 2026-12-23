@@ -73,18 +73,22 @@ function updateDraft(key: string, update: (draft: Draft) => Draft) {
  * a notice stands in its place; text written before it turned off stays
  * shown in the closed field. While its rollout is not on (`notOn`) the field
  * is closed under a line that says what sending would do, not the line a
- * sent message gets, so a topic showing both never says it twice.
+ * sent message gets, so a topic showing both never says it twice. While the
+ * agent has no budget (`budgetZero`) the field is closed too, and the page's
+ * banner says why.
  */
 export function DmComposer({
   agentId,
   topicId,
   off,
   notOn,
+  budgetZero,
 }: {
   readonly agentId: string;
   readonly topicId: string | null;
   readonly off: boolean;
   readonly notOn: boolean;
+  readonly budgetZero: boolean;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -114,11 +118,15 @@ export function DmComposer({
       ),
     [key],
   );
-  // A refused send's dm_off line goes once the reads show it on again.
-  const [wasOff, setWasOff] = useState(off);
-  if (wasOff !== off) {
-    setWasOff(off);
-    if (!off && state.kind === "failed" && state.failure === "dmOff") {
+  // A refused send's line goes once the reads show its cause is over.
+  const [closed, setClosed] = useState({ off, budgetZero });
+  if (closed.off !== off || closed.budgetZero !== budgetZero) {
+    setClosed({ off, budgetZero });
+    if (
+      state.kind === "failed" &&
+      ((state.failure === "dmOff" && !off) ||
+        (state.failure === "budgetZero" && !budgetZero))
+    ) {
       setState({ kind: "idle" });
     }
   }
@@ -185,6 +193,8 @@ export function DmComposer({
         void queryClient.invalidateQueries({
           queryKey: scopedKey(client, "dm-topic", agentId),
         });
+      }
+      if (failure === "dmOff" || failure === "budgetZero") {
         void queryClient.invalidateQueries({
           queryKey: queryKeysOf(client).agents,
         });
@@ -211,7 +221,7 @@ export function DmComposer({
         <SlackUnlinked />
       )}
       <Composer
-        disabled={off || notOn || waiting}
+        disabled={off || notOn || budgetZero || waiting}
         messages={{
           label: t("dm.composer.label"),
           send: t("dm.composer.send"),
@@ -237,7 +247,16 @@ export function DmComposer({
               : undefined
         }
       />
-      {failed?.failure === "retry" && !off && !notOn && !waiting ? (
+      {budgetZero && !off ? (
+        <Text variant="meta" data-dm="budget-zero">
+          {t("budgetZero.composer")}
+        </Text>
+      ) : null}
+      {failed?.failure === "retry" &&
+      !off &&
+      !notOn &&
+      !budgetZero &&
+      !waiting ? (
         <Button
           type="button"
           variant="outline"
@@ -281,6 +300,7 @@ export function DmOffNotice() {
 function failureKey(failure: SendFailure, error: unknown): MessageKey {
   if (failure === "retry") return "dm.composer.failed";
   if (failure === "dmOff") return "dm.notStarted.dmOff";
+  if (failure === "budgetZero") return "dm.ended.budgetZero";
   const code = (error as ApiError).code;
   if (code === "BAD_REQUEST") return "dm.composer.invalid";
   if (code === "IDEMPOTENCY_CONFLICT") return "dm.composer.conflict";

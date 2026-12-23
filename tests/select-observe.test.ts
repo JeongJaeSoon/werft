@@ -151,6 +151,7 @@ describe("newList", () => {
       "tests/docker-slot.test.ts",
       "tests/e2e/real-model.test.ts",
       "tests/e2e/shared-network.test.ts",
+      "tests/eks-probe.test.ts",
       "tests/images.test.ts",
       "tests/kata-docker-check.test.ts",
       "tests/local-sh.test.ts",
@@ -869,6 +870,8 @@ const NOT_THE_CHECKOUT: Record<string, string> = {
     "lists the objects it wrote to its own temporary directory",
   "tests/conversation-runtime-flow.test.ts":
     "walks the temporary root its runtime writes under",
+  "tests/package-routes.test.ts":
+    "walks the temporary root its package managers install under",
   "tests/prepare-xfs.test.ts": "walks the temporary root it prepares",
   "tests/regen-only-check.test.ts":
     "git ls-files in the temporary repositories it commits to",

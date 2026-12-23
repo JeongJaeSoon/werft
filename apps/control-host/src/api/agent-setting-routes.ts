@@ -1,4 +1,5 @@
 import {
+  createPostgresAgentBudgetAlertStore,
   createPostgresAgentBudgetStore,
   createPostgresAgentEmergencyStopStore,
   createPostgresAgentGitHubStore,
@@ -13,6 +14,7 @@ import {
   createPostgresShadowDayResultStore,
   createPostgresSurfaceBindingStore,
   createPostgresWorkspaceEmergencyStopStore,
+  repositoryDockerNoticesFor,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
@@ -21,6 +23,7 @@ import {
   type ChannelMemberCheckable,
   type ChannelSharingReadable,
   channelSharingNow,
+  createAgentBudgetAlertService,
   createAgentBudgetService,
   createAgentEmergencyStopService,
   createAgentProactiveService,
@@ -32,14 +35,17 @@ import {
   createRoutineService,
   createShadowDayResultService,
   createWorkspaceEmergencyStopService,
+  type DeletionRecords,
   type RoutineThreadFinder,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "./app.ts";
 import { registerWorkspaceEmergencyStopRoutes } from "./routes/access-control/workspace-emergency-stop.ts";
 import { registerAgentBudgetRoutes } from "./routes/agents/agent-budget.ts";
+import { registerAgentBudgetAlertRoutes } from "./routes/agents/agent-budget-alerts.ts";
 import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergency-stop.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
 import { registerAgentPublicWebReadRoutes } from "./routes/agents/public-web-read.ts";
+import { registerRepositoryDockerNoticeRoutes } from "./routes/agents/repository-docker-notices.ts";
 import { registerRoutineRoutes } from "./routes/agents/routines.ts";
 import { registerAgentWebSearchRoutes } from "./routes/agents/web-search.ts";
 import { registerMemoryAccessRoutes } from "./routes/memory/memory-access.ts";
@@ -63,13 +69,14 @@ export function agentSettingRoutes(deps: {
   routineThreads: RoutineThreadFinder;
   channelMembers: ChannelMemberCheckable;
   channelSharing: ChannelSharingReadable;
+  deletionRecords: DeletionRecords;
   logger: StructuredLogger;
 }): (router: ApiRouter) => void {
   const { db, authorization, agents, logger } = deps;
   const refusals = createMemoryRefusalListService({
     authorization,
     agents,
-    store: createPostgresMemoryRefusalListStore(db),
+    store: createPostgresMemoryRefusalListStore(db, deps.deletionRecords),
   });
   const access = createMemoryAccessService({
     authorization,
@@ -109,6 +116,10 @@ export function agentSettingRoutes(deps: {
     authorization,
     store: createPostgresAgentBudgetStore(db),
   });
+  const budgetAlerts = createAgentBudgetAlertService({
+    authorization,
+    store: createPostgresAgentBudgetAlertStore(db),
+  });
   const proactive = createAgentProactiveService({
     authorization,
     store: createPostgresAgentProactiveStore(db),
@@ -136,5 +147,9 @@ export function agentSettingRoutes(deps: {
       logger,
     });
     registerAgentBudgetRoutes(router, budget);
+    registerAgentBudgetAlertRoutes(router, budgetAlerts);
+    registerRepositoryDockerNoticeRoutes(router, (workspaceId, userId) =>
+      repositoryDockerNoticesFor(db, workspaceId, userId),
+    );
   };
 }

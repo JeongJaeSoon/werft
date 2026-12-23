@@ -12,6 +12,19 @@ import {
 } from "./slack-config-api.ts";
 import { unescapeSlackText } from "./slack-entities.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
+import { isTokenGone } from "./slack-token-gone.ts";
+
+// Slack answered that the channel is not the bot's to read: it was taken out,
+// or its token no longer works.
+const noAccess = (error: unknown) =>
+  isTokenGone(error) ||
+  (error instanceof SlackApiError &&
+    error.answered &&
+    (error.code === "channel_not_found" || error.code === "not_in_channel"));
+const unavailable = (refused: unknown) => ({
+  outcome: "unavailable" as const,
+  ...(noAccess(refused) && { noAccess: true as const }),
+});
 
 // Not a post anyone wrote: a join, a topic change, and the like.
 const NOT_WRITTEN = new Set([
@@ -141,7 +154,8 @@ export function createSlackThreadReader(deps: {
     ConversationThreadReader["read"]
   > {
     const botToken = await deps.botToken(workspaceId, agentId);
-    if (botToken === null) return { outcome: "unavailable" };
+    // No token: the app was removed, or never installed.
+    if (botToken === null) return { outcome: "unavailable", noAccess: true };
     const asked = {
       agentId,
       channelId: thread.channelId,
@@ -154,9 +168,15 @@ export function createSlackThreadReader(deps: {
     // not asked: none is shared, and asking it needs a scope (im:read) the
     // app may not hold.
     if (dm !== true && continued !== true) {
-      const sharing = await deps.audience.channelSharing(asked);
+      let refused: unknown;
+      const sharing = await deps.audience.channelSharing({
+        ...asked,
+        failed: (error) => {
+          refused = error;
+        },
+      });
       if (sharing === "external") return { outcome: "external_shared" };
-      if (sharing === null) return { outcome: "unavailable" };
+      if (sharing === null) return unavailable(refused);
     }
     let page: Awaited<ReturnType<SlackThreadApi["threadReplies"]>>;
     try {
@@ -176,7 +196,7 @@ export function createSlackThreadReader(deps: {
         channel_id: thread.channelId,
         ...(error instanceof SlackApiError ? { slack_error: error.code } : {}),
       });
-      return { outcome: "unavailable" };
+      return unavailable(error);
     }
     const messages: ConversationThreadMessage[] = [];
     let withheld = 0;

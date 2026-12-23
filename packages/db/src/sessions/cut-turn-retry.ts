@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
-import type { PostSessionMessageResponse } from "@werft-ai/contracts";
+import {
+  type PostSessionMessageResponse,
+  requesterAuthSchema,
+} from "@werft-ai/contracts";
 import { launchRetryDelayMs, payloadHash } from "@werft-ai/platform";
 import { and, arrayContains, eq, gt, max, ne, sql } from "drizzle-orm";
 import {
-  submittedTurnInShare,
+  submittedSessionsInShare,
   turnSubmitter,
 } from "../access-control/index.ts";
 import { findIdempotent, type IdempotencyScope } from "../control-shared.ts";
@@ -334,24 +337,7 @@ export async function requesterStands(
     kind === "api_key" ||
     (kind === null && cut.actorId !== null)
   ) {
-    const who = await turnSubmitter(
-      tx,
-      workspaceId,
-      kind === "api_key" ? null : (id ?? cut.actorId),
-      kind === "api_key" ? id : null,
-      cut.requesterAuth,
-    );
-    if (!who || (who.keyAgentId && who.keyAgentId !== agent?.id)) return false;
-    if (workspaceId === null) return true;
-    if (!(await submittedTurnInShare(tx, session.id, who))) return false;
-    if (agent === undefined) return true;
-    const usage = await usageOf(tx, {
-      workspaceId,
-      agentId: agent.id,
-      who,
-      lock: false,
-    });
-    return usage.allowed;
+    return submitterStands(tx, session, agent?.id ?? null, cut);
   }
   if (kind === null || id === null) return kind === null;
   if (workspaceId === null || agent === undefined) return false;
@@ -373,4 +359,81 @@ export async function requesterStands(
   }
   // The agent's own turn, a push follow-up: the agent is all it needs.
   return kind === "agent";
+}
+
+/**
+ * requesterStands for a turn a person or a key asked for, whatever the
+ * agent's own state: they and the credential they used are still good, the
+ * session is still shared with them, and they may still use the agent.
+ */
+export async function submitterStands(
+  tx: Database,
+  { id: sessionId, workspaceId }: Pick<SessionRow, "id" | "workspaceId">,
+  agentId: string | null,
+  turn: SubmittedTurn,
+): Promise<boolean> {
+  const standing = await submitterStandsIn(tx, workspaceId, turn, [
+    { sessionId, agentId },
+  ]);
+  return standing.has(sessionId);
+}
+
+export type SubmittedTurn = Pick<
+  TurnRow,
+  "actorId" | "requesterKind" | "requesterId" | "requesterAuth"
+>;
+
+/**
+ * The same for turns `submitterStandsIn` judges as one submitter's: it leaves
+ * out what a credential holds of its own turn, which no judgement reads.
+ */
+export function submitterKey(workspaceId: string | null, turn: SubmittedTurn) {
+  const auth = requesterAuthSchema.safeParse(turn.requesterAuth).data;
+  return JSON.stringify([
+    workspaceId,
+    turn.requesterKind,
+    turn.requesterId ?? turn.actorId,
+    auth
+      ? {
+          ...auth,
+          carried_from: undefined,
+          via: undefined,
+          web_session_id: undefined,
+        }
+      : turn.requesterAuth,
+  ]);
+}
+
+/** Which of one submitter's sessions they stand in, each fact read once. */
+export async function submitterStandsIn(
+  tx: Database,
+  workspaceId: string | null,
+  turn: SubmittedTurn,
+  asked: ReadonlyArray<{ sessionId: string; agentId: string | null }>,
+): Promise<Set<string>> {
+  const byKey = turn.requesterKind === "api_key";
+  const who = await turnSubmitter(
+    tx,
+    workspaceId,
+    byKey ? null : (turn.requesterId ?? turn.actorId),
+    byKey ? turn.requesterId : null,
+    turn.requesterAuth,
+  );
+  if (!who) return new Set();
+  const own = asked.filter(
+    ({ agentId }) => !who.keyAgentId || who.keyAgentId === agentId,
+  );
+  const ids = own.map(({ sessionId }) => sessionId);
+  if (workspaceId === null) return new Set(ids);
+  const standing = await submittedSessionsInShare(tx, ids, who);
+  const shared = own.filter(({ sessionId }) => standing.has(sessionId));
+  for (const agentId of new Set(shared.map((one) => one.agentId))) {
+    if (agentId === null) continue;
+    const usage = await usageOf(tx, { workspaceId, agentId, who, lock: false });
+    if (usage.allowed) continue;
+    for (const one of shared) {
+      if (one.agentId === agentId) standing.delete(one.sessionId);
+    }
+  }
+  return standing;
 }

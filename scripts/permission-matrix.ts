@@ -1,24 +1,144 @@
-import { permissionMatrix } from "../packages/platform/src/access-control/permission-policy.ts";
+import { commonEn, commonJa, commonKo } from "../apps/web/src/i18n/common.ts";
+import {
+  permissionsEn,
+  permissionsJa,
+  permissionsKo,
+} from "../apps/web/src/i18n/permissions.ts";
+import {
+  AUTHORIZATION_ACTION_VALUES,
+  type AuthorizationAction,
+  actionAppliesTo,
+} from "../packages/contracts/src/index.ts";
+import { ASSIGNABLE_ACTIONS } from "../packages/platform/src/access-control/permission-policy.ts";
+import {
+  AGENT,
+  on,
+  onAgent,
+  onSession,
+  onWorkspace,
+  PEOPLE,
+  type Person,
+  PLACE,
+  reason,
+  type World,
+} from "../packages/platform/src/testing/decision-world.ts";
 
-console.log("# 워크스페이스 권한 매트릭스\n");
-console.log(
-  "역할과 범위는 요청에 필요한 조건입니다. 대상의 소속, 세션 공유, 채널과 승인자 조건은 요청마다 확인합니다.\n",
-);
-console.log(
-  "| 동작 | 기본 역할 | 범위 | 에이전트 관리자 | Primary Owner 전용 | 공유 밖 사유 필요 | 할당 가능 | 판정 |",
-);
-console.log("| --- | --- | --- | --- | --- | --- | --- | --- |");
-const mark = (yes: boolean) => (yes ? "예" : "—");
-for (const row of permissionMatrix) {
-  const cells = [
-    row.action,
-    row.roles.join(", ") || "—",
-    row.scope ?? "—",
-    mark(row.agent_admin),
-    mark(row.primary_owner),
-    mark(row.outside_share),
-    mark(row.assignable),
-    row.check,
+// The rows of the "Roles and permissions" page's action table, asked of the
+// policy itself: `bun scripts/permission-matrix.ts <ko|en|ja>`.
+
+export const LOCALES = ["ko", "en", "ja"] as const;
+export type Locale = (typeof LOCALES)[number];
+export type Cell = "yes" | "if" | "no" | "primary";
+export const CELL_WORDS: Record<Locale, Record<Cell, string>> = {
+  ko: { yes: "예", if: "조건부", no: "—", primary: "프라이머리 오너만" },
+  en: { yes: "Yes", if: "Conditional", no: "—", primary: "Primary owner only" },
+  ja: {
+    yes: "はい",
+    if: "条件付き",
+    no: "—",
+    primary: "プライマリーオーナーのみ",
+  },
+};
+
+const NAMES: Record<Locale, Record<string, string>> = {
+  ko: { ...commonKo, ...permissionsKo },
+  en: { ...commonEn, ...permissionsEn },
+  ja: { ...commonJa, ...permissionsJa },
+};
+/** The console's own name for the action. */
+export function actionName(locale: Locale, action: AuthorizationAction) {
+  const name = NAMES[locale][`permission.${action}`];
+  if (name === undefined) throw new Error(`the console has no name: ${action}`);
+  return name;
+}
+
+/** Allowed in every world, in some of them, or in none. */
+export async function across(
+  person: Person,
+  worlds: readonly World[],
+  ask: (person: Person, world: World) => Promise<string>,
+): Promise<Exclude<Cell, "primary">> {
+  const answers = await Promise.all(worlds.map((world) => ask(person, world)));
+  const allowed = answers.filter((answer) => answer === "ok").length;
+  return allowed === 0 ? "no" : allowed === worlds.length ? "yes" : "if";
+}
+
+/** The person made the session, sees it, and may use the agent. */
+const near = (person: Person): World => ({
+  agents: { isAdmin: async (_w, _a, userId) => userId !== PEOPLE.outside },
+  sessions: {
+    originOf: async () => ({
+      creatorUserId: PEOPLE[person],
+      creatorApiKeyId: null,
+    }),
+  },
+});
+/** Someone else's session, out of its share and out of the channel. */
+const far: World = {
+  agents: {
+    usageOf: async (_w, _a, who) =>
+      who.userId === PEOPLE.outside
+        ? { allowed: false }
+        : { allowed: true, basis: "agent_admin", teamId: null },
+  },
+  sessions: {
+    visibleTo: async () => false,
+    originOf: async () => ({
+      creatorUserId: crypto.randomUUID(),
+      creatorApiKeyId: null,
+    }),
+  },
+  channelMembers: { membership: async () => "not_member" },
+  conversations: {
+    placeOf: async () => ({
+      kind: "channel",
+      agentId: AGENT,
+      channelId: PLACE.channelId,
+      private: true,
+    }),
+    isMember: async () => false,
+  },
+};
+
+const TARGETS = [
+  onAgent,
+  onWorkspace,
+  onSession,
+  on("conversation"),
+  on("surface_binding"),
+  on("artifact"),
+  on("mcp_server"),
+  on("user"),
+];
+
+/** Workspace admin, agent admin, member, whether it can be assigned. */
+export async function actionCells(
+  action: AuthorizationAction,
+): Promise<[Cell, Cell, Cell, Cell]> {
+  const target = TARGETS.find(({ kind }) => actionAppliesTo(action, kind));
+  if (target === undefined) throw new Error(`no target for ${action}`);
+  const cell = (person: Person) =>
+    across(person, [near(person), far], (who, world) =>
+      reason(who, action, target, world),
+    );
+  const admin = await cell("admin");
+  return [
+    admin === "no" && (await cell("primary")) !== "no" ? "primary" : admin,
+    await cell("agent_admin"),
+    await cell("outside"),
+    ASSIGNABLE_ACTIONS.has(action) ? "yes" : "no",
   ];
-  console.log(`| ${cells.join(" | ")} |`);
+}
+
+if (import.meta.main) {
+  const locale = LOCALES.find((value) => value === process.argv[2]);
+  if (locale === undefined) {
+    throw new Error(
+      `usage: bun scripts/permission-matrix.ts <${LOCALES.join("|")}>`,
+    );
+  }
+  for (const action of AUTHORIZATION_ACTION_VALUES) {
+    const cells = (await actionCells(action)).map((c) => CELL_WORDS[locale][c]);
+    console.log(`| ${[actionName(locale, action), ...cells].join(" | ")} |`);
+  }
 }

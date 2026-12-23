@@ -527,6 +527,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         inactive: 0,
         ownerless: 4,
         slack_installed: 0,
+        awaiting_budget: 0,
       },
     });
     await db
@@ -542,6 +543,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         inactive: 1,
         ownerless: 3,
         slack_installed: 0,
+        awaiting_budget: 0,
       },
     });
     expect(
@@ -583,6 +585,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       inactive: 0,
       ownerless: 0,
       slack_installed: 0,
+      awaiting_budget: 0,
     });
 
     // A member outside every agent finds none of them, in the list or counts.
@@ -596,6 +599,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         inactive: 0,
         ownerless: 0,
         slack_installed: 0,
+        awaiting_budget: 0,
       },
     });
     expect(
@@ -2590,7 +2594,6 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         name: "late",
         managingTeam: {
           id: await liveTeam(workspaceId, owner),
-          managerRoles: ["admin", "admin"],
         },
         card: cardWith("late"),
         contentSha256: "a".repeat(64),

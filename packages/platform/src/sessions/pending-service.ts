@@ -22,9 +22,18 @@ import { mayAnswerRequest } from "./fleet.ts";
 import {
   type PendingRequestOutcome,
   type PendingRequestStore,
+  REQUEST_CANCELLED_BY_AGENT_DELETION,
   REQUEST_CANCELLED_BY_AGENT_STOP,
+  REQUEST_CANCELLED_BY_WORKSPACE_STOP,
+  type RequestStopReason,
 } from "./ports/pending-requests.ts";
 import { idempotencyConflict, selfApproval } from "./session-service.ts";
+
+const STOPPED_BY: Record<RequestStopReason, string> = {
+  [REQUEST_CANCELLED_BY_AGENT_STOP]: "An emergency stop of the agent",
+  [REQUEST_CANCELLED_BY_WORKSPACE_STOP]: "An emergency stop of the workspace",
+  [REQUEST_CANCELLED_BY_AGENT_DELETION]: "The deletion of the agent",
+};
 
 // Kept apart from the session service so the answer path owns its own
 // error vocabulary.
@@ -220,9 +229,7 @@ export function createPendingRequestService(deps: {
         case "emergency_stopped":
           throw new SessionServiceError(
             "REQUEST_EXPIRED",
-            result.reason === REQUEST_CANCELLED_BY_AGENT_STOP
-              ? "An emergency stop of the agent cancelled this request; it takes no answer"
-              : "An emergency stop of the workspace cancelled this request; it takes no answer",
+            `${STOPPED_BY[result.reason]} cancelled this request; it takes no answer`,
             undefined,
             { reason_code: result.reason },
           );

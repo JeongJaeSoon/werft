@@ -143,9 +143,7 @@ describe("GitHub 연결 › 저장소 시트", () => {
     const rows = within(table).getAllByRole("row");
     expect(rows).toHaveLength(21);
     for (const row of rows) {
-      expect(
-        Array.from(row.children).filter((cell) => cell.getAttribute("role")),
-      ).toHaveLength(4);
+      expect(row.children).toHaveLength(4);
     }
     expect(within(sheet).getByText("21개 중 1–20")).toBeDefined();
     await user.click(within(sheet).getByRole("button", { name: "다음" }));
@@ -172,14 +170,11 @@ describe("GitHub 연결 › 저장소 시트", () => {
       name: "설치 밖 저장소",
     });
     for (const each of [table, outside]) {
-      expect(each.getAttribute("data-narrow-at")).toBe("480");
       for (const row of within(each).getAllByRole("row")) {
         // Name, agents, menu stay; the second column folds into the name.
         expect(
           Array.from(row.children).filter(
-            (cell) =>
-              cell.getAttribute("role") &&
-              !cell.hasAttribute("data-hide-narrow"),
+            (cell) => !cell.classList.contains("max-md:hidden"),
           ),
         ).toHaveLength(3);
       }
@@ -188,7 +183,7 @@ describe("GitHub 연결 › 저장소 시트", () => {
       Array.from(
         within(each)
           .getAllByRole("rowheader")[0]
-          ?.querySelectorAll("[class*='width>=480px']") ?? [],
+          ?.querySelectorAll("[class~='md:hidden']") ?? [],
         (line) => line.textContent,
       );
     expect(moved(table)).toEqual(["main"]);

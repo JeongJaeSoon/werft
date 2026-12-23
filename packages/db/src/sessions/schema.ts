@@ -675,7 +675,6 @@ export const turns = pgTable(
       "turns_boundary_stop_check",
       sql`(${table.boundaryStopRequestedAt} IS NULL) = (${table.boundaryStopReason} IS NULL) AND (${table.boundaryStopReason} IS NULL OR ${table.boundaryStopReason} IN (${sqlLiterals(BOUNDARY_STOP_REASON_VALUES)})) AND (${table.boundaryStopDeclinedAt} IS NULL OR ${table.boundaryStopRequestedAt} IS NOT NULL)`,
     ),
-    // Queued turns per owner.
     index("turns_queued_owner_idx")
       .on(table.queueOwner)
       .where(sql`${table.status} = 'queued'`),

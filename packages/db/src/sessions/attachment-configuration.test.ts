@@ -122,6 +122,7 @@ beforeEach(async () => {
     leaseEpoch: 1,
     executionGeneration: 1,
     authRevision: 0,
+    acceptsSessionEnvironment: true,
     leaseExpiresAt: new Date(Date.now() + 60000),
   });
   await db.insert(schema.turns).values({
@@ -178,7 +179,7 @@ test("only the newly attached repository receives commands and scoped values, wi
     "manual-docs",
     unique,
     "EXTRA",
-    "new worker",
+    "cannot provide",
     "earlier repository",
   ])
     expect(first).toContain(text);
@@ -216,6 +217,17 @@ test("only the newly attached repository receives commands and scoped values, wi
     expect(stored).not.toContain(text);
 });
 
+test("an older worker is told to wait for the attached repository's values", async () => {
+  await db.update(schema.attempts).set({ acceptsSessionEnvironment: false });
+  const answer = await attachmentConfigurationDelivery(db)(
+    { sessionId, attemptId, repositoryId, receiptId },
+    async () => "ok",
+  );
+  expect(answer).toContain("after the session has moved to a new worker");
+  expect(answer).toContain("prepare-docs");
+  expect(answer).not.toContain(unique);
+});
+
 test("the next worker inherits the new values and resumes the attached repository", async () => {
   const deliver = attachmentConfigurationDelivery(db);
   const first = await deliver(
@@ -224,6 +236,10 @@ test("the next worker inherits the new values and resumes the attached repositor
   );
   expect(first).toContain("last valid configuration");
   expect(first).toContain("prepare-docs");
+  // The commands ran: only a judged delivery is resumed from.
+  await db
+    .update(schema.sessionRepositoryCommands)
+    .set({ outcome: "succeeded", reportedAt: new Date() });
   await db
     .update(schema.turns)
     .set({ status: "completed", endedAt: new Date() });

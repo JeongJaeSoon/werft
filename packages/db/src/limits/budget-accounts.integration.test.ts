@@ -16,7 +16,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { budgetAccounts, budgetReservations, workspaces } from "../schema.ts";
 import { createBudgetLedger } from "../testing/budget-ledger.ts";
-import { budgetLimitOf, saveBudgetLimit } from "./budget-accounts.ts";
+import { saveBudgetLimit } from "./budget-accounts.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
@@ -79,41 +79,6 @@ integration("budget accounts on PostgreSQL", () => {
       .where(eq(budgetAccounts.id, id as never));
     return row;
   }
-
-  test("two reserves of 6 against a limit of 10 at once: one gets in", async () => {
-    const choice = person();
-    if (choice.owner?.kind !== "user") throw new Error("person");
-    await saveBudgetLimit(
-      db,
-      workspaceId,
-      { kind: "user", userId: choice.owner.userId },
-      { costUsd: 10, tokens: null },
-    );
-    // The month's row exists already, so only its lock orders the two.
-    const warm = await reserveFor(choice, 1);
-    if (warm.outcome !== "reserved") throw new Error(warm.outcome);
-    await db
-      .update(budgetReservations)
-      .set({ state: "released", endedAt: sql`now()` })
-      .where(eq(budgetReservations.accountId, warm.accountId as never));
-    await db
-      .update(budgetAccounts)
-      .set({ reservedCostUsd: 0, reservedTokens: 0 })
-      .where(eq(budgetAccounts.id, warm.accountId as never));
-    const results = await Promise.all([
-      reserveFor(choice, 6),
-      reserveFor(choice, 6),
-    ]);
-    expect(results.map((result) => result.outcome).sort()).toEqual([
-      "refused",
-      "reserved",
-    ]);
-    const reserved = results.find((result) => result.outcome === "reserved");
-    const account = await accountOf(
-      reserved?.outcome === "reserved" ? reserved.accountId : null,
-    );
-    expect(account?.reservedCostUsd).toBe(6);
-  });
 
   test("a person's reserve and a key's of one agent, 6 each against its budget of 10, at once: one gets in", async () => {
     const asked = agent("user");
@@ -227,20 +192,18 @@ integration("budget accounts on PostgreSQL", () => {
   });
 
   test("a new month starts its own row at zero", async () => {
-    const choice = person();
-    if (choice.owner?.kind !== "user") throw new Error("person");
-    await saveBudgetLimit(
-      db,
-      workspaceId,
-      { kind: "user", userId: choice.owner.userId },
-      { costUsd: 10, tokens: null },
-    );
+    const choice = agent("user");
+    if (choice.owner?.kind !== "agent") throw new Error("agent");
+    await saveBudgetLimit(db, workspaceId, choice.owner, {
+      costUsd: 10,
+      tokens: null,
+    });
     // Last month's row, spent to its limit.
     await db.insert(budgetAccounts).values({
       id: crypto.randomUUID() as never,
       workspaceId,
-      ownerKind: "user",
-      ownerId: choice.owner.userId,
+      ownerKind: "agent",
+      ownerId: choice.owner.agentId,
       periodStart: sql<string>`(date_trunc('month', clock_timestamp() AT TIME ZONE 'UTC') - interval '1 month')::date`,
       spentCostUsd: 10,
     });
@@ -256,7 +219,7 @@ integration("budget accounts on PostgreSQL", () => {
     expect(account?.periodStart).toBe(thisMonth);
   });
 
-  test("an unmetered connection's call holds and spends tokens only", async () => {
+  test("an unmetered connection's call never spends what it was billed: with no converted amount it spends tokens only", async () => {
     const callId = `call-${crypto.randomUUID()}`;
     const reserved = await ledger().reserve({
       callId,
@@ -266,10 +229,15 @@ integration("budget accounts on PostgreSQL", () => {
       unmetered: true,
     });
     if (reserved.outcome !== "reserved") throw new Error(reserved.outcome);
-    expect((await accountOf(reserved.accountId))?.reservedCostUsd).toBe(0);
+    // Held like any other call until its converted amount is known.
+    expect((await accountOf(reserved.accountId))?.reservedCostUsd).toBe(6);
     await ledger().settle({ callId, actual: { costUsd: 4, tokens: 400 } });
     const account = await accountOf(reserved.accountId);
-    expect([account?.spentCostUsd, account?.spentTokens]).toEqual([0, 400]);
+    expect([
+      account?.spentCostUsd,
+      account?.spentTokens,
+      account?.reservedCostUsd,
+    ]).toEqual([0, 400, 0]);
   });
 
   test("a person with no limit always reserves, and the record stays", async () => {
@@ -352,59 +320,13 @@ integration("budget accounts on PostgreSQL", () => {
     );
   });
 
-  test("a person's limit: their own, else the workspace's for every person, else none", async () => {
-    const own = crypto.randomUUID();
-    const other = crypto.randomUUID();
-    const workspace = crypto.randomUUID();
-    await db
-      .insert(workspaces)
-      .values({ id: workspace, slug: `ws-${workspace}`, name: "Limits" });
-    expect(
-      await budgetLimitOf(db, workspace, { kind: "user", userId: other }),
-    ).toBeNull();
-    await saveBudgetLimit(
-      db,
-      workspace,
-      { kind: "person_default" },
-      { costUsd: 20, tokens: 1_000 },
-    );
-    await saveBudgetLimit(
-      db,
-      workspace,
-      { kind: "user", userId: own },
-      { costUsd: 5, tokens: null },
-    );
-    expect(
-      await budgetLimitOf(db, workspace, { kind: "user", userId: own }),
-    ).toEqual({ costUsd: 5, tokens: null });
-    expect(
-      await budgetLimitOf(db, workspace, { kind: "user", userId: other }),
-    ).toEqual({ costUsd: 20, tokens: 1_000 });
-    // Saving again replaces the row; null removes it.
-    await saveBudgetLimit(
-      db,
-      workspace,
-      { kind: "person_default" },
-      { costUsd: 30, tokens: null },
-    );
-    expect(
-      await budgetLimitOf(db, workspace, { kind: "user", userId: other }),
-    ).toEqual({ costUsd: 30, tokens: null });
-    await saveBudgetLimit(db, workspace, { kind: "person_default" }, null);
-    expect(
-      await budgetLimitOf(db, workspace, { kind: "user", userId: other }),
-    ).toBeNull();
-  });
-
   test("the same reserve twice at once: one reserves, the other replays", async () => {
-    const choice = person();
-    if (choice.owner?.kind !== "user") throw new Error("person");
-    await saveBudgetLimit(
-      db,
-      workspaceId,
-      { kind: "user", userId: choice.owner.userId },
-      { costUsd: 10, tokens: null },
-    );
+    const choice = agent("user");
+    if (choice.owner?.kind !== "agent") throw new Error("agent");
+    await saveBudgetLimit(db, workspaceId, choice.owner, {
+      costUsd: 10,
+      tokens: null,
+    });
     const input = {
       callId: `call-${crypto.randomUUID()}`,
       workspaceId,
@@ -449,7 +371,6 @@ integration("budget accounts on PostgreSQL", () => {
 
   test("a NaN or negative amount is refused before it reaches a row, and by the table", async () => {
     await expect(reserveFor(person(), Number.NaN)).rejects.toThrow(RangeError);
-    // Checked as given: an unmetered call's cost is dropped only after.
     await expect(reserveFor(person(), Number.NaN, 10, true)).rejects.toThrow(
       RangeError,
     );
@@ -511,7 +432,7 @@ integration("budget accounts on PostgreSQL", () => {
     ];
     async function usedTo(choice: BudgetChoice, percent: number) {
       const owner = choice.owner;
-      if (owner === null) throw new Error("no owner");
+      if (owner?.kind !== "agent") throw new Error("agent");
       await saveBudgetLimit(db, workspaceId, owner, {
         costUsd: 100,
         tokens: null,
@@ -601,7 +522,7 @@ integration("budget accounts on PostgreSQL", () => {
     );
   });
 
-  test("an agent with no limit: an agent key's reserve always gets in", async () => {
+  test("an agent with no budget set reads as 0: an agent key's reserve never gets in", async () => {
     const choice = chooseBudgetAccount(
       { kind: "key", keyKind: "agent", createdByUserId: null },
       crypto.randomUUID(),
@@ -610,7 +531,7 @@ integration("budget accounts on PostgreSQL", () => {
       Array.from({ length: 5 }, () => reserveFor(choice, 1_000)),
     );
     expect(results.map((result) => result.outcome)).toEqual(
-      Array(5).fill("reserved"),
+      Array(5).fill("refused"),
     );
   });
 });

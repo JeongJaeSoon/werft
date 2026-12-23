@@ -1,16 +1,17 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { type Caller, MANAGEMENT_ROLES } from "@werft-ai/platform";
+import type { Caller } from "@werft-ai/platform";
 import {
   createTempDatabase,
   type TempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { workspaces } from "../schema.ts";
+import { budgetLimits, workspaces } from "../schema.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { person } from "../testing/people.ts";
@@ -58,6 +59,8 @@ integration("agent budget limit writes racing on PostgreSQL", () => {
       slug: `agent-${agentId.slice(0, 8)}`,
       name: "budgeted",
     });
+    // No budget yet, in place of the one every test's agent is given.
+    await db.delete(budgetLimits).where(eq(budgetLimits.subjectId, agentId));
     const admins = [
       await person(db, workspaceId, "admin"),
       await person(db, workspaceId, "admin"),
@@ -72,10 +75,9 @@ integration("agent budget limit writes racing on PostgreSQL", () => {
         workspaceId,
         agentId,
         principal: by,
-        managerRoles: MANAGEMENT_ROLES["agent.budget.manage"] ?? [],
         agentAdmins: false,
         receiptId: randomUUID(),
-        limit: { costUsd, tokens: null },
+        limit: { costUsd },
         ...(expectedRevision === undefined ? {} : { expectedRevision }),
       });
     const receipts = async () =>
@@ -138,7 +140,7 @@ integration("agent budget limit writes racing on PostgreSQL", () => {
     const outcomes = [a?.outcome, b?.outcome].sort();
     expect(outcomes).toEqual(["revision_conflict", "set"]);
     const landed = a?.outcome === "set" ? 20 : 30;
-    expect((await get())?.limit).toEqual({ costUsd: landed, tokens: null });
+    expect((await get())?.limit).toEqual({ costUsd: landed });
     expect(await receipts()).toHaveLength(2);
   });
 
@@ -152,16 +154,13 @@ integration("agent budget limit writes racing on PostgreSQL", () => {
     expect(results.map((result) => result.outcome)).toEqual(["set", "set"]);
     const rows = await receipts();
     expect(rows).toHaveLength(3);
-    // Past the first write's (from null): one from 10, the other from it.
+    // Past the first write's (from 0): one from 10, the other from it.
     const earlier = rows.find((row) => row.from_cost === 10);
     const later = rows.find(
-      (row) => row.from_cost !== null && row.from_cost !== 10,
+      (row) => row.from_cost !== 0 && row.from_cost !== 10,
     );
     expect(earlier).toBeDefined();
     expect(later?.from_cost).toBe(earlier?.to_cost ?? -1);
-    expect((await get())?.limit).toEqual({
-      costUsd: later?.to_cost ?? -1,
-      tokens: null,
-    });
+    expect((await get())?.limit).toEqual({ costUsd: later?.to_cost ?? -1 });
   });
 });
