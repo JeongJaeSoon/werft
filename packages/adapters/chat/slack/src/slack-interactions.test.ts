@@ -516,7 +516,9 @@ function deps(): SlackInteractionDeps {
           decidedVia: display.decidedByUserId === null ? null : "slack",
           deciderSlackUserId: display.decidedByUserId === USER ? LINKED : null,
           display,
-          sessionShared: postedShared,
+          ...(postedShared === undefined
+            ? {}
+            : { sessionShared: postedShared }),
           ...(postedScope === undefined
             ? {}
             : { conversationScope: postedScope }),
@@ -1010,6 +1012,7 @@ describe("Slack interactions", () => {
         kind: "question",
         answers: [{ question_id: "q-1", selected_option_ids: ["sqlite"] }],
       },
+      channelId: CHANNEL,
     });
   });
 
@@ -1181,6 +1184,7 @@ describe("Slack interactions", () => {
           },
         ],
       },
+      channelId: CHANNEL,
     });
     const update = called("update")[0]?.args[1] as {
       ts: string;
