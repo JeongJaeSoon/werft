@@ -10,6 +10,22 @@ function name(value: string) {
     .replace(/[\r\n]+/g, " ");
 }
 
+/** The notice once someone pressed [Block]. */
+export function repositoryDockerBlockedText(
+  locale: UserLocale,
+  personName: string,
+) {
+  const person = name(personName);
+  switch (locale) {
+    case "ko":
+      return `${person} 님이 docker를 막았습니다`;
+    case "en":
+      return `${person} blocked Docker`;
+    case "ja":
+      return `${person} さんがDockerをブロックしました`;
+  }
+}
+
 export function repositoryDockerText(
   locale: UserLocale,
   agentName: string,

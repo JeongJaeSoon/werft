@@ -46,8 +46,9 @@ export type WerftConfigParse =
 const KNOWN_FIELDS = ["version", "tools", "docker", "env", "setup", "start"];
 // `preview` is read and dropped: its meaning is not decided yet.
 const READ_AND_DROPPED = ["preview"];
-// Control characters other than a line break.
-const CONTROL = /(?!\n)\p{Cc}/u;
+// Control, format (bidirectional marks among them) and line or paragraph
+// separator characters, other than a line break.
+const CONTROL = /(?!\n)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 
 const text = (maxBytes: number) =>
   z.string().refine((value) => Buffer.byteLength(value) <= maxBytes);

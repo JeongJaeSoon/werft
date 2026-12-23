@@ -8,7 +8,7 @@ import type {
   WerftConfigKey,
   WerftConfigMemory,
 } from "@werft-ai/platform";
-import { parseStoredWerftConfig } from "@werft-ai/platform";
+import { parseStoredWerftConfig, unusableEnvNames } from "@werft-ai/platform";
 import { and, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { agentGitHubSettingsOf } from "../github/index.ts";
 import type { Database } from "../queries.ts";
@@ -49,17 +49,21 @@ export async function agentRepositoryConfigs(
       ),
     )
     .orderBy(catalogRepositories.owner, catalogRepositories.name);
-  return rows.map(({ owner, name, config }) => ({
-    repository: `${owner}/${name}`,
-    read: config && {
-      outcome: config.outcome as WerftConfigReadOutcome,
-      checked_at: config.checkedAt.toISOString(),
-      commit: config.headCommit?.slice(0, 7) ?? null,
-      line: config.line,
-      wrong_name: config.reason === "wrong_name",
-      docker: parseStoredWerftConfig(config.goodConfig)?.docker ?? null,
-    },
-  }));
+  return rows.map(({ owner, name, config }) => {
+    const good = config && parseStoredWerftConfig(config.goodConfig);
+    return {
+      repository: `${owner}/${name}`,
+      read: config && {
+        outcome: config.outcome as WerftConfigReadOutcome,
+        checked_at: config.checkedAt.toISOString(),
+        commit: config.headCommit?.slice(0, 7) ?? null,
+        line: config.line,
+        wrong_name: config.reason === "wrong_name",
+        docker: good?.docker ?? null,
+        unusable_names: good ? unusableEnvNames(good.env) : [],
+      },
+    };
+  });
 }
 
 /** The memory of what each repository branch's config came to, one row per branch. */

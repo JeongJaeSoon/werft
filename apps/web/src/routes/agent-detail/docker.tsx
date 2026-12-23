@@ -180,6 +180,13 @@ export function AgentDocker({ detail }: { readonly detail: AgentDetail }) {
                   <Text as="span" variant="sub">
                     <RepositoryStatus read={read} />
                   </Text>
+                  {read?.unusable_names?.length ? (
+                    <Text as="span" variant="sub">
+                      {t("agent.docker.unusableNames", {
+                        names: read.unusable_names.join(", "),
+                      })}
+                    </Text>
+                  ) : null}
                 </RowLines>
               </RowListItem>
             ))}

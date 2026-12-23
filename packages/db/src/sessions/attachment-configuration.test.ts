@@ -178,7 +178,7 @@ test("only the newly attached repository receives commands and scoped values, wi
     "manual-docs",
     unique,
     "EXTRA",
-    "new worker",
+    "cannot provide",
     "earlier repository",
   ])
     expect(first).toContain(text);
@@ -224,6 +224,10 @@ test("the next worker inherits the new values and resumes the attached repositor
   );
   expect(first).toContain("last valid configuration");
   expect(first).toContain("prepare-docs");
+  // The commands ran: only a judged delivery is resumed from.
+  await db
+    .update(schema.sessionRepositoryCommands)
+    .set({ outcome: "succeeded", reportedAt: new Date() });
   await db
     .update(schema.turns)
     .set({ status: "completed", endedAt: new Date() });
