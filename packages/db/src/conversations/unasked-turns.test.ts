@@ -127,9 +127,10 @@ async function place(
   await client.query(
     `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
       installation_id, external_surface_id, surface_kind, mode, listen,
-      ceiling_actions, ceiling_disclosure, status, m1_judgments_per_hour)
+      ceiling_actions, ceiling_disclosure, status, m1_judgments_per_hour,
+      external_shared_at)
      VALUES ($1, $2, $3, 'slack', $4, $5, 'public_channel', 'on', 'free', '{}',
-      'full', 'ready', 12)`,
+      'full', 'ready', 12, now())`,
     [bindingId, WORKSPACE, AGENT, installationId, CHANNEL],
   );
   const conversationId = conversationIdSchema.parse(randomUUID());
@@ -1138,6 +1139,7 @@ describe("an unasked turn the budget refused, told in its thread", () => {
 
   test.each([
     ["shared with another organization", "external_shared = true"],
+    ["whose sharing was never heard", "external_shared_at = NULL"],
     ["no longer connected", "status = 'revoked', revoked_at = now()"],
   ])(
     "in a channel %s, a reply only the call's reserve refused is told no reason",
