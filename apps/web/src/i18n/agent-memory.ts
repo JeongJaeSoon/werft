@@ -63,6 +63,9 @@ export const agentMemoryKo = {
   "agent.memory.held.eraseConsequence":
     "버전 {revision}의 본문과 합치지 못한 줄을 데이터베이스에서 덮어써 지웁니다. 되돌릴 수 없습니다. 버전의 자리와 누가 언제 지웠는지는 남습니다. 이 버전을 읽은 세션의 기록에는 남아 있으니, 그 세션을 삭제하거나 보존 기한이 지나야 지워집니다.",
   "agent.memory.held.erasedBy": "{name} 님이 내용을 지웠습니다",
+  "agent.memory.held.erasedAtRestore": "백업을 복원할 때 다시 지웠습니다",
+  "agent.memory.held.eraseNotRecorded":
+    "지우지 못했습니다. 내용은 그대로 있습니다. 백업을 복원해도 되살아나지 않게 하는 기록을 저장소에 남기지 못했습니다. 잠시 뒤 다시 누르세요. 계속 실패하면 서버 관리자에게 객체 저장소를 확인해 달라고 하세요.",
   "agent.memory.reason.folderUnread": "폴더 전체를 읽지 못함",
   "agent.memory.unavailable.title": "아직 이 기록을 볼 수 없습니다",
   "agent.memory.unavailable.body":
@@ -137,6 +140,10 @@ export const agentMemoryEn: Record<keyof typeof agentMemoryKo, string> = {
   "agent.memory.held.eraseConsequence":
     "Revision {revision}'s body and the lines it could not merge are overwritten in the database. This can't be undone. The revision keeps its place, with who erased it and when. Sessions that read this revision still hold it in their records until those sessions are deleted or their retention period ends.",
   "agent.memory.held.erasedBy": "Text erased by {name}",
+  "agent.memory.held.erasedAtRestore":
+    "Text erased again when a backup was restored",
+  "agent.memory.held.eraseNotRecorded":
+    "The text was not erased and is unchanged. Werft could not write the record that keeps it erased after a backup is restored. Try again in a moment. If it keeps failing, ask your server administrator to check the object store.",
   "agent.memory.reason.folderUnread": "The whole folder could not be read",
   "agent.memory.unavailable.title": "This list is not available yet",
   "agent.memory.unavailable.body":
@@ -208,6 +215,9 @@ export const agentMemoryJa: Record<keyof typeof agentMemoryKo, string> = {
   "agent.memory.held.eraseConsequence":
     "版 {revision} の本文と合わせられなかった行を、データベース上で上書きして消去します。元に戻せません。版の位置と、誰がいつ消去したかは残ります。この版を読んだセッションの記録には残るため、そのセッションを削除するか保存期間が過ぎるまで消えません。",
   "agent.memory.held.erasedBy": "{name} さんが内容を消去しました",
+  "agent.memory.held.erasedAtRestore": "バックアップの復元時に再度消去しました",
+  "agent.memory.held.eraseNotRecorded":
+    "消去できませんでした。内容はそのまま残っています。バックアップを復元しても元に戻らないようにする記録を、ストレージに保存できませんでした。しばらくしてからもう一度押してください。失敗が続く場合は、サーバー管理者にオブジェクトストレージの確認を依頼してください。",
   "agent.memory.reason.folderUnread": "フォルダ全体を読み取れなかった",
   "agent.memory.unavailable.title": "この記録はまだ表示できません",
   "agent.memory.unavailable.body":

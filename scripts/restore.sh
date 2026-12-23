@@ -21,6 +21,14 @@
 # Checkpoint objects get new VersionIds in the new bucket; every checkpoint
 # is re-pinned to them and held, so the restored API runs `locked`.
 #
+# Deletions of agent memory made since the backup are written down in the
+# original bucket, under deletions/. They are copied from it, by the store,
+# bucket and project in the backup's manifest, so that the restored API makes
+# them again when it starts. Stop the original installation first: what it
+# deletes after they are read is not copied. Where they cannot be read the
+# restore stops before it starts anything; --allow-missing-deletions goes on
+# without them, and memory deleted since the backup may then come back.
+#
 # Refusals, by exit code: 2 usage, 3 schema mismatch (the backup's applied
 # migrations are not exactly this checkout's), 4 target project or bucket not
 # new. A failed re-pin exits 1 and leaves a target to tear down,
@@ -28,6 +36,7 @@
 #
 # Usage: scripts/restore.sh <backup-dir> --into <project> [--port-base 25432] [--check-only]
 #                           [--object-store localstack|env] [--bucket <name>]
+#                           [--allow-missing-deletions]
 
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/backup-lib.sh"
@@ -37,9 +46,10 @@ INTO=""
 PORT_BASE=25432
 CHECK_ONLY=0
 BUCKET=""
+ALLOW_MISSING_DELETIONS=0
 
 usage() {
-  sed -n '2,31p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,40p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
   exit "$EXIT_USAGE"
 }
 
@@ -50,6 +60,7 @@ while [ $# -gt 0 ]; do
     --check-only) CHECK_ONLY=1; shift ;;
     --object-store) set_object_store "$2"; shift 2 ;;
     --bucket) BUCKET="$2"; shift 2 ;;
+    --allow-missing-deletions) ALLOW_MISSING_DELETIONS=1; shift ;;
     -h|--help) usage ;;
     -*) log "unknown argument: $1"; usage ;;
     *) [ -z "$BACKUP" ] || usage; BACKUP="$1"; shift ;;
@@ -114,6 +125,35 @@ if [ "$CHECK_ONLY" = 1 ]; then
   exit 0
 fi
 
+# --- deletions since the backup ----------------------------------------------
+DELETIONS="$(mktemp -d)"
+SKIP_KEYS="$(mktemp)"
+BACKED_UP_DELETIONS="$(mktemp)"
+trap 'rm -rf "$DELETIONS" "$SKIP_KEYS" "$BACKED_UP_DELETIONS"; docker network rm "$LOCK" >/dev/null 2>&1 || true' EXIT
+if [ -d "$BACKUP/objects/deletions" ]; then
+  (cd "$BACKUP/objects" && find deletions -type f) > "$BACKED_UP_DELETIONS"
+fi
+# A subshell: the store it sets is the original's, not the target's. No
+# record is ever removed, so a bucket without one the backup has is not the
+# original, or not all of it.
+read_deletions() (
+  OBJECT_STORE="$(jq -r --arg store "$OBJECT_STORE" '.objects.store // $store' "$MANIFEST")"
+  if [ "$OBJECT_STORE" = env ]; then
+    AWS_ENDPOINT_URL="$(jq -r --arg endpoint "${AWS_ENDPOINT_URL:-}" '.objects.endpoint // $endpoint' "$MANIFEST")"
+    export AWS_ENDPOINT_URL
+  fi
+  object_store "$(jq -r '.source.project' "$MANIFEST")" "$SOURCE_BUCKET" download "$DELETIONS" deletions/ >/dev/null \
+    || return 1
+  while IFS= read -r key; do
+    [ -f "$DELETIONS/$key" ] || { log "restore: bucket $SOURCE_BUCKET lacks $key, which the backup has"; return 1; }
+  done < "$BACKED_UP_DELETIONS"
+)
+if ! read_deletions; then
+  [ "$ALLOW_MISSING_DELETIONS" = 1 ] \
+    || die "the deletion records of the original bucket $SOURCE_BUCKET could not be read, so agent memory deleted since the backup would come back; nothing was started. Make that bucket readable, or pass --allow-missing-deletions to restore without them"
+  log "restore: warning — going on without the original bucket's deletion records: agent memory deleted after $(jq -r '.created_at // "the backup"' "$MANIFEST") may come back"
+fi
+
 # The fresh postgres must create the database the dump was taken from, not
 # whatever POSTGRES_DB/POSTGRES_USER the restoring shell happens to carry.
 export POSTGRES_DB="$(jq -r '.db.name' "$MANIFEST")"
@@ -146,8 +186,6 @@ log "restore: db.sql applied ($(psql_in "$INTO" -Atc "SELECT count(*) FROM sessi
 # ones. The manifests those rows name are left out of the sync and written
 # once, re-pinned to the new versions, by `checkpoint_pins repin` below.
 MANIFEST_KEYS="$(psql_in "$INTO" -Atc "SELECT DISTINCT manifest_ref FROM checkpoints WHERE collected_at IS NULL ORDER BY 1")"
-SKIP_KEYS="$(mktemp)"
-trap 'rm -f "$SKIP_KEYS"; docker network rm "$LOCK" >/dev/null 2>&1 || true' EXIT
 printf '%s\n' "$MANIFEST_KEYS" > "$SKIP_KEYS"
 # The project's own LocalStack made the bucket at init, or gets it made
 # here. The store must enforce If-None-Match before anything relies on it;
@@ -173,6 +211,10 @@ RESTORED_OBJECTS="$(object_store "$INTO" "$BUCKET" count)" || die "could not cou
 [ "$RESTORED_OBJECTS" = "$EXPECTED_OBJECTS" ] \
   || die "object count after sync and re-pin is $RESTORED_OBJECTS, manifest says $EXPECTED_OBJECTS"
 log "restore: $RESTORED_OBJECTS objects in $BUCKET, $(printf '%s\n' "$MANIFEST_KEYS" | grep -c . || true) checkpoint manifests re-pinned and held"
+# After the count, which is the backup's alone.
+COPIED_DELETIONS="$(object_store "$INTO" "$BUCKET" upload "$DELETIONS" "$BACKED_UP_DELETIONS")" \
+  || die "the deletion records made since the backup could not be copied to $BUCKET; project '$INTO' is unusable — tear it down and restore into a fresh project and bucket"
+log "restore: ${COPIED_DELETIONS:-0} deletion records made since the backup copied; the API makes those deletions again when it starts"
 
 # --- migration state ---------------------------------------------------------
 # The schema check already proved the dump's journal equals this checkout, so

@@ -521,7 +521,7 @@ describe("the agent's memory folder through the worker host", () => {
     ]);
     expect(seen.filter((line) => line.startsWith("input "))).toEqual([
       "input one",
-      "input Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn. Make them again if they still matter:\n- MEMORY.md\n- notes.md\n\ntwo",
+      "input Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn, with any file you deleted in it again. Make them again if they still matter:\n- MEMORY.md\n- notes.md\n\ntwo",
       "input three",
     ]);
   });
@@ -546,7 +546,7 @@ describe("the agent's memory folder through the worker host", () => {
 
     expect(seen.filter((line) => line.startsWith("input "))).toEqual([
       "input one",
-      "input Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn. Make them again if they still matter:\n- notes.md\n\ntwo",
+      "input Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn, with any file you deleted in it again. Make them again if they still matter:\n- notes.md\n\ntwo",
       "input three",
     ]);
   });
@@ -656,7 +656,7 @@ describe("the agent's memory folder through the worker host", () => {
     await worker.runLoop();
 
     expect(seen.filter((line) => line.startsWith("input "))).toEqual([
-      "input Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn. Make them again if they still matter:\n- MEMORY.md\n- notes.md\n- and 3 more\n\none",
+      "input Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn, with any file you deleted in it again. Make them again if they still matter:\n- MEMORY.md\n- notes.md\n- and 3 more\n\none",
       "input two",
     ]);
     // Already the server's: the release does not hand them back.
@@ -736,7 +736,7 @@ describe("the agent's memory folder through the worker host", () => {
 
     expect(seen.filter((line) => line.startsWith("input "))).toEqual([
       "input The index is long.\n\none",
-      "input Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn. Make them again if they still matter:\n- notes.md\n\nThe index is long.\n\ntwo",
+      "input Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn, with any file you deleted in it again. Make them again if they still matter:\n- notes.md\n\nThe index is long.\n\ntwo",
       "input three",
     ]);
   });

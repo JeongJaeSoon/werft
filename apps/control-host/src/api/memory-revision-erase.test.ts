@@ -51,6 +51,9 @@ describe("erasing an earlier revision of an agent's memory file", () => {
   };
   const docs = { plan: randomUUID(), held: randomUUID(), other: randomUUID() };
   const session = randomUUID();
+  // The object store the deletion records go to.
+  const recorded: unknown[] = [];
+  let storeDown = false;
   // The text of the revisions erased below; nothing may hold it after.
   const ORIGINAL = "the deploy key rotates on the 3rd, ask Mina";
   const UNMERGED = "Mina keeps the spare";
@@ -181,7 +184,14 @@ describe("erasing an earlier revision of an agent's memory file", () => {
             ? ({ id: agentId } as unknown as AgentRecord)
             : null,
       },
-      store: createPostgresMemoryRefusalListStore(db),
+      store: createPostgresMemoryRefusalListStore(db, {
+        write: async (record) => {
+          if (storeDown) throw new Error("the object store is down");
+          recorded.push(record);
+        },
+        list: async () => [],
+        read: async () => "",
+      }),
     });
     audit = createAuditLogService({
       authorization,
@@ -285,6 +295,38 @@ describe("erasing an earlier revision of an agent's memory file", () => {
       { document_id: docs.plan, revision: 1 },
       { document_id: docs.plan, revision: 2 },
     ]);
+  });
+
+  test("an erasure whose record cannot be stored is refused with its reason and changes nothing; asked again, it is made and recorded without the text or the person", async () => {
+    const admin = user("admin", "admin");
+    const before = await receipts();
+    recorded.length = 0;
+    storeDown = true;
+    const refused = await erase(admin, docs.plan, 4);
+    storeDown = false;
+    expect(refused).toMatchObject({
+      code: "BACKEND_UNAVAILABLE",
+      details: { reason_code: "deletion_record_not_written" },
+    });
+    expect(await revision(docs.plan, 4)).toEqual({
+      body: "# Plan\n- four\n",
+      unmerged: null,
+      erased_by: null,
+    });
+    expect(await receipts()).toEqual(before);
+    expect(recorded).toEqual([]);
+
+    expect(await erase(admin, docs.plan, 4)).toMatchObject({ revision: 4 });
+    expect(recorded).toEqual([
+      expect.objectContaining({
+        kind: "revision_erased",
+        items: [{ document_id: docs.plan, up_to_revision: 4 }],
+      }),
+    ]);
+    const stored = JSON.stringify(recorded);
+    for (const kept of ["- four", "plan.md", ids.admin]) {
+      expect(stored.includes(kept)).toBe(false);
+    }
   });
 
   test("the file's current revision is refused with MEMORY_REVISION_CURRENT and keeps its text", async () => {
