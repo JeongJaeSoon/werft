@@ -20657,7 +20657,7 @@ export interface components {
                     reserved: number;
                 };
             };
-            /** @description The active release's model when it has no price: its calls take nothing from the budget. */
+            /** @description The agent's current model when it has no price: its calls take nothing from the budget. */
             unpriced_model?: string | null;
         };
         PutAgentBudgetLimitResponse: {
@@ -20711,7 +20711,7 @@ export interface components {
                         reserved: number;
                     };
                 };
-                /** @description The active release's model when it has no price: its calls take nothing from the budget. */
+                /** @description The agent's current model when it has no price: its calls take nothing from the budget. */
                 unpriced_model?: string | null;
                 name: string;
                 /** @description Null when archived. */

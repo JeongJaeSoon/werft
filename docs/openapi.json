@@ -63980,7 +63980,7 @@
             "additionalProperties": false
           },
           "unpriced_model": {
-            "description": "The active release's model when it has no price: its calls take nothing from the budget.",
+            "description": "The agent's current model when it has no price: its calls take nothing from the budget.",
             "type": [
               "string",
               "null"
@@ -64190,7 +64190,7 @@
                   "additionalProperties": false
                 },
                 "unpriced_model": {
-                  "description": "The active release's model when it has no price: its calls take nothing from the budget.",
+                  "description": "The agent's current model when it has no price: its calls take nothing from the budget.",
                   "type": [
                     "string",
                     "null"

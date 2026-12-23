@@ -96,7 +96,7 @@ export const agentBudgetLimitResponseSchema = agentBudgetLimitBaseSchema
     usage: agentBudgetUsageSchema,
     unpriced_model: z.string().nullable().optional().meta({
       description:
-        "The active release's model when it has no price: its calls take nothing from the budget.",
+        "The agent's current model when it has no price: its calls take nothing from the budget.",
     }),
   })
   .strict();
