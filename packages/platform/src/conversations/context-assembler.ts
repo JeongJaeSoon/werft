@@ -477,6 +477,8 @@ export type TopicTurnContext =
       sources: { keys: SourceKey[]; overflow: boolean };
       /** The text is without the agent's instructions: no room for them. */
       instructionsLeftOut: boolean;
+      /** A DM, or a channel known to be shared with no other organization. */
+      internal: boolean;
     }
   | { outcome: "unknown_conversation" }
   | Extract<FittedContext, { outcome: "too_large" }>;
@@ -583,24 +585,21 @@ export function topicTurnContexts(
     ): Promise<TopicTurnContext> {
       const conversation = await source.conversationOf(topic);
       if (conversation === null) return { outcome: "unknown_conversation" };
-      const [read, sharing] = await Promise.all([
-        readContext(source, conversation, topic.topicId),
-        sharingOf(conversation),
-      ]);
-      const fragments =
-        sharing === "internal"
-          ? read.fragments
-          : read.fragments.filter((f) => f.kind !== "channel_summary_line");
+      const internal = (await sharingOf(conversation)) === "internal";
+      const read = await readContext(source, conversation, topic.topicId);
+      const fragments = internal
+        ? read.fragments
+        : read.fragments.filter((f) => f.kind !== "channel_summary_line");
       const textWith = (instructions: string) =>
         topicTurnText(instructions, input.current, fragments);
       const whole = textWith(input.instructions);
       if (whole.outcome === "assembled") {
-        return { ...whole, instructionsLeftOut: false };
+        return { ...whole, instructionsLeftOut: false, internal };
       }
       // The conversation is kept over instructions there is no room for.
       const without = input.instructions === "" ? whole : textWith("");
       return without.outcome === "assembled"
-        ? { ...without, instructionsLeftOut: true }
+        ? { ...without, instructionsLeftOut: true, internal }
         : without;
     },
 

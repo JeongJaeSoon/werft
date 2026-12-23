@@ -794,6 +794,7 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
             text: [previous?.answer ?? "", current.body].join("\n"),
             sources: { keys: [], overflow: false },
             instructionsLeftOut: false,
+            internal: true,
           };
         },
         recordsDeletedAt: async () => null,

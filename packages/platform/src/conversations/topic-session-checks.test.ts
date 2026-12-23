@@ -59,6 +59,7 @@ function contexts() {
   const state = {
     sources: [place("1.1")] as SourceKey[],
     overflow: false,
+    internal: true,
     deleted: new Set<string>(),
     assembled: [] as TopicRef[],
     instructions: [] as string[],
@@ -81,6 +82,7 @@ function contexts() {
         text: `assembled: ${input.current.body}`,
         sources: { keys: state.sources, overflow: state.overflow },
         instructionsLeftOut: state.leftOut,
+        internal: state.internal,
       };
     },
     async recordsDeletedAt() {
@@ -529,6 +531,28 @@ describe("createTopicSessionChecks", () => {
     expect((await s.serve()).topic_session).toBe("keep");
     s.state.overflow = true;
     expect((await s.serve()).topic_session).toBe("drop");
+  });
+
+  test("drops on the first turn after the channel is no longer known to be internal, goes on from the next, and goes on once it is internal again", async () => {
+    const s = setup();
+    await s.serve();
+    s.state.internal = false;
+    expect((await s.serve()).topic_session).toBe("drop");
+    expect((await s.serve()).topic_session).toBe("keep");
+    s.state.internal = true;
+    expect((await s.serve()).topic_session).toBe("keep");
+    s.state.internal = false;
+    expect((await s.serve()).topic_session).toBe("drop");
+  });
+
+  test("a turn whose context was not assembled may have read as in an internal channel: the next one in a shared channel starts anew", async () => {
+    const s = setup();
+    s.state.result = "throw";
+    await s.serve();
+    s.state.result = null;
+    s.state.internal = false;
+    expect((await s.serve()).topic_session).toBe("drop");
+    expect((await s.serve()).topic_session).toBe("keep");
   });
 
   test("drops once an admin deleted the conversation's records, or that cannot be read", async () => {

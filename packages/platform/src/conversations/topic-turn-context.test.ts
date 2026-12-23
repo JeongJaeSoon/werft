@@ -313,6 +313,7 @@ describe("topicTurnContexts", () => {
         overflow: false,
       },
       instructionsLeftOut: false,
+      internal: true,
     });
     expect(s.asked).toEqual([
       { conversation: key, options: { topicId: topic.topicId } },
@@ -336,6 +337,7 @@ describe("topicTurnContexts", () => {
           overflow: false,
         },
         instructionsLeftOut: false,
+        internal: false,
       });
     },
   );
