@@ -123,6 +123,12 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
           session_id: null,
           tokens_used: null,
         }),
+        run({
+          state: "skipped",
+          reason: "channel_shared",
+          session_id: null,
+          tokens_used: null,
+        }),
       ]),
     );
     const runs = await screen.findByRole("table", { name: "회차 기록" });
@@ -131,7 +137,7 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
         .getAllByRole("columnheader")
         .map((header) => header.textContent),
     ).toEqual(["정해진 시각", "결과", "쓴 토큰", "세션"]);
-    const rows = await bodyRows(runs, 6);
+    const rows = await bodyRows(runs, 7);
     expect(rows[0]?.textContent).toContain("끝남");
     expect(rows[0]?.textContent).toContain("48,210");
     expect(
@@ -154,9 +160,13 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
     expect(rows[5]?.textContent).toContain(
       "채널이 다른 조직과 공유됐는지 확인하지 못했습니다",
     );
+    expect(rows[6]?.textContent).toContain(
+      "다른 조직에 공유했거나 초대 중인 채널이었습니다",
+    );
     expect(rows.map((row) => stateOf(row as HTMLElement).dot)).toEqual([
       "done",
       "failed",
+      "idle",
       "idle",
       "idle",
       "idle",
@@ -723,9 +733,10 @@ describe("둘러보기 회차의 결과와 이번 달", () => {
             started: 2,
             expired: 3,
             withdrawn: 4,
-            unposted: 4,
+            unposted: 7,
             unposted_channel_shared: 2,
             unposted_sharing_unconfirmed: 1,
+            unposted_refused: 3,
           }),
         }),
         run({ proposals: made({ started: 1 }) }),
@@ -755,7 +766,7 @@ describe("둘러보기 회차의 결과와 이번 달", () => {
       [
         "wait",
         "제안 10건 · 열림 1 · 시작됨 2 · 만료됨 3 · 거둠 4",
-        "채널에 올라가지 못한 제안 4건 · 채널이 다른 조직과 공유됨 2 · 채널이 다른 조직과 공유됐는지 확인하지 못함 1",
+        "채널에 올라가지 못한 제안 7건 · 다른 조직에 공유했거나 초대 중인 채널 2 · 채널이 다른 조직과 공유됐는지 확인하지 못함 1 · Slack이 받지 않아 다음 회차에 다시 제안할 수 있음 3",
       ],
       ["done", "제안 1건 · 시작됨 1"],
       [
@@ -775,12 +786,12 @@ describe("둘러보기 회차의 결과와 이번 달", () => {
     [
       "en",
       "Nothing found",
-      "Proposals that did not go up in the channel: 2 · another organization shares the channel 1 · could not check whether another organization shares the channel 1",
+      "Proposals that did not go up in the channel: 3 · channel shared with another organization, or an invitation pending 1 · could not check whether another organization shares the channel 1 · Slack did not take it, can be proposed again next run 1",
     ],
     [
       "ja",
       "該当なし",
-      "チャンネルに投稿できなかった提案 2件 · チャンネルが他の組織と共有されている 1 · チャンネルが他の組織と共有されているか確認できず 1",
+      "チャンネルに投稿できなかった提案 3件 · 他の組織と共有中、または招待中のチャンネル 1 · チャンネルが他の組織と共有されているか確認できず 1 · Slackに受け付けられず、次の回で再び提案可能 1",
     ],
   ] as const) {
     test(`${locale}: says the same in its own words`, async () => {
@@ -792,9 +803,10 @@ describe("둘러보기 회차의 결과와 이번 달", () => {
           run({
             proposals: made({
               open: 2,
-              unposted: 2,
+              unposted: 3,
               unposted_channel_shared: 1,
               unposted_sharing_unconfirmed: 1,
+              unposted_refused: 1,
             }),
           }),
         ]),
@@ -806,29 +818,62 @@ describe("둘러보기 회차의 결과와 이번 달", () => {
   }
 
   const month = { runs: 1214, proposals: 6, started: 4, cost_usd: "7.8" };
-  for (const [what, this_month, said] of [
+  for (const [what, locale, term, this_month, said] of [
     [
-      "is one line of the facts",
+      "is one line of the facts, its cost named as the runs'",
+      "ko",
+      "이번 달",
       month,
-      "회차 1,214 · 제안 6 · 시작됨 4 · $7.80",
+      "회차 1,214 · 제안 6 · 시작됨 4 · 회차에 든 비용 $7.80",
+    ],
+    [
+      "names its cost in en",
+      "en",
+      "This month",
+      month,
+      "Runs 1,214 · Proposals 6 · Started 4 · Cost of the runs $7.80",
+    ],
+    [
+      "names its cost in ja",
+      "ja",
+      "今月",
+      month,
+      "実行 1,214 · 提案 6 · 開始済み 4 · 実行にかかった費用 $7.80",
     ],
     [
       "leaves out a cost the reader is not told",
+      "ko",
+      "이번 달",
       { ...month, cost_usd: null },
       "회차 1,214 · 제안 6 · 시작됨 4",
     ],
-    ["has no line from a server without it", undefined, undefined],
+    [
+      "has no line from a server without it",
+      "ko",
+      "이번 달",
+      undefined,
+      undefined,
+    ],
   ] as const) {
     test(`the month ${what}`, async () => {
       const line = watching();
-      renderAt(detailAt(line.id), {
-        ...page(line),
-        [`GET ${routinePath(line.id)}`]: () =>
-          json(200, { routine: line, runs: [], next_cursor: null, this_month }),
-      });
+      renderAt(
+        detailAt(line.id),
+        {
+          ...page(line),
+          [`GET ${routinePath(line.id)}`]: () =>
+            json(200, {
+              routine: line,
+              runs: [],
+              next_cursor: null,
+              this_month,
+            }),
+        },
+        locale,
+      );
       await screen.findByRole("heading", { level: 1 });
       const label = [...document.querySelectorAll("dl dt")].find(
-        (term) => term.textContent === "이번 달",
+        ({ textContent }) => textContent === term,
       );
       expect(label?.nextElementSibling?.textContent).toBe(said);
     });

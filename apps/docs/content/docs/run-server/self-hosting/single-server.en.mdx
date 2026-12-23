@@ -231,7 +231,7 @@ scripts/test-ops.sh setup-link --email <admin-email> --out "$DEPLOYMENT_DIR/admi
 
 Open `accept_url` from the file (or console origin plus `accept_path`) to create the admin with the given email. See [Create the first admin and issue user keys](/run-server/self-hosting/users-and-keys) for headless hosts and file fields. Each link is single-use and expires after 24 hours; if lost or expired, run the command again with a new file name to invalidate the old link. Once an admin exists, the command writes no file and exits with code 1.
 
-3. The conversation runtime (the process that answers Slack mentions and direct messages right away) starts without being asked for. To leave it out, add `--no-conversation-runtime` to `deploy`, `upgrade` or `start`. To turn it back on, add `--conversation-runtime` to `upgrade` or `start`. The installation remembers the choice for later `start` and `upgrade` runs. When an `upgrade` stopped because of the runtime, run the `upgrade` with the same manifest again with `--no-conversation-runtime` to finish it.
+3. The response server (called the conversation runtime in settings and commands; the process that answers Slack mentions and direct messages right away) starts without being asked for. To leave it out, add `--no-conversation-runtime` to `deploy`, `upgrade` or `start`. To turn it back on, add `--conversation-runtime` to `upgrade` or `start`. The installation remembers the choice for later `start` and `upgrade` runs. When an `upgrade` stopped because of the runtime, run the `upgrade` with the same manifest again with `--no-conversation-runtime` to finish it.
 
 ```bash
 scripts/test-ops.sh start --no-conversation-runtime

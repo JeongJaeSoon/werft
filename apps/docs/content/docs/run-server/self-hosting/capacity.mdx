@@ -258,9 +258,9 @@ workers up at once ≲ turns started per second × (average turn seconds + worke
 - 바꾼 값은 새로 뜨는 worker부터 쓴다. 떠 있는 worker는 뜰 때의 값을 지킨다.
 - 설정 > 시스템 설정 > 세션 규칙에서 바꾼다. chart의 `worker.idleTimeoutSeconds`는 더는 읽지 않는다.
 
-#### conversation runtime Pod
+#### 응답 서버 Pod [#conversation-runtime-pod]
 
-`conversationRuntime.enabled: true`인 설치에서는 conversation runtime Pod도 위 셈의 "다른 Pod requests"에 든다. 기본 `conversationRuntime.resources`는 request와 limit 모두 2560Mi다. 단일 노드라면 worker 몫에서 이만큼 빠진다.
+`conversationRuntime.enabled: true`인 설치에서는 응답 서버 Pod도 위 셈의 "다른 Pod requests"에 든다. 기본 `conversationRuntime.resources`는 request와 limit 모두 2560Mi다. 단일 노드라면 worker 몫에서 이만큼 빠진다.
 
 Pod 개수는 `conversationRuntime.replicas`(기본 1)로 정하고, Pod마다 위 메모리를 요청한다. 업그레이드는 Pod를 더 띄우지 않고 하나씩 바꾸므로, 1개면 바꾸는 동안 답하는 런타임이 없다. 2개 이상이면 zone과 노드에 흩고, PodDisruptionBudget으로 노드를 비울 때 한 번에 하나만 내린다.
 

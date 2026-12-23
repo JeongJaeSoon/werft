@@ -39,6 +39,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { budgetZeroReader } from "../access-control/index.ts";
 import {
   countedTries,
+  createPostgresConversationRuntimeTokenStore,
   forgetUnansweredInputs,
   inputTexts,
   keepUnansweredInput,
@@ -47,6 +48,7 @@ import {
   outsideTry,
   placeRefusedTry,
   releaseKeptTurnRequest,
+  turnsHeldByToken,
 } from "../conversations/index.ts";
 import { budgetTimeZoneNow, providerRefusalsOf } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
@@ -148,6 +150,27 @@ const heldWithNothingOut = sql`q.state = 'leased'
     WHERE o.conversation_turn_id = t.id
       AND left(o.dedupe_key, ${MENTION_RETRY_NOTICE_KEY_PREFIX.length})
         <> ${MENTION_RETRY_NOTICE_KEY_PREFIX})`;
+
+/**
+ * Whether it is known that no runtime is there: none asked in the last minute
+ * or holds a turn. False when that cannot be read.
+ */
+async function noRuntimeThere(db: Database, at: Date): Promise<boolean> {
+  try {
+    const held = await turnsHeldByToken(db, at);
+    const rows = await createPostgresConversationRuntimeTokenStore(db).list();
+    return !rows.some(
+      (row) =>
+        row.revokedAt === null &&
+        ((held.get(row.id) ?? 0) > 0 ||
+          (row.reportedAt !== null &&
+            at.getTime() - row.reportedAt.getTime() <=
+              PERSON_TURN_RUNTIME_SEEN_MS)),
+    );
+  } catch {
+    return false;
+  }
+}
 
 /**
  * A mention turn's tries: where each stands, the lines its thread
@@ -360,10 +383,11 @@ export function createPostgresMentionTurnRetries(
             EXISTS (SELECT 1 FROM conversation_engagements e
               WHERE e.conversation_turn_id = t.id
                 AND e.ts = tp.slack_thread_ts) AS top_level,
-            (EXISTS (SELECT 1 FROM surface_bindings b
-              WHERE b.installation_id = t.slack_installation_id
-                AND b.external_surface_id = tp.slack_channel_id
-                AND b.external_shared)
+            -- A channel not heard to be internal is one others may read.
+            (NOT ${channelInside(
+              sql`t.slack_installation_id`,
+              sql`tp.slack_channel_id`,
+            )}
               OR EXISTS (SELECT 1 FROM slack_people_kinds k
                 WHERE k.installation_id = t.slack_installation_id
                   AND k.slack_user_id = t.slack_subject ->> 'slackUserId'
@@ -373,15 +397,11 @@ export function createPostgresMentionTurnRetries(
                 #>> '{subject,surface,slack_user_kind}', 'member')
                 <> 'member') AS outsider,
             -- A line everyone there reads, known to be members alone. In a
-            -- channel a sharing never heard, no list of who is in it (a void
-            -- empties the list) or a person of no kind is not that.
+            -- channel no list of who is in it (a void empties the list) or a
+            -- person of no kind is not that.
             (coalesce(t.slack_subject
                 #>> '{subject,surface,slack_user_kind}' = 'member', false)
-              AND ${channelInside(
-                sql`t.slack_installation_id`,
-                sql`tp.slack_channel_id`,
-              )}
-              AND (tp.slack_channel_id LIKE 'D%'
+              AND (left(tp.slack_channel_id, 1) = 'D'
                 OR EXISTS (SELECT 1 FROM slack_channel_member_cache mc
                   WHERE mc.installation_id = t.slack_installation_id
                     AND mc.channel_id = tp.slack_channel_id
@@ -615,7 +635,9 @@ export function createPostgresMentionTurnRetries(
       };
     },
 
-    waitedPast(waitMs, limit) {
+    async waitedPast(waitMs, limit) {
+      // "I'll answer soon" is not said while no runtime is there to.
+      if (await noRuntimeThere(db, now?.() ?? new Date())) return [];
       return waitedPastFor(db, waitNoticeKeyOf, waitMs, limit, clock());
     },
 

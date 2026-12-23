@@ -277,6 +277,7 @@ import {
 import {
   fenceOf,
   heartbeatCall,
+  mcpRefused,
   rejected,
   tokenRefused,
   unanswerable,
@@ -2201,15 +2202,7 @@ export function createWorkerGateway(
       if (decision.kind === "unavailable") {
         throw unanswerable(decision.message, decision.reasonCode, true);
       }
-      if (decision.kind === "refused") {
-        throw new WorkerGatewayError(
-          decision.status,
-          decision.code,
-          decision.message,
-          false,
-          decision.receiptId,
-        );
-      }
+      if (decision.kind === "refused") throw mcpRefused(decision);
       return {
         session_id: result.sessionId,
         attempt_id: result.attemptId,

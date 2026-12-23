@@ -12,6 +12,8 @@ import {
   bodyBytes,
   type CheckedMemoryFile,
   checkMemoryFile,
+  type DeletionRecord,
+  type DeletionRecords,
   lineUpMemoryFile,
   MEMORY_INDEX_PATH,
   type MemoryHarvestFileResult,
@@ -46,6 +48,7 @@ import {
 } from "../schema.ts";
 import { memoryTurnOf } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { recordDeletion } from "./deletion-records.ts";
 import {
   type FolderRow,
   folderRows,
@@ -624,6 +627,7 @@ export async function harvestIn(
   files: readonly CheckedMemoryFile[],
   unread: readonly MemoryUnreadFile[],
   merge: typeof mergeMemoryLines,
+  deletions: DeletionRecords,
 ): Promise<MemoryHarvestResult> {
   const turn = await judgedTurn(tx, ref);
   if ("refused" in turn) return turn;
@@ -640,8 +644,15 @@ export async function harvestIn(
 
   const results: MemoryHarvestFileResult[] = [];
   const answers: StoredMemoryHarvestAnswer[] = [];
+  const deleted: DeletionRecord["items"] = [];
   for (const file of sorted) {
     const outcome = await harvestFileAlone(tx, turn, folder, file, merge);
+    if (outcome.result.outcome === "deleted" && outcome.row !== undefined) {
+      deleted.push({
+        document_id: outcome.row.id,
+        up_to_revision: outcome.row.currentRevision ?? outcome.row.lastRevision,
+      });
+    }
     if (outcome.row !== undefined) folder.set(file.path, outcome.row);
     results.push(outcome.result);
     answers.push(storedMemoryHarvestAnswer(outcome.result, outcome.documentId));
@@ -668,5 +679,16 @@ export async function harvestIn(
       ),
     );
   await tx.insert(memoryHarvestAnswers).values({ ...request, answer: answers });
+  // Outside the files' savepoints: a record that cannot be written fails the
+  // whole harvest, and the worker asks again. The turn's own time makes the
+  // record of a harvest asked again the same one.
+  if (deleted.length > 0) {
+    await recordDeletion(tx, deletions, {
+      workspace_id: turn.workspaceId,
+      kind: "file_deleted",
+      at: turn.row.startedAt ?? turn.row.createdAt,
+      items: deleted,
+    });
+  }
   return { files: results };
 }

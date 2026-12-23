@@ -452,6 +452,7 @@ function RestoreButton({
         size="sm"
         variant="outline"
         aria-busy={restore.isPending || undefined}
+        once={true}
         onClick={() => {
           if (!restore.isPending) restore.mutate();
         }}

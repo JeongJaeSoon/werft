@@ -5,11 +5,6 @@ import {
   Code,
   DangerZone,
   FieldError,
-  GridTable,
-  GridTableCell,
-  GridTableColumnHeader,
-  GridTableHeader,
-  GridTableRow,
   RelativeTime,
   RowAction,
   RowLines,
@@ -18,6 +13,13 @@ import {
   RowMenuLink,
   SettingsSection,
   Skeleton,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
   Text,
 } from "@werft-ai/ui";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
@@ -289,6 +291,7 @@ export function SlackAppSection({
               type="button"
               disabled={!active || busy || tokenBlock !== null}
               aria-describedby={tokenBlock ? tokenBlockId : undefined}
+              once={true}
               onClick={() => connect.mutate()}
             >
               {connect.isPending
@@ -338,94 +341,92 @@ export function SlackAppSection({
       <Badge variant={STATE_BADGE[state]}>{t(`slack.state.${state}`)}</Badge>
     );
   return section(
-    <GridTable
-      aria-label={t("workspace.slackAppsList")}
-      columns={COLUMNS[0]}
-      narrowAt={640}
-      narrowColumns={COLUMNS[1]}
-      align={["start", "start", "start", "action"]}
-      framed
-    >
-      <GridTableHeader>
-        <GridTableColumnHeader>
-          {t("workspace.slackAppsApp")}
-        </GridTableColumnHeader>
-        <GridTableColumnHeader hideNarrow>
-          {t("workspace.slackAppsState")}
-        </GridTableColumnHeader>
-        <GridTableColumnHeader hideNarrow>
-          {t("workspace.slackAppsUpdated")}
-        </GridTableColumnHeader>
-        <GridTableColumnHeader>{t("slack.appMenu")}</GridTableColumnHeader>
-      </GridTableHeader>
-      <GridTableRow>
-        <GridTableCell>
-          <RowLines>
-            <Text
-              as="span"
-              weight="medium"
-              className="[overflow-wrap:anywhere]"
-            >
-              {appName}
-            </Text>
-            <Code className="text-muted-foreground">
-              {record.app_id ?? t("workspace.slackAppsNoId")}
-            </Code>
-            {/* GridTable's narrowAt={640}, where those columns drop. */}
-            <span className="hidden items-center gap-2 [@container(max-width:640px)]:flex">
-              {badge}
-              <Text as="span" variant="meta">
-                {updated}
-              </Text>
-            </span>
-          </RowLines>
-        </GridTableCell>
-        <GridTableCell hideNarrow>{badge}</GridTableCell>
-        <GridTableCell
-          hideNarrow
-          className="text-caption text-muted-foreground"
-        >
-          {updated}
-        </GridTableCell>
-        <GridTableCell>
-          <RowAction
-            disabled={busy || pending || Boolean(slack.readError)}
-            aria-describedby={`${SECTION.app}-install-hint`}
-            // Slack's consent screen cannot grant a scope its manifest lacks.
-            onClick={() =>
-              reauthorization ? slack.reauthorize.mutate() : connect.mutate()
-            }
-          >
-            {connect.isPending || slack.reauthorize.isPending
-              ? t("slack.working")
-              : t(identity ? "slack.reinstall" : "slack.install")}
-          </RowAction>
-          <RowMenu label={t("slack.appMenu")}>
-            {(close) => (
-              <>
-                {record.app_id ? (
-                  <RowMenuLink
-                    href={`https://api.slack.com/apps/${encodeURIComponent(record.app_id)}`}
-                    newTabLabel={t("slack.newTab")}
-                    onSelect={close}
-                  >
-                    {t("slack.openInSlack")}
-                  </RowMenuLink>
-                ) : null}
-                <RowMenuItem
-                  onSelect={() => {
-                    close();
-                    if (!refreshing) void slack.refresh();
-                  }}
+    <TableContainer label={t("workspace.slackAppsList")} framed>
+      <Table aria-label={t("workspace.slackAppsList")}>
+        <TableHeader>
+          <TableRow>
+            <TableHead scope="col">{t("workspace.slackAppsApp")}</TableHead>
+            <TableHead scope="col" className="max-md:hidden">
+              {t("workspace.slackAppsState")}
+            </TableHead>
+            <TableHead scope="col" className="max-md:hidden">
+              {t("workspace.slackAppsUpdated")}
+            </TableHead>
+            <TableHead scope="col" variant="actions">
+              {t("slack.appMenu")}
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          <TableRow>
+            <TableCell className="whitespace-normal py-2">
+              <RowLines>
+                <Text
+                  as="span"
+                  weight="medium"
+                  className="[overflow-wrap:anywhere]"
                 >
-                  {t("slack.refresh")}
-                </RowMenuItem>
-              </>
-            )}
-          </RowMenu>
-        </GridTableCell>
-      </GridTableRow>
-    </GridTable>,
+                  {appName}
+                </Text>
+                <Code className="text-muted-foreground">
+                  {record.app_id ?? t("workspace.slackAppsNoId")}
+                </Code>
+                {/* A phone drops the state and time columns. */}
+                <span className="flex items-center gap-2 md:hidden">
+                  {badge}
+                  <Text as="span" variant="meta">
+                    {updated}
+                  </Text>
+                </span>
+              </RowLines>
+            </TableCell>
+            <TableCell className="max-md:hidden">{badge}</TableCell>
+            <TableCell className="text-caption text-muted-foreground max-md:hidden">
+              {updated}
+            </TableCell>
+            <TableCell variant="actions">
+              <RowAction
+                disabled={busy || pending || Boolean(slack.readError)}
+                aria-describedby={`${SECTION.app}-install-hint`}
+                // Slack's consent screen cannot grant a scope its manifest lacks.
+                onClick={() =>
+                  reauthorization
+                    ? slack.reauthorize.mutate()
+                    : connect.mutate()
+                }
+              >
+                {connect.isPending || slack.reauthorize.isPending
+                  ? t("slack.working")
+                  : t(identity ? "slack.reinstall" : "slack.install")}
+              </RowAction>
+              <RowMenu label={t("slack.appMenu")}>
+                {(close) => (
+                  <>
+                    {record.app_id ? (
+                      <RowMenuLink
+                        href={`https://api.slack.com/apps/${encodeURIComponent(record.app_id)}`}
+                        newTabLabel={t("slack.newTab")}
+                        onSelect={close}
+                      >
+                        {t("slack.openInSlack")}
+                      </RowMenuLink>
+                    ) : null}
+                    <RowMenuItem
+                      onSelect={() => {
+                        close();
+                        if (!refreshing) void slack.refresh();
+                      }}
+                    >
+                      {t("slack.refresh")}
+                    </RowMenuItem>
+                  </>
+                )}
+              </RowMenu>
+            </TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>
+    </TableContainer>,
     {
       foot: (
         <div className="flex flex-col gap-2">
@@ -520,11 +521,3 @@ const MANIFEST_SYNC_REASON = {
     string,
   MessageKey
 >;
-
-// App, state, updated, actions; a phone keeps the app (with the state and
-// the time under it) and the actions. The app takes the leftover; the rest
-// are as wide as their widest cell.
-const COLUMNS = [
-  "minmax(0,1fr) max-content max-content max-content",
-  "minmax(0,1fr) max-content",
-] as const;

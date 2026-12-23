@@ -42,6 +42,7 @@ export {
   BodyLimitError,
   BodyStallError,
   BodyTruncatedError,
+  isObjectStoreRefusal,
   isObjectStoreUnreachable,
   S3_METADATA_REQUEST_TIMEOUT_MS,
   S3_REQUEST_BOUNDS,

@@ -199,6 +199,32 @@ async function putDotSegmentKey(bucket: LocalstackBucket, key: string) {
     );
 
     test(
+      "download with a prefix takes the objects under it alone, and none is no failure",
+      async () => {
+        await withLocalstackBucket(async (bucket) => {
+          const objects = join(dir, "objects");
+          const download = () =>
+            run(bucket, ["download", objects, "deletions/"]);
+          await mkdir(objects);
+          expect(await download()).toMatchObject({ exitCode: 0 });
+          expect(await readdir(objects)).toEqual([]);
+          for (const Key of ["deletions/memory/1.json", "sessions/s1/object"]) {
+            await bucket.s3.send(
+              new PutObjectCommand({ Body: Key, Bucket: bucket.bucket, Key }),
+            );
+          }
+
+          expect(await download()).toMatchObject({ exitCode: 0 });
+          expect(await readdir(objects)).toEqual(["deletions"]);
+          expect(await readdir(join(objects, "deletions/memory"))).toEqual([
+            "1.json",
+          ]);
+        }, plain);
+      },
+      timeout,
+    );
+
+    test(
       "download refuses two keys that would be one file, writing nothing",
       async () => {
         await withLocalstackBucket(async (bucket) => {

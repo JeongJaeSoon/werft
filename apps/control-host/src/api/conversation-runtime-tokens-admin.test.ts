@@ -79,7 +79,21 @@ function harness() {
     logger,
     now: () => NOW,
   });
+  const state = {
+    runtimes: 1,
+    reportedAt: null as Date | null,
+    agents: [{ id: crypto.randomUUID(), name: "Helper" }],
+    askedFor: [] as string[],
+  };
   const deps = {
+    live: async () => ({ runtimes: state.runtimes }),
+    lastReport: async () =>
+      state.reportedAt === null ? null : { reportedAt: state.reportedAt },
+    answeringAgents: async (workspaceId: string) => {
+      state.askedFor.push(workspaceId);
+      return state.agents;
+    },
+    now: () => NOW,
     authorization: createAuthorizationPolicy({
       agents: { agentOf: async () => null, isAdmin: async () => false },
       decisions: { record: async () => {} },
@@ -150,6 +164,7 @@ function harness() {
     lines,
     enrolled,
     hold,
+    state,
   };
 }
 
@@ -157,6 +172,38 @@ const refusalOf = (thrown: unknown) => {
   const error = thrown as { code?: string; details?: unknown };
   return { code: error.code, details: error.details ?? null };
 };
+
+describe("the agents nobody can answer for", () => {
+  const ago = (ms: number) => new Date(NOW.getTime() - ms);
+  const listed = async (h: ReturnType<typeof harness>) =>
+    conversationRuntimeTokensSchema.parse(await h.admin.list(signedIn()))
+      .unanswered;
+
+  test("are told once no server has been there for two minutes, and no longer when one is back", async () => {
+    const h = harness();
+    h.state.runtimes = 0;
+    h.state.reportedAt = ago(119_999);
+    expect(await listed(h)).toBeUndefined();
+
+    h.state.reportedAt = ago(120_000);
+    expect(await listed(h)).toEqual({
+      since: ago(120_000).toISOString(),
+      agents: h.state.agents,
+    });
+    expect(h.state.askedFor).toEqual([WORKSPACE]);
+
+    h.state.runtimes = 1;
+    expect(await listed(h)).toBeUndefined();
+  });
+
+  test("carry no time when no server ever asked, and are left out when none is on", async () => {
+    const h = harness();
+    h.state.runtimes = 0;
+    expect(await listed(h)).toEqual({ since: null, agents: h.state.agents });
+    h.state.agents = [];
+    expect(await listed(h)).toBeUndefined();
+  });
+});
 
 describe("the admins' runtime tokens", () => {
   test("are listed with the turns each holds, never a token's text or hash", async () => {
