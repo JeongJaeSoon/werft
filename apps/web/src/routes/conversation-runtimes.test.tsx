@@ -137,7 +137,7 @@ describe("답하지 못하는 에이전트", () => {
   const TITLE = "응답 서버가 없어 답하지 못하는 에이전트";
   const since = () => new Date(Date.now() - 7.5 * 60_000).toISOString();
 
-  for (const path of [PAGE, "/operations"]) {
+  for (const path of [PAGE, "/", "/operations"]) {
     test(`${path}: 어드민은 에이전트 이름과 몇 분째인지를 본다`, async () => {
       renderAt(path, server({ since: since() }), "ko", "warn");
       expect(await screen.findByText(TITLE)).toBeDefined();
