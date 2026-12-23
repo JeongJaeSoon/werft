@@ -299,7 +299,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "모델 연결에 문제가 있어 답할 수 없어요. 워크스페이스 어드민에게 알려 주세요",
   // A mention's try no runtime took for its whole wait: said once to its
   // caller, with no try after it. The short one is for a guest, and for a
-  // channel another organization shares.
+  // channel not known to be free of another organization.
   mentionExpired:
     "지금은 답할 수 없습니다. 잠시 뒤 다시 불러 주세요. 계속되면 워크스페이스 어드민에게 알려 주세요.",
   mentionExpiredShort: "지금은 답할 수 없습니다. 잠시 뒤 다시 불러 주세요.",

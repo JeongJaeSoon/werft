@@ -337,10 +337,14 @@ export function createPostgresMentionTurnRetries(
             EXISTS (SELECT 1 FROM conversation_engagements e
               WHERE e.conversation_turn_id = t.id
                 AND e.ts = tp.slack_thread_ts) AS top_level,
-            (EXISTS (SELECT 1 FROM surface_bindings b
-              WHERE b.installation_id = t.slack_installation_id
-                AND b.external_surface_id = tp.slack_channel_id
-                AND b.external_shared)
+            -- A channel not heard to be internal is one others may read.
+            ((left(tp.slack_channel_id, 1) <> 'D'
+                AND NOT EXISTS (SELECT 1 FROM surface_bindings b
+                  WHERE b.installation_id = t.slack_installation_id
+                    AND b.external_surface_id = tp.slack_channel_id
+                    AND b.revoked_at IS NULL
+                    AND NOT b.external_shared
+                    AND b.external_shared_at IS NOT NULL))
               OR EXISTS (SELECT 1 FROM slack_people_kinds k
                 WHERE k.installation_id = t.slack_installation_id
                   AND k.slack_user_id = t.slack_subject ->> 'slackUserId'
@@ -350,17 +354,12 @@ export function createPostgresMentionTurnRetries(
                 #>> '{subject,surface,slack_user_kind}', 'member')
                 <> 'member') AS outsider,
             -- A line everyone there reads, known to be members alone. In a
-            -- channel a sharing never heard, no list of who is in it (a void
-            -- empties the list) or a person of no kind is not that.
+            -- channel no list of who is in it (a void empties the list) or a
+            -- person of no kind is not that.
             (coalesce(t.slack_subject
                 #>> '{subject,surface,slack_user_kind}' = 'member', false)
-              AND (left(tp.slack_channel_id, 1) = 'D' OR (EXISTS (
-                  SELECT 1 FROM surface_bindings b
-                  WHERE b.installation_id = t.slack_installation_id
-                    AND b.external_surface_id = tp.slack_channel_id
-                    AND b.revoked_at IS NULL
-                    AND b.external_shared_at IS NOT NULL)
-                AND EXISTS (SELECT 1 FROM slack_channel_member_cache mc
+              AND (left(tp.slack_channel_id, 1) = 'D'
+                OR EXISTS (SELECT 1 FROM slack_channel_member_cache mc
                   WHERE mc.installation_id = t.slack_installation_id
                     AND mc.channel_id = tp.slack_channel_id
                     AND cardinality(mc.member_ids) > 0
@@ -369,7 +368,7 @@ export function createPostgresMentionTurnRetries(
                       LEFT JOIN slack_people_kinds k
                         ON k.installation_id = mc.installation_id
                         AND k.slack_user_id = m.id
-                      WHERE k.kind IS DISTINCT FROM 'member'))))
+                      WHERE k.kind IS DISTINCT FROM 'member')))
             ) AS members_only
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id
