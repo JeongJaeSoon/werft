@@ -7,7 +7,9 @@ import {
   isCutOffTurnReason,
   isNoApproverNotice,
   presentTurnEvent,
+  replacedBaseOf,
   type SessionDetail,
+  stashLeftOutOf,
   stoppedBackgroundCommands,
   TURN_AGENT_DELETED_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
@@ -355,7 +357,11 @@ export function chatItems(
           at: frame.occurredAt,
           text,
         });
-      } else if (unrestoredPathsOf(payload.data) !== null) {
+      } else if (
+        unrestoredPathsOf(payload.data) !== null ||
+        stashLeftOutOf(payload.data) !== null ||
+        replacedBaseOf(payload.data) !== null
+      ) {
         // What a restore left out is gone from disk; the person may be
         // counting on it, so it is said in the conversation.
         items.push({

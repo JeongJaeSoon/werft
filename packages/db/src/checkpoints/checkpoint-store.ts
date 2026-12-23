@@ -1,6 +1,7 @@
 import {
   OPEN_PUSH_REQUEST_STATES,
   WAITING_PUSH_INTENT_STATUSES,
+  WORKSPACE_BASE_MISSING_SUBTYPE,
 } from "@werft-ai/contracts";
 import type {
   CheckpointCollectionFences,
@@ -31,6 +32,7 @@ import {
   attempts,
   checkpointBundleVerdicts,
   checkpoints,
+  events,
   lostCheckpointNotices,
   pushIntents,
   pushRequests,
@@ -529,9 +531,41 @@ export function createPostgresCheckpointStore(
         .where(eq(sessions.id, fence.sessionId))
         .limit(1);
       if (session === undefined) return null;
+      const parent = parentRevisionOf(session, fence.attemptId);
+      // Only a light checkpoint can be restored onto a replaced base, so the
+      // session's events are read for nothing else.
+      const [light] =
+        parent === null
+          ? []
+          : await db
+              .select({ revision: checkpoints.revision })
+              .from(checkpoints)
+              .where(
+                and(
+                  eq(checkpoints.sessionId, fence.sessionId),
+                  eq(checkpoints.revision, parent),
+                  isNotNull(checkpoints.remoteBaseCommit),
+                ),
+              );
+      const [replaced] =
+        light === undefined
+          ? []
+          : await db
+              .select({ id: events.id })
+              .from(events)
+              .where(
+                and(
+                  eq(events.sessionId, fence.sessionId),
+                  eq(events.type, "system"),
+                  sql`${events.payload}->>'subtype' = ${WORKSPACE_BASE_MISSING_SUBTYPE}`,
+                  sql`${events.payload}->>'restored_revision' = ${String(parent)}`,
+                ),
+              )
+              .limit(1);
       return {
-        parentRevision: parentRevisionOf(session, fence.attemptId),
+        parentRevision: parent,
         repository: session.repositoryMode === "repository",
+        ...(replaced === undefined ? {} : { replacedBase: true }),
       };
     },
 

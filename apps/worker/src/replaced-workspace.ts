@@ -1,0 +1,359 @@
+import { createReadStream, createWriteStream } from "node:fs";
+import { copyFile, mkdir, open, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { pipeline } from "node:stream/promises";
+import {
+  readGitBundleHeader,
+  writeWorkspaceFile,
+} from "@werft-ai/runtime-core";
+import { required } from "./capture-checks.ts";
+import {
+  CheckpointBundleRefused,
+  localGit,
+  stagedRefs,
+} from "./checkpoint-restore.ts";
+import { check, type Git } from "./workspace.ts";
+
+/** What merging a checkpoint onto a branch that moved on could not settle. */
+export type ReplacedWorkspace = {
+  /** Conflicts left marked in files. */
+  conflicts: number;
+  /** Files kept as the branch has them, the checkpoint's beside them. */
+  kept: string[];
+  /** Files with content that was only staged, which is beside them. */
+  staged: string[];
+  /** The subjects of the commits that are uncommitted changes now. */
+  commits: string[];
+  /** Other local branches whose commits stay in the old checkpoint only. */
+  branches: string[];
+  /** Stash entries that stay in the old checkpoint only. */
+  stashes: number;
+};
+
+type Entry = { mode: string; oid: string };
+type Change = { path: string; before: Entry | null; after: Entry | null };
+
+const ABSENT = "000000";
+const HEADER_BYTES = 1024 * 1024;
+const BATCH = 200;
+const SIDE = ".recovered";
+
+const regular = (entry: Entry) => entry.mode.startsWith("100");
+
+/**
+ * Opens the bundle chain without the remote: each pack is indexed into a bare
+ * repository whose `shallow` file stops history at the commits the remote no
+ * longer has, as the server verifies it.
+ */
+async function openChain(
+  repository: string,
+  bundles: readonly string[],
+  needs: readonly string[],
+  signal: AbortSignal,
+): Promise<{ git: Git; refs: Map<string, string> }> {
+  const git = localGit(dirname(repository), signal, { GIT_DIR: repository });
+  await check(
+    git(["init", "--quiet", "--bare", "--template=", repository]),
+    "init",
+  );
+  let refs = new Map<string, string>();
+  for (const [at, bundle] of bundles.entries()) {
+    const file = await open(bundle);
+    const head = Buffer.alloc(HEADER_BYTES);
+    let read: number;
+    try {
+      ({ bytesRead: read } = await file.read(head, 0, head.length, 0));
+    } finally {
+      await file.close();
+    }
+    const header = readGitBundleHeader(head.subarray(0, read));
+    if (header === undefined) {
+      throw new CheckpointBundleRefused("Checkpoint bundle has no header");
+    }
+    const pack = join(repository, "objects", "pack", `pack-${at}.pack`);
+    // Not `Bun.write` of a slice, which copies the file from its start.
+    await pipeline(
+      createReadStream(bundle, { start: header.packOffset }),
+      createWriteStream(pack),
+      { signal },
+    );
+    await check(git(["index-pack", "--fsck-objects", pack]), "index-pack");
+    refs = new Map(header.refs.map(({ name, oid }) => [name, oid]));
+  }
+  await writeFile(join(repository, "shallow"), `${needs.join("\n")}\n`);
+  // Where `stagedRefs` reads them.
+  for (const [name, oid] of refs) {
+    const staged = `refs/bundle/${name.slice("refs/".length)}`;
+    await check(git(["update-ref", staged, oid]), "update-ref");
+  }
+  return { git, refs };
+}
+
+async function entriesOf(git: Git): Promise<Map<string, Entry>> {
+  const listed = await required(
+    git(["ls-tree", "-r", "-z", "--full-tree", "HEAD"]),
+    "ls-tree",
+  );
+  const entries = new Map<string, Entry>();
+  for (const line of listed.split("\0")) {
+    const tab = line.indexOf("\t");
+    if (tab < 0) continue;
+    const [mode = "", , oid = ""] = line.slice(0, tab).split(" ");
+    entries.set(line.slice(tab + 1), { mode, oid });
+  }
+  return entries;
+}
+
+function changesOf(listed: string): Change[] {
+  const fields = listed.split("\0");
+  const changes: Change[] = [];
+  for (let at = 0; at + 1 < fields.length; at += 2) {
+    const [before = "", after = "", from = "", to = ""] = (fields[at] as string)
+      .slice(1)
+      .split(" ");
+    changes.push({
+      path: fields[at + 1] as string,
+      before: before === ABSENT ? null : { mode: before, oid: from },
+      after: after === ABSENT ? null : { mode: after, oid: to },
+    });
+  }
+  return changes;
+}
+
+/**
+ * Puts what the checkpoint changed onto the fresh clone at `root`, file by
+ * file, and leaves it uncommitted. A file the branch did not touch takes the
+ * checkpoint's; one both changed is merged (`git merge-file`), conflicts
+ * marked; where no merge can be written (a binary file, a link, a deletion on
+ * one side) the branch's stays and the checkpoint's goes beside it.
+ *
+ * `bundles` is the chain, oldest first; `untracked` are the files the
+ * checkpoint keeps outside it; `scratch` is a directory of the worker's own
+ * on the workspace volume.
+ */
+export async function mergeOntoClone(input: {
+  root: string;
+  scratch: string;
+  bundles: readonly string[];
+  needs: readonly string[];
+  gitCommit: string;
+  untracked: ReadonlyArray<{
+    path: string;
+    executable: boolean;
+    bytes: () => AsyncIterable<Uint8Array>;
+  }>;
+  signal: AbortSignal;
+}): Promise<ReplacedWorkspace> {
+  const { root, scratch, signal } = input;
+  const repository = join(scratch, "recovered.git");
+  const opened = await openChain(
+    repository,
+    input.bundles,
+    input.needs,
+    signal,
+  );
+  const staged = await stagedRefs(opened.git, opened.refs, input.gitCommit);
+  const history = await required(
+    opened.git(["rev-list", "--first-parent", staged.head]),
+    "rev-list",
+  );
+  // The commit the branch was on when it left what the remote had.
+  const base = history.trim().split("\n").at(-1) as string;
+  const log = async (...range: string[]) =>
+    (await required(opened.git(["log", "--format=%s", ...range]), "log"))
+      .split("\n")
+      .filter((line) => line !== "");
+
+  const alternates = {
+    GIT_DIR: join(root, ".git"),
+    GIT_WORK_TREE: root,
+    GIT_ALTERNATE_OBJECT_DIRECTORIES: join(repository, "objects"),
+  };
+  const git = localGit(root, signal, alternates);
+  const current = await entriesOf(git);
+  const result: ReplacedWorkspace = {
+    conflicts: 0,
+    kept: [],
+    staged: [],
+    commits: await log(`${base}..${staged.head}`),
+    branches: [],
+    stashes: staged.stashes.length,
+  };
+  for (const source of staged.sources) {
+    if (`refs/heads/${source.name}` === staged.branch) continue;
+    if ((await log(source.commit, `^${base}`)).length > 0) {
+      result.branches.push(source.name);
+    }
+  }
+
+  const written = new Map<string, Entry | null>();
+  const beside = (path: string, suffix = SIDE) => {
+    let name = `${path}${suffix}`;
+    for (let n = 2; current.has(name) || written.has(name); n += 1) {
+      name = `${path}${suffix}-${n}`;
+    }
+    return name;
+  };
+  const hash = async (file: string, path: string) =>
+    (
+      await required(
+        git(["hash-object", "-w", `--path=${path}`, "--", file]),
+        "hash-object",
+      )
+    ).trim();
+  const empty = (
+    await required(git(["hash-object", "-w", "/dev/null"]), "hash-object")
+  ).trim();
+
+  const merge = async ({ path, before, after }: Change) => {
+    const now = current.get(path);
+    const keep = () => {
+      result.kept.push(path);
+      if (after?.mode !== "160000") {
+        written.set(beside(path), after);
+      }
+    };
+    if (after === null) {
+      if (now === undefined) return;
+      if (now.oid === before?.oid) written.set(path, null);
+      else result.kept.push(path);
+      return;
+    }
+    if (now === undefined) {
+      written.set(path, after);
+      // The branch deleted what the session had changed.
+      if (before !== null) result.kept.push(path);
+      return;
+    }
+    if (now.oid === after.oid && now.mode === after.mode) return;
+    if (now.oid === before?.oid) return void written.set(path, after);
+    const mode = before?.mode === after.mode ? now.mode : after.mode;
+    if (after.oid === before?.oid) {
+      return void written.set(path, { mode, oid: now.oid });
+    }
+    if (![now, after, before].every((e) => e === null || regular(e as Entry))) {
+      return keep();
+    }
+    const merged = await git([
+      "merge-file",
+      "--object-id",
+      "-L",
+      "current",
+      "-L",
+      "base",
+      "-L",
+      "checkpoint",
+      now.oid,
+      before?.oid ?? empty,
+      after.oid,
+    ]);
+    // Over 127 is an error, a binary file for one.
+    if (merged.code < 0 || merged.code > 127) return keep();
+    result.conflicts += merged.code;
+    written.set(path, { mode, oid: merged.stdout.trim() });
+  };
+
+  const diff = async (from: string, to: string) =>
+    changesOf(
+      await required(
+        opened.git([
+          "diff-tree",
+          "-r",
+          "-z",
+          "--no-renames",
+          "--no-abbrev",
+          from,
+          to,
+        ]),
+        "diff-tree",
+      ),
+    );
+  for (const change of await diff(base, staged.worktree)) await merge(change);
+
+  // Untracked files the branch now has a file at are merged like any other;
+  // the rest are written back byte for byte, after the tracked ones.
+  const plain: (typeof input.untracked)[number][] = [];
+  for (const [at, file] of input.untracked.entries()) {
+    if (!current.has(file.path)) {
+      plain.push(file);
+      continue;
+    }
+    const spooled = join(scratch, `untracked-${at}.merge`);
+    await writeFile(spooled, file.bytes());
+    await merge({
+      path: file.path,
+      before: null,
+      after: {
+        mode: file.executable ? "100755" : "100644",
+        oid: await hash(spooled, file.path),
+      },
+    });
+    await rm(spooled);
+  }
+
+  // What was staged and then edited again is not in the tree merged above.
+  if (staged.index !== null) {
+    const edited = new Set(
+      (await diff(staged.index, staged.worktree)).map(({ path }) => path),
+    );
+    for (const { path, after } of await diff(staged.head, staged.index)) {
+      if (after === null || !edited.has(path)) continue;
+      if (current.get(path)?.oid === after.oid) continue;
+      written.set(beside(path, ".staged"), after);
+      result.staged.push(path);
+    }
+  }
+
+  const index = join(scratch, "merged.index");
+  await mkdir(scratch, { recursive: true });
+  await copyFile(join(root, ".git", "index"), index);
+  const staging = localGit(root, signal, {
+    ...alternates,
+    GIT_INDEX_FILE: index,
+  });
+  const removed = [...written]
+    .filter(([, entry]) => entry === null)
+    .map(([path]) => path);
+  for (let at = 0; at < removed.length; at += BATCH) {
+    const batch = removed.slice(at, at + BATCH);
+    await check(
+      staging(["update-index", "--force-remove", "--", ...batch]),
+      "update-index",
+    );
+  }
+  for (const [path, entry] of written) {
+    if (entry === null) continue;
+    await check(
+      staging([
+        "update-index",
+        "--add",
+        "--replace",
+        "--cacheinfo",
+        `${entry.mode},${entry.oid},${path}`,
+      ]),
+      "update-index",
+    );
+  }
+  const tree = (await required(staging(["write-tree"]), "write-tree")).trim();
+  // git's own checkout: it refuses to write through a link or into `.git`.
+  await check(git(["read-tree", "-m", "-u", "HEAD", tree]), "read-tree");
+  await check(
+    git(["reset", "--quiet", "--mixed", "--intent-to-add", "HEAD"]),
+    "reset",
+  );
+
+  for (const file of plain) {
+    signal.throwIfAborted();
+    const refusal = await writeWorkspaceFile({
+      bytes: file.bytes(),
+      executable: file.executable,
+      path: file.path,
+      workspaceRoot: root,
+    });
+    if (refusal !== undefined) {
+      throw new CheckpointBundleRefused(refusal.reason);
+    }
+  }
+  await rm(repository, { force: true, recursive: true });
+  return result;
+}
