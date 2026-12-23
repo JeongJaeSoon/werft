@@ -378,6 +378,20 @@ describe("a session pinned to an agent release", () => {
     expect(accepted[0]?.agentReleaseId).toBe("rel-1");
   });
 
+  test("takes its derived title from the message, or from what the start says it is cut from", async () => {
+    const { service, caller, accepted } = setup();
+    await service.createSession(caller, { idempotencyKey: "k", body });
+    await service.createSession(caller, {
+      idempotencyKey: "k2",
+      body,
+      titleFrom: "the build is red",
+    });
+    expect(accepted.map((a) => [a.title, a.titleSource])).toEqual([
+      ["hi", "derived"],
+      ["the build is red", "derived"],
+    ]);
+  });
+
   test("a start by agent_id runs the agent's active release as it is at that start", async () => {
     const agentActive = { release: "rel-1" as string | null };
     const s = setup({ agentActive });

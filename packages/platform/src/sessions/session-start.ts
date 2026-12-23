@@ -152,6 +152,8 @@ export function sessionStart(
       input: {
         idempotencyKey: string;
         body: CreateSessionRequest;
+        /** What a derived title is cut from; absent, `body.message`. */
+        titleFrom?: string;
         /** private_channel needs the channel's conversation as the parent. */
         shareScope?: "private" | "private_channel";
         parentConversationId?: ConversationId;
@@ -356,7 +358,7 @@ export function sessionStart(
         channel: actor.subject.surface.kind,
         title:
           input.body.title === undefined
-            ? deriveSessionTitle(input.body.message)
+            ? deriveSessionTitle(input.titleFrom ?? input.body.message)
             : normalizeSessionTitle(input.body.title),
         titleSource: input.body.title === undefined ? "derived" : "user",
         repository: !runnable

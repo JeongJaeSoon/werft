@@ -632,6 +632,7 @@ export * from "./agents/agent-emergency-stop.ts";
 export { agentsWithoutBudget } from "./agents/agents-without-budget.ts";
 export * from "./agents/dm-enabled.ts";
 export * from "./agents/public-web-read.ts";
+export { activeAgentsMd } from "./agents/session-agents-md.ts";
 export * from "./agents/web-search.ts";
 export * from "./agents/workspace-emergency-stop.ts";
 export * from "./sessions/image-packages.ts";

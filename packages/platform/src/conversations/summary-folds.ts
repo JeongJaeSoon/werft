@@ -12,7 +12,8 @@ import {
   type ConversationCallResult,
   providerLimited,
 } from "./conversation-call-executor.ts";
-import { askAgainAfter, dataBlock, type M1Release } from "./m1-judge.ts";
+import { dataBlock } from "./data-block.ts";
+import { askAgainAfter, type M1Release } from "./m1-judge.ts";
 import type { M1Place } from "./m1-judgments.ts";
 import type {
   ChannelSummaryLine,

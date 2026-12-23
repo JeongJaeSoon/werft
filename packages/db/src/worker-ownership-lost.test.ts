@@ -1241,7 +1241,7 @@ describe("the session after a lost turn", () => {
     // Turn 2, with the lost turn's input put first: it came after the
     // checkpoint turn 2 starts from (cut-off-input.test.ts).
     expect(delivered.input?.message).toBe(
-      `${CUT_OFF_INPUT_LINE}\n\nfirst input\n\nsecond input`,
+      `${CUT_OFF_INPUT_LINE}\n\nfirst input\n\nThe new request:\n\nsecond input`,
     );
     expect((await stateOf(worker.sessionId)).session.admission).toBe("active");
   });

@@ -92,6 +92,8 @@ const REFUSAL_FIXES: Partial<
     " `server` names no workspace MCP server this agent has on. Reply to say so and ask which one, or call again without that place.",
   look_around_not_here:
     " A routine with `sources` is not started from this channel: another organization shares it, or you are no longer in it. Reply to say so.",
+  sharing_unconfirmed:
+    " Slack could not say whether another organization shares this channel, so a routine with `sources` is not started from it now. Reply to say that this could not be checked, and to ask again in a moment.",
 };
 
 /**

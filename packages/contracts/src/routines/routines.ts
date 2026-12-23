@@ -38,7 +38,9 @@ export type RoutineWeekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
  * asked Slack before each run whether the routine's maker was in its private
  * channel.
  *
- * Only a look-around routine's runs have the last three: `unchanged`, no
+ * Only a look-around routine's runs have the last four: `sharing_unconfirmed`,
+ * Slack would not say whether another organization shares its channel, asked
+ * again at its next time; `unchanged`, no
  * place it watches changed since its last run that went through, so no run
  * opened; `source_unreadable`, a place it watches is no longer one the agent
  * may read; `awaited_input`, its run asked a person something, which a run
@@ -55,6 +57,7 @@ export type RoutineSkipReason =
   | "budget_refused"
   | "budget_zero"
   | "membership_unconfirmed"
+  | "sharing_unconfirmed"
   | "unchanged"
   | "source_unreadable"
   | "awaited_input";

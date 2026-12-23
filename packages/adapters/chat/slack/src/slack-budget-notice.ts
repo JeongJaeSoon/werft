@@ -6,14 +6,9 @@ import {
 } from "@werft-ai/contracts";
 import {
   asWerftNotice,
-  type DeliveryOutcome,
   type SurfaceOutboxDue,
   type SurfaceOutboxWriter,
 } from "@werft-ai/platform";
-import type { RowDeliveryInput } from "./outbox-delivery.ts";
-import type { SlackAudience } from "./slack-audience.ts";
-import { slackInboundBackoffMs } from "./slack-inbox.ts";
-import { SLACK_SEND_MAX_ATTEMPTS } from "./slack-send-result.ts";
 
 /** Once per agent account month and line; the store spells it in SQL too. */
 export function slackBudgetNoticeDedupeKey(target: {
@@ -56,38 +51,4 @@ export async function enqueueSlackBudgetNotices(deps: {
     });
   }
   return targets.length;
-}
-
-/**
- * Why a budget line is not posted now: another organization shares its
- * channel, as Slack says at the send, or Slack could not tell. Null lets it
- * go. Told nowhere else, it stays in the admins' inbox.
- */
-export async function budgetNoticeWithheld(
-  deps: {
-    audience?: Pick<SlackAudience, "channelSharing">;
-    botToken:
-      | ((workspaceId: string, slackAppId: string) => Promise<string | null>)
-      | null;
-  },
-  { row, attempts }: RowDeliveryInput,
-): Promise<DeliveryOutcome | null> {
-  const sharing =
-    (await deps.audience?.channelSharing({
-      agentId: row.agentId,
-      channelId: row.channelId,
-      botToken: (await deps.botToken?.(row.workspaceId, row.appId)) ?? null,
-      fresh: true,
-    })) ?? null;
-  if (sharing === "internal") return null;
-  if (sharing === "external") {
-    return { kind: "failed", code: "channel_shared" };
-  }
-  return attempts >= SLACK_SEND_MAX_ATTEMPTS
-    ? { kind: "failed", code: "sharing_unconfirmed" }
-    : {
-        kind: "retry",
-        code: "sharing_unconfirmed",
-        retryAfterMs: slackInboundBackoffMs(attempts),
-      };
 }

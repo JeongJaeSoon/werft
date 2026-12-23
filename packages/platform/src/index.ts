@@ -112,6 +112,7 @@ export * from "./surface/ports/channel-introduction-store.ts";
 export * from "./surface/ports/publish-dm-store.ts";
 export * from "./surface/ports/publish-notice-store.ts";
 export * from "./surface/ports/welcome-due-store.ts";
+export * from "./surface/channel-sharing-now.ts";
 export * from "./surface/ports/channel-joinable.ts";
 export * from "./surface/ports/channel-member-checkable.ts";
 export * from "./surface/ports/channel-kind-readable.ts";

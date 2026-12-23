@@ -10,6 +10,7 @@ import {
   conversationTopicIdSchema,
   conversationTurnIdSchema,
   conversationTurnLeaseIdSchema,
+  type SlackChannelSharing,
   type SseEvent,
 } from "@werft-ai/contracts";
 import type { ConversationRepositoryRead } from "@werft-ai/contracts/repository-reads";
@@ -22,7 +23,6 @@ import {
   TASK_PROGRESS_EVENT_COUNT,
 } from "./conversation-read-tools.ts";
 import type {
-  ConversationChannelBinding,
   ConversationOpenTask,
   ConversationReadToolStore,
   ConversationThreadRead,
@@ -96,7 +96,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     } as ConversationReadToolOutcome,
     usable: [] as { id: string; repo: { owner: string; name: string } }[],
     servers: [] as { serverId: string; name: string }[],
-    binding: null as ConversationChannelBinding | null,
+    sharing: "unbound" as SlackChannelSharing | null | "unbound",
   };
   const seen = {
     admitted: [] as unknown[],
@@ -152,7 +152,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
       return [];
     },
     async channelBinding() {
-      return state.binding;
+      throw new Error("The read tools read no binding themselves");
     },
     async recordRepositoryRead() {
       throw new Error("The read tools keep no place themselves");
@@ -207,6 +207,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
         return { items, more: from + size < state.events.length };
       },
     },
+    sharingOf: async () => state.sharing,
     now: () => new Date("2026-11-25T00:00:00.000Z"),
   });
   const call = (tool: ConversationReadTool) =>
@@ -318,6 +319,7 @@ describe("a repository read through the read tools", () => {
         channelSummary: async () => ({ outcome: "read", lines: [] }),
       },
       events: { readEvents: async () => null },
+      sharingOf: async () => null,
     });
     expect(
       await tools.call({
@@ -1389,14 +1391,9 @@ describe("a routine drafted from a person's turn", () => {
       { kind: "past_tasks" },
     ],
   } satisfies ConversationDecision;
-  const HERE: ConversationChannelBinding = {
-    channelId: "C1",
-    externalShared: false,
-    sharingObservedAt: null,
-  };
   const lookAround = () => {
     const s = setup();
-    s.state.binding = HERE;
+    s.state.sharing = "internal";
     s.state.usable = [{ id: "repo-1", repo: { owner: "acme", name: "app" } }];
     s.state.servers = [{ serverId: "server-1", name: "sentry" }];
     return s;
@@ -1416,12 +1413,11 @@ describe("a routine drafted from a person's turn", () => {
     ]);
   });
 
-  test("a look-around of a place the agent does not have, or in a channel it is not bound to or another organization shares, is refused unwritten", async () => {
+  test("a look-around of a place the agent does not have, or in a channel it is not bound to, is refused unwritten", async () => {
     for (const [change, reason] of [
       [{ usable: [] }, "unknown_repository"],
       [{ servers: [] }, "unknown_server"],
-      [{ binding: null }, "look_around_not_here"],
-      [{ binding: { ...HERE, externalShared: true } }, "look_around_not_here"],
+      [{ sharing: "unbound" }, "look_around_not_here"],
     ] as const) {
       const s = lookAround();
       Object.assign(s.state, change);

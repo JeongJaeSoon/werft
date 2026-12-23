@@ -2,7 +2,6 @@ import {
   CONVERSATION_READ_LIST_LIMIT,
   type ConversationTurnRequesterKind,
   GITHUB_CI_RUNS_MAX,
-  SLACK_CHANNEL_INTERNAL_FRESH_MS,
   type SlackChannelSharing,
 } from "@werft-ai/contracts";
 import {
@@ -27,6 +26,7 @@ import {
   GitHubGateError,
   GitHubUnavailableError,
 } from "../github/ports/github-gate.ts";
+import { channelSharingNow } from "../surface/index.ts";
 import type { ChannelSharingReadable } from "../surface/ports/channel-kind-readable.ts";
 import { maskSecrets } from "../text-checks.ts";
 import { truncatePost } from "./context-assembler.ts";
@@ -51,12 +51,6 @@ import {
   repositoryReadAudience,
 } from "./repository-read-rules.ts";
 
-/**
- * How long Slack's word that no other organization shares a channel stands
- * for a repository read; past it, or with no word, Slack is asked again. The
- * binding itself is read for every read, whatever this says.
- */
-export const REPOSITORY_READ_SHARING_FRESH_MS = SLACK_CHANNEL_INTERNAL_FRESH_MS;
 /** How long one repository read may take; past it the turn goes on without it. */
 export const REPOSITORY_READ_ANSWER_MS = 10_000;
 /** The most characters of a pull request's title a read shows. */
@@ -134,27 +128,19 @@ async function entryAt(
  * the binding's word while it is fresh, else Slack's. Null when Slack would
  * not say; `unbound` when the agent is not bound there now.
  */
-export function channelSharingNow(deps: {
+export function turnChannelSharingNow(deps: {
   store: Pick<ConversationReadToolStore, "channelBinding">;
   sharing: ChannelSharingReadable;
-  now: () => Date;
+  now?: () => number;
 }) {
+  const sharingNow = channelSharingNow(deps);
   return async (
     turn: ConversationToolTurn,
   ): Promise<SlackChannelSharing | null | "unbound"> => {
     const binding = await deps.store.channelBinding(turn);
     if (binding === null) return "unbound";
-    if (binding.externalShared) return "external";
-    const observedAt = binding.sharingObservedAt?.getTime() ?? null;
-    if (
-      observedAt !== null &&
-      deps.now().getTime() - observedAt <= REPOSITORY_READ_SHARING_FRESH_MS
-    ) {
-      return "internal";
-    }
-    return deps.sharing
-      .sharingOf(turn.workspaceId, turn.agentId, binding.channelId)
-      .catch(() => null);
+    const { workspaceId, agentId } = turn;
+    return sharingNow({ ...binding, workspaceId, agentId });
   };
 }
 
@@ -208,7 +194,10 @@ export function createConversationRepositoryReads(deps: {
       privateInInternalChannel: deps.privateInInternalChannel,
     });
 
-  const sharingNow = channelSharingNow({ ...deps, now });
+  const sharingNow = turnChannelSharingNow({
+    ...deps,
+    now: () => now().getTime(),
+  });
 
   // A token for one kind of read. No kind's token is used unless every
   // access it holds is `read`: one granted nothing by name would hold all

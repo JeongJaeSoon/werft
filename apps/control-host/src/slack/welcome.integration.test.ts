@@ -379,6 +379,7 @@ function outboxPass() {
       botToken,
       consoleOrigin: null,
     }),
+    sharingOf: async () => null,
     logger,
     consoleOrigin: null,
     batchSize: 10,

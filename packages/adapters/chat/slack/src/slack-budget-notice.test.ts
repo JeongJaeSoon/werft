@@ -4,14 +4,10 @@ import type {
   SurfaceBudgetNoticeTarget,
   SurfaceOutboxWriter,
 } from "@werft-ai/platform";
-import type { RowDeliveryInput } from "./outbox-delivery.ts";
-import type { SlackChannelQuestion } from "./slack-audience.ts";
 import {
-  budgetNoticeWithheld,
   enqueueSlackBudgetNotices,
   slackBudgetNoticeDedupeKey,
 } from "./slack-budget-notice.ts";
-import { SLACK_SEND_MAX_ATTEMPTS } from "./slack-send-result.ts";
 
 const ACCOUNT = "019A0000-0000-7000-8000-0000000000A1";
 
@@ -83,67 +79,5 @@ describe("enqueueSlackBudgetNotices", () => {
     expect(slackBudgetNoticeDedupeKey({ accountId: ACCOUNT, line: 100 })).toBe(
       `budget-alert:${ACCOUNT.toLowerCase()}:100`,
     );
-  });
-});
-
-describe("budgetNoticeWithheld", () => {
-  const withheld = async (
-    sharing: "internal" | "external" | null | undefined,
-    attempts = 1,
-  ) => {
-    const asked: SlackChannelQuestion[] = [];
-    const token = crypto.randomUUID();
-    const outcome = await budgetNoticeWithheld(
-      {
-        ...(sharing === undefined
-          ? {}
-          : {
-              audience: {
-                channelSharing: async (question) => {
-                  asked.push(question);
-                  return sharing;
-                },
-              },
-            }),
-        botToken: async () => token,
-      },
-      {
-        row: { agentId: "agent-1", channelId: "C0HOME" },
-        attempts,
-      } as RowDeliveryInput,
-    );
-    return { outcome, asked, token };
-  };
-
-  test("a channel Slack says is shared with no one else takes the line, asked at the send", async () => {
-    const { outcome, asked, token } = await withheld("internal");
-    expect(outcome).toBeNull();
-    expect(asked).toEqual([
-      {
-        agentId: "agent-1",
-        channelId: "C0HOME",
-        botToken: token,
-        fresh: true,
-      },
-    ]);
-  });
-
-  test("a channel shared with another organization never gets it", async () => {
-    expect((await withheld("external")).outcome).toEqual({
-      kind: "failed",
-      code: "channel_shared",
-    });
-  });
-
-  test("while Slack cannot tell, the line waits, and is dropped at the last try", async () => {
-    for (const sharing of [null, undefined]) {
-      expect((await withheld(sharing)).outcome).toMatchObject({
-        kind: "retry",
-        code: "sharing_unconfirmed",
-      });
-      expect(
-        (await withheld(sharing, SLACK_SEND_MAX_ATTEMPTS)).outcome,
-      ).toEqual({ kind: "failed", code: "sharing_unconfirmed" });
-    }
   });
 });

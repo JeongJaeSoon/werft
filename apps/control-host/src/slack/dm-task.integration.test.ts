@@ -570,6 +570,7 @@ describe.each(ENGINES)("Slack DM turns opening tasks on %s", (engine) => {
         botToken,
         consoleOrigin: null,
       }),
+      sharingOf: async () => null,
       logger,
       consoleOrigin: null,
       batchSize: 10,
