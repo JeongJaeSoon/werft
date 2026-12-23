@@ -174,7 +174,7 @@ export function AgentBasics({
     manages ? (
       <NativeSelect
         aria-label={label}
-        className="max-w-[44vw] sm:max-w-sm"
+        className="max-w-full sm:max-w-sm"
         value={
           save.isPending && save.variables.setting === setting
             ? save.variables.value
@@ -298,6 +298,7 @@ export function AgentBasics({
                     {said("model")}
                   </>
                 }
+                stackOnPhone={manages}
                 control={select(
                   "model",
                   t("agentCard.model"),
@@ -322,6 +323,7 @@ export function AgentBasics({
                     {said("judgmentModel")}
                   </>
                 }
+                stackOnPhone={manages}
                 control={select(
                   "judgmentModel",
                   t("agentCard.judgmentModel"),
@@ -344,6 +346,7 @@ export function AgentBasics({
                     {said("language")}
                   </>
                 }
+                stackOnPhone={manages}
                 control={select(
                   "language",
                   t("agentCard.language"),

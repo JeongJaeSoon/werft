@@ -47,8 +47,8 @@ function ownId(control: ReactNode): string | undefined {
  * DangerZone: title and description on the left, the control or buttons on
  * the right. At every width the text keeps to its column and the right
  * column is centred on the whole row; nothing drops under the text on a
- * phone unless the row sets `stackOnPhone`. The status words drop out below 640px, since the control's own
- * state says the same.
+ * phone unless the row sets `stackOnPhone`. The status words drop out below
+ * 640px, since the control's own state says the same.
  */
 export function SettingRow({
   title,
