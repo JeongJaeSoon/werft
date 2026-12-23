@@ -253,6 +253,16 @@ describe("a turn that comes into a look-around run's session", () => {
     ]);
   });
 
+  test("a task routine's first turn on a new worker writes nothing", async () => {
+    await starts(1, {
+      kind: "routine",
+      id: (await routine("look_around")).id,
+    });
+    await starts(2, { kind: "routine", id: (await routine("task")).id });
+    expect(await lines()).toEqual([]);
+    expect(await receiptsOf()).toEqual([]);
+  });
+
   test("a person's first turn of a session writes nothing", async () => {
     await starts(1, { kind: "user", id: await person() });
     expect(await lines()).toEqual([]);
