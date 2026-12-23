@@ -373,6 +373,20 @@ test("a turn refused over a budget of 0 is owed an answer with what the person i
   expect(await read()).toBeNull();
   expect(tellable).toBe(false);
   await sharing(false);
+  // Not shared, but who reads the channel is not known yet.
+  expect(await read()).toBeNull();
+  expect(tellable).toBe(false);
+  await client.query(
+    `INSERT INTO slack_people_kinds (installation_id, slack_user_id, kind,
+       seen_at) SELECT installation_id, 'UMEMBER', 'member', now()
+     FROM session_links`,
+  );
+  await client.query(
+    `INSERT INTO slack_channel_member_cache (installation_id, channel_id,
+       member_ids, fetched_at)
+     SELECT installation_id, channel_id, ARRAY['UMEMBER'], now()
+     FROM session_links`,
+  );
   expect(await read()).toEqual(member as never);
 
   await db.insert(agentAdmins).values({

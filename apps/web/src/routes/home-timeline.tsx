@@ -18,16 +18,17 @@ import {
   EmptyState,
   formatRelativeTime,
   formatTimestamp,
-  GridTable,
-  GridTableCell,
-  GridTableColumnHeader,
-  GridTableHeader,
-  GridTableNarrowOnly,
-  GridTableRow,
   ItemCount,
   Link,
   Section,
   Skeleton,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
   Text,
 } from "@werft-ai/ui";
 import { useEffect, useRef, useState } from "react";
@@ -264,71 +265,82 @@ export function HomeTimeline() {
       );
     return (
       <>
-        <GridTable
-          aria-label={t("home.timeline.events")}
-          columns="minmax(0,0.6fr) minmax(0,1fr) minmax(0,1fr) minmax(0,3fr)"
-          narrowAt={640}
-          narrowColumns="minmax(0,1fr)"
-        >
-          <GridTableHeader className="bg-transparent [@container(max-width:640px)]:sr-only">
-            <GridTableColumnHeader hideNarrow>
-              {t("home.timeline.when")}
-            </GridTableColumnHeader>
-            <GridTableColumnHeader>
-              {t("home.timeline.event")}
-            </GridTableColumnHeader>
-            <GridTableColumnHeader hideNarrow>
-              {t("home.timeline.agent")}
-            </GridTableColumnHeader>
-            <GridTableColumnHeader hideNarrow>
-              {t("home.timeline.where")}
-            </GridTableColumnHeader>
-          </GridTableHeader>
-          {items.map((item) => {
-            const when = (
-              <time dateTime={item.at} title={formatTimestamp(item.at, locale)}>
-                {eventTime(item.at, now, locale, (time) =>
-                  t("home.timeline.yesterday", { time }),
-                )}
-              </time>
-            );
-            const agent = item.agent?.name ?? t("home.timeline.noAgent");
-            return (
-              <GridTableRow key={`${item.kind}:${item.id}`}>
-                <GridTableCell hideNarrow>
-                  <Text as="span" variant="meta">
-                    {when}
-                  </Text>
-                </GridTableCell>
-                <GridTableCell lines>
-                  <StatusLabel
-                    axis="turn"
-                    state={shapeOf(item).state}
-                    label={t(shapeOf(item).label)}
-                    axisLabel={t("home.timeline.events")}
-                    appearance="dot"
-                  />
-                  <GridTableNarrowOnly>
-                    <Text as="span" variant="meta">
-                      {when}
-                    </Text>
-                    <span aria-hidden="true">·</span>
-                    <Text as="span" variant="meta">
-                      {agent}
-                    </Text>
-                    <span aria-hidden="true">·</span>
-                    {place(item)}
-                  </GridTableNarrowOnly>
-                </GridTableCell>
-                <GridTableCell hideNarrow>
-                  {item.agent ? <AgentTile name={item.agent.name} /> : null}
-                  {agent}
-                </GridTableCell>
-                <GridTableCell hideNarrow>{place(item)}</GridTableCell>
-              </GridTableRow>
-            );
-          })}
-        </GridTable>
+        <TableContainer label={t("home.timeline.events")}>
+          <Table aria-label={t("home.timeline.events")}>
+            <TableHeader className="max-md:sr-only">
+              <TableRow>
+                <TableHead scope="col" ratio={0.6} className="max-md:hidden">
+                  {t("home.timeline.when")}
+                </TableHead>
+                <TableHead scope="col" ratio={1}>
+                  {t("home.timeline.event")}
+                </TableHead>
+                <TableHead scope="col" ratio={1} className="max-md:hidden">
+                  {t("home.timeline.agent")}
+                </TableHead>
+                <TableHead scope="col" ratio={3} className="max-md:hidden">
+                  {t("home.timeline.where")}
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {items.map((item) => {
+                const when = (
+                  <time
+                    dateTime={item.at}
+                    title={formatTimestamp(item.at, locale)}
+                  >
+                    {eventTime(item.at, now, locale, (time) =>
+                      t("home.timeline.yesterday", { time }),
+                    )}
+                  </time>
+                );
+                const agent = item.agent?.name ?? t("home.timeline.noAgent");
+                return (
+                  <TableRow key={`${item.kind}:${item.id}`}>
+                    <TableCell className="max-md:hidden">
+                      <Text as="span" variant="meta">
+                        {when}
+                      </Text>
+                    </TableCell>
+                    <TableCell className="max-md:whitespace-normal max-md:py-2">
+                      <StatusLabel
+                        axis="turn"
+                        state={shapeOf(item).state}
+                        label={t(shapeOf(item).label)}
+                        axisLabel={t("home.timeline.events")}
+                        appearance="dot"
+                      />
+                      {/* A phone has this column alone. */}
+                      <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 md:hidden">
+                        <Text as="span" variant="meta">
+                          {when}
+                        </Text>
+                        <span aria-hidden="true">·</span>
+                        <Text as="span" variant="meta">
+                          {agent}
+                        </Text>
+                        <span aria-hidden="true">·</span>
+                        {place(item)}
+                      </div>
+                    </TableCell>
+                    <TableCell className="max-md:hidden">
+                      <span className="flex min-w-0 items-center gap-2">
+                        {item.agent ? (
+                          <AgentTile name={item.agent.name} />
+                        ) : null}
+                        <span className="truncate">{agent}</span>
+                      </span>
+                    </TableCell>
+                    <TableCell className="whitespace-normal wrap-anywhere max-md:hidden">
+                      {place(item)}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </TableContainer>
         {timeline.hasNextPage ? (
           <Button
             variant="outline"

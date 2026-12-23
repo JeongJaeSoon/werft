@@ -4,7 +4,7 @@ import {
   type SlackNoticeMessage,
   slackNoticeText,
 } from "@werft-ai/contracts";
-import { and, eq } from "drizzle-orm";
+import { and, eq, like, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { slackOutbox, turns, users } from "../schema.ts";
 import type {
@@ -41,7 +41,27 @@ async function messageWaiting(
   return queued !== undefined;
 }
 
-const slackEscaped = (text: string) =>
+async function toldSinceLastTurn(
+  tx: Database,
+  { sessionId }: OutsideStop,
+  keyPrefix: string,
+): Promise<boolean> {
+  const [told] = await tx
+    .select({ id: slackOutbox.id })
+    .from(slackOutbox)
+    .where(
+      and(
+        like(slackOutbox.dedupeKey, `${keyPrefix}%`),
+        sql`NOT EXISTS (SELECT 1 FROM ${turns}
+          WHERE ${turns.sessionId} = ${sessionId}::uuid
+            AND ${turns.createdAt} > ${slackOutbox.createdAt})`,
+      ),
+    )
+    .limit(1);
+  return told !== undefined;
+}
+
+const slackEscaped =(text: string) =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 async function enqueueOutsideStopNotice(
@@ -50,6 +70,11 @@ async function enqueueOutsideStopNotice(
 ): Promise<void> {
   const link = await sessionNoticeThread(tx, stop.sessionId, "through_mute");
   if (!link) return;
+  const ofKind = `${OUTSIDE_STOP_KEY_PREFIX}${link.id}:${stop.kind}:`;
+  // Ending what was already told as ended is no news until it works again.
+  if (stop.kind === "ended" && (await toldSinceLastTurn(tx, stop, ofKind))) {
+    return;
+  }
   const [actor] =
     stop.actorUserId === null || stop.kind === "stopped"
       ? []
@@ -86,7 +111,7 @@ async function enqueueOutsideStopNotice(
       sessionId: stop.sessionId,
       sessionLinkId: link.id,
       body: { text, locale },
-      dedupeKey: `${OUTSIDE_STOP_KEY_PREFIX}${link.id}:${stop.key}`,
+      dedupeKey: `${ofKind}${stop.key}`,
     })
     .onConflictDoNothing({ target: slackOutbox.dedupeKey })
     .returning({ id: slackOutbox.id });

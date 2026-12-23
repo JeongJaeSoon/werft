@@ -758,7 +758,9 @@ export async function enqueueSlackTurnAnswers(deps: {
                     : turn.terminalReason === TURN_STALLED_REASON
                       ? SLACK_NOTICE_MESSAGES[locale].turnStalled
                       : SLACK_NOTICE_MESSAGES[locale].failed;
-    // Said once, under the turn's own answer in the thread.
+    // Said once: in a channel to the person who asked alone, and of a turn
+    // no one asked for only in the session's record; in a direct message,
+    // where no one else reads, under the turn's own answer.
     const skipped =
       turn.workspaceToolsSkipped == null ||
       card !== null ||
@@ -782,23 +784,29 @@ export async function enqueueSlackTurnAnswers(deps: {
               turn.egressDenied,
               agentAccessUrl(deps.consoleOrigin, turn.agentId),
             );
-    const below = [skipped, denied].filter((line) => line !== null);
-    await deps.outbox.enqueue({
+    const direct = turn.channelId.startsWith("D");
+    const below = [direct ? skipped : null, denied].filter(
+      (line) => line !== null,
+    );
+    const place = {
       workspaceId: turn.workspaceId,
       agentId: turn.agentId,
       appId: turn.slackAppId,
       installationId: turn.installationId,
+      channelId: turn.channelId,
+      threadTs: turn.threadTs,
+      sessionId: turn.sessionId,
+      sessionLinkId: turn.sessionLinkId,
+    };
+    await deps.outbox.enqueue({
+      ...place,
       kind:
         turn.state === "completed"
           ? "reply"
           : alone === null
             ? "failure_notice"
             : "notice",
-      channelId: turn.channelId,
-      threadTs: turn.threadTs,
       surfaceUserId: alone,
-      sessionId: turn.sessionId,
-      sessionLinkId: turn.sessionLinkId,
       body: {
         text: [text, ...below].join("\n\n"),
         ...(below.length === 0 ? {} : { tail: below.join("\n\n") }),
@@ -824,6 +832,15 @@ export async function enqueueSlackTurnAnswers(deps: {
       sources: turn.sources,
       sourcesTurn: turn.turnId,
     });
+    if (skipped !== null && !direct && turn.requesterSlackUserId !== null) {
+      await deps.outbox.enqueue({
+        ...place,
+        kind: "notice",
+        surfaceUserId: turn.requesterSlackUserId,
+        body: { text: skipped, locale },
+        dedupeKey: `workspace_tools:${turn.sessionLinkId}:${turn.turnId}`,
+      });
+    }
   }
   return turns.length;
 }

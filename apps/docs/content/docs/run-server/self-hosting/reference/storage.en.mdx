@@ -112,6 +112,7 @@ Werft provides no API to delete sessions. Only installations enabling [Unused se
 | API keys, users, invites, links, encrypted secrets | PostgreSQL | Indefinite | Secrets deleted with connection/App | None |
 | Transcript and checkpoint objects | Bucket `sessions/<id>/` | Pointer + `3` parents + open push pins | [Checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc), purge job | `checkpointGc.*`, Session rules |
 | Archived session events | Bucket `session-archive/` | Indefinite | Purge job | Session rule "Unused session cleanup" |
+| Records of deleted agent memory (ids, revision numbers, times) | Bucket `deletions/` | Indefinite; [must outlast every backup](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) | None | None |
 | Workspace volumes | Docker volume / PVC | `24`h `stopped`/`paused`, `14`d auto-closed | Scheduler | Session rules' workspace TTLs |
 | Process stdout logs | json-file / node log driver | Compose `50` MB × `5` files per container | Rotation | `x-logging`, node driver |
 | Unsettled provider usage reservations | PostgreSQL | Until settled (`7`d released unbilled; open kept) | API, reconciler, operator CLI | None |

@@ -251,7 +251,7 @@ for (const [place, change] of [
   ],
   [
     "a channel whose member list was voided before any read",
-    "UPDATE slack_channel_member_cache SET fetched_at = NULL, invalidated_at = now()",
+    "UPDATE slack_channel_member_cache SET member_ids = '{}', fetched_at = NULL, invalidated_at = now()",
   ],
   [
     "a channel somebody just joined, its list voided and not yet read again",

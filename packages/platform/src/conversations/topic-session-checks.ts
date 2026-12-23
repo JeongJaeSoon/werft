@@ -39,6 +39,8 @@ type Seen = {
    * Unsure when the session may be one its runtime started anew without them.
    */
   instructions: { digest: string; sure: boolean };
+  /** The session may hold what only an internal channel's turn is given. */
+  internal: boolean;
 };
 
 /** Logged when a new session could not be given its agent's instructions. */
@@ -85,7 +87,8 @@ function instructionsNotice(
  * row, as another API process may have served them. A turn given repository
  * read tools goes on only while its agent may read what it could when the
  * topic's last turn was handed out: a session that read a repository since
- * taken from the agent is not gone on in. A session whose agent's
+ * taken from the agent is not gone on in, nor is one of an internal channel
+ * once the channel is no longer known to be. A session whose agent's
  * instructions changed since is told the new ones in the turn; it starts
  * anew only for a runtime that takes no such notice, or for one too long to
  * carry. Whatever cannot be told is `drop`. A runtime that holds no session of the
@@ -167,6 +170,8 @@ export function createTopicSessionChecks(deps: {
       ) {
         return null;
       }
+      // The channel may have been judged internal only while that turn ran.
+      entry.internal ||= before.readInternal;
       const merged = mergeSources([entry.keys, before.sources]);
       if (merged.overflow) return null;
       const deleted = await deps.contexts.anyDeleted(
@@ -236,12 +241,6 @@ export function createTopicSessionChecks(deps: {
         instructions === null || entry === undefined
           ? undefined
           : instructionsNotice(entry.instructions, instructions);
-      const keep =
-        held !== null &&
-        instructions !== null &&
-        (notice === undefined ||
-          (takesInstructionsNotice &&
-            conversationFreshTextExcess(notice, room) <= 0));
       for (const [turnId, topic] of out)
         if (topic === topicId) out.delete(turnId);
       out.set(turn.turn_id, topicId);
@@ -257,6 +256,14 @@ export function createTopicSessionChecks(deps: {
           },
         })
         .catch(() => null);
+      const internal = assembled?.outcome === "assembled" && assembled.internal;
+      const keep =
+        held !== null &&
+        instructions !== null &&
+        (notice === undefined ||
+          (takesInstructionsNotice &&
+            conversationFreshTextExcess(notice, room) <= 0)) &&
+        (internal || entry?.internal !== true);
       const merged =
         assembled?.outcome === "assembled"
           ? mergeSources([keep ? held : [], assembled.sources.keys])
@@ -305,6 +312,8 @@ export function createTopicSessionChecks(deps: {
           endedAt: null,
           repositoryReads,
           instructions: { digest: "", sure: true },
+          // Not told here, and its tools may still read as in an internal one.
+          internal: true,
         });
         return {
           ...turn,
@@ -329,6 +338,7 @@ export function createTopicSessionChecks(deps: {
           instructions === null || (without === "no_room" && !goesOn)
             ? { digest: "", sure: true }
             : { digest: digestOf(instructions), sure: without !== "no_room" },
+        internal,
       });
       return {
         ...turn,

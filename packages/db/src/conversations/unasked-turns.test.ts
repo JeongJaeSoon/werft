@@ -133,6 +133,17 @@ async function place(
       'full', 'ready', 12, now())`,
     [bindingId, WORKSPACE, AGENT, installationId, CHANNEL],
   );
+  // Members alone, so the thread may be told why a budget refused.
+  await client.query(
+    `INSERT INTO slack_channel_member_cache (installation_id, channel_id,
+       member_ids, fetched_at) VALUES ($1, $2, ARRAY['UMEMBER'], now())`,
+    [installationId, CHANNEL],
+  );
+  await client.query(
+    `INSERT INTO slack_people_kinds (installation_id, slack_user_id, kind,
+       seen_at) VALUES ($1, 'UMEMBER', 'member', now())`,
+    [installationId],
+  );
   const conversationId = conversationIdSchema.parse(randomUUID());
   await client.query(
     `INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id)
@@ -1150,7 +1161,7 @@ describe("an unasked turn the budget refused, told in its thread", () => {
       expect(await retries().tell(turnId, "budget")).toBe("enqueued");
       expect(await lines()).toEqual([
         {
-          text: SLACK_NOTICE_MESSAGES.en.mentionExpiredShort,
+          text: SLACK_NOTICE_MESSAGES.en.budgetUntold,
           thread_ts: "100.000001",
         },
       ]);

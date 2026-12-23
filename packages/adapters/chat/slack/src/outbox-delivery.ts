@@ -438,7 +438,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     // can be shown, and the guard's time grows with what it reads.
     const kept =
       row.body.blocks === undefined
-        ? guard(slackGuardSource(row.body.text))
+        ? guard(slackGuardSource(row.body.text, row.body.tail))
         : "";
     const claim =
       row.body.blocks !== undefined

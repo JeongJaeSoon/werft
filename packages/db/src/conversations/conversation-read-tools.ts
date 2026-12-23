@@ -38,11 +38,13 @@ import {
 } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { threadLinkSession } from "../surface/index.ts";
+import {
+  recordIntroductionDrafts,
+  threadLinkSession,
+} from "../surface/index.ts";
 import { lockedTurnReadDeleted } from "./conversation-turns.ts";
 import { directSourceDeletedAt, servedTitle } from "./deleted-sources.ts";
 import { turnAnswerTexts } from "./input-texts.ts";
-import { recordIntroductionDrafts } from "./introduction-drafts.ts";
 import { leaseHeldUnder } from "./runtime-tokens.ts";
 import { dmTaskHere, standaloneTaskOf } from "./standalone-tasks.ts";
 import {
@@ -60,6 +62,7 @@ const taskDraftOf = (
   goal: decision.goal,
   doneWhen: decision.done_when,
   repository: decision.repository ?? null,
+  ...(decision.tool === "propose_task" ? { changes: decision.changes } : {}),
 });
 
 const routineDraftOf = (
@@ -443,6 +446,18 @@ export function createPostgresConversationReadToolStore(
       });
     },
 
+    async markInternalRead(turnId) {
+      const marked = rowsOf(
+        await db.execute(sql`
+          UPDATE conversation_turn_permits p SET read_internal = true
+          FROM conversation_turns ct
+          WHERE p.turn_id = ${turnId}::uuid AND ct.id = p.turn_id
+            AND ct.state = 'running'
+          RETURNING p.turn_id`),
+      );
+      return marked.length > 0;
+    },
+
     async deletedAmong(workspaceId, places) {
       if (places.length === 0) return [];
       // No mark lock: a read that misses a delete under way withholds the
@@ -468,7 +483,7 @@ export function createPostgresConversationReadToolStore(
       );
     },
 
-    endedTurns({ turn, limit }) {
+    endedTurns({ turn, topicOnly, limit }) {
       return db.transaction(async (tx) => {
         const rows = rowsOf<{
           id: ConversationTurnId;
@@ -489,6 +504,7 @@ export function createPostgresConversationReadToolStore(
               AND ct.state IN ('decided', 'no_decision')
               AND ct.ended_at IS NOT NULL
               AND ct.id <> ${turn.turnId}::uuid
+              ${topicOnly ? sql`AND ct.topic_id = ${turn.topicId}::uuid` : sql``}
               -- Past its list, a deleted source would not be seen.
               AND NOT COALESCE(ct.sources ? 'overflow', false)
               AND ${directSourceDeletedAt(allSources("ct.sources"), sql`ct.workspace_id`)} IS NULL
@@ -636,9 +652,14 @@ export function createPostgresConversationReadToolStore(
         id: ConversationTurnId;
         ended_at: Date | string | null;
         sources: unknown;
+        read_internal: boolean;
       }>(
         await db.execute(sql`
-          SELECT id, ended_at, sources FROM conversation_turns
+          SELECT id, ended_at, sources,
+            EXISTS (SELECT 1 FROM conversation_turn_permits p
+              WHERE p.turn_id = conversation_turns.id
+                AND p.read_internal) AS read_internal
+          FROM conversation_turns
           WHERE topic_id = ${topicId}::uuid
             AND workspace_id = ${workspaceId}::uuid
             AND origin = 'm2'
@@ -653,6 +674,7 @@ export function createPostgresConversationReadToolStore(
         ended: row.ended_at !== null,
         sources: [...set.direct, ...set.inherited],
         overflow: set.overflow,
+        readInternal: row.read_internal,
       };
     },
 

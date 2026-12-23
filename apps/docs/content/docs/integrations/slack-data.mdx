@@ -38,7 +38,7 @@ Werft는 Slack에서 읽은 글로 어떤 AI 모델도 학습시키지 않는다
 
 Slack 워크스페이스에서 앱을 제거하거나 콘솔에서 Slack 앱을 삭제하면, 그 설치를 통해 Slack에서 온 내용을 14영업일 안에 삭제한다. 영업일은 UTC 기준으로 토·일요일을 뺀 날이며 공휴일은 따로 빼지 않는다. 삭제는 7영업일 뒤에 시작하고, 그 전에 다시 설치하면 취소한다. 사용자 토큰만 회수한 `tokens_revoked`는 앱 삭제로 보지 않는다.
 
-14영업일이 지나도 끝나지 않으면 워크스페이스 관리자에게 현황의 "할 일"과 앱 연동 > Slack 화면에 설치마다 한 줄이 보인다. 줄에는 에이전트, Slack 워크스페이스 ID, 지난 기한만 나오며 지울 내용은 나오지 않는다. Werft가 자동으로 다시 시도하고, 삭제가 끝나면 줄이 사라진다. 계속 남아 있으면 서버 운영자에게 알린다. 운영자는 [지표](/run-server/self-hosting/reference/metrics)의 `werft_slack_uninstall_purges_overdue`와 reconciler 로그를 본다.
+14영업일이 지나도 끝나지 않으면 워크스페이스 어드민에게 현황의 "할 일"과 앱 연동 > Slack 화면에 설치마다 한 줄이 보인다. 줄에는 에이전트, Slack 워크스페이스 ID, 지난 기한만 나오며 지울 내용은 나오지 않는다. Werft가 자동으로 다시 시도하고, 삭제가 끝나면 줄이 사라진다. 계속 남아 있으면 서버 운영자에게 알린다. 운영자는 [지표](/run-server/self-hosting/reference/metrics)의 `werft_slack_uninstall_purges_overdue`와 reconciler 로그를 본다.
 
 삭제하는 것:
 

@@ -23,6 +23,7 @@ import {
   createGitBundle,
   createGitBundleChain,
 } from "@werft-ai/testkit/git-bundle";
+import { DELETION_RECORDS_PREFIX } from "../memory/ports/deletion-records.ts";
 import {
   type CommitCheckpointInput,
   type CommitCheckpointResult,
@@ -1569,6 +1570,47 @@ describe("a session being purged", () => {
     // The pointer's own row too: nothing of the session is restored again.
     expect([...session.collected].sort()).toEqual([0, 1, 2]);
     expect([...session.purged].sort()).toEqual([0, 1, 2]);
+  });
+
+  test("no cleanup looks at the deletion records: not a collection, a purge, or the cleanup of a failed fork", async () => {
+    await filled();
+    const record = await upload(
+      `${DELETION_RECORDS_PREFIX}memory/20260101T000000000Z-0a.json`,
+      encode("{}"),
+    );
+    const listed: string[] = [];
+    const failed = [other];
+    const cleanup = createCheckpointCollector({
+      codecs: { [runtime.engine]: codec },
+      collector: {
+        listVersions: (under) => {
+          listed.push(under);
+          return objects.listVersions(under);
+        },
+        purge: (entry) => objects.purge(entry),
+      },
+      forks: {
+        failedUncleaned: async () => failed.slice(),
+        markCleaned: async () => {
+          failed.pop();
+        },
+      },
+      objectProtection: "locked",
+      objects,
+      store: session.store,
+    });
+    await cleanup.collectSession(sessionId, { dryRun: false });
+    await cleanup.purgeFailedForks({ batchSize: 2, dryRun: false });
+    await cleanup.purgeSession(sessionId);
+
+    expect(failed).toEqual([]);
+    expect(await objects.listVersions(prefix)).toEqual([]);
+    expect(
+      listed.filter(
+        (under) => !/^(sessions|session-archive)\/[^/]/.test(under),
+      ),
+    ).toEqual([]);
+    expect(await present(versionOf(record))).toBe(true);
   });
 
   test("stopped by a delete that failed, its rows stay counted, and the next call deletes the rest", async () => {

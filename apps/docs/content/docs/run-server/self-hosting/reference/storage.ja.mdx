@@ -112,6 +112,7 @@ Werft はセッション削除 API を持ちません。[未使用セッショ�
 | API key・ユーザー・招待・連携・暗号化シークレット | PostgreSQL | 無期限 | シークレットは接続・App 削除時 | なし |
 | transcript・checkpoint オブジェクト | bucket `sessions/<id>/` | ポインター + 親 `3` 世代 + 未完了 push 固定分 | [checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)・purge job | `checkpointGc.*`、セッションルール |
 | 保管済みセッションイベント | bucket `session-archive/` | 無期限 | purge job | セッションルール「未使用セッション整理」 |
+| エージェントのメモリを消した記録（id・リビジョン番号・日時） | bucket `deletions/` | 無期限。[バックアップより長く残す必要があります](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) | なし | なし |
 | 作業領域 volume | Docker volume / PVC | `stopped`・`paused` `24` 時間、自動終了 `14` 日 | scheduler | セッションルールの作業領域 TTL |
 | プロセス stdout ログ | json-file / ノード log driver | Compose コンテナあたり `50` MB × `5` ファイル | ローテーション | `x-logging`・ノード設定 |
 | 未精算 provider 使用量予約 | PostgreSQL | 精算時即時（非課金解放 `7` 日、未解放は維持） | API・reconciler・運用者 CLI | なし |

@@ -66,7 +66,7 @@ const ko = {
     "이 작업이 일시 정지됐어요. 웹의 세션에서 다시 시작해야 이어져요.",
   outsidePausedBy:
     "{name}님이 이 작업을 일시 정지했어요. 웹의 세션에서 다시 시작해야 이어져요.",
-  outsideEnded: "이 작업이 끝내기로 종료됐어요.",
+  outsideEnded: "이 작업이 끝났어요.",
   outsideEndedBy: "{name}님이 이 작업을 끝냈어요.",
   outsideInterrupted: "지금 하던 일만 멈췄어요. 이어서 말하면 돼요.",
   outsideInterruptedBy:

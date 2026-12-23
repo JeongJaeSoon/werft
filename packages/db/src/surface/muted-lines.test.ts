@@ -64,6 +64,14 @@ beforeEach(async () => {
     [INSTALLATION, WORKSPACE],
   );
   await client.query(
+    `INSERT INTO surface_bindings (id, workspace_id, agent_id,
+       installation_id, external_surface_id, surface_kind, mode,
+       ceiling_actions, ceiling_disclosure, external_shared_at)
+     VALUES ($1, $2, $3, $4, 'C1', 'public_channel', 'on', '{}', 'summary',
+       now())`,
+    [randomUUID(), WORKSPACE, AGENT, INSTALLATION],
+  );
+  await client.query(
     `INSERT INTO conversation_topics (id, workspace_id, agent_id,
        conversation_id, conversation_kind, slack_team_id, slack_channel_id,
        slack_thread_ts)

@@ -10,6 +10,7 @@ import {
   type ConversationRuntimeEnrollmentService,
   type ConversationRuntimeTokenRecord,
   type ConversationRuntimeTokenStore,
+  PERSON_TURN_TAKE_MS,
   requireSignInAdmin,
   SessionServiceError,
 } from "@werft-ai/platform";
@@ -56,11 +57,37 @@ export function createConversationRuntimeTokensAdmin(deps: {
   enrollment: Pick<ConversationRuntimeEnrollmentService, "revokeByAdmin">;
   /** How many turns each token holds now. */
   held: () => Promise<Map<string, number>>;
+  /** How many runtimes are there now. */
+  live: () => Promise<{ runtimes: number }>;
+  /** The last ask of any runtime, a forgotten one's included. */
+  lastReport: () => Promise<{ reportedAt: Date } | null>;
+  answeringAgents: (
+    workspaceId: string,
+  ) => Promise<{ id: string; name: string }[]>;
+  now?: () => Date;
 }) {
+  async function unanswered(workspaceId: string) {
+    if ((await deps.live()).runtimes > 0) return undefined;
+    const since = (await deps.lastReport())?.reportedAt ?? null;
+    const now = deps.now?.() ?? new Date();
+    if (since !== null && now.getTime() - since.getTime() < PERSON_TURN_TAKE_MS)
+      return undefined;
+    const agents = await deps.answeringAgents(workspaceId);
+    if (agents.length === 0) return undefined;
+    return { since: since?.toISOString() ?? null, agents };
+  }
+
   return {
     async list(caller: Caller): Promise<ConversationRuntimeTokens> {
-      await requireSignInAdmin(deps.authorization, caller);
-      return { tokens: await conversationRuntimeTokenViews(deps) };
+      const { workspaceId } = await requireSignInAdmin(
+        deps.authorization,
+        caller,
+      );
+      const silent = await unanswered(workspaceId);
+      return {
+        tokens: await conversationRuntimeTokenViews(deps),
+        ...(silent === undefined ? {} : { unanswered: silent }),
+      };
     },
 
     async revoke(

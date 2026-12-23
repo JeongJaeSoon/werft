@@ -37,6 +37,15 @@ type RecordRow = {
 
 const ICON = "mt-0.5 size-3.5 text-muted-foreground";
 
+const TOOLS_SKIPPED = {
+  shared_channel: "session.record.toolsSkipped.sharedChannel",
+  requester: "session.record.toolsSkipped.requester",
+  unconfirmed: "session.record.toolsSkipped.unconfirmed",
+} as const satisfies Record<
+  NonNullable<TurnSummary["workspace_tools_skipped"]>,
+  string
+>;
+
 function dayLabel(at: string, now: number, t: BlockText, locale: string) {
   const day = new Date(at);
   const today = new Date(now);
@@ -64,7 +73,8 @@ function stateLine(status: StatusDotStatus, words: string, rest: string[]) {
 /**
  * The session's log in the activity tab, newest first and grouped by day:
  * its start and each message, the agent's replies and runs of tool calls,
- * notices such as a refused destination, the requests still waiting, and
+ * notices such as a refused destination or why a turn left the workspace's
+ * tools unused, the requests still waiting, and
  * the end. Drawn from the events the chat already holds.
  */
 export function SessionRecord({
@@ -98,6 +108,15 @@ export function SessionRecord({
         destination: destinationOf(denial),
       }),
     }));
+    for (const turn of turns ?? []) {
+      if (turn.workspace_tools_skipped === undefined) continue;
+      notices.push({
+        kind: "notice",
+        id: `tools-skipped:${turn.turn_id}`,
+        at: turn.ended_at ?? turn.created_at,
+        text: t(TOOLS_SKIPPED[turn.workspace_tools_skipped]),
+      });
+    }
     for (const item of groupTools(
       chatItems(events, turns, formatMessage, notices),
     )) {

@@ -221,9 +221,11 @@ export function useHomeTodos(now: number, live = true) {
           ? [{ id: row.key, name: row.label ?? row.key }]
           : [],
       ) ?? []);
+  // The cost list may hold the reader's own use alone, and an agent reaches its
+  // lines on anyone's; whether it stands past one still is its budget's to say.
   const budgetAgents = [
     ...costAgents,
-    ...refused
+    ...(alerts.data ?? [])
       .filter(({ agent_id }) => costAgents.every(({ id }) => id !== agent_id))
       .map((alert) => ({ id: alert.agent_id, name: alert.agent_name })),
   ];

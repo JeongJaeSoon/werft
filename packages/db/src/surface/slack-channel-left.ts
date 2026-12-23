@@ -46,8 +46,8 @@ export const channelNotWaiting = (row: SQL) => sql`(
 
 /**
  * True when the workspace alone reads the channel: a DM with the bot, or one
- * still connected and heard not to be shared. One no longer connected, or whose
- * sharing was never heard, is not known.
+ * still connected and heard not to be shared, nor another organization invited.
+ * One no longer connected, or whose sharing was never heard, is not known.
  */
 export const channelInside = (
   installationId: SQL,

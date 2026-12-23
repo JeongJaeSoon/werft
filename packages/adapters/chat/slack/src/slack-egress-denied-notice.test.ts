@@ -64,7 +64,9 @@ test("a turn the egress refused addresses in says which under its answer, once, 
       }),
       turn(4, {
         locale: "ja",
-        workspaceToolsSkipped: "shared_channel",
+        // Said under the answer in a direct message alone.
+        channelId: "D0ASKER",
+        workspaceToolsSkipped: "requester",
         egressDenied: [{ host: "10.0.0.7", port: 5432 }],
       }),
       turn(5, { egressDenied: [] }),
@@ -81,7 +83,7 @@ test("a turn the egress refused addresses in says which under its answer, once, 
     },
     {
       kind: "reply",
-      text: `done\n\nこのチャンネルは外部と共有されているため、ワークスペースに接続されたツールは使いませんでした\n\nブロックされた宛先: \`10.0.0.7:5432\`。開けるのはワークスペースの管理者だけで、エージェントの管理者は許可を依頼できます\n${ACCESS}`,
+      text: `done\n\nゲストまたは他の組織の人が加わった依頼のため、ワークスペースに接続されたツールは使いませんでした\n\nブロックされた宛先: \`10.0.0.7:5432\`。開けるのはワークスペースの管理者だけで、エージェントの管理者は許可を依頼できます\n${ACCESS}`,
     },
     { kind: "reply", text: "done" },
   ]);

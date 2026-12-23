@@ -35,12 +35,17 @@ export const SLACK_TEXT_MAX = 40_000;
  */
 export const SLACK_GUARD_TEXT_MAX = SLACK_TEXT_MAX * 4;
 
-/** The text cut to what the guard reads, never between a surrogate pair. */
-export function slackGuardSource(text: string): string {
+/**
+ * The text cut to what the guard reads, never between a surrogate pair. A
+ * `tail` it ends with is kept: the cut comes out of what is before it.
+ */
+export function slackGuardSource(text: string, tail?: string): string {
   if (text.length <= SLACK_GUARD_TEXT_MAX) return text;
-  const last = text.charCodeAt(SLACK_GUARD_TEXT_MAX - 1);
+  const after = tail && text.endsWith(tail) ? `\n\n${tail}` : "";
+  const room = SLACK_GUARD_TEXT_MAX - after.length;
+  const last = text.charCodeAt(room - 1);
   const pair = last >= 0xd800 && last <= 0xdbff;
-  return text.slice(0, SLACK_GUARD_TEXT_MAX - (pair ? 1 : 0));
+  return text.slice(0, room - (pair ? 1 : 0)) + after;
 }
 
 export const SLACK_OUTBOX_MESSAGES: Readonly<

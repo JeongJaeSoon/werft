@@ -1353,6 +1353,43 @@ describe("현황", () => {
     ).toEqual([`/v1/agents/${budgetAgent}/budget-limit`]);
   });
 
+  test.each([
+    ["never used", [], 85, 1],
+    ["used too", [{ key: budgetAgent, label: "배포 지기" }], 85, 1],
+    ["never used, its budget raised since", [], 20, 0],
+  ] as const)(
+    "an agent's admin sees its own work stopped, of an agent they %s",
+    async (_what, rows, spent, times) => {
+      const { api } = renderAt("/", {
+        ...routes(),
+        "GET /v1/auth/me": () => json(200, memberMe()),
+        "GET /v1/administered-agents": () =>
+          json(200, {
+            items: [{ id: budgetAgent, name: "배포 지기", via: "user" }],
+          }),
+        "GET /v1/limits": forbidden,
+        "GET /v1/usage/breakdown": () => json(200, breakdown([...rows])),
+        "GET /v1/agent-budget-alerts": budgetAlerts(80),
+        [`GET /v1/agents/${budgetAgent}/budget-limit`]: budget(spent, false),
+      });
+      const todo = await region("할 일");
+      await waitFor(() =>
+        expect(
+          api.calls.filter((call) => call.path.endsWith("/budget-limit")),
+        ).toHaveLength(1),
+      );
+      await Bun.sleep(50);
+      expect(
+        within(todo).queryAllByText(
+          `배포 지기가 이번 달 예산의 ${spent}%를 써서 스스로 하는 일이 멈췄습니다`,
+        ),
+      ).toHaveLength(times);
+      expect(
+        within(todo).queryAllByRole("link", { name: "예산 보기" }),
+      ).toHaveLength(times);
+    },
+  );
+
   test("an admin asks no budget for spend no agent made", async () => {
     const { api } = renderAt("/", {
       ...routes(),

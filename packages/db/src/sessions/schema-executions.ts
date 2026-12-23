@@ -74,6 +74,8 @@ export const sessionRepositoryCommands = pgTable(
       "succeeded" | "refused" | "command_failed" | "no_result"
     >(),
     reportedAt: timestamp("reported_at", { withTimezone: true }),
+    // The agent's own words on a refusal, masked before it is stored.
+    reason: text(),
   },
   (table) => [
     primaryKey({

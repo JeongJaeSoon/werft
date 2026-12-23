@@ -14,8 +14,9 @@ import { channelReadByMembersOnly } from "./slack-channel-left.ts";
  * The line each agent stands at, with the home channel to tell of it: only a
  * home binding that is `ready`, live, not stopped in an emergency and not
  * known to be shared with another organization, of a live agent with its
- * identity, install and app. `key` is the one the adapter's
- * slackBudgetNoticeDedupeKey makes, spelled in SQL.
+ * identity, install and app. Not `channelInside`: a quiet home whose sharing
+ * was never heard is asked of Slack as its line goes out. `key` is the one the
+ * adapter's slackBudgetNoticeDedupeKey makes, spelled in SQL.
  */
 const tellable = () => sql`(
   SELECT al.workspace_id, a.id AS agent_id, sa.id AS slack_app_id,

@@ -1,4 +1,4 @@
-import { DEFAULT_USER_LOCALE } from "@werft-ai/contracts";
+import { DEFAULT_USER_LOCALE, slackMessageUrl } from "@werft-ai/contracts";
 import type {
   SurfaceCardClaim,
   SurfaceCardRendered,
@@ -111,6 +111,10 @@ async function drawChoice(
           locale,
           text: claim.body.text,
           starterSlackUserId: proposal.starterSlackUserId,
+          threadUrl:
+            proposal.startPostTs === undefined
+              ? null
+              : slackMessageUrl(claim.channelId, proposal.startPostTs),
           linkUrl: sessionUrl(consoleOrigin, proposal.sessionId) ?? null,
         }),
       };
