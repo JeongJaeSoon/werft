@@ -643,11 +643,11 @@ function ShellMain({
   readonly tabs: boolean;
   readonly children: ReactNode;
 }) {
-  // A session's chat fills the screen's height, so its detail frames its own
-  // body; every other screen sits in the shared frame.
+  // A session's chat and a conversation fill the screen's height, so they
+  // frame their own body; every other screen sits in the shared frame.
   // Read from the screen on show: switching the frame while the next one
   // loads would remount the leaving screen, which reads its queries again.
-  const flush = SESSION_PATH.test(pathname);
+  const flush = SESSION_PATH.test(pathname) || DM_AGENT_PATH.test(pathname);
   return (
     <Main
       className={cn(

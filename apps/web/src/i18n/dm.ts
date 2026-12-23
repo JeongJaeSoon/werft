@@ -27,6 +27,7 @@ export const dmKo = {
   "dm.composer.stopped":
     "이 에이전트는 긴급 정지되어 새 글을 받지 않습니다. 관리자가 다시 켜면 이어서 쓸 수 있습니다.",
   "dm.composer.label": "에이전트에게 보낼 글",
+  "dm.composer.placeholder": "메시지 쓰기",
   "dm.composer.send": "보내기",
   "dm.composer.hint": "Enter로 보내고, Shift+Enter로 줄을 바꿉니다.",
   "dm.composer.sending": "보내는 중",
@@ -46,8 +47,6 @@ export const dmKo = {
   "dm.messages.title": "글",
   "dm.messages.none": "아직 나눈 대화가 없습니다.",
   "dm.messages.earlier": "이전 글 보기",
-  "dm.messages.meWeb": "나 (웹 콘솔)",
-  "dm.messages.meSlack": "나 (Slack)",
   "dm.messages.stale": "아래는 앞서 받은 글입니다. 지금과 다를 수 있습니다.",
   "dm.composerOff":
     "이 에이전트는 지금 개인 대화를 받지 않습니다. 지난 대화는 읽을 수 있습니다.",
@@ -137,6 +136,7 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
   "dm.composer.stopped":
     "This agent is emergency-stopped and takes no new messages. You can write again once an admin turns it on.",
   "dm.composer.label": "Message to the agent",
+  "dm.composer.placeholder": "Write a message",
   "dm.composer.send": "Send",
   "dm.composer.hint": "Enter sends; Shift+Enter starts a new line.",
   "dm.composer.sending": "Sending",
@@ -156,8 +156,6 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
   "dm.messages.title": "Messages",
   "dm.messages.none": "No messages yet.",
   "dm.messages.earlier": "Show earlier messages",
-  "dm.messages.meWeb": "Me (web console)",
-  "dm.messages.meSlack": "Me (Slack)",
   "dm.messages.stale":
     "The messages below are from an earlier read and may have changed.",
   "dm.composerOff":
@@ -251,6 +249,7 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
   "dm.composer.stopped":
     "このエージェントは緊急停止中のため、新しいメッセージを受け付けません。管理者がオンにすると再び書けます。",
   "dm.composer.label": "エージェントへのメッセージ",
+  "dm.composer.placeholder": "メッセージを書く",
   "dm.composer.send": "送信",
   "dm.composer.hint": "Enterで送信、Shift+Enterで改行します。",
   "dm.composer.sending": "送信中",
@@ -271,8 +270,6 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
   "dm.messages.title": "メッセージ",
   "dm.messages.none": "まだ会話はありません。",
   "dm.messages.earlier": "以前のメッセージを見る",
-  "dm.messages.meWeb": "自分（Webコンソール）",
-  "dm.messages.meSlack": "自分（Slack）",
   "dm.messages.stale":
     "以下は先に受け取ったメッセージです。現在と異なる場合があります。",
   "dm.composerOff":

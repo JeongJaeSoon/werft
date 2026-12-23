@@ -26,7 +26,8 @@ import {
   ChatList,
   ChatMessage,
   EmptyState,
-  formatTimestamp,
+  formatClockTime,
+  formatTableDateTime,
   Link,
   Skeleton,
   StatusDot,
@@ -35,7 +36,7 @@ import {
 } from "@werft-ai/ui";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
-import { useHasPermission } from "../auth/guard.tsx";
+import { useHasPermission, useMe } from "../auth/guard.tsx";
 import { AgentBudgetLink } from "../components/budget-zero.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { SessionStateText } from "../components/session-state.tsx";
@@ -284,27 +285,34 @@ function useNowFor(outcomes: readonly Outcome[]): number {
   return now;
 }
 
-function Time({ at }: { readonly at: string }) {
+/** When a message was written: the clock alone today, the date first before that. */
+function Time({ at, now }: { readonly at: string; readonly now: number }) {
   const { locale } = useI18n();
-  return <time dateTime={at}>{formatTimestamp(at, locale)}</time>;
+  const today = new Date(at).toDateString() === new Date(now).toDateString();
+  return <time dateTime={at}>{formatClockTime(at, locale, !today)}</time>;
 }
 
 /** Where a run of one topic's messages begins: when, and the way to it in Slack. */
 function TopicStart({
   other,
   messages,
+  now,
 }: {
   /** The messages above are of another topic. */
   readonly other: boolean;
   readonly messages: readonly DmConversationMessage[];
+  readonly now: number;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const at = messages[0]?.sent_at;
   const url = messages.find((message) => message.slack !== null)?.slack?.url;
   return (
     <li data-slot="dm-topic-start" className="text-center">
       <Text as="span" variant="meta">
         {other ? <>{t("dm.topic.other")} · </> : null}
-        {messages[0] ? <Time at={messages[0].sent_at} /> : null}
+        {at ? (
+          <time dateTime={at}>{formatTableDateTime(at, locale, { now })}</time>
+        ) : null}
         {url ? (
           <>
             {" · "}
@@ -331,6 +339,7 @@ function Messages({
   readonly messages: readonly DmConversationMessage[];
 }) {
   const { t } = useI18n();
+  const me = useMe()?.user?.display_name ?? t("members.you");
   const outcomes = messages.map(outcomeOf);
   const now = useNowFor(outcomes);
   // Each answer's tables get their own name: one name for all fails landmark-unique.
@@ -345,12 +354,8 @@ function Messages({
           <li key={`m-${key}`}>
             <ChatMessage
               side="self"
-              author={t(
-                message.source === "web"
-                  ? "dm.messages.meWeb"
-                  : "dm.messages.meSlack",
-              )}
-              time={<Time at={message.sent_at} />}
+              author={me}
+              time={<Time at={message.sent_at} now={now} />}
               footer={<MirrorLine agentId={agent.id} message={message} />}
             >
               {message.body === null ? (
@@ -370,6 +375,7 @@ function Messages({
               key={`t-${key}`}
               other={index > 0}
               messages={messages.slice(index, end === -1 ? undefined : end)}
+              now={now}
             />,
           );
         }
@@ -381,7 +387,9 @@ function Messages({
                 side="other"
                 author={agent.name}
                 time={
-                  answer?.ended_at ? <Time at={answer.ended_at} /> : undefined
+                  answer?.ended_at ? (
+                    <Time at={answer.ended_at} now={now} />
+                  ) : undefined
                 }
               >
                 {outcome.answer === null ? (
@@ -437,11 +445,9 @@ function StartedSession({
     <Card
       variant="inset"
       data-slot="dm-session"
-      className="w-fit max-w-[min(680px,88%)]"
+      className="w-full max-w-[680px] bg-surface p-4"
     >
-      <Text variant="meta">
-        {t("dm.session.started", { agent: agentName })}
-      </Text>
+      <Text>{t("dm.session.started", { agent: agentName })}</Text>
       <Text weight="medium" className="[overflow-wrap:anywhere]">
         {session?.title ??
           (session?.title_deleted_at

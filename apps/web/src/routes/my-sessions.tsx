@@ -184,7 +184,7 @@ export function MySessionsScreen() {
               <TabsList
                 variant="line"
                 aria-label={t("sessionList.filter.label")}
-                className="w-auto justify-start gap-4.5 overflow-x-auto border-b max-md:-mx-4 max-md:px-4 md:w-full"
+                className="w-auto justify-start gap-4.5 overflow-x-auto [scrollbar-width:none] border-b max-md:-mx-4 max-md:px-4 md:w-full"
               >
                 {TABS.filter(
                   // A tab with nothing in it is left out; the open one stays.
@@ -384,6 +384,8 @@ function MySessionRow({
                 <span>{session.agent.name}</span>
               </>
             ) : null}
+            <span aria-hidden="true">·</span>
+            <TableTime value={at} locale={locale} tabIndex={-1} />
           </span>
         }
       >

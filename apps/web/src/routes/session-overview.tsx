@@ -24,7 +24,6 @@ import {
   cn,
   formatClockTime,
   formatDuration,
-  formatElapsed,
   StatusText,
   Table,
   TableBody,
@@ -38,6 +37,7 @@ import {
   TableTime,
 } from "@werft-ai/ui";
 import { Fragment } from "react";
+import { isLate, LATE, useWaitText } from "../components/wait-time.ts";
 import { useI18n } from "../i18n/i18n.tsx";
 import { scheduleText } from "./agent-detail/routines.tsx";
 import { AdminStopButton } from "./session-admin-stop.tsx";
@@ -64,7 +64,7 @@ function useSessionOverviewRowMessages(): SessionOverviewRowMessages {
   };
 }
 
-/** Statuses whose session is still at work, so it has no duration yet. */
+/** Statuses whose session is still at work: with no turn finished yet, it has no duration. */
 const AT_WORK: ReadonlySet<SessionStatus> = new Set([
   "queued",
   "running",
@@ -170,10 +170,13 @@ export function SessionsOverview({
 /** Out of the Tab order: a row's one stop is its title, whose page has the rest. */
 const NO_STOP = { tabIndex: -1 } as const;
 
+const PHONE_LINE = "block truncate *:mr-1.5 *:last:mr-0";
+
 /** A session's state as a list says it: the dot and its word, then what else is known of it. */
 export function useSessionRowStatus(session: SessionSummary, now: number) {
   const { t, locale } = useI18n();
   const messages = useSessionOverviewRowMessages();
+  const waitText = useWaitText();
   // "답변 대기 · 12분" reads the oldest open request, the inbox's own read.
   const waiting = session.status === "needs_input";
   const pending = usePendingRequests(session.id, waiting);
@@ -181,6 +184,7 @@ export function useSessionRowStatus(session: SessionSummary, now: number) {
     .map((item) => item.created_at)
     .sort()
     .at(0);
+  const waited = waiting && since ? waitText(since, now) : null;
   const shownWait = useShownWait(session);
   const waitWords = shownWait ? messages.wait?.(shownWait) : undefined;
   const { dot, label } = sessionState(session);
@@ -192,7 +196,7 @@ export function useSessionRowStatus(session: SessionSummary, now: number) {
   const reminder = sessionReminderOf(session);
   const detail = [
     admission,
-    waiting && since ? formatElapsed(since, locale, now) : null,
+    waited,
     reminder?.state === "next"
       ? `${t("session.chat.reminder.watching")} · ${t(
           "session.chat.reminder.next",
@@ -212,13 +216,21 @@ export function useSessionRowStatus(session: SessionSummary, now: number) {
     detail: detail.map((part) => (
       <Fragment key={part}>
         {" "}
-        <span className="text-subtle-foreground">{part}</span>
+        <span
+          className={
+            since && isLate(since, now) && part === waited
+              ? LATE
+              : "text-subtle-foreground"
+          }
+        >
+          {part}
+        </span>
       </Fragment>
     )),
   };
 }
 
-/** Where a session was started: its routine's times, else the surface. */
+/** Where a session was started: its routine's times, else the surface and its Slack channel. */
 export function useSessionSource(): (session: SessionSummary) => string {
   const { t, locale } = useI18n();
   return (session) => {
@@ -233,6 +245,10 @@ export function useSessionSource(): (session: SessionSummary) => string {
           : routine.schedule_text,
       });
     }
+    // The server names a private channel only to those in it.
+    const name = session.slack_channel?.name;
+    if (session.channel === "slack" && name)
+      return t("session.channel.slackNamed", { name });
     return session.channel
       ? t(`session.channel.${session.channel}`)
       : t("sessionList.unknown");
@@ -265,6 +281,8 @@ function Row({
       ? messages.agentHidden
       : messages.agentNone;
   const requester = session.created_by?.display_name ?? messages.unknown;
+  const cost =
+    session.cost_usd === undefined ? messages.unknown : usd(session.cost_usd);
   const atWork = AT_WORK.has(session.status);
   const finishedTurns =
     session.turn_time_ms > 0
@@ -286,28 +304,38 @@ function Row({
       ) : (
         t("sessionList.admin.running")
       )
-    ) : atWork ? (
-      messages.inProgress
     ) : (
-      (finishedTurns ?? messages.unknown)
+      (finishedTurns ?? (atWork ? messages.inProgress : messages.unknown))
     );
   return (
     <TableRow data-slot="session-admin-row" data-status={session.status}>
       <TableCell
         summary={
-          // The design's phone line: its parts 6px apart, "·" a part of its own.
-          <span className="*:mr-1.5 *:last:mr-0">
-            <StatusText status={dot}>{status}</StatusText>
-            {detail}
-            <span aria-hidden="true">·</span>
-            <span>{agentName}</span>
-            {session.created_by ? (
-              <>
-                <span aria-hidden="true">·</span>
-                <span>{requester}</span>
-              </>
-            ) : null}
-          </span>
+          // The design's phone lines: their parts 6px apart, "·" a part of its
+          // own. The start and the cost have no column there, so a line.
+          <>
+            <span className={PHONE_LINE}>
+              <StatusText status={dot}>{status}</StatusText>
+              {detail}
+              <span aria-hidden="true">·</span>
+              <span>{agentName}</span>
+              {session.created_by ? (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{requester}</span>
+                </>
+              ) : null}
+            </span>
+            <span className={cn("mt-1", PHONE_LINE)}>
+              <TableTime
+                value={session.created_at}
+                locale={locale}
+                {...NO_STOP}
+              />
+              <span aria-hidden="true">·</span>
+              <span>{cost}</span>
+            </span>
+          </>
         }
       >
         <span className="flex min-w-0 items-center gap-2">
@@ -377,9 +405,7 @@ function Row({
         {duration}
       </TableCell>
       <TableCell variant="numeric" {...NO_STOP}>
-        {session.cost_usd === undefined
-          ? messages.unknown
-          : usd(session.cost_usd)}
+        {cost}
       </TableCell>
       <TableCell variant="actions" keepOnPhone={true}>
         <AdminStopButton session={session} />

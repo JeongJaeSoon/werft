@@ -55,6 +55,8 @@ export function DmPanel({
   readonly onPick: () => void;
 }) {
   const { t } = useI18n();
+  const sessions = useStartedSessions(agent.id);
+  const topics = useTopics(agent.id);
   return (
     <Tabs
       value={tab}
@@ -66,14 +68,38 @@ export function DmPanel({
         aria-label={t("dm.panel.label")}
         className="w-full justify-start border-b"
       >
-        <TabsTrigger value="sessions">{t("nav.sessions")}</TabsTrigger>
-        <TabsTrigger value="topics">{t("dm.topics.title")}</TabsTrigger>
+        {/* A count only where the list read holds them all. */}
+        <TabsTrigger
+          value="sessions"
+          count={
+            sessions.data?.next_cursor === null
+              ? sessions.data.items.length
+              : undefined
+          }
+        >
+          {t("shell.tab.sessions")}
+        </TabsTrigger>
+        <TabsTrigger
+          value="topics"
+          count={
+            topics.data && !topics.hasNextPage
+              ? topics.data.pages.flatMap((page) => page.items).length
+              : undefined
+          }
+        >
+          {t("dm.topics.title")}
+        </TabsTrigger>
       </TabsList>
       <TabsContent value="sessions" className="flex min-w-0 flex-col gap-4">
-        <AgentSessions agent={agent} />
+        <AgentSessions agent={agent} sessions={sessions} />
       </TabsContent>
       <TabsContent value="topics" className="flex min-w-0 flex-col gap-3">
-        <TopicList agent={agent} current={topicId} onPick={onPick} />
+        <TopicList
+          agent={agent}
+          topics={topics}
+          current={topicId}
+          onPick={onPick}
+        />
       </TabsContent>
     </Tabs>
   );
@@ -82,15 +108,13 @@ export function DmPanel({
 const ROW =
   "flex min-w-0 items-center justify-between gap-3 border-b py-2.5 text-foreground no-underline hover:bg-hover aria-[current=page]:bg-secondary";
 
-function AgentSessions({ agent }: { readonly agent: AgentListItem }) {
-  const { t } = useI18n();
+function useStartedSessions(agentId: string) {
   const { client } = useWerft();
-  const scopeReason = useScopeReason("sessions:write");
-  const sessions = useQuery({
+  return useQuery({
     // Under the session lists, so the console's stream refreshes it.
     queryKey: [
       ...queryKeysOf(client).sessions,
-      { list: "started-with", agent: agent.id },
+      { list: "started-with", agent: agentId },
     ],
     queryFn: () =>
       unwrap(
@@ -98,13 +122,42 @@ function AgentSessions({ agent }: { readonly agent: AgentListItem }) {
           params: {
             query: {
               relation: "started",
-              agent_id: agent.id,
+              agent_id: agentId,
               limit: SESSION_ROWS,
             },
           },
         }),
       ) as Promise<ListSessionsResponse>,
   });
+}
+
+function useTopics(agentId: string) {
+  const { client } = useWerft();
+  return useInfiniteQuery({
+    queryKey: scopedKey(client, "dm-topics", agentId),
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        client.GET("/v1/agents/{id}/dm/topics", {
+          params: {
+            path: { id: agentId },
+            query: pageParam ? { cursor: pageParam } : {},
+          },
+        }),
+      ) as Promise<ListDmTopicsResponse>,
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.next_cursor,
+  });
+}
+
+function AgentSessions({
+  agent,
+  sessions,
+}: {
+  readonly agent: AgentListItem;
+  readonly sessions: ReturnType<typeof useStartedSessions>;
+}) {
+  const { t } = useI18n();
+  const scopeReason = useScopeReason("sessions:write");
   const items = sessions.data?.items;
   const more = Boolean(sessions.data?.next_cursor);
   return (
@@ -248,29 +301,16 @@ function PanelRow({
 
 function TopicList({
   agent,
+  topics,
   current,
   onPick,
 }: {
   readonly agent: AgentListItem;
+  readonly topics: ReturnType<typeof useTopics>;
   readonly current: string | null;
   readonly onPick: () => void;
 }) {
   const { t } = useI18n();
-  const { client } = useWerft();
-  const topics = useInfiniteQuery({
-    queryKey: scopedKey(client, "dm-topics", agent.id),
-    queryFn: ({ pageParam }) =>
-      unwrap(
-        client.GET("/v1/agents/{id}/dm/topics", {
-          params: {
-            path: { id: agent.id },
-            query: pageParam ? { cursor: pageParam } : {},
-          },
-        }),
-      ) as Promise<ListDmTopicsResponse>,
-    initialPageParam: null as string | null,
-    getNextPageParam: (page) => page.next_cursor,
-  });
   const items = topics.data?.pages.flatMap((page) => page.items);
   return (
     <>

@@ -609,15 +609,17 @@ describe("app shell", () => {
     });
   }
 
-  test("a session's detail lays out the whole area itself", async () => {
-    renderAt(`/sessions/${FIRST}`, signedIn);
-    await waitFor(() =>
-      expect(contentColumn()?.dataset.slot).toBe("page-flush"),
-    );
-    const main = document.getElementById("main");
-    expect(main?.className).not.toContain("p-4");
-    expect(contentColumn()?.className).not.toContain("max-w-");
-  });
+  for (const path of [`/sessions/${FIRST}`, `/dm/${FIRST}`]) {
+    test(`the chat at ${path.split("/")[1]} lays out the whole area itself`, async () => {
+      renderAt(path, signedIn);
+      await waitFor(() =>
+        expect(contentColumn()?.dataset.slot).toBe("page-flush"),
+      );
+      const main = document.getElementById("main");
+      expect(main?.className).not.toContain("p-4");
+      expect(contentColumn()?.className).not.toContain("max-w-");
+    });
+  }
 
   // Skill versions and address requests, as the settings pages count them.
   const settingsWaiting = {

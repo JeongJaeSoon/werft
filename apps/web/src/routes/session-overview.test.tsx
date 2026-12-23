@@ -314,13 +314,26 @@ describe("the admin sessions table's columns", () => {
       routine_deleted: true,
     });
     const person = summary({ title: "사람이 연 세션", channel: "web" });
-    show([named, withheld, deleted, person]);
+    const inChannel = summary({
+      title: "채널에서 연 세션",
+      channel: "slack",
+      slack_channel: { name: "결제-운영", is_private: false },
+    });
+    // A private channel the reader is not in: the server gives no name.
+    const inPrivate = summary({
+      title: "비공개 채널에서 연 세션",
+      channel: "slack",
+      slack_channel: { name: null, is_private: true },
+    });
+    show([named, withheld, deleted, person, inChannel, inPrivate]);
     const source = async (session: SessionSummary) =>
       cellsOf(await rowOf(session))[4]?.textContent;
     expect(await source(named)).toMatch(/^루틴 · .*수.*14:00/);
     expect(await source(withheld)).toBe("루틴");
     expect(await source(deleted)).toBe("삭제된 루틴");
-    expect(await source(person)).toBe("웹");
+    expect(await source(person)).toBe("웹 콘솔");
+    expect(await source(inChannel)).toBe("Slack #결제-운영");
+    expect(await source(inPrivate)).toBe("Slack");
   });
 
   test("each row takes one tab stop, and the admin's stop button beside it", async () => {
@@ -368,14 +381,21 @@ describe("the admin sessions table's status", () => {
   test("every status: its dot in the cell and on the phone's line, and whether it is still at work", async () => {
     const rows = (
       [
-        ["queued", "idle", "대기 중", "끝나지 않음"],
+        ["queued", "idle", "대기 중", "2분"],
         ["running", "run", "진행 중", "2분 · 진행 중"],
-        ["needs_input", "wait", "답변 대기", "끝나지 않음"],
+        // No turn has finished yet: there is no time to tell.
+        [
+          "needs_input",
+          "wait",
+          "답변 대기",
+          "끝나지 않음",
+          { turn_time_ms: 0 },
+        ],
         [
           "needs_input",
           "wait",
           "승인 대기",
-          "끝나지 않음",
+          "2분",
           // Both wait: the approval comes first.
           { awaiting: ["question", "permission"] },
         ],
@@ -439,12 +459,24 @@ describe("the admin sessions table's status", () => {
       admission_state: "recovery_required",
       agent: agent(),
       created_by: { user_id: crypto.randomUUID(), display_name: "김하나" },
+      cost_usd: "1.50",
     });
     show([session]);
     const line = phoneLine(await rowOf(session));
     const parts = line?.firstElementChild as HTMLElement;
-    expect(classes(parts)).toEqual(["*:mr-1.5", "*:last:mr-0"]);
-    expect(line?.textContent).toBe("쉬는 중 복구 필요·Release helper·김하나");
+    expect(classes(parts)).toEqual([
+      "block",
+      "truncate",
+      "*:mr-1.5",
+      "*:last:mr-0",
+    ]);
+    expect(parts.textContent).toBe("쉬는 중 복구 필요·Release helper·김하나");
+    // The phone has no columns: the start and the cost take a line of their own.
+    const second = line?.children[1];
+    expect(second?.querySelector("time")?.getAttribute("datetime")).toBe(
+      session.created_at,
+    );
+    expect(second?.textContent).toMatch(/·\$1\.50$/);
     expect(
       Array.from(parts.children).map((part) => [
         part.textContent,
@@ -522,6 +554,8 @@ describe("the admin sessions table's status", () => {
   test("a session that stopped waiting drops its wait time, though its requests are still in the cache", async () => {
     const waiting = summary({ title: "기다리던 세션", status: "needs_input" });
     let status: SessionSummary["status"] = "needs_input";
+    // Half a minute past the twelfth, so a slow run still reads 12.
+    let since = Date.now() - 12.5 * 60_000;
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, adminMe()),
       "GET /v1/sessions": () =>
@@ -534,8 +568,7 @@ describe("the admin sessions table's status", () => {
               request_id: "req-1",
               turn_id: "turn-1",
               attempt_id: "attempt-1",
-              // Half a minute past the twelfth, so a slow run still reads 12.
-              created_at: new Date(Date.now() - 12.5 * 60_000).toISOString(),
+              created_at: new Date(since).toISOString(),
               expires_at: "2099-01-01T00:00:00.000Z",
               state: "waiting",
               kind: "permission",
@@ -549,10 +582,21 @@ describe("the admin sessions table's status", () => {
     await waitFor(() =>
       expect(statusCell(row).textContent).toBe("작업 상태: 답변 대기 12분"),
     );
-    status = "idle";
-    focusManager.setFocused(false);
-    focusManager.setFocused(true);
+    expect(classes(within(statusCell(row)).getByText("12분"))).toEqual([
+      "text-subtle-foreground",
+    ]);
+    const again = () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    };
     try {
+      // Past an hour the wait stands out, as it does in the inbox.
+      since = Date.now() - 65.5 * 60_000;
+      again();
+      const late = await within(statusCell(row)).findByText("1시간 5분");
+      expect(classes(late)).toEqual(["text-(color:--werft-tone-attention-fg)"]);
+      status = "idle";
+      again();
       await waitFor(() =>
         expect(statusCell(row).textContent).toBe("작업 상태: 쉬는 중"),
       );

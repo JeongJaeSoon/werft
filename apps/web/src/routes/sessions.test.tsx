@@ -822,7 +822,7 @@ describe("sessions list", () => {
     await user.click(screen.getByRole("button", { name: "다음 페이지" }));
     await screen.findByRole("link", { name: opener("세션 13") });
     expect(history.location.search).toBe("?status=running&page=2");
-    await pickRelation(user, "내가 시작");
+    await pickRelation(user, "내가 시작한 것");
     await waitFor(() =>
       expect(history.location.search).toBe("?status=running&relation=started"),
     );
@@ -1648,7 +1648,12 @@ describe("sessions list", () => {
     await screen.findByRole("link", { name: opener(SESSION_ID) });
     expect(
       [...relationSelect().options].map((option) => option.textContent),
-    ).toEqual(["모든 관계", "내가 시작", "공유받음", "관리하는 에이전트"]);
+    ).toEqual([
+      "볼 수 있는 모든 것",
+      "내가 시작한 것",
+      "공유받음",
+      "관리하는 에이전트",
+    ]);
 
     await pickRelation(user, "공유받음");
     await screen.findByRole("link", { name: opener(OTHER_ID) });
@@ -1700,7 +1705,9 @@ describe("sessions list", () => {
     });
     const tabs = await screen.findByRole("tablist", { name: "상태로 보기" });
     // Five counted tabs do not fit a phone: one line that scrolls sideways.
+    // The chosen tab's bar overhangs the row, so no scrollbar is drawn for it.
     expect(tabs.className).toContain("overflow-x-auto");
+    expect(tabs.className).toContain("[scrollbar-width:none]");
     await waitFor(() =>
       expect(
         within(tabs)
@@ -2181,7 +2188,7 @@ describe("sessions list", () => {
       screen.getByRole("searchbox", { name: "제목이나 ID로 찾기" }),
       "deploy",
     );
-    await pickRelation(user, "내가 시작");
+    await pickRelation(user, "내가 시작한 것");
     await waitFor(() =>
       expect(
         api.calls.some(
@@ -2203,7 +2210,7 @@ describe("sessions list", () => {
         "실패 4",
       ),
     );
-    await pickRelation(user, "모든 관계");
+    await pickRelation(user, "볼 수 있는 모든 것");
     await waitFor(() => expect(history.location.search).toBe("?status=failed"));
   });
 

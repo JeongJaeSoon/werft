@@ -36,7 +36,14 @@ import {
   TabsTrigger,
   Text,
 } from "@werft-ai/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Lock } from "lucide-react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { agentsQuery } from "../api/queries.ts";
 import { useHasPermission, useMe, useScopeReason } from "../auth/guard.tsx";
 import {
@@ -260,7 +267,7 @@ export function SessionTabs({
         ref={row}
         variant="line"
         aria-label={t("sessionList.filter.label")}
-        className="w-auto justify-start gap-4.5 overflow-x-auto border-b max-md:-mx-4 max-md:px-4 md:w-full"
+        className="w-auto justify-start gap-4.5 overflow-x-auto [scrollbar-width:none] border-b max-md:-mx-4 max-md:px-4 md:w-full"
       >
         {(["all", ...SESSION_FILTERS] as const).map((name) => (
           <TabsTrigger
@@ -413,14 +420,23 @@ export function SessionsScreen() {
             page={address.page ?? 1}
             onPageChange={goToPage}
             onClear={clear}
+            note={
+              hidden > 0 ? (
+                <Text variant="meta" className="flex items-center gap-1.5">
+                  <Lock
+                    aria-hidden="true"
+                    strokeWidth={1.5}
+                    className="size-3.5 flex-none"
+                  />
+                  {hidden === 1
+                    ? t("sessionList.hidden.one")
+                    : t("sessionList.hidden", {
+                        count: countText(hidden, tab),
+                      })}
+                </Text>
+              ) : null
+            }
           />
-          {hidden > 0 ? (
-            <Text variant="meta">
-              {hidden === 1
-                ? t("sessionList.hidden.one")
-                : t("sessionList.hidden", { count: countText(hidden, tab) })}
-            </Text>
-          ) : null}
         </div>
       </div>
     </Page>
@@ -578,7 +594,10 @@ function SessionsView({
   page,
   onPageChange,
   onClear,
+  note,
 }: {
+  /** Under the rows, or under the words that say there are none. */
+  readonly note: ReactNode;
   readonly filter: SessionsFilter;
   /** The tab's count, for the same relation and search. */
   readonly total: number | undefined;
@@ -609,28 +628,35 @@ function SessionsView({
     return loadError(sessions.error, () => void sessions.refetch());
   }
   if (!read) {
-    if (filter.relation || filter.agent_id || filter.q) {
-      return (
-        <EmptyState
-          className="w-full"
-          title={t("sessionList.noMatch")}
-          description={t("sessionList.noMatchHint")}
-          action={
-            <Button type="button" variant="outline" size="sm" onClick={onClear}>
-              {t("sessionList.clearFilters")}
-            </Button>
-          }
-        />
-      );
-    }
     return (
-      <EmptyState
-        title={
-          filter.status === undefined
-            ? t("sessions.empty")
-            : t("sessionList.filter.empty")
-        }
-      />
+      <>
+        {filter.relation || filter.agent_id || filter.q ? (
+          <EmptyState
+            className="w-full"
+            title={t("sessionList.noMatch")}
+            description={t("sessionList.noMatchHint")}
+            action={
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onClear}
+              >
+                {t("sessionList.clearFilters")}
+              </Button>
+            }
+          />
+        ) : (
+          <EmptyState
+            title={
+              filter.status === undefined
+                ? t("sessions.empty")
+                : t("sessionList.filter.empty")
+            }
+          />
+        )}
+        {note}
+      </>
     );
   }
   return (
@@ -646,6 +672,7 @@ function SessionsView({
       ) : (
         <CursorListFailure list={sessions} page={listed} />
       )}
+      {note}
       {/* The last filter's pages would lead past the new one's rows. */}
       {!stale && isPaged(listed) ? <ListPagination list={listed} /> : null}
     </div>

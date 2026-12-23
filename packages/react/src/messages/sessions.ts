@@ -15,6 +15,11 @@ import {
   sessionControlJa,
   sessionControlKo,
 } from "./session-control.ts";
+import {
+  sessionFrameEn,
+  sessionFrameJa,
+  sessionFrameKo,
+} from "./session-frame.ts";
 
 /**
  * The session module's default messages. The web console spreads them into
@@ -241,6 +246,7 @@ export const sessionsKo = {
   "session.chat.input": "입력",
   "session.chat.result": "결과",
   ...remindersKo,
+  ...sessionFrameKo,
   "session.info.tokens": "토큰",
   "session.share.title": "공유 범위",
   "session.share.private": "나만 보기",
@@ -721,6 +727,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.chat.input": "Input",
   "session.chat.result": "Result",
   ...remindersEn,
+  ...sessionFrameEn,
   "session.info.tokens": "Tokens",
   "session.share.title": "Shared with",
   "session.share.private": "Only me",
@@ -1199,6 +1206,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.chat.input": "入力",
   "session.chat.result": "結果",
   ...remindersJa,
+  ...sessionFrameJa,
   "session.info.tokens": "トークン",
   "session.share.title": "共有範囲",
   "session.share.private": "自分だけ",

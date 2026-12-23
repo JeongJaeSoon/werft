@@ -271,6 +271,7 @@ export function DmComposer({
       ) : null}
       <Composer
         disabled={shut || waiting}
+        placeholder={t("dm.composer.placeholder")}
         messages={{
           label: t("dm.composer.label"),
           send: t("dm.composer.send"),

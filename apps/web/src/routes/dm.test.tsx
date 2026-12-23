@@ -211,9 +211,11 @@ const pane = async (name: "글" | "주제"): Promise<HTMLElement> => {
       return found;
     });
   }
-  const tab = await screen.findByRole("tab", { name });
+  // The tab's count joins its name once the list is read.
+  const named = { name: new RegExp(`^${name}`) };
+  const tab = await screen.findByRole("tab", named);
   fireEvent.mouseDown(tab, { button: 0 });
-  return screen.findByRole("tabpanel", { name });
+  return screen.findByRole("tabpanel", named);
 };
 
 describe("웹 DM 화면", () => {
@@ -379,6 +381,32 @@ describe("웹 DM 화면", () => {
     expect(
       asked.map((query) => [query.get("relation"), query.get("agent_id")]),
     ).toEqual([["started", reviewer.id]]);
+    screen.getByRole("tab", { name: "세션 2" });
+    await screen.findByRole("tab", { name: "주제 0" });
+  });
+
+  test("a tab names no count while its list goes on", async () => {
+    const reviewer = agent("리뷰 도우미", true);
+    const { api } = renderAt(`/dm/${reviewer.id}`, {
+      ...dmServer({ agents: [reviewer] }),
+      "GET /v1/sessions": () =>
+        json(200, {
+          items: [workSession("설정 옮기기", "running")],
+          next_cursor: "page-2",
+        }),
+      [`GET /v1/agents/${reviewer.id}/dm/topics`]: () =>
+        json(200, topicList([topicItem()], { next_cursor: "page-2" })),
+    });
+    await screen.findByRole("region", { name: /^끝나지 않은 세션/ });
+    await waitFor(() =>
+      expect(api.calls.some((call) => call.path.endsWith("/dm/topics"))).toBe(
+        true,
+      ),
+    );
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+      "세션",
+      "주제",
+    ]);
   });
 
   test("the phone panel opens as a sheet", async () => {
@@ -408,7 +436,7 @@ describe("웹 DM 화면", () => {
       }
       within(sheet).getByRole("button", { name: dmKo["dm.newSession"] });
       // Picking a topic closes the sheet over the conversation it opens.
-      fireEvent.mouseDown(within(sheet).getByRole("tab", { name: "주제" }), {
+      fireEvent.mouseDown(within(sheet).getByRole("tab", { name: /^주제/ }), {
         button: 0,
       });
       (
@@ -484,11 +512,15 @@ describe("웹 DM 화면", () => {
       "self",
       "other",
     ]);
-    expect(articles[0]?.textContent).toContain(dmKo["dm.messages.meWeb"]);
+    // Theirs by name, wherever each was written; the clock follows its date.
+    const me = memberMe().user?.display_name ?? "?";
+    expect(articles[0]?.querySelector("header")?.textContent).toMatch(
+      new RegExp(`^${me}.*일 \\d{2}:\\d{2}$`),
+    );
     expect(articles[0]?.textContent).toContain("스테이징 배포 설정은");
     expect(articles[1]?.textContent).toContain("리뷰 도우미");
     expect(articles[1]?.querySelector("strong")?.textContent).toBe("설정 파일");
-    expect(articles[2]?.textContent).toContain(dmKo["dm.messages.meSlack"]);
+    expect(articles[2]?.textContent).toContain(me);
     // One topic, one way to its thread.
     expect(
       within(chat)
