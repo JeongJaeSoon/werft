@@ -287,11 +287,14 @@ describe("what ends with a person's access ends in the transaction that cuts it"
     });
   });
 
-  // The two a manager or an agent's admin reaches without the session being
-  // shared with them.
   test("a frozen session refuses an approval answer and a resume", async () => {
     const w = await world();
     await disable(async () => {}, w, randomUUID());
+    // A resume finds nothing for anyone the session is not shared with.
+    await db
+      .update(sessions)
+      .set({ createdByUserId: idOf(w.admin) })
+      .where(eq(sessions.id, w.sessionId));
     const request = () => ({
       principal: w.admin,
       sessionId: w.sessionId,

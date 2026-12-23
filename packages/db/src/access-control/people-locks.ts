@@ -1,3 +1,4 @@
+import type { WorkspaceRole } from "@werft-ai/contracts";
 import type { Principal } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { findPgError } from "../control-shared.ts";
@@ -17,6 +18,35 @@ export async function lockActorAccount(tx: Database, userId: string) {
     .from(users)
     .where(eq(users.id, userId))
     .for("share");
+}
+
+export const liveMembership = (workspaceId: string, userId: string) =>
+  and(
+    eq(memberships.workspaceId, workspaceId),
+    eq(memberships.userId, userId),
+    isNull(memberships.disabledAt),
+    isNull(users.disabledAt),
+  );
+
+/**
+ * A live member's role as it stands under the share lock, so a demotion that
+ * commits after the policy's decision either waits for this write or is seen.
+ * `roleHolds` judges it.
+ */
+export async function lockedRole(
+  tx: Database,
+  workspaceId: string,
+  userId: string,
+): Promise<WorkspaceRole | null> {
+  await lockActorAccount(tx, userId);
+  const [row] = await tx
+    .select({ role: memberships.role })
+    .from(memberships)
+    .innerJoin(users, eq(users.id, memberships.userId))
+    .where(liveMembership(workspaceId, userId))
+    .limit(1)
+    .for("share", { of: memberships });
+  return (row?.role as WorkspaceRole | undefined) ?? null;
 }
 
 /**
@@ -65,22 +95,7 @@ export async function actorStillMember(
 ): Promise<boolean> {
   const actor = principal.actor;
   if (!actor?.userId || !actor.workspaceId) return true;
-  await lockActorAccount(tx, actor.userId);
-  const live = await tx
-    .select({ userId: memberships.userId })
-    .from(memberships)
-    .innerJoin(users, eq(users.id, memberships.userId))
-    .where(
-      and(
-        eq(memberships.workspaceId, actor.workspaceId),
-        eq(memberships.userId, actor.userId),
-        isNull(memberships.disabledAt),
-        isNull(users.disabledAt),
-      ),
-    )
-    .limit(1)
-    .for("share", { of: memberships });
-  return live.length > 0;
+  return (await lockedRole(tx, actor.workspaceId, actor.userId)) !== null;
 }
 
 /**

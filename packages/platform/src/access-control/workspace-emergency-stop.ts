@@ -3,15 +3,13 @@ import type {
   WorkspaceEmergencyStopRequest,
   WorkspaceEmergencyStopResponse,
 } from "@werft-ai/contracts";
-import { MANAGEMENT_ROLES } from "./action-rules.ts";
 import type { AuthorizationPolicy, Caller } from "./policy.ts";
 import type { WorkspaceEmergencyStopStore } from "./ports/workspace-settings.ts";
 import { NOT_FOUND, SessionServiceError } from "./service-errors.ts";
 
 // The one place who may stop the workspace is decided: the policy's rule
-// for this action, and the same roles read again under the store's locks.
+// for this action, judged again on the role the store holds locked.
 const ACTION = "workspace.emergency_stop";
-const MANAGERS = MANAGEMENT_ROLES[ACTION] ?? [];
 
 /**
  * Stopping all of a workspace's work at once, and turning it on again, by a
@@ -52,7 +50,6 @@ export function createWorkspaceEmergencyStopService(deps: {
       workspaceId,
       actorUserId: principal.id,
       principal: caller,
-      managerRoles: MANAGERS,
     };
   };
 

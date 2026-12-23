@@ -151,6 +151,7 @@ async function run(
     leaseMs?: number;
     /** Absent: a session with no agent or release, as before the gate. */
     release?: GitHubSessionContext["release"];
+    agent?: GitHubSessionContext["agent"];
     policy?: GitHubSessionContext["policy"];
     /** Absent: a workspace that never saved one. */
     ceiling?: GitHubCeiling;
@@ -183,7 +184,7 @@ async function run(
             }
           : null,
         startedBy: null,
-        agent: null,
+        agent: options.agent ?? null,
         release: options.release ?? null,
         policy: options.policy ?? releasePolicy(null),
         ceiling: options.ceiling ?? GITHUB_CEILING_NONE,
@@ -539,6 +540,26 @@ describe("the platform's push", () => {
     ).toMatchObject({ refusal: "catalog_changed" });
     expect(github.gitRequests.length).toBe(gitBefore);
     expect(github.tokenRequests.length).toBe(tokensBefore);
+  });
+
+  test("a push approved before its agent was deleted is refused when it runs", async () => {
+    const catalog = catalogOf({ app: appRepository() });
+    const gitBefore = github.gitRequests.length;
+    const result = await run(catalog, jobFor(catalog, "app"), {
+      agent: {
+        id: crypto.randomUUID(),
+        workspaceId: crypto.randomUUID(),
+        githubEnabled: true,
+        deleted: true,
+      },
+    });
+    expect(result.outcome).toMatchObject({
+      state: "failed",
+      refusal: "github_refused",
+      reasonCode: "agent_deleted",
+    });
+    expect(result.argv).toEqual([]);
+    expect(github.gitRequests.length).toBe(gitBefore);
   });
 
   test("a session whose release carries GitHub settings the gate cannot read is failed before a token is asked for", async () => {

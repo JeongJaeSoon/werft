@@ -106,7 +106,7 @@ integration("catalog repositories on PostgreSQL", () => {
       name: "Picker",
     });
     // Picked for that agent: the right to manage it is read again.
-    const pick = { agentId, managerRoles: ["admin"] as const };
+    const pick = { agentId };
     const owner = { ...(await person(workspaceId, "admin")), ...pick };
     const member = { ...(await person(workspaceId, "member")), ...pick };
     const outsider = { ...(await person(workspaceId, null)), ...pick };

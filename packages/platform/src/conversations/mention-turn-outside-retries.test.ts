@@ -14,6 +14,7 @@ import type { ConversationTurnOutcome } from "../ports/conversation-turn-queue.t
 import {
   endMentionTurns,
   type MentionTurnDue,
+  type MentionTurnRetryStart,
   type UnaskedTurnRetryStart,
 } from "./conversation-turns.ts";
 import {
@@ -48,6 +49,8 @@ function pass(options: {
   /** Each answer posted is queued, and noted among the calls. */
   posts?: true;
   attempt: (turnId: ConversationTurnId) => Partial<MentionTurnAttempt>;
+  /** Why no next try of a mention is written; written unless given. */
+  notRetried?: MentionTurnRetryStart;
   retryUnasked?: (turnId: ConversationTurnId) => UnaskedTurnRetryStart;
 }) {
   const calls: string[] = [];
@@ -123,6 +126,7 @@ function pass(options: {
         },
       },
       retry: async (turnId, queuing) => {
+        if (options.notRetried) return options.notRetried;
         await queuing();
         calls.push(`retry ${short(turnId)}`);
         return {
@@ -217,6 +221,25 @@ describe("a mention's tries that end outside the model", () => {
       expect.stringMatching(/^gaveUp /),
       expect.stringMatching(/^tell failed /),
       expect.stringMatching(/^keepUnanswered /),
+    ]);
+  });
+
+  test("a try whose agent was deleted under it ends there: no try follows, nothing is said in the thread, and its input is let go", async () => {
+    const turn = dueOf();
+    const { run, calls } = pass({
+      due: [turn],
+      at: T0 + 10_000,
+      queued: engineFailed,
+      attempt: () => ({ counted: 0, outsideTries: 1 }),
+      notRetried: { outcome: "unknown_agent" },
+    });
+    expect(await run()).toMatchObject({ retried: 0, gaveUp: 0, reset: 1 });
+    const id = turn.turnId.slice(0, 8);
+    expect(calls).toEqual([
+      `spawn ${id}`,
+      `route ${id}`,
+      `letGo ${id}`,
+      `confirmReset ${id}`,
     ]);
   });
 

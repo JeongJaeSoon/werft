@@ -5,8 +5,7 @@ import type {
 } from "@werft-ai/contracts";
 import { personOf } from "./agent-admin-service.ts";
 import { ifMatchOf } from "./if-match.ts";
-import type { Caller } from "./policy.ts";
-import { type AuthorizationPolicy, MANAGEMENT_ROLES } from "./policy.ts";
+import type { AuthorizationPolicy, Caller } from "./policy.ts";
 import type { AgentCallerLimitsStore } from "./ports/agent-caller-limits-store.ts";
 import { requirePermitted } from "./require-permitted.ts";
 import {
@@ -29,7 +28,6 @@ export function createAgentCallerLimitsService(deps: {
 }) {
   const { authorization, store } = deps;
   const newId = deps.newId ?? (() => crypto.randomUUID());
-  const managerRoles = MANAGEMENT_ROLES["agent.usage.manage"] ?? [];
 
   return {
     async getAgentCallerLimits(
@@ -65,7 +63,6 @@ export function createAgentCallerLimitsService(deps: {
         agentId,
         rules: request.rules,
         ifMatch: expected,
-        managerRoles,
       });
       switch (result.outcome) {
         case "not_found":

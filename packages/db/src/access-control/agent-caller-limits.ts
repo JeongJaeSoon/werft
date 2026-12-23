@@ -670,7 +670,6 @@ async function put(
       workspaceId,
       agentId,
       actorUserId: actor.userId,
-      managerRoles: input.managerRoles,
     });
     if ("outcome" in locked) return locked;
     const { manager, usage } = locked;
