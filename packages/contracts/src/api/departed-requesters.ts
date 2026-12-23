@@ -1,6 +1,5 @@
 import { z } from "zod";
 import {
-  privateChannelsPendingSchema,
   sessionIdSchema,
   timestampSchema,
   userIdSchema,
@@ -30,7 +29,6 @@ export const listDepartedRequesterSessionsResponseSchema = z
       .meta({
         description: `Every such session the caller may read; \`items\` holds the newest ${FROZEN_SESSION_LIST_LIMIT}.`,
       }),
-    private_channels_pending: privateChannelsPendingSchema,
   })
   .strict();
 

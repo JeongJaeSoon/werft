@@ -19,6 +19,7 @@ import {
 import { and, desc, eq, inArray, not, or, type SQL, sql } from "drizzle-orm";
 import {
   agentNamedInSession,
+  sessionCostSeenBy,
   sessionRelationIs,
   sessionVisibleTo,
 } from "../access-control/index.ts";
@@ -225,7 +226,12 @@ function sessionScope(
 
 // From 00:00 UTC FLEET_COST_DAYS back, as the console's usage overview reads.
 const IN_COST_WINDOW = sql`${sessions.createdAt} >= date_trunc('day', now(), 'UTC') - make_interval(days => ${FLEET_COST_DAYS}::int)`;
-const COST_SUM = sql<string>`coalesce(sum(${sessions.costUsd}), 0)::text`;
+// Of the sessions whose cost the viewer is told: 0 over no session, null over
+// some with none told.
+const costSum = (db: Database, viewer: SessionViewer) =>
+  sql<
+    string | null
+  >`CASE WHEN count(*) = 0 THEN '0' ELSE (sum(${sessions.costUsd}) FILTER (WHERE ${sessionCostSeenBy(db, viewer)}))::text END`;
 // Built on call: agents/index.ts is still loading when a cycle reaches here.
 const agentOfSession = () => agentIdOfRelease(sessions.agentReleaseId);
 const ofAgentsIf = (agentIds: readonly string[] | undefined) =>
@@ -265,7 +271,7 @@ export function createPostgresSessionFleet(
 
     async costOf(ownerId, query, viewer) {
       const [row] = await db
-        .select({ cost: COST_SUM })
+        .select({ cost: costSum(db, viewer) })
         .from(sessions)
         .where(
           and(
@@ -273,7 +279,7 @@ export function createPostgresSessionFleet(
             IN_COST_WINDOW,
           ),
         );
-      return row?.cost ?? "0";
+      return row?.cost ?? null;
     },
 
     // Numbers only, whatever `query` filters on.
@@ -300,7 +306,7 @@ export function createPostgresSessionFleet(
           .where(seen)
           .groupBy(sql`1`),
         db
-          .select({ agentId: agent, cost: COST_SUM })
+          .select({ agentId: agent, cost: costSum(db, viewer) })
           .from(sessions)
           .where(
             and(
@@ -323,10 +329,11 @@ export function createPostgresSessionFleet(
       return new Map(
         agentIds.map((id): [string, AgentFleetRead] => {
           const task = tasks.find((row) => row.agentId === id);
+          const sum = costs.find((row) => row.agentId === id);
           return [
             id,
             {
-              costUsd: costs.find((row) => row.agentId === id)?.cost ?? "0",
+              costUsd: sum === undefined ? "0" : sum.cost,
               currentTask: task
                 ? { session_id: task.id, title: task.title }
                 : null,

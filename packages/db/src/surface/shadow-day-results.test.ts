@@ -20,7 +20,21 @@ const WITHIN_MS = 7 * DAY_MS;
 const NOW = new Date("2026-12-22T09:00:00.000Z");
 const STARTED = new Date("2026-12-20T09:00:00.000Z");
 const ENDED = new Date("2026-12-21T09:00:00.000Z");
-const SPAN = { workspaceId: WORKSPACE, startedAt: STARTED, endedAt: ENDED };
+const INSTALL = randomUUID();
+const OTHER_INSTALL = randomUUID();
+/** The conversation of each `agent:channel` a test names. */
+const conversations = new Map<string, string>();
+/** The agent's day, to a person in the channels of `presentIn`; all by default. */
+const dayOf = (
+  agentId: string,
+  presentIn: string[] = [...conversations.values()],
+) => ({
+  workspaceId: WORKSPACE,
+  agentId,
+  startedAt: STARTED,
+  endedAt: ENDED,
+  viewer: { userId: randomUUID(), agentIds: [agentId], presentIn },
+});
 const at = (offsetMs: number, from = STARTED) =>
   new Date(from.getTime() + offsetMs);
 
@@ -28,6 +42,11 @@ beforeEach(async () => {
   client = await migratedPGlite();
   // Only the rows the store reads; foreign keys are not what is under test.
   await client.exec("SET session_replication_role = replica");
+  conversations.clear();
+  await client.query(
+    "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, 'A0DAY', 'T0DAY'), ($3, $2, 'A0OTHER', 'T0DAY')",
+    [INSTALL, WORKSPACE, OTHER_INSTALL],
+  );
   db = drizzle(client, { schema }) as unknown as Database;
   store = createPostgresShadowDayResultStore(db);
 });
@@ -70,6 +89,19 @@ async function agent(
   return id;
 }
 
+async function conversation(agentId: string, channel: string) {
+  const known = conversations.get(`${agentId}:${channel}`);
+  if (known !== undefined) return known;
+  const id = randomUUID();
+  conversations.set(`${agentId}:${channel}`, id);
+  await client.query(
+    `INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id)
+     VALUES ($1, $2, $3, 'channel', 'T0DAY', $4)`,
+    [id, WORKSPACE, agentId, channel],
+  );
+  return id;
+}
+
 async function judgment(
   agentId: string,
   row: {
@@ -106,7 +138,7 @@ async function judgment(
       randomUUID(),
       WORKSPACE,
       agentId,
-      randomUUID(),
+      await conversation(agentId, row.channel ?? "C0PAYMENTS"),
       row.channel ?? "C0PAYMENTS",
       refs,
       outcome,
@@ -118,14 +150,19 @@ async function judgment(
   );
 }
 
-async function binding(channel: string, kind: string, agentId: string) {
+async function binding(
+  channel: string,
+  kind: string,
+  agentId: string,
+  install = INSTALL,
+) {
   await client.query(
     `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
       installation_id, external_surface_id, surface_kind, mode, listen,
       ceiling_actions, ceiling_disclosure, status)
      VALUES ($1, $2, $3, 'slack', $4, $5, $6, 'on', 'free', '{}', 'full',
       'ready')`,
-    [randomUUID(), WORKSPACE, agentId, randomUUID(), channel, kind],
+    [randomUUID(), WORKSPACE, agentId, install, channel, kind],
   );
 }
 
@@ -175,7 +212,7 @@ describe("what an agent judged in its day", () => {
     await judgment(id, { judgedAt: STARTED });
     await judgment(id, { judgedAt: at(-1, ENDED) });
     await judgment(id, { judgedAt: ENDED });
-    expect(await store.tally({ ...SPAN, agentId: id })).toEqual({
+    expect(await store.tally(dayOf(id))).toEqual({
       judged: 2,
       wouldSpeak: 0,
     });
@@ -194,7 +231,7 @@ describe("what an agent judged in its day", () => {
       refs: ["4.000001", "5.000001"],
     });
     await judgment(id, { judgedAt: at(3_000) });
-    expect(await store.tally({ ...SPAN, agentId: id })).toEqual({
+    expect(await store.tally(dayOf(id))).toEqual({
       judged: 6,
       wouldSpeak: 1,
     });
@@ -208,14 +245,14 @@ describe("what an agent judged in its day", () => {
     await judgment(other, { judgedAt: at(1_000) });
     await judgment(id, { judgedAt: at(1_000), outcome: "not_called" });
     await judgment(id, { judgedAt: at(1_000), outcome: "failed" });
-    expect(await store.tally({ ...SPAN, agentId: id })).toEqual({
+    expect(await store.tally(dayOf(id))).toEqual({
       judged: 2,
       wouldSpeak: 0,
     });
   });
 
   test("an agent that heard nothing has zeroes", async () => {
-    expect(await store.tally({ ...SPAN, agentId: await agent() })).toEqual({
+    expect(await store.tally(dayOf(await agent()))).toEqual({
       judged: 0,
       wouldSpeak: 0,
     });
@@ -223,10 +260,8 @@ describe("what an agent judged in its day", () => {
 });
 
 describe("the messages it would have answered", () => {
-  test("the latest speak judgments of the day, newest first, each with its channel's kind and the message it answers", async () => {
+  test("the latest speak judgments of the day, newest first, each with the message it answers", async () => {
     const id = await agent();
-    await binding("C0PAYMENTS", "public_channel", id);
-    await binding("G0SECRET", "private_channel", id);
     await judgment(id, {
       judgedAt: at(1_000),
       decision: "speak",
@@ -247,29 +282,44 @@ describe("the messages it would have answered", () => {
       channel: "C0GONE",
     });
     await judgment(id, { judgedAt: ENDED, decision: "speak" });
-    const found = await store.examples({ ...SPAN, agentId: id, limit: 3 });
-    expect(found).toEqual([
-      {
-        channelId: "C0GONE",
-        channelKind: null,
-        ts: "100.000001",
-        judgedAt: at(4_000),
-      },
-      {
-        channelId: "G0SECRET",
-        channelKind: "private_channel",
-        ts: "4.000001",
-        judgedAt: at(2_000),
-      },
-      {
-        channelId: "C0PAYMENTS",
-        channelKind: "public_channel",
-        ts: "1.000001",
-        judgedAt: at(1_000),
-      },
+    expect(await store.examples({ ...dayOf(id), limit: 3 })).toEqual([
+      { channelId: "C0GONE", ts: "100.000001", judgedAt: at(4_000) },
+      { channelId: "G0SECRET", ts: "4.000001", judgedAt: at(2_000) },
+      { channelId: "C0PAYMENTS", ts: "1.000001", judgedAt: at(1_000) },
     ]);
-    expect(
-      await store.examples({ ...SPAN, agentId: id, limit: 1 }),
-    ).toHaveLength(1);
+    expect(await store.examples({ ...dayOf(id), limit: 1 })).toHaveLength(1);
+  });
+
+  test("a channel the reader may not see is in no example, takes no place in the limit and is in no count; another agent's binding tells the channel's kind too", async () => {
+    const id = await agent();
+    const other = await agent();
+    await binding("C0PAYMENTS", "public_channel", id);
+    await binding("C0TURNED", "public_channel", id);
+    await binding("C0TURNED", "private_channel", other, OTHER_INSTALL);
+    for (const [channel, minute] of [
+      ["C0PAYMENTS", 1],
+      ["C0TURNED", 2],
+      ["C0UNBOUND", 3],
+    ] as const) {
+      await judgment(id, {
+        judgedAt: at(minute * 60_000),
+        decision: "speak",
+        channel,
+      });
+    }
+    const shown = async (...presentIn: string[]) => ({
+      examples: (
+        await store.examples({ ...dayOf(id, presentIn), limit: 1 })
+      ).map((example) => example.channelId),
+      tally: await store.tally(dayOf(id, presentIn)),
+    });
+    expect(await shown()).toEqual({
+      examples: ["C0PAYMENTS"],
+      tally: { judged: 1, wouldSpeak: 1 },
+    });
+    expect(await shown(await conversation(id, "C0TURNED"))).toEqual({
+      examples: ["C0TURNED"],
+      tally: { judged: 2, wouldSpeak: 2 },
+    });
   });
 });

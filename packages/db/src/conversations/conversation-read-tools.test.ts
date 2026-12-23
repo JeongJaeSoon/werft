@@ -1465,7 +1465,7 @@ describe("the read tools' store on PostgreSQL", () => {
         .sort();
     expect(await listed(null)).toEqual([ids.workspace]);
     expect(
-      await listed({ userId, apiKeyId: null, privateChannels: [] }),
+      await listed({ userId, apiKeyId: null, agentIds: [agentId] }),
     ).toEqual([ids.workspace, ids.mine].sort());
   });
 
@@ -1487,7 +1487,7 @@ describe("the read tools' store on PostgreSQL", () => {
       (
         await store().openTasks({
           turn: admitted.turn,
-          viewer: { userId, apiKeyId: null, privateChannels: [] },
+          viewer: { userId, apiKeyId: null, agentIds: [agentId] },
           limit: 20,
         })
       ).filter((task) => task.sessionId === id);

@@ -128,7 +128,7 @@ A member who can use an agent is listed under its **Who can use it** but is neit
 | Private channel | Conditional | Conditional | Conditional | Conditional | Conditional |
 | Public channel | Yes | — | Yes | Yes | — |
 
-A private channel's session is visible only to people who are in that channel now and can use the agent. The person who started it stops seeing it when they leave the channel. For how a workspace admin handles a session outside its share, see [Sessions outside the share scope](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션).
+For a session that came from Slack, where it came from is checked first, and its share applies only to those who pass. A DM's session is visible only to that person. A public channel's session is visible only to people who can use the agent. A private channel's session is visible only to people who are in that channel now and can use the agent. The person who started it stops seeing it when they leave the channel. Slack guests follow the [guest setting](/integrations/slack#enable-guest-use). For how a workspace admin handles a session outside its share, see [Sessions outside the share scope](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션).
 
 ## What you can do on a session you see [#session-acts]
 
@@ -246,8 +246,8 @@ Action names match the console's **Matrix**. The workspace admin and agent admin
 | View installation usage | Yes | — | — | — | Members see their own usage. |
 | View agent usage | Yes | Yes | — | — | After the responsible team changes, the new team sees past usage too. |
 | View usage by person | Yes | — | — | — | |
-| View judgments | Yes | Yes | — | — | |
-| View conversation turns | Yes | Yes | — | — | |
+| View judgments | Yes | Yes | — | — | Only the records and counts of conversations you can view. |
+| View conversation turns | Yes | Yes | — | — | The managing team's members too. Only the turns of conversations you can view. |
 | View blocked connections | Yes | Yes | — | — | |
 | View outbound connections | Yes | Yes | — | — | |
 | View launch records | Yes | Yes | — | — | |

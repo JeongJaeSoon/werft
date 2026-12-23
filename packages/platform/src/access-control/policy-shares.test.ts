@@ -55,6 +55,8 @@ const OPEN = "019a0000-0000-7000-8000-00000000e0c1";
 const CREATORS_OPEN = "019a0000-0000-7000-8000-00000000e0d1";
 const CREATORS_TEAM = "019a0000-0000-7000-8000-00000000e0e1";
 const KEYS_OPEN = "019a0000-0000-7000-8000-00000000e0f1";
+// The creator's, from a place whose door they no longer pass.
+const CREATORS_SHUT = crypto.randomUUID();
 const TEAM: readonly string[] = [USERS.member, USERS.agent_admin, USERS.admin];
 
 const AUDIT_REASON = {
@@ -68,13 +70,14 @@ const ORIGIN: Record<string, { creatorUserId: string | null; key: string }> = {
   [OPEN]: { creatorUserId: USERS.member, key: KEY },
   [CREATORS_OPEN]: { creatorUserId: USERS.creator, key: KEY },
   [CREATORS_TEAM]: { creatorUserId: USERS.creator, key: KEY },
+  [CREATORS_SHUT]: { creatorUserId: USERS.creator, key: KEY },
   [KEYS_OPEN]: { creatorUserId: null, key: KEY },
 };
 
 const sessions: SessionAccess = {
   async visibleTo(_ownerId, sessionId, viewer: SessionViewer) {
     const origin = ORIGIN[sessionId];
-    if (!origin) return false;
+    if (!origin || sessionId === CREATORS_SHUT) return false;
     if ([OPEN, CREATORS_OPEN, KEYS_OPEN].includes(sessionId)) return true;
     if (
       sessionId === CREATORS_TEAM &&
@@ -432,6 +435,9 @@ describe("session.share (D21)", () => {
 
   test("someone who cannot see it and may not share it is told it does not exist", async () => {
     expect(await reason("member", "session.share", on(PERSONS))).toBe(
+      "not_found",
+    );
+    expect(await reason("creator", "session.share", on(CREATORS_SHUT))).toBe(
       "not_found",
     );
     expect(await reason("member", "session.share", on(OPEN))).toBe("ok");

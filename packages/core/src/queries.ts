@@ -107,37 +107,19 @@ function infiniteQueryOptions<
 // stream is live, the rest is read again on this beat.
 const LIVE_REFETCH_MS = 5_000;
 
+/** How soon a list that has just opened is read again (`readOnceMore`). */
+export const READ_ONCE_MORE_MS = 3_000;
+
 /**
- * How soon a list answer that says `private_channels_pending` is read again:
- * the server confirms those channels' members in the background meanwhile.
+ * A refetchInterval that reads a list once more soon after it opens, then
+ * keeps to `otherwise`. The server leaves out what it could not yet confirm
+ * the reader may see and does not say so, while it asks Slack in the
+ * background: so always, for everyone.
  */
-export const PRIVATE_CHANNELS_PENDING_REFETCH_MS = 3_000;
-
-/** Whether an answer, or any page of a paged one, waits on private channels. */
-export function privateChannelsPending(data: unknown): boolean {
-  if (typeof data !== "object" || data === null) return false;
-  if ("pages" in data && Array.isArray(data.pages)) {
-    return data.pages.some(privateChannelsPending);
-  }
-  return (
-    "private_channels_pending" in data && data.private_channels_pending === true
-  );
+export function readOnceMore(otherwise: number | false = false) {
+  return (query: { state: { dataUpdateCount: number } }): number | false =>
+    query.state.dataUpdateCount === 1 ? READ_ONCE_MORE_MS : otherwise;
 }
-
-/** A refetchInterval: the pending pace while pending, else `otherwise`. */
-export function refetchWhilePending(otherwise: number | false = false) {
-  return (query: { state: { data: unknown } }): number | false =>
-    !privateChannelsPending(query.state.data)
-      ? otherwise
-      : otherwise === false
-        ? PRIVATE_CHANNELS_PENDING_REFETCH_MS
-        : Math.min(otherwise, PRIVATE_CHANNELS_PENDING_REFETCH_MS);
-}
-
-const pendingOf = (pages: readonly unknown[]) =>
-  pages.some(privateChannelsPending)
-    ? { private_channels_pending: true as const }
-    : {};
 
 /**
  * Who a cached answer belongs to: the principal that read it, in its
@@ -523,21 +505,17 @@ export function departedRequesterSessionsQuery(
 export function agentsQuery(client: ApiClient) {
   return queryOptions(
     queryKeysOf(client).agents,
-    async (): Promise<ListAgentsResponse> => {
-      const pages: ListAgentsResponse[] = [];
-      const result = await readEveryPage(async (query) => {
-        const page = (await unwrap(
-          client.GET("/v1/agents", {
-            params: { query: { include: "summary", ...query } },
-          }),
-        )) as ListAgentsResponse;
-        pages.push(page);
-        return page;
-      });
-      return { ...result, ...pendingOf(pages) };
-    },
+    (): Promise<ListAgentsResponse> =>
+      readEveryPage(
+        (query) =>
+          unwrap(
+            client.GET("/v1/agents", {
+              params: { query: { include: "summary", ...query } },
+            }),
+          ) as Promise<ListAgentsResponse>,
+      ),
     {
-      refetchInterval: refetchWhilePending(),
+      refetchInterval: readOnceMore(),
     },
   );
 }
@@ -579,7 +557,7 @@ export function agentPagesQuery(
     {
       // As memberPagesQuery: coming back reads the first page, not every page.
       gcTime: 0,
-      refetchInterval: refetchWhilePending(),
+      refetchInterval: readOnceMore(),
     },
   );
 }
@@ -620,11 +598,10 @@ export function agentSlackActionsQuery(client: ApiClient) {
             (agent.summary?.parked_wait_count ?? 0) > 0,
         ),
         more: page.next_cursor !== null,
-        ...pendingOf([page]),
       };
     },
     {
-      refetchInterval: refetchWhilePending(),
+      refetchInterval: readOnceMore(),
     },
   );
 }
@@ -675,11 +652,10 @@ export function agentSummariesQuery(client: ApiClient, ids: readonly string[]) {
       return {
         items: pages.flatMap((page) => page.items),
         next_cursor: null,
-        ...pendingOf(pages),
       };
     },
     {
-      refetchInterval: refetchWhilePending(),
+      refetchInterval: readOnceMore(),
     },
   );
 }
@@ -851,7 +827,7 @@ export function sessionsQuery(client: ApiClient) {
         }),
       ) as Promise<ListSessionsResponse>,
     {
-      refetchInterval: refetchWhilePending(),
+      refetchInterval: readOnceMore(),
     },
   );
 }
@@ -867,7 +843,7 @@ export function waitingSessionsQuery(client: ApiClient) {
         }),
       ) as Promise<ListSessionsResponse>,
     {
-      refetchInterval: refetchWhilePending(30_000),
+      refetchInterval: readOnceMore(30_000),
     },
   );
 }
@@ -886,7 +862,7 @@ export function waitingSessionsByQuery(
         }),
       ) as Promise<ListSessionsResponse>,
     {
-      refetchInterval: refetchWhilePending(),
+      refetchInterval: readOnceMore(),
     },
   );
 }
@@ -920,7 +896,7 @@ export function startedSessionsQuery(
         }),
       ) as Promise<ListSessionsResponse>,
     {
-      refetchInterval: refetchWhilePending(30_000),
+      refetchInterval: readOnceMore(30_000),
     },
   );
 }
@@ -936,7 +912,7 @@ export function startedSessionCountsQuery(client: ApiClient) {
         }),
       ) as Promise<CountSessionsResponse>,
     {
-      refetchInterval: refetchWhilePending(30_000),
+      refetchInterval: readOnceMore(30_000),
     },
   );
 }
@@ -971,7 +947,7 @@ export function agentSessionsQuery(client: ApiClient, agentId: string) {
         }),
       ) as Promise<ListSessionsResponse>,
     {
-      refetchInterval: refetchWhilePending(),
+      refetchInterval: readOnceMore(),
     },
   );
 }

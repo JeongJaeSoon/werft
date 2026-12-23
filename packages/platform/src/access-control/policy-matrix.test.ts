@@ -87,7 +87,7 @@ const MATRIX: Record<AuthorizationAction, [Target, string]> = {
   "usage.agent_read": [onAgent, INSIDE],
   "usage.people_read": [onAgent, MANAGERS],
   "judgment.read": [onAgent, AGENT_ADMINS],
-  "conversation_turn.read": [onAgent, AGENT_ADMINS],
+  "conversation_turn.read": [onAgent, INSIDE],
   "egress_denial.read": [onAgent, AGENT_ADMINS],
   "egress_access.read": [onAgent, AGENT_ADMINS],
   "launch_record.read": [onAgent, AGENT_ADMINS],
