@@ -284,7 +284,6 @@ export async function modelCallSummary(
   });
   const choicesOf = (part: "agents" | "connections") =>
     of(part).map(({ key, calls }) => ({ key, calls: Number(calls) }));
-  const ended = Map.groupBy(of("bucket"), (row) => row.bucket);
   const used = new Map(
     of("tokens").map((row) => [`${row.bucket} ${row.key}`, Number(row.calls)]),
   );
@@ -298,7 +297,9 @@ export async function modelCallSummary(
   return {
     buckets: Array.from({ length: count }, (_, index) => ({
       since: new Date(since + index * width),
-      ends: (ended.get(index + 1) ?? []).map(endCount),
+      ends: of("bucket")
+        .filter((row) => row.bucket === index + 1)
+        .map(endCount),
       tokens: {
         input: tokens(index + 1, "input"),
         output: tokens(index + 1, "output"),

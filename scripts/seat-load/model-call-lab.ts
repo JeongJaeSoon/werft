@@ -117,7 +117,7 @@ for (const state of ["vacuum 전", "vacuum 뒤"]) {
         }
         await client.query("ROLLBACK");
         client.release();
-        const middle = times.toSorted((a, b) => a - b)[2] ?? 0;
+        const middle = [...times].sort((a, b) => a - b)[2] ?? 0;
         report.push(
           `| ${state} | ${setting} | ${read} | ${who} | ${Math.round(middle)} | ${each.join(", ")} |`,
         );

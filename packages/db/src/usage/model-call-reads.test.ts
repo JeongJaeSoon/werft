@@ -536,7 +536,7 @@ test("a session's call knows which of its turn's calls it was", async () => {
     },
   );
   expect(page.map((row) => [row.exchangeId, row.turnCall])).toEqual(
-    ids.map((id, index) => [id, [1, 2, 3, 1, null, null][index]]).reverse(),
+    ids.map((id, index) => [id, [1, 2, 3, 1][index] ?? null]).reverse(),
   );
 });
 
@@ -577,8 +577,8 @@ test("pages in every order hold each call once, those of the same time too", asy
   }
   const untimed = await it.call({ sessionId: it.open, endedAt: after(HOUR) });
   const sorted = (of: keyof Placed) =>
-    calls
-      .toSorted((a, b) => b[of] - a[of] || (a.id < b.id ? 1 : -1))
+    [...calls]
+      .sort((a, b) => b[of] - a[of] || (a.id < b.id ? 1 : -1))
       .map(({ id }) => id);
   expect(await listed(it, "recent")).toEqual([untimed, ...sorted("at")]);
   expect(await listed(it, "slowest_first_response")).toEqual(sorted("wait"));

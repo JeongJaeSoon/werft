@@ -165,7 +165,7 @@ async function bench(): Promise<void> {
   ];
   const quantile = (values: number[], p: number) =>
     (
-      values.toSorted((a, b) => a - b)[Math.ceil(p * values.length) - 1] ??
+      [...values].sort((a, b) => a - b)[Math.ceil(p * values.length) - 1] ??
       Number.NaN
     ).toFixed(1);
   const lines: string[] = [];

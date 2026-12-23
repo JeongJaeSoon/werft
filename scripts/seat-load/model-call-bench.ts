@@ -55,7 +55,7 @@ const log = (...parts: unknown[]) =>
   console.error("[model-call-bench]", ...parts);
 
 const quantile = (values: number[], p: number) => {
-  const sorted = values.toSorted((a, b) => a - b);
+  const sorted = [...values].sort((a, b) => a - b);
   return Number(
     (sorted[Math.ceil(p * sorted.length) - 1] ?? Number.NaN).toFixed(1),
   );
@@ -160,17 +160,13 @@ try {
   ).rows.map((row) => String(row.indexdef));
   if (indexes.length !== drops.length) throw new Error("an index is not there");
   try {
-    const seedSeconds = await (async () => {
-      const from = performance.now();
-      for (const name of drops) await seedPool.query(`DROP INDEX ${name}`);
-      seeded = await seedModelCalls(
-        (text, params) => seedPool.query(text, params),
-        scale,
-      );
-      await seedPool.query("VACUUM ANALYZE");
-      return Math.round((performance.now() - from) / 1_000);
-    })();
-    log(`seeded in ${seedSeconds} s`);
+    for (const name of drops) await seedPool.query(`DROP INDEX ${name}`);
+    seeded = await seedModelCalls(
+      (text, params) => seedPool.query(text, params),
+      scale,
+    );
+    await seedPool.query("VACUUM ANALYZE");
+    log("seeded");
   } finally {
     await seedPool.end();
   }
