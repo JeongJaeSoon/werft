@@ -51,6 +51,7 @@ import {
   type GitHubSessionGrant,
   GitHubUnavailableError,
   type GitHubWork,
+  githubRefusalMessage,
   RELEASE_INSTRUCTIONS_PERMISSIONS,
 } from "../ports/github-gate.ts";
 import {
@@ -285,7 +286,7 @@ export function createGitHubGate(deps: {
               ? null
               : {
                   code: "GITHUB_REFUSED",
-                  message: `GitHub work refused: ${refusal}`,
+                  message: githubRefusalMessage(refusal),
                 },
         });
       const refuse = async (
@@ -308,6 +309,16 @@ export function createGitHubGate(deps: {
         );
       };
 
+      // First, and by what the purpose asks GitHub for: every write of a
+      // session passes here, one approved before the deletion too.
+      if (
+        context.agent?.deleted &&
+        Object.values(
+          githubPermissionsFor(work.purpose, GITHUB_FEATURES_NONE).permissions,
+        ).includes("write")
+      ) {
+        return await refuse("agent_deleted");
+      }
       if (named === null) return await refuse("repository_not_allowed");
       if (repositoryId === null) {
         return await refuse(
@@ -794,6 +805,10 @@ export function createGitHubGate(deps: {
       const context = await store.context(sessionId);
       if (context === null) {
         throw new GitHubUnavailableError("The session was not found");
+      }
+      // The token holds the session's writes.
+      if (context.agent?.deleted) {
+        throw new GitHubGateError("agent_deleted", null);
       }
       if (context.policy.settings === "invalid") {
         throw new GitHubGateError("github_settings_unsupported", null);

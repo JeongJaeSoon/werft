@@ -45,7 +45,6 @@ import {
   callerFor,
   createAuthorizationPolicy,
   createLinkedAccountService,
-  MANAGEMENT_ROLES,
   SecretKey,
 } from "@werft-ai/platform";
 import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
@@ -491,7 +490,6 @@ integration("the workspace's link app, made on the first Slack link", () => {
         crypto.randomUUID(),
       ),
       receiptId: crypto.randomUUID(),
-      roles: MANAGEMENT_ROLES["workspace.manage"] ?? [],
     });
     expect(stored.outcome).toBe("stored");
     const session = await login("globex@example.com");

@@ -5,7 +5,6 @@ import {
   type Caller,
   type CreatedSurfaceApp,
   delay,
-  MANAGEMENT_ROLES,
   NOT_FOUND,
   OUTRANKED,
   requirePermitted,
@@ -303,7 +302,7 @@ export function createSlackLinkAppService(deps: {
         caller.ownerId,
         {
           principal: caller,
-          managerRoles: MANAGEMENT_ROLES[WORKSPACE_ACTION] ?? [],
+          action: WORKSPACE_ACTION,
         },
         request.replace_uncertain,
         null,

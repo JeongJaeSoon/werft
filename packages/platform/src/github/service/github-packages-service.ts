@@ -10,7 +10,6 @@ import {
   type Caller,
   consoleSessionRequired,
   consoleUserOf,
-  MANAGEMENT_ROLES,
   NOT_FOUND,
   OUTRANKED,
   requirePermitted,
@@ -31,8 +30,6 @@ import {
   githubFailureOf,
   githubUnavailable,
 } from "./github-failure.ts";
-
-const MANAGERS = MANAGEMENT_ROLES["workspace.manage"] ?? [];
 
 function refused(outcome: GitHubPackagesWriteRefusal | "not_found"): never {
   switch (outcome) {
@@ -155,7 +152,7 @@ export function createGitHubPackagesService(deps: {
         workspaceId,
         token: body.token,
         facts: verified.facts,
-        audit: { principal: caller, receiptId, roles: MANAGERS },
+        audit: { principal: caller, receiptId },
       });
       if (result.outcome !== "stored") refused(result.outcome);
       return { ...(await read(workspaceId)), receipt_id: receiptId };
@@ -170,7 +167,7 @@ export function createGitHubPackagesService(deps: {
       const receiptId = newId();
       const result = await store.deleteToken({
         workspaceId,
-        audit: { principal: caller, receiptId, roles: MANAGERS },
+        audit: { principal: caller, receiptId },
       });
       if (result.outcome !== "deleted") refused(result.outcome);
       return { ...(await read(workspaceId)), receipt_id: receiptId };
@@ -188,7 +185,7 @@ export function createGitHubPackagesService(deps: {
         workspaceId,
         allowlist: body.allowlist,
         revision: body.revision,
-        audit: { principal: caller, receiptId, roles: MANAGERS },
+        audit: { principal: caller, receiptId },
       });
       if (result.outcome === "revision_conflict") {
         throw new SessionServiceError(

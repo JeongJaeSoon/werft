@@ -57,7 +57,6 @@ import {
 import {
   callerFor,
   createAuthorizationPolicy,
-  MANAGEMENT_ROLES,
   SecretKey,
   SessionServiceError,
 } from "@werft-ai/platform";
@@ -184,7 +183,6 @@ integration(
         {
           principal: caller,
           receiptId: randomUUID(),
-          roles: MANAGEMENT_ROLES["workspace.manage"] ?? [],
         },
       );
       expect(stored.outcome).toBe("stored");

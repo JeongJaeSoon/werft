@@ -3,6 +3,7 @@ import {
   type AuthorizationRequest,
   type CountAuditEventsQuery,
   type CountAuditEventsResponse,
+  type ListAuditActorsResponse,
   type ListAuditEventsQuery,
   type ListAuditEventsResponse,
 } from "@werft-ai/contracts";
@@ -36,6 +37,7 @@ export interface AuditLogService {
     caller: Caller,
     query: CountAuditEventsQuery,
   ): Promise<CountAuditEventsResponse>;
+  actors(caller: Caller): Promise<ListAuditActorsResponse>;
 }
 
 const capped = (rows: number) => ({
@@ -84,6 +86,11 @@ export function createAuditLogService(deps: {
         },
         total: capped(rows.decision + rows.receipt),
       };
+    },
+
+    async actors(caller) {
+      await requireReader(caller);
+      return { items: await reader.actors(caller.ownerId) };
     },
 
     async startExport(caller, filter) {

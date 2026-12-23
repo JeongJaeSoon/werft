@@ -1,15 +1,17 @@
 import {
+  type AuthorizationAction,
+  type PermissionPolicy,
   type PermissionPolicySnapshot,
   workspaceRoleSchema,
 } from "@werft-ai/contracts";
 import {
   emptyPermissionPolicy,
-  MANAGEMENT_ROLES,
   type PermissionStore,
   permissionEffect,
   permissionSources,
   previewPermissionPolicy,
   requirePermissionRevision,
+  roleHolds,
   SessionServiceError,
   validatePermissionPolicy,
 } from "@werft-ai/platform";
@@ -39,11 +41,12 @@ export async function lockPermissionRevision(
   workspaceId: string,
   mode: "share" | "no key update",
 ) {
-  await tx
-    .select({ id: workspaces.id })
+  const [held] = await tx
+    .select({ primaryOwner: workspaces.primaryOwnerUserId })
     .from(workspaces)
     .where(eq(workspaces.id, workspaceId))
     .for(mode);
+  return held;
 }
 
 /** Recheck a write after any session lock, before locking an agent or team. */
@@ -51,7 +54,7 @@ export async function lockWritePermission(
   tx: Database,
   workspaceId: string | null | undefined,
   userId: string | null,
-  action: "agent.create" | "session.submit",
+  action: AuthorizationAction,
 ) {
   if (!workspaceId || !userId) return true;
   await lockPermissionRevision(tx, workspaceId, "share");
@@ -66,14 +69,23 @@ export async function lockWritePermission(
 async function latest(
   db: Database,
   workspaceId: string,
-): Promise<PermissionPolicySnapshot> {
-  const [row] = await db
+): Promise<{
+  current: PermissionPolicySnapshot;
+  previous: PermissionPolicy | null;
+}> {
+  const [current, previous] = await db
     .select({ revision: policies.revision, policy: policies.policy })
     .from(policies)
     .where(eq(policies.workspaceId, workspaceId))
     .orderBy(desc(policies.revision))
-    .limit(1);
-  return row ?? { revision: 0, policy: emptyPermissionPolicy(workspaceId) };
+    .limit(2);
+  return {
+    current: current ?? {
+      revision: 0,
+      policy: emptyPermissionPolicy(workspaceId),
+    },
+    previous: previous?.policy ?? null,
+  };
 }
 
 function liveTeams(workspaceId: string) {
@@ -108,8 +120,10 @@ export async function readPermissionSources(
     .select({
       policy: policies.policy,
       teamIds: sql<string[]>`array(${teamsOf(db, workspaceId, userId)})`,
+      primaryOwner: sql<boolean>`${workspaces.primaryOwnerUserId} is not distinct from ${users.id}`,
     })
     .from(policies)
+    .innerJoin(workspaces, eq(workspaces.id, policies.workspaceId))
     .innerJoin(
       memberships,
       and(
@@ -132,6 +146,7 @@ export async function readPermissionSources(
     validatePermissionPolicy(row.policy, workspaceId),
     userId,
     new Set(row.teamIds),
+    row.primaryOwner,
   );
 }
 
@@ -167,8 +182,10 @@ export function createPostgresPermissionStore(db: Database): PermissionStore {
         .from(memberTeams)
         .where(liveTeams(workspaceId))
         .orderBy(asc(memberTeams.name), asc(memberTeams.id));
+      const { current, previous } = await latest(db, workspaceId);
       return {
-        ...(await latest(db, workspaceId)),
+        ...current,
+        previous,
         users: people.map(({ id, name, role, primaryOwner }) => ({
           id,
           name,
@@ -200,25 +217,24 @@ export function createPostgresPermissionStore(db: Database): PermissionStore {
           local.map((m) => m.id),
         );
         const manager = members.find((m) => m.userId === userId);
-        if (
-          !manager?.live ||
-          !MANAGEMENT_ROLES["member.manage"]?.includes(
-            workspaceRoleSchema.parse(manager.role),
-          )
-        ) {
+        if (!manager?.live || !roleHolds(manager.role, "member.manage")) {
           throw new SessionServiceError(
             "FORBIDDEN",
             "Only a workspace manager can change permissions",
           );
         }
-        await lockPermissionRevision(tx, workspaceId, "no key update");
+        const held = await lockPermissionRevision(
+          tx,
+          workspaceId,
+          "no key update",
+        );
         const live = await tx
           .select({ id: memberTeams.id })
           .from(memberTeams)
           .where(and(liveTeams(workspaceId), inArray(memberTeams.id, teams)))
           .orderBy(asc(memberTeams.id))
           .for("share");
-        const current = await latest(tx, workspaceId);
+        const { current, previous } = await latest(tx, workspaceId);
         requirePermissionRevision(current.revision, next.revision);
         const { policy, changes } = previewPermissionPolicy(
           current.policy,
@@ -226,6 +242,8 @@ export function createPostgresPermissionStore(db: Database): PermissionStore {
           {
             user: new Set(members.filter((m) => m.live).map((m) => m.userId)),
             team: new Set(live.map((t) => t.id)),
+            primaryOwner: held?.primaryOwner ?? null,
+            previous,
           },
         );
         if (!changes.length) return current;

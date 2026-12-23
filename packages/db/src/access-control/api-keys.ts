@@ -8,13 +8,16 @@ import type {
   IssueKeyResult,
   Principal,
   RevokeKeyResult,
+  RoleAction,
   WorkspaceKey,
   WorkspaceKeyStore,
 } from "@werft-ai/platform";
 import {
   keyIssueRefusal,
   keyRevokeRefusal,
+  MANAGEMENT_ROLES,
   receiptActorOf,
+  roleHolds,
 } from "@werft-ai/platform";
 import {
   and,
@@ -45,18 +48,11 @@ import { administers } from "./administers.ts";
 import { lockedAdministers } from "./agent-admins.ts";
 import { apiKeyLifetime } from "./api-key-records.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
-import { lockActorAccount } from "./people-locks.ts";
+import { liveMembership, lockedRole } from "./people-locks.ts";
+import { notifyPermissionChange } from "./permission-store.ts";
 
 // Keys issued from the web or the API. Lock order: the actor's
 // membership, then the agent, then the key, as the agent store takes them.
-
-const liveMembership = (workspaceId: string, userId: string) =>
-  and(
-    eq(memberships.workspaceId, workspaceId),
-    eq(memberships.userId, userId),
-    isNull(memberships.disabledAt),
-    isNull(users.disabledAt),
-  );
 
 // Taken before any row lock by both an agent key's issue and the agent's
 // archive: a key issued after the archive locked the agent's keys would
@@ -68,24 +64,6 @@ export async function lockAgentKeyIssue(
   await tx.execute(
     sql`SELECT pg_advisory_xact_lock(hashtext(${`agent_keys:${agentId.toLowerCase()}`}))`,
   );
-}
-
-// The issuer's role as it stands under the share lock, so a demotion that
-// commits after the policy's decision either waits for this key or is seen.
-export async function lockedRole(
-  tx: Database,
-  workspaceId: string,
-  userId: string,
-): Promise<WorkspaceRole | null> {
-  await lockActorAccount(tx, userId);
-  const [row] = await tx
-    .select({ role: memberships.role })
-    .from(memberships)
-    .innerJoin(users, eq(users.id, memberships.userId))
-    .where(liveMembership(workspaceId, userId))
-    .limit(1)
-    .for("share", { of: memberships });
-  return (row?.role as WorkspaceRole | undefined) ?? null;
 }
 
 const keyColumns = {
@@ -141,7 +119,10 @@ function keyOf(
   };
 }
 
-// One of the roles that take the right, or, for a key bound to an agent, an
+const manageAction = (kind: WorkspaceKey["kind"]) =>
+  kind === "agent" ? "api_key.manage" : "api_key.manage_own";
+
+// A role that holds the right, or, for a key bound to an agent, an
 // admin of that agent; the admin row is share-locked like the membership.
 export async function holdsRight(
   tx: Database,
@@ -149,11 +130,11 @@ export async function holdsRight(
   userId: string,
   need: {
     role: WorkspaceRole;
-    roles: readonly WorkspaceRole[];
+    action: RoleAction;
     agentId: string | null;
   },
 ): Promise<boolean> {
-  if (need.roles.includes(need.role)) return true;
+  if (roleHolds(need.role, need.action)) return true;
   if (need.agentId === null) return false;
   return lockedAdministers(tx, workspaceId, need.agentId, userId);
 }
@@ -314,7 +295,7 @@ export function createPostgresWorkspaceKeyStore(
         if (
           !(await holdsRight(tx, input.workspaceId, input.createdByUserId, {
             role,
-            roles: input.issuerRoles,
+            action: manageAction(input.kind),
             agentId: input.agentId,
           }))
         ) {
@@ -384,7 +365,9 @@ export function createPostgresWorkspaceKeyStore(
           .where(
             and(
               liveMembership(workspaceId, filter.personalOf),
-              inArray(memberships.role, [...filter.allAgentKeysFor]),
+              inArray(memberships.role, [
+                ...(MANAGEMENT_ROLES["api_key.manage"] ?? []),
+              ]),
             ),
           ),
       );
@@ -458,7 +441,7 @@ export function createPostgresWorkspaceKeyStore(
         if (
           !(await holdsRight(tx, input.workspaceId, userId, {
             role,
-            roles: input.revokerRoles,
+            action: input.byAdmin ? "member.manage" : manageAction(key.kind),
             agentId: key.kind === "agent" ? key.agentId : null,
           }))
         ) {
@@ -480,6 +463,7 @@ export function createPostgresWorkspaceKeyStore(
           key: revoked,
           byAdmin: input.byAdmin,
         });
+        await notifyPermissionChange(tx, input.workspaceId);
         return { outcome: "revoked", key: revoked };
       });
     },

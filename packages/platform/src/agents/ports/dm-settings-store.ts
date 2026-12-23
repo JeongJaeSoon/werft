@@ -1,4 +1,3 @@
-import type { WorkspaceRole } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 
 export type SetAgentDmEnabledResult =
@@ -17,6 +16,5 @@ export interface DmSettingsStore {
     agentId: string;
     enabled: boolean;
     principal: Principal;
-    managerRoles: readonly WorkspaceRole[];
   }): Promise<SetAgentDmEnabledResult>;
 }

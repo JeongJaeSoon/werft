@@ -9,7 +9,6 @@ import {
   SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
 import {
-  MANAGEMENT_ROLES,
   type Principal,
   type QueuedConversationTurn,
   SecretKey,
@@ -1037,7 +1036,6 @@ describe("the agent's one-to-one conversations", () => {
       agentId,
       enabled,
       principal: principalOf(userId),
-      managerRoles: MANAGEMENT_ROLES["agent.manage"] ?? [],
     });
   const settingNow = async () =>
     (
@@ -1358,7 +1356,6 @@ describe("the agent's one-to-one conversations", () => {
       mode: "off",
       home: false,
       ceiling: DEFAULT_SURFACE_CEILING,
-      managerRoles: MANAGEMENT_ROLES["binding.manage"] ?? [],
     });
     expect(saved).toMatchObject({ outcome: "set", binding: { mode: "off" } });
     expect(await settingNow()).toBe(false);

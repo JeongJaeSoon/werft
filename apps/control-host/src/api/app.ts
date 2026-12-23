@@ -38,11 +38,11 @@ import {
   type Caller,
   type ConversationRuntimeBearer,
   callerFor,
-  EXTENSION_MANAGER_ROLES,
   type IdentityStore,
   InstallationConfigUnavailableError,
   InvalidCursorError,
   type ResolvedWebSession,
+  roleHolds,
   SessionServiceError,
 } from "@werft-ai/platform";
 import { maskSecretShapes } from "@werft-ai/system";
@@ -971,7 +971,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
         context,
         authenticated.webSession !== undefined &&
           principal.kind === "user" &&
-          EXTENSION_MANAGER_ROLES.includes(principal.role)
+          roleHolds(principal.role, "workspace.manage")
           ? largeBodyLimit(
               `${context.req.method} ${context.req.path.replace(/\/$/, "")}`,
               options.skillUploads === true,

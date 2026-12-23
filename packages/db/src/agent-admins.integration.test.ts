@@ -51,8 +51,6 @@ import {
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-const AGENT_KEY_ISSUERS: readonly WorkspaceRole[] = ["admin", "admin"];
-
 const CATALOG: SessionCatalog = testSessionCatalog();
 const CARD = agentCardRequestSchema.parse({
   role: "재무 분석가",
@@ -378,7 +376,6 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
           receiptId: randomUUID(),
           agentId: agent.id,
           subject: { kind: "user", id: memberId },
-          managerRoles: AGENT_KEY_ISSUERS,
         })
         .finally(() => {
           settled = true;
@@ -551,8 +548,6 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
         scopes: ["sessions:read", "sessions:write"],
         expiresAt: null,
         receiptId: randomUUID(),
-        issuerRoles:
-          kind === "personal" ? ["admin", "member"] : AGENT_KEY_ISSUERS,
       });
 
     const bound = await issue(member, "agent", agent.agent.id);
@@ -577,7 +572,6 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
             workspaceId,
             {
               personalOf: member.actor?.userId ?? "",
-              allAgentKeysFor: AGENT_KEY_ISSUERS,
             },
             { limit: 50 },
           )
@@ -591,7 +585,6 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
             workspaceId,
             {
               personalOf: owner.actor?.userId ?? "",
-              allAgentKeysFor: AGENT_KEY_ISSUERS,
             },
             { limit: 50 },
           )
@@ -685,7 +678,6 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
       workspaceId,
       keyId: bound.key.id,
       receiptId: randomUUID(),
-      revokerRoles: AGENT_KEY_ISSUERS,
     });
     expect(revoked).toMatchObject({ outcome: "revoked" });
     expect(
@@ -699,7 +691,6 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
         workspaceId,
         keyId: bound.key.id,
         receiptId: randomUUID(),
-        revokerRoles: AGENT_KEY_ISSUERS,
       }),
     ).toMatchObject({ outcome: "already_revoked" });
     expect(await read(pinned)).toBe("disabled");
@@ -767,7 +758,6 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
       scopes: ["sessions:read"],
       expiresAt: null,
       receiptId: randomUUID(),
-      issuerRoles: AGENT_KEY_ISSUERS,
     });
     expect(othersKey.outcome).toBe("issued");
     // The policy allowed `demoted` as an owner; the role falls before the write.
@@ -801,7 +791,6 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
         scopes,
         expiresAt: null,
         receiptId: randomUUID(),
-        issuerRoles: AGENT_KEY_ISSUERS,
       });
     expect(await issue(other.agent.id, ["sessions:read"])).toEqual({
       outcome: "outranked",
@@ -831,7 +820,7 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
 
     const listed = await store.list(
       workspaceId,
-      { personalOf: userId, allAgentKeysFor: AGENT_KEY_ISSUERS },
+      { personalOf: userId },
       { limit: 50 },
     );
     expect(listed.items.map((key) => key.id)).toEqual([bound.key.id]);
@@ -848,7 +837,6 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
         workspaceId,
         keyId,
         receiptId: randomUUID(),
-        revokerRoles: AGENT_KEY_ISSUERS,
       });
     expect(await revoke(othersKey.key.id)).toEqual({
       outcome: "outranked",

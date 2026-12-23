@@ -249,7 +249,6 @@ test("a save here keeps off pairs apart and leaves rows only for the servers lef
       serverIds,
       userId: admin,
       principal: { ownerId: workspaceId } as Principal,
-      managerRoles: ["admin"],
     });
   const pairs = async () => ({
     on: (
