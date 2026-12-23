@@ -36,7 +36,9 @@ describe("a session factory without the surface's part in sources", () => {
         NEEDS,
       );
     }
-    expect(() => createPostgresTurnInterrupts(untouched, none)).toThrow(NEEDS);
+    expect(() =>
+      createPostgresTurnInterrupts(untouched, none as never),
+    ).toThrow(NEEDS);
     // The worker's side also judges a turn's memory access on its place.
     const withoutPlace =
       conversationSessionSourceParticipation as unknown as WorkerSources;

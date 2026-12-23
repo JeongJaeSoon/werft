@@ -480,12 +480,15 @@ export function sessionReads(
         ),
       ]);
       // What Slack deleted stays on record, and an audit read shows it.
-      const deleted = await reader.auditDeletedTexts(
+      const stored = await reader.auditStoredTexts(
         actor.ownerId,
         sessionId,
-        page.items.flatMap((turn) =>
-          turn.source_deleted_at === null ? [] : [turn.turn_id],
-        ),
+        page.items.map((turn) => turn.turn_id),
+      );
+      const tools = await reader.auditToolCalls(
+        actor.ownerId,
+        sessionId,
+        page.items.map((turn) => turn.turn_id),
       );
       // A turn that carries answers on holds what was typed where they were
       // given, whatever channel its request came from.
@@ -530,13 +533,16 @@ export function sessionReads(
               hiddenTitles !== null,
               fromSlack ? "slack_instruction" : "web_text",
             );
-            const kept = deleted.get(turn.turn_id);
+            const kept = stored.get(turn.turn_id);
             return {
               ...turn,
-              ...kept,
-              // The setting wins over what was deleted.
+              terminal_reason: kept?.terminal_reason ?? turn.terminal_reason,
+              // The setting wins over what was deleted. The answer is the
+              // agent's own words, which the setting does not cover.
               message: hidden ? "" : (kept?.message ?? turn.message),
               message_hidden: hidden,
+              answer: kept?.answer ?? null,
+              tools: tools.get(turn.turn_id) ?? [],
             };
           }),
         },

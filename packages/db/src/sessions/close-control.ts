@@ -35,6 +35,7 @@ import {
   openControl,
 } from "./control-locks.ts";
 import { CLOSE } from "./drain.ts";
+import type { OutsideStopParticipation } from "./outside-stop.ts";
 import { closeParkedGroup } from "./parked-group.ts";
 import { pauseBlocker } from "./pause-control.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
@@ -187,6 +188,8 @@ export function closeAtomic(
      * started for no longer holds, and nothing is written.
      */
     stillDue?: (tx: Database, sessionId: string) => Promise<void>;
+    /** Given for a person's close: the thread is told of it. */
+    told?: OutsideStopParticipation;
     /**
      * A task's closed reason, written when the close makes the
      * session `closed`; a drained one, when it is seen gone. A function is
@@ -325,6 +328,12 @@ export function closeAtomic(
     }
 
     const receiptId = randomUUID();
+    await input.told?.stoppedOutside(tx, {
+      sessionId,
+      kind: "ended",
+      actorUserId: input.principal.actor?.userId ?? null,
+      key: receiptId,
+    });
     // Waiting on an execution, whether drained or killed: the receipt
     // succeeds when confirmExecutionGone sees it gone.
     const pending = session.executionId !== null;

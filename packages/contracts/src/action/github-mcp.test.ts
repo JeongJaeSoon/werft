@@ -17,6 +17,7 @@ import {
   GITHUB_MCP_TOOL_CLASSES,
   GITHUB_MCP_TOOL_DESCRIPTIONS,
   GITHUB_MCP_TOOL_FEATURES,
+  GITHUB_MCP_TOOL_FOR_ANY_REQUESTER,
   GITHUB_MCP_TOOL_OUTPUTS,
   GITHUB_MCP_TOOL_REFUSALS,
   GITHUB_MCP_TOOL_WRITES,
@@ -102,10 +103,19 @@ describe("the tool table", () => {
       GITHUB_MCP_TOOL_REFUSALS,
       GITHUB_MCP_TOOL_WRITES_AT_ONCE,
       GITHUB_MCP_TOOL_WRITES,
+      GITHUB_MCP_TOOL_FOR_ANY_REQUESTER,
     ]) {
       expect(Object.keys(column)).toEqual(TOOL_NAMES);
     }
     expect([...GITHUB_MCP_FIXED_TOOLS] as string[]).toEqual(TOOL_NAMES);
+  });
+
+  test("only the two tools that bring a repository are for any requester", () => {
+    expect(
+      TOOL_NAMES.filter(
+        (tool) => GITHUB_MCP_TOOL_FOR_ANY_REQUESTER[tool as GitHubMcpTool],
+      ),
+    ).toEqual(["list_repositories", "attach_repository"]);
   });
 
   test("keeps each refusal override on the tool that had it", () => {

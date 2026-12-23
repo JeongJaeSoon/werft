@@ -1150,7 +1150,7 @@ describe("an unasked turn the budget refused, told in its thread", () => {
       expect(await retries().tell(turnId, "budget")).toBe("enqueued");
       expect(await lines()).toEqual([
         {
-          text: SLACK_NOTICE_MESSAGES.en.mentionExpiredShort,
+          text: SLACK_NOTICE_MESSAGES.en.budgetUntold,
           thread_ts: "100.000001",
         },
       ]);

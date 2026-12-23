@@ -409,14 +409,23 @@ export interface SessionReader {
     ownerId: string,
     sessionIds: readonly string[],
   ): Promise<ReadonlySet<string> | null>;
-  // The stored instruction and end reason of the turns named, by turn id,
-  // for turns every other read shows without them.
-  auditDeletedTexts(
+  // Tool names and call counts of the turns named, by turn id.
+  auditToolCalls(
+    ownerId: string,
+    sessionId: string,
+    turnIds: readonly string[],
+  ): Promise<ReadonlyMap<string, { name: string; count: number }[]>>;
+  // The stored instruction, end reason and answer of the turns named, by turn
+  // id, also for a turn every other read shows without them.
+  auditStoredTexts(
     ownerId: string,
     sessionId: string,
     turnIds: readonly string[],
   ): Promise<
-    ReadonlyMap<string, { message: string; terminal_reason: string | null }>
+    ReadonlyMap<
+      string,
+      { message: string; terminal_reason: string | null; answer: string | null }
+    >
   >;
   // Of the turns named, those that carry answers: whether a person wrote any
   // in Slack. One whose surfaces do not say is left out.

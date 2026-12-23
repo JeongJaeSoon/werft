@@ -6,6 +6,7 @@ import type {
 import {
   budgetZeroNoticeTo,
   callerLimitedNotice,
+  releaseNotice,
 } from "./slack-start-refusals.ts";
 
 const AGENT = {
@@ -89,4 +90,11 @@ test("a caller's limit names what it is about, and a tool when it does not say",
       message: "callerLimitedTool",
     });
   }
+});
+
+test("a release that cannot be read is told apart from a model connection off", () => {
+  expect(releaseNotice({ reason_code: "release_unreadable" })).toEqual({
+    message: "releaseUnreadable",
+  });
+  expect(releaseNotice(undefined)).toEqual({ message: "releaseUnavailable" });
 });

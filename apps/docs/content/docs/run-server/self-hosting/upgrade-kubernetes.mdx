@@ -58,7 +58,7 @@ echo '{"images": {"worker": {"runtime": null}}}' > worker-reset.json
 echo '{"images": {"workerPrevious": {"runtime": null}}}' > worker-previous-reset.json
 ```
 
-2. 먼저 egress proxy만 대상 이미지로 교체한다(자체 이미지를 쓰는 설치는 설치 values의 `images.controlHost`·`images.egressProxy`를 먼저 대상 이미지로 갱신한다). egress proxy는 `WORKER_GATEWAY_URL` 없이 뜨지 않는다. chart가 scheduler와 같은 값을 넘기므로 `scheduler.extraEnv`·`config.limits`로 비워 두지 않는다. 옛 `config.egress.privateAllowlist`의 사설 주소는 `4`단계에서 api가 시작할 때 허용 주소로 옮겨지므로 그 전까지 거절된다([egress proxy가 forward 목록 둘을 버리는 릴리스](/run-server/self-hosting/upgrade-compose#egress-proxy가-forward-목록-둘을-버리는-릴리스)). 이 proxy는 credential 목록도 읽지 않으므로 옛 api가 표시 없이 준 credential grant도 `4`단계까지 거절된다([egress proxy가 credential 목록 둘을 버리는 릴리스](/run-server/self-hosting/upgrade-compose#egress-proxy가-credential-목록-둘을-버리는-릴리스)). chart는 `credentialAllowlist`를 api에 넘기지 않으므로, 두 목록에 같이 있던 host도 `4`단계에서 사설로 옮겨진다. 사설 주소로 풀리는 행만 옮겨지고 사설 주소 규칙으로 판단되므로 열리는 곳이 넓어지지 않는다.
+2. 먼저 egress proxy만 대상 이미지로 교체한다(자체 이미지를 쓰는 설치는 설치 values의 `images.controlHost`·`images.egressProxy`를 먼저 대상 이미지로 갱신한다). egress proxy는 `WORKER_GATEWAY_URL` 없이 뜨지 않는다. chart가 scheduler와 같은 값을 넘기므로 `scheduler.extraEnv`·`config.limits`로 비워 두지 않는다. 옛 `config.egress.privateAllowlist`의 사설 주소는 `3`단계에서 api가 시작할 때 허용 주소로 옮겨지므로 그 전까지 거절된다([egress proxy가 forward 목록 둘을 버리는 릴리스](/run-server/self-hosting/upgrade-compose#egress-proxy가-forward-목록-둘을-버리는-릴리스)). 이 proxy는 credential 목록도 읽지 않으므로 옛 api가 표시 없이 준 credential grant도 `3`단계까지 거절된다([egress proxy가 credential 목록 둘을 버리는 릴리스](/run-server/self-hosting/upgrade-compose#egress-proxy가-credential-목록-둘을-버리는-릴리스)). chart는 `credentialAllowlist`를 api에 넘기지 않으므로, 두 목록에 같이 있던 host도 `3`단계에서 사설로 옮겨진다. 사설 주소로 풀리는 행만 옮겨지고 사설 주소 규칙으로 판단되므로 열리는 곳이 넓어지지 않는다.
 
 ```bash
 KNOWN='{}'
@@ -73,14 +73,12 @@ deployed_values && next_workers control > control-phase.json \
   && kubectl -n werft rollout status deploy/werft-egress-proxy --timeout=600s
 ```
 
-3. 지금 응답 서버가 떠 있는 설치는 제어 영역 교체 전에 런타임을 먼저 내리고 종료를 기다린다(최대 `165`초).
+egress proxy가 바뀌는 순간 진행 중이던 요청은 **지금 떠 있는 판**이 처리한다.
 
-```bash
-kubectl -n werft scale deploy/werft-conversation-runtime --replicas=0 \
-  && kubectl -n werft wait --for=delete pod -l app.kubernetes.io/instance=werft,app.kubernetes.io/component=conversation-runtime --timeout=180s
-```
+- `v0.6.16` 이하에서 올릴 때: 옛 proxy는 내려가면서 연결을 바로 끊는다. 그 순간 진행 중이던 턴은 실패할 수 있다. 업무 시간을 피해 올린다.
+- `v0.6.17` 이상에서 올릴 때: 내려가는 proxy는 새 요청을 받지 않고, 진행 중인 것을 모두 합해 최대 `120`초 기다린다. 모델 호출과 설정된 저장소의 git 호출을 먼저 기다리고, 그 뒤 CONNECT 터널(설정에 없는 host의 git, 패키지 내려받기, 워크스페이스가 허용한 주소)과 평문 HTTP 연결에는 남은 시간 안에서 `10`초까지 더 둔 뒤 끊는다. proxy는 끊은 수를 로그에 남긴다. 상한 안에 끝난 호출만 원장 기록과 사용량 보고까지 마친다. 상한에 끊긴 호출은 실제 사용량이 기록되지 않아 그 비용은 실제와 다를 수 있다. 예약한 금액이 남고, `300`초 뒤 끝을 모르는 예약으로 표시되며, 끝난 턴의 것은 `1`시간 뒤 추정 확정된다([끝을 모르는 예산 예약](/run-server/self-hosting/reference/storage)). 옛 Pod는 최대 `140`초 동안 `Terminating`으로 남는다.
 
-4. 제어 영역을 교체한다. 여기서는 응답 서버를 두지 않고(`--set conversationRuntime.enabled=false`), `2`단계에서 새 worker 이미지로 띄운다.
+3. 제어 영역을 교체한다. 응답 서버는 내리지 않는다. 지금 이미지 그대로 계속 답하고, `2`단계에서 새 worker 이미지로 바뀔 때 Pod가 한 대씩 교체된다. `conversationRuntime.replicas`가 `2` 이상이면 교체 중에도 다른 런타임이 답하고, `1`이면 새 Pod가 Ready가 될 때까지 멘션·DM의 답이 늦어진다.
 
 ```bash
 KNOWN='{}'
@@ -88,7 +86,6 @@ deployed_values && next_workers control > control-phase.json \
   && helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
     --namespace werft -f values-<installation>.yaml \
     -f worker-reset.json -f worker-previous-reset.json -f control-phase.json \
-    --set conversationRuntime.enabled=false \
     --set-json 'upgrade.approvedSessions=[]' --timeout 10m \
   && kubectl -n werft rollout status deploy/werft-api --timeout=600s
 ```
@@ -255,7 +252,7 @@ Helm 설치에서 api rolling은 한 대도 먼저 내리지 않는다(`maxUnava
 
 ### 응답 서버가 기본으로 켜지는 릴리스 [#대화-런타임이-기본으로-켜지는-릴리스]
 
-`conversationRuntime.enabled`의 기본값이 `true`가 되었다. 값을 두지 않은 설치는 올리면 응답 서버 Pod가 새로 뜬다. 런타임은 시작할 때 api에 등록해 자기 bearer를 받는다([설정 레퍼런스의 등록](/run-server/self-hosting/reference/configuration#대화-런타임)). 위 단계 순서가 이미 api(제어 영역)를 런타임보다 먼저 올린다.
+`conversationRuntime.enabled`의 기본값이 `true`가 되었다. 값을 두지 않은 설치는 올리면 응답 서버 Pod가 새로 뜬다. 런타임은 시작할 때 api에 등록해 자기 bearer를 받는다([설정 레퍼런스의 등록](/run-server/self-hosting/reference/configuration#대화-런타임)). 위 단계 순서대로 올리면 런타임의 이미지는 api(제어 영역)보다 뒤에 바뀐다.
 
 - 메모리 요청이 런타임 몫만큼 늘어난다(기본 `2560Mi`). 자리가 없으면 런타임 Pod가 Pending으로 남는다. 네임스페이스의 ResourceQuota나 LimitRange에 걸리면 Pod 생성이 거절되고 `helm --wait`가 실패할 수 있다.
 - Secret에 넣을 값이 없다. `CONVERSATION_RUNTIME_TOKEN`은 이제 선택 값이고, 이미 둔 설치는 그대로 동작한다.
@@ -352,7 +349,7 @@ fi
 
 3. Job 로그의 `verdict`, 기존 세션 재개·checkpoint context, 지표 규칙([지표 수집](/run-server/self-hosting/collect-metrics#4-기존-규칙-갱신))을 확인하고 열려 있던 콘솔 탭을 새로 고친다.
 
-worker가 사라져 끊긴 턴 가운데 밖에 닿은 흔적이 없는 턴을 플랫폼이 스스로 다시 돌리는 일([세션 수명주기](/sessions/lifecycle))은 `cut_turn_retry_since` 시각 뒤에 시작한 턴에만 일어난다. 값이 없으면 재시도는 돌지 않는다. 이 시각은 `helm upgrade`마다 hook Job `werft-cut-turn-retry-since`가 적는다. Job은 api, reconciler, egress-proxy와 켠 scheduler·slack·metrics Deployment의 rollout이 모두 끝나고 옛 Pod의 `terminationGracePeriodSeconds`가 지난 뒤에 적는다. `cutTurnRetrySince.waitSeconds`(기본 180초) 안에 rollout이 끝나지 않으면 적지 않고 `Cut-off turns are not run again by themselves yet` 로그 한 줄을 남기며, upgrade는 그대로 성공한다. 로그 줄의 `pending`에 끝나지 않은 Deployment 이름이 실린다. 이 경우 rollout이 끝난 뒤 명령을 손으로 부른다. 부르기 전에 control-host Deployment뿐 아니라 egress-proxy Deployment의 rollout도 끝났는지 본다.
+worker가 사라져 끊긴 턴 가운데 밖에 닿은 흔적이 없는 턴을 플랫폼이 스스로 다시 돌리는 일([세션 수명주기](/sessions/lifecycle))은 `cut_turn_retry_since` 시각 뒤에 시작한 턴에만 일어난다. 값이 없으면 재시도는 돌지 않는다. 이 시각은 `helm upgrade`마다 hook Job `werft-cut-turn-retry-since`가 적는다. Job은 api, reconciler, egress-proxy와 켠 scheduler·slack·metrics Deployment의 rollout이 모두 끝나고 옛 Pod의 `terminationGracePeriodSeconds`가 지난 뒤에 적는다. `cutTurnRetrySince.waitSeconds`(기본 120초. 이 값과 가장 긴 유예, 곧 egress proxy의 140초를 더한 것이 `helm`의 `--timeout`(기본 5분)보다 작아야 한다) 안에 rollout이 끝나지 않으면 적지 않고 `Cut-off turns are not run again by themselves yet` 로그 한 줄을 남기며, upgrade는 그대로 성공한다. 로그 줄의 `pending`에 끝나지 않은 Deployment 이름이 실린다. 이 경우 rollout이 끝난 뒤 명령을 손으로 부른다. 부르기 전에 control-host Deployment뿐 아니라 egress-proxy Deployment의 rollout도 끝났는지 본다.
 
 ```bash
 kubectl -n werft logs job/werft-cut-turn-retry-since

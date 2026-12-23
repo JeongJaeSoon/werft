@@ -183,7 +183,8 @@ function app(
         getTurn: async () => null,
         getReceipt: async () => null,
         auditHiddenTitles: async () => null,
-        auditDeletedTexts: async () => new Map(),
+        auditStoredTexts: async () => new Map(),
+        auditToolCalls: async () => new Map(),
         auditAnsweredInSlack: async () => new Map(),
         hiddenAgentRefs: async () => ({
           agentIds: new Set<string>(),
@@ -1595,7 +1596,8 @@ describe("POST /v1/sessions/{id}/recovery-decisions validation", () => {
         getTurn: async () => null,
         getReceipt: async () => null,
         auditHiddenTitles: async () => null,
-        auditDeletedTexts: async () => new Map(),
+        auditStoredTexts: async () => new Map(),
+        auditToolCalls: async () => new Map(),
         auditAnsweredInSlack: async () => new Map(),
         hiddenAgentRefs: async () => ({
           agentIds: new Set<string>(),
