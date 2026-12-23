@@ -14,7 +14,10 @@ import {
 } from "../domain/conversation.ts";
 import { memoryPathSchema } from "../domain/memory.ts";
 import { TASK_INTERPRETATION_TEXT_MAX } from "../domain/task.ts";
-import { CONVERSATION_TURN_FRESH_TEXT_MAX } from "../shared/conversation-bounds.ts";
+import {
+  CONVERSATION_INSTRUCTIONS_MAX_BYTES,
+  CONVERSATION_TURN_FRESH_TEXT_MAX,
+} from "../shared/conversation-bounds.ts";
 import {
   agentIdSchema,
   timestampSchema,
@@ -340,6 +343,9 @@ export const conversationDecisionSchema = z.discriminatedUnion("tool", [
 ]);
 export type ConversationDecision = z.infer<typeof conversationDecisionSchema>;
 
+const FRESH_TEXT_WITH_INSTRUCTIONS_MAX =
+  CONVERSATION_TURN_FRESH_TEXT_MAX + CONVERSATION_INSTRUCTIONS_MAX_BYTES;
+
 export const conversationRuntimeTurnSchema = z
   .object({
     turn_id: conversationTurnIdSchema,
@@ -371,7 +377,8 @@ export const conversationRuntimeTurnSchema = z
     fresh_input: z
       .object({
         id: z.uuid(),
-        text: z.string().min(1).max(CONVERSATION_TURN_FRESH_TEXT_MAX),
+        // Past CONVERSATION_TURN_FRESH_TEXT_MAX only beside `instructions_bytes`.
+        text: z.string().min(1).max(FRESH_TEXT_WITH_INSTRUCTIONS_MAX),
       })
       .strict(),
     /**
@@ -438,7 +445,19 @@ export const conversationRuntimeTurnSchema = z
     instructions_notice: z
       .string()
       .min(1)
-      .max(CONVERSATION_TURN_FRESH_TEXT_MAX)
+      .max(FRESH_TEXT_WITH_INSTRUCTIONS_MAX)
+      .optional(),
+    /**
+     * What the agent's instructions add to the bounds of `fresh_input`,
+     * `instructions_notice`, the topic's session and each request of the
+     * turn, as the control host measured them. Only in a turn handed to a
+     * runtime that said it takes the field (`takes`); absent, they add nothing.
+     */
+    instructions_bytes: z
+      .number()
+      .int()
+      .min(1)
+      .max(CONVERSATION_INSTRUCTIONS_MAX_BYTES)
       .optional(),
   })
   .strict();
@@ -455,6 +474,7 @@ export const CONVERSATION_TURN_TAKES = [
   "repository_read_tools",
   "follow_up_tools",
   "instructions_notice",
+  "instructions_bytes",
 ] as const;
 export type ConversationTurnTake = (typeof CONVERSATION_TURN_TAKES)[number];
 

@@ -1,4 +1,4 @@
-import type { SurfaceBindingStore } from "@werft-ai/platform";
+import type { SurfaceExternalShares } from "@werft-ai/platform";
 import { and, eq, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
 import {
@@ -9,12 +9,7 @@ import type { Database } from "../queries.ts";
 import { surfaceBindings } from "../schema.ts";
 
 /** What was heard of who shares a channel, on its live Slack binding. */
-export function externalSharingRecords(
-  db: Database,
-): Pick<
-  SurfaceBindingStore,
-  "recordExternalShared" | "unconfirmExternalShared"
-> {
+export function externalSharingRecords(db: Database): SurfaceExternalShares {
   const live = (agentId: string, channelId: string) =>
     and(
       eq(surfaceBindings.agentId, agentId.toLowerCase()),

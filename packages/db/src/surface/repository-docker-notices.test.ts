@@ -300,6 +300,18 @@ describe("the first repository Docker notice", () => {
     expect(await other.web(second)).toEqual(open);
     expect(await other.claim()).toEqual(["U0SECOND"]);
   });
+  test("a manager of two workspaces sees only the asked workspace's notices", async () => {
+    const other = await fixture(db);
+    const manager = await f.person(null, "admin");
+    await db.insert(schema.memberships).values({
+      userId: manager,
+      workspaceId: other.workspaceId,
+      role: "admin",
+    });
+    await other.announce();
+    expect(await f.web(manager)).toEqual([]);
+    expect(await other.web(manager)).toHaveLength(1);
+  });
   test("a second agent on the same commit has its own audience", async () => {
     const releaseId = await makeFixtureRelease(db, {
       workspaceId: f.workspaceId,

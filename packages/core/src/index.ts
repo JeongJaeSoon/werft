@@ -43,6 +43,7 @@ export {
   queryScopeFilter,
   queryScopeOf,
   refetchWhilePending,
+  repositoryDockerNoticesQuery,
   SIDEBAR_SESSION_ROWS,
   type StartedSessionStatus,
   scopedKey,

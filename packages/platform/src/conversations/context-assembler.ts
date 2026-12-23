@@ -494,6 +494,8 @@ const EARLIER_CONTEXT_LINE =
  */
 function topicTurnText(
   instructions: string,
+  /** What the instructions add to what a turn carries. */
+  room: number,
   current: CurrentPost,
   fragments: readonly ContextFragment[],
 ):
@@ -529,7 +531,7 @@ function topicTurnText(
     );
     const over = Math.max(
       fixed + bytesOf(earlier) - CONTEXT_CAP_BYTES,
-      conversationFreshTextExcess(text),
+      conversationFreshTextExcess(text, room),
     );
     if (over <= 0) {
       return { outcome: "assembled", text, sources: fitted.sources };
@@ -581,7 +583,12 @@ export function topicTurnContexts(
     /** The channel's summary is in it only while the channel is internal. */
     async assemble(
       topic: TopicRef,
-      input: { instructions: string; current: CurrentPost },
+      input: {
+        instructions: string;
+        /** What the instructions add to what a turn carries; absent, nothing. */
+        room?: number;
+        current: CurrentPost;
+      },
     ): Promise<TopicTurnContext> {
       const conversation = await source.conversationOf(topic);
       if (conversation === null) return { outcome: "unknown_conversation" };
@@ -590,9 +597,9 @@ export function topicTurnContexts(
       const fragments = internal
         ? read.fragments
         : read.fragments.filter((f) => f.kind !== "channel_summary_line");
-      const textWith = (instructions: string) =>
-        topicTurnText(instructions, input.current, fragments);
-      const whole = textWith(input.instructions);
+      const textWith = (instructions: string, room = 0) =>
+        topicTurnText(instructions, room, input.current, fragments);
+      const whole = textWith(input.instructions, input.room);
       if (whole.outcome === "assembled") {
         return { ...whole, instructionsLeftOut: false, internal };
       }

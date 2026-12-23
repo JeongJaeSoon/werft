@@ -20,6 +20,7 @@ import {
   pullRequestTail,
   surfaceOfChannel,
   type TailRequester,
+  withoutPullRequestTail,
   withPullRequestTail,
 } from "./pull-request-tail.ts";
 import {
@@ -386,6 +387,14 @@ export function renderPullRequestBody(input: {
   return { body, relatedDropped, templateUsed: template !== null };
 }
 
+/**
+ * Text an agent read off a pull request and sends back without the tail that
+ * came with it: a new one is added. Before the text is cleaned, which breaks
+ * the marker lines the tail is known by.
+ */
+const untailed = (text: string | undefined) =>
+  text === undefined ? undefined : withoutPullRequestTail(text);
+
 export type PullRequestBodyDeps = {
   catalog: SessionCatalog;
   /** Applied to each line of caller text before the forge sees it. */
@@ -447,7 +456,13 @@ export function createPullRequestBodyBuilder(deps: PullRequestBodyDeps) {
         logger.warn("Pull request template not read", { error: read.error });
       }
       const rendered = renderPullRequestBody({
-        fields: content,
+        fields: {
+          ...content,
+          summary: untailed(content.summary),
+          rationale: untailed(content.rationale),
+          testing: untailed(content.testing),
+          notes: untailed(content.notes),
+        },
         locale: DEFAULT_USER_LOCALE,
         tail,
         maxLength: forge.maxBodyLength,
@@ -472,7 +487,7 @@ export function createPullRequestBodyBuilder(deps: PullRequestBodyDeps) {
         template: record,
       };
     }
-    const text = stripEngineSignatures(content.body ?? "");
+    const text = stripEngineSignatures(untailed(content.body) ?? "");
     const cleaned = cleanBody(text, forge.maxBodyLength - 2_000, redact);
     return {
       template: null,

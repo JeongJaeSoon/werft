@@ -13,6 +13,7 @@ import {
   createPostgresShadowDayResultStore,
   createPostgresSurfaceBindingStore,
   createPostgresWorkspaceEmergencyStopStore,
+  repositoryDockerNoticesFor,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
@@ -40,6 +41,7 @@ import { registerAgentBudgetRoutes } from "./routes/agents/agent-budget.ts";
 import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergency-stop.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
 import { registerAgentPublicWebReadRoutes } from "./routes/agents/public-web-read.ts";
+import { registerRepositoryDockerNoticeRoutes } from "./routes/agents/repository-docker-notices.ts";
 import { registerRoutineRoutes } from "./routes/agents/routines.ts";
 import { registerAgentWebSearchRoutes } from "./routes/agents/web-search.ts";
 import { registerMemoryAccessRoutes } from "./routes/memory/memory-access.ts";
@@ -136,5 +138,8 @@ export function agentSettingRoutes(deps: {
       logger,
     });
     registerAgentBudgetRoutes(router, budget);
+    registerRepositoryDockerNoticeRoutes(router, (workspaceId, userId) =>
+      repositoryDockerNoticesFor(db, workspaceId, userId),
+    );
   };
 }

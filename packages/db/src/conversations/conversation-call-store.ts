@@ -322,6 +322,20 @@ async function turnScopeIn(
   return null;
 }
 
+/** Raises what each request of a turn may carry, and so what each reserves. */
+export async function allowTurnRequestBytes(
+  db: Database,
+  turnId: ConversationTurnId,
+  bytes: number,
+): Promise<void> {
+  await db
+    .update(conversationTurnPermits)
+    .set({
+      maxRequestBytes: sql`greatest(${conversationTurnPermits.maxRequestBytes}, ${bytes}::int)`,
+    })
+    .where(eq(conversationTurnPermits.turnId, turnId));
+}
+
 /** The permit of a turn written in `tx`. */
 export async function insertTurnPermitIn(
   tx: Database,

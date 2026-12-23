@@ -38,9 +38,8 @@ const CHANNEL = "C0TOPIC";
 const OTHER_CHANNEL = "C0OTHER";
 
 /**
- * A topic's earlier answers as context (a1/T4): the conversation turn rows
- * of that topic only, read through the fragment source, and what a live
- * topic session read checked for deletion at each turn.
+ * The fragment source must return earlier answers from this topic only.
+ * Each turn checks whether anything the live topic session read was deleted.
  */
 describe("topic turn fragments", () => {
   let client: PGlite;

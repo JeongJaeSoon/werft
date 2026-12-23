@@ -3,7 +3,10 @@ import { createHash } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type AgentGitHubSettingsRow,
+  CONVERSATION_TOPIC_SESSION_MAX_BYTES,
   type ConversationRuntimeTurn,
+  type ConversationTurnId,
+  conversationCallKeySchema,
   conversationIdSchema,
   conversationRuntimeIdSchema,
   conversationTopicIdSchema,
@@ -420,6 +423,68 @@ describe("wireConversationReads", () => {
     expect(await schema.activeAgentsMd(db, crypto.randomUUID(), agentId)).toBe(
       "",
     );
+  });
+
+  test("a turn's permit is raised by the bytes of its agent's stored instructions, for its own calls alone, and never lowered", async () => {
+    const stage = await proposalPressStage(db);
+    const other = await proposalPressStage(db);
+    const permits = schema.conversationTurnPermits;
+    const bytesOf = async (turnId: ConversationTurnId) => {
+      const [row] = await db
+        .select({ bytes: permits.maxRequestBytes })
+        .from(permits)
+        .where(eq(permits.turnId, turnId));
+      return row?.bytes;
+    };
+    for (const { turnId } of [stage, other]) {
+      await db.insert(permits).values({
+        turnId,
+        tokenHash: Buffer.from(sha256(turnId), "hex"),
+        rootKind: "none",
+        connectionId: "conn",
+        path: "/v1/messages",
+        model: TEST_MODEL,
+        maxTokens: 1,
+        maxRequestBytes: CONVERSATION_TOPIC_SESSION_MAX_BYTES,
+        callKey: conversationCallKeySchema.parse(`turn-${turnId}:m2`),
+        expiresAt: new Date(),
+      });
+    }
+    const release = await makeFixtureRelease(db, {
+      workspaceId: stage.workspaceId,
+      card: { agents_md: '지침\n"' },
+    });
+    const { agentId } = await releaseAgent(db, release);
+    const { topicSessionChecks } = wireConversationReads({
+      db,
+      store: { previousTurn: () => Promise.resolve(null) },
+      logger: { warn() {} },
+    } as unknown as Parameters<typeof wireConversationReads>[0]);
+    const topicId = conversationTopicIdSchema.parse(crypto.randomUUID());
+    await topicSessionChecks.handOut(
+      {
+        turn_id: stage.turnId,
+        scope: {
+          workspace_id: stage.workspaceId,
+          agent_id: agentId,
+          conversation_id: conversationIdSchema.parse(crypto.randomUUID()),
+          topic_id: topicId,
+        },
+        input: { text: "hi" },
+        fresh_input: { text: "hi" },
+      } as ConversationRuntimeTurn,
+      conversationRuntimeIdSchema.parse(crypto.randomUUID()),
+      true,
+      true,
+    );
+    // Two characters of three bytes, a line break and a quote of two.
+    const raised = CONVERSATION_TOPIC_SESSION_MAX_BYTES + 10;
+    expect(await bytesOf(stage.turnId)).toBe(raised);
+    expect(await bytesOf(other.turnId)).toBe(
+      CONVERSATION_TOPIC_SESSION_MAX_BYTES,
+    );
+    await schema.allowTurnRequestBytes(db, stage.turnId, 1);
+    expect(await bytesOf(stage.turnId)).toBe(raised);
   });
 
   test("the follow-up tool asks Slack whether the turn's channel is shared now, and refuses a shared one", async () => {

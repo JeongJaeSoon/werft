@@ -392,6 +392,11 @@ export type SurfaceOutboxBody = {
   /** On a `listen_change`: the binding its [Undo] names. */
   binding_id?: string;
   /**
+   * On an `agent_admin_dm` that a repository file turned Docker on: the agent
+   * its [Block] names and its link opens.
+   */
+  docker_agent_id?: string;
+  /**
    * On the `routine_notice` line of a look-around routine that paused itself
    * for runs ignored in a row: the routine its [Turn back on] names.
    */
