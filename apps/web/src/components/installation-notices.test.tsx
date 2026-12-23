@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { focusManager } from "@tanstack/react-query";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { meQuery } from "../api/queries.ts";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
@@ -62,6 +63,42 @@ describe("the banner for the new primary owner", () => {
     open(me());
     await shell();
     expect(banner() === null).toBe(true);
+  });
+});
+
+describe("the banner for a linked Slack account that could not be checked", () => {
+  const TEXTS = {
+    unconfirmed:
+      "Slack에서 계정을 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.",
+    unreadable:
+      "Slack에서 계정을 확인하지 못했습니다. 워크스페이스 어드민에게 Slack 연결을 확인해 달라고 알려 주세요.",
+  } as const;
+
+  test("says what is known, and goes with the lists read again once the account is told", async () => {
+    let state: keyof typeof TEXTS | undefined = "unconfirmed";
+    const { api, services } = renderAt("/", {
+      [ME]: () =>
+        json(200, { ...memberMe(), ...(state && { slack_account: state }) }),
+    });
+    const lists = () =>
+      api.calls.filter((call) => call.path === "/v1/sessions").length;
+    // What the notice does by itself every half minute: `me` alone.
+    const askAgain = () =>
+      services.queryClient.refetchQueries({
+        queryKey: meQuery(services.client).queryKey,
+      });
+    expect(await screen.findByText(TEXTS.unconfirmed)).toBeDefined();
+    await waitFor(() => expect(lists() > 0).toBe(true));
+    const before = lists();
+    state = "unreadable";
+    await askAgain();
+    expect(await screen.findByText(TEXTS.unreadable)).toBeDefined();
+    expect(screen.queryByText(TEXTS.unconfirmed) === null).toBe(true);
+    expect(lists()).toBe(before);
+    state = undefined;
+    await askAgain();
+    await waitFor(() => expect(banner() === null).toBe(true));
+    await waitFor(() => expect(lists() > before).toBe(true));
   });
 });
 

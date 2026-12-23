@@ -4,10 +4,10 @@ import type {
   InstallationStatus,
   LostCheckpointNotices,
 } from "@werft-ai/contracts";
-import { scopedKey } from "@werft-ai/core";
+import { meQuery, scopedKey } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { Alert, Button, Link, Text } from "@werft-ai/ui";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useHasPermission, useMe } from "../auth/guard.tsx";
 import { docsSiteUrl } from "../docs-site.ts";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
@@ -100,6 +100,33 @@ function usePrimaryOwnerNotice(): (() => void) | undefined {
   };
 }
 
+// As long as the server waits before it asks Slack again.
+const SLACK_ACCOUNT_REFETCH_MS = 30_000;
+
+/**
+ * Why the person's Slack account could not be checked, asked again until it
+ * is; then every screen is read again, since more of it is theirs to see.
+ */
+function useSlackAccountNotice() {
+  const { client } = useWerft();
+  const queryClient = useQueryClient();
+  const unknown = useQuery({
+    ...meQuery(client),
+    refetchInterval: (query) =>
+      query.state.data?.slack_account === undefined
+        ? false
+        : SLACK_ACCOUNT_REFETCH_MS,
+  }).data?.slack_account;
+  const before = useRef(unknown);
+  useEffect(() => {
+    if (before.current !== undefined && unknown === undefined) {
+      void queryClient.invalidateQueries();
+    }
+    before.current = unknown;
+  }, [unknown, queryClient]);
+  return unknown;
+}
+
 /**
  * Standing notes above every console page. Checkpoints a test installation
  * gave up when it was switched back on are for the people who run it
@@ -147,7 +174,9 @@ export function InstallationNotices() {
   const notices = read.data?.notices ?? [];
   const lost = manages && notices.length > 0;
   const closeOwnerNotice = usePrimaryOwnerNotice();
-  const shown = lost || closeOwnerNotice !== undefined;
+  const slackAccount = useSlackAccountNotice();
+  const shown =
+    lost || closeOwnerNotice !== undefined || slackAccount !== undefined;
 
   // The session chat sizes itself to the screen; it has to know how much of
   // that this takes, which changes as the text wraps.
@@ -174,6 +203,18 @@ export function InstallationNotices() {
   const count = notices.reduce((sum, notice) => sum + notice.sessions, 0);
   return (
     <div ref={box} data-slot="installation-notice">
+      {slackAccount ? (
+        <Alert
+          variant="amber"
+          className="items-center rounded-none border-x-0 border-t-0 md:px-[var(--werft-gutter)]"
+        >
+          <Text className="text-foreground">
+            {slackAccount === "unreadable"
+              ? t("shell.slackAccount.unreadable")
+              : t("shell.slackAccount.unconfirmed")}
+          </Text>
+        </Alert>
+      ) : null}
       {closeOwnerNotice ? (
         <Alert
           variant="blue"
