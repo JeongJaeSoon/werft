@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createApiClient } from "@werft-ai/client";
-import type {
-  PendingRequest,
-  SessionDetail,
-  TurnSummary,
+import {
+  type PendingRequest,
+  type SessionDetail,
+  SLACK_NOTICE_MESSAGES,
+  type TurnSummary,
 } from "@werft-ai/contracts";
 import { setupDom } from "@werft-ai/ui/test-support/dom";
 import { act, type ReactNode } from "react";
@@ -262,6 +263,22 @@ describe("the activity tab's record", () => {
       ]);
     },
   );
+
+  test("a turn that left them unused for another turn's requester says so in the words Slack uses", () => {
+    for (const locale of ["ko", "en", "ja"] as const) {
+      const { rows } = record({
+        locale,
+        turns: [
+          turn("1", "2026-12-19T01:01:00.000Z", {
+            workspace_tools_skipped: "earlier_requester",
+          }),
+        ],
+      });
+      expect(rows.map((row) => row.what)).toContain(
+        SLACK_NOTICE_MESSAGES[locale].workspaceToolsEarlierRequester,
+      );
+    }
+  });
 
   const DUE = "2026-12-19T04:00:00.000Z";
   const wakeup = (
