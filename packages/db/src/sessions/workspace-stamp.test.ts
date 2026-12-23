@@ -18,6 +18,10 @@ import { testWorkerGateway } from "../testing/gateway.ts";
 import { launchSession } from "../testing/launches.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
+import {
+  type SessionStopParticipation,
+  stopJoiningSession,
+} from "./emergency-stop.ts";
 import { sealWorkspaceStamp } from "./workspace-stamp.ts";
 
 const CATALOG = testSessionCatalog({
@@ -113,20 +117,37 @@ describe("a workspace stamp is sealed", () => {
     });
   });
 
-  test("not for another checkpoint, nor with a turn under way, nor past the lease", async () => {
+  test.each([
+    ["another revision", { ...SEAL, revision: 1 }],
+    ["another manifest", { ...SEAL, manifestSha256: "b".repeat(64) }],
+  ])("not for %s", async (_name, request) => {
+    const worker = await claimed();
+    await commit(worker);
+
+    expect(await sealWorkspaceStamp(db, fenceOf(worker), request)).toBeNull();
+    expect((await row(worker.sessionId)).workspaceStamp).toBeNull();
+  });
+
+  test("not past the lease", async () => {
     const worker = await claimed();
     await commit(worker);
     const fence = fenceOf(worker);
-    const refused = async (request: typeof SEAL, as = fence) => {
-      expect(await sealWorkspaceStamp(db, as, request)).toBeNull();
-      expect((await row(worker.sessionId)).workspaceStamp).toBeNull();
-    };
 
-    await refused({ ...SEAL, revision: 1 });
-    await refused({ ...SEAL, manifestSha256: "b".repeat(64) });
-    await refused(SEAL, { ...fence, leaseEpoch: fence.leaseEpoch - 1 });
+    expect(
+      await sealWorkspaceStamp(
+        db,
+        { ...fence, leaseEpoch: fence.leaseEpoch - 1 },
+        SEAL,
+      ),
+    ).toBeNull();
+  });
+
+  test("not with a turn under way", async () => {
+    const worker = await claimed();
+    await commit(worker);
     await gateway.nextInput(worker.principal, worker.scope);
-    await refused(SEAL);
+
+    expect(await sealWorkspaceStamp(db, fenceOf(worker), SEAL)).toBeNull();
   });
 
   test("not for a session launched with Docker", async () => {
@@ -258,6 +279,21 @@ describe("a workspace stamp is cleared", () => {
 
     expect(await finish("released")).toEqual(STAMP);
     expect(await finish("removed")).toBeNull();
+  });
+
+  test("by an emergency stop", async () => {
+    const { sessionId } = await claimed();
+    await stamped(sessionId);
+
+    await db.transaction((tx) =>
+      stopJoiningSession(tx as Database, sessionId, {
+        turnsCut: async () => {},
+        queuedInputCancelled: async () => {},
+        notices: {} as SessionStopParticipation["notices"],
+      }),
+    );
+
+    expect((await row(sessionId)).workspaceStamp).toBeNull();
   });
 
   test("by a recovery decision, whichever it is", async () => {
