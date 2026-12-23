@@ -120,7 +120,7 @@ export function SessionHeadLine({
         node: t("session.head.by", {
           person: t(
             session.routine_deleted
-              ? "session.head.routineDeleted"
+              ? "session.head.routineDeletedBy"
               : "session.head.routine",
           ),
         }),

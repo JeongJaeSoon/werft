@@ -147,7 +147,7 @@ function record(props: {
       row.querySelector("[data-slot=session-record-what]")?.textContent ?? "",
     under:
       row.querySelector("[data-slot=session-record-under]")?.textContent ?? "",
-    status: row.querySelector("button [data-status]")?.textContent ?? null,
+    status: row.querySelector("[data-status]")?.textContent ?? null,
     heading: row.querySelector("h3")?.textContent ?? null,
     tag: row.querySelector("[data-slot=badge]")?.textContent ?? null,
   }));
@@ -307,6 +307,12 @@ describe("the activity tab's record", () => {
           "wakeup_set",
           "2026-12-19T00:30:00.000Z",
         ),
+        wakeup(
+          "f1",
+          "2026-12-19T00:31:00.000Z",
+          "wakeup_fired",
+          "2026-12-19T00:30:00.000Z",
+        ),
         wakeup("e2", "2026-12-19T01:02:00.000Z", "wakeup_set"),
       ],
     });
@@ -314,6 +320,78 @@ describe("the activity tab's record", () => {
       true,
       false,
     ]);
+  });
+
+  const set = (id: string, at: string, due: string) =>
+    wakeup(id, at, "wakeup_set", due);
+  const EARLIER = "2026-12-19T03:00:00.000Z";
+
+  test("a watch another took the place of is not shown, before and after that one fired", () => {
+    const events = [
+      set("e1", "2026-12-19T00:10:00.000Z", EARLIER),
+      set("e2", "2026-12-19T01:02:00.000Z", DUE),
+    ];
+    const set_ = record({ session: pending("next"), events });
+    expect(set_.rows.map((row) => row.status)).toEqual(["지켜보는 중"]);
+    set_.view.unmount();
+
+    const fired = record({
+      events: [
+        ...events,
+        wakeup("e3", "2026-12-19T04:00:00.000Z", "wakeup_fired"),
+      ],
+    });
+    expect(fired.rows.map((row) => row.status)).toEqual(["끝남"]);
+  });
+
+  test("a watch that fired stays beside the one set after it", () => {
+    const { rows } = record({
+      session: pending("next"),
+      events: [
+        set("e1", "2026-12-19T00:10:00.000Z", EARLIER),
+        wakeup("e2", "2026-12-19T00:40:00.000Z", "wakeup_fired", EARLIER),
+        set("e3", "2026-12-19T01:02:00.000Z", DUE),
+      ],
+    });
+    expect(rows.map((row) => row.status)).toEqual(["지켜보는 중", "끝남"]);
+  });
+
+  test("a watch is kept when nothing shows the same engine replaced it", () => {
+    const later = set("e3", "2026-12-19T01:02:00.000Z", DUE);
+    const first = set("e1", "2026-12-19T00:10:00.000Z", EARLIER);
+    const kept = (events: SessionEventFrame[]) => {
+      const { view, rows } = record({ session: pending("next"), events });
+      view.unmount();
+      return rows.map((row) => row.status);
+    };
+    // Stopped by a person, or with the worker's end.
+    expect(
+      kept([
+        first,
+        wakeup("e2", "2026-12-19T00:40:00.000Z", "wakeup_dropped", EARLIER),
+        later,
+      ]),
+    ).toEqual(["지켜보는 중", "멈춤"]);
+    // Set by another worker's engine, with nothing told of this one.
+    expect(kept([first, { ...later, attemptId: "a2" }])).toEqual([
+      "지켜보는 중",
+      "멈춤",
+    ]);
+    // No engine is known to have set either.
+    expect(
+      kept([
+        { ...first, attemptId: null },
+        { ...later, attemptId: null },
+      ]),
+    ).toEqual(["지켜보는 중", "멈춤"]);
+  });
+
+  test("a watch with nothing to open is no button", () => {
+    const { view } = record({
+      session: pending("next"),
+      events: [wakeup("e1", "2026-12-19T01:02:00.000Z", "wakeup_set")],
+    });
+    expect(view.container.querySelector("button")).toBeNull();
   });
 
   test("an opened line repeats who and when only if they did not fit", () => {
@@ -508,7 +586,16 @@ describe("the activity tab's record", () => {
       turn("5", "2026-12-17T12:00:00.000Z"),
       turn("6", "2026-12-19T01:00:00.000Z"),
     ];
-    expect(record({ turns }).rows.map((row) => row.heading)).toEqual([
+    const korean = record({ turns });
+    // Today's line gives the time alone; an earlier day's gives the date too.
+    expect(korean.rows.map((row) => row.under.split(" · ").at(-1))).toEqual(
+      [...turns]
+        .reverse()
+        .map((each, index) =>
+          formatClockTime(each.created_at, "ko", index > 0),
+        ),
+    );
+    expect(korean.rows.map((row) => row.heading)).toEqual([
       "오늘",
       "이번 주",
       null,

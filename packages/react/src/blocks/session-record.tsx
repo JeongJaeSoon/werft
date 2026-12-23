@@ -257,12 +257,19 @@ export function SessionRecord({
     let currentSeen = false;
     for (const { notice, frame, index } of wakeups) {
       if (notice.kind !== "set") continue;
-      const closing = wakeups.find(
+      // What happens to this one first: it closes, or the same engine, which
+      // holds one wakeup, sets another in its place.
+      const next = wakeups.find(
         (other) =>
           other.index > index &&
-          other.notice.kind !== "set" &&
-          other.notice.at === notice.at,
+          (other.notice.at === notice.at
+            ? other.notice.kind !== "set"
+            : other.notice.kind === "set" &&
+              frame.attemptId !== null &&
+              other.frame.attemptId === frame.attemptId),
       );
+      if (next?.notice.kind === "set") continue;
+      const closing = next;
       const isCurrent =
         current !== null &&
         current !== undefined &&
@@ -420,6 +427,40 @@ function SystemLine({ row }: { readonly row: SystemRow }) {
   const [open, setOpen] = useState(false);
   const [cut, setCut] = useState(false);
   const who = row.by === undefined ? row.meta : [...row.meta, row.by];
+  const head = (
+    <span className="flex min-w-0 items-center gap-1.5 text-caption leading-4.5 tabular-nums">
+      <Badge variant="gray" className="h-4.5 text-2xs">
+        {row.tag}
+      </Badge>
+      {row.status ? (
+        <StatusText
+          status={row.status.dot}
+          className="shrink-0 font-medium text-muted-foreground"
+        >
+          {row.status.label}
+        </StatusText>
+      ) : null}
+      {/* A part that does not fit goes to a second line, so the person drops
+          out whole: hidden until the line is opened, shown when it cannot be. */}
+      <span
+        ref={whoRef}
+        data-slot="session-record-under"
+        className={cn(
+          "min-w-0 flex-1 text-subtle-foreground",
+          row.what ? "line-clamp-1" : undefined,
+        )}
+      >
+        {who.map((part) => (
+          <Fragment key={part}>
+            {" "}
+            <span className="whitespace-nowrap">· {part}</span>
+          </Fragment>
+        ))}
+      </span>
+    </span>
+  );
+  // Nothing to open, so no button.
+  if (!row.what) return <div className="py-1.5">{head}</div>;
   return (
     <div className="py-1.5">
       <button
@@ -432,44 +473,16 @@ function SystemLine({ row }: { readonly row: SystemRow }) {
         }}
         className="flex w-full min-w-0 cursor-pointer flex-col gap-1 rounded-[var(--werft-radius-control)] border-0 bg-transparent p-0 text-left text-inherit focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2"
       >
-        <span className="flex min-w-0 items-center gap-1.5 text-caption leading-4.5 tabular-nums">
-          <Badge variant="gray" className="h-4.5 text-2xs">
-            {row.tag}
-          </Badge>
-          {row.status ? (
-            <StatusText
-              status={row.status.dot}
-              className="shrink-0 font-medium text-muted-foreground"
-            >
-              {row.status.label}
-            </StatusText>
-          ) : null}
-          {/* A part that does not fit goes to a second, hidden line, so the
-              person drops out whole. */}
-          <span
-            ref={whoRef}
-            data-slot="session-record-under"
-            className="line-clamp-1 min-w-0 flex-1 text-subtle-foreground"
-          >
-            {who.map((part) => (
-              <Fragment key={part}>
-                {" "}
-                <span className="whitespace-nowrap">· {part}</span>
-              </Fragment>
-            ))}
-          </span>
+        {head}
+        <span
+          data-slot="session-record-what"
+          className={cn(
+            "min-w-0 text-control text-muted-foreground leading-5",
+            open ? "[overflow-wrap:anywhere]" : "truncate",
+          )}
+        >
+          {row.what}
         </span>
-        {row.what ? (
-          <span
-            data-slot="session-record-what"
-            className={cn(
-              "min-w-0 text-control text-muted-foreground leading-5",
-              open ? "[overflow-wrap:anywhere]" : "truncate",
-            )}
-          >
-            {row.what}
-          </span>
-        ) : null}
       </button>
       {open && cut ? (
         <p className="m-0 mt-1 text-caption text-subtle-foreground leading-4 tabular-nums [overflow-wrap:anywhere]">
