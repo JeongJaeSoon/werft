@@ -348,12 +348,13 @@ TRACE_INGEST_URL=http://api:4319
 
 ## 대화 런타임
 
-대화 런타임(`apps/worker/src/conversation/main.ts`)은 에이전트의 대화 스위치가 `on`일 때 Slack 멘션·DM과 운영자 CLI(`conversation-turn.ts`) 턴을 처리하는 단일 프로세스다. Helm 설치는 기본으로 켜져 있고 `conversationRuntime.enabled: false`로 끈다. Compose는 기본이 꺼짐이며 `infra/compose.conversation-runtime.yml`로 켠다(단일 서버 설치는 `scripts/test-ops.sh`의 `--conversation-runtime`).
+대화 런타임(`apps/worker/src/conversation/main.ts`)은 에이전트의 대화 스위치가 `on`일 때 Slack 멘션·DM과 운영자 CLI(`conversation-turn.ts`) 턴을 처리하는 단일 프로세스다. Helm 설치는 기본으로 켜져 있고 `conversationRuntime.enabled: false`로 끈다. 단일 서버 설치(`scripts/test-ops.sh`)도 기본으로 켜져 있고 `--no-conversation-runtime`으로 끈다. 직접 돌리는 Compose는 기본이 꺼짐이며 `infra/compose.conversation-runtime.yml`로 켠다.
 
 | 변수 | 읽는 곳 | 기본값 | 설명 |
 | --- | --- | --- | --- |
 | `CONVERSATION_RUNTIME_TOKEN` | api, 대화 런타임 | 없음 | 선택. 최소 `32`자 bearer(`/internal/conversation-runtime/*` 전용). 없어도 런타임이 등록할 수 있는 설치(Kubernetes, 등록 소켓을 붙인 Compose)는 api가 런타임 경로를 열고, 등록으로 받은 bearer만 통한다. 런타임은 등록을 모르는 옛 api일 때만 이 값을 쓴다 |
 | `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` | api | 없음 | 토큰 교체용 이전 bearer(교체 완료 후 제거). api가 다시 뜨면 두 변수에서 뺀 값은 거절되고, 다시 넣고 띄우면 받는다 |
+| `CONVERSATION_RUNTIME_REPLICAS` | Compose | `1` | 대화 런타임 컨테이너 수. 컨테이너마다 메모리 `2560m`를 쓴다. `scripts/test-ops.sh`의 `upgrade`와 `start`는 바뀐 컨테이너를 하나씩 바꾼다 |
 | `CONVERSATION_TURN_SOCKET` | api | `/tmp/werft-conversation-turns.sock` | 운영자 CLI용 unix socket 경로 |
 | `CONVERSATION_TOPICS_DIR` | 대화 런타임 | `/conversation` | 주제별 임시 디렉터리 tmpfs 경로(필수) |
 | `CONVERSATION_STATUS_FILE` | 대화 런타임 | `/tmp/conversation-runtime-status.json` | healthcheck 상태 파일(`200`초 초과 시 unhealthy) |
