@@ -52,6 +52,35 @@ Worker namespace
   images.pullSecrets must also be in {{ $workers.current }}; the chart copies no Secret:
     kubectl -n {{ $workers.current }} create secret docker-registry <name> ...
 {{- end }}
+{{- $docker := include "ap.dockerNamespaces" . | fromJson }}
+{{- $read := lookup "v1" "ServiceAccount" .Release.Namespace "default" }}
+{{- with $docker.current }}
+
+Docker sessions
+  Docker sessions run in namespace {{ . }}, on RuntimeClass {{ (include "ap.workerRuntimeClasses" $ | fromJson).vm }} only.
+{{- if not $.Values.worker.vm.docker.namespace.create }}
+  The chart did not make {{ . }}: label it for Pod Security Admission so:
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/audit: baseline
+    pod-security.kubernetes.io/warn: baseline
+{{- end }}
+{{- if not $read }}
+  The cluster was not read, so whether RuntimeClass {{ (include "ap.workerRuntimeClasses" $ | fromJson).vm }} exists is not checked,
+  and a later render cannot tell docker was on: before turning docker off or renaming
+  its namespace, empty that namespace and delete it.
+{{- end }}
+{{- if has $.Release.Namespace (list $workers.current $workers.previous) }}
+  Workers run in {{ $.Release.Namespace }}, so the rule against privileged Pods there holds
+  worker-labelled Pods only; with worker.namespace.name set, it holds the whole namespace.
+{{- end }}
+{{- with $.Values.images.pullSecrets }}
+  images.pullSecrets must also be in {{ $docker.current }}; the chart copies no Secret.
+{{- end }}
+{{- end }}
+{{- with $docker.previous }}
+  Docker sessions that were running in {{ . }} end there; it is labelled restricted and
+  stays under the docker rules. Once it holds no worker or workspace, upgrade again.
+{{- end }}
 {{- end }}
 {{- if and .Values.scheduler.enabled .Values.isolationCheck.enabled }}
 {{- $check := include "ap.isolationCheckTargets" . | fromJson }}
@@ -83,6 +112,12 @@ Worker isolation
 Lowest worker level
   WARNING: worker.lowestIsolation is {{ $lowest }} and {{ $missing }} is empty. No worker
   launches below {{ $lowest }}, so sessions that need that runtime wait until it is named.
+{{- end }}
+{{- if and .Values.conversationRuntime.enabled (not (include "ap.conversationRuntimeOn" .)) }}
+
+Conversation runtime
+  Left out: there is no Claude worker image that is not retracted. Add one to
+  images.workers (or images.worker), or set conversationRuntime.enabled=false.
 {{- end }}
 {{- if and (not .Values.api.autoscaling.enabled) (lt (int .Values.api.replicas) 2) }}
 

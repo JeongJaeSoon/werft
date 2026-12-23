@@ -8,6 +8,7 @@ const { renderAt, screen, within, waitFor } = await appHarness();
 const PERSONAL = [
   ["언어·테마", "/settings/preferences"],
   ["연동 계정", "/settings/linked-accounts"],
+  ["로그인 수단", "/settings/login-methods"],
   ["로그인 세션", "/settings/login-sessions"],
   ["API 키", "/settings/api-keys"],
 ];
@@ -239,14 +240,13 @@ describe("settings in the app sidebar", () => {
     ).toBeDefined();
   });
 
-  for (const path of ["/settings/login-methods", "/settings", "/settings/"]) {
+  for (const path of ["/settings", "/settings/"]) {
     test(`${path} opens personal settings`, async () => {
       const { history } = renderAt(path, {
         "GET /v1/auth/me": () => json(200, me()),
       });
       await screen.findByRole("heading", { level: 1, name: "언어·테마" });
       expect(history.location.pathname).toBe("/settings/preferences");
-      expect(screen.queryByRole("heading", { name: "로그인 수단" })).toBe(null);
     });
   }
 });

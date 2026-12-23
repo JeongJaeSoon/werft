@@ -40,7 +40,33 @@ export type GitHubMcpSessionState = {
   readsOnly: boolean;
 };
 
+/**
+ * What lets a call a person must approve run (`spendApproval`): none needed,
+ * a one-time allow spent on it, or the allows kept for the session that cover
+ * it, each still to be judged on who gave it.
+ */
+export type CallApproval =
+  | { kind: "not_needed" }
+  | { kind: "spent"; ownerScope: string; allow: GivenAllow }
+  | { kind: "kept"; ownerScope: string; allows: GivenAllow[] }
+  | { kind: "none" };
+
+/** An allow on record, and the subject of the person who gave it. */
+export type GivenAllow = { requestId: string; subject: unknown };
+
 export interface GitHubMcpStore {
+  /**
+   * The approval a call of the attempt's running turn runs on, read from the
+   * server's records alone; a one-time allow it finds is spent here.
+   */
+  spendApproval(input: {
+    sessionId: string;
+    attemptId: string;
+    /** The engine's name for it, `mcp__github__<tool>`. */
+    tool: string;
+    /** `approvalInputHash` of that name and the call's arguments. */
+    inputHash: string;
+  }): Promise<CallApproval>;
   /** Null when the session pins no agent release. */
   sessionState(
     sessionId: string,

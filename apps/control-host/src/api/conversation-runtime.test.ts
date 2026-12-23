@@ -28,6 +28,7 @@ import {
   OPERATOR_TURN_MAX_REQUEST_BYTES,
   OPERATOR_TURN_MAX_TOKENS,
   OPERATOR_TURN_TAKE_MS,
+  runtimeCanEnroll,
   serveOperatorConversationTurns,
 } from "./conversation-runtime.ts";
 
@@ -44,11 +45,32 @@ const RELEASE = "release-1";
 const runtimeId = conversationRuntimeIdSchema.parse(crypto.randomUUID());
 
 describe("conversationRuntimeConfigFromEnv", () => {
-  test("off without the bearer", () => {
-    expect(conversationRuntimeConfigFromEnv({})).toBeNull();
+  test("a runtime can enrol by the socket or by Kubernetes, and by neither not", () => {
+    const yes = () => true;
+    const no = () => false;
+    expect(runtimeCanEnroll(yes, () => null)).toBe(true);
+    expect(runtimeCanEnroll(no, () => ({}))).toBe(true);
+    expect(runtimeCanEnroll(no, () => null)).toBe(false);
+  });
+
+  test("off without the bearer and no way for a runtime to enrol", () => {
+    const noDoor = () => false;
+    expect(conversationRuntimeConfigFromEnv({}, noDoor)).toBeNull();
     expect(
-      conversationRuntimeConfigFromEnv({ CONVERSATION_RUNTIME_TOKEN: "" }),
+      conversationRuntimeConfigFromEnv(
+        { CONVERSATION_RUNTIME_TOKEN: "" },
+        noDoor,
+      ),
     ).toBeNull();
+  });
+
+  test("on without a set bearer where a runtime can enrol, with no bearer of the environment's", () => {
+    for (const env of [{}, { CONVERSATION_RUNTIME_TOKEN: "" }]) {
+      expect(conversationRuntimeConfigFromEnv(env, () => true)).toEqual({
+        tokens: [],
+        socketPath: DEFAULT_CONVERSATION_TURN_SOCKET,
+      });
+    }
   });
 
   test("takes the current bearer, and the one being rotated out beside it", () => {
@@ -173,6 +195,9 @@ function operatorHarness(
   const ended: string[] = [];
   const operator = createOperatorConversationTurns({
     turns,
+    liveRuntimes: async () => ({
+      runtimes: (await queue.runtimeReport()) === null ? 0 : 1,
+    }),
     calls: {
       async issueOperatorTurn(input) {
         issued.push(input);
@@ -242,9 +267,6 @@ function operatorHarness(
     ended,
     request,
     queued,
-    advance(ms: number) {
-      clock += ms;
-    },
   };
 }
 
@@ -253,19 +275,6 @@ describe("an operator's conversation turn", () => {
     const h = operatorHarness();
     expect(await h.operator.run(h.request)).toEqual({ outcome: "no_runtime" });
     expect(h.issued).toEqual([]);
-  });
-
-  test("counts a runtime as asking for 40 seconds after its last poll, twice the longest poll, and not a millisecond more", async () => {
-    // Ends the run once the permit is asked for.
-    const h = operatorHarness({ issue: () => ({ outcome: "unknown_agent" }) });
-    expect(await h.turns.nextTurn({ runtimeId, waitMs: 0 })).toBeNull();
-    h.advance(40_000);
-    expect(await h.operator.run(h.request)).toEqual({
-      outcome: "unknown_agent",
-    });
-    h.advance(1);
-    expect(await h.operator.run(h.request)).toEqual({ outcome: "no_runtime" });
-    expect(h.issued).toHaveLength(1);
   });
 
   test("gets no permit on an active release a removed runtime made, though a current connection took its id", async () => {

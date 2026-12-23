@@ -139,6 +139,7 @@ export class WakeupNotices {
         kind: "idle",
         reason:
           "The session has spent its cost or token budget (BUDGET_EXCEEDED)",
+        cause: "budget_exceeded",
       };
     }
     if (next.draining !== true) return undefined;
@@ -146,6 +147,7 @@ export class WakeupNotices {
     return {
       kind: "idle",
       reason: "The gateway hands this attempt no more input",
+      cause: "drain_requested",
     };
   }
 

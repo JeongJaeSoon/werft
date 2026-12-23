@@ -46,6 +46,11 @@ export const homeKo = {
     "Slack에서 에이전트를 부른 글 1개가 받은 지 2분이 지나도록 답을 기다리고 있습니다. {since}에 받았습니다. 다른 요청 뒤에서 차례를 기다리는 중이거나 대화 런타임이 멈춰 있을 수 있으니 상태를 확인하세요.",
   "home.todo.title": "할 일",
   "home.todo.empty": "지금 볼 일이 없습니다.",
+  "home.todo.checking": "할 일을 확인하는 중입니다.",
+  "home.todo.unread": "읽지 못한 할 일이 있을 수 있습니다.",
+  "home.todo.moreSessions": "기다리는 세션이 더 있어 다 확인하지 못했습니다.",
+  "home.todo.moreAgents": "에이전트가 더 있어 다 확인하지 못했습니다.",
+  "home.now.mineOnly": "내 세션만 센 수입니다.",
   "home.todo.staleWait": "답을 30분 넘게 기다리는 세션이 {count}개 있습니다",
   "home.todo.staleWaitNote":
     "가장 오래 기다린 것은 {age}입니다. 답은 요청자와 승인자가 합니다.",
@@ -163,6 +168,11 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
     "A Slack post that mentions an agent has waited 2 minutes or more for an answer. It came in {since}. It may be waiting its turn behind other requests, or the conversation runtime may have stopped; check its status.",
   "home.todo.title": "To do",
   "home.todo.empty": "Nothing to look at right now.",
+  "home.todo.checking": "Checking for things to do.",
+  "home.todo.unread": "Some things to do may be missing.",
+  "home.todo.moreSessions": "More sessions are waiting than were checked here.",
+  "home.todo.moreAgents": "There are more agents than were checked here.",
+  "home.now.mineOnly": "These count your own sessions only.",
   "home.todo.staleWait":
     "Sessions waiting over 30 minutes for a reply: {count}",
   "home.todo.staleWaitNote":
@@ -286,6 +296,13 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
     "Slack でエージェントを呼んだ投稿 1 件が、2 分以上回答を待っています。{since}に届きました。他のリクエストの順番を待っているか、会話ランタイムが停止している可能性があります。状態を確認してください。",
   "home.todo.title": "やること",
   "home.todo.empty": "いま確認することはありません。",
+  "home.todo.checking": "やることを確認しています。",
+  "home.todo.unread": "読み込めていないやることがある可能性があります。",
+  "home.todo.moreSessions":
+    "待っているセッションがほかにもあり、すべては確認できていません。",
+  "home.todo.moreAgents":
+    "エージェントがほかにもあり、すべては確認できていません。",
+  "home.now.mineOnly": "自分のセッションだけを数えています。",
   "home.todo.staleWait":
     "30分以上回答を待っているセッションが{count}件あります",
   "home.todo.staleWaitNote":

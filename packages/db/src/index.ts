@@ -144,7 +144,11 @@ export {
   type JudgmentBufferPurge,
   purgeJudgmentBuffer,
 } from "./conversations/judgment-buffer.ts";
-export { createPostgresLookAroundProposals } from "./conversations/look-around-proposals.ts";
+export {
+  createPostgresLookAroundProposals,
+  lookAroundTargetOf,
+  lookAroundTaskSeen,
+} from "./conversations/look-around-proposals.ts";
 export { createPostgresMentionTurnStatuses } from "./conversations/mention-turn-statuses.ts";
 export { providerCallGradeOf } from "./conversations/provider-call-grade.ts";
 export { createProviderLine } from "./conversations/provider-line-ask.ts";
@@ -203,6 +207,7 @@ export * from "./memory/refusal-list.ts";
 export * from "./migration-head.ts";
 export * from "./queries.ts";
 export {
+  createPostgresLookAroundStops,
   createPostgresRoutineProposalStarts,
   createPostgresRoutineStore,
 } from "./routines/index.ts";
@@ -625,6 +630,7 @@ export const settleDeadUnknownBudget = (
 export * from "./agents/agent-budget.ts";
 export * from "./agents/agent-emergency-stop.ts";
 export * from "./agents/dm-enabled.ts";
+export * from "./agents/public-web-read.ts";
 export * from "./agents/web-search.ts";
 export * from "./agents/workspace-emergency-stop.ts";
 export * from "./sessions/image-packages.ts";
@@ -672,6 +678,7 @@ export * from "./surface/conversation-tasks.ts";
 export * from "./surface/follow-up-notices.ts";
 export * from "./surface/judgment-review.ts";
 export * from "./surface/link-posting.ts";
+export * from "./surface/look-around-posts.ts";
 export * from "./surface/m1-judgments.ts";
 export * from "./surface/mention-turn-retries.ts";
 export * from "./surface/publish-dms.ts";

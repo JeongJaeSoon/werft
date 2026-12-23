@@ -143,8 +143,8 @@ import {
   turnsJoined,
   unfinishedTurnMark,
   type WaitingTurnAlias,
+  withoutNullNotes,
   workerLaunchesJoined,
-  workspaceToolsSkippedOfTurn,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -159,7 +159,8 @@ import {
   reportsWorkOnly,
 } from "./link-posting.ts";
 import { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
-import { cleanupNoticeRow } from "./session-cleanup-notice.ts";
+import { passesMute } from "./session-cleanup-notice.ts";
+import { slackTurnNoteColumns } from "./session-slack-place.ts";
 import { SLACK_OUTBOX_APP_DELETED } from "./slack-app-close.ts";
 import { channelLeft } from "./slack-channel-left.ts";
 import {
@@ -455,7 +456,7 @@ const AFTER_TURN_CLOSED_LINK_GRACE = sql.raw("interval '1 day'");
 // Whether link `l` still takes the row: not revoked, and either the cleanup's
 // line or unmuted and posting its kind. A closed link's last report still goes.
 const linkTakes = (row: SQL) => sql`(
-  l.revoked_at IS NULL AND (${cleanupNoticeRow(row)} OR (NOT l.muted
+  l.revoked_at IS NULL AND (${passesMute(row)} OR (NOT l.muted
   AND CASE ${row}.kind
     WHEN 'instruction' THEN ${mirrorsInstructions(sql.raw("l"))}
     WHEN 'input_notice' THEN ${postsPrompts(sql.raw("l"))}
@@ -1321,7 +1322,7 @@ export function createPostgresSlackOutboxStore(
           locale: workLocale,
           budgetRefusal: budgetRefusalOfTurn,
           sessionLimit: sessionLimitOfTurn,
-          workspaceToolsSkipped: workspaceToolsSkippedOfTurn,
+          ...slackTurnNoteColumns,
         })
         .from(sessionLinks)
         .innerJoin(
@@ -1423,12 +1424,10 @@ export function createPostgresSlackOutboxStore(
           turnRowId,
           status,
           attemptId: _,
-          workspaceToolsSkipped,
           cutTurnRetry,
           ...row
         }): SurfaceUnansweredTurn => ({
-          ...row,
-          ...(workspaceToolsSkipped === null ? {} : { workspaceToolsSkipped }),
+          ...withoutNullNotes(row),
           ...(cutTurnRetry === null ? {} : { cutTurnRetry }),
           state: status === "completed" ? "completed" : "failed",
           events: said

@@ -2705,52 +2705,6 @@ describe("scripts/changed.ts plan", () => {
     counted("test");
     expect(calls).toEqual(["test"]);
   });
-
-  test("test takes only the changed packages, not their dependents", () => {
-    expect(
-      plan("test", ["packages/core/a.ts"], packages, targets, suite),
-    ).toEqual({ run: "test", filters: ["packages/core/"] });
-  });
-
-  test("test adds tests/ and examples/ only when a file there changed", () => {
-    expect(
-      plan(
-        "test",
-        ["tests/t.test.ts", "examples/e/e.ts", "packages/core/a.ts"],
-        packages,
-        targets,
-        suite,
-      ),
-    ).toEqual({
-      run: "test",
-      filters: ["packages/core/", "tests/", "examples/"],
-    });
-    expect(plan("test", ["tests/t.test.ts"], packages, targets, suite)).toEqual(
-      { run: "test", filters: ["tests/"] },
-    );
-  });
-
-  test("a root configuration file tests the four folders", () => {
-    expect(plan("test", ["package.json"], packages, targets, suite)).toEqual({
-      run: "test",
-      filters: ["tests", "packages", "apps", "examples"],
-    });
-  });
-
-  test("test stops when no filter or no non-integration file is left", () => {
-    const none = {
-      run: "stop",
-      message: "no test file in the changed packages",
-    };
-    expect(plan("test", ["docs/a.md"], packages, targets, suite)).toEqual(none);
-    // packages/db holds integration files only; bun would exit 1 on zero tests.
-    expect(
-      plan("test", ["packages/db/a.ts"], packages, targets, suite),
-    ).toEqual(none);
-    expect(plan("test", ["apps/docs/a.ts"], packages, targets, suite)).toEqual(
-      none,
-    );
-  });
 });
 
 describe("scripts/changed.ts as a command", () => {
@@ -2810,7 +2764,7 @@ describe("scripts/changed.ts as a command", () => {
     }
   });
 
-  test("test runs the test file of a changed package", () => {
+  test("test runs the changed test and the one importing a changed file, one process each", () => {
     const dir = mkdtempSync(join(tmpdir(), "changed-test-run-"));
     try {
       const repo = join(import.meta.dir, "..");
@@ -2839,24 +2793,42 @@ describe("scripts/changed.ts as a command", () => {
           ["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args],
           { cwd: dir },
         ).exitCode;
+      const ran =
+        'import { expect, test } from "bun:test";\ntest("ran", () => expect(1).toBe(1));\n';
+      const source = join(dir, "packages/pkg/index.ts");
+      writeFileSync(source, "export {};\n");
+      writeFileSync(
+        join(dir, "packages/pkg/uses.test.ts"),
+        `import "./index.ts";\n${ran}`,
+      );
+      writeFileSync(join(dir, "packages/pkg/other.test.ts"), ran);
+      // Its path holds the whole of a picked one: a name filter takes it too.
+      mkdirSync(join(dir, "apps/web/packages/pkg"), { recursive: true });
+      writeFileSync(join(dir, "apps/web/packages/pkg/new.test.ts"), ran);
       expect(git("init", "-q")).toBe(0);
       expect(git("add", ".")).toBe(0);
       expect(git("commit", "-q", "-m", "base")).toBe(0);
       expect(git("update-ref", "refs/remotes/origin/main", "HEAD")).toBe(0);
-      // Untracked, so the package counts as changed.
-      writeFileSync(join(dir, "packages/pkg/index.ts"), "export {};\n");
-      writeFileSync(
-        join(dir, "packages/pkg/pkg.test.ts"),
-        'import { expect, test } from "bun:test";\ntest("ran", () => expect(1).toBe(1));\n',
-      );
+      writeFileSync(source, "export const a = 1;\n");
+      writeFileSync(join(dir, "packages/pkg/new.test.ts"), ran);
       const result = Bun.spawnSync(
         [process.execPath, "scripts/changed.ts", "test"],
         { cwd: dir, env: { ...process.env, QUEUE_DATABASE_URL: "" } },
       );
       const output = result.stdout.toString() + result.stderr.toString();
-      expect(output).not.toContain("no test file in the changed packages");
-      expect(output).toContain("Ran 1 test across 1 file");
+      expect(output).toContain("[1/2] packages/pkg/new.test.ts");
+      expect(output).toContain("[2/2] packages/pkg/uses.test.ts");
+      expect(output).not.toContain("other.test.ts");
+      expect(output.match(/Ran 1 test across 1 file/g)).toHaveLength(2);
       expect(result.exitCode).toBe(0);
+
+      writeFileSync(join(dir, "bun.lock"), "");
+      const deferred = Bun.spawnSync(
+        [process.execPath, "scripts/changed.ts", "test"],
+        { cwd: dir },
+      );
+      expect(deferred.stdout.toString()).toContain("check in CI");
+      expect(deferred.exitCode).toBe(3);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -777,6 +777,8 @@ describe("현황", () => {
   const listed = (
     actions: readonly (string | null)[],
     pendingChannels: readonly number[] = [],
+    parked: readonly number[] = [],
+    next_cursor: string | null = null,
   ) => {
     const base = agentServer().detail().agent;
     return () =>
@@ -802,12 +804,12 @@ describe("현황", () => {
             running_count: 0,
             slack_action: action,
             pending_channel_count: pendingChannels[n] ?? 0,
-            parked_wait_count: 0,
+            parked_wait_count: parked[n] ?? 0,
             engine: null,
             channels: [],
           },
         })),
-        next_cursor: null,
+        next_cursor,
       });
   };
 
@@ -904,6 +906,10 @@ describe("현황", () => {
     expect(
       screen.getByText("워크스페이스가 지금 어떤지와 관리자가 볼 일입니다."),
     ).toBeTruthy();
+    // The idle card's fixed sentence wraps: Japanese was cut at 390px.
+    expect(screen.getByText("다음 말을 기다리는 세션").className).not.toContain(
+      "truncate",
+    );
     for (const gone of [
       "한눈에 보기",
       "전체 사용량",
@@ -1316,6 +1322,254 @@ describe("현황", () => {
     );
   });
 
+  test("sessions parked on an approval are a to-do with their count", async () => {
+    renderAt("/", {
+      ...routes(),
+      "GET /v1/agents": listed([null, null, null], [], [1, 0, 2]),
+    });
+    await waitFor(async () =>
+      expect(await todoRows()).toEqual([
+        ["승인을 기다리며 멈춘 세션 3개", "/sessions?status=needs_input"],
+      ]),
+    );
+    expect((await region("할 일")).textContent).toContain(
+      "에이전트 0, 에이전트 2",
+    );
+  });
+
+  test.each([
+    ["events_failed", "이벤트 주소 다시 확인"],
+    ["events_unverified", "이벤트 주소 확인"],
+    ["install", "앱 설치"],
+    ["reinstall", "앱 다시 설치"],
+    ["home_unset", "홈 채널 고르기"],
+    ["channel_pending", "Slack 탭 열기"],
+    ["managing_channel_invite_needed", "초대 방법 보기"],
+    // A value from a newer server than this page.
+    ["some_future_action", "Slack 탭 열기"],
+  ])("the %s to-do opens the agent's Slack tab", async (action, label) => {
+    renderAt(
+      "/",
+      { ...routes(), "GET /v1/agents": listed([action]) },
+      "ko",
+      "warn",
+    );
+    const link = await within(await region("할 일")).findByRole("link", {
+      name: `${label}: 에이전트 0`,
+    });
+    expect(link.textContent).toBe(label);
+    expect(link.getAttribute("href")).toBe(`/agents/${budgetAgent}?tab=slack`);
+  });
+
+  test("a missing managing channel is fixed on the team's page", async () => {
+    renderAt("/", {
+      ...routes(),
+      "GET /v1/agents": listed(["managing_channel_unset"]),
+    });
+    const link = await within(await region("할 일")).findByRole("link", {
+      name: "관리 채널 고르기: 에이전트 0",
+    });
+    expect(link.getAttribute("href")).toBe(
+      `/members/teams/${agentServer().detail().agent.managing_team_id}`,
+    );
+  });
+
+  test.each([
+    ["en", "To-do", /Run \/invite @에이전트 0 there and the/],
+    ["ja", "やること", /\/invite @에이전트 0 を実行すると/],
+  ] as const)(
+    "the %s invite line puts no Korean particle on the name",
+    async (locale, _, text) => {
+      renderAt(
+        "/",
+        {
+          ...routes(),
+          "GET /v1/agents": listed(["managing_channel_invite_needed"]),
+        },
+        locale,
+      );
+      expect(await screen.findByText(text)).toBeTruthy();
+    },
+  );
+
+  test("a cost series that failed draws no amount", async () => {
+    renderAt("/", {
+      ...routes(),
+      "GET /v1/usage/series": () => apiError(500, "INTERNAL", "boom"),
+    });
+    const cost = await region("30일 비용");
+    // The agents' costs are unread here too, so there are two retries.
+    await within(cost).findAllByRole("button", { name: "다시 시도" });
+    expect(cost.textContent).not.toContain("$0.00");
+  });
+
+  const down = () => apiError(500, "INTERNAL", "boom");
+  const never = () => new Promise<Response>(() => {});
+
+  test.each([
+    ["the waiting sessions", { "GET /v1/sessions?status=needs_input": down }],
+    [
+      "a waiting session's requests",
+      {
+        ...waits([125]),
+        [`GET /v1/sessions/${waiting(0).id}/pending-requests`]: down,
+      },
+    ],
+    ["the agents", { "GET /v1/agents": down }],
+    ["the API keys", { "GET /v1/api-keys": down }],
+    ["the skills", { "GET /v1/workspace/skills": down }],
+    [
+      "the egress requests",
+      { "GET /v1/workspace/egress-allow-requests?state=open&limit=1": down },
+    ],
+    ["the limits", { "GET /v1/limits": down }],
+  ])("to-dos with %s unread say so and offer a retry", async (_, failing) => {
+    renderAt("/", { ...routes(), ...failing });
+    const todo = await region("할 일");
+    await waitFor(() =>
+      expect(todo.textContent).toContain("읽지 못한 할 일이 있을 수 있습니다."),
+    );
+    expect(
+      within(todo).getByRole("button", { name: "다시 시도" }),
+    ).toBeTruthy();
+    expect(todo.textContent).not.toContain("지금 볼 일이 없습니다.");
+  });
+
+  test("found to-dos do not hide that another read failed", async () => {
+    let fail = true;
+    const { api } = renderAt("/", {
+      ...routes(),
+      "GET /v1/agents": listed(["install"]),
+      "GET /v1/api-keys": () =>
+        fail ? down() : json(200, { items: [], next_cursor: null }),
+    });
+    const todo = await region("할 일");
+    await within(todo).findByText("Slack 앱 설치 대기");
+    await within(todo).findByText("읽지 못한 할 일이 있을 수 있습니다.");
+    // The count beside the title stops short.
+    expect(todo.querySelector("h2 + span")?.textContent).toContain("1+");
+    fail = false;
+    const asked = () =>
+      api.calls.filter((call) => call.path === "/v1/api-keys").length;
+    const before = asked();
+    within(todo).getByRole("button", { name: "다시 시도" }).click();
+    await waitFor(() => expect(asked()).toBeGreaterThan(before));
+    await waitFor(() =>
+      expect(todo.textContent).not.toContain("읽지 못한 할 일"),
+    );
+  });
+
+  test("a to-do read still out is not an empty list", async () => {
+    renderAt("/", { ...routes(), "GET /v1/workspace/skills": never });
+    const todo = await region("할 일");
+    await within(todo).findByText("할 일을 확인하는 중입니다.");
+    expect(todo.textContent).not.toContain("지금 볼 일이 없습니다.");
+  });
+
+  test("found to-dos draw no count while a read is still out", async () => {
+    renderAt("/", {
+      ...routes(),
+      "GET /v1/agents": listed(["install"]),
+      "GET /v1/workspace/skills": never,
+    });
+    const todo = await region("할 일");
+    await within(todo).findByText("Slack 앱 설치 대기");
+    expect(todo.querySelector("h2 + span")?.textContent ?? "").toBe("");
+  });
+
+  test.each([
+    [
+      "waiting sessions",
+      {
+        "GET /v1/agents": listed(["install"]),
+        "GET /v1/sessions?status=needs_input": () =>
+          json(200, { items: [], next_cursor: "next" }),
+      },
+    ],
+    ["agents", { "GET /v1/agents": listed(["install"], [], [], "next") }],
+  ])(
+    "the count over a list of %s cut short stops short",
+    async (_, partial) => {
+      renderAt("/", { ...routes(), ...partial });
+      const todo = await region("할 일");
+      await waitFor(() =>
+        expect(todo.querySelector("h2 + span")?.textContent).toContain("1+"),
+      );
+    },
+  );
+
+  test.each([
+    [
+      "waiting sessions",
+      {
+        "GET /v1/sessions?status=needs_input": () =>
+          json(200, { items: [], next_cursor: "next" }),
+      },
+      "기다리는 세션이 더 있어 다 확인하지 못했습니다.",
+      "/sessions?status=needs_input",
+    ],
+    [
+      "agents",
+      { "GET /v1/agents": listed([null], [], [], "next") },
+      "에이전트가 더 있어 다 확인하지 못했습니다.",
+      "/agents",
+    ],
+  ])("a list of %s cut short is not an empty list", async (...row) => {
+    const [, partial, text, href] = row;
+    renderAt("/", { ...routes(), ...partial });
+    const todo = await region("할 일");
+    const line = await within(todo).findByText(text);
+    expect(line.closest("li")?.querySelector("a")?.getAttribute("href")).toBe(
+      href,
+    );
+    expect(todo.textContent).not.toContain("지금 볼 일이 없습니다.");
+  });
+
+  test.each([
+    ["failed", down],
+    ["is still out", never],
+  ])(
+    "an operator's limits that %s draw no count of their own",
+    async (_, limits) => {
+      renderAt("/", {
+        ...routes(),
+        "GET /v1/limits": limits,
+        "GET /v1/sessions/counts": () =>
+          json(200, {
+            counts: {
+              queued: 0,
+              running: 7,
+              needs_input: 0,
+              idle: 0,
+              failed: 0,
+              stopped: 0,
+            },
+            total: 7,
+          }),
+      });
+      const now = await region("지금");
+      await Bun.sleep(50);
+      expect(
+        within(now).getAllByRole("link")[0]?.querySelector("span.mt-1")
+          ?.textContent,
+      ).toBe("—");
+      expect(now.textContent).not.toContain("내 세션만 센 수입니다.");
+    },
+  );
+
+  test("an older server's own counts are said to be the reader's", async () => {
+    renderAt("/", {
+      ...routes(),
+      "GET /v1/limits": () => {
+        const answer = limits();
+        delete answer.usage.sessions;
+        return json(200, answer);
+      },
+    });
+    const now = await region("지금");
+    await within(now).findByText("내 세션만 센 수입니다.");
+  });
+
   test("a failed refetch of the limits drops the operator's figures", async () => {
     let down = false;
     const { services } = renderAt("/", {
@@ -1340,12 +1594,14 @@ describe("현황", () => {
     down = true;
     await services.queryClient.refetchQueries();
     await waitFor(() => expect(now.textContent).not.toContain("4 / 10"));
+    // The reader's own 7 must not stand in for the installation's count.
     await waitFor(() =>
       expect(
         within(now).getAllByRole("link")[0]?.querySelector("span.mt-1")
           ?.textContent,
-      ).toBe("7"),
+      ).toBe("—"),
     );
+    expect(within(now).getByRole("button", { name: "다시 시도" })).toBeTruthy();
   });
 
   test("the cost note and bars hold while my own cost is unread", async () => {

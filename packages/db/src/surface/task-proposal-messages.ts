@@ -1,4 +1,4 @@
-import type { ConversationTurnId } from "@werft-ai/contracts";
+import type { ConversationTurnId, TaskProposalId } from "@werft-ai/contracts";
 import type { TaskProposalMessages } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
@@ -6,6 +6,7 @@ import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { channelIntroductionDedupeKey } from "./channel-introduction-turns.ts";
 import { taskProposalDedupeKey } from "./conversation-proposals.ts";
+import { lookAroundProposalKey } from "./look-around-posts.ts";
 
 /**
  * What a close says of a proposal with no post sent: a post still waiting
@@ -24,15 +25,25 @@ export const TASK_PROPOSAL_NOT_POSTED = "not_posted";
 export function createPostgresTaskProposalMessages(
   db: Database,
 ): TaskProposalMessages {
-  const markDue = (proposal: { turnId: ConversationTurnId; agentId: string }) =>
+  const markDue = (proposal: {
+    proposalId: TaskProposalId;
+    turnId: ConversationTurnId | null;
+    agentId: string;
+  }) =>
     db.transaction(async (tx) => {
+      // A look-around proposal's card is keyed by the proposal, having no turn.
+      const keys =
+        proposal.turnId === null
+          ? [lookAroundProposalKey(proposal.proposalId)]
+          : [
+              taskProposalDedupeKey(proposal.turnId),
+              channelIntroductionDedupeKey(proposal.turnId),
+            ];
       const marked = rowsOf<{ id: string }>(
         await tx.execute(sql`
           UPDATE slack_outbox SET settle_state = 'due'
-          WHERE dedupe_key IN (
-              ${taskProposalDedupeKey(proposal.turnId)},
-              ${channelIntroductionDedupeKey(proposal.turnId)})
-            AND kind IN ('task_proposal', 'channel_introduction')
+          WHERE dedupe_key IN ${keys}
+            AND kind IN ('task_proposal', 'channel_introduction', 'look_around_proposal')
             AND agent_id = ${proposal.agentId}::uuid
             AND status = 'sent' AND slack_ts IS NOT NULL
             AND settle_state IS DISTINCT FROM 'abandoned'

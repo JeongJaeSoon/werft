@@ -37,6 +37,7 @@ import {
   LayoutDashboard,
   Link as LinkIcon,
   Lock,
+  LogIn,
   LogOut,
   type LucideIcon,
   Monitor,
@@ -105,6 +106,7 @@ type NavPath =
   | "/settings/workspace/network-access"
   | "/settings/workspace/skills"
   | "/settings/linked-accounts"
+  | "/settings/login-methods"
   | "/settings/login-sessions"
   | "/settings/api-keys"
   | "/settings/preferences"
@@ -245,6 +247,11 @@ export const PERSONAL_SETTINGS_GROUP: NavGroup = {
       to: "/settings/linked-accounts",
       label: "nav.linkedAccounts",
       icon: LinkIcon,
+    },
+    {
+      to: "/settings/login-methods",
+      label: "nav.loginMethods",
+      icon: LogIn,
     },
     {
       to: "/settings/login-sessions",

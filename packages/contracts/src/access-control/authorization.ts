@@ -379,6 +379,8 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // members now; a manager's way is binding.manage.
   "binding.reenable",
   "routine.manage",
+  // Turning a paused routine on again, the one routine move Slack may make.
+  "routine.resume",
   "session.read",
   "session.submit",
   "session.approve",
@@ -497,6 +499,7 @@ const ACTION_RESOURCE_KINDS: Record<
   "binding.approve": new Set(["workspace", "agent", "surface_binding"]),
   "binding.reenable": new Set(["surface_binding"]),
   "routine.manage": new Set(["workspace", "agent", "routine"]),
+  "routine.resume": new Set(["agent"]),
   "session.read": new Set(["session", "session_link"]),
   "session.submit": new Set(["session", "session_link", "surface_binding"]),
   "session.approve": new Set(["session", "session_link"]),

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
 import { SIDEBAR_FOLD_STORAGE_KEY } from "../components/sidebar-fold.ts";
 import { THEME_STORAGE_KEY } from "../components/theme.ts";
+import { agentServer } from "../test-support/fake-agents.ts";
 import {
   apiError,
   json,
@@ -283,6 +284,14 @@ describe("app shell", () => {
     await waitFor(() =>
       expect(document.title).toBe("결제 웹훅 재시도 · Werft"),
     );
+  });
+
+  test("an agent's tab is named after it, without the avatar's initials", async () => {
+    const server = agentServer();
+    const { agent } = server.detail();
+    renderAt(`/agents/${agent.id}`, { ...signedIn, ...server.routes });
+    await screen.findByRole("heading", { level: 1 });
+    await waitFor(() => expect(document.title).toBe(`${agent.name} · Werft`));
   });
 
   test("the workspace name links to the first screen", async () => {
@@ -1596,6 +1605,7 @@ describe("who the cache belongs to", () => {
       "/operations/usage",
       "/settings/api-keys",
       "/settings/linked-accounts",
+      "/settings/login-methods",
       "/settings/workspace",
       "/settings/workspace/integrations/slack",
     ]) {

@@ -10,7 +10,8 @@ Werft's mascot is a cheerful shipwright otter with a cream work cap, blue denim 
 | --- | --- |
 | `icons/` | Flat, bumpy and glossy icons (128, 256, 512, 1024 px). |
 | `avatar/` | Round repository avatars in four sizes. |
-| `favicon/` | Face crop (16, 32, 180, 512 px). The console and the docs site use 16 and 32 for the tab and 180 as the apple-touch-icon; 512 is kept for a Slack app icon. |
+| `favicon/` | Face crop (16, 32, 180 px), served by the console as is. It and the docs site use 16 and 32 for the tab and 180 as the apple-touch-icon. |
+| `werft-face-512.png` | The same face crop, kept for a Slack app icon. |
 | `mascot/` | Full-body mascot. |
 | `banners/` | 1200 × 400 README banner, scene and editable SVG. |
 | `wordmark/` | Transparent wordmark PNG and editable SVG. |

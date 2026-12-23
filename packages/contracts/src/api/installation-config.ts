@@ -695,13 +695,17 @@ export const installationConfigSchema = installationConfigEntriesSchema
      */
     budget_time_zone_change: budgetTimeZoneChangeSchema.nullable().optional(),
     /**
-     * How many turns the conversation runtime runs at once, worked out from
-     * its memory, as it last said when asking for a turn. Null when no
-     * runtime ever asked, or the last one is older than this field; absent
-     * from an API older than it.
+     * How many conversation runtimes are there: each one that asked for a turn
+     * lately or holds one now. Absent from an API older than this field.
+     */
+    conversation_runtimes: z.number().int().min(0).optional(),
+    /**
+     * How many turns those runtimes run at once, all together, each working
+     * its share out from its memory. Null when no runtime is there, or none of
+     * them says; absent from an API older than this field.
      */
     conversation_turns_at_once: z.number().int().min(1).nullable().optional(),
-    /** When the runtime last asked; null when none ever did. */
+    /** When a runtime that is there last asked; null when none is. */
     conversation_turns_reported_at: timestampSchema.nullable().optional(),
     /**
      * The package download hosts, as saved, that some workspace also allows

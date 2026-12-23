@@ -1,7 +1,8 @@
 {{- if .Values.scheduler.enabled }}
 {{- $health := list "bun" "run" "apps/control-host/src/main.ts" "scheduler" "--health" -}}
 {{- $workers := include "ap.workerNamespaces" . | fromJson }}
-{{- $workerNamespaces := compact (list $workers.current $workers.previous) }}
+{{- $docker := include "ap.dockerNamespaces" . | fromJson }}
+{{- $workerNamespaces := compact (list $workers.current $workers.previous $docker.current $docker.previous) }}
 {{- /* Only where lookup answers: under `helm template` a missing Secret shows when a worker cannot pull. */}}
 {{- if and (ne $workers.current .Release.Namespace) (lookup "v1" "ServiceAccount" .Release.Namespace "default") }}
 {{- range .Values.images.pullSecrets }}
@@ -70,6 +71,16 @@ spec:
               value: {{ $workers.current | quote }}
             {{- with $workers.previous }}
             - name: EXECUTION_K8S_PREVIOUS_NAMESPACE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with $docker.current }}
+            - name: EXECUTION_K8S_DOCKER_NAMESPACE
+              value: {{ . | quote }}
+            - name: EXECUTION_K8S_DOCKER_POLICY_DIGEST
+              value: {{ include "ap.dockerPolicyDigest" $ | quote }}
+            {{- end }}
+            {{- with $docker.previous }}
+            - name: EXECUTION_K8S_PREVIOUS_DOCKER_NAMESPACE
               value: {{ . | quote }}
             {{- end }}
             - name: EXECUTION_K8S_WORKER_SERVICE_ACCOUNT
@@ -182,7 +193,7 @@ spec:
 ---
 # Exactly what the kubernetes execution backend uses on worker Pods, their
 # nonce Secrets and workspace PVCs, in the worker namespace only (and the one
-# they are moving out of, until it is empty).
+# they are moving out of, until it is empty, and the docker sessions' one).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:

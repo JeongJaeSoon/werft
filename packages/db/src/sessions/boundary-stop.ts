@@ -1,9 +1,10 @@
 import {
-  BOUNDARY_STOP_TURN_REASONS,
+  type BOUNDARY_STOP_TURN_REASONS,
   type BoundaryStopReason,
   carriedFromSchema,
   TURN_RAN_LONG_REASON,
   TURN_SLOT_YIELDED_REASON,
+  TURN_WORKER_DRAINED_REASON,
 } from "@werft-ai/contracts";
 import type { ExecutionRef, WorkerFence } from "@werft-ai/platform";
 import { and, eq, isNotNull, isNull, max, sql } from "drizzle-orm";
@@ -31,6 +32,7 @@ import { recordEvent } from "./session-events.ts";
 export const TURN_YIELDED = "turn_yielded";
 export const TURN_YIELD_RESUMED = "turn_yield_resumed";
 export const TURN_RAN_LONG = "turn_ran_long";
+export const TURN_WORKER_DRAINED = "turn_worker_drained";
 const CARRIED_BY_BOUNDARY_STOP = "boundary_stop";
 
 const KEPT_AND_MAYBE_GONE =
@@ -57,6 +59,12 @@ export const BOUNDARY_STOP_CONTINUATION_MESSAGE = `This work was paused so that 
  * slot given back at the turn's end) lost what the checkpoint does not hold.
  */
 export const LONG_RUN_CONTINUATION_MESSAGE = `This work ran for a long time, so it was paused between two steps and now goes on. ${KEPT_AND_MAYBE_GONE}`;
+
+/**
+ * The same for a turn whose worker was told to stop. Another worker carries
+ * it on from the checkpoint, so what the checkpoint does not hold is gone.
+ */
+export const DRAIN_CONTINUATION_MESSAGE = `This work was paused between two steps because the machine it ran on was shutting down, and now goes on in another one. ${KEPT_AND_MAYBE_GONE}`;
 
 /**
  * `requested`: the ask is written. `moved_on`: the launch, its worker or the
@@ -255,17 +263,49 @@ export async function declineBoundaryStop(
     );
 }
 
+type BoundaryEndReason =
+  | (typeof BOUNDARY_STOP_TURN_REASONS)[BoundaryStopReason]
+  | typeof TURN_RAN_LONG_REASON
+  | typeof TURN_WORKER_DRAINED_REASON;
+
 /**
- * Whether `reason` is the terminal reason of a turn a boundary stop ended:
- * one the platform asked for, or its worker's own for a turn that ran long.
+ * What each way of ending at a boundary does: what the turn that carries on
+ * is told, the record left on the stream, and whether the worker stays to
+ * take it. A new reason is a row here.
  */
-export function endedAtBoundary(reason: string | null): boolean {
-  return (
-    reason === TURN_RAN_LONG_REASON ||
-    (Object.values(BOUNDARY_STOP_TURN_REASONS) as (string | null)[]).includes(
-      reason,
-    )
-  );
+const BOUNDARY_ENDS: Record<
+  BoundaryEndReason,
+  { message: string; record: string; workerStays?: true }
+> = {
+  [TURN_SLOT_YIELDED_REASON]: {
+    message: BOUNDARY_STOP_CONTINUATION_MESSAGE,
+    record: TURN_YIELDED,
+  },
+  [TURN_RAN_LONG_REASON]: {
+    message: LONG_RUN_CONTINUATION_MESSAGE,
+    record: TURN_RAN_LONG,
+    workerStays: true,
+  },
+  [TURN_WORKER_DRAINED_REASON]: {
+    message: DRAIN_CONTINUATION_MESSAGE,
+    record: TURN_WORKER_DRAINED,
+  },
+};
+
+/** Whether `reason` is the terminal reason of a turn a boundary stop ended. */
+export function endedAtBoundary(
+  reason: string | null,
+): reason is BoundaryEndReason {
+  return reason !== null && Object.hasOwn(BOUNDARY_ENDS, reason);
+}
+
+/**
+ * Whether a turn ended for `reason` is accepted with no checkpoint: its
+ * worker keeps the engine to carry it on. One told to stop leaves, so unsaved
+ * it is refused and ends as the turn of a worker that went away.
+ */
+export function carriedOnUnsaved(reason: string | null): boolean {
+  return endedAtBoundary(reason) && reason !== TURN_WORKER_DRAINED_REASON;
 }
 
 /**
@@ -307,10 +347,11 @@ export async function carryStoppedTurnOn(
     .from(turns)
     .where(eq(turns.id, input.turnRowId));
   if (!stopped) throw new Error("The stopped turn is gone");
-  const ranLong = stopped.terminalReason === TURN_RAN_LONG_REASON;
-  const message = ranLong
-    ? LONG_RUN_CONTINUATION_MESSAGE
-    : BOUNDARY_STOP_CONTINUATION_MESSAGE;
+  if (!endedAtBoundary(stopped.terminalReason)) {
+    throw new Error("The stopped turn did not end at a boundary");
+  }
+  const { message, record, workerStays } =
+    BOUNDARY_ENDS[stopped.terminalReason];
   const [queuedAhead] = await tx
     .select({ id: turns.id })
     .from(turns)
@@ -355,25 +396,23 @@ export async function carryStoppedTurnOn(
     turnId: turn.id,
     payload: { message },
   });
-  if (input.checkpointed && !ranLong) {
+  if (input.checkpointed && !workerStays) {
     await tx
       .update(attempts)
       .set({ state: "draining" })
       .where(fencedAttempt(input.fence, input.at));
   }
-  if (ranLong || stopped.terminalReason === TURN_SLOT_YIELDED_REASON) {
-    await recordEvent(tx, {
-      sessionId: session.id,
+  await recordEvent(tx, {
+    sessionId: session.id,
+    type: "system",
+    payload: {
       type: "system",
-      payload: {
-        type: "system",
-        subtype: ranLong ? TURN_RAN_LONG : TURN_YIELDED,
-        continued_by: String(sequence),
-      },
-      turnRowId: input.turnRowId,
-      now: input.at,
-    });
-  }
+      subtype: record,
+      continued_by: String(sequence),
+    },
+    turnRowId: input.turnRowId,
+    now: input.at,
+  });
 }
 
 /**

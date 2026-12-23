@@ -5,7 +5,7 @@ import {
   CommandSearch,
   type CommandSearchItem,
 } from "@werft-ai/ui";
-import { List, Search } from "lucide-react";
+import { List, Search, Users } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../i18n/i18n.tsx";
 import {
@@ -29,19 +29,18 @@ const OTHER_OPEN_DIALOG = ["dialog", "alertdialog"]
   )
   .join(", ");
 
-// My sessions is no row of the sidebar's list, but a screen to find.
-const MY_SESSIONS: NavItem = {
-  to: "/my-sessions",
-  label: "shell.mySessions",
-  icon: List,
-};
+// No rows of the sidebar's list, but screens to find.
+const WORK_SCREENS: readonly NavItem[] = [
+  { to: "/my-sessions", label: "shell.mySessions", icon: List },
+  { to: "/teams", label: "teams.title", icon: Users },
+];
 
 // The screens listed before anything is typed.
 const AT_REST: readonly NavItem["to"][] = [
   "/inbox",
   "/my-sessions",
+  "/teams",
   "/",
-  "/agents",
 ];
 
 const OPEN_EVENT = "werft:open-menu-search";
@@ -123,7 +122,7 @@ export function MenuSearch({
     }
   };
   const [work, admin] = groups;
-  add({ ...work, items: [...work.items, MY_SESSIONS] }, undefined);
+  add({ ...work, items: [...work.items, ...WORK_SCREENS] }, undefined);
   add(admin, undefined);
   // A settings page says which settings it is in, as the settings list does.
   for (const group of [...settings, PERSONAL_SETTINGS_GROUP]) {
