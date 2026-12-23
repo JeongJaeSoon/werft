@@ -2964,8 +2964,9 @@ export function createPostgresWorkerUnitOfWork(
             ? "succeeded"
             : RECEIPT_STATUS_BY_TERMINAL[input.terminal.status];
         const succeeded = receiptStatus === "succeeded";
-        // A turn that carries on later says nothing about the commands.
-        if (parked.length === 0 && !carriedOn)
+        // A turn that carries on later, or waits for a person after repeated
+        // drains, says nothing about the commands.
+        if (parked.length === 0 && boundary === null)
           await finishTurnRepositoryCommands(tx, notices, fence, terminal, {
             reason: ended.reason,
             now,
