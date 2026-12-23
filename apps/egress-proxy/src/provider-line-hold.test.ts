@@ -368,7 +368,7 @@ describe("withErrorType", () => {
 
   test("a 503 with no retry-after is read for the type its body names, and handed on with the same status, headers and body", async () => {
     const body = '{"type":"error","error":{"type":"overloaded_error"}}';
-    const response = await withErrorType(said503(body));
+    const response = await withErrorType(said503(body), "provider");
     expect(errorTypeOf(response)).toBe("overloaded_error");
     expect(response.status).toBe(503);
     expect(response.statusText).toBe("Service Unavailable");
@@ -384,7 +384,7 @@ describe("withErrorType", () => {
       '{"type":"error","error":{"type":7}}',
       '{"type":"error","error":{"type":"Overloaded Error"}}',
     ]) {
-      const response = await withErrorType(said503(body));
+      const response = await withErrorType(said503(body), "provider");
       expect([body, errorTypeOf(response), await response.text()]).toEqual([
         body,
         undefined,
@@ -393,14 +393,21 @@ describe("withErrorType", () => {
     }
   });
 
-  test("a 503 with a retry-after, and any answer that is no 503, is not read", async () => {
-    for (const provider of [
-      said503('{"error":{"type":"overloaded_error"}}', "3"),
-      new Response('{"error":{"type":"overloaded_error"}}', { status: 529 }),
-      new Response("{}", { status: 429 }),
-      Response.json({ id: "msg_1" }),
-    ]) {
-      const read = await withErrorType(provider);
+  test("a 503 with a retry-after, any answer that is no 503 or 403, and a 403 that is no model provider's is not read", async () => {
+    for (const [provider, purpose] of [
+      [said503('{"error":{"type":"overloaded_error"}}', "3"), "provider"],
+      [
+        new Response('{"error":{"type":"overloaded_error"}}', { status: 529 }),
+        "provider",
+      ],
+      [new Response("{}", { status: 429 }), "provider"],
+      [Response.json({ id: "msg_1" }), "provider"],
+      [
+        new Response('{"error":{"type":"permission_error"}}', { status: 403 }),
+        "repository",
+      ],
+    ] as const) {
+      const read = await withErrorType(provider, purpose);
       expect(read).toBe(provider);
       expect(errorTypeOf(read)).toBeUndefined();
       expect(provider.bodyUsed).toBe(false);
