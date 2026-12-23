@@ -39,6 +39,7 @@ const configActions = {
   turn_stall_after_sec: manage,
   queue_owner_share_percent: manage,
   queue_slot_hold_sec: manage,
+  warm_seats: manage,
   queue_long_turn_sec: manage,
   queue_long_session_sec: manage,
   turn_yield_enabled: manage,

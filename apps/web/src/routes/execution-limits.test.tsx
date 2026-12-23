@@ -78,6 +78,7 @@ const DEFAULTS: InstallationConfig = {
   turn_stall_after_sec: entry(1800),
   queue_owner_share_percent: entry(25),
   queue_slot_hold_sec: entry(90),
+  warm_seats: entry(0),
   queue_long_turn_sec: entry(240),
   queue_long_session_sec: entry(1200),
   turn_yield_enabled: entry(true),
@@ -1109,6 +1110,66 @@ describe("설정 › 세션 규칙의 Slack 기다림과 패키지 보류", () =
         true,
       );
     }
+  });
+});
+
+describe("설정 › 세션 규칙의 데운 자리", () => {
+  test("기본값 0을 보이고, 자리 지키는 시간 바로 위에 있으며, 첫 저장 전에 없어지는 파일과 Kubernetes에서만 쓴다는 것을 알린다", async () => {
+    renderAt(
+      PAGE,
+      routes(() => DEFAULTS),
+    );
+    const area = await sectionOf("데운 자리");
+    expect(area.textContent).toContain(
+      "저장한 값이 없어 기본값(0개)을 씁니다.",
+    );
+    expect(area.textContent).toContain(
+      "첫 저장 전에 갑자기 멈추면 그때까지의 파일이 없어집니다. Kubernetes 설치에서만 씁니다.",
+    );
+    const hold = await sectionOf("자리 지키는 시간");
+    expect(area.nextElementSibling === hold).toBe(true);
+  });
+
+  test("범위 밖은 보내지 않고, 100은 그 키만 보내 저장한다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes(() => DEFAULTS),
+      [`PATCH ${API}`]: () => json(200, { ...DEFAULTS, receipt_id: RECEIPT }),
+    });
+    const user = await setupUser();
+    const area = await sectionOf("데운 자리");
+    const seats = () => field(area, "데운 자리 수");
+    for (const [typed, sent] of [
+      ["101", []],
+      ["100", [{ warm_seats: 100 }]],
+    ] as const) {
+      await user.clear(seats());
+      await user.type(seats(), typed);
+      await user.click(saveButton());
+      await screen.findByText(
+        sent.length === 0
+          ? "0부터 100까지의 정수를 적으세요."
+          : "데운 자리 수를 저장했습니다.",
+      );
+      expect(
+        api.calls
+          .filter((call) => call.method === "PATCH")
+          .map((call) => call.body),
+      ).toEqual([...sent]);
+    }
+  });
+
+  test("옛 API가 이 키 없이 답하면 칸은 없다", async () => {
+    const { warm_seats: _seats, ...older } = DEFAULTS;
+    renderAt(
+      PAGE,
+      routes(() => older as typeof DEFAULTS),
+      "ko",
+      "warn",
+    );
+    await sectionOf("자리 지키는 시간");
+    expect(screen.queryByRole("group", { name: "데운 자리" }) === null).toBe(
+      true,
+    );
   });
 });
 

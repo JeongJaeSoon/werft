@@ -39,6 +39,8 @@ export const CHECKPOINT_WORKSPACE_LIMIT_BYTES_MAX = 1024 ** 4;
 export const QUEUE_OWNER_SHARE_PERCENT_DEFAULT = 10;
 /** Seconds a session keeps its slot before it competes for it again. */
 export const QUEUE_SLOT_HOLD_SEC_DEFAULT = 120;
+/** Each one holds a worker's memory on a node while no session uses it. */
+export const WARM_SEATS_MAX = 100;
 /** Seconds a turn is open before it is long work. */
 export const QUEUE_LONG_TURN_SEC_DEFAULT = 300;
 /** Read by nothing; kept with its key for two releases. */
@@ -354,6 +356,15 @@ export const INSTALLATION_CONFIG = {
     default: QUEUE_SLOT_HOLD_SEC_DEFAULT,
   },
   /**
+   * Workers a Kubernetes installation keeps started ahead of any session,
+   * beside its execution slots; a new session takes one instead of waiting
+   * for its own to start. 0 keeps none.
+   */
+  warm_seats: {
+    schema: z.number().int().min(0).max(WARM_SEATS_MAX),
+    default: 0,
+  },
+  /**
    * How long a session's last turn ran, within the last day, before it is
    * long work; a running turn past it may be asked to give its slot up.
    */
@@ -646,6 +657,7 @@ export const installationConfigEntriesSchema = z
     turn_stall_after_sec: entrySchema(rule("turn_stall_after_sec")),
     queue_owner_share_percent: entrySchema(rule("queue_owner_share_percent")),
     queue_slot_hold_sec: entrySchema(rule("queue_slot_hold_sec")),
+    warm_seats: entrySchema(rule("warm_seats")),
     queue_long_turn_sec: entrySchema(rule("queue_long_turn_sec")),
     queue_long_session_sec: entrySchema(rule("queue_long_session_sec")),
     turn_yield_enabled: entrySchema(rule("turn_yield_enabled")),
@@ -774,6 +786,7 @@ export const updateInstallationConfigRequestSchema = z
     turn_stall_after_sec: rule("turn_stall_after_sec").optional(),
     queue_owner_share_percent: rule("queue_owner_share_percent").optional(),
     queue_slot_hold_sec: rule("queue_slot_hold_sec").optional(),
+    warm_seats: rule("warm_seats").optional(),
     queue_long_turn_sec: rule("queue_long_turn_sec").optional(),
     queue_long_session_sec: rule("queue_long_session_sec").optional(),
     turn_yield_enabled: rule("turn_yield_enabled").optional(),

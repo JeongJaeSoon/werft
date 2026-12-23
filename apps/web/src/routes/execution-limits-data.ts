@@ -29,6 +29,7 @@ export type NumberLimit = {
     | "cost"
     | "tokens"
     | "share"
+    | "warmSeats"
     | "hold"
     | "longTurn"
     | "storage"
@@ -125,6 +126,15 @@ export const NUMBER_LIMITS: readonly NumberLimit[] = [
     name: "share",
     env: undefined,
     min: 1,
+    aboveMin: false,
+    max: 100,
+    whole: true,
+  },
+  {
+    key: "warm_seats",
+    name: "warmSeats",
+    env: undefined,
+    min: 0,
     aboveMin: false,
     max: 100,
     whole: true,
