@@ -859,11 +859,15 @@ describe("a session pinned to an agent release", () => {
     };
     expect(await refused({})).toMatchObject({
       code: "UNSUPPORTED_CAPABILITY",
-      message: expect.stringContaining("claude-opus-5-5"),
+      message: expect.stringMatching(
+        /claude-opus-5-5 .*; choose a model the connection offers in the agent's settings and save$/,
+      ),
     });
     expect(await refused({ model: "claude-fable-5-1" })).toMatchObject({
       code: "UNSUPPORTED_CAPABILITY",
-      message: expect.stringContaining("claude-fable-5-1"),
+      message: expect.stringMatching(
+        /claude-fable-5-1 .*; name a model the connection offers$/,
+      ),
     });
   });
 
@@ -1258,12 +1262,14 @@ describe("a session pinned to an agent release", () => {
   test("a preview by the agent's admin runs a release never approved, alone", async () => {
     const { service, caller, accepted } = setup({
       approvedAt: null,
+      activeRelease: null,
       agentAdmin: true,
     });
     await service.createSession(caller, {
       idempotencyKey: "k",
       body: { ...body, preview: true },
     });
+    expect(accepted[0]?.agentReleaseId).toBe("rel-1");
     expect(accepted[0]?.notRunnableReason).toBeUndefined();
     expect(accepted[0]?.preview).toBe(true);
     expect(accepted[0]?.shareScope).toBe("private");
@@ -1353,18 +1359,23 @@ describe("a session pinned to an agent release", () => {
     expect(accepted[0]?.notRunnableReason).toBeUndefined();
   });
 
-  test("a preview stays on the release it names, not the active one", async () => {
+  test("a preview of a published agent is 400 agent_published, before the acceptance", async () => {
     const { service, caller, accepted } = setup({
       approvedAt: null,
       activeRelease: "rel-active",
       agentAdmin: true,
     });
-    await service.createSession(caller, {
-      idempotencyKey: "k",
-      body: { ...body, preview: true },
+    const error = await service
+      .createSession(caller, {
+        idempotencyKey: "k",
+        body: { ...body, preview: true },
+      })
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({
+      code: "BAD_REQUEST",
+      details: { reason_code: "agent_published" },
     });
-    expect(accepted[0]?.agentReleaseId).toBe("rel-1");
-    expect(accepted[0]?.preview).toBe(true);
+    expect(accepted).toEqual([]);
   });
 
   test("a fork's session starts on the agent's active release as any session does, not on the one its source ran, and is no preview", async () => {

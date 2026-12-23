@@ -253,7 +253,7 @@ export async function recordUnboundRefusal(
     error: {
       code: "CREDENTIAL_UNBOUND",
       message:
-        "A credential this agent's release uses is no longer bound to the agent",
+        "A credential this agent's settings use is no longer bound to the agent",
     },
   });
   return { agentId: release.agentId, receiptId };

@@ -236,7 +236,7 @@ function refuse(
   if (decision?.reason_code === "credential_unbound") {
     throw new SessionServiceError(
       "CREDENTIAL_UNBOUND",
-      "A credential this agent's release uses is no longer bound to the agent",
+      "A credential this agent's settings use is no longer bound to the agent",
       undefined,
       { reason_code: "credential_unbound" },
     );

@@ -119,7 +119,7 @@ const REFUSALS: Record<string, () => SessionServiceError> = {
   seed_unavailable: () =>
     new SessionServiceError(
       "REVISION_CONFLICT",
-      "The agent has no saved GitHub settings and no active release to start them from",
+      "The agent has no saved GitHub settings and is not published, so there are none to start them from",
       undefined,
       { reason_code: "settings_seed_unavailable" },
     ),

@@ -531,8 +531,20 @@ describe("Operator settings", () => {
 // other pages already hold still land on it.
 test.each([
   ["agents/create.mdx", "게시하기-전에-미리-써-보기"],
+  ["agents/create.mdx", "릴리스-만들기"],
+  ["agents/create.mdx", "활성화"],
+  ["agents/create.mdx", "활성-release-변경과-턴-경계-전환"],
   ["agents/create.en.mdx", "try-it-before-you-publish"],
+  ["agents/create.en.mdx", "create-a-release"],
+  ["agents/create.en.mdx", "activate"],
+  ["agents/create.en.mdx", "active-release-changes-at-turn-boundaries"],
   ["agents/create.ja.mdx", "公開する前に試す"],
+  ["agents/create.ja.mdx", "リリースの作成"],
+  ["agents/create.ja.mdx", "有効化"],
+  ["agents/create.ja.mdx", "有効なリリースの変更とターン境界での切り替え"],
+  ["agents/instructions-and-roles.mdx", "카드-수정과-버전-반영"],
+  ["agents/instructions-and-roles.en.mdx", "editing-cards-and-versions"],
+  ["agents/instructions-and-roles.ja.mdx", "カード修正とバージョン反映"],
 ])("%s keeps the heading anchor #%s", (page, anchor) => {
   const text = readFileSync(join(root, "apps/docs/content/docs", page), "utf8");
   expect(

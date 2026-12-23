@@ -327,7 +327,7 @@ const ADMIN_TERMINATED = error(
 const credentialUnbound = (receiptId: string) =>
   error(
     "CREDENTIAL_UNBOUND",
-    "A credential this agent's release uses is no longer bound to the agent",
+    "A credential this agent's settings use is no longer bound to the agent",
     409,
     {
       reason_code: "credential_unbound",
@@ -414,7 +414,7 @@ const ROWS: Row[] = [
     { outcome: "not_runnable", reason: "release_unapproved" },
     error(
       "AGENT_NOT_RUNNABLE",
-      "This release was never approved; activate it before starting a session on it",
+      "This agent is not published yet; publish it before starting a session",
       409,
       {
         reason_code: "release_unapproved",
