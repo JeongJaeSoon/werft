@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type { WorkspaceRole } from "@werft-ai/contracts";
 import type { Caller } from "@werft-ai/platform";
 import {
   createTempDatabase,
@@ -29,7 +28,6 @@ import {
 import { createPostgresTeamStore } from "./member-teams.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
-const MANAGERS: readonly WorkspaceRole[] = ["admin"];
 const ROUNDS = 20;
 
 // A team's archive, or the disable of its only live member, and naming that
@@ -155,7 +153,6 @@ integration(
         receiptId,
         agentId,
         subject: { kind: "team", id: teamId },
-        managerRoles: MANAGERS,
       });
 
     const archive = (by: Caller, teamId: string) =>
@@ -323,7 +320,6 @@ integration(
             receiptId,
             agentId: r.agentId,
             subject: { kind: "team", id: r.teamId },
-            managerRoles: MANAGERS,
           },
           async () => [r.memberId],
         );

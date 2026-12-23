@@ -5,6 +5,7 @@ import {
   openSecret,
   type PutSecretResult,
   receiptActorOf,
+  roleHolds,
   type SecretAadFields,
   type SecretAudit,
   type SecretKey,
@@ -85,7 +86,7 @@ export async function secretAuditRefusal(
   if (!userId) return "actor_inactive";
   const role = await lockedRole(tx, workspaceId, userId);
   if (role === null) return "actor_inactive";
-  return audit.roles.includes(role) ? null : "outranked";
+  return roleHolds(role, "workspace.manage") ? null : "outranked";
 }
 
 export function secretReceiptRow(

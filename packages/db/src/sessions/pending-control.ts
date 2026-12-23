@@ -699,6 +699,7 @@ export function createPostgresWorkerPendingStore(
             answer: pendingRequests.answer,
             inputHash: pendingRequests.inputHash,
             answerSurface: pendingRequests.answerSurface,
+            allowSubject: pendingRequests.allowSubject,
           })
           .from(pendingRequests)
           .where(
@@ -847,6 +848,10 @@ export function createPostgresWorkerPendingStore(
             inputHash: row.inputHash,
             answerSurface:
               surfaceKindSchema.safeParse(row.answerSurface).data ?? null,
+            allow: {
+              ownerScope: fenced.session.ownerId,
+              subject: row.allowSubject,
+            },
           })),
         };
       });

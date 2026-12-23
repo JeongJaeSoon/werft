@@ -7,7 +7,6 @@ import {
   ACTOR_INACTIVE,
   type AuthorizationPolicy,
   type Caller,
-  MANAGEMENT_ROLES,
   NOT_FOUND,
   OUTRANKED,
   requirePermitted,
@@ -107,7 +106,6 @@ export function createMemoryAccessService(deps: {
         agentId,
         access,
         principal: caller,
-        managerRoles: MANAGEMENT_ROLES["agent.manage"] ?? [],
       });
       switch (result.outcome) {
         case "saved":

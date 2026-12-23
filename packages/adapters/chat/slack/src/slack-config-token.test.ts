@@ -32,7 +32,6 @@ const owner = callerFor(
 const audit = () => ({
   principal: owner,
   receiptId: crypto.randomUUID(),
-  roles: ["admin"] as const,
 });
 
 function setup() {

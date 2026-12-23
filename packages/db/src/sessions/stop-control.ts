@@ -4,6 +4,7 @@ import type {
   StopQueuedResult,
 } from "@werft-ai/platform";
 import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { lockSessionWriter } from "../access-control/index.ts";
 import {
   OPEN_TURN_STATUSES,
   transactionWithBindingRetry,
@@ -81,6 +82,10 @@ export function createPostgresSessionStops(
     cancelQueued(input: StopQueuedInput): Promise<StopQueuedResult> {
       const sessionId = input.sessionId.toLowerCase();
       return transactionWithBindingRetry(db, async (tx, attempt) => {
+        const writer = await lockSessionWriter(tx, {
+          principal: input.principal,
+          action: "session.control",
+        });
         // The lock a dispatch and a finalize take too: no queued turn starts
         // and no running one ends while this reads and cancels.
         const session = await lockSessionForControl(tx, {
@@ -120,6 +125,8 @@ export function createPostgresSessionStops(
               !(await anyTurnStarted(tx, sessionId)),
           };
         }
+        const refused = await writer.refusal(session);
+        if (refused !== null) return { outcome: refused };
         if (
           session.admissionState === "closed" ||
           session.admissionState === "closing"

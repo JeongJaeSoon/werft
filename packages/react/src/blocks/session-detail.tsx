@@ -858,6 +858,15 @@ function useLapseClock(
 /** Names the chat's waiting requests, where focus lands once all are answered. */
 const WAITING_ID = "session-waiting";
 
+const CLOSED_BY = {
+  agent_emergency_stopped: "session.pending.closedEmergencyStop",
+  workspace_emergency_stopped: "session.pending.closedWorkspaceEmergencyStop",
+  agent_deleted: "session.pending.closedAgentDeleted",
+} as const satisfies Record<
+  NonNullable<PendingRequest["closed_reason"]>,
+  string
+>;
+
 /**
  * The session's requests closed unanswered and kept on it, under the open
  * ones; none takes an answer. Each says why by its `closed_reason` alone:
@@ -903,11 +912,9 @@ function ClosedRequests({
             : null}
           <Text variant="meta">
             {t(
-              request.closed_reason === "agent_emergency_stopped"
-                ? "session.pending.closedEmergencyStop"
-                : request.closed_reason === "workspace_emergency_stopped"
-                  ? "session.pending.closedWorkspaceEmergencyStop"
-                  : "session.pending.closed",
+              request.closed_reason === undefined
+                ? "session.pending.closed"
+                : CLOSED_BY[request.closed_reason],
             )}
           </Text>
         </li>

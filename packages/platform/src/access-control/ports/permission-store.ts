@@ -1,4 +1,5 @@
 import type {
+  PermissionPolicy,
   PermissionPolicySnapshot,
   PermissionSource,
   WorkspacePermissions,
@@ -10,7 +11,10 @@ export interface PermissionReader {
   sources(workspaceId: string, userId: string): Promise<PermissionSource[]>;
 }
 
-export type PermissionDirectory = Omit<WorkspacePermissions, "matrix">;
+export type PermissionDirectory = Omit<WorkspacePermissions, "matrix"> & {
+  /** The revision before the current one; an undo saves it again. */
+  previous: PermissionPolicy | null;
+};
 
 export interface PermissionStore extends PermissionReader {
   directory(workspaceId: string): Promise<PermissionDirectory>;
