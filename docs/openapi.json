@@ -101003,6 +101003,9 @@
           "required": true,
           "content": {
             "application/json": {
+              "example": {
+                "justification": "Offboarding, ticket OPS-12"
+              },
               "schema": {
                 "$ref": "#/components/schemas/AdminClosePullRequestsRequest"
               }
@@ -101011,7 +101014,30 @@
         },
         "responses": {
           "200": {
-            "description": "Success",
+            "description": "Where each open pull request ended up.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "pull_requests": [
+                    {
+                      "number": 7,
+                      "state": "closed"
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/AdminClosePullRequestsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -101020,7 +101046,27 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminClosePullRequestsResponse"
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
                 }
               }
             }
@@ -118165,7 +118211,7 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": "Success",
+            "description": "The frozen sessions, longest frozen first.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -118173,6 +118219,25 @@
             },
             "content": {
               "application/json": {
+                "example": {
+                  "items": [
+                    {
+                      "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
+                      "agent_id": null,
+                      "departed_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                      "status": "stopped",
+                      "created_at": "2026-10-11T00:00:00.000Z",
+                      "frozen_at": "2026-10-12T00:00:00.000Z",
+                      "open_pull_requests": [
+                        {
+                          "number": 7,
+                          "url": "https://github.com/acme/app/pull/7"
+                        }
+                      ]
+                    }
+                  ],
+                  "total": 1
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ListFrozenSessionsResponse"
                 }

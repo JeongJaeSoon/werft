@@ -223,7 +223,7 @@ const bodyOf = (
 
 describe("the answer to each service error code, pinned byte for byte", () => {
   test("the table names every code once", () => {
-    expect(Object.keys(STATUS_TODAY)).toHaveLength(95);
+    expect(Object.keys(STATUS_TODAY)).toHaveLength(94);
   });
 
   test.each(Object.entries(STATUS_TODAY))(

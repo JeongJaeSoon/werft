@@ -5492,8 +5492,14 @@ export const API_ROUTE_DECLARATIONS = [
       "Admins, signed in. Closes, as the GitHub App, each open pull request of a session whose requester was disabled. It reads nothing of the session: the answer is pull request numbers and states only. A pull request already closed or merged answers that state. One that could not be closed answers `open`, and the same request tries it again. The `justification` is recorded with the decision, and each pull request leaves a `close_pull_request` receipt. A session that is not frozen answers 403 with `details.reason_code` `session_not_frozen`.",
     auth: "session",
     body: "AdminClosePullRequestsRequest",
-    success: { status: 200, schema: "AdminClosePullRequestsResponse" },
-    errors: [401, 403, 404, 413, 422, 503],
+    requestExample: { justification: "Offboarding, ticket OPS-12" },
+    success: {
+      status: 200,
+      schema: "AdminClosePullRequestsResponse",
+      description: "Where each open pull request ended up.",
+      example: { pull_requests: [{ number: 7, state: "closed" }] },
+    },
+    errors: [400, 401, 403, 404, 413, 422, 503],
     idempotent: false,
   },
   {
@@ -7335,7 +7341,27 @@ export const API_ROUTE_DECLARATIONS = [
     description:
       "Private sessions that take no further input because the person who asked for them was disabled, longest frozen first, at most 200. `total` counts them all. A row has identifiers, state, times and the open pull requests by number and link, never a title or other text of the session. Owners and admins. API keys are refused.",
     auth: "session",
-    success: { status: 200, schema: "ListFrozenSessionsResponse" },
+    success: {
+      status: 200,
+      schema: "ListFrozenSessionsResponse",
+      description: "The frozen sessions, longest frozen first.",
+      example: {
+        items: [
+          {
+            session_id: EXAMPLE_SESSION_ID,
+            agent_id: null,
+            departed_user_id: EXAMPLE_USER_ID,
+            status: "stopped",
+            created_at: "2026-10-11T00:00:00.000Z",
+            frozen_at: "2026-10-12T00:00:00.000Z",
+            open_pull_requests: [
+              { number: 7, url: "https://github.com/acme/app/pull/7" },
+            ],
+          },
+        ],
+        total: 1,
+      },
+    },
     errors: [401, 403, 503],
   },
   {
