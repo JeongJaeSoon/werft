@@ -348,9 +348,10 @@ describe("a claim is handed the seal", () => {
 
 describe("a seal through a resume", () => {
   test.each([
-    ["follows the revision of a resume from a park", "awaiting_input", 1],
-    ["stays behind a resume from a person's pause", null, 0],
-  ] as const)("%s", async (_name, pauseReason, moved) => {
+    ["follows the revision of a resume from a park", "awaiting_input", 0, 1],
+    ["stays behind a resume from a person's pause", null, 0, 0],
+    ["stays behind where the session had moved on", "awaiting_input", -1, -1],
+  ] as const)("%s", async (_name, pauseReason, sealedAt, moved) => {
     const worker = await claimed();
     const { sessionId } = worker;
     await commit(worker);
@@ -364,7 +365,12 @@ describe("a seal through a resume", () => {
     const held = await row(sessionId);
     await db
       .update(sessions)
-      .set({ workspaceStamp: { ...STAMP, sessionRevision: held.revision } })
+      .set({
+        workspaceStamp: {
+          ...STAMP,
+          sessionRevision: held.revision + sealedAt,
+        },
+      })
       .where(eq(sessions.id, sessionId));
 
     const resumed = await createPostgresSessionControl(db).resumeAtomic({

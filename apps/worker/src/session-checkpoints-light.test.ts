@@ -630,6 +630,8 @@ describe("a sealed volume of a repository session", () => {
     await set("side.v2.merge", "refs/heads/feature");
     await set("elsewhere.remote", "other");
     await set("elsewhere.merge", "refs/heads/main");
+    await set("tagged.remote", "origin");
+    await set("tagged.merge", "refs/tags/x");
     // The session branch follows another branch than its own name.
     await git(workspace, "update-ref", "refs/remotes/origin/feature", "HEAD");
     await set("main.remote", "origin");
@@ -650,6 +652,7 @@ describe("a sealed volume of a repository session", () => {
     expect(config).toContain("branch.side.v2.remote=origin\n");
     expect(config).toContain("branch.side.v2.merge=refs/heads/feature\n");
     expect(config).not.toContain("branch.elsewhere.");
+    expect(config).not.toContain("branch.tagged.");
     expect(existsSync(join(workspace, ".git", "config.previous"))).toBe(false);
   });
 

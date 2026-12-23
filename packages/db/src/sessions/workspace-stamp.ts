@@ -63,7 +63,8 @@ export function sealWorkspaceStamp(
       sessionId: session.id,
       attemptId: fence.attemptId,
     });
-    // `connecting`: an attempt that ran no turn is sealed again.
+    // `connecting`: an attempt with no turn of its own is not refused here. The
+    // worker asks only for a checkpoint it saved itself.
     if (attemptRequesterRefusal(asked, { connecting: true }) !== null) {
       return null;
     }
