@@ -368,7 +368,6 @@ export function createConversationReadTools(deps: {
   ): Promise<ConversationReadToolOutcome> {
     const records = await deps.store.endedTurns({
       turn,
-      // Other threads' answers were given to the channel as it was then.
       topicOnly: (await deps.contexts.sharing(turn)) !== "internal",
       limit: CONVERSATION_READ_LIST_LIMIT,
     });

@@ -33,9 +33,9 @@ export const READ_TOOL_DESCRIPTIONS: Record<ConversationReadTool, string> = {
   read_thread:
     "Reads the Slack thread of this conversation's current topic, from its first message. Only this thread.",
   read_channel_summary:
-    "Reads the summary of this conversation's channel, as the agents in it keep it.",
+    "Reads the summary of this conversation's channel, as the agents in it keep it. Refused in a channel another organization shares or is invited to.",
   read_turns:
-    "Lists this conversation's recent ended turns: when, what was decided and why, and the answer given.",
+    "Lists this conversation's recent ended turns: when, what was decided and why, and the answer given. Only this thread's in a channel another organization shares or is invited to.",
   list_open_tasks:
     "Lists this conversation's tasks that have not ended: their id, name, status and start.",
   read_task_progress:
@@ -91,7 +91,7 @@ const REFUSAL_FIXES: Partial<
   unknown_server:
     " `server` names no workspace MCP server this agent has on. Reply to say so and ask which one, or call again without that place.",
   look_around_not_here:
-    " A routine with `sources` is not started from this channel: another organization shares it, or you are no longer in it. Reply to say so.",
+    " A routine with `sources` is not started from this channel: another organization shares it or is invited to it, or you are no longer in it. Reply to say so.",
   sharing_unconfirmed:
     " Slack could not say whether another organization shares this channel, so a routine with `sources` is not started from it now. Reply to say that this could not be checked, and to ask again in a moment.",
 };
