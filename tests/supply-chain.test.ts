@@ -264,7 +264,7 @@ describe("supply-chain-verdict.sh", () => {
   });
 
   test("the daily and manual verdicts judge the pinned dind image on each arch, a release's does not wait on it", async () => {
-    const slot = {
+    const slot: Record<string, string> = {
       "docker-slot-amd64": "clean",
       "docker-slot-arm64": "clean",
     };
