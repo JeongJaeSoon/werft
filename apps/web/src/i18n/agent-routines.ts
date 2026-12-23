@@ -110,8 +110,7 @@ export const agentRoutinesKo = {
     "모델 연결에 문제가 있어 모델을 부르지 않았습니다",
   "agent.routines.run.reason.membership_unconfirmed":
     "봇이 채널에 있는지 확인하지 못했습니다",
-  "agent.routines.run.reason.unchanged":
-    "지난 회차 뒤로 볼 곳에 바뀐 것이 없었습니다",
+  "agent.routines.run.reason.unchanged": "바뀐 게 없어 열지 않음",
   "agent.routines.run.reason.source_unreadable":
     "에이전트가 읽을 수 없는 볼 곳이 있었습니다",
   "agent.routines.run.reason.awaited_input":
@@ -123,6 +122,23 @@ export const agentRoutinesKo = {
   "agent.routines.run.pausedForTokens":
     "토큰을 많이 써서 멈췄습니다. 스레드에 한 줄 남기면 이어 갑니다.",
   "agent.routines.run.openSession": "세션 열기",
+  "agent.routines.run.foundNothing": "찾은 것 없음",
+  "agent.routines.run.proposals.untouched":
+    "제안 {count}건 · 아직 아무도 시작 안 함",
+  "agent.routines.run.proposals.count": "제안 {count}건",
+  "agent.routines.run.proposals.open": "열림 {count}",
+  "agent.routines.run.proposals.started": "시작됨 {count}",
+  "agent.routines.run.proposals.expired": "만료됨 {count}",
+  "agent.routines.run.proposals.withdrawn": "거둠 {count}",
+  "agent.routines.run.unposted": "채널에 올라가지 못한 제안 {count}건",
+  "agent.routines.month": "이번 달",
+  "agent.routines.month.counts":
+    "회차 {runs} · 제안 {proposals} · 시작됨 {started}",
+  "agent.routines.proposals.title": "열린 제안",
+  "agent.routines.proposals.kind": "제안",
+  "agent.routines.proposals.expires": "만료",
+  "agent.routines.proposals.doneWhen": "끝났다고 볼 때:",
+  "agent.routines.proposals.skip": "넘기기",
   "agent.routines.form.title": "정해진 시간 실행 만들기",
   "agent.routines.form.hint":
     "회차마다 고른 채널 맨 위에 공지 한 줄을 올리고, 그 스레드에서 새 세션을 엽니다.",
@@ -282,8 +298,7 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
     "The model was not called: there is a problem with the model connection",
   "agent.routines.run.reason.membership_unconfirmed":
     "Could not confirm the bot is in the channel",
-  "agent.routines.run.reason.unchanged":
-    "Nothing it watches changed since the last run",
+  "agent.routines.run.reason.unchanged": "Nothing changed, not started",
   "agent.routines.run.reason.source_unreadable":
     "The agent could not read a place it watches",
   "agent.routines.run.reason.awaited_input":
@@ -295,6 +310,24 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.pausedForTokens":
     "Paused because it used a lot of tokens. A line in the thread carries it on.",
   "agent.routines.run.openSession": "Open session",
+  "agent.routines.run.foundNothing": "Nothing found",
+  "agent.routines.run.proposals.untouched":
+    "Proposals: {count} · nobody has started one",
+  "agent.routines.run.proposals.count": "Proposals: {count}",
+  "agent.routines.run.proposals.open": "open {count}",
+  "agent.routines.run.proposals.started": "started {count}",
+  "agent.routines.run.proposals.expired": "expired {count}",
+  "agent.routines.run.proposals.withdrawn": "withdrawn {count}",
+  "agent.routines.run.unposted":
+    "Proposals that did not go up in the channel: {count}",
+  "agent.routines.month": "This month",
+  "agent.routines.month.counts":
+    "Runs {runs} · Proposals {proposals} · Started {started}",
+  "agent.routines.proposals.title": "Open proposals",
+  "agent.routines.proposals.kind": "Proposal",
+  "agent.routines.proposals.expires": "Expires",
+  "agent.routines.proposals.doneWhen": "Done when:",
+  "agent.routines.proposals.skip": "Skip",
   "agent.routines.form.title": "Create a scheduled run",
   "agent.routines.form.hint":
     "Each run posts one notice at the top of the chosen channel and opens a new session in its thread.",
@@ -456,8 +489,7 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
     "モデル接続に問題があるため、モデルを呼び出しませんでした",
   "agent.routines.run.reason.membership_unconfirmed":
     "ボットがチャンネルにいるか確認できませんでした",
-  "agent.routines.run.reason.unchanged":
-    "前回の実行から見る場所に変化がありませんでした",
+  "agent.routines.run.reason.unchanged": "変更がないため実行せず",
   "agent.routines.run.reason.source_unreadable":
     "エージェントが読めない見る場所がありました",
   "agent.routines.run.reason.awaited_input": "承認か回答を待ったため閉じました",
@@ -468,6 +500,22 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.pausedForTokens":
     "トークンを多く使ったため止まりました。スレッドに一言書くと続きます。",
   "agent.routines.run.openSession": "セッションを開く",
+  "agent.routines.run.foundNothing": "該当なし",
+  "agent.routines.run.proposals.untouched": "提案{count}件・未着手",
+  "agent.routines.run.proposals.count": "提案{count}件",
+  "agent.routines.run.proposals.open": "未対応 {count}",
+  "agent.routines.run.proposals.started": "開始済み {count}",
+  "agent.routines.run.proposals.expired": "期限切れ {count}",
+  "agent.routines.run.proposals.withdrawn": "取り下げ {count}",
+  "agent.routines.run.unposted": "チャンネルに投稿できなかった提案 {count}件",
+  "agent.routines.month": "今月",
+  "agent.routines.month.counts":
+    "実行 {runs} · 提案 {proposals} · 開始済み {started}",
+  "agent.routines.proposals.title": "未対応の提案",
+  "agent.routines.proposals.kind": "提案",
+  "agent.routines.proposals.expires": "期限",
+  "agent.routines.proposals.doneWhen": "完了とみなす条件:",
+  "agent.routines.proposals.skip": "スキップ",
   "agent.routines.form.title": "定期実行を作成",
   "agent.routines.form.hint":
     "回ごとに選んだチャンネルの先頭にお知らせを1件投稿し、そのスレッドで新しいセッションを開きます。",

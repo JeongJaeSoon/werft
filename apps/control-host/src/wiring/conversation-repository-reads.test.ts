@@ -434,4 +434,74 @@ describe("wireConversationReads", () => {
       expect.objectContaining({ repository: "sandbox" }),
     ]);
   });
+
+  test("a look-around's places are the repositories and the workspace MCP servers the agent has on, over the database", async () => {
+    const stage = await proposalPressStage(db);
+    const scope = { workspaceId: stage.workspaceId, agentId: stage.agentId };
+    const [on, off] = [crypto.randomUUID(), crypto.randomUUID()];
+    await db.insert(schema.workspaceMcpServers).values(
+      [on, off].map((id) => ({
+        id,
+        workspaceId: stage.workspaceId,
+        name: id === on ? "tracker" : "wiki",
+        url: "https://mcp.example.com",
+        authKind: "none" as const,
+      })),
+    );
+    await db
+      .insert(schema.agentWorkspaceMcpServersOff)
+      .values({ ...scope, serverId: off });
+    const recorded: unknown[] = [];
+    const turn = {
+      ...scope,
+      requester: { kind: "user", id: crypto.randomUUID() },
+      installationId: stage.installationId,
+      place: { kind: "channel" },
+      thread: null,
+    } as unknown as ConversationToolTurn;
+    const { readTools } = wireConversationReads({
+      db,
+      catalog: PRESS_CATALOG,
+      store: {
+        admit: async () => ({ outcome: "admitted", turn }),
+        channelBinding: async () => ({ externalShared: false }),
+        recordDecision: async ({ sources }: { sources: unknown }) => {
+          recorded.push(sources);
+          return { outcome: "recorded" };
+        },
+      },
+    } as unknown as Parameters<typeof wireConversationReads>[0]);
+    const watch = (server: string) =>
+      readTools.decide({
+        decision: {
+          tool: "propose_routine",
+          body: "b",
+          name: "n",
+          instructions: "i",
+          schedule: { kind: "daily", time: "09:00" },
+          time_zone: "Asia/Seoul",
+          sources: [
+            { kind: "code", repository: "acme/werft-sandbox" },
+            { kind: "connector", server },
+          ],
+          reason: "r",
+        },
+      } as unknown as Parameters<typeof readTools.decide>[0]);
+
+    expect(await watch("tracker")).toEqual({ outcome: "accepted" });
+    expect(await watch("wiki")).toEqual({
+      outcome: "refused",
+      reason: "unknown_server",
+    });
+    expect(recorded).toEqual([
+      [
+        {
+          kind: "code",
+          repositoryId: "sandbox",
+          name: "acme/werft-sandbox",
+        },
+        { kind: "connector", serverId: on, name: "tracker" },
+      ],
+    ]);
+  });
 });

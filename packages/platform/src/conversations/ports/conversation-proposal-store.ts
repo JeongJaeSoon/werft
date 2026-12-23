@@ -44,6 +44,8 @@ export type StartableRoutineProposal = {
   channelId: string;
   /** The thread its card was posted in; null before it was. */
   cardThreadTs: string | null;
+  /** Whether another organization shares its channel, as Slack last said. */
+  externalShared: boolean;
   draft: ConversationRoutineDraft;
 };
 

@@ -283,6 +283,9 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
     INSERT INTO permission_grants (request_id, session_id, turn_id)
     VALUES (${allowed}, ${id}, ${turnId})`);
   await db.execute(sql`
+    INSERT INTO approval_spends (request_id, session_id)
+    VALUES (${allowed}, ${id})`);
+  await db.execute(sql`
     INSERT INTO no_approver_notices (session_id, request_id)
     VALUES (${id}, ${allowed})`);
 

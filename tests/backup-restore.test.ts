@@ -1056,6 +1056,46 @@ describe("verify-restore bundle chain", () => {
     }
   }, 60_000);
 
+  test("a light checkpoint that carries stash entries passes, and one missing a stash object fails", async () => {
+    const scene = await lightScene();
+    await writeFile(join(root, "a.txt"), "stashed\n");
+    await git("stash", "push", "--quiet", "-m", "kept");
+    const stash = await git("rev-parse", "refs/stash");
+    const own = await objectsOf(
+      "rev-list",
+      "--objects",
+      stash,
+      "--not",
+      scene.worktree,
+    );
+    const refs = { ...scene.refs, "refs/checkpoint/stash/0": stash };
+    const bundleOf = (objects: string[]) =>
+      lightBundle({ objects, prerequisites: [scene.base], refs });
+
+    // The entry's commit and its index commit, their folder and the file.
+    expect(own.length).toBeGreaterThan(2);
+    const passes = await unbundleLight(
+      scene.worktree,
+      [scene.base],
+      await bundleOf([...scene.everything, ...own]),
+    );
+    expect(passes.stdout).toBe("");
+    expect(passes.exitCode).toBe(0);
+    for (const missing of own) {
+      const refused = await unbundleLight(
+        scene.worktree,
+        [scene.base],
+        await bundleOf(
+          [...scene.everything, ...own].filter((oid) => oid !== missing),
+        ),
+      );
+      expect({ missing, exitCode: refused.exitCode }).toEqual({
+        missing,
+        exitCode: 1,
+      });
+    }
+  }, 60_000);
+
   test("a light bundle that leaves out the commit or a folder of its remote base fails", async () => {
     const scene = await lightScene();
     expect(scene.folders.length).toBeGreaterThan(2);

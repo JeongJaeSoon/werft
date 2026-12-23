@@ -11,6 +11,7 @@ import {
 import { SessionServiceError } from "../../access-control/index.ts";
 import type { GitHubToolCallRecord } from "../../github/ports/github-mcp.ts";
 import type { GitHubMcpServices } from "../tools/handler.ts";
+import { sessionBoundAuthorization } from "../tools/session-bound.ts";
 import { createGitHubMcpServer } from "./github-mcp-server.ts";
 
 // Every tool of the built-in server, over the MCP wire: `tools/list` as a
@@ -281,7 +282,9 @@ function server(
           ? { outcome: "recorded", receiptId: RECEIPT }
           : { outcome: options.fenced };
       },
+      spendApproval: async () => ({ kind: "not_needed" }),
     },
+    authorization: sessionBoundAuthorization("unused"),
     services,
   });
 }

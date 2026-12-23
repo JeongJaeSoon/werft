@@ -936,6 +936,16 @@ describe("WorkerGateway", () => {
     }
   });
 
+  test("a session token is refused for another session's scope that names its attempt", async () => {
+    const { instance } = gateway({});
+    await expect(
+      instance.nextInput(principal, {
+        ...scope,
+        session_id: crypto.randomUUID(),
+      }),
+    ).rejects.toMatchObject({ status: 403, code: "FORBIDDEN" });
+  });
+
   test("a heartbeat that is not written is refused by its token, then its binding, then its state", async () => {
     const unknown = gateway({ resolveCredential: async () => null }).instance;
     for (const token of [BEARER, null]) {
@@ -3150,6 +3160,25 @@ describe("WorkerGateway", () => {
       unrestored_paths: { paths: ["dist/"], count: 2 },
     });
     expect(seen[2]?.unrestoredPaths).toBeUndefined();
+
+    expect(seen[1]?.stashLeftOut).toBeUndefined();
+    const stash = { ignored: 1, over_limit: 2, skipped: 3 };
+    await instance.ready(principal, {
+      ...scope,
+      restored_revision: 3,
+      stash_left_out: stash,
+    });
+    expect(seen[3]?.stashLeftOut).toEqual({
+      ignored: 1,
+      overLimit: 2,
+      skipped: 3,
+    });
+    await instance.ready(principal, {
+      ...scope,
+      restored_revision: null,
+      stash_left_out: stash,
+    });
+    expect(seen[4]?.stashLeftOut).toBeUndefined();
 
     answer = { outcome: "restore_mismatch" };
     await expect(

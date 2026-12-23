@@ -781,6 +781,26 @@ describe("presentTurnEvent", () => {
     ).toMatchObject({ summary: [{ text: "workspace_paths_not_restored" }] });
   });
 
+  test("a restore onto a replaced base says how many conflicts and kept files", () => {
+    expect(
+      presentTurnEvent({
+        event: "system",
+        data: {
+          type: "system",
+          subtype: "workspace_base_missing",
+          restored_revision: 2,
+          conflicts: 3,
+          kept: 1,
+        },
+      }).summary,
+    ).toEqual([
+      {
+        key: "session.event.workspaceBaseMissing",
+        params: { conflicts: "3", kept: "1" },
+      },
+    ]);
+  });
+
   test("a session moved to the next model of its series names both models", () => {
     expect(
       presentTurnEvent({

@@ -232,6 +232,10 @@ export const RECEIPT_OPERATION_VALUES = [
   // One agent's WebSearch turned off or back on; the result holds the value
   // before and after.
   "set_agent_web_search",
+  // A workspace's or one agent's reading of unlisted public addresses turned
+  // on or off; the result holds the value before and after.
+  "set_public_web_read",
+  "set_agent_public_web_read",
   // A workspace's review of every personal MCP result turned on or off.
   "set_personal_mcp_review_all",
   "set_workspace_permissions",
