@@ -183,7 +183,8 @@ docker_rules() {
   docker_refused "an init container of another name" "${i}.name = \"disk\""
   docker_refused "an init container off the worker's image" "${i}.image = \"busybox@sha256:\" + (\"0\" * 64)"
   docker_refused "another init command" "${i}.command = [\"/bin/sh\", \"-c\", \"true\"]"
-  docker_refused "a privileged init container" "${i}.securityContext.privileged = true"
+  # The API server itself refuses privileged without privilege escalation.
+  docker_refused "a privileged init container" "${i}.securityContext |= (.privileged = true | .allowPrivilegeEscalation = true)"
   docker_refused "the workspace in the init container" "${i}.volumeMounts += [{\"name\": \"workspace\", \"mountPath\": \"/workspace\"}]"
   docker_refused "a second init env" "${i}.env += [{\"name\": \"HTTPS_PROXY\", \"value\": \"http://proxy:3128\"}]"
   docker_refused "an init sidecar" "${i}.restartPolicy = \"Always\""
