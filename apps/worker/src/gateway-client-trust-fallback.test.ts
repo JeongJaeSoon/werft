@@ -748,8 +748,8 @@ describe("claim against a control-host older than user_env", () => {
     "workspace_reuse",
   ] as const;
 
-  test("the table of keys refused alone has sixteen rows", () => {
-    expect(REFUSED_ALONE).toHaveLength(16);
+  test("the table of keys refused alone has seventeen rows", () => {
+    expect(REFUSED_ALONE).toHaveLength(17);
   });
 
   test.each(REFUSED_ALONE)(
