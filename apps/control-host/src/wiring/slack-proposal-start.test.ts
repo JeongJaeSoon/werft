@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type AuthorizationDecision,
@@ -304,7 +304,7 @@ test.each(["thread", "look-around run"])(
       await schema.createPostgresSessionTitleStore(db).issueAtomic({
         sessionId,
         attemptId,
-        tokenHash: randomUUID(),
+        tokenHash: randomBytes(32),
         ttlMs: 60_000,
       }),
     ).toEqual({ outcome: "skipped" });
