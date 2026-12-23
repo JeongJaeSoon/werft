@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type {
+  BootstrapClaimRequest,
   BootstrapClaimResponse,
   CheckpointRef,
   ClaimPrincipal,
@@ -34,6 +35,7 @@ import {
   WorkerGatewayRequestError,
 } from "@werft-ai/runtime-core";
 import type { BoundaryStopAsk } from "./boundary-stop.ts";
+import { WORKER_CAPABILITIES } from "./capabilities.ts";
 import type {
   CaptureRefusal,
   RuntimeResumePlan,
@@ -391,6 +393,28 @@ export type Turn = {
 
 export const TELEMETRY_SHUTDOWN_MS = 1_500;
 export const CLAIM_RETRY_MS = 1_000;
+export const claimRequestOf = ({
+  execution,
+  imageRuntime,
+}: Pick<
+  WorkerHostOptions,
+  "execution" | "imageRuntime"
+>): BootstrapClaimRequest => ({
+  capabilities: WORKER_CAPABILITIES,
+  execution_id: execution.id,
+  execution_generation: execution.generation,
+  credential: { kind: "launch_nonce", nonce: execution.bootstrapNonce },
+  ...(imageRuntime === undefined
+    ? {}
+    : {
+        image_runtime: {
+          engine: imageRuntime.engine,
+          sdk_version: imageRuntime.sdkVersion,
+          cli_version: imageRuntime.cliVersion,
+          profile_digest_scheme: imageRuntime.profileDigestScheme,
+        },
+      }),
+});
 /** Whether a refused claim says the worker was started ahead of its session. */
 export const waitsForSession = ({ details }: WorkerGatewayRequestError) =>
   typeof details === "object" &&

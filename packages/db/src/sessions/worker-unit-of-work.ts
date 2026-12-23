@@ -164,7 +164,7 @@ import {
   insertCheckpointFileChanges,
   parentRevisionOf,
 } from "./checkpoint-changes.ts";
-import { readCheckpointPointer } from "./checkpoint-pointer.ts";
+import { readCheckpointPointer, restoreRef } from "./checkpoint-pointer.ts";
 import {
   contextCoverage,
   contextGap,
@@ -514,29 +514,6 @@ async function probeFinalize(
         checkpointRevision: checkpoint?.revision ?? null,
       },
     },
-  };
-}
-
-/**
- * What the claim tells the worker to restore: the trusted pointer, the same
- * checkpoint the context verdict was judged against — not the newest row,
- * which a blocker or a start_fresh decision may have left untrusted.
- */
-export async function restoreRef(
-  tx: Database,
-  session: Parameters<typeof hasRestorePoint>[0] &
-    Parameters<typeof readCheckpointPointer>[1],
-): Promise<CheckpointRef | null> {
-  if (!hasRestorePoint(session)) return null;
-  const pointer = await readCheckpointPointer(tx, session);
-  if (pointer === null) return null;
-  return {
-    revision: pointer.revision,
-    manifest_ref: pointer.manifestRef,
-    manifest_sha256: pointer.manifestSha256,
-    ...(pointer.manifestVersion === null
-      ? {}
-      : { manifest_version: pointer.manifestVersion }),
   };
 }
 

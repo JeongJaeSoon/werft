@@ -1,9 +1,10 @@
-import type {
-  ApiErrorCode,
-  AttemptState,
-  HeartbeatRequest,
-  HeartbeatResponse,
-  WorkerScope,
+import {
+  type ApiErrorCode,
+  type AttemptState,
+  type HeartbeatRequest,
+  type HeartbeatResponse,
+  WAITS_FOR_SESSION_REASON,
+  type WorkerScope,
 } from "@werft-ai/contracts";
 import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import { AppError } from "@werft-ai/runtime-core";
@@ -87,6 +88,20 @@ export function unanswerable(
     retryable,
     undefined,
     reasonCode,
+  );
+}
+
+/** A claim nothing waits for. A worker started ahead is told to ask on. */
+export function noSessionWaiting(
+  outcome: "no_session" | "waits_for_session",
+): WorkerGatewayError {
+  return new WorkerGatewayError(
+    404,
+    "NOT_FOUND",
+    "No session is waiting in this partition",
+    true,
+    undefined,
+    outcome === "waits_for_session" ? WAITS_FOR_SESSION_REASON : undefined,
   );
 }
 

@@ -38,7 +38,6 @@ import {
   DRAIN_STOP_REASON,
   LONG_RUN_STOP_REASON,
 } from "./boundary-stop.ts";
-import { WORKER_CAPABILITIES } from "./capabilities.ts";
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
 import { LEASE_SAFETY_MARGIN_MS } from "./config.ts";
 import { createConsoleLogger, type WorkerLogger } from "./console-logger.ts";
@@ -75,6 +74,7 @@ import {
   type Captured,
   CLAIM_RETRY_MS,
   type ClaimedLease,
+  claimRequestOf,
   clearTurnTimers,
   concernsTurn,
   countStop,
@@ -975,26 +975,7 @@ export class WorkerHost {
       const sentAt = performance.now();
       try {
         const claimed = await this.untilStopGraceSpent(
-          this.options.gateway.bootstrapClaim({
-            capabilities: WORKER_CAPABILITIES,
-            execution_id: this.options.execution.id,
-            execution_generation: this.options.execution.generation,
-            credential: {
-              kind: "launch_nonce",
-              nonce: this.options.execution.bootstrapNonce,
-            },
-            ...(this.options.imageRuntime === undefined
-              ? {}
-              : {
-                  image_runtime: {
-                    engine: this.options.imageRuntime.engine,
-                    sdk_version: this.options.imageRuntime.sdkVersion,
-                    cli_version: this.options.imageRuntime.cliVersion,
-                    profile_digest_scheme:
-                      this.options.imageRuntime.profileDigestScheme,
-                  },
-                }),
-          }),
+          this.options.gateway.bootstrapClaim(claimRequestOf(this.options)),
         );
         if (claimed === undefined) {
           // Past this point the SIGKILL would take the release away anyway;

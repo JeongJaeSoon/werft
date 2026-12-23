@@ -64,6 +64,7 @@ import { egressTrustSchema, workerCapabilitiesSchema } from "./capabilities.ts";
 import { checkpointBlockReasonSchema } from "./checkpoint-block-reason.ts";
 import {
   claimPrincipalSchema,
+  egressTokenAuthSchema,
   sessionEnvironmentSchema,
 } from "./claim-session.ts";
 import { imagePackagesClaimSchema } from "./image-packages.ts";
@@ -146,15 +147,6 @@ export const bootstrapClaimRequestSchema = z
     image_runtime: imageRuntimeClaimSchema.optional(),
     image_packages: imagePackagesClaimSchema.optional(),
   })
-  .strict();
-
-// A capability for one of the egress proxy's credential routes,
-// never an upstream credential: the proxy asks the gateway what it stands
-// for on every request and injects the provider key or repository
-// credential itself. It lives exactly as long as the attempt's session
-// credential and authorizes nothing on the gateway.
-export const egressTokenAuthSchema = z
-  .object({ kind: z.literal("egress_token"), token: z.string().min(1) })
   .strict();
 
 // What the session was created against. It is copied from the session row,
@@ -594,13 +586,6 @@ export function claimTelemetrySampler(telemetry: ClaimTelemetry | undefined): {
       return { kind: "always_on", ratio: 1 };
   }
 }
-
-/**
- * `details.reason_code` of the claim's 404 to a worker started ahead of any
- * session that was given none yet: it keeps asking, where any other worker
- * told there is no session gives up and exits.
- */
-export const WAITS_FOR_SESSION_REASON = "waits_for_session";
 
 export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   session_environment: sessionEnvironmentSchema.optional(),
