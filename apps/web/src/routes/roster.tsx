@@ -376,9 +376,10 @@ function RosterRow({
   return (
     <TableRow
       aria-selected={picked}
+      selected={picked}
       data-picked={picked || undefined}
       data-dm={off ? "off" : "on"}
-      className="cursor-pointer md:data-[picked]:bg-active"
+      className="cursor-pointer"
       onClick={(event) => {
         // The name's link is what a keyboard reaches; a click anywhere on the
         // row picks the same way and leaves focus there, so a closed sheet
