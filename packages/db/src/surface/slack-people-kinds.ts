@@ -3,9 +3,9 @@ import {
   type SlackUserKind,
 } from "@werft-ai/contracts";
 import type { SurfacePeopleKindStore } from "@werft-ai/platform";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { slackInstallations } from "../schema.ts";
+import { linkedAccounts, slackInstallations } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { slackPeopleKinds, slackPeopleReads } from "./schema-slack-people.ts";
 
@@ -122,11 +122,26 @@ export function createPostgresSlackPeopleKindStore(
   };
 }
 
-/** Drops an install's people, inside the transaction that revokes it. */
+/**
+ * Drops an install's people, inside the transaction that revokes it. A guest
+ * someone linked is kept: with the app gone no one could tell it again, and
+ * the person would read as a member.
+ */
 export async function forgetInstallationPeople(
   tx: Database,
   installationId: string,
 ): Promise<void> {
-  await tx.delete(kinds).where(eq(kinds.installationId, installationId));
+  await tx.delete(kinds).where(
+    and(
+      eq(kinds.installationId, installationId),
+      sql`NOT (${kinds.kind} = 'guest' AND EXISTS (
+        SELECT 1 FROM ${linkedAccounts} la
+        JOIN ${slackInstallations} i ON i.workspace_id = la.workspace_id
+          AND i.team_id = la.external_tenant
+        WHERE i.id = ${installationId} AND la.provider = 'slack'
+          AND la.status <> 'revoked'
+          AND la.external_user_id = ${kinds}.slack_user_id))`,
+    ),
+  );
   await tx.delete(reads).where(eq(reads.installationId, installationId));
 }

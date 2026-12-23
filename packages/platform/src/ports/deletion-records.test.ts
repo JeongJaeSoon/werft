@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
   appliedRecordId,
-  DELETION_RECORD_KINDS,
+  type Deletion,
   deletionRecord,
   deletionRecordKey,
   parseDeletionRecord,
@@ -36,13 +36,73 @@ describe("a deletion record", () => {
     }
   });
 
-  test("the kinds are these three, and only a revision_erased names one revision alone", () => {
-    expect(DELETION_RECORD_KINDS).toEqual([
-      "file_deleted",
-      "file_purged",
-      "revision_erased",
-    ]);
-  });
+  test.each<[string, Deletion, string[], RegExp]>([
+    [
+      "a session's purge",
+      { kind: "session_purged", session_id: document },
+      ["id", "kind", "session_id", "v"],
+      new RegExp(`^deletions/session/${document}\\.json$`),
+    ],
+    [
+      "a message deleted in Slack",
+      {
+        workspace_id: workspace,
+        kind: "slack_message_deleted",
+        at: deletion.at,
+        team_id: "T0TEAM",
+        channel_id: "C0ONE",
+        ts: "1700000000.000100",
+      },
+      ["at", "channel_id", "id", "kind", "team_id", "ts", "v", "workspace_id"],
+      /^deletions\/slack\/20261223T032405678Z-[0-9a-f]{32}\.json$/,
+    ],
+    [
+      "a conversation's records",
+      {
+        workspace_id: workspace,
+        kind: "conversation_records_deleted",
+        at: deletion.at,
+        conversation_id: document,
+      },
+      ["at", "conversation_id", "id", "kind", "v", "workspace_id"],
+      /^deletions\/conversation\/20261223T032405678Z-[0-9a-f]{32}\.json$/,
+    ],
+    [
+      "a Slack install's removal",
+      {
+        kind: "slack_install_removed",
+        at: deletion.at,
+        installation_id: document,
+      },
+      ["at", "id", "installation_id", "kind", "v"],
+      /^deletions\/slack-install\/20261223T032405678Z-[0-9a-f]{32}\.json$/,
+    ],
+    [
+      "a pass over a removed Slack install",
+      {
+        workspace_id: workspace,
+        kind: "slack_install_purged",
+        at: deletion.at,
+        installation_id: document,
+      },
+      ["at", "id", "installation_id", "kind", "v", "workspace_id"],
+      /^deletions\/slack-install\/20261223T032405678Z-[0-9a-f]{32}\.json$/,
+    ],
+  ])(
+    "of %s holds ids and times alone, and is read back from its key",
+    (_name, input, fields, name) => {
+      const record = deletionRecord(input);
+      const key = deletionRecordKey(record);
+      expect(Object.keys(record).sort()).toEqual(fields);
+      expect(key).toMatch(name);
+      expect(parseDeletionRecord(key, JSON.stringify(record))).toEqual(record);
+      for (const extra of ["title", "text", "name", "body_sha256"]) {
+        expect(
+          parseDeletionRecord(key, JSON.stringify({ ...record, [extra]: "x" })),
+        ).toBeNull();
+      }
+    },
+  );
 
   test("its key lists in the order things were deleted, and is the same for the same deletion and another for any other", () => {
     const key = (change: Partial<typeof deletion> = {}) =>

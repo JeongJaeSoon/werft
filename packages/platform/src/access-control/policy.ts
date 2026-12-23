@@ -11,26 +11,23 @@ import {
   actionAppliesTo,
   authorizationRequestSchema,
   conversationIdSchema,
-  type DeciderKey,
   ownerScopeOf,
-  type PrincipalRef,
   RESTRICTED_BY_ADMIN_REASON,
-  type ReceiptActor,
   type SessionScope,
-  type SlackUserKind,
   scopesForRole,
-  type WebSessionId,
   WORKSPACE_MANAGER_ROLES,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import type {
+  GuestDoor,
   PrivateChannelPlace,
   RequestPlace,
   SessionOrigin,
   SessionShareStore,
-  SessionViewer,
+  SessionViewerIdentity,
 } from "../sessions/ports/session-share-store.ts";
 import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
+import type { LinkedSurfaceKindCheckable } from "../surface/ports/linked-surface-people.ts";
 import type { SurfaceBindingLookup } from "../surface/ports/surface-binding-store.ts";
 import {
   ACTION_SCOPES,
@@ -48,10 +45,13 @@ import {
 import { type AgentRelation, decideReach } from "./agent-reach.ts";
 import type { UsageDecision } from "./agent-usage-decision.ts";
 import { approves, approvesEach } from "./approvers.ts";
+import type { Caller } from "./caller.ts";
 import {
   channelCeilingAdmits,
   channelCeilingScopes,
 } from "./channel-ceiling.ts";
+import { createChannelDoors } from "./channel-doors.ts";
+import { createGuestStanding, type GuestStanding } from "./guest-standing.ts";
 import {
   ASSIGNABLE_ACTIONS,
   permissionEffect,
@@ -62,126 +62,26 @@ import type {
   AgentUsageReader,
   UsageRequester,
 } from "./ports/agent-usage-store.ts";
-import type { ConversationAccess } from "./ports/conversation-access.ts";
+import type {
+  ConversationAccess,
+  ConversationViewer,
+} from "./ports/conversation-access.ts";
 import type { DecisionLog } from "./ports/decision-log.ts";
 import type { PermissionReader } from "./ports/permission-store.ts";
-import { routineRunSeen } from "./routine-run-private-channels.ts";
 import { AuthorizationUndecidedError } from "./service-errors.ts";
 
-export type RecordedActor = {
-  principal: PrincipalRef;
-  userId: string | null;
-  workspaceId: string | null;
-  apiKeyId: string | null;
-  /** The agent an agent key calls as; null for every other credential. */
-  agentId?: string | null;
-  /** Who issued the key in `apiKeyId`; null when its row names nobody. */
-  apiKeyIssuerId?: string | null;
-  apiKeyKind?: DeciderKey["kind"] | null;
-  /** The Slack link a person spoke through; a write re-reads it. */
-  linkedAccount?: { id: string; revision: number };
-  /** Who that Slack person is to the installing workspace, as decided. */
-  slackUserKind?: SlackUserKind;
-  /** The console login this request came in on; a write does not re-read it. */
-  webSessionId?: WebSessionId;
-  /**
-   * The allowed Slack bot whose mention this is, for `agentId`; no person.
-   * A write re-reads the agent's allow list.
-   */
-  slackBotUserId?: string;
-  /**
-   * The routine whose run this is, for `agentId`; no person and no bot. A
-   * write re-reads the routine.
-   */
-  routineId?: string;
-};
+/** A reason of blanks and invisible characters only says nothing. */
+const says = (text: string | undefined) =>
+  /[^\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u.test(text ?? "");
 
-/** The partition a store reads and writes under. */
-export type Principal = {
-  ownerId: string;
-  actor?: RecordedActor;
-  requestId?: string;
-};
-
-/**
- * A receipt names the credential, the person the policy resolved behind it,
- * and the agent whose key it is. `agent_id` says who called, not whose
- * session it acted on.
- */
-export function receiptActorOf(principal: Principal): ReceiptActor | null {
-  const actor = principal.actor;
-  if (!actor) return null;
-  return {
-    principal: actor.principal,
-    actor_user_id: actor.userId,
-    agent_id: actor.agentId ?? null,
-  };
-}
-
-/** The key behind an approval, for its receipt; null for anyone else. */
-export function deciderKeyOf(principal: Principal): DeciderKey | null {
-  const actor = principal.actor;
-  if (!actor?.apiKeyId) return null;
-  const agent = (actor.agentId ?? null) !== null;
-  return {
-    id: actor.apiKeyId,
-    kind: actor.apiKeyKind ?? (agent ? "agent" : "personal"),
-    issued_by_user_id: actor.apiKeyIssuerId ?? (agent ? null : actor.userId),
-  };
-}
-
-/**
- * Who calls a service. `ownerId` is what the stores partition on; the policy
- * checks it against the subject, so a caller assembled with another owner's
- * partition is told the resource does not exist.
- */
-export type Caller = Principal & {
-  subject: AuthorizationSubject;
-  requestId: string;
-};
-
-/** `storedKey` is set only when authentication found the key's row. */
-export function callerFor(
-  principal: AuthenticatedPrincipal,
-  surface: AuthorizationSurface,
-  requestId: string,
-  storedKey?: {
-    creatorId: string | null;
-    agentId?: string | null;
-    issuerId?: string | null;
-    kind?: DeciderKey["kind"];
-  },
-  webSessionId?: WebSessionId,
-): Caller {
-  const userId =
-    principal.kind === "user"
-      ? principal.id
-      : principal.kind === "api_key"
-        ? (storedKey?.creatorId ?? null)
-        : null;
-  return {
-    ownerId: ownerScopeOf(principal),
-    actor: {
-      principal: { kind: principal.kind, id: principal.id },
-      userId,
-      workspaceId: principal.workspace_id,
-      apiKeyId: principal.kind === "api_key" && storedKey ? principal.id : null,
-      agentId:
-        principal.kind === "api_key" ? (storedKey?.agentId ?? null) : null,
-      apiKeyIssuerId:
-        principal.kind === "api_key" ? (storedKey?.issuerId ?? null) : null,
-      apiKeyKind:
-        principal.kind === "api_key" ? (storedKey?.kind ?? null) : null,
-      ...(webSessionId === undefined ? {} : { webSessionId }),
-    },
-    subject: {
-      principal,
-      ...(userId === null ? {} : { actor_user_id: userId }),
-      surface,
-    },
-    requestId,
-  };
-}
+export {
+  type Caller,
+  callerFor,
+  deciderKeyOf,
+  type Principal,
+  type RecordedActor,
+  receiptActorOf,
+} from "./caller.ts";
 
 export type IdentityReading =
   | {
@@ -256,11 +156,12 @@ export type SessionAccess = Pick<
   SessionShareStore,
   "visibleTo" | "originOf" | "cleanedUp"
 > &
-  Partial<Pick<SessionShareStore, "privateChannels" | "requestPlace">>;
-
-// Member checks run at once per decision; more would spend the Slack
-// install's rate limit on one list.
-const PRIVATE_CHANNEL_CHECKS_AT_ONCE = 8;
+  Partial<
+    Pick<
+      SessionShareStore,
+      "privateChannels" | "publicChannels" | "requestPlace"
+    >
+  >;
 
 // Without a store no session was ever re-shared, so each reads workspace;
 // whose session it is cannot be read, so nobody may change that.
@@ -277,6 +178,27 @@ export const workspaceWideSessions: SessionAccess = {
 };
 
 export const POLICY_VERSION = "m17";
+
+const SEES_NO_CONVERSATION: ConversationViewer = {
+  userId: null,
+  agentIds: [],
+  presentIn: [],
+};
+
+/** conversationViewerOf for a caller; a policy without it lets none be seen. */
+export async function conversationViewerFor(
+  authorization: Pick<AuthorizationPolicy, "conversationViewerOf">,
+  caller: Pick<Caller, "subject" | "ownerId">,
+  agentIds: readonly string[],
+): Promise<ConversationViewer> {
+  return (
+    (await authorization.conversationViewerOf?.(
+      caller.subject,
+      caller.ownerId,
+      agentIds,
+    )) ?? SEES_NO_CONVERSATION
+  );
+}
 
 export interface AuthorizationPolicy {
   /**
@@ -312,26 +234,50 @@ export interface AuthorizationPolicy {
     reason: "surface_mismatch",
   ): Promise<AuthorizationDecision>;
   /**
-   * The conversations of the private channels whose sessions this subject may
-   * pass the door of now (SessionViewer.privateChannels), for a read across
-   * sessions. Records nothing. Only cached member lists are read, so a channel
-   * with none is left out (what is not confirmed is hidden) and `pending` says
-   * one is being read; `pendingConversationIds` names which.
+   * Whose sessions this subject may pass the door of now, for a read across
+   * sessions: the conversations of the private channels they are in
+   * (SessionViewer.privateChannels) and the agents they may use
+   * (SessionViewer.agentIds). Records nothing. Only cached member lists are
+   * read, so a channel with none is left out (what is not confirmed is hidden)
+   * and `pending` says one is being read, never to the reader;
+   * `pendingConversationIds` names which.
    */
   privateChannelsOf?(
     subject: AuthorizationSubject,
     ownerScope: string,
   ): Promise<{
     conversationIds: string[];
+    agentIds?: string[];
+    /** Set for a guest, whose doors are narrower (SessionViewer.guest). */
+    guest?: GuestDoor;
     pending: boolean;
     pendingConversationIds?: string[];
   }>;
+  /**
+   * Why the subject's linked Slack account cannot be told now, while the
+   * guest setting holds them for it; null otherwise. Records nothing.
+   */
+  slackAccountOf?(
+    subject: AuthorizationSubject,
+  ): Promise<"unconfirmed" | "unreadable" | null>;
+  /**
+   * What conversation.view decides, for a read across the conversations of
+   * `agentIds`: a value the read's store narrows its query by. Records
+   * nothing. Only cached member lists are read, so a private channel with none
+   * is left out and a later read may give it; nothing says so, since that
+   * would tell the reader there is one.
+   */
+  conversationViewerOf?(
+    subject: AuthorizationSubject,
+    ownerScope: string,
+    agentIds: readonly string[],
+  ): Promise<ConversationViewer>;
   /**
    * For each open request asked at `places` (in the owner's sessions the
    * cleanup did not hide), whether this subject may answer it: what
    * session.approve with its pending_request_id decides, the subject read
    * once for all of them. Records nothing. Null on Slack, whose ceilings are
-   * judged a session at a time.
+   * judged a session at a time, and for a guest, whose channels are.
    */
   answerableAmong?(
     subject: AuthorizationSubject,
@@ -379,7 +325,7 @@ function viewerOf(reading: {
   principal: AuthenticatedPrincipal;
   keyCreator?: { userId: string };
   keyAgentId?: string;
-}): SessionViewer {
+}): SessionViewerIdentity {
   const { principal } = reading;
   if (principal.kind === "user")
     return { userId: principal.id, apiKeyId: null, keyAgentId: null };
@@ -439,6 +385,8 @@ export function createAuthorizationPolicy(
     permissions?: PermissionReader;
     agents?: AgentAuthority;
     slackGuests?: SlackGuestSetting;
+    /** Without it no one off Slack is known as a guest. */
+    linkedSlack?: LinkedSurfaceKindCheckable;
     sessions?: SessionAccess;
     /** Without it no one passes a private channel's door. */
     channelMembers?: ChannelMemberCheckable;
@@ -459,13 +407,18 @@ export function createAuthorizationPolicy(
       warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
     };
   } = {},
-): AuthorizationPolicy & Required<Pick<AuthorizationPolicy, "refuse">> {
+): AuthorizationPolicy &
+  Required<Pick<AuthorizationPolicy, "refuse" | "conversationViewerOf">> {
   const identity = deps.identity ?? authenticatedIdentity;
   const errorName = (error: unknown) =>
     error instanceof Error ? error.name : typeof error;
   const agents = deps.agents ?? noAgentAuthority;
   const slackGuests = deps.slackGuests ?? slackGuestsDisabled;
   const sessions = deps.sessions ?? workspaceWideSessions;
+  const guestOf = createGuestStanding({
+    setting: slackGuests,
+    linked: deps.linkedSlack,
+  });
 
   async function agentOfResource(
     resource: AuthorizationResource,
@@ -477,18 +430,23 @@ export function createAuthorizationPolicy(
     });
     return agentId?.toLowerCase() ?? null;
   }
-  // A person's session is theirs alone to share; a key's session is the
-  // workspace's managers' and its agent's admins'.
+  // A person's session is theirs alone to share, and one they do not see is
+  // behind a door they no longer pass; a key's session is the workspace's
+  // managers' and its agent's admins'.
   async function mayShare(
     principal: AuthenticatedPrincipal,
     workspaceId: string,
     sessionId: string,
+    visible: boolean,
   ): Promise<boolean> {
     if (principal.kind !== "user") return false;
     const origin = await sessions.originOf(workspaceId, sessionId);
     if (origin === null) return false;
     if (origin.creatorUserId !== null) {
-      return origin.creatorUserId.toLowerCase() === principal.id.toLowerCase();
+      return (
+        visible &&
+        origin.creatorUserId.toLowerCase() === principal.id.toLowerCase()
+      );
     }
     if (WORKSPACE_MANAGERS.includes(principal.role)) return true;
     const agentId = await agents.agentOf(workspaceId, {
@@ -613,6 +571,17 @@ export function createAuthorizationPolicy(
 
   // A personal key uses an agent as its creator; an agent's key as that
   // agent; any other key has no person.
+  const usageRequesterOf = (
+    reading: Extract<IdentityReading, { status: "ok" }>,
+  ): UsageRequester => ({
+    ...(reading.principal.kind === "user"
+      ? { userId: reading.principal.id, role: reading.principal.role }
+      : {
+          userId: reading.keyCreator?.userId ?? null,
+          role: reading.keyCreator?.role ?? null,
+        }),
+    keyAgentId: reading.keyAgentId ?? null,
+  });
   async function usageFor(
     reading: Extract<IdentityReading, { status: "ok" }>,
     workspaceId: string,
@@ -620,26 +589,21 @@ export function createAuthorizationPolicy(
   ): Promise<UsageDecision> {
     if (!agents.usageOf)
       return { allowed: true, basis: "public", teamId: null };
-    const { principal } = reading;
-    const person =
-      principal.kind === "user"
-        ? { userId: principal.id, role: principal.role }
-        : {
-            userId: reading.keyCreator?.userId ?? null,
-            role: reading.keyCreator?.role ?? null,
-          };
-    return agents.usageOf(workspaceId, agentId, {
-      ...person,
-      keyAgentId: reading.keyAgentId ?? null,
-    });
+    return agents.usageOf(workspaceId, agentId, usageRequesterOf(reading));
   }
+  const usableAgents = async (
+    reading: Extract<IdentityReading, { status: "ok" }>,
+    workspaceId: string,
+  ): Promise<string[]> =>
+    (await agents.usableAgents?.(workspaceId, usageRequesterOf(reading))) ?? [];
   // View: a DM is its person's; a public channel is whoever may use the agent;
   // a private channel adds a live Slack link and current membership, and hides
   // whatever cannot be confirmed. Post: view, and on a channel a live link (the
   // post goes out under the person), not archived, listening not off; a web DM
   // needs none of those. Spawn: post, and the start a session on that agent
   // would need. On Slack a spawn is the linked person's, from the very place
-  // the event came from.
+  // the event came from. A guest sees none while their setting is off; while
+  // it is on, a public channel's door is a private one's.
   async function conversationReason(
     action: AuthorizationAction,
     reading: Extract<IdentityReading, { status: "ok" }>,
@@ -647,6 +611,7 @@ export function createAuthorizationPolicy(
     resourceId: string | null,
     justified: boolean,
     surface: AuthorizationSurface,
+    guest: GuestStanding | null,
   ): Promise<AuthorizationReason> {
     const { principal } = reading;
     // No key reaches a conversation, audit reads included.
@@ -662,7 +627,7 @@ export function createAuthorizationPolicy(
         : "ok";
     }
     const place = await conversations.placeOf(workspaceId, id.data);
-    if (place === null) return "not_found";
+    if (place === null || guest?.admitted === false) return "not_found";
     const agentId = place.agentId.toLowerCase();
     if (surface.kind === "slack") {
       // One agent's app never reaches another agent's conversations.
@@ -680,7 +645,7 @@ export function createAuthorizationPolicy(
     const usable = (await usageFor(reading, workspaceId, agentId)).allowed;
     const linked = () =>
       conversations.slackLinked(workspaceId, agentId, principal.id);
-    if (place.kind === "channel" && place.private) {
+    if (place.kind === "channel" && (place.private || guest !== null)) {
       // Every refusal reads the same, so a non-member learns nothing of it.
       if (
         !usable ||
@@ -723,97 +688,12 @@ export function createAuthorizationPolicy(
     return reach.allowed ? "ok" : reach.reason;
   }
 
-  // For a private channel's sessions: a person who may use the agent and is a
-  // member of the channel now; never a key. An event or a click from that very
-  // channel (its channel read from the signed Slack payload) is a member's, so
-  // Slack is not asked. Whatever cannot be confirmed hides the channel.
-  // `cached` (a read across sessions) asks the cached member lists alone and
-  // says which it is still `pending` on; `inline` (a decision on one session)
-  // asks Slack when no list is cached.
-  async function privateChannelsFor(
-    reading: Extract<IdentityReading, { status: "ok" }>,
-    surface: AuthorizationSurface,
-    workspaceId: string,
-    places: readonly PrivateChannelPlace[],
-    mode: "inline" | "cached",
-  ): Promise<{ seen: string[]; pending: boolean; waiting: string[] }> {
-    const none = { seen: [], pending: false, waiting: [] };
-    const { principal } = reading;
-    const unknown = places.filter((place) => place.kindUnknown === true);
-    if (unknown.length > 0) {
-      deps.logger?.warn("Channel kind unknown; held private", {
-        event: "session.private_channel.kind_unknown",
-        conversation_count: unknown.length,
-      });
-    }
-    if (places.length === 0 || principal.kind === "api_key") return none;
-    const same = (a: string | undefined, b: string) =>
-      a !== undefined && a.toLowerCase() === b.toLowerCase();
-    if (principal.kind !== "user") {
-      const { routineChannelId, keyAgentId } = reading;
-      return {
-        ...none,
-        seen: routineRunSeen(routineChannelId, keyAgentId, places, mode),
-      };
-    }
-    const members = deps.channelMembers;
-    // The signed payload stands in for the member check only; the agent
-    // access is checked all the same.
-    const fromChannel = (place: PrivateChannelPlace) =>
-      surface.kind === "slack" &&
-      surface.channel_id === place.channelId &&
-      same(surface.agent_id, place.agentId);
-    const ask = places.filter(
-      (place) => fromChannel(place) || members !== undefined,
-    );
-    const seen: string[] = [];
-    const waiting: string[] = [];
-    let pending = false;
-    const sees = async (place: PrivateChannelPlace) => {
-      try {
-        const agentId = place.agentId.toLowerCase();
-        if (!(await usageFor(reading, workspaceId, agentId)).allowed) {
-          deps.logger?.warn("Private channel hidden; agent usage denied", {
-            event: "session.private_channel.usage_denied",
-            reason: "usage_denied",
-            workspace_id: workspaceId,
-            agent_id: agentId,
-            channel_id: place.channelId,
-          });
-          return false;
-        }
-        if (fromChannel(place)) return true;
-        if (members === undefined) return false;
-        const question = {
-          workspaceId,
-          agentId,
-          channelId: place.channelId,
-          userId: principal.id,
-        };
-        if (mode === "inline") return await members.isMember(question);
-        const answer = await members.cachedMembership(question);
-        if (answer === "pending") {
-          pending = true;
-          waiting.push(place.conversationId);
-        }
-        return answer === "member";
-      } catch (error) {
-        if (deps.storageUnavailable?.(error)) throw error;
-        deps.logger?.warn("Private channel access unconfirmed; hidden", {
-          error_name: errorName(error),
-        });
-        return false;
-      }
-    };
-    for (let at = 0; at < ask.length; at += PRIVATE_CHANNEL_CHECKS_AT_ONCE) {
-      const batch = ask.slice(at, at + PRIVATE_CHANNEL_CHECKS_AT_ONCE);
-      const answers = await Promise.all(batch.map(sees));
-      batch.forEach((place, i) => {
-        if (answers[i]) seen.push(place.conversationId);
-      });
-    }
-    return { seen, pending, waiting };
-  }
+  const doorsOf = createChannelDoors({
+    members: deps.channelMembers,
+    usageFor,
+    storageUnavailable: deps.storageUnavailable,
+    logger: deps.logger,
+  });
 
   // A member of the stopped private channel now turns it on, by the member
   // list Slack gave (read again on a member event, and at most its TTL old;
@@ -925,10 +805,10 @@ export function createAuthorizationPolicy(
       principal.kind === "user" && WORKSPACE_MANAGERS.includes(principal.role);
     // An audit read also names the kind of reason and the record behind it.
     const justified =
-      (subject.justification?.trim() ?? "") !== "" &&
+      says(subject.justification) &&
       (action !== "session.audit_read" ||
         (subject.justification_category !== undefined &&
-          (subject.justification_reference?.trim() ?? "") !== ""));
+          says(subject.justification_reference)));
     if (action === "binding.reenable") {
       return [await reenableReason(reading, resource), []];
     }
@@ -949,6 +829,11 @@ export function createAuthorizationPolicy(
         ? await deps.permissions.sources(resource.owner_scope, userId)
         : [];
     const effect = permissionEffect(action, sources);
+    // Only what comes from Slack, and use of an agent, is held from a guest.
+    const guest =
+      resource.kind === "conversation" || resource.kind === "session"
+        ? await guestOf(reading, surface)
+        : null;
     if (resource.kind === "conversation") {
       let scopes = authorityScopes(reading);
       if (surface.kind === "slack") {
@@ -973,6 +858,7 @@ export function createAuthorizationPolicy(
         resource.id,
         justified,
         surface,
+        guest,
       );
       if (reason === "ok" && effect === "deny")
         return [RESTRICTED_BY_ADMIN_REASON, scopes];
@@ -987,25 +873,28 @@ export function createAuthorizationPolicy(
     let unseen: AuthorizationReason | null = null;
     let places: PrivateChannelPlace[] = [];
     if (resource.kind === "session" && resource.id !== null) {
-      places =
-        (await sessions.privateChannels?.(resource.owner_scope, resource.id)) ??
-        [];
-      const visible = await sessions.visibleTo(
-        resource.owner_scope,
-        resource.id,
-        {
-          ...viewerOf(reading),
-          privateChannels: (
-            await privateChannelsFor(
-              reading,
-              surface,
-              resource.owner_scope,
-              places,
-              "inline",
-            )
-          ).seen,
-        },
+      const { id, owner_scope } = resource;
+      places = (await sessions.privateChannels?.(owner_scope, id)) ?? [];
+      const open =
+        guest?.admitted === true
+          ? ((await sessions.publicChannels?.(owner_scope, id)) ?? [])
+          : [];
+      const doors = await doorsOf(
+        reading,
+        surface,
+        owner_scope,
+        guest,
+        places,
+        async () => open,
+        "inline",
       );
+      const shut = open.length > 0 && doors.guest?.publicIn.length === 0;
+      const visible = await sessions.visibleTo(owner_scope, id, {
+        ...viewerOf(reading),
+        agentIds: await usableAgents(reading, owner_scope),
+        privateChannels: doors.seen,
+        ...(doors.guest && { guest: doors.guest }),
+      });
       // The reason a key is refused is kept apart from not_found, though
       // it answers the same.
       const hidden: AuthorizationReason =
@@ -1028,7 +917,14 @@ export function createAuthorizationPolicy(
         // Behind a private channel's door its share is changed only by
         // someone who passes it: its creator gone from the channel is not.
         if (places.length > 0 && !visible) return [hidden, []];
-        if (!(await mayShare(principal, resource.owner_scope, resource.id))) {
+        if (
+          !(await mayShare(
+            principal,
+            resource.owner_scope,
+            resource.id,
+            visible,
+          ))
+        ) {
           return [visible ? "role" : hidden, []];
         }
       } else if (
@@ -1048,7 +944,8 @@ export function createAuthorizationPolicy(
           return [hidden, []];
         }
       } else if (!visible) {
-        if (!approvalCard) return [hidden, []];
+        // Nor does a guest answer a card of a channel closed to them.
+        if (!approvalCard || shut) return [hidden, []];
         unseen = hidden;
       }
     }
@@ -1120,6 +1017,13 @@ export function createAuthorizationPolicy(
       }
       redact =
         action === "session.read" && surface.ceiling?.disclosure === "summary";
+    }
+    // An answer opens the agent's tool: use of it, as a message is.
+    if (
+      guest?.admitted === false &&
+      (action === "session.submit" || action === "session.approve")
+    ) {
+      return [unseen ?? guest.reason, scopes];
     }
     if (approvalCard && resource.id !== null) {
       const answer = await mayApprove(
@@ -1208,6 +1112,7 @@ export function createAuthorizationPolicy(
     async privateChannelsOf(subject, ownerScope) {
       const none = {
         conversationIds: [],
+        agentIds: [],
         pending: false,
         pendingConversationIds: [],
       };
@@ -1223,15 +1128,19 @@ export function createAuthorizationPolicy(
         ) {
           return none;
         }
-        const { seen, pending, waiting } = await privateChannelsFor(
+        const { seen, guest, pending, waiting } = await doorsOf(
           reading,
           subject.surface,
           ownerScope,
+          await guestOf(reading, subject.surface),
           await sessions.privateChannels(ownerScope, null),
+          async () => (await sessions.publicChannels?.(ownerScope, null)) ?? [],
           "cached",
         );
         return {
           conversationIds: seen,
+          agentIds: await usableAgents(reading, ownerScope),
+          ...(guest && { guest }),
           pending,
           pendingConversationIds: waiting,
         };
@@ -1240,6 +1149,62 @@ export function createAuthorizationPolicy(
           throw new AuthorizationUndecidedError(error);
         }
         throw error;
+      }
+    },
+
+    async conversationViewerOf(subject, ownerScope, agentIds) {
+      const { conversations } = deps;
+      // As decide refuses conversation.view before it reaches a conversation.
+      if (
+        subject.principal?.kind !== "user" ||
+        subject.surface.kind === "slack" ||
+        subject.agent !== undefined ||
+        conversations === undefined
+      ) {
+        return SEES_NO_CONVERSATION;
+      }
+      try {
+        const reading = await identity.reread({
+          ...subject,
+          principal: subject.principal,
+        });
+        if (
+          reading.status !== "ok" ||
+          !claimedActorMatches(subject, reading) ||
+          ownerScope !== ownerScopeOf(reading.principal)
+        ) {
+          return SEES_NO_CONVERSATION;
+        }
+        const usable: string[] = [];
+        for (const agentId of new Set(agentIds.map((a) => a.toLowerCase()))) {
+          if ((await usageFor(reading, ownerScope, agentId)).allowed) {
+            usable.push(agentId);
+          }
+        }
+        const { seen, guest } = await doorsOf(
+          reading,
+          subject.surface,
+          ownerScope,
+          await guestOf(reading, subject.surface),
+          await conversations.privatePlaces(ownerScope, usable),
+          () => conversations.publicPlaces(ownerScope, usable),
+          "cached",
+        );
+        return {
+          userId: reading.principal.id,
+          agentIds: usable,
+          presentIn: seen,
+          ...(guest && { guest }),
+        };
+      } catch (error) {
+        if (deps.storageUnavailable?.(error)) {
+          throw new AuthorizationUndecidedError(error);
+        }
+        deps.logger?.warn("Authorization could not decide; refusing", {
+          action: "conversation.view",
+          error_name: errorName(error),
+        });
+        return SEES_NO_CONVERSATION;
       }
     },
 
@@ -1276,6 +1241,9 @@ export function createAuthorizationPolicy(
           );
         }
         if (principal.kind !== "user") return none;
+        // A place does not say which public channel it is: one at a time.
+        const guest = await guestOf(reading, subject.surface);
+        if (guest !== null) return guest.admitted ? null : none;
         return await approvesEach(
           places,
           {
@@ -1306,6 +1274,20 @@ export function createAuthorizationPolicy(
         });
         return none;
       }
+    },
+
+    async slackAccountOf(subject) {
+      if (subject.principal === null) return null;
+      const reading = await identity.reread({
+        ...subject,
+        principal: subject.principal,
+      });
+      if (reading.status !== "ok") return null;
+      const guest = await guestOf(reading, subject.surface);
+      if (guest === null || guest.reason === "guest_disabled") return null;
+      return guest.reason === "slack_account_unreadable"
+        ? "unreadable"
+        : "unconfirmed";
     },
 
     async usageOfRelease(subject, ownerScope, releaseId) {

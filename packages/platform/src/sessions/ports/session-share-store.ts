@@ -14,21 +14,47 @@ import type { Principal } from "../../access-control/index.ts";
  * sessions of agents with no managing team (or every one, under axis B
  * `workspace`), and an agent key also its own agent's.
  */
-export type SessionViewer = {
+export type SessionViewerIdentity = {
   userId: string | null;
   apiKeyId: string | null;
   /** The agent an agent key reaches; inside that agent. */
   keyAgentId?: string | null;
-  /**
-   * The conversations of the private channels whose sessions the viewer
-   * may pass the door of: a person of the agent who is a member of the
-   * channel now, as the policy judged it for this request. Absent or empty,
-   * every such session is hidden; a key never has any.
-   */
-  privateChannels?: readonly string[];
 };
 
-/** The private channel a session behind its door came from. */
+/**
+ * The identity with what the policy judged for this request, as
+ * ConversationViewer has it: the door of the conversation a session came
+ * from. What is not named here is hidden.
+ */
+export type SessionViewer = SessionViewerIdentity & {
+  /**
+   * The agents the viewer may use, whose public channels are open to them.
+   * Left empty, no public channel's session is seen: a caller says so.
+   */
+  agentIds: readonly string[];
+  /**
+   * The conversations of the private channels the viewer is in now; a key
+   * never has any.
+   */
+  privateChannels?: readonly string[];
+  guest?: GuestDoor;
+};
+
+/**
+ * Set for a person held to the workspace's Slack guest setting, whose doors
+ * are narrower than their use of the agents: of the public channels, only
+ * those they are in now, and their own DMs only while the setting is on.
+ */
+export type GuestDoor = {
+  /** The conversations of the public channels they are in now. */
+  publicIn: readonly string[];
+  dms: boolean;
+};
+
+/**
+ * The channel a session came from: a private one behind its door, or for
+ * `publicChannels` a public one.
+ */
 export type PrivateChannelPlace = {
   conversationId: string;
   agentId: string;
@@ -155,6 +181,14 @@ export interface SessionShareStore {
     ownerId: string,
     sessionId: string | null,
   ): Promise<PrivateChannelPlace[]>;
+  /**
+   * The public channels of the sessions behind no private door, as
+   * privateChannels has it. Asked for a guest alone.
+   */
+  publicChannels(
+    ownerId: string,
+    sessionId: string | null,
+  ): Promise<PrivateChannelPlace[]>;
   /** The request as the approver table reads it; null when not the session's. */
   requestPlace(
     ownerId: string,
@@ -194,7 +228,7 @@ export interface SessionShareStore {
     ownerId: string;
     workspaceId: string;
     userId: string;
-    viewerUserId: string;
+    viewer: SessionViewer;
     cursor?: string;
     limit: number;
   }): Promise<ListAuditTargetsResponse>;

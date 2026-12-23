@@ -38,6 +38,7 @@
 | `password_resets` | `access-control` | Musterrolle |
 | `session_share_targets` | `access-control` | Musterrolle |
 | `setup_links` | `access-control` | Musterrolle |
+| `user_photos` | `access-control` | Musterrolle. 로그인한 바깥 계정이 준 사람의 사진. 사람마다 하나이고, 그 계정의 연결을 끊으면 지운다 |
 | `users` | `access-control` | Musterrolle |
 | `view_marks` | `access-control` | Musterrolle |
 | `web_sessions` | `access-control` | Musterrolle |
@@ -125,6 +126,7 @@
 | `provider_refusals` | `limits` | Kiel. 프로바이더가 지금 거절하는 연결의 키(401)나 그 연결의 모델 하나(403)마다 한 줄. 키를 바꾸거나 어드민이 다시 시도하게 하거나 부른 호출에 답이 오면 지운다 |
 | `provider_throttles` | `limits` | Kiel |
 | `applied_deletion_records` | `memory` | Logbuch. 객체 저장소에 적은 삭제 기록 가운데 이 DB가 이미 따른 것의 id. 옛 백업에서 복원한 DB에는 그 뒤의 id가 없어, API가 시작할 때 그 삭제를 다시 한다. 앱 role은 읽고 더하기만 하고, 고치거나 지우지 못한다 |
+| `pending_deletion_records` | `memory` | Logbuch. 객체 저장소를 기다리지 않고 지운 것(Slack에서 지운 글, 삭제한 Slack 앱)의 삭제 기록. 저장소에 쓴 것이 확인되면 줄을 지운다. 여러 폴더가 쓰므로 `packages/db/src/deletion-records.ts`가 쓴다 |
 | `memory_candidate_releases` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `memory_candidates` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `memory_derivations` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
@@ -237,7 +239,7 @@
 | `slack_installations` | `surface` | Wache |
 | `slack_outbox` | `surface` | Wache |
 | `slack_outbox_rate_blocks` | `surface` | Wache |
-| `slack_people_kinds` | `surface` | Wache. 설치의 Slack 사람마다 종류(member, guest, external)와 들은 때. id와 종류만 둔다 |
+| `slack_people_kinds` | `surface` | Wache. 설치의 Slack 사람마다 종류(member, guest, external)와 들은 때. id와 종류만 둔다. 설치를 폐기하면 지우고, 연결된 계정의 guest 줄만 남긴다 |
 | `slack_people_reads` | `surface` | Wache. 설치의 사람 목록을 끝까지 읽은 읽기가 시작된 때 |
 | `slack_settings` | `surface` | Wache |
 | `slack_thread_bot_turns` | `surface` | Wache |

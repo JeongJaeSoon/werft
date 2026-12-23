@@ -1723,20 +1723,20 @@ integration("pending requests and answers on PostgreSQL", () => {
     const listed = await reader.listSessions(
       owner.ownerId,
       { limit: 10 },
-      { userId: null, apiKeyId: null },
+      { userId: null, apiKeyId: null, agentIds: [] },
     );
     const filtered = async (status: "needs_input" | "running") =>
       (
         await reader.listSessions(
           owner.ownerId,
           { limit: 10, status },
-          { userId: null, apiKeyId: null },
+          { userId: null, apiKeyId: null, agentIds: [] },
         )
       ).items.length;
     const counted = await reader.countSessions(
       owner.ownerId,
       {},
-      { userId: null, apiKeyId: null },
+      { userId: null, apiKeyId: null, agentIds: [] },
     );
     const [stored] = await db
       .select({ session: sessions.status, turn: turns.status })

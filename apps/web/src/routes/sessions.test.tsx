@@ -5,6 +5,7 @@ import type {
   SessionSummary,
   SessionUsageResponse,
 } from "@werft-ai/contracts";
+import { READ_ONCE_MORE_MS } from "@werft-ai/core";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import {
@@ -16,6 +17,7 @@ import {
   RECEIPT_ID,
   USER_ID,
 } from "../test-support/fake-api.ts";
+import { pacesOf } from "../test-support/paces.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import { pageCost } from "./session-overview.tsx";
 import type { SessionsSearch } from "./sessions.tsx";
@@ -596,31 +598,86 @@ describe("sessions list", () => {
     expect(listReads(api.calls)).toEqual(["?limit=15"]);
   });
 
-  // The server leaves out private channels it is still confirming and says
-  // so; the screen says it is checking, with no count.
-  test("a list that left out private channels still being confirmed says it is checking", async () => {
-    renderAt("/sessions", {
-      "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": sessionPages(3),
-      "GET /v1/sessions/counts": () =>
-        json(200, { ...sessionCounts(3), private_channels_pending: true }),
-    });
-    await screen.findByRole("link", { name: opener("세션 3") });
-    expect((await screen.findByText("비공개 채널 확인 중…")).tagName).toBe(
-      "OUTPUT",
-    );
-  });
+  test.each([
+    [
+      "ko",
+      "볼 수 없는 세션 5개: 남의 DM과 비공개 세션, 내가 들어가 있지 않은 비공개 채널의 세션",
+      "볼 수 없는 세션 1개: 남의 DM이나 비공개 세션, 또는 내가 들어가 있지 않은 비공개 채널의 세션",
+    ],
+    [
+      "en",
+      "5 sessions you can't see: others' DMs and private sessions, and sessions in private channels you are not in",
+      "1 session you can't see: another person's DM or private session, or one in a private channel you are not in",
+    ],
+    [
+      "ja",
+      "見られないセッション 5件: 他の人のDMと非公開セッション、参加していない非公開チャンネルのセッション",
+      "見られないセッション 1件: 他の人のDMか非公開セッション、または参加していない非公開チャンネルのセッション",
+    ],
+  ] as const)(
+    "%s: an admin's tabs count the whole workspace, the pages the sessions listed, and a line under them the rest",
+    async (locale, many, one) => {
+      const hidden = { ...sessionCounts(1).counts, idle: 4, cut_off: 2 };
+      const user = await setupUser();
+      renderAt(
+        "/sessions",
+        {
+          "GET /v1/auth/me": () => json(200, me()),
+          "GET /v1/sessions": sessionPages(20),
+          "GET /v1/sessions/counts": () =>
+            json(200, { ...sessionCounts(20), out_of_view: hidden }),
+        },
+        locale,
+      );
+      expect(await screen.findByText(many)).toBeTruthy();
+      const numbers = () =>
+        screen
+          .getAllByRole("tab")
+          .map((tab) => tab.textContent?.match(/\d+$/)?.[0]);
+      // All, needs input, running, idle but not cut off, cut off, stopped, failed.
+      expect(numbers().slice(0, 7)).toEqual([
+        "25",
+        "0",
+        "21",
+        "2",
+        "2",
+        "0",
+        "0",
+      ]);
+      expect(screen.getByText("1–15 / 20")).toBeTruthy();
+      await user.click(screen.getAllByRole("tab")[2] as HTMLElement);
+      expect(await screen.findByText(one)).toBeTruthy();
+      // None of this status is out of view: no line at all.
+      await user.click(screen.getAllByRole("tab")[5] as HTMLElement);
+      await waitFor(() => expect(screen.queryByText(one)).toBeNull());
+    },
+  );
 
-  test("a list with every channel confirmed says nothing of checking", async () => {
-    renderAt("/sessions", {
-      "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": sessionPages(3),
-      "GET /v1/sessions/counts": () => json(200, sessionCounts(3)),
-    });
-    await screen.findByRole("link", { name: opener("세션 3") });
-    await screen.findByText("이 쪽 3개");
-    expect(screen.queryByText("비공개 채널 확인 중…")).toBeNull();
-  });
+  // The second answer is an older server's, which still says a check is on.
+  test.each([
+    ["this server's answer", {}],
+    ["an older server's answer", { private_channels_pending: true }],
+  ])(
+    "%s: the list and its counts read once more, and nothing speaks of a check",
+    async (_name, older) => {
+      const { services } = renderAt("/sessions", {
+        "GET /v1/auth/me": () => json(200, memberMe()),
+        "GET /v1/sessions": async (request) =>
+          json(200, {
+            ...(await (await sessionPages(3)(request)).json()),
+            ...older,
+          }),
+        "GET /v1/sessions/counts": () =>
+          json(200, { ...sessionCounts(3), ...older }),
+      });
+      await screen.findByRole("link", { name: opener("세션 3") });
+      await screen.findByText("이 쪽 3개");
+      expect(document.body.textContent).not.toMatch(/확인 중/);
+      const paces = pacesOf(services.queryClient, "status");
+      expect(paces.length).toBeGreaterThan(1);
+      expect(new Set(paces)).toEqual(new Set([READ_ONCE_MORE_MS]));
+    },
+  );
 
   test("says beside a session's status that it watches for a reminder, or that its reminders paused", async () => {
     // 10:20 in Seoul.
@@ -2110,8 +2167,7 @@ describe("sessions list", () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
-      "GET /v1/sessions/counts": () =>
-        json(200, { ...sessionCounts(2), total: 9 }),
+      "GET /v1/sessions/counts": () => json(200, sessionCounts(9)),
     });
     const tabs = await screen.findByRole("tablist", { name: "상태로 보기" });
     await waitFor(() =>
@@ -2255,7 +2311,7 @@ describe("session detail", () => {
       },
     };
     const account =
-      "요청한 사람의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.";
+      "요청한 사람의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 어드민이 한도를 올리면 풀립니다.";
     renderAt(`/sessions/${SESSION_ID}`, {
       ...detailRoutes,
       [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, refused),
@@ -2272,7 +2328,7 @@ describe("session detail", () => {
     [
       "agent",
       "ko",
-      "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
+      "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 어드민이 한도를 올리면 풀립니다.",
     ],
     [
       "agent",
@@ -2287,7 +2343,7 @@ describe("session detail", () => {
     [
       "team",
       "ko",
-      "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
+      "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 어드민이 한도를 올리면 풀립니다.",
     ],
     [
       "team",
@@ -2382,7 +2438,7 @@ describe("session detail", () => {
     for (const [locale, words] of [
       [
         "ko",
-        "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(Asia/Seoul)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
+        "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(Asia/Seoul)에 풀리며, 그 전에는 워크스페이스 어드민이 한도를 올리면 풀립니다.",
       ],
       [
         "en",
@@ -2400,14 +2456,14 @@ describe("session detail", () => {
     renderAt(`/sessions/${SESSION_ID}`, routesIn("UTC"));
     expect(
       await screen.findByText(
-        "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
+        "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 어드민이 한도를 올리면 풀립니다.",
       ),
     ).toBeTruthy();
     cleanup();
     renderAt(`/sessions/${SESSION_ID}`, routesIn("Asia/Seoul", "agent"));
     expect(
       await screen.findByText(
-        "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(Asia/Seoul)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
+        "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(Asia/Seoul)에 풀리며, 그 전에는 워크스페이스 어드민이 한도를 올리면 풀립니다.",
       ),
     ).toBeTruthy();
   });
@@ -2429,7 +2485,7 @@ describe("session detail", () => {
     for (const [locale, words] of [
       [
         "ko",
-        "요청한 사람의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 2027-02-01(UTC)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
+        "요청한 사람의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 2027-02-01(UTC)에 풀리며, 그 전에는 워크스페이스 어드민이 한도를 올리면 풀립니다.",
       ],
       [
         "en",
@@ -2463,7 +2519,7 @@ describe("session detail", () => {
     for (const [locale, words] of [
       [
         "ko",
-        "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 2027-02-01(Asia/Seoul)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
+        "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 2027-02-01(Asia/Seoul)에 풀리며, 그 전에는 워크스페이스 어드민이 한도를 올리면 풀립니다.",
       ],
       [
         "en",

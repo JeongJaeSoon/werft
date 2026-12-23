@@ -43,6 +43,8 @@ function usageOf(
     converted?: number;
     reserved?: number;
     zone?: string;
+    /** Absent as from an API older than the field. */
+    inWorkspace?: boolean;
   } = {},
 ): AgentBudgetUsage {
   const { billed = 0, converted = 0, reserved = 0 } = figures;
@@ -56,6 +58,9 @@ function usageOf(
       spent,
       billed,
       converted,
+      ...(figures.inWorkspace === undefined
+        ? {}
+        : { converted_in_workspace: figures.inWorkspace }),
       reserved,
       agent_stopped: spent + reserved >= of * 0.8,
       stopped: spent + reserved >= of,
@@ -287,31 +292,43 @@ describe("에이전트 월 예산", () => {
     ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
-  test("환산한 비용이 있을 때만 청구된 비용과 나눠 보이고 무엇인지 설명한다", async () => {
+  test("워크스페이스에 환산한 비용이 있으면 이 에이전트에 없어도 청구된 비용과 나눠 보이고 무엇인지 설명한다", async () => {
     const limit = { cost_usd: 100 };
-    renderAt(
-      CARD,
-      budgetServer({
-        limit,
-        usage: usageOf(limit, { billed: 12, converted: 30 }),
-      }).routes,
-    );
-    const split = await section();
-    expect(split.textContent).toContain("$42.00 / $100.00");
-    expect(split.textContent).toContain(
-      "청구된 비용 $12.00 · 환산한 비용 $30.00",
-    );
-    expect(split.textContent).toContain(CONVERTED_NOTE);
-    cleanup();
-
-    renderAt(
-      CARD,
-      budgetServer({ limit, usage: usageOf(limit, { billed: 12 }) }).routes,
-    );
-    const plain = await section();
-    expect(plain.textContent).toContain("$12.00 / $100.00");
-    expect(plain.textContent).not.toContain("청구된 비용");
-    expect(plain.textContent).not.toContain(CONVERTED_NOTE);
+    for (const [figures, spent, split] of [
+      [
+        { billed: 12, converted: 30, inWorkspace: true },
+        "$42.00",
+        "청구된 비용 $12.00 · 환산한 비용 $30.00",
+      ],
+      [
+        { billed: 12, inWorkspace: true },
+        "$12.00",
+        "청구된 비용 $12.00 · 환산한 비용 $0.00",
+      ],
+      [{ billed: 12, inWorkspace: false }, "$12.00", null],
+      // An older API does not say, so this agent's own cost decides.
+      [
+        { billed: 12, converted: 30 },
+        "$42.00",
+        "청구된 비용 $12.00 · 환산한 비용 $30.00",
+      ],
+      [{ billed: 12 }, "$12.00", null],
+    ] as const) {
+      renderAt(
+        CARD,
+        budgetServer({ limit, usage: usageOf(limit, figures) }).routes,
+      );
+      const { textContent } = await section();
+      expect(textContent).toContain(`${spent} / $100.00`);
+      if (split === null) {
+        expect(textContent).not.toContain("청구된 비용");
+        expect(textContent).not.toContain(CONVERTED_NOTE);
+      } else {
+        expect(textContent).toContain(split);
+        expect(textContent).toContain(CONVERTED_NOTE);
+      }
+      cleanup();
+    }
   });
 
   test("모델에 단가가 없으면 예산에서 빠지지 않는다고 세 언어로 말하고, 단가를 적는 곳은 어드민에게만 연다", async () => {

@@ -23,6 +23,7 @@ import { agentSkillsEn } from "./agent-skills.ts";
 import { agentUsageEn } from "./agent-usage.ts";
 import { apiKeysEn } from "./api-keys.ts";
 import { auditLogEn } from "./audit-log.ts";
+import { auditViewEn } from "./audit-view.ts";
 import { authEn } from "./auth.ts";
 import { budgetTimeZoneEn } from "./budget-time-zone.ts";
 import { budgetZeroEn } from "./budget-zero.ts";
@@ -281,7 +282,9 @@ export const slackEn = {
   "slack.reportFailed": "Could not save reports for {channel}. {reason}",
   "slack.judgments": "Judgments",
   "slack.judgments.hint":
-    "What this agent decided about joining channel conversations in the last {days} days. Open a link to read the message in Slack. A private channel's records and counts are shown too.",
+    "What this agent decided about joining channel conversations in the last {days} days. Open a link to read the message in Slack.",
+  "slack.judgments.visibleOnly":
+    "A private channel's records are shown only to people in that channel, and the numbers count only the channels you can see.",
   "slack.judgments.hintQuiet": "Nothing is posted to Slack for now.",
   "slack.judgments.hintOn":
     "Answer when called is on, so a conversation turn answers a message judged worth joining (a turn may decide not to answer).",
@@ -517,6 +520,7 @@ export const en: Record<MessageKey, string> = {
   ...budgetZeroEn,
   ...slackChannelKindCheckEn,
   ...auditLogEn,
+  ...auditViewEn,
   ...outputsEn,
   ...sessionTaskEn,
   ...agentEmergencyStopEn,

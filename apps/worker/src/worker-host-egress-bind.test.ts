@@ -6,7 +6,7 @@ import type {
 import type { RuntimeEvent } from "@werft-ai/runtime-core";
 import type { WorkerTimeouts } from "./config.ts";
 import {
-  EGRESS_BIND_REVOKED_REASON,
+  EGRESS_BIND_ELSEWHERE_REASON,
   type EgressBindOutcome,
 } from "./egress-bind.ts";
 import { HttpWorkerGatewayClient } from "./gateway-client.ts";
@@ -134,10 +134,10 @@ describe("the egress token at the attempt's start, through the worker host", () 
     expect(JSON.stringify(warned)).not.toContain(token);
   });
 
-  test("a bind that revoked a token bound elsewhere first starts the engine without it, and the log tells that reason apart", async () => {
+  test("a bind for a token another address holds starts the engine without it, and the log tells that reason apart", async () => {
     const { worker, token, warned, launches } = attempt({
       bound: false,
-      reason: EGRESS_BIND_REVOKED_REASON,
+      reason: EGRESS_BIND_ELSEWHERE_REASON,
     });
     const summary = await worker.runLoop();
 
@@ -148,7 +148,7 @@ describe("the egress token at the attempt's start, through the worker host", () 
       warned
         .filter(([event]) => event === "worker.egress_bind.failed")
         .map(([, fields]) => (fields as { reason: string }).reason),
-    ).toEqual([EGRESS_BIND_REVOKED_REASON]);
+    ).toEqual([EGRESS_BIND_ELSEWHERE_REASON]);
     expect(JSON.stringify(warned)).not.toContain(token);
   });
 

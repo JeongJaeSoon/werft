@@ -28,7 +28,7 @@ import { launchSession } from "../testing/launches.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { CUT_TURN_RETRY_SINCE_KEY } from "./cut-turn-retry-since.ts";
-import { createPostgresEgressForwardBinding } from "./egress-forward.ts";
+import { createPostgresEgressForwardBinding } from "./egress-token-address.ts";
 import { lastCutOffTurn, turnsForStatus } from "./session-lookups.ts";
 
 /**
@@ -367,7 +367,7 @@ describe("a turn drains cut before any tool finished", () => {
           await reader.listSessions(
             OWNER.ownerId,
             { limit: 10, last_turn_cut_off: value },
-            { userId: null, apiKeyId: OWNER.ownerId },
+            { userId: null, apiKeyId: OWNER.ownerId, agentIds: [] },
           )
         ).items.map((row) => row.id);
       const cut = await listed("true");

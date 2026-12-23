@@ -103,6 +103,7 @@ integration("claim replay against the session's current binding", () => {
 
   function claim(l: TestLaunch, via: WorkerGateway = gateway) {
     return via.bootstrapClaim(bootstrap, {
+      capabilities: { egress_start_bind: true },
       execution_id: l.executionId,
       execution_generation: l.generation,
       credential: { kind: "launch_nonce", nonce: l.nonce },

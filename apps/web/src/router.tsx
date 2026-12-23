@@ -36,6 +36,7 @@ import {
   type AuditLogSearch,
   auditLogSearch,
 } from "./routes/audit-log.tsx";
+import { AuditViewScreen } from "./routes/audit-view.tsx";
 import { BootstrapScreen } from "./routes/bootstrap.tsx";
 import { ConversationRuntimesScreen } from "./routes/conversation-runtimes.tsx";
 import { DmAgentScreen, type DmSearch, dmSearch } from "./routes/dm.tsx";
@@ -173,8 +174,22 @@ const providerCallback = createRoute({
 // Public: whoever opens an invite link may not have an account yet.
 const invite = createRoute({
   getParentRoute: () => root,
-  path: "/invite/$token",
+  path: "/invite",
   component: InviteScreen,
+});
+
+// An invite link sent before the token moved to the fragment. Such a link
+// lives seven days at most: remove this in v0.7.0.
+const inviteByPath = createRoute({
+  getParentRoute: () => root,
+  path: "/invite/$token",
+  beforeLoad: ({ params }) => {
+    throw redirect({
+      to: "/invite",
+      hash: `token=${encodeURIComponent(params.token)}`,
+      replace: true,
+    });
+  },
 });
 
 const authed = createRoute({
@@ -507,6 +522,12 @@ const auditLog = createRoute({
   component: AuditLogScreen,
 });
 
+const auditView = createRoute({
+  getParentRoute: () => authed,
+  path: "/audit-log/view",
+  component: AuditViewScreen,
+});
+
 const workspacePermissions = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace/permissions",
@@ -658,6 +679,7 @@ const routeTree = root.addChildren([
   providerCallback,
   workspaceMcpCallback,
   invite,
+  inviteByPath,
   authed.addChildren([
     home,
     inbox,
@@ -699,6 +721,7 @@ const routeTree = root.addChildren([
     conversationRuntimes,
     runtimePackages,
     auditLog,
+    auditView,
     ownerlessAgents,
     workspacePermissions,
     sessionCleanups,

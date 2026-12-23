@@ -64,7 +64,7 @@ import { renameAccess } from "./session-rename-access.ts";
 import { attachedRepositoriesOf } from "./session-repository.ts";
 import type { SessionServiceDeps } from "./session-service-deps.ts";
 import { startChannelReads } from "./session-start-channel-reads.ts";
-import { pendingField, viewerFor, viewerOf } from "./session-viewer.ts";
+import { viewerFor, viewerOf } from "./session-viewer.ts";
 
 /**
  * What the caller may know of the routine that opened a session or a turn;
@@ -223,7 +223,7 @@ export function sessionDetails(
     actor: Caller,
     sessionId: string,
   ): Promise<SessionDetail> {
-    const { viewer, pending } = await viewerFor(authorization, actor);
+    const { viewer } = await viewerFor(authorization, actor);
     const record = await reader.getSession(actor.ownerId, sessionId, viewer);
     if (!record) {
       throw NOT_FOUND();
@@ -281,7 +281,6 @@ export function sessionDetails(
           },
         }),
       slack_channel: await startChannelOf(actor, slackPlace),
-      ...pendingField(pending),
       ...(await egressDenialsAccess(authorization, actor, detail)),
       ...(await egressAccessesAccess(authorization, actor, detail)),
       ...(await launchRecordsAccess(authorization, actor, detail)),
@@ -368,7 +367,7 @@ export function sessionReads(
         kind: "session",
         id: null,
       });
-      const { viewer, pending } = await viewerFor(authorization, actor);
+      const { viewer } = await viewerFor(authorization, actor);
       const page = await reader.listSessions(actor.ownerId, query, viewer);
       const channels = await startChannelsOf(
         actor,
@@ -376,7 +375,6 @@ export function sessionReads(
       );
       const canReadAgent = routineAgentReader(authorization, actor);
       return {
-        ...pendingField(pending),
         items: await Promise.all(
           page.items.map(
             async ({ spec, slackPlace, startingRoutine, ...item }, index) => {
@@ -408,7 +406,7 @@ export function sessionReads(
         kind: "session",
         id: null,
       });
-      const { viewer, pending } = await viewerFor(authorization, actor);
+      const { viewer } = await viewerFor(authorization, actor);
       // Not with `q`: a count of unreadable sessions matching it would tell
       // whether their titles hold it.
       const outOfView =
@@ -425,7 +423,6 @@ export function sessionReads(
         ...(outOfView && { out_of_view: outOfView }),
         ...(deps.fleet &&
           (await fleetCounts(authorization, deps.fleet, actor, query, viewer))),
-        ...pendingField(pending),
       };
     },
 
@@ -471,12 +468,15 @@ export function sessionReads(
         ),
       ]);
       // What Slack deleted stays on record, and an audit read shows it.
-      const deleted = await reader.auditDeletedTexts(
+      const stored = await reader.auditStoredTexts(
         actor.ownerId,
         sessionId,
-        page.items.flatMap((turn) =>
-          turn.source_deleted_at === null ? [] : [turn.turn_id],
-        ),
+        page.items.map((turn) => turn.turn_id),
+      );
+      const tools = await reader.auditToolCalls(
+        actor.ownerId,
+        sessionId,
+        page.items.map((turn) => turn.turn_id),
       );
       // A turn that carries answers on holds what was typed where they were
       // given, whatever channel its request came from.
@@ -521,13 +521,16 @@ export function sessionReads(
               hiddenTitles !== null,
               fromSlack ? "slack_instruction" : "web_text",
             );
-            const kept = deleted.get(turn.turn_id);
+            const kept = stored.get(turn.turn_id);
             return {
               ...turn,
-              ...kept,
-              // The setting wins over what was deleted.
+              terminal_reason: kept?.terminal_reason ?? turn.terminal_reason,
+              // The setting wins over what was deleted. The answer is the
+              // agent's own words, which the setting does not cover.
               message: hidden ? "" : (kept?.message ?? turn.message),
               message_hidden: hidden,
+              answer: kept?.answer ?? null,
+              tools: tools.get(turn.turn_id) ?? [],
             };
           }),
         },

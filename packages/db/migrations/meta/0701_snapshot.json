@@ -1,6 +1,6 @@
 {
-  "id": "3f42ce5f-945b-4c37-8390-32b0c34a8bbd",
-  "prevId": "e382fc38-05e4-4d25-b896-79daad5f5e1e",
+  "id": "61aff45b-25a9-4614-a631-a682f4a1bc31",
+  "prevId": "beee5413-7ec2-48b3-a717-90e2b8804d9f",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3724,6 +3724,104 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.user_photos": {
+      "name": "user_photos",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "login_method_id": {
+          "name": "login_method_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "content_type": {
+          "name": "content_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "bytes": {
+          "name": "bytes",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "user_photos_login_method_idx": {
+          "name": "user_photos_login_method_idx",
+          "columns": [
+            {
+              "expression": "login_method_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "user_photos_user_id_users_id_fk": {
+          "name": "user_photos_user_id_users_id_fk",
+          "tableFrom": "user_photos",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "user_photos_login_method_id_login_methods_id_fk": {
+          "name": "user_photos_login_method_id_login_methods_id_fk",
+          "tableFrom": "user_photos",
+          "tableTo": "login_methods",
+          "columnsFrom": [
+            "login_method_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "user_photos_content_type_check": {
+          "name": "user_photos_content_type_check",
+          "value": "\"user_photos\".\"content_type\" IN ('image/jpeg', 'image/png', 'image/webp')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.users": {
@@ -9574,7 +9672,7 @@
       "checkConstraints": {
         "conversations_records_deleted_check": {
           "name": "conversations_records_deleted_check",
-          "value": "(\"conversations\".\"records_deleted_at\" IS NULL) = (\"conversations\".\"records_deleted_by_user_id\" IS NULL)"
+          "value": "\"conversations\".\"records_deleted_by_user_id\" IS NULL OR \"conversations\".\"records_deleted_at\" IS NOT NULL"
         },
         "conversations_kind_check": {
           "name": "conversations_kind_check",
@@ -18363,6 +18461,38 @@
           "value": "\"memory_workspace_settings\".\"access_ceiling\" IN ('off', 'read_only', 'read_write')"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.pending_deletion_records": {
+      "name": "pending_deletion_records",
+      "schema": "",
+      "columns": {
+        "record_id": {
+          "name": "record_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "body": {
+          "name": "body",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "written_at": {
+          "name": "written_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.routine_proposals": {

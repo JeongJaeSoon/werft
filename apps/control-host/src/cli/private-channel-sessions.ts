@@ -278,21 +278,25 @@ async function peopleLosing(
       ),
     );
   for (const person of people) {
+    const usage = await authority.usageOf?.(place.workspaceId, place.agentId, {
+      userId: person.userId,
+      role: person.role as WorkspaceRole,
+      keyAgentId: null,
+    });
     const seen = await db
       .select({ id: sessions.id })
       .from(sessions)
       .where(
         and(
           inArray(sessions.id, [...sessionIds]),
-          sessionVisibleTo(db, { userId: person.userId, apiKeyId: null }),
+          sessionVisibleTo(db, {
+            userId: person.userId,
+            apiKeyId: null,
+            agentIds: usage?.allowed === true ? [place.agentId] : [],
+          }),
         ),
       );
     if (seen.length === 0) continue;
-    const usage = await authority.usageOf?.(place.workspaceId, place.agentId, {
-      userId: person.userId,
-      role: person.role as WorkspaceRole,
-      keyAgentId: null,
-    });
     const subject = await subjects.subject({
       workspaceId: place.workspaceId,
       agentId: place.agentId,

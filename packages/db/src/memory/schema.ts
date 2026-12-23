@@ -233,6 +233,16 @@ export const appliedDeletionRecords = pgTable("applied_deletion_records", {
     .defaultNow(),
 });
 
+// The records of deletions that did not wait for the bucket, until it has
+// them. Text, not jsonb: a record written twice must be the same bytes.
+export const pendingDeletionRecords = pgTable("pending_deletion_records", {
+  recordId: text("record_id").primaryKey(),
+  body: text().notNull(),
+  writtenAt: timestamp("written_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
 // `derives_from_id`: a summary, translation, redaction or promotion keeps its
 // line back to what it was made from. Both ends are in one workspace.
 export const memoryDerivations = pgTable(

@@ -221,6 +221,7 @@ const stopOfSession = (s: Stage) => () =>
     .getSession(OWNER.ownerId, s.worker.sessionId, {
       userId: s.member.userId,
       apiKeyId: null,
+      agentIds: [],
     })
     .then((detail) => {
       if (!detail) throw new Error("session not read");
@@ -540,6 +541,7 @@ describe("an admin of the agent stops it", () => {
         .getSession(OWNER.ownerId, id, {
           userId: s.member.userId,
           apiKeyId: null,
+          agentIds: [],
         })
         .then((detail) => {
           if (!detail) throw new Error("session not read");
@@ -1066,7 +1068,7 @@ describe("a session that starts as the stop runs", () => {
     const detail = await createPostgresSessionReader(db).getSession(
       OWNER.ownerId,
       late,
-      { userId: s.member.userId, apiKeyId: null },
+      { userId: s.member.userId, apiKeyId: null, agentIds: [] },
     );
     expect(detail?.agent_emergency_stop?.reason).toBe("a leak suspected");
   });

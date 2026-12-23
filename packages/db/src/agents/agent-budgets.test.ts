@@ -239,17 +239,22 @@ describe("every agent's budget this month, with what its account was charged eac
       costUsd: 11,
       tokens: 110,
     });
-    // Last month's account of the agent.
-    await db.insert(budgetAccounts).values({
-      id: randomUUID() as never,
-      workspaceId,
-      ownerKind: "agent",
-      ownerId: agentId,
-      periodStart:
-        sql`(date_trunc('month', clock_timestamp() AT TIME ZONE 'UTC') - interval '1 month')::date` as never,
-      spentCostUsd: 999,
-      spentTokens: 999,
-    });
+    // Last month's accounts of the agent and of the other workspace's.
+    await db.insert(budgetAccounts).values(
+      [
+        { workspaceId, ownerId: agentId },
+        { workspaceId: elsewhere.workspaceId, ownerId: elsewhereAgentId },
+      ].map((account) => ({
+        ...account,
+        id: randomUUID() as never,
+        ownerKind: "agent" as const,
+        periodStart:
+          sql`(date_trunc('month', clock_timestamp() AT TIME ZONE 'UTC') - interval '1 month')::date` as never,
+        spentCostUsd: 999,
+        spentConvertedUsd: 999,
+        spentTokens: 999,
+      })),
+    );
     // Past the trigger that keeps an agent's team: a row the read must
     // still survive.
     await client.exec("SET session_replication_role = replica");
@@ -302,11 +307,15 @@ describe("every agent's budget this month, with what its account was charged eac
     expect(page?.find((row) => row.id === otherAgentId)).toMatchObject({
       team: null,
       days: [{ date: today, costUsd: 7, tokens: 70 }],
+      // Its own is none; the other agent's in the workspace is not.
+      usage: { costUsd: { converted: 0, convertedInWorkspace: true } },
     });
-    // Each workspace reads its own agents alone.
+    // Each workspace reads its own agents alone, and this month alone.
     expect(
-      (await readAll(elsewhere.workspaceId)).flat().map((row) => row.id),
-    ).toEqual([elsewhereAgentId]);
+      (await readAll(elsewhere.workspaceId))
+        .flat()
+        .map((row) => [row.id, row.usage.costUsd.convertedInWorkspace]),
+    ).toEqual([[elsewhereAgentId, false]]);
   });
 
   test("days are cut in the installation's budget time zone, like the month", async () => {
