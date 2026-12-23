@@ -332,6 +332,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspaces/{id}/audit-slack-text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Hide or show what people wrote in Slack in audit reads (primary owner only)
+         * @description Off by default. While on, an audit read of a conversation or a session leaves out the text a person wrote in Slack and keeps the link to it in Slack. Text written on the web, the agent's answers and the rest of the session record still show, and so does any of the Slack text that an answer or a summary repeats. Everyone's own reads of their conversations and sessions do not change. A change writes a `set_audit_slack_text` receipt in the same transaction. The current value is `workspace.settings.audit_slack_text_hidden` in GET /v1/auth/me.
+         *
+         *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.
+         */
+        post: operations["setAuditSlackText"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/audit/events": {
         parameters: {
             query?: never;
@@ -2036,7 +2058,7 @@ export interface paths {
         put?: never;
         /**
          * Read a session outside its share, with a reason
-         * @description The workspace's primary owner only; other admins get `403`. Returns the session detail and a page of its turns, whatever the share. Nothing on the session changes and no other action is opened by it.
+         * @description The workspace's primary owner only; other admins get `403`. Returns the session detail and a page of its turns, whatever the share. Nothing on the session changes and no other action is opened by it. A turn whose instruction was deleted in Slack keeps its `message` and `terminal_reason` here, with `source_deleted_at` set; every other read leaves them out. While the workspace's `audit_slack_text_hidden` setting is on, a turn written in Slack has an empty `message` and `message_hidden: true`, and a title made from a Slack message is null (`title_hidden: true` for the session's own).
          *
          *     Send `justification_category`, `justification` and `justification_reference` with every request, next pages included. A request whose note or reference is missing or only whitespace, or whose category is missing, reads nothing and answers 403 with `reason_code` `justification_required`. A category outside the five values, an empty or whitespace-only string included, answers 400. Allowed and refused reads are recorded with what was sent.
          *
@@ -2063,6 +2085,28 @@ export interface paths {
          *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope.
          */
         get: operations["listAdminSessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/audit-targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What an audit read of one person can open, metadata only
+         * @description The primary owner, signed in. Lists the DM conversations of the person named by `user_id`, the private channel conversations they asked something in, and the sessions they started that are frozen or that your own sharing does not reach. Newest activity first. Each row holds ids, the kind, the agent, the last activity and either the turn count or the session's status and share scope. It holds no text, title or summary, and nothing can be searched by content. Sessions hidden by the unused-session cleanup are left out. A person of another workspace lists nothing. Opening a row is a separate audit read with a reason.
+         *
+         *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope.
+         */
+        get: operations["listAuditTargets"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2840,7 +2884,7 @@ export interface paths {
          * What the workspace's achievement rules counted in the session
          * @description The session's achievements in force, oldest first, and its latest judgment. Only the platform's judge writes achievements: when the session's evidence appears or changes (a pull request opened, merged or closed, a review submitted, a checkpoint whose `out/` files differ from its parent's) a judgment is queued in the same transaction, one queued per session, while the installation has a decision model (an enabled `openai_decisions` connection); without one nothing is queued, and a judgment already queued ends `skipped` with `judge_unavailable` and counts nothing, `always` rules included. The judge takes a queued judgment once two minutes have passed since the last such change. It pairs each rule in use with the session's evidence of its type's `evidence_kind`. An `always` rule counts every pair at no cost; one rule family counts a piece of evidence of a session once (`evidence_id`: the outcome id, the `out/` path, or null for the conversation). `title` and `link` are the pull request or review as `owner/repo#number` and its URL, the file's path and the session's console path, or the session's title and console path. `payload` is set only for the built-in types (`pull_request`, `code_review`, `document`). `review_state` is `auto` for pull request and review evidence, counted at once, and `needs_review` for `out/` files and the conversation, counted once a person confirms them; `confirmed` and `rejected` are a person's decision (`POST /v1/achievements/{id}/review`), which a later judgment never changes. `rule_title`, `rule_version` and `type_key` name the rule version that counted it and its type. `threshold` is the workspace threshold its judgment held a `luna` rule's `probability` against, kept with that judgment; null when that judgment asked the judge nothing. `rejudged_after_merge` is true for pull request evidence counted by a judgment made after the pull request merged, in a session with a judgment made before the merge.
          *
-         *     `judgment_count` is the session's finished judgments and `judge_cost_usd` what their judge calls cost, apart from the session's own cost.
+         *     `judgment_count` is the session's finished judgments and `judge_cost_usd` what their judge calls cost, apart from the session's own cost. `judge_estimated_call_count` counts those calls whose usage never came back, counted from an estimate (the request's bytes over four as input tokens, no output tokens); it is absent from a server older than the field.
          *
          *     `judgment` is null before the session's first. Its `trigger` is `evidence`, `turns` (every `every_n_turns` turns, with a rule of `conversation` evidence in use), `idle` (the session's run ended idle, paused or closed, with `on_idle` on) or `manual`; `evidence_change` is `pr_merged` for an `evidence` judgment when one of the session's pull requests merged after the judgment before it was made and by the time this one was, and null otherwise. Its `status` is `queued`, `running`, `succeeded` (with `error_code: judge_refused` when the judge refused a pair, which then is no achievement and is not asked again), `failed`, `deferred` (the workspace's judgment calls spent `daily_budget_usd` for the UTC day; taken again after the next UTC midnight, or two minutes after a new trigger, when `always` rules count the new evidence and `luna` pairs wait again) or `skipped` (`error_code: judge_unavailable`: a `luna` rule had evidence and the workspace's connection does not reach a judge; `session_limit`: the session's other judgments that called the judge reached `max_per_session`). A try that fails is queued again 1, 5 and 30 minutes later, then ends `failed`, with the `error_code` of its last failure: `judge_timeout` (no answer within 10 seconds), `judge_http_error` (an error status, or the judge was not reached), `judge_bad_response` (an answer of another shape); `error_code: outputs_unavailable` says the checkpoint's `out/` list could not be read, and the achievements that need no `out/` list are written all the same. Reading changes nothing.
          *
@@ -3555,7 +3599,7 @@ export interface paths {
         };
         /**
          * The workspace's agents
-         * @description Lists the workspace's agents newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400; a cursor only positions the read, so one from another workspace shows nothing of it. A member lists only the agents they are inside (admins every agent, anyone else the agents they administer or whose managing team they are a live member of), and of those not a private agent they may not use, as if it did not exist (the same rule as `GET /v1/usable-agents` and a session start), each agent's row being its information (name, slug, description, managing team id and name, status, active settings id) and its `activation`. `status` is the record's state, as before (a draft never switched on is `active` too), and does not say whether the agent is switched on: `activation` does, `active` for the agents `GET /v1/agents/counts` counts in `active` and `draft` for those it counts in `draft`. `include=summary` adds to each item a `summary` of what a card shows (the version people talk to, its connection, admins, and how many of the agent's sessions the caller can see are `needs_input` and `running`, as `GET /v1/sessions` shows them, and `pending_channel_count`: how many of its private channels wait for approval while its Slack app is installed, counted only for a caller who may approve them and 0 for anyone else, `session_count`: all of the agent's sessions the caller can see, `connection_counts`: its Slack channels in use and the repositories its GitHub settings name while the switch is on, and `routine_count`: its routines not deleted), read for the whole page at once, only on the agents whose settings the caller reads (`GET /v1/agents/{id}`); the other items come without it. Without `include` the items are as before. `q` keeps the agents whose name or slug contains it, ignoring case, `ids` the agents named (at most 100; an id of no agent in the workspace is left out), `ownerless=true` the agents no one live administers now (`ownerless` true: no admin of its own, no live member of an admin team and no lead of its live managing team; workspace admins do not count); each narrows the same order, so the cursor works as before. API keys are refused.
+         * @description Lists the workspace's agents newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400; a cursor only positions the read, so one from another workspace shows nothing of it. A member lists only the agents they are inside (admins every agent, anyone else the agents they administer or whose managing team they are a live member of), and of those not a private agent they may not use, as if it did not exist (the same rule as `GET /v1/usable-agents` and a session start), each agent's row being its information (name, slug, description, managing team id and name, status, active settings id) and its `activation`. `status` is the record's state, as before (a draft never switched on is `active` too), and does not say whether the agent is switched on: `activation` does, `active` for the agents `GET /v1/agents/counts` counts in `active` and `draft` for those it counts in `draft`. `include=summary` adds to each item a `summary` of what a card shows (the version people talk to, its connection, admins, and how many of the agent's sessions the caller can see are `needs_input` and `running`, as `GET /v1/sessions` shows them, and `pending_channel_count`: how many of its private channels wait for approval while its Slack app is installed, counted only for a caller who may approve them and 0 for anyone else, `session_count`: all of the agent's sessions the caller can see, `connection_counts`: its Slack channels in use and the repositories its GitHub settings name while the switch is on, and `routine_count`: its routines not deleted), read for the whole page at once, only on the agents whose settings the caller reads (`GET /v1/agents/{id}`); the other items come without it. Without `include` the items are as before. `q` keeps the agents whose name or slug contains it, ignoring case, `ids` the agents named (at most 100; an id of no agent in the workspace is left out), `ownerless=true` the agents no one live administers now (`ownerless` true: no admin of its own, no live member of an admin team and no lead of its live managing team; workspace admins do not count), `awaiting_budget=true` the agents whose monthly budget is 0; each narrows the same order, so the cursor works as before. API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:write`.
          */
@@ -3563,7 +3607,7 @@ export interface paths {
         put?: never;
         /**
          * Create an agent and its first card version
-         * @description Without `connection_id` no settings are made or activated. With it the save makes the first settings on that connection and activates them, as `PATCH /v1/agents/{id}` does; the card's `model` must be one the connection offers (`GET /v1/connections`). The agent and its card are kept when the settings are refused: `release.status` is then `failed` with the reason, and the agent's `draft` holds the request until a new save. The creator administers the agent. `managing_team_id` is required (400 BAD_REQUEST with a `details.issues` entry at `managing_team_id` when absent): an admin names any live team (404 when there is none by that id), anyone else only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`). A slug already used in the workspace answers 409 ALREADY_EXISTS. A team with no active member answers 409 LAST_AGENT_ADMIN (`details.agent_ids` empty): its members would be the agent's admins, and there would be none. API keys are refused. The body is at most 320 KiB for a console session of a workspace admin, so `card.agents_md` can reach its 256 KiB, and the usual 64 KiB for a member's console session (413 beyond it). An API key gets 403 `web_session_required` whatever the size.
+         * @description Without `connection_id` no settings are made or activated. With it the save makes the first settings on that connection and activates them, as `PATCH /v1/agents/{id}` does; the card's `model` must be one the connection offers (`GET /v1/connections`). The agent and its card are kept when the settings are refused: `release.status` is then `failed` with the reason, and the agent's `draft` holds the request until a new save. The creator administers the agent. `monthly_budget_usd` sets its monthly budget with it: only a workspace admin may send it, and from anyone else the request is 403 and no agent is made. Left out, the budget is 0 and the agent runs for no one until an admin sets one (`PUT /v1/agents/{id}/budget-limit`). `managing_team_id` is required (400 BAD_REQUEST with a `details.issues` entry at `managing_team_id` when absent): an admin names any live team (404 when there is none by that id), anyone else only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`). A slug already used in the workspace answers 409 ALREADY_EXISTS. A team with no active member answers 409 LAST_AGENT_ADMIN (`details.agent_ids` empty): its members would be the agent's admins, and there would be none. API keys are refused. The body is at most 320 KiB for a console session of a workspace admin, so `card.agents_md` can reach its 256 KiB, and the usual 64 KiB for a member's console session (413 beyond it). An API key gets 403 `web_session_required` whatever the size.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -3605,7 +3649,7 @@ export interface paths {
         };
         /**
          * How many agents the workspace has, by state, and how many the caller administers
-         * @description `all` is how many agents GET /v1/agents lists read to the last page; `administered` is how many of them the caller administers now, directly or through a team they are a live member of; `active` is how many are `active` with an `active_release_id`, and `draft` how many are not `archived` and have none yet; `ownerless` how many no one live administers now, the rows `ownerless=true` lists; `slack_installed` how many, archived ones aside, have their Slack app installed now, a hand-made app included. Answered for the same callers as the list, over the same agents: every member counts what the list shows them, so a private agent the caller may not use is in no count. API keys are refused. It changes nothing.
+         * @description `all` is how many agents GET /v1/agents lists read to the last page; `administered` is how many of them the caller administers now, directly or through a team they are a live member of; `active` is how many are `active` with an `active_release_id`, and `draft` how many are not `archived` and have none yet; `ownerless` how many no one live administers now, the rows `ownerless=true` lists; `awaiting_budget` how many have a monthly budget of 0, the rows `awaiting_budget=true` lists; `slack_installed` how many, archived ones aside, have their Slack app installed now, a hand-made app included. Answered for the same callers as the list, over the same agents: every member counts what the list shows them, so a private agent the caller may not use is in no count. API keys are refused. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -3851,7 +3895,7 @@ export interface paths {
         put?: never;
         /**
          * Network access: add an allowed address
-         * @description Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403. `host` is one exact name or IP address, or `*.` and a name of two labels or more (`*.example.com`): every name under that name at any depth, not the name itself. `*` alone, a name of one label after `*.` (`*.com`), a `*` anywhere else (`docs.*.com`, `cdn*.example.com`, `*.*.example.com`), a scheme, path, port or zone id is 400 `host_invalid`. A wildcard is saved as `public` without a lookup: the egress proxy resolves each name it opens and refuses a non-public answer, and a credential route or package download host under it keeps taking its own requests first. A request is allowed when a row for its exact host or a wildcard above it allows it, and the access record names the wildcard in `allowed_by`. `port` defaults to 443. `agent_id` left out or null allows the address for the whole workspace, otherwise for that agent only; an id that is no agent of this workspace is 404 `agent_not_found`. An address a credential is carried to for the workspace (a model connection's endpoint, a repository's Git host, a workspace MCP server, a public package registry, GitHub Packages, the object store) is saved with `notice` `credential_route`: the credential route keeps serving it, with its checks. Only a model connection's endpoint that no other route holds also opens directly for the session's own calls with its own key, and is listed with `direct_calls`; those calls are not counted in the session's usage or cost. A row for that exact host opens it beside a wildcard above it, only as far as the exact host's rows allow. One of the installation's package download hosts (`packages_redirect_hosts`; the same host at the same port, case, a trailing dot and IPv6 brackets aside) is 400 `packages_redirect_host`: only the packages route follows a redirect there. An address allowed before it became one stays. The trace collector's host, on any port, is 400 `trace_collector_host`: workers send spans through the installation. The name is resolved and every address judged as a model connection's endpoint is: metadata, loopback, link-local, multicast, reserved and unspecified addresses, the installation's own hosts, and public and private answers mixed are 400 `address_not_allowed`, whatever is acknowledged. An IP address on the internal network is added as `private` only with `acknowledge_private: true`, else 400 `private_address_unacknowledged`; `acknowledge_private` applies to IP addresses alone. A name that resolves to a private address is 400 `resolves_to_private`, acknowledged or not: write a private destination as its IP address. A name that does not resolve is 503 `unreachable`; 503 `installation_hosts_unavailable` or `installation_hosts_pending` when the installation's own addresses cannot be told just then. `methods` (one or more of GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS; left out or null: read only, GET, HEAD and OPTIONS; all seven: every method, stored as null) and `path_patterns` (regular expressions matched anywhere in the path, so anchor with `^`; none: every path) allow the address for those requests only, as its own row beside any other row of the same host:port: a request passes when one row allows it, and a method override header counts as a method of its own. The egress proxy reads the HTTPS of such an address request by request, under a certificate of the workspace's certificate authority for inspected HTTPS, and refuses a websocket or any other connection upgrade there; an address written as an IP address cannot be read that way, so its HTTPS is refused. A pattern is of the kind the proxy runs in one pass: no lookaround, backreference, lazy quantifier or named group, at most 512 characters, a repeat count of 100 and 1,000 compiled states, else 400 `path_pattern_invalid` with `index`, `problem` (`syntax`, `too_long`, `repeat_too_large`, `too_complex`) and `at` in `details`. One row's patterns take 2,000 bytes together at most, each counted as its UTF-8 bytes and 4 more, else 400 `path_patterns_too_long`; split them over more rows. On an address with a pattern, a path holding a dot segment, an empty segment, a backslash or an encoded dot or separator is refused. A workspace may allow any number of addresses. A plain-text port such as 80 is not encrypted: what agents send there crosses the network as written. An added address opens from the next new connection, at most 5 s later; connections already open are asked about again every 30 s, and one whose address's rows name other methods or paths than when it opened is closed then. Writes an `allow_egress_destination` receipt with the host:port, scope, network, `private_acknowledged`, `methods` and `path_patterns`, and `preset` when the body names one: the address set (`npm`, `pypi`, `go`, `crates`, `maven`, `github_content`) the console brought the row in from. It is written on the receipt only; the row is saved as any other console row, and a later release's change to the set never reaches it.
+         * @description Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403. `host` is one exact name or IP address, or `*.` and a name of two labels or more (`*.example.com`): every name under that name at any depth, not the name itself. `*` alone, a name of one label after `*.` (`*.com`), a `*` anywhere else (`docs.*.com`, `cdn*.example.com`, `*.*.example.com`), a scheme, path, port or zone id is 400 `host_invalid`. A wildcard is saved as `public` without a lookup: the egress proxy resolves each name it opens and refuses a non-public answer, and a credential route or package download host under it keeps taking its own requests first. A request is allowed when a row for its exact host or a wildcard above it allows it, and the access record names the wildcard in `allowed_by`. `port` defaults to 443. `agent_id` left out or null allows the address for the whole workspace, otherwise for that agent only; an id that is no agent of this workspace is 404 `agent_not_found`. An address a credential is carried to for the workspace (a model connection's endpoint, a repository's Git host, a workspace MCP server, a public package registry, GitHub Packages, the object store) is saved with `notice` `credential_route`: the credential route keeps serving it, with its checks. Only a model connection's endpoint that no other route holds also opens directly for the session's own calls with its own key, and is listed with `direct_calls`; those calls are not counted in the session's usage or cost. A row for that exact host opens it beside a wildcard above it, only as far as the exact host's rows allow. One of the installation's package download hosts (`packages_redirect_hosts`; the same host at the same port, case, a trailing dot and IPv6 brackets aside) is 400 `packages_redirect_host`: only the packages route follows a redirect there. An address allowed before it became one stays. The trace collector's host, on any port, is 400 `trace_collector_host`: workers send spans through the installation. The name is resolved and every address judged as a model connection's endpoint is: metadata, loopback, link-local, multicast, reserved and unspecified addresses, the installation's own hosts, and public and private answers mixed are 400 `address_not_allowed`, whatever is acknowledged. An IP address on the internal network is added as `private` only with `acknowledge_private: true`, else 400 `private_address_unacknowledged`; `acknowledge_private` applies to IP addresses alone. A name that resolves to a private address is 400 `resolves_to_private`, acknowledged or not: write a private destination as its IP address. A name that does not resolve is 503 `unreachable`; 503 `installation_hosts_unavailable` or `installation_hosts_pending` when the installation's own addresses cannot be told just then. `methods` (one or more of GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS; left out or null: read only, GET, HEAD and OPTIONS; all seven: every method, stored as null) and `path_patterns` (regular expressions matched anywhere in the path, so anchor with `^`; none: every path) allow the address for those requests only, as its own row beside any other row of the same host:port: a request passes when one row allows it, and a method override header counts as a method of its own. The egress proxy reads the HTTPS of such an address request by request, under a certificate of the workspace's certificate authority for inspected HTTPS, and refuses a websocket or any other connection upgrade there; an address written as an IP address cannot be read that way, so its HTTPS is refused. A pattern is of the kind the proxy runs in one pass: no lookaround, backreference, lazy quantifier or named group, at most 512 characters, a repeat count of 100 and 1,000 compiled states, else 400 `path_pattern_invalid` with `index`, `problem` (`syntax`, `too_long`, `repeat_too_large`, `too_complex`) and `at` in `details`. One row's patterns take 2,000 bytes together at most, each counted as its UTF-8 bytes and 4 more, else 400 `path_patterns_too_long`; split them over more rows. On an address with a pattern, a path holding a dot segment, an empty segment, a backslash or an encoded dot or separator is refused. A workspace may allow any number of addresses. A plain-text port such as 80 is not encrypted: what agents send there crosses the network as written. `kind` `block` shuts host:port instead, over every allow for it, for the workspace or for the agent named; the host is checked for spelling only and nothing is resolved, and `methods`, `path_patterns` or `preset` with it is 400 `block_narrowed`. A block is listed with `kind` `block` and a null `network`. It does not apply to requests a credential route carries (model, Git, MCP): remove that connection to stop them. An added address opens from the next new connection, at most 5 s later; connections already open are asked about again every 30 s, and one whose address's rows name other methods or paths than when it opened is closed then. Writes an `allow_egress_destination` receipt with the host:port, scope, network, `private_acknowledged`, `methods` and `path_patterns`, and `preset` when the body names one: the address set (`npm`, `pypi`, `go`, `crates`, `maven`, `github_content`) the console brought the row in from. It is written on the receipt only; the row is saved as any other console row, and a later release's change to the set never reaches it.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -4900,6 +4944,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/conversations/{conversation_id}/audit-read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read a DM or private channel conversation, with a reason
+         * @description The workspace's primary owner only, signed in; other admins, members and API keys get `403`. Returns one conversation's turns, newest first, `limit` per page (default 50). Each turn reads as `GET /v1/agents/{id}/conversation-turns/{turn_id}` gives it, with nothing withheld, and adds `session_ids`: the sessions its thread opened or handed the message to, which a session audit read opens. A web message's text is Werft's own. A Slack message's text is not stored, so it is read from Slack on each request, and `body_state` says why when it cannot be read: `deleted` in Slack; `no_access` when the agent's app was removed from the channel or uninstalled; `loading`, `not_loaded` or `unavailable` otherwise. Text by a guest or another organization is left out as `unavailable`. `slack_only` is a Slack message whose record Werft has let go, read the same way. Only the message a turn answered is shown, not other posts it read as context. While the workspace's `audit_slack_text_hidden` setting is on, a Slack message is not read at all: its `body_state` is `hidden` and `slack` still links to it.
+         *
+         *     Send `justification_category`, `justification` and `justification_reference` with every request, next pages included, as for `POST /v1/sessions/{id}/audit-read`. A refused request reads nothing, from Slack included. Allowed and refused reads are each recorded. It only reads: there is no search by text and no way to read several conversations at once.
+         *
+         *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.
+         */
+        post: operations["auditReadConversation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/task-proposals": {
         parameters: {
             query?: never;
@@ -5065,7 +5133,7 @@ export interface paths {
         put?: never;
         /**
          * Write to the agent in the caller's own DM
-         * @description Writes a message from the signed-in person to the agent in their own DM: `topic_id` null opens a new topic, otherwise the message goes to that topic of the caller's DM with the agent. The DM is made on the first message. `client_message_id` keys the message per agent and person, with no expiry: sent again with the same `body` and `topic_id` it answers the same message and starts no second turn; with another `body` or another `topic_id` it answers 409 `IDEMPOTENCY_CONFLICT` and keeps nothing, null and the topic it opened counting as another `topic_id`. While one-to-one conversations are off, a key sent before answers 409 `dm_off` as a new one does, not its message. `body` is 1 to 16,000 characters, as a turn's input takes it, holding no NUL and no lone surrogate (400), which the database would not keep as sent. A message taken is kept, and becomes a turn of its topic queued for the agent, paid from the caller's own budget; read GET /v1/agents/{id}/dm/topics/{topic_id} for its answer. The answer has the message's `id`, its `topic_id` and `seq` (from 1 in the topic), `mirror` (its Slack mirror: `pending`, or `not_target` with no Slack account linked) and `not_started`: null when its turn is queued, or why no turn started, in the words of the topic's read (`agent_paused`, `rollout_not_on`, `no_active_release`, …); such a message stays, and sending it again under its `client_message_id` once nothing stops it starts it. Who may not use the agent is refused before anything is kept: 403 with `details.reason_code` `agent_private` when they may see the agent, 404 as for an agent never there when they may not. While the agent's one-to-one conversations are off it answers 409 `AGENT_NOT_RUNNABLE` with `details.reason_code` `dm_off` and keeps nothing, no DM made either. A signed-in person only; API keys are refused before the body is read.
+         * @description Writes a message from the signed-in person to the agent in their own DM: `topic_id` null opens a new topic, otherwise the message goes to that topic of the caller's DM with the agent. The DM is made on the first message. `client_message_id` keys the message per agent and person, with no expiry: sent again with the same `body` and `topic_id` it answers the same message and starts no second turn; with another `body` or another `topic_id` it answers 409 `IDEMPOTENCY_CONFLICT` and keeps nothing, null and the topic it opened counting as another `topic_id`. While one-to-one conversations are off, a key sent before answers 409 `dm_off` as a new one does, not its message. `body` is 1 to 16,000 characters, as a turn's input takes it, holding no NUL and no lone surrogate (400), which the database would not keep as sent. A message taken is kept, and becomes a turn of its topic queued for the agent, paid from the agent's monthly budget; read GET /v1/agents/{id}/dm/topics/{topic_id} for its answer. The answer has the message's `id`, its `topic_id` and `seq` (from 1 in the topic), `mirror` (its Slack mirror: `pending`, or `not_target` with no Slack account linked) and `not_started`: null when its turn is queued, or why no turn started, in the words of the topic's read (`agent_paused`, `rollout_not_on`, `no_active_release`, …); such a message stays, and sending it again under its `client_message_id` once nothing stops it starts it. Who may not use the agent is refused before anything is kept: 403 with `details.reason_code` `agent_private` when they may see the agent, 404 as for an agent never there when they may not. While the agent's one-to-one conversations are off it answers 409 `AGENT_NOT_RUNNABLE` with `details.reason_code` `dm_off` and keeps nothing, no DM made either. A signed-in person only; API keys are refused before the body is read.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -5366,19 +5434,77 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * An agent's monthly budget limit
-         * @description Admins and the agent's admins (`agent.budget_read`); anyone else is 403. An id that is no live agent of this workspace is 404. What the agent's calls are held to each month, months cut in the installation's budget time zone (`usage.time_zone`). Both parts `null` is no limit. `revision` is opaque: compare it, never read it as a number or a time. It changes on every write of the limit and is `null` while the agent has no limit. `usage` is the agent's account this month as the budget ledger keeps it: `spent` counts calls settled from an estimate, `reserved` what running calls hold. `agent_stopped` judges the two together against `agent_stop_percent` of the part's limit, and `stopped` against all of it, as a reservation does.
+         * An agent's monthly budget
+         * @description Admins and the agent's admins (`agent.budget_read`); anyone else is 403. An id that is no live agent of this workspace is 404. The budget is what the agent may spend each month in USD, months cut in the installation's budget time zone (`usage.time_zone`). It is 0 until an admin sets it, and at 0 the agent does not run for anyone. `revision` is opaque: compare it, never read it as a number or a time. It changes on every write of the budget and is `null` while none was ever set.
+         *
+         *     `usage` is the agent's account this month. `cost_usd.spent` is taken from the budget and is the sum of two parts: `billed`, what the provider charges, and `converted`, what calls on connections nobody is billed for (`billing: none`) would have cost at the model's list price. A call settled from an estimate counts too. `reserved` is what running calls hold. `agent_stopped` judges `spent` and `reserved` together against `agent_stop_percent` of the budget, where the agent's own work stops, and `stopped` against all of it.
+         *
+         *     `unpriced_model` names the model the agent runs on when nothing prices it: its calls take nothing from the budget until an admin enters its rates (`PUT /v1/installation/settings/connections/{id}/model-billing`). It is `null` otherwise.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
         get: operations["getAgentBudgetLimit"];
         /**
-         * Set an agent's monthly budget limit
-         * @description Admins (`agent.budget.manage`); the agent's admins and anyone else are 403. An id that is no live agent of this workspace is 404. Replaces both parts: `cost_usd` (USD, kept to six decimals) and `tokens`, each `null` for no limit on it; both `null` takes the limit off. A `cost_usd` above 0 and below 0.0000005 is kept as 0, a $0 limit. It holds from the next reservation on, against what the agent's account has spent and holds this month, and is no part of the saved settings. Writes a `set_agent_budget_limit` receipt with the limit before and after unless nothing changed (`receipt_id` null). Send the `revision` you read as `expected_revision` (`null` when it was `null`): a limit changed since (another tab, another admin) is 409 REVISION_CONFLICT and nothing is written. Left out, the limit is replaced whatever it is now.
+         * Set an agent's monthly budget
+         * @description Admins (`agent.budget.manage`); the agent's admins and anyone else are 403. An id that is no live agent of this workspace is 404. `cost_usd` is the new budget in USD, kept to six decimals (an amount below 0.0000005 is kept as 0). There is no unlimited budget. At 0 the agent stops for everyone: it starts nothing new, and its open sessions stop at their next model call. The budget holds from the next model call on, against what the agent has spent and holds this month, so raising it lets the agent run at once. It is no part of the saved settings. Writes a `set_agent_budget_limit` receipt with the budget before and after unless nothing changed (`receipt_id` null). Send the `revision` you read as `expected_revision` (`null` when it was `null`): a budget changed since (another tab, another admin) is 409 REVISION_CONFLICT and nothing is written. Left out, the budget is replaced whatever it is now.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** required.
          */
         put: operations["putAgentBudgetLimit"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agent-budgets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every agent's monthly budget
+         * @description Admins only. An agent's admins read their own agent with `GET /v1/agents/{id}/budget-limit` and are 403 here, as is anyone else.
+         *
+         *     Lists every agent of this workspace that is not deleted, drafts included, with the fields of that route plus the agent's `name`, its managing `team` and `days`.
+         *
+         *     `days` is what the agent's account was charged each day this month, cut in `usage.time_zone`. Days with no charge are left out. A call counts on the day it ended, and a corrected amount that arrives later counts on the day it came, so a day can be negative. The days add up to `usage.cost_usd.spent` and `usage.tokens.spent`.
+         *
+         *     Sorted by `name`, then `agent_id`, `limit` per page. Pass `next_cursor` back as `cursor` for the next page. It is null on the last one. An agent renamed while you page can show twice or not at all.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["listAgentBudgets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agent-budget-alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Agents stopped by their monthly budget
+         * @description Lists agents whose monthly budget has stopped some or all of their work, one alert per agent, oldest first. Workspace admins see every agent, and an agent's admins see their own. Anyone else gets an empty list.
+         *
+         *     `percent` is 80 when the agent's own work has stopped (routines, watched items, stepping into conversations) and 100 when work that people, API keys and Slack bots ask for has stopped too.
+         *
+         *     An alert goes away when the month ends, or when the budget is raised enough for the work to go on. An agent with a budget of 0 has none.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["listAgentBudgetAlerts"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -5445,7 +5571,7 @@ export interface paths {
         };
         /**
          * A routine and its runs
-         * @description The routine and its runs, newest scheduled time first, `limit` per page; pass `next_cursor` back as `cursor` for the next page. Each run's `tokens_used` is what its session used from the run's start: to now while it is `open`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. A `skipped` run with `reason` `server_down` stands for `missed_count` scheduled times the server was down for. A `look_around` routine's run is skipped as `sharing_unconfirmed` when Slack could not say whether another organization shares the channel: it does not count toward the skips in a row that pause a routine, and its next time asks again. A `failed` run says why in `reason` too: `budget_refused` when a budget refused its model call, what was in the way when that stopped it, else `failed`; null only on one that failed before reasons were kept. A `look_around` routine's runs count their `proposals` by how each stands, and `this_month` sums its calendar month so far in its own time zone; its `cost_usd` is null for a caller who may not read the agent's usage. Both are null for a `task` routine. A paused routine's `next_run_at` is null: it does not run until it is on again. Whoever may read the agent sees its routines, instructions and watched places included. Someone who may start work in the routine's channel, or who made the routine, but not read the agent gets `instructions` and `sources` null in the answer to stopping or making one. A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.
+         * @description The routine and its runs, newest scheduled time first, `limit` per page; pass `next_cursor` back as `cursor` for the next page. Each run's `tokens_used` is what its session used from the run's start: to now while it is `open`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. A `skipped` run with `reason` `server_down` stands for `missed_count` scheduled times the server was down for. One with `reason` `budget_zero` came while the agent's monthly budget was 0: it does not count toward the skips in a row that pause a routine. Nor does a `look_around` routine's run skipped as `sharing_unconfirmed` when Slack could not say whether another organization shares the channel: its next time asks again. A `failed` run says why in `reason` too: `budget_refused` when a budget refused its model call, what was in the way when that stopped it, else `failed`; null only on one that failed before reasons were kept. A `look_around` routine's runs count their `proposals` by how each stands, and `this_month` sums its calendar month so far in its own time zone; its `cost_usd` is null for a caller who may not read the agent's usage. Both are null for a `task` routine. A paused routine's `next_run_at` is null: it does not run until it is on again. Whoever may read the agent sees its routines, instructions and watched places included. Someone who may start work in the routine's channel, or who made the routine, but not read the agent gets `instructions` and `sources` null in the answer to stopping or making one. A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -7127,7 +7253,7 @@ export interface paths {
         put?: never;
         /**
          * Add the entries of a settings document the installation lacks
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Adds each entry whose id no row holds, in one transaction, and writes an `import_connection` or `import_repository` receipt for each. An id held with the same content is `unchanged` (`inactive` when that row is disabled or removed: it stays so), and nothing is overwritten: an id held with other content, a GitHub App repository another id already holds, or a new stored entry whose id already has a value is 409 REVISION_CONFLICT (`details.reason_code: settings_conflict`, `details.entries`) and nothing changes. A credential is `stored: true` only: an entry naming `value_env` or `secret_id` is 400 `invalid_document`, its message naming the field. A `stored: true` entry always means its own row's value and runs once the value is set (`needs_value`). A wrong outline (`version`, the top-level keys) is 400 with `details.issues`; an entry the settings rules refuse is 400 `invalid_document`. The installation catalog MCP is retired: a non-empty `mcp_servers` is 400 `invalid_document` naming its servers and no value; an empty or missing one is accepted. A connection's `model_billing` sets some of its `models` to `per_token` or `none` as the console does one: a model it does not list, `none` on an endpoint whose name is not on the internal network, or `per_token` for a model the price data do not price is 400 `invalid_document`. A connection's `model_rates` gives some of its `models` the operator's own rates, as the console's `rates` do, and makes them `per_token`; an export names a model with rates there and not under `model_billing`. An added connection that charges nothing for a model the price data price answers `warning: paid_model_zeroed` with `zeroed_models` by connection, and its receipt names them. An added repository is kept, and granted, as `private` or `public` by what its git host's name resolves to now, as a new connection's endpoint is: a git host at an address a repository may never be fetched from (loopback, metadata, the installation's own) is 400 `address_not_allowed`, a name that does not resolve is 503 `endpoint_unreachable`, and while the installation's own addresses cannot be told it is 503 `installation_hosts_unavailable` or `installation_hosts_pending`; nothing changes. `dry_run=true` answers the same without writing.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Adds each entry whose id no row holds, in one transaction, and writes an `import_connection` or `import_repository` receipt for each. An id held with the same content is `unchanged` (`inactive` when that row is disabled or removed: it stays so), and nothing is overwritten: an id held with other content, a GitHub App repository another id already holds, or a new stored entry whose id already has a value is 409 REVISION_CONFLICT (`details.reason_code: settings_conflict`, `details.entries`) and nothing changes. A credential is `stored: true` only: an entry naming `value_env` or `secret_id` is 400 `invalid_document`, its message naming the field. A `stored: true` entry always means its own row's value and runs once the value is set (`needs_value`). A wrong outline (`version`, the top-level keys) is 400 with `details.issues`; an entry the settings rules refuse is 400 `invalid_document`. The installation catalog MCP is retired: a non-empty `mcp_servers` is 400 `invalid_document` naming its servers and no value; an empty or missing one is accepted. A connection's `model_billing` sets some of its `models` to `per_token` or `none` as the console does one: a model it does not list, `none` on an endpoint whose name is not on the internal network, or `per_token` for a model the price data do not price is 400 `invalid_document`. A connection's `model_rates` gives some of its `models` the operator's own rates, as the console's `rates` do. Such a model is `per_token` unless `model_billing` sets it to `none`, which an export then names beside its rates. An added connection that charges nothing for a model the price data price answers `warning: paid_model_zeroed` with `zeroed_models` by connection, and its receipt names them. An added repository is kept, and granted, as `private` or `public` by what its git host's name resolves to now, as a new connection's endpoint is: a git host at an address a repository may never be fetched from (loopback, metadata, the installation's own) is 400 `address_not_allowed`, a name that does not resolve is 503 `endpoint_unreachable`, and while the installation's own addresses cannot be told it is 503 `installation_hosts_unavailable` or `installation_hosts_pending`; nothing changes. `dry_run=true` answers the same without writing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -7265,7 +7391,7 @@ export interface paths {
         put?: never;
         /**
          * Set how one model of a connection is charged
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Sets one of the connection's `models` to `per_token` or `none`, beside its definition as the models are: the list answers it in `model_billing` with `basis: admin`, who and when. A value the definition already says (its `billing`, else `per_token`) drops the model's own setting, and the price data decide again. `none` is 400 `invalid_entry` on a connection that is not on the internal network; `per_token` is 400 `invalid_entry` for a model the price tables and the LiteLLM snapshot do not price, whose calls could not be charged, unless `rates` come with it; a model the connection does not list is 400 `invalid_entry`. `rates` are the operator's own, in USD per million tokens as decimal strings from `0` to `10000` with at most 6 decimal places (another value is 400 naming the range): `input` and `output`, and the cache parts, each left out charged from `input`. They come only with `per_token` and only for a model the price tables do not price (else 400 `invalid_entry`), and the list answers them in the model's `rates`; a write without `rates` drops the model's rates. A call that asked for the model is priced by them from its next open, recorded `priced_by: admin` with `price_version` `admin@<when they were set>`, even when the answer names a model nothing prices; an answer naming a model the price tables price is charged the dearer of the two. Making a model the price data price cost nothing answers `warning: paid_model_zeroed` with `zeroed_models`. A call reads the setting from its next open; a session keeps what it shows as unbilled, and its pause after many tokens, from when it was accepted. A disabled connection is 409 `disabled`, a stored one of a kind this release no longer runs 409 `kind_unsupported`. Writes a `set_connection_model_billing` receipt with the model, `billing` and the `previous` charge, also when the setting is dropped.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Sets one of the connection's `models` to `per_token` or `none`, beside its definition as the models are: the list answers it in `model_billing` with `basis: admin`, who and when. A value the definition already says (its `billing`, else `per_token`) drops the model's own setting, and the price data decide again. `none` is 400 `invalid_entry` on a connection that is not on the internal network; `per_token` is 400 `invalid_entry` for a model the price tables and the LiteLLM snapshot do not price, whose calls could not be charged, unless `rates` come with it; a model the connection does not list is 400 `invalid_entry`. `rates` are the operator's own, in USD per million tokens as decimal strings from `0` to `10000` with at most 6 decimal places (another value is 400 naming the range): `input` and `output`, and the cache parts, each left out charged from `input`. They come only for a model the price tables do not price (else 400 `invalid_entry`), and the list answers them in the model's `rates`. With `none` nobody is billed: calls take what they would cost at these rates from the agent's monthly budget, and without rates they take nothing (`priced: false` in the list); a write without `rates` drops the model's rates. A call that asked for the model is priced by them from its next open, recorded `priced_by: admin` with `price_version` `admin@<when they were set>`, even when the answer names a model nothing prices; an answer naming a model the price tables price is charged the dearer of the two. Making a model the price data price cost nothing answers `warning: paid_model_zeroed` with `zeroed_models`. A call reads the setting from its next open; a session keeps what it shows as unbilled, and its pause after many tokens, from when it was accepted. A disabled connection is 409 `disabled`, a stored one of a kind this release no longer runs 409 `kind_unsupported`. Writes a `set_connection_model_billing` receipt with the model, `billing` and the `previous` charge, also when the setting is dropped.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -7515,7 +7641,7 @@ export interface paths {
          * What the sessions created in a period cost and the achievements they earned
          * @description The sessions `GET /v1/usage/summary` would count for the same `scope`, `since`, `until` and `agent_id`, read by the same callers (403 and 404 alike), with the achievements the workspace's achievement rules counted for them (`GET /v1/sessions/{id}/achievements`). With `scope=installation` or `me`, `agent_id` narrows the sessions to that agent's. `cost_usd` is the summary's; each session's cost adds once however many achievements it has. `session_count` and `sessions_with_achievement_count` do not count preview sessions, whose cost `cost_usd` still holds, so `session_count` can be smaller than the summary's.
          *
-         *     `achievement_count` counts the achievements in force whose review state is `auto` or `confirmed`; `needs_review_count` and `rejected_count` count the others. `cost_per_achievement_usd` is every session's cost, those without an achievement included, over `achievement_count` (null with none). `judge_cost_usd`, `judge_calls` and `judgment_count` are the judge's spend on the same sessions, apart from the sessions' cost; `judgment_count` counts the judgments that called the judge.
+         *     `achievement_count` counts the achievements in force whose review state is `auto` or `confirmed`; `needs_review_count` and `rejected_count` count the others. `cost_per_achievement_usd` is every session's cost, those without an achievement included, over `achievement_count` (null with none). `judge_cost_usd`, `judge_calls` and `judgment_count` are the judge's spend on the same sessions, apart from the sessions' cost; `judgment_count` counts the judgments that called the judge. `judge_estimated_call_count` counts those of `judge_calls` whose usage never came back, counted from an estimate (the request's bytes over four as input tokens, no output tokens); it is absent from a server older than the field.
          *
          *     `type_id` and `category_id` narrow the achievements, never the sessions, their cost or the judge's cost. `by_category`, `by_type` and `by_rule` list the rows with an achievement counted or waiting for review, a category or type under its current name and a rule family once, under its latest version's category, title and `version` and with every version's achievements; `by_agent` lists every agent with a session in the period; `recent` the latest 20 achievements in force, rejected ones included. Every `recent` row carries its rule, type (`type_key`, `type_name`), evidence kind, judge, review state, agent (`agent_id`, `agent_name`, null for a session made without one), its session's cost (`session_cost_usd`) and its session's achievements in force under the same filters (`session_achievement_count`). An achievement of a session the caller may not read (one in another owner, one not shared with the caller, or a `workspace`-scoped session of an agent whose managing team the caller is outside) is a row with `hidden: true` and no `session_id`, `session_title` or `title`, since those can name the session; its `link` is there only when it is a GitHub pull request or one of its reviews, as the pull request's address `https://github.com/<owner>/<repo>/pull/<n>`, and absent otherwise. A pull request row's `file_changes` counts the files its merge `added`, `modified` and `removed`, as `GET /v1/sessions/{id}/outcomes` gives them, hidden rows included since they name nothing; it is null for any other row and for a pull request not merged or not recorded, and absent from a server older than the field. Hidden rows count toward the 20; the counts include them too. Rows the caller may read have `hidden: false` and the fields as before. The period cuts on when each session was created. It changes nothing.
          *
@@ -7764,7 +7890,7 @@ export interface components {
                     name: string;
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -7775,7 +7901,7 @@ export interface components {
                     name: string;
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -7797,7 +7923,7 @@ export interface components {
                     groups: string[];
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -7817,7 +7943,7 @@ export interface components {
                     name: string;
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -7828,7 +7954,7 @@ export interface components {
                     name: string;
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -7850,7 +7976,7 @@ export interface components {
                     groups: string[];
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -7941,6 +8067,11 @@ export interface components {
              * @constant
              */
             ownerless?: "true";
+            /**
+             * @description Keeps the agents whose monthly budget is 0.
+             * @constant
+             */
+            awaiting_budget?: "true";
             /**
              * Format: uuid
              * @description Keeps the agents this team manages (`managing_team_id`). A team of no agent, or of another workspace, gives an empty page.
@@ -8110,6 +8241,16 @@ export interface components {
         ListSessionCleanupsQuery: {
             /** @enum {string} */
             state: "notified" | "deleted" | "deferred";
+            cursor?: string;
+            /** @default 50 */
+            limit: number;
+        };
+        AuditTargetsQuery: {
+            /**
+             * Format: uuid
+             * @description Whose conversations and sessions to list.
+             */
+            user_id: string;
             cursor?: string;
             /** @default 50 */
             limit: number;
@@ -8668,6 +8809,9 @@ export interface components {
         AuditRetentionRequest: {
             audit_retention_days: number;
         };
+        AuditSlackTextRequest: {
+            audit_slack_text_hidden: boolean;
+        };
         ListAuditEventsQuery: {
             /**
              * Format: date-time
@@ -8703,6 +8847,8 @@ export interface components {
              * @constant
              */
             include_ordinary_allows?: "true";
+            /** @description Keeps decisions of this `justification_category`. */
+            justification_category?: string;
             cursor?: string;
             /** @default 50 */
             limit: number;
@@ -8742,6 +8888,8 @@ export interface components {
              * @constant
              */
             include_ordinary_allows?: "true";
+            /** @description Keeps decisions of this `justification_category`. */
+            justification_category?: string;
         };
         SlackGuestRequest: {
             slack_guest_enabled: boolean;
@@ -8991,6 +9139,8 @@ export interface components {
             connection_id?: string;
             /** @description Whether a save that changes what the agent does activates the settings it makes. Omitted, true. False is for an agent not published yet, one with no active settings, which only its admins and the workspace's admins see: the settings are made but not activated (`release.status: saved`), the agent's draft keeps the change, a preview session (`POST /v1/sessions` with `preview: true`) can try it, and `POST /v1/agents/{id}/activate` publishes it. A published agent runs what is saved, so false answers 400 with `details.reason_code` `agent_published` and nothing is saved. */
             activate?: boolean;
+            /** @description USD a month, to six decimals. Only a workspace admin may send it. Left out, it is 0. */
+            monthly_budget_usd?: number;
         };
         UpdateAgentRequest: {
             name?: string;
@@ -9204,11 +9354,14 @@ export interface components {
             reason: string;
         };
         PutAgentBudgetLimitRequest: {
-            /** @description USD a month, to six decimals; null leaves cost unlimited. */
-            cost_usd: number | null;
-            /** @description Tokens a month; null leaves tokens unlimited. */
-            tokens: number | null;
+            /** @description USD a month, to six decimals. At 0, as it is until an admin sets one, the agent runs for no one. */
+            cost_usd: number;
             expected_revision?: string | null;
+        };
+        ListAgentBudgetsQuery: {
+            cursor?: string;
+            /** @default 50 */
+            limit: number;
         };
         WorkspacePermissions: {
             revision: number;
@@ -9223,7 +9376,7 @@ export interface components {
                     name: string;
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -9234,7 +9387,7 @@ export interface components {
                     name: string;
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -9256,7 +9409,7 @@ export interface components {
                     groups: string[];
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -9264,7 +9417,7 @@ export interface components {
             };
             matrix: {
                 /** @enum {string} */
-                action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                 roles: ("admin" | "member")[];
                 scope: ("sessions:read" | "sessions:write" | "sessions:approve" | "sessions:control" | "sessions:recover") | null;
                 agent_admin: boolean;
@@ -9307,7 +9460,7 @@ export interface components {
                     name: string;
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -9318,7 +9471,7 @@ export interface components {
                     name: string;
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -9340,7 +9493,7 @@ export interface components {
                     groups: string[];
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -9360,7 +9513,7 @@ export interface components {
                     name: string;
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -9371,7 +9524,7 @@ export interface components {
                     name: string;
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -9393,7 +9546,7 @@ export interface components {
                     groups: string[];
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -9415,12 +9568,12 @@ export interface components {
             revision: number;
             permissions: {
                 /** @enum {string} */
-                action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                 /** @enum {string} */
                 result: "allow" | "deny" | "unset" | "conditional" | "unavailable";
                 sources: {
                     /** @enum {string} */
-                    action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                    action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                     /** @enum {string} */
                     effect: "allow" | "deny";
                     target: {
@@ -10039,9 +10192,14 @@ export interface components {
                 /** @constant */
                 code: "BUDGET_EXCEEDED";
                 reason: string;
+                /** @constant */
+                budget_zero?: true;
                 /** @enum {string} */
                 budget_owner?: "user" | "team" | "agent";
+                /** @constant */
+                budget_short?: true;
                 budget_reserve_cost_usd?: string;
+                budget_left_usd?: string;
                 budget_time_zone?: string;
                 /** Format: date */
                 budget_lifts_on?: string;
@@ -10801,7 +10959,7 @@ export interface components {
                         value: string;
                     }[];
                 };
-                /** @description Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn; it is never remembered for the session. */
+                /** @description Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn, or in the turn that continues it when the session parked first; it is never remembered for the session. The third call in a row that auto mode refuses waits for the answer itself: unless the session parked first, an allow runs that call. */
                 classifier?: {
                     /** @enum {string} */
                     verdict: "blocked" | "unavailable";
@@ -10913,7 +11071,7 @@ export interface components {
                         value: string;
                     }[];
                 };
-                /** @description Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn; it is never remembered for the session. */
+                /** @description Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn, or in the turn that continues it when the session parked first; it is never remembered for the session. The third call in a row that auto mode refuses waits for the answer itself: unless the session parked first, an allow runs that call. */
                 classifier?: {
                     /** @enum {string} */
                     verdict: "blocked" | "unavailable";
@@ -11031,7 +11189,7 @@ export interface components {
                             value: string;
                         }[];
                     };
-                    /** @description Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn; it is never remembered for the session. */
+                    /** @description Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn, or in the turn that continues it when the session parked first; it is never remembered for the session. The third call in a row that auto mode refuses waits for the answer itself: unless the session parked first, an allow runs that call. */
                     classifier?: {
                         /** @enum {string} */
                         verdict: "blocked" | "unavailable";
@@ -11148,7 +11306,140 @@ export interface components {
         };
         AuditReadResponse: {
             session: components["schemas"]["SessionDetail"];
-            turns: components["schemas"]["ListTurnsResponse"];
+            turns: {
+                items: {
+                    turn_id: string;
+                    /** Format: uuid */
+                    session_id: string;
+                    /**
+                     * @description needs_input is derived when read, as for the session: a running turn with a pending request a client can still answer.
+                     * @enum {string}
+                     */
+                    status: "queued" | "running" | "needs_input" | "completed" | "failed" | "interrupted" | "cancelled" | "outcome_unknown";
+                    message: string;
+                    /**
+                     * @description Where the instruction came from: `slack` (a mention, DM or thread reply), `web` (the console) or `api` (an API key). Null for a turn from before it was recorded, or one the platform queued itself, such as an approval answered after its worker was gone, or the follow-up to a turn whose push request came before the session had a checkpoint.
+                     * @default null
+                     */
+                    channel: ("web" | "slack" | "api") | null;
+                    /**
+                     * @description Who sent the instruction: the signed-in person, the Slack user's linked account, or for an API key the person who created the key. Null when no person is recorded: an API key no person created, or a turn the platform queued itself.
+                     * @default null
+                     */
+                    created_by: {
+                        /** Format: uuid */
+                        user_id: string;
+                        display_name: string;
+                    } | null;
+                    /**
+                     * @description Who the instruction is recorded as coming from, as stored. `kind` is `user` (a person: console, linked Slack account or personal key), `api_key` (a key no person holds, `id` the key), `slack_bot` (an allowed Slack bot, `id` its Slack user id) or `agent` (work the platform queued as the agent's own, such as the follow-up to a push decision, `id` the agent); a client takes any other kind as unknown. `auth_method` is the credential it came in on: `web_session`, `personal_key`, `agent_key`, `service_key`, `slack_link`, `slack_bot`, `unauthenticated` or `push_decision` (not a credential: the push decision an `agent` turn follows), any other value read as unknown; null when none was recorded. `carried` is true for a turn that took its requester from an earlier one, such as the continuation after an approval. Null for a turn with no requester recorded: one from before it was, or one the platform queued itself.
+                     * @default null
+                     */
+                    requester: {
+                        kind: string;
+                        id: string;
+                        auth_method: string | null;
+                        carried: boolean;
+                    } | null;
+                    /**
+                     * @description The routine that opened this turn, by its name now. `{ deleted: true }` for a deleted routine, and `{ withheld: true }` if the caller cannot read the routine's agent, deleted or not. Null for a turn no routine opened, and from a server before the field.
+                     * @default null
+                     */
+                    routine: ({
+                        /** Format: uuid */
+                        id: string;
+                        name: string;
+                    } | {
+                        /** @constant */
+                        deleted: true;
+                    } | {
+                        /** @constant */
+                        withheld: true;
+                    }) | null;
+                    /**
+                     * @description The Slack message the instruction came from, as the link Slack gave for it (`chat.getPermalink`); it opens only for someone who can read that message in Slack. Null for an instruction not from Slack, one from before links were kept, or when Slack did not give a link.
+                     * @default null
+                     */
+                    slack_permalink: string | null;
+                    /**
+                     * @description The Slack channel the instruction came from. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for an instruction not from Slack, or when the channel is not known. Absent from a server older than the field.
+                     * @default null
+                     */
+                    slack_channel: {
+                        name: string | null;
+                        is_private: boolean;
+                    } | null;
+                    /**
+                     * @description When Slack deleted the message the instruction came from. Set, the turn's `message` is empty, its `result` and `terminal_reason` null, and its events carry `source_deleted_at` with their text left out: the instruction, the agent's replies and what its tools read and returned. Only the turn the message was the instruction of is withheld; a later turn of the session shows as it is. What is stored is kept until an admin deletes it. Null otherwise, and from a server before the field.
+                     * @default null
+                     */
+                    source_deleted_at: string | null;
+                    terminal_reason: string | null;
+                    /**
+                     * @description The turn right before this one, which ended `failed` with `terminal_reason` `worker_ownership_lost`, `worker_gone` or `storage_unavailable`, whose input the worker was given first, after a line saying that request was cut off midway: that input came after the checkpoint this turn starts from. Recorded when the turn is first handed to a worker, and a retried delivery gives it once, never twice. Null when no such turn came right before, when the turn was started by continuing it (`POST /v1/sessions/{id}/turns/{turn_id}/continue`, or the platform running it again by itself), when that turn left a trace of reaching outside (a call let out to an allowed address, an accepted MCP tool call), when its message was deleted, when the turn has not yet been handed over, and from a server before the field.
+                     * @default null
+                     */
+                    prepended_turn_id: string | null;
+                    /** @description The newest checkpoint this turn committed that a restore can still reach. A revision garbage collection removed, or one a start_fresh recovery decision retired, is not reported; null when none is left. */
+                    checkpoint_revision: number | null;
+                    /** Format: date-time */
+                    created_at: string;
+                    started_at: string | null;
+                    ended_at: string | null;
+                    /**
+                     * @description How much of the model's context the session held when the turn ended. Null while it runs, for a turn whose worker did not report it (one from before it was recorded, or from an older worker), and from a server before the field.
+                     * @default null
+                     */
+                    context: {
+                        /** @description Tokens of the last call the agent itself made in the turn, prompt and answer together: what the next turn sends the model again, before its own input. A subagent's calls are not counted. */
+                        tokens: number;
+                        /** @description The model's context window as the engine reported it at the end of the turn; null when it did not say. */
+                        window: number | null;
+                        /** @description The model that made that last call; null when unknown. */
+                        model: string | null;
+                        /** @description Set when the engine summarized the conversation's earlier part during the turn to make room: the tokens it held just before the last such summary. Null when it did not. */
+                        compacted_from_tokens: number | null;
+                        /** @description Where the engine summarizes the conversation's earlier part on its own, as it said at the end of the turn. Null when it does not summarize on its own, or did not say. */
+                        compaction: {
+                            /** @description The context size at which the engine summarizes on its own; null when it did not name one. */
+                            threshold_tokens: number | null;
+                            /** @description The window the engine fills: the model's, or a smaller auto-compact window when one applies. */
+                            max_tokens: number;
+                        } | null;
+                    } | null;
+                    /**
+                     * @description Where the turn's time went, in parts that do not overlap. Null until a worker took the turn. `model_ms`, `tool_ms`, `approval_wait_ms` and `finishing_ms` are null while it runs and for a turn whose worker did not report them; `queued_ms` and `startup_ms` come from the control plane's own clock and are always there.
+                     * @default null
+                     */
+                    timing: {
+                        /** @description From the turn's creation until it waited on no one but its worker: until the worker it ran on was launched when it waited for one, else until the worker took it. */
+                        queued_ms: number;
+                        /** @description From the launch of the worker the turn waited for until that worker took it: the container, its claim and the checkpoint restore. 0 when a worker already running took it. */
+                        startup_ms: number;
+                        /** @description Time in the worker with no tool call open and no answer awaited: the model's calls and the engine's own work. */
+                        model_ms: number | null;
+                        /** @description Time in the worker with a tool call open, a subagent's included, and no person's answer awaited. */
+                        tool_ms: number | null;
+                        /** @description Time in the worker awaiting a person's answer to a permission request or question. */
+                        approval_wait_ms: number | null;
+                        /** @description From the engine's result until the turn was recorded ended: the checkpoint and the control plane's finalize. */
+                        finishing_ms: number | null;
+                        /** @description From the turn's creation until it ended; null while it has not. The parts above add up to it when all are known. */
+                        total_ms: number | null;
+                    } | null;
+                    /**
+                     * @description True when `audit_slack_text_hidden` emptied `message`.
+                     * @default false
+                     */
+                    message_hidden: boolean;
+                }[];
+                next_cursor: string | null;
+            };
+            /**
+             * @description True when `audit_slack_text_hidden` removed `session.title`.
+             * @default false
+             */
+            title_hidden: boolean;
         };
         ListAdminSessionsResponse: {
             items: {
@@ -11167,6 +11458,36 @@ export interface components {
                 created_at: string;
                 takeover_required_at: string | null;
             }[];
+        };
+        ListAuditTargetsResponse: {
+            items: ({
+                /** @constant */
+                kind: "conversation";
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                conversation_kind: "channel" | "dm";
+                /** Format: uuid */
+                agent_id: string;
+                /** Format: date-time */
+                last_activity_at: string;
+                turn_count: number;
+            } | {
+                /** @constant */
+                kind: "session";
+                /** Format: uuid */
+                id: string;
+                agent_id: string | null;
+                /** Format: date-time */
+                last_activity_at: string;
+                /** @enum {string} */
+                status: "queued" | "running" | "needs_input" | "idle" | "failed" | "stopped";
+                /** @enum {string} */
+                share_scope: "private" | "people" | "team" | "workspace" | "private_channel";
+                /** @description Frozen when its owner was disabled. */
+                frozen: boolean;
+            })[];
+            next_cursor: string | null;
         };
         ListSessionCleanupsResponse: {
             counts: {
@@ -11329,6 +11650,8 @@ export interface components {
                     idle_pause_minutes: number;
                     /** @default 90 */
                     audit_retention_days: number;
+                    /** @default false */
+                    audit_slack_text_hidden: boolean;
                     /** @default false */
                     slack_guest_enabled: boolean;
                     /** @default false */
@@ -12081,6 +12404,7 @@ export interface components {
             } | null;
             judgment_count: number;
             judge_cost_usd: number;
+            judge_estimated_call_count?: number;
         };
         RejudgeSessionResponse: {
             /** Format: uuid */
@@ -12312,7 +12636,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            operation: "create_session" | "append_message" | "answer" | "interrupt" | "pause" | "close" | "terminate" | "resume" | "recovery_decision" | "revoke_execution" | "issue_password_reset" | "reset_password" | "recover_admin" | "bootstrap_admin" | "recover_owner" | "bootstrap_owner" | "set_primary_owner" | "transfer_primary_owner" | "lock_login" | "takeover" | "link_account" | "unlink_account" | "invite_member" | "accept_invite" | "revoke_invite" | "change_member_role" | "disable_member" | "enable_member" | "disable_user" | "enable_user" | "create_agent" | "update_agent" | "create_agent_release" | "activate_agent" | "delete_agent" | "create_api_key" | "revoke_api_key" | "create_team" | "rename_team" | "set_team_managing_channel" | "delete_team" | "add_team_member" | "remove_team_member" | "set_team_member_role" | "set_agent_managing_team" | "set_team_budget_limit" | "set_agent_budget_limit" | "set_agent_usage" | "set_agent_caller_limits" | "set_agent_access_settings" | "add_agent_admin" | "remove_agent_admin" | "assign_ownerless_agent_admin" | "bind_credential" | "unbind_credential" | "link_agent_identity" | "revoke_agent_identity" | "set_surface_binding" | "request_surface_binding" | "resolve_surface_binding" | "share_session" | "request_push" | "resolve_push" | "decide_push" | "push" | "open_pull_request" | "update_pull_request" | "comment_pull_request" | "close_pull_request" | "reopen_pull_request" | "merge_pull_request" | "call_mcp" | "set_slack_secret" | "delete_slack_secret" | "delete_slack_app" | "set_github_app" | "delete_github_app" | "mint_github_token" | "set_github_ceiling" | "set_github_pull_request_settings" | "set_agent_pull_request_settings" | "add_repository" | "set_repository_branch" | "remove_repository" | "import_repository" | "import_connection" | "import_mcp_server" | "create_connection" | "create_mcp_server" | "set_settings_credential" | "set_connection_auto_mode" | "set_connection_models" | "set_connection_model_billing" | "disable_connection" | "enable_connection" | "retry_connection" | "disable_mcp_server" | "set_mcp_server_workspaces" | "resolve_repository" | "set_agent_github" | "set_agent_mcp" | "set_agent_workspace_mcp" | "set_agent_workspace_mcp_tools" | "set_repository_github_app" | "review_pull_request" | "dispatch_workflow" | "rerun_workflow" | "attach_repository" | "set_github_packages_token" | "delete_github_packages_token" | "set_github_packages_allowlist" | "fetch_github_package" | "fetch_package" | "create_achievement_category" | "update_achievement_category" | "archive_achievement_category" | "create_achievement_type" | "update_achievement_type" | "archive_achievement_type" | "create_achievement_rule" | "update_achievement_rule" | "disable_achievement_rule" | "enable_achievement_rule" | "set_achievement_judge" | "set_web_fetch_preflight" | "set_web_search" | "set_agent_web_search" | "set_public_web_read" | "set_agent_public_web_read" | "set_personal_mcp_review_all" | "set_workspace_permissions" | "set_agent_memory_access" | "set_memory_ceiling" | "set_agent_dm_enabled" | "set_audit_retention" | "rejudge_session" | "review_achievement" | "set_env_variable" | "delete_env_variable" | "set_env_variable_grants" | "resolve_session_env" | "reject_session_env" | "resolve_session_engine_settings" | "set_workspace_engine_settings" | "set_agent_engine_settings" | "register_extension" | "approve_extension" | "attach_extension" | "detach_extension" | "archive_extension" | "revert_extension" | "update_extension_sync" | "register_skill_repository" | "remove_skill_repository" | "update_skill_repository_ref" | "update_skill_repository_access" | "set_skill_repository_switch" | "acknowledge_skill_repository_notice" | "create_login_provider" | "update_login_provider" | "refresh_login_provider_discovery" | "set_login_provider_secret" | "test_login_provider" | "enable_login_provider" | "disable_login_provider" | "delete_login_provider" | "link_login_method" | "unlink_login_method" | "set_password_login" | "set_emergency_admin" | "set_credential_lifetimes" | "apply_credential_lifetimes" | "update_slack_settings" | "update_github_webhook_settings" | "update_installation_config" | "revoke_conversation_runtime_token" | "delete_conversation_runtime_token" | "create_workspace_mcp_server" | "delete_workspace_mcp_server" | "set_workspace_mcp_credential" | "create_api_connection" | "set_api_connection_key" | "set_agent_api_connection" | "connect_workspace_mcp_server" | "disconnect_workspace_mcp_server" | "set_workspace_mcp_tools" | "set_workspace_mcp_default_install" | "set_skill_default_install" | "set_workspace_mcp_accepted_auth_kinds" | "set_workspace_mcp_connection_layers" | "allow_egress_destination" | "remove_egress_destination" | "request_egress_destination" | "decide_egress_request" | "revoke_egress_token" | "create_egress_ca" | "rotate_egress_ca" | "delete_conversation_records" | "set_slack_allowed_bots" | "approve_slack_notice" | "revoke_slack_notice" | "resolve_unknown_budget" | "set_conversation_rollout" | "set_agent_proactive" | "emergency_stop_surface_binding" | "emergency_stop_agent" | "reenable_agent" | "emergency_stop_workspace" | "reenable_workspace" | "refuse_egress" | "revert_memory_file" | "purge_memory_file" | "release_memory_file" | "erase_memory_revision" | "delete_inactive_session" | "restore_inactive_session" | "purge_inactive_session" | "defer_inactive_session" | "create_routine" | "pause_routine" | "resume_routine" | "delete_routine" | "cancel_follow_up" | "interject_look_around";
+            operation: "create_session" | "append_message" | "answer" | "interrupt" | "pause" | "close" | "terminate" | "resume" | "recovery_decision" | "revoke_execution" | "issue_password_reset" | "reset_password" | "recover_admin" | "bootstrap_admin" | "recover_owner" | "bootstrap_owner" | "set_primary_owner" | "transfer_primary_owner" | "lock_login" | "takeover" | "link_account" | "unlink_account" | "invite_member" | "accept_invite" | "revoke_invite" | "change_member_role" | "disable_member" | "enable_member" | "disable_user" | "enable_user" | "create_agent" | "update_agent" | "create_agent_release" | "activate_agent" | "delete_agent" | "create_api_key" | "revoke_api_key" | "create_team" | "rename_team" | "set_team_managing_channel" | "delete_team" | "add_team_member" | "remove_team_member" | "set_team_member_role" | "set_agent_managing_team" | "set_team_budget_limit" | "set_agent_budget_limit" | "set_agent_usage" | "set_agent_caller_limits" | "set_agent_access_settings" | "add_agent_admin" | "remove_agent_admin" | "assign_ownerless_agent_admin" | "bind_credential" | "unbind_credential" | "link_agent_identity" | "revoke_agent_identity" | "set_surface_binding" | "request_surface_binding" | "resolve_surface_binding" | "share_session" | "request_push" | "resolve_push" | "decide_push" | "push" | "open_pull_request" | "update_pull_request" | "comment_pull_request" | "close_pull_request" | "reopen_pull_request" | "merge_pull_request" | "call_mcp" | "set_slack_secret" | "delete_slack_secret" | "delete_slack_app" | "set_github_app" | "delete_github_app" | "mint_github_token" | "set_github_ceiling" | "set_github_pull_request_settings" | "set_agent_pull_request_settings" | "add_repository" | "set_repository_branch" | "remove_repository" | "import_repository" | "import_connection" | "import_mcp_server" | "create_connection" | "create_mcp_server" | "set_settings_credential" | "set_connection_auto_mode" | "set_connection_models" | "set_connection_model_billing" | "disable_connection" | "enable_connection" | "retry_connection" | "disable_mcp_server" | "set_mcp_server_workspaces" | "resolve_repository" | "set_agent_github" | "set_agent_mcp" | "set_agent_workspace_mcp" | "set_agent_workspace_mcp_tools" | "set_repository_github_app" | "review_pull_request" | "dispatch_workflow" | "rerun_workflow" | "attach_repository" | "set_github_packages_token" | "delete_github_packages_token" | "set_github_packages_allowlist" | "fetch_github_package" | "fetch_package" | "create_achievement_category" | "update_achievement_category" | "archive_achievement_category" | "create_achievement_type" | "update_achievement_type" | "archive_achievement_type" | "create_achievement_rule" | "update_achievement_rule" | "disable_achievement_rule" | "enable_achievement_rule" | "set_achievement_judge" | "set_web_fetch_preflight" | "set_web_search" | "set_agent_web_search" | "set_public_web_read" | "set_agent_public_web_read" | "set_personal_mcp_review_all" | "set_workspace_permissions" | "set_agent_memory_access" | "set_memory_ceiling" | "set_agent_dm_enabled" | "set_audit_retention" | "set_audit_slack_text" | "rejudge_session" | "review_achievement" | "set_env_variable" | "delete_env_variable" | "set_env_variable_grants" | "resolve_session_env" | "reject_session_env" | "resolve_session_engine_settings" | "set_workspace_engine_settings" | "set_agent_engine_settings" | "register_extension" | "approve_extension" | "attach_extension" | "detach_extension" | "archive_extension" | "revert_extension" | "update_extension_sync" | "register_skill_repository" | "remove_skill_repository" | "update_skill_repository_ref" | "update_skill_repository_access" | "set_skill_repository_switch" | "acknowledge_skill_repository_notice" | "create_login_provider" | "update_login_provider" | "refresh_login_provider_discovery" | "set_login_provider_secret" | "test_login_provider" | "enable_login_provider" | "disable_login_provider" | "delete_login_provider" | "link_login_method" | "unlink_login_method" | "set_password_login" | "set_emergency_admin" | "set_credential_lifetimes" | "apply_credential_lifetimes" | "update_slack_settings" | "update_github_webhook_settings" | "update_installation_config" | "revoke_conversation_runtime_token" | "delete_conversation_runtime_token" | "create_workspace_mcp_server" | "delete_workspace_mcp_server" | "set_workspace_mcp_credential" | "create_api_connection" | "set_api_connection_key" | "set_agent_api_connection" | "connect_workspace_mcp_server" | "disconnect_workspace_mcp_server" | "set_workspace_mcp_tools" | "set_workspace_mcp_default_install" | "set_skill_default_install" | "set_workspace_mcp_accepted_auth_kinds" | "set_workspace_mcp_connection_layers" | "allow_egress_destination" | "remove_egress_destination" | "request_egress_destination" | "decide_egress_request" | "revoke_egress_token" | "create_egress_ca" | "rotate_egress_ca" | "delete_conversation_records" | "set_slack_allowed_bots" | "approve_slack_notice" | "revoke_slack_notice" | "resolve_unknown_budget" | "set_conversation_rollout" | "set_agent_proactive" | "emergency_stop_surface_binding" | "emergency_stop_agent" | "reenable_agent" | "emergency_stop_workspace" | "reenable_workspace" | "refuse_egress" | "revert_memory_file" | "purge_memory_file" | "release_memory_file" | "erase_memory_revision" | "delete_inactive_session" | "restore_inactive_session" | "purge_inactive_session" | "defer_inactive_session" | "create_routine" | "pause_routine" | "resume_routine" | "delete_routine" | "cancel_follow_up" | "interject_look_around";
             target_ref: {
                 /** Format: uuid */
                 session_id: string;
@@ -12321,7 +12645,7 @@ export interface components {
             } | {
                 resource: {
                     /** @enum {string} */
-                    kind: "workspace" | "session" | "invite" | "agent" | "agent_release" | "surface_binding" | "session_link" | "dispatch" | "memory" | "routine" | "artifact" | "mcp_server" | "api_key" | "team" | "extension_bundle" | "conversation";
+                    kind: "workspace" | "session" | "invite" | "agent" | "agent_release" | "surface_binding" | "session_link" | "dispatch" | "memory" | "routine" | "artifact" | "mcp_server" | "api_key" | "team" | "extension_bundle" | "conversation" | "user";
                     id: string;
                 };
                 workspace_id: string | null;
@@ -12367,7 +12691,7 @@ export interface components {
             } | {
                 resource: {
                     /** @enum {string} */
-                    kind: "workspace" | "session" | "invite" | "agent" | "agent_release" | "surface_binding" | "session_link" | "dispatch" | "memory" | "routine" | "artifact" | "mcp_server" | "api_key" | "team" | "extension_bundle" | "conversation";
+                    kind: "workspace" | "session" | "invite" | "agent" | "agent_release" | "surface_binding" | "session_link" | "dispatch" | "memory" | "routine" | "artifact" | "mcp_server" | "api_key" | "team" | "extension_bundle" | "conversation" | "user";
                     id: string;
                 };
                 workspace_id: string | null;
@@ -12419,6 +12743,8 @@ export interface components {
                     idle_pause_minutes: number;
                     /** @default 90 */
                     audit_retention_days: number;
+                    /** @default false */
+                    audit_slack_text_hidden: boolean;
                     /** @default false */
                     slack_guest_enabled: boolean;
                     /** @default false */
@@ -12839,6 +13165,11 @@ export interface components {
         AuditRetentionResponse: {
             audit_retention_days: number;
         };
+        AuditSlackTextResponse: {
+            audit_slack_text_hidden: boolean;
+            /** Format: uuid */
+            receipt_id: string;
+        };
         ListAuditActorsResponse: {
             items: {
                 /** Format: uuid */
@@ -12872,6 +13203,11 @@ export interface components {
                 outcome: string;
                 /** @description A decision's reason. Null on receipts (GET /v1/receipts/{id} has their error), except `more_refusals` on the one summary of a turn's MCP refusals past the cap: the later ones are not recorded one by one. */
                 reason_code: string | null;
+                /** @description The reason the person wrote. */
+                justification?: string | null;
+                justification_category?: string | null;
+                /** @description An audit read's outside record, such as a ticket. */
+                justification_reference?: string | null;
                 /** @description Where a decision's request came from (`web`, `api`, `slack`, …); null on receipts. */
                 surface: string | null;
                 /** @description The server and tool a `call_mcp` receipt names (`tool` null when the call named none); null on every other row. */
@@ -12891,6 +13227,11 @@ export interface components {
                     name: string | null;
                     reason: string;
                 };
+                /**
+                 * @description Only on an `allow_egress_destination` or `remove_egress_destination` receipt whose row is a block: the row that was added or removed shuts the address.
+                 * @constant
+                 */
+                egress_block?: true;
                 /** @description Only on an ordinary allow of a read: the row stands for every such read by the same principal of the same target within one hour (UTC). `count` is how many there were, `at` the first and `last_at` the last; `request_id` is the first one's. */
                 counted?: {
                     count: number;
@@ -12955,6 +13296,11 @@ export interface components {
             outcome: string;
             /** @description A decision's reason. Null on receipts (GET /v1/receipts/{id} has their error), except `more_refusals` on the one summary of a turn's MCP refusals past the cap: the later ones are not recorded one by one. */
             reason_code: string | null;
+            /** @description The reason the person wrote. */
+            justification?: string | null;
+            justification_category?: string | null;
+            /** @description An audit read's outside record, such as a ticket. */
+            justification_reference?: string | null;
             /** @description Where a decision's request came from (`web`, `api`, `slack`, …); null on receipts. */
             surface: string | null;
             /** @description The server and tool a `call_mcp` receipt names (`tool` null when the call named none); null on every other row. */
@@ -12974,6 +13320,11 @@ export interface components {
                 name: string | null;
                 reason: string;
             };
+            /**
+             * @description Only on an `allow_egress_destination` or `remove_egress_destination` receipt whose row is a block: the row that was added or removed shuts the address.
+             * @constant
+             */
+            egress_block?: true;
             /** @description Only on an ordinary allow of a read: the row stands for every such read by the same principal of the same target within one hour (UTC). `count` is how many there were, `at` the first and `last_at` the last; `request_id` is the first one's. */
             counted?: {
                 count: number;
@@ -14757,6 +15108,8 @@ export interface components {
                     /** @default 90 */
                     audit_retention_days: number;
                     /** @default false */
+                    audit_slack_text_hidden: boolean;
+                    /** @default false */
                     slack_guest_enabled: boolean;
                     /** @default false */
                     web_fetch_preflight: boolean;
@@ -14798,8 +15151,8 @@ export interface components {
                 created_at: string;
             } | null;
             scopes: ("sessions:read" | "sessions:write" | "sessions:approve" | "sessions:control" | "sessions:recover")[];
-            permissions: ("workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use")[];
-            restricted?: ("workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use")[];
+            permissions: ("workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use")[];
+            restricted?: ("workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use")[];
             session_defaults?: {
                 /** @enum {string} */
                 share_scope: "private" | "workspace";
@@ -15036,6 +15389,7 @@ export interface components {
             judgment_count: number;
             judge_calls: number;
             judge_cost_usd: string;
+            judge_estimated_call_count?: number;
             cost_per_achievement_usd: string | null;
             by_category: {
                 /** Format: uuid */
@@ -15496,6 +15850,11 @@ export interface components {
                     } | null;
                     reason: string;
                 } | null;
+                /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are. */
+                awaiting_budget?: {
+                    admins: string[];
+                    more_admins: number;
+                } | null;
                 active_release_id: string | null;
                 activation_revision: number;
                 /** @constant */
@@ -15583,6 +15942,8 @@ export interface components {
                 inactive: number;
                 /** @description How many of `all` no one live administers now (`ownerless` true). */
                 ownerless: number;
+                /** @description How many of `all` have a monthly budget of 0. Absent from a server older than the field. */
+                awaiting_budget?: number;
                 /** @description How many of `all`, archived ones aside, have their Slack app installed now, a hand-made app included: those whose summary `channels` has `slack`. Absent from a server older than the field. */
                 slack_installed?: number;
             };
@@ -15831,6 +16192,7 @@ export interface components {
                     basis: "table" | "litellm" | "private_unlisted" | "unpriced" | "admin" | "admin_carried";
                     /** @enum {string} */
                     not_carried?: "prompt_tiers";
+                    priced?: boolean;
                     changed_by: string | null;
                     changed_at: string | null;
                 }[];
@@ -15949,6 +16311,11 @@ export interface components {
                         name: string;
                     } | null;
                     reason: string;
+                } | null;
+                /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are. */
+                awaiting_budget?: {
+                    admins: string[];
+                    more_admins: number;
                 } | null;
                 active_release_id: string | null;
                 activation_revision: number;
@@ -16257,6 +16624,11 @@ export interface components {
                         name: string;
                     } | null;
                     reason: string;
+                } | null;
+                /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are. */
+                awaiting_budget?: {
+                    admins: string[];
+                    more_admins: number;
                 } | null;
                 active_release_id: string | null;
                 activation_revision: number;
@@ -17012,6 +17384,11 @@ export interface components {
                     } | null;
                     reason: string;
                 } | null;
+                /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are. */
+                awaiting_budget?: {
+                    admins: string[];
+                    more_admins: number;
+                } | null;
                 active_release_id: string | null;
                 activation_revision: number;
                 /** @constant */
@@ -17066,6 +17443,11 @@ export interface components {
                     } | null;
                     reason: string;
                 } | null;
+                /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are. */
+                awaiting_budget?: {
+                    admins: string[];
+                    more_admins: number;
+                } | null;
                 active_release_id: string | null;
                 activation_revision: number;
                 /** @constant */
@@ -17119,6 +17501,11 @@ export interface components {
                             name: string;
                         } | null;
                         reason: string;
+                    } | null;
+                    /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are. */
+                    awaiting_budget?: {
+                        admins: string[];
+                        more_admins: number;
                     } | null;
                     active_release_id: string | null;
                     activation_revision: number;
@@ -17176,6 +17563,11 @@ export interface components {
                         name: string;
                     } | null;
                     reason: string;
+                } | null;
+                /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are. */
+                awaiting_budget?: {
+                    admins: string[];
+                    more_admins: number;
                 } | null;
                 active_release_id: string | null;
                 activation_revision: number;
@@ -17458,8 +17850,9 @@ export interface components {
             agent_id: string | null;
             host: string;
             port: number;
-            /** @enum {string} */
-            network: "public" | "private";
+            /** @constant */
+            kind?: "block";
+            network: ("public" | "private") | null;
             /** @enum {string} */
             source?: "console" | "env_import";
             methods?: ("GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS")[] | null;
@@ -17482,6 +17875,8 @@ export interface components {
         CreateEgressDestinationRequest: {
             host: string;
             port?: number;
+            /** @enum {string} */
+            kind?: "allow" | "block";
             agent_id?: string | null;
             acknowledge_private?: boolean;
             methods?: ("GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS")[] | null;
@@ -17546,6 +17941,7 @@ export interface components {
                         [key: string]: string;
                     };
                     commands: string[];
+                    python_modules?: string[];
                 };
             }[];
         };
@@ -17914,11 +18310,11 @@ export interface components {
                     };
                     /** @description What changed that a manager should know, one entry per rule, merged over the versions the notice spans: `large_change`, `scripts_added`, `description_changed`, `new_url`, the gate's warnings (`hidden_unicode`, `instruction_like`, `host_not_allowlisted`, …) and notices (`license_changed`, `binary_added`). A later version may name more. */
                     findings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description GitHub's comparison of the two commits; null when either is unknown or they are the same. */
@@ -17955,20 +18351,20 @@ export interface components {
                     checked_at: string | null;
                     /** @description What the automatic check found and let through, in what changed since the baseline. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
-                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`). A later version may name more. */
+                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`, `module_missing`, `modules_unjudged`). A later version may name more. */
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description Why an approval would be refused now; null when it would be taken (GitHub is asked once more at approval). `baseline_changed` and `repository_changed` clear once the repository is checked again. */
@@ -17997,28 +18393,28 @@ export interface components {
                     }[];
                     /** @description The rules that refused the content; empty unless `blocked`. */
                     blocks: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description What the gate found and let through, in what changed since the approved version before it. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                 } | null;
@@ -18241,11 +18637,11 @@ export interface components {
                     };
                     /** @description What changed that a manager should know, one entry per rule, merged over the versions the notice spans: `large_change`, `scripts_added`, `description_changed`, `new_url`, the gate's warnings (`hidden_unicode`, `instruction_like`, `host_not_allowlisted`, …) and notices (`license_changed`, `binary_added`). A later version may name more. */
                     findings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description GitHub's comparison of the two commits; null when either is unknown or they are the same. */
@@ -18282,20 +18678,20 @@ export interface components {
                     checked_at: string | null;
                     /** @description What the automatic check found and let through, in what changed since the baseline. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
-                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`). A later version may name more. */
+                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`, `module_missing`, `modules_unjudged`). A later version may name more. */
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description Why an approval would be refused now; null when it would be taken (GitHub is asked once more at approval). `baseline_changed` and `repository_changed` clear once the repository is checked again. */
@@ -18324,28 +18720,28 @@ export interface components {
                     }[];
                     /** @description The rules that refused the content; empty unless `blocked`. */
                     blocks: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description What the gate found and let through, in what changed since the approved version before it. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                 } | null;
@@ -18563,11 +18959,11 @@ export interface components {
                     };
                     /** @description What changed that a manager should know, one entry per rule, merged over the versions the notice spans: `large_change`, `scripts_added`, `description_changed`, `new_url`, the gate's warnings (`hidden_unicode`, `instruction_like`, `host_not_allowlisted`, …) and notices (`license_changed`, `binary_added`). A later version may name more. */
                     findings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description GitHub's comparison of the two commits; null when either is unknown or they are the same. */
@@ -18604,20 +19000,20 @@ export interface components {
                     checked_at: string | null;
                     /** @description What the automatic check found and let through, in what changed since the baseline. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
-                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`). A later version may name more. */
+                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`, `module_missing`, `modules_unjudged`). A later version may name more. */
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description Why an approval would be refused now; null when it would be taken (GitHub is asked once more at approval). `baseline_changed` and `repository_changed` clear once the repository is checked again. */
@@ -18646,28 +19042,28 @@ export interface components {
                     }[];
                     /** @description The rules that refused the content; empty unless `blocked`. */
                     blocks: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description What the gate found and let through, in what changed since the approved version before it. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                 } | null;
@@ -18815,11 +19211,11 @@ export interface components {
                     };
                     /** @description What changed that a manager should know, one entry per rule, merged over the versions the notice spans: `large_change`, `scripts_added`, `description_changed`, `new_url`, the gate's warnings (`hidden_unicode`, `instruction_like`, `host_not_allowlisted`, …) and notices (`license_changed`, `binary_added`). A later version may name more. */
                     findings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description GitHub's comparison of the two commits; null when either is unknown or they are the same. */
@@ -18856,20 +19252,20 @@ export interface components {
                     checked_at: string | null;
                     /** @description What the automatic check found and let through, in what changed since the baseline. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
-                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`). A later version may name more. */
+                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`, `module_missing`, `modules_unjudged`). A later version may name more. */
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description Why an approval would be refused now; null when it would be taken (GitHub is asked once more at approval). `baseline_changed` and `repository_changed` clear once the repository is checked again. */
@@ -18898,28 +19294,28 @@ export interface components {
                     }[];
                     /** @description The rules that refused the content; empty unless `blocked`. */
                     blocks: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description What the gate found and let through, in what changed since the approved version before it. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                 } | null;
@@ -19070,11 +19466,11 @@ export interface components {
                     };
                     /** @description What changed that a manager should know, one entry per rule, merged over the versions the notice spans: `large_change`, `scripts_added`, `description_changed`, `new_url`, the gate's warnings (`hidden_unicode`, `instruction_like`, `host_not_allowlisted`, …) and notices (`license_changed`, `binary_added`). A later version may name more. */
                     findings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description GitHub's comparison of the two commits; null when either is unknown or they are the same. */
@@ -19111,20 +19507,20 @@ export interface components {
                     checked_at: string | null;
                     /** @description What the automatic check found and let through, in what changed since the baseline. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
-                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`). A later version may name more. */
+                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`, `module_missing`, `modules_unjudged`). A later version may name more. */
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description Why an approval would be refused now; null when it would be taken (GitHub is asked once more at approval). `baseline_changed` and `repository_changed` clear once the repository is checked again. */
@@ -19153,28 +19549,28 @@ export interface components {
                     }[];
                     /** @description The rules that refused the content; empty unless `blocked`. */
                     blocks: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description What the gate found and let through, in what changed since the approved version before it. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                 } | null;
@@ -19321,11 +19717,11 @@ export interface components {
                     };
                     /** @description What changed that a manager should know, one entry per rule, merged over the versions the notice spans: `large_change`, `scripts_added`, `description_changed`, `new_url`, the gate's warnings (`hidden_unicode`, `instruction_like`, `host_not_allowlisted`, …) and notices (`license_changed`, `binary_added`). A later version may name more. */
                     findings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description GitHub's comparison of the two commits; null when either is unknown or they are the same. */
@@ -19362,20 +19758,20 @@ export interface components {
                     checked_at: string | null;
                     /** @description What the automatic check found and let through, in what changed since the baseline. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
-                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`). A later version may name more. */
+                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`, `module_missing`, `modules_unjudged`). A later version may name more. */
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description Why an approval would be refused now; null when it would be taken (GitHub is asked once more at approval). `baseline_changed` and `repository_changed` clear once the repository is checked again. */
@@ -19404,28 +19800,28 @@ export interface components {
                     }[];
                     /** @description The rules that refused the content; empty unless `blocked`. */
                     blocks: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description What the gate found and let through, in what changed since the approved version before it. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                 } | null;
@@ -20061,8 +20457,9 @@ export interface components {
                     /** @enum {string} */
                     by: "runner" | "server";
                 } | null;
-                refusal: ("budget" | "unknown_price_tokens") | null;
+                refusal: ("budget" | "unknown_price_tokens" | "budget_zero") | null;
                 refusal_reserve_cost_usd?: string | null;
+                budget_left_usd?: string | null;
                 end_reason: ("completed_no_decision" | "engine_failed" | "runtime_failed" | "model_call_limit" | "tool_call_limit" | "time_limit" | "interrupted" | "not_taken" | "stale" | "lease_expired" | "emergency_stopped" | "rollout_lowered" | "dm_turned_off" | "not_queued" | "budget" | "concurrency" | "gave_up_after_retries") | null;
                 end_detail: string | null;
                 requester: ({
@@ -20126,8 +20523,9 @@ export interface components {
                     /** @enum {string} */
                     by: "runner" | "server";
                 } | null;
-                refusal: ("budget" | "unknown_price_tokens") | null;
+                refusal: ("budget" | "unknown_price_tokens" | "budget_zero") | null;
                 refusal_reserve_cost_usd?: string | null;
+                budget_left_usd?: string | null;
                 end_reason: ("completed_no_decision" | "engine_failed" | "runtime_failed" | "model_call_limit" | "tool_call_limit" | "time_limit" | "interrupted" | "not_taken" | "stale" | "lease_expired" | "emergency_stopped" | "rollout_lowered" | "dm_turned_off" | "not_queued" | "budget" | "concurrency" | "gave_up_after_retries") | null;
                 end_detail: string | null;
                 requester: ({
@@ -20215,6 +20613,128 @@ export interface components {
                 /** Format: date-time */
                 read_at: string;
             }[] | null;
+        };
+        ConversationAuditReadResponse: {
+            conversation: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                kind: "channel" | "dm";
+                /** Format: uuid */
+                agent_id: string;
+            };
+            items: {
+                turn: {
+                    /** Format: uuid */
+                    id: string;
+                    /** Format: date-time */
+                    started_at: string;
+                    ended_at: string | null;
+                    /** @enum {string} */
+                    state: "running" | "decided" | "no_decision" | "voided_by_delete";
+                    waiting?: ("retrying" | "late") | null;
+                    limit: {
+                        /** @enum {string} */
+                        reached: "model_call_limit" | "tool_call_limit" | "time_limit";
+                        /** @enum {string} */
+                        by: "runner" | "server";
+                    } | null;
+                    refusal: ("budget" | "unknown_price_tokens" | "budget_zero") | null;
+                    refusal_reserve_cost_usd?: string | null;
+                    budget_left_usd?: string | null;
+                    end_reason: ("completed_no_decision" | "engine_failed" | "runtime_failed" | "model_call_limit" | "tool_call_limit" | "time_limit" | "interrupted" | "not_taken" | "stale" | "lease_expired" | "emergency_stopped" | "rollout_lowered" | "dm_turned_off" | "not_queued" | "budget" | "concurrency" | "gave_up_after_retries") | null;
+                    end_detail: string | null;
+                    requester: ({
+                        /** @constant */
+                        kind: "user";
+                        /** Format: uuid */
+                        user_id: string;
+                    } | {
+                        /** @constant */
+                        kind: "slack_user";
+                    } | {
+                        /** @constant */
+                        kind: "slack_bot";
+                    } | {
+                        /** @constant */
+                        kind: "operator";
+                    } | {
+                        /** @constant */
+                        kind: "agent";
+                    } | {
+                        /** @constant */
+                        kind: "routine";
+                    }) | {
+                        kind: string;
+                    };
+                    decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task" | "propose_routine" | "introduce") | null;
+                    models: string[];
+                    input_tokens: number;
+                    output_tokens: number;
+                    cost_usd: string;
+                    unpriced_calls: number;
+                    slack_thread: {
+                        team_id: string;
+                        channel_id: string;
+                        thread_ts: string;
+                        /** Format: uri */
+                        url: string;
+                    } | null;
+                    thread_task_session_id: string | null;
+                    /** @enum {string} */
+                    place: "channel" | "dm";
+                    decision_reason: string | null;
+                    read_tools: string[] | null;
+                    withheld: boolean;
+                };
+                messages: {
+                    /** Format: uuid */
+                    id: string;
+                    /** @enum {string} */
+                    source: "web" | "slack";
+                    /** Format: date-time */
+                    sent_at: string;
+                    body: string | null;
+                    body_state: ("withheld" | "loading" | "not_loaded" | "unavailable" | "deleted" | "hidden" | "no_access") | null;
+                    slack: {
+                        ts: string;
+                        /** Format: uri */
+                        url: string;
+                    } | null;
+                }[];
+                answer: {
+                    body: string | null;
+                    body_state: ("withheld" | "loading" | "not_loaded" | "unavailable" | "deleted") | null;
+                } | null;
+                proposal?: {
+                    /** Format: uuid */
+                    id?: string;
+                    effect: ("proposed" | "open_proposal" | "open_work" | "expired_without_new_signal" | "rollout_not_on" | "no_thread" | "channel_mention_only" | "muted") | null;
+                    state: ("open" | "started" | "expired" | "withdrawn") | null;
+                    result: ("started" | "ignored" | "expired" | "completed" | "failed") | null;
+                } | null;
+                repository_reads?: {
+                    kind: string;
+                    repository: string;
+                    path: string | null;
+                    number: number | null;
+                    commit: string | null;
+                    /** Format: date-time */
+                    read_at: string;
+                }[] | null;
+                slack_only: {
+                    slack: {
+                        ts: string;
+                        /** Format: uri */
+                        url: string;
+                    } | null;
+                    body: string | null;
+                    body_state: ("withheld" | "loading" | "not_loaded" | "unavailable" | "deleted" | "hidden" | "no_access") | null;
+                } | null;
+                /** @description Sessions this turn's thread opened or messaged. */
+                session_ids: string[];
+            }[];
+            next_cursor: string | null;
         };
         ListFollowUpsResponse: {
             items: {
@@ -20362,7 +20882,7 @@ export interface components {
                     /** @enum {string} */
                     state: "waiting" | "running" | "ended";
                     decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task" | "propose_routine" | "introduce") | null;
-                    end_reason: ("decided" | "deleted" | "budget" | "unknown_price_tokens" | "model_call_limit" | "tool_call_limit" | "time_limit" | "not_taken" | "lease_expired" | "stopped" | "dm_turned_off" | "failed") | null;
+                    end_reason: ("decided" | "deleted" | "budget" | "unknown_price_tokens" | "budget_zero" | "model_call_limit" | "tool_call_limit" | "time_limit" | "not_taken" | "lease_expired" | "stopped" | "dm_turned_off" | "failed") | null;
                 } | null;
                 slack_thread: {
                     /** Format: uri */
@@ -20421,8 +20941,11 @@ export interface components {
                     started_at: string;
                     ended_at: string | null;
                     decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task" | "propose_routine" | "introduce") | null;
-                    end_reason: ("decided" | "deleted" | "budget" | "unknown_price_tokens" | "model_call_limit" | "tool_call_limit" | "time_limit" | "not_taken" | "lease_expired" | "stopped" | "dm_turned_off" | "failed") | null;
+                    end_reason: ("decided" | "deleted" | "budget" | "unknown_price_tokens" | "budget_zero" | "model_call_limit" | "tool_call_limit" | "time_limit" | "not_taken" | "lease_expired" | "stopped" | "dm_turned_off" | "failed") | null;
+                    /** @constant */
+                    budget_short?: true;
                     refusal_reserve_cost_usd?: string | null;
+                    budget_left_usd?: string | null;
                     answer: string | null;
                 }[];
             }[];
@@ -20546,10 +21069,8 @@ export interface components {
             /** Format: uuid */
             agent_id: string;
             limit: {
-                /** @description USD a month, to six decimals; null leaves cost unlimited. */
-                cost_usd: number | null;
-                /** @description Tokens a month; null leaves tokens unlimited. */
-                tokens: number | null;
+                /** @description USD a month, to six decimals. At 0, as it is until an admin sets one, the agent runs for no one. */
+                cost_usd: number;
             };
             revision: string | null;
             usage: {
@@ -20560,43 +21081,121 @@ export interface components {
                 period_start: string;
                 /** @description The installation's budget time zone that cut this month: it starts at 00:00 on the 1st there. */
                 time_zone: string;
-                /** @description Where the agent's own work stops, in percent of a limit. */
+                /** @description Where the agent's own work stops, in percent of the budget. */
                 agent_stop_percent: number;
                 /** @description Calls in `spent` charged from an estimate. */
                 estimated_call_count: number;
                 cost_usd: {
-                    /** @description Charged this month, estimates included. */
+                    /** @description Charged this month, estimates included: `billed` and `converted` together. */
                     spent: number;
+                    /** @description What providers bill for. */
+                    billed?: number;
+                    /** @description What nobody bills for, counted at the model's price. */
+                    converted?: number;
                     /** @description Held by running calls. */
                     reserved: number;
-                    /** @description Spent and reserved together reached `agent_stop_percent` of this part's limit: the agent's own work is refused. Null: no limit. */
-                    agent_stopped: boolean | null;
-                    /** @description Spent and reserved together reached this part's limit: every call is refused. Null: no limit. */
-                    stopped?: boolean | null;
+                    /** @description Spent and reserved together reached `agent_stop_percent` of the budget: the agent's own work is refused. */
+                    agent_stopped: boolean;
+                    /** @description Spent and reserved together reached the budget: every call is refused. */
+                    stopped: boolean;
                 };
+                /** @description For information: tokens stop nothing. */
                 tokens: {
-                    /** @description Charged this month, estimates included. */
                     spent: number;
-                    /** @description Held by running calls. */
                     reserved: number;
-                    /** @description Spent and reserved together reached `agent_stop_percent` of this part's limit: the agent's own work is refused. Null: no limit. */
-                    agent_stopped: boolean | null;
-                    /** @description Spent and reserved together reached this part's limit: every call is refused. Null: no limit. */
-                    stopped?: boolean | null;
                 };
             };
+            /** @description The agent's current model when it has no price: its calls take nothing from the budget. */
+            unpriced_model?: string | null;
         };
         PutAgentBudgetLimitResponse: {
             /** Format: uuid */
             agent_id: string;
             limit: {
-                /** @description USD a month, to six decimals; null leaves cost unlimited. */
-                cost_usd: number | null;
-                /** @description Tokens a month; null leaves tokens unlimited. */
-                tokens: number | null;
+                /** @description USD a month, to six decimals. At 0, as it is until an admin sets one, the agent runs for no one. */
+                cost_usd: number;
             };
             revision: string | null;
             receipt_id: string | null;
+        };
+        ListAgentBudgetsResponse: {
+            items: {
+                /** Format: uuid */
+                agent_id: string;
+                limit: {
+                    /** @description USD a month, to six decimals. At 0, as it is until an admin sets one, the agent runs for no one. */
+                    cost_usd: number;
+                };
+                revision: string | null;
+                usage: {
+                    /**
+                     * Format: date
+                     * @description This month's first day in `time_zone`.
+                     */
+                    period_start: string;
+                    /** @description The installation's budget time zone that cut this month: it starts at 00:00 on the 1st there. */
+                    time_zone: string;
+                    /** @description Where the agent's own work stops, in percent of the budget. */
+                    agent_stop_percent: number;
+                    /** @description Calls in `spent` charged from an estimate. */
+                    estimated_call_count: number;
+                    cost_usd: {
+                        /** @description Charged this month, estimates included: `billed` and `converted` together. */
+                        spent: number;
+                        /** @description What providers bill for. */
+                        billed?: number;
+                        /** @description What nobody bills for, counted at the model's price. */
+                        converted?: number;
+                        /** @description Held by running calls. */
+                        reserved: number;
+                        /** @description Spent and reserved together reached `agent_stop_percent` of the budget: the agent's own work is refused. */
+                        agent_stopped: boolean;
+                        /** @description Spent and reserved together reached the budget: every call is refused. */
+                        stopped: boolean;
+                    };
+                    /** @description For information: tokens stop nothing. */
+                    tokens: {
+                        spent: number;
+                        reserved: number;
+                    };
+                };
+                /** @description The agent's current model when it has no price: its calls take nothing from the budget. */
+                unpriced_model?: string | null;
+                name: string;
+                /** @description Null when archived. */
+                team: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                } | null;
+                /** @description This month by day, oldest first. */
+                days: {
+                    /** Format: date */
+                    date: string;
+                    cost_usd: number;
+                    tokens: number;
+                }[];
+            }[];
+            next_cursor: string | null;
+        };
+        ListAgentBudgetAlertsResponse: {
+            items: {
+                /** Format: uuid */
+                agent_id: string;
+                agent_name: string;
+                /**
+                 * @description How much of the monthly budget the agent reached. At 80 its own work stops, at 100 every call does.
+                 * @enum {number}
+                 */
+                percent: 80 | 100;
+                /** Format: date */
+                period_start: string;
+                /**
+                 * Format: date-time
+                 * @description When it first reached that share this month.
+                 */
+                reached_at: string;
+            }[];
         };
         ListRoutinesResponse: {
             on_count: number;
@@ -21025,7 +21624,7 @@ export interface components {
                 scheduled_at: string;
                 /** @enum {string} */
                 state: "open" | "ended" | "skipped" | "failed";
-                reason: ("previous_run_open" | "server_down" | "failed" | "agent_stopped" | "no_agent_admin" | "place_unreachable" | "thread_work_stopped" | "budget_refused" | "provider_refused" | "membership_unconfirmed" | "sharing_unconfirmed" | "unchanged" | "source_unreadable" | "awaited_input") | null;
+                reason: ("previous_run_open" | "server_down" | "failed" | "agent_stopped" | "no_agent_admin" | "place_unreachable" | "thread_work_stopped" | "budget_refused" | "budget_zero" | "provider_refused" | "membership_unconfirmed" | "sharing_unconfirmed" | "unchanged" | "source_unreadable" | "awaited_input") | null;
                 missed_count: number;
                 session_id: string | null;
                 tokens_used: number | null;
@@ -21697,6 +22296,7 @@ export interface operations {
                      *           "audit_retention_days": 90,
                      *           "slack_guest_enabled": false,
                      *           "web_fetch_preflight": false,
+                     *           "audit_slack_text_hidden": false,
                      *           "personal_mcp_review_all": false,
                      *           "achievement_judge": {
                      *             "connection_id": null,
@@ -23116,6 +23716,155 @@ export interface operations {
             };
         };
     };
+    setAuditSlackText: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path: {
+                /** @description The workspace's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "audit_slack_text_hidden": true
+                 *     }
+                 */
+                "application/json": components["schemas"]["AuditSlackTextRequest"];
+            };
+        };
+        responses: {
+            /** @description The setting as saved, with the receipt of the change. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "audit_slack_text_hidden": true,
+                     *       "receipt_id": "0199a0a0-1111-7000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AuditSlackTextResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+            413: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "PAYLOAD_TOO_LARGE";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
     listAuditEvents: {
         parameters: {
             query?: {
@@ -23127,6 +23876,7 @@ export interface operations {
                 action?: string;
                 outcome?: string;
                 include_ordinary_allows?: "true";
+                justification_category?: string;
                 /** @description The `next_cursor` of the page before; omit it for the first page. */
                 cursor?: string;
                 /** @description How many items a page holds at most. */
@@ -23253,6 +24003,7 @@ export interface operations {
                 action?: string;
                 outcome?: string;
                 include_ordinary_allows?: "true";
+                justification_category?: string;
             };
             header?: never;
             path?: never;
@@ -24905,6 +25656,7 @@ export interface operations {
                      *         {
                      *           "installation_id": "0b9c6f3e-2b0a-4f7e-9d6a-1c2b3a4d5e6f",
                      *           "team_id": "T0EXAMPLE",
+                     *           "agent_name": "Helper",
                      *           "due_at": "2026-12-01T00:00:00.000Z"
                      *         }
                      *       ]
@@ -33641,6 +34393,7 @@ export interface operations {
                      *           "audit_retention_days": 90,
                      *           "slack_guest_enabled": false,
                      *           "web_fetch_preflight": false,
+                     *           "audit_slack_text_hidden": false,
                      *           "personal_mcp_review_all": false,
                      *           "achievement_judge": {
                      *             "connection_id": null,
@@ -34980,7 +35733,7 @@ export interface operations {
             /**
              * @description - `IDEMPOTENCY_CONFLICT`: This `Idempotency-Key` was already used for this operation and resource with a different body. Use a new key for a new intent.
              *     - `RELEASE_SPEC_UNAVAILABLE`: The connection the agent's settings name is disabled or gone, or its model left the connection's list; choose a connection and a model it offers in the agent's settings and save. `error.details.reason_code` is `connection_missing` or `model_removed`. `release_unreadable`: the settings were stored by a newer build and this build cannot read them (`details.release_id`, and `details.unreadable` `policy_pins_unreadable` or `row_unreadable`); upgrade to a newer build, or restore earlier settings from the agent's change history.
-             *     - `AGENT_NOT_RUNNABLE`: A new session cannot start: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived) or `release_unapproved` (`agent_release_id` names settings that never ran as the agent's own). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`ownerless`) is not refused for that.
+             *     - `AGENT_NOT_RUNNABLE`: The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `release_unapproved` (`agent_release_id` names settings that never ran as the agent's own) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace admin sets one; a session's next message and its resume answer this too). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`ownerless`) is not refused for that.
              */
             409: {
                 headers: {
@@ -36020,6 +36773,110 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ListAdminSessionsResponse"];
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listAuditTargets: {
+        parameters: {
+            query: {
+                user_id: string;
+                /** @description The `next_cursor` of the page before; omit it for the first page. */
+                cursor?: string;
+                /** @description How many items a page holds at most. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of targets, newest activity first. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "kind": "conversation",
+                     *           "id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
+                     *           "conversation_kind": "dm",
+                     *           "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *           "last_activity_at": "2026-11-02T09:00:00Z",
+                     *           "turn_count": 4
+                     *         }
+                     *       ],
+                     *       "next_cursor": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListAuditTargetsResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
                 };
             };
             /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
@@ -37641,6 +38498,7 @@ export interface operations {
              *     - `CHECKPOINT_UNAVAILABLE`: The session has no committed checkpoint that can serve this request. A pending checkpoint problem holds new work, so a new turn could not be checkpointed; `message` names it.
              *     - `TAKEOVER_REQUIRED`: The session is private and the person who asked for it was disabled; it takes no input, answers or resume until they are enabled again or it is taken over.
              *     - `SOURCE_DELETED`: A Slack message the input or the session drew on was deleted, so no turn is made from it. A session stopped for it (attention SOURCE_DELETED) takes no input and does not resume; close is the only control left.
+             *     - `AGENT_NOT_RUNNABLE`: The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `release_unapproved` (`agent_release_id` names settings that never ran as the agent's own) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace admin sets one; a session's next message and its resume answer this too). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`ownerless`) is not refused for that. Here `details.reason_code` is `agent_budget_zero`: the agent's monthly budget is 0. Nothing is queued; send the message again once a workspace admin sets a budget.
              */
             409: {
                 headers: {
@@ -37651,7 +38509,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"] & {
                         error?: {
                             /** @enum {string} */
-                            code?: "IDEMPOTENCY_CONFLICT" | "SESSION_PAUSED" | "SESSION_RESUMING" | "SESSION_STOPPED" | "RECOVERY_REQUIRED" | "SESSION_CLOSING" | "SESSION_CLOSED" | "CHECKPOINT_UNAVAILABLE" | "TAKEOVER_REQUIRED" | "SOURCE_DELETED";
+                            code?: "IDEMPOTENCY_CONFLICT" | "SESSION_PAUSED" | "SESSION_RESUMING" | "SESSION_STOPPED" | "RECOVERY_REQUIRED" | "SESSION_CLOSING" | "SESSION_CLOSED" | "CHECKPOINT_UNAVAILABLE" | "TAKEOVER_REQUIRED" | "SOURCE_DELETED" | "AGENT_NOT_RUNNABLE";
                         };
                     };
                 };
@@ -40932,7 +41790,8 @@ export interface operations {
                      *         "finished_at": "2026-10-30T09:42:10.000Z"
                      *       },
                      *       "judgment_count": 1,
-                     *       "judge_cost_usd": 0
+                     *       "judge_cost_usd": 0,
+                     *       "judge_estimated_call_count": 0
                      *     }
                      */
                     "application/json": components["schemas"]["ListSessionAchievementsResponse"];
@@ -42532,6 +43391,7 @@ export interface operations {
              *     - `PENDING_REQUESTS_OPEN`: A request the parked turn waits on is neither answered nor expired yet. The session's parked turn still has a request that is neither answered nor expired: answer it, or wait for its `expires_at`. Its answer then resumes the session.
              *     - `TAKEOVER_REQUIRED`: The session is private and the person who asked for it was disabled; it takes no input, answers or resume until they are enabled again or it is taken over.
              *     - `SOURCE_DELETED`: A Slack message the input or the session drew on was deleted, so no turn is made from it. A session stopped for it (attention SOURCE_DELETED) takes no input and does not resume; close is the only control left. A Slack message among the sources of one of the session's turns was deleted. The session cannot resume; close it.
+             *     - `AGENT_NOT_RUNNABLE`: The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `release_unapproved` (`agent_release_id` names settings that never ran as the agent's own) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace admin sets one; a session's next message and its resume answer this too). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`ownerless`) is not refused for that. Here `details.reason_code` is `agent_budget_zero`: the agent's monthly budget is 0. The session stays as it is; resume it once a workspace admin sets a budget.
              */
             409: {
                 headers: {
@@ -42542,7 +43402,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"] & {
                         error?: {
                             /** @enum {string} */
-                            code?: "IDEMPOTENCY_CONFLICT" | "REVISION_CONFLICT" | "REQUEST_STALE" | "SESSION_RESUMING" | "SESSION_CLOSING" | "SESSION_CLOSED" | "RECOVERY_REQUIRED" | "CHECKPOINT_UNAVAILABLE" | "PAUSE_COMMITTING" | "PENDING_REQUESTS_OPEN" | "TAKEOVER_REQUIRED" | "SOURCE_DELETED";
+                            code?: "IDEMPOTENCY_CONFLICT" | "REVISION_CONFLICT" | "REQUEST_STALE" | "SESSION_RESUMING" | "SESSION_CLOSING" | "SESSION_CLOSED" | "RECOVERY_REQUIRED" | "CHECKPOINT_UNAVAILABLE" | "PAUSE_COMMITTING" | "PENDING_REQUESTS_OPEN" | "TAKEOVER_REQUIRED" | "SOURCE_DELETED" | "AGENT_NOT_RUNNABLE";
                         };
                     };
                 };
@@ -45426,6 +46286,7 @@ export interface operations {
                 ids?: string;
                 connection_id?: string;
                 ownerless?: "true";
+                awaiting_budget?: "true";
                 managing_team_id?: string;
             };
             header?: never;
@@ -45807,6 +46668,7 @@ export interface operations {
                      *         "draft": 24,
                      *         "inactive": 7,
                      *         "ownerless": 1,
+                     *         "awaiting_budget": 2,
                      *         "slack_installed": 12
                      *       }
                      *     }
@@ -49125,7 +49987,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. `reason_code` `already_allowed`: an allowed address already covers it. */
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. `reason_code` `already_allowed`: an allowed address already covers it. `address_blocked`: a block row covers it, so no allow would open it until an admin removes the block. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -49443,7 +50305,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. `reason_code` `request_closed`: it was already allowed or returned. `requesters_archived`: `scope` `agent`, and every agent that asked is archived; allow it for the workspace or return it. */
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. `reason_code` `request_closed`: it was already allowed or returned. `requesters_archived`: `scope` `agent`, and every agent that asked is archived; allow it for the workspace or return it. `address_blocked`: a block row covers the address; remove the block first. The request stays open. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -55936,6 +56798,161 @@ export interface operations {
             };
         };
     };
+    auditReadConversation: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "justification_category": "security_incident",
+                 *       "justification": "Checking a leaked token",
+                 *       "justification_reference": "SEC-12"
+                 *     }
+                 */
+                "application/json": components["schemas"]["AuditReadRequest"];
+            };
+        };
+        responses: {
+            /** @description One page of the conversation's turns. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "conversation": {
+                     *         "id": "019a0000-0000-7000-8000-0000000000f1",
+                     *         "kind": "dm",
+                     *         "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d"
+                     *       },
+                     *       "items": [],
+                     *       "next_cursor": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ConversationAuditReadResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+            413: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "PAYLOAD_TOO_LARGE";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
     listTaskProposals: {
         parameters: {
             query?: {
@@ -56940,7 +57957,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `AGENT_NOT_RUNNABLE`: A new session cannot start: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived) or `release_unapproved` (`agent_release_id` names settings that never ran as the agent's own). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`ownerless`) is not refused for that. Here `details.reason_code` is `dm_off`: the agent's one-to-one conversations are off.
+             * @description - `AGENT_NOT_RUNNABLE`: The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `release_unapproved` (`agent_release_id` names settings that never ran as the agent's own) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace admin sets one; a session's next message and its resume answer this too). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`ownerless`) is not refused for that. Here `details.reason_code` is `dm_off` (the agent's one-to-one conversations are off) or `agent_budget_zero` (its monthly budget is 0). Nothing is kept.
              *     - `IDEMPOTENCY_CONFLICT`: This `Idempotency-Key` was already used for this operation and resource with a different body. Use a new key for a new intent. Here the key is `client_message_id`, sent before with another `body` or `topic_id`.
              */
             409: {
@@ -58902,7 +59919,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The agent's limit and its account this month. */
+            /** @description The agent's budget and its account this month. */
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -58913,8 +59930,7 @@ export interface operations {
                      * @example {
                      *       "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
                      *       "limit": {
-                     *         "cost_usd": 50,
-                     *         "tokens": null
+                     *         "cost_usd": 50
                      *       },
                      *       "revision": "1764892800123456",
                      *       "usage": {
@@ -58924,17 +59940,18 @@ export interface operations {
                      *         "estimated_call_count": 1,
                      *         "cost_usd": {
                      *           "spent": 41.6,
+                     *           "billed": 30.2,
+                     *           "converted": 11.4,
                      *           "reserved": 0.5,
                      *           "agent_stopped": true,
                      *           "stopped": false
                      *         },
                      *         "tokens": {
                      *           "spent": 1250000,
-                     *           "reserved": 8000,
-                     *           "agent_stopped": null,
-                     *           "stopped": null
+                     *           "reserved": 8000
                      *         }
-                     *       }
+                     *       },
+                     *       "unpriced_model": null
                      *     }
                      */
                     "application/json": components["schemas"]["AgentBudgetLimitResponse"];
@@ -59024,7 +60041,6 @@ export interface operations {
                 /**
                  * @example {
                  *       "cost_usd": 50,
-                 *       "tokens": null,
                  *       "expected_revision": "1764892800123456"
                  *     }
                  */
@@ -59032,7 +60048,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The limit now held. */
+            /** @description The budget now held. */
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -59043,8 +60059,7 @@ export interface operations {
                      * @example {
                      *       "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
                      *       "limit": {
-                     *         "cost_usd": 50,
-                     *         "tokens": null
+                     *         "cost_usd": 50
                      *       },
                      *       "revision": "1764892800234567",
                      *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
@@ -59154,6 +60169,210 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "PAYLOAD_TOO_LARGE";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listAgentBudgets: {
+        parameters: {
+            query?: {
+                /** @description The `next_cursor` of the page before; omit it for the first page. */
+                cursor?: string;
+                /** @description How many items a page holds at most. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the workspace's agents and their budgets. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *           "name": "release keeper",
+                     *           "team": {
+                     *             "id": "019a0000-0000-7000-8000-00000000b0a1",
+                     *             "name": "research admins"
+                     *           },
+                     *           "limit": {
+                     *             "cost_usd": 50
+                     *           },
+                     *           "revision": "1764892800123456",
+                     *           "usage": {
+                     *             "period_start": "2026-12-01",
+                     *             "time_zone": "Asia/Seoul",
+                     *             "agent_stop_percent": 80,
+                     *             "estimated_call_count": 0,
+                     *             "cost_usd": {
+                     *               "spent": 12.75,
+                     *               "billed": 8.25,
+                     *               "converted": 4.5,
+                     *               "reserved": 0.5,
+                     *               "agent_stopped": false,
+                     *               "stopped": false
+                     *             },
+                     *             "tokens": {
+                     *               "spent": 410000,
+                     *               "reserved": 8000
+                     *             }
+                     *           },
+                     *           "unpriced_model": null,
+                     *           "days": [
+                     *             {
+                     *               "date": "2026-12-01",
+                     *               "cost_usd": 4.5,
+                     *               "tokens": 150000
+                     *             },
+                     *             {
+                     *               "date": "2026-12-03",
+                     *               "cost_usd": 8.25,
+                     *               "tokens": 260000
+                     *             }
+                     *           ]
+                     *         }
+                     *       ],
+                     *       "next_cursor": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListAgentBudgetsResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listAgentBudgetAlerts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The alerts of the agents you may read. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *           "agent_name": "release keeper",
+                     *           "percent": 80,
+                     *           "period_start": "2026-12-01",
+                     *           "reached_at": "2026-12-14T11:20:00.000Z"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListAgentBudgetAlertsResponse"];
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
                         };
                     };
                 };
@@ -74816,6 +76035,7 @@ export interface operations {
                      *       "judgment_count": 1,
                      *       "judge_calls": 2,
                      *       "judge_cost_usd": "0.000310",
+                     *       "judge_estimated_call_count": 1,
                      *       "cost_per_achievement_usd": "2.060000",
                      *       "by_category": [
                      *         {

@@ -1,4 +1,5 @@
 import {
+  AGENT_BUDGET_ZERO_REASON,
   type AuthorizationReason,
   type AuthorizationRequest,
   type AuthorizationSubject,
@@ -35,6 +36,7 @@ import {
   fitsSessionMessage,
   openThreadTask,
   RETRYABLE_SESSION_CODES,
+  reasonCodeOf,
   taskRefusalNotice,
   taskTerms,
   type UnopenedThreadTask,
@@ -282,6 +284,11 @@ export async function startTaskProposal(
     ): Promise<string | undefined>;
     /** A line to the presser alone. */
     tellPresser(press: TaskProposalPress, notice: SlackNotice): Promise<void>;
+    /** Why nothing starts on a monthly budget of 0, in words the presser may read. */
+    budgetZeroLine(
+      proposal: StartableTaskProposal,
+      presser: AuthorizationSubject,
+    ): Promise<SlackNotice>;
     /**
      * Werft's post at the top of the proposal's channel that a look-around
      * proposal's task works under, started from a card in its run's list:
@@ -616,11 +623,13 @@ export async function startTaskProposal(
     } catch (error) {
       if (!(error instanceof SessionServiceError)) throw error;
       return failed(
-        {
-          message: RETRYABLE_SESSION_CODES.has(error.code)
-            ? "proposalStartUnfinished"
-            : "proposalNotStarted",
-        },
+        reasonCodeOf(error.details) === AGENT_BUDGET_ZERO_REASON
+          ? await deps.budgetZeroLine(proposal, judged.subject)
+          : {
+              message: RETRYABLE_SESSION_CODES.has(error.code)
+                ? "proposalStartUnfinished"
+                : "proposalNotStarted",
+            },
         error.code,
       );
     }
@@ -683,7 +692,16 @@ export async function startTaskProposal(
     if (!("sessionId" in opened)) {
       // A deleted source stays deleted: nothing is left to start.
       if (opened.effect === "voided") return failed(null, opened.reason);
-      return reopened({ message: openRefusalLine(opened) }, opened.reason);
+      if (opened.reason === AGENT_BUDGET_ZERO_REASON) {
+        return reopened(
+          await deps.budgetZeroLine(proposal, judged.subject),
+          opened.reason,
+        );
+      }
+      return reopened(
+        opened.line === null ? null : { message: openRefusalLine(opened) },
+        opened.reason,
+      );
     }
     sessionId = opened.sessionId;
     if (unread) {

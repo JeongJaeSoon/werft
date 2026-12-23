@@ -13,7 +13,8 @@ import {
 // The automatic gate a repository skill's new version must pass before it is
 // stored. Blocking rules read every file of the version: they decide whether
 // it may exist at all. Warnings and notices read only what changed since the
-// approved version before it, so an update shows what it brought.
+// approved version before it, so an update shows what it brought; the module
+// notices alone read every script, for they follow the image.
 
 export type SkillGateRule =
   | "file_type"
@@ -26,7 +27,9 @@ export type SkillGateRule =
   | "license_unclassified"
   | "license_notice_missing"
   | "license_changed"
-  | "binary_added";
+  | "binary_added"
+  | "module_missing"
+  | "modules_unjudged";
 
 export type SkillGateFinding = {
   rule: SkillGateRule;
@@ -56,6 +59,11 @@ export type SkillGateInput = {
    * notice files stay the same raises no new license_notice_missing.
    */
   repositoryRootFiles: readonly string[];
+  /**
+   * The top-level names `import` finds in the Python of the worker image that
+   * started last; null while no list of that image names them.
+   */
+  pythonModules: ReadonlySet<string> | null;
 };
 
 /** A sample is shown and stored: an ASCII host or a path can run to megabytes. */
@@ -332,7 +340,95 @@ const WARN_RULES: readonly SkillGateRule[] = [
 const NOTICE_RULES: readonly SkillGateRule[] = [
   "license_changed",
   "binary_added",
+  "module_missing",
+  "modules_unjudged",
 ];
+
+const PYTHON_SCRIPT = /^skills\/[^/]+\/scripts\/.+\.py$/;
+const MODULE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const IMPORT_LINE = /^import\s+(.+)$/;
+const FROM_LINE = /^from\s+([A-Za-z_][A-Za-z0-9_]*)(?:\.[\w.]*)?\s+import\b/;
+/**
+ * A comment or a string of a Python script, whichever starts first; a group
+ * holds a string's closing quotes. Every branch also ends without them, so an
+ * unclosed string is one match and never a second scan.
+ */
+const PYTHON_TEXT =
+  /#[^\n]*|"""(?:[^"\\]+|\\[\s\S]|"(?!""))*(""")?|'''(?:[^'\\]+|\\[\s\S]|'(?!''))*(''')?|"(?:[^"\\\n]+|\\[\s\S])*(")?|'(?:[^'\\\n]+|\\[\s\S])*(')?/g;
+
+const F_STRING_PREFIX = /(?:^|\W)(?:f|fr|rf)$/i;
+
+/**
+ * An f-string's text, up to the first quote like its own, ends inside a
+ * `{ }`: that quote may open a string of the code in there (Python 3.12), so
+ * where the f-string ends cannot be told.
+ */
+function endsInField(body: string): boolean {
+  let depth = 0;
+  for (let at = 0; at < body.length; at += 1) {
+    const char = body.charAt(at);
+    if (depth > 0 && (char === '"' || char === "'")) {
+      at = body.indexOf(char, at + 1);
+      if (at === -1) return true;
+    } else if (char === "{") {
+      if (depth === 0 && body.charAt(at + 1) === "{") at += 1;
+      else depth += 1;
+    } else if (char === "}" && depth > 0) {
+      depth -= 1;
+    }
+  }
+  return depth > 0;
+}
+
+/**
+ * The top-level modules a Python script imports, read by logical line:
+ * `import a.b, c as d` and `from a.b import x`, wherever they are indented.
+ * Relative imports, comments and strings are left out; an import built at run
+ * time is not seen. Null when a string never closes, or an f-string holds a
+ * quote like its own in a `{ }`: what is code cannot be told.
+ */
+function pythonImports(text: string): Set<string> | null {
+  let unclear = false;
+  const script = text.replace(/\r\n?/g, "\n");
+  const source = script.replace(PYTHON_TEXT, (found, ...rest) => {
+    if (found.startsWith("#")) return "";
+    const close = rest.slice(0, 4).find((quote) => quote !== undefined);
+    const at = Number(rest[4]);
+    unclear ||=
+      close === undefined ||
+      (F_STRING_PREFIX.test(script.slice(Math.max(0, at - 3), at)) &&
+        endsInField(found.slice(close.length, -close.length)));
+    return '""';
+  });
+  if (unclear) return null;
+  const names = new Set<string>();
+  // Joined once comments are gone: a "\" that ends one continues nothing.
+  for (const line of source.replaceAll("\\\n", " ").split("\n")) {
+    for (const statement of line.split(";")) {
+      const code = statement.trim();
+      const from = FROM_LINE.exec(code)?.[1];
+      if (from !== undefined) names.add(from);
+      for (const part of IMPORT_LINE.exec(code)?.[1]?.split(",") ?? []) {
+        const name = part.trim().split(/[\s.]/)[0] ?? "";
+        if (MODULE_NAME.test(name)) names.add(name);
+      }
+    }
+  }
+  return names;
+}
+
+/** The names a skill's own files import as: each directory and `.py` file. */
+function ownModules(files: readonly CanonicalBundleFile[], skill: string) {
+  const own = new Set<string>();
+  for (const file of files) {
+    if (skillOf(file.path) !== skill) continue;
+    const parts = file.path.split("/").slice(2);
+    const last = parts.pop() ?? "";
+    for (const dir of parts) own.add(dir);
+    if (last.endsWith(".py")) own.add(last.slice(0, -3));
+  }
+  return own;
+}
 
 const URL_START = /https?:\/\//gi;
 const URL_ONE = /https?:\/\//i;
@@ -561,6 +657,29 @@ export function gateSkillVersion(input: SkillGateInput): SkillGateResult {
       for (const { id, pattern } of NETWORK_CALL_PATTERNS) {
         if (pattern.test(call)) flag("network_call", file.path, id);
       }
+    }
+  }
+
+  // Every script, not only what changed: what is missing depends on the
+  // image, which changes without the skill.
+  const owned = new Map<string, Set<string>>();
+  for (const file of files) {
+    const skill = skillOf(file.path);
+    const text = textOf(file);
+    if (skill === null || text === null || !PYTHON_SCRIPT.test(file.path))
+      continue;
+    const own = owned.get(skill) ?? ownModules(files, skill);
+    owned.set(skill, own);
+    const imports = pythonImports(text);
+    const outside = [...(imports ?? [])].filter((name) => !own.has(name));
+    if (imports === null || input.pythonModules === null) {
+      if (imports === null || outside.length > 0)
+        flag("modules_unjudged", file.path);
+      continue;
+    }
+    for (const name of outside) {
+      if (!input.pythonModules.has(name))
+        flag("module_missing", file.path, name);
     }
   }
 

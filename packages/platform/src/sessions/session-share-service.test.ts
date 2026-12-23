@@ -4,7 +4,10 @@ import {
   type AuthorizationPolicy,
   SessionServiceError,
 } from "../access-control/index.ts";
-import { callerFor } from "../access-control/policy.ts";
+import {
+  callerFor,
+  createAuthorizationPolicy,
+} from "../access-control/policy.ts";
 import type { SessionShareStore } from "./ports/session-share-store.ts";
 import {
   createSessionShareService,
@@ -47,6 +50,86 @@ describe("setShare: a private session is not widened", () => {
       code: "REVISION_CONFLICT",
       details: { reason_code: "private_session" },
     });
+  });
+});
+
+describe("listAuditTargets: the primary owner's alone", () => {
+  test("another admin, a member and an API key are refused and recorded before anything is read", async () => {
+    const workspace = crypto.randomUUID();
+    const primary = crypto.randomUUID();
+    const person = crypto.randomUUID();
+    const recorded: string[] = [];
+    const read: unknown[] = [];
+    const service = createSessionShareService({
+      authorization: createAuthorizationPolicy({
+        identity: {
+          reread: async ({ principal }) => ({
+            status: "ok",
+            principal,
+            ...(principal.id === primary && { primaryOwner: true as const }),
+          }),
+        },
+        decisions: {
+          async record({ request, decision }) {
+            recorded.push(
+              `${request.subject.principal?.kind} ${decision.outcome} ${request.resource.kind} ${request.resource.id}`,
+            );
+          },
+        },
+      }),
+      store: {
+        auditTargets: async (input: unknown) => {
+          read.push(input);
+          return { items: [], next_cursor: null };
+        },
+      } as unknown as SessionShareStore,
+    });
+    const caller = (role: "admin" | "member", id: string) =>
+      callerFor(
+        {
+          kind: "user",
+          id,
+          workspace_id: workspace,
+          role,
+          scopes: [...scopesForRole(role)],
+        },
+        { kind: "web" },
+        crypto.randomUUID(),
+      );
+    const key = callerFor(
+      {
+        kind: "api_key",
+        id: crypto.randomUUID(),
+        owner_id: workspace,
+        workspace_id: workspace,
+        scopes: [...scopesForRole("admin")],
+      },
+      { kind: "api" },
+      crypto.randomUUID(),
+    );
+    const query = { user_id: person, limit: 50 };
+    for (const refused of [
+      caller("admin", crypto.randomUUID()),
+      caller("member", crypto.randomUUID()),
+      key,
+    ]) {
+      await expect(
+        service.listAuditTargets(refused, query),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    }
+    expect(read).toEqual([]);
+    const looked = `user ${person}`;
+    expect(recorded).toEqual([
+      `user deny ${looked}`,
+      `user deny ${looked}`,
+      `api_key deny ${looked}`,
+    ]);
+
+    await service.listAuditTargets(caller("admin", primary), query);
+    expect(read).toMatchObject([
+      { ownerId: workspace, workspaceId: workspace, userId: person },
+    ]);
+    expect(recorded.at(-1)).toBe(`user allow ${looked}`);
   });
 });
 

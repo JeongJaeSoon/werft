@@ -137,6 +137,7 @@ async function drain(
   t: ReturnType<typeof setup>,
   row: SurfaceOutboxClaim,
   withMembers = true,
+  sharing: "internal" | "external" | null = null,
 ) {
   const settlements: SurfaceOutboxSettle[] = [];
   const begun: string[] = [];
@@ -183,7 +184,7 @@ async function drain(
       consoleOrigin: "https://console.example",
     }),
     ...(withMembers ? { members: t.members } : {}),
-    sharingOf: async () => null,
+    sharingOf: async () => sharing,
     logger: { info: () => {}, warn: () => {} },
     consoleOrigin: "https://console.example",
     batchSize: 10,
@@ -284,4 +285,32 @@ describe("an approval wait's DM that carries its private channel", () => {
     expect(sent.memberReads).toBe(0);
     expect(sent.posted).toEqual(["U0ADMIN"]);
   });
+});
+
+test("only a budget alert waits to learn who shares its channel", async () => {
+  const t = setup();
+  const channelId = t.inside.id;
+  const body = { text: "A line." };
+  for (const [sharing, attempts, settled] of [
+    [null, 1, { status: "pending", errorCode: "sharing_unconfirmed" }],
+    [
+      null,
+      SLACK_SEND_MAX_ATTEMPTS,
+      { status: "failed", errorCode: "sharing_unconfirmed" },
+    ],
+    ["external", 1, { status: "failed", errorCode: "channel_shared" }],
+    ["internal", 1, { status: "sent" }],
+  ] as const) {
+    const alert = await drain(
+      t,
+      dm({ kind: "budget_notice", channelId, body, attempts }),
+      true,
+      sharing,
+    );
+    expect(alert.posted).toEqual(sharing === "internal" ? [channelId] : []);
+    expect(alert.settlements).toMatchObject([settled]);
+  }
+  const other = await drain(t, dm({ kind: "routine_notice", channelId, body }));
+  expect(other.posted).toEqual([channelId]);
+  expect(other.settlements).toMatchObject([{ status: "sent" }]);
 });

@@ -202,8 +202,17 @@ export function useHomeTodos(now: number, live = true) {
     );
   });
   const costs = useAgentCosts();
+  // Only this read tells of a call too large for what was left of a budget:
+  // the use alone still shows room. The server lists the reader's own.
+  const alerts = useQuery({
+    queryKey: scopedKey(client, "agent-budget-alerts"),
+    queryFn: async () =>
+      (await unwrap(client.GET("/v1/agent-budget-alerts"))).items,
+    retry: false,
+  });
+  const refused = (alerts.data ?? []).filter((alert) => alert.percent === 100);
   // A budget is read by workspace admins and the agent's admins alone.
-  const budgetAgents = costs.isError
+  const costAgents = costs.isError
     ? []
     : (costs.data?.rows.flatMap((row) =>
         row.key !== null &&
@@ -212,6 +221,12 @@ export function useHomeTodos(now: number, live = true) {
           ? [{ id: row.key, name: row.label ?? row.key }]
           : [],
       ) ?? []);
+  const budgetAgents = [
+    ...costAgents,
+    ...refused
+      .filter(({ agent_id }) => costAgents.every(({ id }) => id !== agent_id))
+      .map((alert) => ({ id: alert.agent_id, name: alert.agent_name })),
+  ];
   const budgets = useQueries({
     queries: budgetAgents.map((agent) => ({
       queryKey: [...queryKeysOf(client).agent(agent.id), "budget-limit"],
@@ -339,47 +354,44 @@ export function useHomeTodos(now: number, live = true) {
   budgetAgents.forEach((agent, index) => {
     const data = budgets[index]?.data;
     if (!data) return;
-    for (const part of ["cost_usd", "tokens"] as const) {
-      const limit = data.limit[part];
-      const used = data.usage[part];
-      if (limit === null || !(used.stopped || used.agent_stopped)) continue;
-      const spent = used.spent + used.reserved;
-      const since = Date.parse(data.usage.period_start);
-      // The month's pace so far, carried to what is left of the limit.
-      const out = new Date(now + ((limit - spent) / spent) * (now - since));
-      todos.push({
-        id: `budget:${agent.id}`,
-        title: t(
-          used.stopped ? "home.todo.budgetOut" : "home.todo.budgetStopped",
-          {
-            agent:
-              locale === "ko"
-                ? `${agent.name}${subjectParticle(agent.name)}`
-                : agent.name,
-            percent: limit > 0 ? Math.floor((spent / limit) * 100) : 100,
-          },
-        ),
-        note:
-          used.stopped || spent <= 0
-            ? t("home.todo.budgetOutNote")
-            : t("home.todo.budgetPace", {
-                date: new Intl.DateTimeFormat(locale, {
-                  month: "long",
-                  day: "numeric",
-                }).format(out),
-              }),
-        link: (
-          <Link
-            to="/agents/$id"
-            params={{ id: agent.id }}
-            search={{ tab: "settings" }}
-          >
-            {t("home.todo.toBudget")}
-          </Link>
-        ),
-      });
-      break;
-    }
+    const limit = data.limit.cost_usd;
+    const used = data.usage.cost_usd;
+    const stopped =
+      used.stopped || refused.some((alert) => alert.agent_id === agent.id);
+    // An agent with a budget of 0 waits for one; it has not used one up.
+    if (limit === 0 || !(stopped || used.agent_stopped)) return;
+    const spent = used.spent + used.reserved;
+    const since = Date.parse(data.usage.period_start);
+    // The month's pace so far, carried to what is left of the limit.
+    const out = new Date(now + ((limit - spent) / spent) * (now - since));
+    todos.push({
+      id: `budget:${agent.id}`,
+      title: t(stopped ? "home.todo.budgetOut" : "home.todo.budgetStopped", {
+        agent:
+          locale === "ko"
+            ? `${agent.name}${subjectParticle(agent.name)}`
+            : agent.name,
+        percent: Math.floor((spent / limit) * 100),
+      }),
+      note:
+        stopped || spent <= 0
+          ? t("home.todo.budgetOutNote")
+          : t("home.todo.budgetPace", {
+              date: new Intl.DateTimeFormat(locale, {
+                month: "long",
+                day: "numeric",
+              }).format(out),
+            }),
+      link: (
+        <Link
+          to="/agents/$id"
+          params={{ id: agent.id }}
+          search={{ tab: "settings" }}
+        >
+          {t("home.todo.toBudget")}
+        </Link>
+      ),
+    });
   });
 
   if (pendingSkills > 0)
@@ -484,6 +496,7 @@ export function useHomeTodos(now: number, live = true) {
     keys,
     overdue.read,
     costs,
+    alerts,
     ...budgets,
   ];
 

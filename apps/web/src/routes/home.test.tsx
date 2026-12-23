@@ -812,31 +812,43 @@ describe("현황", () => {
   };
 
   const budgetAgent = "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c80";
-  const budget = (spent: number, stopped: boolean) => () =>
+  const budget =
+    (spent: number, stopped: boolean, limit = 100) =>
+    () =>
+      json(200, {
+        agent_id: budgetAgent,
+        limit: { cost_usd: limit },
+        revision: "1",
+        usage: {
+          time_zone: "Asia/Seoul",
+          agent_stop_percent: 80,
+          estimated_call_count: 0,
+          period_start: new Date(Date.now() - 10 * 86_400_000)
+            .toISOString()
+            .slice(0, 10),
+          cost_usd: {
+            spent,
+            billed: spent,
+            converted: 0,
+            reserved: 0,
+            agent_stopped: stopped || spent >= 80,
+            stopped,
+          },
+          tokens: { spent: 0, reserved: 0 },
+        },
+        unpriced_model: null,
+      });
+  const budgetAlerts = (percent: 80 | 100) => () =>
     json(200, {
-      agent_id: budgetAgent,
-      limit: { cost_usd: 100, tokens: null },
-      revision: "1",
-      usage: {
-        time_zone: "Asia/Seoul",
-        agent_stop_percent: 80,
-        estimated_call_count: 0,
-        period_start: new Date(Date.now() - 10 * 86_400_000)
-          .toISOString()
-          .slice(0, 10),
-        cost_usd: {
-          spent,
-          reserved: 0,
-          agent_stopped: spent >= 80,
-          stopped,
+      items: [
+        {
+          agent_id: budgetAgent,
+          agent_name: "배포 지기",
+          percent,
+          period_start: "2026-12-01",
+          reached_at: "2026-12-10T00:00:00.000Z",
         },
-        tokens: {
-          spent: 0,
-          reserved: 0,
-          agent_stopped: null,
-          stopped: null,
-        },
-      },
+      ],
     });
 
   const expiringKey = {
@@ -1070,6 +1082,49 @@ describe("현황", () => {
       ).toBe(`/agents/${budgetAgent}?tab=settings`);
     },
   );
+
+  test.each([
+    ["listed for its cost", [{ key: budgetAgent, label: "배포 지기" }]],
+    ["with no cost yet", []],
+  ])(
+    "an agent %s whose budget refused a call is one to-do though it has room",
+    async (_what, rows) => {
+      renderAt("/", {
+        ...routes(),
+        "GET /v1/usage/breakdown": () => json(200, breakdown(rows)),
+        "GET /v1/agent-budget-alerts": budgetAlerts(100),
+        [`GET /v1/agents/${budgetAgent}/budget-limit`]: budget(20, false),
+      });
+      const todo = await region("할 일");
+      expect(
+        await within(todo).findAllByText(
+          "배포 지기가 이번 달 예산을 다 썼습니다",
+        ),
+      ).toHaveLength(1);
+      expect(within(todo).getByText(/^다음 달 1일까지/)).toBeTruthy();
+    },
+  );
+
+  test.each([
+    ["its own work's line, since raised", 80, budget(20, false)],
+    ["a budget of 0", 100, budget(20, true, 0)],
+  ] as const)("%s is no to-do", async (_what, percent, answer) => {
+    const { api } = renderAt("/", {
+      ...routes(),
+      "GET /v1/usage/breakdown": () =>
+        json(200, breakdown([{ key: budgetAgent, label: "배포 지기" }])),
+      "GET /v1/agent-budget-alerts": budgetAlerts(percent),
+      [`GET /v1/agents/${budgetAgent}/budget-limit`]: answer,
+    });
+    const todo = await region("할 일");
+    await waitFor(() =>
+      expect(
+        api.calls.some((call) => call.path.endsWith("/budget-limit")),
+      ).toBe(true),
+    );
+    await Bun.sleep(50);
+    absent(within(todo).queryByRole("link", { name: "예산 보기" }));
+  });
 
   test("an agent under its own-work stop is no to-do", async () => {
     const { api } = renderAt("/", {

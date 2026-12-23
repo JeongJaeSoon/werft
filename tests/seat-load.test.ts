@@ -783,10 +783,9 @@ describe("seat-load company scenes", () => {
           slackUrl: "http://slack.test",
           owner: { cookie: "owner" },
           workspaceId: "w",
-          teamId: "t",
           tag: "abc",
           chat: { ...chat, slots },
-          makeAgent: async () => ({ agentId: "ag" }),
+          makeAgent: async (slug) => ({ agentId: slug }),
           person: () => ({ cookie: "member" }),
         });
       } finally {

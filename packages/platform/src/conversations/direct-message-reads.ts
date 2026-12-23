@@ -27,6 +27,7 @@ import {
   type SessionCatalog,
   storedRuntimeRuns,
 } from "../catalog/index.ts";
+import { seesBudgetAmounts } from "../sessions/index.ts";
 import type { DirectMessageReadStore } from "./ports/direct-message-read-store.ts";
 import type {
   ThreadPostText,
@@ -76,6 +77,15 @@ type ReadDeps = {
   /** The runtime kinds this build installs, as a turn's start checks them. */
   runtimeKinds: readonly string[];
 };
+
+const withoutTurnAmounts = (message: DmMessage): DmMessage => ({
+  ...message,
+  turns: message.turns.map((turn) => ({
+    ...turn,
+    refusal_reserve_cost_usd: null,
+    budget_left_usd: null,
+  })),
+});
 
 function requireGrant(grant: ConversationReadGrant | null): ConversationId {
   if (
@@ -191,12 +201,16 @@ export function createDirectMessageReads(deps: ReadDeps) {
       };
     },
 
-    /** Null when the topic is not the granted conversation's. */
+    /**
+     * Null when the topic is not the granted conversation's. A budget's
+     * amounts are read only when `seesAmounts` says the reader may.
+     */
     async topic(
       grant: ConversationReadGrant | null,
       workspaceId: string,
       topicId: ConversationTopicId,
       query: ReadDmTopicQuery,
+      seesAmounts: (agentId: string) => Promise<boolean> = async () => false,
     ): Promise<ReadDmTopicResponse | null> {
       const conversationId = requireGrant(grant);
       const read = await store.topic({
@@ -218,7 +232,12 @@ export function createDirectMessageReads(deps: ReadDeps) {
       const standing = read.messages.some(unanswered)
         ? agentStanding(record, rollout)
         : null;
-      const messages = await withPostTexts(grant?.action, workspaceId, read);
+      const posts = await withPostTexts(grant?.action, workspaceId, read);
+      const hidesAmounts =
+        read.messages.some((message) =>
+          message.turns.some((turn) => turn.budget_short),
+        ) && !(await seesAmounts(read.agentId));
+      const messages = hidesAmounts ? posts.map(withoutTurnAmounts) : posts;
       return {
         topic: read.topic,
         messages: messages.map((message) => {
@@ -320,7 +339,13 @@ export function createDirectMessageReadService(
     ): Promise<ReadDmTopicResponse> {
       const grant = await ownGrant(caller, agentId);
       if (grant === null) throw NOT_FOUND();
-      const read = await reads.topic(grant, caller.ownerId, topicId, query);
+      const read = await reads.topic(
+        grant,
+        caller.ownerId,
+        topicId,
+        query,
+        (agent) => seesBudgetAmounts(authorization, caller, agent),
+      );
       if (read === null) throw NOT_FOUND();
       return read;
     },

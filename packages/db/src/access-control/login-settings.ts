@@ -40,6 +40,7 @@ import {
   secretOwnerWorkspace,
 } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
+import { holdPrimaryOwner } from "./people-locks.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
 const olderMembership = alias(memberships, "older_membership");
@@ -436,6 +437,7 @@ export function createPostgresLoginSettingsStore(
 
     setPasswordLogin({ value, audit }) {
       return db.transaction(async (tx) => {
+        await holdPrimaryOwner(tx, audit);
         const settings = await lockLoginSettings(tx, "update");
         if (settings.passwordLogin === value) {
           return {
@@ -478,6 +480,7 @@ export function createPostgresLoginSettingsStore(
 
     setEmergencyAdmin({ userId, audit }) {
       return db.transaction(async (tx) => {
+        await holdPrimaryOwner(tx, audit);
         const settings = await lockLoginSettings(tx, "update");
         const previous = settings.emergencyAdminUserId;
         if (previous === userId) {

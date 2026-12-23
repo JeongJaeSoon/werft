@@ -390,6 +390,7 @@ describe("a version of a registered repository's skill", () => {
           },
         },
         allowedHosts: async () => new Set(),
+        pythonModules: async () => null,
       },
     });
     const check = (
@@ -570,6 +571,7 @@ describe("a version of a registered repository's skill", () => {
             if (hosts === undefined) throw new Error("no such workspace");
             return new Set(hosts);
           },
+          pythonModules: async () => null,
         },
       });
       return { service, rows, seen, given };

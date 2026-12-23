@@ -1,5 +1,5 @@
 import type { WorkspaceRole } from "@werft-ai/contracts";
-import type { Principal } from "@werft-ai/platform";
+import { type Principal, SessionServiceError } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { findPgError } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
@@ -135,6 +135,23 @@ export async function lockPrimaryOwner(
     .where(eq(workspaces.id, workspaceId))
     .for("share");
   return row?.userId === userId;
+}
+
+/**
+ * Refuses a write the policy allowed to a primary owner who has since handed
+ * the workspace over; the transaction rolls back.
+ */
+export async function holdPrimaryOwner(
+  tx: Database,
+  { workspaceId, userId }: { workspaceId: string; userId: string },
+): Promise<void> {
+  if (await lockPrimaryOwner(tx, workspaceId, userId)) return;
+  throw new SessionServiceError(
+    "FORBIDDEN",
+    "Only the primary owner can change how people sign in",
+    undefined,
+    { reason_code: "role" },
+  );
 }
 
 /** Names `userId` the workspace's primary owner; the receipt that made them admin is the record. */

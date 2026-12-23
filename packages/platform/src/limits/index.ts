@@ -5,6 +5,7 @@ export {
   type BudgetChoice,
   type BudgetRoot,
   budgetTakesAgentWork,
+  microsOf,
 } from "./budget-accounts.ts";
 export {
   budgetExceeded,
@@ -40,6 +41,7 @@ export {
   type ModelRateBook,
   modelBillingOf,
   modelBillingRefusal,
+  modelHasPrice,
   operatorUnmetered,
   PRICE_VERSION,
   type PricedBy,

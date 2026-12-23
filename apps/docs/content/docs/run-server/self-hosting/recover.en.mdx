@@ -97,7 +97,7 @@ When you lack an API key (for example, an idle worker holding node capacity), fi
 
 ```bash
 docker ps --filter label=werft.session-id --format '{{.Names}} {{.Label "werft.session-id"}}'
-kubectl -n werft get pods -l app.kubernetes.io/component=worker -L werft.session-id
+kubectl get pods -A -l app.kubernetes.io/component=worker -L werft.session-id
 ```
 
 ```bash

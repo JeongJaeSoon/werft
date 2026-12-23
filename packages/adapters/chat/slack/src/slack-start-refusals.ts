@@ -1,5 +1,14 @@
-import type { SlackNotice } from "@werft-ai/contracts";
-import type { ReleaseStartRefusal } from "@werft-ai/platform";
+import {
+  budgetZeroNotice,
+  callerLimitedMessage,
+  type SlackNotice,
+  type SlackUserKind,
+} from "@werft-ai/contracts";
+import type {
+  AgentStore,
+  ReleaseStartRefusal,
+  SurfaceBindingLookup,
+} from "@werft-ai/platform";
 
 // The ceiling keeps the line it had; the rest get a connect card.
 const GITHUB_CONNECT_CARD = {
@@ -28,4 +37,47 @@ export function githubConnectNotice(
     message: GITHUB_CONNECT_CARD[refusal],
     ...(url ? { link_url: url } : {}),
   };
+}
+
+/** What a refusal over the caller's own limits says, by what it was about. */
+export function callerLimitedNotice(details: unknown): SlackNotice {
+  return { message: callerLimitedMessage(details) };
+}
+
+/**
+ * What the person who asked an agent with a budget of 0 is told. A guest, and
+ * anyone in a channel shared with another organization or never heard not to
+ * be, learns no more than that it cannot be used.
+ */
+export async function budgetZeroNoticeTo(
+  deps: {
+    bindings: Pick<SurfaceBindingLookup, "findLiveSlackChannel">;
+    agentDetails: Pick<AgentStore, "budgetZeroReader">;
+  },
+  agent: { workspaceId: string; agentId: string; installationId: string },
+  asked: {
+    channelId: string;
+    userKind: SlackUserKind | undefined;
+    userId: string | null | undefined;
+  },
+): Promise<SlackNotice> {
+  if (asked.userKind !== "member" || !asked.userId) {
+    return budgetZeroNotice(null);
+  }
+  if (!asked.channelId.startsWith("D")) {
+    const channel = await deps.bindings.findLiveSlackChannel(
+      agent.installationId,
+      asked.channelId,
+    );
+    if (!channel?.sharingObservedAt || channel.externalShared !== false) {
+      return budgetZeroNotice(null);
+    }
+  }
+  return budgetZeroNotice(
+    await deps.agentDetails.budgetZeroReader(
+      agent.workspaceId,
+      agent.agentId,
+      asked.userId,
+    ),
+  );
 }

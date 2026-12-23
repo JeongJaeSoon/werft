@@ -1,7 +1,7 @@
 import {
+  AGENT_BUDGET_ZERO_REASON,
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationTopicId,
-  callerLimitedMessage,
   type EngagementKind,
   formatSurfaceRef,
   messageTextSchema,
@@ -82,7 +82,11 @@ import {
   slackBatchMessage,
 } from "./slack-reply-batch.ts";
 import type { SlackSessionHandlerDeps } from "./slack-session-handler-deps.ts";
-import { githubConnectNotice } from "./slack-start-refusals.ts";
+import {
+  budgetZeroNoticeTo,
+  callerLimitedNotice,
+  githubConnectNotice,
+} from "./slack-start-refusals.ts";
 import {
   closedNotice,
   heldOf,
@@ -2901,10 +2905,17 @@ export function createSlackSessionHandler(
               ? "releaseUnreadable"
               : "releaseUnavailable",
         });
+      } else if (reasonCodeOf(error.details) === AGENT_BUDGET_ZERO_REASON) {
+        await notice(
+          AGENT_BUDGET_ZERO_REASON,
+          await budgetZeroNoticeTo(deps, agent, {
+            channelId: event.channel,
+            userKind: slackUserKindOf(user, claim.teamId),
+            userId: caller.actor?.userId,
+          }),
+        );
       } else if (reasonCodeOf(error.details) === "caller_limited") {
-        await notice("caller_limited", {
-          message: callerLimitedMessage(error.details),
-        });
+        await notice("caller_limited", callerLimitedNotice(error.details));
       } else if (reasonCodeOf(error.details) === RESTRICTED_BY_ADMIN_REASON) {
         await notice(RESTRICTED_BY_ADMIN_REASON, {
           message: "restrictedByAdmin",

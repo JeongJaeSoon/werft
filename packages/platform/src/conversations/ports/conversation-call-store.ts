@@ -188,6 +188,7 @@ export interface ConversationCallStore {
       rates: ModelRateBook;
     }): {
       costUsd: number;
+      convertedUsd?: number;
       pricedBy: ConversationCallPricedBy;
     };
   }): Promise<ConversationCallSettle>;
