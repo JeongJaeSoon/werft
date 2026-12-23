@@ -65,7 +65,12 @@ test("a host that says nothing about the budget itself gets the reason on the tu
     const { container } = render(
       <QueryClientProvider client={new QueryClient()}>
         <WerftProvider client={client} locale="ko">
-          <SessionDetail id={ID} renderError={() => null} {...props} />
+          <SessionDetail
+            id={ID}
+            loading={null}
+            renderError={() => null}
+            {...props}
+          />
         </WerftProvider>
       </QueryClientProvider>,
     );
