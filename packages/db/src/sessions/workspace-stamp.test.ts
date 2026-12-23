@@ -296,6 +296,27 @@ describe("a workspace stamp is cleared", () => {
     expect((await row(sessionId)).workspaceStamp).toBeNull();
   });
 
+  test.each(["pauseAtomic", "terminateAtomic"] as const)(
+    "by a person's %s",
+    async (command) => {
+      const { sessionId } = await claimed();
+      await stamped(sessionId);
+      const held = await row(sessionId);
+
+      await createPostgresSessionControl(db)[command]({
+        principal: { ownerId: held.ownerId as string },
+        sessionId,
+        idempotencyKey: crypto.randomUUID(),
+        payloadHash: crypto.randomUUID(),
+        expectedRevision: held.revision,
+        reason: null,
+        now: new Date(),
+      });
+
+      expect((await row(sessionId)).workspaceStamp).toBeNull();
+    },
+  );
+
   test("by a recovery decision, whichever it is", async () => {
     const { sessionId } = await claimed();
     await stamped(sessionId, {
