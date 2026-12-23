@@ -1318,21 +1318,28 @@ describe("WorkerHost turn loop", () => {
         if (refusal !== undefined) throw refusal();
         return claim(request);
       };
-      return harness([], {
+      const logged: string[] = [];
+      const { host } = harness([], {
         gateway,
+        logger: { ...silent, info: (event) => logged.push(event) },
         sleep: () => Bun.sleep(1),
         timeouts: { claimTimeoutMs: 200 },
       });
+      return { gateway, host, logged };
     }
 
     test("it asks past the claim timeout, an unanswered ask included, until it is given one", async () => {
-      const { gateway, host } = waiting([
+      const { gateway, host, logged } = waiting([
         () => refused(503, "BACKEND_UNAVAILABLE"),
       ]);
 
       await host.runLoop();
 
       expect(gateway.releases).toHaveLength(1);
+      // Said once, not at every ask.
+      expect(
+        logged.filter((event) => event === "worker.claim.waiting_for_session"),
+      ).toHaveLength(1);
     });
 
     test("given none while its credential lived, it leaves with nothing claimed", async () => {
