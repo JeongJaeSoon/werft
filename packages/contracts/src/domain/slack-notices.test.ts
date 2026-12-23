@@ -7,7 +7,11 @@ import {
   slackUserKindOf,
 } from "../access-control/authorization.ts";
 import { APPROVAL_PLACE_VALUES } from "../api/event.ts";
-import { budgetReserveNotice } from "./slack-budget-notices.ts";
+import {
+  agentBudgetUrl,
+  budgetReserveNotice,
+  budgetZeroNotice,
+} from "./slack-budget-notices.ts";
 import { approvalWaitText, cleanupNoticeText } from "./slack-dated-notices.ts";
 import {
   listenChangedText,
@@ -74,9 +78,9 @@ describe("slackNoticeFor", () => {
         (locale) => SLACK_NOTICE_MESSAGES[locale].muteOn,
       ),
     ).toEqual([
-      "이 스레드에는 글을 올리지 않을게요. 일이 실패하거나 답이 필요할 때만 알려요.",
-      "I won't post in this thread. I'll only tell you if the work fails or needs your answer.",
-      "このスレッドには投稿しません。作業が失敗したときと、回答が必要なときだけお知らせします。",
+      "이 스레드에는 글을 올리지 않을게요. 일이 실패하거나 취소되거나 답이 필요할 때만 알려요.",
+      "I won't post in this thread. I'll only tell you if the work fails, is cancelled or needs your answer.",
+      "このスレッドには投稿しません。作業が失敗したとき、取り消されたとき、回答が必要なときだけお知らせします。",
     ]);
   });
 
@@ -253,7 +257,7 @@ describe("a budget refusal's notice says when and by whom it lifts", () => {
     en: ["budget limit", "no known price", "1st of next month", "try again"],
     ja: ["予算上限", "単価が分からない", "来月1日", "しばらくしてから"],
   } as const;
-  const ADMIN = { ko: "관리자", en: "admin", ja: "管理者" } as const;
+  const ADMIN = { ko: "어드민", en: "admin", ja: "管理者" } as const;
   const OWNER = { ko: "오너", en: "owner", ja: "オーナー" } as const;
 
   for (const locale of USER_LOCALE_VALUES) {
@@ -335,14 +339,13 @@ describe("a refusal only the call's reserve made is told apart from a limit reac
   });
 
   test("outside the workspace no reason is told, whoever's turn it was", () => {
-    const short = {
-      ko: SLACK_NOTICE_MESSAGES.ko.mentionExpiredShort,
-      en: SLACK_NOTICE_MESSAGES.en.mentionExpiredShort,
-      ja: SLACK_NOTICE_MESSAGES.ja.mentionExpiredShort,
+    const untold = {
+      ko: "지금은 답할 수 없어요. 이 에이전트를 관리하는 사람에게 알려 주세요.",
+      en: "I can't answer right now. Please tell whoever manages this agent.",
+      ja: "今は返信できません。このエージェントを管理している人に知らせてください。",
     };
-    expect(reserve(false)).toEqual(short);
-    expect(reserve(false, true)).toEqual(short);
-    expect(short.ko).toBe("지금은 답할 수 없습니다. 잠시 뒤 다시 불러 주세요.");
+    expect(reserve(false)).toEqual(untold);
+    expect(reserve(false, true)).toEqual(untold);
   });
 
   test("a limit reached keeps its own words, and names no cost", () => {
@@ -354,7 +357,7 @@ describe("a refusal only the call's reserve made is told apart from a limit reac
         ]),
       ),
     ).toEqual({
-      ko: "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀려요",
+      ko: "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 어드민이 한도를 올리면 풀려요",
       en: "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
       ja: "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください",
     });
@@ -842,4 +845,22 @@ describe("the listen change lines", () => {
       "このチャンネルでは呼ばれた時だけ答える",
     );
   });
+});
+
+test("the budget page's link is in a workspace admin's line alone", () => {
+  const url = agentBudgetUrl("https://console.example", "agent-1");
+  const linkOf = (role: "admin" | "agent_admin" | "member" | null) =>
+    budgetZeroNotice(
+      role === null ? null : { role, admins: ["Admin"], more_admins: 0 },
+      url,
+    ).link_url;
+  expect(linkOf("admin")).toBe(
+    "https://console.example/agents/agent-1?tab=settings",
+  );
+  expect([linkOf("agent_admin"), linkOf("member"), linkOf(null)]).toEqual([
+    undefined,
+    undefined,
+    undefined,
+  ]);
+  expect(agentBudgetUrl(null, "agent-1")).toBeUndefined();
 });

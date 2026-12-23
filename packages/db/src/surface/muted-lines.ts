@@ -80,6 +80,7 @@ export const mutedWorkTakes = (row: SQL) => sql`(
   OR (${row}.kind = 'failure_notice'
     AND (${row}.dedupe_key LIKE 'needs_person:%'
       OR ${row}.dedupe_key LIKE 'no_approver:%'
+      OR ${row}.dedupe_key LIKE 'outside_stop:%'
       OR (${row}.dedupe_key LIKE 'failure:%'
         AND ${row}.body ->> 'progress_only' IS NULL
         AND NOT EXISTS (

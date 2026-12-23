@@ -448,6 +448,8 @@ async function refusedMentions() {
   const retries = createPostgresMentionTurnRetries(
     db,
     SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+    undefined,
+    "https://console.example",
   );
   // Connected by a build that heard nothing of its sharing.
   const connect = () =>
@@ -467,6 +469,8 @@ async function refusedMentions() {
   const refused = async (
     by: "budget_zero" | "budget",
     slackUserKind?: "guest",
+    /** The limit already reached, not a call larger than what is left. */
+    spent = false,
   ) => {
     const { turn } = await tryOf({ ageMs: 1_000, topic, state: "ended" });
     await client.query(
@@ -480,7 +484,7 @@ async function refusedMentions() {
         randomBytes(32),
         `turn-${turn}:m2`,
         by,
-        by === "budget" ? 2.8672 : null,
+        by === "budget" && !spent ? 2.8672 : null,
       ],
     );
     await client.query(
@@ -553,7 +557,7 @@ test("a mention refused with too little of the budget left is told so in its thr
     to: null,
     text,
   });
-  const noReason = line(SLACK_NOTICE_MESSAGES.en.mentionExpiredShort);
+  const noReason = line(SLACK_NOTICE_MESSAGES.en.budgetUntold);
 
   // Its channel is connected to no agent any more.
   expect(await tell()).toEqual(noReason);
@@ -569,6 +573,67 @@ test("a mention refused with too little of the budget left is told so in its thr
   expect(await tell("unlinked")).toEqual(noReason);
   await hear(true);
   expect(await tell()).toEqual(noReason);
+});
+
+test("a mention refused with the budget used up says whose limit only to a member in a channel the workspace alone reads", async () => {
+  const { retries, connect, hear, refused, told } = await refusedMentions();
+  const tell = async (kind?: "guest" | "unlinked") => {
+    const turn = await refused(
+      "budget",
+      kind === "guest" ? kind : undefined,
+      true,
+    );
+    if (kind === "unlinked") {
+      await client.query(
+        "UPDATE conversation_turns SET requester_kind = 'slack_user', requester_id = 'U0ASKER' WHERE id = $1",
+        [turn],
+      );
+    }
+    expect(await retries.tell(turn, "budget")).toBe("enqueued");
+    return (await told()).at(-1)?.text;
+  };
+  const untold = SLACK_NOTICE_MESSAGES.en.budgetUntold;
+
+  await connect();
+  expect(await tell()).toBe(untold);
+  await hear(false);
+  expect(await tell()).toStartWith("The agent's monthly budget limit");
+  expect(await tell("guest")).toBe(untold);
+  expect(await tell("unlinked")).toBe(untold);
+  await hear(true);
+  expect(await tell()).toBe(untold);
+});
+
+test("the budget page's link is in the line of a workspace admin who reads it alone, and in no other", async () => {
+  const { retries, connect, hear, refused } = await refusedMentions();
+  await connect();
+  await hear(false);
+  const linkOf = async (spent: boolean, role: "admin" | "member") => {
+    await client.query(
+      "UPDATE memberships SET role = $1 WHERE workspace_id = $2 AND user_id = $3",
+      [role, WORKSPACE, PERSON],
+    );
+    const by = spent ? "budget" : "budget_zero";
+    const turn = await refused(by, undefined, spent);
+    expect(await retries.tell(turn, "budget")).toBe("enqueued");
+    const { rows } = await client.query<{ link: string | null }>(
+      "SELECT body->>'link_url' AS link FROM slack_outbox ORDER BY created_at DESC LIMIT 1",
+    );
+    return rows[0]?.link;
+  };
+
+  expect(await linkOf(false, "admin")).toBe(
+    `https://console.example/agents/${AGENT}?tab=settings`,
+  );
+  expect(await linkOf(false, "member")).toBeNull();
+  // The used-up line of a channel thread is read by others too.
+  expect(await linkOf(true, "admin")).toBeNull();
+  // In a DM the admin reads it alone.
+  await client.query("UPDATE conversation_topics SET slack_channel_id = 'D1'");
+  expect(await linkOf(true, "admin")).toBe(
+    `https://console.example/agents/${AGENT}?tab=settings`,
+  );
+  expect(await linkOf(true, "member")).toBeNull();
 });
 
 test.each([

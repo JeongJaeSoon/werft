@@ -60,6 +60,7 @@ import { focusLeftBehind } from "../components/focus.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
+import { SlackOverduePurges } from "../components/slack-overdue-purges.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { SECTION_TARGET } from "./agent-detail/slack/shared.ts";
 import { IntegrationSections, sectionTarget } from "./integration-sections.tsx";
@@ -116,6 +117,7 @@ function WorkspaceSlackScreen() {
   return (
     <>
       <OutcomeLine outcome={outcome} />
+      <SlackOverduePurges />
       <IntegrationSections
         sections={
           canManage

@@ -27,6 +27,12 @@ export type SlackNoticeRecord = {
   /** Said in the thread instead when Slack will not show it to them alone. */
   threadIfRefused?: true;
   /**
+   * The post it answers is in the channel itself: an ephemeral under it
+   * stays unseen until the thread is opened, so it is shown in the channel.
+   * `threadTs` still says where a `threadIfRefused` post goes.
+   */
+  aloneInChannel?: true;
+  /**
    * Keyed as the thread line of the same `onceKey`: not said where that
    * line was, nor that line after it.
    */
@@ -36,7 +42,7 @@ export type SlackNoticeRecord = {
 /** A line everyone in the thread sees, once per `onceKey`. */
 export type SlackThreadNoticeRecord = Omit<
   SlackNoticeRecord,
-  "slackUserId" | "reason" | "more" | "unlessThreadLine"
+  "slackUserId" | "reason" | "more" | "aloneInChannel" | "unlessThreadLine"
 > & {
   /** The thread's session when the agent has one there; null for none. */
   sessionId: string | null;
