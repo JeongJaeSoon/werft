@@ -742,18 +742,21 @@ export function createPostgresSurfaceBindingStore(
     approve: (input) => resolve(db, input, "approve"),
     reject: (input) => resolve(db, input, "reject"),
     async recordExternalShared(agentId, channelId, shared, at) {
-      if (!UUID.test(agentId)) return false;
+      if (!UUID.test(agentId)) return null;
       return db.transaction(async (tx) => {
         if (shared) await lockAgentsForTally(tx, sql`${agentId}::uuid`);
+        const live = and(
+          eq(surfaceBindings.agentId, agentId.toLowerCase()),
+          eq(surfaceBindings.surface, "slack"),
+          eq(surfaceBindings.externalSurfaceId, channelId),
+          isNull(surfaceBindings.revokedAt),
+        );
         const written = await tx
           .update(surfaceBindings)
           .set({ externalShared: shared, externalSharedAt: at })
           .where(
             and(
-              eq(surfaceBindings.agentId, agentId.toLowerCase()),
-              eq(surfaceBindings.surface, "slack"),
-              eq(surfaceBindings.externalSurfaceId, channelId),
-              isNull(surfaceBindings.revokedAt),
+              live,
               or(
                 isNull(surfaceBindings.externalSharedAt),
                 // At the same instant a share wins: holding is what must not slip.
@@ -767,7 +770,12 @@ export function createPostgresSurfaceBindingStore(
         if (shared && written.length > 0) {
           await dropUnlistenedBuffer(tx, { agentId, channelId });
         }
-        return written.length > 0;
+        const [held] = await tx
+          .select({ shared: surfaceBindings.externalShared })
+          .from(surfaceBindings)
+          .where(live);
+        if (held === undefined) return null;
+        return held.shared ? "external" : "internal";
       });
     },
 

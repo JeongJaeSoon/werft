@@ -728,7 +728,7 @@ function sharedChannelHandler(options: {
     settings: { getSettings: async () => null },
     audience: createSlackAudience({
       slack: { userInfo, channelSharing: async () => options.sharing },
-      bindings: { recordExternalShared: async () => true },
+      bindings: { recordExternalShared: async () => null },
       logger,
     }),
     botToken: async () => "bot-token",

@@ -163,6 +163,8 @@ export type FakeSlackChannel = {
   isMpim?: boolean;
   /** Shared with another organization (Slack Connect). */
   isExtShared?: boolean;
+  /** An invitation to another organization is out and not yet accepted. */
+  isPendingExtShared?: boolean;
   /** Shared among one Enterprise's own workspaces. */
   isOrgShared?: boolean;
 };
@@ -582,6 +584,7 @@ export function createFakeSlackWebApi(
           is_private: channel.isPrivate ?? false,
           is_mpim: channel.isMpim ?? false,
           is_ext_shared: channel.isExtShared ?? false,
+          is_pending_ext_shared: channel.isPendingExtShared ?? false,
           is_org_shared: channel.isOrgShared ?? false,
           ...membershipOf(context, id),
         },

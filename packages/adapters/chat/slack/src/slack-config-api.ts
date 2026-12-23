@@ -846,6 +846,7 @@ const conversationInfoAnswer = z.object({
     is_member: z.boolean().optional(),
     is_archived: z.boolean().optional(),
     is_ext_shared: z.boolean().optional(),
+    is_pending_ext_shared: z.boolean().optional(),
   }),
 });
 

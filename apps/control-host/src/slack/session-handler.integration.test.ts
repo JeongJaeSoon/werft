@@ -4022,13 +4022,14 @@ describe.each(ENGINES)(
           shared,
           new Date(at),
         );
-      expect(await record(true, 2000)).toBe(true);
-      expect(await record(false, 1000)).toBe(false);
-      expect(await record(false, 2000)).toBe(false);
+      // Each answers with what the binding holds after it.
+      expect(await record(true, 2000)).toBe("external");
+      expect(await record(false, 1000)).toBe("external");
+      expect(await record(false, 2000)).toBe("external");
       expect(await sharedColumn(fixture)).toEqual([true]);
-      expect(await record(false, 2001)).toBe(true);
+      expect(await record(false, 2001)).toBe("internal");
       expect(await sharedColumn(fixture)).toEqual([false]);
-      expect(await record(true, 2001)).toBe(true);
+      expect(await record(true, 2001)).toBe("external");
       expect(await sharedColumn(fixture)).toEqual([true]);
     });
 
