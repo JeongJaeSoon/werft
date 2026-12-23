@@ -405,13 +405,17 @@ export function submitterKey(workspaceId: string | null, turn: SubmittedTurn) {
   ]);
 }
 
-/** Which of one submitter's sessions they stand in, each fact read once. */
+/**
+ * Which of one submitter's sessions they stand in, each fact read once: of a
+ * turn that carries a request on, whoever asked first.
+ */
 export async function submitterStandsIn(
   tx: Database,
   workspaceId: string | null,
-  turn: SubmittedTurn,
+  submitted: SubmittedTurn,
   asked: ReadonlyArray<{ sessionId: string; agentId: string | null }>,
 ): Promise<Set<string>> {
+  const turn = standingRequesterOf(submitted);
   const byKey = turn.requesterKind === "api_key";
   const who = await turnSubmitter(
     tx,

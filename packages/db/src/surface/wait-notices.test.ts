@@ -314,7 +314,7 @@ describe("a wait that goes no further", () => {
     }
 
     /** Its checks came in, its connection is refused, and its end date passed. */
-    async function endRefused(seen = true) {
+    async function endRefused(seen = true, armedTurnSequence = 1) {
       const now = new Date();
       await db.insert(providerRefusals).values({
         connectionId: TEST_CONNECTION_ID,
@@ -323,7 +323,9 @@ describe("a wait that goes no further", () => {
         firstRefusedAt: now,
         lastRefusedAt: now,
       });
-      const id = await armedWait(db, world);
+      const id = await armedWait(db, world, {
+        place: { sessionId: world.sessionId, armedTurnSequence },
+      });
       if (seen) await read(id);
       await wake();
       expect(await lines()).toEqual([]);
@@ -337,6 +339,45 @@ describe("a wait that goes no further", () => {
       expect(await endRefused()).toEqual([CONNECTION]);
       await wake();
       expect(await lines()).toHaveLength(1);
+    });
+
+    test("who asked is read of the turn that armed it, not of another turn or session", async () => {
+      const other = await waitSession(db, world);
+      for (const sessionId of [other, world.sessionId]) {
+        await sendInput(db, world.asker, sessionId, "go on");
+        await endTurn(db, sessionId, 2, "completed");
+      }
+      await membersAlone(null);
+      await db
+        .update(turns)
+        .set({
+          requesterAuth: sql`${turns.requesterAuth} || '{"slack_user_kind": "member"}'::jsonb`,
+        })
+        .where(
+          and(eq(turns.sessionId, world.sessionId), eq(turns.sequence, 2)),
+        );
+      expect(await endRefused(true, 2)).toEqual([CONNECTION]);
+    });
+
+    test("a wait its stopped session held ends for that, not for the connection", async () => {
+      await membersAlone();
+      const id = await armedWait(db, world);
+      await read(id);
+      await endLast("interrupted");
+      expect((await wake()).held).toBe(1);
+      const told = (await lines()).length;
+      await db.insert(providerRefusals).values({
+        connectionId: TEST_CONNECTION_ID,
+        model: "",
+        status: 401,
+        firstRefusedAt: new Date(),
+        lastRefusedAt: new Date(),
+      });
+      await waitPastEnd(db, id);
+      await wake();
+      expect((await lines()).slice(told).map(({ text }) => text)).toEqual([
+        UNFINISHED,
+      ]);
     });
 
     test("a wait nothing came in for ends as any other does", async () => {

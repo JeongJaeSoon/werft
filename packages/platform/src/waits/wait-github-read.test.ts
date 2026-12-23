@@ -287,6 +287,7 @@ describe("a wait on a pull request's checks", () => {
     if (reading.kind !== "happened") throw new Error(reading.kind);
     const failed = reading.facts.failed as string[];
     expect(failed.length).toBeGreaterThan(5);
+    expect(failed.length).toBeLessThanOrEqual(20);
     for (const kept of failed) {
       expect(Buffer.from(kept).toString()).toBe(kept);
       expect(kept).not.toContain("\0");

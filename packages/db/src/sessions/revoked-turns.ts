@@ -1,7 +1,4 @@
-import {
-  ROOTED_REQUESTER_METHODS,
-  TURN_PERMISSION_REVOKED_REASON,
-} from "@werft-ai/contracts";
+import { TURN_PERMISSION_REVOKED_REASON } from "@werft-ai/contracts";
 import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { OPEN_TURN_STATUSES } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
@@ -14,7 +11,6 @@ import {
 } from "./cut-turn-retry.ts";
 import { interruptTurn } from "./interrupt-control.ts";
 import type { ContinuationSources } from "./parked-group.ts";
-import { standingRequesterOf } from "./request-places.ts";
 import { turnInterruptPending } from "./turn-interrupts.ts";
 
 const SUBMITTER_KINDS = ["user", "api_key"];
@@ -24,15 +20,10 @@ const submitted = and(
   inArray(turns.status, OPEN_TURN_STATUSES),
   or(
     inArray(turns.requesterKind, SUBMITTER_KINDS),
-    // A push follow-up, or a turn a wait woke, of a person's or a key's.
-    and(
-      inArray(sql`${turns.requesterAuth} ->> 'method'`, [
-        ...ROOTED_REQUESTER_METHODS,
-      ]),
-      inArray(
-        sql`${turns.requesterAuth} #>> '{root,requester_kind}'`,
-        SUBMITTER_KINDS,
-      ),
+    // One that carries on what a person or a key asked for.
+    inArray(
+      sql`${turns.requesterAuth} #>> '{root,requester_kind}'`,
+      SUBMITTER_KINDS,
     ),
     and(isNull(turns.requesterKind), isNotNull(turns.actorId)),
   ),
@@ -77,8 +68,7 @@ export async function interruptRevokedTurns(
       ),
     );
   const bySubmitter = new Map<string, typeof candidates>();
-  for (const candidate of candidates) {
-    const running = { ...candidate, ...standingRequesterOf(candidate) };
+  for (const running of candidates) {
     const key = submitterKey(running.workspaceId, running);
     bySubmitter.set(key, [...(bySubmitter.get(key) ?? []), running]);
   }
@@ -134,12 +124,7 @@ function interruptIfRevoked(
     if (
       !turn ||
       (await turnInterruptPending(tx, turn.id)) ||
-      (await submitterStands(
-        tx,
-        session,
-        running.agentId,
-        standingRequesterOf(turn),
-      ))
+      (await submitterStands(tx, session, running.agentId, turn))
     )
       return 0;
     await interruptTurn(

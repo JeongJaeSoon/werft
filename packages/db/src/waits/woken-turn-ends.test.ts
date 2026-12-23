@@ -236,7 +236,7 @@ describe("how often a woken turn that does nothing is woken again", () => {
     ],
     [
       "it was taken back before it ran",
-      () => end("cancelled", "stop_requested"),
+      () => end("cancelled"),
       1,
       ["held", "work_stopped"],
     ],
@@ -268,7 +268,9 @@ describe("how often a woken turn that does nothing is woken again", () => {
     const id = await armedWait(db, world);
     expect(await rounds(id, ends)).toBe(times);
     expect(await standsAt(id)).toEqual(stands);
+    // It stays there, whatever the passes after it look at.
     expect((await wake()).woken).toBe(0);
+    expect(await standsAt(id)).toEqual(stands);
     expect(await turnsOf(db, world.sessionId)).toHaveLength(1 + times);
   });
 
@@ -422,6 +424,27 @@ describe("a turn that carries on the request of someone who may not ask any more
       expect(await interruptRevokedTurns(db)).toBe(0);
     },
   );
+});
+
+test("a turn that carries on a routine's run is not judged as a person's", async () => {
+  const id = await armedWait(db, world);
+  await readPassed(id);
+  await wake();
+  expect((await handOut()).input).not.toBeNull();
+  await db
+    .update(turns)
+    .set({
+      requesterAuth: sql`jsonb_set(${turns.requesterAuth}, '{root}', ${JSON.stringify(
+        {
+          requester_kind: "routine",
+          requester_id: randomUUID(),
+          requester_auth: null,
+          via: [],
+        },
+      )}::jsonb)`,
+    })
+    .where(eq(turns.id, (await lastTurn()).id));
+  expect(await interruptRevokedTurns(db)).toBe(0);
 });
 
 test("one wait that cannot be claimed leaves the others due with it", async () => {
