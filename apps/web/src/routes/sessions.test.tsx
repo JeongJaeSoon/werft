@@ -601,18 +601,18 @@ describe("sessions list", () => {
   test.each([
     [
       "ko",
-      "볼 수 없는 세션 5개: 남의 비공개 세션과 내가 들어가 있지 않은 비공개 채널의 세션",
-      "볼 수 없는 세션 1개: 남의 비공개 세션이거나 내가 들어가 있지 않은 비공개 채널의 세션",
+      "볼 수 없는 세션 5개: 남의 DM과 비공개 세션, 내가 들어가 있지 않은 비공개 채널의 세션",
+      "볼 수 없는 세션 1개: 남의 DM이나 비공개 세션, 또는 내가 들어가 있지 않은 비공개 채널의 세션",
     ],
     [
       "en",
-      "5 sessions you can't see: others' private sessions and sessions in private channels you are not in",
-      "1 session you can't see: another person's private session or one in a private channel you are not in",
+      "5 sessions you can't see: others' DMs and private sessions, and sessions in private channels you are not in",
+      "1 session you can't see: another person's DM or private session, or one in a private channel you are not in",
     ],
     [
       "ja",
-      "見られないセッション 5件: 他の人の非公開セッションと、参加していない非公開チャンネルのセッション",
-      "見られないセッション 1件: 他の人の非公開セッションか、参加していない非公開チャンネルのセッション",
+      "見られないセッション 5件: 他の人のDMと非公開セッション、参加していない非公開チャンネルのセッション",
+      "見られないセッション 1件: 他の人のDMか非公開セッション、または参加していない非公開チャンネルのセッション",
     ],
   ] as const)(
     "%s: an admin's tabs count the whole workspace, the pages the sessions listed, and a line under them the rest",

@@ -86,10 +86,12 @@ const READS: Record<string, readonly Call[] | string> = {
     "session.admin_list: who made each session and its state, no title",
   "/v1/takeovers":
     "member.manage: a frozen private session waits for an admin, no title",
-  "/v1/agents/{id}/memory/held":
-    "agent.manage: the agent's memory, by the turn that wrote it",
-  "/v1/agents/{id}/memory/held/{document_id}/{revision}":
-    "agent.manage: the agent's memory, by the turn that wrote it",
+  "/v1/agents/{id}/memory/held": [
+    [`${DB}/memory/refusal-list.ts`, "sessionVisibleTo("],
+  ],
+  "/v1/agents/{id}/memory/held/{document_id}/{revision}": [
+    [`${DB}/memory/refusal-list.ts`, "sessionVisibleTo("],
+  ],
   "/v1/agents/{id}/routines":
     "agent.read: where a routine posts is the agent's setting",
 };
