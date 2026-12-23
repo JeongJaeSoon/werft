@@ -30,6 +30,7 @@ import {
   routineNoticeText,
   SESSION_SCOPE_VALUES,
   SLACK_NOTICE_MESSAGES,
+  type TaskProposalId,
   type UserLocale,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
@@ -100,7 +101,12 @@ import { wireAuthorization } from "../wiring/authorization.ts";
 import { slackRoutinePauser } from "../wiring/slack-routine-pause.ts";
 import { createChannelIntroductionWakes } from "./channel-introductions.ts";
 import { slackFollowUpPlaces } from "./follow-up-wakes.ts";
-import { slackCatalog, slackRoutineRuns, slackSessionHandler } from "./main.ts";
+import {
+  slackCatalog,
+  slackOutboxSharing,
+  slackRoutineRuns,
+  slackSessionHandler,
+} from "./main.ts";
 
 // A routine's runs through the `slack` role's own step: the real stores, the
 // real session service and policy, the outbox drained to a stand-in Slack.
@@ -450,6 +456,7 @@ function sendOutbox() {
     slack: api,
     botToken,
     delivery: createRowDelivery({ slack: api, botToken, consoleOrigin: null }),
+    sharingOf: slackOutboxSharing({ db, secretKey: key, slack: api }),
     logger,
     consoleOrigin: null,
     batchSize: 10,
@@ -771,6 +778,133 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     ]);
     expect(await sessionsOf(fixture)).toEqual([]);
     expect(await channelHeard(fixture)).toEqual([true, true]);
+  });
+
+  describe("what a look-around run proposed, its channel judged again before each try to send it", () => {
+    /** A run that opened in an internal channel, proposed `goals` and is over. */
+    const proposed = async (...goals: string[]) => {
+      const fixture = await agentInSlack();
+      const routine = await lookAroundOf(fixture);
+      expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+      const [run] = await runsOf(routine.id);
+      await db.insert(schema.taskProposals).values(
+        goals.map((goal) => ({
+          id: randomUUID() as TaskProposalId,
+          workspaceId: fixture.workspaceId,
+          agentId: fixture.agentId,
+          draft: { goal, doneWhen: "it is done", repository: null },
+          sourceKind: "look_around" as const,
+          routineRunId: run?.id ?? "",
+          targetKey: `test:${goal}` as never,
+          state: "open" as const,
+          expiresAt: new Date(Date.now() + 86_400_000),
+        })),
+      );
+      await db
+        .update(schema.turns)
+        .set({ status: "completed" })
+        .where(eq(schema.turns.requesterId, routine.id));
+      expect(await pass()).toEqual({ ...NOTHING, ended: 1 });
+      return {
+        /** Heard as internal, longer ago than that holds: Slack is asked. */
+        askAgain: () =>
+          db
+            .update(surfaceBindings)
+            .set({
+              externalShared: false,
+              externalSharedAt: new Date(Date.now() - 6 * 60_000),
+            })
+            .where(eq(surfaceBindings.id, fixture.bindingId)),
+        /** One pass of the role, a row waiting to be tried again due now. */
+        send: async () => {
+          await pass();
+          await db.execute(
+            sql`UPDATE slack_outbox SET next_attempt_at = now() WHERE status = 'pending'`,
+          );
+          await sendOutbox();
+        },
+        unposted: async () => {
+          const { runs } = await createPostgresRoutineStore(db).runPage(
+            routine.id,
+            { size: 1 },
+          );
+          const said = runs[0]?.proposals;
+          return [
+            said?.unposted,
+            said?.unposted_channel_shared,
+            said?.unposted_sharing_unconfirmed,
+          ];
+        },
+      };
+    };
+    const posted = () => slack.messages.map((message) => message.threadTs);
+
+    test("a channel still internal takes the card", async () => {
+      const run = await proposed("one");
+      await run.askAgain();
+      await run.send();
+      expect(posted()).toEqual([null]);
+      expect(await run.unposted()).toEqual([0, 0, 0]);
+    });
+
+    test.each([
+      ["card", ["one"]],
+      ["post, nor its cards", ["one", "two"]],
+    ])(
+      "a channel shared since the run opened does not take its %s, nor once it is shared no more, and the run says why",
+      async (_what, goals) => {
+        const run = await proposed(...goals);
+        await run.askAgain();
+        slack.channels.set(CHANNEL, { isExtShared: true });
+        await run.send();
+        slack.channels.clear();
+        await run.askAgain();
+        await run.send();
+        expect(posted()).toEqual([]);
+        expect(await run.unposted()).toEqual([goals.length, goals.length, 0]);
+      },
+    );
+
+    test("cards whose post went up before the channel was shared are not sent, and the post stays", async () => {
+      const run = await proposed("one", "two");
+      await run.send();
+      await run.askAgain();
+      slack.channels.set(CHANNEL, { isExtShared: true });
+      await run.send();
+      expect(posted()).toEqual([null]);
+      expect(await run.unposted()).toEqual([2, 2, 0]);
+    });
+
+    test.each([
+      [4, [null], [0, 0, 0]],
+      [5, [], [1, 0, 1]],
+    ])(
+      "a channel Slack would not say of at %i tries, asked again at each, then says is internal: up after four, given up unsent at the fifth",
+      async (tries, up, counts) => {
+        const run = await proposed("one");
+        await run.askAgain();
+        slack.failures.set("conversations.info", "fatal_error");
+        for (let tried = 1; tried <= tries; tried += 1) await run.send();
+        expect(posted()).toEqual([]);
+        expect(await run.unposted()).toEqual(counts);
+        slack.failures.clear();
+        await run.send();
+        expect(posted()).toEqual(up);
+      },
+    );
+
+    test("a card whose first send failed is not sent again to a channel shared since", async () => {
+      const run = await proposed("one");
+      slack.failures.set("chat.postMessage", "fatal_error");
+      await run.send();
+      slack.failures.clear();
+      expect(await run.unposted()).toEqual([0, 0, 0]);
+      await run.askAgain();
+      slack.channels.set(CHANNEL, { isExtShared: true });
+      await run.send();
+      expect(posted()).toEqual([]);
+      expect(await run.unposted()).toEqual([1, 1, 0]);
+    });
   });
 
   test("an emergency stop of the channel after a look-around run opened reaches its session: its queued turn is cancelled", async () => {

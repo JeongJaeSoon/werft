@@ -1,7 +1,11 @@
-import { DEFAULT_USER_LOCALE } from "@werft-ai/contracts";
+import {
+  DEFAULT_USER_LOCALE,
+  type SlackChannelSharing,
+} from "@werft-ai/contracts";
 import type {
   DeliveryOutcome,
   SurfaceOutboxCards,
+  SurfaceOutboxClaim,
   SurfaceOutboxDelivery,
   SurfaceOutboxDue,
   SurfaceOutboxLost,
@@ -9,6 +13,8 @@ import type {
   SurfaceOutboxWriter,
 } from "@werft-ai/platform";
 import {
+  LOOK_AROUND_CHANNEL_SHARED_CODE,
+  LOOK_AROUND_SHARING_UNCONFIRMED_CODE,
   messageOf,
   SURFACE_OUTBOX_KIND_TABLE,
   type SurfaceChannelLifecycle,
@@ -138,6 +144,16 @@ export async function drainSlackOutbox(deps: {
    * sent.
    */
   members?: Pick<SlackChannelMembers, "membership">;
+  /**
+   * Whether another organization shares a row's channel now, null when that
+   * cannot be told. Without it, what a look-around proposed is not sent.
+   */
+  sharingOf?: (
+    row: Pick<
+      SurfaceOutboxClaim,
+      "workspaceId" | "agentId" | "installationId" | "channelId"
+    >,
+  ) => Promise<SlackChannelSharing | null>;
   logger: SlackInboxLogger;
   consoleOrigin: string | null;
   batchSize: number;
@@ -243,6 +259,25 @@ export async function drainSlackOutbox(deps: {
               : Math.min(SLACK_RETRY_AFTER_MAX_MS, Math.max(...waits) * 1000),
         };
   };
+  // What a look-around proposed goes only to a channel no other organization
+  // shares as of this try; null lets it go.
+  const notInternal = async (
+    input: RowDeliveryInput,
+  ): Promise<DeliveryOutcome | null> => {
+    const sharing = (await deps.sharingOf?.(input.row)) ?? null;
+    if (sharing === "internal") return null;
+    if (sharing === "external") {
+      return { kind: "failed", code: LOOK_AROUND_CHANNEL_SHARED_CODE };
+    }
+    const code = LOOK_AROUND_SHARING_UNCONFIRMED_CODE;
+    return input.attempts >= SLACK_SEND_MAX_ATTEMPTS
+      ? { kind: "failed", code }
+      : {
+          kind: "retry",
+          code,
+          retryAfterMs: slackInboundBackoffMs(input.attempts),
+        };
+  };
   // The kind table picks the port: a notice goes through Notifiable, a
   // decision request through Approvable, the rest the sender posts itself.
   const deliver = async (input: RowDeliveryInput) => {
@@ -258,6 +293,12 @@ export async function drainSlackOutbox(deps: {
       case "decision":
         return deps.delivery.approvable.requestDecision(input);
       case "direct":
+        if (
+          input.row.kind === "look_around_post" ||
+          input.row.kind === "look_around_proposal"
+        ) {
+          return (await notInternal(input)) ?? deps.delivery.direct(input);
+        }
         return deps.delivery.direct(input);
     }
   };

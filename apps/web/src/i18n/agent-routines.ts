@@ -134,6 +134,10 @@ export const agentRoutinesKo = {
   "agent.routines.run.proposals.expired": "만료됨 {count}",
   "agent.routines.run.proposals.withdrawn": "거둠 {count}",
   "agent.routines.run.unposted": "채널에 올라가지 못한 제안 {count}건",
+  "agent.routines.run.unposted.channelShared":
+    "채널이 다른 조직과 공유됨 {count}",
+  "agent.routines.run.unposted.sharingUnconfirmed":
+    "채널이 다른 조직과 공유됐는지 확인하지 못함 {count}",
   "agent.routines.month": "이번 달",
   "agent.routines.month.counts":
     "회차 {runs} · 제안 {proposals} · 시작됨 {started}",
@@ -326,6 +330,10 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.proposals.withdrawn": "withdrawn {count}",
   "agent.routines.run.unposted":
     "Proposals that did not go up in the channel: {count}",
+  "agent.routines.run.unposted.channelShared":
+    "another organization shares the channel {count}",
+  "agent.routines.run.unposted.sharingUnconfirmed":
+    "could not check whether another organization shares the channel {count}",
   "agent.routines.month": "This month",
   "agent.routines.month.counts":
     "Runs {runs} · Proposals {proposals} · Started {started}",
@@ -517,6 +525,10 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.proposals.expired": "期限切れ {count}",
   "agent.routines.run.proposals.withdrawn": "取り下げ {count}",
   "agent.routines.run.unposted": "チャンネルに投稿できなかった提案 {count}件",
+  "agent.routines.run.unposted.channelShared":
+    "チャンネルが他の組織と共有されている {count}",
+  "agent.routines.run.unposted.sharingUnconfirmed":
+    "チャンネルが他の組織と共有されているか確認できず {count}",
   "agent.routines.month": "今月",
   "agent.routines.month.counts":
     "実行 {runs} · 提案 {proposals} · 開始済み {started}",

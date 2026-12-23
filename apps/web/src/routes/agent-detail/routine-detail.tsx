@@ -730,24 +730,28 @@ function proposalsMade(
       dot,
       text: t("agent.routines.run.proposals.untouched", { count }),
     };
-  const each = (
-    [
+  return {
+    count,
+    dot,
+    text: countWithParts(t, [
+      ["agent.routines.run.proposals.count", count],
       ["agent.routines.run.proposals.open", open],
       ["agent.routines.run.proposals.started", started],
       ["agent.routines.run.proposals.expired", expired],
       ["agent.routines.run.proposals.withdrawn", withdrawn],
-    ] as const
-  )
-    .filter(([, some]) => some > 0)
-    .map(([key, some]) => t(key, { count: some }));
-  return {
-    count,
-    dot,
-    text: [t("agent.routines.run.proposals.count", { count }), ...each].join(
-      " · ",
-    ),
+    ]),
   };
 }
+
+/** A count and what it is made of, leaving out what there is none of. */
+const countWithParts = (
+  t: Translate,
+  counts: readonly (readonly [MessageKey, number])[],
+) =>
+  counts
+    .filter(([, count]) => count > 0)
+    .map(([key, count]) => t(key, { count }))
+    .join(" · ");
 
 // Scheduled for | result | tokens used | session.
 const RUN_COLUMNS = "max-content minmax(0,1fr) max-content max-content";
@@ -818,9 +822,17 @@ function RunTable({ runs }: { readonly runs: readonly RoutineRun[] }) {
                 ) : null}
                 {run.proposals && run.proposals.unposted > 0 ? (
                   <Text variant="meta" className="whitespace-normal">
-                    {t("agent.routines.run.unposted", {
-                      count: run.proposals.unposted,
-                    })}
+                    {countWithParts(t, [
+                      ["agent.routines.run.unposted", run.proposals.unposted],
+                      [
+                        "agent.routines.run.unposted.channelShared",
+                        run.proposals.unposted_channel_shared,
+                      ],
+                      [
+                        "agent.routines.run.unposted.sharingUnconfirmed",
+                        run.proposals.unposted_sharing_unconfirmed,
+                      ],
+                    ])}
                   </Text>
                 ) : null}
                 {run.paused_for_input === true ? (

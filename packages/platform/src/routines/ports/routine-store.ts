@@ -123,9 +123,16 @@ export type RoutineRunRead = RoutineRunRecord & {
   pausedForInput: boolean;
   /**
    * The proposals it made, by how each stands, and how many of them all never
-   * went up in the channel and will not; all 0 on a `task` one's.
+   * went up in the channel and will not, with those held back for who shares
+   * the channel; all 0 on a `task` one's.
    */
-  proposals: Record<TaskProposalState | "unposted", number>;
+  proposals: Record<
+    | TaskProposalState
+    | "unposted"
+    | "unposted_channel_shared"
+    | "unposted_sharing_unconfirmed",
+    number
+  >;
 };
 
 /** A look-around routine's runs since a time, summed. */

@@ -9,6 +9,8 @@ import {
   type TurnStatus,
 } from "@werft-ai/contracts";
 import {
+  LOOK_AROUND_CHANNEL_SHARED_CODE,
+  LOOK_AROUND_SHARING_UNCONFIRMED_CODE,
   type LookAroundProposalStanding,
   type LookAroundRunMark,
   type LookAroundStopStore,
@@ -639,6 +641,10 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         page.cursor === undefined
           ? sql``
           : sql`AND u.scheduled_at < ${decodeRoutineRunCursor(page.cursor).at}::timestamptz`;
+      // One still to be tried again keeps the code of its last try.
+      const failedAs = (code: string) =>
+        sql`coalesce(card.status, post.status) = 'failed'
+          AND coalesce(card.error_code, post.error_code) = ${code}`;
       const rows = rowsOf<
         RunRow & {
           session_tokens_now: Big | null;
@@ -677,7 +683,11 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
                     coalesce(card.status, post.status)
                       NOT IN ('pending', 'sending', 'sent')
                     OR (card.status IS NULL AND (p.state = 'expired'
-                      OR (p.state = 'open' AND p.expires_at <= now())))))
+                      OR (p.state = 'open' AND p.expires_at <= now())))),
+                  'unposted_channel_shared', count(*) FILTER (WHERE
+                    ${failedAs(LOOK_AROUND_CHANNEL_SHARED_CODE)}),
+                  'unposted_sharing_unconfirmed', count(*) FILTER (WHERE
+                    ${failedAs(LOOK_AROUND_SHARING_UNCONFIRMED_CODE)}))
                 FROM task_proposals p
                 LEFT JOIN slack_outbox card
                   ON card.dedupe_key = 'look_around_proposal:' || p.id::text

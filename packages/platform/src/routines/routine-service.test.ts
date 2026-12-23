@@ -1467,7 +1467,15 @@ describe("a routine's runs", () => {
     sessionTokensNow: null,
     pausedForTokens: false,
     pausedForInput: false,
-    proposals: { open: 0, started: 0, expired: 0, withdrawn: 0, unposted: 0 },
+    proposals: {
+      open: 0,
+      started: 0,
+      expired: 0,
+      withdrawn: 0,
+      unposted: 0,
+      unposted_channel_shared: 0,
+      unposted_sharing_unconfirmed: 0,
+    },
     endedAt: NOW,
     ...over,
   });
@@ -1488,6 +1496,8 @@ describe("a routine's runs", () => {
       expired: 3,
       withdrawn: 4,
       unposted: 5,
+      unposted_channel_shared: 2,
+      unposted_sharing_unconfirmed: 1,
     };
     runs.push(run({ proposals }));
     const read = (id: string) => service.get(person(READER), id, { limit: 20 });

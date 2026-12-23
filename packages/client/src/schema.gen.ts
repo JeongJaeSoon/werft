@@ -20995,6 +20995,10 @@ export interface components {
                     withdrawn: number;
                     /** @description Those of the counted that never went up in the routine's channel and will not: the send of the proposal's card, or of the post its run's cards go under, is over without Slack confirming it, or the proposal expired before a card was sent. One still being sent, or to be tried again, is not counted. */
                     unposted: number;
+                    /** @description Those of `unposted` held back because another organization shares the channel, as judged before each try to send. */
+                    unposted_channel_shared: number;
+                    /** @description Those of `unposted` held back because Slack did not say, try after try, whether another organization shares the channel. */
+                    unposted_sharing_unconfirmed: number;
                 } | null;
                 /**
                  * @deprecated

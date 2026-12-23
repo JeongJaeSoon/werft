@@ -708,6 +708,38 @@ export function slackConversationTasks(deps: {
   };
 }
 
+/** Whether another organization shares an agent's channel now. */
+function slackSharingNow(deps: {
+  db: Database;
+  secretKey: SecretKey;
+  slack: Parameters<typeof createSlackChannelSharingReader>[0]["slack"];
+}) {
+  const { db, secretKey, slack } = deps;
+  return channelSharingNow({
+    sharing: createSlackChannelSharingReader({
+      apps: createPostgresSlackAppStore(db, secretKey),
+      secrets: createPostgresSecretStore(db, secretKey),
+      slack,
+      bindings: createPostgresSurfaceBindingStore(db),
+    }),
+  });
+}
+
+/** The same of an outbox row's channel, from its live binding's last word. */
+export function slackOutboxSharing(
+  deps: Parameters<typeof slackSharingNow>[0],
+): NonNullable<Parameters<typeof drainSlackOutbox>[0]["sharingOf"]> {
+  const sharingNow = slackSharingNow(deps);
+  const bindings = createPostgresSurfaceBindingStore(deps.db);
+  return async ({ workspaceId, agentId, installationId, channelId }) =>
+    sharingNow({
+      ...(await bindings.findLiveSlackChannel(installationId, channelId)),
+      workspaceId,
+      agentId,
+      channelId,
+    });
+}
+
 /**
  * The pass's step that opens routines' runs and reads the open ones for
  * their end. A run waits its turn in its thread's conversation line behind
@@ -764,13 +796,10 @@ export function slackRoutineRuns(deps: {
         authorization,
       }),
       budgets: createPostgresAgentBudgetStore(db),
-      sharingOf: channelSharingNow({
-        sharing: createSlackChannelSharingReader({
-          apps,
-          secrets: createPostgresSecretStore(db, deps.secretKey),
-          slack: botApi,
-          bindings,
-        }),
+      sharingOf: slackSharingNow({
+        db,
+        secretKey: deps.secretKey,
+        slack: botApi,
       }),
     }),
     notice: createPostgresRoutineRunNotices(db, deps.outbox),
@@ -1168,6 +1197,7 @@ export async function main(
           delivery: tracedSlackDelivery(tracer, delivery),
           bindings: createPostgresSurfaceBindingStore(db),
           members,
+          sharingOf: slackOutboxSharing({ db, secretKey, slack: slackApi }),
           logger,
           consoleOrigin,
           deadline,
