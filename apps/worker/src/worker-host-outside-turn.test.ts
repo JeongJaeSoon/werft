@@ -116,6 +116,18 @@ function namingPort(
   return { captures, port, refusals };
 }
 
+/** A run whose engine can be told to stop its background commands. */
+function withShellStop(told: () => void): (run: AgentRun) => AgentRun {
+  return (run) =>
+    new Proxy(run, {
+      get(target, key, receiver) {
+        if (key === "stopShellTasks") return async () => told();
+        const value = Reflect.get(target, key, receiver);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+}
+
 function harness(
   steps: ScriptedStep[],
   overrides: {
@@ -264,6 +276,7 @@ describe("WorkerHost checkpoints outside a turn", () => {
 
   test("past the grace the run's processes are stopped, named by command on the stream, and the checkpoint is taken before the exit", async () => {
     const signals: Array<[string, number[]]> = [];
+    const told: string[] = [];
     let alive = [4243];
     const engines: EngineExitWatch = {
       descendants: async () => alive,
@@ -282,13 +295,20 @@ describe("WorkerHost checkpoints outside a turn", () => {
         { type: "emit", message: resultMessage(SESSION_ID, 1) },
         { type: "await-input" },
       ],
-      { engines, outsideTurnCheckpoint: { idleBackgroundGraceMs: 0 } },
+      {
+        engines,
+        outsideTurnCheckpoint: { idleBackgroundGraceMs: 0 },
+        wrapRun: withShellStop(() => told.push("engine")),
+      },
     );
     gateway.enqueue("start a dev server and leave it");
 
     const summary = await host.runLoop();
 
     expect(summary.outcome).toBe("idle");
+    // No thread line says this work was stopped, so the engine's answer to
+    // its end is left to say something.
+    expect(told).toEqual([]);
     expect(signals).toEqual([["SIGTERM", [4243]]]);
     expect(log).toContain("worker.idle.background_stopped");
     expect(
@@ -2165,9 +2185,13 @@ describe("WorkerHost asked to stop its background work for a person waiting for 
     await writeFile(serverLog, "listening\n");
     const work = loggingServer(serverLog);
     let snapshot: ReturnType<typeof snapshotPort> | undefined;
+    // Whether the engine was told to stop its tasks, and how many signals
+    // had gone out by then.
+    const told: number[] = [];
     const { gateway, host, log } = harness(oneTurn, {
       ...unhurried,
       engines: work.engines,
+      wrapRun: withShellStop(() => told.push(work.signals.length)),
       port: (fake) => {
         snapshot = snapshotPort(fake, root);
         return snapshot.port;
@@ -2183,6 +2207,8 @@ describe("WorkerHost asked to stop its background work for a person waiting for 
 
     expect(summary.outcome).toBe("idle");
     expect(summary.reason).toContain("waiting person");
+    // Once, and before any signal reached the work behind the engine's back.
+    expect(told).toEqual([0]);
     expect(work.signals).toEqual([["SIGTERM", [4243]]]);
     expect(log).not.toContain("worker.idle.background_grace");
     // It gave its slot up: nothing is counted as kept.
