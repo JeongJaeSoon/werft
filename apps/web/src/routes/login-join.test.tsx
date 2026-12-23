@@ -120,7 +120,7 @@ describe("누가 들어오나", () => {
       expect((await invitedOnly()).getAttribute("aria-checked")).toBe("false"),
     );
     expect((await who()).textContent).toContain(
-      "아래 도메인의 사람은 초대 없이 멤버로 들어옵니다.",
+      "아래 도메인의 사람은 초대 없이 구성원으로 들어옵니다.",
     );
     expect(writes(api.calls).map((call) => call.body)).toEqual([
       { join: "open", providers: sent },

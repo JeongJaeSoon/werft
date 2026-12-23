@@ -2797,6 +2797,7 @@ export const API_ROUTE_DECLARATIONS = [
             target: {
               kind: "workspace",
               id: "019a0000-0000-7000-8000-0000000000a1",
+              name: "Acme",
             },
             outcome: "deny",
             reason_code: "last_admin",

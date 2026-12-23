@@ -110,6 +110,11 @@ import {
 } from "./execution-limits.ts";
 import { githubEn, githubJa, githubKo } from "./github.ts";
 import {
+  githubDeliveriesEn,
+  githubDeliveriesJa,
+  githubDeliveriesKo,
+} from "./github-deliveries.ts";
+import {
   githubUserLinkEn,
   githubUserLinkJa,
   githubUserLinkKo,
@@ -205,6 +210,7 @@ import {
 import { skillReviewEn, skillReviewJa, skillReviewKo } from "./skill-review.ts";
 import { teamsEn, teamsJa, teamsKo } from "./teams.ts";
 import { usageEn, usageJa, usageKo } from "./usage.ts";
+import { usingAgentsEn, usingAgentsJa, usingAgentsKo } from "./using-agents.ts";
 import { workspaceEn, workspaceJa, workspaceKo } from "./workspace.ts";
 import {
   workspaceGeneralEn,
@@ -823,6 +829,7 @@ describe("i18n", () => {
         agentSkillsKo,
         skillRepositoryWaitKo,
         githubKo,
+        githubDeliveriesKo,
         githubUserLinkKo,
         agentGitHubKo,
         agentInstructionsKo,
@@ -834,6 +841,7 @@ describe("i18n", () => {
         agentMemoryKo,
         memoryAccessKo,
         usageKo,
+        usingAgentsKo,
         achievementsKo,
         achievementRulesKo,
         preferencesKo,
@@ -895,6 +903,7 @@ describe("i18n", () => {
         agentSkillsJa,
         skillRepositoryWaitJa,
         githubJa,
+        githubDeliveriesJa,
         githubUserLinkJa,
         agentGitHubJa,
         agentInstructionsJa,
@@ -906,6 +915,7 @@ describe("i18n", () => {
         agentMemoryJa,
         memoryAccessJa,
         usageJa,
+        usingAgentsJa,
         achievementsJa,
         achievementRulesJa,
         preferencesJa,
@@ -967,6 +977,7 @@ describe("i18n", () => {
         agentSkillsEn,
         skillRepositoryWaitEn,
         githubEn,
+        githubDeliveriesEn,
         githubUserLinkEn,
         agentGitHubEn,
         agentInstructionsEn,
@@ -978,6 +989,7 @@ describe("i18n", () => {
         agentMemoryEn,
         memoryAccessEn,
         usageEn,
+        usingAgentsEn,
         achievementsEn,
         achievementRulesEn,
         preferencesEn,
@@ -993,6 +1005,8 @@ describe("i18n", () => {
 
   test("keys follow <area>.<element>", () => {
     for (const key of Object.keys(ko)) {
+      // Ends in a package's own name, which holds digits, dots and hyphens.
+      if (key.startsWith("runtimePackages.use.")) continue;
       expect(key).toMatch(/^[a-z][A-Za-z]*(\.[a-zA-Z_][A-Za-z_]*)+$/);
     }
   });

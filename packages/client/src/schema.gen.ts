@@ -13267,6 +13267,8 @@ export interface components {
                 target: {
                     kind: string;
                     id: string | null;
+                    /** @description The target's name as it is now: a session's title, or the name of a workspace, person, agent, routine, team, MCP server or skill. Null when it was deleted, when the caller may not see it elsewhere, or when its kind has no name; the answer does not say which. Absent from a server older than the field. */
+                    name?: string | null;
                 };
                 /** @description A decision's outcome, or a receipt's status. */
                 outcome: string;
@@ -13360,6 +13362,8 @@ export interface components {
             target: {
                 kind: string;
                 id: string | null;
+                /** @description The target's name as it is now: a session's title, or the name of a workspace, person, agent, routine, team, MCP server or skill. Null when it was deleted, when the caller may not see it elsewhere, or when its kind has no name; the answer does not say which. Absent from a server older than the field. */
+                name?: string | null;
             };
             /** @description A decision's outcome, or a receipt's status. */
             outcome: string;
@@ -24256,7 +24260,8 @@ export interface operations {
                      *           "action": "member.manage",
                      *           "target": {
                      *             "kind": "workspace",
-                     *             "id": "019a0000-0000-7000-8000-0000000000a1"
+                     *             "id": "019a0000-0000-7000-8000-0000000000a1",
+                     *             "name": "Acme"
                      *           },
                      *           "outcome": "deny",
                      *           "reason_code": "last_admin",

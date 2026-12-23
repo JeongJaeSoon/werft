@@ -7,7 +7,6 @@ export const workspaceKo = {
   "workspace.idCopied": "워크스페이스 ID를 복사했습니다.",
   "workspace.retention": "감사 기록 보존 기간",
   "workspace.retentionDays": "보여 줄 기간(일)",
-  "workspace.retentionUnit": "일",
   "workspace.retentionHint":
     "감사 기록 화면에 허용·거절한 요청을 이 기간만큼 보여 줍니다. 기록은 지우지 않습니다.",
   "workspace.retentionFoot":
@@ -224,7 +223,6 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.idCopied": "Copied the workspace ID.",
   "workspace.retention": "Audit log retention",
   "workspace.retentionDays": "Show for (days)",
-  "workspace.retentionUnit": "days",
   "workspace.retentionHint":
     "The audit log shows allowed and denied requests for this long. Records are never deleted.",
   "workspace.retentionFoot":
@@ -442,7 +440,6 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.idCopied": "ワークスペース ID をコピーしました。",
   "workspace.retention": "監査ログの保存期間",
   "workspace.retentionDays": "表示日数",
-  "workspace.retentionUnit": "日",
   "workspace.retentionHint":
     "監査ログの画面に、許可・拒否されたリクエストをこの期間だけ表示します。記録は削除しません。",
   "workspace.retentionFoot":

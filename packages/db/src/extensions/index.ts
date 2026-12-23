@@ -6,6 +6,7 @@ export { installDefaultsForNewAgent } from "./bundles/default-installs.ts";
 export {
   createPostgresExtensionBundleStore,
   pinnedPluginSourcesOf,
+  repositorySkills,
 } from "./bundles/extension-bundles.ts";
 export {
   captureWorkspaceMcpStart,

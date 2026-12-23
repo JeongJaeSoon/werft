@@ -96,6 +96,14 @@ const READS: Record<string, readonly Call[] | string> = {
     "agent.read: where a routine posts is the agent's setting",
 };
 
+// Reads that hand out a session's title under a plain `name`, which NAMES
+// cannot tell from any other name.
+const PLAIN_NAMES: Record<string, readonly Call[]> = {
+  "/v1/audit/events": [
+    [`${DB}/access-control/audit-target-names.ts`, "sessionVisibleTo("],
+  ],
+};
+
 const NAMES = new Set([
   "session_id",
   "session_title",
@@ -141,7 +149,7 @@ test("every read that names a session or a conversation calls the shared decisio
 });
 
 test.each(
-  Object.entries(READS).flatMap(([path, calls]) =>
+  Object.entries({ ...READS, ...PLAIN_NAMES }).flatMap(([path, calls]) =>
     typeof calls === "string"
       ? []
       : calls.map(([file, call]) => [path, file, call] as const),

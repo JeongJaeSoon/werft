@@ -21,6 +21,7 @@ import {
   InvalidCursorError,
   type MembershipRole,
   type ResolvedWebSession,
+  type SessionViewer,
 } from "@werft-ai/platform";
 import { errorOf } from "../../../testing/api-error.ts";
 import { generateWebSessionToken, hashWebSessionToken } from "../../auth.ts";
@@ -137,6 +138,8 @@ type Hooks = {
   counted?: AuditEvent["counted"];
   /** Given to every row: the reason its request was made with. */
   justified?: Partial<AuditEvent>;
+  /** The names targetNames() finds, by target id. */
+  names?: Record<string, string>;
 };
 
 const ACTORS = [{ user_id: crypto.randomUUID(), display_name: "Mina" }];
@@ -146,6 +149,7 @@ function readerWith(hooks: Hooks): AuditLogReader & {
   calls: number;
   counted: { filter: unknown; stopAt: number }[];
   paged: unknown[];
+  namedFor: SessionViewer[];
 } {
   const all = Array.from({ length: hooks.rows ?? 3 }, (_, i) => {
     const one = row(i);
@@ -161,9 +165,18 @@ function readerWith(hooks: Hooks): AuditLogReader & {
     calls: 0,
     counted: [] as { filter: unknown; stopAt: number }[],
     paged: [] as unknown[],
+    namedFor: [] as SessionViewer[],
     async actors(workspaceId: string) {
       reader.calls += 1;
       return workspaceId === WORKSPACE ? [...ACTORS] : [];
+    },
+    async targetNames(
+      _ownerId: string,
+      viewer: SessionViewer,
+      targets: readonly AuditEvent["target"][],
+    ) {
+      reader.namedFor.push(viewer);
+      return targets.map(({ id }) => hooks.names?.[id ?? ""] ?? null);
     },
     async count(_ownerId: string, filter: unknown, stopAt: number) {
       reader.calls += 1;
@@ -305,20 +318,79 @@ for (const role of ["member"] as const) {
   });
 }
 
-test("the people's names need audit_log.read alone, and nothing of the member list comes with them", async () => {
-  const granting = createAuthorizationPolicy({
-    permissions: {
-      sources: async (_workspaceId, userId) => [
-        {
-          action: "audit_log.read",
-          effect: "allow",
-          target: { kind: "user", id: userId },
-          role_id: null,
-          group_id: null,
-        },
-      ],
-    },
+/** Every member holds `audit_log.read`, beside what their role gives. */
+const granting = createAuthorizationPolicy({
+  permissions: {
+    sources: async (_workspaceId, userId) => [
+      {
+        action: "audit_log.read",
+        effect: "allow",
+        target: { kind: "user", id: userId },
+        role_id: null,
+        group_id: null,
+      },
+    ],
+  },
+});
+
+test("a target has its name, and one with none to give answers null", async () => {
+  const targets = async (names?: Record<string, string>) => {
+    const { app } = appWith({ rows: 1, names });
+    const page = listAuditEventsResponseSchema.parse(
+      await (await get(app, signIn("admin"))).json(),
+    );
+    return page.items.map((item) => item.target);
+  };
+  expect(await targets({ [WORKSPACE]: "Acme" })).toEqual([
+    { kind: "workspace", id: WORKSPACE, name: "Acme" },
+  ]);
+  expect(await targets()).toEqual([
+    { kind: "workspace", id: WORKSPACE, name: null },
+  ]);
+});
+
+test("a secret in a target's name is masked", async () => {
+  const secret = `ghp_${"a1B2".repeat(9)}`;
+  const { app } = appWith({
+    rows: 1,
+    names: { [WORKSPACE]: `fix ${secret}` },
   });
+  const body = await (await get(app, signIn("admin"))).text();
+  expect(body).toContain('"name":"fix ');
+  expect(body.includes(secret)).toBe(false);
+});
+
+test("names are looked up as the caller, on each page of an export too", async () => {
+  const channel = crypto.randomUUID();
+  const asked: unknown[] = [];
+  const { app, reader } = appWith(
+    { rows: 3 },
+    { pageRows: 2 },
+    {
+      ...granting,
+      privateChannelsOf: async (subject) => {
+        asked.push(subject.principal?.id);
+        return { agentIds: [], conversationIds: [channel] };
+      },
+    },
+  );
+  const member = signIn("member");
+  await (await get(app, member)).text();
+  await lines(await get(app, member, "", AUDIT_EXPORT_MEDIA_TYPE));
+  const userId = reader.namedFor[0]?.userId ?? "";
+  expect(asked).toEqual([userId, userId, userId]);
+  expect(reader.namedFor).toEqual(
+    asked.map(() => ({
+      userId,
+      apiKeyId: null,
+      keyAgentId: null,
+      agentIds: [],
+      privateChannels: [channel],
+    })),
+  );
+});
+
+test("the people's names need audit_log.read alone, and nothing of the member list comes with them", async () => {
   const names = (app: ReturnType<typeof appWith>["app"]) =>
     app.request("/v1/audit/actors", {
       headers: { Cookie: signIn("member").cookie },

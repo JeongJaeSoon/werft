@@ -21,7 +21,7 @@ export const loginProvidersKo = {
   "loginProviders.join.does.invited":
     "초대를 받아야만 새로 들어옵니다. 이미 있는 구성원은 그대로 로그인합니다.",
   "loginProviders.join.does.open":
-    "아래 도메인의 사람은 초대 없이 멤버로 들어옵니다.",
+    "아래 도메인의 사람은 초대 없이 구성원으로 들어옵니다.",
   "loginProviders.join.does.mixed":
     "하나를 고르면 모든 로그인 서비스에 적용됩니다. 고르기 전에는 지금대로 둡니다.",
   "loginProviders.join.mixed":
@@ -144,7 +144,7 @@ export const loginProvidersKo = {
     "허용 도메인은 {max}개까지 적을 수 있습니다.",
   "loginProviders.jit": "초대 없이 가입",
   "loginProviders.jit.off": "받지 않음",
-  "loginProviders.jit.member": "멤버로 가입",
+  "loginProviders.jit.member": "구성원으로 가입",
   "loginProviders.jitOpen":
     "허용 도메인이 없어, 이 공급자가 이메일 주소를 보증한 계정이면 누구나 초대 없이 가입합니다. 주소를 보증하는 공급자면 허용 도메인을 적고, 아니면 “초대받은 사람만”을 켜세요. 허용 도메인을 적으면 그 밖의 계정은 이미 연결된 계정도 로그인이 거절됩니다.",
   "loginProviders.verified": "검증된 이메일",

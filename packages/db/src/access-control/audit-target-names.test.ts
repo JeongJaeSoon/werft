@@ -1,0 +1,338 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { createHash, randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import type { SessionViewer } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import {
+  conversations,
+  extensionBundles,
+  memberships,
+  memberTeams,
+  routines,
+  sessionShares,
+  sessions,
+  skillGitSources,
+  skillRepositories,
+  users,
+  workspaceMcpServers,
+  workspaces,
+} from "../schema.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
+import { fixtureTeam } from "../testing/fixture-team.ts";
+import { seedSessionCleanup } from "../testing/session-cleanups.ts";
+import { auditTargetNames } from "./audit-target-names.ts";
+
+let client: PGlite;
+let db: Database;
+
+const acme = randomUUID();
+const other = randomUUID();
+const manager = randomUUID();
+/** Administers `Beta` and is inside no other agent. */
+const member = randomUUID();
+const stranger = randomUUID();
+const agent = { alpha: randomUUID(), beta: randomUUID(), gone: randomUUID() };
+const routine = {
+  alpha: randomUUID(),
+  beta: randomUUID(),
+  gone: randomUUID(),
+};
+const channel = randomUUID();
+const dm = randomUUID();
+const session = {
+  open: randomUUID(),
+  untitled: randomUUID(),
+  managers: randomUUID(),
+  channel: randomUUID(),
+  dm: randomUUID(),
+  cleaned: randomUUID(),
+  elsewhere: randomUUID(),
+};
+const team = { live: randomUUID(), archived: randomUUID() };
+const server = { here: randomUUID(), elsewhere: randomUUID() };
+const skill = {
+  live: randomUUID(),
+  archived: randomUUID(),
+  withdrawn: randomUUID(),
+};
+
+const viewer = (
+  userId: string,
+  privateChannels: string[] = [],
+): SessionViewer => ({ userId, apiKeyId: null, agentIds: [], privateChannels });
+
+const nameOf = async (reader: SessionViewer, kind: string, id: string | null) =>
+  (await auditTargetNames(db, acme, reader, [{ kind, id }]))[0];
+
+beforeAll(async () => {
+  client = await migratedPGlite();
+  // The rows stand alone: no foreign keys.
+  await client.exec("SET session_replication_role = replica");
+  db = drizzle(client, { schema }) as unknown as Database;
+  await db.insert(workspaces).values([
+    { id: acme, slug: "acme", name: "Acme" },
+    { id: other, slug: "other", name: "Other" },
+  ]);
+  for (const [userId, workspaceId, role, displayName] of [
+    [manager, acme, "admin", "Mina"],
+    [member, acme, "member", "Jun"],
+    [stranger, other, "member", "Stranger"],
+  ] as const) {
+    await db.insert(users).values({
+      id: userId,
+      email: `${userId}@example.invalid`,
+      displayName,
+    });
+    await db.insert(memberships).values({ workspaceId, userId, role });
+  }
+  const managingTeamId = await fixtureTeam(db, acme);
+  for (const [name, id] of [
+    ["Alpha", agent.alpha],
+    ["Beta", agent.beta],
+    ["Gone", agent.gone],
+  ] as const) {
+    await fixtureAgent(
+      db,
+      {
+        id,
+        workspaceId: acme,
+        managingTeamId,
+        slug: name.toLowerCase(),
+        name,
+        ...(name === "Gone" && {
+          status: "archived",
+          deletedAt: new Date(),
+          deletedBy: manager,
+        }),
+      },
+      name === "Alpha" ? undefined : { userId: member },
+    );
+  }
+  for (const [id, agentId, name, deleted] of [
+    [routine.alpha, agent.alpha, "alpha digest", false],
+    [routine.beta, agent.beta, "beta digest", false],
+    [routine.gone, agent.beta, "old digest", true],
+  ] as const) {
+    await db.insert(routines).values({
+      id,
+      workspaceId: acme,
+      agentId,
+      name,
+      instructions: "list pull requests",
+      schedule: { kind: "daily", time: "09:00" as never },
+      timeZone: "Asia/Seoul" as never,
+      installationId: randomUUID(),
+      channelId: "C1",
+      state: deleted ? "deleted" : "on",
+      deletedAt: deleted ? new Date() : null,
+    });
+  }
+  await db.insert(conversations).values([
+    // No binding calls it public, so it counts as private.
+    {
+      id: channel,
+      workspaceId: acme,
+      agentId: agent.beta,
+      kind: "channel",
+      teamId: "T1",
+      channelId: "C1",
+    },
+    {
+      id: dm,
+      workspaceId: acme,
+      agentId: agent.beta,
+      kind: "dm",
+      personUserId: manager,
+    },
+  ]);
+  for (const [id, title, workspaceId, parentConversationId] of [
+    [session.open, "Fix the build", acme, null],
+    [session.untitled, null, acme, null],
+    [session.managers, "Salary table", acme, null],
+    [session.channel, "Hiring plan", acme, channel],
+    [session.dm, "Private question", acme, dm],
+    [session.cleaned, "Old work", acme, null],
+    [session.elsewhere, "Other's work", other, null],
+  ] as const) {
+    await db.insert(sessions).values({
+      id,
+      title,
+      ownerId: workspaceId,
+      workspaceId,
+      repoUrl: "https://example.invalid/repo.git",
+      branch: "main",
+      createdByUserId: manager,
+      parentConversationId,
+    });
+  }
+  await db.insert(sessionShares).values({
+    sessionId: session.managers,
+    ownerId: acme,
+    workspaceId: acme,
+    scope: "private",
+  });
+  await seedSessionCleanup(db, {
+    sessionId: session.cleaned,
+    workspaceId: acme,
+    state: "deleted",
+  });
+  await db.insert(memberTeams).values([
+    { id: team.live, workspaceId: acme, name: "Platform" },
+    {
+      id: team.archived,
+      workspaceId: acme,
+      name: "Disbanded",
+      archivedAt: new Date(),
+    },
+  ]);
+  for (const [id, workspaceId, name] of [
+    [server.here, acme, "tracker"],
+    [server.elsewhere, other, "their-tracker"],
+  ] as const) {
+    await db.insert(workspaceMcpServers).values({
+      id,
+      workspaceId,
+      name,
+      url: "https://tracker.example.com/mcp",
+      authKind: "none",
+    });
+  }
+  for (const [id, name] of [
+    [skill.live, "triage"],
+    [skill.archived, "retired"],
+    [skill.withdrawn, "acme:withdrawn"],
+  ] as const) {
+    await db.insert(extensionBundles).values({
+      id,
+      workspaceId: acme,
+      name,
+      digest: createHash("sha256").update(name).digest("hex"),
+      label: name,
+      source: "upload",
+      sizeBytes: 1,
+      manifest: {},
+      registeredBy: manager,
+      ...(name === "retired" && {
+        archivedAt: new Date(),
+        archivedBy: manager,
+      }),
+    });
+  }
+});
+
+afterAll(async () => {
+  await client.close();
+});
+
+test("names each target as it is now, in the order asked", async () => {
+  expect(
+    await auditTargetNames(db, acme, viewer(manager), [
+      { kind: "session", id: session.open },
+      { kind: "workspace", id: acme },
+      { kind: "user", id: member },
+      { kind: "agent", id: agent.alpha.toUpperCase() },
+      { kind: "routine", id: routine.alpha },
+      { kind: "team", id: team.live },
+      { kind: "mcp_server", id: server.here },
+      { kind: "extension_bundle", id: skill.live },
+      { kind: "session", id: session.open },
+    ]),
+  ).toEqual([
+    "Fix the build",
+    "Acme",
+    "Jun",
+    "Alpha",
+    "alpha digest",
+    "Platform",
+    "tracker",
+    "triage",
+    "Fix the build",
+  ]);
+});
+
+test("a deleted target, another workspace's and one never there answer alike", async () => {
+  const everything = viewer(manager, [channel]);
+  for (const [kind, id] of [
+    ["agent", agent.gone],
+    ["routine", routine.gone],
+    ["session", session.cleaned],
+    ["team", team.archived],
+    ["extension_bundle", skill.archived],
+    ["workspace", other],
+    ["user", stranger],
+    ["session", session.elsewhere],
+    ["mcp_server", server.elsewhere],
+    ["session", session.untitled],
+    ["session", randomUUID()],
+    ["agent", randomUUID()],
+    ["agent", "not-an-id"],
+    ["agent", null],
+    ["api_key", randomUUID()],
+    ["constructor", randomUUID()],
+  ] as const) {
+    expect(await nameOf(everything, kind, id), `${kind} ${id}`).toBeNull();
+  }
+});
+
+test("a session's title goes to those who see the session", async () => {
+  expect(await nameOf(viewer(member), "session", session.open)).toBe(
+    "Fix the build",
+  );
+  for (const hidden of [session.managers, session.channel, session.dm]) {
+    expect(await nameOf(viewer(member), "session", hidden)).toBeNull();
+  }
+  // An admin is told no more: the channel's members alone are.
+  expect(await nameOf(viewer(manager), "session", session.channel)).toBeNull();
+  expect(
+    await nameOf(viewer(manager, [channel]), "session", session.channel),
+  ).toBe("Hiring plan");
+  expect(await nameOf(viewer(manager), "session", session.managers)).toBe(
+    "Salary table",
+  );
+});
+
+test("an agent's name and its routines' go to those inside the agent", async () => {
+  expect(await nameOf(viewer(member), "agent", agent.beta)).toBe("Beta");
+  expect(await nameOf(viewer(member), "routine", routine.beta)).toBe(
+    "beta digest",
+  );
+  expect(await nameOf(viewer(member), "agent", agent.alpha)).toBeNull();
+  expect(await nameOf(viewer(member), "routine", routine.alpha)).toBeNull();
+});
+
+test("a skill whose repository was removed is not named", async () => {
+  expect(
+    await nameOf(viewer(member), "extension_bundle", skill.withdrawn),
+  ).toBe("acme:withdrawn");
+  const repository = {
+    workspaceId: acme,
+    repository: "acme/skills",
+    repositoryId: 1,
+    installationId: 1,
+    connectionId: randomUUID(),
+    ref: "main",
+    createdBy: manager,
+  };
+  const repositorySourceId = randomUUID();
+  await db.insert(skillRepositories).values({
+    ...repository,
+    id: repositorySourceId,
+    sourceName: "acme",
+    ownerId: 1,
+    removedAt: new Date(),
+    removedBy: manager,
+  });
+  await db.insert(skillGitSources).values({
+    ...repository,
+    name: "acme:withdrawn",
+    path: "withdrawn",
+    syncEnabled: false,
+    repositorySourceId,
+  });
+  expect(
+    await nameOf(viewer(member), "extension_bundle", skill.withdrawn),
+  ).toBeNull();
+});

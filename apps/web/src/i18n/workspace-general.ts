@@ -43,7 +43,7 @@ export const workspaceGeneralKo = {
     "되돌리려면 새 프라이머리 오너가 다시 넘겨야 합니다. 넘긴 일은 감사 기록에 남습니다.",
   "workspace.transfer.to": "받는 어드민",
   "workspace.transfer.toHint":
-    "활성 어드민 가운데서 고릅니다. 멤버에게 넘기려면 먼저 어드민으로 올립니다.",
+    "활성 어드민 가운데서 고릅니다. 구성원에게 넘기려면 먼저 어드민으로 올립니다.",
   "workspace.transfer.noAdmin": "맞는 활성 어드민이 없습니다.",
   "workspace.transfer.password": "본인 확인: 내 비밀번호",
   "workspace.transfer.noPassword":

@@ -8,6 +8,7 @@ import {
   type ListAuditEventsResponse,
 } from "@werft-ai/contracts";
 import { maskSecretShapes } from "@werft-ai/system";
+import { viewerFor } from "../sessions/index.ts";
 import type { AuthorizationPolicy, Caller } from "./policy.ts";
 import type {
   AuditLogFilter,
@@ -70,12 +71,41 @@ export function createAuditLogService(deps: {
       kind: "workspace",
       id: caller.ownerId,
     });
+  // `audit_log.read` opens the rows, not the names in them: each target is
+  // named only to a caller who sees that name elsewhere.
+  const pageFor = async (
+    caller: Caller,
+    filter: AuditLogFilter,
+    cursor: string | undefined,
+    limit: number,
+  ): Promise<AuditLogPage> => {
+    const page = await reader.page(caller.ownerId, filter, cursor, limit);
+    const { viewer } = await viewerFor(authorization, caller);
+    const names = await reader.targetNames(
+      caller.ownerId,
+      viewer,
+      page.items.map((item) => item.target),
+    );
+    return masked({
+      ...page,
+      items: page.items.map((item, at) => ({
+        ...item,
+        target: {
+          ...item.target,
+          name: maskSecretShapes(names[at] ?? "") || null,
+        },
+      })),
+    });
+  };
   return {
     async list(caller, query) {
       await requireReader(caller);
       const { cursor, limit, ...filter } = query;
-      const { cursors: _cursors, ...page } = masked(
-        await reader.page(caller.ownerId, filter, cursor, limit),
+      const { cursors: _cursors, ...page } = await pageFor(
+        caller,
+        filter,
+        cursor,
+        limit,
       );
       return page;
     },
@@ -130,9 +160,7 @@ export function createAuditLogService(deps: {
               { reason_code: decision?.reason_code ?? "error" },
             );
           }
-          return masked(
-            await reader.page(caller.ownerId, filter, cursor, limit),
-          );
+          return pageFor(caller, filter, cursor, limit);
         },
       };
     },

@@ -22,7 +22,7 @@ export const githubDeliveriesKo = {
 
 export const githubDeliveriesEn = {
   "github.deliveries.state.none": "Nothing received",
-  "github.deliveries.state.ok": "Working",
+  "github.deliveries.state.ok": "Receiving",
   "github.deliveries.state.failing": "Failing",
   "github.deliveries.none": "GitHub sent nothing in the last 7 days.",
   "github.deliveries.last": "Last event",

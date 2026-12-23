@@ -1,0 +1,409 @@
+import { describe, expect, test } from "bun:test";
+import {
+  AUTHORIZATION_REASON_VALUES,
+  type AuditEvent,
+} from "@werft-ai/contracts";
+import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { auditLogKo } from "../i18n/audit-log.ts";
+import { atWidth } from "../test-support/at-width.ts";
+import { agentServer } from "../test-support/fake-agents.ts";
+import { json, me, USER_ID } from "../test-support/fake-api.ts";
+import { appHarness } from "../test-support/render-app.tsx";
+
+const { cleanup, renderAt, screen, within, waitFor } = await appHarness();
+const { continuesRequest } = await import("./audit-log-table.tsx");
+
+const PAGE = "/audit-log";
+const MEMBER_ID = crypto.randomUUID();
+const AGENT_ID = crypto.randomUUID();
+
+const row = (over: Partial<AuditEvent>): AuditEvent => ({
+  kind: "decision",
+  id: crypto.randomUUID(),
+  at: "2026-11-20T06:51:25.123Z",
+  request_id: null,
+  actor: {
+    principal_kind: "user",
+    principal_id: USER_ID,
+    user_id: USER_ID,
+    agent_id: null,
+  },
+  action: "audit_log.read",
+  target: { kind: "workspace", id: crypto.randomUUID(), name: "Acme" },
+  outcome: "allow",
+  reason_code: "ok",
+  surface: "web",
+  mcp: null,
+  ...over,
+});
+
+const receipt = (over: Partial<AuditEvent>) =>
+  row({
+    kind: "receipt",
+    outcome: "succeeded",
+    reason_code: null,
+    surface: null,
+    ...over,
+  });
+
+const agentActor: AuditEvent["actor"] = {
+  principal_kind: null,
+  principal_id: null,
+  user_id: null,
+  agent_id: AGENT_ID,
+};
+
+async function show(
+  rows: AuditEvent[],
+  locale?: "ko" | "en" | "ja",
+): Promise<HTMLElement> {
+  renderAt(
+    PAGE,
+    {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/audit/actors": () =>
+        json(200, {
+          items: [
+            { user_id: USER_ID, display_name: "Owner" },
+            { user_id: MEMBER_ID, display_name: "Mina" },
+          ],
+        }),
+      "GET /v1/agents": () =>
+        json(200, {
+          items: [
+            {
+              ...agentServer().detail().agent,
+              id: AGENT_ID,
+              name: "배포 지기",
+            },
+          ],
+          next_cursor: null,
+        }),
+      "GET /v1/audit/events": () =>
+        json(200, {
+          items: rows,
+          next_cursor: null,
+          retention_start: "2026-08-22T00:00:00.000Z",
+        }),
+    },
+    locale,
+  );
+  return screen.findByRole("table");
+}
+
+/** The words of each row's cells, without what only a phone shows. */
+const lines = (grid: HTMLElement): string[][] =>
+  within(grid)
+    .getAllByRole("row")
+    .slice(1)
+    .map((line) =>
+      within(line)
+        .getAllByRole("cell")
+        .map((cell) => {
+          const copy = cell.cloneNode(true) as HTMLElement;
+          copy.querySelector("[data-slot=table-summary]")?.remove();
+          return copy.textContent ?? "";
+        }),
+    );
+
+/** The labelled values the panel shows, first row's unless one was picked. */
+function facts(panel: HTMLElement): Record<string, string> {
+  return Object.fromEntries(
+    [...panel.querySelectorAll("dt")].map((label) => [
+      label.textContent ?? "",
+      label.nextElementSibling?.textContent ?? "",
+    ]),
+  );
+}
+const beside = () => screen.getByRole("complementary", { name: "기록 상세" });
+
+describe("감사 기록의 표", () => {
+  test("다섯 열이고, 동작은 읽는 글로 대상은 이름으로 보이며 코드와 번호는 줄에 없다", async () => {
+    const session = crypto.randomUUID();
+    const grid = await show([
+      row({
+        action: "session.audit_read",
+        target: { kind: "session", id: session, name: "결제 웹훅 고치기" },
+      }),
+      receipt({
+        action: "call_mcp",
+        outcome: "accepted",
+        request_id: "req-0123456789",
+        target: { kind: "session", id: session, name: "결제 웹훅 고치기" },
+        mcp: { server: "linear", tool: "create_issue" },
+      }),
+    ]);
+    expect(
+      within(grid)
+        .getAllByRole("columnheader")
+        .map((head) => head.textContent),
+    ).toEqual(["시각", "누가", "무엇을", "대상", "결과"]);
+    await waitFor(() => expect(lines(grid)[0]?.[1]).toBe("Owner"));
+    const [read, call] = lines(grid);
+    expect(read?.slice(1)).toEqual([
+      "Owner",
+      "공유 밖 세션의 감사 보기",
+      "결제 웹훅 고치기",
+      "허용",
+    ]);
+    expect(call?.slice(3)).toEqual(["결제 웹훅 고치기", "접수"]);
+    for (const hidden of [
+      session.slice(0, 8),
+      "session.audit_read",
+      "call_mcp",
+      "linear",
+      "create_issue",
+      "req-0123",
+    ])
+      expect(grid.textContent, hidden).not.toContain(hidden);
+    // A phone's one line stands for the hidden cells.
+    expect(grid.querySelector("[data-slot=table-summary]")?.textContent).toBe(
+      "Owner · 공유 밖 세션의 감사 보기 · 결제 웹훅 고치기",
+    );
+  });
+
+  test.each([
+    ["ko", "에이전트 (이름 표시 안 함)", "API 키"],
+    ["en", "Agent (name not shown)", "API key"],
+    ["ja", "エージェント（名前は非表示）", "API キー"],
+  ] as const)(
+    "이름 없는 대상은 까닭을 가리지 않는 한 가지 글이고, 이름이 없는 종류는 종류만 보인다 (%s)",
+    async (locale, unnamed, key) => {
+      const grid = await show(
+        [
+          row({ target: { kind: "agent", id: AGENT_ID, name: null } }),
+          // An API older than the names.
+          row({ target: { kind: "agent", id: AGENT_ID } }),
+          row({
+            target: { kind: "api_key", id: crypto.randomUUID(), name: null },
+          }),
+          row({ target: { kind: "skill", id: "release-notes", name: null } }),
+        ],
+        locale,
+      );
+      expect(lines(grid).map((cells) => cells[3])).toEqual([
+        unnamed,
+        unnamed,
+        key,
+        "release-notes",
+      ]);
+    },
+  );
+
+  test("이 화면이 모르는 동작, 결과, 대상도 줄을 무너뜨리지 않는다", async () => {
+    const grid = await show([
+      receipt({
+        action: "operation_from_a_newer_replica",
+        outcome: "constructor",
+        target: { kind: "toString", id: null },
+      }),
+      row({ action: "constructor", outcome: "toString" }),
+    ]);
+    expect(lines(grid).map((cells) => cells.slice(2))).toEqual([
+      ["operation_from_a_newer_replica", "다른 대상", "constructor"],
+      ["constructor", "Acme", "toString"],
+    ]);
+    expect(within(grid).getByText("toString").getAttribute("data-status")).toBe(
+      "idle",
+    );
+  });
+
+  test("[보안] 차단한 주소의 추가와 삭제는 허용한 주소의 것과 다른 글이다", async () => {
+    const grid = await show([
+      receipt({ action: "allow_egress_destination", egress_block: true }),
+      receipt({ action: "remove_egress_destination", egress_block: true }),
+      receipt({ action: "allow_egress_destination" }),
+    ]);
+    const [added, removed, allowed] = lines(grid).map((cells) => cells[2]);
+    expect([added, removed]).toEqual(["차단한 주소 추가", "차단한 주소 삭제"]);
+    expect(allowed).not.toContain("차단");
+    expect(allowed).not.toContain("_");
+  });
+
+  test("누가 칸은 루틴의 일을 '루틴 이름, 에이전트 이름'으로, 나머지는 사람이나 에이전트로 보인다", async () => {
+    const id = crypto.randomUUID();
+    const person = { ...agentActor, user_id: MEMBER_ID };
+    const grid = await show([
+      receipt({ actor: agentActor, routine: { id, name: "주간 보고" } }),
+      receipt({ actor: agentActor, routine: { id, name: null } }),
+      receipt({ actor: agentActor }),
+      receipt({ actor: person, routine: { id, name: "주간 보고" } }),
+      receipt({ actor: person }),
+      receipt({ actor: { ...agentActor, agent_id: null } }),
+    ]);
+    await waitFor(() =>
+      expect(lines(grid).map((cells) => cells[1])).toEqual([
+        "주간 보고, 배포 지기",
+        `routine ${id.slice(0, 8)}, 배포 지기`,
+        "배포 지기",
+        "주간 보고, 배포 지기",
+        "Mina",
+        "알 수 없음",
+      ]),
+    );
+  });
+});
+
+describe("감사 기록의 상세", () => {
+  test("거절한 줄은 까닭, 어디서, 기록의 원래 이름을 보이고, 허용한 줄에는 까닭이 없다", async () => {
+    const target = crypto.randomUUID();
+    await show([
+      row({
+        action: "member.manage",
+        outcome: "deny",
+        reason_code: "role",
+        surface: "slack",
+        request_id: "req-1",
+        target: { kind: "workspace", id: target, name: "Acme" },
+      }),
+    ]);
+    const denied = facts(beside());
+    expect(denied).toMatchObject({
+      대상: "Acme",
+      결과: "거절",
+      어디서: "Slack",
+      "기록의 원래 이름": "member.manage",
+      "대상 ID": `workspace ${target}`,
+      "요청 ID": "req-1",
+    });
+    expect(denied["거절한 까닭"]).toBe("역할에 없는 권한role");
+    cleanup();
+
+    await show([row({})]);
+    const allowed = facts(beside());
+    expect(allowed).toMatchObject({ 결과: "허용", 어디서: "웹 콘솔" });
+    expect(Object.keys(allowed)).not.toContain("거절한 까닭");
+  });
+
+  test("MCP 줄만 서버와 도구를 보인다", async () => {
+    await show([
+      receipt({
+        action: "call_mcp",
+        mcp: { server: "linear", tool: "create_issue" },
+      }),
+    ]);
+    expect(facts(beside())).toMatchObject({
+      "MCP 서버": "linear",
+      도구: "create_issue",
+    });
+    cleanup();
+
+    await show([row({})]);
+    const other = Object.keys(facts(beside()));
+    expect(other).not.toContain("MCP 서버");
+    expect(other).not.toContain("도구");
+  });
+
+  test("상한을 넘은 거절의 요약 줄은 이 뒤의 거절이 하나씩 남지 않았다고 말한다", async () => {
+    await show([
+      receipt({
+        action: "call_mcp",
+        outcome: "failed",
+        reason_code: "more_refusals",
+      }),
+    ]);
+    expect(facts(beside())["거절한 까닭"]).toContain(
+      "하나씩 기록하지 않았습니다",
+    );
+  });
+
+  test("남긴 사유는 종류와 번호와 글을 적은 그대로, 예전 줄은 글만 보인다", async () => {
+    await show([
+      row({
+        justification: "<b>유출</b>\n확인",
+        justification_category: "security_incident",
+        justification_reference: "SEC-1",
+      }),
+    ]);
+    expect(facts(beside())).toMatchObject({
+      "사유 종류": "보안 사고",
+      "사유 번호": "SEC-1",
+      "남긴 사유": "<b>유출</b>\n확인",
+    });
+    cleanup();
+
+    await show([row({ justification: "예전 사유" })]);
+    const old = facts(beside());
+    expect(old["남긴 사유"]).toBe("예전 사유");
+    expect(Object.keys(old)).not.toContain("사유 종류");
+  });
+
+  test("다른 사람의 키를 폐기한 줄은 키 이름과 까닭을 보인다", async () => {
+    const grid = await show([
+      receipt({
+        action: "revoke_api_key",
+        target: { kind: "api_key", id: crypto.randomUUID(), name: null },
+        key_revocation: { name: "배포 점검", reason: "저장소에 올라감" },
+      }),
+    ]);
+    expect(lines(grid)[0]?.[3]).toBe("배포 점검");
+    expect(facts(beside())["키를 폐기한 까닭"]).toBe("저장소에 올라감");
+  });
+
+  test("한 시간 묶음으로 센 읽기는 몇 번이었는지 보인다", async () => {
+    await show([
+      row({ counted: { count: 12, last_at: "2026-11-20T06:58:00.000Z" } }),
+    ]);
+    expect(facts(beside())["같은 읽기"]).toContain("12번");
+  });
+
+  const pair = () => [
+    row({ request_id: "req-1", action: "member.manage" }),
+    row({ request_id: "req-1", action: "workspace.manage" }),
+  ];
+
+  test("옆 칸은 첫 줄을 보이다가, 고른 줄로 바뀐다", () =>
+    atWidth(1200, async () => {
+      const grid = await show(pair());
+      expect(facts(beside())["기록의 원래 이름"]).toBe("member.manage");
+      expect(facts(beside())["요청 ID"]).toBe("req-1");
+      const user = await setupUser();
+      const second = within(grid).getAllByRole("row")[2] as HTMLElement;
+      await user.click(within(second).getByRole("button"));
+      expect(facts(beside())["기록의 원래 이름"]).toBe("workspace.manage");
+      expect(facts(beside())["요청 ID"]).toBe("req-1바로 위 기록과 같은 요청");
+      expect(second.getAttribute("aria-current")).toBe("true");
+    }));
+
+  test("좁으면 누른 줄의 상세가 창으로 열리고, 닫으면 초점이 그 줄로 돌아온다", () =>
+    atWidth(400, async () => {
+      const grid = await show(pair());
+      const user = await setupUser();
+      const second = within(grid).getAllByRole("row")[2] as HTMLElement;
+      await user.click(within(second).getAllByRole("cell")[3] as HTMLElement);
+      const sheet = await screen.findByRole("dialog", { name: "기록 상세" });
+      expect(facts(sheet)["기록의 원래 이름"]).toBe("workspace.manage");
+      await user.click(within(sheet).getByRole("button", { name: "닫기" }));
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog") === null).toBe(true),
+      );
+      await waitFor(() =>
+        expect(
+          document.activeElement === within(second).getByRole("button"),
+        ).toBe(true),
+      );
+    }));
+
+  test("every reason the policy records has words", () => {
+    expect(
+      AUTHORIZATION_REASON_VALUES.filter(
+        (code) => code !== "ok" && !(`auditLog.refusal.${code}` in auditLogKo),
+      ),
+    ).toEqual([]);
+  });
+
+  test("a row continues the request of the row above only with the same id", () => {
+    const rows = [
+      row({ request_id: "a" }),
+      row({ request_id: "a" }),
+      row({ request_id: null }),
+      row({ request_id: null }),
+    ];
+    expect(rows.map((_, index) => continuesRequest(rows, index))).toEqual([
+      false,
+      true,
+      false,
+      false,
+    ]);
+  });
+});

@@ -27,6 +27,7 @@ import {
   workspaces,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { auditTargetNames } from "./audit-target-names.ts";
 
 // UTC with every microsecond: the cursor compares what Postgres stores, and
 // a JS Date would cut it to milliseconds.
@@ -231,6 +232,9 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
         .innerJoin(users, eq(users.id, memberships.userId))
         .where(eq(memberships.workspaceId, workspaceId))
         .orderBy(asc(memberships.createdAt), asc(memberships.userId)),
+
+    targetNames: (ownerId, viewer, targets) =>
+      auditTargetNames(db, ownerId, viewer, targets),
 
     async count(ownerId, filter, stopAt) {
       const start = await retentionStart(db, ownerId);

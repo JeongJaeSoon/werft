@@ -80,7 +80,14 @@ export const auditEventSchema = z
       description: "A decision's action, or a receipt's operation.",
     }),
     target: z
-      .object({ kind: z.string(), id: z.string().nullable() })
+      .object({
+        kind: z.string(),
+        id: z.string().nullable(),
+        name: z.string().nullable().optional().meta({
+          description:
+            "The target's name as it is now: a session's title, or the name of a workspace, person, agent, routine, team, MCP server or skill. Null when it was deleted, when the caller may not see it elsewhere, or when its kind has no name; the answer does not say which. Absent from a server older than the field.",
+        }),
+      })
       .strict()
       .meta({
         description:

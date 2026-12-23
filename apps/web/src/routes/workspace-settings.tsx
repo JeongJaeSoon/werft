@@ -1,20 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import type {
-  AuditRetentionRequest,
   PersonalMcpReviewResponse,
   SlackGuestRequest,
   WebFetchPreflightResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
-  buttonVariants,
   Code,
   CopyButton,
-  Field,
-  FieldDescription,
-  FieldLabel,
-  Input,
   Page,
   SettingRow,
   SettingsSection,
@@ -22,7 +16,7 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { Lock } from "lucide-react";
-import { type FormEvent, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { queryKeys } from "../api/queries.ts";
 import {
   permissionReason,
@@ -31,7 +25,6 @@ import {
   useMe,
   useRole,
 } from "../auth/guard.tsx";
-import { ReasonButton } from "../auth/reason-button.tsx";
 import type { Outcome } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider } from "../components/toast.tsx";
@@ -45,11 +38,6 @@ import {
   MemoryCeilingSetting,
 } from "./workspace-memory-ceiling.tsx";
 import { WorkspaceNameRow } from "./workspace-name.tsx";
-
-// The server's bounds; the web takes contracts as types only, so a test
-// keeps these equal to the contract's values.
-export const AUDIT_RETENTION_MIN_DAYS = 30;
-export const AUDIT_RETENTION_MAX_DAYS = 3650;
 
 // GitHub-style settings: one column of sections, each a title over a rule,
 // labels above their fields and help under them.
@@ -168,130 +156,6 @@ function Basics() {
         </>
       }
     />
-  );
-}
-
-/**
- * How long refused and allowed decisions are kept, on the audit log's page.
- * Only an admin changes it; a value outside the server's bounds is refused
- * here, before the request.
- */
-export function AuditRetention({
-  onOutcome,
-}: {
-  readonly onOutcome: OnOutcome;
-}) {
-  const { t } = useI18n();
-  const { client } = useWerft();
-  const queryClient = useQueryClient();
-  const me = useMe();
-  const role = useRole();
-  const workspaceId = me?.workspace?.id ?? "";
-  const current = me?.workspace?.settings.audit_retention_days;
-  // Untouched, the field follows the server's value as it refreshes.
-  const [draft, setDraft] = useState<string | null>(null);
-  const days = draft ?? (current === undefined ? "" : `${current}`);
-  const inputId = useId();
-  const reason = useHasPermission("audit_retention.manage")
-    ? undefined
-    : permissionReason(t, "audit_retention.manage", role);
-
-  const save = useMutation<AuditRetentionRequest, ApiError, number>({
-    mutationFn: (value) =>
-      unwrap(
-        client.POST("/v1/workspaces/{id}/audit-retention", {
-          params: { path: { id: workspaceId } },
-          body: { audit_retention_days: value },
-        }),
-      ),
-    onMutate: () => onOutcome(null),
-    onSuccess: async ({ audit_retention_days }, sent) => {
-      onOutcome({
-        kind: "notice",
-        text: t("workspace.retentionSaved", { days: audit_retention_days }),
-      });
-      // Keep anything typed while the save was in flight.
-      setDraft((typed) =>
-        typed !== null && Number(typed) !== sent ? typed : null,
-      );
-      await queryClient.invalidateQueries({ queryKey: queryKeys.me });
-    },
-    onError: (error, sent) =>
-      onOutcome({
-        kind: "error",
-        text:
-          error.code !== "BAD_REQUEST"
-            ? refusalText(t, error, "audit_retention.manage", role)
-            : sent > AUDIT_RETENTION_MAX_DAYS
-              ? t("workspace.retentionCeiling", {
-                  max: AUDIT_RETENTION_MAX_DAYS,
-                })
-              : t("workspace.retentionFloor"),
-      }),
-  });
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (save.isPending) return;
-    const value = Number(days);
-    const refusal = !Number.isInteger(value)
-      ? t("workspace.retentionWhole")
-      : value < AUDIT_RETENTION_MIN_DAYS
-        ? t("workspace.retentionFloor")
-        : value > AUDIT_RETENTION_MAX_DAYS
-          ? t("workspace.retentionCeiling", { max: AUDIT_RETENTION_MAX_DAYS })
-          : null;
-    if (refusal !== null) {
-      onOutcome({ kind: "error", text: refusal });
-      return;
-    }
-    save.mutate(value);
-  };
-
-  return (
-    <SettingsSection
-      title={t("workspace.retention")}
-      box
-      onSubmit={submit}
-      foot={
-        <ReasonButton
-          type="submit"
-          className={buttonVariants({ size: "sm" })}
-          reason={reason}
-          // aria-disabled, not disabled: a disabled button drops its focus.
-          aria-disabled={save.isPending || undefined}
-          disabled={days.trim() === ""}
-        >
-          {t("workspace.save")}
-        </ReasonButton>
-      }
-    >
-      <Field>
-        <FieldLabel htmlFor={inputId}>
-          {t("workspace.retentionDays")}
-        </FieldLabel>
-        <div className="flex items-center gap-2">
-          <Input
-            id={inputId}
-            className="max-w-50"
-            type="number"
-            inputMode="numeric"
-            step={1}
-            min={AUDIT_RETENTION_MIN_DAYS}
-            max={AUDIT_RETENTION_MAX_DAYS}
-            value={days}
-            disabled={reason !== undefined}
-            onChange={(event) => setDraft(event.target.value)}
-          />
-          {/* The label already says the unit; this is for sighted readers. */}
-          <Text as="span" variant="sub" aria-hidden="true">
-            {t("workspace.retentionUnit")}
-          </Text>
-        </div>
-        <FieldDescription>{t("workspace.retentionHint")}</FieldDescription>
-        <FieldDescription>{t("workspace.retentionFoot")}</FieldDescription>
-      </Field>
-    </SettingsSection>
   );
 }
 

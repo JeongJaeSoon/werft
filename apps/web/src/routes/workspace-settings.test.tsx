@@ -50,15 +50,14 @@ const renderAt: typeof harness.renderAt = (path, routes, locale) =>
 
 const RETENTION = `/v1/workspaces/${WORKSPACE_ID}/audit-retention`;
 const GUEST = `/v1/workspaces/${WORKSPACE_ID}/slack-guest`;
-const retentionSave = () =>
-  within(screen.getByRole("region", { name: "감사 기록 보존 기간" })).getByRole(
-    "button",
-    { name: "저장" },
+const retentionSave = () => screen.getByRole("button", { name: "저장" });
+/** Opens the dialog of the audit log's retention line; answers its input. */
+const openRetention = async (user: Awaited<ReturnType<typeof setupUser>>) => {
+  await user.click(
+    await screen.findByRole("button", { name: "감사 기록 보존 기간 변경" }),
   );
-const findRetentionSave = async () =>
-  within(
-    await screen.findByRole("region", { name: "감사 기록 보존 기간" }),
-  ).getByRole("button", { name: "저장" });
+  return (await screen.findByLabelText("보여 줄 기간(일)")) as HTMLInputElement;
+};
 const APPS = `/v1/workspaces/${WORKSPACE_ID}/slack/apps`;
 const TOKEN = `/v1/workspaces/${WORKSPACE_ID}/slack/config-token`;
 const NO_SECRET = {
@@ -158,22 +157,13 @@ describe("워크스페이스 설정", () => {
         return json(200, { audit_retention_days: days });
       },
     });
-    const input = (await screen.findByLabelText(
-      "보여 줄 기간(일)",
-    )) as HTMLInputElement;
-    expect(input.value).toBe("90");
-    const unit = input.nextElementSibling;
-    expect(unit?.textContent).toBe("일");
-    expect(unit?.getAttribute("aria-hidden")).toBe("true");
-    expect(
-      (input.getAttribute("aria-describedby") ?? "")
-        .split(" ")
-        .map((id) => document.getElementById(id)?.textContent),
-    ).toEqual([
-      "감사 기록 화면에 허용·거절한 요청을 이 기간만큼 보여 줍니다. 기록은 지우지 않습니다.",
-      "30일보다 짧게 할 수 없고, 프라이머리 오너만 바꿀 수 있습니다.",
-    ]);
     const user = await setupUser();
+    const input = await openRetention(user);
+    expect(input.value).toBe("90");
+    expect(
+      document.getElementById(input.getAttribute("aria-describedby") ?? "")
+        ?.textContent,
+    ).toBe("30일보다 짧게 할 수 없고, 프라이머리 오너만 바꿀 수 있습니다.");
     await user.clear(input);
     await user.type(input, "180");
     await user.click(retentionSave());
@@ -181,62 +171,9 @@ describe("워크스페이스 설정", () => {
     expect(
       api.calls.filter((c) => c.method === "POST").map((c) => c.body),
     ).toEqual([{ audit_retention_days: 180 }]);
-    await waitFor(() =>
-      expect(
-        api.calls.filter((c) => c.path === "/v1/auth/me").length,
-      ).toBeGreaterThan(1),
-    );
-  });
-
-  test("고치지 않은 입력은 다시 읽은 보존 기간을 따른다", async () => {
-    let days = 90;
-    const ownerMe = () => {
-      const body = me();
-      return {
-        ...body,
-        workspace: body.workspace && {
-          ...body.workspace,
-          settings: { ...body.workspace.settings, audit_retention_days: days },
-        },
-      };
-    };
-    const { services } = renderAt(AUDIT_LOG, {
-      "GET /v1/auth/me": () => json(200, ownerMe()),
-    });
-    const input = (await screen.findByLabelText(
-      "보여 줄 기간(일)",
-    )) as HTMLInputElement;
-    expect(input.value).toBe("90");
-    // Another owner raised it; the next read brings the new value.
-    days = 365;
-    await services.queryClient.invalidateQueries({ queryKey: ["me"] });
-    await waitFor(() => expect(input.value).toBe("365"));
-  });
-
-  test("저장하는 동안 고친 입력은 저장이 끝나도 남는다", async () => {
-    let release = () => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    renderAt(AUDIT_LOG, {
-      "GET /v1/auth/me": () => json(200, me()),
-      [`POST ${RETENTION}`]: async () => {
-        await held;
-        return json(200, { audit_retention_days: 180 });
-      },
-    });
-    const input = (await screen.findByLabelText(
-      "보여 줄 기간(일)",
-    )) as HTMLInputElement;
-    const user = await setupUser();
-    await user.clear(input);
-    await user.type(input, "180");
-    await user.click(retentionSave());
-    await user.clear(input);
-    await user.type(input, "200");
-    release();
-    await screen.findByText("감사 기록 화면에 180일치를 보여 줍니다.");
-    expect(input.value).toBe("200");
+    expect(
+      await screen.findByText(/최근 180일의 기록이 보입니다/),
+    ).toBeTruthy();
   });
 
   for (const [typed, reason] of [
@@ -252,8 +189,8 @@ describe("워크스페이스 설정", () => {
         [`POST ${RETENTION}`]: () =>
           apiError(400, "BAD_REQUEST", "Invalid request body"),
       });
-      const input = await screen.findByLabelText("보여 줄 기간(일)");
       const user = await setupUser();
+      const input = await openRetention(user);
       await user.clear(input);
       await user.type(input, typed);
       await user.click(retentionSave());
@@ -264,7 +201,7 @@ describe("워크스페이스 설정", () => {
   test("화면의 최소·최대치는 계약의 값과 같다", async () => {
     const contract = await import("@werft-ai/contracts");
     const { AUDIT_RETENTION_MIN_DAYS, AUDIT_RETENTION_MAX_DAYS } = await import(
-      "./workspace-settings.tsx"
+      "./audit-retention.tsx"
     );
     expect([AUDIT_RETENTION_MIN_DAYS, AUDIT_RETENTION_MAX_DAYS]).toEqual([
       contract.AUDIT_RETENTION_MIN_DAYS,
@@ -278,8 +215,8 @@ describe("워크스페이스 설정", () => {
       [`POST ${RETENTION}`]: () =>
         apiError(400, "BAD_REQUEST", "Invalid request body"),
     });
-    const input = await screen.findByLabelText("보여 줄 기간(일)");
     const user = await setupUser();
+    const input = await openRetention(user);
     await user.clear(input);
     await user.type(input, "99999");
     await user.click(retentionSave());
@@ -295,7 +232,8 @@ describe("워크스페이스 설정", () => {
         apiError(403, "FORBIDDEN", "Only an owner can change audit retention"),
     });
     const user = await setupUser();
-    await user.click(await findRetentionSave());
+    await openRetention(user);
+    await user.click(retentionSave());
     expect((await screen.findByRole("alert")).textContent).toBe(
       "프라이머리 오너만 바꿀 수 있습니다",
     );
@@ -684,7 +622,7 @@ describe("워크스페이스 설정", () => {
     ).toEqual([{ slack_guest_enabled: true }]);
   });
 
-  test("보존 기간 저장 중에도 포커스가 저장 버튼에 남고, 다시 눌러도 한 번만 보낸다", async () => {
+  test("보존 기간 저장은 다시 눌러도 한 번만 보내고, 끝나면 초점이 [변경]으로 돌아온다", async () => {
     let release = () => {};
     const { api } = renderAt(AUDIT_LOG, {
       "GET /v1/auth/me": () => json(200, me()),
@@ -695,17 +633,17 @@ describe("워크스페이스 설정", () => {
         return json(200, { audit_retention_days: 90 });
       },
     });
-    const button = await findRetentionSave();
     const user = await setupUser();
-    await user.click(button);
-    await waitFor(() =>
-      expect(button.getAttribute("aria-disabled")).toBe("true"),
-    );
-    expect(document.activeElement === button).toBe(true);
+    await openRetention(user);
+    await user.click(retentionSave());
+    await screen.findByRole("button", { name: "저장 중" });
     await user.keyboard("{Enter}");
     release();
     await screen.findByText("감사 기록 화면에 90일치를 보여 줍니다.");
-    expect(document.activeElement === button).toBe(true);
+    const change = await screen.findByRole("button", {
+      name: "감사 기록 보존 기간 변경",
+    });
+    await waitFor(() => expect(document.activeElement === change).toBe(true));
     expect(api.calls.filter((c) => c.path === RETENTION)).toHaveLength(1);
   });
 
