@@ -81,6 +81,8 @@ const git = isolatedGit(() => scratch);
 
 /** Which request for the refs, counted from now, is answered 503. */
 let failingAsk = 0;
+/** How many more requests for the refs are answered before access is gone. */
+let granted = Number.POSITIVE_INFINITY;
 /** The repository the claim names, when not the served one as it is. */
 let claimed: WorkspaceDescriptor | undefined;
 
@@ -89,8 +91,9 @@ const served = () =>
   startGitHttpServer({
     intercept(request) {
       request.headers.delete("git-protocol");
-      if (request.url.includes("/info/refs") && --failingAsk === 0) {
-        return new Response("no", { status: 503 });
+      if (request.url.includes("/info/refs")) {
+        if (--failingAsk === 0) return new Response("no", { status: 503 });
+        if (--granted < 0) return new Response("no", { status: 403 });
       }
       return status === undefined ? undefined : new Response("no", { status });
     },
@@ -116,6 +119,7 @@ beforeEach(async () => {
   other = join(scratch, "other");
   status = undefined;
   failingAsk = 0;
+  granted = Number.POSITIVE_INFINITY;
   claimed = undefined;
   await git(
     scratch,
@@ -409,6 +413,17 @@ describe("a light checkpoint", () => {
     expect(await read("left-behind.txt")).toBe("stale\n");
   });
 
+  test("leaves the workspace alone when access goes after the check", async () => {
+    const from = await session(everyKindOfChange);
+    const next = await replacement(from);
+    granted = 1;
+
+    const failed = await next.restore().catch((error) => error);
+
+    expect(releaseReason(failed)).toBe("remote_base_refused");
+    expect(await readdir(workspace)).toEqual(["left-behind.txt"]);
+  });
+
   test("leaves the workspace alone when the claim has no repository", async () => {
     const from = await session(everyKindOfChange);
     claimed = { repository: null };
@@ -545,6 +560,17 @@ describe("a light checkpoint whose base commit is gone", () => {
         name.startsWith(".werft-"),
       ),
     ).toEqual([]);
+  });
+
+  test("leaves the workspace alone when access goes before the fresh clone", async () => {
+    const from = await session(everyKindOfChange);
+    await rewriteRemote(rewritten);
+    const next = await replacement(from);
+    // Both requests of the check are answered; the clone is the third.
+    granted = 2;
+
+    await expect(next.restore()).rejects.toThrow("403");
+    expect(await readdir(workspace)).toEqual(["left-behind.txt"]);
   });
 
   test("keeps what the branch deleted or added under the session's files", async () => {
