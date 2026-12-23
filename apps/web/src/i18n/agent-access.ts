@@ -8,14 +8,15 @@ export const agentAccessKo = {
   "agentAccess.activity.first": "처음 저장",
   "agentEgress.allowed.title": "허용 주소",
   "agentEgress.allowed.description":
-    "이 에이전트가 자격 증명 없이 닿을 수 있는 주소입니다. 워크스페이스 관리자가 설정의 외부 사이트 접속에서 바꿉니다.",
+    "이 에이전트가 자격 증명 없이 닿을 수 있는 주소입니다. 워크스페이스 어드민이 설정의 외부 사이트 접속에서 바꿉니다.",
+  "agentEgress.settings": "외부 사이트 접속 설정",
   "agentEgress.allowed.empty": "이 에이전트에 허용된 주소가 없습니다.",
   "agentEgress.scope.workspace": "워크스페이스 전체",
   "agentEgress.scope.agent": "이 에이전트만",
   "agentEgress.private": "사설 주소",
   "agentEgress.denied.title": "막힌 기록",
   "agentEgress.denied.description":
-    "허용 주소에 없거나 허용한 메서드·경로 밖이라 이 에이전트의 세션에서 막힌 주소입니다. turn 수는 기록된 막힌 turn 수입니다. 같은 실행 시도에서 같은 주소가 5초 안에 다시 막히면 한 번만 기록됩니다. 주소와 포트, 막힌 까닭, 풀어 본 요청의 메서드만 남고 경로는 남지 않습니다. 필요한 주소는 워크스페이스 관리자에게 허용을 요청할 수 있습니다.",
+    "허용 주소에 없거나 허용한 메서드·경로 밖이라 이 에이전트의 세션에서 막힌 주소입니다. turn 수는 기록된 막힌 turn 수입니다. 같은 실행 시도에서 같은 주소가 5초 안에 다시 막히면 한 번만 기록됩니다. 주소와 포트, 막힌 까닭, 풀어 본 요청의 메서드만 남고 경로는 남지 않습니다. 필요한 주소는 워크스페이스 어드민에게 허용을 요청할 수 있습니다.",
   "agentEgress.denied.empty": "막힌 기록이 없습니다.",
   "agentEgress.denied.summary":
     "turn {count}개에서 막힘 · 처음 {first} · 마지막 {last}",
@@ -27,9 +28,9 @@ export const agentAccessKo = {
   "agentEgress.request.for": "{address} 허용 요청",
   "agentEgress.request.title": "{address} 허용을 요청할까요?",
   "agentEgress.request.body":
-    "워크스페이스 관리자가 요청을 보고 허용하거나 돌려보냅니다. 다른 에이전트가 같은 주소를 이미 요청했다면 그 요청에 함께 올라갑니다.",
+    "워크스페이스 어드민이 요청을 보고 허용하거나 돌려보냅니다. 다른 에이전트가 같은 주소를 이미 요청했다면 그 요청에 함께 올라갑니다.",
   "agentEgress.request.note": "메모 (선택)",
-  "agentEgress.request.noteHint": "관리자에게 보일 한 줄입니다.",
+  "agentEgress.request.noteHint": "어드민에게 보일 한 줄입니다.",
   "agentEgress.request.submit": "요청",
   "agentEgress.request.pending": "요청하는 중…",
   "agentEgress.request.sent": "{address} 허용을 요청했습니다.",
@@ -48,10 +49,10 @@ export const agentAccessKo = {
   "agentWebSearch.title": "웹 검색",
   "agentWebSearch.label": "이 에이전트의 웹 검색",
   "agentWebSearch.hint":
-    "워크스페이스가 웹 검색을 켜 두었을 때만 이 에이전트에서 끌 수 있습니다. 워크스페이스 관리자만 바꿉니다.",
+    "워크스페이스가 웹 검색을 켜 두었을 때만 이 에이전트에서 끌 수 있습니다. 워크스페이스 어드민만 바꿉니다.",
   "agentWebSearch.workspaceOff":
     "워크스페이스 설정에서 웹 검색이 꺼져 있어 이 에이전트도 쓰지 않습니다.",
-  "agentWebSearch.adminOnly": "워크스페이스 관리자만 바꿀 수 있습니다.",
+  "agentWebSearch.adminOnly": "워크스페이스 어드민만 바꿀 수 있습니다.",
   "agentWebSearch.savedOn":
     "이 에이전트가 다시 워크스페이스의 웹 검색 설정을 따릅니다.",
   "agentWebSearch.savedOff": "이 에이전트는 이제 웹 검색을 쓰지 않습니다.",
@@ -68,6 +69,7 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.allowed.title": "Allowed addresses",
   "agentEgress.allowed.description":
     "The addresses this agent may reach without a credential. Workspace admins change them under Website access in settings.",
+  "agentEgress.settings": "Website access settings",
   "agentEgress.allowed.empty": "No address is allowed for this agent.",
   "agentEgress.scope.workspace": "Whole workspace",
   "agentEgress.scope.agent": "This agent only",
@@ -127,6 +129,7 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.allowed.title": "許可するアドレス",
   "agentEgress.allowed.description":
     "このエージェントが認証情報なしで接続できるアドレスです。ワークスペースの管理者が設定の「外部サイトへのアクセス」で変更します。",
+  "agentEgress.settings": "外部サイトへのアクセスの設定",
   "agentEgress.allowed.empty":
     "このエージェントに許可したアドレスはありません。",
   "agentEgress.scope.workspace": "ワークスペース全体",
