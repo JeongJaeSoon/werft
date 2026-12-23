@@ -80,6 +80,33 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
     return id;
   }
 
+  test("an egress destination receipt says it was a block when its row was one", async () => {
+    const ownerId = await workspace();
+    const written = (operation: string, result: Record<string, unknown>) =>
+      receipt(ownerId, {
+        operation,
+        targetRef: { resource: { kind: "workspace", id: ownerId } },
+        result,
+      });
+    const added = await written("allow_egress_destination", { kind: "block" });
+    const removed = await written("remove_egress_destination", {
+      kind: "block",
+    });
+    const allowed = await written("allow_egress_destination", {});
+    const other = await written("update_agent", { kind: "block" });
+
+    const page = await createPostgresAuditLogReader(db).page(
+      ownerId,
+      {},
+      undefined,
+      10,
+    );
+    const marked = new Map(page.items.map((row) => [row.id, row.egress_block]));
+    expect(
+      [added, removed, allowed, other].map((id) => marked.get(id)),
+    ).toEqual([true, true, undefined, undefined]);
+  });
+
   const byAgent = (agentId: string) => ({
     principal: { kind: "user" as const, id: randomUUID() },
     actor_user_id: null,

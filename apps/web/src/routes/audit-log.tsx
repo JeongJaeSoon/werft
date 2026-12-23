@@ -680,7 +680,17 @@ function AuditTable({
               <Line text={row.surface ? `${actor} · ${row.surface}` : actor} />
             </GridTableCell>
             <GridTableCell cardLabel={column.action} className="min-w-0">
-              <Line text={row.action} code={true} />
+              {row.egress_block ? (
+                <Line
+                  text={
+                    row.action === "remove_egress_destination"
+                      ? t("auditLog.action.removeBlock")
+                      : t("auditLog.action.addBlock")
+                  }
+                />
+              ) : (
+                <Line text={row.action} code={true} />
+              )}
             </GridTableCell>
             <GridTableCell cardLabel={column.target} className="min-w-0">
               {row.key_revocation ? (
