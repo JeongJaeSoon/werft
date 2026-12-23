@@ -21,7 +21,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
-import { taskProposals, turns, users } from "../schema.ts";
+import { sessions, taskProposals, turns, users } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
@@ -30,6 +30,7 @@ import {
   routineInput,
   routineWorld,
 } from "../testing/routines.ts";
+import { newPartitionedSession } from "../testing/sessions.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
 import {
   createPostgresLookAroundProposals,
@@ -589,23 +590,47 @@ describe("a look-around proposal's target, read again", () => {
     );
   });
 
-  test("one a person started holds back a new proposal of that target until it changes after the start", async () => {
+  test("one a person started holds back a new proposal of that target while its task is open, whatever changes, and once it closed until a change after the start", async () => {
     const { routineId, runId } = await routineRun();
     const startedAt = Date.now() - 3_600_000;
+    const { sessionId } = await newPartitionedSession(db, "started-task");
     await insert(runId, 7, {
       state: "started",
       startedByUserId: await person(),
       startedAt: new Date(startedAt),
+      startedSessionId: sessionId,
     });
     const attemptId = crypto.randomUUID();
     await turn("running", attemptId, { kind: "routine", id: routineId });
     const again = (changedAt: number) =>
       store().propose(callOf(attemptId), proposal({ changedAt }));
+    expect(await again(startedAt + 1)).toEqual({
+      outcome: "skipped",
+      reason: "open_work",
+    });
+    await db
+      .update(sessions)
+      .set({ admissionState: "closed" })
+      .where(eq(sessions.id, sessionId));
     expect(await again(startedAt - 1)).toEqual({
       outcome: "skipped",
       reason: "started_without_change",
     });
     expect((await again(startedAt + 1)).outcome).toBe("opened");
+  });
+
+  test("one pressed whose task never opened does not hold back a new proposal of that target", async () => {
+    const { routineId, runId } = await routineRun();
+    await insert(runId, 7, {
+      state: "started",
+      startedByUserId: await person(),
+      startedAt: new Date(),
+    });
+    const attemptId = crypto.randomUUID();
+    await turn("running", attemptId, { kind: "routine", id: routineId });
+    expect((await store().propose(callOf(attemptId), proposal())).outcome).toBe(
+      "opened",
+    );
   });
 
   test("a call looks at a few of its routine's other open proposals, the longest unlooked-at first, and the next call at the rest", async () => {

@@ -54,11 +54,11 @@ export type LookAroundProposal = {
   target: LookAroundTargetKey;
   state: TaskProposalState;
   expiresAt: number;
-  /** When a person started it; null for one nobody did. */
+  /** When a person started its task; null when none opened. */
   startedAt: number | null;
 };
 
-/** Work running now that a look-around target led to. */
+/** Work a look-around target led to, not closed yet. */
 export type LookAroundOpenWork = { target: LookAroundTargetKey };
 
 export type LookAroundProposalSkip =
