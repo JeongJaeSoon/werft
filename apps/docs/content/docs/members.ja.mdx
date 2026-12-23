@@ -32,7 +32,7 @@ description: ワークスペースのメンバー招待・ロール変更・無�
 | --- | --- |
 | `invite_id` | 取り消しに使う招待 ID |
 | `invite_token` | 1 回限りの承諾トークン |
-| `accept_path` | 承諾画面のパス（`/invite/<invite_token>`） |
+| `accept_path` | 承諾画面のパス（`/invite#token=<invite_token>`）。`#` より後ろの値は、サーバーへのリクエストのアドレスに入りません |
 | `accept_url` | `CONSOLE_ORIGIN` に `accept_path` を付けた完全なリンク（未設定時は `null`） |
 | `expires_at` | 有効期限 |
 

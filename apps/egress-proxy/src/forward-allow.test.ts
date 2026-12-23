@@ -293,7 +293,7 @@ describe("asking the authorizer", () => {
       allow.ask(asked),
       allow.ask({ ...asked, client: "172.30.9.9" }),
     ]);
-    // The API sees both addresses, so the second can revoke the token.
+    // The API sees both addresses and judges each.
     expect(
       authorizer.asked.map((one) => (one as ForwardQuestion).client).sort(),
     ).toEqual(["172.30.4.7", "172.30.9.9"]);

@@ -10,16 +10,15 @@ import {
   type Database,
   recordEgressAccess,
   recordEgressDenial,
-  SOURCE_ADDRESS_CHANGED,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   createApiConnectionRequestService,
   createEgressForwardService,
-  type EgressForwardMove,
   type EgressForwardService,
   type EgressMarkedBy,
   type EgressMarkRefusal,
+  type EgressTokenElsewhere,
   egressClientAddressOf,
   hashToken,
   type SecretKey,
@@ -82,7 +81,7 @@ const questionSchema = z
     token: tokenSchema,
     host: z.string().refine((host) => isIP(host) !== 0 || DNS_NAME.test(host)),
     port: z.number().int().min(1).max(65_535),
-    // The connection's peer: the token is held to the first that asks.
+    // The connection's peer, compared with the address the worker bound.
     client: clientSchema,
     // What the asking proxy keeps to. Without "entry-rules" it holds no
     // method or path, so an address with an entry naming one stays shut.
@@ -115,22 +114,18 @@ const whoSchema = z
   .strict();
 
 /**
- * The security audit's line for a revoked token: both addresses, which the
- * owner's receipt leaves out as the installation's own network.
+ * The operator's warning about a token held to another address: both addresses, which the
+ * session's own list leaves out as the installation's own network.
  */
-export function egressTokenRevokedLine(
-  move: EgressForwardMove,
+export function egressTokenElsewhereLine(
+  shown: EgressTokenElsewhere,
 ): [string, Record<string, unknown>] {
   return [
-    "Egress token revoked: its source address changed",
+    "Egress token refused: it is held to another address",
     {
-      attempt_id: move.attemptId,
-      session_id: move.sessionId,
-      first_address: move.firstAddress,
-      other_address: move.otherAddress,
-      via: move.via,
-      ...(move.via === "forward" ? { host: move.host, port: move.port } : {}),
-      reason: SOURCE_ADDRESS_CHANGED,
+      attempt_id: shown.attemptId,
+      bound_address: shown.boundAddress,
+      asking_address: shown.askingAddress,
     },
   ];
 }
@@ -162,7 +157,7 @@ export function createEgressForwardHandler(deps: {
       );
     });
     try {
-      // `elsewhere`: bound from another address first, and revoked now.
+      // `elsewhere`: held to another address, which bound it first.
       const answer = await Promise.race([
         deps.service.start({
           tokenHash: hashToken(question.token),
@@ -387,7 +382,7 @@ export function routeEgressReports(
     mark: createPostgresEgressForwardMark(db),
     recordAccess: (access) =>
       recordEgressAccess(db, { ...access, route: "forward", routeRef: null }),
-    revoked: (move) => logger.warn(...egressTokenRevokedLine(move)),
+    shownElsewhere: (shown) => logger.warn(...egressTokenElsewhereLine(shown)),
     credentialRoute: credential.route,
     credentialHosts: credential.hosts,
     modelEndpoint: credential.modelEndpoint,

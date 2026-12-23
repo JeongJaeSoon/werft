@@ -184,7 +184,7 @@ import { recordCutOff } from "./cut-off-input.ts";
 import type { RoutinesParticipation } from "./cut-turn-retry.ts";
 import { drainBlocker, drainOf, openDrainReceipt } from "./drain.ts";
 import { authorizeEgress, specConnectionId } from "./egress-authorize.ts";
-import { egressReportCredentials } from "./egress-forward.ts";
+import { egressReportCredentials } from "./egress-token-address.ts";
 import {
   carryParkedAnswers,
   closeGoneWorkerRequests,
@@ -1574,10 +1574,7 @@ function withRestoreConfigs(
 
 async function issueCredentials(
   tx: Database,
-  input: Pick<
-    ClaimInput,
-    "credentialHash" | "credentialTtlMs" | "egress" | "egressStartBind"
-  >,
+  input: Pick<ClaimInput, "credentialHash" | "credentialTtlMs" | "egress">,
   attemptId: string,
   session: Pick<
     SessionRow,
@@ -1663,7 +1660,7 @@ async function issueCredentials(
             expiresAt,
           },
         ]),
-    ...egressReportCredentials(input, attemptId, session.id, expiresAt),
+    ...egressReportCredentials(input, attemptId, expiresAt),
   ]);
 }
 

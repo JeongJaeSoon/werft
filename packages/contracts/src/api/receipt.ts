@@ -365,9 +365,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // ids) or returned (with the reason) a request; `all_open` when returned
   // with every other open request at once.
   "decide_egress_request",
-  // An attempt's egress token asked about or bound from a second source
-  // address and revoked: its allowed addresses are closed for the rest of the
-  // attempt. The attempt, why (`source_address_changed`) and where (`via`:
+  // No longer written; kept to read the receipts of older releases. An
+  // attempt's egress token asked about or bound from a second source address
+  // and revoked for the rest of the attempt. The attempt, why (`source_address_changed`) and where (`via`:
   // `forward` with the host:port asked, or the worker's `start_bind`).
   "revoke_egress_token",
   // The installation's certificate authority for inspected HTTPS was made,

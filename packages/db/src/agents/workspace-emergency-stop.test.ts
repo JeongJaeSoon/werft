@@ -308,6 +308,7 @@ async function claimedWithToken(w: Pick<Workspace, "workspaceId">) {
   const claim = await gateway.bootstrapClaim(
     { kind: "bootstrap" },
     {
+      capabilities: { egress_start_bind: true },
       execution_id: executionId,
       execution_generation: generation,
       credential: { kind: "launch_nonce", nonce },

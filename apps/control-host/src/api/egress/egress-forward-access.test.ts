@@ -105,6 +105,7 @@ async function forwarding() {
   const claimed = await gateway.bootstrapClaim(
     { kind: "bootstrap" },
     {
+      capabilities: { egress_start_bind: true },
       execution_id: launch.executionId,
       execution_generation: launch.generation,
       credential: { kind: "launch_nonce", nonce: launch.nonce },
@@ -136,10 +137,11 @@ async function forwarding() {
     workspaceId: TEST_OWNER,
     host: "api.example.com",
   });
-  // The proxy reads the token in clear; only its hash is stored.
+  // The proxy reads the token in clear; only its hash is stored, held to the
+  // address its worker bound.
   await db
     .update(workerCredentials)
-    .set({ tokenHash: hashToken(WORKER_TOKEN) })
+    .set({ tokenHash: hashToken(WORKER_TOKEN), binding: "10.0.3.2" })
     .where(
       and(
         eq(workerCredentials.attemptId, claimed.attempt_id),
