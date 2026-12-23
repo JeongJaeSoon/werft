@@ -751,11 +751,14 @@ export async function enqueueSlackTurnAnswers(deps: {
       alone !== null
         ? null
         : SLACK_NOTICE_MESSAGES[locale][
-            turn.workspaceToolsSkipped === "requester"
-              ? "workspaceToolsRequester"
-              : turn.workspaceToolsSkipped === "unconfirmed"
-                ? "workspaceToolsUnconfirmed"
-                : "workspaceToolsSharedChannel"
+            (
+              {
+                shared_channel: "workspaceToolsSharedChannel",
+                requester: "workspaceToolsRequester",
+                unconfirmed: "workspaceToolsUnconfirmed",
+                earlier_requester: "workspaceToolsEarlierRequester",
+              } as const
+            )[turn.workspaceToolsSkipped]
           ];
     const denied =
       !turn.egressDenied?.length || card !== null || retrying || alone !== null

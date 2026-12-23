@@ -70,6 +70,15 @@ const SCENES: Record<string, Scene> = {
     refused: "mcp_place_external",
     noTurn: true,
   },
+  "a member's turn in work another person took part in": {
+    requesterAuth: member,
+    refused: "attempt_outside_requester",
+  },
+  "a guest's own turn in work another person took part in": {
+    requesterAuth: { method: "slack_link", slack_user_kind: "guest" },
+    refused: "mcp_place_external",
+    alsoRefused: "attempt_outside_requester",
+  },
   "another attempt's refusal naming no turn": {
     requesterAuth: member,
     refused: "mcp_place_external",
@@ -192,6 +201,10 @@ test("a turn's answer says why it left the workspace's MCP servers unused: the p
     "a channel shared from the start, refused as the worker started": [
       "shared_channel",
     ],
+    "a member's turn in work another person took part in": [
+      "earlier_requester",
+    ],
+    "a guest's own turn in work another person took part in": ["requester"],
     "another attempt's refusal naming no turn": [null],
     "a refusal naming no turn after the turn ended": [null],
     "another turn's refusal": [null],
