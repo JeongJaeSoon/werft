@@ -2109,7 +2109,7 @@ describe("역할로 보기", () => {
     await screen.findByRole("button", { name: "Adm 메뉴" });
     await user.click(within(group()).getByRole("button", { name: /^구성원/ }));
     expect(
-      await screen.findByText("구성원 역할인 구성원이 없습니다."),
+      await screen.findByText("구성원 역할인 사람이 없습니다."),
     ).toBeDefined();
   });
 
@@ -2186,7 +2186,7 @@ describe("역할로 보기", () => {
     await screen.findByRole("button", { name: "Owner 메뉴" });
     await user.click(within(group()).getByRole("button", { name: /^구성원/ }));
     expect(
-      await screen.findByText("구성원 역할인 구성원이 없습니다."),
+      await screen.findByText("구성원 역할인 사람이 없습니다."),
     ).toBeDefined();
     await user.click(screen.getByRole("button", { name: "더 보기" }));
     expect(
@@ -2233,7 +2233,7 @@ describe("역할로 보기", () => {
         expect(document.activeElement === pressed).toBe(true),
       );
       expect(
-        screen.queryByText("구성원 역할인 구성원이 없습니다.") === null,
+        screen.queryByText("구성원 역할인 사람이 없습니다.") === null,
       ).toBe(others > 0);
     });
   }
@@ -2264,7 +2264,7 @@ describe("역할로 보기", () => {
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "더 보기" })).toBeNull(),
     );
-    expect(screen.getByText("구성원 역할인 구성원이 없습니다.")).toBeDefined();
+    expect(screen.getByText("구성원 역할인 사람이 없습니다.")).toBeDefined();
     expect(scope !== null && document.activeElement === scope).toBe(true);
   });
 });

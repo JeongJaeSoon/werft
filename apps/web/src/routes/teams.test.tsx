@@ -1210,7 +1210,7 @@ describe("팀 화면", () => {
     ).toEqual(["전체 2", "리드 0", "구성원 2"]);
     await user.click(within(filter).getByRole("button", { name: /리드/ }));
     expect(
-      screen.getByText("팀 역할이 리드인 구성원이 없습니다."),
+      screen.getByText("팀 역할이 리드인 사람이 없습니다."),
     ).toBeDefined();
     await user.click(within(filter).getByRole("button", { name: /전체/ }));
 

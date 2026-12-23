@@ -306,7 +306,7 @@ describe("에이전트 월 예산", () => {
         "청구된 비용 $12.00 · 환산한 비용 $0.00",
       ],
       [{ billed: 12, inWorkspace: false }, "$12.00", null],
-      // An older API tells this agent's alone.
+      // An older API does not say, so this agent's own cost decides.
       [
         { billed: 12, converted: 30 },
         "$42.00",

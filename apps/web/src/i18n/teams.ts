@@ -88,7 +88,7 @@ export const teamsKo = {
   "teams.role.member": "구성원",
   "teams.demote": "구성원으로 바꾸기",
   "teams.filter.label": "팀 역할로 보기",
-  "teams.filter.empty": "팀 역할이 {role}인 구성원이 없습니다.",
+  "teams.filter.empty": "팀 역할이 {role}인 사람이 없습니다.",
   "teams.promoteTitle": "{name}님을 리드로 바꿀까요?",
   "teams.promoteConsequence":
     "이 팀의 리드로 표시됩니다. 이 팀이 담당 팀인 에이전트는 역할과 상관없이 구성원 모두가 관리합니다. 바꾸면 바로 적용됩니다.",
