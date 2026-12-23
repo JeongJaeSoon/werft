@@ -125,14 +125,12 @@ export async function beginMuted(
   const later = () =>
     update({ nextAttemptAt: sql`now() + interval '1 second'` });
   // The removal of a line: its post once Slack has it, whatever the mute.
-  if (
-    row.progressKey !== null &&
-    row.dedupeKey.startsWith(REMOVED_LINE_KEY_PREFIX)
-  ) {
+  if (row.dedupeKey.startsWith(REMOVED_LINE_KEY_PREFIX)) {
     const [line] = await tx
       .select({ status: t.status, ts: t.slackTs })
       .from(t)
-      .where(eq(t.dedupeKey, row.progressKey));
+      // A removal's progress key is the dedupe key of the line it takes down.
+      .where(eq(t.dedupeKey, row.progressKey ?? ""));
     if (line?.status === "pending" || line?.status === "sending") {
       return later();
     }
