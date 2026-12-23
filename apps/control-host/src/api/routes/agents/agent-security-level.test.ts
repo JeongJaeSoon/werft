@@ -441,7 +441,6 @@ describe("PATCH /v1/agents/{id} security_level, over the real policy and stores"
         agentId,
         securityLevel: "reduced",
         updatedBy: userIdOf(as),
-        managerRoles: ["admin"],
       });
     // Another workspace's admin naming this agent, and this admin naming
     // another workspace: neither finds it.

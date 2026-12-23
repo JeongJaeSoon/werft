@@ -236,11 +236,9 @@ describe("issuing a key", () => {
         (await refusal(keys.issue(user(ADMIN, "admin"), agentKey(AGENT_B))))
           .code,
       ).toBe(code);
-      expect(fake.issued[0]?.issuerRoles).toEqual(["admin"]);
     }
     const { keys, issued: own } = service();
     await keys.issue(user(MEMBER, "member"), personal);
-    expect(own[0]?.issuerRoles).toEqual(["admin", "member"]);
     // The allow goes to the store unrecorded, for it to keep or turn down.
     expect(own[0]?.decision.decision.outcome).toBe("allow");
     expect(own[0]?.decision.request.action).toBe("api_key.manage_own");

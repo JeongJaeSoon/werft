@@ -95,7 +95,6 @@ function revoke(
     workspaceId,
     keyId,
     receiptId: crypto.randomUUID(),
-    revokerRoles: ["admin"],
     ...(options.byAdmin && { byAdmin: options.byAdmin }),
   });
 }
@@ -103,7 +102,7 @@ function revoke(
 async function ownList(userId: string) {
   const { items } = await createPostgresWorkspaceKeyStore(db).list(
     workspaceId,
-    { personalOf: userId, allAgentKeysFor: ["admin"] },
+    { personalOf: userId },
     { limit: 20 },
   );
   return new Map(items.map((item) => [item.id, item]));

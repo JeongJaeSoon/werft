@@ -4,7 +4,6 @@ import {
   callerFor,
   createAuthorizationPolicy,
   createMemoryAccessService,
-  MANAGEMENT_ROLES,
   type Principal,
 } from "@werft-ai/platform";
 import { userPrincipal } from "@werft-ai/testkit/callers";
@@ -111,7 +110,6 @@ const setAgent = (
     agentId,
     access,
     principal: principalOf(workspaceId, userId),
-    managerRoles: MANAGEMENT_ROLES["agent.manage"] ?? [],
   });
 
 const setCeiling = (

@@ -26,12 +26,22 @@ export const workspaceStopped = (settings: SQL): SQL<boolean> =>
 
 /**
  * The same of the workspace `workspaceId` names, for a statement that holds
- * only its id: false for a session of no workspace.
+ * only its id: false for a session of no workspace. With `agentId`, true as
+ * well once that agent is deleted: a delete ends no conversation turn under
+ * way, so what the turn asks for next is refused here, as after a stop.
  */
-export const workspaceStoppedOf = (workspaceId: SQL): SQL<boolean> =>
-  sql<boolean>`EXISTS (
+export const workspaceStoppedOf = (
+  workspaceId: SQL,
+  agentId?: SQL,
+): SQL<boolean> => {
+  const stopped = sql<boolean>`EXISTS (
     SELECT 1 FROM workspaces kw
     WHERE kw.id = ${workspaceId} AND ${workspaceStopped(sql`kw.settings`)})`;
+  if (agentId === undefined) return stopped;
+  return sql<boolean>`(${stopped} OR EXISTS (
+    SELECT 1 FROM agents ka
+    WHERE ka.id = ${agentId} AND ka.deleted_at IS NOT NULL))`;
+};
 
 /**
  * Whether the workspace is emergency-stopped now. With `share`, its row is

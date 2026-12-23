@@ -8,6 +8,7 @@ import {
   type ConversationRuntimeId,
   type ConversationTurnId,
   type ConversationTurnLeaseId,
+  conversationCallIdSchema,
   conversationCallKeySchema,
   conversationIdSchema,
   conversationRuntimeIdSchema,
@@ -30,6 +31,7 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresAgentStore } from "../agents/agents.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -51,6 +53,7 @@ import { SLACK_WAKE_CHANNEL } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
+import { idOf, person } from "../testing/people.ts";
 import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { createPostgresConversationCalls } from "./conversation-call-store.ts";
 import { createPostgresConversationReadToolStore } from "./conversation-read-tools.ts";
@@ -131,7 +134,10 @@ describe("the read tools' store on PostgreSQL", () => {
 
   const store = () => createPostgresConversationReadToolStore(db);
 
-  async function topicOf(conversationId: ConversationId) {
+  async function topicOf(
+    conversationId: ConversationId,
+    owner: string = agentId,
+  ) {
     const id = conversationTopicIdSchema.parse(randomUUID());
     thread += 1;
     const [row] = await db
@@ -141,7 +147,7 @@ describe("the read tools' store on PostgreSQL", () => {
     await db.insert(conversationTopics).values({
       id,
       workspaceId: ws,
-      agentId,
+      agentId: owner,
       conversationId,
       conversationKind: row?.kind ?? "channel",
       slackTeamId: TEAM,
@@ -166,16 +172,20 @@ describe("the read tools' store on PostgreSQL", () => {
       installationId?: string;
       /** The runtime token its lease was taken under; none by default. */
       tokenId?: string;
+      /** The agent whose conversation it is; the fixture's own. */
+      owner?: string;
+      /** Its permit's call token; one nobody holds by default. */
+      token?: string;
     } = {},
   ) {
-    const topicId = await topicOf(conversationId);
+    const topicId = await topicOf(conversationId, options.owner);
     const turnId = conversationTurnIdSchema.parse(randomUUID());
     const leaseId = conversationTurnLeaseIdSchema.parse(randomUUID());
     const runtimeId = conversationRuntimeIdSchema.parse(randomUUID());
     await db.insert(conversationTurns).values({
       id: turnId,
       workspaceId: ws,
-      agentId,
+      agentId: options.owner ?? agentId,
       conversationId,
       topicId,
       origin: "m2",
@@ -191,7 +201,7 @@ describe("the read tools' store on PostgreSQL", () => {
     });
     await db.insert(conversationTurnPermits).values({
       turnId,
-      tokenHash: hashConversationCallToken(randomUUID()),
+      tokenHash: hashConversationCallToken(options.token ?? randomUUID()),
       rootKind: "user",
       requesterUserId: userId,
       connectionId: "conn-messages",
@@ -1585,5 +1595,113 @@ describe("the read tools' store on PostgreSQL", () => {
     expect(
       (await store_.previousTurn({ ...ask, turnId: first.turnId }))?.turnId,
     ).toBe(second);
+  });
+
+  test("an agent deleted while its turns run gets no next model call, tool or answer, a decided turn's closing call and a call's regrant included; another agent's turns go on", async () => {
+    const gone = randomUUID();
+    const goneChannel = conversationIdSchema.parse(randomUUID());
+    await fixtureAgent(db, {
+      id: gone,
+      workspaceId: ws,
+      managingTeamId: await fixtureTeam(db, ws),
+      slug: "gone",
+      name: "gone",
+    });
+    await db.insert(conversations).values({
+      id: goneChannel,
+      workspaceId: ws,
+      agentId: gone,
+      kind: "channel",
+      teamId: TEAM,
+      channelId: "C0OPEN",
+    });
+    const calls = createPostgresConversationCalls(db);
+    const authorize = async (token: string, exchangeId: string) =>
+      (
+        await calls.authorizeTurnCallAtomic({
+          tokenHash: hashConversationCallToken(token),
+          exchangeId,
+          callId: conversationCallIdSchema.parse(randomUUID()),
+          reserveFor: () => ({
+            reserve: { tokens: 100, costUsd: 0.001 },
+            unmetered: false,
+            pricedBy: "table",
+          }),
+        })
+      ).outcome;
+    const reply = { tool: "reply", body: "Done.", reason: "asked" } as const;
+    const answer = async (turn: Awaited<ReturnType<typeof leased>>) =>
+      (
+        await store().recordDecision({
+          turnId: turn.turnId,
+          leaseId: turn.leaseId,
+          runtimeId: turn.runtimeId,
+          decision: reply,
+        })
+      ).outcome;
+    // Of each agent: a turn with a call under way, and one that has decided.
+    const turnsOf = async (owner: string, channel: ConversationId) => {
+      const running = { token: randomUUID(), exchange: randomUUID() };
+      const turn = await leased(channel, { owner, token: running.token });
+      expect(await authorize(running.token, running.exchange)).toBe("ok");
+      expect((await admit(turn)).outcome).toBe("admitted");
+      const closing = { token: randomUUID() };
+      const decided = await leased(channel, { owner, token: closing.token });
+      expect(await answer(decided)).toBe("recorded");
+      return { running, turn, closing };
+    };
+    // What each next step of them is answered.
+    const nextOf = async ({
+      running,
+      turn,
+      closing,
+    }: Awaited<ReturnType<typeof turnsOf>>) => ({
+      asked:
+        (await calls.peekTurnCall({
+          tokenHash: hashConversationCallToken(running.token),
+        })) !== null,
+      regrant: await authorize(running.token, running.exchange),
+      closing: await authorize(closing.token, randomUUID()),
+      tool: (await admit(turn)).outcome,
+      answer: await answer(turn),
+      state: (
+        await db
+          .select({ state: conversationTurns.state })
+          .from(conversationTurns)
+          .where(eq(conversationTurns.id, turn.turnId))
+      )[0]?.state,
+    });
+    const deleted = await turnsOf(gone, goneChannel);
+    const kept = await turnsOf(agentId, open);
+
+    const admin = await person(db, ws, "admin");
+    expect(
+      (
+        await createPostgresAgentStore(db).archive({
+          principal: admin,
+          workspaceId: ws,
+          agentId: gone,
+          deletedBy: idOf(admin),
+        })
+      ).outcome,
+    ).toBe("archived");
+
+    expect(await nextOf(deleted)).toEqual({
+      asked: false,
+      regrant: "invalid_token",
+      closing: "invalid_token",
+      tool: "not_holder",
+      answer: "turn_not_held",
+      // The delete itself ends no turn: the refused engine does.
+      state: "running",
+    });
+    expect(await nextOf(kept)).toEqual({
+      asked: true,
+      regrant: "ok",
+      closing: "ok",
+      tool: "admitted",
+      answer: "recorded",
+      state: "decided",
+    });
   });
 });

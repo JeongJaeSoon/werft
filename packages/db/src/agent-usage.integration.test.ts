@@ -1,10 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
-import {
-  agentCardRequestSchema,
-  type WorkspaceRole,
-} from "@werft-ai/contracts";
+import { agentCardRequestSchema } from "@werft-ai/contracts";
 import {
   type Caller,
   createAgentService,
@@ -38,8 +35,6 @@ import { TEST_RUNTIMES, testSessionCatalog } from "./testing/spec-pins.ts";
 import { createPostgresAgentUsageStore } from "./usage/agent-usage.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
-
-const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
 
 const CATALOG = testSessionCatalog();
 
@@ -153,7 +148,6 @@ integration("agent usage on PostgreSQL", () => {
       scope,
       teamIds,
       ifMatch,
-      managerRoles: MANAGERS,
     });
 
   const rowsOf = async (agentId: string) =>
@@ -372,7 +366,6 @@ integration("agent usage on PostgreSQL", () => {
         receiptId: randomUUID(),
         agentId,
         teamId,
-        managerRoles: MANAGERS,
       });
     // Not in `other`: refused. In `managing` (already the team): unchanged.
     expect(await name(other)).toEqual({ outcome: "team_not_allowed" });

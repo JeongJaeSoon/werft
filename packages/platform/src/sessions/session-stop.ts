@@ -1,4 +1,6 @@
+import { RESTRICTED_BY_ADMIN_REASON } from "@werft-ai/contracts";
 import {
+  ACTOR_INACTIVE,
   type AuthorizationPolicy,
   type Caller,
   NOT_FOUND,
@@ -24,6 +26,8 @@ export type SessionStopResult =
    * requester nor anyone it lets write to it.
    */
   | { outcome: "not_permitted" }
+  /** A workspace admin denied the caller this in the permission policy. */
+  | { outcome: "restricted" }
   | { outcome: "closed" };
 
 export type SessionRestartResult =
@@ -38,7 +42,7 @@ export type SessionRestartResult =
       cancelled: number;
       closed: boolean;
     }
-  | { outcome: "not_permitted" }
+  | { outcome: "not_permitted" | "restricted" }
   | { outcome: "closed" }
   /** An operator decides how the session goes on (a recovery decision). */
   | { outcome: "recovery_required" };
@@ -61,7 +65,13 @@ export function createSessionStop(deps: {
     sessionId: string,
     input: { idempotencyKey: string; restart?: true; refusals?: "thrown" },
   ): Promise<
-    | { outcome: "not_permitted" | "closed" | "recovery_required" }
+    | {
+        outcome:
+          | "not_permitted"
+          | "restricted"
+          | "closed"
+          | "recovery_required";
+      }
     | {
         outcome: "stopped";
         interrupted: boolean;
@@ -82,7 +92,15 @@ export function createSessionStop(deps: {
         error instanceof SessionServiceError &&
         (error.code === "FORBIDDEN" || error.code === "NOT_FOUND")
       ) {
-        return { outcome: "not_permitted" };
+        const { reason_code } = (error.details ?? {}) as {
+          reason_code?: unknown;
+        };
+        return {
+          outcome:
+            reason_code === RESTRICTED_BY_ADMIN_REASON
+              ? "restricted"
+              : "not_permitted",
+        };
       }
       throw error;
     }
@@ -93,8 +111,9 @@ export function createSessionStop(deps: {
       idempotencyKey: input.idempotencyKey,
       ...(input.restart ? { restart: true as const } : {}),
     });
-    if (queued.outcome === "not_found") {
-      throw NOT_FOUND();
+    if (queued.outcome === "not_found" || queued.outcome === "actor_inactive") {
+      if (input.refusals !== "thrown") return { outcome: "not_permitted" };
+      throw queued.outcome === "not_found" ? NOT_FOUND() : ACTOR_INACTIVE();
     }
     if (queued.outcome === "conflict") idempotencyConflict();
     if (queued.outcome !== "cancelled") return queued;

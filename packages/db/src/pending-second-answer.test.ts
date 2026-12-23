@@ -90,6 +90,7 @@ beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema });
   gateway = testWorkerGateway(db, CATALOG, {
+    authorization: createAuthorizationPolicy(),
     pending: createPostgresWorkerPendingStore(db),
   });
 });

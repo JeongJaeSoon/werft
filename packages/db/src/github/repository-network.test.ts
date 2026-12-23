@@ -116,7 +116,6 @@ test("a rename to another git host drops the network judged for the old one; a r
       requestId: null,
       receiptId: randomUUID(),
       agentId,
-      managerRoles: ["admin"],
       base: name,
       githubRepositoryId,
       owner: "org",

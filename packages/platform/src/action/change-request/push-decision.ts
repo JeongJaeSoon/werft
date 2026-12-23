@@ -1,6 +1,7 @@
 import type {
   AttributionMismatchDetail,
   Principal,
+  PushReasonCode,
   PushRefusal,
   PushRequest,
   ReceiptActor,
@@ -13,8 +14,8 @@ import {
 import type { PushSourceResult } from "../../checkpoints/index.ts";
 import { idempotencyConflict } from "../../sessions/index.ts";
 import {
-  PUSH_REFUSAL_ERRORS,
   type PushWriteResult,
+  pushRefusalError,
 } from "../ports/push-requests.ts";
 
 export type PushActor = {
@@ -98,10 +99,12 @@ export function refused(
   mismatches?: readonly AttributionMismatchDetail[],
   reason?: string,
   checkpointRevision?: number,
+  reasonCode?: PushReasonCode,
 ): never {
-  const { code, message } = PUSH_REFUSAL_ERRORS[refusal];
+  const { code, message } = pushRefusalError(refusal, reasonCode);
   throw new SessionServiceError(code, message, undefined, {
     refusal,
+    ...(reasonCode === undefined ? {} : { reason_code: reasonCode }),
     ...(receiptId === null ? {} : { receipt_id: receiptId }),
     ...(mismatches === undefined ? {} : { mismatches }),
     ...(reason === undefined ? {} : { reason }),

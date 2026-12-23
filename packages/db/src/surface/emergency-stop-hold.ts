@@ -1,8 +1,27 @@
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import { workspaceStoppedOf } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { fromSessions } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+
+// Binding `b` (its install `bi`) is one an emergency stop of outbox row
+// `row`'s channel covers: its agent's in the channel in any install of the
+// row's Slack team, as one stop covers them all; a revoked one only while it
+// holds a stop, which outlives its binding.
+export const stopCovers = (row: SQL) => sql`(
+  b.external_surface_id = ${row}.channel_id
+  AND (b.revoked_at IS NULL OR b.emergency_stopped_at IS NOT NULL)
+  AND b.agent_id = ${row}.agent_id
+  AND coalesce(bi.team_id, bi.id::text) = (
+    SELECT coalesce(ri.team_id, ri.id::text) FROM slack_installations ri
+    WHERE ri.id = ${row}.installation_id))`;
+
+// Outbox row `row` is what a conversation turn of a since deleted agent says:
+// its answer, or a line about it. The delete leaves the install as it was.
+export const ofDeletedAgentsTurn = (row: SQL) => sql`(
+  ${row}.conversation_turn_id IS NOT NULL AND EXISTS (
+    SELECT 1 FROM agents da
+    WHERE da.id = ${row}.agent_id AND da.deleted_at IS NOT NULL))`;
 
 // The session's Slack channels (one of its threads', or its parent
 // conversation's) joined to `b`, a binding that holds a stop there.
