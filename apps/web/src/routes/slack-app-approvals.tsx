@@ -108,7 +108,8 @@ export function slackAppApprovalsSearch(
   return {
     ...(page ? { page } : {}),
     ...(state ? { state } : {}),
-    ...(typeof search.feature === "string" ? { feature: search.feature } : {}),
+    // Held against the features some app waits for once those are read.
+    ...(search.feature ? { feature: String(search.feature) } : {}),
   };
 }
 

@@ -365,8 +365,14 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
       },
     });
     await user.click(await screen.findByRole("button", { name: "다음: 봇 1" }));
-    // The refused start, the whole list and the filtered one.
-    await waitFor(() => expect(count("alert")).toBe(3));
+    // The whole list and the filtered one, each above what it still shows.
+    await waitFor(() =>
+      expect(
+        screen
+          .queryAllByText("불러오지 못했습니다")
+          .filter((title) => title.closest('[data-slot="alert"]')).length,
+      ).toBe(2),
+    );
     expect(count("link", "봇 1")).toBe(1);
   });
 
