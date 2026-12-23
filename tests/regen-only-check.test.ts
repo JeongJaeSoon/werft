@@ -129,6 +129,36 @@ const restacked: State = {
   [snapshot("0003")]: '{"id":"new"}\n',
 };
 
+const check = (values: string) =>
+  `${JSON.stringify({ id: values, tables: { one: { check: values } } })}\n`;
+// A branch with a second migration, and main's 0002 landed before both.
+const twoOnMain = (first: string, second: string): State => ({
+  ...without(restacked, sql("0003_pr"), snapshot("0003")),
+  [sql(first)]: first.endsWith("pr") ? prSql : "SELECT 1;\n",
+  [sql(second)]: second.endsWith("pr") ? prSql : "SELECT 1;\n",
+  [journalPath]: journal(
+    [1, "0001_one", 1000],
+    [2, "0002_main", 1500],
+    [3, first, 3000],
+    [4, second, 4000],
+  ),
+  [snapshot("0004")]: '{"id":"new"}\n',
+});
+const two = {
+  old: {
+    ...without(old, snapshot("0002")),
+    [sql("0003_fill")]: "SELECT 1;\n",
+    [journalPath]: journal(
+      [1, "0001_one", 1000],
+      [2, "0002_pr", 2000],
+      [3, "0003_fill", 2500],
+    ),
+    [snapshot("0003")]: '{"id":"old"}\n',
+  },
+  kept: twoOnMain("0003_pr", "0004_fill"),
+  swapped: twoOnMain("0003_fill", "0004_pr"),
+};
+
 interface Case {
   old?: State;
   main: State;
@@ -433,6 +463,7 @@ const cases: [string, Case][] = [
           [2, "0002_pr", 2000],
           [3, "0003_pr", 2000, false],
         ),
+        [snapshot("0003")]: '{"id":"old"}\n',
       },
       main: mainMigration,
       next: {
@@ -445,6 +476,38 @@ const cases: [string, Case][] = [
       },
       pass: false,
       reasons: [/_journal\.json: two entries named pr on the old head$/],
+    },
+  ],
+  [
+    "브랜치의 migration 둘이 순서를 지켜 옮겨짐 PASS",
+    {
+      old: two.old,
+      main: mainMigration,
+      next: two.kept,
+      pass: true,
+      reasons: [],
+    },
+  ],
+  [
+    "브랜치의 migration 둘의 순서가 바뀜 FAIL",
+    {
+      old: two.old,
+      main: mainMigration,
+      next: two.swapped,
+      pass: false,
+      reasons: [/^the branch's migrations are in another order$/],
+    },
+  ],
+  [
+    "main과 브랜치가 같은 CHECK의 목록을 늘려, 그대로 옮긴 SQL이 main의 값을 지움 FAIL",
+    {
+      old: { ...old, [snapshot("0002")]: check("a, pr") },
+      main: { ...mainMigration, [snapshot("0002")]: check("a, main") },
+      next: { ...restacked, [snapshot("0003")]: check("a, main, pr") },
+      pass: false,
+      reasons: [
+        /^the branch changes the schema otherwise now: tables\/one\/check: was "a, pr", now "a, main, pr"$/,
+      ],
     },
   ],
   [

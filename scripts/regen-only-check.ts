@@ -1,7 +1,8 @@
 // Tells whether a push changed only regenerated files: given the head before
 // and after, PASS when the new head's generated outputs are what the
 // generators write, its migrations differ from the old head's only by number
-// (with the journal and snapshot that follow), and every other file is what
+// (with the journal and snapshot that follow, the snapshot changing main's as
+// the old one changed the old main's), and every other file is what
 // replaying the branch's own change (old base to old head) onto the new base
 // with git merge-file gives. Anything it cannot tell is a FAIL.
 //
@@ -16,6 +17,10 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
+import {
+  movedSnapshotChange,
+  type Snapshot,
+} from "../packages/db/src/snapshot-change.ts";
 
 export const MIGRATIONS = "packages/db/migrations";
 
@@ -304,6 +309,13 @@ function migrationReasons(
     }
   }
 
+  if (
+    newByName.size === oldByName.size &&
+    newOwn.some((path, index) => name(path) !== name(oldOwn[index] ?? path))
+  ) {
+    reasons.push("the branch's migrations are in another order");
+  }
+
   const journalPath = `${MIGRATIONS}/meta/_journal.json`;
   const journal = (ref: string) =>
     JSON.parse(show(git, ref, journalPath) ?? '{"entries":[]}') as Journal;
@@ -364,6 +376,20 @@ function migrationReasons(
 
   const snapshot = (tag: string) =>
     `${MIGRATIONS}/meta/${tag.slice(0, 4)}_snapshot.json`;
+  const newest = (ref: string) => {
+    const path = snapshot(journal(ref).entries.at(-1)?.tag ?? "");
+    const content = show(git, ref, path);
+    if (content === undefined) {
+      throw new Undecidable(`${path}: missing on ${ref}`);
+    }
+    return JSON.parse(content) as Snapshot;
+  };
+  for (const moved of movedSnapshotChange(
+    { from: newest(oldBase), to: newest(oldHead) },
+    { from: newest(newBase), to: newest(newHead) },
+  )) {
+    reasons.push(`the branch changes the schema otherwise now: ${moved}`);
+  }
   const lastOwn = ownTags.at(-1);
   const allowed = new Set(
     lastOwn
