@@ -8,7 +8,6 @@ import {
   MODEL_NOT_ALLOWED_EVENT_CODE,
   type ModelCutCause,
   memoryAccessSchema,
-  RESPONSE_LANGUAGE_VALUES,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
   TURN_WORKER_DRAINED_REASON,
@@ -253,6 +252,7 @@ import {
   withRepositoryInstructions,
   withSessionEnvironment,
 } from "./repository-commands.ts";
+import { releaseLanguageOf } from "./response-language.ts";
 import {
   boundedReason,
   noticeIfRefused,
@@ -1544,12 +1544,7 @@ function sessionSpecOf(
 async function releaseRunOf(
   tx: Database,
   session: SessionRow,
-): Promise<
-  Pick<
-    WorkerBinding,
-    "releaseLanguage" | "followsUserLanguage" | "callerToolsDeny"
-  >
-> {
+): Promise<Pick<WorkerBinding, "releaseLanguage" | "callerToolsDeny">> {
   const callerToolsDeny = builtinToolsDenyOf(session.callerLimit);
   if (session.agentReleaseId === null) {
     return { callerToolsDeny, releaseLanguage: null };
@@ -1561,20 +1556,8 @@ async function releaseRunOf(
     .limit(1);
   return {
     callerToolsDeny,
-    releaseLanguage: responseLanguageOf(release?.snapshot),
-    followsUserLanguage:
-      (release?.snapshot as { language?: unknown } | undefined)?.language ===
-      "follow-user",
+    ...releaseLanguageOf(release?.snapshot),
   };
-}
-
-// `follow-user`, a value this image does not know and a release made before
-// the field all ask for nothing, so no session is refused over a language.
-export function responseLanguageOf(
-  snapshot: unknown,
-): (typeof RESPONSE_LANGUAGE_VALUES)[number] | null {
-  const language = (snapshot as { language?: unknown } | undefined)?.language;
-  return RESPONSE_LANGUAGE_VALUES.find((value) => value === language) ?? null;
 }
 
 // The configs the session ran before its model moved, for a restore that

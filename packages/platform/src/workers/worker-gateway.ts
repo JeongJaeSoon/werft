@@ -176,6 +176,7 @@ import {
 } from "../titles/index.ts";
 import type { SessionTitleStore } from "../titles/ports/session-title-store.ts";
 import { hashToken } from "../token-hash.ts";
+import { answerLanguageOf } from "./answer-language.ts";
 import { standingAnswers } from "./answer-recheck.ts";
 import { forgeUnavailable, moved } from "./catalog-refusals.ts";
 import { claimCapabilitiesOf, UNCARRIED_CLAIMS } from "./claim-carry.ts";
@@ -1888,17 +1889,7 @@ export function createWorkerGateway(deps: {
                 ...(binding.workspaceMcpLeftOut === undefined
                   ? {}
                   : { workspace_mcp_left_out: binding.workspaceMcpLeftOut }),
-                // Only for a worker that announced `response_language`: an
-                // older one refuses the field, so it runs without the language
-                // rather than not at all. Outside every fingerprint.
-                ...(binding.releaseLanguage != null &&
-                request.capabilities?.response_language === true
-                  ? { response_language: binding.releaseLanguage }
-                  : {}),
-                ...(binding.followsUserLanguage === true &&
-                request.capabilities?.follow_user_language === true
-                  ? { follow_user_language: true as const }
-                  : {}),
+                ...answerLanguageOf(binding, request.capabilities),
                 // An older worker refuses the field; it runs without them.
                 ...(binding.agentsMd != null &&
                 request.capabilities?.agents_md === true
