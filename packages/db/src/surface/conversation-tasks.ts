@@ -17,9 +17,11 @@ import {
 import { sql } from "drizzle-orm";
 import {
   conversationKindOf,
+  countTaskOpenFailure,
   keptTurnRequest,
   lockedDeletedSource,
   recordOpenedSession,
+  recordTaskEffect,
   releaseKeptTurnRequest,
   withdrawForThreadWork,
 } from "../conversations/index.ts";
@@ -174,17 +176,7 @@ export function createPostgresConversationTasks(
 
     async giveUp(task, limit) {
       // Counted on its own, so no row is held under the lock taken below.
-      const [tried] = rowsOf<{ spent: boolean }>(
-        await db.execute(sql`
-          UPDATE conversation_turns
-          SET task_failures = task_failures + 1,
-            task_failed_at = coalesce(task_failed_at, now())
-          WHERE id = ${task.turnId}::uuid AND decision = 'spawn_task'
-            AND task_effect IS NULL
-          RETURNING task_failures >= ${limit.tries}
-            AND task_failed_at <= now()
-              - ${limit.afterMs} * interval '1 millisecond' AS spent`),
-      );
+      const tried = await countTaskOpenFailure(db, task.turnId, limit);
       if (!tried?.spent) return false;
       // Another try made its session meanwhile: the next one adopts it.
       if ((await this.madeSession(task)) !== null) return false;
@@ -243,13 +235,7 @@ async function settleIn(
   if (settled.effect !== "opened" && !(await releaseTaskLink(tx, task))) {
     return false;
   }
-  const written = rowsOf(
-    await tx.execute(sql`
-      UPDATE conversation_turns SET task_effect = ${settled.effect}
-      WHERE id = ${task.turnId}::uuid AND decision = 'spawn_task'
-        AND task_effect IS NULL
-      RETURNING id`),
-  );
+  const written = await recordTaskEffect(tx, task.turnId, settled.effect);
   await releaseKeptTurnRequest(tx, task.turnId);
   if (written.length === 0) return false;
   if (settled.effect === "opened") {

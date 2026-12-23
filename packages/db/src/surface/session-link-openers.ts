@@ -1,7 +1,9 @@
 // Who may still be opening the session of a thread's reserved link, and how a
 // reservation nothing will fill is let go.
+import type { TaskProposalId } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
 import { lockIdempotencyScope } from "../control-shared.ts";
+import { reopenAbandonedTaskProposal } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import {
   CREATE_SESSION,
@@ -112,7 +114,7 @@ export async function reservationHold(
         AND rt.installation_id = ${link.installationId}::uuid
         AND rt.channel_id = ${link.channelId}`;
   if (await any(db, opening)) return "held";
-  const [proposal] = rowsOf<{ id: string; holds: boolean }>(
+  const [proposal] = rowsOf<{ id: TaskProposalId; holds: boolean }>(
     await db.execute(sql`
       SELECT p.id, p.started_at > now() - ${PROPOSAL_START_HOLDS} AS holds
       FROM task_proposals p
@@ -127,13 +129,7 @@ export async function reservationHold(
   if (proposal.holds) return "held";
   const released = await db.transaction((tx) =>
     releaseReservation(tx, link, () =>
-      tx.execute(sql`
-        UPDATE task_proposals
-        SET state = 'open', started_by_user_id = NULL, started_at = NULL,
-          start_reply_ts = NULL, start_post_ts = NULL,
-          start_post_claimed_at = NULL
-        WHERE id = ${proposal.id}::uuid AND state = 'started'
-          AND started_session_id IS NULL`),
+      reopenAbandonedTaskProposal(tx, proposal.id),
     ),
   );
   // Its session was made meanwhile: it is the thread's, read by the next look.

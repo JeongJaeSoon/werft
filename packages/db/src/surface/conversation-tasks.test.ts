@@ -183,6 +183,30 @@ test("a mention's task opened in a thread withdraws the agent's open proposal th
   });
 });
 
+test("giving up counts failed opens from the first failure and stops once settled", async () => {
+  const tasks = createPostgresConversationTasks(
+    db,
+    SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+  );
+  const turnId = await mentionTurn({ dm: true, channelId: "D1" });
+  const task = await tasks.pending(turnId);
+  if (task === null) throw new Error("no task");
+  const limit = { tries: 2, afterMs: 60_000 };
+  expect(await tasks.giveUp(task, { ...limit, afterMs: 0 })).toBe(false);
+  expect(await tasks.giveUp(task, limit)).toBe(false);
+  await client.query(
+    "UPDATE conversation_turns SET task_failed_at = task_failed_at - interval '2 minutes' WHERE id = $1",
+    [turnId],
+  );
+  expect(await tasks.giveUp(task, limit)).toBe(true);
+  expect(await tasks.giveUp(task, limit)).toBe(false);
+  const { rows } = await client.query(
+    "SELECT task_failures, task_effect FROM conversation_turns WHERE id = $1",
+    [turnId],
+  );
+  expect(rows).toEqual([{ task_failures: 3, task_effect: "failed" }]);
+});
+
 test("a task reads its mention turn's trace context; a turn written with none reads null", async () => {
   const tasks = createPostgresConversationTasks(
     db,
