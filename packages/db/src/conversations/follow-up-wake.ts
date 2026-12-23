@@ -21,7 +21,6 @@ import {
   storedSourceSet,
 } from "@werft-ai/platform";
 import { eq, type SQL, sql } from "drizzle-orm";
-import { guestTurnClosed, heldRequesterKind } from "../access-control/index.ts";
 import { notifyAfterCommit } from "../commit-notices.ts";
 import { fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -37,7 +36,7 @@ import {
   lockTurnTopic,
 } from "./conversation-turn-queue.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
-import { turnClosedToAsker } from "./turn-asker.ts";
+import { followUpClosedToAsker } from "./turn-asker.ts";
 import { conversationTurnHoldsPlace } from "./turn-sources.ts";
 
 // How a due follow-up wakes: the one place its conditions are judged, and
@@ -406,19 +405,8 @@ function wake(db: Database, input: FollowUpWakeInput): Promise<FollowUpWake> {
         ? drop("channel_unreachable")
         : waitOr("asker", "channel_unreachable");
     }
-    // Nor for a guest, by the turn that set it or by who asked first, once
-    // guests are let in no more.
-    if (
-      (await turnClosedToAsker(tx, seen.armed_turn_id)) ||
-      (await guestTurnClosed(
-        tx,
-        input.workspaceId,
-        await heldRequesterKind(tx, input.workspaceId, {
-          kind: seen.asked_by_kind,
-          id: seen.asked_by_id,
-        }),
-      ))
-    ) {
+    // Nor for a guest once guests are let in no more.
+    if (await followUpClosedToAsker(tx, input.workspaceId, seen)) {
       return drop("channel_unreachable");
     }
     if (agent.rollout !== "on") return drop("conversation_off");

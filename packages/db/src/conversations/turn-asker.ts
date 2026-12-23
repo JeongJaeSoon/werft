@@ -4,10 +4,18 @@ import { guestTurnClosed, heldRequesterKind } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 
+/** Whom a follow-up is for: the turn that set it and who asked first. */
+type FollowUpAsker = {
+  armed_turn_id: string;
+  asked_by_kind: string;
+  asked_by_id: string;
+};
+
 /**
  * Whether the guest setting now keeps the turn from the person who asked for
  * it: as Slack said of them when they asked, else as their linked accounts
- * say. False for a turn no person asked for.
+ * say. A turn a follow-up woke is asked for by whom the follow-up is for.
+ * False for any other turn no person asked for.
  */
 export async function turnClosedToAsker(
   db: Database,
@@ -18,14 +26,21 @@ export async function turnClosedToAsker(
     requester_kind: string;
     requester_id: string;
     slack_kind: SlackUserKind | null;
+    woken_by: FollowUpAsker | null;
   }>(
     await db.execute(sql`
-      SELECT workspace_id::text AS workspace_id, requester_kind, requester_id,
-        slack_subject #>> '{subject,surface,slack_user_kind}' AS slack_kind
-      FROM conversation_turns WHERE id = ${turnId}::uuid`),
+      SELECT t.workspace_id::text AS workspace_id, t.requester_kind,
+        t.requester_id,
+        t.slack_subject #>> '{subject,surface,slack_user_kind}' AS slack_kind,
+        (SELECT to_jsonb(f) FROM conversation_follow_ups f
+          WHERE f.woken_turn_id = t.id) AS woken_by
+      FROM conversation_turns t WHERE t.id = ${turnId}::uuid`),
   );
   if (turn === undefined) return false;
-  const { workspace_id: workspaceId } = turn;
+  const { workspace_id: workspaceId, woken_by: followUp } = turn;
+  if (followUp !== null) {
+    return followUpClosedToAsker(db, workspaceId, followUp);
+  }
   return guestTurnClosed(
     db,
     workspaceId,
@@ -36,3 +51,19 @@ export async function turnClosedToAsker(
       })),
   );
 }
+
+/** The same of a follow-up, by either of whom it is for. */
+export const followUpClosedToAsker = async (
+  db: Database,
+  workspaceId: string,
+  followUp: FollowUpAsker,
+): Promise<boolean> =>
+  (await turnClosedToAsker(db, followUp.armed_turn_id)) ||
+  guestTurnClosed(
+    db,
+    workspaceId,
+    await heldRequesterKind(db, workspaceId, {
+      kind: followUp.asked_by_kind,
+      id: followUp.asked_by_id,
+    }),
+  );

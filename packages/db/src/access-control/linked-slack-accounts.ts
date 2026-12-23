@@ -111,7 +111,7 @@ export function createPostgresLinkedSlackAccountStore(
 export const guestTurnClosed = async (
   db: Database,
   workspaceId: string,
-  kind: HeldKind | SlackUserKind | null | undefined,
+  kind: HeldKind | SlackUserKind | "unknown" | null | undefined,
 ): Promise<boolean> =>
   (kind === "guest" || kind === "external") &&
   !(await createPostgresSlackGuestSetting(db).enabled(workspaceId));
