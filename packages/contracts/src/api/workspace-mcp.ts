@@ -610,6 +610,11 @@ export const agentMcpConnectionSchema = z
   .object({
     /** False when the server's `connection_layers` leave out `agent`. */
     allowed: z.boolean(),
+    /**
+     * False when they leave out `workspace`: nobody can connect the account
+     * the tool list is read with. An api from before this field leaves it out.
+     */
+    workspace_allowed: z.boolean().optional(),
     /** The kinds of sign-in the server takes; the manager picks one. */
     accepted_auth_kinds: z.array(workspaceMcpServerAuthKindSchema),
     /** How the agent's connection signs in; null when there is none. */

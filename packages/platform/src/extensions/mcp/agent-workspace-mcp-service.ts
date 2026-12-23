@@ -64,6 +64,7 @@ function connectionOf(record: WorkspaceMcpServerRecord): AgentMcpConnection {
   const authKind = connection.state === "none" ? null : connection.authKind;
   return {
     allowed: record.connectionLayers.includes("agent"),
+    workspace_allowed: record.connectionLayers.includes("workspace"),
     accepted_auth_kinds: record.acceptedAuthKinds,
     auth_kind: authKind,
     bearer_last4: authKind === "bearer" ? record.bearerLast4 : null,

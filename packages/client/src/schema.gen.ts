@@ -18043,6 +18043,7 @@ export interface components {
                 session_left_out?: "server_too_large" | "tools_unfinished" | "session_full";
                 agent_connection?: {
                     allowed: boolean;
+                    workspace_allowed?: boolean;
                     accepted_auth_kinds: (("oauth" | "bearer" | "none") | string)[];
                     auth_kind: (("oauth" | "bearer" | "none") | string) | null;
                     bearer_last4: string | null;
@@ -65485,6 +65486,7 @@ export interface operations {
                      *           ],
                      *           "agent_connection": {
                      *             "allowed": true,
+                     *             "workspace_allowed": true,
                      *             "accepted_auth_kinds": [
                      *               "bearer",
                      *               "oauth"
@@ -65631,6 +65633,7 @@ export interface operations {
                      *             ],
                      *             "agent_connection": {
                      *               "allowed": true,
+                     *               "workspace_allowed": true,
                      *               "accepted_auth_kinds": [
                      *                 "bearer",
                      *                 "oauth"
@@ -65825,6 +65828,7 @@ export interface operations {
                      *             ],
                      *             "agent_connection": {
                      *               "allowed": true,
+                     *               "workspace_allowed": true,
                      *               "accepted_auth_kinds": [
                      *                 "bearer",
                      *                 "oauth"
@@ -66017,6 +66021,7 @@ export interface operations {
                      *             ],
                      *             "agent_connection": {
                      *               "allowed": true,
+                     *               "workspace_allowed": true,
                      *               "accepted_auth_kinds": [
                      *                 "bearer",
                      *                 "oauth"
@@ -66335,6 +66340,7 @@ export interface operations {
                      *             ],
                      *             "agent_connection": {
                      *               "allowed": true,
+                     *               "workspace_allowed": true,
                      *               "accepted_auth_kinds": [
                      *                 "bearer",
                      *                 "oauth"
@@ -66517,6 +66523,7 @@ export interface operations {
                      *             ],
                      *             "agent_connection": {
                      *               "allowed": true,
+                     *               "workspace_allowed": true,
                      *               "accepted_auth_kinds": [
                      *                 "bearer",
                      *                 "oauth"

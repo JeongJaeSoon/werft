@@ -49772,6 +49772,9 @@
                     "allowed": {
                       "type": "boolean"
                     },
+                    "workspace_allowed": {
+                      "type": "boolean"
+                    },
                     "accepted_auth_kinds": {
                       "type": "array",
                       "items": {
@@ -159584,6 +159587,7 @@
                       ],
                       "agent_connection": {
                         "allowed": true,
+                        "workspace_allowed": true,
                         "accepted_auth_kinds": [
                           "bearer",
                           "oauth"
@@ -159844,6 +159848,7 @@
                         ],
                         "agent_connection": {
                           "allowed": true,
+                          "workspace_allowed": true,
                           "accepted_auth_kinds": [
                             "bearer",
                             "oauth"
@@ -160223,6 +160228,7 @@
                         ],
                         "agent_connection": {
                           "allowed": true,
+                          "workspace_allowed": true,
                           "accepted_auth_kinds": [
                             "bearer",
                             "oauth"
@@ -160600,6 +160606,7 @@
                         ],
                         "agent_connection": {
                           "allowed": true,
+                          "workspace_allowed": true,
                           "accepted_auth_kinds": [
                             "bearer",
                             "oauth"
@@ -161264,6 +161271,7 @@
                         ],
                         "agent_connection": {
                           "allowed": true,
+                          "workspace_allowed": true,
                           "accepted_auth_kinds": [
                             "bearer",
                             "oauth"
@@ -161627,6 +161635,7 @@
                         ],
                         "agent_connection": {
                           "allowed": true,
+                          "workspace_allowed": true,
                           "accepted_auth_kinds": [
                             "bearer",
                             "oauth"

@@ -498,6 +498,7 @@ describe("the agent's own MCP connection API", () => {
     expect(items.map((item) => item.agent_connection)).toEqual([
       {
         allowed: true,
+        workspace_allowed: true,
         accepted_auth_kinds: ["bearer", "oauth"],
         auth_kind: "bearer",
         bearer_last4: "ab12",

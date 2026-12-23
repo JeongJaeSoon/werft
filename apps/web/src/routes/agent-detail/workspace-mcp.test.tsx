@@ -17,7 +17,7 @@ import {
 import { appHarness } from "../../test-support/render-app.tsx";
 import { mcpSignInOf } from "../mcp-sign-in-mark.ts";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
 const ACCESS = `/agents/${AGENT_ID}?tab=access`;
 const SERVERS = `/v1/agents/${AGENT_ID}/mcp/workspace-servers`;
@@ -314,6 +314,70 @@ describe("에이전트 계정 연결", () => {
         within(mcp).queryByRole("button", { name: ko(key, "srv-1") }),
       ).toBe(null);
     expect(mcp.textContent).not.toContain(USE);
+  });
+
+  describe("why a server shows no tools", () => {
+    const YET = workspaceMcpKo["agentMcpConnection.noToolsYet"];
+    const OFF = workspaceMcpKo["agentMcpConnection.noToolsWorkspaceOff"];
+    const shown = async (over: Partial<AgentWorkspaceMcpServer>) => {
+      renderAt(ACCESS, {
+        ...agentServer().routes,
+        "GET /v1/auth/me": () => json(200, me()),
+        [`GET ${SERVERS}`]: () => json(200, { items: [server(1, over)] }),
+      });
+      const mcp = await section();
+      await within(mcp).findByRole("switch", { name: "srv-1 켜기" });
+      return rowIn(mcp, "srv-1").textContent ?? "";
+    };
+    const unread = { state: "none", connected_by: null } as const;
+
+    test("the workspace was never connected: asks for its connection, before and after the agent's own", async () => {
+      const before = await shown({
+        ...unread,
+        agent_connection: own({ workspace_allowed: true }),
+      });
+      expect(before).toContain(YET);
+      expect(before).not.toContain(OFF);
+      cleanup();
+      const after = await shown({
+        ...unread,
+        agent_connection: own({
+          workspace_allowed: true,
+          auth_kind: "bearer",
+          state: "active",
+        }),
+      });
+      expect(after).toContain(YET);
+    });
+
+    test("the server does not take the workspace's connection: says why and asks for nothing", async () => {
+      const text = await shown({
+        ...unread,
+        agent_connection: own({ workspace_allowed: false }),
+      });
+      expect(text).toContain(OFF);
+      expect(text).not.toContain("요청하세요");
+    });
+
+    test("nothing is said when the workspace is connected, when tools read before are still there, or when the server takes no agent account", async () => {
+      for (const over of [
+        { agent_connection: own({ workspace_allowed: true }) },
+        {
+          ...unread,
+          tool_count: 2,
+          agent_connection: own({ workspace_allowed: true }),
+        },
+        {
+          ...unread,
+          agent_connection: own({ allowed: false, workspace_allowed: true }),
+        },
+      ]) {
+        const text = await shown(over);
+        expect(text).not.toContain(YET);
+        expect(text).not.toContain(OFF);
+        cleanup();
+      }
+    });
   });
 
   test("a manager puts in the agent's token on the agent's path, and the answer shows", async () => {

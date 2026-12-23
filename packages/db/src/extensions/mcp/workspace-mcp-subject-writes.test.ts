@@ -931,6 +931,7 @@ describe("writing a person's workspace MCP connection", () => {
     const row = await rowOf(context, member, agentId, server.id);
     expect(row?.agent_connection).toEqual({
       allowed: true,
+      workspace_allowed: true,
       accepted_auth_kinds: ["bearer"],
       auth_kind: "bearer",
       bearer_last4: own.slice(-4),
@@ -1011,6 +1012,22 @@ describe("writing a person's workspace MCP connection", () => {
       (await rowOf(context, member, agentId, server.id))?.agent_connection
         ?.state,
     ).toBe("none");
+  });
+
+  test("a server that does not take the workspace's connection says so on the tab", async () => {
+    const { ws, admin, member } = await world();
+    const context = services();
+    const server = await context.service.create(admin, {
+      name: `docs-${randomUUID().slice(0, 8)}`,
+      url: FAKE_MCP_URL,
+      auth_kind: "oauth",
+      connection_layers: ["agent"],
+    });
+    const agentId = await agentIn(ws, member);
+
+    expect(
+      (await rowOf(context, member, agentId, server.id))?.agent_connection,
+    ).toMatchObject({ allowed: true, workspace_allowed: false });
   });
 
   test("a server that does not take agents' connections says so on the tab and refuses a token and a sign-in", async () => {

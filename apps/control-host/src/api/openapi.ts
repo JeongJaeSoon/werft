@@ -1600,6 +1600,7 @@ const EXAMPLE_AGENT_WORKSPACE_MCP_SERVER = {
   ],
   agent_connection: {
     allowed: true,
+    workspace_allowed: true,
     accepted_auth_kinds: ["bearer", "oauth"],
     auth_kind: null,
     bearer_last4: null,

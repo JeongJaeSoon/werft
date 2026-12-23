@@ -289,7 +289,7 @@ The agent's account is used in the places below. Every call there goes out as th
 - **Channels it can't be turned on in**: a channel shared with another organization, a channel with a guest in it, and a channel where Slack could not say either. Turning on all public channels does not use it there.
 - **When a guest joins**, the agent's account pauses in that channel and calls use the workspace's connection from the next one. The channel gets one line, and the agent's admins who linked a Slack account get a DM. When the last guest leaves they get one more DM, but it does not turn on by itself: an admin has to press **Turn back on**.
 
-A switch takes effect from the next call. Each `call_mcp` receipt records whose connection was used and how it signs in, in `connection_owner` (`workspace` or `agent`) and `connection_auth_kind`. A server's tool list is always read with the workspace's connection.
+A switch takes effect from the next call. Each `call_mcp` receipt records whose connection was used and how it signs in, in `connection_owner` (`workspace` or `agent`) and `connection_auth_kind`. A server's tool list is always read with the workspace's connection. So a server the workspace has never been connected to shows no tools even with an agent account; ask a workspace admin to connect the workspace first. A server set not to take the workspace's connection shows no tools either.
 
 ### Slack card asking which account to try again with
 
