@@ -270,7 +270,7 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
     await screen.findByRole("link", { name: "끝난 봇" });
     expect(history.location.search).toBe("?state=approved");
     expect((await rowOf("끝난 봇")).textContent).toMatch(
-      /끝난 봇승인됨·12월 1일 \S+ Mina/,
+      /끝난 봇승인됨12월 1일 \S+ Mina/,
     );
     screen.getByRole("link", { name: "남은 앱 11개 보기" });
     const states = screen.getByRole("combobox", { name: "상태" });
@@ -480,6 +480,28 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
     ]);
     await user.click(within(dialog).getByRole("button", { name: "닫기" }));
     await waitFor(() => expect(count("dialog")).toBe(0));
+  });
+
+  test("on a phone a row's lines say its state, then the first feature or who started it", async () => {
+    renderAt(
+      PAGE,
+      server([
+        app("배포 봇", { missing_features: [REACTIONS, DIRECT_MESSAGES] }),
+        app("리뷰 봇"),
+        app("분류 봇", {
+          state: "unfinished",
+          last_started: step("Joon", "2026-12-05T03:00:00.000Z"),
+        }),
+      ]),
+    );
+    const lines = async (name: string) =>
+      (await rowOf(name)).querySelector("[data-slot=table-summary]")
+        ?.textContent;
+    expect(await lines("배포 봇")).toBe("승인 필요답할 글에 👀 달기 외 1개");
+    expect(await lines("리뷰 봇")).toBe("승인 필요답할 글에 👀 달기");
+    expect(await lines("분류 봇")).toMatch(
+      /^Slack에서 끝나지 않음.*Joon 님이 시작$/,
+    );
   });
 
   test("an app not finished in Slack says who started it and offers another try", async () => {

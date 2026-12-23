@@ -364,6 +364,8 @@ function FeatureRows({
       {features.map(({ feature, scopes, apps }) => (
         <SettingRow
           key={feature}
+          // Scope names are long: on a phone they go under the text.
+          className="max-md:*:last:[grid-area:3/1] max-md:*:last:justify-start"
           title={slackFeatureName(t, feature)}
           description={knownCodeLabel(t, "slackApprovals.featureHint", feature)}
           actions={
@@ -587,8 +589,9 @@ function AppTable({
       { when, person },
     );
   };
-  const off = (app: SlackAppApproval) => {
-    if (app.missing_features.length === 0) return null;
+  const off = (app: SlackAppApproval, short = false) => {
+    const [first, ...others] = app.missing_features;
+    if (!first) return null;
     const features = slackFeatureNames(t, app.missing_features);
     return (
       <TextLink asChild variant="table">
@@ -601,7 +604,12 @@ function AppTable({
           })}
           onClick={() => onDetail(app)}
         >
-          {features}
+          {short && others.length > 0
+            ? t("slackApprovals.andMore", {
+                names: slackFeatureName(t, first.feature),
+                count: others.length,
+              })
+            : features}
         </button>
       </TextLink>
     );
@@ -647,13 +655,12 @@ function AppTable({
               <TableRow key={app.slack_app_id}>
                 <TableCell
                   summary={
-                    <>
+                    <span className="flex flex-col items-start gap-1">
                       {status(app)}
-                      <span aria-hidden="true" className="mx-1.5">
-                        ·
-                      </span>
-                      {app.state === "approved" ? last(app) : off(app)}
-                    </>
+                      {app.state === "needs_approval"
+                        ? off(app, true)
+                        : last(app)}
+                    </span>
                   }
                 >
                   <span className="flex min-w-0 items-center gap-2">
