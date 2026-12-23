@@ -172,13 +172,9 @@ export function createPostgresSlackInboundEventStore(
                   SELECT q.id FROM (
                     SELECT s.id, s.attempts, s.claim_token, s.lease_expires_at,
                       s.next_attempt_at, s.lane, s.conversation_key, s.aside,
+                      -- A channel event does not wait for a thread set aside:
+                      -- what waits there is judged again with what it changed.
                       row_number() OVER (PARTITION BY s.lane, s.aside ORDER BY ${order("s")}) AS place,
-                      -- A channel event keeps its place behind a thread set
-                      -- aside: a leave or an archive changes who may see it.
-                      COALESCE(bool_or(s.aside) OVER (
-                        PARTITION BY s.lane ORDER BY ${order("s")}
-                        ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
-                      ), false) AS behind_aside,
                       -- A late retry of an older event must not run beside
                       -- the one its channel already has in flight.
                       bool_or(s.claim_token IS NOT NULL AND s.lease_expires_at > now())
@@ -212,7 +208,6 @@ export function createPostgresSlackInboundEventStore(
                     AND (q.next_attempt_at IS NULL OR q.next_attempt_at <= now())
                     AND (q.lane IS NULL OR (
                       q.place = 1 AND NOT q.busy AND NOT q.aside
-                      AND (q.conversation_key IS NOT NULL OR NOT q.behind_aside)
                     ))
                   )
                   SELECT heads.id FROM heads
@@ -273,6 +268,23 @@ export function createPostgresSlackInboundEventStore(
 
     async complete(fence, input) {
       return db.transaction(async (tx) => {
+        // What a person who leaves wrote and still waits is not delivered.
+        // Before the leave's own end, which clears its payload.
+        await tx.execute(sql`
+          UPDATE slack_inbound_events f
+          SET status = 'processed', payload = NULL, next_attempt_at = NULL,
+            claim_token = NULL, lease_expires_at = NULL
+          FROM slack_inbound_events h
+          WHERE h.id = ${fence.id}::uuid
+            AND h.claim_token = ${fence.claimToken}::uuid
+            AND h.lease_expires_at > now()
+            AND h.event_type = 'member_left_channel'
+            AND f.status = 'received' AND f.id <> h.id
+            AND f.conversation_key IS NOT NULL
+            AND ${lane("f")} = ${lane("h")}
+            AND f.payload -> 'event' ->> 'user' = h.payload -> 'event' ->> 'user'
+            AND ${order("f")} < ${order("h")}
+            AND (f.claim_token IS NULL OR f.lease_expires_at <= now())`);
         const [row] = await tx
           .update(t)
           .set({ status: "processed", payload: null, ...released })
