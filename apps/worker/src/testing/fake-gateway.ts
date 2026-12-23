@@ -31,6 +31,7 @@ import {
   type PendingSettlement,
   type PermissionGrant,
   type PostSessionAnswerRequest,
+  type RefusedCall,
   type RegisterPendingRequest,
   type RegisterPendingResponse,
   type ReleaseRequest,
@@ -103,6 +104,7 @@ type Queued = {
   contentMode?: "full" | "metadata";
   memoryAccess?: MemoryAccess;
   preface?: { agents_md: string | null };
+  refusedCalls?: RefusedCall[];
 };
 /** ISO times the input says it was queued at and first handed out at. */
 type Queue = { at: string; deliveredAt: string };
@@ -321,6 +323,7 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
       contentMode?: "full" | "metadata";
       memoryAccess?: MemoryAccess;
       preface?: { agents_md: string | null };
+      refusedCalls?: RefusedCall[];
     } = {},
   ): string {
     const turnId = String(this.nextTurn);
@@ -341,6 +344,9 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
         ? {}
         : { memoryAccess: options.memoryAccess }),
       ...(options.preface === undefined ? {} : { preface: options.preface }),
+      ...(options.refusedCalls === undefined
+        ? {}
+        : { refusedCalls: options.refusedCalls }),
     });
     for (const wake of this.waiting.splice(0)) wake();
     return turnId;
@@ -544,6 +550,9 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
                 ? {}
                 : { memory_access: next.memoryAccess }),
               ...(next.preface === undefined ? {} : { preface: next.preface }),
+              ...(next.refusedCalls === undefined
+                ? {}
+                : { refused_calls: next.refusedCalls }),
               ...(this.stallAfterSec === undefined
                 ? {}
                 : { stall_after_sec: this.stallAfterSec }),

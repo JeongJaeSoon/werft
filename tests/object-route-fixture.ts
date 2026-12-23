@@ -26,6 +26,7 @@ import {
   releaseIn,
   TEST_OWNER,
 } from "../apps/control-host/src/testing/releases.ts";
+import { DEFAULT_AGENT_BUDGETS_SQL } from "../packages/testkit/src/agent-budgets.ts";
 
 /**
  * The control plane side of the object store route, real from the
@@ -87,6 +88,7 @@ export async function startObjectRouteFixture(options: {
   await migrate(db, {
     migrationsFolder: join(import.meta.dir, "..", "packages/db/migrations"),
   });
+  await client.exec(DEFAULT_AGENT_BUDGETS_SQL);
   const gateway = createWorkerGateway({
     work: createPostgresWorkerUnitOfWork(db),
     catalog: testCatalog({

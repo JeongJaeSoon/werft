@@ -325,12 +325,11 @@ describe("a conversation turn's provider calls", () => {
   });
 
   test("a priced call answered by a model nothing prices is marked on the account's month, and the next turn's call is refused, saying why and when it lifts", async () => {
-    // A cost limit and no token limit: the amount of such a call is none.
     await saveBudgetLimit(
       db as never,
       WORKSPACE,
       { kind: "agent", agentId },
-      { costUsd: 5, tokens: null },
+      { costUsd: 5 },
     );
     authorize = createEgressAuthorizer({
       gateway: createWorkerGateway({
@@ -383,7 +382,7 @@ describe("a conversation turn's provider calls", () => {
       db as never,
       WORKSPACE,
       { kind: "agent", agentId },
-      { costUsd: null, tokens: Math.floor(RESERVE.tokens * 1.5) },
+      { costUsd: RESERVE.costUsd * 1.5 },
     );
     const turn = await operatorTurn();
     await granted(turn.token);
@@ -806,7 +805,7 @@ describe("why a conversation turn ended, kept on its row", () => {
       db as never,
       WORKSPACE,
       { kind: "agent", agentId },
-      { costUsd: null, tokens: Math.floor(RESERVE.tokens * 1.5) },
+      { costUsd: RESERVE.costUsd * 1.5 },
     );
     await granted((await operatorTurn()).token);
     const refused = await operatorTurn();

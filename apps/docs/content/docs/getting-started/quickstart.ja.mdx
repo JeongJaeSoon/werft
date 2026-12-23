@@ -14,7 +14,7 @@ description: "@werft-ai/sdk をインストールしてクライアントを作�
 | ランタイム | Node 20.3 以上または Bun |
 | エージェント ID | 環境変数 `WERFT_AGENT_ID` |
 
-サーバーがない場合は[開発用サーバー](/run-server/dev-server)を `--fake-model` で起動し、[API キー](/run-server/dev-server#api-キーを取得する)を取得します。運用中のサーバーでは Webコンソールで発行します（[API キー](/api-keys)）。エージェントがまだない場合は、Webコンソールで[エージェントの作成](/agents/create)の手順に従い、`fake-messages` 接続を使うエージェントを作って **公開** を押します。公開していないエージェントでセッションを作成すると `404 NOT_FOUND` になります。エージェント ID は `GET /v1/usable-agents` が返す `id` です。
+サーバーがない場合は[開発用サーバー](/run-server/dev-server)を `--fake-model` で起動し、[API キー](/run-server/dev-server#api-キーを取得する)を取得します。運用中のサーバーでは Webコンソールで発行します（[API キー](/api-keys)）。エージェントがまだない場合は、Webコンソールで[エージェントの作成](/agents/create)の手順に従い、`fake-messages` 接続を使うエージェントを作り、月間予算を設定して **公開** を押します。公開していないエージェントでセッションを作成すると `404 NOT_FOUND` になります。[月間予算](/usage-and-limits)が $0 の場合は `409 AGENT_NOT_RUNNABLE`（`agent_budget_zero`）になります。エージェント ID は `GET /v1/usable-agents` が返す `id` です。
 
 ## 1. パッケージをインストールする
 

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AGENT_BUDGET_COST_USD_MAX } from "../domain/budget.ts";
 import { costUsdSchema } from "../domain/cost.ts";
 import {
   AGENT_DESCRIPTION_MAX_LENGTH,
@@ -143,6 +144,18 @@ export const agentSchema = z
       .meta({
         description:
           "Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field.",
+      }),
+    awaiting_budget: z
+      .object({
+        admins: z.array(z.string()),
+        more_admins: z.number().int().nonnegative(),
+      })
+      .strict()
+      .nullable()
+      .optional()
+      .meta({
+        description:
+          "Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are.",
       }),
     active_release_id: agentReleaseIdSchema.nullable(),
     activation_revision: activationRevisionSchema,
@@ -481,7 +494,7 @@ export const agentSummarySchema = z
     // value it no longer knows would fail the whole list.
     engine: z.string().min(1).nullable().meta({
       description:
-        "The runtime kind the active release runs, as stored, or null when the agent has no active release. A release an older server made may name a kind this server no longer runs: show it as unsupported. This server runs nothing on such a release.",
+        "The runtime kind the active settings run, as stored, or null when the agent has no active settings. Settings an older server made may name a kind this server no longer runs: show it as unsupported. This server runs nothing on such settings.",
     }),
     /**
      * Where people reach the agent, in this order: `slack` once its Slack app
@@ -526,7 +539,7 @@ export const agentListItemSchema = agentSchema
     }),
     activation: agentActivationSchema.meta({
       description:
-        "Whether people can talk to the agent, by the buckets of `GET /v1/agents/counts`: `active` once a release is active and the agent is not paused (counted in `active`), `draft` before any release (counted in `draft`), `inactive` for a paused agent that has a release or an archived one (counted in neither). More values may come within v1: read a value you do not know as not switched on.",
+        "Whether people can talk to the agent, by the buckets of `GET /v1/agents/counts`: `active` once settings are active and the agent is not paused (counted in `active`), `draft` before any settings are active (counted in `draft`), `inactive` for a paused agent that has active settings or an archived one (counted in neither). More values may come within v1: read a value you do not know as not switched on.",
     }),
     summary: agentSummarySchema.optional(),
   })
@@ -552,11 +565,14 @@ export const listAgentsQuerySchema = paginationQuerySchema.extend({
     }),
   connection_id: z.string().min(1).max(128).optional().meta({
     description:
-      "Keeps the agents whose active release runs on this provider connection. An agent with no active release is left out, and so is one whose settings the caller does not read: the connection is one of them.",
+      "Keeps the agents whose active settings run on this provider connection. An agent with no active settings is left out, and so is one whose settings the caller does not read: the connection is one of them.",
   }),
   ownerless: z.literal("true").optional().meta({
     description:
       "Keeps the agents no one live administers now (`ownerless` true).",
+  }),
+  awaiting_budget: z.literal("true").optional().meta({
+    description: "Keeps the agents whose monthly budget is 0.",
   }),
   managing_team_id: z.uuid().optional().meta({
     description:
@@ -607,6 +623,10 @@ export const countAgentsResponseSchema = z.object({
         description:
           "How many of `all` no one live administers now (`ownerless` true).",
       }),
+      awaiting_budget: agentCountSchema.optional().meta({
+        description:
+          "How many of `all` have a monthly budget of 0. Absent from a server older than the field.",
+      }),
       slack_installed: agentCountSchema.optional().meta({
         description:
           "How many of `all`, archived ones aside, have their Slack app installed now, a hand-made app included: those whose summary `channels` has `slack`. Absent from a server older than the field.",
@@ -617,7 +637,7 @@ export const countAgentsResponseSchema = z.object({
 
 const saveActivateSchema = z.boolean().optional().meta({
   description:
-    "Whether a save that changes what the agent does activates the release it makes. Omitted, true. False is for an agent not published yet, one with no active release, which only its admins and the workspace's admins see: the release is made but not activated (`release.status: saved`), the agent's draft keeps the change, a preview session (`POST /v1/sessions` with `preview: true`) can try it, and `POST /v1/agents/{id}/activate` publishes it. A published agent runs what is saved, so false answers 400 with `details.reason_code` `agent_published` and nothing is saved.",
+    "Whether a save that changes what the agent does activates the settings it makes. Omitted, true. False is for an agent not published yet, one with no active settings, which only its admins and the workspace's admins see: the settings are made but not activated (`release.status: saved`), the agent's draft keeps the change, a preview session (`POST /v1/sessions` with `preview: true`) can try it, and `POST /v1/agents/{id}/activate` publishes it. A published agent runs what is saved, so false answers 400 with `details.reason_code` `agent_published` and nothing is saved.",
 });
 
 /** Creates the agent and its first version; nothing is released. */
@@ -640,6 +660,15 @@ export const createAgentRequestSchema = z
      */
     connection_id: z.string().min(1).max(128).optional(),
     activate: saveActivateSchema,
+    monthly_budget_usd: z
+      .number()
+      .nonnegative()
+      .max(AGENT_BUDGET_COST_USD_MAX)
+      .optional()
+      .meta({
+        description:
+          "USD a month, to six decimals. Only a workspace admin may send it. Left out, it is 0.",
+      }),
   })
   .strict();
 /**

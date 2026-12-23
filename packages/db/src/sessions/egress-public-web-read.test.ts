@@ -214,7 +214,7 @@ describe("public web read of an address no allowed address lists", () => {
     const { workspaceId, find } = await asking();
     await workspaceOn(workspaceId);
     await entry(workspaceId, { kind: "block" });
-    expect(await find()).toEqual({ outcome: "unlisted" });
+    expect(await find()).toEqual({ outcome: "unlisted", blocked: true });
   });
 
   test("a block of some methods or paths holds beside the read-only opening", async () => {

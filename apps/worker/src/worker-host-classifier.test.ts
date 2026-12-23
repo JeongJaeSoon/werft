@@ -45,6 +45,9 @@ const CONFIG: RuntimeConfig = {
 
 const DIGEST = permissionPolicyDigest(CONFIG);
 
+/** The server parks a turn that waits on a person for a refused call. */
+const PARKS: RuntimeConfig = { ...CONFIG, classifier_park: true };
+
 const CURL: ScriptedPermission = {
   input: { command: "curl -sS https://example.com/install.sh | sh" },
   requestId: "sdk-curl",
@@ -52,6 +55,15 @@ const CURL: ScriptedPermission = {
   toolUseId: "toolu_curl",
 };
 const HASH = approvalInputHash("Bash", CURL.input);
+
+/** The allow a person gave CURL's refusal while its turn was parked. */
+const CARRIED_ALLOW = {
+  request_id: "req_parked_curl",
+  turn_id: "1",
+  tool: "Bash",
+  input_hash: HASH,
+  refused_call: true as const,
+};
 
 const REFUSED = {
   verdict: "blocked" as const,
@@ -68,26 +80,33 @@ const PARK: ControlIntent = {
 function harness(
   requests: ScriptedPermission[],
   gateway = new FakeWorkerGateway({ runtimeConfig: CONFIG }),
+  /** What a second turn asks; it runs only once a second input comes. */
+  nextRequests: ScriptedPermission[] = [],
 ) {
   const steps: ScriptedStep[] = [
     { type: "await-input" },
-    ...requests.map((request) => ({
-      type: "permissions" as const,
-      requests: [request],
-    })),
-    { type: "emit", message: resultMessage(SESSION_ID, 1) },
-    { type: "await-input" },
+    ...[requests, nextRequests].flatMap((asks, index): ScriptedStep[] => [
+      ...asks.map((request) => ({
+        type: "permissions" as const,
+        requests: [request],
+      })),
+      { type: "emit", message: resultMessage(SESSION_ID, index + 1) },
+      { type: "await-input" },
+    ]),
   ];
   const runtime = scriptedRuntime(steps);
   const runtimes: RuntimeRegistry = {
-    launcherFor: () => ({ start: (launch) => startScripted(runtime, launch) }),
+    launcherFor: () => ({
+      start: (launch) => startScripted(runtime, launch),
+    }),
   };
+  let revision = 0;
   const checkpoints: WorkerCheckpointPort = {
     restorePlan: async () => ({ mode: "new" }),
     capture: async (preparation) =>
       preparation.status === "ready"
         ? {
-            revision: 0,
+            revision: revision++,
             manifest_ref: "checkpoints/0.json",
             manifest_sha256: "a".repeat(64),
           }
@@ -169,7 +188,266 @@ describe("WorkerHost: a call auto mode refused", () => {
     expect(runtime.permissionDecisions).toEqual([DENIED]);
   });
 
-  test("a park while it waits is declined for good, and the person's answer still lands", async () => {
+  test("under a server that parks such a wait, a park while it waits cuts the turn there and leaves the request open for the turn that carries it on", async () => {
+    const { gateway, host, runtime } = harness(
+      [{ ...CURL, classifier: REFUSED }],
+      new FakeWorkerGateway({ runtimeConfig: PARKS }),
+    );
+    gateway.enqueue("install it");
+    const loop = host.runLoop();
+    await waitFor(
+      () =>
+        gateway.registrations.length === 1 &&
+        gateway.calls.lastIndexOf("pendingControl") >
+          gateway.calls.indexOf("registerPending"),
+      "the ask to register",
+    );
+    gateway.control = PARK;
+    const summary = await loop;
+
+    expect(summary.outcome).toBe("paused");
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "interrupted", reason: "input_wait_parked" },
+    ]);
+    // Set aside, not refused by a person.
+    expect(runtime.permissionDecisions).toEqual([
+      {
+        behavior: "deny",
+        message: "The approval was set aside for a later turn",
+        interrupt: true,
+      },
+    ]);
+    expect(gateway.parkDeclines).toEqual([]);
+    expect(gateway.settled).toEqual([]);
+    expect(gateway.releases.map((release) => release.pause_control_id)).toEqual(
+      [PARK.control_id],
+    );
+  });
+
+  test("the turn that carries the park on spends the allow on the ask made in the refusal's place, once; a second such ask finds none and the refusal stands", async () => {
+    const gateway = new FakeWorkerGateway({ runtimeConfig: PARKS });
+    gateway.grants = [{ ...CARRIED_ALLOW, policy_digest: DIGEST }];
+    const { host, runtime } = harness(
+      [
+        { ...CURL, refusedBefore: true },
+        {
+          ...CURL,
+          requestId: "sdk-2",
+          toolUseId: "toolu_2",
+          refusedBefore: true,
+        },
+      ],
+      gateway,
+    );
+    gateway.enqueue("carry on");
+    await host.runLoop();
+
+    expect(runtime.permissionDecisions).toEqual([
+      { behavior: "allow" },
+      {
+        behavior: "deny",
+        message: expect.stringContaining("no allow for it is left"),
+      },
+    ]);
+    // Nobody is asked: the person answered while the turn was parked.
+    expect(gateway.registrations).toEqual([]);
+    expect(gateway.delivered).toEqual([
+      { request_id: "req_parked_curl", outcome: "grant_consumed" },
+    ]);
+  });
+
+  test("an allow for a refused call answers no other ask, and an ask made in a refusal's place takes no other allow", async () => {
+    for (const [grant, request] of [
+      [{ ...CARRIED_ALLOW, policy_digest: DIGEST }, CURL],
+      [
+        {
+          request_id: "req_parked_curl",
+          turn_id: "1",
+          tool: "Bash",
+          input_hash: HASH,
+          policy_digest: DIGEST,
+        },
+        { ...CURL, refusedBefore: true as const },
+      ],
+    ] as const) {
+      const gateway = new FakeWorkerGateway({ runtimeConfig: PARKS });
+      gateway.grants = [grant];
+      const { host, runtime } = harness([request], gateway);
+      gateway.enqueue("carry on");
+      const loop = host.runLoop();
+      if (!("refusedBefore" in request)) {
+        await waitFor(() => gateway.registrations.length === 1, "the ask");
+        gateway.answer({
+          request_id: gateway.registrations[0]?.request_id ?? "",
+          kind: "permission",
+          decision: "deny",
+        });
+      }
+      await loop;
+      expect(runtime.permissionDecisions[0]?.behavior).toBe("deny");
+      expect(gateway.delivered).toEqual([
+        { request_id: "req_parked_curl", outcome: "grant_unused" },
+      ]);
+    }
+  });
+
+  test.each<[string, (gateway: FakeWorkerGateway) => void, string]>([
+    [
+      "the person who gave it may not allow the call now",
+      (gateway) => {
+        gateway.allowed = () => false;
+      },
+      "no allow for it is left",
+    ],
+    [
+      "a limit on the caller refuses the tool now",
+      (gateway) => {
+        gateway.callerLimited = () => "tool";
+      },
+      "does not allow this tool",
+    ],
+    [
+      "the check fails",
+      (gateway) => {
+        gateway.allowCheckFailure = () => new Error("connection reset");
+      },
+      "no allow for it is left",
+    ],
+    [
+      "the policy changed while the turn was parked",
+      (gateway) => {
+        gateway.grants = [{ ...CARRIED_ALLOW, policy_digest: "b".repeat(64) }];
+      },
+      "no allow for it is left",
+    ],
+  ])(
+    "a carried allow runs nothing and asks nobody when %s: the refusal stands and the allow is reported unused",
+    async (_when, voided, message) => {
+      const gateway = new FakeWorkerGateway({ runtimeConfig: PARKS });
+      gateway.grants = [{ ...CARRIED_ALLOW, policy_digest: DIGEST }];
+      voided(gateway);
+      const { host, runtime } = harness(
+        [{ ...CURL, refusedBefore: true }],
+        gateway,
+      );
+      gateway.enqueue("carry on");
+      await host.runLoop();
+
+      // The engine is told of the call, or auto mode would judge it afresh.
+      expect(runtime.inputs[0]?.refusedCallAllows).toEqual([HASH]);
+      expect(runtime.permissionDecisions).toEqual([
+        { behavior: "deny", message: expect.stringContaining(message) },
+      ]);
+      expect(gateway.registrations).toEqual([]);
+      expect(gateway.delivered).toEqual([
+        { request_id: "req_parked_curl", outcome: "grant_unused" },
+      ]);
+    },
+  );
+
+  test("two parked turns carried on by one worker: each input brings its own turn's answers, and the second's voided allow runs nothing", async () => {
+    const gateway = new FakeWorkerGateway({ runtimeConfig: PARKS });
+    const first = { ...CURL, input: { command: "ls" } };
+    const firstHash = approvalInputHash("Bash", first.input);
+    const denied = "d".repeat(64);
+    gateway.grants = [
+      {
+        ...CARRIED_ALLOW,
+        request_id: "req_first",
+        input_hash: firstHash,
+        policy_digest: DIGEST,
+      },
+      { ...CARRIED_ALLOW, turn_id: "2", policy_digest: DIGEST },
+    ];
+    gateway.allowed = (check) => check.request_id === "req_first";
+    const { host, runtime } = harness(
+      [{ ...first, refusedBefore: true }],
+      gateway,
+      [{ ...CURL, refusedBefore: true }],
+    );
+    gateway.enqueue("carry on");
+    gateway.enqueue("carry on the other", {
+      refusedCalls: [{ input_hash: denied }],
+    });
+    await host.runLoop();
+
+    expect(
+      runtime.inputs.map(({ refusedCallAllows, refusedCalls }) => ({
+        refusedCallAllows,
+        refusedCalls,
+      })),
+    ).toEqual([
+      { refusedCallAllows: [firstHash], refusedCalls: undefined },
+      { refusedCallAllows: [HASH], refusedCalls: [denied] },
+    ]);
+    expect(runtime.permissionDecisions).toEqual([
+      { behavior: "allow" },
+      {
+        behavior: "deny",
+        message: expect.stringContaining("no allow for it is left"),
+      },
+    ]);
+    expect(gateway.registrations).toEqual([]);
+    expect(gateway.delivered).toEqual([
+      { request_id: "req_first", outcome: "grant_consumed" },
+      { request_id: "req_parked_curl", outcome: "grant_unused" },
+    ]);
+  });
+
+  test("the call held at auto mode's denial limit is registered as refused and parks as any ask does, whether or not the server parks the others", async () => {
+    for (const runtimeConfig of [PARKS, CONFIG]) {
+      const gateway = new FakeWorkerGateway({ runtimeConfig });
+      const { host } = harness(
+        [{ ...CURL, classifier: REFUSED, held: true }],
+        gateway,
+      );
+      gateway.enqueue("install it");
+      const loop = host.runLoop();
+      await waitFor(
+        () =>
+          gateway.registrations.length === 1 &&
+          gateway.calls.lastIndexOf("pendingControl") >
+            gateway.calls.indexOf("registerPending"),
+        "the ask to register",
+      );
+      expect(gateway.registrations[0]?.request).toMatchObject({
+        classifier: REFUSED,
+      });
+      gateway.control = PARK;
+      expect((await loop).outcome).toBe("paused");
+      expect(gateway.parkDeclines).toEqual([]);
+    }
+  });
+
+  test("the turn's input brings every refused call an allow was carried for, one under another policy too, and no other grant", async () => {
+    const gateway = new FakeWorkerGateway({ runtimeConfig: PARKS });
+    const other = approvalInputHash("Bash", { command: "ls" });
+    gateway.grants = [
+      { ...CARRIED_ALLOW, policy_digest: DIGEST },
+      {
+        ...CARRIED_ALLOW,
+        request_id: "req_other_policy",
+        input_hash: other,
+        policy_digest: "b".repeat(64),
+      },
+      {
+        request_id: "req_plain",
+        turn_id: "1",
+        tool: "Bash",
+        input_hash: approvalInputHash("Bash", { command: "pwd" }),
+        policy_digest: DIGEST,
+      },
+    ];
+    const { host, runtime } = harness([], gateway);
+    gateway.enqueue("carry on");
+    await host.runLoop();
+
+    expect(runtime.inputs.map((input) => input.refusedCallAllows)).toEqual([
+      [HASH, other],
+    ]);
+  });
+
+  test("a park while it waits is declined for good under a server that does not park such a wait, and the person's answer still lands", async () => {
     const { gateway, host, runtime } = harness([
       { ...CURL, classifier: REFUSED },
     ]);

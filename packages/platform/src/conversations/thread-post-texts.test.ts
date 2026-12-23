@@ -465,12 +465,10 @@ describe("createThreadPostTexts", () => {
   });
 
   test("an unreadable thread, a shared one, or a read that throws is unavailable; the throw is logged without its text", async () => {
-    for (const outcome of ["unavailable", "external_shared"] as const) {
-      const { ask } = setup(() => ({ outcome }));
-      expect(await ask([{ ts: "1765083600.000100" }])).toEqual({
-        "1765083600.000100": { state: "unavailable" },
-      });
-    }
+    const unread = setup(() => ({ outcome: "unavailable" }));
+    expect(await unread.ask([{ ts: "1765083600.000100" }])).toEqual({
+      "1765083600.000100": { state: "unavailable" },
+    });
     const { ask, warned } = setup(() => {
       throw new TypeError("socket hang up with secret detail");
     });
@@ -485,6 +483,14 @@ describe("createThreadPostTexts", () => {
         error: "TypeError",
       },
     ]);
+  });
+
+  test("a post in a channel the app can no longer read says so", async () => {
+    const ts = "1765083600.000100";
+    const { ask } = setup(() => ({ outcome: "unavailable", noAccess: true }));
+    expect(await ask([{ ts }])).toEqual({
+      [ts]: { state: "unavailable", why: "no_access" },
+    });
   });
 
   test("a post missing from a read is deleted only when the read reached past it with no one withheld", async () => {

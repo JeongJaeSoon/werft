@@ -1,4 +1,5 @@
 import type {
+  BootstrapClaimResponse,
   CheckpointRef,
   PermissionGrant,
   WorkerScope,
@@ -9,6 +10,7 @@ import {
   type AnswerResult,
   type ApprovalDecisionPayload,
   type ApprovalRequested,
+  type CarriedAnswers,
   rulesCover,
 } from "@werft-ai/runtime-core";
 import {
@@ -26,6 +28,7 @@ import type {
   PendingRequestRegistry,
   SessionAllow,
 } from "./pending-requests.ts";
+import { permissionPolicyDigest } from "./permission-policy.ts";
 import { LIMIT_CUTS } from "./turn-limits.ts";
 import {
   type AllowVerdict,
@@ -41,6 +44,9 @@ import {
   within,
 } from "./worker-host-types.ts";
 import { stopUncovered } from "./yield-preflight.ts";
+
+const REFUSAL_STANDS =
+  "Auto mode refused this call before, and no allow for it is left to use, so it was not run. This is not a user decision.";
 
 /** What the approval path reads of the host, and the host steps it calls. */
 export type TurnApprovalsDeps = {
@@ -73,9 +79,15 @@ export class TurnApprovals {
   private approvalCheckpoints: string[] = [];
   private admissionHold: AdmissionHold | undefined;
   /** The claim's: allows the turn this attempt resumes may spend once each. */
-  grants: PermissionGrant[] = [];
+  private grants: PermissionGrant[] = [];
   /** The claim's permission policy, as a grant must name it to be spent. */
-  policyDigest: string | undefined;
+  private policyDigest: string | undefined;
+  /**
+   * The server parks a turn that waits on a person for a call auto mode
+   * refused (`runtime_config.classifier_park`), and hands the allow to the
+   * turn that carries it on.
+   */
+  private parksRefused = false;
   // Grants taken for a call whose /allow-check has not answered: the turn's
   // end reports them unused if the answer never comes back to spend them.
   private grantsInCheck = new Set<PermissionGrant>();
@@ -89,6 +101,21 @@ export class TurnApprovals {
   readonly checking = new Map<string, { withdrawn: boolean }>();
 
   constructor(private readonly deps: TurnApprovalsDeps) {}
+
+  /** Takes what a new claim says of approvals, in place of the last one's. */
+  claimed({
+    grants,
+    runtime_config: config,
+  }: Pick<BootstrapClaimResponse, "grants" | "runtime_config">): void {
+    this.grants = [...(grants ?? [])];
+    this.parksRefused = config.classifier_park === true;
+    // Only a server that sent `classifier_approval` parses the digest a
+    // registration carries and hands it back on grants.
+    this.policyDigest =
+      config.classifier_approval === true
+        ? permissionPolicyDigest(config)
+        : undefined;
+  }
 
   onApprovalRequested(run: AgentRun, request: ApprovalRequested): void {
     const answer = async (
@@ -116,6 +143,20 @@ export class TurnApprovals {
       request.kind === "permission" &&
       (request.classifier !== undefined || request.held === true);
     const grant = own ? undefined : this.takeGrant(request);
+    // Asked in place of auto mode, which refused this call in a parked
+    // turn: without the allow carried for it, that refusal stands.
+    const refusedBefore =
+      request.kind === "permission" && request.refusedBefore === true;
+    const refusalStands = () =>
+      void answer({
+        kind: "cancelled",
+        reason: "refused",
+        message: REFUSAL_STANDS,
+      });
+    if (refusedBefore && grant === undefined) {
+      refusalStands();
+      return;
+    }
     const allow =
       grant === undefined && !own ? this.sessionAllowFor(request) : undefined;
     const held =
@@ -125,12 +166,16 @@ export class TurnApprovals {
           ? { allow: "session" as const, requestId: allow.requestId }
           : undefined;
     if (held === undefined || turnId === undefined) {
-      // The engine waits for a refused call's answer in a hook, which no
-      // checkpoint holds: such a request never parks.
+      // The engine waits for a refused call's answer in a hook. Only a
+      // server that parks such a wait is sent a checkpoint for it; under
+      // any other the request never parks. A held one waits as any ask does.
       pending.request(
         request,
         answer,
-        request.kind === "permission" && request.classifier !== undefined
+        request.kind === "permission" &&
+          request.classifier !== undefined &&
+          request.held !== true &&
+          !this.parksRefused
           ? undefined
           : this.approvalCheckpointer(run),
       );
@@ -175,6 +220,8 @@ export class TurnApprovals {
               reason: "refused",
               message: verdict.message,
             });
+          } else if (refusedBefore) {
+            refusalStands();
           } else {
             now.request(request, answer, this.approvalCheckpointer(run));
           }
@@ -554,9 +601,39 @@ export class TurnApprovals {
   }
 
   /**
+   * What the engine is told with the turn's input: the calls it is to ask
+   * about in auto mode's place, and those it is to refuse. A call allowed
+   * under another policy is among the first: no grant answers its ask, so
+   * the refusal stands instead of auto mode judging the call afresh.
+   */
+  carriedAnswers(turn: Turn): CarriedAnswers {
+    const allows = this.grants
+      .filter(
+        (grant) => grant.turn_id === turn.turnId && grant.refused_call === true,
+      )
+      .map((grant) => grant.input_hash);
+    const refused = turn.refusedCalls?.map((call) => call.input_hash);
+    return {
+      ...(allows.length === 0 ? {} : { refusedCallAllows: allows }),
+      ...(refused === undefined ? {} : { refusedCalls: refused }),
+    };
+  }
+
+  // Answered under another policy, or under none this worker can compare:
+  // no call spends it.
+  private underPolicy(grant: PermissionGrant): boolean {
+    return (
+      this.policyDigest === undefined ||
+      grant.policy_digest === this.policyDigest
+    );
+  }
+
+  /**
    * The allow a parked request was answered with, spent on the first call
    * of the resumed turn with the same tool and arguments. A second such
-   * call, or one with other arguments, is asked again.
+   * call, or one with other arguments, is asked again. An allow for a call
+   * auto mode refused answers only the ask made in that refusal's place,
+   * and that ask takes no other.
    */
   private takeGrant(request: ApprovalRequested): PermissionGrant | undefined {
     const turn = this.deps.turn;
@@ -566,10 +643,8 @@ export class TurnApprovals {
         grant.turn_id === turn.turnId &&
         grant.tool === request.tool.name &&
         grant.input_hash === request.inputHash &&
-        // Answered under another policy, or under none this worker can
-        // compare: the person is asked again.
-        (this.policyDigest === undefined ||
-          grant.policy_digest === this.policyDigest),
+        (grant.refused_call === true) === (request.refusedBefore === true) &&
+        this.underPolicy(grant),
     );
     if (index === -1) return undefined;
     return this.grants.splice(index, 1)[0];

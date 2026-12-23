@@ -116,19 +116,18 @@ integration("channel summary folds (a1/J10)", () => {
       "INSERT INTO member_teams (id, workspace_id, name) VALUES ($1, $2, $3)",
       [teamId, workspaceId, `team-${teamId.slice(0, 8)}`],
     );
-    if (limited) {
-      await saveBudgetLimit(
-        db,
-        workspaceId,
-        { kind: "agent", agentId },
-        { costUsd: null, tokens: 10_000_000 },
-      );
-    }
     await pool.query(
       withAdminTeam(
         "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status, conversation_rollout) VALUES ($1, $2, $3, $4, 'folder', 'active', 'shadow')",
       ),
       [agentId, workspaceId, teamId, `folder-${agentId.slice(0, 8)}`],
+    );
+    // Over the budget the test database gives every new agent.
+    await saveBudgetLimit(
+      db,
+      workspaceId,
+      { kind: "agent", agentId },
+      limited ? { costUsd: 1_000 } : null,
     );
     const versionId = randomUUID();
     await pool.query(

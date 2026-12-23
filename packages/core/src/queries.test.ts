@@ -325,6 +325,34 @@ test("an agent page of one team sends the team and is its own entry", async () =
   );
 });
 
+test("an agent page of a budget of 0 asks for those agents and is its own entry", async () => {
+  const { client, calls } = recordingClient();
+  const waiting = queries.agentPagesQuery(
+    client,
+    undefined,
+    15,
+    false,
+    undefined,
+    true,
+  );
+  await waiting.queryFn({ pageParam: null } as Parameters<
+    typeof waiting.queryFn
+  >[0]);
+  expect(calls).toEqual([
+    [
+      "/v1/agents",
+      {
+        params: {
+          query: { include: "summary", limit: 15, awaiting_budget: "true" },
+        },
+      },
+    ],
+  ]);
+  expect(waiting.queryKey).not.toEqual(
+    queries.agentPagesQuery(client, undefined, 15).queryKey,
+  );
+});
+
 test("the agents' 30-day costs are one read of the ids, the same in any order", async () => {
   const { client, calls } = recordingClient();
   const costs = queries.usageAgentCostsQuery(client, ["id-2", "id-1"]);

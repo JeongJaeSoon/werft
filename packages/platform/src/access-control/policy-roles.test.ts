@@ -243,6 +243,8 @@ const TABLE: [
   ],
   // Set by the workspace's managers alone, never by the agent's admins.
   ["에이전트 월 예산 정하기", "agent.budget.manage", onAgentA, "oxxxx"],
+  // Every agent at once: an agent's admin reads theirs one by one.
+  ["모든 에이전트의 월 예산 읽기", "agent.budget_read", onWorkspace, "oxxxx"],
   ["Slack 앱 설치·채널 설정", "binding.manage", onAgentA, "oxoxx"],
   // A private channel is that agent's admins' call alone: a workspace admin
   // who does not administer the agent is refused.
@@ -501,6 +503,8 @@ describe("design 4.1 role table", () => {
   test("of the admins, only the primary owner holds the owner's actions", async () => {
     for (const action of [
       "audit_retention.manage",
+      "audit_target.list",
+      "audit_slack_text.manage",
       "login_method.manage",
       "session_cleanup.manage",
       "primary_owner.transfer",
@@ -519,7 +523,13 @@ describe("design 4.1 role table", () => {
           }).authorize({
             subject: subject("admin").caller.subject,
             action,
-            resource: { ...onWorkspace, owner_scope: WORKSPACE },
+            resource: {
+              // The target list is judged on the person looked up.
+              ...(action === "audit_target.list"
+                ? ({ kind: "user", id: WORKSPACE } as const)
+                : onWorkspace),
+              owner_scope: WORKSPACE,
+            },
             request_id: "r",
           }),
         ).outcome;

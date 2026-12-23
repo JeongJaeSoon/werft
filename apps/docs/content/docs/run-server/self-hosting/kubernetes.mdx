@@ -477,6 +477,7 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal
    - release namespace에서 worker namespace로 옮긴 설치에는 옮기기 전의 Job이 release namespace에 남는다. 그 Pod는 worker로 세지 않으므로 옮김을 막지 않고, 지워도 된다.
    - hook이 업그레이드마다 최대 약 54초를(메타데이터 주소와 노드 포트가 막힌 경우이고, `imds_open`이면 더 걸린다) 더해 업그레이드가 길어지므로, 그동안 답하지 않은 권한 요청은 park 시간(`pending_request_park_after_sec`, 기본 300초)을, 입력 없이 기다리는 worker는 idle 시간(`worker_idle_sec`, 기본 120초)을 넘기기 쉽다. park된 요청은 답하면 이어지고, idle로 끝난 worker의 세션은 다음 입력에 새 worker로 이어진다.
    - 판정은 worker namespace를 따로 둔 설치(새 설치)는 아래 첫 줄로, worker가 release namespace에 있는 설치는 둘째 줄로 읽는다. `-vm` Job의 판정은 같은 명령에서 Job 이름만 `werft-isolation-check-vm`으로 바꿔 읽는다.
+   - `-vm` Job은 release namespace의 hook Job `werft-isolation-vm`이 표준 Job을 복사해 띄우고, 그 로그를 helm 출력에도 남긴다. RuntimeClass의 handler가 노드에 없으면 240초를 기다리지 않고 설치·업그레이드를 실패로 끝내며, helm 출력에 `FAIL     the handler of RuntimeClass <이름> is not on node <노드>` 줄이 남는다. worker가 뜨는 노드에 그 runtime을 설치하거나 `worker.vm.runtimeClassName`을 고친 뒤 4단계 명령을 다시 실행한다. 다른 까닭으로 240초 안에 끝나지 못하면 `did not finish:` 뒤에 Pod의 마지막 경고 이벤트가 남는다. 이 hook Pod도 `kubernetes.default`(API 서버)에 닿아야 하고, 닿지 못하면 `unproven`이다.
 
 ```bash
 kubectl -n werft-workers logs job/werft-isolation-check

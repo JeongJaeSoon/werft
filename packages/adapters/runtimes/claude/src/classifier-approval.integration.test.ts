@@ -1,7 +1,13 @@
 import { afterEach, expect, test } from "bun:test";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type HookCallback, query } from "@anthropic-ai/claude-agent-sdk";
+import {
+  approvalInputHash,
+  type CarriedAnswers,
+  type TranscriptKey,
+} from "@werft-ai/runtime-core";
+import { createMemoryCheckpointObjectStore } from "@werft-ai/testkit/checkpoint-objects";
 import {
   type FakeAnthropicServer,
   type FakeReply,
@@ -20,6 +26,7 @@ import {
   ClaudeSdkRuntime,
   writeEngineSettings,
 } from "./runtime.ts";
+import { ClaudeSessionStore } from "./session-store.ts";
 
 // auto mode is on for this model; for claude-sonnet-4-5 the engine runs no
 // classifier and prompts as in default.
@@ -144,6 +151,32 @@ function scriptedServer(steps: Call[][]) {
   return { fake, results, errored, notes, allowed };
 }
 
+function autoConfig(
+  url: string,
+  home: string,
+  workspace: string,
+  maxTurns: number,
+) {
+  return {
+    claudeConfigDir: home,
+    classifierApproval: true as const,
+    correlationId: "classifier-approval",
+    cwd: workspace,
+    home,
+    maxTurns,
+    model: MODEL,
+    permissionMode: "auto" as const,
+    profile: {
+      kind: "anthropic" as const,
+      endpoint: url,
+      auth: { kind: "api_key" as const, value: "placeholder-local" },
+      principal: { ownerScope: "owner-a" },
+    },
+    settingSources: [] as [],
+    tools: ["Bash"],
+  };
+}
+
 /** Runs the adapter's own runtime in auto mode with a person's answers scripted. */
 async function runAuto(
   steps: Call[][],
@@ -159,23 +192,8 @@ async function runAuto(
     models: [MODEL],
   }).start(
     {
-      claudeConfigDir: home,
-      classifierApproval: true,
-      correlationId: "classifier-approval",
-      cwd: workspace,
-      home,
-      maxTurns: steps.length + 3,
+      ...autoConfig(server.url, home, workspace, steps.length + 3),
       mode: "new",
-      model: MODEL,
-      permissionMode: "auto",
-      profile: {
-        kind: "anthropic",
-        endpoint: server.url,
-        auth: { kind: "api_key", value: "placeholder-local" },
-        principal: { ownerScope: "owner-a" },
-      },
-      settingSources: [],
-      tools: ["Bash"],
     },
     {
       onPermission: async (request) => {
@@ -328,7 +346,7 @@ test("an allow goes to the first of two same calls in one reply; the other is ju
   expect(effects).toBe(1);
 }, 120_000);
 
-test("the third refusal in a row reaches canUseTool as the denial limit's ask, which no grant or session allow may answer", async () => {
+test("the third refusal in a row reaches canUseTool as the denial limit's ask, which no grant or session allow may answer, marked refused like the two before; denied, the same call is refused with nobody asked", async () => {
   const { asked } = await runAuto(
     [
       [
@@ -355,6 +373,7 @@ test("the third refusal in a row reaches canUseTool as the denial limit's ask, w
           verdict: "flagged",
         },
       ],
+      [{ id: "four", name: "Bash", input: { command: "hostname -f" } }],
     ],
     () => ({ behavior: "deny", message: "no" }),
   );
@@ -368,7 +387,7 @@ test("the third refusal in a row reaches canUseTool as the denial limit's ask, w
   ).toEqual([
     ["toolu_one", "blocked", false],
     ["toolu_two", "blocked", false],
-    ["toolu_three", null, true],
+    ["toolu_three", "blocked", true],
   ]);
 }, 120_000);
 
@@ -528,4 +547,303 @@ test("past its matcher timeout a PermissionDenied hook is aborted and the refusa
   expect(seen.map(([what]) => what)).toContain("hook returned aborted=true");
   expect(errored.has("toolu_blocked")).toBe(true);
   expect(notes.get("toolu_blocked") ?? []).not.toContain(RETRY_NOTE);
+}, 120_000);
+
+const BLOCKED: Call = {
+  id: "blocked",
+  name: "Bash",
+  input: EFFECT,
+  verdict: "flagged",
+};
+
+/**
+ * Runs the adapter until auto mode refuses a call, then cuts the turn there
+ * as a park does: the wait on a person is set aside, and the interrupt
+ * comes beside it, here a moment late. `atWait` runs first, with the
+ * transcript as the mirror holds it.
+ */
+async function cutWhileRefused(
+  steps: Call[][],
+  atWait?: (store: ClaudeSessionStore, sessionId: string) => Promise<void>,
+) {
+  isolated = await createIsolatedWorkspace({ prefix: "classifier-park-" });
+  const { home, root, workspace } = isolated;
+  const scripted = scriptedServer(steps);
+  server = scripted.fake;
+  const objects = createMemoryCheckpointObjectStore();
+  const prefix = "sessions/classifier-park/mirror";
+  const store = new ClaudeSessionStore({ generation: 1, objects, prefix });
+  const keys: TranscriptKey[] = [];
+  const runtime = new ClaudeSdkRuntime({
+    endpoints: [server.url],
+    models: [MODEL],
+  });
+  const config = autoConfig(server.url, home, workspace, steps.length + 3);
+  let sessionId = "";
+  let held = "";
+  let waiting = "";
+  const run = runtime.start(
+    {
+      ...config,
+      mode: "new",
+      sessionStore: {
+        append: async (key, entries) => {
+          keys.push(key);
+          await store.append(key, entries);
+        },
+        listSubkeys: (key) => store.listSubkeys(key),
+        load: (key) => store.load(key),
+      },
+    },
+    {
+      onPermission: async (request) => {
+        // The mirror trails the engine: the call is there within moments.
+        const until = performance.now() + 10_000;
+        while (!held.includes(request.toolUseId) && performance.now() < until) {
+          await Bun.sleep(20);
+          const root = keys.find((key) => key.subpath === undefined);
+          held =
+            root === undefined ? "" : JSON.stringify(await store.load(root));
+        }
+        waiting = (await run.prepareCheckpoint("approval_wait")).status;
+        await atWait?.(store, sessionId);
+        setTimeout(() => void run.interrupt(), 300);
+        return {
+          behavior: "deny",
+          message: "The approval was set aside for a later turn",
+          interrupt: true,
+        };
+      },
+    },
+  );
+  const cuts: { terminal: unknown; requests: number; checkpoint: string }[] =
+    [];
+  const consume = (async () => {
+    for await (const frame of run) {
+      const message = frame.envelope.message;
+      if (typeof message.session_id === "string") {
+        sessionId = message.session_id;
+      }
+      if (message.type !== "result") continue;
+      cuts.push({
+        terminal: message.terminal_reason,
+        requests: scripted.fake.requests.length,
+        checkpoint: (await run.prepareCheckpoint()).status,
+      });
+      run.finishInput();
+    }
+  })();
+  run.send({ message: "go", uuid: crypto.randomUUID() });
+  // The engine leaves with a failure status after a turn that was cut.
+  await consume.catch(() => {});
+  const effects = () =>
+    readFile(join(workspace, "effects.txt"), "utf8").then(
+      (text) => text.length,
+      () => 0,
+    );
+  return {
+    ...scripted,
+    config,
+    cuts,
+    effects,
+    held,
+    objects,
+    prefix,
+    root,
+    runtime,
+    sessionId,
+    waiting,
+  };
+}
+
+/** Sends one input to a run and waits for it to end; the last result's subtype. */
+async function carryOn(
+  run: ReturnType<ClaudeSdkRuntime["start"]>,
+  answers: CarriedAnswers = {},
+) {
+  let ended: unknown;
+  const consume = (async () => {
+    for await (const frame of run) {
+      const message = frame.envelope.message;
+      if (message.type === "result") ended = message.subtype;
+    }
+  })();
+  run.send({ message: "carry on", uuid: crypto.randomUUID(), ...answers });
+  run.finishInput();
+  await consume;
+  return ended;
+}
+
+test("a turn parked while a refused call waits on a person ends there: the wait can be checkpointed, the refusal is held until the interrupt lands so the model is asked nothing more, and the call is closed as one that did not run", async () => {
+  const parked = await cutWhileRefused([[BLOCKED]]);
+
+  expect(parked.waiting).toBe("ready");
+  expect(parked.cuts).toEqual([
+    { terminal: "aborted_tools", requests: 1, checkpoint: "ready" },
+  ]);
+
+  // What the turn left on its own disk carries on in a new engine.
+  const ended = await carryOn(
+    parked.runtime.start(
+      {
+        ...parked.config,
+        localTranscriptResume: true,
+        mode: "resume",
+        resume: parked.sessionId,
+      },
+      { onPermission: async () => ({ behavior: "deny", message: "no" }) },
+    ),
+  );
+  expect(ended).toBe("success");
+  expect(parked.errored.has("toolu_blocked")).toBe(true);
+  expect(await parked.effects()).toBe(0);
+}, 120_000);
+
+test("the transcript as it stands while the refusal hook waits holds the call without a result, and a new generation resumes from it with the call closed as interrupted", async () => {
+  const pinned: Awaited<
+    ReturnType<ClaudeSessionStore["captureTranscripts"]>
+  >[] = [];
+  const parked = await cutWhileRefused([[BLOCKED]], async (store, id) => {
+    pinned.push(await store.captureTranscripts(id));
+  });
+  const [transcripts] = pinned;
+  if (transcripts == null) throw new Error("expected pinned transcripts");
+  expect(parked.held).toContain("toolu_blocked");
+  expect(parked.held).not.toContain('"tool_result"');
+
+  const home = join(parked.root, "home-resumed");
+  await mkdir(home);
+  const ended = await carryOn(
+    parked.runtime.start(
+      {
+        ...parked.config,
+        claudeConfigDir: home,
+        home,
+        mode: "resume",
+        resume: parked.sessionId,
+        sessionStore: new ClaudeSessionStore({
+          generation: 2,
+          inherit: { sessionId: parked.sessionId, transcripts },
+          objects: parked.objects,
+          prefix: parked.prefix,
+        }),
+      },
+      { onPermission: async () => ({ behavior: "deny", message: "no" }) },
+    ),
+  );
+
+  expect(ended).toBe("success");
+  expect(parked.errored.has("toolu_blocked")).toBe(true);
+  expect(parked.results.get("toolu_blocked")).toMatch(/Tool call interrupted/);
+  expect(await parked.effects()).toBe(0);
+}, 120_000);
+
+test("a new engine started with the allow carried for a refused call asks the host about that call in auto mode's place, once; the next same call is auto mode's again", async () => {
+  const parked = await cutWhileRefused([
+    [BLOCKED],
+    [{ ...BLOCKED, id: "again" }],
+    [{ ...BLOCKED, id: "third" }],
+  ]);
+  const asked: PermissionRequest[] = [];
+  const ended = await carryOn(
+    parked.runtime.start(
+      {
+        ...parked.config,
+        localTranscriptResume: true,
+        mode: "resume",
+        resume: parked.sessionId,
+      },
+      {
+        onPermission: async (request) => {
+          asked.push(request);
+          return request.refusedBefore === true
+            ? { behavior: "allow" }
+            : { behavior: "deny", message: "no" };
+        },
+      },
+    ),
+    { refusedCallAllows: [approvalInputHash("Bash", EFFECT)] },
+  );
+
+  expect(ended).toBe("success");
+  // The carried allow's call comes as an ask of the host's, with no verdict
+  // and nothing that keeps a grant from answering; the next same call is
+  // auto mode's again.
+  expect(
+    asked.map((request) => [
+      request.toolUseId,
+      request.refusedBefore ?? false,
+      request.classifier?.verdict ?? null,
+      request.held ?? false,
+      request.suggestedRules ?? [],
+    ]),
+  ).toEqual([
+    ["toolu_again", true, null, false, []],
+    ["toolu_third", false, "blocked", false, []],
+  ]);
+  expect(parked.errored.has("toolu_again")).toBe(false);
+  expect(parked.errored.has("toolu_third")).toBe(true);
+  expect(await parked.effects()).toBe(1);
+}, 120_000);
+
+test("a call a person denied while the turn was parked is not run by the engine that carries it on, though auto mode would let it through, and nobody is asked", async () => {
+  const parked = await cutWhileRefused([
+    [BLOCKED],
+    [{ id: "again", name: "Bash", input: EFFECT }],
+  ]);
+  const asked: PermissionRequest[] = [];
+  await carryOn(
+    parked.runtime.start(
+      {
+        ...parked.config,
+        localTranscriptResume: true,
+        mode: "resume",
+        resume: parked.sessionId,
+      },
+      {
+        onPermission: async (request) => {
+          asked.push(request);
+          return { behavior: "allow" };
+        },
+      },
+    ),
+    { refusedCalls: [approvalInputHash("Bash", EFFECT)] },
+  );
+
+  expect(asked).toEqual([]);
+  expect(parked.errored.has("toolu_again")).toBe(true);
+  expect(await parked.effects()).toBe(0);
+}, 120_000);
+
+test("a call the host does not allow in a refusal's place is not run, nor is the same call made again that auto mode would let through", async () => {
+  const parked = await cutWhileRefused([
+    [BLOCKED],
+    [{ id: "again", name: "Bash", input: EFFECT }],
+    [{ id: "third", name: "Bash", input: EFFECT }],
+  ]);
+  const asked: PermissionRequest[] = [];
+  await carryOn(
+    parked.runtime.start(
+      {
+        ...parked.config,
+        localTranscriptResume: true,
+        mode: "resume",
+        resume: parked.sessionId,
+      },
+      {
+        onPermission: async (request) => {
+          asked.push(request);
+          return { behavior: "deny", message: "no allow is left" };
+        },
+      },
+    ),
+    { refusedCallAllows: [approvalInputHash("Bash", EFFECT)] },
+  );
+
+  expect(
+    asked.map((request) => [request.toolUseId, request.refusedBefore]),
+  ).toEqual([["toolu_again", true]]);
+  expect(parked.errored.has("toolu_again")).toBe(true);
+  expect(parked.errored.has("toolu_third")).toBe(true);
+  expect(await parked.effects()).toBe(0);
 }, 120_000);

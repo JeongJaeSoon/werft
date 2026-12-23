@@ -83,6 +83,7 @@ import {
   useAchievementJudge,
   useDecisionModelSetup,
 } from "./decision-model.tsx";
+import { EstimatedCalls } from "./session-achievements.tsx";
 
 // The server's ceilings; the web takes contracts as types only, so a test
 // keeps these equal to the contract's values.
@@ -539,7 +540,6 @@ function JudgeCard({
   }
   if (!settings || !form)
     return <Skeleton height="16rem" label={t("status.loading.title")} />;
-
   const locked = reason !== undefined || save.isPending;
   const usd = (figures: typeof today) =>
     figures.data ? format.usd(figures.data.judge_cost_usd) : "—";
@@ -548,7 +548,6 @@ function JudgeCard({
     if (save.isPending || reason !== undefined) return;
     save.mutate(judgeBody(settings, form));
   };
-
   return (
     <RulesSection
       title={t("achievementRules.judge.title")}
@@ -568,6 +567,7 @@ function JudgeCard({
                 }
                 mark={usd(today)}
               />
+              <EstimatedCalls count={month.data?.judge_estimated_call_count} />
             </Text>
           ) : null}
           <ReasonButton

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   type CheckpointRef,
+  type RuntimeConfig,
   type SessionEvent,
   sessionEventSchema,
 } from "@werft-ai/contracts";
@@ -57,8 +58,11 @@ function host(
   run: ScriptedRun,
   capture: WorkerCheckpointPort["capture"],
   approvalCheckpointMs?: number,
+  runtimeConfig?: RuntimeConfig,
 ) {
-  const gateway = new FakeWorkerGateway();
+  const gateway = new FakeWorkerGateway(
+    runtimeConfig === undefined ? {} : { runtimeConfig },
+  );
   const log: string[] = [];
   const worker = new WorkerHost({
     checkpoints: { restorePlan: async () => ({ mode: "new" }), capture },
@@ -173,28 +177,60 @@ describe("WorkerHost approval-wait checkpoints", () => {
     await end();
   });
 
-  test("a call auto mode refused registers with no checkpoint, and none is tried: the engine waits in a hook no checkpoint holds", async () => {
-    const run = checkpointingRun();
-    let captures = 0;
-    const { gateway, worker } = host(run, async () => {
-      captures += 1;
-      return REF;
+  test("a call auto mode refused registers with a checkpoint only under a server that parks such a wait; under any other none is tried", async () => {
+    // The scripted run negotiates no auto mode; the switches are the claim's.
+    const asksOf = (parks: boolean): RuntimeConfig => ({
+      model: "fake-model",
+      tools: [],
+      permission_mode: "default",
+      provider: {
+        kind: "anthropic",
+        endpoint: "http://127.0.0.1:4000",
+        auth: { kind: "egress_token", token: crypto.randomUUID() },
+      },
+      classifier_approval: true,
+      ...(parks ? { classifier_park: true as const } : {}),
     });
-    let sent: AgentInput | undefined;
-    run.onSend = (input) => {
-      sent = input;
-      ask(run, input, "c1", { verdict: "blocked", reason: "Looks risky" });
-    };
-    gateway.enqueue("go");
-    const loop = worker.runLoop();
-    await waitFor(() => gateway.registrations.length === 1, "the registration");
+    for (const parks of [false, true]) {
+      const run = checkpointingRun();
+      let captures = 0;
+      const { gateway, worker } = host(
+        run,
+        async () => {
+          captures += 1;
+          return REF;
+        },
+        undefined,
+        asksOf(parks),
+      );
+      let sent: AgentInput | undefined;
+      run.onSend = (input) => {
+        sent = input;
+        ask(run, input, "c1", { verdict: "blocked", reason: "Looks risky" });
+      };
+      gateway.enqueue("go");
+      const loop = worker.runLoop();
+      await waitFor(
+        () => gateway.registrations.length === 1,
+        "the registration",
+      );
 
-    expect(gateway.registrations[0]).not.toHaveProperty("checkpoint");
-    expect(gateway.registrations[0]).not.toHaveProperty("checkpoint_failure");
-    expect(captures).toBe(0);
-    expect(run.heldApprovalLeases).toBe(0);
-    if (sent !== undefined) finish(run, sent);
-    await loop;
+      if (parks) {
+        expect(gateway.registrations[0]?.checkpoint).toEqual({
+          ...REF,
+          answers_through: 0,
+        });
+      } else {
+        expect(gateway.registrations[0]).not.toHaveProperty("checkpoint");
+        expect(gateway.registrations[0]).not.toHaveProperty(
+          "checkpoint_failure",
+        );
+      }
+      expect(captures).toBe(parks ? 1 : 0);
+      await waitFor(() => run.heldApprovalLeases === 0, "the lease release");
+      if (sent !== undefined) finish(run, sent);
+      await loop;
+    }
   });
 
   test("refuses the next tool when the checkpoint cannot be voided", async () => {
