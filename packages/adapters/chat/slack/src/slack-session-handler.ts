@@ -32,7 +32,6 @@ import {
   InboundPostTaken,
   inboundHandling,
   isStopRequest,
-  joinedSession,
   lifecycleStopOf,
   messageOrigin,
   RETRYABLE_SESSION_CODES,
@@ -59,7 +58,6 @@ import { unescapeSlackText } from "./slack-entities.ts";
 import { tellHiddenWork } from "./slack-hidden-work.ts";
 import {
   CHANNEL_KIND_OF,
-  openingOutlived,
   SLACK_CLOSED_WORK_MENTION_RECHECK_MS,
   SLACK_TASK_REPLY_RECHECK_MS,
   SlackInboundDeferred,
@@ -96,6 +94,7 @@ import {
   stoppedWorkNotice,
   withHeldReplies,
 } from "./slack-stopped-work.ts";
+import { claimThread, deferIfThreadTaken } from "./slack-thread-claim.ts";
 import {
   continueOnMention,
   runThreadCommand,
@@ -1349,15 +1348,9 @@ export function createSlackSessionHandler(
         throw new SlackInboundDropped("installation_revoked");
       }
       await stopIfLeft();
-      // A task may have taken the thread since it was read: looked at again.
+      // A task may have taken the thread since it was read.
       if (found === null) {
-        const now = await deps.threadSessions.route(
-          agent.installationId,
-          surfaceRef,
-        );
-        if (now !== "revoked" && now.link !== null) {
-          throw new SlackInboundDeferred(0);
-        }
+        await deferIfThreadTaken(deps, agent.installationId, surfaceRef);
       }
       const place = {
         dm,
@@ -2663,28 +2656,9 @@ export function createSlackSessionHandler(
         createdBy: decision.actorUserId,
       });
     }
-    // Before any write of this message's: what else opens the thread decides.
-    const claimed = await deps.threadSessions.claim(link, event.ts);
-    if (claimed === "released") throw new SlackInboundDeferred(0);
-    if (claimed === "held") {
-      // Deferred, never past a time its opener cannot need.
-      if (openingOutlived(claim.receivedAt)) {
-        throw new Error("The Slack thread's session is still opening");
-      }
-      throw new SlackInboundDeferred(SLACK_TASK_REPLY_RECHECK_MS);
-    }
-    link = claimed.link;
-    // Its session was made since the thread was read: looked at again, so a
-    // stop word stops it and its state is read.
-    const joined = joinedSession(link, event.ts);
-    if (joined !== null && joined !== sessionId) {
-      throw new SlackInboundDeferred(0);
-    }
-    if (claimed.reopened) {
-      deps.logger.warn("Slack thread's opening message ran out; reopened", {
-        link_id: link.id,
-      });
-    }
+    const opened = await claimThread(deps, link, event.ts, sessionId, claim);
+    link = opened.link;
+    const { joined } = opened;
     const place = {
       dm,
       personUserId: decision.actorUserId,

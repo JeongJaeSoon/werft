@@ -9,7 +9,6 @@ import {
   type CreateSessionResponse,
   CUT_OFF_TURN_REASONS,
   checkpointBlockReasonSchema,
-  createSessionResponseSchema,
   executionObservationSchema,
   type InputWait,
   knownSurface,
@@ -154,6 +153,7 @@ import {
 } from "./close-participation.ts";
 import { contextGapAttention } from "./context-gap.ts";
 import { givenUpContext } from "./context-restart.ts";
+import { answeredCreate } from "./create-session-replay.ts";
 import { drainAttention } from "./drain.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import {
@@ -386,23 +386,8 @@ export function createPostgresSessionUnitOfWork(
         key: input.idempotencyKey,
       };
       return acceptanceTransaction(db, async (tx) => {
-        await lockIdempotencyScope(tx, scope);
-        const existing = await findIdempotent(tx, scope);
-        if (existing) {
-          if (existing.payloadHash !== input.payloadHash) {
-            return { outcome: "conflict" };
-          }
-          return {
-            outcome: "replayed",
-            response: createSessionResponseSchema.parse(existing.result),
-          };
-        }
-        if (
-          input.threadLinkId !== undefined &&
-          (await participation.threadLinkGone(tx, input.threadLinkId))
-        ) {
-          return { outcome: "conflict" };
-        }
+        const answered = await answeredCreate(tx, scope, input, participation);
+        if (answered) return answered;
         // What the input brought from its surface, read once: every use
         // below is of these values (see SessionInputParticipation).
         const from: StartFrom = originOf(participation, input, {
