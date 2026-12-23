@@ -7,7 +7,6 @@ export const memoryAccessKo = {
     "기억 폴더를 펴지만, 턴이 끝나면 바뀐 것을 버립니다.",
   "memoryAccess.help.read_write":
     "기억 폴더를 펴고, 턴이 끝나면 바뀐 파일을 거둡니다.",
-  "memoryAccess.save": "저장",
   "memoryAccess.loading": "기억 설정을 불러오는 중",
   "memoryAccess.ceiling.title": "에이전트 기억",
   "memoryAccess.ceiling.hint":
@@ -47,7 +46,6 @@ export const memoryAccessEn: Record<keyof typeof memoryAccessKo, string> = {
     "Sessions get the memory folder, and what a turn changed is dropped when it ends.",
   "memoryAccess.help.read_write":
     "Sessions get the memory folder, and the files a turn changed are kept when it ends.",
-  "memoryAccess.save": "Save",
   "memoryAccess.loading": "Loading the memory setting",
   "memoryAccess.ceiling.title": "Agent memory",
   "memoryAccess.ceiling.hint":
@@ -87,7 +85,6 @@ export const memoryAccessJa: Record<keyof typeof memoryAccessKo, string> = {
     "メモリフォルダを置きますが、ターンが終わると変更を捨てます。",
   "memoryAccess.help.read_write":
     "メモリフォルダを置き、ターンが終わると変更したファイルを取り込みます。",
-  "memoryAccess.save": "保存",
   "memoryAccess.loading": "メモリ設定を読み込み中",
   "memoryAccess.ceiling.title": "エージェントのメモリ",
   "memoryAccess.ceiling.hint":
