@@ -794,7 +794,10 @@ describe("the next turn's input after an idle worker stopped background work", (
     const unsent = await turn(sessionId, 2, "interrupted", B);
     await db
       .update(turns)
-      .set({ terminalReason: "interrupted_before_input" })
+      .set({
+        terminalReason: "interrupted_before_input",
+        deliveryStartedAt: new Date(AT.getTime() + 1_000),
+      })
       .where(eq(turns.id, unsent.id));
 
     expect(await delivered(sessionId, 3, B)).toBe(
