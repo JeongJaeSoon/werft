@@ -263,14 +263,17 @@ test("the forward proxy and the credential routes count their waiting connection
     EGRESS_AUTHORIZER_URL: "http://127.0.0.1:2",
     EGRESS_AUTHORIZER_TOKEN: AUTHORIZER_TOKEN,
   });
+  const reportModelCall = () => {};
   const optionsWith = (connections: ReturnType<typeof connectionsWithin>) =>
     listenerOptions(config, {
       logger: createProxyLogger("error"),
       connections,
       queueRoomMib: 64,
       rooms: { stored: 1, called: 1, other: 1 },
+      reportModelCall,
     });
   const byFiles = optionsWith(connectionsWithin(1024, null));
+  expect(byFiles.credential?.reportModelCall).toBe(reportModelCall);
   expect(byFiles.forward.waitRoom?.size).toBe(256);
   expect(byFiles.forward.maxConnections).toBe(256);
   expect(byFiles.forward.connectionsFrom).toBe("open_files");
