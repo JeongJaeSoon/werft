@@ -798,6 +798,17 @@ describe("menu search", () => {
     }
   });
 
+  test("a section of my account opens at that section", async () => {
+    const { history } = renderAt("/", signedIn);
+    await ready();
+    const user = await openByRow();
+    await user.type(input() as HTMLInputElement, "개인 API 키");
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(history.location.href).toBe("/account#api-keys"),
+    );
+  });
+
   // The names each renamed screen had before still find it, in every language.
   test.each([
     [
