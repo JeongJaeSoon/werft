@@ -3,9 +3,9 @@ import type { SessionDetail } from "@werft-ai/contracts";
 import type { Locale } from "../i18n/i18n.tsx";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
-import { appHarness } from "../test-support/render-app.tsx";
+import { appHarness, type Routes } from "../test-support/render-app.tsx";
 
-const { renderAt, waitFor } = await appHarness();
+const { cleanup, renderAt, waitFor } = await appHarness();
 const { adminNames, withAdminNames } = await import("./budget-zero.tsx");
 const { translate } = await import("../i18n/i18n.tsx");
 
@@ -57,22 +57,24 @@ function openSession({
   who = me(),
   admins = ["정서윤"],
   more = 0,
-  shown = session(),
+  shown = () => session(),
   budgeted = () => false,
+  routes = {},
 }: {
   who?: ReturnType<typeof me>;
   admins?: string[];
   more?: number;
-  shown?: SessionDetail;
-  /** Asked at each read of the agent. */
+  shown?: () => SessionDetail;
   budgeted?: () => boolean;
+  routes?: Routes;
 } = {}) {
   return renderAt(`/sessions/${SESSION_ID}`, {
     ...agentServer({
       awaitingBudget: () => (budgeted() ? null : { admins, more_admins: more }),
     }).routes,
     "GET /v1/auth/me": () => json(200, who),
-    [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, shown),
+    ...routes,
+    [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, shown()),
     [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
       json(200, { answerable: true, items: [] }),
     [`GET /v1/sessions/${SESSION_ID}/events`]: () =>
@@ -113,9 +115,25 @@ describe("naming the admins who can set a budget", () => {
 });
 
 describe("a session whose agent has a budget of 0", () => {
+  const agentReads = ({ api }: ReturnType<typeof openSession>) =>
+    api.calls
+      .map((call) => call.path)
+      .filter((path) => path.startsWith("/v1/agents/"));
+  const settled = ({ services }: ReturnType<typeof openSession>) =>
+    waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+  const composer = () =>
+    waitFor(() => {
+      const field = document.querySelector("textarea");
+      if (!field) throw new Error("no composer yet");
+      return field;
+    });
+
   test("an admin reads why and gets the way to the budget; the composer is closed with the reason under it", async () => {
-    openSession();
+    const opened = openSession();
     const top = await banner();
+    // Whether they are the agent's own admin changes nothing they read.
+    await settled(opened);
+    expect(agentReads(opened)).toEqual([`/v1/agents/${AGENT_ID}`]);
     expect(top.textContent).toContain(
       "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 예산을 정하면 바로 움직입니다.",
     );
@@ -130,86 +148,88 @@ describe("a session whose agent has a budget of 0", () => {
     expect(document.querySelector("textarea")?.disabled ?? true).toBe(true);
   });
 
-  test("a member reads whom to ask and gets no button", async () => {
-    openSession({ who: memberMe(), admins: ["정서윤", "박민수"], more: 1 });
+  test("a member reads whom to ask, the agent's own admin also that it is $0, and neither gets a button", async () => {
+    const who = memberMe();
+    const names = { admins: ["정서윤", "박민수"], more: 1 };
+    const member = openSession({
+      who,
+      ...names,
+      routes: {
+        "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
+      },
+    });
     const top = await banner();
+    await settled(member);
     expect(top.textContent).toBe(
       "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 어드민(정서윤, 박민수 외 1명)이 예산을 정하면 쓸 수 있습니다.",
     );
     expect(top.querySelector("a") === null).toBe(true);
+    cleanup();
+
+    openSession({ who, ...names });
+    const own = await banner();
+    await waitFor(() =>
+      expect(own.textContent).toBe(
+        "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 워크스페이스 어드민(정서윤, 박민수 외 1명)이 예산을 정하면 움직입니다.",
+      ),
+    );
+    expect(own.querySelector("a") === null).toBe(true);
   });
 
   test("a closed session says nothing of the budget", async () => {
-    const { api, services } = openSession({
-      shown: session({ admission_state: "closed" }),
+    const opened = openSession({
+      shown: () => session({ admission_state: "closed" }),
     });
-    await waitFor(() =>
-      expect(
-        api.calls.some((call) => call.path === `/v1/agents/${AGENT_ID}`),
-      ).toBe(true),
-    );
-    await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+    await waitFor(() => expect(agentReads(opened)).toHaveLength(1));
+    await settled(opened);
     expect(document.querySelector("[data-status=budget-zero]") === null).toBe(
       true,
     );
   });
 
-  const agentReads = ({ api }: ReturnType<typeof openSession>) =>
-    api.calls
-      .map((call) => call.path)
-      .filter((path) => path.startsWith("/v1/agents/"));
-  const composer = () =>
-    waitFor(() => {
-      const field = document.querySelector("textarea");
-      if (!field) throw new Error("no composer yet");
-      return field;
-    });
-
-  test("with a budget the composer is open; a stop at a used-up budget does not read the agent again", async () => {
+  test("a turn stopped at a budget of 0 while the page is open has the agent read again; one stopped at a used-up budget does not", async () => {
+    let attention: SessionDetail["attention"] = null;
+    let budgeted = true;
     const opened = openSession({
-      budgeted: () => true,
-      shown: session({
-        attention: {
-          code: "BUDGET_EXCEEDED",
-          reason: "refused",
-          budget_owner: "agent",
-        },
-      }),
+      budgeted: () => budgeted,
+      shown: () => session({ attention }),
     });
+    const { queryClient } = opened.services;
+    const rereadSession = () =>
+      queryClient.invalidateQueries({
+        predicate: ({ queryKey }) =>
+          JSON.stringify(queryKey).includes(SESSION_ID),
+      });
     const field = await composer();
     await waitFor(() => expect(agentReads(opened)).toHaveLength(1));
-    await waitFor(() =>
-      expect(opened.services.queryClient.isFetching()).toBe(0),
-    );
+    await settled(opened);
     expect(field.disabled).toBe(false);
     expect(document.querySelector("[data-status=budget-zero]") === null).toBe(
       true,
     );
-    expect(agentReads(opened)).toEqual([`/v1/agents/${AGENT_ID}`]);
-  });
 
-  test("a turn stopped at a budget of 0 has the agent read again, so one read before it was lowered does not hide why", async () => {
-    let reads = 0;
-    openSession({
-      budgeted: () => reads++ === 0,
-      shown: session({
-        attention: {
-          code: "BUDGET_EXCEEDED",
-          reason: "refused",
-          budget_owner: "agent",
-          budget_zero: true,
-        },
-      }),
-    });
+    const refused = {
+      code: "BUDGET_EXCEEDED",
+      reason: "refused",
+      budget_owner: "agent",
+    } as const;
+    attention = refused;
+    await rereadSession();
+    await settled(opened);
+    expect(agentReads(opened)).toHaveLength(1);
+
+    budgeted = false;
+    attention = { ...refused, budget_zero: true };
+    await rereadSession();
     await banner();
+    expect(field.disabled).toBe(true);
+    expect(agentReads(opened)).toHaveLength(2);
   });
 
   test("a session with no agent reads none", async () => {
-    const opened = openSession({ shown: session({ agent: null }) });
+    const opened = openSession({ shown: () => session({ agent: null }) });
     await composer();
-    await waitFor(() =>
-      expect(opened.services.queryClient.isFetching()).toBe(0),
-    );
+    await settled(opened);
     expect(agentReads(opened)).toEqual([]);
   });
 });

@@ -7,7 +7,7 @@ import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
 const PAGE = "/settings/workspace/model-connections";
 const CONNECTIONS = "/v1/installation/settings/connections";
@@ -756,6 +756,40 @@ describe("운영자 단가", () => {
         rates: { input: "0.15", output: "0.6" },
       },
     ]);
+  });
+
+  test("저장된 단가를 모두 비우면 0원으로는 단가 없이 보내고, 토큰당으로는 꼭 넣으라고 막는다", async () => {
+    for (const billing of ["none", "per_token"] as const) {
+      const { api } = renderAt(PAGE, {
+        "GET /v1/auth/me": () => json(200, me()),
+        [`GET ${CONNECTIONS}`]: () =>
+          listed({
+            ...internal([
+              rated("qwen3-coder", { input: usd("0.5"), output: usd("2") }),
+            ]),
+            models: ["qwen3-coder"],
+          }),
+        [`POST ${BILLING}`]: saved,
+      });
+      const { user, dialog } = await openCharges();
+      const group = ratesGroup(dialog, "qwen3-coder");
+      const input = rateField(group, "입력");
+      await user.clear(input);
+      await user.clear(rateField(group, "출력"));
+      await user.selectOptions(select(dialog, "qwen3-coder"), billing);
+      await user.click(
+        within(dialog).getByRole("button", { name: "비용 저장" }),
+      );
+      const sent = () => writes(api.calls).map((call) => call.body);
+      if (billing === "none") {
+        await screen.findByText("lite-internal의 모델별 비용을 저장했습니다.");
+        expect(sent()).toEqual([{ model: "qwen3-coder", billing }]);
+      } else {
+        expect(describedError(input)).toBe(REQUIRED);
+        expect(sent()).toEqual([]);
+      }
+      cleanup();
+    }
   });
 
   test("앞뒤 공백을 붙여 넣은 단가는 공백을 떼고 보낸다", async () => {

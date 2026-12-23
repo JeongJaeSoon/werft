@@ -63,6 +63,7 @@ function open(read: () => SettingsConnection) {
         items: [
           using("사내 도우미", "qwen3-coder"),
           using("다른 일", "priced"),
+          ...["가", "나", "다"].map((name) => using(name, "three-agents")),
         ],
         next_cursor: null,
       }),
@@ -108,6 +109,52 @@ describe("단가 없는 모델", () => {
     await waitFor(() =>
       expect(screen.queryByRole("table", { name: TITLE }) === null).toBe(true),
     );
+  });
+
+  test("에이전트는 둘까지 이름으로 적고 나머지는 센다", async () => {
+    open(() =>
+      connection([entry("qwen3-coder", false), entry("three-agents", false)]),
+    );
+    const table = await screen.findByRole("table", { name: TITLE });
+    const cells = () =>
+      within(table)
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) => row.children[2]?.textContent);
+    await waitFor(() => expect(cells()).toEqual(["사내 도우미", "가나외 1개"]));
+  });
+
+  test("틀린 칸은 저마다 까닭을 말하고, 취소하면 보내지 않고 닫힌다", async () => {
+    const { api } = open(() => connection([entry("qwen3-coder", false)]));
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: /qwen3-coder/ }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "qwen3-coder" });
+    const [input, output, cacheRead] = within(dialog).getAllByRole("textbox");
+    const invalid = (field: HTMLElement | undefined) =>
+      field?.getAttribute("aria-invalid") ?? null;
+    expect(invalid(input)).toBeNull();
+    await user.type(input as HTMLElement, "-1");
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    expect([input, output, cacheRead].map(invalid)).toEqual([
+      "true",
+      "true",
+      null,
+    ]);
+    expect(
+      [...dialog.querySelectorAll("[data-slot=field-error]")].map(
+        (error) => error.textContent,
+      ),
+    ).toEqual([
+      "0부터 10000까지, 소수 6자리까지의 숫자로 넣으세요.",
+      "이 칸은 꼭 넣어야 합니다.",
+    ]);
+    await user.click(within(dialog).getByRole("button", { name: "취소" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog") === null).toBe(true),
+    );
+    expect(api.calls.some((call) => call.method === "POST")).toBe(false);
   });
 
   test("단가가 있거나 연결이 꺼져 있거나 옛 서버가 말하지 않은 모델은 싣지 않는다", () => {

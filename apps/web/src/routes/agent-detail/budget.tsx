@@ -24,7 +24,7 @@ import {
   StatusText,
   Text,
 } from "@werft-ai/ui";
-import { type FormEvent, useId, useRef, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import { agentSummariesQuery, queryKeysOf } from "../../api/queries.ts";
 import { refusalText, useHasPermission, useRole } from "../../auth/guard.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
@@ -228,7 +228,6 @@ export function AgentBudget({
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const role = useRole();
   const sets = useHasPermission("agent.budget.manage");
-  const id = useId();
   const key = budgetKey(client, agent.id);
   const read = useAgentBudget(agent.id);
   // Untouched, the field follows the server's value as it refreshes. The
@@ -407,20 +406,15 @@ export function AgentBudget({
           <SettingRow
             title={t("agentBudget.amount")}
             description={t("agentBudget.amount.hint")}
-            meta={<FieldError id={`${id}-error`}>{error}</FieldError>}
+            meta={<FieldError>{error}</FieldError>}
             control={
               <Input
                 ref={input}
-                id={`${id}-amount`}
                 className="w-32 text-right tabular-nums sm:w-40"
                 name="cost_usd"
                 inputMode="decimal"
                 autoComplete="off"
                 value={typed}
-                aria-invalid={error !== undefined || undefined}
-                aria-describedby={
-                  error === undefined ? undefined : `${id}-error`
-                }
                 onChange={(event) => {
                   const text = event.target.value;
                   setDraft((current) => ({

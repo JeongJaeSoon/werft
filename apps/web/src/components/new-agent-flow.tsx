@@ -692,7 +692,6 @@ function BudgetField({
         inputMode="decimal"
         autoComplete="off"
         value={value}
-        aria-invalid={error !== undefined || undefined}
         onChange={(event) => onChange(event.target.value)}
       />
       <FieldDescription>

@@ -6,7 +6,7 @@ import { workAgent, workRoutes } from "../test-support/fake-work.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import { shareLineKey, startShareScope } from "./new-conversation.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
 const WORKSPACE_HINT = "워크스페이스 모두가 봅니다. 에이전트 계정으로 합니다.";
 const TEAM_HINT = "이 에이전트의 팀 사람이 봅니다. 에이전트 계정으로 합니다.";
@@ -242,6 +242,30 @@ describe("the new conversation dialog", () => {
     expect(posted()).toHaveLength(1);
     expect(text.value).toBe("요약해 주세요");
     expect(history.location.pathname).toBe("/inbox");
+  });
+
+  test("only a refusal over a budget of 0 has the agents read again, so the list says who waits for one", async () => {
+    for (const [reason_code, again] of [
+      ["agent_budget_zero", true],
+      ["agent_inactive", false],
+    ] as const) {
+      const { api, posted, services } = start({
+        answer: () =>
+          apiError(409, "AGENT_NOT_RUNNABLE", "refused", false, {
+            reason_code,
+          }),
+      });
+      const { user, dialog, text } = await openDialog();
+      const reads = () =>
+        api.calls.filter((call) => call.path === "/v1/agents").length;
+      const before = reads();
+      await user.type(text, "요약해 주세요{Enter}");
+      await within(dialog).findByRole("alert");
+      expect(posted()).toHaveLength(1);
+      await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+      expect(reads() > before, reason_code).toBe(again);
+      cleanup();
+    }
   });
 
   test("an answer that never came: sending again reuses the key, a changed message gets a new one", async () => {

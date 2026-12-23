@@ -93,10 +93,7 @@ export function UnpricedModels({
   const { t } = useI18n();
   const { client } = useWerft();
   const rows = unpricedModels(connections);
-  const agents = useQuery({
-    ...agentsQuery(client),
-    enabled: rows.length > 0,
-  });
+  const agents = useQuery(agentsQuery(client));
   const [entering, setEntering] = useState<Unpriced | null>(null);
   const [opener, setOpener] = useState<HTMLElement | null>(null);
   if (rows.length === 0) return null;
@@ -291,7 +288,6 @@ function RatesDialog({
               inputMode="decimal"
               autoComplete="off"
               value={typed[part] ?? ""}
-              aria-invalid={error !== undefined || undefined}
               onChange={(event) => {
                 const text = event.target.value;
                 setTyped((current) => ({ ...current, [part]: text }));
