@@ -154,7 +154,7 @@ function repositoryPart(repository: RepositoryCommands): string | null {
   }
   if (start.length > 0) {
     parts.push(
-      `Start these in the background and leave them running:\n${commandList(start)}`,
+      `Start each of these in a background shell of its own (run_in_background), with the command exactly as written, and leave it running:\n${commandList(start)}`,
     );
   }
   if (onRequest.length > 0) {

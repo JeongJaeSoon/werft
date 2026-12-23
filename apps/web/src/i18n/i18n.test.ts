@@ -595,6 +595,9 @@ describe("i18n", () => {
     ["ko", "작업 중"],
     ["en", "Working"],
     ["ja", "作業中"],
+    ["ko", "멤버"],
+    ["ko", "멤버로 바꾸기"],
+    ["ko", "비공개 채널을 끕니다. 워크스페이스 멤버 누구나 봅니다."],
   ] as const)("the old names catch the %s path %p", (locale, old) => {
     const caught = OLD_MENU_NAMES[locale].filter((pattern) =>
       pattern.test(old),
@@ -609,8 +612,9 @@ describe("i18n", () => {
     ).toEqual([]);
   });
 
-  // The old running name is a bare word, so each lookahead exception and each
-  // word boundary has a sentence that must pass and a name that must not.
+  // The old running name and the old member word are bare words, so each
+  // exception and each word boundary has a sentence that must pass and a name
+  // that must not.
   test.each([
     ["ko", "작업 중 답글의 판단 기다림"],
     ["en", "Working through earlier requests."],
@@ -621,6 +625,9 @@ describe("i18n", () => {
     ["ja", "作業中のターンが途切れました。"],
     ["ja", "作業中の返信の判定待ち"],
     ["ja", "作業中のスレッドへの返信"],
+    ["ko", "비공개 채널의 지금 멤버"],
+    ["ko", "비활성 멤버십"],
+    ["ko", "/users-and-keys#5-멤버-내보내기와-인수"],
   ] as const)("the old names skip the %s sentence %p", (locale, text) => {
     expect(
       OLD_MENU_NAMES[locale].filter((pattern) => pattern.test(text)),

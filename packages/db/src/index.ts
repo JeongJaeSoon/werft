@@ -104,6 +104,7 @@ export * from "./access-control/login-settings.ts";
 export * from "./access-control/member-teams.ts";
 export { createPostgresPermissionStore } from "./access-control/permission-store.ts";
 export * from "./access-control/primary-owner.ts";
+export { createPostgresProfileStore } from "./access-control/profiles.ts";
 export * from "./access-control/session-shares.ts";
 export * from "./access-control/view-marks.ts";
 export * from "./access-control/workspace-settings.ts";
@@ -272,11 +273,8 @@ export {
   createPostgresEgressDestinationStore,
   savedRedirectHosts,
 } from "./sessions/egress-destinations.ts";
-export {
-  createPostgresEgressForwardBinding,
-  createPostgresEgressForwardRead,
-  SOURCE_ADDRESS_CHANGED,
-} from "./sessions/egress-forward.ts";
+export { createPostgresEgressForwardRead } from "./sessions/egress-forward.ts";
+export { createPostgresEgressForwardBinding } from "./sessions/egress-token-address.ts";
 export * from "./sessions/ended-attempt-exchanges.ts";
 export { purgeExpiredEnvStart } from "./sessions/env-start-purge.ts";
 export * from "./sessions/execution-revocation.ts";

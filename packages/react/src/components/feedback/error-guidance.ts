@@ -76,7 +76,7 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
   CREDENTIAL_UNBOUND:
     "연결 설정이 바뀌어 시작하지 못했습니다 — 에이전트 관리자에게 문의하세요.",
   AGENT_NOT_RUNNABLE:
-    "이 에이전트는 지금 쓸 수 없습니다(일시 정지·보관됐거나, 설정이 승인되지 않았거나, 월 예산이 없습니다) — 에이전트 관리자나 워크스페이스 관리자에게 문의하세요.",
+    "이 에이전트는 지금 쓸 수 없습니다(일시 정지·보관됐거나, 설정이 승인되지 않았거나, 월 예산이 없습니다) — 에이전트 관리자나 워크스페이스 어드민에게 문의하세요.",
   CREDENTIAL_REF_IN_USE:
     "이 자격 이름은 이미 다른 에이전트의 Slack 앱 연결이 쓰고 있습니다 — 다른 이름을 고르세요.",
   SELF_PROTECTED:
@@ -129,7 +129,7 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
   PENDING_REQUESTS_OPEN:
     "아직 답하지 않은 승인·질문이 있습니다 — 모두 답하거나 만료된 뒤 재개하세요.",
   MEMORY_ACCESS_ABOVE_CEILING:
-    "워크스페이스 기억 상한보다 높은 설정입니다 — 상한 이하를 고르거나 워크스페이스 관리자에게 상한을 올려 달라고 하세요.",
+    "워크스페이스 기억 상한보다 높은 설정입니다 — 상한 이하를 고르거나 워크스페이스 어드민에게 상한을 올려 달라고 하세요.",
   TEAM_MANAGES_AGENTS:
     "이 팀이 담당 팀인 에이전트가 있습니다 — 그 에이전트들의 담당 팀을 먼저 옮기세요.",
   MCP_SERVER_QUOTA_EXCEEDED:

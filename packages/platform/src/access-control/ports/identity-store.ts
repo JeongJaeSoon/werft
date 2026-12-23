@@ -376,6 +376,8 @@ export type MemberRowRecord = MemberRecord & {
   primaryOwner: boolean;
   administeredAgents: { id: string; name: string; via: "user" | "team" }[];
   lastActiveAt: Date | null;
+  /** The version of the member's photo; null when they have none. */
+  photoVersion: string | null;
 };
 
 /**

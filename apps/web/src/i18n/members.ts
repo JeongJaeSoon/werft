@@ -118,7 +118,7 @@ export const membersKo = {
   "members.tab.teams": "팀",
   "members.filter.label": "역할로 보기",
   "members.filter.all": "전체",
-  "members.filter.empty": "{role} 역할인 구성원이 없습니다.",
+  "members.filter.empty": "{role} 역할인 사람이 없습니다.",
 };
 
 export const membersEn: Record<keyof typeof membersKo, string> = {

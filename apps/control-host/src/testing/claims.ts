@@ -27,6 +27,7 @@ export async function claimed(db: Database, gateway: WorkerGateway) {
   return await gateway.bootstrapClaim(
     { kind: "bootstrap" },
     {
+      capabilities: { egress_start_bind: true },
       execution_id: launch.executionId,
       execution_generation: launch.generation,
       credential: { kind: "launch_nonce", nonce: launch.nonce },

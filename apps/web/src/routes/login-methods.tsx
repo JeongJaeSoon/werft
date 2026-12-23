@@ -18,6 +18,7 @@ import {
 } from "@werft-ai/ui";
 import { Lock, Shield } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { queryKeys } from "../api/queries.ts";
 import { useMe } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
@@ -220,6 +221,8 @@ export function LoginMethods() {
         }),
       });
       void reread();
+      if (method.photo_source)
+        void queryClient.invalidateQueries({ queryKey: queryKeys.me });
     },
     onError: (error) =>
       refuse(
@@ -386,11 +389,14 @@ export function LoginMethods() {
             ? "loginMethods.unlinkTitle.password"
             : "loginMethods.unlinkTitle",
         )}
-        consequence={t(
-          removing?.kind === "password"
-            ? "loginMethods.unlinkConsequence.password"
-            : "loginMethods.unlinkConsequence",
-        )}
+        consequence={[
+          t(
+            removing?.kind === "password"
+              ? "loginMethods.unlinkConsequence.password"
+              : "loginMethods.unlinkConsequence",
+          ),
+          ...(removing?.photo_source ? [t("loginMethods.unlinkPhoto")] : []),
+        ].join(" ")}
         target={
           removing?.kind === "oidc"
             ? [nameOf(t, removing), removing.email_at_link]

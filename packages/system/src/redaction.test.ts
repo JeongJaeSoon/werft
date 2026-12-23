@@ -80,6 +80,43 @@ describe("masking", () => {
     expect(masked).toEqual([]);
   });
 
+  test("a platform token and a grant are masked inside an address encoded once or twice", () => {
+    const leaked: string[] = [];
+    const encoded = [
+      encodeURIComponent,
+      (text: string) => encodeURIComponent(encodeURIComponent(text)),
+      (text: string) =>
+        encodeURIComponent(text).replace(/%../g, (hex) => hex.toLowerCase()),
+    ];
+    for (const { shape, value } of fakeSecrets()) {
+      if (shape !== "platform_token" && shape !== "mcp_grant") continue;
+      for (const lead of [
+        "https://werft.example/invite#token=",
+        "https://werft.example/invite/",
+        "https://werft.example/login#setup=",
+      ]) {
+        for (const [index, encode] of encoded.entries()) {
+          const shown = sanitizeText(`${encode(`${lead}${value}&next=1`)} end`);
+          const kept = `${encode(lead)}${REDACTED}${encode("&next=1")} end`;
+          if (shown !== kept) leaked.push(`${shape} after ${lead}, ${index}`);
+        }
+      }
+    }
+    expect(leaked).toEqual([]);
+  });
+
+  test("a value glued to letters or digits stays when a percent sign is further back", () => {
+    const masked: string[] = [];
+    for (const { shape, value } of fakeSecrets()) {
+      if (shape !== "platform_token" && shape !== "mcp_grant") continue;
+      for (const lead of ["%3", "%3Dab9", "%zz", "3D"]) {
+        const said = `${lead}${value}`;
+        if (sanitizeText(said) !== said) masked.push(`${shape} after ${lead}`);
+      }
+    }
+    expect(masked).toEqual([]);
+  });
+
   test("a credential followed by an underscore and a word is masked, the word stays where the value ends", () => {
     const leaked: string[] = [];
     const eaten: string[] = [];

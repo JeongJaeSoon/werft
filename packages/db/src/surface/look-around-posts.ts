@@ -11,6 +11,7 @@ import {
   type SurfaceOutboxWriter,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
+import { offered } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { startsOf } from "./conversation-proposals.ts";
@@ -35,9 +36,6 @@ type Owed = {
   /** Its run's post in Slack; null before one is asked for. */
   post_ts: string | null;
 };
-
-/** What the channel reads of a draft: never how its task ends. */
-const offered = (draft: ConversationTaskDraft) => draft.offer ?? draft.goal;
 
 /**
  * Withdraws the open proposals whose card, or the post it was to go under,

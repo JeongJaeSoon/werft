@@ -30,6 +30,7 @@ werft는 **비밀번호**(첫 admin 생성에 필수, 나중에 설치 전체에
 | `PLATFORM_SECRET_KEY` | client secret 봉인 키(설치에 이미 존재) |
 | `https` IdP | issuer와 모든 endpoint가 `https`(로컬 `localhost`·`127.0.0.1` 시험만 `http` 허용) |
 | API→IdP 네트워크 | API 서버에서 discovery·token·JWKS·UserInfo 도달 가능(사설망 가능, link-local `169.254.0.0/16` 거절) |
+| API→Google 사진(선택) | Google로 로그인한 사람의 사진을 쓰려면 API 서버에서 `lh3`부터 `lh6`까지의 `.googleusercontent.com:443`에 도달 가능. 막혀 있어도 로그인은 그대로 되고 사진만 비어 있다 |
 | IdP 관리자 권한 | IdP 앱(client) 생성 및 redirect URI 등록 권한 |
 
 `CONSOLE_ORIGIN`은 redirect URI 계산에 쓰이며, 없으면 공급자를 만들 수 없다(단일 서버는 [env 파일](/run-server/self-hosting/single-server#2-비밀과-설정-문서), Kubernetes는 values의 `api.extraEnv`). 로그인 흐름은 `__Host-` cookie를 쓰므로 콘솔을 반드시 `CONSOLE_ORIGIN`과 같은 host로 연다. `PLATFORM_SECRET_KEY`를 바꾸거나 잃으면 저장된 client secret을 읽지 못한다.

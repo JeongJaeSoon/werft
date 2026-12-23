@@ -70,7 +70,7 @@ export const sessionListKo = {
   "session.shareChange.workspaceHint": "워크스페이스 모두가 봅니다.",
   "session.shareChange.workspaceLimitedHint": "이 에이전트의 팀 사람이 봅니다.",
   "session.shareChange.teamHint":
-    "고른 팀의 지금 멤버가 봅니다. 내가 속한 팀에서 고릅니다.",
+    "고른 팀의 지금 구성원이 봅니다. 내가 속한 팀에서 고릅니다.",
   "session.shareChange.peopleHint":
     "지정한 사람을 그대로 둡니다. 이 창에서는 사람을 더하거나 빼지 않습니다.",
   "session.shareChange.privateWarning":

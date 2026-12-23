@@ -47,6 +47,7 @@ const usageView = (usage: AgentBudgetUsage) => ({
         1_000_000,
     ),
     converted: usage.costUsd.converted,
+    converted_in_workspace: usage.costUsd.convertedInWorkspace,
     reserved: usage.costUsd.reserved,
     agent_stopped: usage.costUsd.agentStopped,
     stopped: usage.costUsd.stopped,
