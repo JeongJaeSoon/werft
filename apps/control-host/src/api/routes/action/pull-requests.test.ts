@@ -27,6 +27,7 @@ import {
 import { releasePolicy } from "@werft-ai/platform/testing/github";
 import { hashApiKey } from "../../keys.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerPullRequestRoutes } from "./pull-requests.ts";
 
 const createApiApp = recordRouteErrors("routes/action/pull-requests.test.ts");
@@ -59,6 +60,7 @@ function app(
     release?: GitHubSessionContext["release"];
     policy?: GitHubSessionContext["policy"];
     schedule?: ScheduleOutcome;
+    frozen?: boolean;
   } = {},
 ) {
   const receipts: PullRequestReceipt[] = [];
@@ -236,7 +238,7 @@ function app(
     logger: { warn: () => {} },
     store: {
       previewAgent: async () => null,
-      isFrozenSession: async () => false,
+      isFrozenSession: async () => options.frozen ?? false,
       listPullRequestSources: async () => [],
       failHeadMoved: async () => {},
       schedule: async (input) => {
@@ -572,5 +574,31 @@ describe("pull request routes", () => {
         post(app(), "/comments", { body: "x", marker: "Bad Marker" }),
       ),
     ).toMatchObject({ status: 400, code: "BAD_REQUEST" });
+  });
+
+  test("closes a frozen session's pull requests for an admin, and no other session's", async () => {
+    const close = (target: ReturnType<typeof app>, body: unknown) =>
+      target.api.request(
+        `/v1/admin/sessions/${SESSION}/pull-requests/close`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: bearerFor("019a0000-0000-7000-8000-0000000000f1"),
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(body),
+        },
+      );
+    const body = { justification: "left the company" };
+
+    const frozen = await close(app({ frozen: true }), body);
+    expect(frozen.status).toBe(200);
+    expect(await frozen.json()).toEqual({ pull_requests: [] });
+    expect(await errorOf(close(app(), body))).toMatchObject({
+      status: 403,
+      code: "FORBIDDEN",
+      details: { reason_code: "session_not_frozen" },
+    });
+    expect(await errorOf(close(app(), {}))).toMatchObject({ status: 400 });
   });
 });
