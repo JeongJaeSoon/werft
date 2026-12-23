@@ -722,6 +722,15 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
     });
   });
 
+  test("a walk with one second left still looks up", () => {
+    // The script counts whole seconds, so the only second can turn before the
+    // lookup starts: one try of three has to get through.
+    const tries = [1, 2, 3]
+      .values()
+      .map(() => burst([], { ...dropping, PLAN_DROPPED_SECONDS: "1" }).result);
+    expect(tries.some((result) => result.dropped !== "unknown")).toBe(true);
+  });
+
   test("a lookup that stalls past the budget runs every job a main push plans by path", () => {
     const f = fixture(["README.md"], ["docs/a.md"]);
     const calls = join(f.temporary, "gh-calls");
