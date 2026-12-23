@@ -11,6 +11,24 @@ import type { EngineExitWatch } from "./engine-processes.ts";
  */
 export const INTERRUPT_CAPTURE_MS = 30_000;
 
+/** What a drain keeps from the capture to report the turn's end in. */
+export const END_REPORT_MS = 5_000;
+
+/**
+ * How long this stopped turn's capture gets: all that is left of a drain but
+ * `END_REPORT_MS`, and half of it once less than twice that is left.
+ */
+export function captureBudgetMs(
+  timeouts: { interruptCaptureMs?: number },
+  abandonsAt = Number.POSITIVE_INFINITY,
+): number {
+  const left = abandonsAt - performance.now();
+  return Math.min(
+    timeouts.interruptCaptureMs ?? INTERRUPT_CAPTURE_MS,
+    Math.max(left - END_REPORT_MS, left / 2),
+  );
+}
+
 type StopHost = {
   checkpoints: Pick<
     WorkerCheckpointPort,

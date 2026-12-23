@@ -86,7 +86,11 @@ export {
   sessionNeedsInput,
 } from "./pending-status.ts";
 export { liveSessionsPinning } from "./pinned-bundles.ts";
-export { lockConversationTurnInput } from "./postgres-unit-of-work.ts";
+export {
+  CREATE_SESSION,
+  lockConversationTurnInput,
+  SESSIONS_RESOURCE,
+} from "./postgres-unit-of-work.ts";
 export {
   lockSessionsOf,
   moveSessionShare,

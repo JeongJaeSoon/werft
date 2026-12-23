@@ -63,6 +63,14 @@ describe("variable names", () => {
     }
   });
 
+  // Each makes a shell or libc run code that the variable's value points at.
+  test.each(["SHELLOPTS", "BASHOPTS", "PS4", "GCONV_PATH", "LOCPATH"])(
+    "%s is reserved",
+    (name) => {
+      expect(envNameProblem(name)).toBe("reserved");
+    },
+  );
+
   test("the names the Claude adapter sets itself are reserved", () => {
     // profile.ts: runtimeEnvironment.
     for (const name of [

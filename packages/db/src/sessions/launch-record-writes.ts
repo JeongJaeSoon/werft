@@ -1,8 +1,59 @@
-import type { WorkerUnitOfWork } from "@werft-ai/platform";
+import type { WorkerBinding, WorkerUnitOfWork } from "@werft-ai/platform";
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { launchPlans } from "../schema.ts";
+import {
+  executions,
+  launchPlans,
+  workerImageRefusals,
+  workerLaunches,
+} from "../schema.ts";
+
+type ImageRuntime = NonNullable<WorkerBinding["launchRuntime"]>;
+
+/**
+ * Records the refusal and gives the launch's slot back the way a kill does:
+ * the bootstrap door shut and the execution asked to go. Its failure count
+ * is left alone, and so is the session, which stays waiting for a launch.
+ */
+export async function refuseWorkerImage(
+  tx: Database,
+  launch: typeof workerLaunches.$inferSelect,
+  assumed: ImageRuntime,
+  claimed: ImageRuntime,
+): Promise<void> {
+  const image = launch.image ?? "(unpinned)";
+  await tx
+    .insert(workerImageRefusals)
+    .values({
+      image,
+      assumedEngine: assumed.engine,
+      assumedSdkVersion: assumed.sdkVersion,
+      assumedCliVersion: assumed.cliVersion,
+      assumedProfileScheme: assumed.profileDigestScheme,
+      claimed,
+      executionId: launch.executionId,
+    })
+    .onConflictDoNothing();
+  await tx
+    .update(workerLaunches)
+    .set({
+      nonceHash: null,
+      launchRetryAt: null,
+      replacementReason: null,
+      lastLaunchError: `worker image ${image} runs ${JSON.stringify(claimed)}, not the configured ${JSON.stringify(assumed)}`,
+    })
+    .where(eq(workerLaunches.executionId, launch.executionId));
+  await tx
+    .update(executions)
+    .set({ desiredState: "terminated" })
+    .where(
+      and(
+        eq(executions.id, launch.executionId),
+        eq(executions.generation, launch.generation),
+      ),
+    );
+}
 
 /** Completes the record of the launch the claim took up. */
 export async function recordLaunch(

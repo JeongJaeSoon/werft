@@ -39,6 +39,7 @@ import {
 import { SECRET_VALUE_LENGTH, SECRET_VALUE_PATTERN } from "../auth/limits.ts";
 import { FormError } from "../components/auth-page.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
+import { sectionTarget } from "./integration-sections.tsx";
 import { githubSettingsKey } from "./workspace-github-access.tsx";
 import type { OnOutcome } from "./workspace-settings.tsx";
 import { storeOff } from "./workspace-slack.tsx";
@@ -192,6 +193,7 @@ export function GitHubUserLinkRow({
 
   return (
     <SettingsSection
+      {...sectionTarget("github-user-link")}
       title={t("githubUserLink.title")}
       description={
         chosen

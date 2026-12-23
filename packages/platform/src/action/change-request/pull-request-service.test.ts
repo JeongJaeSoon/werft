@@ -16,6 +16,7 @@ import {
 import { repositoryBinding } from "../../catalog/bindings.ts";
 import type { SessionCatalog } from "../../catalog/catalog.ts";
 import {
+  AGENT_DELETED_REFUSAL,
   GitHubCallError,
   type GitHubGate,
   GitHubGateError,
@@ -1009,12 +1010,12 @@ describe("opening a pull request", () => {
           links: { "user-2": { id: "42", login: "hubot" } },
         },
       });
-      expect(body).toContain("- Requested by: hubot (Slack)");
-      expect(body).toContain(
-        "Co-authored-by: hubot <42+hubot@users.noreply.github.com>",
+      expect(body).toBe(
+        TAIL.replace(
+          "</details>",
+          "- Requested by: hubot (Slack)\n</details>",
+        ).replace("octocat <583231+octocat", "hubot <42+hubot"),
       );
-      expect(body).not.toContain("Co-authored-by: octocat");
-      expect(body).not.toContain("@hubot");
     });
 
     test("a turn nobody asked names none, and a push no turn asked keeps the starter's tail", async () => {
@@ -1531,6 +1532,44 @@ describe("updating against the body that was read (94S-1453)", () => {
     });
     expect(h.bodies.get(7)).toBe(`Person's note\n\nAgent's line\n\n${h.tail}`);
     expect(h.writes).toEqual([7]);
+  });
+
+  test("a body read by number, closing lines and all, is sent back and has them once", async () => {
+    for (const eol of ["\n", "\r\n"]) {
+      for (const field of [
+        "body",
+        "summary",
+        "rationale",
+        "testing",
+        "notes",
+      ] as const) {
+        const h = await opened("Person's note");
+        const whole = `${h.bodies.get(7)}\n\nBelow`.replaceAll("\n", eol);
+        h.bodies.set(7, whole);
+        await h.service.update(actor, SESSION, PUSH, {
+          readBody: async () => ({ [field]: `${whole}${eol}Agent's line` }),
+          expectedBodySha256: bodySha256(whole),
+        });
+        const written = h.bodies.get(7) ?? "";
+        expect(written.endsWith(`\n\n${h.tail}`)).toBe(true);
+        expect(written.split("Opened in a Werft session")).toHaveLength(2);
+        for (const kept of ["Person's note", "Below", "Agent's line"])
+          expect(written).toContain(kept);
+      }
+    }
+  });
+
+  test("a body that only its closing lines take past the limit is not rewritten without its hash", async () => {
+    // What a read by number answers cut, so the end of it was not read.
+    const h = await opened("a".repeat(GET_PULL_REQUEST_BODY_MAX_BYTES));
+    expect(
+      await refusal(
+        h.service.update(actor, SESSION, PUSH, {
+          readBody: async () => ({ body: "Shorter" }),
+        }),
+      ),
+    ).toMatchObject({ details: { refusal: "body_unverified" } });
+    expect(h.writes).toEqual([]);
   });
 
   test("a body edited after the read is refused as body_changed, with no write, the title's included", async () => {
@@ -2267,10 +2306,16 @@ describe("the repository's pull request template", () => {
     const repository = fakeRepositoryReads({
       ".github/pull_request_template.md": TEMPLATE,
     });
-    const { service, created, receipts } = harness({ repository });
+    const getRepository = repository.reads.getRepository;
+    repository.reads.getRepository = () => {
+      calls.push("repository");
+      return getRepository();
+    };
+    const { service, created, receipts, calls } = harness({ repository });
     const opened = await service.open(actor, SESSION, PUSH, {
       readBody: async () => FIELDS,
     });
+    expect(calls).toEqual(["repository", `find ${HEAD}`, `create ${HEAD}`]);
     expect(opened.body_source).toEqual({
       kind: "repository",
       path: ".github/pull_request_template.md",
@@ -2325,10 +2370,11 @@ describe("the repository's pull request template", () => {
       "docs/PULL_REQUEST_TEMPLATE/a.md": "## A",
       "docs/PULL_REQUEST_TEMPLATE/b.md": "## B",
     });
-    const { service, created, receipts } = harness({ repository });
+    const { service, created, receipts, warnings } = harness({ repository });
     const opened = await service.open(actor, SESSION, PUSH, {
       readBody: async () => FIELDS,
     });
+    expect(warnings).toEqual([]);
     expect(opened.body_source).toEqual({
       kind: "platform",
       path: "docs/PULL_REQUEST_TEMPLATE",
@@ -2537,6 +2583,27 @@ describe("merging the pull request", () => {
       result: { verdict: "allow", merged: true, method: "squash" },
     });
     expect(h.dueAgain).toEqual([recorded.url]);
+  });
+
+  test("whatever writes a deleted agent's pull request says the agent was deleted, and the forge is not called", async () => {
+    const h = withPullRequest();
+    h.refuseGitHub("agent_deleted");
+    // One already opened is answered from its record.
+    const unopened = harness({ gateRefusal: "agent_deleted" });
+    const readBody = async () => ({ body: "hi" });
+    for (const write of [
+      () => unopened.service.open(actor, SESSION, PUSH, { readBody }),
+      () => h.service.update(actor, SESSION, PUSH, { readBody }),
+      () => h.service.comment(actor, SESSION, PUSH, { readBody }),
+      () => merge(h),
+    ]) {
+      await expect(write()).rejects.toMatchObject({
+        code: "GITHUB_REFUSED",
+        message: AGENT_DELETED_REFUSAL,
+        details: { reason_code: "agent_deleted" },
+      });
+    }
+    expect([...h.calls, ...unopened.calls]).toEqual([]);
   });
 
   test("a gate refusal (merge_off) ends it before the forge is called", async () => {

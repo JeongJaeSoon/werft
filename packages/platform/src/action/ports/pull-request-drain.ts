@@ -19,6 +19,8 @@ export const PULL_REQUEST_STAGE_ERRORS = [
   "catalog_changed",
   "target_refused",
   "github_refused",
+  // The gate's one refusal with a name of its own here.
+  "agent_deleted",
   "no_forge",
   "forge_failed",
   // The forge could not be asked whether a pull request already exists, or

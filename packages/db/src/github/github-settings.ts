@@ -380,6 +380,7 @@ export function createPostgresGitHubGateStore(
           agentId: agents.id,
           workspaceId: agents.workspaceId,
           githubEnabled: agents.githubEnabled,
+          agentStatus: agents.status,
           releaseId: agentReleases.id,
           ...githubPolicyColumns,
           // The ceiling comes in the statement that reads the agent's
@@ -433,6 +434,7 @@ export function createPostgresGitHubGateStore(
                 workspaceId: row.workspaceId,
                 // Off now, or off as the session started: both close it.
                 githubEnabled: row.githubEnabled && policy.enabledAtStart,
+                deleted: row.agentStatus === "archived",
               },
         release: row.releaseId === null ? null : { id: row.releaseId },
         policy,

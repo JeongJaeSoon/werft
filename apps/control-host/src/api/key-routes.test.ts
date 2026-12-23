@@ -262,6 +262,7 @@ describe("a signed-in person on the routes keys no longer reach", () => {
     "GET /v1/agents/{id}/admins",
     "GET /v1/agents/{id}/routines",
     "GET /v1/routines/{id}",
+    "GET /v1/repository-docker-notices",
     "GET /v1/workspace/mcp-servers",
     "GET /v1/workspace/skills",
     "GET /v1/workspace/image-packages",

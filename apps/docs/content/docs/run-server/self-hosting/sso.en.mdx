@@ -38,7 +38,7 @@ If your installation previously used environment-variable Google sign-in, read [
 
 ### 1. Create the provider [#1-공급자-만들기]
 
-1. Sign in as an admin and open **Settings > Workspace > Login**.
+1. Sign in as an admin and open **Settings > Organization > Login**.
 2. Choose **Add provider** and enter **Name** (button label, up to 64 characters) and **Issuer** (exact string from the IdP, including or omitting any trailing `/`).
 3. Choose **Create**. The server immediately validates `<issuer>/.well-known/openid-configuration`; if invalid, nothing is created and the reason is displayed ([Configuration document problems](/run-server/self-hosting/reference/sso-providers#설정-문서의-문제)).
 4. Once validated, a disabled provider is created in **Draft** state and its detail screen opens.
@@ -123,7 +123,7 @@ Allowed domains and **Verified email** still apply to invite sign-up. A provider
 
 ### 8. Link and unlink accounts [#8-계정-연결과-끊기]
 
-When the IdP's proven email matches a werft account's email, signing in once links it automatically. To link an account with a different email or to unlink a method, use **Personal settings > Sign-in methods** (`/settings/login-methods`) in the console. The screen calls the `/v1/auth/me/login-methods` API.
+When the IdP's proven email matches a werft account's email, signing in once links it automatically. To link an account with a different email or to unlink a method, use **My account > Sign-in methods** (`/account#login-methods`) in the console. The screen calls the `/v1/auth/me/login-methods` API.
 
 - Choose **Connect** and sign in at the IdP to link that provider account even if the email differs; you return to the same screen (the provider's allowed domains and **Verified email** rules still apply). Over the API, start with `POST /v1/auth/me/login-methods/{provider_id}/link/start`.
 - Linking and unlinking work only within 10 minutes of signing in (sign in again if expired). Each provider account links to one user, and each user links at most one account per provider.
@@ -144,7 +144,7 @@ Enabling a provider with the same issuer (`https://accounts.google.com`) matches
 
 ### 10. Close password sign-in and emergency admin [#10-비밀번호-로그인-닫기와-비상-관리자]
 
-To require everyone to use an OIDC provider, open **Settings > Workspace > Login**, scroll to **Danger zone**, and choose **Close** under **Close password sign-in**. Even while closed, one **emergency admin** retains password sign-in in case providers fail.
+To require everyone to use an OIDC provider, open **Settings > Organization > Login**, scroll to **Danger zone**, and choose **Close** under **Close password sign-in**. Even while closed, one **emergency admin** retains password sign-in in case providers fail.
 
 The emergency admin is one active user with a password whose oldest active membership has the admin role. On a new installation this starts as the first admin; choose **Change** next to **Emergency admin** to pick another admin with membership in this workspace (it cannot be left empty). The designated emergency admin cannot be disabled, demoted from admin, or have their password unlinked (`409`, `emergency_admin`)—switch the emergency admin first (if no other admin has a password, issue one via `reset-password` in [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애)).
 
@@ -156,7 +156,7 @@ Closing password sign-in requires all three conditions below (otherwise the butt
 | Emergency admin is set and can currently sign in with a password | `no_emergency_admin` |
 | Acting admin is the emergency admin or linked to an enabled provider | `locks_out_actor` |
 
-If the acting admin is not yet linked to an enabled provider, connect it in **Personal settings > Sign-in methods** (when the email matches, signing in once with that provider links it too). Closing immediately ends all password sessions except the emergency admin's, and changing the emergency admin while closed ends the previous emergency admin's password sessions.
+If the acting admin is not yet linked to an enabled provider, connect it in **My account > Sign-in methods** (when the email matches, signing in once with that provider links it too). Closing immediately ends all password sessions except the emergency admin's, and changing the emergency admin while closed ends the previous emergency admin's password sessions.
 
 | Action | Result while password sign-in is closed |
 | --- | --- |
@@ -188,7 +188,7 @@ Expected response: `{"password":"on","providers":[{"id":"<provider-id>","display
 - **Sign-in `401` ("Could not sign in with this account — …")**: No linked account, invite, or sign-up rule matched, or auto-linking was refused because the IdP did not prove the address (`email_verified` not `true` or Google `hd` mismatch). Have an admin run test sign-in with that account to inspect "If this account signs in" and the reason code.
 - **Sign-in `403` ("This account cannot sign in — …")**: The email domain is outside allowed domains.
 - **Post-IdP `503` ("Server is not responding — …")**: The API could not reach the IdP, received an IdP error, or blocked the IdP address. Run test sign-in to check the `provider_` reason code.
-- **`409 LOGIN_LINK_REQUIRED`**: Another account from the same provider is already linked to that email, or the IdP's proven email differs from the invite email. Sign in with the originally linked method, then connect the account in **Personal settings > Sign-in methods** (disconnect first if another account of the same provider is linked). If you cannot sign in that way, have an admin [reopen password sign-in](#되돌리기).
+- **`409 LOGIN_LINK_REQUIRED`**: Another account from the same provider is already linked to that email, or the IdP's proven email differs from the invite email. Sign in with the originally linked method, then connect the account in **My account > Sign-in methods** (disconnect first if another account of the same provider is linked). If you cannot sign in that way, have an admin [reopen password sign-in](#되돌리기).
 - **Buttons on the sign-in methods screen are disabled, or the link/unlink API returns `403` (`session_too_old`)**: More than 10 minutes elapsed since sign-in. Log out, sign in again, and retry.
 - **Rejected when returning from IdP**: The console was opened under a host different from `CONSOLE_ORIGIN`, breaking the cookie. Open it at `CONSOLE_ORIGIN`.
 

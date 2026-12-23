@@ -198,26 +198,27 @@ export function sessionVisibleTo(db: Database, viewer: SessionViewer): SQL {
   return withinShare(db, viewer, inViewerChannel(viewer));
 }
 
-/** Recheck the database share for a turn admitted under the channel policy.
- * Slack membership cannot be queried under the session lock. A key never
- * passes the channel check, including when a channel became private later.
+/** Recheck the database share for turns admitted under the channel policy:
+ * which of the sessions are still shared with who asked. Slack membership
+ * cannot be queried under the session lock. A key never passes the channel
+ * check, including when a channel became private later.
  */
-export async function submittedTurnInShare(
+export async function submittedSessionsInShare(
   db: Database,
-  sessionId: string,
+  sessionIds: readonly string[],
   viewer: SessionViewer,
-) {
+): Promise<Set<string>> {
   const person = viewer.userId !== null && viewer.apiKeyId === null;
-  const [row] = await db
+  const rows = await db
     .select({ id: sessions.id })
     .from(sessions)
     .where(
       and(
-        eq(sessions.id, sessionId),
+        inArray(sessions.id, [...sessionIds]),
         withinShare(db, viewer, person ? sql`true` : null),
       ),
     );
-  return !!row;
+  return new Set(rows.map((row) => row.id));
 }
 
 function withinShare(db: Database, viewer: SessionViewer, channel: SQL | null) {

@@ -102,6 +102,13 @@ jobs:
             source: docker.io/library/docker
             tag: "28-dind"
             digest: sha256:2a232a42256f70d78e3cc5d2b5d6b3276710a0de0596c145f627ecfae90282ac
+          # The docker session slot's image the chart pins
+          # (deploy/helm/werft/templates/_helpers.tpl): the docker suite runs
+          # its start script in it.
+          - name: docker
+            source: docker.io/library/docker
+            tag: "29.10.2-dind"
+            digest: sha256:2e5afaf0dca61bfd7da2939d4d446772b9fdcd2f9da0d18a4613d4a454dfb30c
           # The kind cluster `k8s-smoke` starts: the node image
           # kind v0.33.0 defaults to, and the registry deploy/kind/up.sh
           # pushes the app images to.

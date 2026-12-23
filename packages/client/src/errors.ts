@@ -60,41 +60,40 @@ interface ErrorBody {
 const text = (value: unknown): string | undefined =>
   typeof value === "string" ? value : undefined;
 
-/**
- * What a failed answer says about trying again, read the same way here and in
- * the SDK. `retryable` is true only when an API error body says so: a proxy's
- * page never does. Retry-After is read in its seconds form only; an HTTP date,
- * an empty value or junk reads as none.
- */
-export function retryHints(
-  response: Response,
-  body: unknown,
-): { retryable: boolean; retryAfterMs: number | undefined } {
+/** Keep missing fields distinct from fallback values chosen by the client and SDK. */
+export function readApiError(response: Response, body: unknown) {
   const error = (body as ErrorBody | null | undefined)?.error;
+  const code = text(error?.code);
+  // Only the seconds form of Retry-After is supported, not HTTP dates.
   const header = response.headers.get("retry-after");
   const seconds =
     header === null || header.trim() === "" ? Number.NaN : Number(header);
   return {
-    retryable: typeof error?.code === "string" && error.retryable === true,
+    code,
+    message: text(error?.message),
+    requestId: text(error?.request_id),
+    details: error?.details,
+    retryable: code !== undefined && error?.retryable === true,
     retryAfterMs:
       Number.isFinite(seconds) && seconds >= 0 ? seconds * 1_000 : undefined,
   };
 }
 
+export function retryHints(response: Response, body: unknown) {
+  const { retryable, retryAfterMs } = readApiError(response, body);
+  return { retryable, retryAfterMs };
+}
+
 /** A non-2xx response and its parsed body, as one error shape. */
 export function errorFromResponse(response: Response, body: unknown): ApiError {
-  // The body is whatever answered, a proxy's page included; only a field of
-  // the right type is taken from it.
-  const error = (body as ErrorBody | null | undefined)?.error;
+  const { code, message, requestId, ...detail } = readApiError(response, body);
   return new ApiError(
     response.status,
-    (text(error?.code) as ApiErrorCode | undefined) ?? "UNKNOWN",
-    text(error?.message) ?? response.statusText,
+    (code as ApiErrorCode | undefined) ?? "UNKNOWN",
+    message ?? response.statusText,
     {
-      requestId:
-        text(error?.request_id) ?? response.headers.get("x-request-id"),
-      details: error?.details ?? null,
-      ...retryHints(response, body),
+      ...detail,
+      requestId: requestId ?? response.headers.get("x-request-id"),
     },
   );
 }

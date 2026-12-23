@@ -614,8 +614,9 @@ describe("WorkerHost turn that ran long", () => {
 async function signalled(
   run: ScriptedRun,
   checkpoints: Partial<WorkerCheckpointPort> = {},
+  times: Partial<WorkerTimeouts> = {},
 ) {
-  const made = host(run, checkpoints);
+  const made = host(run, checkpoints, undefined, times);
   made.gateway.enqueue("go");
   const loop = made.worker.runLoop();
   await waitFor(() => run.inputs.length === 1, "the input");
@@ -684,6 +685,23 @@ describe("WorkerHost told to stop while a turn runs", () => {
 
     expect(captures).toBe(2);
     expect(gateway.finalized).toEqual([]);
+    expect(summary.outcome).toBe("failed");
+  });
+
+  // The gateway refuses that end and tells a muted thread the work was not
+  // saved, which it can only do if the end reaches it.
+  test("a capture that never answers gives way while the drain still has time to report the end", async () => {
+    const { run } = stoppableRun();
+    const { gateway, loop } = await signalled(
+      run,
+      { capture: () => new Promise(() => {}) },
+      { drainTimeoutMs: 400 },
+    );
+
+    expect(await run.admit("c1")).toBe(false);
+    const summary = await loop;
+
+    expect(gateway.calls).toContain("finalize");
     expect(summary.outcome).toBe("failed");
   });
 

@@ -70,13 +70,13 @@ A denial overrides any grant, wherever it comes from. To lift an inherited denia
 
 ## Change permissions in the console
 
-Admins change permissions in **Workspace settings > Roles and permissions**. Members do not see this screen, and API keys cannot change permissions.
+Admins change permissions in **Settings > Organization > Roles and permissions**. Members do not see this screen, and API keys cannot change permissions.
 
 1. In **Matrix**, check each action's default access and whether it is assignable.
 2. In **Roles and groups**, create a permission group and allow or deny actions. You can combine several groups in one role.
 3. In **Assignments**, choose a member or team and set roles, groups and individual actions.
 4. In **Review changes**, check what is added, edited and removed, then save.
-5. In **Effective access**, choose a member to see the result and where it comes from.
+5. In **Access by member**, choose a member to see the result and where it comes from.
 
 If you leave the screen with unsaved changes, the console asks you to confirm.
 
@@ -142,6 +142,7 @@ The columns for the person who started it and those it is shared with assume the
 
 - **Send messages** requires the right to use the session's agent.
 - **Change sharing** is for the person who started the session. For a session no person started, such as one from an agent key, agent admins and workspace admins change it.
+- **Recover** has two decisions that anyone who can send messages to the session can also make: giving up the turn whose outcome is unknown (`abandon`) and starting fresh (`start_fresh`).
 
 ## Who can answer an approval request [#approvals]
 

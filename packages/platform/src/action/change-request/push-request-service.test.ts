@@ -14,6 +14,7 @@ import {
 } from "../../access-control/policy.ts";
 import type { SessionCatalog } from "../../catalog/catalog.ts";
 import type { PushSourceResult } from "../../checkpoints/checkpoint-service.ts";
+import { AGENT_DELETED_REFUSAL } from "../../github/ports/github-gate.ts";
 import type {
   CreatePushRequestInput,
   PushPolicyApproval,
@@ -248,6 +249,7 @@ describe("a push to another repository", () => {
       gitCommit: "a".repeat(40),
     },
     pushAttached: PushAttached = "allow",
+    state: { stopped?: boolean; agentDeleted?: boolean } = {},
   ) {
     const created: CreatePushRequestInput[] = [];
     const refusals: PushRefusalRecord[] = [];
@@ -261,6 +263,7 @@ describe("a push to another repository", () => {
       store: {
         replayCreate: async () => null,
         findSession: async () => ({
+          ...state,
           repositoryId: own,
           attached,
           github,
@@ -325,6 +328,27 @@ describe("a push to another repository", () => {
     expect(refusals.at(-1)?.result).toMatchObject({ repository_id: "tools" });
     expect(await to("docs")).toBeNull();
     expect(created.map((input) => input.repositoryId)).toEqual(["docs"]);
+  });
+
+  test("a push of a deleted agent's session is refused for the deletion, not for the stop it left", async () => {
+    const { to, created, refusals } = pushing(
+      null,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { stopped: true, agentDeleted: true },
+    );
+    expect(await to()).toMatchObject({
+      code: "GITHUB_REFUSED",
+      message: AGENT_DELETED_REFUSAL,
+      details: { refusal: "github_refused", reason_code: "agent_deleted" },
+    });
+    expect(refusals.at(-1)?.result).toMatchObject({
+      reason_code: "agent_deleted",
+    });
+    expect(created).toEqual([]);
   });
 
   test("a checkpoint whose worker found wrongly attributed commits is refused", async () => {

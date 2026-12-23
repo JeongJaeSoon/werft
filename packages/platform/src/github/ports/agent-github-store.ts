@@ -75,7 +75,6 @@ export interface AgentGitHubStore {
     agentId: string;
     enabled: boolean;
     principal: Principal;
-    /** Roles holding the right outright; anyone else must administer the agent. */
   }): Promise<SetAgentGitHubResult>;
   /**
    * Replaces the agent's settings row in one transaction: the agent row is

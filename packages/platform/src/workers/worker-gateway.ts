@@ -536,6 +536,7 @@ export function createWorkerGateway(deps: {
     observePlace?: SessionPlaceObserver;
   };
   onMcpReceiptError?: (error: unknown) => void;
+  onAnswerJudgeError?: Parameters<typeof standingAnswers>[3];
   // Called when the note on why a model was cut could not be written; the
   // cut stands either way, and a lost note is not retried by a later regrant.
   onModelCutError?: (
@@ -2007,8 +2008,7 @@ export function createWorkerGateway(deps: {
             ...(binding.grants === undefined || binding.grants.length === 0
               ? {}
               : {
-                  // Only an image that keeps the allow bound gets the
-                  // rules, as pending-control-wire's withoutUnparsedRemember.
+                  // As pending-control-wire's withoutUnparsedRemember.
                   grants: binding.grants.map(
                     ({
                       remember_offer: offer,
@@ -2034,6 +2034,7 @@ export function createWorkerGateway(deps: {
             ...(gitAuthor === undefined ? {} : { git_author: gitAuthor }),
             ...(issued.length === 0 ? {} : { git_issued: issued }),
             ...(agentMemory ? { agent_memory: true as const } : {}),
+            ...binding.repositoryOnWire,
             ...(deps.telemetry === undefined
               ? {}
               : { telemetry: await deps.telemetry.claim() }),
@@ -2985,6 +2986,7 @@ export function createWorkerGateway(deps: {
         deps.authorization,
         fence.sessionId,
         result.answers,
+        deps.onAnswerJudgeError,
       );
       return pendingControlResponseOf(
         { ...result, answers },

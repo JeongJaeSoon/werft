@@ -4,7 +4,6 @@ import type {
   AuthorizationReason,
 } from "../access-control/authorization.ts";
 import type { SlackSurfaceAction } from "../agents/surfaces.ts";
-import type { ApprovalPlace } from "../api/event.ts";
 import {
   TURN_STORAGE_UNAVAILABLE_REASON,
   TURN_WORKER_GONE_REASON,
@@ -160,6 +159,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "승인을 기다리고 있어요({count}건). 이 스레드의 카드나 웹에서 답해 주세요.",
   statusCutOff:
     "하던 턴이 끊겨 있어요. 저를 멘션만 하면 마지막 저장 지점에서 이어서 해요.",
+  statusHeld: "하던 턴이 끊겨 있어요. 답하면 하던 곳에서 이어 갑니다.",
   statusIdle: "도는 일이 없어요. 마지막 턴은 {time}에 끝났어요.",
   statusNothing: "도는 일이 없어요.",
   statusAnswering: "지금 답을 만들고 있어요.",
@@ -236,7 +236,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   sessionLimitUnknownPrice:
     "비용을 셀 수 없어 모델을 부르지 않았어요. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 작업의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문이에요(앞선 호출 때문이면 이 작업에서는 모델을 더 부르지 않아요). 단가를 아는 모델로 새 작업을 맡기거나 워크스페이스 어드민에게 문의해 주세요",
   sessionLimitSpend:
-    "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도에 닿아 모델을 부르지 못했어요. 워크스페이스 어드민이 실행 설정에서 닿은 한도를 모두('세션 비용 한도 (USD)', '세션 토큰 한도' 가운데 하나나 둘 다) 올리면 풀려요",
+    "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도에 닿아 모델을 부르지 못했어요. 워크스페이스 어드민이 세션 규칙에서 닿은 한도를 모두('세션 비용 한도 (USD)', '세션 토큰 한도' 가운데 하나나 둘 다) 올리면 풀려요",
   // A task a conversation turn would start. The three refusals
   // go to the requester alone and name no permission; the rest are the
   // thread's.
@@ -244,6 +244,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   taskChannel: "이 채널에서는 작업을 시작할 수 없어요",
   taskNoRight: "이 요청으로는 작업을 시작할 권한이 없어요",
   taskFailed: "작업을 시작하지 못했어요.",
+  // Replies that waited too long on a task still opening. {people} are their
+  // writers' mentions.
+  replyUndelivered: "{people} 메시지를 전달하지 못했어요. 다시 보내 주세요.",
   // A mention in a task's thread while the task wraps up (closing): taken
   // up once it is done, said once per closing.
   taskClosingWait: "작업을 마무리하고 있어요. 끝나면 이 글에 이어서 답할게요.",
@@ -447,6 +450,12 @@ const SLACK_NOTICE_MESSAGES_KO = {
   routineProposalSharingUnconfirmed:
     "채널이 다른 조직과 공유됐는지 확인하지 못했어요. 잠시 뒤 다시 해 주세요",
   routinePauseRunOver: "이미 끝난 회차예요",
+  // [Block] on the notice that a repository file turned Docker on.
+  dockerBlock: "막기",
+  dockerBlockAlready: "이미 막혀 있습니다",
+  dockerBlockNoRight: "이 에이전트의 docker를 막을 권한이 없어요",
+  dockerBlockUnavailable:
+    "지금은 docker를 막지 못했어요. 잠시 뒤 다시 눌러 주세요",
   // What the presser of [Turn back on] alone is told.
   routineResumed: "정해진 시간 실행을 다시 켰어요",
   routineAlreadyOn: "이 정해진 시간 실행은 이미 켜져 있어요",
@@ -610,6 +619,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "承認を待っています（{count}件）。このスレッドのカードかWebで答えてください。",
     statusCutOff:
       "途中のターンが途切れています。私をメンションだけすると、最後の保存地点から続けます。",
+    statusHeld:
+      "途中のターンが途切れています。返信すると中断したところから続けます。",
     statusIdle:
       "動いている作業はありません。最後のターンは{time}に終わりました。",
     statusNothing: "動いている作業はありません。",
@@ -661,12 +672,14 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     sessionLimitUnknownPrice:
       "費用を数えられないため、モデルを呼び出しませんでした。要求したモデルにこの呼び出しに合う単価がないか、この作業の前の呼び出しに費用を数えられないものがあったためです（後者の場合、この作業ではこれ以上モデルを呼び出しません）。単価が分かるモデルで新しい作業を依頼するか、ワークスペースの管理者に問い合わせてください",
     sessionLimitSpend:
-      "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限に達するため、モデルを呼び出せませんでした。ワークスペースの管理者が「実行の設定」で、達した上限をすべて(「セッションの費用上限 (USD)」「セッションのトークン上限」のどちらか、または両方)上げると解除されます",
+      "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限に達するため、モデルを呼び出せませんでした。ワークスペースの管理者が「セッションルール」で、達した上限をすべて(「セッションの費用上限 (USD)」「セッションのトークン上限」のどちらか、または両方)上げると解除されます",
     taskConnect:
       "作業を始めるには、Webコンソールで Slack アカウントを連携してください。",
     taskChannel: "このチャンネルでは作業を始められません",
     taskNoRight: "このリクエストでは作業を始める権限がありません",
     taskFailed: "作業を始められませんでした。",
+    replyUndelivered:
+      "{people} メッセージをお届けできませんでした。もう一度送ってください。",
     taskClosingWait:
       "作業をまとめています。終わったら、この投稿に続けて返信します。",
     workStopped:
@@ -809,6 +822,12 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineProposalSharingUnconfirmed:
       "チャンネルが他の組織と共有されているか確認できませんでした。しばらくしてからもう一度お試しください",
     routinePauseRunOver: "この回はすでに終了しています",
+    dockerBlock: "ブロック",
+    dockerBlockAlready: "すでにブロックされています",
+    dockerBlockNoRight:
+      "このエージェントのDockerをブロックする権限がありません",
+    dockerBlockUnavailable:
+      "今はDockerをブロックできませんでした。しばらくしてからもう一度押してください",
     routineResumed: "定期実行を再開しました",
     routineAlreadyOn: "この定期実行はすでに動いています",
     routineResumeNoRight: "この定期実行を再開する権限がありません",
@@ -960,6 +979,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Waiting for approval ({count}). Answer on the card in this thread or on the web.",
     statusCutOff:
       "The turn I was on was cut off. Mention me with nothing else and I'll go on from the last save point.",
+    statusHeld:
+      "The turn I was on was cut off. Reply and I'll go on from where I was.",
     statusIdle: "Nothing is running. The last turn ended at {time}.",
     statusNothing: "Nothing is running.",
     statusAnswering: "Writing an answer now.",
@@ -1010,11 +1031,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     sessionLimitUnknownPrice:
       "The cost can't be counted, so the model was not called: the requested model has no known price for this call, or an earlier call in this task had a cost that could not be counted (in that case this task calls no further model). Start a new task on a model with a known price or ask a workspace admin",
     sessionLimitSpend:
-      "With this call's expected usage, this session would reach its cost or token limit, so the model could not be called. It lifts when a workspace admin raises every limit reached (“Session cost limit (USD)”, “Session token limit”, or both) under Execution settings",
+      "With this call's expected usage, this session would reach its cost or token limit, so the model could not be called. It lifts when a workspace admin raises every limit reached (“Session cost limit (USD)”, “Session token limit”, or both) under Session rules",
     taskConnect: "To start a task, link your Slack account in the web console.",
     taskChannel: "Tasks can't be started in this channel",
     taskNoRight: "This request doesn't have permission to start a task",
     taskFailed: "The task couldn't be started.",
+    replyUndelivered:
+      "{people} Your message couldn't be delivered. Please send it again.",
     taskClosingWait:
       "I'm wrapping up the task. Once it's done, I'll reply to this message.",
     workStopped:
@@ -1158,6 +1181,12 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineProposalSharingUnconfirmed:
       "Couldn't check whether another organization shares this channel. Try again in a moment",
     routinePauseRunOver: "This run is already over",
+    dockerBlock: "Block",
+    dockerBlockAlready: "Docker is already blocked",
+    dockerBlockNoRight:
+      "You don't have permission to block Docker for this agent",
+    dockerBlockUnavailable:
+      "Docker couldn't be blocked right now. Press again in a moment",
     routineResumed: "The scheduled run is back on",
     routineAlreadyOn: "This scheduled run is already on",
     routineResumeNoRight:
@@ -1292,6 +1321,13 @@ export function slackCutOffWords(
   return undefined;
 }
 
+/** A Slack date each reader sees in their own time zone, UTC where Slack cannot. */
+export function slackDateTime(at: Date): string {
+  const seconds = Math.floor(at.getTime() / 1000);
+  const fallback = `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+  return `<!date^${seconds}^{date_short_pretty} {time}|${fallback}>`;
+}
+
 /** A notice's words in one language, its `{count}`, `{time}` and `{cost}` filled in. */
 export function slackNoticeText(
   locale: UserLocale,
@@ -1371,6 +1407,16 @@ export function listenChangedText(
     .replaceAll("{bot}", () => who.bot);
 }
 
+export function replyUndeliveredText(
+  locale: UserLocale,
+  people: readonly string[],
+): string {
+  return SLACK_NOTICE_MESSAGES[locale].replyUndelivered.replaceAll(
+    "{people}",
+    () => people.join(" "),
+  );
+}
+
 /**
  * What is added to that line once it is undone. `agentOff`: the agent's
  * speaking first is off, so the channel hears every message again but no
@@ -1409,76 +1455,4 @@ export function slackNoticeFor(
     };
   }
   return { message: key };
-}
-
-// Where a request asked in Slack was asked has a thread to go on in; one
-// asked on the web, through the API or by a schedule has its session.
-const SLACK_PLACES: ReadonlySet<ApprovalPlace> = new Set([
-  "public_channel",
-  "private_channel",
-  "dm",
-]);
-
-/** A Slack date each reader sees in their own time zone, UTC where Slack cannot. */
-function slackDateTime(at: Date): string {
-  const seconds = Math.floor(at.getTime() / 1000);
-  const fallback = `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
-  return `<!date^${seconds}^{date_short_pretty} {time}|${fallback}>`;
-}
-
-/**
- * A parked turn's approval wait line for its stage: when its group lapses,
- * as a Slack date each reader sees in their own time zone, and where the
- * work goes on after that, by where the request was asked.
- */
-export function approvalWaitText(
-  locale: UserLocale,
-  input:
-    | {
-        stage: "parked" | "reminder" | "last";
-        expiresAt: Date;
-        place: ApprovalPlace;
-      }
-    | { stage: "expired"; place: ApprovalPlace },
-): string {
-  const messages = SLACK_NOTICE_MESSAGES[locale];
-  let text: string = messages.approvalWaitExpired;
-  if (input.stage !== "expired") {
-    const time = slackDateTime(input.expiresAt);
-    text = messages[
-      input.stage === "parked"
-        ? "approvalWaitParked"
-        : input.stage === "last"
-          ? "approvalWaitLastDay"
-          : "approvalWaitReminder"
-    ].replaceAll("{time}", time);
-  }
-  return text.replaceAll(
-    "{continue}",
-    messages[
-      SLACK_PLACES.has(input.place)
-        ? "approvalWaitContinueThread"
-        : "approvalWaitContinueWeb"
-    ],
-  );
-}
-
-/**
- * The line told in the thread of a session long unused: how many whole days
- * it went unused and the earliest it is deleted, as a Slack date.
- */
-export function cleanupNoticeText(
-  locale: UserLocale,
-  input: { task: boolean; idleDays: number; deleteAfter: Date },
-): string {
-  if (!Number.isSafeInteger(input.idleDays) || input.idleDays < 1) {
-    throw new RangeError("idleDays must be a whole number of days, 1 or more");
-  }
-  if (Number.isNaN(input.deleteAfter.getTime())) {
-    throw new RangeError("deleteAfter must be a valid date");
-  }
-  const messages = SLACK_NOTICE_MESSAGES[locale];
-  return messages[input.task ? "cleanupNoticeTask" : "cleanupNoticeSession"]
-    .replaceAll("{days}", String(input.idleDays))
-    .replaceAll("{time}", slackDateTime(input.deleteAfter));
 }

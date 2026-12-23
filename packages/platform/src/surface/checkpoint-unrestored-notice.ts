@@ -60,6 +60,29 @@ const COPY: Record<UserLocale, (list: string) => string> = {
     `The workspace was brought back from its checkpoint without the paths .gitignore leaves out. Make them again if they are needed: ${list}. The agent was told the same.`,
 };
 
+/** One post per attempt that stopped background work to hand its slot on. */
+export function seatStopDedupeKey(
+  workspaceId: string,
+  sessionId: string,
+  attemptId: string,
+  sessionLinkId: string,
+): string {
+  return `seat-stop:${workspaceId}:${sessionId}:${attemptId}:${sessionLinkId}`;
+}
+
+// Never which work: a command line may hold a secret.
+const SEAT_STOP: Record<UserLocale, string> = {
+  ko: "배경 작업을 멈췄어요.",
+  ja: "バックグラウンド作業を停止しました。",
+  en: "I stopped the background work.",
+};
+
+export function seatStopNoticeText(
+  locale: UserLocale | null | undefined,
+): string {
+  return SEAT_STOP[locale ?? DEFAULT_USER_LOCALE];
+}
+
 export function checkpointUnrestoredNoticeText(
   locale: UserLocale | null | undefined,
   unrestored: Unrestored,

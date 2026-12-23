@@ -16,6 +16,11 @@ export function standingAnswers(
   authorization: AuthorizationPolicy | undefined,
   sessionId: string,
   answers: readonly DeliveredAnswer[],
+  /** A policy that threw: the allow is denied for it, as for a no. */
+  onError?: (
+    error: unknown,
+    answer: { sessionId: string; requestId: string },
+  ) => void,
 ): Promise<DeliveredAnswer[]> {
   return Promise.all(
     answers.map(async (item) => {
@@ -26,12 +31,17 @@ export function standingAnswers(
       const stands =
         authorization !== undefined &&
         allow !== undefined &&
-        (await allowStillStands(authorization, {
-          sessionId,
-          ownerScope: allow.ownerScope,
-          allow: { requestId: answer.request_id, subject: allow.subject },
-          requestId: answer.request_id,
-        }));
+        (await allowStillStands(
+          authorization,
+          {
+            sessionId,
+            ownerScope: allow.ownerScope,
+            allow: { requestId: answer.request_id, subject: allow.subject },
+            requestId: answer.request_id,
+          },
+          (error) =>
+            onError?.(error, { sessionId, requestId: answer.request_id }),
+        ));
       if (stands) return item;
       return {
         ...item,
