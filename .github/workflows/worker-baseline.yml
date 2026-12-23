@@ -1,6 +1,8 @@
 # A release stops unless tests/fixtures/worker-protocol-baseline.json is the
-# worker protocol of the release before it (worker-compat.yml). This says so on
-# main and on pull requests as soon as a tag is made, not at the next release.
+# worker protocol of the release before it (worker-compat.yml). This says so as
+# soon as a tag is made, not at the next release: red on main, and on a pull
+# request only when it changes the protocol, a notice on the others, so that a
+# red mark it did not cause is not learned to be passed over.
 # Not a required check, and outside ci.yml so that a ci.yml push run, which the
 # release gate reads, does not fail for it.
 name: Worker protocol baseline
@@ -27,11 +29,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # A pull request's merge commit and its base, to list what it changes.
+          fetch-depth: 2
       - uses: ./.github/actions/bun-setup
       - name: The protocol baseline is the newest release tag's
+        env:
+          # Empty on main, where a stale baseline always fails.
+          SINCE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
         shell: bash
         run: |
           tag=$(git ls-remote --tags --refs origin 'v*' | sed 's|.*refs/tags/||' |
             grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
           git fetch --no-tags --depth=1 origin "refs/tags/${tag}:refs/tags/${tag}"
-          bun scripts/worker-protocol-baseline.ts --ref "$tag" --check
+          bun scripts/worker-protocol-baseline.ts --ref "$tag" --check ${SINCE:+--changed-since "$SINCE"}

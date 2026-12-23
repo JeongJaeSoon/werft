@@ -560,6 +560,7 @@ domains:
       - tests/ui-release.
       - tests/unit-part.
       - tests/verify-stack.
+      - tests/worker-protocol-baseline.
       - tests/worker-protocol-compat.
     skips:
       # skipIf(no browser): the runner has neither ego lite nor Playwright's
