@@ -624,11 +624,11 @@ function Line({
   readonly code?: boolean;
 }) {
   return code ? (
-    <Code className="block min-w-0 truncate" title={text}>
+    <Code className={LINE} title={text}>
       {text}
     </Code>
   ) : (
-    <Text as="span" className="block min-w-0 truncate" title={text}>
+    <Text as="span" className={LINE} title={text}>
       {text}
     </Text>
   );
@@ -862,7 +862,12 @@ function AuditTable({
 // Time | who | what | target | server | tool | outcome | request, each a
 // share of the width, so the table fills it however short the rows are.
 const SHARES = [1.9, 1.2, 1.3, 1.1, 0.9, 1.2, 1.1, 1];
-const AUDIT_CELL = `${PHONE_LINE} whitespace-normal`;
+// A flex item is as wide as its longest word unless told it may be narrower.
+const AUDIT_CELL = `${PHONE_LINE} whitespace-normal max-md:min-w-0`;
+
+// Cut to one line in a column; a phone card has the room to show all of it.
+const LINE =
+  "block min-w-0 truncate max-md:whitespace-normal max-md:[overflow-wrap:anywhere]";
 
 /** The export's last line, or null when the stream stopped before it. */
 export async function exportEnd(file: Blob): Promise<AuditExportEnd | null> {

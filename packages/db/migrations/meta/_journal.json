@@ -3694,8 +3694,15 @@
     {
       "idx": 702,
       "version": "7",
-      "when": 1798063250767,
-      "tag": "0702_attempt_stop_asked_turn",
+      "when": 1798055606821,
+      "tag": "0702_api_connection_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 703,
+      "version": "7",
+      "when": 1798064693286,
+      "tag": "0703_attempt_stop_asked_turn",
       "breakpoints": true
     }
   ]

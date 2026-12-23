@@ -255,17 +255,23 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
       workspaceId: string,
       displayName: string,
       disabledAt: Date | null = null,
+      // The list is in joining order, and two joins can share a millisecond.
+      createdAt = new Date(),
     ) => {
       const id = randomUUID();
       await db
         .insert(users)
         .values({ id, email: `${id}@example.invalid`, displayName });
-      await db
-        .insert(memberships)
-        .values({ workspaceId, userId: id, role: "member", disabledAt });
+      await db.insert(memberships).values({
+        workspaceId,
+        userId: id,
+        role: "member",
+        disabledAt,
+        createdAt,
+      });
       return { user_id: id, display_name: displayName };
     };
-    const mina = await join(ours, "Mina");
+    const mina = await join(ours, "Mina", null, new Date(Date.now() - 1000));
     const gone = await join(ours, "Gone", new Date());
     await join(theirs, "Elsewhere");
     expect(await createPostgresAuditLogReader(db).actors(ours)).toEqual([

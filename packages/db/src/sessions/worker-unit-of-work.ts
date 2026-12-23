@@ -8,7 +8,6 @@ import {
   MODEL_NOT_ALLOWED_EVENT_CODE,
   type ModelCutCause,
   memoryAccessSchema,
-  RESPONSE_LANGUAGE_VALUES,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
   TURN_WORKER_DRAINED_REASON,
@@ -68,6 +67,7 @@ import {
   reservationTokens,
   runnableOfEngine,
   runtimeShipped,
+  type SecretKey,
   type SessionBudget,
   type SessionPlacement,
   sameCombination,
@@ -250,6 +250,7 @@ import { awaitingInputAt } from "./pending-status.ts";
 import { followActiveRelease } from "./release-follow.ts";
 import * as repo from "./repository-commands.ts";
 import { finishTurnRepositoryCommands } from "./repository-commands.ts";
+import { responseLanguageOf } from "./response-language.ts";
 import {
   boundedReason,
   noticeIfRefused,
@@ -1558,15 +1559,6 @@ async function releaseRunOf(
   };
 }
 
-// `follow-user`, a value this image does not know and a release made before
-// the field all ask for nothing, so no session is refused over a language.
-export function responseLanguageOf(
-  snapshot: unknown,
-): (typeof RESPONSE_LANGUAGE_VALUES)[number] | null {
-  const language = (snapshot as { language?: unknown } | undefined)?.language;
-  return RESPONSE_LANGUAGE_VALUES.find((value) => value === language) ?? null;
-}
-
 // The configs the session ran before its model moved, for a restore that
 // lands on a checkpoint made on one of them. Nothing without a restore.
 function withRestoreConfigs(
@@ -1686,6 +1678,8 @@ export function createPostgresWorkerUnitOfWork(
   options: Parameters<typeof heartbeatLane>[1] & {
     // A lane made outside, so its caller can read how many beats wait.
     beats?: BeatBatcher;
+    /** Makes a claim's API connection stand-ins; none without it. */
+    secretKey?: SecretKey | null;
   } = {},
 ): WorkerUnitOfWork {
   const writeBeat = (options.beats ?? heartbeatLane(db, options)).beat;
@@ -1852,6 +1846,7 @@ export function createPostgresWorkerUnitOfWork(
                 tx,
                 input,
                 await bindingOf(tx, session, attempt, at, undefined),
+                options.secretKey ?? null,
               ),
               launch,
             ),
@@ -2049,10 +2044,12 @@ export function createPostgresWorkerUnitOfWork(
         return {
           outcome: "claimed",
           binding: withLaunchRuntime(
-            await repo.withSessionEnvironment(tx, input, {
-              ...binding,
-              claimedAt,
-            }),
+            await repo.withSessionEnvironment(
+              tx,
+              input,
+              { ...binding, claimedAt },
+              options.secretKey ?? null,
+            ),
             launch,
           ),
         };

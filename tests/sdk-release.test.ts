@@ -485,6 +485,12 @@ jq -r "$q" "${dir}/$f"
         run_attempt: 1,
         steps: [passed],
       },
+      {
+        name: "k8s-smoke-levels",
+        conclusion: "success",
+        run_attempt: 1,
+        steps: [passed],
+      },
     ]);
     expect(result.code).toBe(0);
     expect(result.out).toContain("k8s-smoke: passed in ci.yml run 42");

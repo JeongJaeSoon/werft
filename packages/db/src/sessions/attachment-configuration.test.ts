@@ -274,12 +274,14 @@ test("the next worker inherits the new values and resumes the attached repositor
     execution_generation: 2,
     auth_revision: 0,
   };
-  expect(await claimRepositoryEnvironment(db, scope, true, true)).toEqual({
-    session_environment: [
-      { name: "MODE", value: "original", source: "repository_file" },
-      { name: "EXTRA", value: "attached", source: "repository_file" },
-    ],
-  });
+  expect(await claimRepositoryEnvironment(db, scope, true, true, null)).toEqual(
+    {
+      session_environment: [
+        { name: "MODE", value: "original", source: "repository_file" },
+        { name: "EXTRA", value: "attached", source: "repository_file" },
+      ],
+    },
+  );
   const instructions = await repositoryTurnInstructions(db, scope, 2);
   expect(instructions).toContain("resume-docs");
   expect(instructions).not.toContain("prepare-docs");

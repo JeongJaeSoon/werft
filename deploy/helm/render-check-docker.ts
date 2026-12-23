@@ -547,6 +547,16 @@ export async function checkWorkerDocker(
       `the start script is not one immutable ConfigMap in ${DOCKER} named for its hash, as the scheduler is told (${start})`,
     );
   }
+  // The networks dockerd makes take the Pod's MTU, read where the script runs.
+  for (const part of [
+    'mtu=$(cat "$sys/class/net/eth0/mtu"',
+    '--mtu="$mtu"',
+    '--default-network-opt="bridge=com.docker.network.driver.mtu=$mtu"',
+  ]) {
+    if (!script.includes(part)) {
+      fail(`the start script does not give dockerd the Pod's MTU: ${part}`);
+    }
+  }
   if (!expressions.some((e) => e.includes(`v.configMap.name == "${start}"`))) {
     fail(`the docker Pod rule admits a ConfigMap other than ${start}`);
   }
