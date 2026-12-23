@@ -445,6 +445,7 @@ import {
   type SessionScope,
   SLACK_INSTALL_STATE_TTL_SECONDS,
   saveAgentResponseSchema,
+  saveRoutineInstructionsRequestSchema,
   scheduledPullRequestResponseSchema,
   searchSlackChannelsQuerySchema,
   searchSlackChannelsResponseSchema,
@@ -1162,6 +1163,7 @@ const responseComponents = {
   RoutineCounts: routineCountsSchema,
   CreateRoutineRequest: createRoutineRequestSchema,
   RoutineReceiptResponse: routineReceiptResponseSchema,
+  SaveRoutineInstructionsRequest: saveRoutineInstructionsRequestSchema,
   GetRoutineQuery: getRoutineQuerySchema,
   RoutineDetail: routineDetailSchema,
   DeleteRoutineResponse: deleteRoutineResponseSchema,
@@ -5959,6 +5961,7 @@ export const API_ROUTE_DECLARATIONS = [
       403: ["FORBIDDEN"],
       409: [
         "CONTROL_SUPERSEDED",
+        "REQUEST_STALE",
         "SESSION_PAUSED",
         "SESSION_RESUMING",
         "SESSION_STOPPED",
@@ -10249,6 +10252,32 @@ export const API_ROUTE_DECLARATIONS = [
       example: { routine: EXAMPLE_ROUTINE, receipt_id: EXAMPLE_RECEIPT_ID },
     },
     errors: [400, 401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
+    method: "put",
+    path: "/v1/routines/{id}/instructions",
+    operationId: "saveRoutineInstructions",
+    tag: "Agents",
+    summary: "Save a routine's instructions",
+    description:
+      "Keeps `instructions`, changed or not, as the word of whoever saves them; runs from then on are asked them. A routine with a `held_reason` opens runs again once a member of the workspace saves it. For those who read the agent and may turn the routine on again, judged as `resume` is, its 403 `not_channel_member` and 503 included. A paused routine stays paused; one that ended is 400 `no_run_left`. Writes a `save_routine_instructions` receipt. Signed in; API keys are refused.",
+    auth: "session",
+    body: "SaveRoutineInstructionsRequest",
+    requestExample: {
+      instructions:
+        "Sum up yesterday's failed deploys and who is looking at each.",
+    },
+    success: {
+      status: 200,
+      schema: "RoutineReceiptResponse",
+      description: "Saved; the receipt that records it.",
+      example: {
+        routine: { ...EXAMPLE_ROUTINE, held_reason: null },
+        receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
     idempotent: false,
   },
   {

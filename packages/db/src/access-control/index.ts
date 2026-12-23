@@ -68,6 +68,7 @@ export {
   notifyPermissionChange,
   readPermissionSources,
 } from "./permission-store.ts";
+export { callerKindOf, userKindNow } from "./person-kind.ts";
 export {
   keyReaches,
   lockAgentUsage,
@@ -80,6 +81,7 @@ export {
   NO_REQUESTER,
   type Requester,
 } from "./requester-locks.ts";
+export { routineHoldOf, routineRequesterAuth } from "./routine-writer.ts";
 export {
   approverCandidatePages,
   behindPrivateChannel,

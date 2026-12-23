@@ -14,15 +14,18 @@ type TurnRequesterKind = SlackUserKind | "unknown" | null;
 /**
  * Who a turn's Slack requester is to the workspace: its own credential's,
  * or for a push decision or a turn a wait woke the requester of the turn it
- * follows: a guest's wait wakes a guest's turn. Null when the requester is
- * no Slack person, as a routine, which comes in on no credential; `unknown`
- * when the turn did not keep it, and for a push decision that names no turn's
- * requester to follow.
+ * follows: a guest's wait wakes a guest's turn. A routine's run is asked for
+ * by whoever wrote its instructions, kept when they were no member. Null when
+ * the requester is no Slack person, as a member's routine; `unknown` when the
+ * turn did not keep it, and for a push decision that names no turn's requester
+ * to follow.
  */
 export function requesterSlackKindOf(value: unknown): TurnRequesterKind {
   const parsed = requesterAuthSchema.safeParse(value);
   const method = (value as { method?: unknown } | null)?.method;
-  if (!parsed.success) return method === "slack_link" ? "unknown" : null;
+  if (!parsed.success) {
+    return method === "slack_link" || method === "routine" ? "unknown" : null;
+  }
   if (parsed.data.method === "push_decision" || parsed.data.method === "wait") {
     const root = parsed.data.root;
     if (root?.requester_auth != null) {
@@ -30,7 +33,7 @@ export function requesterSlackKindOf(value: unknown): TurnRequesterKind {
     }
     return root?.requester_kind === "routine" ? null : "unknown";
   }
-  return parsed.data.method === "slack_link"
+  return parsed.data.method === "slack_link" || parsed.data.method === "routine"
     ? (parsed.data.slack_user_kind ?? "unknown")
     : null;
 }

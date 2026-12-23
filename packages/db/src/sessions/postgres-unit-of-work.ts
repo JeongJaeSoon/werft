@@ -655,7 +655,7 @@ export function createPostgresSessionUnitOfWork(
           place: from?.place ?? null,
           traceContext: input.traceContext ?? null,
           ...usageRecord(usage, requester),
-          requesterAuth: requesterAuthOf(actor, requester),
+          requesterAuth: await requesterAuthOf(tx, actor, requester),
           ...callerRecord(callerLimit, input.callerSubject),
           sources: await participation.startSources(tx, { sessionId, from }),
           handedOn: input.task !== undefined,
@@ -1033,6 +1033,21 @@ export function createPostgresSessionUnitOfWork(
           from: platform === undefined ? from : null,
         });
         if (carried.deleted) return { outcome: "source_deleted" };
+        if (
+          input.continueTurn !== undefined &&
+          session.workspaceId !== null &&
+          (await cutOffInputEdited(
+            tx,
+            {
+              workspaceId: session.workspaceId,
+              sessionId,
+              sequence: input.continueTurn,
+            },
+            participation,
+          ))
+        ) {
+          return { outcome: "source_edited" };
+        }
         const sources = carried.sources;
         const refused = await admitInput(tx, { message, limits: input.limits });
         if (refused) return refused;
@@ -1053,7 +1068,8 @@ export function createPostgresSessionUnitOfWork(
                 channel: input.channel ?? null,
                 place: from.origin?.place ?? null,
                 ...usageRecord(usage, requester),
-                requesterAuth: requesterAuthOf(
+                requesterAuth: await requesterAuthOf(
+                  tx,
                   input.principal.actor,
                   requester,
                 ),

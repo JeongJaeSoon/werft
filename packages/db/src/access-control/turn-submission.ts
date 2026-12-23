@@ -13,6 +13,7 @@ import { liveApiKey, selectLiveApiKey } from "./api-key-records.ts";
 import { findLiveRole } from "./identity-reader.ts";
 import { readPermissionSources } from "./permission-store.ts";
 import type { Requester } from "./requester-locks.ts";
+import { routineRequesterAuth } from "./routine-writer.ts";
 import { createPostgresSlackGuestSetting } from "./workspace-settings.ts";
 
 /**
@@ -20,12 +21,15 @@ import { createPostgresSlackGuestSetting } from "./workspace-settings.ts";
  * this can name (a caller assembled without a login) gets none; the input
  * is not refused for it.
  */
-export function requesterAuthOf(
+export async function requesterAuthOf(
+  db: Database,
   actor: RecordedActor | undefined,
   requester: Requester,
-): RequesterAuth | null {
+): Promise<RequesterAuth | null> {
   // A routine's run came in on no credential; its kind and id say whose it is.
-  if (requester.routineId !== null) return null;
+  if (requester.routineId !== null) {
+    return routineRequesterAuth(db, requester.routineId);
+  }
   const installationId =
     actor?.principal.kind === "installation" ? actor.principal.id : null;
   if (requester.slackBotUserId !== null) {

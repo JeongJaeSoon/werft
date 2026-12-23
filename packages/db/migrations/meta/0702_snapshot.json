@@ -1,6 +1,6 @@
 {
-  "id": "61aff45b-25a9-4614-a631-a682f4a1bc31",
-  "prevId": "beee5413-7ec2-48b3-a717-90e2b8804d9f",
+  "id": "c6be8981-71ed-47de-b5e0-3426a83fee48",
+  "prevId": "61aff45b-25a9-4614-a631-a682f4a1bc31",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -18922,7 +18922,7 @@
         },
         "routine_runs_reason_check": {
           "name": "routine_runs_reason_check",
-          "value": "(\"routine_runs\".\"state\" <> 'skipped' OR \"routine_runs\".\"reason\" IS NOT NULL) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"state\" IN ('skipped', 'failed')) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"reason\" IN ('agent_stopped','awaited_input','budget_refused','budget_zero','channel_shared','failed','membership_unconfirmed','no_agent_admin','place_unreachable','previous_run_open','provider_refused','server_down','sharing_unconfirmed','source_unreadable','thread_work_stopped','unchanged'))"
+          "value": "(\"routine_runs\".\"state\" <> 'skipped' OR \"routine_runs\".\"reason\" IS NOT NULL) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"state\" IN ('skipped', 'failed')) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"reason\" IN ('agent_stopped','awaited_input','budget_refused','budget_zero','channel_shared','failed','guest_instructions','membership_unconfirmed','no_agent_admin','place_unreachable','previous_run_open','provider_refused','server_down','sharing_unconfirmed','source_unreadable','thread_work_stopped','unchanged','writer_unconfirmed'))"
         },
         "routine_runs_missed_check": {
           "name": "routine_runs_missed_check",
@@ -18978,6 +18978,18 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "instructions_by_user_id": {
+          "name": "instructions_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "instructions_by_kind": {
+          "name": "instructions_by_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "schedule": {
           "name": "schedule",

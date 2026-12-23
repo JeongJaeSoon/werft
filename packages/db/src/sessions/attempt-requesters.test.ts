@@ -52,6 +52,14 @@ const routines = () => ({
   requesterId: randomUUID(),
   requesterAuth: null,
 });
+/** A run of a routine that kept its writer's kind; "unknown" for none kept. */
+const routineBy = (kind: "guest" | "external" | "unknown") => ({
+  ...routines(),
+  requesterAuth: {
+    method: "routine" as const,
+    ...(kind === "unknown" ? {} : { slack_user_kind: kind }),
+  },
+});
 type Root = {
   requesterKind: string | null;
   requesterId: string | null;
@@ -385,6 +393,38 @@ describe("the agent's own turn", () => {
           requesterSlackKind: "unknown",
           attemptRequesters: "outside",
         });
+      }
+    });
+  }
+});
+
+describe("a routine's run", () => {
+  const earlier = randomUUID();
+  const after = {
+    "the run": (run: Root) => run,
+    "a turn of the agent's own after it": agentsOwn,
+    "a turn its wait woke": woken,
+    "a turn its push's decision started": pushDecided,
+    "a turn that goes on from it": (run: Root) => ({
+      ...run,
+      requesterAuth: {
+        ...run.requesterAuth,
+        carried_from: { turn: "1", reason: "continuation" },
+      },
+    }),
+  } satisfies Record<string, (run: Root) => object>;
+
+  for (const [name, next] of Object.entries(after)) {
+    test(`${name} counts as whoever wrote the instructions`, async () => {
+      for (const [run, expected] of [
+        [routineBy("guest"), "outside"],
+        [routineBy("external"), "outside"],
+        [routineBy("unknown"), "outside"],
+        [routines(), "inside"],
+      ] as const) {
+        await turn(1, { attemptId: earlier, ...run });
+        await turn(2, { status: "running", ...next(run) });
+        expect((await read()).attemptRequesters).toBe(expected);
       }
     });
   }

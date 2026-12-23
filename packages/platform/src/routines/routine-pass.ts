@@ -57,6 +57,8 @@ export const ROUTINE_RUN_GRACE_MS = SCHEDULED_TURN_GRACE_MS;
 /** A reason no run opens that is read before the pass holds the routine. */
 export type RoutineRunBlock = Extract<
   RoutineSkipReason,
+  | "guest_instructions"
+  | "writer_unconfirmed"
   | "agent_stopped"
   | "no_agent_admin"
   | "place_unreachable"
@@ -161,6 +163,9 @@ const SKIP_WORDS = {
   no_agent_admin: "the agent had no admin",
   place_unreachable: "the channel could not be reached",
   membership_unconfirmed: "Slack could not say who was in the channel",
+  guest_instructions: "a guest wrote its instructions",
+  writer_unconfirmed:
+    "whoever wrote its instructions could not be told to be a member",
   channel_shared:
     "another organization shared the channel, or was invited to it",
   sharing_unconfirmed:
