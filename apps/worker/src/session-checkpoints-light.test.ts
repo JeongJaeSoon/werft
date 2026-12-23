@@ -579,6 +579,38 @@ describe("a light checkpoint whose base commit is gone", () => {
     ).not.toBe(0);
   });
 
+  test("does not let a file and a folder of one name take each other's place", async () => {
+    const from = await session(async () => {
+      await mkdir(join(workspace, "logs"));
+      await writeFile(join(workspace, "logs", "today.txt"), "logged\n");
+      await writeFile(join(workspace, "report"), "reported\n");
+      await writeFile(join(workspace, "image.bin"), "\0session");
+      await git(workspace, "add", "logs", "report");
+    });
+    await rewriteRemote({
+      logs: "the remote's file\n",
+      "report/summary.txt": "the remote's folder\n",
+      "image.bin": "\0remote",
+      "image.bin.recovered/own.txt": "the remote's own\n",
+    });
+
+    const plan = await (await replacement(from)).restore();
+
+    expect(await read("logs")).toBe("the remote's file\n");
+    expect(await read("logs.recovered/today.txt")).toBe("logged\n");
+    expect(await read("report/summary.txt")).toBe("the remote's folder\n");
+    expect(await read("report.recovered")).toBe("reported\n");
+    expect(await read("image.bin.recovered/own.txt")).toBe(
+      "the remote's own\n",
+    );
+    expect(await read("image.bin.recovered-2")).toBe("\0session");
+    expect(plan.replacedBase?.kept.sort()).toEqual([
+      "image.bin",
+      "logs/today.txt",
+      "report",
+    ]);
+  });
+
   test.skipIf(!procfs)(
     "is refused, not quietly short, when an untracked file cannot be written back",
     async () => {

@@ -40,6 +40,45 @@ const SIDE = ".recovered";
 
 const regular = (entry: Entry) => entry.mode.startsWith("100");
 
+/** `a/b/c` gives `a` and `a/b`. */
+const foldersOf = (path: string) =>
+  path
+    .split("/")
+    .slice(0, -1)
+    .map((_, at, parts) => parts.slice(0, at + 1).join("/"));
+
+/**
+ * Where a file the branch does not have can go: a name the branch holds as a
+ * file cannot be a folder, nor the other way round, so that part of the path
+ * takes a name beside it. Files of one such folder stay together.
+ */
+function placer(files: ReadonlySet<string>, added: Iterable<string>) {
+  const folders = new Set([...files].flatMap(foldersOf));
+  const taken = new Set([...files, ...folders]);
+  for (const path of added) {
+    for (const name of [path, ...foldersOf(path)]) taken.add(name);
+  }
+  const renamed = new Map<string, string>();
+  return (path: string) => {
+    const parts = path.split("/");
+    let placed = "";
+    for (const [at, part] of parts.entries()) {
+      const wanted = placed === "" ? part : `${placed}/${part}`;
+      const blocked =
+        files.has(wanted) || (at === parts.length - 1 && folders.has(wanted));
+      placed = blocked ? (renamed.get(wanted) ?? "") : wanted;
+      if (placed !== "") continue;
+      placed = `${wanted}${SIDE}`;
+      for (let n = 2; taken.has(placed); n += 1) {
+        placed = `${wanted}${SIDE}-${n}`;
+      }
+      taken.add(placed);
+      renamed.set(wanted, placed);
+    }
+    return placed;
+  };
+}
+
 /**
  * Opens the bundle chain without the remote: each pack is indexed into a bare
  * repository whose `shallow` file stops history at the commits the remote no
@@ -187,9 +226,14 @@ export async function mergeOntoClone(input: {
   }
 
   const written = new Map<string, Entry | null>();
+  const branchFolders = new Set([...current.keys()].flatMap(foldersOf));
   const beside = (path: string, suffix = SIDE) => {
     let name = `${path}${suffix}`;
-    for (let n = 2; current.has(name) || written.has(name); n += 1) {
+    for (
+      let n = 2;
+      current.has(name) || branchFolders.has(name) || written.has(name);
+      n += 1
+    ) {
       name = `${path}${suffix}-${n}`;
     }
     return name;
@@ -302,6 +346,20 @@ export async function mergeOntoClone(input: {
       written.set(beside(path, ".staged"), after);
       result.staged.push(path);
     }
+  }
+
+  // `update-index --replace` would drop the branch's side of such a clash.
+  const place = placer(
+    new Set([...current.keys()].filter((path) => written.get(path) !== null)),
+    written.keys(),
+  );
+  for (const [path, entry] of [...written]) {
+    if (entry === null || current.has(path)) continue;
+    const placed = place(path);
+    if (placed === path) continue;
+    written.delete(path);
+    written.set(placed, entry);
+    result.kept.push(path);
   }
 
   const index = join(scratch, "merged.index");
