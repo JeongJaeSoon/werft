@@ -375,7 +375,6 @@ const ROUTES: Record<string, Call> = {
       reason: "no external effect",
     },
   },
-  takeOverSession: { body: { justification: "incident 42" } },
 };
 
 const PARAMS: Record<string, string> = {
