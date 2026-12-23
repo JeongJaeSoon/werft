@@ -4,6 +4,10 @@ import { sessionAudienceCount } from "./access-control/session-shares.ts";
 import { createPullRequestDrainWith } from "./action/pull-request-drain.ts";
 import { createPostgresPushIntents as createPushIntentsWith } from "./action/push-intents.ts";
 import { createPostgresPushRequests as createPushRequestsWith } from "./action/push-requests.ts";
+import {
+  createPostgresAgentBudgetStore as createAgentBudgetStoreWith,
+  readAgentBudget,
+} from "./agents/agent-budget.ts";
 import { sessionAgentStopOf } from "./agents/agent-emergency-stop.ts";
 import { conversationTurnEnded } from "./conversations/conversation-turns.ts";
 import { rewrapInstallationMasterKeyWith } from "./conversations/master-key-rewrap.ts";
@@ -74,6 +78,12 @@ import { slackSessionInputParticipation } from "./surface/session-input-particip
 import { slackSessionPurgeParticipation } from "./surface/session-purge-participation.ts";
 import { slackSessionPlaceParticipation } from "./surface/session-slack-place.ts";
 import { createPostgresChannelMemberStore as createChannelMemberStoreWith } from "./surface/slack-channel-members.ts";
+import {
+  createPostgresWaitReadStore as createWaitReadStoreWith,
+  recheckBudgetHeldWaits,
+  runWaitWakes as runWaitWakesWith,
+  type WaitWakeParts,
+} from "./waits/index.ts";
 
 export * from "./access-control/agent-admins.ts";
 export * from "./access-control/agent-authority.ts";
@@ -544,6 +554,30 @@ export const createPostgresTimelineStore = (db: Database) =>
     conversationIsDm,
     replies: timelineReplies,
   });
+
+/**
+ * The agents' budgets: a wait the budget held is judged again as soon as one
+ * takes the agent's own work.
+ */
+export const createPostgresAgentBudgetStore = (db: Database) =>
+  createAgentBudgetStoreWith(db, { budgetOpen: recheckBudgetHeldWaits });
+
+const waitWakeParts: WaitWakeParts = {
+  ...routineCutTurnRequester,
+  budgetOf: readAgentBudget,
+};
+
+/** The waits due to be read from GitHub, and what the reads saw. */
+export const createPostgresWaitReadStore = (db: Database) =>
+  createWaitReadStoreWith(db, waitWakeParts);
+
+/** The reconciler's pass that wakes the waits armed in sessions. */
+export const runWaitWakes = (
+  db: Database,
+  onError: Parameters<typeof runWaitWakesWith>[2],
+) => runWaitWakesWith(db, waitWakeParts, onError);
+
+export type { WaitWakesApplied } from "./waits/index.ts";
 
 /** The task closes, on the activity and hand-off of a task's threads. */
 export const createPostgresTaskCloses = (db: Database) =>

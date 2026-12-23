@@ -63,6 +63,14 @@ export interface InboundEventStore {
     id: string,
     settlement: InboundSettlement,
   ): Promise<InboundEvent | null>;
+  /**
+   * The wait's event still `received` (one at most, as whoever records one
+   * settles the last first), and how many of its events have ended.
+   */
+  ofWait(
+    workspaceId: WorkspaceId,
+    waitId: WaitId,
+  ): Promise<{ open: InboundEvent | null; ended: number }>;
   /** Newest first. */
   listOfAgent(
     workspaceId: WorkspaceId,

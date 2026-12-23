@@ -11,3 +11,11 @@ export {
   type WaitRecord,
   type WaitTarget,
 } from "./wait-store.ts";
+export {
+  createPostgresWaitReadStore,
+  recheckBudgetHeldWaits,
+  runWaitWakes,
+  sessionHasOpenWait,
+  type WaitWakeParts,
+  type WaitWakesApplied,
+} from "./wait-wakes.ts";

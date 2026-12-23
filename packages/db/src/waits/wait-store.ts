@@ -14,11 +14,12 @@ import { WAIT_STATE_VALUES } from "@werft-ai/contracts";
 import { waitMoveAllowed } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+import { textArrayLiteral } from "../schema-shared.ts";
 import { rowsOf } from "../statement-rows.ts";
 
-/** A session, or a conversation topic with the turn that armed the wait there. */
+/** A session or a conversation topic, with the turn that armed the wait there. */
 export type WaitPlace =
-  | { sessionId: SessionId }
+  | { sessionId: SessionId; armedTurnSequence: number }
   | { topicId: ConversationTopicId; armedTurnId: ConversationTurnId };
 
 /** A pull request is named by its repository and number, a thread by its key. */
@@ -55,11 +56,12 @@ export type WaitRecord = {
   endReason: WaitEndReason | null;
 };
 
-type WaitRow = {
+export type WaitRow = {
   id: WaitId;
   workspace_id: WorkspaceId;
   agent_id: AgentId;
   session_id: SessionId | null;
+  armed_turn_sequence: number | null;
   topic_id: ConversationTopicId | null;
   armed_turn_id: ConversationTurnId | null;
   target_kind: WaitTargetKind;
@@ -89,7 +91,12 @@ const atOrNull = (value: Date | string | null) =>
   value === null ? null : at(value);
 
 function placeOf(row: WaitRow): WaitPlace {
-  if (row.session_id !== null) return { sessionId: row.session_id };
+  if (row.session_id !== null && row.armed_turn_sequence !== null) {
+    return {
+      sessionId: row.session_id,
+      armedTurnSequence: row.armed_turn_sequence,
+    };
+  }
   if (row.topic_id === null || row.armed_turn_id === null) {
     throw new Error(`wait ${row.id} has no place`);
   }
@@ -113,7 +120,7 @@ function targetOf(row: WaitRow): WaitTarget {
   };
 }
 
-function recordOf(row: WaitRow): WaitRecord {
+export function recordOf(row: WaitRow): WaitRecord {
   return {
     id: row.id,
     workspaceId: row.workspace_id,
@@ -138,7 +145,8 @@ function recordOf(row: WaitRow): WaitRecord {
   };
 }
 
-const timestamp = (value: Date) => sql`${value.toISOString()}::timestamptz`;
+export const timestamp = (value: Date) =>
+  sql`${value.toISOString()}::timestamptz`;
 const timestampOrNull = (value: Date | null) =>
   value === null ? sql`NULL::timestamptz` : timestamp(value);
 
@@ -175,6 +183,7 @@ export async function armWait(
 ): Promise<WaitRecord | null> {
   const { place, target } = input;
   const session = "sessionId" in place ? place.sessionId : null;
+  const sequence = "sessionId" in place ? place.armedTurnSequence : null;
   const topic = "topicId" in place ? place.topicId : null;
   const armedTurn = "topicId" in place ? place.armedTurnId : null;
   const pullRequest = target.kind === "slack_reply" ? null : target;
@@ -188,11 +197,12 @@ export async function armWait(
   const rows = rowsOf<WaitRow>(
     await db.execute(sql`
       INSERT INTO agent_waits (id, workspace_id, agent_id, session_id,
-        topic_id, armed_turn_id, target_kind, repository_id,
+        armed_turn_sequence, topic_id, armed_turn_id, target_kind, repository_id,
         pull_request_number, slack_thread_key, baseline, note, state,
         asked_by_kind, asked_by_id, expires_at, next_check_at, created_at)
       VALUES (${input.id}::uuid, ${input.workspaceId}::uuid,
-        ${input.agentId}::uuid, ${session}::uuid, ${topic}::uuid,
+        ${input.agentId}::uuid, ${session}::uuid, ${sequence}::integer,
+        ${topic}::uuid,
         ${armedTurn}::uuid, ${target.kind}, ${pullRequest?.repositoryId ?? null},
         ${pullRequest?.pullRequestNumber ?? null}::integer, ${thread},
         ${JSON.stringify(input.baseline)}::jsonb, ${input.note}, 'waiting',
@@ -200,6 +210,7 @@ export async function armWait(
         ${timestampOrNull(input.nextCheckAt)}, ${timestamp(input.now)})
       ON CONFLICT ${conflict}
       DO UPDATE SET
+        armed_turn_sequence = EXCLUDED.armed_turn_sequence,
         armed_turn_id = EXCLUDED.armed_turn_id,
         baseline = EXCLUDED.baseline,
         note = EXCLUDED.note,
@@ -233,7 +244,7 @@ export async function getWait(
 export async function listOpenWaitsOfPlace(
   db: Database,
   workspaceId: WorkspaceId,
-  place: WaitPlace,
+  place: { sessionId: SessionId } | { topicId: ConversationTopicId },
 ): Promise<WaitRecord[]> {
   const of =
     "sessionId" in place
@@ -248,8 +259,11 @@ export async function listOpenWaitsOfPlace(
   ).map(recordOf);
 }
 
-/** What a wait moves to, with what the move writes beside the state. */
-export type WaitMove =
+/**
+ * What a wait moves to, with what the move writes beside the state. The
+ * failure shapes stay as they are where none are given.
+ */
+export type WaitMove = { failureShapes?: readonly string[] } & (
   | { to: "waking"; now: Date }
   | { to: "waiting"; nextCheckAt: Date | null }
   | {
@@ -258,7 +272,8 @@ export type WaitMove =
       now: Date;
       nextCheckAt: Date | null;
     }
-  | { to: "ended"; reason: WaitEndReason; now: Date };
+  | { to: "ended"; reason: WaitEndReason; now: Date }
+);
 
 function moveColumns(move: WaitMove): SQL {
   switch (move.to) {
@@ -293,9 +308,13 @@ export async function moveWait(
     waitMoveAllowed(state, move.to),
   );
   if (from.length === 0) return null;
+  const shapes =
+    move.failureShapes === undefined
+      ? sql``
+      : sql`, failure_shapes = ${textArrayLiteral(move.failureShapes)}`;
   const [row] = rowsOf<WaitRow>(
     await db.execute(sql`
-      UPDATE agent_waits SET ${moveColumns(move)}
+      UPDATE agent_waits SET ${moveColumns(move)}${shapes}
       WHERE workspace_id = ${workspaceId}::uuid AND id = ${id}::uuid
         AND state IN (${sql.join(
           from.map((state) => sql`${state}`),

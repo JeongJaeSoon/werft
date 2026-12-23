@@ -3,7 +3,7 @@ import {
   type SessionId,
   type WaitTargetKind,
 } from "@werft-ai/contracts";
-import { ciStatusFinal } from "../action/github/github-work-service.ts";
+import { ciStatusFinal } from "../action/index.ts";
 import { ForgeCredentialError } from "../action/ports/forge.ts";
 import type {
   GitHubCiRun,
@@ -18,11 +18,7 @@ import {
   GitHubUnavailableError,
 } from "../github/ports/github-gate.ts";
 import type { SessionOutcomeStore } from "../sessions/ports/session-outcomes.ts";
-import {
-  ciFailureShape,
-  type InboundSeen,
-  type WaitOutcomeSeen,
-} from "./wait-rules.ts";
+import { ciFailureShape, type InboundSeen } from "./wait-rules.ts";
 
 /** What a wait on a pull request waits for. */
 export type PullRequestWaitKind = Exclude<WaitTargetKind, "slack_reply">;
@@ -62,7 +58,7 @@ export type WaitAnswer =
       kind: "happened";
       seen: Extract<InboundSeen, { source: "github_read" }>["seen"];
       facts: WaitFacts;
-      outcome: WaitOutcomeSeen;
+      /** From before what happened, so a read again finds it again. */
       baseline: WaitBaseline;
       ignored: IgnoredReview[];
     }
@@ -86,9 +82,7 @@ export type PullRequestWaitTarget = {
   kind: PullRequestWaitKind;
 };
 
-/** The unit's share is spent, or it is paused: the read stops where it is. */
-class ShareSpent extends Error {}
-
+/** Throws once the unit's share is spent or paused: the read stops there. */
 type Spend = (
   grant: Pick<GitHubGrant, "unit">,
   requests: number,
@@ -207,18 +201,17 @@ export function createWaitGitHubReader(deps: {
       };
       const reviewId = String(review.id);
       const reason = await ignoredFor(grant, review.author, spend);
-      seen = baselineOf(review);
       if (reason === null) {
         return {
           kind: "happened",
           seen: { kind: "pr_review", reviewId },
           facts,
-          outcome: { kind: "happened" },
           baseline: seen,
           ignored,
         };
       }
       ignored.push({ reviewId, reason, facts });
+      seen = baselineOf(review);
     }
     return {
       kind: "not_yet",
@@ -251,7 +244,6 @@ export function createWaitGitHubReader(deps: {
         pull_request_number: number,
         merged: pullRequest.mergedAt !== null,
       },
-      outcome: { kind: "happened" },
       baseline: {},
       ignored: [],
     };
@@ -295,11 +287,10 @@ export function createWaitGitHubReader(deps: {
         failed: failed
           .slice(0, FAILED_NAMES_KEPT)
           .map((name) => name.slice(0, FAILED_NAME_MAX)),
+        ...(failed.length === 0
+          ? {}
+          : { failure_shape: ciFailureShape(failed) }),
       },
-      outcome:
-        failed.length === 0
-          ? { kind: "passed" }
-          : { kind: "failed", shape: ciFailureShape(failed) },
       baseline: {},
       ignored: [],
     };
@@ -334,7 +325,9 @@ export function createWaitGitHubReader(deps: {
       try {
         return await readAs(target, baseline, async (grant, requests) => {
           unit = await grant.unit();
-          if (!(await deps.quota.spend(unit, requests))) throw new ShareSpent();
+          if (!(await deps.quota.spend(unit, requests))) {
+            throw new GitHubUnavailableError("The hourly share is spent");
+          }
         });
       } catch (error) {
         if (error instanceof GitHubGateError) {
@@ -356,7 +349,6 @@ export function createWaitGitHubReader(deps: {
           };
         }
         if (
-          error instanceof ShareSpent ||
           error instanceof ForgeCredentialError ||
           error instanceof GitHubUnavailableError
         ) {

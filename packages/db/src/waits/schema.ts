@@ -39,8 +39,8 @@ import { sqlList } from "../schema-shared.ts";
  * What an agent hangs on to carry on once something outside happens: one row
  * from arming to its end. A woken turn that arms again puts the same row back
  * to `waiting`, so who asked, the end date and the failures seen carry over
- * without being copied. The place is a session, or a conversation topic with
- * the turn that armed it. One open row stands for a place and a target:
+ * without being copied. The place is a session or a conversation topic, each
+ * with the turn that armed it last. One open row stands for a place and a target:
  * arming it again changes the row. The note, the agent's own words, is kept
  * only while the row is open, and the baseline holds the numbers seen at
  * arming, never text.
@@ -54,6 +54,8 @@ export const agentWaits = pgTable(
     sessionId: uuid("session_id")
       .$type<SessionId>()
       .references(() => sessions.id, { onDelete: "cascade" }),
+    // The session's turn that armed it: whose request a woken turn carries on.
+    armedTurnSequence: integer("armed_turn_sequence"),
     topicId: uuid("topic_id").$type<ConversationTopicId>(),
     armedTurnId: uuid("armed_turn_id").$type<ConversationTurnId>(),
     targetKind: text("target_kind").$type<WaitTargetKind>().notNull(),
@@ -152,8 +154,9 @@ export const agentWaits = pgTable(
     ),
     check(
       "agent_waits_place_check",
-      sql`(${table.sessionId} IS NOT NULL AND ${table.topicId} IS NULL AND ${table.armedTurnId} IS NULL)
-        OR (${table.sessionId} IS NULL AND ${table.topicId} IS NOT NULL AND ${table.armedTurnId} IS NOT NULL)`,
+      sql`(${table.sessionId} IS NULL) = (${table.armedTurnSequence} IS NULL)
+        AND (${table.topicId} IS NULL) = (${table.armedTurnId} IS NULL)
+        AND num_nonnulls(${table.sessionId}, ${table.topicId}) = 1`,
     ),
     check(
       "agent_waits_target_check",

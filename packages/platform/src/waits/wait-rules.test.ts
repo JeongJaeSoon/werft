@@ -24,6 +24,7 @@ import {
   inboundMoveAllowed,
   mentionsAskedBy,
   nextFailureShapes,
+  outcomeSeenIn,
   turnFailureShape,
   WAIT_NOTICE_VALUES,
   type WaitNotice,
@@ -132,6 +133,17 @@ describe("the same failure three times", () => {
       LINT,
       LINT,
     ]);
+  });
+
+  test("an event says of failures what its facts do: only failed checks carry a shape", () => {
+    const facts = { failure_shape: LINT };
+    expect(outcomeSeenIn("pr_checks", facts)).toEqual(failed(LINT));
+    expect(outcomeSeenIn("pr_checks", { failed_count: 0 })).toEqual({
+      kind: "passed",
+    });
+    for (const kind of ["pr_review", "pr_merged"] as const) {
+      expect(outcomeSeenIn(kind, facts)).toEqual({ kind: "happened" });
+    }
   });
 
   test("only the last five shapes are kept, so a run of three is still told", () => {
@@ -335,7 +347,7 @@ describe("the order a wake is judged in", () => {
     const all = {
       ...open,
       now: new Date(EXPIRES.getTime() + 1),
-      place: "gone" as const,
+      place: "closed" as const,
       budgetTakesAgentWork: false,
       failureShapes: three,
     };
@@ -344,6 +356,9 @@ describe("the order a wake is judged in", () => {
       outcome: "end",
       reason: "place_gone",
     });
+    expect(wakeVerdict({ ...all, now: open.now, place: "asker_gone" })).toEqual(
+      { outcome: "end", reason: "asker_gone" },
+    );
     expect(
       wakeVerdict({ ...all, now: open.now, place: "work_stopped" }),
     ).toEqual({ outcome: "hold", reason: "work_stopped" });

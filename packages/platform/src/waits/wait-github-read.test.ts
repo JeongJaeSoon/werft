@@ -154,7 +154,7 @@ describe("a wait on a pull request's checks", () => {
       ],
       workflowRuns: [run("CI")],
     });
-    expect(await reader.read(target("pr_checks"), {})).toMatchObject({
+    expect(await reader.read(target("pr_checks"), {})).toEqual({
       kind: "happened",
       seen: { kind: "pr_checks", headSha: state.headSha },
       facts: {
@@ -163,7 +163,8 @@ describe("a wait on a pull request's checks", () => {
         failed_count: 0,
         failed: [],
       },
-      outcome: { kind: "passed" },
+      baseline: {},
+      ignored: [],
     });
   });
 
@@ -179,8 +180,11 @@ describe("a wait on a pull request's checks", () => {
     });
     expect(await reader.read(target("pr_checks"), {})).toMatchObject({
       kind: "happened",
-      facts: { failed_count: 2, failed: ["unit", "lint"] },
-      outcome: { kind: "failed", shape: ciFailureShape(["lint", "unit"]) },
+      facts: {
+        failed_count: 2,
+        failed: ["unit", "lint"],
+        failure_shape: ciFailureShape(["lint", "unit"]),
+      },
     });
   });
 
@@ -215,10 +219,9 @@ describe("a wait on a pull request's checks", () => {
     });
     const reading = await reader.read(target("pr_checks"), {});
     if (reading.kind !== "happened") throw new Error(reading.kind);
-    expect(reading.facts).toMatchObject({ failed_count: 90 });
-    expect(reading.outcome).toEqual({
-      kind: "failed",
-      shape: ciFailureShape(names),
+    expect(reading.facts).toMatchObject({
+      failed_count: 90,
+      failure_shape: ciFailureShape(names),
     });
     expect(Buffer.byteLength(JSON.stringify(reading.facts))).toBeLessThan(8192);
   });
@@ -236,7 +239,6 @@ describe("a wait on a pull request's merge", () => {
       kind: "happened",
       seen: { kind: "pr_merged", pullRequestNumber: 7 },
       facts: { merged: true },
-      outcome: { kind: "happened" },
     });
     state.pull = { state: "closed", mergedAt: null };
     expect(await reader.read(target("pr_merged"), {})).toMatchObject({
@@ -261,8 +263,7 @@ describe("a wait on a pull request's review", () => {
           review_state: "APPROVED",
           author: "mina",
         },
-        outcome: { kind: "happened" },
-        baseline: { submitted_at: NOW.getTime(), review_id: 5 },
+        baseline: {},
         ignored: [],
       });
     }
@@ -346,9 +347,10 @@ describe("a wait on a pull request's review", () => {
       ignored: [{ reviewId: "5" }],
     });
     if (first.kind !== "happened") throw new Error(first.kind);
+    // Read again with no turn armed since: the same review, not lost.
     expect(
       await reader.read(target("pr_review"), first.baseline),
-    ).toMatchObject({ seen: { reviewId: "7" }, ignored: [] });
+    ).toMatchObject({ seen: { reviewId: "6" }, ignored: [] });
   });
 });
 
@@ -467,7 +469,7 @@ describe("reading to arm a wait", () => {
     state.ci.set(state.headSha, { checkRuns: [run("lint")] });
     expect(await reader.readToArm(target("pr_checks"))).toMatchObject({
       kind: "happened",
-      outcome: { kind: "passed" },
+      facts: { failed_count: 0 },
     });
     const refused = new GitHubGateError("feature_off", null);
     state.refuse = refused;

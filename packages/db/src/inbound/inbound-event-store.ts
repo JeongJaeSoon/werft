@@ -3,7 +3,7 @@ import type {
   InboundEventStore,
   InboundTurn,
 } from "@werft-ai/platform";
-import { and, desc, eq, isNull, type SQL } from "drizzle-orm";
+import { and, desc, eq, isNull, ne, type SQL } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { inboundEvents } from "./schema.ts";
 
@@ -105,6 +105,24 @@ export function createPostgresInboundEventStore(
         )
         .returning();
       return settled ? eventOf(settled) : null;
+    },
+
+    async ofWait(workspaceId, waitId) {
+      const ofIt = and(
+        eq(inboundEvents.workspaceId, workspaceId),
+        eq(inboundEvents.targetId, waitId),
+      );
+      const [open] = await newest(
+        and(ofIt, eq(inboundEvents.state, "received")),
+        1,
+      );
+      return {
+        open: open ?? null,
+        ended: await db.$count(
+          inboundEvents,
+          and(ofIt, ne(inboundEvents.state, "received")),
+        ),
+      };
     },
 
     listOfAgent: (workspaceId, agentId, limit) =>

@@ -47,8 +47,10 @@ export const WAIT_END_REASON_VALUES = [
   "expired",
   "cancelled_by_person",
   "cancelled_by_agent",
-  // Its session closed, or the person who asked can no longer reach it.
+  // Its session closed.
   "place_gone",
+  // The person who asked can no longer use the agent or reach the session.
+  "asker_gone",
 ] as const;
 export type WaitEndReason = (typeof WAIT_END_REASON_VALUES)[number];
 

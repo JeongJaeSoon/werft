@@ -61,4 +61,13 @@ BEGIN
 END
 $$;--> statement-breakpoint
 CREATE TRIGGER "inbound_events_settle_once" BEFORE UPDATE ON "inbound_events"
-  FOR EACH ROW EXECUTE FUNCTION "inbound_events_settle_once"();
+  FOR EACH ROW EXECUTE FUNCTION "inbound_events_settle_once"();--> statement-breakpoint
+-- No release has written a row of agent_waits yet, so its checks change with
+-- nothing to read through.
+ALTER TABLE "agent_waits" DROP CONSTRAINT "agent_waits_end_reason_check";--> statement-breakpoint
+ALTER TABLE "agent_waits" DROP CONSTRAINT "agent_waits_place_check";--> statement-breakpoint
+ALTER TABLE "agent_waits" ADD COLUMN "armed_turn_sequence" integer;--> statement-breakpoint
+ALTER TABLE "agent_waits" ADD CONSTRAINT "agent_waits_end_reason_check" CHECK ("agent_waits"."end_reason" IS NULL OR "agent_waits"."end_reason" IN ('done','expired','cancelled_by_person','cancelled_by_agent','place_gone','asker_gone'));--> statement-breakpoint
+ALTER TABLE "agent_waits" ADD CONSTRAINT "agent_waits_place_check" CHECK (("agent_waits"."session_id" IS NULL) = ("agent_waits"."armed_turn_sequence" IS NULL)
+        AND ("agent_waits"."topic_id" IS NULL) = ("agent_waits"."armed_turn_id" IS NULL)
+        AND num_nonnulls("agent_waits"."session_id", "agent_waits"."topic_id") = 1);

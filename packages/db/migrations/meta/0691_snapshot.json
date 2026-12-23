@@ -1,5 +1,5 @@
 {
-  "id": "a8457690-3cc0-4cf5-a21b-4a7c5f2044ea",
+  "id": "a5e5ddf2-aef1-4083-b1a2-c86ef4c8c430",
   "prevId": "9b79b3f1-166d-4a73-9c9d-88846970e62e",
   "version": "7",
   "dialect": "postgresql",
@@ -34760,6 +34760,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "armed_turn_sequence": {
+          "name": "armed_turn_sequence",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "topic_id": {
           "name": "topic_id",
           "type": "uuid",
@@ -35117,11 +35123,11 @@
         },
         "agent_waits_end_reason_check": {
           "name": "agent_waits_end_reason_check",
-          "value": "\"agent_waits\".\"end_reason\" IS NULL OR \"agent_waits\".\"end_reason\" IN ('done','expired','cancelled_by_person','cancelled_by_agent','place_gone')"
+          "value": "\"agent_waits\".\"end_reason\" IS NULL OR \"agent_waits\".\"end_reason\" IN ('done','expired','cancelled_by_person','cancelled_by_agent','place_gone','asker_gone')"
         },
         "agent_waits_place_check": {
           "name": "agent_waits_place_check",
-          "value": "(\"agent_waits\".\"session_id\" IS NOT NULL AND \"agent_waits\".\"topic_id\" IS NULL AND \"agent_waits\".\"armed_turn_id\" IS NULL)\n        OR (\"agent_waits\".\"session_id\" IS NULL AND \"agent_waits\".\"topic_id\" IS NOT NULL AND \"agent_waits\".\"armed_turn_id\" IS NOT NULL)"
+          "value": "(\"agent_waits\".\"session_id\" IS NULL) = (\"agent_waits\".\"armed_turn_sequence\" IS NULL)\n        AND (\"agent_waits\".\"topic_id\" IS NULL) = (\"agent_waits\".\"armed_turn_id\" IS NULL)\n        AND num_nonnulls(\"agent_waits\".\"session_id\", \"agent_waits\".\"topic_id\") = 1"
         },
         "agent_waits_target_check": {
           "name": "agent_waits_target_check",

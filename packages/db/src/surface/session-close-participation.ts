@@ -4,6 +4,7 @@ import {
   threadTopicKeepsUnansweredInput,
 } from "../conversations/index.ts";
 import type { SessionCloseParticipation } from "../sessions/index.ts";
+import { sessionHasOpenWait } from "../waits/index.ts";
 
 /**
  * Slack's part in closing tasks. A task's thread is alive while an input is
@@ -52,6 +53,7 @@ export const slackSessionCloseParticipation: SessionCloseParticipation = {
       JOIN slack_installations si ON si.id = l.installation_id
       WHERE l.session_id = s.id AND ${kept})`;
   },
+  hasOpenWait: sessionHasOpenWait,
   notHandedOff(_s) {
     return sql`NOT EXISTS (SELECT 1 FROM session_links fl
     WHERE fl.session_id = s.id AND fl.role = 'primary')`;

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type {
+  InboundKind,
   InboundState,
   SessionId,
   WaitEndReason,
@@ -93,6 +94,20 @@ export type WaitOutcomeSeen =
   // A review, a merge or a reply: no failure, and nothing starts over.
   | { kind: "happened" };
 
+/**
+ * What an inbound event of `kind` says as far as failures go, from its facts:
+ * failed checks carry their shape there (`failure_shape`).
+ */
+export function outcomeSeenIn(
+  kind: InboundKind,
+  facts: Readonly<Record<string, unknown>>,
+): WaitOutcomeSeen {
+  if (kind !== "pr_checks") return { kind: "happened" };
+  return typeof facts.failure_shape === "string"
+    ? { kind: "failed", shape: facts.failure_shape }
+    : { kind: "passed" };
+}
+
 export function nextFailureShapes(
   shapes: readonly string[],
   seen: WaitOutcomeSeen,
@@ -110,10 +125,11 @@ export function nextFailureShapes(
 
 /**
  * Whether the session a wait carries on in can take its turn now: `open`,
- * `work_stopped` (it waits on a person, stopped, or has a turn cut off) or
- * `gone` (closed, or the person who asked can no longer reach it).
+ * `work_stopped` (it waits on a person, stopped, or has a turn cut off),
+ * `closed`, or `asker_gone` (the person who asked can no longer have it
+ * carry on).
  */
-export type WaitPlace = "open" | "work_stopped" | "gone";
+export type WaitPlaceStands = "open" | "work_stopped" | "closed" | "asker_gone";
 
 export type WaitVerdict =
   | { outcome: "wake" }
@@ -129,14 +145,17 @@ export type WaitVerdict =
 export function wakeVerdict(facts: {
   now: Date;
   expiresAt: Date;
-  place: WaitPlace;
+  place: WaitPlaceStands;
   budgetTakesAgentWork: boolean;
   failureShapes: readonly string[];
 }): WaitVerdict {
   if (waitExpired(facts.now, facts.expiresAt)) {
     return { outcome: "end", reason: "expired" };
   }
-  if (facts.place === "gone") return { outcome: "end", reason: "place_gone" };
+  if (facts.place === "closed") return { outcome: "end", reason: "place_gone" };
+  if (facts.place === "asker_gone") {
+    return { outcome: "end", reason: "asker_gone" };
+  }
   if (facts.place === "work_stopped") {
     return { outcome: "hold", reason: "work_stopped" };
   }
@@ -256,7 +275,10 @@ export function inboundMoveAllowed(
 export type InboundSeen =
   | {
       source: "github_read";
-      /** The wait's arming it was seen for: one delivery each at most. */
+      /**
+       * Which of the wait's events this is, by how many ended before it: the
+       * same thing seen again while it is open is the same event.
+       */
       armNumber: number;
       seen:
         | { kind: "pr_checks"; headSha: string }

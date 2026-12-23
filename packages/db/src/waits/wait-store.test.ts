@@ -102,7 +102,7 @@ describe("agent waits", () => {
     id: randomUUID() as WaitId,
     workspaceId: world.workspaceId,
     agentId: world.agentId,
-    place: { sessionId: world.sessionId },
+    place: { sessionId: world.sessionId, armedTurnSequence: 3 },
     target: {
       kind: "pr_checks",
       repositoryId: "acme/api",
@@ -134,7 +134,7 @@ describe("agent waits", () => {
         id: input.id,
         workspaceId: world.workspaceId,
         agentId: world.agentId,
-        place: { sessionId: world.sessionId },
+        place: { sessionId: world.sessionId, armedTurnSequence: 3 },
         target: {
           kind: "pr_checks",
           repositoryId: "acme/api",
@@ -393,8 +393,8 @@ describe("agent waits", () => {
       };
       const { sessionId } = await newPartitionedSession(db, "waits-second");
       const places = [
-        { sessionId: world.sessionId },
-        { sessionId: sessionId as SessionId },
+        { sessionId: world.sessionId, armedTurnSequence: 1 },
+        { sessionId: sessionId as SessionId, armedTurnSequence: 1 },
         topicPlace,
       ];
       const waits = [];
@@ -462,6 +462,7 @@ describe("agent waits", () => {
         workspaceId: world.workspaceId,
         agentId: world.agentId,
         sessionId: world.sessionId,
+        armedTurnSequence: 1,
         targetKind: "pr_checks",
         repositoryId: "acme/api",
         pullRequestNumber: 412,
@@ -624,6 +625,7 @@ describe("agent waits", () => {
       workspaceId: world.workspaceId,
       agentId: world.agentId,
       sessionId: world.sessionId,
+      armedTurnSequence: 1,
       targetKind: "pr_checks",
       repositoryId: "acme/api",
       pullRequestNumber: 412,
@@ -669,15 +671,28 @@ describe("agent waits", () => {
         "a session and a topic together",
         () => ({ topicId: world.topicId, armedTurnId: world.armedTurnId }),
       ],
-      ["agent_waits_place_check", "no place", () => ({ sessionId: null })],
       [
         "agent_waits_place_check",
-        "a topic without its turn",
-        () => ({ sessionId: null, topicId: world.topicId }),
+        "no place",
+        () => ({ sessionId: null, armedTurnSequence: null }),
       ],
       [
         "agent_waits_place_check",
-        "a session with an arming turn",
+        "a session without its arming turn",
+        () => ({ armedTurnSequence: null }),
+      ],
+      [
+        "agent_waits_place_check",
+        "a topic without its turn",
+        () => ({
+          sessionId: null,
+          armedTurnSequence: null,
+          topicId: world.topicId,
+        }),
+      ],
+      [
+        "agent_waits_place_check",
+        "a session with a topic's arming turn",
         () => ({ armedTurnId: world.armedTurnId }),
       ],
       [
@@ -688,7 +703,11 @@ describe("agent waits", () => {
       [
         "agent_waits_place_check",
         "a turn without its topic",
-        () => ({ sessionId: null, armedTurnId: world.armedTurnId }),
+        () => ({
+          sessionId: null,
+          armedTurnSequence: null,
+          armedTurnId: world.armedTurnId,
+        }),
       ],
       [
         "agent_waits_target_check",
@@ -983,6 +1002,7 @@ describe("agent waits", () => {
       expect(
         await insert({
           sessionId: null,
+          armedTurnSequence: null,
           topicId: randomUUID(),
           armedTurnId: world.armedTurnId,
         }),

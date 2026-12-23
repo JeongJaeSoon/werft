@@ -10,7 +10,10 @@ export type { SessionCloseParticipation } from "./close-participation.ts";
 export { contextCoverage, contextGap } from "./context-gap.ts";
 export { controlClock, lockSessionForControl } from "./control-locks.ts";
 export { expireOverdueTerminations } from "./control-unit-of-work.ts";
-export type { CutTurnRequesterParticipation } from "./cut-turn-retry.ts";
+export {
+  type CutTurnRequesterParticipation,
+  requesterStands,
+} from "./cut-turn-retry.ts";
 export {
   type DepartedTurnsSurface,
   stopRequesterTurns,
@@ -102,6 +105,7 @@ export { pushStopped, sessionPushStopped } from "./push-stop.ts";
 export {
   attemptEndedTurn,
   newTurnQueue,
+  personWaitsOnTurn,
   runningTurnPersonFlags,
 } from "./queue-keys.ts";
 export {
@@ -128,7 +132,11 @@ export {
   mayHaveRepositories,
   sessionRepositoryInputs,
 } from "./repository-inputs.ts";
-export { approvalPlaceOf, requesterOfPlace } from "./request-places.ts";
+export {
+  approvalPlaceOf,
+  requesterOfPlace,
+  requesterRootOf,
+} from "./request-places.ts";
 export {
   holdIncompatibleBeforeLaunch,
   RESTORE_FAILURES_CLEARED,
@@ -252,7 +260,7 @@ export {
   toolCallTotals,
   toolDescriptionsOf,
 } from "./tool-calls.ts";
-export { carriedTurnRefusal } from "./turn-caller-limit.ts";
+export { carriedTurnRefusal, turnCallerRefusal } from "./turn-caller-limit.ts";
 export { slotOnItsWayBack } from "./turn-end-return.ts";
 export {
   type AfterTurnResultAlias,

@@ -82,6 +82,7 @@ import {
   createPostgresTimelineStore,
   createPostgresTurnInterrupts,
   createPostgresUsageReader,
+  createPostgresWaitReadStore,
   createPostgresWebFetchPreflightSetting,
   createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
@@ -176,6 +177,8 @@ import {
   createThreadPostTexts,
   createTimelineService,
   createUsageService,
+  createWaitGitHubReader,
+  createWaitReadPass,
   createWerftMcpServer,
   createWorkerGateway,
   createWorkspaceMcpService,
@@ -1666,6 +1669,13 @@ const outcomeRefresher = createOutcomeRefresher({
   resolver: githubResolver,
   logger,
 }).start();
+// Each replica reads the waits that are due, on the same rate-limit budget.
+const waitReadPass = createWaitReadPass({
+  store: createPostgresWaitReadStore(db),
+  reader: createWaitGitHubReader({ gate: github, quota: sessionOutcomes }),
+  members: slackChannelMembers,
+  logger,
+}).start();
 // A replica judges sessions with new evidence; only it writes achievements.
 const achievementJudgments = createPostgresAchievementJudgments(db);
 const judgmentEgress = createPostgresJudgmentEgress(db);
@@ -2494,6 +2504,7 @@ onStopSignals(
         { name: "push-intent-runner", close: () => pushIntentRunner.stop() },
         { name: "pull-request-drain", close: () => pullRequestDrain.stop() },
         { name: "outcome-refresher", close: () => outcomeRefresher.stop() },
+        { name: "wait-read-pass", close: () => waitReadPass.stop() },
         { name: "achievement-judge", close: () => achievementJudge.stop() },
         ...(m1Judgments === undefined
           ? []

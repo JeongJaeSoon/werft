@@ -1,4 +1,4 @@
-import { ROOTED_REQUESTER_METHODS } from "@werft-ai/contracts";
+import { type PushRoot, ROOTED_REQUESTER_METHODS } from "@werft-ai/contracts";
 import type { ApprovalPlace, RequestPlace } from "@werft-ai/platform";
 
 const objectOf = (value: unknown): Record<string, unknown> | null =>
@@ -15,6 +15,28 @@ function rootOf(turnAuth: unknown) {
   return ROOTED_REQUESTER_METHODS.has(auth?.method)
     ? objectOf(auth?.root)
     : null;
+}
+
+/**
+ * What a turn the platform queues keeps as its root: the requester of the
+ * turn it carries on, or that turn's own root when it has one, so roots
+ * never nest and later work traces back to the person who asked.
+ */
+export function requesterRootOf(turn: {
+  requesterKind: string | null;
+  requesterId: string | null;
+  requesterAuth: unknown;
+}): PushRoot {
+  const inherited = rootOf(turn.requesterAuth);
+  if (inherited !== null) return inherited as PushRoot;
+  const auth = objectOf(turn.requesterAuth);
+  const { carried_from: _carried, via, ...credential } = auth ?? {};
+  return {
+    requester_kind: turn.requesterKind,
+    requester_id: turn.requesterId,
+    requester_auth: auth === null ? null : credential,
+    via: Array.isArray(via) ? via : [],
+  };
 }
 
 /** The kind of the turn that asked: a push follow-up's or a woken turn's root's. */

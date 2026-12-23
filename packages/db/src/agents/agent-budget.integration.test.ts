@@ -62,7 +62,9 @@ integration("agent budget limit writes racing on PostgreSQL", () => {
       await person(db, workspaceId, "admin"),
       await person(db, workspaceId, "admin"),
     ] as const;
-    const store = createPostgresAgentBudgetStore(db);
+    const store = createPostgresAgentBudgetStore(db, {
+      budgetOpen: async () => {},
+    });
     const set = (
       by: Caller,
       costUsd: number,

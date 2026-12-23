@@ -33,6 +33,7 @@ import {
   reconcileProviderExchanges,
   releaseSharedTakeoverMarks,
   remindParkedGroups,
+  runWaitWakes,
   settleEndedAttemptExchanges,
   settleExpiredJudgmentExchanges,
   syncHandOffClosing,
@@ -75,6 +76,7 @@ import {
 } from "./session-fork-copy.ts";
 import { runSharedTakeoverRelease } from "./shared-takeover-release.ts";
 import { runTaskProposalExpiry } from "./task-proposal-expiry.ts";
+import { runWaitWakePass } from "./wait-wakes.ts";
 
 // Measured on 18M events (packages/db/bench/tool-calls.ts, deleted in
 // 06c9dc351; read it at 06c9dc351^): a batch of results alone took 4s at
@@ -205,6 +207,11 @@ export async function reconcilerPass(
   });
   // Recover a permission notification missed while an API replica was down.
   if (!dryRun) await interruptRevokedTurns(db);
+  await runWaitWakePass({
+    logger,
+    dryRun,
+    wake: (onError) => runWaitWakes(db, onError),
+  });
   await runSharedTakeoverRelease({
     logger,
     dryRun,
