@@ -1,4 +1,5 @@
 import { describe, expect, setSystemTime, spyOn, test } from "bun:test";
+import { focusManager } from "@tanstack/react-query";
 import {
   type ConversationRuntimeTokenView,
   conversationRuntimeTokensSchema,
@@ -336,25 +337,27 @@ describe("응답 서버", () => {
   });
 
   test("열어 둔 화면에서 서버가 대답을 멈추면 응답 없음과 마지막 요청 시각이 보인다", async () => {
-    const interval = spyOn(globalThis, "setInterval");
+    let responding = true;
+    const { routes } = tokenServer([tokenOf()]);
+    renderAt(PAGE, {
+      ...routes,
+      [`GET ${LIST}`]: () => json(200, { tokens: [tokenOf({ responding })] }),
+    });
+    await screen.findByText("연결됨");
+    responding = false;
     try {
-      let responding = true;
-      const { routes } = tokenServer([tokenOf()]);
-      renderAt(PAGE, {
-        ...routes,
-        [`GET ${LIST}`]: () => json(200, { tokens: [tokenOf({ responding })] }),
+      // The list is read again the way a returning reader's tab reads it.
+      act(() => {
+        focusManager.setFocused(false);
+        focusManager.setFocused(true);
       });
-      await screen.findByText("연결됨");
-      responding = false;
-      for (const [tick, ms] of interval.mock.calls)
-        if (ms === 30_000) act(() => (tick as () => void)());
       await screen.findByText("응답 없음");
-      expect(
-        screen.getByText(`마지막으로 요청한 때: ${at(REPORTED)}`),
-      ).toBeDefined();
     } finally {
-      interval.mockRestore();
+      focusManager.setFocused(undefined);
     }
+    expect(
+      screen.getByText(`마지막으로 요청한 때: ${at(REPORTED)}`),
+    ).toBeDefined();
   });
 
   test("이 화면이 모르는 끊은 까닭은 모른다고 보인다", async () => {

@@ -80,6 +80,7 @@ export {
   NO_REQUESTER,
   type Requester,
 } from "./requester-locks.ts";
+export { workspaces } from "./schema.ts";
 export {
   approverCandidatePages,
   behindPrivateChannel,

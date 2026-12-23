@@ -230,6 +230,7 @@ describe("the admins' runtime tokens", () => {
         revoked_at: null,
         revoke_reason: null,
         held_turns: 1,
+        responding: true,
       },
     ]);
     const written = JSON.stringify(listed);

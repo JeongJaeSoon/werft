@@ -1,11 +1,11 @@
 import { slackNoticeFor } from "@werft-ai/contracts";
 import { changeBindingListen, type Database } from "@werft-ai/db";
-import type {
-  AgentIdentityStore,
-  AuthorizationPolicy,
-  LinkedAccountStore,
-  SecretStore,
-  SurfaceBindingStore,
+import {
+  type AgentIdentityStore,
+  type AuthorizationPolicy,
+  type LinkedAccountStore,
+  type SecretStore,
+  type SurfaceBindingStore,
 } from "@werft-ai/platform";
 import {
   authorizeSlackInput,

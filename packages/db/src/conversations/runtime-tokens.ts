@@ -21,7 +21,7 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import { workspaces } from "../access-control/schema.ts";
+import { workspaces } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {
   insertRequestReceipt,
