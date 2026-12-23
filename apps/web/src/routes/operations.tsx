@@ -86,7 +86,12 @@ import {
   type UsageNarrow,
   usagePeriod,
 } from "./usage.tsx";
-import { CostReview, OwnSessionLimits, SeatTime } from "./usage-cost-cards.tsx";
+import {
+  CostliestSessions,
+  CostReview,
+  OwnSessionLimits,
+  SeatTime,
+} from "./usage-cost-cards.tsx";
 
 const USAGE_STALE_MS = 60_000;
 const USAGE_TRENDS: readonly UsageTrendKind[] = [
@@ -787,6 +792,17 @@ export function OperationsUsageScreen() {
               ) : (
                 <UsageTokenMix totals={shown?.models.data?.totals} />
               )}
+            </UsageCell>
+            <UsageCell span={12}>
+              <CostliestSessions
+                // Another scope is another list: the workspace's rows do not
+                // stand under "mine" while that is read.
+                key={filters.scope}
+                scope={filters.scope}
+                since={since}
+                until={until}
+                narrow={narrow}
+              />
             </UsageCell>
             <UsageCell span={6}>
               {shown?.agents.error ? null : (

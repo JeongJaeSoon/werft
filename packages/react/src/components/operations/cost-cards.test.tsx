@@ -12,6 +12,7 @@ const { render, within } = await setupDom();
 // whether a DOM exists, for every later file in the run too.
 const { WerftProvider } = await import("../../provider.tsx");
 const {
+  CostliestSessionsCard,
   CostReviewCard,
   SeatTimeByLevelCard,
   SeatTimeByTeamCard,
@@ -36,6 +37,69 @@ const cells = (table: HTMLElement) =>
     .map((row) =>
       [...row.querySelectorAll("td")].map((cell) => cell.textContent),
     );
+
+describe("비용이 큰 세션", () => {
+  const session = {
+    session_id: crypto.randomUUID(),
+    title: "분기 정산 표 대조",
+    agent: { id: crypto.randomUUID(), name: "문의 분류" },
+    created_by: { user_id: crypto.randomUUID(), display_name: "이준우" },
+    created_at: "2026-12-09T03:00:00.000Z",
+    cost_usd: "14.820000",
+    cost_complete: true,
+    token_count: 812_400,
+    run_seconds: 9660,
+  };
+
+  test("받은 차례대로 한 줄씩이고, 빠진 비용이 있으면 '이상'으로 적는다", () => {
+    const { getByRole } = show(
+      <CostliestSessionsCard
+        sessions={[
+          session,
+          {
+            ...session,
+            session_id: "0a1b2c3d-0000-4000-8000-000000000000",
+            title: null,
+            agent: null,
+            created_by: null,
+            cost_complete: false,
+          },
+        ]}
+      />,
+    );
+    const rows = cells(getByRole("table"));
+    expect(rows[0]).toEqual([
+      "분기 정산 표 대조$14.82 · 문의 분류 · 12월 9일",
+      "문의 분류",
+      "이준우",
+      "$14.82",
+      "81만",
+      "2시간 41분",
+      "12월 9일",
+    ]);
+    expect(rows[1]?.slice(1, 4)).toEqual([
+      "에이전트 없음",
+      "에이전트 스스로",
+      "$14.82 이상",
+    ]);
+    expect(rows[1]?.[0]).toStartWith("0a1b2c3d");
+  });
+
+  test("보여 줄 세션이 없어도 빠진 세션이 있다고 하지 않고, 실패면 표 대신 실패를 둔다", () => {
+    const some = show(<CostliestSessionsCard sessions={[session]} />);
+    const note = some.container.querySelector("p")?.textContent;
+    some.unmount();
+    const none = show(<CostliestSessionsCard sessions={[]} />);
+    expect(none.getByText("보여 줄 세션이 없습니다.")).toBeTruthy();
+    expect(none.container.querySelector("p")?.textContent).toBe(note as string);
+    none.unmount();
+    const failed = show(
+      <CostliestSessionsCard sessions={undefined} error={<p>읽지 못함</p>} />,
+    );
+    expect(failed.getByText("읽지 못함")).toBeTruthy();
+    expect(failed.queryByRole("table")).toBeNull();
+  });
+});
 
 describe("살펴볼 것", () => {
   const summary = (

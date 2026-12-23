@@ -325,6 +325,21 @@
         ]
       }
     },
+    "/v1/usage/sessions?limit=6&scope=installation&since=2026-11-17T00%3A00%3A00.000Z&until=2026-12-17T00%3A00%3A00.000Z": {
+      "status": 200,
+      "json": {
+        "period": {"since":"2026-11-17T00:00:00.000Z","until":"2026-12-17T00:00:00.000Z"},
+        "refreshed_at": "2026-12-16T05:06:00.000Z",
+        "sessions": [
+          {"session_id":"35e02c19-0000-4000-8000-000000000000","title":"API 문서 전면 개편 초안","agent":{"id":"00000000-0000-4000-8000-000200000003","name":"문서 지기"},"created_by":{"user_id":"00000000-0000-4000-8000-000100000006","display_name":"한지우"},"created_at":"2026-12-04T05:20:00.000Z","cost_usd":"7.610000","cost_complete":true,"token_count":402300,"run_seconds":5160},
+          {"session_id":"3cf2e832-0000-4000-8000-000000000000","title":"주문 테이블에 환불 사유 칸 추가","agent":{"id":"00000000-0000-4000-8000-000200000002","name":"배포 지기"},"created_by":{"user_id":"00000000-0000-4000-8000-000100000003","display_name":"박하린"},"created_at":"2026-12-16T03:35:00.000Z","cost_usd":"1.370000","cost_complete":false,"token_count":71200,"run_seconds":4320},
+          {"session_id":"3e2f5724-0000-4000-8000-000000000000","title":"온보딩 문서 정리","agent":{"id":"00000000-0000-4000-8000-000200000003","name":"문서 지기"},"created_by":{"user_id":"00000000-0000-4000-8000-000000000001","display_name":"정서윤"},"created_at":"2026-12-16T02:40:00.000Z","cost_usd":"0.960000","cost_complete":false,"token_count":49900,"run_seconds":2460},
+          {"session_id":"2a11aaf2-0000-4000-8000-000000000000","title":"온보딩 글 고치기 7","agent":{"id":"00000000-0000-4000-8000-000200000004","name":"문의 분류"},"created_by":{"user_id":"00000000-0000-4000-8000-000000000001","display_name":"정서윤"},"created_at":"2026-12-02T06:42:00.000Z","cost_usd":"0.880000","cost_complete":true,"token_count":45700,"run_seconds":1980},
+          {"session_id":"3bb67940-0000-4000-8000-000000000000","title":"결제 웹훅 재시도 고치기","agent":{"id":"00000000-0000-4000-8000-000200000002","name":"배포 지기"},"created_by":{"user_id":"00000000-0000-4000-8000-000100000002","display_name":"김도현"},"created_at":"2026-12-16T04:52:00.000Z","cost_usd":"0.840000","cost_complete":false,"token_count":43600,"run_seconds":840},
+          {"session_id":"2a0eb91f-0000-4000-8000-000000000000","title":"주간 지표 요약 6","agent":{"id":"00000000-0000-4000-8000-000200000003","name":"문서 지기"},"created_by":{"user_id":"00000000-0000-4000-8000-000100000006","display_name":"한지우"},"created_at":"2026-12-03T05:35:00.000Z","cost_usd":"0.750000","cost_complete":true,"token_count":39000,"run_seconds":1260}
+        ]
+      }
+    },
     "/v1/usage/people?since=2026-11-17T00%3A00%3A00.000Z&until=2026-12-17T00%3A00%3A00.000Z": {
       "status": 200,
       "json": {

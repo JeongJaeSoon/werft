@@ -7855,6 +7855,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/usage/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The sessions that cost the most in a period
+         * @description Lists the sessions created in `[since, until)` that cost the most, largest `cost_usd` first. The scopes, period, `team_id` and `agent_id` work as in `GET /v1/usage/breakdown`, and the period spans at most 366 days. `limit` is how many sessions to list at most: 10 by default, up to 50. There is no next page.
+         *
+         *     A session is listed only when the caller may both open it and read what it cost, which goes for the workspace's admins too. The response never says whether other sessions were left out, so its costs may add up to less than the period's total. A session with no recorded cost is not listed.
+         *
+         *     `cost_usd`, `token_count` and `run_seconds` cover the whole life of the session, even past `until`. `cost_complete` is false while a turn has no reported cost, or when a call used a model with no price: the session then cost more than `cost_usd`. `title` is null for a session without a title or whose title is withheld, `agent` for a session of no agent, and `created_by` when no person started it, as with a routine. It changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
+         */
+        get: operations["getUsageSessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/receipts/{id}": {
         parameters: {
             query?: never;
@@ -8415,6 +8441,18 @@ export interface components {
             team_id?: string;
             /** Format: uuid */
             agent_id?: string;
+        };
+        UsageSessionsQuery: {
+            /** @enum {string} */
+            scope: "installation" | "me";
+            since: string;
+            until?: string;
+            /** Format: uuid */
+            team_id?: string;
+            /** Format: uuid */
+            agent_id?: string;
+            /** @default 10 */
+            limit: number;
         };
         UsageToolsQuery: {
             /** @enum {string} */
@@ -15718,6 +15756,37 @@ export interface components {
                 isolation_level: "reduced" | "standard" | "highest";
                 agent_count: number;
                 seat_seconds: number;
+            }[];
+        };
+        UsageSessionsResponse: {
+            period: {
+                /** Format: date-time */
+                since: string;
+                /** Format: date-time */
+                until: string;
+            };
+            /** Format: date-time */
+            refreshed_at: string;
+            sessions: {
+                /** Format: uuid */
+                session_id: string;
+                title: string | null;
+                agent: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                } | null;
+                created_by: {
+                    /** Format: uuid */
+                    user_id: string;
+                    display_name: string;
+                } | null;
+                /** Format: date-time */
+                created_at: string;
+                cost_usd: string;
+                cost_complete: boolean;
+                token_count: number;
+                run_seconds: number;
             }[];
         };
         UsageToolsResponse: {
@@ -77144,6 +77213,126 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["UsageToolCallsResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getUsageSessions: {
+        parameters: {
+            query: {
+                /** @description Whose sessions to count. The description says who may read each scope. */
+                scope: "installation" | "me";
+                /** @description Start of the period, inclusive: a date (`2026-10-01`, that day's 00:00 UTC) or a timestamp with an offset, moved to UTC. */
+                since: string;
+                /** @description End of the period, exclusive, in the same forms as `since`. Without it the period ends when the figures are read. */
+                until?: string;
+                team_id?: string;
+                /** @description Counts only the sessions of this agent, on any of its settings. */
+                agent_id?: string;
+                /** @description How many items a page holds at most. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The costliest sessions the caller may read. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "period": {
+                     *         "since": "2026-10-01T00:00:00.000Z",
+                     *         "until": "2026-10-08T00:00:00.000Z"
+                     *       },
+                     *       "refreshed_at": "2026-10-08T00:00:00.000Z",
+                     *       "sessions": [
+                     *         {
+                     *           "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
+                     *           "title": "Fix the flaky login test",
+                     *           "agent": {
+                     *             "id": "019a0000-0000-7000-8000-0000000000a1",
+                     *             "name": "Reviewer"
+                     *           },
+                     *           "created_by": null,
+                     *           "created_at": "2026-10-04T09:14:03.120Z",
+                     *           "cost_usd": "14.820000",
+                     *           "cost_complete": true,
+                     *           "token_count": 812400,
+                     *           "run_seconds": 9660
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["UsageSessionsResponse"];
                 };
             };
             /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */

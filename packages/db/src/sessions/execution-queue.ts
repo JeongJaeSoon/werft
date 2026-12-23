@@ -7,7 +7,7 @@ import type {
 } from "@werft-ai/platform";
 import { publicStatus } from "@werft-ai/platform";
 import { and, not, type SQL, sql } from "drizzle-orm";
-import { sessionVisibleTo } from "../access-control/index.ts";
+import { sessionStarter, sessionVisibleTo } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
@@ -216,8 +216,7 @@ export async function executionQueueFlow(
 /**
  * The owner's sessions holding an execution slot now that `viewer` may read,
  * the slot held longest first. One the viewer may not read, or the cleanup
- * of unused sessions hid, is left out whole. Whoever sent the first turn
- * started the session, as its summary has it.
+ * of unused sessions hid, is left out whole.
  */
 export async function seatSessions(
   db: Database,
@@ -225,9 +224,6 @@ export async function seatSessions(
   viewer: SessionViewer,
   sources: Pick<SessionSourceParticipation, "servedTitle">,
 ): Promise<SeatSessionRecord[]> {
-  const starter: SQL = sql`coalesce((SELECT t.actor_id FROM ${turns} t
-    WHERE t.session_id = ${sessions.id} AND t.sequence = 1),
-    ${sessions.createdByUserId})`;
   const rows = rowsOf<{
     session_id: string;
     title: string | null;
@@ -251,7 +247,7 @@ export async function seatSessions(
     JOIN ${sessions} ON ${sessions.id} = l.session_id
     LEFT JOIN ${agentReleases} r ON r.id = ${sessions.agentReleaseId}
     LEFT JOIN ${agents} a ON a.id = r.agent_id
-    LEFT JOIN ${users} u ON u.id = ${starter}
+    LEFT JOIN ${users} u ON u.id = ${sessionStarter}
     WHERE l.slot_released_at IS NULL
       AND ${sessions.ownerId} = ${ownerId}
       AND ${sessionVisibleTo(db, viewer)}

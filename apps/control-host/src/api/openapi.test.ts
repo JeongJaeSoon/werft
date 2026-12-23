@@ -799,6 +799,7 @@ describe("OpenAPI document", () => {
         "/v1/usage/outcomes",
         "/v1/usage/people",
         "/v1/usage/seat-time",
+        "/v1/usage/sessions",
         "/v1/usage/agent-costs",
         "/v1/usage/achievements",
         "/v1/usage/series",

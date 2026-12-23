@@ -79,6 +79,10 @@ const READS: Record<string, readonly Call[] | string> = {
   "/v1/usage/tools/{name}/calls": [
     [`${DB}/sessions/tool-call-pages.ts`, "sessionVisibleTo("],
   ],
+  "/v1/usage/sessions": [
+    [`${DB}/usage/costliest-sessions.ts`, "sessionVisibleTo("],
+    [`${DB}/usage/costliest-sessions.ts`, "sessionCostSeenBy("],
+  ],
   "/v1/receipts/{id}": [
     [`${PLATFORM}/sessions/session-reads.ts`, '"session.read"'],
   ],

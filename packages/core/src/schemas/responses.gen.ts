@@ -297,6 +297,7 @@ import {
   usagePeopleResponseSchema,
   usageSeatTimeResponseSchema,
   usageSeriesResponseSchema,
+  usageSessionsResponseSchema,
   usageSummaryResponseSchema,
   usageToolCallsResponseSchema,
   usageToolsResponseSchema,
@@ -708,5 +709,6 @@ export const responseSchemas = {
   "GET /v1/usage/seat-time": usageSeatTimeResponseSchema,
   "GET /v1/usage/tools": usageToolsResponseSchema,
   "GET /v1/usage/tools/{name}/calls": usageToolCallsResponseSchema,
+  "GET /v1/usage/sessions": usageSessionsResponseSchema,
   "GET /v1/receipts/{id}": getReceiptResponseSchema,
 } as const satisfies Partial<Record<OperationKey, ZodType>>;

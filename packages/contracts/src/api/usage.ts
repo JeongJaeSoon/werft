@@ -557,6 +557,67 @@ export const usageSeatTimeResponseSchema = z
   })
   .strict();
 
+/** The most sessions one GET /v1/usage/sessions response lists. */
+export const USAGE_SESSIONS_LIMIT_MAX = 50;
+export const USAGE_SESSIONS_LIMIT_DEFAULT = 10;
+
+/**
+ * GET /v1/usage/sessions: the sessions created in the period, narrowed as the
+ * breakdown is.
+ */
+export const usageSessionsQuerySchema = usagePeriodQuerySchema
+  .extend(usageNarrowQuerySchema.shape)
+  .extend({
+    limit: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(USAGE_SESSIONS_LIMIT_MAX)
+      .default(USAGE_SESSIONS_LIMIT_DEFAULT),
+  })
+  .superRefine(checkBoundedPeriod);
+
+/**
+ * The sessions of the period that cost the most, largest cost first. Only
+ * sessions the caller may read, and whose cost they may read, are listed, and
+ * nothing in the answer says that others were left out.
+ */
+export const usageSessionsResponseSchema = z
+  .object({
+    period: z
+      .object({ since: timestampSchema, until: timestampSchema })
+      .strict(),
+    refreshed_at: timestampSchema,
+    sessions: z
+      .array(
+        z
+          .object({
+            session_id: sessionIdSchema,
+            // Null for a session with no title, or whose title was withheld.
+            title: z.string().nullable(),
+            agent: z
+              .object({ id: agentIdSchema, name: z.string() })
+              .strict()
+              .nullable(),
+            // Null when no person started it, as a routine's run.
+            created_by: z
+              .object({ user_id: userIdSchema, display_name: z.string() })
+              .strict()
+              .nullable(),
+            created_at: timestampSchema,
+            cost_usd: costUsdSchema,
+            // False while a turn has no reported cost, or when a call used a
+            // model with no price: the session then cost more than cost_usd.
+            cost_complete: z.boolean(),
+            token_count: countSchema,
+            run_seconds: countSchema,
+          })
+          .strict(),
+      )
+      .max(USAGE_SESSIONS_LIMIT_MAX),
+  })
+  .strict();
+
 /**
  * GET /v1/usage/tools: the same scopes and period as the summary, the period
  * cutting on when each tool call's tool_use event was stored.
@@ -1217,6 +1278,8 @@ export type UsagePeopleQuery = z.infer<typeof usagePeopleQuerySchema>;
 export type UsagePeopleResponse = z.infer<typeof usagePeopleResponseSchema>;
 export type UsageSeatTimeQuery = z.infer<typeof usageSeatTimeQuerySchema>;
 export type UsageSeatTimeResponse = z.infer<typeof usageSeatTimeResponseSchema>;
+export type UsageSessionsQuery = z.infer<typeof usageSessionsQuerySchema>;
+export type UsageSessionsResponse = z.infer<typeof usageSessionsResponseSchema>;
 export type UsageSeriesQuery = z.infer<typeof usageSeriesQuerySchema>;
 export type UsageSeriesResponse = z.infer<typeof usageSeriesResponseSchema>;
 export type UsageSummaryQuery = z.infer<typeof usageSummaryQuerySchema>;

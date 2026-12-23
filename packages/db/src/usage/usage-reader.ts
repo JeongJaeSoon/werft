@@ -65,6 +65,7 @@ import { mentionsWaitingLate } from "../surface/ports/mentions-waiting.ts";
 import { adminZeroedUsageIn } from "./admin-zeroed-usage.ts";
 import { agentCostsOf } from "./agent-costs.ts";
 import { pairTokenSums } from "./cache-hour-writes.ts";
+import { readCostliestSessions } from "./costliest-sessions.ts";
 import { readProviderLineAgentWaits } from "./metrics-reader.ts";
 import {
   type RecentAchievementRow,
@@ -1381,6 +1382,9 @@ export function createPostgresUsageReader(db: Database): UsageReader {
     },
 
     usageSeatTime: (reach, period) => readSeatTime(db, reach, period),
+
+    usageSessions: (filter, options) =>
+      readCostliestSessions(db, filter, options),
 
     async usageTools(filter, tools, limit) {
       const totals = await toolCallTotals(db, filter, {

@@ -4,10 +4,12 @@ import { unwrap } from "@werft-ai/client";
 import type {
   MemberLimitsResponse,
   UsageSeatTimeResponse,
+  UsageSessionsResponse,
 } from "@werft-ai/contracts";
 import { scopedKey } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
+  CostliestSessionsCard,
   CostReviewCard,
   SeatTimeByLevelCard,
   SeatTimeByTeamCard,
@@ -57,6 +59,57 @@ export function CostReview({ since, until, narrow }: PeriodProps) {
           <LoadFailure
             error={summary.error}
             onRetry={() => void summary.refetch()}
+          />
+        ) : undefined
+      }
+    />
+  );
+}
+
+const COSTLIEST_SHOWN = 6;
+
+/** The period's costliest sessions the reader may open and see the cost of. */
+export function CostliestSessions({
+  scope,
+  since,
+  until,
+  narrow,
+}: PeriodProps & { readonly scope: "installation" | "me" }) {
+  const { client } = useWerft();
+  const sessions = useQuery({
+    queryKey: scopedKey(
+      client,
+      "usage-sessions",
+      scope,
+      since,
+      until,
+      ...narrowKey(narrow),
+    ),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/usage/sessions", {
+          params: {
+            query: {
+              scope,
+              since,
+              until,
+              ...narrowQuery(narrow),
+              limit: COSTLIEST_SHOWN,
+            },
+          },
+        }),
+      ) as Promise<UsageSessionsResponse>,
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+  return (
+    <CostliestSessionsCard
+      sessions={sessions.data?.sessions}
+      error={
+        sessions.isError ? (
+          <LoadFailure
+            error={sessions.error}
+            onRetry={() => void sessions.refetch()}
           />
         ) : undefined
       }

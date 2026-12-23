@@ -33,6 +33,8 @@ export {
   type BudgetTrendCardProps,
 } from "./operations/budget-trend.tsx";
 export {
+  CostliestSessionsCard,
+  type CostliestSessionsCardProps,
   CostReviewCard,
   type CostReviewCardProps,
   SeatTimeByLevelCard,

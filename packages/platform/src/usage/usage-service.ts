@@ -20,6 +20,8 @@ import {
   type UsageSeriesQuery,
   type UsageSeriesResponse,
   type UsageSeriesUnit,
+  type UsageSessionsQuery,
+  type UsageSessionsResponse,
   type UsageSummaryQuery,
   type UsageSummaryResponse,
   type UsageToolCallsQuery,
@@ -833,6 +835,52 @@ export function createUsageService(deps: {
           isolation_level: levelOfRuntime(row.runtime),
           agent_count: row.agentCount,
           seat_seconds: row.seatSeconds,
+        })),
+      };
+    },
+
+    // The scope decides whose sessions count, the reader which of them this
+    // caller may see: an admin is not shown a session that is not open to them.
+    async getUsageSessions(
+      actor: Caller,
+      query: UsageSessionsQuery,
+    ): Promise<UsageSessionsResponse> {
+      const filter = narrowed(
+        await filterFor(actor, query.scope),
+        narrowOf(actor, query),
+      );
+      const { viewer } = await viewerFor(authorization, actor);
+      const read = await reader.usageSessions(filter, {
+        period: {
+          since: query.since,
+          ...(query.until === undefined ? {} : { until: query.until }),
+        },
+        limit: query.limit,
+        ownerId: actor.ownerId,
+        viewer,
+      });
+      return {
+        period: {
+          since: query.since.toISOString(),
+          until: read.until.toISOString(),
+        },
+        refreshed_at: read.readAt.toISOString(),
+        sessions: read.sessions.map((session) => ({
+          session_id: session.sessionId,
+          title: session.title,
+          agent: session.agent,
+          created_by:
+            session.createdBy === null
+              ? null
+              : {
+                  user_id: session.createdBy.userId,
+                  display_name: session.createdBy.displayName,
+                },
+          created_at: session.createdAt.toISOString(),
+          cost_usd: session.costUsd,
+          cost_complete: session.costComplete,
+          token_count: session.providerTokens,
+          run_seconds: session.runSeconds,
         })),
       };
     },

@@ -323,7 +323,25 @@ const SEAT_TIME = {
   ],
 };
 
+const TOP_SESSION = {
+  session_id: crypto.randomUUID(),
+  title: "분기 정산 표 대조",
+  agent: { id: crypto.randomUUID(), name: "slack-helper" },
+  created_by: null,
+  created_at: "2026-10-20T03:00:00.000Z",
+  cost_usd: "14.820000",
+  cost_complete: true,
+  token_count: 812_400,
+  run_seconds: 9660,
+};
+const topSessions = (...sessions: object[]) => ({
+  period: SUMMARY.period,
+  refreshed_at: "2026-10-24T12:40:00.000Z",
+  sessions,
+});
+
 const usageRoutes = {
+  "GET /v1/usage/sessions": () => json(200, topSessions(TOP_SESSION)),
   "GET /v1/limits?scope=me": () => json(200, MEMBER_LIMITS),
   "GET /v1/usage/seat-time": () => json(200, SEAT_TIME),
   "GET /v1/usage/summary": () => json(200, SUMMARY),
@@ -930,6 +948,7 @@ describe("사용량", () => {
       "/v1/usage/seat-time",
       "/v1/usage/series",
       "/v1/usage/series",
+      "/v1/usage/sessions",
       "/v1/usage/summary",
     ]);
     expect(
@@ -1078,6 +1097,7 @@ describe("사용량", () => {
       "tokens",
       "split",
       "tokenMix",
+      "topSessions",
       "initiator",
       "review",
       "seatLevels",
@@ -1587,6 +1607,7 @@ describe("사용량", () => {
             // Cards of their own, not in the set.
             call.path !== "/v1/usage/summary" &&
             call.path !== "/v1/usage/seat-time" &&
+            call.path !== "/v1/usage/sessions" &&
             call.path.startsWith("/v1/usage/") &&
             call.search.includes("2026-10-18"),
         ),
@@ -2339,6 +2360,36 @@ describe("비용 탭: 살펴볼 것, 세션 하나의 최대치, 자리 시간",
     ).toEqual([]);
   });
 
+  test("비용이 큰 세션은 고른 범위로 여섯 줄까지 읽고, 읽지 못하면 그 카드에서만 다시 시도한다", async () => {
+    setSystemTime(NOW);
+    let reads = 0;
+    const { api } = renderAt("/operations/usage?scope=me", {
+      "GET /v1/auth/me": () => json(200, me()),
+      ...withZeroed,
+      "GET /v1/usage/sessions": () =>
+        ++reads === 1
+          ? apiError(503, "UNAVAILABLE", "down", true)
+          : json(200, topSessions(TOP_SESSION)),
+    });
+    const card = await waitFor(() => cardOf("topSessions"));
+    const user = await setupUser();
+    await user.click(
+      await within(card).findByRole("button", { name: /다시 시도/ }),
+    );
+    const link = await within(card).findByRole("link", {
+      name: TOP_SESSION.title,
+    });
+    expect(link.getAttribute("href")).toBe(
+      `/sessions/${TOP_SESSION.session_id}`,
+    );
+    const asked = api.calls.filter(
+      (call) => call.path === "/v1/usage/sessions",
+    );
+    expect(asked).toHaveLength(2);
+    const query = new URLSearchParams(asked[1]?.search);
+    expect([query.get("scope"), query.get("limit")]).toEqual(["me", "6"]);
+  });
+
   test("구성원의 최대치를 읽지 못하면 '없음'이 아니라 다시 시도할 수 있는 실패가 나온다", async () => {
     setSystemTime(NOW);
     let reads = 0;
@@ -2538,6 +2589,7 @@ describe("사용량 탭: 팀·에이전트 필터", () => {
           "/v1/usage/people",
           "/v1/usage/summary",
           "/v1/usage/seat-time",
+          "/v1/usage/sessions",
         ]),
       ),
     );

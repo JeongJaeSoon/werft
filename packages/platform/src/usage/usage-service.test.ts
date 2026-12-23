@@ -26,6 +26,8 @@ import {
   usageSeatTimeResponseSchema,
   usageSeriesQuerySchema,
   usageSeriesResponseSchema,
+  usageSessionsQuerySchema,
+  usageSessionsResponseSchema,
   usageSummaryQuerySchema,
   usageSummaryResponseSchema,
   usageToolCallsQuerySchema,
@@ -164,6 +166,8 @@ const queueFlowAsked: number[] = [];
 let heldSeats: SeatSessionRecord[] = [];
 const seatsAsked: unknown[] = [];
 const seatTimeAsked: UsageNarrow[] = [];
+const SESSION = crypto.randomUUID();
+const sessionsAsked: unknown[] = [];
 const noSessions = (): InstallationSessionCounts => ({
   queued: 0,
   running: 0,
@@ -342,6 +346,26 @@ function service(
             { ...row, runtime: "highest" },
             { ...row, runtime: "standard" },
             { ...row, runtime: "default" },
+          ],
+        };
+      },
+      usageSessions: async (filter, options) => {
+        sessionsAsked.push([filter, options]);
+        return {
+          readAt,
+          until: options.period.until ?? readAt,
+          sessions: [
+            {
+              sessionId: SESSION,
+              title: null,
+              agent: null,
+              createdBy: { userId: USER, displayName: "Alice" },
+              createdAt: readAt,
+              costUsd: "1.500000",
+              costComplete: false,
+              providerTokens: 900,
+              runSeconds: 60,
+            },
           ],
         };
       },
@@ -1234,6 +1258,9 @@ describe("usage service", () => {
         usageSeatTime: async () => {
           throw new Error("not read");
         },
+        usageSessions: async () => {
+          throw new Error("not read");
+        },
         usageTools: async () => {
           throw new Error("not read");
         },
@@ -1590,6 +1617,9 @@ describe("usage service", () => {
         usageSeatTime: async () => {
           throw new Error("not read");
         },
+        usageSessions: async () => {
+          throw new Error("not read");
+        },
         usageTools: async () => {
           throw new Error("not read");
         },
@@ -1698,6 +1728,7 @@ describe("usage service", () => {
             }),
             usagePeople: notRead,
             usageSeatTime: notRead,
+            usageSessions: notRead,
             usageTools: notRead,
             usageToolFindings: notRead,
             usageToolCalls: notRead,
@@ -1842,6 +1873,7 @@ describe("usage service", () => {
         }),
         usagePeople: notRead,
         usageSeatTime: notRead,
+        usageSessions: notRead,
         usageTools: notRead,
         usageToolFindings: notRead,
         usageToolCalls: notRead,
@@ -1980,6 +2012,63 @@ describe("usage service", () => {
     expect(seatTimeAsked).toEqual([
       { ownerId: WORKSPACE },
       { ownerId: WORKSPACE, agentId: AGENT, teamId: TEAM },
+    ]);
+  });
+
+  test("the costliest sessions: a member's own, an admin's workspace, each read as the caller", async () => {
+    const read = (caller: Caller, query: object) =>
+      service().getUsageSessions(
+        caller,
+        usageSessionsQuerySchema.parse({ since: "2026-10-01", ...query }),
+      );
+    sessionsAsked.length = 0;
+    const error = await read(user("member"), { scope: "installation" }).catch(
+      (caught) => caught,
+    );
+    expect((error as SessionServiceError).code).toBe("FORBIDDEN");
+    expect(sessionsAsked).toEqual([]);
+
+    expect(
+      usageSessionsResponseSchema.parse(
+        await read(user("member"), { scope: "me", agent_id: AGENT, limit: 6 }),
+      ),
+    ).toEqual({
+      period: {
+        since: "2026-10-01T00:00:00.000Z",
+        until: readAt.toISOString(),
+      },
+      refreshed_at: readAt.toISOString(),
+      sessions: [
+        {
+          session_id: SESSION,
+          title: null,
+          agent: null,
+          created_by: { user_id: USER, display_name: "Alice" },
+          created_at: readAt.toISOString(),
+          cost_usd: "1.500000",
+          cost_complete: false,
+          token_count: 900,
+          run_seconds: 60,
+        },
+      ],
+    });
+    await read(user("admin"), { scope: "installation" });
+    const options = {
+      period: { since: new Date("2026-10-01T00:00:00.000Z") },
+      ownerId: WORKSPACE,
+      viewer: expect.objectContaining({ userId: USER }),
+    };
+    expect(sessionsAsked).toEqual([
+      [
+        {
+          kind: "user",
+          ownerId: WORKSPACE,
+          userId: USER,
+          narrow: { ownerId: WORKSPACE, agentId: AGENT },
+        },
+        { ...options, limit: 6 },
+      ],
+      [{ kind: "installation" }, { ...options, limit: 10 }],
     ]);
   });
 
@@ -2126,6 +2215,7 @@ describe("usage service", () => {
         usageBreakdown: notRead,
         usagePeople: notRead,
         usageSeatTime: notRead,
+        usageSessions: notRead,
         usageTools: notRead,
         usageToolFindings: notRead,
         usageToolCalls: notRead,

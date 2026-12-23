@@ -84,6 +84,9 @@ const app = createApiApp({
           usageSeatTime: async () => {
             throw new Error("not read in these tests");
           },
+          usageSessions: async () => {
+            throw new Error("not read in these tests");
+          },
           usageTools: async () => {
             throw new Error("not read in these tests");
           },
@@ -116,6 +119,7 @@ test("refuses installation figures to a key that is not the installation's owner
     "/v1/usage/series?scope=installation&since=2026-10-01",
     "/v1/usage/breakdown?scope=installation&since=2026-10-01&by=model",
     "/v1/usage/seat-time?since=2026-10-01",
+    "/v1/usage/sessions?scope=installation&since=2026-10-01",
     "/v1/usage/tools?scope=installation&since=2026-10-01",
     "/v1/usage/tools/Bash/calls?scope=installation&since=2026-10-01",
     "/v1/usage/outcomes?scope=installation&since=2026-10-01",
@@ -185,6 +189,21 @@ test("answers 400 for a seat time query it cannot read", async () => {
     expect(apiErrorResponseSchema.parse(await response.json()).error.code).toBe(
       "BAD_REQUEST",
     );
+  }
+});
+
+test("answers 400 for a costliest sessions query it cannot read", async () => {
+  for (const query of [
+    "scope=me",
+    "scope=agent&since=2026-10-01",
+    "scope=me&since=2025-01-01&until=2026-10-01",
+    "scope=me&since=2026-10-01&limit=0",
+    "scope=me&since=2026-10-01&limit=51",
+  ]) {
+    const response = await app.request(`/v1/usage/sessions?${query}`, {
+      headers,
+    });
+    expect(response.status, query).toBe(400);
   }
 });
 

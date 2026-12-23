@@ -19,6 +19,7 @@ export type UsageCardId =
   | "initiator"
   | "outcomes"
   | "review"
+  | "topSessions"
   | "sessionLimits"
   | "budgets"
   | "seatLevels"

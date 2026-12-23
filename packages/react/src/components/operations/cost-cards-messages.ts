@@ -21,6 +21,18 @@ export interface CostCardsMessages {
     /** What the counts leave out. */
     readonly note: string;
   };
+  /** The columns shared with the sessions holding a seat take its words. */
+  readonly topSessions: {
+    readonly title: string;
+    readonly cost: string;
+    readonly tokens: string;
+    readonly runTime: string;
+    readonly startedAt: string;
+    /** A cost that some of the session's use is missing from. */
+    readonly atLeast: (cost: string) => string;
+    readonly empty: string;
+    readonly note: string;
+  };
   readonly sessionLimits: {
     readonly title: string;
     readonly cost: string;
@@ -61,6 +73,16 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         moreModels: (count) => `외 ${count}개`,
         models: "AI 모델",
         note: "세션에서 부른 호출만 셉니다. 대화 호출은 들어가지 않습니다.",
+      },
+      topSessions: {
+        title: "비용이 큰 세션",
+        cost: "비용",
+        tokens: "토큰",
+        runTime: "실행 시간",
+        startedAt: "시작한 날",
+        atLeast: (cost) => `${cost} 이상`,
+        empty: "보여 줄 세션이 없습니다.",
+        note: "이 기간에 시작한 세션의 비용을 처음부터 지금까지 셉니다. 비용이 아직 보고되지 않은 작업이나 단가가 없는 모델 호출이 있으면 '이상'으로 적습니다.",
       },
       sessionLimits: {
         title: "세션 하나의 최대치",
@@ -106,6 +128,16 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         models: "AI models",
         note: "Counts the calls sessions made. Conversation calls are not included.",
       },
+      topSessions: {
+        title: "Costliest sessions",
+        cost: "Cost",
+        tokens: "Tokens",
+        runTime: "Run time",
+        startedAt: "Started",
+        atLeast: (cost) => `At least ${cost}`,
+        empty: "There are no sessions to show.",
+        note: 'Sessions started in this period, each with its cost from its start to now. "At least" marks a session with work whose cost is not reported yet, or with calls on a model without a price.',
+      },
       sessionLimits: {
         title: "Most one session may use",
         cost: "Cost",
@@ -147,6 +179,16 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         moreModels: (count) => `他${count}個`,
         models: "AI モデル",
         note: "セッションが行った呼び出しだけを数えます。会話の呼び出しは含まれません。",
+      },
+      topSessions: {
+        title: "費用の大きいセッション",
+        cost: "費用",
+        tokens: "トークン",
+        runTime: "実行時間",
+        startedAt: "開始日",
+        atLeast: (cost) => `${cost}以上`,
+        empty: "表示するセッションはありません。",
+        note: "この期間に開始したセッションの費用を、開始から現在まで数えます。費用がまだ報告されていない作業や単価のないモデルの呼び出しがあれば「以上」と表示します。",
       },
       sessionLimits: {
         title: "1セッションの最大量",

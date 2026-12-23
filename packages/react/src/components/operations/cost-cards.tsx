@@ -2,6 +2,7 @@ import type {
   MemberLimitsResponse,
   SecurityLevel,
   UsageSeatTimeResponse,
+  UsageSessionsResponse,
   UsageSummaryResponse,
 } from "@werft-ai/contracts";
 import {
@@ -19,9 +20,11 @@ import {
 import type { JSX, ReactElement, ReactNode } from "react";
 
 import { useWerft } from "../../provider.tsx";
+import { shortSessionId } from "../session/session-overview.tsx";
 import { COST_CARDS_MESSAGES } from "./cost-cards-messages.ts";
 import { OPERATIONS_MESSAGES } from "./messages.ts";
 import { Rows, Value } from "./placeholders.tsx";
+import { RUNNING_NOW_MESSAGES } from "./running-now-messages.ts";
 import { UsageCard } from "./usage-card.tsx";
 import { UsageMeter } from "./usage-meter.tsx";
 
@@ -125,6 +128,104 @@ export function CostReviewCard({
             </Finding>
           ) : null}
         </ul>
+      )}
+      <Text as="p" variant="meta" className="m-0 px-4">
+        {messages.note}
+      </Text>
+    </UsageCard>
+  );
+}
+
+export interface CostliestSessionsCardProps {
+  /** `GET /v1/usage/sessions` `sessions`; undefined while it is read. */
+  readonly sessions: UsageSessionsResponse["sessions"] | undefined;
+  /** In place of the table when it could not be read. */
+  readonly error?: ReactNode | undefined;
+}
+
+/** The period's sessions that cost the most, of those the viewer may read. */
+export function CostliestSessionsCard({
+  sessions,
+  error,
+}: CostliestSessionsCardProps): JSX.Element {
+  const { locale, renderLink } = useWerft();
+  const messages = COST_CARDS_MESSAGES[locale].topSessions;
+  const words = RUNNING_NOW_MESSAGES[locale].seats;
+  const { format } = OPERATIONS_MESSAGES[locale];
+  const day = new Intl.DateTimeFormat(locale, {
+    month: "short",
+    day: "numeric",
+  });
+  return (
+    <UsageCard card="topSessions" title={messages.title}>
+      {error ? (
+        <div className="px-4">{error}</div>
+      ) : (
+        <TableContainer label={messages.title}>
+          <Table
+            compact
+            stackOnPhone
+            aria-busy={sessions === undefined || undefined}
+          >
+            <TableHeader>
+              <TableRow>
+                <TableHead scope="col">{words.session}</TableHead>
+                <TableHead scope="col">{words.agent}</TableHead>
+                <TableHead scope="col">{words.startedBy}</TableHead>
+                <TableHead scope="col" variant="numeric">
+                  {messages.cost}
+                </TableHead>
+                <TableHead scope="col" variant="numeric">
+                  {messages.tokens}
+                </TableHead>
+                <TableHead scope="col" variant="numeric">
+                  {messages.runTime}
+                </TableHead>
+                <TableHead scope="col" variant="nowrap">
+                  {messages.startedAt}
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              <Rows items={sessions} columns={7} empty={messages.empty}>
+                {(session) => {
+                  const agent = session.agent?.name ?? words.noAgent;
+                  const usd = format.usd(session.cost_usd);
+                  const cost = session.cost_complete
+                    ? usd
+                    : messages.atLeast(usd);
+                  const startedAt = day.format(Date.parse(session.created_at));
+                  return (
+                    <TableRow key={session.session_id}>
+                      <TableCell summary={`${cost} · ${agent} · ${startedAt}`}>
+                        {renderLink({
+                          to: "session",
+                          id: session.session_id,
+                          className:
+                            "text-foreground no-underline hover:underline",
+                          children:
+                            session.title ?? shortSessionId(session.session_id),
+                        })}
+                      </TableCell>
+                      <TableCell>{agent}</TableCell>
+                      <TableCell>
+                        {session.created_by?.display_name ?? words.byAgent}
+                      </TableCell>
+                      <TableCell variant="numeric">{cost}</TableCell>
+                      <TableCell variant="numeric">
+                        {format.tokens(session.token_count)}
+                      </TableCell>
+                      <TableCell variant="numeric">
+                        {format.elapsed(session.run_seconds * 1000)}
+                      </TableCell>
+                      <TableCell variant="nowrap">{startedAt}</TableCell>
+                    </TableRow>
+                  );
+                }}
+              </Rows>
+            </TableBody>
+          </Table>
+        </TableContainer>
       )}
       <Text as="p" variant="meta" className="m-0 px-4">
         {messages.note}

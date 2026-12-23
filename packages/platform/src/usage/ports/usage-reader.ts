@@ -362,6 +362,30 @@ export type UsagePeopleRecord = {
   totals: Omit<UsagePersonRecord, "userId" | "label">;
 };
 
+export type UsageSessionsFilter = {
+  period: { since: Date; until?: Date };
+  limit: number;
+  /** Only this owner's sessions that `viewer` may read, cost included. */
+  ownerId: string;
+  viewer: SessionViewer;
+};
+
+/** One session with what it cost over its whole life. */
+export type UsageSessionRecord = {
+  sessionId: string;
+  /** Null for none, or withheld. */
+  title: string | null;
+  agent: { id: string; name: string } | null;
+  /** Null when no person started it. */
+  createdBy: { userId: string; displayName: string } | null;
+  createdAt: Date;
+  costUsd: string;
+  /** No turn without a reported cost, and no call without a price. */
+  costComplete: boolean;
+  providerTokens: number;
+  runSeconds: number;
+};
+
 /** The time worker launches of one team's agents held a seat in one runtime. */
 export type UsageSeatTimeRow = {
   team: { id: string; name: string } | null;
@@ -538,6 +562,14 @@ export interface UsageReader extends LimitsReader {
     reach: UsageNarrow,
     period: { since: Date; until?: Date },
   ): Promise<{ until: Date; readAt: Date; rows: UsageSeatTimeRow[] }>;
+  /**
+   * The sessions created within [since, until) that cost the most, largest
+   * cost first, at most `limit` of them. One with no cost is not listed.
+   */
+  usageSessions(
+    filter: UsageSummaryFilter,
+    options: UsageSessionsFilter,
+  ): Promise<{ until: Date; readAt: Date; sessions: UsageSessionRecord[] }>;
   /** The most-called tools first, at most `limit` of them. */
   usageTools(
     filter: UsageSummaryFilter,
