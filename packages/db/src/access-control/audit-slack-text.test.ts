@@ -82,26 +82,34 @@ test("audit read fills a turn whose Slack source was deleted", async () => {
   expect(await read(randomUUID())).toEqual(new Map());
 });
 
-test("a turn that carries answers on counts as Slack text by where they were typed", async () => {
-  const workspaceId = randomUUID();
-  const sessionId = await session(workspaceId, "web", "derived");
+/** Turns added after a session's first, numbered from 2. */
+function turnsOf(sessionId: string) {
   let sequence = 1;
-  const newTurn = async () => {
+  const newTurn = async (channel: "web" | "slack" = "web") => {
     sequence += 1;
     const [row] = await db
       .insert(schema.turns)
-      .values({ sessionId, sequence, message: "m", status: "completed" })
+      .values({
+        sessionId,
+        sequence,
+        channel,
+        message: "m",
+        status: "completed",
+      })
       .returning({ id: schema.turns.id });
     return { id: row?.id ?? 0, turnId: String(sequence) };
   };
-  // A parked turn with one answer per surface, and the turn carrying them on.
-  const carrying = async (surfaces: ("web" | "slack" | null)[]) => {
+  // A parked turn with one request per surface, and the turn carrying it on.
+  const carrying = async (
+    surfaces: ("web" | "slack" | null | "unanswered")[],
+  ) => {
     const parked = await newTurn();
     const next = await newTurn();
     await db
       .insert(schema.turnContinuations)
       .values({ turnId: next.id, parkedTurnId: parked.id });
     for (const surface of surfaces) {
+      const surfaceKept = surface === "web" || surface === "slack";
       await db.insert(schema.pendingRequests).values({
         requestId: randomUUID(),
         sessionId,
@@ -111,18 +119,46 @@ test("a turn that carries answers on counts as Slack text by where they were typ
         payload: {},
         inputHash: "hash",
         expiresAt: new Date(),
-        answer: {},
-        answeredAt: new Date(),
-        answerSurface: surface,
-        answerDecisionId: surface === null ? null : randomUUID(),
+        ...(surface !== "unanswered" && {
+          answer: {},
+          answeredAt: new Date(),
+        }),
+        ...(surfaceKept && {
+          answerSurface: surface,
+          answerDecisionId: randomUUID(),
+        }),
       });
     }
     return next.turnId;
   };
+  return { newTurn, carrying };
+}
+
+test("another session's answers say nothing about a turn of the same number", async () => {
+  const workspaceId = randomUUID();
+  const asked = await session(workspaceId, "web", "derived");
+  const plain = turnsOf(asked);
+  await plain.newTurn("slack");
+  const third = await plain.newTurn("slack");
+  const other = await session(workspaceId, "web", "derived");
+  expect(await turnsOf(other).carrying(["web"])).toBe(third.turnId);
+  expect(
+    await auditReads(db).auditAnsweredInSlack(workspaceId, asked, [
+      third.turnId,
+    ]),
+  ).toEqual(new Map());
+});
+
+test("a turn that carries answers on counts as Slack text by where they were typed", async () => {
+  const workspaceId = randomUUID();
+  const sessionId = await session(workspaceId, "web", "derived");
+  const { carrying } = turnsOf(sessionId);
   const slack = await carrying(["slack"]);
   const web = await carrying(["web"]);
   const mixed = await carrying(["web", "slack", null]);
   const unknown = await carrying(["web", null]);
+  // A request nobody answered has no surface and is not an unknown answer.
+  const lapsed = await carrying(["web", "unanswered"]);
   const read = (ownerId: string) =>
     auditReads(db).auditAnsweredInSlack(ownerId, sessionId, [
       "1",
@@ -130,6 +166,7 @@ test("a turn that carries answers on counts as Slack text by where they were typ
       web,
       mixed,
       unknown,
+      lapsed,
     ]);
 
   expect(await read(workspaceId)).toEqual(
@@ -137,6 +174,7 @@ test("a turn that carries answers on counts as Slack text by where they were typ
       [slack, true],
       [web, false],
       [mixed, true],
+      [lapsed, false],
     ]),
   );
   expect(await read(randomUUID())).toEqual(new Map());

@@ -359,6 +359,25 @@ describe("createSlackThreadReader", () => {
     expect(none.calls).toEqual([]);
   });
 
+  test("only an answer from Slack that the channel or token is gone says there is no access", async () => {
+    for (const [code, answered, noAccess] of [
+      ["token_revoked", true, true],
+      ["not_in_channel", true, true],
+      ["channel_not_found", false, false],
+    ] as const) {
+      const { reader } = readerWith({
+        posts: new SlackApiError("conversations.replies", code, answered),
+      });
+      expect({ code, read: await reader.read(asked) }).toEqual({
+        code,
+        read: {
+          outcome: "unavailable",
+          ...(noAccess && { noAccess: true }),
+        },
+      });
+    }
+  });
+
   test("a 429 on the audience's own asks, the channel's sharing or an author's kind, says so too", async () => {
     for (const limited of ["conversations.info", "users.info"] as const) {
       const calls: string[] = [];
