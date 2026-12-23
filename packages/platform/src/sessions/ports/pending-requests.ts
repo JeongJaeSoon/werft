@@ -61,6 +61,11 @@ export type AnswerRequestInput = {
   // came from and the session.approve decision that let it through.
   approval: { surface: SurfaceKind; decisionId: string };
   /**
+   * The Slack channel the answer was pressed in. A Slack answer without one is
+   * held to the rule of a direct message.
+   */
+  channelId?: string | undefined;
+  /**
    * Who answered, kept with an allow: each later call a session allow
    * covers, and the call a parked allow's grant is spent on, judges this
    * subject again.

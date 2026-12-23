@@ -576,6 +576,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         // person's press must miss it and read the request as answered.
         idempotencyKey: `slack:${value.r}:${pressed.userId}`,
         body: { request_id: value.r, ...body },
+        channelId: pressed.channelId,
       });
     } catch (error) {
       if (!(error instanceof SessionServiceError)) throw error;

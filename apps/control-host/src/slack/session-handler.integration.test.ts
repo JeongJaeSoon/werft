@@ -9,6 +9,7 @@ import {
 import { randomBytes, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import {
+  authorizeSlackInput,
   BOT_TALK_HELD_MORE_LINE,
   createOutboxSlackNoticeSink,
   createRowDelivery,
@@ -19,16 +20,17 @@ import {
   drainSlackInbox,
   drainSlackOutbox,
   HELD_REPLY_REFERENCE_LINE,
+  reasonCodeOf,
   type SlackAudienceCache,
   SlackInboundDeferred,
   slackBatchMessage,
   slackBotToken,
+  slackCallerOf,
   slackConversationKey,
   withHeldReplies,
 } from "@werft-ai/chat-slack";
 import { createMemorySlackNoticeSink } from "@werft-ai/chat-slack/testing/slack";
 import {
-  type AuthorizationSurface,
   agentCardRequestSchema,
   BOT_SCOPES,
   CONVERSATION_TURN_BEAT_LEASE_MS,
@@ -116,6 +118,7 @@ import {
   createAuthorizationPolicy,
   createConversationReadTools,
   createConversationRuntimeTurns,
+  createPendingRequestService,
   createSurfaceBindingService,
   createTopicSessionChecks,
   createWorkerGateway,
@@ -163,6 +166,7 @@ import {
   settingsCatalog,
   settingsDocument,
 } from "../testing/settings.ts";
+import { wireAuthorization } from "../wiring/authorization.ts";
 import {
   slackCatalog,
   slackConversationTasks,
@@ -7670,6 +7674,34 @@ describe.each(ENGINES)(
       ]);
     });
 
+    test("a DM link closes once, and keeps the reason and the report mode it closed with", async () => {
+      const { task } = await boundDm();
+      await db.update(agents).set({ conversationRollout: "on" });
+      await setShare(task, "workspace");
+      const linkOf = async () =>
+        (await links()).find((link) => link.sessionId === task);
+      const open = await linkOf();
+      if (open === undefined) throw new Error("no link");
+      expect(open).toMatchObject({ closedAt: null, reportMode: null });
+      const close = () =>
+        createPostgresSessionLinkStore(db).closeUnlessPrivate({
+          id: open.id,
+          sessionId: task,
+        });
+      expect(await close()).toBe(true);
+      expect(await linkOf()).toMatchObject({
+        closedReason: "abandoned",
+        reportMode: "progress",
+      });
+      await db
+        .update(sessionLinks)
+        .set({ closedReason: "completed" })
+        .where(eq(sessionLinks.id, open.id));
+      const closed = await linkOf();
+      expect(await close()).toBe(true);
+      expect(await linkOf()).toEqual(closed);
+    });
+
     test("a share that changes between a DM message's look and its write: the message opens another session", async () => {
       const { task, say, others } = await boundDm();
       await say("100.000200", "the second thing");
@@ -7687,7 +7719,7 @@ describe.each(ENGINES)(
       expect(await others()).toEqual([["the second thing"]]);
     });
 
-    test("a question answered from a DM is taken only by a session its person alone sees; a permission, and the web, as before", async () => {
+    test("which answers a session takes, by its share and where they are pressed", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       const task = await standaloneOf(fixture);
       const [turn] = await db
@@ -7695,9 +7727,33 @@ describe.each(ENGINES)(
         .from(schema.turns)
         .where(eq(schema.turns.sessionId, task));
       if (turn === undefined) throw new Error("no turn");
+      const { authorization } = wireAuthorization({
+        db,
+        apiUrl: slack.url,
+        appStore: createPostgresSlackAppStore(db, key),
+        secrets: () => createPostgresSecretStore(db, key),
+        logger,
+      });
+      const bindings = createPostgresSurfaceBindingStore(db);
+      const dm = await bindings.set({
+        principal: fixture.owner,
+        workspaceId: fixture.workspaceId,
+        agentId: fixture.agentId,
+        channelId: null,
+        channelKind: "dm",
+        mode: "on",
+        home: false,
+        ceiling: DEFAULT_SURFACE_CEILING,
+      });
+      if (dm.outcome !== "set") throw new Error(dm.outcome);
+      const pending = createPendingRequestService({
+        authorization,
+        store: schema.createPostgresPendingRequests(db),
+      });
       const answered = async (
         kind: "question" | "permission",
-        surface: AuthorizationSurface,
+        from: "slack" | "web",
+        channelId?: string,
       ) => {
         const requestId = randomUUID();
         // Asked by a worker that is gone: past the share, `stale` answers it.
@@ -7711,37 +7767,66 @@ describe.each(ENGINES)(
           inputHash: randomUUID(),
           expiresAt: new Date(Date.now() + 3_600_000),
         });
-        const caller = { ...fixture.owner, requestId: randomUUID() };
-        const result = await schema
-          .createPostgresPendingRequests(db)
-          .answerAtomic({
-            principal: caller,
-            sessionId: task,
+        // Who pressed, as the decision on a real press in the DM names them.
+        const pressed = async () => {
+          const requestedAs = randomUUID();
+          const decision = await authorizeSlackInput(
+            {
+              authorization,
+              agents: createPostgresAgentIdentityStore(db),
+              links: schema.createPostgresLinkedAccountStore(db),
+              bindings,
+            },
+            {
+              event: { appId: APP_ID, teamId: TEAM, agentId: fixture.agentId },
+              user: { id: PERSON, team_id: TEAM },
+              action: "session.approve",
+              channel: { id: "D0OWNER", dm: true },
+              resource: {
+                kind: "session",
+                id: task,
+                pendingRequestId: requestId,
+              },
+              requestId: requestedAs,
+              connectUrl: "https://console.example/connect",
+            },
+          );
+          if (decision.status === "dropped") throw new Error(decision.reason);
+          expect(decision.decision.reason_code).toBe("ok");
+          return slackCallerOf(decision, requestedAs);
+        };
+        const refused = await pending
+          .answer(from === "slack" ? await pressed() : fixture.owner, task, {
             idempotencyKey: randomUUID(),
-            payloadHash: randomUUID(),
-            answer:
+            body:
               kind === "question"
                 ? { request_id: requestId, kind, answers: [] }
                 : { request_id: requestId, kind, decision: "allow" },
-            approval: { surface: surface.kind, decisionId: randomUUID() },
-            answererSubject: { ...caller.subject, surface },
-          });
-        return result.outcome === "invalid"
-          ? result.reasonCode
-          : result.outcome;
+            ...(channelId === undefined ? {} : { channelId }),
+          })
+          .then(
+            () => null,
+            (error: unknown) => error as SessionServiceError,
+          );
+        return reasonCodeOf(refused?.details) ?? refused?.code;
       };
-      const dm = { kind: "slack", channel_id: "D0OWNER" } as const;
-      expect(await answered("question", dm)).toBe("stale");
       for (const [scope, fromDm] of [
+        ["private", "REQUEST_STALE"],
         ["workspace", "session_shared"],
         ["people", "session_shared"],
-        ["private", "stale"],
         ["none", "session_shared"],
       ] as const) {
         await setShare(task, scope);
-        expect(await answered("question", dm)).toBe(fromDm);
-        expect(await answered("permission", dm)).toBe("stale");
-        expect(await answered("question", { kind: "web" })).toBe("stale");
+        expect(await answered("question", "slack", "D0OWNER")).toBe(fromDm);
+        // A press whose channel is not told is held as a DM's.
+        expect(await answered("question", "slack")).toBe(fromDm);
+        expect(await answered("question", "slack", CHANNEL)).toBe(
+          "REQUEST_STALE",
+        );
+        expect(await answered("permission", "slack", "D0OWNER")).toBe(
+          "REQUEST_STALE",
+        );
+        expect(await answered("question", "web")).toBe("REQUEST_STALE");
       }
     });
 

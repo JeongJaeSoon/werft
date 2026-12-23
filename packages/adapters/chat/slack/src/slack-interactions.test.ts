@@ -121,7 +121,7 @@ let channelLeft: boolean;
 // null: derived from the request id; undefined: no card row found.
 let posted: SurfacePromptCard["display"] | null | undefined;
 let postedScope: SurfacePromptCard["conversationScope"];
-let postedShared: boolean;
+let postedShared: boolean | undefined;
 
 beforeEach(() => {
   calls = [];
@@ -645,6 +645,7 @@ describe("Slack interactions", () => {
     expect(answer?.args[2]).toEqual({
       idempotencyKey: `slack:toolu_1:${LINKED}`,
       body: { request_id: "toolu_1", kind: "permission", decision: "allow" },
+      channelId: CHANNEL,
     });
     // Redrawn from the stored request, not from the pressed message.
     expect(called("card")[0]?.args[0]).toEqual({
@@ -689,6 +690,7 @@ describe("Slack interactions", () => {
         decision: "allow",
         remember: "session",
       },
+      channelId: CHANNEL,
     });
   });
 
@@ -1207,6 +1209,29 @@ describe("Slack interactions", () => {
       expect(results[1]).toBe("view_filled");
     });
 
+    test.each(["no card", "a card that does not say"] as const)(
+      "%s: the form neither opens nor answers",
+      async (found) => {
+        if (found === "no card") posted = undefined;
+        postedShared = undefined;
+        await send(
+          press(
+            SLACK_INTERACTION_ACTIONS.questionOpen,
+            { s: SESSION, r: "q_1" },
+            LINKED,
+            { channel: "D0PERSON", thread: THREAD_TS },
+          ),
+        );
+        expect(results).toEqual(["refused:session_shared"]);
+        expect(
+          await send(
+            submit({ "q0.text": { v: { value: "MySQL" } } }, { c: "D0PERSON" }),
+          ),
+        ).toMatchObject({ result: "refused:session_shared" });
+        expect(called("answer")).toEqual([]);
+      },
+    );
+
     test("an option or a form the session refuses leaves the card, and the presser is told where to answer", async () => {
       answerError = new SessionServiceError(
         "BAD_REQUEST",
@@ -1225,6 +1250,9 @@ describe("Slack interactions", () => {
         ),
       );
       expect(results).toEqual(["refused:session_shared"]);
+      expect(called("answer")[0]?.args[2]).toMatchObject({
+        channelId: "D0PERSON",
+      });
       expect(called("update")).toEqual([]);
       told();
     });
@@ -1250,6 +1278,9 @@ describe("Slack interactions", () => {
         result: "answered",
       });
       expect(called("answer")).toHaveLength(1);
+      expect(called("answer")[0]?.args[2]).toMatchObject({
+        channelId: "D0PERSON",
+      });
     });
   });
 
