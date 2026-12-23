@@ -9,6 +9,7 @@ import type {
 } from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
+  asLoginMethodOwner,
   type Caller,
   ifMatchOf,
   type LoginProviderAdminStore,
@@ -101,6 +102,8 @@ export function createProviderAdmin(deps: {
     requireSignInAdmin(deps.authorization, caller);
   const owner = (caller: Caller) =>
     requireLoginMethodOwner(deps.authorization, caller);
+  const asOwner = <T>(caller: Caller, write: () => Promise<T>) =>
+    asLoginMethodOwner(deps.authorization, caller, write);
 
   const viewOf = (record: LoginProviderRecord): LoginProviderView => ({
     id: record.id,
@@ -221,12 +224,14 @@ export function createProviderAdmin(deps: {
       const audit = await owner(caller);
       const read = await discovered(body.issuer);
       if ("problem" in read) throw undiscovered(read.problem);
-      const made = await store.create({
-        id: randomUUID(),
-        displayName: body.display_name,
-        endpoints: read.endpoints,
-        audit,
-      });
+      const made = await asOwner(caller, () =>
+        store.create({
+          id: randomUUID(),
+          displayName: body.display_name,
+          endpoints: read.endpoints,
+          audit,
+        }),
+      );
       if (made.outcome === "issuer_taken") {
         throw new SessionServiceError(
           "ALREADY_EXISTS",
@@ -259,18 +264,21 @@ export function createProviderAdmin(deps: {
           ? {}
           : { requireVerifiedEmail: body.require_verified_email }),
       };
-      const updated = await store.update({
-        id,
-        ifMatch: ifMatchOf(ifMatch),
-        changes,
-        refuse: (next) =>
-          policyProblem(
-            next.issuer,
-            next,
-            body.jit_role !== undefined || body.allowed_domains !== undefined,
-          ),
-        audit,
-      });
+      const match = ifMatchOf(ifMatch);
+      const updated = await asOwner(caller, () =>
+        store.update({
+          id,
+          ifMatch: match,
+          changes,
+          refuse: (next) =>
+            policyProblem(
+              next.issuer,
+              next,
+              body.jit_role !== undefined || body.allowed_domains !== undefined,
+            ),
+          audit,
+        }),
+      );
       if (updated.outcome === "not_found") throw NOT_FOUND();
       if (updated.outcome === "locked") throw ENABLED();
       if (updated.outcome === "refused") {
@@ -302,11 +310,9 @@ export function createProviderAdmin(deps: {
       if (provider.enabled) throw ENABLED();
       const read = await discovered(provider.issuer);
       if ("problem" in read) throw undiscovered(read.problem);
-      const updated = await store.refreshDiscovery({
-        id,
-        endpoints: read.endpoints,
-        audit,
-      });
+      const updated = await asOwner(caller, () =>
+        store.refreshDiscovery({ id, endpoints: read.endpoints, audit }),
+      );
       if (updated.outcome === "not_found") throw NOT_FOUND();
       if (updated.outcome === "locked") throw ENABLED();
       // discover() already refuses a document that names another issuer.
@@ -322,7 +328,9 @@ export function createProviderAdmin(deps: {
       value: string,
     ): Promise<LoginProviderView> {
       const audit = await owner(caller);
-      const stored = await store.setClientSecret({ id, value, audit });
+      const stored = await asOwner(caller, () =>
+        store.setClientSecret({ id, value, audit }),
+      );
       if (stored.outcome === "not_found") throw NOT_FOUND();
       if (stored.outcome === "no_workspace") {
         throw new SessionServiceError(
@@ -375,7 +383,7 @@ export function createProviderAdmin(deps: {
 
     async enable(caller: Caller, id: string): Promise<LoginProviderView> {
       const audit = await owner(caller);
-      const enabled = await store.enable({ id, audit });
+      const enabled = await asOwner(caller, () => store.enable({ id, audit }));
       if (enabled.outcome === "not_found") throw NOT_FOUND();
       if (enabled.outcome === "not_ready") {
         throw conflict(
@@ -391,7 +399,9 @@ export function createProviderAdmin(deps: {
       id: string,
     ): Promise<{ provider: LoginProviderView; sessions_revoked: number }> {
       const audit = await owner(caller);
-      const disabled = await store.disable({ id, audit });
+      const disabled = await asOwner(caller, () =>
+        store.disable({ id, audit }),
+      );
       if (disabled.outcome === "not_found") throw NOT_FOUND();
       if (disabled.outcome === "last_provider") {
         throw conflict(
@@ -407,7 +417,7 @@ export function createProviderAdmin(deps: {
 
     async remove(caller: Caller, id: string): Promise<void> {
       const audit = await owner(caller);
-      const removed = await store.delete({ id, audit });
+      const removed = await asOwner(caller, () => store.delete({ id, audit }));
       if (removed.outcome === "not_found") throw NOT_FOUND();
       if (removed.outcome === "enabled") {
         throw conflict(
