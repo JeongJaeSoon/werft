@@ -37,11 +37,6 @@ import {
   agentConversationsJa,
   agentConversationsKo,
 } from "./agent-conversations.ts";
-import {
-  agentCredentialsEn,
-  agentCredentialsJa,
-  agentCredentialsKo,
-} from "./agent-credentials.ts";
 import { agentDockerEn, agentDockerJa, agentDockerKo } from "./agent-docker.ts";
 import {
   agentEmergencyStopEn,
@@ -67,6 +62,11 @@ import {
   agentOverviewJa,
   agentOverviewKo,
 } from "./agent-overview.ts";
+import {
+  agentPackagesEn,
+  agentPackagesJa,
+  agentPackagesKo,
+} from "./agent-packages.ts";
 import {
   agentProposalsEn,
   agentProposalsJa,
@@ -462,6 +462,7 @@ describe("i18n", () => {
     "dm.notStarted.connection",
     "workspace.webFetchHint",
     "networkAccess.error.credential_route_host",
+    "networkAccess.notice.credentialRoute",
     "decisionModel.add",
     "error.RELEASE_SPEC_UNAVAILABLE",
     "permission.agent.ownerless.manage",
@@ -763,7 +764,7 @@ describe("i18n", () => {
         agentNewKo,
         agentSettingsKo,
         agentReleasesKo,
-        agentCredentialsKo,
+        agentPackagesKo,
         agentDockerKo,
         agentOverviewKo,
         agentAdminsKo,
@@ -834,7 +835,7 @@ describe("i18n", () => {
         agentNewJa,
         agentSettingsJa,
         agentReleasesJa,
-        agentCredentialsJa,
+        agentPackagesJa,
         agentDockerJa,
         agentOverviewJa,
         agentAdminsJa,
@@ -905,7 +906,7 @@ describe("i18n", () => {
         agentNewEn,
         agentSettingsEn,
         agentReleasesEn,
-        agentCredentialsEn,
+        agentPackagesEn,
         agentDockerEn,
         agentOverviewEn,
         agentAdminsEn,

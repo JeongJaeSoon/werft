@@ -34,7 +34,6 @@ import {
   createPostgresAgentIdentityStore,
   createPostgresAgentStore,
   createPostgresChannelMemberStore,
-  createPostgresCredentialBindingStore,
   createPostgresSecretStore,
   createPostgresSlackAppStore,
   createPostgresSlackInboundEventStore,
@@ -237,7 +236,6 @@ async function installedAgent(
     authorization,
     store: agentStore,
     catalog: await settingsCatalog(db),
-    credentials: createPostgresCredentialBindingStore(db),
     runtimes: TEST_RUNTIMES,
     welcome,
   });

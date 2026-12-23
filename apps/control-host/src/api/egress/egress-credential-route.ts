@@ -40,14 +40,50 @@ function fixedCredentialKeys(objectStoreUrl: string | null): Set<string> {
 }
 
 /**
- * Whether host:port is one of those: an allowed address for it is saved and
- * marked as already open, and the credential route keeps serving it.
+ * Whether host:port is a model connection's endpoint and no other credential
+ * route's: the one kind an allowed address opens for a session's own calls.
  */
-export function egressRoutedHost(
-  objectStoreUrl: string | null,
-): (host: string, port: number) => boolean {
-  const fixed = fixedCredentialKeys(objectStoreUrl);
-  return (host, port) => fixed.has(`${host}:${port}`);
+export function egressModelEndpoint(
+  deps: CredentialSources,
+): (workspaceId: string, host: string, port: number) => Promise<boolean> {
+  const hostsOf = egressModelEndpoints(deps);
+  return async (workspaceId, host, port) =>
+    (await hostsOf(workspaceId))(host, port);
+}
+
+/** `egressModelEndpoint` for one workspace's list, read once. */
+export function egressModelEndpoints(
+  deps: CredentialSources,
+): (workspaceId: string) => Promise<(host: string, port: number) => boolean> {
+  const others = credentialKeys({
+    ...deps,
+    connectionEndpoints: async () => [],
+  });
+  return async (workspaceId) => {
+    const [endpoints, held] = await Promise.all([
+      deps.connectionEndpoints(),
+      others(workspaceId),
+    ]);
+    const models = new Set(endpoints.map(keyOf));
+    return (host, port) => {
+      const key = `${host}:${port}`;
+      return models.has(key) && !held.has(key);
+    };
+  };
+}
+
+/**
+ * Whether host:port is one a credential is carried to, for one workspace's
+ * list: an allowed address for it is saved and marked as such.
+ */
+export function egressRoutedHosts(
+  deps: CredentialSources,
+): (workspaceId: string) => Promise<(host: string, port: number) => boolean> {
+  const keysOf = credentialKeys(deps);
+  return async (workspaceId) => {
+    const keys = await keysOf(workspaceId);
+    return (host, port) => keys.has(`${host}:${port}`);
+  };
 }
 
 /** Every host:port a credential is carried to for the workspace. */
@@ -75,7 +111,7 @@ function credentialKeys(
  * for that workspace: a model connection's endpoint (any workspace's: the
  * connections are the installation's), a repository's git host, one of the
  * workspace's MCP servers, a package registry, or the object store. Asked
- * when an allowed address is added, so a direct path never skips that
+ * of each question the egress proxy puts, so a direct path never skips that
  * route's checks.
  */
 export function egressCredentialRoute(
@@ -121,6 +157,8 @@ export function egressCredentialRoutesOf(
   return {
     route: egressCredentialRoute(sources),
     hosts: egressCredentialHosts(sources),
-    routed: egressRoutedHost(objectStoreUrl),
+    routed: egressRoutedHosts(sources),
+    modelEndpoint: egressModelEndpoint(sources),
+    modelEndpoints: egressModelEndpoints(sources),
   };
 }

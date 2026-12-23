@@ -41,7 +41,6 @@ Do not change code, because the owning team reviews every change.
 | `model` | Yes | Model name on the chosen connection's model list |
 | `capabilities.mcp` | Yes | Must be `null` (naming a server is refused) |
 | `capabilities.tool_policy` | | `allow`, `ask`, or `deny` per MCP tool under `per_tool` |
-| `capabilities.credential_refs` | | Credential names to use (not values; see [Permissions](/agents/permissions)) |
 | `language` | | Reply language: `follow-user` (default), `ko`, `en`, or `ja` |
 | `rules` | | List of `{id, text, source}` (`source`: `user` or `correction`; not sent to model) |
 | `agents_md` | | The agent's own instructions (Markdown; sent in a work session's system prompt) |

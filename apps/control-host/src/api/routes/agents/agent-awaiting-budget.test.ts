@@ -97,7 +97,6 @@ const agentsOver = (over: AgentStore = store) =>
     authorization: authorization(),
     store: over,
     catalog: testCatalog(),
-    credentials: { unboundRefs: async () => [] },
     runtimes: TEST_RUNTIMES,
   });
 

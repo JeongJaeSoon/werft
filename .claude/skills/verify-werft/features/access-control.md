@@ -1,6 +1,6 @@
 # 멤버·팀·권한
 
-workspace 멤버 초대·관리, 팀, Slack 계정 연동, 권한별 API key(개인 key·에이전트 key), 판정 기록(`authz_decisions`), 감사 열람·공유 범위, 에이전트 자격 연결을 사용자가 하는 순서대로 확인하는 자리다. 시나리오 a(초대·관리), b(팀과 팀 관리자), c(Slack 계정 연결과 멘션·승인 판정), d(권한별 key), e(판정 기록·보존 기간·공유 범위·감사 열람·관리 목록), f(자격 연결), g(에이전트의 Slack 앱 연결) 모두 HTTP API로 몰 수 있다. 사용자 경로가 아직 없는 것은 둘이다: Slack 이벤트 수신이 없어 c·g의 판정·해석은 api 컨테이너에서 함수로 부르고, DM 기본 "나만"은 DM 세션 경로가 없어 몰 수 없다. "(아직 없음)"이 붙은 항목은 "확인됨"으로 보고하지 않는다.
+workspace 멤버 초대·관리, 팀, Slack 계정 연동, 권한별 API key(개인 key·에이전트 key), 판정 기록(`authz_decisions`), 감사 열람·공유 범위를 사용자가 하는 순서대로 확인하는 자리다. 시나리오 a(초대·관리), b(팀과 팀 관리자), c(Slack 계정 연결과 멘션·승인 판정), d(권한별 key), e(판정 기록·보존 기간·공유 범위·감사 열람·관리 목록), g(에이전트의 Slack 앱 연결) 모두 HTTP API로 몰 수 있다. 사용자 경로가 아직 없는 것은 둘이다: Slack 이벤트 수신이 없어 c·g의 판정·해석은 api 컨테이너에서 함수로 부르고, DM 기본 "나만"은 DM 세션 경로가 없어 몰 수 없다. "(아직 없음)"이 붙은 항목은 "확인됨"으로 보고하지 않는다.
 
 ## Sub-features
 
@@ -9,7 +9,6 @@ workspace 멤버 초대·관리, 팀, Slack 계정 연동, 권한별 API key(개
 - `c-slack-signin` admin의 config token 저장 → 에이전트 Slack 앱 생성·설치(install start → 동의 → complete, 확인된 설치를 에이전트에 붙임) → 연결 시작이 워크스페이스의 link 앱을 만들고 Sign in with Slack으로 연결·목록·해제, 처리 시점 재판정. 손으로 만든 앱은 설치 등록 CLI로. 실제 Slack 동의는 사람이 하고(사이트 `integrations/slack`의 Slack 계정 연결), 자동 확인은 mock Slack과 버리는 master key로 한다.
 - `c-slack-decision` 연결한 사람만 Slack에서 쓴다: 멘션·승인 버튼의 판정(`authorizeSlackInput`), 거절 안내 문구, guest 사용 설정(`POST /v1/workspaces/{id}/slack-guest`), Slack Connect 거절, 요약 상한 채널의 `redact`. Slack 채널(이벤트 수신)이 없어 판정은 api 컨테이너에서 함수로 부른다.
 - `d-scoped-keys` member는 개인 key만, admin은 모든 에이전트의 에이전트 key, 에이전트 관리자(그 에이전트를 만든 사람)는 그 에이전트의 에이전트 key를 `POST /v1/api-keys`로 발급한다. `agent_id` 없는 key(workspace 전체 key)는 누구든 400. 권한이 없으면 403과 `details.reason_code`. 에이전트 key는 그 에이전트의 세션만 만들고 읽는다. key마다 `name`(1~64자, 필수 아님). 발급자의 지금 scope를 넘는 key는 403 `SCOPE_NOT_GRANTABLE`. API key로는 발급하지 못한다. 발급자를 내보내면 개인 key는 멈추고 에이전트 key는 계속 동작한다.
-- `f-credential-bindings` 에이전트 관리자가 card의 `credential_refs` 이름을 그 에이전트에 연결(`POST /v1/agents/{id}/credential-bindings`)해야 활성화가 된다. 해제하면 실행 중 세션은 그대로 두고(`running_sessions`, `revoke_notice`) 다음 세션 생성이 `409 CREDENTIAL_UNBOUND`(안내 문구·관리자·`mailto:` 링크)다.
 - `g-agent-identity` 에이전트를 자기 Slack 앱 설치에 연결·목록·회수하고, Slack 이벤트의 `(app_id, team_id)`가 그 에이전트로 정해지는지, 회수 뒤·다른 앱의 이벤트는 버려지는지. Slack ingress가 없어 해석은 api 컨테이너에서 함수로 부른다.
 - `e-authz-audit` 위 행동이 `authz_decisions`에 남고(감사 보존 기본 90일·하한 30일), 세션 공유 범위(`private`·`people`·`team`·`workspace`) 밖이면 admin도 목록·상세·SSE가 `404`, 범위를 좁히면 열린 SSE가 끊기고, admin은 사유를 단 감사 열람(읽기만)·관리 목록(메타데이터만)·관리 종료로만 범위 밖을 다룬다. DM 기본 "나만"은 DM 세션 경로가 없어 아직 없음.
 
@@ -19,7 +18,6 @@ workspace 멤버 초대·관리, 팀, Slack 계정 연동, 권한별 API key(개
 - a: `POST`·`GET /v1/invites`, `DELETE /v1/invites/{id}`, `POST /v1/invites/accept`(cookie 없이, 수락하면 cookie가 생긴다), `GET /v1/members`, `PATCH /v1/members/{user_id}` `{"role"}`, `POST /v1/members/{user_id}/disable`·`/enable` `{"reason"?}`. 화면은 [web-members-agents.md](./web-members-agents.md).
 - d: `POST`·`GET /v1/api-keys`, `DELETE /v1/api-keys/{id}`(cookie만). 화면은 [web-settings.md](./web-settings.md)의 `api-keys`.
 - b: `POST /v1/teams` → `POST /v1/teams/{team_id}/members` → `POST /v1/agents/{id}/admins` `{"team_id"}` → 팀원이 `PATCH /v1/agents/{id}`, `GET /v1/administered-agents` → `DELETE /v1/teams/{team_id}/members/{user_id}`, `DELETE /v1/teams/{team_id}`. 화면은 [web-settings.md](./web-settings.md)의 `teams`·`agent-admins`.
-- f: `GET`·`POST /v1/agents/{id}/credential-bindings`, `DELETE /v1/agents/{id}/credential-bindings/{binding_id}`, 활성화 `POST /v1/agents/{id}/activate`, 세션 `POST /v1/sessions`(`agent_release_id`). 연결 화면(M10)은 아직 없다.
 - g: `POST·GET /v1/agents/{id}/identities`, `DELETE /v1/agents/{id}/identities/{identity_id}`. 화면은 아직 없다.
 - e: `POST /v1/sessions/{id}/share` `{"scope", "user_ids"?, "team_ids"?}`, `GET /v1/sessions/{id}/share`, `POST /v1/sessions/{id}/audit-read` `{"justification"}`, `GET /v1/admin/sessions`, `POST /v1/admin/sessions/{id}/terminate` `{"expected_revision","justification"}`, `POST /v1/admin/sessions/{id}/recovery-decisions`(admin만, `reason`이 사유), 인수 `POST /v1/sessions/{id}/takeover` `{"justification"}`. 화면(세션 상세)은 아직 없다.
 - c 준비(admin, cookie): `PUT /v1/workspaces/{id}/slack/config-token` `{"value"}`, `POST /v1/agents/{id}/slack/app`, `POST /v1/agents/{id}/slack/install/start` → Slack 동의 → `POST /v1/slack/install/complete` `{agent_id, state, code}`, 채널 설정 `PUT`·`GET /v1/agents/{id}/slack-bindings`. config token·설치 화면은 아직 없다.
@@ -128,14 +126,14 @@ Preconditions:
   ap_web PUT "/v1/agents/$AID/slack-bindings" '{"channel_id":"C0NARROW","channel_kind":"public_channel","mode":"on","ceiling":{"actions":["session.read","session.submit"],"disclosure":"full"}}'
   ap_web PUT "/v1/agents/$AID/slack-bindings" '{"channel_id":"C0SUMMARY","channel_kind":"public_channel","mode":"on","ceiling":{"actions":["session.read","session.submit","session.control","session.approve"],"disclosure":"summary"}}'
   ap_web GET "/v1/agents/$AID/slack-bindings"
-  DECIDE='import { Pool } from "pg"; import { drizzle } from "drizzle-orm/node-postgres"; import * as schema from "@werft-ai/db"; import * as platform from "@werft-ai/platform";
+  DECIDE='import { Pool } from "pg"; import { drizzle } from "drizzle-orm/node-postgres"; import * as schema from "@werft-ai/db"; import * as platform from "@werft-ai/platform"; import { authorizeSlackInput } from "@werft-ai/chat-slack";
   const pool = new Pool({ connectionString: process["env"]["DATABASE_URL"] }); const db = drizzle(pool, { schema });
   const authorization = platform.createAuthorizationPolicy({
     identity: schema.createDatabaseIdentityReader(db), agents: schema.createDatabaseAgentAuthority(db),
-    credentials: schema.createPostgresCredentialBindingStore(db), slackGuests: schema.createPostgresSlackGuestSetting(db),
+    slackGuests: schema.createPostgresSlackGuestSetting(db),
     sessions: schema.createPostgresSessionShareStore(db), decisions: schema.createPostgresDecisionLog(db) });
   const i = JSON.parse(process.argv[1]);
-  const r = await platform.authorizeSlackInput({ authorization, agents: schema.createPostgresAgentIdentityStore(db), links: schema.createPostgresLinkedAccountStore(db), bindings: schema.createPostgresSurfaceBindingStore(db) }, {
+  const r = await authorizeSlackInput({ authorization, agents: schema.createPostgresAgentIdentityStore(db), links: schema.createPostgresLinkedAccountStore(db), bindings: schema.createPostgresSurfaceBindingStore(db) }, {
     event: { appId: process.argv[3], teamId: "T0MOCK", agentId: process.argv[2] }, user: { id: i.user, team_id: "T0MOCK", ...(i.flags ?? {}) },
     action: i.action ?? "session.submit", channel: { id: i.channel ?? "C0VERIFY", dm: false },
     resource: i.session ? { kind: "session", id: i.session } : { kind: "surface_binding" },
@@ -219,17 +217,6 @@ Preconditions:
   8. `SELECT action, outcome, reason_code, justification, count(*) FROM authz_decisions WHERE resource_id = '$SID' GROUP BY 1,2,3,4` → `session.audit_read allow ok <사유>`(읽을 때마다 한 행), `session.control allow ok <사유>`, `session.control deny not_found`, `session.read deny not_found`, `session.submit deny not_found`, `session.share allow ok`. `receipts`에 `share_session`이 바꾼 횟수만큼(`result.scope`), `session_shares`는 `private | 3`.
   - 7의 앞에 세션을 만든 member `a`가 같은 관리 종료를 보내면 `403` `role`이다(사유를 단 종료는 admin 판정을 먼저 받는다).
   - 증거는 `$EVIDENCE/access-control-e.txt`, `access-control-e-sse.txt`, `access-control-e-admin-list.json`.
-
-- **f. 자격 연결.** d의 1처럼 owner와 member 둘(`agentadmin`, `other`)을 `web-user.mjs invite`·`accept`로 만든다.
-  1. agentadmin이 `capabilities`에 `"credential_refs":["notion_token"]`을 넣은 card로 에이전트를 만들고 `connection_id` `fake-messages`로 release를 만든다(`REL`). 같은 사람이 그 에이전트의 에이전트 key(`KEY`)를 발급한다.
-  2. 연결 전 `ap_web POST "/v1/agents/$AID/activate" "{\"release_id\":\"$REL\",\"expected_revision\":-1}"` → `409 CREDENTIAL_UNBOUND`, `details.missing: ["notion_token"]`.
-  3. `other`가 `ap_web POST "/v1/agents/$AID/credential-bindings" '{"credential_ref":"notion_token"}'` → `403` `reason_code: role`. 에이전트 key로 같은 요청(`ap_post "/v1/agents/$AID/credential-bindings" '{"credential_ref":"notion_token"}'`) → `403` `reason_code: web_session_required`. 소문자 이름 규칙 밖의 이름(`"Notion Token"`) → `400`.
-  4. agentadmin이 연결 → `200`, `created: true`, `receipt_id`. 활성화 → `200`.
-  5. `ap_post /v1/sessions` 본문 `{"repository_id":"sample-app","message":"…","agent_release_id":"$REL"}` → `201`. owner가 `ap_web GET "/v1/agents/$AID/credential-bindings"` → `running_sessions: 1`과 `revoke_notice`.
-  6. agentadmin이 `ap_web DELETE "/v1/agents/$AID/credential-bindings/$BID"` → `200`, `revoked_at`이 차고 `running_sessions: 1`, `revoke_notice: "실행 중인 세션은 끝날 때까지 이 자격을 써요. 바로 막으려면 외부 서비스에서 폐기하세요"`.
-  7. 같은 세션 생성 → `409 CREDENTIAL_UNBOUND`, `details`에 `guidance: "연결 설정이 바뀌어 시작하지 못했어요. 에이전트 관리자에게 문의하세요"`, `admins`(agentadmin), `admin_link: "mailto:agentadmin%40example.test"`. 이름(`notion_token`)은 응답에 없다. 활성화를 다시 하면 `409`와 `missing`.
-  8. `SELECT action, outcome, reason_code, principal_kind, count(*) FROM authz_decisions WHERE action IN ('credential.bind','session.submit') GROUP BY 1,2,3,4` → `credential.bind allow ok user`, `credential.bind deny role user`·`api_key` 하나씩, `session.submit deny credential_unbound api_key`. receipts에 `bind_credential`·`unbind_credential`, `result`는 `{"credential_ref": "notion_token"}`뿐.
-  - 증거는 `$EVIDENCE/access-control-f.txt`.
 
 ## Gotchas
 

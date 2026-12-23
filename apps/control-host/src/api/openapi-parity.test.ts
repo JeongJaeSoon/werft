@@ -30,7 +30,6 @@ import type {
   ConsoleTaskProposalStart,
   ConversationFollowUpService,
   ConversationTurnListService,
-  CredentialBindingService,
   DirectMessageReadService,
   DirectMessageWriteService,
   DmSettingsService,
@@ -103,7 +102,6 @@ import {
   registerAuthRoutes,
   registerPublicAuthRoutes,
 } from "./routes/access-control/auth.ts";
-import { registerCredentialBindingRoutes } from "./routes/access-control/credential-bindings.ts";
 import {
   registerInviteRoutes,
   registerPublicInviteRoutes,
@@ -331,7 +329,6 @@ function apiApp() {
       );
       registerAgentUsageRoutes(router, {} as AgentUsageService);
       registerAgentCallerLimitsRoutes(router, {} as AgentCallerLimitsService);
-      registerCredentialBindingRoutes(router, {} as CredentialBindingService);
       registerWorkspaceMcpServerRoutes(router, {} as WorkspaceMcpService);
       registerApiConnectionRoutes(router, {} as ApiConnectionService);
       registerEgressDestinationRoutes(router, {} as EgressDestinationService);

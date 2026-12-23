@@ -26,7 +26,6 @@ import {
   createPostgresConversationStore,
   createPostgresConversationTasks,
   createPostgresConversationTurnQueue,
-  createPostgresCredentialBindingStore,
   createPostgresInstallationSettingsStore,
   createPostgresJudgmentAnswers,
   createPostgresJudgmentBufferStore,
@@ -525,7 +524,6 @@ function slackSessionServices(deps: {
 }) {
   const { db, environment, logger, catalog } = deps;
   const send = deps.fetch === undefined ? {} : { fetch: deps.fetch };
-  const credentials = createPostgresCredentialBindingStore(db);
   // A press on a card outside the session's channel asks Slack.
   const { authorization, channelMembers } = wireAuthorization({
     db,
@@ -555,7 +553,6 @@ function slackSessionServices(deps: {
       ...newSessionGitHubReaders(db),
     },
     extensions: extensionDepsFor(db),
-    credentials,
     callerLimits: createPostgresCallerLimitGate(db, logger),
     limits: installationConfigOf(db, logger).sessionLimits,
     place: wireSlackSessionPlace({

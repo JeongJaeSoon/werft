@@ -1207,16 +1207,12 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
       ).closest("section") as HTMLElement;
       const stepOf = (title: string) =>
         within(section).getByText(title).closest("li") as HTMLElement;
-      // The button would belong to the first open step, so the steps before
+      // The button would belong to the first open step, so the step before
       // the activation must have settled as done first.
       await waitFor(() => {
-        for (const title of [
-          agentsKo["agent.ready.credentials"],
-          agentsKo["agent.ready.release"],
-        ])
-          expect(stepOf(title).textContent).toContain(
-            agentsKo["agent.ready.stepDone"],
-          );
+        expect(stepOf(agentsKo["agent.ready.release"]).textContent).toContain(
+          agentsKo["agent.ready.stepDone"],
+        );
       });
       const step = stepOf(agentsKo["agent.ready.activate"]);
       // The step is open, blocked by the reason, and not marked done.

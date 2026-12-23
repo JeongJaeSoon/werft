@@ -31,7 +31,6 @@ import {
   REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
   releaseInstructionsSchema,
   saveAgentResponseSchema,
-  storedAgentCapabilitiesSchema,
   storedAgentCardSchema,
   updateAgentRequestSchema,
 } from "./agents.ts";
@@ -185,7 +184,6 @@ describe("AgentCard", () => {
       capabilities: {
         mcp: [{ server: "docs" }],
         tool_policy: { per_tool: { mcp__docs__search: "allow" } },
-        credential_refs: ["docs"],
       },
     };
 
@@ -245,15 +243,12 @@ describe("AgentCard", () => {
         agentCardSchema.parse(current),
       );
       expect(canonicalJson(old)).toBe(before);
-      expect(storedAgentCapabilitiesSchema.parse(old.capabilities)).toEqual(
-        agentCardSchema.parse(current).capabilities,
-      );
     });
 
     test("the request schema documents the new shape", () => {
       const schema = z.toJSONSchema(createAgentRequestSchema, { io: "input" });
       const body = JSON.stringify(schema);
-      expect(body).toContain('"credential_refs"');
+      expect(body).not.toContain('"credential_refs"');
       expect(body).not.toContain('"tools"');
       expect(body).not.toContain('"builtin"');
     });
@@ -270,9 +265,6 @@ describe("AgentCard", () => {
       const read = storedAgentCardSchema.parse(stored);
       expect(Object.hasOwn(read.capabilities, "forbidden")).toBe(false);
       expect(read).toEqual(agentCardSchema.parse(card));
-      expect(storedAgentCapabilitiesSchema.parse(stored.capabilities)).toEqual(
-        agentCardSchema.parse(card).capabilities,
-      );
       expect(
         JSON.stringify(z.toJSONSchema(agentDetailSchema, { io: "output" })),
       ).not.toContain('"forbidden":');
@@ -424,43 +416,6 @@ describe("AgentCard", () => {
         rules: [{ id: "r1", text: "x", source: "model" }],
       }).success,
     ).toBe(false);
-  });
-});
-
-describe("credential names", () => {
-  const withRefs = (credential_refs: unknown) => ({
-    ...card,
-    capabilities: { ...card.capabilities, credential_refs },
-  });
-
-  test("a card without them keeps the hash it had before they existed", () => {
-    const parsed = agentCardSchema.parse(card);
-    expect("credential_refs" in parsed.capabilities).toBe(false);
-  });
-
-  test("a card names the credentials it runs with, and naming them is a new version", () => {
-    const parsed = agentCardSchema.parse(
-      withRefs(["slack_bot_token", "mcp:notion/workspace-1"]),
-    );
-    expect(parsed.capabilities.credential_refs).toEqual([
-      "slack_bot_token",
-      "mcp:notion/workspace-1",
-    ]);
-    expect(cardHash(parsed)).not.toBe(cardHash(agentCardSchema.parse(card)));
-  });
-
-  test("a name is a lowercase reference, never a value, and named once", () => {
-    for (const refs of [
-      ["Slack_Bot"],
-      ["xoxb 123"],
-      ["-leading"],
-      ["x".repeat(129)],
-      [""],
-      ["dup", "dup"],
-      Array.from({ length: 33 }, (_, i) => `ref-${i}`),
-    ]) {
-      expect(agentCardSchema.safeParse(withRefs(refs)).success).toBe(false);
-    }
   });
 });
 
@@ -1189,12 +1144,10 @@ describe("agent list summary", () => {
       role: card.role,
       instructions: card.instructions,
       mcp_servers: [],
-      credential_refs: ["github"],
     },
     connection_id: null,
     release_label: null,
     release_model: null,
-    bound_credential_refs: [],
     admins: ["Kim"],
     needs_input_count: 1,
     running_count: 2,

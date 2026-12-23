@@ -133,7 +133,6 @@ beforeAll(async () => {
     authorization: createAuthorizationPolicy({
       identity: schema.createDatabaseIdentityReader(db),
       agents: schema.createDatabaseAgentAuthority(db),
-      credentials: schema.createPostgresCredentialBindingStore(db),
       sessions: schema.createPostgresSessionShareStore(db),
     }),
     inputs: schema.createPostgresSessionUnitOfWork(db),

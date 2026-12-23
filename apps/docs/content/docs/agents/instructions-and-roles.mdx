@@ -41,7 +41,6 @@ description: 에이전트의 저장소 지시 파일(AGENTS.md·CLAUDE.md), 응�
 | `model` | 예 | 고른 연결의 모델 목록에 있는 모델 이름 |
 | `capabilities.mcp` | 예 | `null` 고정 (서버를 적으면 거절) |
 | `capabilities.tool_policy` | | `per_tool`에 MCP 도구별 `allow`·`ask`·`deny` |
-| `capabilities.credential_refs` | | 쓸 자격 증명 이름 목록 (값 아님, [권한](/agents/permissions)) |
 | `language` | | 답변 언어: `follow-user`(기본), `ko`, `en`, `ja` |
 | `rules` | | `{id, text, source}` 목록 (`source`: `user`·`correction`, 모델 미전달) |
 | `agents_md` | | 에이전트 자신의 지침(Markdown, 작업 세션의 시스템 프롬프트에 전달) |

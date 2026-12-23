@@ -12,7 +12,11 @@ import { teamIdSchema } from "./teams.ts";
 
 export const AGENT_CALLER_LIMIT_RULE_MAX = 100;
 
-/** What a refusal for a caller limit names: the kind blocked, nothing else. */
+/**
+ * What a refusal for a caller limit names: the kind blocked, nothing else.
+ * No limit refuses for `credential` any more; records kept from earlier
+ * releases still name it.
+ */
 export const CALLER_LIMIT_DIMENSION_VALUES = [
   "repository",
   "credential",
@@ -36,28 +40,33 @@ const distinct = (list: readonly string[] | null) =>
   list === null || new Set(list).size === list.length;
 
 export const agentCallerLimitRuleSchema = z
-  .object({
-    target: agentCallerLimitTargetSchema,
-    /** What the caller may not use. Names are not checked against anything. */
-    tools_deny: nameList(nameSchema),
-    /**
-     * All the caller may use: `null` is no limit, `[]` allows none. A
-     * repository id the catalog no longer holds is not an allowance: it may
-     * stay in a stored rule, and counts as absent.
-     */
-    repositories: nameList(catalogRepositoryIdSchema).nullable(),
-    /** All the caller may use: `null` is no limit, `[]` allows none. */
-    mcp_servers: nameList(nameSchema).nullable(),
-    /** What the caller may not use. Names are not checked against anything. */
-    credentials_deny: nameList(nameSchema),
-  })
-  .strict()
+  .strictObject(
+    {
+      target: agentCallerLimitTargetSchema,
+      /** What the caller may not use. Names are not checked against anything. */
+      tools_deny: nameList(nameSchema),
+      /**
+       * All the caller may use: `null` is no limit, `[]` allows none. A
+       * repository id the catalog no longer holds is not an allowance: it may
+       * stay in a stored rule, and counts as absent.
+       */
+      repositories: nameList(catalogRepositoryIdSchema).nullable(),
+      /** All the caller may use: `null` is no limit, `[]` allows none. */
+      mcp_servers: nameList(nameSchema).nullable(),
+    },
+    {
+      error: (issue) =>
+        issue.code === "unrecognized_keys" &&
+        issue.keys.includes("credentials_deny")
+          ? "credentials_deny was removed. Limit who can use the agent, or use tools_deny and mcp_servers"
+          : undefined,
+    },
+  )
   .superRefine((rule, ctx) => {
     for (const field of [
       "tools_deny",
       "repositories",
       "mcp_servers",
-      "credentials_deny",
     ] as const) {
       if (!distinct(rule[field])) {
         ctx.addIssue({

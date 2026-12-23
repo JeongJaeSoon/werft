@@ -28,7 +28,6 @@ import {
   type AgentCard,
   agentCardRequestSchema,
   agentCardSchema,
-  credentialRefSchema,
   mcpServerIdSchema,
 } from "./card.ts";
 import { agentGitHubInputSchema } from "./github-policy.ts";
@@ -408,7 +407,6 @@ export const agentSummarySchema = z
           .max(AGENT_SUMMARY_INSTRUCTIONS_MAX)
           .nullable(),
         mcp_servers: z.array(mcpServerIdSchema),
-        credential_refs: z.array(credentialRefSchema),
       })
       .strict(),
     /** The active release's connection, or null before any activation. */
@@ -421,8 +419,6 @@ export const agentSummarySchema = z
      * model has left it.
      */
     release_model: z.string().min(1).nullable(),
-    /** Names with a live binding on the agent. */
-    bound_credential_refs: z.array(credentialRefSchema),
     /** Admins by display name (email when unset), then admin teams by name. */
     admins: z.array(z.string()),
     /**

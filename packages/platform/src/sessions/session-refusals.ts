@@ -1,9 +1,4 @@
-import {
-  type AdmissionState,
-  type ApiErrorCode,
-  CREDENTIAL_UNBOUND_GUIDANCE,
-  type SessionCredentialUnboundDetails,
-} from "@werft-ai/contracts";
+import { type AdmissionState, type ApiErrorCode } from "@werft-ai/contracts";
 import {
   ACTOR_INACTIVE,
   ADMIN_TERMINATED,
@@ -16,7 +11,6 @@ import {
 } from "../access-control/index.ts";
 import type { CallerLimitDimension } from "../access-control/ports/agent-caller-limits-store.ts";
 import type { ExtensionRefusal } from "../extensions/index.ts";
-import { adminContactsFrom } from "./admin-contacts.ts";
 import { agentBudgetZeroError, workspaceStoppedError } from "./not-runnable.ts";
 import { PLAIN_ORIGIN_WORDS } from "./plain-origin-words.ts";
 import type { OriginRefusal } from "./ports/origin-wording.ts";
@@ -142,7 +136,7 @@ export function callerLimitedError(
 
 /** The errors a session write's refusals become, in the host's words. */
 export function sessionRefusals(
-  deps: Pick<SessionServiceDeps, "originWording" | "credentials">,
+  deps: Pick<SessionServiceDeps, "originWording">,
 ) {
   function originWords(refusal: OriginRefusal): string {
     return (deps.originWording ?? ((r) => PLAIN_ORIGIN_WORDS[r]))(refusal);
@@ -171,33 +165,6 @@ export function sessionRefusals(
     throw new SessionServiceError(
       "FORBIDDEN",
       originWords("emergency_stopped"),
-    );
-  }
-
-  // Who can fix what a session lacks: the agent's administrators.
-  async function adminContactsOf(workspaceId: string, agentId: string) {
-    return adminContactsFrom(
-      (await deps.credentials?.contacts(workspaceId, agentId)) ?? [],
-    );
-  }
-
-  async function credentialUnbound(
-    workspaceId: string,
-    agentId: string,
-    receiptId: string,
-  ): Promise<SessionServiceError> {
-    const details: SessionCredentialUnboundDetails = {
-      reason_code: "credential_unbound",
-      guidance: CREDENTIAL_UNBOUND_GUIDANCE,
-      agent_id: agentId,
-      receipt_id: receiptId,
-      ...(await adminContactsOf(workspaceId, agentId)),
-    };
-    return new SessionServiceError(
-      "CREDENTIAL_UNBOUND",
-      "A credential this agent's settings use is no longer bound to the agent",
-      undefined,
-      details,
     );
   }
 
@@ -351,7 +318,6 @@ export function sessionRefusals(
 
   return {
     accepted,
-    credentialUnbound,
     sessionSourceDeleted,
     sourceDeleted,
   };
