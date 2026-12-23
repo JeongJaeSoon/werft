@@ -1705,11 +1705,17 @@ jq -r "$q" "${directory}/$f"
       name,
       conclusion,
     });
-    const smoke = (job = "success", smokeStep = "success"): JobRow => ({
-      name: "k8s-smoke",
+    const smoke = (
+      job = "success",
+      smokeStep = "success",
+      name = "k8s-smoke",
+    ): JobRow => ({
+      name,
       conclusion: job,
       steps: [step("Set up job"), step("deploy/kind/smoke.sh", smokeStep)],
     });
+    const levels = (job = "success", smokeStep = "success"): JobRow =>
+      smoke(job, smokeStep, "k8s-smoke-levels");
     const reusedStep = "k8s-smoke passed in the reused PR run";
     const changes = (reuse: string): JobRow => ({
       name: "changes",
@@ -1728,7 +1734,11 @@ jq -r "$q" "${directory}/$f"
       const smokeSteps = ci.jobs["k8s-smoke"]?.steps.map((s) => s.name) ?? [];
       expect(smokeSteps).toContain("deploy/kind/smoke.sh");
       expect(text).toContain(
-        '(if .name == "k8s-smoke" then "deploy/kind/smoke.sh" else "k8s-smoke passed in the reused PR run" end)',
+        '(if .name == "changes" then "k8s-smoke passed in the reused PR run" else "deploy/kind/smoke.sh" end)',
+      );
+      // The two names its matrix gives are the two read here.
+      expect((ci.jobs["k8s-smoke"] as { name?: string }).name).toBe(
+        "${{ matrix.part == 'core' && 'k8s-smoke' || 'k8s-smoke-levels' }}",
       );
       const reuse = ci.jobs.changes?.steps.find((s) => s.name === reusedStep) as
         | { if?: string }
@@ -1748,6 +1758,7 @@ jq -r "$q" "${directory}/$f"
         jobs: {
           "42": [
             { ...smoke(), run_attempt: 1 },
+            { ...levels(), run_attempt: 1 },
             { ...changes("skipped"), run_attempt: 1 },
             { ...changes("skipped"), run_attempt: 2 },
           ],
@@ -1761,6 +1772,7 @@ jq -r "$q" "${directory}/$f"
         jobs: {
           "42": [
             { ...smoke(), run_attempt: 1 },
+            { ...levels(), run_attempt: 1 },
             { ...smoke("failure", "failure"), run_attempt: 2 },
           ],
         },
@@ -1772,6 +1784,7 @@ jq -r "$q" "${directory}/$f"
         jobs: {
           "42": [
             { ...smoke("failure", "failure"), run_attempt: 1 },
+            { ...levels(), run_attempt: 1 },
             { ...smoke(), run_attempt: 2 },
           ],
         },
@@ -1783,7 +1796,7 @@ jq -r "$q" "${directory}/$f"
       for (const event of ["push", "workflow_dispatch"]) {
         const passed = smokeRun({
           runs: [run(42, event)],
-          jobs: { "42": [changes("skipped"), smoke()] },
+          jobs: { "42": [changes("skipped"), smoke(), levels()] },
         });
         expect(passed.code).toBe(0);
         expect(passed.out).toContain("k8s-smoke: passed in ci.yml run 42");
@@ -1809,7 +1822,7 @@ jq -r "$q" "${directory}/$f"
     test("an older run counts when the newest lacks it", () => {
       const result = smokeRun({
         runs: [run(42, "workflow_dispatch"), run(43)],
-        jobs: { "43": [changes("skipped")], "42": [smoke()] },
+        jobs: { "43": [changes("skipped")], "42": [smoke(), levels()] },
       });
       expect(result.code).toBe(0);
       expect(result.out).toContain("ci.yml run 43 did not pass k8s-smoke");
@@ -1840,8 +1853,18 @@ jq -r "$q" "${directory}/$f"
       ]) {
         const result = smokeRun({
           runs: [run(42)],
-          jobs: { "42": [smoke(job, smokeStep)] },
+          jobs: { "42": [smoke(job, smokeStep), levels()] },
         });
+        expect(result.code).toBe(1);
+        const other = smokeRun({
+          runs: [run(42)],
+          jobs: { "42": [smoke(), levels(job, smokeStep)] },
+        });
+        expect(other.code).toBe(1);
+      }
+      // Either job alone is half the smoke.
+      for (const half of [smoke(), levels()]) {
+        const result = smokeRun({ runs: [run(42)], jobs: { "42": [half] } });
         expect(result.code).toBe(1);
       }
       const reuseFailed = smokeRun({
@@ -1851,7 +1874,7 @@ jq -r "$q" "${directory}/$f"
       expect(reuseFailed.code).toBe(1);
       const pr = smokeRun({
         runs: [run(42, "pull_request")],
-        jobs: { "42": [smoke()] },
+        jobs: { "42": [smoke(), levels()] },
       });
       expect(pr.code).toBe(1);
       expect(pr.calls.some((call) => call.includes("runs/42/jobs"))).toBe(
@@ -1859,12 +1882,12 @@ jq -r "$q" "${directory}/$f"
       );
       const other = smokeRun({
         runs: [run(42, "push", "f".repeat(40))],
-        jobs: { "42": [smoke()] },
+        jobs: { "42": [smoke(), levels()] },
       });
       expect(other.code).toBe(1);
       const near = smokeRun({
         runs: [run(42)],
-        jobs: { "42": [{ ...smoke(), name: "k8s-smoke x" }] },
+        jobs: { "42": [{ ...smoke(), name: "k8s-smoke x" }, levels()] },
       });
       expect(near.code).toBe(1);
     });

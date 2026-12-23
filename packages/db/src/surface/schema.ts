@@ -512,7 +512,8 @@ export const slackInboundEvents = pgTable(
 // A Slack message someone deleted: where it was and when, never its text. A
 // mark of a message nothing Werft keeps points at (knownSlackSource) is
 // removed SLACK_SOURCE_MARK_UNKNOWN_RETENTION_MS after `marked_at`, long
-// enough for the message itself to arrive after its delete.
+// enough for the message itself to arrive after its delete. An admin's mark
+// (`admin_deleted`) is never removed: Slack still gives its message.
 export const deletedSources = pgTable(
   "deleted_sources",
   {

@@ -2,6 +2,7 @@ export { queueAchievementJudgment } from "./achievement-judgments.ts";
 export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
 export type { ApprovalWaitNotice } from "./approval-reminders.ts";
 export { spendCallApproval } from "./approval-spends.ts";
+export { attemptRequestersOf } from "./attempt-requesters.ts";
 export { auditSlackTextHidden } from "./audit-reads.ts";
 export { parentRevisionOf } from "./checkpoint-changes.ts";
 export { sessionCleanedUp, sessionCleanedUpAt } from "./cleanup-hidden.ts";
@@ -23,6 +24,8 @@ export {
   setAsideReclaimable,
 } from "./dormant.ts";
 export { CLOSE, openDrainReceipt } from "./drain.ts";
+export { placedFor } from "./egress-bundle-match.ts";
+export { createPostgresEgressForwardRead } from "./egress-forward.ts";
 export {
   cancelWaitingRequests,
   cutTurnsOf,
@@ -64,13 +67,21 @@ export {
   CHECKPOINT_OBJECTS_LOST_REASON,
   holdForLostCheckpoints,
 } from "./lost-checkpoints.ts";
-export { creatorOf, runningTurnId } from "./mcp-egress.ts";
+export {
+  creatorOf,
+  recordMcpRefusal,
+  runningTurnId,
+} from "./mcp-egress.ts";
 export {
   lockSessionUnlessClosed,
   markMemoryMounted,
   memorySessionOf,
   memoryTurnOf,
 } from "./memory-turns.ts";
+export type {
+  OutsideStop,
+  OutsideStopParticipation,
+} from "./outside-stop.ts";
 export { parkedGroupWaits } from "./parked-group-waits.ts";
 export { hasRestorePoint } from "./pause-policy.ts";
 export {
@@ -338,3 +349,4 @@ export {
   readCheckpointPointer,
   type WorkerSources,
 } from "./worker-unit-of-work.ts";
+export type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";

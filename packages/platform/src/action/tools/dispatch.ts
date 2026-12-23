@@ -6,6 +6,7 @@ import {
   GITHUB_MCP_TOOL_CLASSES,
   GITHUB_MCP_TOOL_DESCRIPTIONS,
   GITHUB_MCP_TOOL_FEATURES,
+  GITHUB_MCP_TOOL_FOR_ANY_REQUESTER,
   GITHUB_MCP_TOOL_OUTPUTS,
   GITHUB_MCP_TOOL_WRITES,
   GITHUB_MCP_TOOL_WRITES_AT_ONCE,
@@ -22,6 +23,10 @@ import {
   SessionServiceError,
 } from "../../access-control/index.ts";
 import type { GitHubMcpStore } from "../../github/ports/github-mcp.ts";
+import {
+  type AttemptRequesterRefusal,
+  refusedCallActor,
+} from "../../workers/index.ts";
 import type { PushActor } from "../change-request/push-decision.ts";
 import {
   type PersonRejection,
@@ -196,6 +201,7 @@ export type ToolCall = {
   github: AgentGitHub;
   state: {
     ownerId: string;
+    agentId: string;
     actor: ReceiptActor;
     source: GitHubPolicySource;
     enabled: boolean;
@@ -203,7 +209,21 @@ export type ToolCall = {
     ceiling?: GitHubCeiling;
     /** A look-around run's turn: only tools that read are served. */
     readsOnly: boolean;
+    /** Why the tools are refused for who asked; null when they are not. */
+    requesterRefusal: AttemptRequesterRefusal | null;
+    /** The turn `requesterRefusal` was judged on; null between turns. */
+    turnId: string | null;
   };
+};
+
+const OUTSIDE_REQUESTER_HINT =
+  "The GitHub tools (pull requests, issues, reviews, CI, pushes, workflow runs), reading included, are off for now, because a guest or someone who could not be confirmed took part in this work. Attaching an allowed repository, cloning and fetching still work. A member of the workspace can ask for this in a new session.";
+/** What the agent is told of a refused call. It never says who took part. */
+const REQUESTER_REFUSAL_HINTS: Record<AttemptRequesterRefusal, string> = {
+  mcp_place_external: OUTSIDE_REQUESTER_HINT,
+  mcp_place_unconfirmed: OUTSIDE_REQUESTER_HINT,
+  attempt_outside_requester: OUTSIDE_REQUESTER_HINT,
+  attempt_no_turn: "The GitHub tools are off before a turn has started.",
 };
 
 /**
@@ -215,8 +235,16 @@ export function createToolDispatcher(deps: {
   handlers: ToolHandlers;
   store: Pick<
     GitHubMcpStore,
-    "runningTurn" | "recordToolCall" | "spendApproval"
+    | "runningTurn"
+    | "recordToolCall"
+    | "recordRequesterRefusal"
+    | "spendApproval"
   >;
+  /** Told when the receipt of a `requesterRefusal` could not be written. */
+  onRecordError?: (
+    error: unknown,
+    context: { tool: GitHubMcpTool; sessionId: string; requestId: string },
+  ) => void;
   /** What a kept allow is judged again on (`callApproved`). */
   authorization: AuthorizationPolicy;
   /** Where a policy that throws while judging a kept allow is logged. */
@@ -277,6 +305,40 @@ export function createToolDispatcher(deps: {
         refused(
           refusalOf(tool, "forbidden", {
             reason_code: "look_around_reads_only",
+          }),
+        ),
+      );
+    }
+    if (
+      state.requesterRefusal !== null &&
+      !GITHUB_MCP_TOOL_FOR_ANY_REQUESTER[tool]
+    ) {
+      const message = REQUESTER_REFUSAL_HINTS[state.requesterRefusal];
+      try {
+        await deps.store.recordRequesterRefusal({
+          ownerId: state.ownerId,
+          sessionId: grant.sessionId,
+          attemptId: grant.attemptId,
+          tool,
+          turnId: state.turnId,
+          agentId: state.agentId,
+          actor: refusedCallActor(state.requesterRefusal, state.actor),
+          reason: state.requesterRefusal,
+          message,
+        });
+      } catch (error) {
+        // Refused all the same: only the record is missing.
+        deps.onRecordError?.(error, {
+          tool,
+          sessionId: grant.sessionId,
+          requestId,
+        });
+      }
+      return toolAnswer(
+        refused(
+          refusalOf(tool, "forbidden", {
+            reason_code: state.requesterRefusal,
+            hint: message,
           }),
         ),
       );

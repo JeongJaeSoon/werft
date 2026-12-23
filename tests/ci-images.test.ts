@@ -53,7 +53,7 @@ const imageVariables = Object.values(ci.jobs).flatMap((job) =>
 );
 
 describe("the mirror list", () => {
-  test("names each digest once, from Docker Hub or quay.io", () => {
+  test("names each digest once, from Docker Hub, quay.io or the one image built here", () => {
     expect(mirrored.length).toBeGreaterThan(0);
     // A name may carry two digests while a bump is under way.
     const keys = new Set(
@@ -62,7 +62,10 @@ describe("the mirror list", () => {
     expect(keys.size).toBe(mirrored.length);
     for (const { name, source, tag, digest } of mirrored) {
       expect(name).toMatch(/^[a-z0-9-]+$/);
-      expect(source).toMatch(/^(docker|quay)\.io\/[a-z0-9._/-]+$/);
+      // ci-kind-node.yml's image and no other of our own packages.
+      if (source !== `${MIRROR}kind-node-crun`)
+        expect(source).toMatch(/^(docker|quay)\.io\/[a-z0-9._/-]+$/);
+      else expect(name).toBe("kind-node-crun");
       expect(typeof tag).toBe("string");
       expect(digest).toMatch(/^sha256:[0-9a-f]{64}$/);
     }
@@ -257,10 +260,20 @@ describe("ci.yml", () => {
     for (const image of serviceImages)
       expect(image.startsWith(MIRROR)).toBe(true);
     for (const [variable, value] of imageVariables) {
-      const image = String(value);
-      // Or an image a step builds on the daemon, which nothing pulls.
-      const ok = image.startsWith(MIRROR) || ciText.includes(`-t ${image}`);
-      expect({ variable, image, ok }).toEqual({ variable, image, ok: true });
+      const text = String(value);
+      // Each image an expression chooses between, or the value itself.
+      const images = text.startsWith("${{")
+        ? [...text.matchAll(/'([^']+)'/g)].map(([, image = ""]) => image)
+        : [text];
+      expect({ variable, images: images.length > 0 }).toEqual({
+        variable,
+        images: true,
+      });
+      for (const image of images) {
+        // Or an image a step builds on the daemon, which nothing pulls.
+        const ok = image.startsWith(MIRROR) || ciText.includes(`-t ${image}`);
+        expect({ variable, image, ok }).toEqual({ variable, image, ok: true });
+      }
     }
     // `docker run` arguments are not parsed; no Docker Hub tag may appear at all.
     for (const { source, tag } of mirrored) {

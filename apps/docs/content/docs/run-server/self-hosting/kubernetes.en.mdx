@@ -372,7 +372,7 @@ Known limits:
 
 - **When workers do not start**: if any condition above does not hold, the worker Pod stays `Pending` or fails to be created and no session starts. Werft neither checks the conditions in advance nor warns in the console, so before turning it on, run a session against a real repository on a test cluster.
 - **Scope of isolation**: it only reduces privilege on the node and does not replace the egress rules. Worker isolation still depends on a CNI that enforces NetworkPolicy.
-- **Verified scope**: Werft's tests confirm that this value reaches the worker Pod as `hostUsers: false`. A worker turn running on a real user namespace, and the case where it is on together with gVisor, have not been measured yet.
+- **Verified scope**: Werft's tests confirm that this value reaches the worker Pod as `hostUsers: false`, and CI confirms on kind, with crun as containerd's runtime, that a `hostUsers: false` Pod starts and its root maps to a uid other than the node's root. A worker turn running on a real user namespace, the case where it is on together with gVisor, and real clusters such as EKS or GKE have not been measured yet.
 
 ### 8. Where docker sessions run (optional) [#8-docker-세션-자리선택]
 
@@ -420,6 +420,7 @@ A docker session Pod uses the docker slot's share on top of the worker's. Leave 
 
 - **Docker slot**: `worker.vm.docker.memoryMb` (default 2048) and `cpus` (default 1), with requests equal to limits.
 - **Docker disk**: a volume made for each Pod and removed with it, of `worker.vm.docker.diskMb` (default 8192) plus 256 MiB for the file system. The `docker-disk` init container, on the worker image with the worker container's rights, makes an XFS image file of `diskMb` on it, and the docker container loop-mounts that file inside the VM. Docker uses no more than the file's size. If the guest kernel cannot mount XFS over loop, the docker container does not start. It comes from `storageClass`; empty uses the cluster's default. Pulled images and the data of the containers docker runs live there, and are gone when the session ends.
+- **Docker network MTU**: the docker container reads the Pod's `eth0` MTU and gives every network dockerd makes (the default bridge, the networks compose makes) the same value. This covers a Pod network whose MTU is below Docker's default of 1500. If the MTU cannot be read or is not a number, the docker container writes the reason (`no_pod_mtu`) and does not start. A compose network that sets `com.docker.network.driver.mtu` in `driver_opts` keeps its own value; one set above the Pod's MTU is outside this cover.
 
 The chart refuses to render in these cases.
 

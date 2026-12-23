@@ -195,6 +195,31 @@ describe("a conversation reply row", () => {
     expect(text.endsWith("…\n\nAI agent · Werft")).toBe(true);
   });
 
+  test.each([
+    ["plain text", "word ".repeat(9_000)],
+    ["a table", `| a | b |\n|---|---|\n| 1 | 2 |\n\n${"word ".repeat(9_000)}`],
+    ["more than the guard reads", "word ".repeat(33_000)],
+  ])(
+    "a long answer of %s is cut ahead of its blocked-address line, which goes whole before the link",
+    async (_name, answer) => {
+      const { deliver, posted } = deliveryAnswering([]);
+      const tail = "Blocked addresses: `example.com:443`";
+      await deliver(
+        row({
+          text: `${answer}\n\n${tail}`,
+          tail,
+          link_url: "https://app.example/sessions/x",
+          locale: "en",
+        }),
+      );
+      const text = posted[0]?.text ?? "";
+      expect(text.length).toBeLessThanOrEqual(SLACK_TEXT_MAX);
+      expect(text).toContain(
+        `…\n\n${tail}\n\n<https://app.example/sessions/x|`,
+      );
+    },
+  );
+
   test("the answer loses group mentions and channels outside its conversation", async () => {
     const { deliver, posted } = deliveryAnswering([]);
     await deliver(

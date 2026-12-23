@@ -1,9 +1,9 @@
 import { describe, expect, setSystemTime, test } from "bun:test";
-import { unwrap } from "@werft-ai/client";
+import { ApiError, unwrap } from "@werft-ai/client";
 import fc from "fast-check";
 import { apiError, json, me } from "../test-support/fake-api.ts";
 import { createApiClient } from "./client.ts";
-import { READ_RETRY_DELAYS_MS, retriedByClient } from "./retry.ts";
+import { READ_RETRY_DELAYS_MS, retriedByClient, worthAsking } from "./retry.ts";
 
 const DELAYS = [1, 1, 1];
 
@@ -439,6 +439,24 @@ describe("asking again after a gateway failure", () => {
     ).catch((e) => e);
     expect(methods).toEqual([]);
     expect(error).toBeDefined();
+  });
+
+  test("a query does not ask a refusal again, and stops after three", () => {
+    const refused = (
+      status: number,
+      code: "UNAUTHORIZED" | "FORBIDDEN" | "NOT_FOUND",
+    ) => new ApiError(status, code, "no");
+    for (const error of [
+      refused(401, "UNAUTHORIZED"),
+      refused(403, "FORBIDDEN"),
+      refused(404, "NOT_FOUND"),
+      new ApiError(503, "BACKEND_UNAVAILABLE", "down"),
+    ])
+      expect(worthAsking(0, error)).toBe(false);
+    const failed = new ApiError(500, "INTERNAL_ERROR", "down");
+    expect(worthAsking(0, failed)).toBe(true);
+    expect(worthAsking(2, failed)).toBe(true);
+    expect(worthAsking(3, failed)).toBe(false);
   });
 
   test("a read cancelled while waiting is not asked again", async () => {

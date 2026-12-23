@@ -101,6 +101,8 @@ export type WorkspaceMcpRefusalRecord = RoutineRefusalRecord<{
   /** The connection's generation when refused; null when the row is gone. */
   connection_generation: number | null;
   reason: WorkspaceMcpRefusalReason;
+  /** The reason is who asked, not the place the session is in. */
+  for_requester?: true;
 }>;
 
 /**
