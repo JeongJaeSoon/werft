@@ -129,6 +129,9 @@ export type AcceptSessionInput = {
   agentPrivate?: true;
   callerLimited?: CallerLimitDimension;
   callerSubject?: AuthorizationSubject;
+  // The chat thread's link the session is made for. Gone, no session is made
+  // (`conflict`): its reservation was given up on.
+  threadLinkId?: string;
   // The pinned agent is paused or archived, or the release never approved:
   // only a replay of an earlier acceptance goes through.
   notRunnableReason?: "agent_inactive" | "release_unapproved";

@@ -45,6 +45,7 @@ export {
   createSlackTokenRevoked,
   createSlackWelcome,
   createSlackWelcomeSweep,
+  type DockerBlocker,
   drainSlackInbox,
   drainSlackOutbox,
   exchangeSlackCode,

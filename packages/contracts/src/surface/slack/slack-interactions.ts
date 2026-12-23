@@ -44,6 +44,12 @@ export const SLACK_INTERACTION_ACTIONS = {
    */
   routinePause: "routine.pause",
   /**
+   * [Block] on the notice that a repository file turned Docker on: the
+   * presser asks to block Docker for the agent. Its value is a
+   * {@link slackDockerValueSchema}.
+   */
+  dockerBlock: "docker.block",
+  /**
    * [Turn back on] on the line of a routine that paused itself: the presser
    * asks to resume it. Its value is a {@link slackRoutineValueSchema}.
    */
@@ -107,6 +113,8 @@ export const slackProposalValueSchema = z.object({ p: z.uuid() }).strict();
 
 /** A routine's [Pause] value: the routine, whose runs share no one session. */
 export const slackRoutineValueSchema = z.object({ t: z.uuid() }).strict();
+
+export const slackDockerValueSchema = z.object({ a: z.uuid() }).strict();
 
 /** [Undo]'s value: the binding it changes back, the line's own row says more. */
 export const slackListenUndoValueSchema = z.object({ b: z.uuid() }).strict();
@@ -235,6 +243,7 @@ export const slackInteractionResponseSchema = z.union([
 export type SlackInteractionValue = z.infer<typeof slackInteractionValueSchema>;
 export type SlackProposalValue = z.infer<typeof slackProposalValueSchema>;
 export type SlackRoutineValue = z.infer<typeof slackRoutineValueSchema>;
+export type SlackDockerValue = z.infer<typeof slackDockerValueSchema>;
 export type SlackListenUndoValue = z.infer<typeof slackListenUndoValueSchema>;
 export type SlackMcpAskValue = z.infer<typeof slackMcpAskValueSchema>;
 export type SlackEphemeralBlockActionsPayload = z.infer<

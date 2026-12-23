@@ -245,6 +245,7 @@ import {
   listOwnerlessAgentsResponseSchema,
   listPendingRequestsResponseSchema,
   listPushRequestsResponseSchema,
+  listRepositoryDockerNoticesResponseSchema,
   listRoutinesResponseSchema,
   listSessionAchievementsResponseSchema,
   listSessionCheckpointsQuerySchema,
@@ -1137,6 +1138,8 @@ const responseComponents = {
   ListAgentBudgetsResponse: listAgentBudgetsResponseSchema,
   ListAgentBudgetAlertsResponse: listAgentBudgetAlertsResponseSchema,
   ListRoutinesResponse: listRoutinesResponseSchema,
+  ListRepositoryDockerNoticesResponse:
+    listRepositoryDockerNoticesResponseSchema,
   PreviewRoutineRequest: previewRoutineRequestSchema,
   RoutineCounts: routineCountsSchema,
   CreateRoutineRequest: createRoutineRequestSchema,
@@ -11919,6 +11922,32 @@ export const API_ROUTE_DECLARATIONS = [
       "Directly or through a team, as of this request, newest `created_at` first (ties by `id`, descending): what an agent's admin needs to issue that agent's own key.",
     auth: "session",
     success: { status: 200, schema: "ListAdministeredAgentsResponse" },
+    errors: [401, 403, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/repository-docker-notices",
+    operationId: "listRepositoryDockerNotices",
+    tag: "Agents",
+    summary: "Repositories whose files turned docker on",
+    description:
+      "For the agents the caller administers (workspace agent managers, while an agent has no administrator of its own): each repository whose `.werft/config.yaml` turned docker on, until the file turns it off or the agent blocks docker, oldest first. Signed in; API keys are refused.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "ListRepositoryDockerNoticesResponse",
+      description: "The repositories, per agent.",
+      example: {
+        items: [
+          {
+            agent_id: "019a0000-0000-7000-8000-0000000000a2",
+            agent_name: "Builder",
+            repository_id: "acme/billing",
+            notified_at: "2026-12-01T00:00:00.000Z",
+          },
+        ],
+      },
+    },
     errors: [401, 403, 503],
   },
   {
