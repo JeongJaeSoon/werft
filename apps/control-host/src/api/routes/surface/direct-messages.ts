@@ -1,6 +1,8 @@
 import {
   agentIdParamsSchema,
   dmTopicParamsSchema,
+  listDmMessagesQuerySchema,
+  listDmMessagesResponseSchema,
   listDmTopicsQuerySchema,
   listDmTopicsResponseSchema,
   readDmTopicQuerySchema,
@@ -12,8 +14,22 @@ import { requireParams, requireQuery } from "../errors.ts";
 
 export function registerDirectMessageRoutes(
   router: ApiRouter,
-  service: Pick<DirectMessageReadService, "listTopics" | "readTopic">,
+  service: Pick<
+    DirectMessageReadService,
+    "listMessages" | "listTopics" | "readTopic"
+  >,
 ) {
+  apiRoute(router, "listDmMessages", async (context) => {
+    const params = requireParams(context, agentIdParamsSchema);
+    const query = requireQuery(context, listDmMessagesQuerySchema);
+    const page = await service.listMessages(
+      context.get("caller"),
+      params.id,
+      query,
+    );
+    return jsonWithSchema(context, listDmMessagesResponseSchema, page);
+  });
+
   apiRoute(router, "listDmTopics", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
     const query = requireQuery(context, listDmTopicsQuerySchema);

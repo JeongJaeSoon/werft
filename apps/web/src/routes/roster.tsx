@@ -10,7 +10,6 @@ import { useWerft } from "@werft-ai/react";
 import {
   OPERATIONS_MESSAGES,
   shortSessionId,
-  statusDot,
 } from "@werft-ai/react/components";
 import {
   Badge,
@@ -26,7 +25,6 @@ import {
   LinkTabs,
   Page,
   Skeleton,
-  StatusText,
   Table,
   TableBody,
   TableCell,
@@ -46,16 +44,20 @@ import {
 import { useRole } from "../auth/guard.tsx";
 import { AgentTile } from "../components/agent-avatar.tsx";
 import { AgentLastChange } from "../components/agent-columns.tsx";
-import { listedAgentState } from "../components/agent-state.tsx";
+import {
+  listedAgentState,
+  ROSTER_TEXT,
+  type RosterState,
+  RosterStateText,
+  rosterState,
+} from "../components/agent-state.tsx";
 import { BudgetZeroBanner } from "../components/budget-zero.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { sessionStatusLabel } from "../components/work-nav.tsx";
-import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
+import { SessionStateText } from "../components/session-state.tsx";
+import { useI18n } from "../i18n/i18n.tsx";
 import { emergencyStopLine } from "./agent-detail/emergency-stop.tsx";
 import { dmOn } from "./dm-state.ts";
 
-/** What the roster says of an agent: the answer waits on a person, it works, it rests, it has no budget, or a stop holds it. */
-export type RosterState = "wait" | "run" | "idle" | "budget" | "stop";
 export type RosterTab = RosterState | "managed";
 
 const STATES = [
@@ -80,15 +82,6 @@ export function rosterSearch(search: Record<string, unknown>): RosterSearch {
     : {};
 }
 
-/** An emergency stop, then a budget of 0, holds the agent whatever else it does; then a request waiting on a person, then work in flight. */
-export function rosterState(agent: AgentListItem): RosterState {
-  const listed = listedAgentState(agent);
-  if (listed === "emergencyStopped") return "stop";
-  if (listed === "awaitingBudget") return "budget";
-  if ((agent.summary?.needs_input_count ?? 0) > 0) return "wait";
-  return (agent.summary?.running_count ?? 0) > 0 ? "run" : "idle";
-}
-
 /** The agents the roster lists: switched on, or held by a stop; never one that was not released. */
 export function rosterAgents(agents: readonly AgentListItem[]) {
   return agents
@@ -109,31 +102,6 @@ export function rosterAgents(agents: readonly AgentListItem[]) {
 const activeSessions = (agent: AgentListItem) =>
   (agent.summary?.needs_input_count ?? 0) + (agent.summary?.running_count ?? 0);
 
-const STATE_TEXT = {
-  wait: "sessions.status.needs_input",
-  run: "roster.status.run",
-  idle: "sessions.status.idle",
-  budget: "budgetZero.state",
-  stop: "agent.estop.status",
-} as const satisfies Record<RosterState, MessageKey>;
-
-const STATE_DOT = {
-  wait: "wait",
-  run: "run",
-  idle: "idle",
-  budget: "wait",
-  stop: "failed",
-} as const;
-
-function State({ state }: { readonly state: RosterState }) {
-  const { t } = useI18n();
-  return (
-    <StatusText status={STATE_DOT[state]} data-state={state}>
-      {t(STATE_TEXT[state])}
-    </StatusText>
-  );
-}
-
 /*
  * The design's tab row: tabs 38px tall with 2px beside the label and 20px
  * between them, the line over the list's own border. LinkTab brings 36px, 8px
@@ -150,7 +118,7 @@ const TAB_CLASS = [
 ].join(" ");
 
 /** The intro the console already shows: the card's role, else the description. */
-const aboutOf = (agent: AgentListItem) =>
+export const aboutOf = (agent: AgentListItem) =>
   agent.summary?.version.role ?? agent.description ?? null;
 
 export function RosterScreen() {
@@ -272,7 +240,7 @@ function RosterTabLink({
       ? t("roster.tab.all")
       : tab === "managed"
         ? t("roster.tab.managed")
-        : t(STATE_TEXT[tab]);
+        : t(ROSTER_TEXT[tab]);
   return (
     <LinkTab asChild current={current} count={count} className={TAB_CLASS}>
       {/* The address keeps the tab, so a reload or a shared link shows it. */}
@@ -394,7 +362,7 @@ function RosterRow({
       <TableCell
         summary={
           <>
-            <State state={state} />
+            <RosterStateText state={state} />
             {about ? (
               <>
                 <span aria-hidden="true" className="mx-1.5">
@@ -445,7 +413,7 @@ function RosterRow({
         <TableCell className="text-subtle-foreground">{about}</TableCell>
       )}
       <TableCell variant="nowrap">
-        <State state={state} />
+        <RosterStateText state={state} />
       </TableCell>
       <TableCell variant="numeric">{activeSessions(agent)}</TableCell>
       <TableCell>{agent.managing_team_name}</TableCell>
@@ -502,7 +470,7 @@ function AgentPanel({
           variant="meta"
           className="flex items-center gap-1.5 leading-4"
         >
-          <State state={state} />
+          <RosterStateText state={state} />
           <span aria-hidden="true">·</span>
           <span>{t("roster.active", { count: activeSessions(agent) })}</span>
         </Text>
@@ -631,12 +599,10 @@ function PickedAgentSessions({ agent }: { readonly agent: AgentListItem }) {
                     <TableTime value={session.created_at} locale={locale} />
                   </Text>
                 </span>
-                <StatusText
-                  status={statusDot("session", session.status)}
+                <SessionStateText
+                  session={session}
                   className="text-control leading-5"
-                >
-                  {t(sessionStatusLabel(session.status))}
-                </StatusText>
+                />
               </RouterLink>
             </li>
           );

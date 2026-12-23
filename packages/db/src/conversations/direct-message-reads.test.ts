@@ -9,6 +9,7 @@ import {
   conversationTopicIdSchema,
   DM_NOT_STARTED_REASON_VALUES,
   type DmTurnEndReason,
+  dmConversationMessageSchema,
   dmMessageSchema,
   dmTopicItemSchema,
 } from "@werft-ai/contracts";
@@ -24,6 +25,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { sessionVisibleTo } from "../access-control/index.ts";
+import { encodeMicrosCursor } from "../cursors.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -153,7 +155,7 @@ type TurnOptions = {
   attempt?: number;
   second?: number;
   state?: "running" | "decided" | "no_decision" | "voided_by_delete";
-  decision?: "reply" | "no_reply";
+  decision?: "reply" | "no_reply" | "spawn_task";
   answer?: string;
   limit?: "time_limit";
   queue?: "queued" | "leased" | "ended";
@@ -849,6 +851,161 @@ describe("a DM's topic list", () => {
   });
 });
 
+const readMessages = (
+  conversationId: ConversationId,
+  cursor?: string,
+  limit = 50,
+) =>
+  store().messages({ workspaceId: WORKSPACE, conversationId, cursor, limit });
+
+describe("a DM's messages across its topics", () => {
+  test("reads one agent's direct messages across topics newest first with a cursor", async () => {
+    const c = await dm();
+    const [first, second, third] = [
+      await topic(c, { second: 0 }),
+      await topic(c, { second: 1, thread: "1765083600.000100" }),
+      await topic(c, { second: 2 }),
+    ];
+    // Topics take turns, and two messages share a time.
+    await webInput(c, first, "m1", { second: 1 });
+    await turn(c, second, { second: 2, engagedTs: "1765083600.000100" });
+    await webInput(c, third, "m3", { second: 3 });
+    await webInput(c, first, "m4", { second: 3 });
+    await webInput(c, second, "m5", { second: 5 });
+
+    const all = await readMessages(c);
+    expect(all.nextCursor).toBeNull();
+    expect(all.messages.map((m) => m.sent_at)).toEqual([1, 2, 3, 3, 5].map(at));
+    expect(all.messages.map((m) => [m.topic_id, m.body])).toEqual(
+      expect.arrayContaining([
+        [first, "m1"],
+        [second, null],
+        [third, "m3"],
+        [first, "m4"],
+        [second, "m5"],
+      ]),
+    );
+    for (const message of all.messages) {
+      dmConversationMessageSchema.parse(message);
+    }
+
+    for (const limit of [1, 2, 3]) {
+      const paged: typeof all.messages = [];
+      let cursor: string | undefined;
+      do {
+        const page = await readMessages(c, cursor, limit);
+        expect(page.messages.length).toBeLessThanOrEqual(limit);
+        expect([...page.places.keys()].sort()).toEqual(
+          [...new Set(page.messages.map((m) => m.topic_id))].sort(),
+        );
+        paged.unshift(...page.messages);
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor !== undefined);
+      expect(paged).toEqual(all.messages);
+    }
+    await expect(readMessages(c, "not-a-cursor")).rejects.toBeInstanceOf(
+      InvalidCursorError,
+    );
+  });
+
+  test("gives a message the same body, turns and place its topic's read does, a retried one once at its first try", async () => {
+    const c = await dm();
+    const t = await topic(c, { thread: "1765083600.000100" });
+    const web = await webInput(c, t, "web", { second: 1, mirror: "pending" });
+    await turn(c, t, { inputId: web, second: 1 });
+    const slackInput = randomUUID();
+    await turn(c, t, {
+      inputId: slackInput,
+      attempt: 1,
+      second: 2,
+      state: "no_decision",
+    });
+    await webInput(c, t, "between", { second: 3 });
+    await turn(c, t, {
+      inputId: slackInput,
+      attempt: 2,
+      second: 4,
+      engagedTs: "1765083600.000100",
+    });
+    const { messages, places } = await readMessages(c);
+    const one = await readTopic(c, t);
+    expect(
+      messages.map(({ topic_id: _, session_ids: __, ...message }) => message),
+    ).toEqual(one?.messages ?? []);
+    expect(messages.map((m) => m.turns.length)).toEqual([1, 2, 0]);
+    expect(places.get(t)).toEqual({
+      agentId: AGENT,
+      thread: { teamId: "T0DM", channelId: "D0DM", ts: "1765083600.000100" },
+      dm: true,
+    });
+    // The pages agree that the retried message stands at its first try.
+    const last = await readMessages(c, undefined, 2);
+    expect(last.messages.map((m) => m.turns.length)).toEqual([2, 0]);
+  });
+
+  test("is open while a turn of any topic waits or runs, on the page or not", async () => {
+    const c = await dm();
+    const old = await topic(c);
+    const running = await turn(c, old, { second: 1, state: "running" });
+    await webInput(c, await topic(c, { second: 2 }), "newest", { second: 3 });
+    const page = await readMessages(c, undefined, 1);
+    expect([page.messages[0]?.body, page.open]).toEqual(["newest", true]);
+    await client.query(
+      "UPDATE conversation_turns SET state = 'decided', decision = 'no_reply', ended_at = now() WHERE id = $1",
+      [running],
+    );
+    expect((await readMessages(c)).open).toBe(false);
+  });
+
+  test("refuses another person's direct messages: neither they nor their cursor tell anything", async () => {
+    const mine = await dm();
+    const own = await topic(mine);
+    await webInput(mine, own, "mine", { second: 1 });
+    const theirs = await dm(randomUUID());
+    const theirTopic = await topic(theirs);
+    await webInput(theirs, theirTopic, "theirs 2", { second: 2 });
+    await turn(theirs, theirTopic, { second: 3, state: "running" });
+    const otherAgents = await dm(ME, randomUUID());
+    await webInput(otherAgents, await topic(otherAgents), "elsewhere", {
+      second: 4,
+    });
+
+    const alone = await readMessages(mine);
+    expect([alone.messages.map((m) => m.body), alone.open]).toEqual([
+      ["mine"],
+      false,
+    ]);
+    // A cursor names a time and an id. Theirs reads as any other after mine.
+    const minted = (await readMessages(theirs, undefined, 1)).nextCursor;
+    const made = encodeMicrosCursor({
+      us: String(Date.parse(at(2)) * 1000),
+      id: randomUUID(),
+    });
+    expect(await readMessages(mine, minted ?? undefined)).toEqual(alone);
+    expect(await readMessages(mine, made)).toEqual(alone);
+    // Past every time there is: read from the newest, not refused by a cast.
+    expect(
+      await readMessages(
+        mine,
+        encodeMicrosCursor({ us: "9".repeat(20), id: randomUUID() }),
+      ),
+    ).toEqual(alone);
+
+    const elsewhere = await store().messages({
+      workspaceId: randomUUID(),
+      conversationId: mine,
+      cursor: undefined,
+      limit: 50,
+    });
+    expect(elsewhere).toEqual({
+      places: new Map(),
+      messages: [],
+      nextCursor: null,
+      open: false,
+    });
+  });
+});
+
 describe("a topic started in Slack that no conversation turn took", () => {
   const THREAD = "1765083640.000100";
   const APP = "A0DMAPP";
@@ -1127,6 +1284,46 @@ describe("a topic started in Slack that no conversation turn took", () => {
       state: "restored",
     });
     expect(await named()).toEqual([session, session]);
+  });
+
+  test("names each message's topic and the session the topic opened", async () => {
+    const c = await dm();
+    const root = await topic(c, { second: 1, thread: THREAD });
+    const task = await dmSession();
+    await taskLink(task);
+    const web = await topic(c, { second: 2 });
+    const input = await webInput(c, web, "do both", { second: 2 });
+    const spawned = await turn(c, web, {
+      inputId: input,
+      second: 3,
+      decision: "spawn_task",
+    });
+    await webInput(c, web, "thanks", { second: 5 });
+    const [one, two, hidden, theirs] = [
+      await dmSession(),
+      await dmSession(),
+      await dmSession(),
+      await dmSession(randomUUID()),
+    ];
+    for (const [index, session] of [one, two, hidden, theirs].entries()) {
+      await client.query(
+        `INSERT INTO conversation_turn_sessions (turn_id, session_id, created_at)
+         VALUES ($1, $2, $3)`,
+        [spawned, session, at(10 + index)],
+      );
+    }
+    await seedSessionCleanup(db, {
+      sessionId: hidden,
+      workspaceId: WORKSPACE,
+      state: "deleted",
+    });
+    expect(
+      (await readMessages(c)).messages.map((m) => [m.topic_id, m.session_ids]),
+    ).toEqual([
+      [root, [task]],
+      [web, [one, two]],
+      [web, []],
+    ]);
   });
 });
 

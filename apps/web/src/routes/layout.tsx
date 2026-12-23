@@ -42,7 +42,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { agentQuery } from "../api/queries.ts";
+import { agentQuery, agentsQuery } from "../api/queries.ts";
 import { useCan, useMe, useScopeReason } from "../auth/guard.tsx";
 import { ReasonButton } from "../auth/reason-button.tsx";
 import { useLeaveSignedOut } from "../auth/signed-out.ts";
@@ -58,6 +58,7 @@ import {
 import { FormError } from "../components/auth-page.tsx";
 import { InstallationNotices } from "../components/installation-notices.tsx";
 import { MAIN_CONTENT_ID, Main } from "../components/main.tsx";
+import { NewConversation } from "../components/new-conversation.tsx";
 import { PhoneHeaderSlotProvider } from "../components/phone-header-slot.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { useTabTitle } from "../components/tab-title.ts";
@@ -67,6 +68,7 @@ import {
   isWorkPath,
   SESSION_PATH,
   useInboxCount,
+  useWorkAgents,
 } from "../components/work-nav.tsx";
 import {
   errorKey,
@@ -256,8 +258,7 @@ function AuthedShell() {
             slotRef={setPhoneSlot}
             // A phone's header starts a new conversation on the work side's
             // screens, the agent roster too, as the design draws it: it has
-            // no sidebar to hold the button. The roster is where the button
-            // leads, and a person who cannot write sessions gets it off.
+            // no sidebar to hold the button.
             work={isWorkPath(pathname)}
           />
         ) : null}
@@ -298,7 +299,7 @@ export function useShellLogout() {
 
 // The conversation screens fill the phone; they have their own way back and
 // no tab line under the message box.
-const DM_AGENT_PATH = /^\/dm\/[^/]+\/?$/;
+const DM_AGENT_PATH = /^\/dm\/([^/]+)\/?$/;
 const DM_LIST_PATH = /^\/dm\/?$/;
 
 // Under these items every address is a tab of one page, under the item's
@@ -338,6 +339,7 @@ function usePhoneHead(
     ...sessionQuery(client, sessionId ?? ""),
     enabled: false,
   });
+  const agents = useQuery({ ...agentsQuery(client), enabled: false });
   if (sessionId !== undefined) {
     // A session's line says its title and leads back to the person's own
     // sessions, as the design draws it; untitled, unread or failed, the
@@ -376,7 +378,10 @@ function usePhoneHead(
     return { title: t("shell.tab.agents"), own: true };
   }
   if (DM_AGENT_PATH.test(pathname)) {
-    return { title: t("dm.title"), own: true, back: "/dm" };
+    // Read from the cache the screen fills, as a session's title is.
+    const agentId = DM_AGENT_PATH.exec(pathname)?.[1];
+    const name = agents.data?.items.find((item) => item.id === agentId)?.name;
+    return { title: name ?? t("dm.title"), own: true, back: "/dm" };
   }
   // A page no item names for this person still leads back to where the
   // phone reaches the admin side, unless it is the work side's.
@@ -441,18 +446,19 @@ function ShellPhoneHeader({
 function ShellNewChat({ work }: { readonly work: boolean }) {
   const { t } = useI18n();
   const reason = useScopeReason("sessions:write");
+  const agents = useWorkAgents();
   return !work ? null : reason === undefined ? (
-    // The start dialog is the work side's to add; until then the
-    // conversations are where a new one starts.
-    <PhoneHeaderButton
-      asChild={true}
-      aria-label={t("shell.newChat")}
-      title={t("shell.newChat")}
-    >
-      <Link to="/dm" activeOptions={{ exact: true }}>
-        <SquarePen aria-hidden="true" />
-      </Link>
-    </PhoneHeaderButton>
+    <NewConversation
+      agents={agents}
+      trigger={
+        <PhoneHeaderButton
+          aria-label={t("shell.newChat")}
+          title={t("shell.newChat")}
+        >
+          <SquarePen aria-hidden="true" />
+        </PhoneHeaderButton>
+      }
+    />
   ) : (
     // Without the permission the pen stays and is off, saying why in
     // the words the sidebar's [New conversation] uses; a phone has no

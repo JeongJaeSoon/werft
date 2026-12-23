@@ -23,25 +23,35 @@ type SendState =
 
 interface Draft {
   readonly text: string;
+  /**
+   * Where the text goes, set as its writing began (`topic: null` starts a
+   * topic), so a topic opened elsewhere meanwhile does not take it.
+   */
+  readonly into: { readonly topic: string | null } | null;
   readonly state: SendState;
   /**
    * The key a send that may have been kept went out under: the same text is
    * sent again under it, so the server answers that message, not a second.
    */
-  readonly kept: { readonly body: string; readonly id: string } | null;
+  readonly kept: {
+    readonly body: string;
+    readonly topic: string | null;
+    readonly id: string;
+  } | null;
   /** After a 429 nothing goes out until this time (epoch ms). */
   readonly waitUntil: number | null;
 }
 
 const EMPTY: Draft = {
   text: "",
+  into: null,
   state: { kind: "idle" },
   kept: null,
   waitUntil: null,
 };
 
-// One draft per caller, agent and topic (null: the agent's new topic), kept
-// in memory so leaving a topic and coming back finds it as it was.
+// One draft per caller, agent and place, kept in memory so leaving a topic
+// and coming back finds it as it was.
 const drafts = new Map<string, Draft>();
 const listeners = new Set<() => void>();
 
@@ -74,27 +84,32 @@ function updateDraft(key: string, update: (draft: Draft) => Draft) {
  * shown in the closed field. While its rollout is not on (`notOn`) the field
  * is closed under a line that says what sending would do, not the line a
  * sent message gets, so a topic showing both never says it twice. While the
- * agent has no budget (`budgetZero`) the field is closed too, and the page's
- * banner says why.
+ * agent has no budget (`budgetZero`) or an emergency stop holds it
+ * (`stopped`) the field is closed too, and the page's banner says why.
  */
 export function DmComposer({
   agentId,
+  place,
   topicId,
   off,
   notOn,
   budgetZero,
+  stopped,
 }: {
   readonly agentId: string;
+  /** Whose draft it is: the whole conversation's, a new topic's, or one topic's by id. */
+  readonly place: "stream" | "new" | (string & {});
   readonly topicId: string | null;
   readonly off: boolean;
   readonly notOn: boolean;
   readonly budgetZero: boolean;
+  readonly stopped: boolean;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const router = useRouter();
-  const key = JSON.stringify(scopedKey(client, "dm-draft", agentId, topicId));
+  const key = JSON.stringify(scopedKey(client, "dm-draft", agentId, place));
   const draft = useSyncExternalStore(subscribe, () => drafts.get(key) ?? EMPTY);
   const { text, state } = draft;
   const setState = (next: SendState) =>
@@ -132,47 +147,61 @@ export function DmComposer({
   }
 
   const send = async (body: string) => {
-    const { kept } = drafts.get(key) ?? EMPTY;
-    const id = kept?.body === body ? kept.id : crypto.randomUUID();
+    const { kept, into } = drafts.get(key) ?? EMPTY;
+    const topic = into === null ? topicId : into.topic;
+    const id =
+      kept?.body === body && kept.topic === topic
+        ? kept.id
+        : crypto.randomUUID();
     updateDraft(key, (current) => ({
       ...current,
-      kept: { body, id },
+      kept: { body, topic, id },
       state: { kind: "sending" },
     }));
     try {
       const sent = (await unwrap(
         client.POST("/v1/agents/{id}/dm/messages", {
           params: { path: { id: agentId } },
-          body: { topic_id: topicId, client_message_id: id, body },
+          body: { topic_id: topic, client_message_id: id, body },
         }),
       )) as PostDmMessageResponse;
-      updateDraft(key, (current) => ({
-        text: current.text.trim() === body ? "" : current.text,
-        state: { kind: "sent" },
-        kept: null,
-        waitUntil: null,
-      }));
+      updateDraft(key, (current) => {
+        const more = current.text.trim() !== body;
+        return {
+          text: more ? current.text : "",
+          // What was typed on while it was sent goes after it.
+          into: more ? { topic: sent.topic_id } : null,
+          state: { kind: "sent" },
+          kept: null,
+          waitUntil: null,
+        };
+      });
       void queryClient.invalidateQueries({
         queryKey: scopedKey(client, "dm-topics", agentId),
       });
       void queryClient.invalidateQueries({
         queryKey: scopedKey(client, "dm-topic", agentId, sent.topic_id),
       });
-      // The caller may have gone elsewhere while it was sent; follow the new
-      // topic only from this agent's new-topic screen.
-      const here = router.state.matches.at(-1);
-      if (
-        topicId === null &&
-        here?.routeId === "/authed/dm/$agentId" &&
-        here.params.agentId === agentId &&
-        here.search.new === true
-      ) {
-        void router.navigate({
-          to: "/dm/$agentId",
-          params: { agentId },
-          search: { topic: sent.topic_id },
-          replace: true,
-        });
+      const stream = queryClient.invalidateQueries({
+        queryKey: scopedKey(client, "dm-messages", agentId),
+      });
+      if (place === "new") {
+        // Read first, so the conversation shown next ends in the new topic
+        // and the message after this one goes into it.
+        await stream;
+        // The caller may have gone elsewhere meanwhile.
+        const here = router.state.matches.at(-1);
+        if (
+          here?.routeId === "/authed/dm/$agentId" &&
+          here.params.agentId === agentId &&
+          here.search.new === true
+        ) {
+          void router.navigate({
+            to: "/dm/$agentId",
+            params: { agentId },
+            replace: true,
+          });
+        }
       }
     } catch (error) {
       const failure = sendFailure(error);
@@ -188,7 +217,7 @@ export function DmComposer({
       if (failure === "dmOff") {
         // The agent's setting changed: the reads show it is off.
         void queryClient.invalidateQueries({
-          queryKey: scopedKey(client, "dm-topics", agentId),
+          queryKey: scopedKey(client, "dm-messages", agentId),
         });
         void queryClient.invalidateQueries({
           queryKey: scopedKey(client, "dm-topic", agentId),
@@ -204,6 +233,7 @@ export function DmComposer({
   };
 
   const failed = state.kind === "failed" ? state : null;
+  const shut = off || notOn || budgetZero || stopped;
   if (off && text === "") return <DmOffNotice />;
   return (
     <div className="flex min-w-0 flex-col gap-2" data-slot="dm-composer">
@@ -220,8 +250,27 @@ export function DmComposer({
       ) : (
         <SlackUnlinked />
       )}
+      {place === "new" && !shut ? (
+        <Text
+          variant="meta"
+          data-slot="dm-new"
+          className="flex flex-wrap items-center gap-x-3"
+        >
+          {t("dm.composer.newTopic")}
+          <Link asChild underline="always">
+            <RouterLink
+              to="/dm/$agentId"
+              params={{ agentId }}
+              replace={true}
+              activeOptions={{ includeSearch: true, exact: true }}
+            >
+              {t("dm.composer.newTopicCancel")}
+            </RouterLink>
+          </Link>
+        </Text>
+      ) : null}
       <Composer
-        disabled={off || notOn || budgetZero || waiting}
+        disabled={shut || waiting}
         messages={{
           label: t("dm.composer.label"),
           send: t("dm.composer.send"),
@@ -230,12 +279,20 @@ export function DmComposer({
         }}
         value={text}
         onValueChange={(next) =>
-          updateDraft(key, (current) => ({
-            ...current,
-            text: typeof next === "function" ? next(current.text) : next,
-            state:
-              current.state.kind === "sent" ? { kind: "idle" } : current.state,
-          }))
+          updateDraft(key, (current) => {
+            const written =
+              typeof next === "function" ? next(current.text) : next;
+            return {
+              ...current,
+              text: written,
+              into:
+                written === "" ? null : (current.into ?? { topic: topicId }),
+              state:
+                current.state.kind === "sent"
+                  ? { kind: "idle" }
+                  : current.state,
+            };
+          })
         }
         onSend={send}
         pending={state.kind === "sending"}
@@ -247,16 +304,16 @@ export function DmComposer({
               : undefined
         }
       />
-      {budgetZero && !off ? (
+      {stopped && !off ? (
+        <Text variant="meta" data-dm="stopped">
+          {t("dm.composer.stopped")}
+        </Text>
+      ) : budgetZero && !off ? (
         <Text variant="meta" data-dm="budget-zero">
           {t("budgetZero.composer")}
         </Text>
       ) : null}
-      {failed?.failure === "retry" &&
-      !off &&
-      !notOn &&
-      !budgetZero &&
-      !waiting ? (
+      {failed?.failure === "retry" && !shut && !waiting ? (
         <Button
           type="button"
           variant="outline"
