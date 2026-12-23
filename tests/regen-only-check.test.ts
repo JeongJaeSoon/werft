@@ -54,6 +54,9 @@ const [subOld, subNew] = [randomBytes(20), randomBytes(20)].map((bytes) =>
   bytes.toString("hex"),
 );
 
+// A snapshot of one table with a CHECK of these values.
+const check = (values: string, id = values) =>
+  `${JSON.stringify({ id, tables: { one: { check: values } } })}\n`;
 const auth = "function f() {\n  a();\n  b();\n  c();\n  d();\n}\n";
 // Three functions with the same body, so a line moved between them keeps
 // the same three lines of context above and below.
@@ -91,7 +94,7 @@ const base = withApi(
     "src/plus.txt": "x\n",
     [sql("0001_one")]: "CREATE TABLE one ();\n",
     [journalPath]: journal([1, "0001_one", 1000]),
-    [snapshot("0001")]: '{"id":"base"}\n',
+    [snapshot("0001")]: check("a", "base"),
     "tests/architecture.baseline.ts": "export const lineCap = 1500;\n",
     "packages/core/src/bundle-budget.test.ts": "const BUDGET_BYTES = 107776;\n",
   },
@@ -106,7 +109,7 @@ const old: State = {
   "src/plus.txt": "x\n++ y\n",
   [sql("0002_pr")]: prSql,
   [journalPath]: journal([1, "0001_one", 1000], [2, "0002_pr", 2000]),
-  [snapshot("0002")]: '{"id":"old"}\n',
+  [snapshot("0002")]: check("a", "old"),
 };
 // main changes the API source too, so the generated file must follow.
 const mainApi = withApi(base, "z\nb\nc\nd\n");
@@ -114,7 +117,7 @@ const mainMigration: State = {
   ...without(mainApi, snapshot("0001")),
   [sql("0002_main")]: "CREATE TABLE two ();\n",
   [journalPath]: journal([1, "0001_one", 1000], [2, "0002_main", 1500]),
-  [snapshot("0002")]: '{"id":"main"}\n',
+  [snapshot("0002")]: check("a", "main"),
 };
 const regenerated: State = withApi(old, "z\nb\nc\nd\ne\n");
 const restacked: State = {
@@ -126,11 +129,9 @@ const restacked: State = {
     [2, "0002_main", 1500],
     [3, "0003_pr", 3000],
   ),
-  [snapshot("0003")]: '{"id":"new"}\n',
+  [snapshot("0003")]: check("a", "new"),
 };
 
-const check = (values: string) =>
-  `${JSON.stringify({ id: values, tables: { one: { check: values } } })}\n`;
 // A branch with a second migration, and main's 0002 landed before both.
 const twoOnMain = (first: string, second: string): State => ({
   ...without(restacked, sql("0003_pr"), snapshot("0003")),
@@ -142,7 +143,7 @@ const twoOnMain = (first: string, second: string): State => ({
     [3, first, 3000],
     [4, second, 4000],
   ),
-  [snapshot("0004")]: '{"id":"new"}\n',
+  [snapshot("0004")]: check("a", "new"),
 });
 const two = {
   old: {
@@ -153,7 +154,7 @@ const two = {
       [2, "0002_pr", 2000],
       [3, "0003_fill", 2500],
     ),
-    [snapshot("0003")]: '{"id":"old"}\n',
+    [snapshot("0003")]: check("a", "old"),
   },
   kept: twoOnMain("0003_pr", "0004_fill"),
   swapped: twoOnMain("0003_fill", "0004_pr"),
@@ -295,7 +296,7 @@ const cases: [string, Case][] = [
           [3, "0003_pr", 3000],
           [4, "0004_more", 4000],
         ),
-        [snapshot("0004")]: '{"id":"new"}\n',
+        [snapshot("0004")]: check("a", "new"),
       },
       pass: false,
       reasons: [/^migration more: only on the new head$/],
@@ -308,7 +309,7 @@ const cases: [string, Case][] = [
       next: {
         ...without(regenerated, sql("0002_pr"), snapshot("0002")),
         [journalPath]: journal([1, "0001_one", 1000]),
-        [snapshot("0001")]: '{"id":"base"}\n',
+        [snapshot("0001")]: check("a", "base"),
       },
       pass: false,
       reasons: [/^migration pr: only on the old head$/],
@@ -463,7 +464,7 @@ const cases: [string, Case][] = [
           [2, "0002_pr", 2000],
           [3, "0003_pr", 2000, false],
         ),
-        [snapshot("0003")]: '{"id":"old"}\n',
+        [snapshot("0003")]: check("a", "old"),
       },
       main: mainMigration,
       next: {

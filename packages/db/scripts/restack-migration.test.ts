@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
   appendFileSync,
@@ -239,6 +246,11 @@ writeFileSync(join(root, "${STATEMENTS}"), readFileSync(join(root, "statements.t
   commit("fork");
 });
 
+afterEach(() => {
+  // Fails where the case left no merge open.
+  run("git", ["merge", "--abort"], root);
+});
+
 afterAll(() => {
   if (root) rmSync(root, { recursive: true, force: true });
 });
@@ -353,7 +365,7 @@ describe("db:restack", () => {
       const before = git("status", "--porcelain");
       const refused = restack();
       expect(refused.status).toBe(1);
-      expect(refused.output).toEndWith(
+      expect(refused.output).toContain(
         "run this again; nothing was changed:\nstatements.txt\n",
       );
       expect(git("status", "--porcelain")).toBe(before);

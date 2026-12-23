@@ -15,8 +15,10 @@ const NOT_SCHEMA = new Set(["id", "prevId", "_meta"]);
 function changedValues({ from, to }: SnapshotChange): Map<string, string> {
   const values = (tree: Snapshot) => {
     const found = new Map<string, string>();
+    // Into lists too: drizzle-kit does not write the keys of an index's
+    // columns in the same order each time.
     const walk = (value: unknown, path: string) => {
-      if (value === null || typeof value !== "object" || Array.isArray(value)) {
+      if (value === null || typeof value !== "object") {
         found.set(path, JSON.stringify(value));
         return;
       }

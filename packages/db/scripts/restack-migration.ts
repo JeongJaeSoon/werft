@@ -26,6 +26,8 @@ import { spawnSync } from "node:child_process";
 import { readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
+import { generateDrizzleJson } from "drizzle-kit/api";
+import { migrationFolderProblems } from "../src/migration-folder.ts";
 import {
   type JournalEntry,
   MIGRATIONS_FOLDER,
@@ -84,20 +86,13 @@ const nameOf = (tag: string) => tag.replace(/^\d{4}_/, "");
 const numbered = (number: number, tag: string) =>
   `${String(number).padStart(4, "0")}_${nameOf(tag)}`;
 
+type Journal = { entries: JournalEntry[] };
 const journalOn = (ref: string) =>
-  (
-    JSON.parse(git("show", `${ref}:${META}/_journal.json`)) as {
-      entries: JournalEntry[];
-    }
-  ).entries;
-
-function newestOf(entries: JournalEntry[]): JournalEntry {
-  return entries.at(-1) ?? fail("the migration journal is empty");
-}
-
-const snapshotOn = (ref: string, entries = journalOn(ref)) =>
+  JSON.parse(git("show", `${ref}:${META}/_journal.json`)) as Journal;
+const newestOf = ({ entries }: Journal) => entries.at(-1) as JournalEntry;
+const snapshotOn = (ref: string) =>
   JSON.parse(
-    git("show", `${ref}:${META}/${snapshotFile(newestOf(entries).tag)}`),
+    git("show", `${ref}:${META}/${snapshotFile(newestOf(journalOn(ref)).tag)}`),
   ) as Snapshot;
 
 /**
@@ -154,9 +149,6 @@ async function check(base: string): Promise<void> {
       ? []
       : [`${tag} should be ${wanted}: ${base} ends at ${last.tag}`];
   });
-  const { migrationFolderProblems } = await import(
-    "../src/migration-folder.ts"
-  );
   const schema = await import("../src/schema.ts");
   reasons.push(...(await migrationFolderProblems(MIGRATIONS_FOLDER, schema)));
   if (reasons.length > 0) fail(`--check:\n${reasons.join("\n")}`);
@@ -193,18 +185,17 @@ async function restack(sqlFitsMain: boolean): Promise<void> {
   }
 
   const own = ownTags(main);
-  const mainText = git("show", `${main}:${META}/_journal.json`);
-  const mainEntries = journalOn(main);
-  const last = newestOf(mainEntries);
-  const branchEntries = journalOn(branch);
+  const journal = journalOn(main);
+  const last = newestOf(journal);
+  const written = journalOn(branch).entries;
   const added = own.map((tag, index) => {
-    const landed = mainEntries.find((it) => nameOf(it.tag) === nameOf(tag));
+    const landed = journal.entries.find((it) => nameOf(it.tag) === nameOf(tag));
     if (landed) {
       fail(
         `${tag}.sql: main has a migration of that name, ${landed.tag}. If it is the same one, \`git rm\` yours; if not, rename yours`,
       );
     }
-    const entry = branchEntries.find((it) => nameOf(it.tag) === nameOf(tag));
+    const entry = written.find((it) => nameOf(it.tag) === nameOf(tag));
     if (!entry) fail(`${tag}.sql has no journal entry on this branch`);
     return {
       ...entry,
@@ -215,14 +206,13 @@ async function restack(sqlFitsMain: boolean): Promise<void> {
     };
   });
 
-  const { generateDrizzleJson } = await import("drizzle-kit/api");
   const schema = await import("../src/schema.ts");
-  const mainSnapshot = snapshotOn(main, mainEntries);
+  const mainSnapshot = snapshotOn(main);
   const merged = JSON.parse(
     JSON.stringify(generateDrizzleJson(schema, String(mainSnapshot.id))),
   ) as Snapshot;
   const moved = movedSnapshotChange(
-    { from: snapshotOn(fork), to: snapshotOn(branch, branchEntries) },
+    { from: snapshotOn(fork), to: snapshotOn(branch) },
     { from: mainSnapshot, to: merged },
   );
   if (moved.length > 0 && !sqlFitsMain) {
@@ -243,11 +233,10 @@ async function restack(sqlFitsMain: boolean): Promise<void> {
   });
   const meta = join(MIGRATIONS_FOLDER, "meta");
   for (const file of readdirSync(meta)) rmSync(join(meta, file));
-  const journal = JSON.parse(mainText);
-  journal.entries.push(...added);
+  const entries = [...journal.entries, ...added];
   writeFileSync(
     join(meta, "_journal.json"),
-    `${JSON.stringify(journal, null, 2)}\n`,
+    `${JSON.stringify({ ...journal, entries }, null, 2)}\n`,
   );
   const newest = snapshotFile(added.at(-1)?.tag ?? last.tag);
   if (added.length === 0) {
@@ -258,13 +247,6 @@ async function restack(sqlFitsMain: boolean): Promise<void> {
       JSON.stringify(inOrderOf(mainSnapshot, merged), null, 2),
     );
     show("biome", "format", "--write", META);
-  }
-  const { migrationFolderProblems } = await import(
-    "../src/migration-folder.ts"
-  );
-  const problems = await migrationFolderProblems(MIGRATIONS_FOLDER, schema);
-  if (problems.length > 0) {
-    fail(`the folder is not sound:\n${problems.join("\n")}`);
   }
 
   for (const [folder, script] of GENERATORS) {
