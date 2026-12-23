@@ -239,8 +239,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   taskFailed: "작업을 시작하지 못했어요.",
   // Replies that waited too long on a task still opening. {people} are their
   // writers' mentions.
-  replyUndelivered:
-    "{people} 메시지를 전달하지 못했어요. 다시 보내 주세요.",
+  replyUndelivered: "{people} 메시지를 전달하지 못했어요. 다시 보내 주세요.",
   // A mention in a task's thread while the task wraps up (closing): taken
   // up once it is done, said once per closing.
   taskClosingWait: "작업을 마무리하고 있어요. 끝나면 이 글에 이어서 답할게요.",

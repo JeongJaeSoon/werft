@@ -5617,12 +5617,7 @@ describe.each(ENGINES)(
       const [install] = await db.select().from(schema.slackInstallations);
       const installation = install?.id ?? "";
       const before = await members.cached(installation, CHANNEL);
-      await members.remember(
-        installation,
-        CHANNEL,
-        [PERSON],
-        before.checkedAt,
-      );
+      await members.remember(installation, CHANNEL, [PERSON], before.checkedAt);
       await deliver(
         fixture,
         message("100.000200", { thread_ts: "100.000100" }),

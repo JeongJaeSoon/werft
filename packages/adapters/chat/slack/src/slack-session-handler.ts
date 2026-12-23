@@ -232,17 +232,19 @@ export function createSlackSessionHandler(
     const surfaceRef = formatSurfaceRef(event.channel, threadTs);
     // A stop word's key ends in its Slack ts.
     const stopKeyPrefix = `slack-stop:${claim.teamId}:${event.channel}:`;
+    /** Where a line for this post's writers goes. */
+    const writtenAt = {
+      ...agent,
+      slackAppId: claim.slackAppId,
+      teamId: claim.teamId,
+      channelId: event.channel,
+    };
     // Not told who wrote, to the last try: the post ends with no turn made,
     // and its writer is told so once in the thread.
     const tellAuthorUnconfirmed = async (slackUserId: string) => {
       if (!slackInboundLastTry(claim.attempts)) return;
       await deps.notices.record({
-        workspaceId: agent.workspaceId,
-        agentId: agent.agentId,
-        installationId: agent.installationId,
-        slackAppId: claim.slackAppId,
-        teamId: claim.teamId,
-        channelId: event.channel,
+        ...writtenAt,
         threadTs,
         slackUserId,
         reason: "author_unconfirmed",
@@ -1916,12 +1918,7 @@ export function createSlackSessionHandler(
     // the post's ts, so a retry or the post's other event says it once.
     const tellGaveUp = async () => {
       await deps.notices.record({
-        workspaceId: agent.workspaceId,
-        agentId: agent.agentId,
-        installationId: agent.installationId,
-        slackAppId: claim.slackAppId,
-        teamId: claim.teamId,
-        channelId: event.channel,
+        ...writtenAt,
         threadTs,
         slackUserId: event.user,
         reason: "input_failed",
@@ -2171,19 +2168,15 @@ export function createSlackSessionHandler(
       )
     )
       return;
-    const waiter = { ...agent, slackAppId: claim.slackAppId, claim, threadTs };
+    const reader = event.user;
     const opening = {
-      ...waiter,
-      teamId: claim.teamId,
-      channelId: event.channel,
-      readerSlackUserId: event.user,
+      ...writtenAt,
+      claim,
+      threadTs,
+      readerSlackUserId: reader,
     };
-    // A stop word goes the whole way, judged as one that found its work.
-    const asksStop = isStopRequest(
-      unescapeSlackText(withoutBotMention(event.text, agent.botUserId)),
-    );
-    if (!asksStop && command === null && found !== null && sessionId === null) {
-      await holdForOpening(deps, found, event.ts, opening);
+    if (command === null && found !== null && sessionId === null) {
+      await holdForOpening(deps, found, event, agent.botUserId, opening);
     }
     const botToken = await deps.botToken(claim.workspaceId, claim.slackAppId);
     if (botToken === null) {
@@ -2207,10 +2200,7 @@ export function createSlackSessionHandler(
       at = threadTs,
     ) =>
       lineOnceADay(deps.notices, {
-        ...agent,
-        slackAppId: claim.slackAppId,
-        teamId: claim.teamId,
-        channelId: event.channel,
+        ...writtenAt,
         threadTs: at,
         slackUserId: event.user,
         ts: event.ts,
@@ -2243,12 +2233,7 @@ export function createSlackSessionHandler(
       // not theirs to read on every message. A bot reads no ephemeral message.
       if ((found === null && !mentioned && !dm) || fromBot) return;
       await deps.notices.record({
-        workspaceId: agent.workspaceId,
-        agentId: agent.agentId,
-        installationId: agent.installationId,
-        slackAppId: claim.slackAppId,
-        teamId: claim.teamId,
-        channelId: event.channel,
+        ...writtenAt,
         threadTs: noticeThreadTs(text.message),
         slackUserId: event.user,
         reason,

@@ -38,8 +38,7 @@ export async function answeredCreate(
   }
   if (
     input.threadLinkId !== undefined &&
-    (taskEnded ||
-      (await participation.threadLinkGone(tx, input.threadLinkId)))
+    (taskEnded || (await participation.threadLinkGone(tx, input.threadLinkId)))
   ) {
     return { outcome: "conflict" };
   }

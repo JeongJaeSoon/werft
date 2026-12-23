@@ -1,19 +1,19 @@
 // A message and the other openers of its thread: what it waits for, and when
 // it is looked at again because the thread changed under it.
+import { DEFAULT_USER_LOCALE, replyUndeliveredText } from "@werft-ai/contracts";
 import {
-  DEFAULT_USER_LOCALE,
-  replyUndeliveredText,
-} from "@werft-ai/contracts";
-import {
+  isStopRequest,
   joinedSession,
   type SessionLinkRecord,
   type SurfaceInboundClaim,
 } from "@werft-ai/platform";
+import { unescapeSlackText } from "./slack-entities.ts";
 import {
   SLACK_TASK_REPLY_RECHECK_MS,
   SlackInboundDeferred,
   SlackInboundExpired,
 } from "./slack-inbox.ts";
+import { withoutBotMention } from "./slack-mention.ts";
 import type { SlackThreadNoticeRecord } from "./slack-notice-sink.ts";
 import type { SlackSessionHandlerDeps } from "./slack-session-handler-deps.ts";
 
@@ -71,15 +71,20 @@ async function waitForOpening(
 
 /**
  * A reply to a thread whose link is reserved and still being opened waits
- * before anything is asked of Slack for it.
+ * before anything is asked of Slack for it. A stop word goes the whole way,
+ * judged as one that found its work, and waits at the claim.
  */
 export async function holdForOpening(
   deps: SlackSessionHandlerDeps,
   link: SessionLinkRecord,
-  ts: string,
+  { ts, text }: { ts: string; text: string },
+  botUserId: string,
   waiter: SlackOpeningWaiter,
 ): Promise<void> {
   if (link.openedByTs === ts) return;
+  if (isStopRequest(unescapeSlackText(withoutBotMention(text, botUserId)))) {
+    return;
+  }
   const hold = await deps.threadSessions.openingHold(link);
   if (hold === "released") throw new SlackInboundDeferred(0);
   if (hold === "held") await waitForOpening(deps, waiter);
