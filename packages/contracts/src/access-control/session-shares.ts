@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { storesAsSent } from "../api/direct-message-writes.ts";
+import { toolResultSchema } from "../api/event.ts";
 import {
   admissionStateSchema,
   sessionDetailSchema,
@@ -175,13 +176,51 @@ export const auditReadResponseSchema = z
           .default([])
           .meta({
             description:
-              "The tools the turn called and how often, from the tool call audit. Their inputs and results are not part of an audit read. Empty for a turn without calls, and from a server before the field.",
+              "The tools the turn called and how often, from the tool call audit. `POST /v1/sessions/{id}/turns/{turn_id}/audit-tool-calls` reads their inputs and results. Empty for a turn without calls, and from a server before the field.",
           }),
       }),
     ),
     title_hidden: z.boolean().default(false).meta({
       description:
         "True when `audit_slack_text_hidden` removed `session.title`.",
+    }),
+  })
+  .strict();
+
+/** The reason alone: one turn's tool calls come in one answer. */
+export const auditToolCallsRequestSchema = auditReadRequestSchema.omit({
+  cursor: true,
+  limit: true,
+});
+
+/** The most characters of inputs and results one answer holds. */
+export const AUDIT_TOOL_CALLS_MAX_CHARS = 4_000_000;
+
+export const auditToolCallsResponseSchema = z
+  .object({
+    calls: z.array(
+      z.strictObject({
+        tool_call_id: z.string(),
+        name: z.string(),
+        input: z.unknown().optional().meta({
+          description: "Absent when `withheld` is true.",
+        }),
+        result: toolResultSchema
+          .omit({ tool_call_id: true })
+          .nullable()
+          .meta({
+            description:
+              "Null when the turn's events hold no result for the call, and when `withheld` is true.",
+          }),
+      }),
+    ),
+    withheld: z.boolean().meta({
+      description:
+        "True when the turn's instruction was deleted in Slack: the calls carry their names alone, as on the session screen.",
+    }),
+    truncated: z.boolean().meta({
+      description:
+        "True when later calls were left out because the inputs and results passed the size one answer holds.",
     }),
   })
   .strict();
@@ -321,6 +360,10 @@ export type SetSessionShareResponse = z.infer<
 >;
 export type AuditReadRequest = z.infer<typeof auditReadRequestSchema>;
 export type AuditReadResponse = z.infer<typeof auditReadResponseSchema>;
+export type AuditToolCallsRequest = z.infer<typeof auditToolCallsRequestSchema>;
+export type AuditToolCallsResponse = z.infer<
+  typeof auditToolCallsResponseSchema
+>;
 export type AuditTargetsQuery = z.infer<typeof auditTargetsQuerySchema>;
 export type AuditTarget = z.infer<typeof auditTargetSchema>;
 export type ListAuditTargetsResponse = z.infer<

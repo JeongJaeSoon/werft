@@ -873,6 +873,11 @@ export const authorizationResourceSchema = z
      */
     release_id: agentReleaseIdSchema.optional(),
     /**
+     * The session's turn an audit read of tool calls opens. It decides
+     * nothing; the decision row keeps it.
+     */
+    turn_id: z.number().int().positive().max(INT4_MAX).optional(),
+    /**
      * The push request a `session.approve` decides: on a private channel's
      * session, the channel's members decide a push whose requester left.
      */

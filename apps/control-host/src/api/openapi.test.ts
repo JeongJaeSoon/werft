@@ -37,6 +37,7 @@ const UNDOCUMENTED_OPERATIONS = new Set<ApiOperationId>([
   "getSessionShare",
   "setSessionShare",
   "auditReadSession",
+  "auditReadSessionToolCalls",
   "listAdminSessions",
   "adminTerminateSession",
   "adminDecideSessionRecovery",
@@ -367,6 +368,7 @@ describe("OpenAPI document", () => {
       ["get", "/v1/admin/session-cleanups"],
       ["post", "/v1/admin/session-cleanups/{session_id}/restore"],
       ["post", "/v1/sessions/{id}/audit-read"],
+      ["post", "/v1/sessions/{id}/turns/{turn_id}/audit-tool-calls"],
       ["get", "/v1/admin/frozen-sessions"],
       ["post", "/v1/admin/sessions/{id}/pull-requests/close"],
     ] as const) {
@@ -579,6 +581,7 @@ describe("OpenAPI document", () => {
         "/v1/sessions/{id}/terminate",
         "/v1/sessions/{id}/turns",
         "/v1/sessions/{id}/turns/{turn_id}",
+        "/v1/sessions/{id}/turns/{turn_id}/audit-tool-calls",
         "/v1/sessions/{id}/turns/{turn_id}/continue",
         "/v1/sessions/{id}/turns/{turn_id}/tool-calls",
         "/v1/sessions/{id}/usage",

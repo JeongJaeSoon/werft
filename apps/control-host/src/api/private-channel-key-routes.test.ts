@@ -330,6 +330,7 @@ const ROUTES: Record<string, Call> = {
   getSessionShare: {},
   setSessionShare: { body: { scope: "private" } },
   auditReadSession: { body: { justification: "incident 42" } },
+  auditReadSessionToolCalls: { body: { justification: "incident 42" } },
   getSessionUsage: {},
   listSessionOutputs: {},
   downloadSessionOutput: {},

@@ -577,4 +577,39 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
       receipt: 0,
     });
   });
+
+  test("an audit read of one turn's tool calls lists the turn it opened", async () => {
+    const ownerId = await workspace();
+    const sessionId = randomUUID();
+    const decisionId = randomUUID();
+    await createPostgresDecisionLog(db).record({
+      request: {
+        subject: {
+          principal: null,
+          surface: { kind: "web" },
+          justification: "incident",
+        },
+        action: "session.audit_read",
+        resource: {
+          kind: "session",
+          id: sessionId,
+          owner_scope: ownerId,
+          turn_id: 3,
+        },
+        request_id: randomUUID(),
+      },
+      decision: {
+        outcome: "allow",
+        reason_code: "ok",
+        effective_scopes: [],
+        policy_version: "m17",
+        decision_id: decisionId,
+      },
+    });
+
+    const page = await reader().page(ownerId, {}, undefined, 10);
+    expect(page.items).toMatchObject([
+      { id: decisionId, target: { kind: "session", id: sessionId }, turn_id: 3 },
+    ]);
+  });
 });

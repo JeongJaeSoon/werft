@@ -56,6 +56,7 @@ const RECOVERY = [
 ];
 const AUDIT_READ = [
   "POST /v1/sessions/{id}/audit-read",
+  "POST /v1/sessions/{id}/turns/{turn_id}/audit-tool-calls",
   "POST /v1/conversations/{conversation_id}/audit-read",
 ];
 
