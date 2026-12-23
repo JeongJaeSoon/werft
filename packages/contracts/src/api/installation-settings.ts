@@ -156,7 +156,8 @@ export const modelRatesSchema = z
  * and when beside; `admin_carried` the connection was made `billing: none`.
  * `rates` are the operator's own for the model, absent when none are set. On
  * a `none` model they charge nothing: its calls count at them in an agent's
- * monthly budget.
+ * monthly budget. `priced` false: no price at all, so they take nothing from
+ * it; absent from an older server.
  * `not_carried` beside `litellm`: why migrate left the snapshot's rates out
  * of the operator's own, so the model needs rates before the snapshot leaves
  * the release; `prompt_tiers`, its rates change with the prompt's length.
@@ -175,10 +176,7 @@ export const settingsModelBillingSchema = z
       "admin_carried",
     ]),
     not_carried: z.enum(["prompt_tiers"]).optional(),
-    priced: z.boolean().optional().meta({
-      description:
-        "Whether the model has a price. Without one its calls take nothing from the budget.",
-    }),
+    priced: z.boolean().optional(),
     changed_by: z.string().uuid().nullable(),
     changed_at: z.string().nullable(),
   })

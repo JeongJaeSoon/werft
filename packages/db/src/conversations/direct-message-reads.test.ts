@@ -715,7 +715,7 @@ describe("a DM topic's messages", () => {
       cases.map(([, reason, cost]) => [
         reason,
         cost,
-        cost !== null,
+        cost === null ? undefined : true,
         cost === null ? null : "0.010000",
       ]),
     );

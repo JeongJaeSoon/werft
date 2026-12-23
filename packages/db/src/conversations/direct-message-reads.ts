@@ -173,7 +173,7 @@ function turnOf(
     ended_at: row.ended_at === null ? null : iso(row.ended_at),
     decision: row.decision,
     end_reason: endReason,
-    budget_short: reserveCost !== null,
+    ...(reserveCost === null ? {} : { budget_short: true }),
     refusal_reserve_cost_usd: reserveCost,
     budget_left_usd: reserveCost === null ? null : row.budget_left_usd,
     answer: row.decision === "reply" ? (answers.get(row.id) ?? null) : null,

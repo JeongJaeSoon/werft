@@ -227,7 +227,7 @@ describe("웹 DM 상태 읽기", () => {
       short: { cost: "2.871234", left: null },
     });
     expect(
-      ended({ budget_short: false, refusal_reserve_cost_usd: null }),
+      ended({ refusal_reserve_cost_usd: null, budget_left_usd: null }),
     ).toEqual({
       kind: "ended",
       reason: "budget",

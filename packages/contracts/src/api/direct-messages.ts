@@ -122,11 +122,10 @@ export const dmTurnSchema = z
     decision: z.enum(CONVERSATION_TURN_DECISION_VALUES).nullable(),
     end_reason: z.enum(DM_TURN_END_REASON_VALUES).nullable(),
     /**
-     * Beside a `budget` end: whether only the call's reserved cost took the
-     * budget over its line and what it spent did not. Absent from an older
-     * server.
+     * Beside a `budget` end: only the call's reserved cost took the budget
+     * over its line and what it spent did not. Never from an older server.
      */
-    budget_short: z.boolean().optional(),
+    budget_short: z.literal(true).optional(),
     /**
      * With `budget_short`, that cost and what was left of the budget, for
      * who may read the agent's budget. Null otherwise; absent from an older
