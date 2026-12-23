@@ -2,15 +2,27 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { WorkerCapabilities } from "@werft-ai/contracts";
-import type { WorkerGateway } from "@werft-ai/platform";
+import {
+  WORKER_LEASE_LOST_END_REASON,
+  type WorkerGateway,
+} from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import { fromDbNow } from "./db-clock.ts";
+import { createPostgresWorkerUnitOfWork } from "./index.ts";
 import * as schema from "./schema.ts";
-import { agentReleases, agentVersions, sessions, turns } from "./schema.ts";
+import {
+  agentReleases,
+  agentVersions,
+  attempts,
+  sessions,
+  turns,
+} from "./schema.ts";
 import { cancelQueuedInput } from "./sessions/control-unit-of-work.ts";
 import {
+  finishTurn,
   runNextTurn,
   type TestWorker,
   testWorkerGateway,
@@ -69,7 +81,11 @@ async function sessionWith(text: string | null) {
 }
 
 /** A later release of the agent, made active, whose card holds `text`. */
-async function activatedWith(earlier: string, text: string | null) {
+async function activatedWith(
+  earlier: string,
+  text: string | null,
+  spec: Parameters<typeof activatedRelease>[2] = {},
+) {
   const [row] = await db
     .select({ version: agentVersions })
     .from(agentReleases)
@@ -86,7 +102,36 @@ async function activatedWith(earlier: string, text: string | null) {
     card: next,
     contentSha256: digestOf(JSON.stringify(next)),
   });
-  return activatedRelease(db, earlier, {}, { versionId });
+  return activatedRelease(db, earlier, spec, { versionId });
+}
+
+/** The worker ends a turn whose input it never sent to its engine. */
+const endedUnsent = (
+  worker: TestWorker,
+  turnId: string,
+  status: "interrupted" | "failed",
+  reason: string,
+) =>
+  gateway.finalize(worker.principal, {
+    ...worker.scope,
+    turn_id: turnId,
+    finalize_key: `${worker.scope.attempt_id}:${turnId}`,
+    final_source_sequence: 0,
+    terminal: { status, reason, result: null, usage: null },
+    checkpoint: null,
+  });
+
+/** The worker's lease runs out mid-turn and the scheduler sees it gone. */
+async function leaseLost(worker: TestWorker) {
+  await db
+    .update(attempts)
+    .set({ leaseExpiresAt: fromDbNow(-1_000) })
+    .where(eq(attempts.id, worker.scope.attempt_id));
+  await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
+    executionId: worker.executionId,
+    now: new Date(),
+    endReason: WORKER_LEASE_LOST_END_REASON,
+  });
 }
 
 async function next(worker: TestWorker) {
@@ -204,6 +249,116 @@ describe("a turn's preface", () => {
     const third = await next(worker);
     expect(third.message).toBe("third input");
     expect(third.preface).toBeUndefined();
+  });
+
+  for (const [status, reason] of [
+    ["interrupted", "interrupted_before_input"],
+    ["failed", "turn_timeout_before_input"],
+  ] as const) {
+    test(`a turn that ended ${reason} leaves its preface to the next turn, and only to that one`, async () => {
+      const after = `Be thorough. ${randomUUID()}`;
+      const { sessionId, worker } = await secondTurn("Be brief.", after);
+      await endedUnsent(worker, (await next(worker)).turn_id, status, reason);
+      await sendInput(db, OWNER, sessionId, "third input");
+      const third = await next(worker);
+      expect(third.preface).toEqual({ agents_md: after });
+      expect(third.message).toBe("third input");
+      await finishTurn(gateway, worker, third.turn_id, false);
+      await sendInput(db, OWNER, sessionId, "fourth input");
+      expect((await next(worker)).preface).toBeUndefined();
+    });
+  }
+
+  test("a turn a lost worker took with it leaves its preface to the next worker's", async () => {
+    const after = `Be thorough. ${randomUUID()}`;
+    const { sessionId, worker } = await secondTurn("Be brief.", after);
+    await next(worker);
+    await leaseLost(worker);
+    await sendInput(db, OWNER, sessionId, "third input");
+    const { worker: replacing } = await claimLaunch(
+      db,
+      gateway,
+      sessionId,
+      CAPABLE,
+    );
+    expect((await next(replacing)).preface).toEqual({ agents_md: after });
+  });
+
+  test("when a lost worker took the session's only turn, the next worker's claim has the instructions and its first turn carries none", async () => {
+    const { release, sessionId } = await sessionWith("Be brief.");
+    const { worker } = await claimLaunch(db, gateway, sessionId, CAPABLE);
+    await next(worker);
+    await leaseLost(worker);
+    await activatedWith(release, "Be thorough.");
+    await sendInput(db, OWNER, sessionId, "second input");
+    const replacing = await claimLaunch(db, gateway, sessionId, CAPABLE);
+    expect(replacing.claimed.runtime_config.agents_md).toBe("Be thorough.");
+    expect((await next(replacing.worker)).preface).toBeUndefined();
+  });
+
+  test("a restore that fell back past the turn that carried a preface brings it back once", async () => {
+    const after = `Be thorough. ${randomUUID()}`;
+    const { sessionId, worker } = await secondTurn("Be brief.", after);
+    await runNextTurn(gateway, worker);
+    await confirmExecutionGone(db, worker.executionId);
+    await sendInput(db, OWNER, sessionId, "third input");
+    const { worker: replacing } = await claimLaunch(
+      db,
+      gateway,
+      sessionId,
+      CAPABLE,
+    );
+    await db
+      .update(sessions)
+      .set({ checkpointFallbackRevision: 0 })
+      .where(eq(sessions.id, sessionId));
+    const third = await next(replacing);
+    expect(third.preface).toEqual({ agents_md: after });
+    // Unsaved, so the session still stands on the earlier checkpoint.
+    await finishTurn(gateway, replacing, third.turn_id, false);
+    await sendInput(db, OWNER, sessionId, "fourth input");
+    expect((await next(replacing)).preface).toBeUndefined();
+  });
+
+  test("a restore that fell back to the turn that carried a preface adds none", async () => {
+    const { sessionId, worker } = await secondTurn("Be brief.", "Be thorough.");
+    await runNextTurn(gateway, worker);
+    await confirmExecutionGone(db, worker.executionId);
+    await sendInput(db, OWNER, sessionId, "third input");
+    const { worker: replacing } = await claimLaunch(
+      db,
+      gateway,
+      sessionId,
+      CAPABLE,
+    );
+    await db
+      .update(sessions)
+      .set({ checkpointFallbackRevision: 1 })
+      .where(eq(sessions.id, sessionId));
+    expect((await next(replacing)).preface).toBeUndefined();
+  });
+
+  test("with no input sent yet, a change is weighed against what the worker's claim put in the system prompt", async () => {
+    const { release, sessionId } = await sessionWith("Be brief.");
+    const { worker } = await claimLaunch(db, gateway, sessionId, CAPABLE);
+    const unsent = async (message: string) => {
+      const { turn_id, preface } = await next(worker);
+      await endedUnsent(
+        worker,
+        turn_id,
+        "interrupted",
+        "interrupted_before_input",
+      );
+      await sendInput(db, OWNER, sessionId, message);
+      return preface;
+    };
+    expect(await unsent("second input")).toBeUndefined();
+    expect(await unsent("third input")).toBeUndefined();
+    // A release the session cannot follow keeps its worker, and its
+    // instructions are the session's all the same.
+    await activatedWith(release, "Be thorough.", { model: "not-served" });
+    expect(await unsent("fourth input")).toEqual({ agents_md: "Be thorough." });
+    expect((await next(worker)).preface).toEqual({ agents_md: "Be thorough." });
   });
 
   test("a turn handed out again carries the same preface", async () => {
