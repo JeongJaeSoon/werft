@@ -3,11 +3,11 @@ import type { SurfaceAiLabel, SurfaceOutboxClaim } from "@werft-ai/platform";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { createRowDelivery } from "./outbox-delivery.ts";
 import type { SlackBotSender, SlackSendResponse } from "./slack-config-api.ts";
+import { slackGuardSource } from "./slack-guard-source.ts";
 import {
   closeSlackOutboxChains,
   dropOutOfScopeSlackRefs,
   SLACK_GUARD_CLOSES_MAX,
-  slackGuardSource,
   slackOutboxGuard,
   stripSlackGroupMentions,
 } from "./slack-outbox-render.ts";

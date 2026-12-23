@@ -31,7 +31,7 @@ import {
 } from "./slack-decision.ts";
 import { unescapeSlackText } from "./slack-entities.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
-import { withoutBotMention } from "./slack-mention.ts";
+import { placeOf, withoutBotMention } from "./slack-mention.ts";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
 import {
   sessionUrl,
@@ -534,7 +534,7 @@ export async function runThreadCommand(
       installationId: post.installationId,
       slackAppId: post.slackAppId,
       teamId: post.teamId,
-      channelId: post.channelId,
+      ...placeOf(post.channelId, post.dm, post.threadTs, post.ts),
       threadTs: post.threadTs,
       slackUserId: post.event.user,
       reason: `command_${name}`,

@@ -1,7 +1,8 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { egressProxyConfigFromEnv } from "./config.ts";
+import * as forwardAllowModule from "./forward-allow.ts";
 import { createProxyLogger } from "./logger.ts";
-import { listenerOptions, main, sizedFromMemory } from "./main.ts";
+import { drainCapOf, listenerOptions, main, sizedFromMemory } from "./main.ts";
 import { connectionsWithin, RSS_PER_TUNNEL_KIB } from "./open-files.ts";
 import { startEgressProxy } from "./proxy.ts";
 
@@ -217,6 +218,99 @@ test("stopped, the proxy says so to the authorizer while it still answers, and u
   await expect(
     fetch(`http://127.0.0.1:${credentialPort}/healthz`),
   ).rejects.toThrow();
+});
+
+// The API lists no installation host while one proxy its name answers with has
+// no running report or does not say its addresses, and holds every new model
+// call until it can.
+test("a proxy waiting for its calls still says its addresses, and says it stopped only once they ended", async () => {
+  const credentialPort = freePort();
+  const said: boolean[] = [];
+  const asked = Promise.withResolvers<void>();
+  const answer = Promise.withResolvers<void>();
+  const authorizer = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      if (new URL(request.url).pathname === "/component-addresses") {
+        const body = (await request.json()) as { stopped?: true };
+        said.push(body.stopped === true);
+        return new Response(null, { status: 204 });
+      }
+      asked.resolve();
+      await answer.promise;
+      return new Response("no", { status: 403 });
+    },
+  });
+  cleanups.push(() => authorizer.stop(true));
+  // Its rechecks are what cut an open tunnel after a revocation or a session
+  // stop, so they go on for as long as the drain does.
+  let rechecking = true;
+  const make = forwardAllowModule.createForwardAllow;
+  const spy = spyOn(
+    forwardAllowModule,
+    "createForwardAllow",
+  ).mockImplementation((options) => {
+    const made = make(options);
+    return {
+      ...made,
+      stop() {
+        rechecking = false;
+        made.stop();
+      },
+    };
+  });
+  cleanups.push(() => spy.mockRestore());
+  const server = await main({
+    WORKER_GATEWAY_URL: `http://127.0.0.1:${freePort()}`,
+    EGRESS_AUTHORIZER_URL: `http://127.0.0.1:${authorizer.port}`,
+    EGRESS_AUTHORIZER_TOKEN: AUTHORIZER_TOKEN,
+    EGRESS_CREDENTIAL_PORT: String(credentialPort),
+    EGRESS_PROXY_HOST: "127.0.0.1",
+    EGRESS_PROXY_PORT: String(freePort()),
+    LOG_LEVEL: "error",
+  });
+  const deadline = Date.now() + 3_000;
+  while (said.length === 0) {
+    if (Date.now() > deadline) throw new Error("no report in 3s");
+    await Bun.sleep(5);
+  }
+  const base = `http://127.0.0.1:${credentialPort}`;
+  const call = () =>
+    fetch(`${base}/provider/v1/messages`, {
+      method: "POST",
+      headers: { "x-api-key": AUTHORIZER_TOKEN },
+      body: "{}",
+    });
+  const held = call().then((response) => response.status);
+  await asked.promise;
+
+  const stopping = Promise.resolve(server.stop());
+  await Bun.sleep(100);
+  const own = await fetch(`${base}/own-addresses`, {
+    headers: { authorization: `Bearer ${AUTHORIZER_TOKEN}` },
+  });
+  expect(own.status).toBe(200);
+  expect(said).not.toContain(true);
+  expect(rechecking).toBe(true);
+  const refused = await call();
+  expect(refused.status).toBe(503);
+  expect(refused.headers.get("connection")).toBe("close");
+
+  answer.resolve();
+  await stopping;
+  expect(await held).not.toBe(503);
+  expect(said.at(-1)).toBe(true);
+  expect(rechecking).toBe(false);
+});
+
+test("--drain-seconds sets how long a stop waits, and takes no other value", () => {
+  expect(drainCapOf([])).toBeUndefined();
+  expect(drainCapOf(["--drain-seconds", "3"])).toBe(3000);
+  expect(drainCapOf(["--drain-seconds", "0"])).toBe(0);
+  for (const refused of ["--drain-seconds=-1", "--drain-seconds=soon"]) {
+    expect(() => drainCapOf([refused])).toThrow("number of seconds");
+  }
 });
 
 test("the proxy's lines name it werft-egress-proxy, at the image's version", async () => {
