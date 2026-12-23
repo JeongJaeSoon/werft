@@ -1,6 +1,6 @@
 {
-  "id": "61aff45b-25a9-4614-a631-a682f4a1bc31",
-  "prevId": "beee5413-7ec2-48b3-a717-90e2b8804d9f",
+  "id": "97a67cdd-6074-46a2-ab83-1691047d3fc0",
+  "prevId": "61aff45b-25a9-4614-a631-a682f4a1bc31",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -21463,6 +21463,12 @@
         "workspace_reclaimed_at": {
           "name": "workspace_reclaimed_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "workspace_stamp": {
+          "name": "workspace_stamp",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },
