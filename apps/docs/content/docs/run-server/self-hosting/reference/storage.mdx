@@ -112,6 +112,7 @@ Werft는 세션을 지우는 API를 제공하지 않는다. [안 쓰는 세션 �
 | API key·사용자·초대·연동·암호화 비밀값 | PostgreSQL | 무기한 | 비밀값은 연결·App 삭제 시 | 없음 |
 | transcript·checkpoint 객체 | bucket `sessions/<id>/` | 포인터 + 부모 `3`개 + 열린 push 고정분 | [checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)·purge job | `checkpointGc.*`, 실행 설정 |
 | 보관한 세션 이벤트 | bucket `session-archive/` | 무기한 | purge job | 실행 설정 "안 쓰는 세션 정리" |
+| 에이전트 기억을 지운 기록(id·판 번호·시각) | bucket `deletions/` | 무기한. [백업보다 오래 남아야 한다](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) | 없음 | 없음 |
 | 작업 공간 volume | Docker volume / PVC | `stopped`·`paused` `24`시간, 자동 닫기 `14`일 | scheduler | 실행 설정 작업 공간 TTL |
 | 프로세스 stdout 로그 | json-file / 노드 log driver | Compose 컨테이너당 `50` MB × `5`파일 | 로그 회전 | `x-logging`·노드 설정 |
 | 미정산 provider 사용량 예약 | PostgreSQL | 정산 시 즉시(비과금 해제 `7`일, 미해제는 유지) | API·reconciler·운영자 CLI | 없음 |

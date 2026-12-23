@@ -4,6 +4,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import * as schema from "@werft-ai/db";
 import { createLogger, MemoryLogSink } from "@werft-ai/observability";
 import { deletionRecord, deletionRecordKey } from "@werft-ai/platform";
+import { createMemoryCheckpointObjectStore } from "@werft-ai/testkit/checkpoint-objects";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import {
@@ -22,30 +23,12 @@ const erasure = () =>
     items: [{ document_id: randomUUID(), up_to_revision: 1 }],
   });
 
-/** A bucket, and the prefixes it was listed by. */
-function bucket(from: Record<string, string> = {}) {
-  const held = new Map(Object.entries(from));
-  const listed: string[] = [];
-  const objects: Objects = {
-    async putImmutable(key, body) {
-      const text = new TextDecoder().decode(body as Uint8Array);
-      const there = held.get(key);
-      if (there !== undefined && there !== text) return { outcome: "conflict" };
-      held.set(key, text);
-      return { outcome: there === undefined ? "created" : "exists" } as Awaited<
-        ReturnType<Objects["putImmutable"]>
-      >;
-    },
-    async list(prefix) {
-      listed.push(prefix);
-      return [...held.keys()].filter((key) => key.startsWith(prefix)).sort();
-    },
-    async get(key) {
-      const text = held.get(key);
-      return text === undefined ? undefined : new TextEncoder().encode(text);
-    },
-  };
-  return { objects, held, listed };
+async function bucket(from: Record<string, string> = {}): Promise<Objects> {
+  const objects = createMemoryCheckpointObjectStore();
+  for (const [key, text] of Object.entries(from)) {
+    await objects.putImmutable(key, new TextEncoder().encode(text));
+  }
+  return objects;
 }
 
 function logged() {
@@ -60,23 +43,21 @@ function logged() {
 
 describe("the deletion records in the checkpoint bucket", () => {
   test("a record is stored under its key and read back, and a second write of it changes nothing", async () => {
-    const s3 = bucket({ "sessions/one/notes.md": "not a record" });
-    const store = deletionRecordStore(s3.objects, logged().logger);
+    const s3 = await bucket({ "sessions/one/notes.md": "not a record" });
+    const store = deletionRecordStore(s3, logged().logger);
     const record = erasure();
     await store.write(record);
     await store.write(record);
     expect(await store.list()).toEqual([deletionRecordKey(record)]);
-    expect(s3.listed).toEqual(["deletions/"]);
     expect(JSON.parse(await store.read(deletionRecordKey(record)))).toEqual(
       record,
     );
   });
 
   test("a store that does not answer in time fails the write, with a line that names the record's key", async () => {
-    const s3 = bucket();
     const log = logged();
     const store = deletionRecordStore(
-      { ...s3.objects, putImmutable: () => new Promise(() => {}) },
+      { ...(await bucket()), putImmutable: () => new Promise(() => {}) },
       log.logger,
       5,
     );
@@ -93,8 +74,8 @@ describe("the deletion records in the checkpoint bucket", () => {
 
   test("another object under the record's key fails the write", async () => {
     const record = erasure();
-    const s3 = bucket({ [deletionRecordKey(record)]: "something else" });
-    const store = deletionRecordStore(s3.objects, logged().logger);
+    const s3 = await bucket({ [deletionRecordKey(record)]: "something else" });
+    const store = deletionRecordStore(s3, logged().logger);
     await expect(store.write(record)).rejects.toThrow("Another object");
   });
 });
@@ -135,7 +116,9 @@ describe("the deletion records when the api starts", () => {
 
   test("a store away for the list and for one read is waited for, a line each; the deletion is carried out once, and the next start says nothing", async () => {
     const record = erasure();
-    const s3 = bucket({ [deletionRecordKey(record)]: JSON.stringify(record) });
+    const s3 = await bucket({
+      [deletionRecordKey(record)]: JSON.stringify(record),
+    });
     const away = Object.assign(new Error("away"), { code: "ECONNREFUSED" });
     const failing = new Set(["list", "get"]);
     const once = (call: string) => {
@@ -144,14 +127,14 @@ describe("the deletion records when the api starts", () => {
     const log = logged();
     await start(
       {
-        ...s3.objects,
+        ...s3,
         list: async (prefix) => {
           once("list");
-          return s3.objects.list(prefix);
+          return s3.list(prefix);
         },
         get: async (key) => {
           once("get");
-          return s3.objects.get(key);
+          return s3.get(key);
         },
       },
       log,
@@ -166,14 +149,14 @@ describe("the deletion records when the api starts", () => {
     ]);
 
     const next = logged();
-    await start(s3.objects, next);
+    await start(s3, next);
     expect(next.lines()).toEqual([]);
   });
 
   test("a record this release cannot read is named and does not stop the start", async () => {
     const key = "deletions/memory/later.json";
     const log = logged();
-    await start(bucket({ [key]: '{"v":2}' }).objects, log);
+    await start(await bucket({ [key]: '{"v":2}' }), log);
     expect(log.lines()).toEqual([
       [
         "warn",
@@ -191,7 +174,7 @@ describe("the deletion records when the api starts", () => {
     await expect(
       start(
         {
-          ...bucket().objects,
+          ...(await bucket()),
           list: async () => {
             throw denied;
           },

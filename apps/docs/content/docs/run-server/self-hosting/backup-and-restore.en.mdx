@@ -57,6 +57,23 @@ This command restores PostgreSQL and the object store into a throwaway project a
 
 The migration list recorded in the backup must match the current checkout exactly; older backups or backups with unknown migrations exit with code 3. To restore a pre-upgrade backup, check out the `source_commit` of the release that created it, restore and verify there, and run migrations as a separate step.
 
+<a id="백업-뒤에-지운-내용" />
+#### Content deleted since the backup
+
+Each deletion of agent memory (an agent deletes a file, a person deletes a file with every revision, a person erases the text of an earlier revision) leaves one record under `deletions/` in the checkpoint bucket. A record holds the file's id, a revision number, and a time. It holds no path, no text, and not who deleted it. When the API starts, it reads these records before it takes requests and deletes again any memory that a restored database brought back. If the record cannot be written, nothing is deleted.
+
+- **The original bucket must be readable.** The restore copies the records made since the backup from the original bucket named in the backup. If it cannot read them, it stops before it starts anything. For a LocalStack installation, the original `localstack` must be running.
+- **Stop the original installation's API and workers first.** Whatever the original deletes after the restore has read the records is not copied.
+- **If the original bucket is lost**, pass `--allow-missing-deletions` to restore without the records. Memory deleted since the backup may come back.
+- **An installation with the object store off** (`CHECKPOINT_OBJECT_STORE=disabled`) keeps no records. Memory deleted since the backup comes back with a restore, and the API logs a warning at every start.
+
+The following deletions leave no record. If they happened after the backup, the content may come back with the restore, so check it again afterwards.
+
+- Session content removed by [inactive session cleanup](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리)
+- Messages deleted in Slack
+- [Conversation records an admin deleted](/run-server/self-hosting/reference/storage#대화-기록의-관리자-삭제)
+- Content cleaned up when the Slack app was uninstalled
+
 ### 3. Checkpoint GC
 
 On single-server installations, the `maintenance` service runs checkpoint GC followed by session archive once a week (fixed at every 604800 seconds). Review targets with a dry-run before the first automatic run and on a weekly schedule that does not overlap backups.
@@ -84,6 +101,7 @@ To keep scheduled runs in dry-run mode as well, turn on "Checkpoint cleanup dry 
 ## Troubleshooting
 
 - **Drill stops immediately**: The target bucket is the production bucket or is not empty (contains versions or delete markers). Create a new empty bucket.
+- **`the deletion records of the original bucket … could not be read`**: The original bucket could not be read, or it lacks a record the backup has. Check the original's address and credentials. Use `--allow-missing-deletions` only when the original cannot be recovered ([Content deleted since the backup](#백업-뒤에-지운-내용)).
 - **Version deletion fails**: If legal hold or retention blocks deletion, do not remove protections blindly; inspect the target bucket and retention contract first. Drill output is saved under `restore-drills/` and history.
 
 <a id="되돌리기" />
@@ -110,7 +128,8 @@ Kubernetes installations use AWS managed features and chart CronJobs instead of 
 | Permanent session purge | Chart `sessionPurge.schedule` CronJob (default `0 6 * * *`) |
 
 - **Checkpoints and bucket authority**: Committed checkpoints are pinned by S3 version and legal hold so overwrites or deletes keep the version intact. Restores point to existing versions in the same bucket rather than copying the bucket, so do not swap buckets while unreclaimed checkpoints exist. Events moved to `session-archive/` by [session event archiving](/run-server/self-hosting/reference/storage#세션-이벤트-보관) exist only as those objects; restoring the database without the bucket makes those events unreadable.
-- **Lifecycle rules**: Do not set S3 expiration rules. Lifecycle policies are unaware of database state and can delete objects before a hold is applied or after GC lifts a hold, breaking finalize or GC. For `session-archive/`, allow only transitions to storage classes the API can read immediately (`STANDARD_IA`, `ONEZONE_IA`, `GLACIER_IR`, or `INTELLIGENT_TIERING` without archive tiers). Moving to `GLACIER` or `DEEP_ARCHIVE` makes those session events unreadable.
+- **Lifecycle rules**: Do not set S3 expiration rules. Lifecycle policies are unaware of database state and can delete objects before a hold is applied or after GC lifts a hold, breaking finalize or GC. For `session-archive/`, allow only transitions to storage classes the API can read immediately (`STANDARD_IA`, `ONEZONE_IA`, `GLACIER_IR`, or `INTELLIGENT_TIERING` without archive tiers). Moving to `GLACIER` or `DEEP_ARCHIVE` makes those session events unreadable. Set no transition on `deletions/` either. If company policy requires an expiration, make it longer than the retention of your oldest backup or snapshot. Memory whose record expired sooner comes back when that backup is restored.
+- **Deleted memory**: The bucket stays the same, so after restoring RDS to an earlier point the only step is to restart the API. At start it deletes again what the records under `deletions/` name. Restart every API pod that was running before the database was restored. For deletions that leave no record, see [Content deleted since the backup](#백업-뒤에-지운-내용).
 - **Separating snapshots from GC and purge schedules**: Because RDS snapshots capture pointers from that point in time, align snapshot retention with the GC cadence. Also keep `sessionPurge.schedule` out of backup and snapshot windows: the job deletes objects before database rows, so an overlapping backup can fail when reading missing objects. Restores skip sessions being purged or past their recovery window, report the count, and let the next job finish cleanup.
 
 <a id="다음에-읽을-곳" />
