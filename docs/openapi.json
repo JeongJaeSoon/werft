@@ -12156,12 +12156,13 @@
             ]
           },
           "workspace_tools_skipped": {
-            "description": "Why the turn did not use the workspace's MCP servers: `shared_channel`, its Slack channel is shared with another organization or one is invited to it; `requester`, a Slack guest or a person of another organization took part in the request; `unconfirmed`, Slack could not tell either. Absent when none was held back so, and from a server before the field.",
+            "description": "Why the turn did not use the workspace's MCP servers: `shared_channel`, its Slack channel is shared with another organization or one is invited to it; `requester`, a Slack guest or a person of another organization took part in the request; `unconfirmed`, Slack could not tell either; `earlier_requester`, such a person took part in another turn of the same work. Absent when none was held back so, and from a server before the field.",
             "type": "string",
             "enum": [
               "shared_channel",
               "requester",
-              "unconfirmed"
+              "unconfirmed",
+              "earlier_requester"
             ]
           }
         },
@@ -12694,12 +12695,13 @@
             ]
           },
           "workspace_tools_skipped": {
-            "description": "Why the turn did not use the workspace's MCP servers: `shared_channel`, its Slack channel is shared with another organization or one is invited to it; `requester`, a Slack guest or a person of another organization took part in the request; `unconfirmed`, Slack could not tell either. Absent when none was held back so, and from a server before the field.",
+            "description": "Why the turn did not use the workspace's MCP servers: `shared_channel`, its Slack channel is shared with another organization or one is invited to it; `requester`, a Slack guest or a person of another organization took part in the request; `unconfirmed`, Slack could not tell either; `earlier_requester`, such a person took part in another turn of the same work. Absent when none was held back so, and from a server before the field.",
             "type": "string",
             "enum": [
               "shared_channel",
               "requester",
-              "unconfirmed"
+              "unconfirmed",
+              "earlier_requester"
             ]
           },
           "result": {
@@ -15796,12 +15798,13 @@
                       ]
                     },
                     "workspace_tools_skipped": {
-                      "description": "Why the turn did not use the workspace's MCP servers: `shared_channel`, its Slack channel is shared with another organization or one is invited to it; `requester`, a Slack guest or a person of another organization took part in the request; `unconfirmed`, Slack could not tell either. Absent when none was held back so, and from a server before the field.",
+                      "description": "Why the turn did not use the workspace's MCP servers: `shared_channel`, its Slack channel is shared with another organization or one is invited to it; `requester`, a Slack guest or a person of another organization took part in the request; `unconfirmed`, Slack could not tell either; `earlier_requester`, such a person took part in another turn of the same work. Absent when none was held back so, and from a server before the field.",
                       "type": "string",
                       "enum": [
                         "shared_channel",
                         "requester",
-                        "unconfirmed"
+                        "unconfirmed",
+                        "earlier_requester"
                       ]
                     },
                     "message_hidden": {
@@ -22438,6 +22441,7 @@
               "purge_memory_file",
               "release_memory_file",
               "erase_memory_revision",
+              "delete_memory_again",
               "delete_inactive_session",
               "restore_inactive_session",
               "purge_inactive_session",

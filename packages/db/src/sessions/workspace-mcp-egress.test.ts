@@ -4,8 +4,8 @@ import {
   LEGACY_WORKER_MCP_SERVERS,
   SESSION_WORKSPACE_MCP_SERVERS_MAX,
 } from "@werft-ai/contracts";
+import { requesterSlackKindOf } from "./attempt-requesters.ts";
 import {
-  requesterSlackKindOf,
   sameWorkspaceMcpServers,
   sessionWorkspaceMcpLeftOutOf,
   workspaceMcpUncarried,

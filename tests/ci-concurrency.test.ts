@@ -39,6 +39,7 @@ const RELEASE_BY_NAME = new Set([
   "images.yml",
   "pages.yml",
   "ci-image-mirror.yml",
+  "ci-kind-node.yml",
   "worker-compat.yml",
 ]);
 const isRelease = (file: string, workflow: Workflow) =>
@@ -53,6 +54,8 @@ const isRelease = (file: string, workflow: Workflow) =>
 const LATEST_WINS: Record<string, string> = {
   "ci-image-mirror-${{ github.ref == 'refs/heads/main' && 'main' || github.run_id }}":
     "every main run mirrors the whole list as of its own commit",
+  "ci-kind-node-${{ github.ref == 'refs/heads/main' && 'main' || github.run_id }}":
+    "every main run builds its own commit's image and pushes only an absent tag",
   "release-latest":
     "every run marks the highest stable of all published releases Latest",
   "pages-${{ (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main') && 'deploy' || github.run_id }}":
