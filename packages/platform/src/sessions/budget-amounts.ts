@@ -1,4 +1,9 @@
-import { BUDGET_SHORT_EVENT_MESSAGE, type SseEvent } from "@werft-ai/contracts";
+import {
+  BUDGET_SHORT_EVENT_MESSAGE,
+  type ReceiptOperation,
+  type ReceiptRead,
+  type SseEvent,
+} from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
   type Caller,
@@ -23,6 +28,29 @@ export const seesBudgetAmounts = (
       ? { kind: "workspace", id: actor.ownerId }
       : { kind: "agent", id: agentId },
   );
+
+// The `result` fields that hold an agent's budget, by the receipt's operation.
+const RECEIPT_AMOUNTS: Partial<Record<ReceiptOperation, readonly string[]>> = {
+  create_agent: ["monthly_budget_usd"],
+  set_agent_budget_limit: ["from", "to"],
+};
+
+export const receiptKeepsBudget = (receipt: ReceiptRead): boolean =>
+  RECEIPT_AMOUNTS[receipt.operation as ReceiptOperation] !== undefined;
+
+/** The receipt without the agent's budget it holds. */
+export function withoutReceiptBudget(receipt: ReceiptRead): ReceiptRead {
+  const fields = RECEIPT_AMOUNTS[receipt.operation as ReceiptOperation];
+  if (fields === undefined || receipt.result === null) return receipt;
+  return {
+    ...receipt,
+    result: Object.fromEntries(
+      Object.entries(receipt.result as Record<string, unknown>).filter(
+        ([field]) => !fields.includes(field),
+      ),
+    ),
+  };
+}
 
 /** The payload of an event that keeps such amounts, else null. */
 function payloadWithAmounts(event: SseEvent): Record<string, unknown> | null {

@@ -127,6 +127,15 @@ describe("scripts/test-ops.sh", () => {
 
   const dockerCalls = () => readFile(calls, "utf8").catch(() => "");
 
+  test("the side-by-side cases use no matcher that runs the event loop", async () => {
+    const source = await readFile(import.meta.path, "utf8");
+    const block = source
+      .split("\n  describe.concurrent(")[1]
+      ?.split("\n  });\n")[0];
+    expect(block).toContain("run again after a stop");
+    expect(block).not.toMatch(/\)\s*\.(rejects|resolves)\b/);
+  });
+
   test("parses as bash", () => {
     expect(Bun.spawnSync(["bash", "-n", script]).exitCode).toBe(0);
   });
@@ -1025,6 +1034,14 @@ exit 0
     // These share the runner's CPU, so one case can last as long as the whole
     // block (about a minute in CI). This only bounds a hang.
     const SHARED_MS = 120_000;
+    // No `.rejects` or `.resolves` in this block: Bun 1.4.5 runs the event loop
+    // inside them, and a pipe another case is reading can lose its wake-up for
+    // good (oven-sh/bun#50427).
+    const exists = (path: string) =>
+      stat(path).then(
+        () => true,
+        () => false,
+      );
     const folders: string[] = [];
     afterAll(async () => {
       for (const folder of folders)
@@ -1188,7 +1205,7 @@ exec "${process.execPath}" "$@"
           "object-store versions",
           APPS,
         ]);
-        await expect(stat(carry)).rejects.toThrow();
+        expect(await exists(carry)).toBe(false);
         expect(await pending()).toBe(false);
       },
       SHARED_MS,
@@ -1300,8 +1317,8 @@ exec "${process.execPath}" "$@"
           ...before,
           `up --no-recreate ${APPS.slice(3)}`,
         ]);
-        await expect(stat(carry)).rejects.toThrow();
-        await expect(stat(`${carry}.new`)).rejects.toThrow();
+        expect(await exists(carry)).toBe(false);
+        expect(await exists(`${carry}.new`)).toBe(false);
         expect(await pending()).toBe(false);
       },
       SHARED_MS,
@@ -1354,7 +1371,7 @@ exec "${process.execPath}" "$@"
         expect(await dockerCalls()).toContain(
           `checkpoint-pins-cli.ts repin ${carry}/objects ${carry}/repinned`,
         );
-        await expect(stat(carry)).rejects.toThrow();
+        expect(await exists(carry)).toBe(false);
         expect(await pending()).toBe(false);
       },
       SHARED_MS,
@@ -1428,7 +1445,7 @@ exec "${process.execPath}" "$@"
         expect(again.stderr).toContain("upgrade: done");
         expect(again.exitCode).toBe(0);
         expect(await steps()).toContain("up --force-recreate localstack");
-        await expect(stat(carry)).rejects.toThrow();
+        expect(await exists(carry)).toBe(false);
         expect(await pending()).toBe(false);
       },
       SHARED_MS,
@@ -1754,7 +1771,7 @@ exec "${bun}" "$@"
                     // A bucket the stopped run left whole is the one that stays.
                     if (bucketThen === "kept")
                       expect(await versions()).toEqual(before);
-                    await expect(stat(carry)).rejects.toThrow();
+                    expect(await exists(carry)).toBe(false);
                     expect(await pending()).toBe(false);
 
                     at("restore plans");
