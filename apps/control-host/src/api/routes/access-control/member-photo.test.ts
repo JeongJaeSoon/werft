@@ -63,7 +63,7 @@ function harness(readPhoto?: ProfileStore["readPhoto"]) {
       }),
   });
   const read = (
-    user = owner,
+    user: string = owner,
     headers: Record<string, string> = {},
     query = "v=old",
   ) =>
