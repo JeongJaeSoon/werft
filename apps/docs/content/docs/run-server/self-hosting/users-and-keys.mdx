@@ -162,9 +162,7 @@ API_CONTAINER는 이 설치의 status와 Docker project label로 확인한 API �
 - API key는 scope와 관계없이 관리 동작(구성원 관리, 세션 인수, key 발급)을 하지 못한다(`403`). 관리 동작은 사람의 로그인 세션으로 한다.
 - 개인 key와 에이전트 key는 권한 요청과 질문에 답하지 못한다(`403`, `reason_code: web_session_required`). 웹에 로그인한 사람이나 연결된 Slack 사용자가 답한다.
 
-<a id="5-멤버-내보내기와-인수" />
-
-### 5. 구성원 내보내기와 인수
+### 5. 구성원 내보내기와 인수 [#5-멤버-내보내기와-인수]
 
 admin이 콘솔 **구성원** 화면에서 구성원을 비활성화한다. 이 동작은 화면 전용이며 API key나 스크립트로 부를 수 없다. 다른 admin도 비활성으로 만들 수 있다. 자기 자신은 비활성으로 만들 수 없고(`403 SELF_PROTECTED`), 마지막 살아 있는 admin도 비활성으로 만들 수 없다(`409 LAST_ADMIN`). 비상 관리자도 다른 admin을 비상 관리자로 바꾸기 전에는 비활성으로 만들 수 없다(`409 REVISION_CONFLICT`, `reason_code: emergency_admin`).
 

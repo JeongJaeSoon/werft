@@ -1245,7 +1245,9 @@ describe("my teams in the account menu", () => {
     const { history } = renderAt("/agents", withTeams(teams));
     const { user, menu } = await openMenu();
     await user.click(
-      await within(menu).findByRole("menuitem", { name: "고객지원 팀 · 구성원" }),
+      await within(menu).findByRole("menuitem", {
+        name: "고객지원 팀 · 구성원",
+      }),
     );
     expect(history.location.pathname).toBe("/teams");
     expect(history.location.search).toBe(`?team=${teams[0]?.id}`);
