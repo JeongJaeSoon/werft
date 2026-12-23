@@ -112,7 +112,6 @@ export async function reason(
         userId === PEOPLE.agent_admin || userId === PEOPLE.team,
       ...world.agents,
     },
-    credentials: { unboundRefs: async () => [] },
     // An agent key's session, which every person of the workspace sees.
     sessions: {
       visibleTo: async () => true,
