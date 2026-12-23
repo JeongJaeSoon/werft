@@ -532,38 +532,43 @@ describe("a grant judged again on /allow-check", () => {
       expect(await standing(requestId)).toBeUndefined();
     });
 
-    test("is written on nothing but an open allow of a call auto mode refused", async () => {
-      const reasonAfter = async (
-        request: Awaited<ReturnType<typeof allowedRequest>>,
-      ) => {
-        expect(await request.withdraw()).toEqual({ outcome: "ok" });
-        return (await stored(request.requestId)).reason;
-      };
-      const ordinary = await allowedRequest(undefined, {
-        anotherAdminAnswers: true,
-      });
-      expect(await reasonAfter(ordinary)).toBeNull();
-
-      const denied = await allowedRequest(undefined, {
+    // Each case differs from an allow it is written on in one thing only.
+    test.each([
+      ["an ordinary card's allow", { refusedCall: false }],
+      ["a denial", { decision: "deny" as const }],
+    ])("is not written on %s", async (_, differs) => {
+      const { requestId, withdraw } = await allowedRequest(undefined, {
         ...byAnotherAdmin,
-        decision: "deny",
+        ...differs,
       });
-      expect(await reasonAfter(denied)).toBeNull();
+      expect(await withdraw()).toEqual({ outcome: "ok" });
+      expect((await stored(requestId)).reason).toBeNull();
+    });
 
-      const ending = await allowedRequest(undefined, byAnotherAdmin);
+    test("is not written over a reason the request has already", async () => {
+      const { requestId, withdraw } = await allowedRequest(
+        undefined,
+        byAnotherAdmin,
+      );
       await db
         .update(pendingRequests)
         .set({ settledReason: "interrupt" })
-        .where(eq(pendingRequests.requestId, ending.requestId));
-      expect(await reasonAfter(ending)).toBe("interrupt");
+        .where(eq(pendingRequests.requestId, requestId));
+      expect(await withdraw()).toEqual({ outcome: "ok" });
+      expect((await stored(requestId)).reason).toBe("interrupt");
+    });
 
-      // Another session's worker names the request.
+    test("is not written by another session's worker, nor kept off by another request's spent grant", async () => {
       const own = await allowedRequest(undefined, byAnotherAdmin);
       const other = await allowedRequest(undefined, byAnotherAdmin);
       expect(await own.withdraw({}, other.requestId)).toEqual({
         outcome: "ok",
       });
       expect((await stored(other.requestId)).reason).toBeNull();
+      await own.grantIt();
+      await db.update(permissionGrants).set({ consumedAt: new Date() });
+      await other.withdraw();
+      expect((await stored(other.requestId)).reason).toBe("allow_refused");
     });
 
     test("outlives the worker's report of the denial it became", async () => {

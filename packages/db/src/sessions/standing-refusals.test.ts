@@ -227,6 +227,50 @@ describe("which turn ends the refusals before it", () => {
     expect(await standingRefusals(db, anew)).toBeUndefined();
   });
 
+  test("a rerun is told by its own session's turns and its own words", async () => {
+    const rerun = {
+      status: "cancelled",
+      terminalReason: START_FRESH_RERUN_REASON,
+    };
+    const { message } = first;
+    const here = sessionId;
+    // Elsewhere the same words were run again too, then a person wrote.
+    sessionId = await newSession();
+    await handedOver({ ...rerun, message } as typeof first);
+    await nextTurn({ sentByPerson: true, message });
+    await nextTurn({
+      sequence: first.sequence + 2,
+      sentByPerson: true,
+      deliveryStartedAt: at(50),
+    });
+    sessionId = here;
+
+    await asked(first.id);
+    const second = await nextTurn({ sentByPerson: true, message });
+    expect(await standingRefusals(db, second)).toBeUndefined();
+
+    await db
+      .update(turns)
+      .set({ status: "cancelled", terminalReason: START_FRESH_RERUN_REASON })
+      .where(eq(turns.id, first.id));
+    // Queued before the decision, so ahead of the rerun, with other words.
+    await db
+      .update(turns)
+      .set({ message: "other words" })
+      .where(eq(turns.id, second.id));
+    expect(await standingRefusals(db, second)).toBeUndefined();
+    await asked(second.id, { inputHash: OTHER });
+    const again = await nextTurn({
+      sequence: first.sequence + 2,
+      sentByPerson: true,
+      message,
+      deliveryStartedAt: at(20),
+    });
+    expect(await standingRefusals(db, again)).toEqual([
+      { input_hash: OTHER, outcome: "denied" },
+    ]);
+  });
+
   test("a person's message still in the queue does not", async () => {
     await asked(first.id);
     await nextTurn({
