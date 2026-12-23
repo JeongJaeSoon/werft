@@ -243,6 +243,11 @@ export type StoredLaunchIntent = Omit<
    * before it was kept. Absent where a store does not read it.
    */
   queueOwner?: QueueOwnerKey | null;
+  /**
+   * Its resource was started ahead of the session, under `bootGeneration`.
+   * `generation` is the session's, which the rows are written by.
+   */
+  warm?: boolean;
 };
 
 /**

@@ -1,19 +1,27 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { WORKER_START_KINDS, type WorkerStartKind } from "@werft-ai/contracts";
-import type { WorkerGateway, WorkerStartupStore } from "@werft-ai/platform";
+import {
+  WARM_BOOT_GENERATION,
+  type WorkerGateway,
+  type WorkerStartupStore,
+  writeLaunchPlans,
+} from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import { createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork } from "../index.ts";
+import {
+  createPostgresSchedulerStore,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
+} from "../index.ts";
 import * as schema from "../schema.ts";
 import {
   type TestWorker,
   testWorkerGateway,
   workerOf,
 } from "../testing/gateway.ts";
-import { launchSession } from "../testing/launches.ts";
+import { launchSession, TEST_QUEUE } from "../testing/launches.ts";
 import {
   fixtureRelease,
   TEST_MODEL,
@@ -69,7 +77,56 @@ afterEach(async () => {
   await client.close();
 });
 
-async function claimed(gateway: WorkerGateway) {
+const launched = (sessionId: string) => launchSession(db, { sessionId });
+
+/** A warm worker's launch, up `seconds` before the session was given it. */
+const givenWarm = (seconds: number) => async (sessionId: string) => {
+  const store = createPostgresSchedulerStore(db, {
+    connectForLock: () => Promise.reject(new Error("no pass lock here")),
+    sessionBudget: { costUsd: 1_000, tokens: null },
+  });
+  const installed = { standard: true, highest: false };
+  const spec = {
+    backend: "kubernetes" as const,
+    image: "sha256:worker",
+    resources: { cpus: 1, memoryBytes: 512 * 1024 * 1024, pidsLimit: 256 },
+  };
+  // The session waits already, and no warm launch is reserved past one.
+  const [signal] = await db
+    .delete(schema.unassignedSessions)
+    .where(eq(schema.unassignedSessions.sessionId, sessionId))
+    .returning();
+  const warm = await store.reserveWarm({
+    ...spec,
+    now: new Date(Date.now() - seconds * 1_000),
+    runtime: "standard",
+    slotLimit: 10,
+    warmSeats: 1,
+  });
+  if (!warm || !signal) throw new Error("no warm launch reserved");
+  const boot = {
+    executionId: warm.executionId,
+    generation: WARM_BOOT_GENERATION,
+  };
+  const nonce = await store.issueBootstrapNonce(boot);
+  await db.insert(schema.unassignedSessions).values(signal);
+  await writeLaunchPlans({
+    store,
+    installed,
+    logger: { warn, info: warn, error: warn },
+  });
+  const given = await store.giveWarm({
+    ...spec,
+    launchPlan: { installed },
+    now: new Date(),
+    queue: TEST_QUEUE,
+    sessionId,
+  });
+  if (!given) throw new Error("no warm launch given");
+  return { ...boot, nonce };
+};
+
+async function claimed(gateway: WorkerGateway, launchFor = launched) {
   const accepted = await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
     limits: LIMITS,
     principal: OWNER,
@@ -81,9 +138,7 @@ async function claimed(gateway: WorkerGateway) {
     message: "first input",
   });
   if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
-  const launch = await launchSession(db, {
-    sessionId: accepted.response.session_id,
-  });
+  const launch = await launchFor(accepted.response.session_id);
   const claim = await gateway.bootstrapClaim(
     { kind: "bootstrap" },
     {
@@ -176,6 +231,16 @@ describe("worker startup totals", () => {
         engine: { count: 2, seconds: 1.5, le: within(0.5, 1) },
       },
     });
+  });
+
+  test("a warm worker's launch time counts from when the session was given it, not from when it was started", async () => {
+    const gateway = gatewayWith(createPostgresWorkerStartups(db));
+    const { worker } = await claimed(gateway, givenWarm(3_600));
+    await report(gateway, worker, "clone", 2_000, 0);
+
+    const [clone] = await readWorkerStartupTotals(db);
+    expect(clone?.phases.launch.count).toBe(1);
+    expect(clone?.phases.launch.seconds).toBeLessThan(60);
   });
 
   test("a slot stamped after the claim adds no launch time; the other phases still count", async () => {

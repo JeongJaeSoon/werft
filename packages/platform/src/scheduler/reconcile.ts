@@ -27,6 +27,7 @@ import {
   type PassContext,
   pinnedTo,
   refOf,
+  resourceRefOf,
   seenIncarnation,
   storedIntentOf,
   storedSpecOf,
@@ -170,7 +171,7 @@ async function stillRunning(
     (await store.listKillRequests(backend.kind)).map(keyOf),
   );
   for (const execution of active) {
-    const resource = listed.get(keyOf(execution));
+    const resource = listed.get(keyOf(resourceRefOf(execution)));
     if (
       resource == null ||
       resource.state !== "running" ||
@@ -220,7 +221,7 @@ async function reconcile(
     await kill(ctx, execution);
     return;
   }
-  const observed = await backend.inspect(ref);
+  const observed = await backend.inspect(resourceRefOf(execution));
   if (observed.logTail !== undefined) {
     // Every path below may remove the resource, and its output with it;
     // this line is where the tail survives. Logged again by each pass
@@ -565,7 +566,10 @@ async function reconcile(
       // Pinned to the exited resource that was inspected, like `teardown`:
       // under the same name there may by now be a replacement another
       // pass built, and reclaiming that would also release its binding.
-      outcome = await backend.terminate(ref, pinnedTo(observed));
+      outcome = await backend.terminate(
+        resourceRefOf(execution),
+        pinnedTo(observed),
+      );
     } catch (error) {
       logger.error("Reclaiming exited execution resource failed", {
         ...fieldsOf(ref),

@@ -22,6 +22,7 @@ import {
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  bootGeneration,
   budgetExceeded,
   type CheckpointChanges,
   type CheckpointPointer,
@@ -1876,7 +1877,7 @@ export function createPostgresWorkerUnitOfWork(
         if (
           !launch ||
           launch.executionId !== input.executionId ||
-          launch.generation !== input.executionGeneration ||
+          bootGeneration(launch) !== input.executionGeneration ||
           // The backend already observed this execution end and took its slot
           // back, so a straggler must not claim a session with its nonce.
           launch.slotReleasedAt !== null ||
@@ -1929,6 +1930,17 @@ export function createPostgresWorkerUnitOfWork(
         ) {
           await refuseWorkerImage(tx, launch, assumed, input.imageRuntime);
           return { outcome: "image_mismatch", assumed };
+        }
+        // A warm worker takes the session it is given, never the head of the
+        // line, whose order and slots are the scheduler's to keep.
+        if (launch.warm && launch.sessionId === null) {
+          await tx
+            .update(workerLaunches)
+            .set({
+              warmFirstPolledAt: sql`coalesce(${workerLaunches.warmFirstPolledAt}, ${DB_NOW})`,
+            })
+            .where(eq(workerLaunches.executionId, launch.executionId));
+          return { outcome: "no_session" };
         }
         // A worker runs one engine: only sessions of its kinds bind here.
         const runnable = runnableOfEngine(

@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { SessionBudget, WarmLaunchStore } from "@werft-ai/platform";
-import { parseExecutionResources } from "@werft-ai/platform";
+import {
+  parseExecutionResources,
+  WARM_BOOT_GENERATION,
+} from "@werft-ai/platform";
 import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -13,17 +16,21 @@ import {
 import { launchRuntimeColumns } from "./launch-binding.ts";
 import { awaitingLaunch } from "./line-facts.ts";
 
-/**
- * What the `generation` columns hold on a warm launch no session was given:
- * a filler, not a generation. A session's launches start at 1, so it never
- * meets one of theirs, and the CHECKs on both tables keep it so. Whether a
- * launch is unassigned is `unassignedWarm`'s to say, never this value.
- */
-export const WARM_UNASSIGNED_GENERATION = 0;
-
 /** A warm launch no session was given. The one place that says so. */
 function unassignedWarm(): SQL {
   return sql`(${workerLaunches.warm} AND ${workerLaunches.sessionId} IS NULL)`;
+}
+
+/**
+ * One a session may be given now: wanted, and with a credential its worker
+ * can still claim by.
+ */
+export function giveableWarm(): SQL {
+  return sql`(${unassignedWarm()} AND ${workerLaunches.nonceHash} IS NOT NULL
+    AND ${workerLaunches.nonceExpiresAt} > ${DB_NOW}
+    AND EXISTS (SELECT 1 FROM ${executions}
+      WHERE ${executions.id} = ${workerLaunches.executionId}
+        AND ${executions.desiredState} = 'running'))`;
 }
 
 /**
@@ -56,11 +63,11 @@ const countOf = async (tx: Database, condition: SQL): Promise<number> => {
   return row?.count ?? 0;
 };
 
-/** The scheduler store's part that keeps warm launches. */
+/** The part that keeps warm launches while no session is given. */
 export function warmLaunchStore(
   db: Database,
   budgetNow: () => Promise<SessionBudget>,
-): WarmLaunchStore {
+): Omit<WarmLaunchStore, "giveWarm"> {
   return {
     async reserveWarm(input) {
       const budget = await budgetNow();
@@ -91,7 +98,7 @@ export function warmLaunchStore(
           backend: input.backend,
           createdAt: input.now,
           desiredState: "running",
-          generation: WARM_UNASSIGNED_GENERATION,
+          generation: WARM_BOOT_GENERATION,
           id: launch.executionId,
           launchOperationId: launch.operationId,
           observedState: "pending",
@@ -100,7 +107,7 @@ export function warmLaunchStore(
           backend: input.backend,
           createdAt: DB_NOW,
           executionId: launch.executionId,
-          generation: WARM_UNASSIGNED_GENERATION,
+          generation: WARM_BOOT_GENERATION,
           image: launch.image,
           resources: launch.resources,
           runtime: launch.runtime,

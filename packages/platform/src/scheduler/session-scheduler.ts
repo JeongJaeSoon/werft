@@ -36,6 +36,7 @@ import type {
   SchedulerPassRecord,
   StoredLaunchIntent,
 } from "./ports/scheduler-store.ts";
+import { bootGeneration } from "./ports/warm-launch-store.ts";
 import { reconcileRows } from "./reconcile.ts";
 import { collectWorkspaces } from "./workspaces.ts";
 
@@ -359,7 +360,7 @@ async function pass(
       store.bootstrapCredentialState(refOf(stored)),
     executionId: stored.executionId,
     forPerson: launchForPerson(stored.queueOwner),
-    generation: stored.generation,
+    generation: bootGeneration(stored),
     // A launch reserved before the spec was stored runs on the host's
     // current settings, as every launch used to.
     image: stored.image ?? options.image,

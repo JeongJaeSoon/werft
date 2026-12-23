@@ -329,6 +329,7 @@ export {
   turnAwaitsInput,
 } from "./usage-record.ts";
 export {
+  giveableWarm,
   holdsExecutionSlot,
   lockLaunchReservations,
   warmLaunchStore,

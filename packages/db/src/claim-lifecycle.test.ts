@@ -10,6 +10,7 @@ import {
   type LaunchIntent,
   runScheduler,
   type SchedulerLogger,
+  WARM_BOOT_GENERATION,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
@@ -22,6 +23,7 @@ import * as schema from "./schema.ts";
 import {
   agentReleases,
   agentVersions,
+  executions,
   receipts,
   sessions,
   turns,
@@ -33,7 +35,11 @@ import { enqueueWithin } from "./sessions/enqueue.ts";
 import { takeOverSession } from "./sessions/takeover-marks.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
-import { insertUnreservedLaunch } from "./testing/launches.ts";
+import {
+  insertUnreservedLaunch,
+  planLaunchFor,
+  TEST_QUEUE,
+} from "./testing/launches.ts";
 import { idOf, person } from "./testing/people.ts";
 import {
   releaseSpecColumns,
@@ -767,6 +773,135 @@ describe("claim lifecycle", () => {
         );
       expect([shape, refusals]).toEqual([shape, []]);
     }
+  });
+});
+
+describe("a warm worker, started before any session", () => {
+  const IMAGE = "sha256:worker:test";
+
+  /** Its launch, and its container as the provider holds it. */
+  async function warmed(backend: NonceHoldingBackend): Promise<ExecutionRef> {
+    const launch = await store.reserveWarm({
+      backend: backend.kind,
+      image: IMAGE,
+      now: new Date(),
+      resources: RESOURCES,
+      runtime: "standard",
+      slotLimit: 10,
+      warmSeats: 1,
+    });
+    if (!launch) throw new Error("no warm launch reserved");
+    const ref = {
+      executionId: launch.executionId,
+      generation: WARM_BOOT_GENERATION,
+    };
+    backend.containers.set(keyOf(ref), {
+      intent: ref as LaunchIntent,
+      nonce: await store.issueBootstrapNonce(ref),
+      state: "running",
+    });
+    return ref;
+  }
+
+  async function given(sessionId: string) {
+    await planLaunchFor(db, sessionId);
+    const launch = await store.giveWarm({
+      backend: "local_docker",
+      image: IMAGE,
+      launchPlan: { installed: { standard: true, highest: false } },
+      now: new Date(),
+      queue: TEST_QUEUE,
+      resources: RESOURCES,
+      sessionId,
+    });
+    if (!launch) throw new Error("no warm launch given");
+    return { executionId: launch.executionId, generation: launch.generation };
+  }
+
+  test("does not take the head of the line: it is told there is no session, and its first ask is kept", async () => {
+    const backend = new NonceHoldingBackend();
+    const ref = await warmed(backend);
+    const sessionId = await queuedSession();
+    const ask = () => claim(ref, backend.nonceOf(ref));
+    const firstAsk = async () =>
+      (await db.select().from(workerLaunches))[0]?.warmFirstPolledAt;
+
+    expect((await ask()).outcome).toBe("no_session");
+    const asked = await firstAsk();
+    expect(asked).toBeInstanceOf(Date);
+    expect((await ask()).outcome).toBe("no_session");
+    expect(await firstAsk()).toEqual(asked as Date);
+    expect(
+      await db
+        .select({ sessionId: unassignedSessions.sessionId })
+        .from(unassignedSessions),
+    ).toEqual([{ sessionId }]);
+  });
+
+  test("claims the session it was given by the credential and generation it was started with, and is bound under the session's", async () => {
+    const backend = new NonceHoldingBackend();
+    const ref = await warmed(backend);
+    const nonce = backend.nonceOf(ref);
+    const sessionId = await queuedSession();
+    const launch = await given(sessionId);
+
+    expect((await claim(launch, nonce)).outcome).toBe("invalid_credential");
+    const first = await claim(ref, nonce);
+    const retry = await claim(ref, nonce);
+    expect([first.outcome, retry.outcome]).toEqual(["claimed", "replayed"]);
+    for (const answer of [first, retry]) {
+      if (!("binding" in answer)) throw new Error(answer.outcome);
+      expect(answer.binding).toMatchObject({
+        executionGeneration: launch.generation,
+        sessionId,
+      });
+    }
+  });
+
+  test("a pass leaves its container alone, with no session and with one", async () => {
+    const backend = new NonceHoldingBackend();
+    const ref = await warmed(backend);
+    await pass(backend);
+    expect([...backend.containers.keys()]).toEqual([keyOf(ref)]);
+
+    const sessionId = await queuedSession();
+    await given(sessionId);
+    const summary = await pass(backend);
+    expect(summary.launched).toEqual([]);
+    expect([...backend.containers.keys()]).toEqual([keyOf(ref)]);
+    expect((await claim(ref, backend.nonceOf(ref))).outcome).toBe("claimed");
+  });
+
+  test("given and lost before its claim, it is built again under the name it had", async () => {
+    const backend = new NonceHoldingBackend();
+    const ref = await warmed(backend);
+    const sessionId = await queuedSession();
+    await given(sessionId);
+    backend.containers.clear();
+
+    await pass(backend);
+    expect([...backend.containers.keys()]).toEqual([keyOf(ref)]);
+    expect((await claim(ref, backend.nonceOf(ref))).outcome).toBe("claimed");
+  });
+
+  test("given and asked to go, its container is removed and its slot given back", async () => {
+    const backend = new NonceHoldingBackend();
+    await warmed(backend);
+    const sessionId = await queuedSession();
+    const launch = await given(sessionId);
+    await db
+      .update(executions)
+      .set({ desiredState: "terminated" })
+      .where(eq(executions.id, launch.executionId));
+
+    await pass(backend);
+    const [row] = (await launchesOf(sessionId)).filter(
+      ({ executionId }) => executionId === launch.executionId,
+    );
+    expect(row?.slotReleasedAt).toBeInstanceOf(Date);
+    expect(
+      [...backend.containers.values()].map(({ intent }) => intent.executionId),
+    ).not.toContain(launch.executionId);
   });
 });
 

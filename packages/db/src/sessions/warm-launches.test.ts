@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
+import { WARM_BOOT_GENERATION } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
@@ -24,7 +25,6 @@ import {
   TEST_QUEUE,
 } from "../testing/launches.ts";
 import { migrationsThrough } from "../testing/migrations-through.ts";
-import { WARM_UNASSIGNED_GENERATION } from "./warm-launches.ts";
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
@@ -127,7 +127,7 @@ describe("a warm launch is not an execution slot", () => {
 
   test("it is no session's execution, and its resource is still a known one", async () => {
     const { executionId } = await reservedWarm();
-    const ref = { executionId, generation: WARM_UNASSIGNED_GENERATION };
+    const ref = { executionId, generation: WARM_BOOT_GENERATION };
 
     expect(await store.listActiveExecutions(BACKEND)).toEqual([]);
     expect(await store.filterKnown([ref], BACKEND)).toEqual([ref]);
@@ -141,7 +141,7 @@ describe("reserveWarm", () => {
     const [row] = await db.select().from(workerLaunches);
     expect(row).toMatchObject({
       executionId: launch.executionId,
-      generation: WARM_UNASSIGNED_GENERATION,
+      generation: WARM_BOOT_GENERATION,
       image: SPEC.image,
       nonceHash: null,
       planId: null,
@@ -154,7 +154,7 @@ describe("reserveWarm", () => {
     const [execution] = await db.select().from(executions);
     expect(execution).toMatchObject({
       desiredState: "running",
-      generation: WARM_UNASSIGNED_GENERATION,
+      generation: WARM_BOOT_GENERATION,
       id: launch.executionId,
       launchOperationId: launch.operationId,
       sessionId: null,
@@ -220,7 +220,7 @@ describe("a warm launch that goes with no session given", () => {
 
   test("a resource of an earlier credential seen gone deletes nothing", async () => {
     const { executionId } = await reservedWarm();
-    const ref = { executionId, generation: WARM_UNASSIGNED_GENERATION };
+    const ref = { executionId, generation: WARM_BOOT_GENERATION };
     await store.issueBootstrapNonce(ref);
 
     expect(

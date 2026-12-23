@@ -24,6 +24,7 @@ import type {
   SchedulerStore,
   StoredLaunchIntent,
 } from "./ports/scheduler-store.ts";
+import { bootGeneration } from "./ports/warm-launch-store.ts";
 
 export { messageOf } from "@werft-ai/runtime-core";
 
@@ -136,6 +137,7 @@ export function storedIntentOf(
     resources: execution.resources,
     ...(execution.runtime === undefined ? {} : { runtime: execution.runtime }),
     sessionId: execution.sessionId,
+    ...(execution.warm ? { warm: true } : {}),
   };
 }
 
@@ -184,6 +186,16 @@ export function pinnedTo(observed: ExecutionObservation): TerminateOptions {
 
 export function refOf(ref: ExecutionRef): ExecutionRef {
   return { executionId: ref.executionId, generation: ref.generation };
+}
+
+/** What the backend knows the launch's resource by; `refOf` is the rows'. */
+export function resourceRefOf(
+  execution: ExecutionRef & { warm?: boolean },
+): ExecutionRef {
+  return {
+    executionId: execution.executionId,
+    generation: bootGeneration(execution),
+  };
 }
 
 export function keyOf(ref: ExecutionRef): string {
