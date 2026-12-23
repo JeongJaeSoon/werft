@@ -3657,10 +3657,10 @@
       "breakpoints": true
     },
     {
-      "idx": 696,
+      "idx": 697,
       "version": "7",
-      "when": 1798019198940,
-      "tag": "0696_mcp_agent_account",
+      "when": 1798026386410,
+      "tag": "0697_mcp_agent_account",
       "breakpoints": true
     }
   ]
