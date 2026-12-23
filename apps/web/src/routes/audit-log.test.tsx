@@ -240,6 +240,9 @@ describe("설정 › 감사 기록", () => {
     expect(second?.textContent).toContain("같은 요청");
     expect(within(second as HTMLElement).queryByTitle(REQUEST)).toBeNull();
     expect(third?.getAttribute("data-same-request")).toBeNull();
+    // A narrow card keeps the request line, which has something to say.
+    const request = within(first as HTMLElement).getByTitle(REQUEST);
+    expect(request.closest("td")?.hasAttribute("data-keep")).toBe(true);
   });
 
   test("맞는 기록이 없으면 빈 상태를 보인다", async () => {
@@ -773,6 +776,14 @@ describe("설정 › 감사 기록", () => {
         .map((cell) => cell.dataset.label ?? null);
     expect(cardLabels(call)).toEqual(["MCP 서버", "도구"]);
     expect(cardLabels(other)).toEqual([null, null]);
+    // And keeps them on the card only then.
+    const kept = (line: HTMLElement | undefined) =>
+      within(line as HTMLElement)
+        .getAllByRole("cell")
+        .slice(4, 6)
+        .map((cell) => cell.hasAttribute("data-keep"));
+    expect(kept(call)).toEqual([true, true]);
+    expect(kept(other)).toEqual([false, false]);
   });
 
   test("routine의 실행이 낸 호출은 누가 칸에 'routine 이름, 에이전트 이름'을 보이고, 지워진 routine은 id로, 나머지 줄은 에이전트만 보인다", async () => {
