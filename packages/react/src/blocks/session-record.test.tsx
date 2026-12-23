@@ -1,11 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createApiClient } from "@werft-ai/client";
-import {
-  type PendingRequest,
-  type SessionDetail,
-  SLACK_NOTICE_MESSAGES,
-  type TurnSummary,
+import type {
+  PendingRequest,
+  SessionDetail,
+  TurnSummary,
 } from "@werft-ai/contracts";
 import { setupDom } from "@werft-ai/ui/test-support/dom";
 import { act, type ReactNode } from "react";
@@ -265,12 +264,26 @@ describe("the activity tab's record", () => {
   );
 
   test.each([
-    ["earlier_requester", "workspaceToolsEarlierRequester"],
-    ["agent_turn", "workspaceToolsAgentTurn"],
+    [
+      "earlier_requester",
+      [
+        "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 워크스페이스에 연결된 도구를 쓰지 않았습니다",
+        "A guest or someone who could not be confirmed took part in this work, so tools connected to the workspace were not used",
+        "この作業にゲストまたは確認できない人が加わったため、ワークスペースに接続されたツールは使いませんでした",
+      ],
+    ],
+    [
+      "agent_turn",
+      [
+        "이 작업에 게스트이거나 확인되지 않은 사람이 참여해, 에이전트가 스스로 이어 간 턴에서는 워크스페이스에 연결된 도구를 쓰지 않았습니다. 구성원이 글을 쓰면 이어서 할 수 있습니다",
+        "A guest or someone who could not be confirmed took part in this work, so tools connected to the workspace were not used in the turn the agent carried on by itself. It can go on once a member writes",
+        "この作業にゲストまたは確認できない人が加わったため、エージェントが自分で続けたターンでは、ワークスペースに接続されたツールは使いませんでした。メンバーが書き込むと続けられます",
+      ],
+    ],
   ] as const)(
-    "a turn that left them unused for %s says so in the words Slack uses",
-    (skipped, message) => {
-      for (const locale of ["ko", "en", "ja"] as const) {
+    "a turn that left them unused for %s says so",
+    (skipped, said) => {
+      for (const [at, locale] of (["ko", "en", "ja"] as const).entries()) {
         const { rows } = record({
           locale,
           turns: [
@@ -279,9 +292,7 @@ describe("the activity tab's record", () => {
             }),
           ],
         });
-        expect(rows.map((row) => row.what)).toContain(
-          SLACK_NOTICE_MESSAGES[locale][message],
-        );
+        expect(rows.map((row) => row.what)).toContain(said[at] as string);
       }
     },
   );

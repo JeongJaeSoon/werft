@@ -475,6 +475,78 @@ describe("a turn given an earlier turn's input before its own", () => {
   });
 });
 
+describe("a turn that goes on from another", () => {
+  const earlier = randomUUID();
+  type Asked = { requesterAuth: Record<string, unknown> };
+  const from = <T extends Asked>(
+    asked: T,
+    sequence: number,
+    reason: string,
+    rest: Record<string, unknown> = {},
+  ) => ({
+    ...asked,
+    requesterAuth: {
+      ...asked.requesterAuth,
+      carried_from: { turn: String(sequence), reason, ...rest },
+    },
+  });
+  const CARRIES = [
+    ["parked", () => person("member"), "continuation"],
+    ["stopped at a boundary", () => person("member"), "boundary_stop"],
+    [
+      "that asked for a push",
+      () => pushDecided(person("member")),
+      "push_follow_up",
+    ],
+    ["that armed a wait", () => woken(person("member")), "wait"],
+  ] as const;
+
+  for (const [name, asked, reason] of CARRIES) {
+    test(`${name} counts with what that one was given, one step on and two`, async () => {
+      for (const [kind, expected] of [
+        ["guest", "outside"],
+        ["member", "inside"],
+      ] as const) {
+        await turn(1, {
+          attemptId: earlier,
+          status: "failed",
+          ...person(kind),
+        });
+        await turn(2, {
+          attemptId: earlier,
+          ...person("member"),
+          prependedTurn: 1,
+          prependSkipReason: null,
+        });
+        await turn(3, { status: "running", ...from(asked(), 2, reason) });
+        expect((await read()).attemptRequesters).toBe(expected);
+        await turn(3, { attemptId: earlier, ...from(asked(), 2, reason) });
+        await turn(4, { status: "running", ...from(asked(), 3, reason) });
+        expect((await read()).attemptRequesters).toBe(expected);
+      }
+    });
+  }
+
+  test("of another session, or later than itself, counts its own requester alone", async () => {
+    await turn(1, { attemptId: earlier, ...person("guest") });
+    await turn(3, { attemptId: earlier, ...person("guest") });
+    const elsewhere = { session_id: randomUUID() };
+    for (const set of [
+      from(person("member"), 1, "continuation", elsewhere),
+      from(person("member"), 3, "continuation"),
+    ]) {
+      await turn(2, { status: "running", ...set });
+      expect((await read()).attemptRequesters).toBe("inside");
+    }
+    const here = { session_id: world.sessionId };
+    await turn(2, {
+      status: "running",
+      ...from(person("member"), 1, "continuation", here),
+    });
+    expect((await read()).attemptRequesters).toBe("outside");
+  });
+});
+
 test("the place a session answers in reads alike in a turn and after it ended", async () => {
   const place = () =>
     slackSessionPlaceParticipation.place(db, {
