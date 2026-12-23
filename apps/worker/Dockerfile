@@ -265,11 +265,12 @@ COPY LICENSE LICENSE-FREEE.md ./
 # `claude`, resolved the way the runtime does at run time), so the build fails
 # if an engine stops shipping for this arch.
 RUN bun run --filter @werft-ai/runtime-registry image:verify
-# IMAGE_PACKAGES.json: the Python distributions, Debian packages and commands
-# on PATH this image holds, read from the image itself (an operator's derived
-# image adds its own) once image:verify has put the engine on PATH. The worker
-# announces the file's digest with each claim, and the API keeps the list
-# once per digest. It installs nothing, so the source list below still holds.
+# IMAGE_PACKAGES.json: the Python distributions, the modules Python imports,
+# and the Debian packages and commands on PATH this image holds, read from the
+# image itself (an operator's derived image adds its own) once image:verify
+# has put the engine on PATH. The worker announces the file's digest with each
+# claim, and the API keeps the list once per digest. It installs nothing, so
+# the source list below still holds.
 RUN --mount=type=bind,source=scripts/image-packages.ts,target=/tmp/image-packages.ts \
   --mount=type=bind,source=scripts/third-party-notices.ts,target=/tmp/third-party-notices.ts \
   bun /tmp/image-packages.ts >IMAGE_PACKAGES.json
