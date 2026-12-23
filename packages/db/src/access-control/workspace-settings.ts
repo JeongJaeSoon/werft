@@ -1,4 +1,5 @@
 import type {
+  AuditChatTextSettingStore,
   PersonalMcpReviewSettingStore,
   PublicWebReadSettingStore,
   RoleAction,
@@ -56,6 +57,52 @@ export function createPostgresSlackGuestSetting(
           .where(eq(workspaces.id, workspaceId))
           .returning({ id: workspaces.id });
         return rows.length > 0;
+      });
+    },
+  };
+}
+
+export function createPostgresAuditSlackTextSetting(
+  db: Database,
+): AuditChatTextSettingStore {
+  return {
+    async setAuditSlackTextHidden({
+      workspaceId,
+      actorUserId,
+      principal,
+      hidden,
+    }) {
+      return db.transaction(async (tx) => {
+        const role = await lockedRole(tx, workspaceId, actorUserId);
+        // Not lockManager: its share lock on this row, raised to an update
+        // lock below, would deadlock two saves. A transfer waits on this one.
+        const [before] = await tx
+          .select({
+            hidden: sql<boolean>`coalesce(${workspaces.settings} -> 'audit_slack_text_hidden' = 'true'::jsonb, false)`,
+            primaryOwnerUserId: workspaces.primaryOwnerUserId,
+          })
+          .from(workspaces)
+          .where(eq(workspaces.id, workspaceId))
+          .for("update");
+        const primary = before?.primaryOwnerUserId === actorUserId;
+        if (!before || !roleHolds(role, "audit_slack_text.manage", primary)) {
+          return null;
+        }
+        await tx
+          .update(workspaces)
+          .set({
+            settings: sql`jsonb_set(${workspaces.settings}, '{audit_slack_text_hidden}', to_jsonb(${hidden}::boolean))`,
+          })
+          .where(eq(workspaces.id, workspaceId));
+        return writeSucceededReceipt(tx, principal, {
+          operation: "set_audit_slack_text",
+          resource: { kind: "workspace", id: workspaceId },
+          workspaceId,
+          result: {
+            audit_slack_text_hidden_before: before.hidden,
+            audit_slack_text_hidden_after: hidden,
+          },
+        });
       });
     },
   };

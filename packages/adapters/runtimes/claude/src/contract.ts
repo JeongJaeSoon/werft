@@ -283,6 +283,9 @@ export function claudeStartConfig(
     ...(config.sessionEnvironment === undefined
       ? {}
       : { sessionEnvironment: config.sessionEnvironment }),
+    ...(config.shellEnvironment === undefined
+      ? {}
+      : { shellEnvironment: config.shellEnvironment }),
     // Same reason: a token is the attempt's.
     ...(config.egressReportToken === undefined
       ? {}

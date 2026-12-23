@@ -150,6 +150,32 @@ export const providerThrottles = pgTable(
   (table) => [primaryKey({ columns: [table.connectionId, table.model] })],
 );
 
+// A connection whose key its provider refused (401, `model` empty: every
+// model), or one model of it the key may not use (403). While a row stands no
+// call nobody asked for goes out there; a person's still does. The row goes
+// when the key is replaced, an admin asks to try again, or a call works.
+export const providerRefusals = pgTable(
+  "provider_refusals",
+  {
+    connectionId: text("connection_id").notNull(),
+    model: text().notNull(),
+    status: integer().$type<401 | 403>().notNull(),
+    firstRefusedAt: timestamp("first_refused_at", {
+      withTimezone: true,
+    }).notNull(),
+    lastRefusedAt: timestamp("last_refused_at", {
+      withTimezone: true,
+    }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.connectionId, table.model] }),
+    check(
+      "provider_refusals_status_check",
+      sql`(${table.status} = 401 AND ${table.model} = '') OR (${table.status} = 403 AND ${table.model} <> '')`,
+    ),
+  ],
+);
+
 // Model calls waiting their turn on a connection and model a provider held
 // back: one row a caller's turn, named by a key that says nothing here.
 // waiting_since is its first ask and stays through later tries; passed_at

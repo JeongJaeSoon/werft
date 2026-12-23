@@ -2054,7 +2054,7 @@ const authorizerListener =
                   privateDeny: () => installationHosts(),
                   packagesRedirectHosts: () =>
                     installationConfig.get("packages_redirect_hosts"),
-                  ...wireEgressLedgers({
+                  ...wireEgressLedgers(settingsConsole.connectionKeyRefused, {
                     db,
                     logger,
                     sessionBudget: installationConfig.sessionBudget,

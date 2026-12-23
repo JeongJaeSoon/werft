@@ -62,6 +62,12 @@ export const READ_ONLY_REFERENCE_ATTRIBUTES = `data-url="./openapi.json" ${READ_
 const INTERACTIVE_REFERENCE_ATTRIBUTES = `data-url="/v1/openapi.json" ${INTERACTIVE_CONFIGURATION_ATTRIBUTE}`;
 
 const API_REFERENCE_DIRECTORY = join(import.meta.dir, "../../../../docs/api");
+// The console's favicon, inlined: the page's CSP allows images from data:
+// only, so this needs no new source in the policy and no new route.
+const FAVICON_FILE = join(
+  import.meta.dir,
+  "../../../../assets/branding/favicon/werft-face-32.png",
+);
 const API_REFERENCE_SECURITY_HEADERS = {
   "Cross-Origin-Resource-Policy": "same-origin",
   "Referrer-Policy": "no-referrer",
@@ -71,23 +77,28 @@ const API_REFERENCE_SECURITY_HEADERS = {
 let apiReferenceHtml: Promise<string> | undefined;
 
 function readApiReferenceHtml(): Promise<string> {
-  apiReferenceHtml ??= Bun.file(join(API_REFERENCE_DIRECTORY, "index.html"))
-    .text()
-    .then((html) => {
-      if (!html.includes(READ_ONLY_REFERENCE_ATTRIBUTES))
-        throw new Error(
-          "docs/api/index.html is stale; run apps/control-host/scripts/generate-openapi.ts",
-        );
-      return html
-        .replace(
-          '<script src="./scalar.js"></script>',
-          '<script src="/docs/style-nonce.js"></script>\n    <script src="/docs/scalar.js"></script>',
-        )
-        .replace(
-          READ_ONLY_REFERENCE_ATTRIBUTES,
-          INTERACTIVE_REFERENCE_ATTRIBUTES,
-        );
-    });
+  apiReferenceHtml ??= Promise.all([
+    Bun.file(join(API_REFERENCE_DIRECTORY, "index.html")).text(),
+    Bun.file(FAVICON_FILE).bytes(),
+  ]).then(([html, favicon]) => {
+    if (!html.includes(READ_ONLY_REFERENCE_ATTRIBUTES))
+      throw new Error(
+        "docs/api/index.html is stale; run apps/control-host/scripts/generate-openapi.ts",
+      );
+    return html
+      .replace(
+        "  </head>",
+        `    <link rel="icon" type="image/png" sizes="32x32" href="data:image/png;base64,${Buffer.from(favicon).toString("base64")}">\n  </head>`,
+      )
+      .replace(
+        '<script src="./scalar.js"></script>',
+        '<script src="/docs/style-nonce.js"></script>\n    <script src="/docs/scalar.js"></script>',
+      )
+      .replace(
+        READ_ONLY_REFERENCE_ATTRIBUTES,
+        INTERACTIVE_REFERENCE_ATTRIBUTES,
+      );
+  });
   return apiReferenceHtml;
 }
 

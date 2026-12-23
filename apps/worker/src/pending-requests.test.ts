@@ -518,6 +518,7 @@ describe("PendingRequestRegistry", () => {
           egress_trust: true,
           agents_md: true,
           session_environment: true,
+          session_shell_environment: true,
           workspace_restore: true,
           remote_base_restore: true,
         });

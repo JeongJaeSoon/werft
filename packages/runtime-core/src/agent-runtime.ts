@@ -76,6 +76,11 @@ export type RuntimeStartConfig = RuntimeMode & {
   gitEnvironment?: GitEnvironment;
   sessionEnvironment?: Readonly<Record<string, string>>;
   /**
+   * Variables for the commands the agent runs, never for the engine's own
+   * process or the other processes it starts.
+   */
+  shellEnvironment?: Readonly<Record<string, string>>;
+  /**
    * The claim's `egress_report` token, put into the engine's proxy
    * variables as their userinfo (`proxyUrlWithReportToken`). Read from the
    * claim at every start, so never part of a checkpoint's fingerprint.

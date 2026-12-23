@@ -33,6 +33,8 @@ export type SlackChannelQuestion = {
   heard?: { sharing: SlackChannelSharing; askedAt: Date };
   /** Throws Slack's 429 instead of answering null, for a caller that stops on it. */
   rateLimitThrows?: boolean;
+  /** Told why `conversations.info` gave no answer. */
+  failed?: (error: unknown) => void;
 };
 
 export type SlackAuthorQuestion = SlackChannelQuestion & {
@@ -176,6 +178,7 @@ export function createSlackAudience(deps: {
         throw error;
       }
       unanswered("conversations.info", question, error);
+      question.failed?.(error);
       return null;
     }
     return record(key, question, sharing, askedAt);

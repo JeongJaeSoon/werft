@@ -415,7 +415,14 @@ function JudgmentMeta({
         {status === "queued" ||
         status === "running" ||
         status === "deferred" ? (
-          t(PENDING_STATUS[status])
+          // Deferred with an error waits for its connection, not for the day.
+          t(
+            PENDING_STATUS[
+              status === "deferred" && judgment.error_code !== null
+                ? "queued"
+                : status
+            ],
+          )
         ) : (
           <>
             {t("session.achievements.lastJudged")}{" "}

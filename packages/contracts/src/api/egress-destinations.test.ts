@@ -35,7 +35,7 @@ describe("an allowed address's methods and path patterns, as a body names them",
       { path_patterns: [""] },
       { path_patterns: "^/v1/" },
       { path_patterns: null },
-      { kind: "block" },
+      { kind: "deny" },
     ]) {
       expect([wrong, takes({ host: "api.example.com", ...wrong })]).toEqual([
         wrong,

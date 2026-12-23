@@ -80,7 +80,7 @@ describe("HTTPS 풀기 절", () => {
     renderAt(PAGE, routes([{ items: [CURRENT], waiting: false }]));
     expect((await rows()).length).toBe(1);
     const user = await setupUser();
-    for (const tab of ["요청", "막힌 주소", "허용 주소"]) {
+    for (const tab of ["요청", "막힌 기록", "허용 주소"]) {
       await user.click(screen.getByRole("tab", { name: tab }));
       expect(screen.getByRole("heading", { name: "HTTPS 풀기" })).toBeDefined();
       expect(screen.getByRole("list", { name: "HTTPS 풀기" })).toBeDefined();
@@ -173,7 +173,7 @@ describe("HTTPS 풀기 절", () => {
       screen.getByRole("button", { name: "revoked CA의 인증서 내려받기" }),
     ).toBeDefined();
     expect(screen.queryByText("문제가 생겼습니다")).toBeNull();
-    for (const tab of ["요청", "막힌 주소", "허용 주소"]) {
+    for (const tab of ["요청", "막힌 기록", "허용 주소"]) {
       expect(screen.getByRole("tab", { name: tab })).toBeDefined();
     }
   });

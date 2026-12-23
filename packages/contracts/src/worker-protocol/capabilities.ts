@@ -26,6 +26,11 @@ export const workerCapabilitiesSchema = z
     /** Per-attempt values, separate from the runtime fingerprint. */
     session_environment: z.literal(true).optional(),
     /**
+     * The worker gives a `repository_file` entry to the agent's commands
+     * alone. Without it the server sends none.
+     */
+    session_shell_environment: z.literal(true).optional(),
+    /**
      * `runtime_config` may carry `disallowed_tools`, the deny rules the engine
      * is started with in every permission mode.
      */

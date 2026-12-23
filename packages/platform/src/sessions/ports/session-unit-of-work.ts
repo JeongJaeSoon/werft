@@ -386,6 +386,28 @@ export interface SessionReader {
     sessionId: string,
     viewer?: SessionViewer,
   ): Promise<SessionDetailRecord | null>;
+  // The sessions whose title an audit read leaves out; null when the
+  // workspace leaves no Slack text out of audit reads.
+  auditHiddenTitles(
+    ownerId: string,
+    sessionIds: readonly string[],
+  ): Promise<ReadonlySet<string> | null>;
+  // The stored instruction and end reason of the turns named, by turn id,
+  // for turns every other read shows without them.
+  auditDeletedTexts(
+    ownerId: string,
+    sessionId: string,
+    turnIds: readonly string[],
+  ): Promise<
+    ReadonlyMap<string, { message: string; terminal_reason: string | null }>
+  >;
+  // Of the turns named, those that carry answers: whether a person wrote any
+  // in Slack. One whose surfaces do not say is left out.
+  auditAnsweredInSlack(
+    ownerId: string,
+    sessionId: string,
+    turnIds: readonly string[],
+  ): Promise<ReadonlyMap<string, boolean>>;
   // null when the session is not visible to the owner.
   listTurns(
     ownerId: string,
