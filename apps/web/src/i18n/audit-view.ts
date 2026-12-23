@@ -55,6 +55,10 @@ export const auditViewKo = {
   "auditView.untitled": "제목 없음",
   "auditView.instruction": "지시",
   "auditView.answer": "에이전트 답",
+  "auditView.answerNote":
+    "답에는 실패한 시도와 턴이 끝난 뒤에 쓴 글도 들어 있어, 사용자에게 나간 답과 다를 수 있습니다.",
+  "auditView.answerArchived": "보관소로 옮겨져 여기서는 볼 수 없습니다.",
+  "auditView.noAnswer": "이 턴에서 쓴 답이 없습니다.",
   "auditView.deletedNote":
     "Slack에서는 지워졌습니다. 세션 기록에 남은 글이고, 감사 보기에서만 보입니다.",
   "auditView.hidden": "설정으로 가려짐",
@@ -136,6 +140,10 @@ export const auditViewEn = {
   "auditView.untitled": "Untitled",
   "auditView.instruction": "Instruction",
   "auditView.answer": "Agent answer",
+  "auditView.answerNote":
+    "Answers include text from failed attempts and text written after a turn ended, so they can differ from the reply people received.",
+  "auditView.answerArchived": "Moved to the archive. It cannot be read here.",
+  "auditView.noAnswer": "The agent wrote no answer in this turn.",
   "auditView.deletedNote":
     "Deleted in Slack. This is the copy kept in the session record, shown in Audit view only.",
   "auditView.hidden": "Hidden by a setting",
@@ -217,6 +225,11 @@ export const auditViewJa = {
   "auditView.untitled": "無題",
   "auditView.instruction": "指示",
   "auditView.answer": "エージェントの回答",
+  "auditView.answerNote":
+    "回答には失敗した試行の文章やターン終了後に書かれた文章も含まれるため、利用者に届いた回答と異なることがあります。",
+  "auditView.answerArchived":
+    "アーカイブに移されたため、ここでは表示できません。",
+  "auditView.noAnswer": "このターンで書かれた回答はありません。",
   "auditView.deletedNote":
     "Slack では削除されています。セッション記録に残った文面で、監査閲覧でのみ表示されます。",
   "auditView.hidden": "設定により非表示",

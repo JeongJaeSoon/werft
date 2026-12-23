@@ -662,6 +662,9 @@ function SessionPage({
       {first && page.turns.items.length === 0 ? (
         <Text>{t("auditView.empty")}</Text>
       ) : null}
+      {first && page.turns.items.length > 0 ? (
+        <Text variant="meta">{t("auditView.answerNote")}</Text>
+      ) : null}
       {page.turns.items.map(({ tools = [], ...turn }) => (
         // An api before this field sends no `tools`.
         <article key={turn.turn_id} className={CARD}>
@@ -687,7 +690,16 @@ function SessionPage({
           ) : null}
           {turn.answer ? (
             <Block label={t("auditView.answer")}>{turn.answer}</Block>
-          ) : null}
+          ) : turn.answer_archived === undefined ? null : (
+            // An api before the field cannot tell a moved answer from none.
+            <Block label={t("auditView.answer")}>
+              {t(
+                turn.answer_archived
+                  ? "auditView.answerArchived"
+                  : "auditView.noAnswer",
+              )}
+            </Block>
+          )}
         </article>
       ))}
     </>

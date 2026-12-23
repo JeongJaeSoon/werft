@@ -530,6 +530,7 @@ export function sessionReads(
               message: hidden ? "" : (kept?.message ?? turn.message),
               message_hidden: hidden,
               answer: kept?.answer ?? null,
+              answer_archived: kept?.answer_archived ?? false,
               tools: tools.get(turn.turn_id) ?? [],
             };
           }),

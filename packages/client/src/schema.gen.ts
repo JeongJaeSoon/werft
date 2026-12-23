@@ -11445,10 +11445,12 @@ export interface components {
                      */
                     message_hidden: boolean;
                     /**
-                     * @description The text the agent wrote in the turn, without what its subagents wrote. It stays when `audit_slack_text_hidden` is on, and when Slack deleted the instruction. Null when there is none, when the events were moved to the archive, and from a server before the field.
+                     * @description The text the agent wrote in the turn, without what its subagents wrote. It includes text from failed attempts and text written after the turn ended, so it can differ from the reply people received. It stays when `audit_slack_text_hidden` is on, and when Slack deleted the instruction. Null when there is none, when the events were moved to the archive, and from a server before the field.
                      * @default null
                      */
                     answer: string | null;
+                    /** @description True when the turn's events were moved to the archive, so `answer` cannot be read here. Absent from a server before the field. */
+                    answer_archived?: boolean;
                     /**
                      * @description The tools the turn called and how often, from the tool call audit. Their inputs and results are not part of an audit read. Empty for a turn without calls, and from a server before the field.
                      * @default []
