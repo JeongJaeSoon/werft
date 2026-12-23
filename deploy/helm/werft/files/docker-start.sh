@@ -64,8 +64,8 @@ if [ -z "$(ls -A "$sys/bus/virtio/devices" 2>/dev/null)" ]; then
   refuse "no_virtio_devices"
 fi
 
-# The networks dockerd makes take the Pod's MTU: at dockerd's own 1500 over a
-# smaller Pod network, full-size packets coming back to a container are lost.
+# The networks dockerd makes take the Pod's MTU, so none is larger than the
+# Pod network under it (dockerd's own default is 1500).
 if ! mtu=$(cat "$sys/class/net/eth0/mtu" 2>/dev/null); then
   gate "no_pod_mtu unreadable"
   exit 1
