@@ -461,6 +461,25 @@ async function agentInSlack(
 
 let eventCounter = 0;
 
+/** The channel known to be read by members alone, so a reason may be said. */
+async function membersAlone({ appId, workspaceId }: Fixture) {
+  await db.execute(sql`
+    WITH install AS (
+      SELECT id FROM slack_installations
+      WHERE app_id = ${appId} AND workspace_id = ${workspaceId}::uuid),
+    kind AS (
+      INSERT INTO slack_people_kinds (installation_id, slack_user_id, kind,
+        seen_at)
+      SELECT id, ${PERSON}, 'member', now() FROM install
+      ON CONFLICT DO NOTHING)
+    INSERT INTO slack_channel_member_cache (installation_id, channel_id,
+      member_ids, fetched_at)
+    SELECT id, ${CHANNEL}, ARRAY[${PERSON}]::text[], now() FROM install
+    ON CONFLICT (installation_id, channel_id) DO UPDATE
+      SET member_ids = excluded.member_ids, fetched_at = now(),
+        invalidated_at = NULL`);
+}
+
 async function deliver(
   fixture: Fixture,
   event: Record<string, unknown>,
@@ -8946,6 +8965,7 @@ describe.each(ENGINES)(
 
     test("a try a budget account refused is not tried again: the account's line alone, the thread active", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
+      await membersAlone(fixture);
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
       const turn = await leased();
@@ -9909,6 +9929,7 @@ describe.each(ENGINES)(
           ...(language === null ? {} : { language }),
         });
         await db.update(users).set({ locale: requester });
+        await membersAlone(fixture);
         await deliver(fixture, mention("100.000100"));
         await drain(handler().handle);
         const turn = await leased();

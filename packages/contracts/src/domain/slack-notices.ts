@@ -118,6 +118,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   dmOff: "이 에이전트는 지금 개인 대화를 받지 않아요",
   agentInactive:
     "이 에이전트는 지금 멈춰 있어요. 에이전트 관리자에게 문의하세요",
+  agentDeleted: "이 에이전트는 삭제됐어요. 이 작업은 시작할 수 없어요.",
   // A mention while the agent's whole workspace is emergency-stopped.
   workspaceStopped:
     "워크스페이스 어드민이 이 워크스페이스를 긴급 정지했어요. 다시 켤 때까지 새 요청을 받지 않아요. 워크스페이스 어드민에게 문의하세요",
@@ -532,6 +533,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     dmOff: "このエージェントは現在、1対1の会話を受け付けていません",
     agentInactive:
       "このエージェントは現在停止しています。エージェントの管理者にお問い合わせください",
+    agentDeleted:
+      "このエージェントは削除されたため、この作業は開始できません。",
     workspaceStopped:
       "ワークスペースの管理者がこのワークスペースを緊急停止しました。再開されるまで新しい依頼は受け付けません。ワークスペースの管理者にお問い合わせください",
     channelUnbound:
@@ -850,6 +853,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     channelOff: "This agent is turned off in this channel",
     dmOff: "This agent is not taking one-to-one conversations right now",
     agentInactive: "This agent is stopped right now. Contact the agent's admin",
+    agentDeleted: "This agent was deleted, so this task can't be started.",
     workspaceStopped:
       "A workspace admin emergency-stopped this workspace. It takes no new requests until it is turned on again. Contact a workspace admin",
     channelUnbound:

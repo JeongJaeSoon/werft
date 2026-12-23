@@ -188,6 +188,50 @@ test("a pause is told once, and again only for a later pause", async () => {
   expect(await told()).toHaveLength(2);
 });
 
+test("stopping a turn parked for an answer is told", async () => {
+  const [turn] = await db.select({ id: turns.id }).from(turns);
+  await db.update(turns).set({ status: "completed", endedAt: new Date() });
+  await client.query(
+    `INSERT INTO pending_requests (session_id, request_id, turn_id,
+       attempt_id, kind, payload, input_hash, expires_at, parked_at)
+     VALUES ($1, gen_random_uuid(), $2, 'att-1', 'permission', '{}', 'h',
+       now() + interval '1 hour', now())`,
+    [sessionId, turn?.id],
+  );
+  expect((await interrupt()).outcome).toBe("accepted");
+  expect(await told()).toEqual([said("outsideInterruptedBy", NAME)]);
+});
+
+test("a person's pause of a task waiting for an answer is told", async () => {
+  await db
+    .update(sessions)
+    .set({ admissionState: "paused", pauseReason: "awaiting_input" })
+    .where(eq(sessions.id, sessionId));
+  expect((await pause()).outcome).toBe("accepted");
+  expect(await told()).toEqual([said("outsidePausedBy", NAME)]);
+});
+
+test("closing what was already told as ended says nothing, until it works again", async () => {
+  const again = () =>
+    db
+      .update(sessions)
+      .set({ admissionState: "active" })
+      .where(eq(sessions.id, sessionId));
+  expect((await terminate()).outcome).toBe("accepted");
+  await again();
+  expect((await terminate()).outcome).toBe("accepted");
+  expect(await told()).toEqual([said("outsideEndedBy", NAME)]);
+
+  await client.query(
+    `INSERT INTO turns (session_id, sequence, message, status)
+     VALUES ($1, 2, 'again', 'queued')`,
+    [sessionId],
+  );
+  await again();
+  expect((await terminate()).outcome).toBe("accepted");
+  expect(await told()).toHaveLength(2);
+});
+
 test("a terminate is told as ended, and one of a session already stopping is not", async () => {
   await terminate();
   await terminate();

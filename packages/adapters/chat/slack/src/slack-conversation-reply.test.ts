@@ -198,6 +198,7 @@ describe("a conversation reply row", () => {
   test.each([
     ["plain text", "word ".repeat(9_000)],
     ["a table", `| a | b |\n|---|---|\n| 1 | 2 |\n\n${"word ".repeat(9_000)}`],
+    ["more than the guard reads", "word ".repeat(33_000)],
   ])(
     "a long answer of %s is cut ahead of its blocked-address line, which goes whole before the link",
     async (_name, answer) => {

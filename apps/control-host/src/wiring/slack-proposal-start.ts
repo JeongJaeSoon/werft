@@ -195,6 +195,7 @@ export function slackTaskProposalStarter(
           return {
             rollout: place.rollout,
             shadowListening: place.shadowListening,
+            agentDeleted: place.agentDeleted,
             mode: live.mode,
             listen: live.listen,
             lifecycleStop: lifecycleStopOf(place, live),

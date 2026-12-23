@@ -249,7 +249,7 @@ describe("a budget refusal's notice says when and by whom it lifts", () => {
     en: ["budget limit", "no known price", "1st of next month", "try again"],
     ja: ["予算上限", "単価が分からない", "来月1日", "しばらくしてから"],
   } as const;
-  const ADMIN = { ko: "관리자", en: "admin", ja: "管理者" } as const;
+  const ADMIN = { ko: "어드민", en: "admin", ja: "管理者" } as const;
   const OWNER = { ko: "오너", en: "owner", ja: "オーナー" } as const;
 
   for (const locale of USER_LOCALE_VALUES) {

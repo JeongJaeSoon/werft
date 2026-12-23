@@ -61,7 +61,7 @@ async function toldSinceLastTurn(
   return told !== undefined;
 }
 
-const slackEscaped =(text: string) =>
+const slackEscaped = (text: string) =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 async function enqueueOutsideStopNotice(

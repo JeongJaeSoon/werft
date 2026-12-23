@@ -434,6 +434,29 @@ test("a turn refused over a budget of 0 is owed an answer with what the person i
   expect(await read()).toBeNull();
 });
 
+test("a turn refused over a budget used up, not 0, also says who is reading, for the budget page's link", async () => {
+  const who = await threaded();
+  await db
+    .insert(memberships)
+    .values({ workspaceId: WORKSPACE, userId: who.userId, role: "member" });
+  await who.run();
+  expect(
+    await recordBudgetAccountRefusal(db, {
+      ...who,
+      turnId: "1",
+      owner: "agent",
+    }),
+  ).toBe("recorded");
+  // A DM with the bot is read by the one who asked alone.
+  await client.query("UPDATE session_links SET channel_id = 'D1'");
+  await client.query("UPDATE turns SET status = 'failed', ended_at = now()");
+  const [turn] = (
+    await createPostgresSlackOutboxStore(db).unansweredTurns(50)
+  ).filter((owed) => owed.turnId === 1);
+  expect(turn?.budgetRefusal?.zero).not.toBe(true);
+  expect(turn?.budgetZeroReader).toMatchObject({ role: "member" });
+});
+
 describe("a budget account's refusal on its session", () => {
   test("a person's call the agent's budget refused names the agent's account, on the turn the call was chosen for, once", async () => {
     const who = await threaded();

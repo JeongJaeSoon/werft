@@ -170,6 +170,7 @@ export type ProposalPressPlace = Pick<
   "rollout" | "mode" | "listen" | "lifecycleStop"
 > & {
   shadowListening?: boolean | undefined;
+  agentDeleted?: boolean | undefined;
   /** An admin emergency-stopped the agent in the channel. */
   emergencyStopped: boolean;
 };
@@ -206,6 +207,9 @@ function openRefusalLine({
 /** What keeps a place from hearing a press, as its presser is told it. */
 function unheardLine(place: ProposalPressPlace | null): SlackNotice {
   if (place === null) return { message: "channelUnbound" };
+  if (place.lifecycleStop === "agent_inactive" && place.agentDeleted) {
+    return { message: "agentDeleted" };
+  }
   if (place.lifecycleStop !== null) return STOP_LINES[place.lifecycleStop];
   return { message: place.emergencyStopped ? "emergencyStop" : "channelOff" };
 }

@@ -456,7 +456,7 @@ async function refusedMentions() {
       [randomUUID(), WORKSPACE, AGENT, INSTALLATION],
     );
   };
-  const hear =(shared: boolean) =>
+  const hear = (shared: boolean) =>
     client.query(
       "UPDATE surface_bindings SET external_shared = $1, external_shared_at = now()",
       [shared],
