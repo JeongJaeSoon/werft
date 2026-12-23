@@ -99,7 +99,7 @@ test("audit read fills a turn whose Slack source was deleted", async () => {
     sessionId: other,
     turnId: otherTurn?.id,
   });
-  const read =(ownerId: string, sessionId = id) =>
+  const read = (ownerId: string, sessionId = id) =>
     auditReads(db).auditStoredTexts(ownerId, sessionId, ["1"]);
   expect([...(await read(workspaceId))]).toEqual([
     [
