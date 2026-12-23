@@ -94,12 +94,19 @@ describe("the route the proxies tell how a model call ended", () => {
           streamError: null,
           providerRequestId: "req_01-Ab",
           providerMessageId: "msg_01-Ab",
+          inputTokens: 1,
+          outputTokens: 2,
+          cacheCreationInputTokens: 3,
+          cacheReadInputTokens: 4,
           firstHeaderMs: 700,
           durationMs: 9_000,
           endedAgoMs: 5,
         },
       ]);
     }
+    const none = await told({ ...SEEN, ...OWNERS.session, tokens: null });
+    expect(none.status).toBe(200);
+    expect(none.kept[0]).not.toHaveProperty("inputTokens");
   });
 
   test("without the proxy's bearer it keeps nothing, and without a store there is no route", async () => {
