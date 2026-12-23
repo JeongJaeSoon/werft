@@ -156,6 +156,7 @@ function podSpecOf(m: Manifest): any {
 
 const DIGEST_REF = /^[^@\s]+@sha256:[0-9a-f]{64}$/;
 const CUT_TURN_RETRY_SINCE = "cut-turn-retry-since";
+const ISOLATION_CHECK_VM = "isolation-check-vm";
 const SCHEDULER_RULES = {
   pods: ["create", "delete", "get", "list", "patch"],
   "pods/log": ["get"],
@@ -197,7 +198,9 @@ function check(
     const hands =
       m.metadata.labels?.["app.kubernetes.io/component"] ===
       "isolation-check-targets";
-    const expectMount = mounts || hands;
+    // The isolation-check-vm hook makes the second check with its own token.
+    const expectMount =
+      mounts || hands || componentOf(m) === ISOLATION_CHECK_VM;
     if (pod.automountServiceAccountToken !== expectMount) {
       fail(m, `automountServiceAccountToken is not ${expectMount}`);
     }
@@ -233,13 +236,15 @@ function check(
     errors.push(`${label}: only ${workloads} workloads rendered`);
   }
 
-  // checkCutTurnRetrySinceHook holds that hook's Role to its own rule, and
+  // checkCutTurnRetrySinceHook holds that hook's Role to its own rule,
+  // checkWorkerRuntimeClass the isolation-check-vm hook's, and
   // render-check-worker-namespace.ts the isolation-check-targets hook's.
   const roles = manifests.filter(
     (m) =>
       m.kind === "Role" &&
       m.metadata.labels?.["app.kubernetes.io/component"] !==
         "isolation-check-targets" &&
+      componentOf(m) !== ISOLATION_CHECK_VM &&
       componentOf(m) !== CUT_TURN_RETRY_SINCE,
   );
   if (roles.length !== (scheduler ? 1 : 0)) {
@@ -4668,8 +4673,9 @@ const ISOLATION_CHECK = "ap-werft-isolation-check";
  * worker Pods it makes, the api, which tells which levels the installation
  * has, the isolation check's Pod, which stands in for one, and the
  * conversation runtime's Pod; no other Pod the chart renders runs under it.
- * worker.vm.runtimeClassName is the same for the highest level, with a second
- * isolation check of its own, and never reaches the conversation runtime.
+ * worker.vm.runtimeClassName is the same for the highest level, with a hook
+ * that runs a second isolation check, and never reaches the conversation
+ * runtime.
  * Unset, the render is what it was before the values existed.
  */
 function checkWorkerRuntimeClass(): string[] {
@@ -4776,8 +4782,8 @@ function checkWorkerRuntimeClass(): string[] {
       "set, the render differs by more than the api's and the scheduler's one entry and the one field of the isolation check and of the conversation runtime",
     );
   }
-  // The highest level's class: the same two entries, and a second isolation
-  // check under it; nothing else names it.
+  // The highest level's class: the same two entries, and the argument of the
+  // hook that runs the second isolation check; nothing else names it.
   const VM = "EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS";
   const both = text([
     ...every,
@@ -4795,11 +4801,10 @@ function checkWorkerRuntimeClass(): string[] {
       CONVERSATION_RUNTIME,
       "Deployment/ap-werft-scheduler/scheduler",
       `Job/${ISOLATION_CHECK}`,
-      `Job/${ISOLATION_CHECK}-vm`,
     ])
   ) {
     fail(
-      `the highest class reaches ${JSON.stringify(vmCarriers)}, not the api, the conversation runtime (under the standard class), the scheduler and the two isolation checks alone`,
+      `the highest class reaches ${JSON.stringify(vmCarriers)}, not the api, the conversation runtime and the isolation check (both under the standard class) and the scheduler alone`,
     );
   }
   // The api offers the levels the scheduler's workers run under: the same
@@ -4829,44 +4834,69 @@ function checkWorkerRuntimeClass(): string[] {
       `the api is told EXECUTION_BACKEND=${apiEnv.EXECUTION_BACKEND}, where the chart names it no backend`,
     );
   }
-  const checks = vmManifests.filter(
-    (m) => m.kind === "Job" && m.metadata.name.startsWith(ISOLATION_CHECK),
-  );
-  const classes = Object.fromEntries(
-    checks.map((m) => [m.metadata.name, podSpecOf(m).runtimeClassName]),
-  );
-  if (
-    JSON.stringify(classes) !==
-    JSON.stringify({
-      [ISOLATION_CHECK]: "gvisor",
-      [`${ISOLATION_CHECK}-vm`]: "werft-vm-standin",
-    })
-  ) {
-    fail(
-      `the isolation checks run under ${JSON.stringify(classes)}, not one per class`,
-    );
-  }
-  // The -vm Job is the standard one under another class: the same hardening,
-  // labels, token mount and handoff, so the one runs what the other proves.
-  const sameButClass = (job: Manifest | undefined) => {
-    const copy = structuredClone(job);
-    if (copy === undefined) return undefined;
-    copy.metadata.name = "";
-    // Deleted, not blanked: a Job without a class would gain the key last.
-    delete podSpecOf(copy).runtimeClassName;
-    return JSON.stringify(copy);
-  };
-  const vmDiffers = (jobs: Manifest[], where: string) => {
-    const [standardJob, vmJob] = [ISOLATION_CHECK, `${ISOLATION_CHECK}-vm`].map(
-      (name) => jobs.find((m) => m.metadata.name === name),
-    );
-    if (sameButClass(standardJob) !== sameButClass(vmJob)) {
+  // The hook that copies the standard check under the highest class: after it,
+  // told the class and the workers' namespace, its log in helm's output either
+  // way, and its Role there no wider than that takes and gone once it succeeds.
+  const vmHookDiffers = (rendered: Manifest[], namespace: string) => {
+    const mine = rendered.filter((m) => componentOf(m) === ISOLATION_CHECK_VM);
+    const job = mine.find((m) => m.kind === "Job");
+    const role = mine.find((m) => m.kind === "Role");
+    const hook = job?.metadata.annotations ?? {};
+    const got = {
+      deleted: mine.map((m) => [
+        m.kind,
+        m.metadata.annotations?.["helm.sh/hook-delete-policy"],
+      ]),
+      weight: hook["helm.sh/hook-weight"],
+      logs: hook["helm.sh/hook-output-log-policy"],
+      args: job && podSpecOf(job).containers[0].args.slice(3),
+      namespace: role?.metadata.namespace,
+      rules: role?.rules,
+    };
+    const want = {
+      deleted: [
+        ["ServiceAccount", "before-hook-creation,hook-succeeded"],
+        ["Role", "before-hook-creation,hook-succeeded"],
+        ["RoleBinding", "before-hook-creation,hook-succeeded"],
+        ["Job", "before-hook-creation"],
+      ],
+      weight: "11",
+      logs: "hook-succeeded,hook-failed",
+      args: [
+        "--namespace",
+        namespace,
+        "--job",
+        ISOLATION_CHECK,
+        "--runtime-class",
+        "werft-vm-standin",
+      ],
+      namespace,
+      rules: [
+        { apiGroups: ["batch"], resources: ["jobs"], verbs: ["create"] },
+        {
+          apiGroups: ["batch"],
+          resources: ["jobs"],
+          resourceNames: [ISOLATION_CHECK, `${ISOLATION_CHECK}-vm`],
+          verbs: ["get"],
+        },
+        {
+          apiGroups: ["batch"],
+          resources: ["jobs"],
+          resourceNames: [`${ISOLATION_CHECK}-vm`],
+          verbs: ["delete"],
+        },
+        { apiGroups: [""], resources: ["pods", "events"], verbs: ["list"] },
+        { apiGroups: [""], resources: ["pods/log"], verbs: ["get"] },
+      ],
+    };
+    if (!Bun.deepEquals(got, want)) {
       fail(
-        `${where}the -vm isolation check differs from the standard one by more than its name and class`,
+        `the hook of the highest class's check, with workers in ${namespace}, is ${JSON.stringify(got)}, not ${JSON.stringify(want)}`,
       );
     }
   };
-  vmDiffers(checks, "");
+  // The release namespace of a render without one.
+  vmHookDiffers(vmManifests, "default");
   found.push(
     ...check("worker runtime class and the highest class", vmManifests, true),
   );
@@ -4885,10 +4915,6 @@ function checkWorkerRuntimeClass(): string[] {
   ) {
     fail("the highest class alone changes what the standard level runs under");
   }
-  // In a worker namespace of its own both checks take the addresses from the
-  // one hook's ConfigMap.
-  // The same two rules as above hold there: the token mounts differ with the
-  // handoff, and only the -vm Job's class may.
   const separateManifests = manifestsOf(
     text([
       ...every,
@@ -4898,30 +4924,7 @@ function checkWorkerRuntimeClass(): string[] {
       "worker.vm.runtimeClassName=werft-vm-standin",
     ]),
   );
-  const separate = separateManifests.filter(
-    (m) => m.kind === "Job" && m.metadata.name.startsWith(ISOLATION_CHECK),
-  );
-  const handoffs = separate.map((m) =>
-    podSpecOf(m).containers[0].env.find((e: EnvVar) => e.name === "HANDOFF"),
-  );
-  if (separate.length !== 2 || handoffs.some((e) => e === undefined)) {
-    fail("in a worker namespace of its own a check does not take the handoff");
-  }
-  const separateClasses = Object.fromEntries(
-    separate.map((m) => [m.metadata.name, podSpecOf(m).runtimeClassName]),
-  );
-  if (
-    JSON.stringify(separateClasses) !==
-    JSON.stringify({
-      [ISOLATION_CHECK]: undefined,
-      [`${ISOLATION_CHECK}-vm`]: "werft-vm-standin",
-    })
-  ) {
-    fail(
-      `in a worker namespace of its own the isolation checks run under ${JSON.stringify(separateClasses)}, not one per class`,
-    );
-  }
-  vmDiffers(separate, "in a worker namespace of its own, ");
+  vmHookDiffers(separateManifests, "werft-workers");
   found.push(
     ...check(
       "worker runtime class and the highest class, worker namespace of its own",
@@ -5125,7 +5128,15 @@ function checkWorkerRuntimeClass(): string[] {
       }
       const renderedManifests = manifestsOf(rendered.out);
       const variable = vmSlot ? VM : NAME;
-      const job = vmSlot ? `${ISOLATION_CHECK}-vm` : ISOLATION_CHECK;
+      // The highest level's check takes its class from its hook's argument.
+      const check = renderedManifests.find(
+        (m) =>
+          m.kind === "Job" &&
+          (vmSlot
+            ? componentOf(m) === ISOLATION_CHECK_VM
+            : m.metadata.name === ISOLATION_CHECK),
+      );
+      const pod = check && podSpecOf(check);
       const named = [
         ...["ap-werft-api", "ap-werft-scheduler"].map((deployment) => {
           const holder = renderedManifests.find(
@@ -5138,9 +5149,8 @@ function checkWorkerRuntimeClass(): string[] {
             ).find((e) => e.name === variable)?.value ?? null
           );
         }),
-        ((check) => (check ? podSpecOf(check).runtimeClassName : undefined))(
-          renderedManifests.find((m) => m.metadata.name === job),
-        ) ?? null,
+        (vmSlot ? pod?.containers[0].args.at(-1) : pod?.runtimeClassName) ??
+          null,
       ];
       const want = [nameCase.chart, nameCase.chart, nameCase.chart];
       if (JSON.stringify(named) !== JSON.stringify(want)) {
@@ -6042,6 +6052,7 @@ const MESH_OPT_OUT = {
 // The isolation check's Pod carries the worker's component label.
 const MESH_OUTSIDE = [
   "isolation-check-targets",
+  ISOLATION_CHECK_VM,
   "egress-proxy",
   "conversation-runtime",
   "worker",

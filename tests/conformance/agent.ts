@@ -1,6 +1,7 @@
 import {
   Api,
   deleteAtEnd,
+  E2E_BUDGET_USD,
   type E2eUrls,
   e2eOwnerCookie,
 } from "../e2e/client.ts";
@@ -70,6 +71,7 @@ export async function pushAgent(
       capabilities: { tools: ["Read", "Bash"], mcp: null },
       rules: [],
     },
+    monthly_budget_usd: E2E_BUDGET_USD,
   });
   deleteAtEnd(env.apiUrl, cookie, agent.body.agent.id);
   const release = await web<{ release: { id: string } }>(

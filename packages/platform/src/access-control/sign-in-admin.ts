@@ -106,6 +106,26 @@ export async function requireSignInAdmin(
   };
 }
 
+/**
+ * Runs a login-method write. One the store refuses, the workspace having been
+ * handed over since the policy allowed it, is asked of the policy again, which
+ * records the denial and throws.
+ */
+export async function asLoginMethodOwner<T>(
+  authorization: AuthorizationPolicy,
+  caller: Caller,
+  write: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await write();
+  } catch (error) {
+    if (error instanceof SessionServiceError && error.code === "FORBIDDEN") {
+      await requireLoginMethodOwner(authorization, caller);
+    }
+    throw error;
+  }
+}
+
 /** `requireSignInAdmin` for a change to how people sign in: the primary owner's. */
 export async function requireLoginMethodOwner(
   authorization: AuthorizationPolicy,

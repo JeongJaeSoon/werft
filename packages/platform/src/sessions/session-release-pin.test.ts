@@ -309,6 +309,9 @@ function setup(
         options.turns?.find((turn) => turn.turn_id === turnId) ?? null,
       getReceipt: unreached,
       hiddenAgentRefs: unreached,
+      auditHiddenTitles: unreached,
+      auditDeletedTexts: unreached,
+      auditAnsweredInSlack: unreached,
       readEvents: unreached,
     },
     ...(options.launchable === undefined
@@ -1021,17 +1024,22 @@ describe("a session pinned to an agent release", () => {
       reason: "The agent's monthly budget account refused a model call",
       budget_owner: "agent",
     });
-    // Only the call's reserve took the account over its line: its cost too.
+    // Only the call's reserve took the account over its line: said so, with no
+    // amount to a member (session-budget-amounts.test.ts reads the admins').
     expect(
       await attentionOf({
-        budget_account_refused: { owner: "team", reserveCostUsd: 2.8672 },
+        budget_account_refused: {
+          owner: "team",
+          reserveCostUsd: 2.8672,
+          budgetLeftUsd: 0.994,
+        },
       }),
     ).toEqual({
       code: "BUDGET_EXCEEDED",
       reason:
         "The agent team's monthly budget account refused a model call: the call's highest expected cost goes past what is left of it",
       budget_owner: "team",
-      budget_reserve_cost_usd: "2.867200",
+      budget_short: true,
     });
     // The budget time zone its month lifts in, as the refusal kept it.
     expect(

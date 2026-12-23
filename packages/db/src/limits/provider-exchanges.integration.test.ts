@@ -476,16 +476,14 @@ integration("a budgeted open under concurrent writers", () => {
    * An agent whose month's account exists, so only its row lock orders
    * opens, and the choice of a call a person asked it for.
    */
-  async function agentAccount(costUsd: number | null) {
+  async function agentAccount(costUsd = 1_000_000) {
     const agentId = crypto.randomUUID();
     const owner = { kind: "agent", agentId } as const;
     const budget: BudgetChoice = { rootKind: "user", owner };
-    if (costUsd !== null) {
-      await saveBudgetLimit(asDb(), workspaceId, owner, {
-        costUsd,
-        tokens: null,
-      });
-    }
+    await saveBudgetLimit(asDb(), workspaceId, owner, {
+      costUsd,
+      tokens: null,
+    });
     const warm = await createBudgetLedger(asDb()).reserve({
       callId: `warm-${agentId}`,
       workspaceId,
@@ -557,7 +555,7 @@ integration("a budgeted open under concurrent writers", () => {
   }, 20_000);
 
   test("a budgeted open does not wait on the session and attempt rows a fence holds", async () => {
-    const { budget } = await agentAccount(null);
+    const { budget } = await agentAccount();
     const who = await owner();
     const connection: PoolClient = await pool.connect();
     await connection.query("BEGIN");
@@ -581,7 +579,7 @@ integration("a budgeted open under concurrent writers", () => {
   }, 20_000);
 
   test("a report and an open on one account, both waiting on its row, finish without a deadlock", async () => {
-    const { budget, accountId } = await agentAccount(null);
+    const { budget, accountId } = await agentAccount();
     const who = await owner();
     const reported = crypto.randomUUID();
     await ledger().open({
@@ -628,7 +626,7 @@ integration("a budgeted open under concurrent writers", () => {
     // A budgeted call past its lease, and a transaction holding its call
     // lock, so the writers below queue on it in the order they start.
     async function expiredCall() {
-      const { budget, accountId } = await agentAccount(null);
+      const { budget, accountId } = await agentAccount();
       const who = await owner();
       const exchangeId = crypto.randomUUID();
       await ledger().open({ exchangeId, ...who, reserve: RESERVE, budget });

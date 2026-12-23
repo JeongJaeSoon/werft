@@ -58,6 +58,7 @@ import {
   turnIdSchema,
 } from "../shared/index.ts";
 import { claimAgentsMdSchema, turnPrefaceSchema } from "./agents-md.ts";
+import { permissionGrantSchema, refusedCallSchema } from "./answered-calls.ts";
 import { egressTrustSchema, workerCapabilitiesSchema } from "./capabilities.ts";
 import { checkpointBlockReasonSchema } from "./checkpoint-block-reason.ts";
 import {
@@ -83,6 +84,7 @@ import {
 } from "./turn-reasons.ts";
 import { workerScopeSchema } from "./worker-scope.ts";
 
+export * from "./answered-calls.ts";
 export * from "./capabilities.ts";
 export * from "./checkpoint-block-reason.ts";
 export * from "./claim-git-identity.ts";
@@ -433,10 +435,10 @@ export const runtimeConfigSchema = z
     // (`workspace.settings.web_fetch_preflight`). Only sent to a worker that
     // announced `web_fetch_preflight`, and not part of any fingerprint.
     skip_web_fetch_preflight: z.literal(true).optional(),
-    // A call auto mode refuses goes to a person, who may let the same call
-    // through once. Only sent to a worker that announced
-    // `classifier_approval`, and not part of any fingerprint.
+    // A person is asked about a call auto mode refuses; `classifier_park`
+    // parks that wait. For a worker that announced each, in no fingerprint.
     classifier_approval: z.literal(true).optional(),
+    classifier_park: z.literal(true).optional(),
     permission_mode: permissionModeSchema,
     provider: runtimeProviderSchema,
     project_settings: projectSettingsSchema.optional(),
@@ -514,24 +516,6 @@ export const MAX_RESTORE_CONFIGS = 16;
 // image still resumes. Platform deploys before worker, so a gateway that
 // reads this limit is up before a worker sends past the old one.
 export const MAX_RESTORE_ALTERNATES = 4 * (MAX_RESTORE_CONFIGS + 1);
-
-export const permissionGrantSchema = z
-  .object({
-    request_id: requestIdSchema,
-    turn_id: turnIdSchema,
-    tool: z.string().min(1),
-    input_hash: sha256HexSchema,
-    // The rules the person agreed to keep allowing for the session. Present
-    // only for a worker that announced `approval_remember`; the resumed
-    // engine asks again, and installs a rule only if it offers exactly these.
-    remember_offer: z.array(rememberRuleSchema).min(1).optional(),
-    // The permission policy the request was asked under. Present only for a
-    // worker that announced `grant_policy` and a request registered with
-    // one; such a worker spends no grant without it, nor one whose digest
-    // is not its own run's.
-    policy_digest: sha256HexSchema.optional(),
-  })
-  .strict();
 
 // No CR, LF or NUL: each value becomes one trailer line.
 const trailerValueSchema = z
@@ -798,6 +782,9 @@ export const nextInputResponseSchema = z.object({
         .max(MAX_TURN_SECONDS_MAX)
         .optional(),
       preface: turnPrefaceSchema,
+      // On a turn that carries a parked one on: calls that stay refused in
+      // it. A worker older than the field drops it, and auto mode judges them.
+      refused_calls: z.array(refusedCallSchema).min(1).optional(),
     })
     .nullable(),
   lease_expires_at: timestampSchema,
@@ -1773,7 +1760,6 @@ export type FinalizeRequest = z.infer<typeof finalizeRequestSchema>;
 export type TurnContextReport = z.infer<typeof turnContextReportSchema>;
 export type TurnCompactionReport = z.infer<typeof turnCompactionReportSchema>;
 export type TurnPhasesReport = z.infer<typeof turnPhasesReportSchema>;
-export type PermissionGrant = z.infer<typeof permissionGrantSchema>;
 export type PermissionClassifier = z.infer<typeof permissionClassifierSchema>;
 export type ParkedDelivery = z.infer<typeof parkedDeliverySchema>;
 export type RepositoryAttachOrder = z.infer<typeof repositoryAttachOrderSchema>;

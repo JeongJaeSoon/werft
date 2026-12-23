@@ -45,6 +45,10 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   classifier_approval: true,
   // takeGrant spends a grant only under the policy its `policy_digest` names.
   grant_policy: true,
+  // worker-host-approvals.ts checkpoints the wait for a call auto mode
+  // refused, so its turn parks, and spends the allow carried for one
+  // (`refused_call`) on the same call the resumed engine is made to ask for.
+  classifier_park: true,
   // composition.ts reads the project settings switch by either name.
   repository_instructions: true,
   // worker-host.ts lays the claim's memory folder out (memory-folder.ts)
@@ -68,6 +72,9 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   // worker-host.ts puts a turn's `preface` ahead of its input.
   agents_md: true,
   session_environment: true,
+  // session-environment.ts keeps a repository's values out of the engine's
+  // environment, and the Claude adapter hands them to Bash commands alone.
+  session_shell_environment: true,
   // session-checkpoints.ts fetches what a light checkpoint leaves out before
   // it opens the bundles, or merges its changes onto a fresh clone.
   remote_base_restore: true,

@@ -190,7 +190,10 @@ const run: Way = async (heard, sharing) => {
     agents: {
       get: async () => ({
         agent: { status: "active", ownerless: false },
-        active_release: { id: crypto.randomUUID() },
+        active_release: {
+          id: crypto.randomUUID(),
+          runtime_config_snapshot: {},
+        },
       }),
     },
     identities: {
@@ -219,6 +222,7 @@ const run: Way = async (heard, sharing) => {
         },
       }),
     },
+    providerRefused: async () => false,
     sharingOf: channelSharingNow({ sharing, now }),
   } as unknown as Parameters<typeof routineRunPlaces>[0]);
   const at = await read({

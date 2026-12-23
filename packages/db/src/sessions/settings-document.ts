@@ -42,6 +42,10 @@ import {
 import { and, asc, eq, isNull, ne, type SQL, sql } from "drizzle-orm";
 import { lockManager } from "../access-control/index.ts";
 import { lockCatalogWrites } from "../github/index.ts";
+import {
+  clearProviderRefusals,
+  readProviderRefusals,
+} from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   catalogRepositories,
@@ -194,7 +198,7 @@ async function insertRow(
 
 /**
  * An added connection's per-model entries: a model with rates is `per_token`
- * with them, whether or not model_billing names it too.
+ * unless model_billing names it `none`.
  */
 function importedOverrides(
   add: Extract<SettingsImportAdd, { kind: "connection" }>,
@@ -206,10 +210,7 @@ function importedOverrides(
       (model) => {
         const rates = Object.hasOwn(rated, model) ? rated[model] : undefined;
         const billing = billings[model] ?? "per_token";
-        return [
-          model,
-          rates === undefined ? { billing } : { billing: "per_token", rates },
-        ];
+        return [model, rates === undefined ? { billing } : { billing, rates }];
       },
     ),
   );
@@ -357,8 +358,8 @@ export function createPostgresSettingsDocumentStore(
             }
             // A model the row no longer lists keeps its setting for when it
             // is listed again, but a document names only listed ones. A
-            // model with rates is named under `model_rates` alone, which
-            // makes it `per_token` again on import.
+            // `per_token` model with rates is named under `model_rates`
+            // alone, which makes it `per_token` again on import.
             const listed = Object.entries(row.billingOverrides).filter(
               ([model]) => row.models.includes(model),
             );
@@ -370,7 +371,9 @@ export function createPostgresSettingsDocumentStore(
               entries.connection_model_rates[row.id] =
                 Object.fromEntries(rated);
             }
-            const billing = listed.filter(([, set]) => set.rates === undefined);
+            const billing = listed.filter(
+              ([, set]) => set.rates === undefined || set.billing === "none",
+            );
             if (billing.length > 0) {
               entries.connection_model_billing ??= {};
               entries.connection_model_billing[row.id] = Object.fromEntries(
@@ -718,6 +721,7 @@ function consoleWrites(
   | "setConnectionModelBilling"
   | "disable"
   | "enableConnection"
+  | "retryConnection"
 > {
   const sealIn = async (
     tx: Database,
@@ -850,6 +854,9 @@ function consoleWrites(
         if (await sealIn(tx, owner, value, actor)) {
           await raiseSettingsGeneration(tx);
         }
+        if (owner.kind === "connection") {
+          await clearProviderRefusals(tx, owner.id);
+        }
         const receiptId = await consoleReceipt(
           tx,
           actor,
@@ -893,10 +900,10 @@ function consoleWrites(
         }
         // A connection that charges nothing for a priced model it now lists
         // says so, as setting that model's charge would.
-        const zeroedModels = paidModelsZeroed(
-          models.models,
-          billingOf(held, stored?.overrides),
-        );
+        const zeroedModels = paidModelsZeroed(models.models, {
+          ...billingOf(held, stored?.overrides),
+          rates: undefined,
+        });
         const receiptId = await consoleReceipt(
           tx,
           actor,
@@ -955,6 +962,7 @@ function consoleWrites(
           .where(eq(providerConnections.id, id));
         const zeroedModels = paidModelsZeroed([set.model], {
           ...before,
+          rates: previous === "per_token" ? before.rates : undefined,
           billingOverrides: {
             ...before.billingOverrides,
             [set.model]: set.billing,
@@ -1075,6 +1083,19 @@ function consoleWrites(
         return { outcome: "done" as const, receiptId };
       });
     },
+
+    retryConnection(id, actor) {
+      return asWriter("connection", actor, async (tx) => {
+        if ((await heldRow(tx, "connection", id)) === null) {
+          return { outcome: "not_found" as const };
+        }
+        await clearProviderRefusals(tx, id);
+        const receiptId = await consoleReceipt(tx, actor, "retry_connection", {
+          connection_id: id,
+        });
+        return { outcome: "done" as const, receiptId };
+      });
+    },
   };
 }
 
@@ -1136,7 +1157,8 @@ function listRowsIn(
           const last4 = await storedLast4(tx, await secretOwnerWorkspace(tx));
           const value = (id: string) => last4.get(`${kind}:${id}`) ?? null;
           switch (kind) {
-            case "connection":
+            case "connection": {
+              const refusals = await readProviderRefusals(tx);
               return (
                 await tx
                   .select()
@@ -1152,7 +1174,9 @@ function listRowsIn(
                 network: row.network,
                 models: row.models,
                 billingOverrides: row.billingOverrides,
+                refusals: refusals.filter((it) => it.connectionId === row.id),
               }));
+            }
             case "repository":
               return (
                 await tx

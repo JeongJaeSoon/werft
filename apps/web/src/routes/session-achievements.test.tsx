@@ -419,6 +419,27 @@ describe("session achievements", () => {
     expect(card.textContent).toContain("판정 비용 $0.00 (세션 비용과 별도)");
   });
 
+  test("judge calls counted from an estimate add the session usage's sentence under the judging cost", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      routes(() => json(200, { ...listed, judge_estimated_call_count: 1 })),
+    );
+    const card = await openCard();
+    expect(within(card).getByText(/^마지막 판정/).textContent).toEndWith(
+      "추정 1건: 응답이 사용량을 알리지 않아 추정으로 센 호출입니다",
+    );
+  });
+
+  test("with no estimated judge call the judging cost has no estimate line", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      routes(() => json(200, { ...listed, judge_estimated_call_count: 0 })),
+    );
+    const card = await openCard();
+    within(card).getByText(/^마지막 판정/);
+    expect(card.textContent).not.toContain("추정");
+  });
+
   for (const [status, code, text] of [
     ["skipped", "session_limit", "판정 건너뜀: 세션 판정 횟수 상한에 닿음"],
     ["failed", "outputs_unavailable", "판정 실패: out/ 파일 목록을 읽지 못함"],
@@ -427,6 +448,9 @@ describe("session achievements", () => {
     ["failed", "judge_bad_response", "판정 실패: 판정기 답의 모양이 맞지 않음"],
     // A refusal leaves the judgment succeeded.
     ["succeeded", "judge_refused", "판정기가 답을 거부함"],
+    // Its connection is refused: not a day's budget spent.
+    ["deferred", "judge_http_error", "판정 대기"],
+    ["deferred", null, "하루 판정 예산을 넘어 다음 날 판정"],
   ] as const) {
     test(`a ${status} judgment with ${code} says so`, async () => {
       renderAt(

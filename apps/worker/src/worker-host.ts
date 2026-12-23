@@ -816,13 +816,7 @@ export class WorkerHost {
         execution_generation: claim.execution_generation,
         auth_revision: claim.auth_revision,
       };
-      this.approvals.grants = [...(claim.grants ?? [])];
-      // Only a server that sent `classifier_approval` parses the digest a
-      // registration carries and hands it back on grants.
-      this.approvals.policyDigest =
-        claim.runtime_config.classifier_approval === true
-          ? permissionPolicyDigest(claim.runtime_config)
-          : undefined;
+      this.approvals.claimed(claim);
       this.checkpointRevision = claim.restore?.revision ?? null;
       this.logger.info("worker.claimed", {
         session_id: claim.session_id,
@@ -1400,6 +1394,7 @@ export class WorkerHost {
     );
     const turn = this.beginTurn(input.turn_id, uuid);
     turn.stallAfterSec = input.stall_after_sec;
+    turn.refusedCalls = input.refused_calls;
     const telemetry = claim?.telemetry;
     if (this.tracing !== undefined && telemetry?.enabled === true) {
       turn.spans = this.tracing.emitter.beginTurn(
@@ -1651,7 +1646,8 @@ export class WorkerHost {
       this.settleTurn(unknownOutcome("input_already_consumed"));
       return;
     }
-    run.send({ message, uuid: turn.uuid });
+    const { uuid } = turn;
+    run.send({ message, uuid, ...this.approvals.carriedAnswers(turn) });
     turn.sent = true;
     this.checkpoints.inputSent?.();
     this.armStall(run, turn);

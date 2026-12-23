@@ -14,6 +14,7 @@ import {
   createAuthorizationPolicy,
   type LoginSettingsRecord,
   type LoginSettingsStore,
+  SessionServiceError,
 } from "@werft-ai/platform";
 import { refusal } from "@werft-ai/platform/testing/refusal";
 import { userPrincipal } from "@werft-ai/testkit/callers";
@@ -164,6 +165,42 @@ describe("sign-in settings service", () => {
       );
     }
     expect(asked).toEqual([]);
+  });
+
+  test("a change the store refuses after a handover is recorded as a denial", async () => {
+    for (const change of [
+      { password_login: "emergency_only" as const },
+      { emergency_admin_user_id: USERS.admin },
+    ]) {
+      let owner: string = USERS.admin;
+      const denied: string[] = [];
+      const handOver = async () => {
+        owner = "";
+        throw new SessionServiceError("FORBIDDEN", "handed over");
+      };
+      const admin = createLoginSettingsAdmin({
+        authorization: createAuthorizationPolicy({
+          identity: {
+            reread: (who) => primaryOwnerIs(owner).reread(who),
+          },
+          agents: { agentOf: async () => null, isAdmin: async () => false },
+          decisions: {
+            record: async ({ request, decision }) => {
+              if (decision.outcome === "deny") denied.push(request.action);
+            },
+          },
+        }),
+        store: {
+          hasProviderAccount: async () => true,
+          setPasswordLogin: handOver,
+          setEmergencyAdmin: handOver,
+        } as unknown as LoginSettingsStore,
+      });
+      expect((await refusal(admin.change(caller("admin"), change))).code).toBe(
+        "FORBIDDEN",
+      );
+      expect(denied).toEqual(["login_method.manage"]);
+    }
   });
 
   test("an admin's preview reads their workspace, and their apply goes to the store as theirs", async () => {

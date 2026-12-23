@@ -31,6 +31,7 @@ import * as schema from "../schema.ts";
 import { memberTeams } from "../schema.ts";
 import { endedConversationTurn } from "../testing/conversation-turn-ends.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
+import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { createPostgresConversationCalls } from "./conversation-call-store.ts";
 import { createPostgresConversationTurnListStore } from "./conversation-turn-list.ts";
 
@@ -353,12 +354,6 @@ describe("an agent's conversation turns, for its admins", () => {
       conversationRollout: "on",
     });
     const reserve = conversationCallReserve(LIMITS);
-    await saveBudgetLimit(
-      db,
-      WORKSPACE,
-      { kind: "person_default" },
-      { costUsd: null, tokens: reserve.tokens * 100 },
-    );
     const conversationId = await conversation(AGENT, PUBLIC);
     const place = await topic(AGENT, conversationId, PUBLIC);
     const calls = createPostgresConversationCalls(db);
@@ -456,13 +451,6 @@ describe("an agent's conversation turns, for its admins", () => {
       name: "agent",
       conversationRollout: "shadow",
     });
-    const reserve = conversationCallReserve(LIMITS);
-    await saveBudgetLimit(
-      db,
-      WORKSPACE,
-      { kind: "person_default" },
-      { costUsd: null, tokens: reserve.tokens * 100 },
-    );
     const conversationId = await conversation(AGENT, PUBLIC);
     const place = await topic(AGENT, conversationId, PUBLIC);
     const turnId = conversationTurnIdSchema.parse(randomUUID());
@@ -508,13 +496,6 @@ describe("an agent's conversation turns, for its admins", () => {
       conversationRollout: "on",
       dmEnabled: false,
     });
-    const reserve = conversationCallReserve(LIMITS);
-    await saveBudgetLimit(
-      db,
-      WORKSPACE,
-      { kind: "person_default" },
-      { costUsd: null, tokens: reserve.tokens * 100 },
-    );
     const firstTry = async (channelId: string, kind: "channel" | "dm") => {
       const conversationId = await conversation(
         AGENT,
@@ -566,13 +547,6 @@ describe("an agent's conversation turns, for its admins", () => {
       name: "agent",
       conversationRollout: "on",
     });
-    const reserve = conversationCallReserve(LIMITS);
-    await saveBudgetLimit(
-      db,
-      WORKSPACE,
-      { kind: "person_default" },
-      { costUsd: null, tokens: reserve.tokens * 100 },
-    );
     const conversationId = await conversation(AGENT, null);
     const place = await topic(AGENT, conversationId, "D0DM", "dm");
     const issue = (turnId: ConversationTurnId, retryOf?: ConversationTurnId) =>
@@ -625,13 +599,6 @@ describe("an agent's conversation turns, for its admins", () => {
       name: "agent",
       conversationRollout: "on",
     });
-    const reserve = conversationCallReserve(LIMITS);
-    await saveBudgetLimit(
-      db,
-      WORKSPACE,
-      { kind: "person_default" },
-      { costUsd: null, tokens: reserve.tokens * 100 },
-    );
     const conversationId = await conversation(AGENT, PUBLIC);
     const issue = async (
       place: { id: ConversationTopicId; ts: string | null },
@@ -936,6 +903,7 @@ describe("an agent's conversation turns, for its admins", () => {
     // No field carries a message or an answer.
     for (const item of page.items) {
       expect(Object.keys(item).sort()).toEqual([
+        "budget_left_usd",
         "cost_usd",
         "decision",
         "decision_reason",
@@ -1265,7 +1233,7 @@ describe("an agent's conversation turns, for its admins", () => {
       await client.query(
         `UPDATE conversation_turn_permits SET refusal = 'budget',
           refused_by = $2, unknown_price_too = $3,
-          refused_reserve_cost_usd = 0.056832
+          refused_reserve_cost_usd = 0.056832, refused_budget_left_usd = 0.01
          WHERE turn_id = $1`,
         [id, refusedBy, unknownPriceToo],
       );
@@ -1280,6 +1248,12 @@ describe("an agent's conversation turns, for its admins", () => {
         ]),
       ),
     ).toEqual(want);
+    // What was left goes beside that cost alone.
+    for (const item of page.items) {
+      expect(item.budget_left_usd).toBe(
+        item.refusal_reserve_cost_usd === null ? null : "0.010000",
+      );
+    }
   });
 
   test("names the read tools a turn used, first used first; a permit from before names none known", async () => {
@@ -1374,6 +1348,100 @@ describe("an agent's conversation turns, for its admins", () => {
         turnId: conversationTurnIdSchema.parse(ids.quiet),
       }),
     ).toBeNull();
+  });
+
+  test("an audit page holds one conversation's turns, a DM's or a private channel's, with the sessions each thread opened, and none for another workspace", async () => {
+    const dm = await conversation(AGENT, null);
+    const privately = await conversation(AGENT, "G0PRIVATE");
+    const dmTopic = await topic(AGENT, dm, "D0DIRECT", "dm");
+    const otherDmTopic = await topic(AGENT, dm, null, "dm");
+    const privateTopic = await topic(AGENT, privately, "G0PRIVATE");
+    const older = await turn({
+      conversationId: dm,
+      topicId: dmTopic.id,
+      at: "2026-11-25 10:00:01+00",
+    });
+    const newer = await turn({
+      conversationId: dm,
+      topicId: otherDmTopic.id,
+      at: "2026-11-25 10:00:02+00",
+    });
+    const inChannel = await turn({
+      conversationId: privately,
+      topicId: privateTopic.id,
+      at: "2026-11-25 10:00:03+00",
+    });
+    const linked = randomUUID();
+    const routed = randomUUID();
+    const hidden = randomUUID();
+    // A closed link still names the session the thread opened.
+    for (const sessionId of [linked, hidden]) {
+      await client.query(
+        `INSERT INTO session_links (id, workspace_id, owner_id, session_id,
+          installation_id, surface_binding_id, surface_ref, channel_id,
+          thread_id, opened_by_ts, agent_id, release_id, closed_at,
+          closed_reason)
+         VALUES ($1, $2, 'owner', $3, $4, $4, 'ref', 'D0DIRECT', $5, 'ts',
+          $6, 'r', now(), 'completed')`,
+        [randomUUID(), WORKSPACE, sessionId, randomUUID(), dmTopic.ts, AGENT],
+      );
+    }
+    await seedSessionCleanup(db, {
+      sessionId: hidden,
+      workspaceId: WORKSPACE,
+      state: "deleted",
+    });
+    await client.query(
+      `UPDATE conversation_turns SET decision = 'route_to_task',
+        task_effect = 'routed', routed_session_id = $2 WHERE id = $1`,
+      [inChannel, routed],
+    );
+    const page = (
+      conversationId: string,
+      workspaceId = WORKSPACE,
+      limit = 10,
+    ) =>
+      store().conversationPage({
+        workspaceId,
+        conversationId,
+        cursor: undefined,
+        limit,
+      });
+    const rows = async (conversationId: string) =>
+      (await page(conversationId))?.items.map((row) => [
+        String(row.item.id),
+        row.sessionIds,
+      ]);
+
+    expect(await rows(dm)).toEqual([
+      [newer, []],
+      [older, [linked]],
+    ]);
+    expect(await rows(privately)).toEqual([[inChannel, [routed]]]);
+    expect((await page(dm))?.conversation).toEqual({
+      id: dm,
+      kind: "dm",
+      agent_id: AGENT,
+    });
+    const first = await page(dm, WORKSPACE, 1);
+    const second = await store().conversationPage({
+      workspaceId: WORKSPACE,
+      conversationId: dm,
+      cursor: first?.nextCursor ?? undefined,
+      limit: 1,
+    });
+    expect(second?.items.map((row) => String(row.item.id))).toEqual([older]);
+    expect(second?.nextCursor).toBeNull();
+    expect(await page(dm, randomUUID())).toBeNull();
+
+    expect(first?.slackTextHidden).toBe(false);
+    await db.insert(schema.workspaces).values({
+      id: WORKSPACE,
+      slug: "audit-page",
+      name: "ws",
+      settings: { audit_slack_text_hidden: true },
+    });
+    expect((await page(dm))?.slackTextHidden).toBe(true);
   });
 
   test("a routine's run is not listed, nor read by its id; a person's turn beside it is", async () => {

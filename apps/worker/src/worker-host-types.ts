@@ -7,6 +7,7 @@ import type {
   MemoryDropped,
   MemoryFilesRequest,
   MemoryHarvestRequest,
+  RefusedCall,
   RuntimeConfig,
   SessionRuntime,
   TerminalTurnStatus,
@@ -85,6 +86,7 @@ export type RuntimeLaunch = RuntimeResumePlan & {
   /** The claim's git settings for the engine (git-trailers.ts gitEnvironmentFor). */
   gitEnvironment?: GitEnvironment;
   sessionEnvironment?: Readonly<Record<string, string>>;
+  shellEnvironment?: Readonly<Record<string, string>>;
   /** The claim's `egress_report` token for the engine's proxy variables. */
   egressReportToken?: string;
   /** Where the claim's inspected-HTTPS authorities were written. */
@@ -375,6 +377,8 @@ export type Turn = {
   limit?: TurnLimit;
   /** From the input; none from a control host that predates it. */
   stallAfterSec?: number | undefined;
+  /** From the input: calls refused in the parked turn this one carries on. */
+  refusedCalls?: readonly RefusedCall[] | undefined;
   stall?: StallWatch;
   timers: ReturnType<typeof setTimeout>[];
   turnId: string;

@@ -8,35 +8,33 @@ import { routineRunPlaces } from "./routine-run-place.ts";
 type Deps = Parameters<typeof routineRunPlaces>[0];
 type Budget = Awaited<ReturnType<Deps["budgets"]["get"]>>;
 
-const part = (agentStopped: boolean | null) => ({
-  spent: 0,
-  reserved: 0,
-  agentStopped,
-  stopped: agentStopped === null ? null : false,
-});
-const budget = (cost: boolean | null, tokens: boolean | null) =>
-  ({
-    limit: { costUsd: cost === null ? null : 100, tokens: null },
-    revision: "1",
-    usage: {
-      periodStart: "2026-12-01",
-      agentStopPercent: 80,
-      estimatedCallCount: 0,
-      costUsd: part(cost),
-      tokens: part(tokens),
+/** An agent's budget of `costUsd`, and whether its own work stopped there. */
+const budget = (costUsd: number, agentStopped: boolean): Budget => ({
+  limit: { costUsd },
+  revision: "1",
+  unpricedModel: null,
+  usage: {
+    periodStart: "2026-12-01",
+    timeZone: "UTC",
+    agentStopPercent: 80,
+    estimatedCallCount: 0,
+    costUsd: {
+      spent: 0,
+      converted: 0,
+      reserved: 0,
+      agentStopped,
+      stopped: costUsd === 0,
     },
-  }) as Budget;
+    tokens: { spent: 0, reserved: 0 },
+  },
+});
 
 describe("budgetTakesAgentWork", () => {
   const cases: [string, Budget, boolean][] = [
     ["no such agent", null, false],
-    ["an agent with no limit", budget(null, null), false],
-    ["a cost limit not reached", budget(false, null), true],
-    ["a token limit not reached", budget(null, false), true],
-    ["both limits, neither reached", budget(false, false), true],
-    ["a cost limit that stopped the agent's work", budget(true, null), false],
-    ["a token limit that stopped it", budget(null, true), false],
-    ["both limits, one reached", budget(false, true), false],
+    ["a budget of 0", budget(0, true), false],
+    ["a budget not reached", budget(100, false), true],
+    ["a budget that stopped the agent's work", budget(100, true), false],
   ];
   test.each(cases)("%s: %j → %s", (_what, read, takes) => {
     expect(budgetTakesAgentWork(read)).toBe(takes);
@@ -65,7 +63,11 @@ const PRIVATE = { channelKind: "private_channel" } as const;
 /** What each store answers; a good place unless told. */
 type World = {
   agent: { status: string; ownerless: boolean } | null;
-  release: { id: string } | null;
+  release: {
+    id: string;
+    connection_id: string;
+    runtime_config_snapshot: { model: string };
+  } | null;
   identity: { installationId: string; status: string } | null;
   resolved:
     | { status: "resolved"; agentId: string; installationId: string }
@@ -83,12 +85,18 @@ type World = {
   threadTs: string | null;
   inThread: Awaited<ReturnType<Deps["thread"]>>;
   budget: Budget;
+  /** Whether the provider refuses the release's connection or model. */
+  refused: boolean;
 };
 
 function placesOf(change: Partial<World> = {}) {
   const world: World = {
     agent: { status: "active", ownerless: false },
-    release: { id: ids.releaseId },
+    release: {
+      id: ids.releaseId,
+      connection_id: "anthropic",
+      runtime_config_snapshot: { model: "claude-sonnet-5" },
+    },
     identity: { installationId: ids.installationId, status: "active" },
     resolved: {
       status: "resolved",
@@ -101,7 +109,8 @@ function placesOf(change: Partial<World> = {}) {
     maker: MAKER,
     threadTs: null,
     inThread: null,
-    budget: budget(false, null),
+    budget: budget(100, false),
+    refused: false,
     ...change,
   };
   const asked: string[] = [];
@@ -165,6 +174,10 @@ function placesOf(change: Partial<World> = {}) {
         return world.budget;
       },
     },
+    providerRefused: async ({ connectionId, model }) => {
+      asked.push(`refused ${connectionId} ${model}`);
+      return world.refused;
+    },
     sharingOf: async () => {
       throw new Error("a task run asks no one who shares its channel");
     },
@@ -209,6 +222,7 @@ describe("routineRunPlaces", () => {
         channelId: "C0OPS",
       })}`,
       `budget ${ids.workspaceId} ${ids.agentId}`,
+      "refused anthropic claude-sonnet-5",
     ]);
   });
 
@@ -345,17 +359,18 @@ describe("routineRunPlaces", () => {
       { binding: { ...PRIVATE, status: "left" } },
       "place_unreachable",
     ],
-    [
-      "an agent with no budget",
-      { budget: budget(null, null) },
-      "budget_refused",
-    ],
+    ["a budget of 0", { budget: budget(0, true) }, "budget_zero"],
     [
       "a budget that stopped the agent's work",
-      { budget: budget(true, null) },
+      { budget: budget(100, true) },
       "budget_refused",
     ],
     ["no live agent's budget to read", { budget: null }, "budget_refused"],
+    [
+      "a provider that refuses the release's connection",
+      { refused: true },
+      "provider_refused",
+    ],
   ];
   test.each(blocked)(
     "%s: no run opens, for %j → %s",
@@ -419,7 +434,7 @@ describe("routineRunPlaces", () => {
       threadTs: "1792700000.000900",
     });
     expect((await read()).block).toBeNull();
-    expect(asked.slice(4)).toEqual([
+    expect(asked.slice(4, 6)).toEqual([
       `thread ${routine.id} 1792700000.000900 ${ids.bindingId}`,
       `budget ${ids.workspaceId} ${ids.agentId}`,
     ]);

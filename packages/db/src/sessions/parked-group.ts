@@ -692,7 +692,7 @@ function isAllow(answer: unknown): boolean {
 }
 
 type StoredPayload =
-  | { kind: "permission"; tool: string }
+  | { kind: "permission"; tool: string; classifier?: unknown }
   | { kind: "question"; questions: PendingQuestion[] };
 
 /**
@@ -725,9 +725,14 @@ export function continuationMessage(rows: GroupRow[], cut = true): string {
         : "- Your question: nobody answered before it expired.";
     }
     if (answer.kind === "permission") {
-      return answer.decision === "allow"
-        ? `- Your ${tool} call: allowed. The allow is used by the next identical call.`
-        : `- Your ${tool} call: denied.${answer.reason === undefined ? "" : ` Reason: ${answer.reason}`}`;
+      if (answer.decision !== "allow") {
+        return `- Your ${tool} call: denied.${answer.reason === undefined ? "" : ` Reason: ${answer.reason}`}`;
+      }
+      // Auto mode's check reads this message too, and the answer may no
+      // longer count by the time the call is made: it never says allowed.
+      return payload.kind === "permission" && payload.classifier !== undefined
+        ? `- Your ${tool} call, which auto mode refused: a person has answered. To go on, make the same call again with exactly the same input; the server checks the answer right before the call would run.`
+        : `- Your ${tool} call: allowed. The allow is used by the next identical call.`;
     }
     const questions = payload.kind === "question" ? payload.questions : [];
     return answer.answers

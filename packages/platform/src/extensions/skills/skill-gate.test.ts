@@ -57,6 +57,7 @@ const gate = (input: Partial<SkillGateInput> & Pick<SkillGateInput, "after">) =>
     before: null,
     allowedHosts: new Set(),
     repositoryRootFiles: [],
+    pythonModules: null,
     ...input,
   });
 const rulesOf = (findings: { rule: string }[]) => findings.map((f) => f.rule);
@@ -533,6 +534,228 @@ describe("license (warns)", () => {
     ]) {
       expect(isSpdxExpression(bad)).toBe(false);
     }
+  });
+});
+
+describe("modules a script imports (notices, whole version)", () => {
+  const FILL = [
+    '"""Fills a form.',
+    "",
+    "import docstring_only",
+    '"""',
+    "import json, os.path as osp",
+    "from pypdf import PdfReader",
+    "from reportlab.lib import colors  # import commented_out",
+    "from . import sibling",
+    "from .helpers import draw",
+    "import helpers; import pandas",
+    "def main():",
+    "    import PIL.Image",
+    "    # import not_this",
+    '    print("import quoted")',
+    "",
+  ].join("\n");
+  const skill = [
+    ...licensed("pdf"),
+    text("skills/pdf/scripts/fill.py", FILL),
+    text("skills/pdf/scripts/helpers.py", "import json\n"),
+    text("skills/pdf/README.md", "import markdown_only\n"),
+  ];
+
+  test("a module the image's Python does not import notices module_missing, by script and module", () => {
+    const result = gate({
+      after: skill,
+      pythonModules: new Set(["json", "os", "pypdf", "PIL"]),
+    });
+    expect(result.verdict).toBe("pass");
+    expect(result.notices).toEqual([
+      {
+        rule: "module_missing",
+        paths: ["skills/pdf/scripts/fill.py"],
+        samples: ["reportlab", "pandas"],
+      },
+    ]);
+  });
+
+  test("nothing notices when the image imports every module, the skill's own aside", () => {
+    expect(
+      gate({
+        after: skill,
+        pythonModules: new Set([
+          "json",
+          "os",
+          "pypdf",
+          "PIL",
+          "reportlab",
+          "pandas",
+        ]),
+      }).notices,
+    ).toEqual([]);
+  });
+
+  test("with no list naming the modules, scripts that import any notice modules_unjudged", () => {
+    const ownOnly = text(
+      "skills/pdf/scripts/own.py",
+      "from . import a\nimport helpers\n",
+    );
+    expect(
+      gate({ after: [...skill, ownOnly], pythonModules: null }).notices,
+    ).toEqual([
+      {
+        rule: "modules_unjudged",
+        paths: ["skills/pdf/scripts/fill.py", "skills/pdf/scripts/helpers.py"],
+        samples: [],
+      },
+    ]);
+  });
+
+  test.each([
+    [
+      "triple quotes in a comment",
+      '# wrap it in """ quotes\n"""Reads\nfrom the first page to the last.\n"""\n',
+    ],
+    [
+      "triple quotes in a string",
+      'Q = \'"""\'\n"""\nimport pages from a file\n"""\n',
+    ],
+    [
+      "one triple-quoted string closed and another opened on a line",
+      'A = """a""" + """\nimport nothere\n"""\n',
+    ],
+    ["a semicolon in a string", 'print("a; import foo now")\n'],
+    ["a string continued on the next line", 'A = "abc \\\nfrom the start"\n'],
+    ["an escaped quote", 'A = "\\"; import foo; \\""\n'],
+    ["a raise continued on the next line", "raise A() \\\n  from error\n"],
+    [
+      "a from line continued before its import",
+      "from json.decoder \\\n    import JSONDecoder\n",
+    ],
+    [
+      "the same with Windows line ends",
+      "from json.decoder \\\r\n    import JSONDecoder\r\n",
+    ],
+    [
+      "an f-string whose fields hold other quotes and doubled braces",
+      "A = f\"{{ {b['k']:{w}} }}; import nothere\"\n",
+    ],
+    [
+      "an f-string with a quote outside its fields and a brace in a field's string",
+      'A = f"it\'s {{ {b}; import nothere"\nC = f"{b[\'{\']}"\n',
+    ],
+    ["a string that is no f-string", 'A = "{"\nB = buf"{"\n'],
+  ])("words that are no code are no import: %s", (_what, before) => {
+    const script = text(
+      "skills/pdf/scripts/words.py",
+      `${before}import pandas\n`,
+    );
+    expect(
+      gate({
+        after: [...licensed("pdf"), script],
+        pythonModules: new Set(["json"]),
+      }).notices,
+    ).toEqual([
+      {
+        rule: "module_missing",
+        paths: ["skills/pdf/scripts/words.py"],
+        samples: ["pandas"],
+      },
+    ]);
+  });
+
+  test("an import continued on the next line is read whole, and one after a comment that ends in a backslash too", () => {
+    const script = text(
+      "skills/pdf/scripts/long.py",
+      "import json, \\\n    pandas\nfrom \\\n  numpy import array\n# a path \\\nimport scipy\n",
+    );
+    expect(
+      gate({
+        after: [...licensed("pdf"), script],
+        pythonModules: new Set(["json"]),
+      }).notices.map((notice) => notice.samples),
+    ).toEqual([["pandas", "numpy", "scipy"]]);
+  });
+
+  // The gate has 11 s for a whole version; the quadratic reading this holds
+  // off took over a minute for the first line alone.
+  test("a line as long as a file may be is read in time that grows with its length", () => {
+    const long = "a".repeat(250_000);
+    const startedAt = performance.now();
+    for (const line of [
+      `from ${long}`,
+      `from ${long} ${long}`,
+      `from a${".a".repeat(125_000)} `,
+      `from ${" ".repeat(250_000)}`,
+      `import ${long}`,
+      `A = f"${"{'a'}".repeat(50_000)}"`,
+      `A = f"${"{".repeat(249_999)}"`,
+    ]) {
+      gate({
+        after: [
+          ...licensed("pdf"),
+          text("skills/pdf/scripts/long.py", `${line}\n`),
+        ],
+        pythonModules: new Set(["json"]),
+      });
+    }
+    expect(performance.now() - startedAt).toBeLessThan(5_000);
+  });
+
+  test("a script whose strings cannot be told from its code is not judged, and is said so", () => {
+    for (const open of [
+      'A = """a\n',
+      "A = '''a\n",
+      'A = "a\n',
+      "A = 'a\n",
+      'A = f"{"; import nothere; "}"\n',
+      'A = rF"{b["k"]}"\n',
+      'A = f"""{ """\nimport nothere\n""" }"""\n',
+      'A = f"{\'"\'}"\n',
+    ]) {
+      expect(
+        gate({
+          after: [
+            ...licensed("pdf"),
+            text("skills/pdf/scripts/open.py", `import pandas\n${open}`),
+          ],
+          pythonModules: new Set(["json"]),
+        }).notices,
+      ).toEqual([
+        {
+          rule: "modules_unjudged",
+          paths: ["skills/pdf/scripts/open.py"],
+          samples: [],
+        },
+      ]);
+    }
+  });
+
+  test("a script that is not text is no script to judge", () => {
+    const latin1 = raw(
+      "skills/pdf/scripts/latin1.py",
+      new Uint8Array([...Buffer.from("import pandas # caf"), 0xe9]),
+    );
+    expect(
+      gate({
+        after: [...licensed("pdf"), latin1],
+        pythonModules: new Set(),
+      }).notices.map((notice) => notice.rule),
+    ).not.toContain("module_missing");
+  });
+
+  test("a script the update left alone still notices: the image changes without the skill", () => {
+    expect(
+      gate({
+        before: skill,
+        after: skill,
+        pythonModules: new Set(["json", "os", "pypdf", "PIL", "pandas"]),
+      }).notices,
+    ).toEqual([
+      {
+        rule: "module_missing",
+        paths: ["skills/pdf/scripts/fill.py"],
+        samples: ["reportlab"],
+      },
+    ]);
   });
 });
 

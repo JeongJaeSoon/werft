@@ -8,16 +8,11 @@ import {
   MODEL_NOT_ALLOWED_EVENT_CODE,
   type ModelCutCause,
   memoryAccessSchema,
-  type PendingRememberRule,
-  type PermissionGrant,
   RESPONSE_LANGUAGE_VALUES,
-  rememberRuleSchema,
-  sha256HexSchema,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
   TURN_WORKER_DRAINED_REASON,
   terminalTurnStatusSchema,
-  UNFINISHED_TURN_STATUSES,
   type WorkerEvent,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -144,7 +139,6 @@ import {
   executions,
   MAX_SESSION_COST_USD,
   pendingRequests,
-  permissionGrants,
   providerUsage,
   queueMessages,
   receipts,
@@ -289,6 +283,11 @@ import {
   settleTurnInterrupts,
   turnInterruptPending,
 } from "./turn-interrupts.ts";
+import {
+  carriedRefusals,
+  grantMissedBy,
+  unspentGrants,
+} from "./unspent-grants.ts";
 import { deleteUnassignedWarm } from "./warm-launches.ts";
 import { builtinToolsOf } from "./web-search.ts";
 import {
@@ -1572,115 +1571,6 @@ export function responseLanguageOf(
   return RESPONSE_LANGUAGE_VALUES.find((value) => value === language) ?? null;
 }
 
-// Only for a turn not yet finished: a grant outlives nothing past the turn
-// it was left for. Each is marked as handed to the claiming attempt, which
-// is how nextInput knows an attempt claimed before a grant existed.
-async function unspentGrants(
-  tx: Database,
-  sessionId: string,
-  attemptId: string,
-): Promise<PermissionGrant[]> {
-  const rows = await tx
-    .select({
-      requestId: permissionGrants.requestId,
-      sequence: turns.sequence,
-      tool: pendingRequests.tool,
-      payload: pendingRequests.payload,
-      answer: pendingRequests.answer,
-      inputHash: pendingRequests.inputHash,
-    })
-    .from(permissionGrants)
-    .innerJoin(turns, eq(turns.id, permissionGrants.turnId))
-    .innerJoin(
-      pendingRequests,
-      eq(pendingRequests.requestId, permissionGrants.requestId),
-    )
-    .where(
-      and(
-        eq(permissionGrants.sessionId, sessionId),
-        isNull(permissionGrants.consumedAt),
-        isNull(pendingRequests.settledAt),
-        inArray(turns.status, UNFINISHED_TURN_STATUSES),
-      ),
-    )
-    .orderBy(asc(permissionGrants.requestId));
-  if (rows.length > 0) {
-    await tx
-      .update(permissionGrants)
-      .set({ attemptId })
-      .where(
-        inArray(
-          permissionGrants.requestId,
-          rows.map((row) => row.requestId),
-        ),
-      );
-  }
-  // An allow for a call auto mode refused is the refusing run's to spend,
-  // never a resumed turn's.
-  return rows.flatMap((row) => {
-    const payload = row.payload as {
-      tool?: string;
-      classifier?: unknown;
-      policy_digest?: unknown;
-    };
-    if (payload.classifier !== undefined) return [];
-    const offer = rememberedOffer(row.payload, row.answer);
-    const digest = sha256HexSchema.safeParse(payload.policy_digest).data;
-    return [
-      {
-        request_id: row.requestId,
-        turn_id: String(row.sequence),
-        tool: payload.tool ?? row.tool ?? "",
-        input_hash: row.inputHash,
-        ...(offer === undefined ? {} : { remember_offer: offer }),
-        ...(digest === undefined ? {} : { policy_digest: digest }),
-      },
-    ];
-  });
-}
-
-// The rules a person agreed to keep for the session: the offer the row was
-// registered with, only when the stored answer asked to remember it.
-function rememberedOffer(
-  payload: unknown,
-  answer: unknown,
-): PendingRememberRule[] | undefined {
-  if ((answer as { remember?: unknown } | null)?.remember !== "session") {
-    return undefined;
-  }
-  const offer = rememberRuleSchema
-    .array()
-    .min(1)
-    .safeParse((payload as { remember_offer?: unknown }).remember_offer);
-  return offer.success ? offer.data : undefined;
-}
-
-async function grantMissedBy(
-  tx: Database,
-  turnRowId: number,
-  attemptId: string,
-): Promise<boolean> {
-  // Only a grant a claim would carry: one whose request a cancel settled
-  // goes to no worker, and waiting for it would hold the queue for good.
-  const [missed] = await tx
-    .select({ requestId: permissionGrants.requestId })
-    .from(permissionGrants)
-    .innerJoin(
-      pendingRequests,
-      eq(pendingRequests.requestId, permissionGrants.requestId),
-    )
-    .where(
-      and(
-        eq(permissionGrants.turnId, turnRowId),
-        isNull(permissionGrants.consumedAt),
-        isNull(pendingRequests.settledAt),
-        sql`${permissionGrants.attemptId} IS DISTINCT FROM ${attemptId}`,
-      ),
-    )
-    .limit(1);
-  return missed !== undefined;
-}
-
 // The configs the session ran before its model moved, for a restore that
 // lands on a checkpoint made on one of them. Nothing without a restore.
 function withRestoreConfigs(
@@ -2506,6 +2396,7 @@ export function createPostgresWorkerUnitOfWork(
               memoryAccessSchema.nullable().parse(turn.memoryAccess) ??
               "off",
             ...(preface === undefined ? {} : { preface }),
+            refusedCalls: await carriedRefusals(tx, turn),
           },
         };
       });
@@ -3714,7 +3605,7 @@ export async function recordProviderUsageIn(
     tx,
     input,
   );
-  const priced = input.priceFor(reserved);
+  const { convertedUsd, ...priced } = input.priceFor(reserved);
   const priceVersion = input.priceVersion && priceVersionOf(priced);
   const tokens = reservationTokens(input.usage);
   // What makes two reports the same call. The price is left out: it
@@ -3786,7 +3677,7 @@ export async function recordProviderUsageIn(
     }
     const ledger = await settleProviderExchange(tx, {
       ...input,
-      actual: { costUsd, tokens },
+      actual: { costUsd, tokens, convertedUsd },
     });
     return {
       outcome: "replayed",
@@ -3803,7 +3694,7 @@ export async function recordProviderUsageIn(
     .where(eq(sessions.id, input.sessionId));
   const ledger = await settleProviderExchange(tx, {
     ...input,
-    actual: { costUsd: inserted.costUsd, tokens },
+    actual: { costUsd: inserted.costUsd, tokens, convertedUsd },
   });
   return {
     outcome: "recorded",

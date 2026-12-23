@@ -69,8 +69,36 @@ integration("who may sign in with a password", () => {
     database = await createTempDatabase({ prefix: "login_settings" });
     pool = new Pool({ connectionString: database.url, max: 8 });
     db = drizzle(pool, { schema });
-    store = createPostgresLoginSettingsStore(db);
+    store = asPrimaryOwner(createPostgresLoginSettingsStore(db));
   }, 60_000);
+
+  // Only the primary owner changes how people sign in. These tests are about
+  // the other rules, so whoever writes holds that name for the write alone.
+  const asPrimaryOwner = (
+    real: ReturnType<typeof createPostgresLoginSettingsStore>,
+  ) => {
+    const name = (userId: string) =>
+      db
+        .update(workspaces)
+        .set({ primaryOwnerUserId: userId })
+        .where(eq(workspaces.id, workspaceId));
+    const holding = async <T>(userId: string, write: () => Promise<T>) => {
+      await name(userId);
+      try {
+        return await write();
+      } finally {
+        await name(first);
+      }
+    };
+    return {
+      ...real,
+      setPasswordLogin: (input: Parameters<typeof real.setPasswordLogin>[0]) =>
+        holding(input.audit.userId, () => real.setPasswordLogin(input)),
+      setEmergencyAdmin: (
+        input: Parameters<typeof real.setEmergencyAdmin>[0],
+      ) => holding(input.audit.userId, () => real.setEmergencyAdmin(input)),
+    };
+  };
 
   afterAll(async () => {
     await pool?.end();
@@ -1163,5 +1191,33 @@ integration("who may sign in with a password", () => {
           ),
         );
     }
+  });
+
+  test("a write that waited while the workspace was handed over is refused and changes nothing", async () => {
+    const owner = await person("admin");
+    const successor = await person("admin");
+    const name =
+      "update workspaces set primary_owner_user_id = $1 where id = $2";
+    await pool.query(name, [owner.id, workspaceId]);
+    const before = await settingsRow();
+    const holder = await pool.connect();
+    try {
+      await holder.query("BEGIN");
+      await holder.query(name, [successor.id, workspaceId]);
+      const pending = createPostgresLoginSettingsStore(db)
+        .setEmergencyAdmin({ userId: owner.id, audit: audit(owner.id) })
+        .catch((error: unknown) => error);
+      await lockWaiters(1);
+      await holder.query("COMMIT");
+      expect(await pending).toMatchObject({
+        code: "FORBIDDEN",
+        details: { reason_code: "role" },
+      });
+    } finally {
+      await holder.query("ROLLBACK").catch(() => {});
+      holder.release();
+      await pool.query(name, [first, workspaceId]);
+    }
+    expect(await settingsRow()).toEqual(before);
   });
 });

@@ -179,6 +179,9 @@ export const RECEIPT_OPERATION_VALUES = [
   "set_connection_model_billing",
   "disable_connection",
   "enable_connection",
+  // An admin ended the stop a provider's refusal of the key put on the
+  // agents' own calls.
+  "retry_connection",
   "disable_mcp_server",
   "set_mcp_server_workspaces",
   // An agent's pick resolved a GitHub App repository to a new catalog row.
@@ -245,6 +248,9 @@ export const RECEIPT_OPERATION_VALUES = [
   "set_agent_dm_enabled",
   // A workspace's audit retention changed; the result holds both values.
   "set_audit_retention",
+  // Whether audit reads leave out what people wrote in Slack; the result
+  // holds the value before and after.
+  "set_audit_slack_text",
   "rejudge_session",
   "review_achievement",
   // User variables (E-41). Names, kinds and versions only: a value is never

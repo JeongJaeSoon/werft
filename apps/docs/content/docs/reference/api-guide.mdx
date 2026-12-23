@@ -154,6 +154,7 @@ SID=$(echo "$created" | jq -r .session_id)
 
 - `400`: 본문이 틀렸거나 `Idempotency-Key`가 없다.
 - `404`: 에이전트를 찾을 수 없다.
+- `409 AGENT_NOT_RUNNABLE`: 에이전트가 지금 일할 수 없다. `details.reason_code`가 `agent_budget_zero`이면 월 예산이 $0이다. admin이 [예산을 정하면](/usage-and-limits#에이전트-월-예산-정하기) 바로 만들 수 있다.
 - `409 IDEMPOTENCY_CONFLICT`: 같은 키로 다른 본문을 보냈다.
 - `422 UNSUPPORTED_CAPABILITY`: 모델이나 저장소를 이 서버가 쓸 수 없다.
 
@@ -259,6 +260,7 @@ curl -sS "$API/v1/sessions/$SID/turns/$TURN_ID" "${H[@]}"
 
 흔한 오류:
 
+- `409 AGENT_NOT_RUNNABLE`: 에이전트가 지금 일할 수 없다. 월 예산이 $0일 때도 여기에 들어가며(`details.reason_code: agent_budget_zero`), 메시지는 대기열에 남지 않는다. 예산을 정한 뒤 다시 보낸다.
 - `409 SESSION_PAUSED`: 세션이 멈춰 있다. 먼저 `resume`한다.
 - `409 RECOVERY_REQUIRED`: 먼저 복구 결정을 내린다([7절](#7-outcome_unknownrecovery_required-복구-결정)).
 - `409 SESSION_CLOSED`: 닫힌 세션이다.
