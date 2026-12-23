@@ -51,38 +51,6 @@ const SETTINGS = {
   "settings-mcp-servers": "/settings/workspace/mcp-servers",
   "settings-skills": "/settings/workspace/skills",
 } as const;
-/**
- * Screens still checked for sideways scroll and the breadcrumb but kept out
- * of baseline/: the demo fixtures lack a path they read, so they show
- * createDemoFetch's "Not part of the demo data." error, and an error screen
- * is no baseline. Each goes in once its fixture is filled.
- */
-const NO_BASELINE = new Set<string>([
-  // Not in the demo fixtures, so an error screen is taken; in once filled.
-  "agent-overview",
-  // Not in the demo fixtures, so an error screen is taken; in once filled.
-  "agent-settings",
-  // Not in the demo fixtures, so an error screen is taken; in once filled.
-  "agent-permissions",
-  // Not in the demo fixtures, so an error screen is taken; in once filled.
-  "agent-memory",
-  // Not in the demo fixtures, so an error screen is taken; in once filled.
-  "agent-routines",
-  // Not in the demo fixtures, so an error screen is taken; in once filled.
-  "agent-slack",
-  // Not in the demo fixtures, so an error screen is taken; in once filled.
-  "agent-github",
-  // Not in the demo fixtures, so an error screen is taken; in once filled.
-  "agent-conversations",
-  // Not in the demo fixtures, so an error screen is taken; in once filled.
-  "settings-login",
-  // Not in the demo fixtures, so an error screen is taken; in once filled.
-  "settings-api-keys",
-  // Not in the demo fixtures, so an error screen is taken; in once filled.
-  "settings-mcp-servers",
-  // Not in the demo fixtures, so an error screen is taken; in once filled.
-  "settings-skills",
-]);
 const SCREENS: Record<string, string> = {
   home: "/",
   agents: "/agents",
@@ -176,7 +144,6 @@ for (const locale of LOCALES) {
                 (node) => node.getBoundingClientRect().x,
               );
             }
-            if (NO_BASELINE.has(name)) continue;
             const taken = await stableShot(page, path);
             const file = join(locale, String(width), `${name}.png`);
             if (UPDATE) {
