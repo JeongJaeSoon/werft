@@ -21,11 +21,13 @@ import { sessionLinks, sessions, slackOutbox, turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { slackSessionCleanupNotices } from "../surface/session-cleanup-notice.ts";
 import { slackSessionCloseParticipation } from "../surface/session-close-participation.ts";
+import { slackSessionPurgeParticipation } from "../surface/session-purge-participation.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { fixtureUnansweredInput } from "../testing/unanswered-input.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
+import { createPostgresSessionPurge } from "./cleanup-purge.ts";
 import {
   createPostgresSessionCleanup,
   DEFER_INACTIVE_SESSION,
@@ -868,6 +870,92 @@ describe("closing a deleted session as its restore days run out", () => {
       await aTask(sessionId);
       await awaitingRecovery(sessionId);
     }, "held");
+  });
+});
+
+describe("a database restored from a backup, whose notices and restore days ran out in the meantime", () => {
+  /** A session told, or hidden too, whose days then ran out with no run. */
+  async function backedUp(state: "notified" | "deleted") {
+    const sessionId = await idleSession(40 * DAY, "paused");
+    await toldAndSent(sessionId, 30);
+    if (state === "deleted") {
+      await pass(7 * DAY + HOUR);
+      expect(await run(30)).toMatchObject({ deleted: 1 });
+    }
+    await pass(7 * DAY + HOUR);
+    return sessionId;
+  }
+  const lastRun = (ago: string) =>
+    db.execute(sql`
+      UPDATE session_cleanup_sweep SET last_run_at = now() - ${ago}::interval`);
+  const purgeable = async () =>
+    (
+      await createPostgresSessionPurge(
+        db,
+        "disabled",
+        slackSessionCloseParticipation,
+        slackSessionPurgeParticipation,
+      ).claim()
+    ).claimed.length;
+
+  test.each(["notified", "deleted"] as const)(
+    "a session it has as %s is told anew, with a whole notice before it, when the cleanup last ran more than a day ago",
+    async (state) => {
+      const sessionId = await backedUp(state);
+      const before = await rowOf(sessionId);
+      await lastRun("25 hours");
+      expect(await cleanup().apply(30)).toMatchObject({
+        notified: 1,
+        deleted: 0,
+        closed: 0,
+      });
+      const row = await rowOf(sessionId);
+      expect(row).toMatchObject({
+        state: "notified",
+        deleted_at: null,
+        purge_after: null,
+      });
+      expect(row?.notice_id).not.toBe(before?.notice_id);
+      expect(ms(row?.delete_after ?? null)).toBeGreaterThan(
+        Date.now() + 7 * DAY - HOUR,
+      );
+    },
+  );
+
+  test("the purge leaves a hidden session to that run, and takes it as before within the day", async () => {
+    const sessionId = await backedUp("deleted");
+    await db.execute(sql`
+      UPDATE sessions SET admission_state = 'closed', status = 'stopped'
+      WHERE id = ${sessionId}::uuid`);
+    await lastRun("25 hours");
+    expect(await purgeable()).toBe(0);
+    await lastRun("23 hours");
+    expect(await purgeable()).toBe(1);
+  });
+
+  test("with the setting off a hidden session is shown again, and one hidden within the day stays hidden", async () => {
+    const sessionId = await backedUp("deleted");
+    await lastRun("23 hours");
+    await cleanup().apply(0);
+    expect((await rowOf(sessionId))?.state).toBe("deleted");
+    await lastRun("25 hours");
+    await cleanup().apply(0);
+    expect(await rowOf(sessionId)).toBeUndefined();
+  });
+
+  test("a purge begun goes on, and a session a person brought back keeps its new period", async () => {
+    const purging = await backedUp("deleted");
+    const kept = await backedUp("deleted");
+    await db.execute(sql`
+      UPDATE session_cleanups SET state = 'purging', purge_claimed_at = now()
+      WHERE session_id = ${purging}::uuid`);
+    await db.execute(sql`
+      UPDATE session_cleanups SET state = 'restored', restored_at = now()
+      WHERE session_id = ${kept}::uuid`);
+    await lastRun("25 hours");
+    expect(await cleanup().apply(30)).toMatchObject({ notified: 0 });
+    expect((await rowOf(purging))?.state).toBe("purging");
+    expect((await rowOf(kept))?.state).toBe("restored");
   });
 });
 

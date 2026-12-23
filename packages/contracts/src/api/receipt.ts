@@ -421,6 +421,10 @@ export const RECEIPT_OPERATION_VALUES = [
   // An earlier revision's text erased by a person: the file's id and the
   // revision, nothing of what it said.
   "erase_memory_revision",
+  // A deletion of agent memory the API carried out from its deletion record as
+  // it started, with no actor: the record names no person. The file's id, the
+  // kind of deletion and when it was first made, never its text or path.
+  "delete_memory_again",
   // A session long unused deleted by the cleanup, with no actor: hidden and
   // kept whole until its purge time. The period, the times, how its notice
   // went and the admission state it was hidden in; no title or text.

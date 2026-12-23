@@ -20,6 +20,7 @@ import {
   type CheckpointStorageEnvironment,
   checkpointStorageConfigFromEnv,
 } from "../api/checkpoints.ts";
+import { purgeFailure, withDeletionRecords } from "../api/deletion-records.ts";
 import { openJobDatabase } from "../job-database.ts";
 import { installationConfigOf } from "../wiring/installation-config.ts";
 import { exitWithJob, openJobConnections } from "./one-shot-job.ts";
@@ -45,6 +46,8 @@ type Stores = {
  * `DATABASE_URL`. A deployment that is `unversioned` or has its object store
  * `disabled` names no versions to delete, so its objects are left where they
  * are: the rows still go, and each receipt says the objects were not counted.
+ * A session's purge starts once its deletion record is in the object store;
+ * while the store does not take one, this run starts no other.
  *
  * A line names no session. Returns the exit code: 1 when any session failed.
  * Must not run while a backup is being taken.
@@ -85,14 +88,16 @@ export async function runSessionPurge(input: {
       });
       return 1;
     }
-    const run = await purgeDeletedSessions({
-      steps: createPostgresSessionPurge(stores.db),
-      objects: locked === null ? null : stores.objects,
-      onFailure: (error) =>
-        logger.error("Session purge failed for a session", {
-          error: String(error),
-        }),
-    });
+    const run = await withDeletionRecords(logger, environment, (records) =>
+      purgeDeletedSessions({
+        steps: createPostgresSessionPurge(stores.db, records),
+        objects: locked === null ? null : stores.objects,
+        onFailure: (error) =>
+          logger.error(purgeFailure("Session purge", error), {
+            error: String(error),
+          }),
+      }),
+    );
     logger.info("Session purge completed", {
       purged_count: run.purged,
       taken_over_count: run.takenOver,
