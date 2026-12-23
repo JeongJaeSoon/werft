@@ -12,7 +12,6 @@ import type {
   ConversationAuditReadResponse,
   ListAuditTargetsResponse,
   ListMembersResponse,
-  MemberRow,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
@@ -47,7 +46,7 @@ import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 
 type Category = NonNullable<AuditReadRequest["justification_category"]>;
 
-const CATEGORY = {
+export const CATEGORY = {
   security_incident: "auditView.category.security_incident",
   legal_request: "auditView.category.legal_request",
   subject_request: "auditView.category.subject_request",
@@ -202,11 +201,8 @@ function FindPerson({ onPick }: { readonly onPick: (person: Person) => void }) {
         client.GET("/v1/members", membersQuery(q.trim())),
       ) as Promise<ListMembersResponse>,
   });
-  // One's own reads need no audit view, and an invite has read nothing.
-  const found = members.data?.items.filter(
-    (member: MemberRow) =>
-      member.user_id !== self && member.status !== "invited",
-  );
+  // One's own reads need no audit view.
+  const found = members.data?.items.filter((member) => member.user_id !== self);
   return (
     <SettingsSection
       title={t("auditView.find")}
@@ -463,25 +459,27 @@ function Reading({
       opened.id,
       String(opened.read),
     ),
-    queryFn: ({ pageParam }) => {
+    queryFn: async ({
+      pageParam,
+    }): Promise<AuditReadResponse | ConversationAuditReadResponse> => {
       const body = {
         ...opened.reason,
         limit: 50,
         ...(pageParam ? { cursor: pageParam } : {}),
       };
       return opened.kind === "session"
-        ? (unwrap(
+        ? ((await unwrap(
             client.POST("/v1/sessions/{id}/audit-read", {
               params: { path: { id: opened.id } },
               body,
             }),
-          ) as Promise<AuditReadResponse>)
-        : (unwrap(
+          )) as AuditReadResponse)
+        : ((await unwrap(
             client.POST("/v1/conversations/{conversation_id}/audit-read", {
               params: { path: { conversation_id: opened.id } },
               body,
             }),
-          ) as Promise<ConversationAuditReadResponse>);
+          )) as ConversationAuditReadResponse);
     },
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) =>
