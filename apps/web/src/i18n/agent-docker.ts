@@ -28,6 +28,7 @@ export const agentDockerKo = {
   "agent.docker.version": "이 Werft가 모르는 버전입니다",
   "agent.docker.yes": "Docker 켜짐",
   "agent.docker.no": "Docker 꺼짐",
+  "agent.docker.unusableNames": "이 이름은 쓸 수 없음: {names}",
 };
 export const agentDockerEn: Record<keyof typeof agentDockerKo, string> = {
   "agent.docker.title": "Docker",
@@ -60,6 +61,7 @@ export const agentDockerEn: Record<keyof typeof agentDockerKo, string> = {
     "This version of Werft does not recognize the file version",
   "agent.docker.yes": "Docker on",
   "agent.docker.no": "Docker off",
+  "agent.docker.unusableNames": "These names cannot be used: {names}",
 };
 export const agentDockerJa: Record<keyof typeof agentDockerKo, string> = {
   "agent.docker.title": "Docker",
@@ -92,4 +94,5 @@ export const agentDockerJa: Record<keyof typeof agentDockerKo, string> = {
   "agent.docker.version": "この Werft では認識できないバージョンです",
   "agent.docker.yes": "Docker オン",
   "agent.docker.no": "Docker オフ",
+  "agent.docker.unusableNames": "使用できない名前: {names}",
 };

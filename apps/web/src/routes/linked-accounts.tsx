@@ -17,10 +17,13 @@ import {
   Heading,
   IconTile,
   Page,
+  PageBreadcrumb,
+  PageBreadcrumbLink,
   RowAction,
   RowLines,
   RowList,
   RowListItem,
+  SettingsSection,
   Text,
   Link as TextLink,
   type TileIcon,
@@ -43,6 +46,9 @@ import {
   githubSettingsQuery,
   userLinkReady,
 } from "./workspace-github-user-link.tsx";
+
+// The hash of the links that open this section.
+const SECTION_ID = "linked-accounts";
 
 // One row per service: 64px tall, its button as wide as a row action.
 const SERVICE_ROW =
@@ -82,7 +88,7 @@ function linkRefusal(
 }
 
 /** The caller's accounts on other services; v1 links Slack only. */
-export function LinkedAccountsScreen() {
+export function LinkedAccounts() {
   const { t } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
@@ -217,14 +223,14 @@ export function LinkedAccountsScreen() {
   }, [confirmed, confirming, mutate]);
 
   return (
-    <Page title={t("linked.title")} description={t("linked.intro")}>
+    <SettingsSection
+      id={SECTION_ID}
+      tabIndex={-1}
+      title={t("linked.title")}
+      description={t("linked.intro")}
+    >
       <OutcomeLine outcome={outcome} live />
-      <RowList
-        ref={listRef}
-        variant="joined"
-        // The settings layout zeroes the row inset; a framed list needs it.
-        className="[--werft-row-padding-x:var(--werft-space-4)]"
-      >
+      <RowList ref={listRef} variant="joined">
         <GitHubService
           accounts={accounts.isSuccess ? githubLive : undefined}
           unlinking={unlink.isPending ? unlink.variables?.id : undefined}
@@ -237,6 +243,7 @@ export function LinkedAccountsScreen() {
             <RowLines>
               <span className="flex flex-wrap items-center gap-2">
                 <Heading
+                  level={3}
                   ref={headingRef}
                   tabIndex={-1}
                   className="outline-none"
@@ -329,7 +336,7 @@ export function LinkedAccountsScreen() {
           setConfirming(null);
         }}
       />
-    </Page>
+    </SettingsSection>
   );
 }
 
@@ -391,7 +398,7 @@ function GitHubService({
         <IconTile icon={GitHubTileMark} size="two-line" />
         <RowLines>
           <span className="flex flex-wrap items-center gap-2">
-            <Heading>GitHub</Heading>
+            <Heading level={3}>GitHub</Heading>
             {accounts !== undefined ? (
               <Badge variant={linked ? "green" : "gray"}>
                 {t(linked ? "linked.connected" : "linked.notLinked")}
@@ -493,7 +500,7 @@ function SoonService({
       <IconTile icon={mark} size="two-line" />
       <RowLines>
         <span className="flex flex-wrap items-center gap-2">
-          <Heading>{name}</Heading>
+          <Heading level={3}>{name}</Heading>
           <Badge variant="gray">{t("linked.soon")}</Badge>
         </span>
         <Text
@@ -662,7 +669,11 @@ function LinkCallback({
       await queryClient.invalidateQueries({
         queryKey: queryKeysOf(client).linkedAccounts,
       });
-      await navigate({ to: "/settings/linked-accounts", replace: true });
+      await navigate({
+        to: "/account",
+        hash: "linked-accounts",
+        replace: true,
+      });
     },
   });
 
@@ -684,13 +695,24 @@ function LinkCallback({
         ? linkRefusal(t, finish.error, role)
         : null;
   return (
-    <Page title={t("linked.title")}>
+    <Page
+      title={t("linked.title")}
+      breadcrumb={
+        <PageBreadcrumb label={t("shell.breadcrumb")}>
+          <PageBreadcrumbLink asChild>
+            <Link to="/account">{t("nav.account")}</Link>
+          </PageBreadcrumbLink>
+        </PageBreadcrumb>
+      }
+    >
       {failure ? (
         <div className="flex flex-col gap-[var(--werft-space-block)]">
           <FormError>{failure}</FormError>
           <p className="m-0">
             <TextLink asChild underline="always">
-              <Link to="/settings/linked-accounts">{t("linked.back")}</Link>
+              <Link to="/account" hash="linked-accounts">
+                {t("linked.back")}
+              </Link>
             </TextLink>
           </p>
         </div>

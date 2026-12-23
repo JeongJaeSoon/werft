@@ -69,7 +69,7 @@ export async function main(
   });
   if (config.removed.length > 0) {
     logger.warn(
-      `Ignored removed settings: ${config.removed.join(", ")}. They are no longer read: the forward lists were carried into the workspaces' allowed addresses, the credential lists gave way to the connection, repository and object store settings, and the packages redirect hosts moved into Settings > Workspace > Execution settings; remove them`,
+      `Ignored removed settings: ${config.removed.join(", ")}. They are no longer read: the forward lists were carried into the workspaces' allowed addresses, the credential lists gave way to the connection, repository and object store settings, and the packages redirect hosts moved into Settings > System > Session rules; remove them`,
       {},
     );
   }

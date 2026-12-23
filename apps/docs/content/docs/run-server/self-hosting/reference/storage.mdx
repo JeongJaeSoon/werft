@@ -79,7 +79,7 @@ worker는 checkpoint마다 `out/` 아래 일반 파일을 색인해 manifest `ou
 | checkout 이후 | `W`, `I`, `T`, `U` | `2B + T + U` |
 | fresh fetch (checkpoint 없이 reuse) | 기존 `W, I, T, U` + bare mirror `M` + `Δ` | 세션 사용량 + `M + Δ` |
 
-- **회수 기준과 TTL**: scheduler는 volume을 먼저 나열한 뒤 DB를 조회해 안전하게 회수한다. 실행 설정 "새 작업 공간 보호"(기본 `3600`초)보다 어린 volume과 마운트 중인 volume(`409`)은 건너뛴다. `stopped` 세션(기준 `sessions.updated_at`, 옛 `EXECUTION_WORKSPACE_STOPPED_TTL_SEC`)과 복원 가능한 `paused` 세션(기준 `sessions.paused_at`, 옛 `EXECUTION_WORKSPACE_PAUSED_TTL_SEC`)은 기본 `86400`초(`24`시간) 후 회수 대상이 된다. worker가 떠난 열린 세션도 실행 설정 "쉬는 세션의 작업 공간"(`workspace_detached_ttl_sec`, 기본 `86400`초)이 지나고 마지막 턴까지 checkpoint가 덮었으면 같다. 작업 규칙이 복구 결정 없이 닫은 세션은 `sessions.workspace_retained_until`(`14`일)까지 보존한다.
+- **회수 기준과 TTL**: scheduler는 volume을 먼저 나열한 뒤 DB를 조회해 안전하게 회수한다. 세션 규칙 "새 작업 공간 보호"(기본 `3600`초)보다 어린 volume과 마운트 중인 volume(`409`)은 건너뛴다. `stopped` 세션(기준 `sessions.updated_at`, 옛 `EXECUTION_WORKSPACE_STOPPED_TTL_SEC`)과 복원 가능한 `paused` 세션(기준 `sessions.paused_at`, 옛 `EXECUTION_WORKSPACE_PAUSED_TTL_SEC`)은 기본 `86400`초(`24`시간) 후 회수 대상이 된다. worker가 떠난 열린 세션도 세션 규칙 "쉬는 세션의 작업 공간"(`workspace_detached_ttl_sec`, 기본 `86400`초)이 지나고 마지막 턴까지 checkpoint가 덮었으면 같다. 작업 규칙이 복구 결정 없이 닫은 세션은 `sessions.workspace_retained_until`(`14`일)까지 보존한다.
 - **회수와 resume 직렬화**: 회수 전 DB에 claim(`workspace_reclaim_id`)을 잡고, claim 중 들어오는 resume·parked 응답은 `503 BACKEND_UNAVAILABLE`(`retryable: true`)로 거절한다. 기존 volume의 바이트 용량 label이 새 설정과 다르면 `WorkspaceQuotaError`로 교체를 막고 기존 worker를 유지한다([기존 workspace 이전](/run-server/self-hosting/docker-host-maintenance#1-기존-workspace-이전)).
 
 ## 공통 object store 보호
@@ -92,8 +92,8 @@ Werft는 세션을 지우는 API를 제공하지 않는다. [안 쓰는 세션 �
 
 | 데이터 | 위치 | 보존 기간 | 삭제 주체 | 설정 위치 |
 | --- | --- | --- | --- | --- |
-| 세션·turn·입력·receipt·도구·PR·사용량 원장 | PostgreSQL | 무기한 | 안 쓰는 세션 정리 시 본문·push만 삭제 | 실행 설정 "안 쓰는 세션 정리" |
-| 세션 이벤트 | PostgreSQL / `session-archive/` | 무기한 | 보관 job 이관 후 DB 제거, purge 시 삭제 | 실행 설정 "세션 기록 보관"·"안 쓰는 세션 정리" |
+| 세션·turn·입력·receipt·도구·PR·사용량 원장 | PostgreSQL | 무기한 | 안 쓰는 세션 정리 시 본문·push만 삭제 | 세션 규칙 "안 쓰는 세션 정리" |
+| 세션 이벤트 | PostgreSQL / `session-archive/` | 무기한 | 보관 job 이관 후 DB 제거, purge 시 삭제 | 세션 규칙 "세션 기록 보관"·"안 쓰는 세션 정리" |
 | 세션 복사 일반 변수 값 | PostgreSQL | 닫히거나 reconciler가 지울 때까지(새로 만들지 않음) | 닫기 시 즉시 또는 reconciler | 없음 |
 | 권한 판정·도구 감사·막힌 주소 기록 | PostgreSQL | 무기한. 감사 기록 화면에는 기본 `90`일(`30`–`3650`일) 안의 것만 보인다 | 없음 | `POST /v1/workspaces/{id}/audit-retention`(화면에 보이는 기간) |
 | 로그인 세션 | PostgreSQL | `14`일(사용자당 최근 `10`개) | 재로그인 또는 만료 `30`일 뒤 reconciler | 없음 |
@@ -110,9 +110,9 @@ Werft는 세션을 지우는 API를 제공하지 않는다. [안 쓰는 세션 �
 | 웹 DM·턴 상세 Slack 본문 캐시 | API 메모리 | `30`초(최대 `1,000` 스레드) | 만료·LRU·API 재시작 | 없음 |
 | 삭제·수정 표식(`deleted_sources`·`edited_sources`) | PostgreSQL | `70`분(참조가 있으면 유지) | reconciler | 없음 |
 | API key·사용자·초대·연동·암호화 비밀값 | PostgreSQL | 무기한 | 비밀값은 연결·App 삭제 시 | 없음 |
-| transcript·checkpoint 객체 | bucket `sessions/<id>/` | 포인터 + 부모 `3`개 + 열린 push 고정분 | [checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)·purge job | `checkpointGc.*`, 실행 설정 |
-| 보관한 세션 이벤트 | bucket `session-archive/` | 무기한 | purge job | 실행 설정 "안 쓰는 세션 정리" |
-| 작업 공간 volume | Docker volume / PVC | `stopped`·`paused` `24`시간, 자동 닫기 `14`일 | scheduler | 실행 설정 작업 공간 TTL |
+| transcript·checkpoint 객체 | bucket `sessions/<id>/` | 포인터 + 부모 `3`개 + 열린 push 고정분 | [checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)·purge job | `checkpointGc.*`, 세션 규칙 |
+| 보관한 세션 이벤트 | bucket `session-archive/` | 무기한 | purge job | 세션 규칙 "안 쓰는 세션 정리" |
+| 작업 공간 volume | Docker volume / PVC | `stopped`·`paused` `24`시간, 자동 닫기 `14`일 | scheduler | 세션 규칙 작업 공간 TTL |
 | 프로세스 stdout 로그 | json-file / 노드 log driver | Compose 컨테이너당 `50` MB × `5`파일 | 로그 회전 | `x-logging`·노드 설정 |
 | 미정산 provider 사용량 예약 | PostgreSQL | 정산 시 즉시(비과금 해제 `7`일, 미해제는 유지) | API·reconciler·운영자 CLI | 없음 |
 
@@ -160,7 +160,7 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts
 
 ## 세션 이벤트 보관
 
-오래 쉰 세션의 이벤트를 checkpoint bucket(`session-archive/<session id>/`)으로 옮기는 주간 job이다(`locked` 보호 모드 전용). 실행 설정 "세션 기록 보관"(기본 `180`일, `0` 꺼짐 또는 `30`–`3650`일, 기본 dry-run `true`)으로 제어한다.
+오래 쉰 세션의 이벤트를 checkpoint bucket(`session-archive/<session id>/`)으로 옮기는 주간 job이다(`locked` 보호 모드 전용). 세션 규칙 "세션 기록 보관"(기본 `180`일, `0` 꺼짐 또는 `30`–`3650`일, 기본 dry-run `true`)으로 제어한다.
 
 - 도는 turn, 대기 승인·질문, 열린 push가 있는 세션은 건너뛴다. `1000`개 또는 `8` MiB마다 JSONL.gz 객체를 생성해 legal hold와 대조를 마친 뒤에만 DB 행을 삭제한다.
 - Compose `maintenance`는 주 `1`회(`604800`초, 수동 `docker compose exec maintenance bun run apps/control-host/src/cli/session-archive.ts`), Helm은 `sessionArchive.schedule`(기본 `0 5 * * 0`)로 실행한다.

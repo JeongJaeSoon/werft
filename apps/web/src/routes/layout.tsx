@@ -43,17 +43,15 @@ import {
   useState,
 } from "react";
 import { agentQuery } from "../api/queries.ts";
-import { useCan, useMe } from "../auth/guard.tsx";
+import { useCan, useMe, useScopeReason } from "../auth/guard.tsx";
 import { ReasonButton } from "../auth/reason-button.tsx";
 import { useLeaveSignedOut } from "../auth/signed-out.ts";
 import {
   AppSidebar,
+  isSettingsPath,
   type NavGroup,
   type NavItem,
   navItemFor,
-  PERSONAL_SETTINGS_GROUP,
-  SETTINGS_AREA_LABEL,
-  settingsAreaOf,
   useNavGroups,
   useWorkspaceSettingsNavGroups,
 } from "../components/app-sidebar.tsx";
@@ -64,7 +62,12 @@ import { PhoneHeaderSlotProvider } from "../components/phone-header-slot.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { useTabTitle } from "../components/tab-title.ts";
 import { applyTheme, storedTheme } from "../components/theme.ts";
-import { isWorkPath, useInboxCount } from "../components/work-nav.tsx";
+import {
+  isAccountPath,
+  isWorkPath,
+  SESSION_PATH,
+  useInboxCount,
+} from "../components/work-nav.tsx";
 import {
   errorKey,
   LOCALE_NAMES,
@@ -190,8 +193,7 @@ function LocaleSwitch() {
   );
 }
 
-// The router opens these with a trailing slash too.
-const SESSION_PATH = /^\/sessions\/([^/]+)\/?$/;
+// The router opens it with a trailing slash too.
 const AGENT_PATH = /^\/agents\/([^/]+)\/?$/;
 
 export function AuthedLayout() {
@@ -302,7 +304,7 @@ const DM_LIST_PATH = /^\/dm\/?$/;
 // Under these items every address is a tab of one page, under the item's
 // title, not a screen of its own.
 const ONE_PAGE_ITEMS =
-  /^\/(?:members|operations|settings\/workspace\/integrations)(?:\/|$)/;
+  /^\/(?:members|operations|settings\/workspace\/integrations|agents\/ownerless|sessions\/cleanups|achievements\/rules)(?:\/|$)/;
 
 interface PhoneHead {
   /** The words on the line: the page's title, or the list a screen is under. */
@@ -312,9 +314,9 @@ interface PhoneHead {
   readonly back?: NavItem["to"] | "/more" | "/more/settings" | "/my-sessions";
 }
 
-/** A settings page, the person's own too, leads back to the phone's list of them. */
+/** A settings page leads back to the phone's list of them. */
 function settingsBack(pathname: string): "/more" | "/more/settings" {
-  return settingsAreaOf(pathname) === undefined ? "/more" : "/more/settings";
+  return isSettingsPath(pathname) ? "/more/settings" : "/more";
 }
 
 /**
@@ -357,14 +359,16 @@ function usePhoneHead(
   if (/^\/teams\/?$/.test(pathname)) {
     return { title: t("teams.directory.title"), own: true, back: "/more" };
   }
+  // Nor is the account page, with its key forms and the accounts' callbacks.
+  if (isAccountPath(pathname)) {
+    const own = /^\/account\/?$/.test(pathname);
+    return { title: t("nav.account"), own, back: own ? "/more" : "/account" };
+  }
   const work = groups[0];
   // The settings come first: the admin side's "Workspace settings" row and the
   // settings' "General" share an address, and the line says the page's own
   // word, as its h1 does.
-  const here = navItemFor(
-    [...settings, PERSONAL_SETTINGS_GROUP, ...groups],
-    pathname,
-  );
+  const here = navItemFor([...settings, ...groups], pathname);
   // The conversations are no row of the nav (the work side draws them), so
   // the h1's own word stands for them: the agent roster at /dm says the
   // agents' tab, and a conversation leads back to it.
@@ -436,8 +440,8 @@ function ShellPhoneHeader({
 
 function ShellNewChat({ work }: { readonly work: boolean }) {
   const { t } = useI18n();
-  const canWrite = useCan("sessions:write");
-  return !work ? null : canWrite ? (
+  const reason = useScopeReason("sessions:write");
+  return !work ? null : reason === undefined ? (
     // The start dialog is the work side's to add; until then the
     // conversations are where a new one starts.
     <PhoneHeaderButton
@@ -458,9 +462,7 @@ function ShellNewChat({ work }: { readonly work: boolean }) {
       className="aria-disabled:opacity-50 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground"
       aria-label={t("shell.newChat")}
     >
-      <ReasonButton
-        reason={t("guard.missingScope", { scope: "sessions:write" })}
-      >
+      <ReasonButton reason={reason}>
         <SquarePen aria-hidden="true" />
       </ReasonButton>
     </PhoneHeaderButton>
@@ -581,14 +583,13 @@ function PageTrail({ groups }: { readonly groups: readonly NavGroup[] }) {
   const pathname = usePathname();
   const here = navItemFor(groups, pathname);
   const leaf = useLeafShown(pathname);
-  const area = settingsAreaOf(pathname);
-  if (area) {
-    // Which of the two settings a page belongs to shows on every one of
-    // them, also on one the viewer's settings list leaves out but lets them
-    // read by address. Words, not a link: the area is no page of its own.
+  if (isSettingsPath(pathname)) {
+    // On every settings page, also on one the viewer's settings list leaves
+    // out but lets them read by address. Words, not a link: the settings are
+    // no page of their own.
     return (
       <PageBreadcrumb label={t("shell.breadcrumb")}>
-        {t(SETTINGS_AREA_LABEL[area])}
+        {t("nav.workspaceSettings")}
       </PageBreadcrumb>
     );
   }

@@ -7,9 +7,8 @@ import {
   slackUserKindOf,
 } from "../access-control/authorization.ts";
 import { APPROVAL_PLACE_VALUES } from "../api/event.ts";
+import { approvalWaitText, cleanupNoticeText } from "./slack-dated-notices.ts";
 import {
-  approvalWaitText,
-  cleanupNoticeText,
   listenChangedText,
   listenUndoneText,
   SLACK_NOTICE_MESSAGES,
@@ -32,6 +31,7 @@ describe("slackNoticeFor", () => {
     ["unlinked", "session.submit", "connect", true],
     ["stale_link", "session.submit", "connect", true],
     ["role", "session.submit", "noRequestRight", false],
+    ["restricted_by_admin", "session.submit", "restrictedByAdmin", false],
     ["surface_ceiling", "session.submit", "noRequestRight", false],
     ["role", "session.approve", "noApproveRight", false],
     ["surface_ceiling", "session.approve", "noApproveRight", false],
@@ -526,16 +526,16 @@ describe("cost notices send people to a workspace admin", () => {
 
   test("the session-limit notice says an admin raises the limits, in every locale", () => {
     expect(SLACK_NOTICE_MESSAGES.ko.sessionLimitSpend).toContain(
-      "워크스페이스 어드민이 실행 설정에서 닿은 한도를",
+      "워크스페이스 어드민이 세션 규칙에서 닿은 한도를",
     );
     expect(SLACK_NOTICE_MESSAGES.en.sessionLimitSpend).toContain(
       "It lifts when a workspace admin raises every limit reached",
     );
     expect(SLACK_NOTICE_MESSAGES.en.sessionLimitSpend).toContain(
-      "under Execution settings",
+      "under Session rules",
     );
     expect(SLACK_NOTICE_MESSAGES.ja.sessionLimitSpend).toContain(
-      "ワークスペースの管理者が「実行の設定」で",
+      "ワークスペースの管理者が「セッションルール」で",
     );
   });
 

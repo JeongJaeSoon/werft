@@ -292,6 +292,28 @@ describe("chatItems for a turn its worker's lost lease cut off", () => {
     expect(items.filter((item) => "ownershipLost" in item)).toHaveLength(1);
   });
 
+  test.each([
+    ["agent_deleted", "failed", "session.event.agentDeleted"],
+    ["permission_revoked", "interrupted", "session.event.permissionRevoked"],
+  ] as const)(
+    "a turn ended for %s says so, running or still queued, and offers no way on",
+    (terminal_reason, ended, text) => {
+      const items = chatItems(
+        [],
+        [ended, "cancelled" as const].map((status, index) => ({
+          ...turn(String(index + 1), "Run the ten steps", null),
+          status,
+          terminal_reason,
+          ended_at: "2026-11-23T01:01:30.000Z",
+        })),
+        ({ key }) => key,
+      );
+      expect(items.filter((item) => item.kind !== "user")).toMatchObject(
+        ["ended:1", "ended:2"].map((id) => ({ kind: "notice", id, text })),
+      );
+    },
+  );
+
   test("each cut-off reason is marked apart: the lost lease, the gone worker, the emergency stop", () => {
     const marks = (terminal_reason: string) => {
       const [, cut] = chatItems(
@@ -814,6 +836,68 @@ describe("chatItems for a request no one may answer", () => {
         (part) => part.key,
       ),
     ).toEqual([]);
+  });
+});
+
+describe("chatItems for a repository's commands", () => {
+  const system = (id: string, data: Record<string, unknown>) =>
+    frame(id, "1", "1", { event: "system", data: { type: "system", ...data } });
+
+  test("says in the conversation that they stopped, and nothing for each run", () => {
+    expect(
+      shape(
+        chatItems(
+          [
+            system("1", {
+              subtype: "repository_command_result",
+              repository: "web",
+              moment: "resume",
+              outcome: "no_result",
+            }),
+            system("2", {
+              subtype: "repository_commands_stopped",
+              repository: "web",
+              reason: "no_result",
+            }),
+          ],
+          [],
+          (part) => part.key,
+        ),
+      ),
+    ).toEqual([["notice", "session.event.commandsStopped"]]);
+  });
+
+  test("says when a session starts with other repository settings", () => {
+    const reasons = [
+      "config_previous",
+      "config_default",
+      "docker_blocked",
+      "docker_unavailable",
+      "tool_image_unavailable",
+    ];
+    expect(
+      shape(
+        chatItems(
+          reasons.map((reason, index) =>
+            system(String(index + 1), {
+              subtype: "repository_environment",
+              reason,
+              repositories: ["web"],
+            }),
+          ),
+          [],
+          (part) => part.key,
+        ),
+      ),
+    ).toEqual(
+      [
+        "configPrevious",
+        "configDefault",
+        "configBlocked",
+        "configUnavailable",
+        "configTools",
+      ].map((key) => ["notice", `session.event.${key}`]),
+    );
   });
 });
 

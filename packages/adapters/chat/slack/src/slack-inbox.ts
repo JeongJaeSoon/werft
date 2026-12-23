@@ -6,6 +6,7 @@ import {
 import type {
   SurfaceInboundClaim,
   SurfaceInboundEventStore,
+  SurfaceInboundExpiry,
   SurfaceInboundReceipt,
 } from "@werft-ai/platform";
 
@@ -122,6 +123,16 @@ export class SlackInboundDropped extends Error {
   }
 }
 
+/**
+ * A wait that ran out, thrown by a handler: the post ends and its writers are
+ * told. Elsewhere it reads as a wait, so the next look ends it.
+ */
+export class SlackInboundExpired extends SlackInboundDeferred {
+  constructor(readonly expiry: SurfaceInboundExpiry) {
+    super(0);
+  }
+}
+
 /** A claim whose failure ends its row `failed`: nothing takes it up again. */
 export function slackInboundLastTry(attempts: number): boolean {
   return attempts >= SLACK_INBOUND_MAX_ATTEMPTS;
@@ -204,6 +215,13 @@ export async function drainSlackInbox(deps: {
       input = (await deps.handler(event)) ?? undefined;
     } catch (error) {
       failure = { error };
+    }
+    if (failure?.error instanceof SlackInboundExpired) {
+      if (await deps.inbox.expire(event, failure.error.expiry)) {
+        drain.processed += 1;
+        deps.logger.warn("Slack event waited too long; its writers told", ids);
+      } else lost();
+      return;
     }
     if (failure?.error instanceof SlackInboundDeferred) {
       if (

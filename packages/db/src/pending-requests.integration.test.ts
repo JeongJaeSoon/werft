@@ -98,10 +98,10 @@ integration("pending requests and answers on PostgreSQL", () => {
 
   const gatewayWith = (
     pendingTtlMs?: number | (() => Promise<number>),
-    authorization?: ReturnType<typeof createAuthorizationPolicy>,
+    authorization = createAuthorizationPolicy(),
   ) =>
     testWorkerGateway(db, sampleAppSessionCatalog(), {
-      ...(authorization === undefined ? {} : { authorization }),
+      authorization,
       pending: createPostgresWorkerPendingStore(db),
       options: {
         ...TEST_WORKER_OPTIONS,

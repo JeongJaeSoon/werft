@@ -11,8 +11,10 @@ import * as schema from "../schema.ts";
 import {
   agentReleases,
   authzDecisions,
+  memberships,
   receipts,
   sessions,
+  users,
   workspaces,
 } from "../schema.ts";
 import { routineInput, routineWorld } from "../testing/routines.ts";
@@ -201,6 +203,31 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
         receipt: 11,
       });
     }
+  });
+
+  test("the people named are the workspace's members, disabled ones too, by id and name alone", async () => {
+    const [ours, theirs] = [await workspace(), await workspace()];
+    const join = async (
+      workspaceId: string,
+      displayName: string,
+      disabledAt: Date | null = null,
+    ) => {
+      const id = randomUUID();
+      await db
+        .insert(users)
+        .values({ id, email: `${id}@example.invalid`, displayName });
+      await db
+        .insert(memberships)
+        .values({ workspaceId, userId: id, role: "member", disabledAt });
+      return { user_id: id, display_name: displayName };
+    };
+    const mina = await join(ours, "Mina");
+    const gone = await join(ours, "Gone", new Date());
+    await join(theirs, "Elsewhere");
+    expect(await createPostgresAuditLogReader(db).actors(ours)).toEqual([
+      mina,
+      gone,
+    ]);
   });
 
   test("an MCP call lists its server and tool; a call naming no tool lists the server alone; no other row lists either", async () => {

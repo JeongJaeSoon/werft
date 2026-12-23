@@ -208,6 +208,72 @@ describe("a conversation reply row", () => {
   });
 });
 
+describe("a row that takes a line's post down", () => {
+  const removal = row(
+    { text: "cannot answer now", locale: "en", remove_post: true },
+    { kind: "progress" },
+  );
+
+  function deleting(answer: unknown) {
+    const deleted: { channelId: string; ts: string }[] = [];
+    const delivery = createRowDelivery({
+      slack: {
+        postMessage: async () => {
+          throw new Error("a removal posts nothing");
+        },
+        postEphemeral: async () => {
+          throw new Error("a removal posts nothing");
+        },
+        userImage: async () => null,
+        deleteMessage: async (_token, input) => {
+          deleted.push(input);
+          return { httpStatus: 200, retryAfterHeader: null, body: answer };
+        },
+      },
+      botToken: async () => "bot",
+      consoleOrigin: null,
+    });
+    const deliver = (ts: string | null) =>
+      delivery.direct({
+        row: removal,
+        attempts: 1,
+        begin: async () => ({
+          agentName: "Notes Agent",
+          taskTitle: null,
+          progress: { ts, reposted: true },
+        }),
+      });
+    return { deliver, deleted };
+  }
+
+  const TS = "1700000000.000300";
+
+  test("deletes that post and nothing else", async () => {
+    const { deliver, deleted } = deleting({ ok: true, ts: TS });
+    expect(await deliver(TS)).toEqual({ kind: "sent", ref: TS });
+    expect(deleted).toEqual([{ channelId: "C0ROOM1", ts: TS }]);
+  });
+
+  test("a post already gone is what was asked", async () => {
+    const { deliver } = deleting({ ok: false, error: "message_not_found" });
+    expect(await deliver(TS)).toEqual({ kind: "sent", ref: TS });
+  });
+
+  test("a delete Slack refuses is tried again as any send, with no post in its place", async () => {
+    const { deliver } = deleting({ ok: false, error: "cant_delete_message" });
+    expect(await deliver(TS)).toMatchObject({
+      kind: "retry",
+      code: "cant_delete_message",
+    });
+  });
+
+  test("with no post to name, nothing is asked of Slack", async () => {
+    const { deliver, deleted } = deleting({ ok: true });
+    expect((await deliver(null)).kind).toBe("failed");
+    expect(deleted).toEqual([]);
+  });
+});
+
 describe("the AI line", () => {
   test("is worded in the row's language, the requester only when known", () => {
     expect(slackAiLabelText("ja", "Ada")).toBe(

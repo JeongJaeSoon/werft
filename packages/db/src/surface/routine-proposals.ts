@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type {
   ConversationId,
-  ConversationRoutineProposalEffect,
   ConversationTopicId,
   ConversationTurnId,
   RoutineSchedule,
@@ -15,6 +14,7 @@ import {
   type StoredSourceSet,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
+import { proposalEffectWriter } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -98,12 +98,7 @@ export function createPostgresConversationRoutineProposals(
         ) {
           return "none";
         }
-        const settle = async (effect: ConversationRoutineProposalEffect) => {
-          await tx.execute(sql`
-            UPDATE conversation_turns SET task_effect = ${effect}
-            WHERE id = ${turnId}::uuid`);
-          return effect;
-        };
+        const settle = proposalEffectWriter(tx, turnId);
         if (
           turn.installation_id === null ||
           turn.slack_app_id === null ||

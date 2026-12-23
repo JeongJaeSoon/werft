@@ -123,7 +123,7 @@ helm show values oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" | sed -n 
 | `PLATFORM_SECRET_KEY` | `openssl rand -hex 32` の 64 文字 hex |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | object store アクセスキー（IRSA 利用時は省略） |
 
-`PLATFORM_SECRET_KEY` は保存した認証情報を暗号化するためのキーで、欠けると Pod が起動しません。IRSA で S3 に署名する場合は AWS キー二つを除き、values に `secrets.objectStoreKeys: false` と `serviceAccounts.api.annotations` を設定します。モデル key は Secret に入れず、設置後にコンソールの **設定 > 接続・ツール > モデルプロバイダー > 接続を追加** から登録します。
+`PLATFORM_SECRET_KEY` は保存した認証情報を暗号化するためのキーで、欠けると Pod が起動しません。IRSA で S3 に署名する場合は AWS キー二つを除き、values に `secrets.objectStoreKeys: false` と `serviceAccounts.api.annotations` を設定します。モデル key は Secret に入れず、設置後にコンソールの **設定 > システム設定 > AI モデル > 接続を追加** から登録します。
 
 ```bash
 kubectl create namespace werft
@@ -155,7 +155,7 @@ api:
     CONSOLE_ORIGIN: https://werft.example.com
 ```
 
-未設定でも設置とログインは可能ですが、Slack アプリ作成、Slack・GitHub アカウント連携、コンソールからの GitHub App 作成、[SSO ログイン](/run-server/self-hosting/sso)プロバイダー作成、MCP OAuth 接続・再認証を開始できません。Slack イベント URL はこの値から計算されるため、イベントをコンソールアドレスで受けるなら https origin を指定し、別の公開入口で受けるなら管理者が **設定 > 接続・ツール > アプリ連携 > Slack** の「イベント入口アドレス」にその https アドレスを保存します。設置後に追加・変更した場合は同じ `VERSION` で手順 4 のコマンドを再実行します。
+未設定でも設置とログインは可能ですが、Slack アプリ作成、Slack・GitHub アカウント連携、コンソールからの GitHub App 作成、[SSO ログイン](/run-server/self-hosting/sso)プロバイダー作成、MCP OAuth 接続・再認証を開始できません。Slack イベント URL はこの値から計算されるため、イベントをコンソールアドレスで受けるなら https origin を指定し、別の公開入口で受けるなら管理者が **設定 > 連携・ツール > アプリ連携 > Slack** の「イベント入口アドレス」にその https アドレスを保存します。設置後に追加・変更した場合は同じ `VERSION` で手順 4 のコマンドを再実行します。
 
 #### 可用性の設定（任意） [#가용성-설정선택]
 
@@ -403,7 +403,8 @@ worker:
   - 起動スクリプトを `docker` コンテナ以外が付ける、`docker` コンテナが `/opt/werft-docker` に読み取り専用で丸ごと付けていない、またはそのパスを覆う別の mount がある Pod
   - `docker` コンテナの command が `["/bin/sh", "/opt/werft-docker/docker-start.sh"]` でない、または args がある Pod
   - lifecycle hook や probe がある Pod
-  - `docker` コンテナの env が proxy 設定、docker ディスクの大きさ、socket group 以外を含む、または worker コンテナの `DOCKER_HOST` が `docker` コンテナの socket でない Pod
+  - `docker` コンテナの env が proxy 設定と socket group 以外を含む、または worker コンテナの `DOCKER_HOST` が `docker` コンテナの socket でない Pod
+  - init コンテナが `docker-disk` 一つでない、またはそのコンテナが worker コンテナと違うイメージ、scheduler が決めたものと違う command・args、worker コンテナより広い権限、docker ディスクの大きさ以外の env、`/disk` の docker ディスク以外の mount を持つ、または sidecar である Pod
 
   worker namespace のポリシーは privileged のコンテナをすべて拒否します。worker が release namespace で動く以前の設置と、worker namespace を release namespace から新しい namespace へ移している間は、新しい namespace でもこのルールは worker ラベルの Pod にだけかかります。
 - **起動スクリプトの ConfigMap**: `docker` コンテナは、chart が digest で固定した公式の `docker:<版>-dind` イメージで chart のファイル `files/docker-start.sh` を動かします。このスクリプトは dockerd を起動する前に、ホストのデバイスが見えるか VM でなければ止まります。chart はスクリプトを専用 namespace に immutable な ConfigMap として描き、名前に内容の hash を入れます。スクリプトが変わると名前と拒否ルールが変わり、動いている docker Pod は置き換えられます。scheduler の Role には ConfigMap の権限がありません。
@@ -418,7 +419,7 @@ worker:
 docker セッションの Pod は、worker の分に加えて docker 枠の分を使います。ノードにその分の余裕を残してください。
 
 - **docker 枠**: `worker.vm.docker.memoryMb`(既定 2048)と `cpus`(既定 1)。requests と limits は同じです。
-- **docker ディスク**: Pod ごとに作られ、Pod とともに消えるボリュームです。大きさは `worker.vm.docker.diskMb`(既定 8192)にファイルシステムの分 256MiB を足したものです。`storageClass` から取り、空ならクラスタの既定です。pull したイメージと docker が動かすコンテナのデータはここに置かれ、セッションが終わると消えます。
+- **docker ディスク**: Pod ごとに作られ、Pod とともに消えるボリュームです。大きさは `worker.vm.docker.diskMb`(既定 8192)にファイルシステムの分 256MiB を足したものです。init コンテナ `docker-disk` が worker イメージと worker コンテナの権限でその上に `diskMb` の大きさの XFS イメージファイルを作り、docker コンテナが VM の中でそのファイルを loop で付けます。docker が使う領域はそのファイルの大きさを超えません。guest カーネルが XFS・loop を付けられなければ、docker コンテナは起動しません。`storageClass` から取り、空ならクラスタの既定です。pull したイメージと docker が動かすコンテナのデータはここに置かれ、セッションが終わると消えます。
 
 chart は次の場合にレンダリングを拒否します。
 

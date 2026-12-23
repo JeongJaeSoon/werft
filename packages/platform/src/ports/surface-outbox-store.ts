@@ -354,6 +354,8 @@ export type SurfaceOutboxBody = {
    * thread when Slack will not show it to them alone.
    */
   thread_if_refused?: true;
+  /** On a `progress` row: the post it names is deleted, not edited. */
+  remove_post?: true;
   /** On a `task_proposal` or `look_around_proposal`: the proposal its [Start] names. */
   proposal_id?: TaskProposalId;
   /**
@@ -384,6 +386,11 @@ export type SurfaceOutboxBody = {
   routine_id?: string;
   /** On a `listen_change`: the binding its [Undo] names. */
   binding_id?: string;
+  /**
+   * On an `agent_admin_dm` that a repository file turned Docker on: the agent
+   * its [Block] names and its link opens.
+   */
+  docker_agent_id?: string;
   /**
    * On the `routine_notice` line of a look-around routine that paused itself
    * for runs ignored in a row: the routine its [Turn back on] names.

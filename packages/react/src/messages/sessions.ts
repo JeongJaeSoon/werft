@@ -208,6 +208,7 @@ export const sessionsKo = {
   "session.pending.closedEmergencyStop": "에이전트가 긴급 정지되어 취소됨",
   "session.pending.closedWorkspaceEmergencyStop":
     "워크스페이스가 긴급 정지되어 취소됨",
+  "session.pending.closedAgentDeleted": "에이전트가 삭제되어 취소됨",
   "session.pending.parked":
     "답을 기다리며 일시 정지했습니다. 답이 없으면 {at}에 거절로 보고, 작업은 열려 있어 {continue}",
   "session.pending.parkExpired":
@@ -395,12 +396,12 @@ export const sessionsKo = {
   "session.event.error.modelNotAllowed":
     "{model}이(가) 연결의 모델 목록에서 제외되어 이 세션의 모델 요청이 차단되었습니다. 관리자에게 모델 목록 복원을 요청하거나, 다른 모델로 새 세션을 시작하세요.",
   "session.event.error.modelRemoved":
-    "이 세션이 쓰던 모델 {model}이(가) 연결 {connection}의 사용할 모델에서 빠져 멈췄습니다. 보낸 메시지는 지워지지 않고 기다립니다. 관리자가 설정 > 연결·도구 > 모델 프로바이더에서 그 모델을 다시 켠 뒤, 메시지를 한 번 더 보내야 기다리던 메시지부터 이어서 실행됩니다. 에이전트의 모델을 다른 모델로 바꿔 저장했을 때도 메시지를 한 번 더 보내면 새 모델로 이어서 실행됩니다.",
+    "이 세션이 쓰던 모델 {model}이(가) 연결 {connection}의 사용할 모델에서 빠져 멈췄습니다. 보낸 메시지는 지워지지 않고 기다립니다. 관리자가 설정 > 시스템 설정 > AI 모델에서 그 모델을 다시 켠 뒤, 메시지를 한 번 더 보내야 기다리던 메시지부터 이어서 실행됩니다. 에이전트의 모델을 다른 모델로 바꿔 저장했을 때도 메시지를 한 번 더 보내면 새 모델로 이어서 실행됩니다.",
   ...budgetRefusalsKo,
   "session.event.error.sessionSpend":
-    "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도를 넘어 모델을 부르지 못했습니다. 관리자가 실행 설정의 '세션 비용 한도 (USD)'나 '세션 토큰 한도'를 올리면 풀립니다.",
+    "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도를 넘어 모델을 부르지 못했습니다. 관리자가 세션 규칙의 '세션 비용 한도 (USD)'나 '세션 토큰 한도'를 올리면 풀립니다.",
   "session.event.error.sessionUnknownPriceTokens":
-    "비용을 셀 수 없어 모델을 부르지 않았습니다. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 세션의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문입니다(앞선 호출 때문이면 이 세션에서는 모델을 더 부르지 않습니다). 단가를 아는 모델로 새 세션을 시작하세요. 과금하지 않는 자체 호스팅 모델이면 워크스페이스 어드민이 설정 > 연결·도구 > 모델 프로바이더에서 사설망 주소로 연결을 추가해 쓸 수 있습니다. 사설망 연결에서 단가표에 없는 모델은 0원으로 셉니다.",
+    "비용을 셀 수 없어 모델을 부르지 않았습니다. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 세션의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문입니다(앞선 호출 때문이면 이 세션에서는 모델을 더 부르지 않습니다). 단가를 아는 모델로 새 세션을 시작하세요. 과금하지 않는 자체 호스팅 모델이면 워크스페이스 어드민이 설정 > 시스템 설정 > AI 모델에서 사설망 주소로 연결을 추가해 쓸 수 있습니다. 사설망 연결에서 단가표에 없는 모델은 0원으로 셉니다.",
   "session.event.noCapacity":
     "자리가 없어 시작하지 못했습니다. 기다리던 입력은 실패했습니다.",
   "session.event.noCapacityPaused":
@@ -481,6 +482,9 @@ export const sessionsKo = {
     "기한이 지나 일시 정지했습니다. 카드에 답하면 이어 가고, 답하지 않고 메시지를 보내거나 다시 시작하면 그 요청은 거절로 처리합니다.",
   "session.event.heavyTokenUsePaused":
     "토큰을 많이 써서 일시 정지했습니다. 계속하려면 메시지를 남겨 주세요.",
+  "session.event.agentDeleted": "에이전트가 삭제되어 이 작업을 멈췄습니다.",
+  "session.event.permissionRevoked":
+    "이 작업을 요청한 사람이나 API 키의 권한이 거둬져 멈췄습니다.",
   "session.event.noApproverChannel":
     "이 요청을 승인할 수 있는 사람이 이 채널에 없어 진행하지 않았습니다. 에이전트 관리자가 이 채널에 참여하고 Slack 계정을 연결하게 해 주세요.",
   "session.event.init": "세션 시작",
@@ -696,6 +700,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Cancelled because the agent was emergency-stopped",
   "session.pending.closedWorkspaceEmergencyStop":
     "Cancelled because the workspace was emergency-stopped",
+  "session.pending.closedAgentDeleted":
+    "Cancelled because the agent was deleted",
   "session.pending.parked":
     "Paused while waiting for an answer. With no answer by {at}, it counts as declined; the task stays open, and {continue}",
   "session.pending.parkExpired":
@@ -886,12 +892,12 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.error.modelNotAllowed":
     "Model requests for this session were blocked because {model} is no longer on its connection's model list. Ask an administrator to restore access, or start a new session with another model.",
   "session.event.error.modelRemoved":
-    "This session stopped: its model {model} was taken off the models in use of connection {connection}. The messages you sent are kept and wait. After an admin turns the model back on under Settings > Connections & tools > Model providers, send one more message: only then does the session run again, starting with the ones that waited. If the agent was saved with another model instead, one more message runs them on that model.",
+    "This session stopped: its model {model} was taken off the models in use of connection {connection}. The messages you sent are kept and wait. After an admin turns the model back on under Settings > System > AI models, send one more message: only then does the session run again, starting with the ones that waited. If the agent was saved with another model instead, one more message runs them on that model.",
   ...budgetRefusalsEn,
   "session.event.error.sessionSpend":
-    "With this call's expected usage, this session would pass its cost or token limit, so the model could not be called. An admin can raise “Session cost limit (USD)” or “Session token limit” under Execution settings.",
+    "With this call's expected usage, this session would pass its cost or token limit, so the model could not be called. An admin can raise “Session cost limit (USD)” or “Session token limit” under Session rules.",
   "session.event.error.sessionUnknownPriceTokens":
-    "The cost can't be counted, so the model was not called: the requested model has no known price for this call, or an earlier call in this session had a cost that could not be counted (in that case this session calls no further model). Start a new session on a model with a known price. For a self-hosted model that bills nothing, a workspace admin can add a connection on a private-network address under Settings > Connections & tools > Model providers: there, a model the price tables don't know costs nothing.",
+    "The cost can't be counted, so the model was not called: the requested model has no known price for this call, or an earlier call in this session had a cost that could not be counted (in that case this session calls no further model). Start a new session on a model with a known price. For a self-hosted model that bills nothing, a workspace admin can add a connection on a private-network address under Settings > System > AI models: there, a model the price tables don't know costs nothing.",
   "session.event.noCapacity":
     "There was no room to start. The waiting input failed.",
   "session.event.noCapacityPaused":
@@ -975,6 +981,10 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The request expired and the work is paused. Answering the card carries it on; sending a message or resuming without answering counts the request as declined.",
   "session.event.heavyTokenUsePaused":
     "Paused because this work has used a lot of tokens. Send a message to keep going.",
+  "session.event.agentDeleted":
+    "This work stopped because the agent was deleted.",
+  "session.event.permissionRevoked":
+    "This work stopped because the person or API key that asked for it lost permission.",
   "session.event.noApproverChannel":
     "No one in this channel can approve this request, so it was not carried out. Ask an agent admin to join this channel and connect their Slack account.",
   "session.event.init": "Session started",
@@ -1185,6 +1195,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "エージェントが緊急停止されたため取り消し",
   "session.pending.closedWorkspaceEmergencyStop":
     "ワークスペースが緊急停止されたため取り消し",
+  "session.pending.closedAgentDeleted": "エージェントが削除されたため取り消し",
   "session.pending.parked":
     "回答を待って一時停止しました。{at}までに回答がなければ拒否として扱い、作業は開いたままなので{continue}",
   "session.pending.parkExpired":
@@ -1368,12 +1379,12 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.error.modelNotAllowed":
     "{model} が接続のモデル一覧から外れたため、このセッションのモデルリクエストがブロックされました。管理者に許可の復元を依頼するか、別のモデルで新しいセッションを開始してください。",
   "session.event.error.modelRemoved":
-    "このセッションが使っていたモデル {model} が接続 {connection} の「使用するモデル」から外れたため、止まりました。送ったメッセージは消えずに待機します。管理者が「設定 > 接続・ツール > モデルプロバイダー」でそのモデルをもう一度オンにしたあと、メッセージをもう一度送ったときに、待機していたメッセージから順に再開します。エージェントのモデルを別のモデルに変えて保存した場合も、メッセージをもう一度送ると新しいモデルで続きから再開します。",
+    "このセッションが使っていたモデル {model} が接続 {connection} の「使用するモデル」から外れたため、止まりました。送ったメッセージは消えずに待機します。管理者が「設定 > システム設定 > AI モデル」でそのモデルをもう一度オンにしたあと、メッセージをもう一度送ったときに、待機していたメッセージから順に再開します。エージェントのモデルを別のモデルに変えて保存した場合も、メッセージをもう一度送ると新しいモデルで続きから再開します。",
   ...budgetRefusalsJa,
   "session.event.error.sessionSpend":
-    "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限を超えるため、モデルを呼び出せませんでした。管理者が「実行の設定」の「セッションの費用上限 (USD)」または「セッションのトークン上限」を上げると解除されます。",
+    "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限を超えるため、モデルを呼び出せませんでした。管理者が「セッションルール」の「セッションの費用上限 (USD)」または「セッションのトークン上限」を上げると解除されます。",
   "session.event.error.sessionUnknownPriceTokens":
-    "費用を数えられないため、モデルを呼び出しませんでした。要求したモデルにこの呼び出しに合う単価がないか、このセッションの前の呼び出しに費用を数えられないものがあったためです（後者の場合、このセッションではこれ以上モデルを呼び出しません）。単価が分かるモデルで新しいセッションを始めてください。課金のない自前ホストのモデルなら、ワークスペースの管理者が「設定 > 接続・ツール > モデルプロバイダー」で、プライベートネットワークのアドレスの接続を追加して使えます。プライベートネットワークの接続では、単価表にないモデルは0円で数えます。",
+    "費用を数えられないため、モデルを呼び出しませんでした。要求したモデルにこの呼び出しに合う単価がないか、このセッションの前の呼び出しに費用を数えられないものがあったためです（後者の場合、このセッションではこれ以上モデルを呼び出しません）。単価が分かるモデルで新しいセッションを始めてください。課金のない自前ホストのモデルなら、ワークスペースの管理者が「設定 > システム設定 > AI モデル」で、プライベートネットワークのアドレスの接続を追加して使えます。プライベートネットワークの接続では、単価表にないモデルは0円で数えます。",
   "session.event.noCapacity":
     "空きがなく開始できませんでした。待っていた入力は失敗しました。",
   "session.event.noCapacityPaused":
@@ -1458,6 +1469,10 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "期限が過ぎたため一時停止しました。カードに回答すると再開し、回答せずにメッセージを送るか再開すると、そのリクエストは拒否として扱います。",
   "session.event.heavyTokenUsePaused":
     "トークンを多く使ったため一時停止しました。続けるにはメッセージを残してください。",
+  "session.event.agentDeleted":
+    "エージェントが削除されたため、この作業を停止しました。",
+  "session.event.permissionRevoked":
+    "この作業を依頼した人またはAPIキーの権限が取り消されたため、停止しました。",
   "session.event.noApproverChannel":
     "このチャンネルにはこのリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者にこのチャンネルへの参加とSlackアカウントの連携を依頼してください。",
   "session.event.init": "セッション開始",

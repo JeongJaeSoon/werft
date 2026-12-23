@@ -9,7 +9,7 @@ not run as-is is ```sh or ```text.
 
 저장소를 clone한 머신에서 `scripts/local.sh`로 스택을 띄우고, curl만으로 세션의 전체 경로를 한 번 돈다: 생성 → 이벤트 관찰 → 권한 요청 응답 → 후속 메시지 → interrupt → pause → resume(복원) → terminate → 복구 결정 → resume.
 
-로컬 스택의 기본은 실제 Claude다. 옵션 없는 `scripts/local.sh up`은 실제 Messages API를 부르는 스택을 띄운다. key는 DB에 암호화해 저장하는 값뿐이다. 콘솔의 설정 > 연결·도구 > 모델 프로바이더에서 `anthropic` 연결의 **API 키 설정**으로 넣거나, 셸의 `ANTHROPIC_API_KEY`를 주면 `up`이 데모 owner로 API를 불러 저장한다. key 없이 뜬 스택은 fake로 바뀌지 않고 모델 연결에 key가 없는 채로 남는다. 이 문서는 결과가 매번 같아야 하고 CI가 key 없이 돌려야 하므로 `--fake-model`로 띄운다. 그러면 migrate가 `tests/fixtures/settings/fake-model.json`을 가져오고 compose의 `fake-messages` 서비스를 Messages API로 쓴다. 모델 계정은 필요 없다. 각 워커 안에서는 **진짜 Claude Code**(Agent SDK 0.3.270에 번들된 실행 파일)가 돌고, fake는 프롬프트에 적힌 대본대로 답한다(§ [스크립트된 프롬프트](#스크립트된-프롬프트)). 실제 Claude로 같은 스택을 쓰는 방법은 [5장](#5-실제-claude로-확인하기-선택-유료)에 있다.
+로컬 스택의 기본은 실제 Claude다. 옵션 없는 `scripts/local.sh up`은 실제 Messages API를 부르는 스택을 띄운다. key는 DB에 암호화해 저장하는 값뿐이다. 콘솔의 설정 > 시스템 설정 > AI 모델에서 `anthropic` 연결의 **API 키 설정**으로 넣거나, 셸의 `ANTHROPIC_API_KEY`를 주면 `up`이 데모 owner로 API를 불러 저장한다. key 없이 뜬 스택은 fake로 바뀌지 않고 모델 연결에 key가 없는 채로 남는다. 이 문서는 결과가 매번 같아야 하고 CI가 key 없이 돌려야 하므로 `--fake-model`로 띄운다. 그러면 migrate가 `tests/fixtures/settings/fake-model.json`을 가져오고 compose의 `fake-messages` 서비스를 Messages API로 쓴다. 모델 계정은 필요 없다. 각 워커는 [Claude 어댑터의 의존성 선언](../packages/adapters/runtimes/claude/package.json)에 명시한 Agent SDK에 포함된 **진짜 Claude Code**를 실행한다. fake는 프롬프트에 적힌 대본대로 답한다(§ [스크립트된 프롬프트](#스크립트된-프롬프트)). 실제 Claude로 같은 스택을 쓰는 방법은 [5장](#5-실제-claude로-확인하기-선택-유료)에 있다.
 
 이 문서의 `bash` 블록은 CI(`quickstart` job)가 새 clone에서 순서대로 실행한다. `jq -e`로 시작하는 줄은 `true`를 출력해야 한다. `false`가 나오면 그 단계가 기대와 다르게 끝난 것이고, CI에서는 그 자리에서 실패한다. 같은 시나리오를 `tests/e2e/alpha-path.e2e.ts`가 CI(`e2e` job)에서 자동으로 돈다.
 
@@ -92,7 +92,7 @@ scripts/local.sh status
 
 `--fake-model`로 띄운 스택에서는 계정 다음에 화면을 채울 데모 데이터를 공개 API로 더한다(`apps/control-host/src/cli/demo-data.ts`). 데모 owner가 에이전트 셋(`release-notes`·`code-review`는 저장소 `sample-app`, `support-triage`는 저장소 없음)을 만들어 게시하고, owner와 member가 세션 일곱 개를 연다. owner의 세션은 쉬는 중(성과물 `out/release-notes.md` 하나), 진행 중, 권한 요청 대기, 종료가 하나씩이고, member의 세션은 질문 대기, 쉬는 중, 제목 없는 쉬는 중이다. owner의 진행 중·권한 요청 세션은 owner에게만 공유돼 있어 member 목록에는 다섯 개, owner 목록에는 일곱 개가 보인다. 모델은 fake가 대본대로 답하므로 세션 상세의 첫 메시지에 `GATE-SPEC` 대본이 그대로 보이고, 사용량은 fake 호출이 남긴 아주 작은 값이다. 시드는 세션을 하나씩 열고 원하는 상태가 될 때까지 기다리므로 몇 분 걸린다. 상태는 시드 직후의 모습이다. 진행 중 세션은 fake가 단계마다 답을 늦게 돌려줘서 약 1시간(worker의 turn 상한) 진행 중으로 남고, 질문·권한 요청은 답하지 않으면 30분 뒤 만료된다. 그 뒤 화면을 다시 채우려면 `scripts/local.sh reset --fake-model`로 새로 띄운다(데이터를 모두 지운다). 에이전트는 slug로, 세션은 제목으로(제목 없는 세션은 첫 메시지로) 찾아 이미 있으면 건너뛴다. 그래서 다시 돌려도 중복이 없고 기존 데이터를 지우거나 바꾸지 않는다. 시드는 끝날 때 자기가 연 로그인 세션을 로그아웃해서, 다시 돌려도 브라우저의 데모 로그인이 밀려나지 않는다. 앞선 시드가 세션을 만든 뒤 마무리 전에 실패했으면(owner만 공유, 성과물, 종료 중 하나가 빠짐) 다시 돌릴 때 `incomplete`를 출력하고 실패한다. 쉬는 중·답변 대기·진행 중은 시드 뒤에 저절로 바뀌므로 보지 않는다. 그 세션은 고치지 않으므로 `reset`으로 다시 띄운다. 연동 계정(Slack·GitHub)과 PR은 실제 provider가 필요해 만들지 않는다. 사용하는 연결(`fake-messages`)이 fake Messages API(`http://fake-messages:4010`)를 부르지 않으면 CLI가 exit 2로 거부하고 `local.sh`는 `local.sh: demo data not added`를 출력한 뒤 `up`을 마친다. 옵션 없는 `up`(실제 Claude)이 이 경우다. `LOCAL_DEMO_DATA=0`이면 계정만 만든다.
 
-로컬 스택은 머신마다 하나로 쓴다. project 이름 `werft`, 0장의 포트, worker label `werft.installation=local`이 기본값이다. `local.sh`는 이 값을 스스로 정하지 않고 `COMPOSE_PROJECT_NAME`·`COMPOSE_FILE`·`EXECUTION_INSTALLATION_ID`를 compose가 해석한 그대로의 스택(`docker compose config`)을 따른다. `up`은 그 스택이 여는 포트를 점검하고 `docker compose port api 3000`이 알려 주는 주소의 `/readyz`를 기다린다. `down`은 떠 있는 스택의 egress proxy가 가진 installation id(컨테이너가 하나도 없으면 compose가 해석한 `EXECUTION_INSTALLATION_ID`)의 label이 붙은 worker 자원을 지운다. `up`과 `reset`은 환경 변수 `COMPOSE_FILE`의 파일들(없으면 `compose.yaml`) 위에 overlay를 얹는다. 옵션이 없으면 `infra/compose.real-model.yml`, `--fake-model`이면 `infra/compose.fake-model.yml`이다. 실제 모델 스택에서는 `local.sh`가 세션 비용 3 USD와 턴 시간 600초, 이 두 값을 데모 owner로 실행 설정에 넣고 다시 읽어 맞는지 본다. 넣지 못하면 스택을 멈추고 `up`이 실패한다. 이 문서의 명령(`API=http://127.0.0.1:3000`, 3장의 `installation=local` label)은 기본값 기준이다. compose의 포트는 `infra/`에 고정돼 있어서, project만 바꾼 두 번째 스택은 `up`의 포트 점검에서 멈춘다. 다른 스택 옆에서 돌려야 하면 자기 project와 임시 포트로 뜨는 `tests/e2e/run.sh`를 쓴다(4장).
+로컬 스택은 머신마다 하나로 쓴다. project 이름 `werft`, 0장의 포트, worker label `werft.installation=local`이 기본값이다. `local.sh`는 이 값을 스스로 정하지 않고 `COMPOSE_PROJECT_NAME`·`COMPOSE_FILE`·`EXECUTION_INSTALLATION_ID`를 compose가 해석한 그대로의 스택(`docker compose config`)을 따른다. `up`은 그 스택이 여는 포트를 점검하고 `docker compose port api 3000`이 알려 주는 주소의 `/readyz`를 기다린다. `down`은 떠 있는 스택의 egress proxy가 가진 installation id(컨테이너가 하나도 없으면 compose가 해석한 `EXECUTION_INSTALLATION_ID`)의 label이 붙은 worker 자원을 지운다. `up`과 `reset`은 환경 변수 `COMPOSE_FILE`의 파일들(없으면 `compose.yaml`) 위에 overlay를 얹는다. 옵션이 없으면 `infra/compose.real-model.yml`, `--fake-model`이면 `infra/compose.fake-model.yml`이다. 실제 모델 스택에서는 `local.sh`가 세션 비용 3 USD와 턴 시간 600초, 이 두 값을 데모 owner로 세션 규칙에 넣고 다시 읽어 맞는지 본다. 넣지 못하면 스택을 멈추고 `up`이 실패한다. 이 문서의 명령(`API=http://127.0.0.1:3000`, 3장의 `installation=local` label)은 기본값 기준이다. compose의 포트는 `infra/`에 고정돼 있어서, project만 바꾼 두 번째 스택은 `up`의 포트 점검에서 멈춘다. 다른 스택 옆에서 돌려야 하면 자기 project와 임시 포트로 뜨는 `tests/e2e/run.sh`를 쓴다(4장).
 
 코드를 새로 pull했으면 `scripts/local.sh up --fake-model`을 다시 실행한다. 매번 이미지를 이 checkout에서 다시 빌드한다.
 
@@ -186,7 +186,7 @@ REQ=$(get "/v1/sessions/$SID/pending-requests" | jq -r '.items[0].request_id')
 { "items": [ { "request_id": "req_…", "turn_id": "1", "kind": "permission", "tool": "Write", "input": { "content": "alpha\n", "file_path": ".kube/hello.txt" }, "expires_at": "…" } ] }
 ```
 
-요청은 30분 안에 답하지 않으면 거절로 끝난다. 이 시간은 admin이 웹 콘솔의 설정 > 워크스페이스 > 실행 설정("응답 대기 시간", 정수 초)에서 바꾼다. 바꾸면 worker도 그만큼 기다린다. 다만 같은 화면의 turn 시간 상한을 넘길 수는 없다.
+요청은 30분 안에 답하지 않으면 거절로 끝난다. 이 시간은 admin이 웹 콘솔의 설정 > 시스템 설정 > 세션 규칙("응답 대기 시간", 정수 초)에서 바꾼다. 바꾸면 worker도 그만큼 기다린다. 다만 같은 화면의 turn 시간 상한을 넘길 수는 없다.
 
 ### ④ 응답
 
@@ -329,7 +329,7 @@ bun install
 
 ## 5. 실제 Claude로 확인하기 (선택, 유료)
 
-옵션 없는 `scripts/local.sh up`이 같은 스택을 실제 Claude에 붙인다. 본인의 Anthropic API key는 콘솔의 설정 > 연결·도구 > 모델 프로바이더에서 넣는다.
+옵션 없는 `scripts/local.sh up`이 같은 스택을 실제 Claude에 붙인다. 본인의 Anthropic API key는 콘솔의 설정 > 시스템 설정 > AI 모델에서 넣는다.
 ## 6. 운영 기능 둘러보기
 
 2장의 함수와 3장의 `SID`를 그대로 쓴다.
@@ -345,8 +345,8 @@ get "/v1/sessions/$SID/usage" | jq .
 | 세션 사용량(비용·대기 입력 수) | `get /v1/sessions/$SID/usage \| jq .` |
 | turn 조회 | `get /v1/sessions/$SID/turns/1 \| jq .` |
 | receipt 조회 | `get /v1/receipts/<receipt_id> \| jq .` |
-| API key 추가 발급 | `scripts/local.sh demo-key --scopes …`, 또는 웹 콘솔의 **개인 설정 › API 키**. key id는 stderr의 `key_id …` 줄에 있다 |
-| API key 폐기 | 웹 콘솔의 **개인 설정 › API 키**. 폐기한 key로 호출하면 401이다 |
+| API key 추가 발급 | `scripts/local.sh demo-key --scopes …`, 또는 웹 콘솔의 **내 계정 › 개인 API 키**. key id는 stderr의 `key_id …` 줄에 있다 |
+| API key 폐기 | 웹 콘솔의 **내 계정 › 개인 API 키**. 폐기한 key로 호출하면 401이다 |
 | Idempotency 확인 | 같은 `Idempotency-Key`로 같은 본문을 다시 보내면 첫 응답이 그대로 온다. 같은 key에 다른 본문을 보내면 409 `IDEMPOTENCY_CONFLICT`다 |
 | 샘플 저장소 clone | 위 샘플 세션으로 확인한다. 로컬 GitHub App이 발급한 설치 토큰이 필요하며 익명 clone과 웹 UI는 제공하지 않는다 |
 
@@ -391,7 +391,7 @@ scripts/local.sh up --fake-model           # 실제 Claude 스택이면 옵션 �
 | 증상 | 원인과 조치 |
 |---|---|
 | `local.sh up`이 `Docker Engine … is too old`로 끝나거나, scheduler가 재시작을 반복하고 로그에 `GatewayModeUnsupportedError`가 있다 | Docker Engine이 28 미만이다. 엔진을 올린다 |
-| `local.sh up`이 `no ANTHROPIC_API_KEY … the stack starts with the anthropic connection waiting for its key`를 출력하고 세션이 쓸 수 있는 key가 없다는 오류로 시작되지 않는다 | 옵션 없는 `up`은 실제 Claude를 쓰고 key 없이도 뜬다. 이 문서대로 모델 계정 없이 하려면 `--fake-model`을 붙이고, 실제 Claude로 하려면 설정 > 연결·도구 > 모델 프로바이더에서 `anthropic` 연결의 **API 키 설정**으로 key를 넣는다 |
+| `local.sh up`이 `no ANTHROPIC_API_KEY … the stack starts with the anthropic connection waiting for its key`를 출력하고 세션이 쓸 수 있는 key가 없다는 오류로 시작되지 않는다 | 옵션 없는 `up`은 실제 Claude를 쓰고 key 없이도 뜬다. 이 문서대로 모델 계정 없이 하려면 `--fake-model`을 붙이고, 실제 Claude로 하려면 설정 > 시스템 설정 > AI 모델에서 `anthropic` 연결의 **API 키 설정**으로 key를 넣는다 |
 | `local.sh up`이 `127.0.0.1 port(s) … already in use`로 끝나거나 `bind: address already in use`가 나온다 | 0장의 포트 중 하나를 다른 프로세스나 다른 스택이 쓰고 있다. 0장의 `lsof` 루프로 찾는다 |
 | API가 기동하지 않고 로그에 `Checkpoint bucket … holds no object version, but the database still has checkpoints that restores read`가 있다 | 이전 LocalStack 설치의 S3가 유실됐거나, 새 S3 volume으로 전환하면서 postgres의 checkpoint 참조만 남았다. 계정과 key를 남기려면 `scripts/local.sh forget-lost-checkpoints` 뒤 `up`([7장](#재부팅이나-docker-재시작-뒤), 잃은 checkpoint의 세션은 `recovery_required`), 모두 지우고 새로 띄우려면 `scripts/local.sh reset --fake-model`(실제 Claude 스택이면 옵션 없이, 세션도 지워진다) |
 | zsh에서 `readyz`나 다른 URL이 `NOT_FOUND`이고 `Could not resolve host: echo`가 함께 뜬다 | oh-my-zsh의 `url-quote-magic`이 URL 뒤에 붙여 넣은 `;` 앞에 `\`를 넣었다. 명령을 보면 `readyz\;`로 되어 있고, 요청은 `/readyz;`로 가며 `echo`는 curl의 호스트 이름이 된다. URL을 따옴표로 감싸도 막히지 않는다. 스택 문제가 아니다. 이 문서의 명령처럼 줄바꿈은 `curl -sS -w '\n' http://127.0.0.1:3000/readyz`로 붙인다. 이 동작을 아예 끄려면 `~/.zshrc`에서 `DISABLE_MAGIC_FUNCTIONS="true"`의 주석을 풀고 새 셸을 연다 |

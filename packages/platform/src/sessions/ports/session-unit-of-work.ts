@@ -129,6 +129,9 @@ export type AcceptSessionInput = {
   agentPrivate?: true;
   callerLimited?: CallerLimitDimension;
   callerSubject?: AuthorizationSubject;
+  // The chat thread's link the session is made for. Gone, no session is made
+  // (`conflict`): its reservation was given up on.
+  threadLinkId?: string;
   // The pinned agent is paused or archived, or the release never approved:
   // only a replay of an earlier acceptance goes through.
   notRunnableReason?: "agent_inactive" | "release_unapproved";
@@ -196,6 +199,9 @@ export type EmergencyStoppedRefusal =
   | { outcome: "emergency_stopped"; workspaceStopped?: undefined }
   | { outcome: "emergency_stopped"; workspaceStopped: true; receiptId: string };
 
+/** The session's agent was deleted: the session is only read from then on. */
+export type AgentDeletedRefusal = { outcome: "agent_deleted" };
+
 export type AppendMessageInput = {
   principal: Principal;
   sessionId: string;
@@ -259,6 +265,7 @@ export type AppendMessageResult =
   // An admin emergency-stopped the agent where the session came from, or
   // its whole workspace.
   | EmergencyStoppedRefusal
+  | AgentDeletedRefusal
   | { outcome: "actor_inactive" }
   // The input would revive a failed session that has no spec pin on its own
   // model, which an authoritative pin refuses; nothing is recorded.

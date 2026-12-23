@@ -136,6 +136,7 @@ export type RowDeliveryDeps = {
     | "postEphemeral"
     | "userImage"
     | "editMessage"
+    | "deleteMessage"
     | "addReaction"
   >;
   /** Null when the app has no readable token: the row waits, unsent. */
@@ -325,6 +326,23 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     return postMessage(botToken, claim, text, null, guard, postedAs, label);
   };
 
+  // A post already gone is what was asked. With no post to name, or no way
+  // to delete, nothing goes.
+  const removePost = async (
+    botToken: string,
+    claim: SurfaceOutboxClaim,
+    ts: string | null | undefined,
+  ): Promise<SlackSendResponse | "stopped"> => {
+    if (ts == null || deps.slack.deleteMessage === undefined) return "stopped";
+    const response = await deps.slack.deleteMessage(botToken, {
+      channelId: claim.channelId,
+      ts,
+    });
+    return editRefusal(response) === "gone"
+      ? { ...response, body: { ok: true, ts } }
+      : response;
+  };
+
   // A refusal only its reader sees, with the line as any post of the agent's.
   const postEphemeral = async (
     botToken: string,
@@ -488,10 +506,17 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       linkedSession !== null
         ? sessionUrl(deps.consoleOrigin, linkedSession)
         : undefined;
+    // [Open settings] on the Docker notice, to the agent the button blocks.
+    const settingsAgent = claim.body.docker_agent_id;
+    const link =
+      settingsAgent !== undefined && deps.consoleOrigin !== null
+        ? new URL(
+            `/agents/${settingsAgent}?tab=settings`,
+            deps.consoleOrigin,
+          ).toString()
+        : modelLink;
     const body =
-      modelLink === undefined
-        ? claim.body
-        : { ...claim.body, link_url: modelLink };
+      link === undefined ? claim.body : { ...claim.body, link_url: link };
     const reserve = slackAiLabelSuffix(
       body.locale,
       slackOutboxAiLabel(claim, postedAs?.aiLabel),
@@ -519,6 +544,9 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     let edited = false;
     const send = async () => {
       const progress = postedAs?.progress;
+      if (claim.body.remove_post) {
+        return removePost(botToken, claim, progress?.ts);
+      }
       if (claim.kind === "notice" && claim.surfaceUserId !== null) {
         const alone = await postEphemeral(
           botToken,

@@ -8,6 +8,7 @@ import {
   auditExportEndSchema,
   auditExportRowSchema,
   countAuditEventsResponseSchema,
+  listAuditActorsResponseSchema,
   listAuditEventsResponseSchema,
   WEB_SESSION_COOKIE_NAME,
 } from "@werft-ai/contracts";
@@ -138,6 +139,8 @@ type Hooks = {
   justified?: Partial<AuditEvent>;
 };
 
+const ACTORS = [{ user_id: crypto.randomUUID(), display_name: "Mina" }];
+
 // Pages over `rows` rows; the cursor is the next row's index.
 function readerWith(hooks: Hooks): AuditLogReader & {
   calls: number;
@@ -158,6 +161,10 @@ function readerWith(hooks: Hooks): AuditLogReader & {
     calls: 0,
     counted: [] as { filter: unknown; stopAt: number }[],
     paged: [] as unknown[],
+    async actors(workspaceId: string) {
+      reader.calls += 1;
+      return workspaceId === WORKSPACE ? [...ACTORS] : [];
+    },
     async count(_ownerId: string, filter: unknown, stopAt: number) {
       reader.calls += 1;
       if (hooks.fail) throw hooks.fail;
@@ -297,6 +304,39 @@ for (const role of ["member"] as const) {
     ]);
   });
 }
+
+test("the people's names need audit_log.read alone, and nothing of the member list comes with them", async () => {
+  const granting = createAuthorizationPolicy({
+    permissions: {
+      sources: async (_workspaceId, userId) => [
+        {
+          action: "audit_log.read",
+          effect: "allow",
+          target: { kind: "user", id: userId },
+          role_id: null,
+          group_id: null,
+        },
+      ],
+    },
+  });
+  const names = (app: ReturnType<typeof appWith>["app"]) =>
+    app.request("/v1/audit/actors", {
+      headers: { Cookie: signIn("member").cookie },
+    });
+
+  const granted = await names(appWith({}, {}, granting).app);
+  expect(granted.status).toBe(200);
+  expect(await granted.json()).toEqual({ items: ACTORS });
+  expect(
+    listAuditActorsResponseSchema.safeParse({
+      items: [{ ...ACTORS[0], email: "mina@example.com" }],
+    }).success,
+  ).toBe(false);
+
+  const { app, reader } = appWith();
+  expect((await names(app)).status).toBe(403);
+  expect(reader.calls).toBe(0);
+});
 
 test("an API key is refused whatever its scopes, and the refusal is on record", async () => {
   const { app, reader } = appWith();

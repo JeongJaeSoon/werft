@@ -18,8 +18,9 @@ function escaped(text: string): string {
 
 /**
  * A route address on one of `origins` (the credential URL workers are given,
- * userinfo allowed, as Bundler's mirror carries a token there). With no origin
- * known, any `/packages/<route>/` path is taken for one.
+ * userinfo allowed) or on a worker's own relay, which package managers are
+ * pointed at on a loopback port of its choosing. With no origin known, any
+ * `/packages/<route>/` path is taken for one.
  */
 export function internalRouteMatcher(origins: readonly string[]): RegExp {
   const hosts = origins.map((origin) => {
@@ -27,7 +28,7 @@ export function internalRouteMatcher(origins: readonly string[]): RegExp {
     return `${escaped(url.protocol)}//(?:[^@/\\s"'<>]*@)?${escaped(url.host)}`;
   });
   return new RegExp(
-    `${hosts.length === 0 ? "" : `(?:${hosts.join("|")})`}/packages/${ROUTES}/`,
+    `${hosts.length === 0 ? "" : `(?:${hosts.join("|")}|http://127\\.0\\.0\\.1:\\d+)`}/packages/${ROUTES}/`,
     "i",
   );
 }

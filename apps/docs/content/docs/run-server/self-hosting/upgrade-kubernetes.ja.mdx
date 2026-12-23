@@ -216,7 +216,7 @@ Helm migrate は rollout より先に実行され、worker イメージ変更で
 | worker イメージ（`images.worker`・`images.workers`） | 終了まで旧イメージで実行 | 次回 launch が現在 → 直前の順で互換イメージを選択（不一致時は `recovery_required`） |
 | egress proxy アドレス・credential ポート | stale 判定後、現行 turn 終了まで drain（turn の時間 + `5` 分期限） | 最新 checkpoint から新 Pod で再開（期限超過 turn は `worker_gone`） |
 | その他の隔離 stamp（リージョン・容量・ServiceAccount 等） | stale 判定後、期限なしで現行 turn 終了まで drain | 最新 checkpoint から再開（隔離契約バージョン上昇時は `5` 分期限） |
-| turn 時間・provider 再試行（実行設定） | launch 固定値で現行 turn 完了後に終了 | 次回 launch から新しい実行設定値を適用 |
+| turn 時間・provider 再試行（セッションルール） | launch 固定値で現行 turn 完了後に終了 | 次回 launch から新しいセッションルール値を適用 |
 | Cluster Autoscaler・Karpenter の縮小 | worker Pod があるノードは縮小対象から外れる（Pod の `cluster-autoscaler.kubernetes.io/safe-to-evict: "false"`・`karpenter.sh/do-not-disrupt: "true"`）。worker がなくなればそのノードを片付ける | 途切れない |
 | ノード交換・Kubernetes アップグレードのノード退避（`kubectl drain`）（既定） | Pod 消失（SIGTERM drain または lease 満了で回収）。worker Pod にはコントローラがないため、drain には `--force` が必要 | 実行中の turn は次のツールの手前で止まって保存し、新しい Pod で続ける（`interrupted`、`worker_drained`）。止まれず猶予内に終わらない turn は `worker_gone` となり最新 checkpoint から再開（欠落時は `CONTEXT_GAP`） |
 | 同じノード退避、`scheduler.workerDisruptionBudget.enabled=true` | 退避させない。`--force` を付けても退避数は 0 なので PDB が止め、そのノードの worker が自ら終了するまで待つ | 途切れない。手順は表の下の「ノードを空にするときに実行中の turn を守る」節 |
@@ -226,6 +226,10 @@ Helm migrate は rollout より先に実行され、worker イメージ変更で
 scheduler は、worker が終了して 24 時間を過ぎた開いているセッションの作業領域 PVC を pass ごとに 100 個まで消し、そのセッションの次の入力は checkpoint から新しい PVC へ復元します(`.gitignore` が外したファイルは入れ直します)。この動作のない版から上げると、それまでに溜まった PVC は複数の pass にわたって減ります([リリース別の作業](/run-server/self-hosting/upgrade-compose#작업자가-떠난-지-24시간-지난-세션의-작업-공간을-지우는-릴리스))。
 
 サポート窓口・ローリング更新・checkpoint 復元契約の詳細は[単一サーバーアップグレードのアップグレード互換性](/run-server/self-hosting/upgrade-compose#업그레이드-호환성)、drain 規則は[実行隔離](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain)、空 bucket の起動拒否は[checkpoint bucket 準備](/run-server/self-hosting/prepare-storage#비워진-bucket)と[バックアップと復元](/run-server/self-hosting/backup-and-restore#kubernetes-설치)を参照してください。
+
+### 権限の判定が変わるリリース [#권한-판정이-달라지는-릴리스]
+
+`v0.6.16` より後の版では、使用量を見られる範囲と、権限を失った人のターンを止める条件が変わります。権限の表は `v0.6.16` の migrate Job が追加し、割り当てを保存していないワークスペースは基本ロールどおりに判定します。変わる判定、上げる前の作業、確認と元に戻す手順は[単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#권한-판정이-달라지는-릴리스)を参照してください。上げるコマンドは上の[手順](#단계)に従います。
 
 ### 古い egress values を削除したリリース [#옛-egress-values를-없앤-릴리스]
 

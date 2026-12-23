@@ -5,7 +5,6 @@ import { scopesForRole, type WorkspaceRole } from "@werft-ai/contracts";
 import {
   callerFor,
   type GitHubPackagesStore,
-  MANAGEMENT_ROLES,
   type SecretAudit,
   SecretKey,
 } from "@werft-ai/platform";
@@ -76,7 +75,6 @@ async function auditAs(role: WorkspaceRole): Promise<SecretAudit> {
       randomUUID(),
     ),
     receiptId: randomUUID(),
-    roles: MANAGEMENT_ROLES["workspace.manage"] ?? [],
   };
 }
 

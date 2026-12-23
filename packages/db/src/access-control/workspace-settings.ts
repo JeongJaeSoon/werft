@@ -1,19 +1,19 @@
-import type { WorkspaceRole } from "@werft-ai/contracts";
 import type {
   AuditChatTextSettingStore,
   PersonalMcpReviewSettingStore,
   PublicWebReadSettingStore,
+  RoleAction,
   SlackGuestSetting,
   SlackGuestSettingStore,
   WebFetchPreflightSettingStore,
   WebSearchSettingStore,
 } from "@werft-ai/platform";
-import { MANAGEMENT_ROLES } from "@werft-ai/platform";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { PRIMARY_OWNER_ACTIONS, roleHolds } from "@werft-ai/platform";
+import { eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { memberships, users, workspaces } from "../schema.ts";
+import { workspaces } from "../schema.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
-import { lockActorAccount } from "./people-locks.ts";
+import { lockedRole, lockPrimaryOwner } from "./people-locks.ts";
 
 // Holds the actor's membership under a share lock: the same lock offboarding
 // takes, so a manager disabled mid-request cannot still write a setting.
@@ -21,25 +21,13 @@ export async function lockManager(
   tx: Database,
   workspaceId: string,
   actorUserId: string,
-  roles: readonly WorkspaceRole[] = MANAGEMENT_ROLES["workspace.manage"] ?? [],
+  action: RoleAction = "workspace.manage",
 ): Promise<boolean> {
-  await lockActorAccount(tx, actorUserId);
-  const manager = await tx
-    .select({ userId: memberships.userId })
-    .from(memberships)
-    .innerJoin(users, eq(users.id, memberships.userId))
-    .where(
-      and(
-        eq(memberships.workspaceId, workspaceId),
-        eq(memberships.userId, actorUserId),
-        inArray(memberships.role, [...roles]),
-        isNull(memberships.disabledAt),
-        isNull(users.disabledAt),
-      ),
-    )
-    .limit(1)
-    .for("share", { of: memberships });
-  return manager.length > 0;
+  const role = await lockedRole(tx, workspaceId, actorUserId);
+  const primaryOwner =
+    PRIMARY_OWNER_ACTIONS.has(action) &&
+    (await lockPrimaryOwner(tx, workspaceId, actorUserId));
+  return roleHolds(role, action, primaryOwner);
 }
 
 export function createPostgresSlackGuestSetting(
@@ -85,11 +73,9 @@ export function createPostgresAuditSlackTextSetting(
       hidden,
     }) {
       return db.transaction(async (tx) => {
-        const roles = MANAGEMENT_ROLES["audit_slack_text.manage"] ?? [];
-        if (!(await lockManager(tx, workspaceId, actorUserId, roles))) {
-          return null;
-        }
-        // The row lock a transfer of the primary owner waits for.
+        const role = await lockedRole(tx, workspaceId, actorUserId);
+        // Not lockManager: its share lock on this row, raised to an update
+        // lock below, would deadlock two saves. A transfer waits on this one.
         const [before] = await tx
           .select({
             hidden: sql<boolean>`coalesce(${workspaces.settings} -> 'audit_slack_text_hidden' = 'true'::jsonb, false)`,
@@ -98,7 +84,10 @@ export function createPostgresAuditSlackTextSetting(
           .from(workspaces)
           .where(eq(workspaces.id, workspaceId))
           .for("update");
-        if (before?.primaryOwnerUserId !== actorUserId) return null;
+        const primary = before?.primaryOwnerUserId === actorUserId;
+        if (!before || !roleHolds(role, "audit_slack_text.manage", primary)) {
+          return null;
+        }
         await tx
           .update(workspaces)
           .set({

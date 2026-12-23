@@ -6,7 +6,7 @@ import {
   type ReceiptOperation,
 } from "@werft-ai/contracts";
 import type { AuditLogFilter, AuditLogReader } from "@werft-ai/platform";
-import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import {
   type AuditCursor,
@@ -19,9 +19,11 @@ import {
   agentReleases,
   authzDecisionRepeats,
   authzDecisions,
+  memberships,
   receipts,
   routines,
   sessions,
+  users,
   workspaces,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -222,6 +224,14 @@ function matching(ownerId: string, filter: AuditLogFilter, start: string) {
 
 export function createPostgresAuditLogReader(db: Database): AuditLogReader {
   return {
+    actors: (workspaceId) =>
+      db
+        .select({ user_id: users.id, display_name: users.displayName })
+        .from(memberships)
+        .innerJoin(users, eq(users.id, memberships.userId))
+        .where(eq(memberships.workspaceId, workspaceId))
+        .orderBy(asc(memberships.createdAt), asc(memberships.userId)),
+
     async count(ownerId, filter, stopAt) {
       const start = await retentionStart(db, ownerId);
       const where = matching(ownerId, filter, start);

@@ -52,6 +52,7 @@ function routerOf(options: {
         calls.push(["openedSession", found.id]);
         return options.opened ?? null;
       },
+      openingHold: async () => "free" as const,
       reopen: async (linkId, ts) => {
         calls.push(["reopen", linkId, ts]);
         return link({ openedByTs: ts });
@@ -168,6 +169,7 @@ describe("the thread session router", () => {
         "createSession",
         {
           idempotencyKey: "link-1",
+          threadLinkId: "link-1",
           body: { agent_release_id: "rel", message: "hello" },
           shareScope: "private_channel",
           parentConversationId: "conv-1",
@@ -191,6 +193,7 @@ describe("the thread session router", () => {
       "createSession",
       {
         idempotencyKey: "link-1",
+        threadLinkId: "link-1",
         body: { agent_release_id: "rel", message: "hello" },
         origin: { kind: "origin" },
       },
@@ -209,6 +212,7 @@ describe("the thread session router", () => {
       "createSession",
       {
         idempotencyKey: "link-1",
+        threadLinkId: "link-1",
         body: {
           agent_release_id: "rel",
           message: "hello",
@@ -235,6 +239,7 @@ describe("the thread session router", () => {
         "createSession",
         {
           idempotencyKey: "link-1",
+          threadLinkId: "link-1",
           body: {
             agent_release_id: "rel",
             message: "fix the build",
@@ -265,6 +270,7 @@ describe("the thread session router", () => {
       "createSession",
       {
         idempotencyKey: "link-1",
+        threadLinkId: "link-1",
         body: { agent_release_id: "rel", message: "hello" },
         origin: { kind: "origin" },
         traceContext,

@@ -118,7 +118,6 @@ const PERSON = "U0OWNER";
 const STRANGER = "U0OTHER";
 const CHANNEL = "C0OPS";
 const BOT_CREDENTIAL = `bot-${randomUUID()}`;
-const MANAGERS = ["admin"] as const;
 const LIMITS = {
   EXECUTION_SLOT_LIMIT: "10",
   SESSION_COST_LIMIT_USD: "25",
@@ -304,7 +303,6 @@ async function agentInSlack(
     agentId,
     key: { appId: APP_ID, teamId: TEAM },
     credentialRef: "slack_bot_token",
-    managerRoles: MANAGERS,
   });
   if (linked.outcome !== "linked") throw new Error(linked.outcome);
   const bound = await createPostgresSurfaceBindingStore(db).set({
@@ -316,7 +314,6 @@ async function agentInSlack(
     mode: "on",
     home: false,
     ceiling: DEFAULT_SURFACE_CEILING,
-    managerRoles: MANAGERS,
   });
   if (bound.outcome !== "set") throw new Error(bound.outcome);
   if (options.privateChannel) {
@@ -383,7 +380,6 @@ async function setAgentBudget(
     workspaceId: of.workspaceId,
     agentId: of.agentId,
     principal: of.owner,
-    managerRoles: MANAGERS,
     agentAdmins: false,
     receiptId: randomUUID(),
     limit: { costUsd, tokens: null },
@@ -708,7 +704,6 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
           agentId: fixture.agentId,
           bindingId: fixture.bindingId,
           reason: "test",
-          managerRoles: MANAGERS,
         });
         expect(stopped.outcome).toBe("stopped");
       },
@@ -920,7 +915,6 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       agentId: fixture.agentId,
       bindingId: fixture.bindingId,
       reason: "test",
-      managerRoles: MANAGERS,
     });
     expect(stopped.outcome).toBe("stopped");
     const [after] = await queuedTurnsOf(fixture);

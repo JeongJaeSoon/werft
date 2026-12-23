@@ -112,7 +112,6 @@ describe("a channel chosen in the console", () => {
       agentId,
       key,
       credentialRef: `slack-bot-${agentId.slice(0, 8)}`,
-      managerRoles: ["admin", "admin"],
     });
     if (linked.outcome !== "linked") throw new Error(linked.outcome);
     const { installationId } = linked.identity;
@@ -169,7 +168,6 @@ describe("a channel chosen in the console", () => {
         ...(channel.listen === undefined ? {} : { listen: channel.listen }),
         home: channel.home ?? false,
         ceiling: DEFAULT_SURFACE_CEILING,
-        managerRoles: ["admin", "admin"],
       });
     /** A binding a release before the console's save wrote, with no introduction. */
     const older = (channelId: string) =>

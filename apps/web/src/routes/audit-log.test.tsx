@@ -2,12 +2,21 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { focusManager } from "@tanstack/react-query";
 import {
   type AuditEvent,
+  type AuthMeResponse,
   AUDIT_EXPORT_MEDIA_TYPE as CONTRACT_MEDIA_TYPE,
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { auditLogEn, auditLogJa, auditLogKo } from "../i18n/audit-log.ts";
 import { agentServer } from "../test-support/fake-agents.ts";
-import { apiError, json, me, USER_ID } from "../test-support/fake-api.ts";
+import {
+  apiError,
+  coAdminMe,
+  json,
+  me,
+  memberMe,
+  USER_ID,
+  WORKSPACE_ID,
+} from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, within, waitFor } = await appHarness();
@@ -21,7 +30,7 @@ const {
   readExport,
 } = await import("./audit-log.tsx");
 
-const PAGE = "/settings/workspace/audit-log";
+const PAGE = "/audit-log";
 const API = "GET /v1/audit/events";
 const RETENTION = "2026-08-22T00:00:00.000Z";
 const MEMBER_ID = "0b1d0c7e-1f27-4a3e-8a8e-9c1b2d3e4f51";
@@ -50,30 +59,12 @@ const row = (over: Partial<AuditEvent>): AuditEvent => ({
 const page = (items: AuditEvent[], next: string | null = null) =>
   json(200, { items, next_cursor: next, retention_start: RETENTION });
 
-const member = (user_id: string, display_name: string) => ({
-  user_id,
-  email: `${display_name.toLowerCase()}@example.com`,
-  display_name,
-  role: "member",
-  disabled_at: null,
-  created_at: "2026-10-01T00:00:00.000Z",
-  actions: {
-    change_role: {
-      admin: { allowed: true },
-      member: { allowed: true },
-    },
-    disable: { allowed: true },
-    enable: { allowed: true },
-  },
-  administered_agents: [],
-  last_active_at: null,
-});
-
-const members = () =>
+const actors = () =>
   json(200, {
-    items: [member(USER_ID, "Owner"), member(MEMBER_ID, "Mina")],
-    next_cursor: null,
-    assignable_roles: ["admin", "member"],
+    items: [
+      { user_id: USER_ID, display_name: "Owner" },
+      { user_id: MEMBER_ID, display_name: "Mina" },
+    ],
   });
 
 const AGENT_ID = crypto.randomUUID();
@@ -92,7 +83,7 @@ const routes = (
   role: "admin" | "member" = "admin",
 ) => ({
   "GET /v1/auth/me": () => json(200, me(undefined, role)),
-  "GET /v1/members": members,
+  "GET /v1/audit/actors": actors,
   "GET /v1/agents": agents,
   [API]: events,
 });
@@ -909,15 +900,80 @@ describe("설정 › 감사 기록", () => {
     ).toContain("truncate");
   });
 
-  test("owner의 설정 메뉴에 감사 기록이 있다", async () => {
-    renderAt(
-      PAGE,
-      routes(() => page([row({})])),
-    );
+  // Reading the log is the one part a permission policy gives a member or
+  // denies a manager; the retention setting stays with the managers.
+  const logRows = async () => {
+    const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
+    await within(nav).findByRole("link", { name: "성과" });
+    return within(nav).queryAllByRole("link", { name: "감사 기록" }).length;
+  };
+  const withoutRead = (self: AuthMeResponse): AuthMeResponse => ({
+    ...self,
+    permissions: self.permissions.filter((each) => each !== "audit_log.read"),
+  });
+
+  test("[보안] 감사 기록 읽기를 받은 구성원에게는 메뉴 줄과 목록이 있고, 보존 기간은 읽기만 한다", async () => {
+    const self = memberMe();
+    renderAt(PAGE, {
+      ...routes(() => page([row({})])),
+      "GET /v1/auth/me": () =>
+        json(200, {
+          ...self,
+          permissions: [...self.permissions, "audit_log.read"],
+        }),
+    });
     await table();
+    expect(await logRows()).toBe(1);
     expect(
-      screen.getAllByRole("link", { name: "감사 기록" }).length,
-    ).toBeGreaterThan(0);
+      screen.getByRole("spinbutton", { name: "보여 줄 기간(일)" }),
+    ).toHaveProperty("disabled", true);
+  });
+
+  test("[보안] 권한이 없는 구성원에게는 메뉴 줄이 없고 주소도 없는 화면이다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes(() => page([row({})]), "member"),
+    });
+    await screen.findByText("찾을 수 없는 화면입니다");
+    expect(await logRows()).toBe(0);
+    expect(api.calls.filter((c) => c.path.startsWith("/v1/audit"))).toEqual([]);
+  });
+
+  test("[보안] 읽기가 거부된 프라이머리 오너는 메뉴 줄로 와서 보존 기간을 바꾸고, 기록은 보지 못한다", async () => {
+    const path = `/v1/workspaces/${WORKSPACE_ID}/audit-retention`;
+    const { api, history } = renderAt("/agents", {
+      ...routes(() => page([row({})])),
+      "GET /v1/auth/me": () => json(200, withoutRead(me())),
+      [`POST ${path}`]: () => json(200, { audit_retention_days: 180 }),
+    });
+    const user = await setupUser();
+    expect(await logRows()).toBe(1);
+    await user.click(screen.getByRole("link", { name: "감사 기록" }));
+    const days = await screen.findByRole("spinbutton", {
+      name: "보여 줄 기간(일)",
+    });
+    expect(history.location.pathname).toBe(PAGE);
+    await user.clear(days);
+    await user.type(days, "180");
+    await user.click(screen.getByRole("button", { name: "저장" }));
+    await screen.findByText("감사 기록 화면에 180일치를 보여 줍니다.");
+    expect(api.calls.filter((c) => c.path === path).map((c) => c.body)).toEqual(
+      [{ audit_retention_days: 180 }],
+    );
+    expect(screen.queryAllByRole("table").length).toBe(0);
+    expect(api.calls.filter((c) => c.path.startsWith("/v1/audit"))).toEqual([]);
+  });
+
+  test("[보안] 읽기가 거부된 다른 어드민은 보존 기간을 읽기만 하고, 기록은 보지 못한다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes(() => page([row({})])),
+      "GET /v1/auth/me": () => json(200, withoutRead(coAdminMe())),
+    });
+    expect(
+      await screen.findByRole("spinbutton", { name: "보여 줄 기간(일)" }),
+    ).toHaveProperty("disabled", true);
+    expect(await logRows()).toBe(1);
+    expect(screen.queryAllByRole("table").length).toBe(0);
+    expect(api.calls.filter((c) => c.path.startsWith("/v1/audit"))).toEqual([]);
   });
 
   test("내보내기는 끝 줄이 온 파일만 저장하고, 기다리는 동안 앞선 수를 말하되 그 줄은 파일에 넣지 않는다", async () => {
@@ -1055,8 +1111,8 @@ describe("설정 › 감사 기록", () => {
       await table();
       await user.click(screen.getByRole("button", { name: "내보내기" }));
       await screen.findByRole("button", { name: "내보내는 중…" });
-      history.push("/settings/workspace/achievement-rules");
-      await screen.findByRole("heading", { level: 1, name: "성과 규칙" });
+      history.push("/achievements/rules");
+      await screen.findByRole("heading", { level: 1, name: "성과" });
       expect(signal?.aborted).toBe(true);
       answer(
         new Response(`{"kind":"end","rows":0}\n`, {
@@ -1070,41 +1126,41 @@ describe("설정 › 감사 기록", () => {
     }
   });
 
-  test("구성원 목록을 끝까지 읽어 두 번째 페이지의 사람도 이름으로 보인다", async () => {
-    const LATE = "0b1d0c7e-1f27-4a3e-8a8e-9c1b2d3e4f52";
+  test("audit_log.read만 받은 구성원도 사람을 이름으로 보고 거르며, 구성원 목록은 읽지 않는다", async () => {
+    const self = me(undefined, "member");
     const { api } = renderAt(PAGE, {
       ...routes(() =>
         page([
           row({
             actor: {
               principal_kind: "user",
-              principal_id: LATE,
-              user_id: LATE,
+              principal_id: MEMBER_ID,
+              user_id: MEMBER_ID,
               agent_id: null,
             },
           }),
         ]),
       ),
-      "GET /v1/members": (request: Request) =>
-        new URL(request.url).searchParams.get("cursor") === "m2"
-          ? json(200, {
-              items: [member(LATE, "Late")],
-              next_cursor: null,
-              assignable_roles: ["admin", "member"],
-            })
-          : json(200, {
-              items: [member(USER_ID, "Owner")],
-              next_cursor: "m2",
-              assignable_roles: ["admin", "member"],
-            }),
+      "GET /v1/auth/me": () =>
+        json(200, {
+          ...self,
+          permissions: [...self.permissions, "audit_log.read"],
+        }),
     });
-    const grid = await table();
-    await within(grid).findByText("Late · web");
-    expect(
-      api.calls
-        .filter((call) => call.path === "/v1/members")
-        .map((call) => new URLSearchParams(call.search).get("cursor")),
-    ).toEqual([null, "m2"]);
+    await within(await table()).findByText("Mina · web");
+    const user = await setupUser();
+    await user.click(screen.getByRole("button", { name: "필터" }));
+    const panel = await screen.findByRole("dialog", { name: "필터" });
+    await user.click(within(panel).getByRole("button", { name: "사람" }));
+    await user.click(within(panel).getByRole("button", { name: /^Mina/ }));
+    await waitFor(() =>
+      expect(
+        api.calls.some((call) =>
+          call.search.includes(`actor_user_id=${MEMBER_ID}`),
+        ),
+      ).toBe(true),
+    );
+    expect(api.calls.some((call) => call.path === "/v1/members")).toBe(false);
   });
 
   test("줄 서기 전 API가 둘째 내보내기를 429로 거절하면 다른 내보내기가 진행 중이라고 말한다", async () => {

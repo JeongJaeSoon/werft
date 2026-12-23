@@ -24,6 +24,7 @@ import {
 } from "../../access-control/index.ts";
 import { repositoryBinding } from "../../catalog/index.ts";
 import {
+  AGENT_DELETED_REFUSAL,
   GitHubCallError,
   type GitHubGate,
   GitHubGateError,
@@ -61,15 +62,19 @@ import {
   createPullRequestBodyBuilder,
   type PullRequestBodyDeps,
 } from "./pull-request-body.ts";
-import { bodySha256, readablePullRequestBody } from "./pull-request-read.ts";
+import {
+  bodySha256,
+  pullRequestReadOf,
+  readablePullRequestBody,
+} from "./pull-request-read.ts";
 import {
   pushRequestMarkerOf,
+  withoutPullRequestTail,
   withPullRequestTail,
 } from "./pull-request-tail.ts";
 import {
   cleanBody,
   cleanTitle,
-  lineRedactor,
   stripEngineSignatures,
 } from "./pull-request-text.ts";
 import { mayDecidePush, type PushActor, receiptBy } from "./push-decision.ts";
@@ -201,7 +206,11 @@ export function createPullRequestService(
               },
             });
       const { code, message } = PULL_REQUEST_REFUSAL_ERRORS[refusal];
-      throw new SessionServiceError(code, message, undefined, {
+      const said =
+        fields.reason_code === "agent_deleted"
+          ? AGENT_DELETED_REFUSAL
+          : message;
+      throw new SessionServiceError(code, said, undefined, {
         ...details,
         refusal,
         ...(receiptId === null ? {} : { receipt_id: receiptId }),
@@ -712,9 +721,12 @@ export function createPullRequestService(
         });
       } catch (error) {
         if (error instanceof GitHubGateError) {
-          return stop("failed", "github_refused", {
-            reason_code: error.reasonCode,
-          });
+          const { reasonCode } = error;
+          return stop(
+            "failed",
+            reasonCode === "agent_deleted" ? reasonCode : "github_refused",
+            { reason_code: reasonCode },
+          );
         }
         if (error instanceof GitHubUnavailableError) {
           return stop("failed", "no_forge");
@@ -914,19 +926,7 @@ export function createPullRequestService(
       if (read.head !== pullRequest.head) {
         return await refuse("no_pull_request", fields);
       }
-      const { body, truncated } = readablePullRequestBody(read.body, redact);
-      return {
-        number: read.number,
-        url: read.url,
-        state: read.mergedAt !== null ? "merged" : read.state,
-        title: lineRedactor(redact)(read.title),
-        body,
-        body_truncated: truncated,
-        body_sha256: truncated ? null : bodySha256(read.body),
-        head_sha: read.headSha,
-        base: read.base,
-        untrusted: true,
-      };
+      return pullRequestReadOf(read, redact, withoutPullRequestTail(read.body));
     },
 
     async update(
