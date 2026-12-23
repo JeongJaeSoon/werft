@@ -49,6 +49,7 @@ function guest() {
   file("dev/vda");
   block("vda", "pci0000:00/0000:00:02.0/virtio2");
   mkdirSync(at("sys/bus/virtio/devices/virtio0"), { recursive: true });
+  file("sys/class/net/eth0/mtu", "1480\n");
   // The image file the docker-disk init container makes.
   file("disk/docker.img");
   for (const name of STUBS) {
@@ -89,7 +90,7 @@ function guest() {
 }
 
 describe("docker slot start script", () => {
-  test("in a VM guest it prints the boot id first, loop-mounts the XFS disk image and hands over to dockerd", () => {
+  test("in a VM guest it prints the boot id first, loop-mounts the XFS disk image and hands over to dockerd at the Pod's MTU", () => {
     const g = guest();
     g.block("loop0", "virtual/block");
     g.block("pmem0", "LNXSYSTM:00/ndbus0/region0/namespace0.0");
@@ -101,9 +102,26 @@ describe("docker slot start script", () => {
     const image = g.at("disk/docker.img");
     expect(calls).toEqual([
       `mount -t xfs -o loop ${image} ${g.at("data")}`,
-      `dind dockerd --host=unix://${g.at("sock")}/docker.sock --group=1000 --data-root=${g.at("data")}`,
+      `dind dockerd --host=unix://${g.at("sock")}/docker.sock --group=1000 --data-root=${g.at("data")} --mtu=1480 --default-network-opt=bridge=com.docker.network.driver.mtu=1480`,
     ]);
   });
+
+  test.each([
+    ["unreadable", undefined],
+    ["not_a_number", "auto\n"],
+    ["not_a_number", "\n"],
+  ])(
+    "without a Pod MTU it can read as a number (%s) it says so and starts nothing",
+    (reason, text) => {
+      const g = guest();
+      if (text === undefined) rmSync(g.at("sys/class/net/eth0/mtu"));
+      else g.file("sys/class/net/eth0/mtu", text);
+      const { calls, code, out } = g.run();
+      expect(code).toBe(1);
+      expect(out).toContain(`werft-docker-gate: no_pod_mtu ${reason}`);
+      expect(calls).toEqual([]);
+    },
+  );
 
   test.each([
     "kvm",
