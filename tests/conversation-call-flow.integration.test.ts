@@ -286,7 +286,11 @@ integration("conversation call through the egress proxy on PostgreSQL", () => {
     expect(reservation?.unknownAt).toBeInstanceOf(Date);
   });
 
-  test("the agent's own call with no team limit is refused before any provider call, and leaves no row", async () => {
+  test("the agent's own call with a budget of 0 is refused before any provider call, and leaves no row", async () => {
+    await db
+      .update(schema.budgetLimits)
+      .set({ costUsd: 0 })
+      .where(eq(schema.budgetLimits.subjectId, agentId));
     const executor = wireConversationCallExecutor({
       db,
       catalog,

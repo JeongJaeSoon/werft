@@ -7,11 +7,11 @@ import {
   assertBudgetAmount,
   type BudgetChoice,
   type BudgetRoot,
+  budgetLeftUsd,
   budgetRefusalReason,
   budgetRootOfTurn,
   budgetTakesAgentWork,
   chooseBudgetAccount,
-  personLimitOf,
 } from "./budget-accounts.ts";
 
 const PERSON = "11111111-1111-4111-8111-111111111111";
@@ -317,20 +317,6 @@ describe("budgetRootOfTurn", () => {
   }
 });
 
-describe("personLimitOf", () => {
-  const own = { costUsd: 5, tokens: null };
-  const fallback = { costUsd: 20, tokens: 1_000 };
-  test("a person's own limit wins", () => {
-    expect(personLimitOf(own, fallback)).toEqual(own);
-  });
-  test("else the workspace's limit for every person", () => {
-    expect(personLimitOf(null, fallback)).toEqual(fallback);
-  });
-  test("with neither, no limit", () => {
-    expect(personLimitOf(null, null)).toBeNull();
-  });
-});
-
 describe("assertBudgetAmount", () => {
   test("refuses what would turn a limit off or lose precision", () => {
     for (const amount of [
@@ -349,6 +335,30 @@ describe("assertBudgetAmount", () => {
     expect(() =>
       assertBudgetAmount({ costUsd: null, tokens: null }),
     ).not.toThrow();
+  });
+});
+
+describe("budgetLeftUsd", () => {
+  const limit = { costUsd: 1, tokens: null };
+  const held = {
+    spent: { costUsd: 0.1, tokens: 0 },
+    reserved: { costUsd: 0.2, tokens: 0 },
+  };
+  test.each([
+    ["a person's call: under the whole budget", "user", held, 0.7],
+    ["the agent's own: under its 80% line", "none", held, 0.5],
+    ["nothing spent yet", "user", null, 1],
+    [
+      "past the line: nothing, not less",
+      "none",
+      { ...held, spent: { costUsd: 0.9, tokens: 0 } },
+      0,
+    ],
+  ] as const)("%s", (_what, rootKind, used, left) => {
+    expect(budgetLeftUsd({ rootKind, limit, held: used })).toBe(left);
+  });
+  test("no dollar budget has no amount left", () => {
+    expect(budgetLeftUsd({ rootKind: "user", limit: null, held })).toBeNull();
   });
 });
 
@@ -640,20 +650,16 @@ describe("admitsBudgetReserve", () => {
 });
 
 describe("agentWorkBudget", () => {
-  const read = (costUsd: boolean | null, tokens: boolean | null) => ({
-    usage: {
-      costUsd: { agentStopped: costUsd },
-      tokens: { agentStopped: tokens },
-    },
+  const read = (costUsd: number, agentStopped: boolean) => ({
+    limit: { costUsd },
+    usage: { costUsd: { agentStopped } },
   });
 
   test.each([
-    ["no account to read is none", null, "none"],
-    ["no limit of either kind is none", read(null, null), "none"],
-    ["a limit that takes the work is takes", read(false, null), "takes"],
-    ["both limits that take it are takes", read(false, false), "takes"],
-    ["a cost limit that stopped it is short", read(true, null), "short"],
-    ["one limit stopped of two is short", read(false, true), "short"],
+    ["no agent to read is none", null, "none"],
+    ["a budget of 0 is none, though it stops the work", read(0, true), "none"],
+    ["a budget that takes the work is takes", read(100, false), "takes"],
+    ["a budget that stopped the work is short", read(100, true), "short"],
   ] as const)("%s", (_name, budget, expected) => {
     expect(agentWorkBudget(budget)).toBe(expected);
     expect(budgetTakesAgentWork(budget)).toBe(expected === "takes");

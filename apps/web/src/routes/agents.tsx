@@ -215,6 +215,7 @@ function AgentList({
   const q = useSearchTerm(query);
   // "" for every team.
   const [teamId, setTeamId] = useState("");
+  const [noBudget, setNoBudget] = useState(false);
   const teams = useQuery(teamsQuery(client));
   const paged = scope !== "administered";
   const pages = useInfiniteQuery({
@@ -224,6 +225,7 @@ function AgentList({
       AGENTS_PAGE_SIZE,
       scope === "ownerless",
       teamId || undefined,
+      noBudget,
     ),
     enabled: paged,
   });
@@ -252,6 +254,7 @@ function AgentList({
   const clear = () => {
     setQuery("");
     setTeamId("");
+    setNoBudget(false);
     toFirstPage();
     search.current?.focus();
   };
@@ -259,9 +262,9 @@ function AgentList({
     list: pages,
     page,
     pageSize: AGENTS_PAGE_SIZE,
-    // The counts know no search and no team.
+    // The counts know no search, no team and no budget.
     total:
-      q || teamId
+      q || teamId || noBudget
         ? undefined
         : scope === "ownerless"
           ? counts.ownerless
@@ -275,7 +278,8 @@ function AgentList({
       : mine?.filter(
           (agent) =>
             matchesAgentQuery(agent, query) &&
-            (teamId === "" || agent.managing_team_id === teamId),
+            (teamId === "" || agent.managing_team_id === teamId) &&
+            (!noBudget || Boolean(agent.awaiting_budget)),
         ),
     page,
     pageSize: AGENTS_PAGE_SIZE,
@@ -284,7 +288,9 @@ function AgentList({
   const listed = paged ? listedPage : minePage;
   const read = paged ? pages.data !== undefined : mine !== undefined;
   const shown = read ? (listed.total ?? listed.items.length) : undefined;
-  const teamOnly = query.trim() === "" && teamId !== "";
+  // No search was typed, so an empty list is in the words of what was picked.
+  const picked =
+    query.trim() !== "" ? null : noBudget ? "budget" : teamId ? "team" : null;
   const pickScope = (next: typeof scope) => {
     setScope(next);
     toFirstPage();
@@ -345,26 +351,49 @@ function AgentList({
           </SegmentedControl>
         }
         filters={
-          teams.data && teams.data.items.length > 0 ? (
-            <NativeSelect
-              aria-label={t("agents.team.label")}
-              className="px-2.5 pr-7"
-              value={teamId}
-              onChange={(event) => {
-                setTeamId(event.target.value);
-                toFirstPage();
-              }}
-            >
-              <NativeSelectOption value="">
-                {t("agents.team.all")}
-              </NativeSelectOption>
-              {teams.data.items.map((team) => (
-                <NativeSelectOption key={team.id} value={team.id}>
-                  {team.name}
+          <>
+            {teams.data && teams.data.items.length > 0 ? (
+              <NativeSelect
+                aria-label={t("agents.team.label")}
+                className="px-2.5 pr-7"
+                value={teamId}
+                onChange={(event) => {
+                  setTeamId(event.target.value);
+                  toFirstPage();
+                }}
+              >
+                <NativeSelectOption value="">
+                  {t("agents.team.all")}
                 </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          ) : undefined
+                {teams.data.items.map((team) => (
+                  <NativeSelectOption key={team.id} value={team.id}>
+                    {team.name}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            ) : null}
+            {/* An older api neither counts nor filters them. */}
+            {counts.awaiting_budget === undefined ? null : (
+              <NativeSelect
+                aria-label={t("budgetZero.filter")}
+                className="px-2.5 pr-7"
+                value={noBudget ? "0" : ""}
+                onChange={(event) => {
+                  setNoBudget(event.target.value === "0");
+                  toFirstPage();
+                }}
+              >
+                <NativeSelectOption value="">
+                  {t("budgetZero.filterAll")}
+                </NativeSelectOption>
+                <NativeSelectOption value="0">
+                  {t("budgetZero.filterZero", {
+                    count: counts.awaiting_budget,
+                  })}
+                </NativeSelectOption>
+              </NativeSelect>
+            )}
+          </>
         }
         searchFirst={true}
         endClassName="max-sm:flex-col max-sm:items-start"
@@ -385,7 +414,7 @@ function AgentList({
       {/* Outside the lists, so switching category or state keeps the same
           live region and a screen reader hears each new count. */}
       <output className="sr-only">
-        {(query.trim() === "" && teamId === "") || shown === undefined
+        {(query.trim() === "" && picked === null) || shown === undefined
           ? ""
           : t("agents.shown", { count: shown })}
       </output>
@@ -409,11 +438,7 @@ function AgentList({
             data-busy={listed.busy}
             className="flex flex-col gap-4 transition-opacity data-[busy=true]:opacity-60 data-[busy=true]:delay-150"
           >
-            <AgentsIn
-              agents={listed.items}
-              teamOnly={teamOnly}
-              onClear={clear}
-            />
+            <AgentsIn agents={listed.items} picked={picked} onClear={clear} />
             <CursorListFailure list={pages} page={listed} />
             <ListPagination list={listed} />
           </div>
@@ -443,11 +468,7 @@ function AgentList({
             </Text>
           ) : null}
           <div className="flex flex-col gap-4">
-            <AgentsIn
-              agents={listed.items}
-              teamOnly={teamOnly}
-              onClear={clear}
-            />
+            <AgentsIn agents={listed.items} picked={picked} onClear={clear} />
             <ListPagination list={listed} />
           </div>
         </div>
@@ -500,18 +521,20 @@ function matchesAgentQuery(agent: Agent, query: string) {
 
 function AgentsIn({
   agents,
-  teamOnly,
+  picked,
   onClear,
 }: {
   /** The list after the search. */
   readonly agents: readonly AgentListItem[];
-  /** Narrowed by a team and no search term. */
-  readonly teamOnly: boolean;
+  /** What narrowed the list with no search term. */
+  readonly picked: "budget" | "team" | null;
   readonly onClear: () => void;
 }) {
   const { t } = useI18n();
   if (agents.length === 0) {
-    return teamOnly ? (
+    if (picked === "budget")
+      return <EmptyState title={t("budgetZero.filterEmpty")} />;
+    return picked === "team" ? (
       <EmptyState
         title={t("agents.team.empty")}
         action={

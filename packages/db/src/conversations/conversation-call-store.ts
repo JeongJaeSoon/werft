@@ -1128,6 +1128,7 @@ export function createPostgresConversationCalls(
             refusedBy: ConversationCallRefusedBy | null = null,
             unknownPriceToo: boolean | null = null,
             refusedReserveCostUsd: number | null = null,
+            refusedBudgetLeftUsd: number | null = null,
           ) =>
             tx
               .update(p)
@@ -1136,6 +1137,7 @@ export function createPostgresConversationCalls(
                 refusedBy,
                 unknownPriceToo,
                 refusedReserveCostUsd,
+                refusedBudgetLeftUsd,
               })
               .where(eq(p.turnId, permit.turnId));
           const limited = await holdConversationCallLimitsIn(
@@ -1185,13 +1187,16 @@ export function createPostgresConversationCalls(
             // Kept as a budget refusal: the permit's refusal values are
             // what an older image reads and its CHECK holds. What refused
             // it goes beside, for the thread's notice and the turn list.
+            const short =
+              reserved.limitBy?.reason === "reserve" ? reserved.limitBy : null;
             await refuse(
               "budget",
-              reserved.by ?? "budget",
+              reserved.limitBy?.reason === "zero"
+                ? "budget_zero"
+                : (reserved.by ?? "budget"),
               reserved.alsoBy === "unknown_price_tokens",
-              reserved.limitBy?.reason === "reserve"
-                ? reserved.limitBy.reserveCostUsd
-                : null,
+              short?.reserveCostUsd,
+              short?.leftUsd,
             );
             return {
               outcome: "refused",

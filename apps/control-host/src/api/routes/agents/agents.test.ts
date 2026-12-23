@@ -166,6 +166,7 @@ function store(overrides: Partial<AgentStore> = {}): AgentStore {
     findVersion: async () => detail.versions[0] ?? null,
     findRelease: async () => storedRelease(),
     agentStatus: async () => "active",
+    budgetZeroReader: async () => null,
     releaseSuperseded: async () => false,
     create: async () => ({ outcome: "created", detail }),
     update: async () => ({ outcome: "updated", detail, saved: null }),

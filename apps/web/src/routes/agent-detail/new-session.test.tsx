@@ -603,6 +603,21 @@ describe("이 에이전트로 새 세션", () => {
       });
     }
 
+    test("월 예산이 0이다", async () => {
+      const server = await released();
+      const detail = server.detail();
+      const awaiting_budget = { admins: ["정서윤"], more_admins: 0 };
+      renderAt(DETAIL, {
+        ...meAs(me()),
+        ...server.routes,
+        [`GET ${PATH}`]: () =>
+          json(200, { ...detail, agent: { ...detail.agent, awaiting_budget } }),
+      });
+      await expectBlocked(
+        "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 예산을 정하면 바로 움직입니다.",
+      );
+    });
+
     test("sessions:write가 없다", async () => {
       const server = await released();
       renderAt(DETAIL, {

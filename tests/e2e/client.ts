@@ -49,6 +49,8 @@ export function e2eEnv({ needsMessages = true } = {}): E2eUrls {
 
 export const REPOSITORY_ID = "sample-app";
 export const E2E_AGENT_SLUG = "e2e-runner";
+/** A monthly budget no suite spends; with none an agent runs for no one. */
+export const E2E_BUDGET_USD = 1_000_000;
 
 /**
  * Derived from the stack's owner secret, so every suite on one stack, and a
@@ -255,6 +257,13 @@ export async function e2eStack({
       ? await web<Made>(200, "GET", `/v1/agents/${existing.id}`)
       : await makeAgent(slug, repository);
     if (!existing) deleteAtEnd(env.apiUrl, cookie, made.agent.id);
+    // Set after creation, since the upgrade suite makes its agent on an
+    // older release: that one takes no budget then, and wants `tokens` here.
+    const budget = (body: object) =>
+      web(200, "PUT", `/v1/agents/${made.agent.id}/budget-limit`, body);
+    await budget({ cost_usd: E2E_BUDGET_USD }).catch(() =>
+      budget({ cost_usd: E2E_BUDGET_USD, tokens: null }),
+    );
     const { release } = await web<{ release: { id: string } }>(
       200,
       "POST",

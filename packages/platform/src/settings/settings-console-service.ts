@@ -48,6 +48,7 @@ import {
   listModelPrices,
   modelBillingOf,
   modelBillingRefusal,
+  modelHasPrice,
   storedModelRates,
   WEB_SEARCH_MICRO_USD,
 } from "../limits/index.ts";
@@ -151,6 +152,7 @@ function modelBillingView(
       model,
       ...charge,
       ...(set?.rates === undefined ? {} : { rates: set.rates }),
+      priced: modelHasPrice(model, inputs.rates),
       changed_by: set?.changed_by ?? null,
       changed_at: set?.changed_at ?? null,
     };
@@ -827,7 +829,8 @@ export function createSettingsConsoleService(deps: {
      * One listed model's charge. Making one the price data prices cost
      * nothing is allowed only inside the operator's network, and the answer
      * warns of it; `per_token` only for a model with a list price, or with
-     * the operator's own rates for a model no price table names.
+     * the operator's own rates for a model no price table names. Rates on a
+     * `none` model set what its calls count for in an agent's budget.
      */
     setConnectionModelBilling(
       caller: Caller,

@@ -1,4 +1,5 @@
 import {
+  AGENT_BUDGET_ZERO_REASON,
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationTopicId,
   type EngagementKind,
@@ -81,7 +82,11 @@ import {
   slackBatchMessage,
 } from "./slack-reply-batch.ts";
 import type { SlackSessionHandlerDeps } from "./slack-session-handler-deps.ts";
-import { githubConnectNotice } from "./slack-start-refusals.ts";
+import {
+  budgetZeroNoticeTo,
+  callerLimitedNotice,
+  githubConnectNotice,
+} from "./slack-start-refusals.ts";
 import {
   closedNotice,
   heldOf,
@@ -115,22 +120,6 @@ import { judgeThreadReply } from "./slack-thread-shadow.ts";
 
 /** The route of a reply a work's turn takes. */
 type TakenRoute = Exclude<TaskReplyRoute, { stopped: unknown }>;
-
-const CALLER_LIMITED_NOTICE = {
-  repository: "callerLimitedRepository",
-  credential: "callerLimitedCredential",
-  mcp_server: "callerLimitedMcpServer",
-  tool: "callerLimitedTool",
-} as const;
-
-function callerLimitDimensionOf(
-  details: unknown,
-): keyof typeof CALLER_LIMITED_NOTICE {
-  const dimension = (details as { dimension?: unknown } | null)?.dimension;
-  return typeof dimension === "string" && dimension in CALLER_LIMITED_NOTICE
-    ? (dimension as keyof typeof CALLER_LIMITED_NOTICE)
-    : "tool";
-}
 
 class SlackLeaseLost extends Error {
   constructor() {
@@ -2911,10 +2900,17 @@ export function createSlackSessionHandler(
         });
       } else if (error.code === "RELEASE_SPEC_UNAVAILABLE") {
         await notice("release_unavailable", { message: "releaseUnavailable" });
+      } else if (reasonCodeOf(error.details) === AGENT_BUDGET_ZERO_REASON) {
+        await notice(
+          AGENT_BUDGET_ZERO_REASON,
+          await budgetZeroNoticeTo(deps, agent, {
+            channelId: event.channel,
+            userKind: slackUserKindOf(user, claim.teamId),
+            userId: caller.actor?.userId,
+          }),
+        );
       } else if (reasonCodeOf(error.details) === "caller_limited") {
-        await notice("caller_limited", {
-          message: CALLER_LIMITED_NOTICE[callerLimitDimensionOf(error.details)],
-        });
+        await notice("caller_limited", callerLimitedNotice(error.details));
       } else if (reasonCodeOf(error.details) === RESTRICTED_BY_ADMIN_REASON) {
         await notice(RESTRICTED_BY_ADMIN_REASON, {
           message: "restrictedByAdmin",

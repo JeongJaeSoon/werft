@@ -387,6 +387,42 @@ describe("who reads a DM through the person's own DM routes", () => {
     expect(calls).toEqual(["dmConversation", "dmConversation"]);
   });
 
+  test("what a refused call would have cost and what was left go to the workspace's and the agent's admins alone; anyone reads that too little was left", async () => {
+    const short = () => [
+      webMessage([
+        {
+          ...endedTurn(),
+          decision: null,
+          end_reason: "budget",
+          answer: null,
+          budget_short: true,
+          refusal_reserve_cost_usd: "2.867200",
+          budget_left_usd: "0.994000",
+        },
+      ]),
+    ];
+    for (const [who, sees] of [
+      ["admin", true],
+      ["agent_admin", true],
+      ["member", false],
+    ] as const) {
+      const { dmOf, service } = world(short, { agents: { [AGENT]: true } });
+      const mine = dmOf(AGENT, USERS[who]);
+      const read = await service.readTopic(
+        caller(who),
+        AGENT,
+        mine.topicId,
+        query,
+      );
+      expect(read.messages[0]?.turns[0]).toMatchObject({
+        end_reason: "budget",
+        budget_short: true,
+        refusal_reserve_cost_usd: sees ? "2.867200" : null,
+        budget_left_usd: sees ? "0.994000" : null,
+      });
+    }
+  });
+
   test("refuses every API key, a person's or the agent's, reading nothing", async () => {
     const { dmOf, service, calls, recorded } = world();
     const mine = dmOf(AGENT, USERS.member);

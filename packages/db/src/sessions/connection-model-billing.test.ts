@@ -1031,14 +1031,19 @@ test("an export names a model's setting and an import of it reads back the same"
     network: "private",
     models: ["claude-sonnet-5", "claude-opus-5"],
   });
+  const rates = { input: "0.5", output: "2" };
   await store().setConnectionModelBilling(
     "lite-internal",
-    { model: "claude-sonnet-5", billing: "none" },
+    { model: "claude-sonnet-5", billing: "none", rates: rates as never },
     owner,
   );
   const { entries } = await store().exportEntries();
+  // Its rates alone would read back as per_token.
   expect(entries.connection_model_billing).toEqual({
     "lite-internal": { "claude-sonnet-5": "none" },
+  });
+  expect(entries.connection_model_rates).toMatchObject({
+    "lite-internal": { "claude-sonnet-5": rates },
   });
   // A setting of a model taken off the list stays on the row, unexported.
   await store().setConnectionModels(
