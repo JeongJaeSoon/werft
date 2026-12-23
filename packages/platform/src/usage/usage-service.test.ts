@@ -821,6 +821,7 @@ describe("usage service", () => {
           userId: USER,
           apiKeyId: null,
           keyAgentId: null,
+          agentIds: [],
           privateChannels: [],
         },
       },

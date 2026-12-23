@@ -910,7 +910,7 @@ describe("현황", () => {
         ["진행 중1주간 문의 요약", "/sessions?status=running"],
         ["답변 대기4가장 오래 2시간", "/sessions?status=needs_input"],
         ["쉬는 중14다음 말을 기다리는 세션", "/sessions?status=idle"],
-        ["실행 자리4 / 10기다리는 일 없음", "/operations"],
+        ["실행 자리4 / 10기다리는 일 없음", "/operations#seats"],
       ]),
     );
     expect(

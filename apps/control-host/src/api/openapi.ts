@@ -12953,7 +12953,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "getExecutionQueueFlow",
     tag: "Limits & receipts",
     summary: "How the execution queue moved over the last hour",
-    description: `Only the workspace's admins, signed in, read it, as \`GET /v1/limits\`: any other member gets 403. Every owner's turns count; the window is the ${EXECUTION_QUEUE_WINDOW_SEC} seconds before \`refreshed_at\`.\n\n\`ended_turns\` counts the turns that ended in the window after a worker took them; an input cancelled before any worker took it is not counted.\n\n\`claim_wait_p95_ms\` is the 95th percentile, over the turns a worker took in the window, of the time from when each turn joined the line to when a worker took it. A turn carried on from another (after a park or a stop) joins at the place of the input it runs ahead of. A turn still waiting is in neither figure: \`GET /v1/limits\` gives how many wait (\`usage.queued_input_count\`, \`usage.sessions_in_line\`).\n\nEach figure is null, not 0, when no turn is behind it.\n\n\`history\` is what the scheduler sampled once a minute, on the database's clock, over the last day: entry i of each series is the minute starting \`i * minute_sec\` seconds after \`from\`, the last entry the current minute. \`sessions_in_line\` counts as \`GET /v1/limits\` does, \`execution_slots_used\` is the slots held, and \`execution_slot_limit\` the limit that pass ran under. A minute no scheduling pass finished is null in every series and is never filled in. A server older than it leaves \`history\` out.`,
+    description: `Only the workspace's admins, signed in, read it, as \`GET /v1/limits\`: any other member gets 403. Every owner's turns count; the window is the ${EXECUTION_QUEUE_WINDOW_SEC} seconds before \`refreshed_at\`.\n\n\`ended_turns\` counts the turns that ended in the window after a worker took them; an input cancelled before any worker took it is not counted.\n\n\`claim_wait_p95_ms\` is the 95th percentile, over the turns a worker took in the window, of the time from when each turn joined the line to when a worker took it. A turn carried on from another (after a park or a stop) joins at the place of the input it runs ahead of. A turn still waiting is in neither figure: \`GET /v1/limits\` gives how many wait (\`usage.queued_input_count\`, \`usage.sessions_in_line\`).\n\nEach figure is null, not 0, when no turn is behind it.\n\n\`history\` is what the scheduler sampled once a minute, on the database's clock, over the last day: entry i of each series is the minute starting \`i * minute_sec\` seconds after \`from\`, the last entry the current minute. \`sessions_in_line\` counts as \`GET /v1/limits\` does, \`execution_slots_used\` is the slots held, and \`execution_slot_limit\` the limit that pass ran under. A minute no scheduling pass finished is null in every series and is never filled in. A server older than it leaves \`history\` out.\n\n\`agents\` lists every agent with a session running, waiting for an answer or idle, or with something waiting in a line now: the longest wait first, then the most sessions running or waiting for an answer. Its \`sessions\` counts every session, whoever may read it; a server older than it leaves \`sessions\` out and lists only the agents that wait.\n\n\`seat_sessions\` names the sessions holding a slot now, the slot held longest first, and only those the caller may read. It never says that others were left out. A server older than it leaves it out.`,
     auth: "session",
     success: {
       status: 200,
@@ -12964,6 +12964,31 @@ export const API_ROUTE_DECLARATIONS = [
         refreshed_at: "2026-10-11T08:15:43.000Z",
         ended_turns: 42,
         claim_wait_p95_ms: 8150,
+        agents: [
+          {
+            agent: {
+              id: "0197e6a0-0000-7000-8000-0000000000a1",
+              slug: "reviewer",
+              name: "Reviewer",
+            },
+            sessions: { running: 1, needs_input: 4, idle: 14 },
+            seat_line: { waiting: 2, oldest_wait_sec: 95 },
+            model_line: null,
+          },
+        ],
+        seat_sessions: [
+          {
+            session_id: "0197e6a0-0000-7000-8000-000000000001",
+            title: "Summarize the week's pull requests",
+            agent: {
+              id: "0197e6a0-0000-7000-8000-0000000000a1",
+              name: "Reviewer",
+            },
+            created_by: null,
+            status: "running",
+            held_since: "2026-10-11T08:03:10.000Z",
+          },
+        ],
       },
     },
     errors: [401, 403, 503],

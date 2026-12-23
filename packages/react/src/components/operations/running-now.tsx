@@ -75,8 +75,8 @@ function Rows<T>({
 export interface QueueLineCardProps {
   /** `GET /v1/execution-queue`; undefined while it is read. */
   readonly flow: ExecutionQueueFlow | undefined;
-  /** `GET /v1/limits`; undefined while it is read. */
-  readonly limits: InstallationLimitsResponse | undefined;
+  /** `GET /v1/limits`; undefined while it is read, null when it could not be. */
+  readonly limits: InstallationLimitsResponse | null | undefined;
   /** The span the seats chart shows: the longest line is of the same one. */
   readonly span: QueueHistorySpan;
   /** The host's link to the settings that say what gets a seat first. */
@@ -124,17 +124,20 @@ export function QueueLineCard({
       <div className="flex flex-col gap-3 px-4">
         <KeyValueList
           items={[
-            {
-              label: messages.now,
-              value: shown(
-                limits === undefined,
-                inLine === undefined
-                  ? messages.unrecorded
-                  : inLine === 0
-                    ? messages.none
-                    : messages.count(format.count(inLine)),
-              ),
-            },
+            // An api from before the figure answers without it.
+            ...(limits !== undefined && inLine === undefined
+              ? []
+              : [
+                  {
+                    label: messages.now,
+                    value: shown(
+                      inLine === undefined,
+                      inLine === 0
+                        ? messages.none
+                        : messages.count(format.count(inLine ?? 0)),
+                    ),
+                  },
+                ]),
             {
               label: messages.longest,
               value: shown(flow === undefined, longest()),
@@ -157,8 +160,7 @@ export function QueueLineCard({
                   : messages.count(format.count(ended)),
               ),
             },
-            // An api from before the basis answers without it.
-            ...(limits && basis === undefined
+            ...(limits !== undefined && basis === undefined
               ? []
               : [
                   {
@@ -187,10 +189,7 @@ export interface SeatSessionsCardProps {
   readonly readAt: string | undefined;
 }
 
-/**
- * The sessions holding a seat now that the viewer may read. The words under
- * the table never say whether one was left out.
- */
+/** The sessions holding a seat now that the viewer may read. */
 export function SeatSessionsCard({
   sessions,
   readAt,
@@ -255,6 +254,7 @@ export function SeatSessionsCard({
           </TableBody>
         </Table>
       </TableContainer>
+      {/* Always here: words that came and went would tell of a hidden session. */}
       <Note>{messages.note}</Note>
     </UsageCard>
   );
@@ -433,7 +433,10 @@ export function AgentsNowCard({
           </TableBody>
         </Table>
       </TableContainer>
-      <Note>{messages.note}</Note>
+      {/* An api from before the counts lists the waiting agents only. */}
+      {agents?.some((row) => row.sessions === undefined) ? null : (
+        <Note>{messages.note}</Note>
+      )}
     </UsageCard>
   );
 }

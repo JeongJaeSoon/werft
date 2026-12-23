@@ -817,7 +817,18 @@
           "execution_slots_used": [4,3,4,4,3,3,3,3,3,4,4,5,6,5,6,6,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,4,3,4,4,4,3,3,3,3,3,3,4,5,4,5,6,6,7,7,6,7,7,7,7,7,6,5,6,4],
           "execution_slot_limit": [10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10]
         },
-        "agents": []
+        "agents": [
+          {"agent":{"id":"00000000-0000-4000-8000-000200000002","slug":"deploy","name":"배포 지기"},"sessions":{"running":0,"needs_input":2,"idle":4},"seat_line":null,"model_line":null},
+          {"agent":{"id":"00000000-0000-4000-8000-000200000003","slug":"docs","name":"문서 지기"},"sessions":{"running":0,"needs_input":2,"idle":3},"seat_line":null,"model_line":null},
+          {"agent":{"id":"00000000-0000-4000-8000-000200000004","slug":"triage","name":"문의 분류"},"sessions":{"running":1,"needs_input":0,"idle":4},"seat_line":null,"model_line":null},
+          {"agent":{"id":"00000000-0000-4000-8000-000200000001","slug":"review","name":"리뷰 도우미"},"sessions":{"running":0,"needs_input":0,"idle":3},"seat_line":null,"model_line":null}
+        ],
+        "seat_sessions": [
+          {"session_id":"3bb67940-0000-4000-8000-000000000000","title":"결제 웹훅 재시도 고치기","agent":{"id":"00000000-0000-4000-8000-000200000002","name":"배포 지기"},"created_by":{"user_id":"00000000-0000-4000-8000-000100000002","display_name":"김도현"},"status":"needs_input","held_since":"2026-12-16T03:34:00.000Z"},
+          {"session_id":"3c54b0b9-0000-4000-8000-000000000000","title":"12월 릴리스 노트 초안","agent":{"id":"00000000-0000-4000-8000-000200000003","name":"문서 지기"},"created_by":{"user_id":"00000000-0000-4000-8000-000000000001","display_name":"정서윤"},"status":"needs_input","held_since":"2026-12-16T04:35:00.000Z"},
+          {"session_id":"3cf2e832-0000-4000-8000-000000000000","title":"주문 테이블에 환불 사유 칸 추가","agent":{"id":"00000000-0000-4000-8000-000200000002","name":"배포 지기"},"created_by":{"user_id":"00000000-0000-4000-8000-000100000003","display_name":"박하린"},"status":"needs_input","held_since":"2026-12-16T04:41:00.000Z"},
+          {"session_id":"3d911fab-0000-4000-8000-000000000000","title":"주간 문의 요약","agent":{"id":"00000000-0000-4000-8000-000200000004","name":"문의 분류"},"created_by":null,"status":"running","held_since":"2026-12-16T04:54:00.000Z"}
+        ]
       }
     },
     "/v1/limits": {

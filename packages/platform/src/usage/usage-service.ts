@@ -334,8 +334,8 @@ export function createUsageService(deps: {
     // those the caller may read.
     async getExecutionQueueFlow(actor: Caller): Promise<ExecutionQueueFlow> {
       const flow = await limitsService.getExecutionQueueFlow(actor);
-      const seen = await viewerFor(authorization, actor);
-      const held = await reader.seatSessions(actor.ownerId, seen.viewer);
+      const { viewer } = await viewerFor(authorization, actor);
+      const held = await reader.seatSessions(actor.ownerId, viewer);
       return {
         ...flow,
         seat_sessions: held.map((session) => ({
@@ -352,7 +352,6 @@ export function createUsageService(deps: {
           status: session.status,
           held_since: session.heldSince.toISOString(),
         })),
-        ...pendingField(seen.pending),
       };
     },
 

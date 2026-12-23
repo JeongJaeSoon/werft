@@ -37,7 +37,7 @@ const NOTES: Partial<Record<NavItem["to"], MessageKey>> = {
   "/": "shell.more.note.home",
   "/agents": "shell.more.note.agents",
   "/sessions": "shell.more.note.sessions",
-  "/operations": "shell.more.note.operations",
+  "/operations/usage": "shell.more.note.operations",
   "/achievements": "shell.more.note.achievements",
   "/members": "shell.more.note.members",
   "/audit-log": "shell.more.note.auditLog",

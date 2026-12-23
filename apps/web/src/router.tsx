@@ -576,10 +576,13 @@ const operations = createRoute({
   component: lazyRouteComponent(loadOperations, "OperationsLayout"),
 });
 
-const operationsOverview = createRoute({
+const operationsNow = createRoute({
   getParentRoute: () => operations,
   path: "/",
-  component: lazyRouteComponent(loadOperations, "OperationsOverviewScreen"),
+  component: lazyRouteComponent(
+    () => import("./routes/operations-now.tsx"),
+    "OperationsNowScreen",
+  ),
 });
 
 const operationsUsage = createRoute({
@@ -703,8 +706,8 @@ const routeTree = root.addChildren([
     workspacePermissions,
     sessionCleanups,
     operations.addChildren([
-      operationsOverview,
       operationsUsage,
+      operationsNow,
       operationsTools,
       operationsLimits,
     ]),

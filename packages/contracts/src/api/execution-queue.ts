@@ -2,7 +2,6 @@ import { z } from "zod";
 
 import {
   agentIdSchema,
-  privateChannelsPendingSchema,
   sessionIdSchema,
   timestampSchema,
   userIdSchema,
@@ -125,7 +124,6 @@ export const executionQueueFlowSchema = z
      * Absent from an older server.
      */
     seat_sessions: z.array(seatSessionSchema).optional(),
-    private_channels_pending: privateChannelsPendingSchema,
   })
   .strict();
 export type ExecutionQueueFlow = z.infer<typeof executionQueueFlowSchema>;

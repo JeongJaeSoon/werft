@@ -9,6 +9,7 @@ import * as schema from "../schema.ts";
 import {
   agentReleases,
   agents,
+  deletedSources,
   executions,
   sessionShares,
   sessions,
@@ -23,7 +24,11 @@ import { createPostgresUsageReader } from "../usage/usage-reader.ts";
 const OWNER = randomUUID();
 const alice = randomUUID();
 const bob = randomUUID();
-const viewer = (userId: string): SessionViewer => ({ userId, apiKeyId: null });
+const viewer = (userId: string): SessionViewer => ({
+  userId,
+  apiKeyId: null,
+  agentIds: [],
+});
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
@@ -149,6 +154,7 @@ test("each person reads only the sessions they may, the slot held longest first"
 
 test("names who sent the first turn after a takeover, and withholds a title whose message was deleted", async () => {
   const reader = createPostgresUsageReader(db);
+  const source = { team_id: "T0SEAT", channel_id: "C0SEAT", ts: "7.0" };
   const id = await seat(900, { createdBy: bob });
   await db.insert(turns).values({
     sessionId: id,
@@ -156,7 +162,14 @@ test("names who sent the first turn after a takeover, and withholds a title whos
     message: "go",
     status: "running",
     actorId: alice,
-    sourceDeletedAt: sql`now()`,
+    sources: { direct: [source], inherited: [] },
+  });
+  await db.insert(deletedSources).values({
+    workspaceId: agent.workspaceId,
+    teamId: source.team_id,
+    channelId: source.channel_id,
+    ts: source.ts,
+    deletedAt: sql`now()`,
   });
   await db
     .update(sessions)

@@ -107,8 +107,14 @@ export function historyRows(history: QueueHistory, minutes: number) {
 export interface QueueHistoryChartProps {
   /** `GET /v1/execution-queue` `history`; undefined while it is read. */
   readonly history: QueueHistory | undefined;
-  /** The seats in use now of all of them; undefined while they are read. */
-  readonly seats: { readonly used: number; readonly limit: number } | undefined;
+  /**
+   * The seats in use now of all of them; undefined while they are read, null
+   * when they could not be.
+   */
+  readonly seats:
+    | { readonly used: number; readonly limit: number }
+    | null
+    | undefined;
   readonly span: QueueHistorySpan;
   readonly onSpanChange: (span: QueueHistorySpan) => void;
   readonly messages?: Partial<QueueHistoryMessages> | undefined;
@@ -155,17 +161,19 @@ export function QueueHistoryChart({
         data-slot="queue-history"
         className="flex min-w-0 flex-col gap-2 px-4"
       >
-        <div className="flex flex-wrap items-baseline gap-x-2">
-          <StatValue>
-            <Value loading={seats === undefined} width="6ch">
-              {seats &&
-                `${format.count(seats.used)} / ${format.count(seats.limit)}`}
-            </Value>
-          </StatValue>
-          <span className="text-control text-muted-foreground">
-            {messages.figure}
-          </span>
-        </div>
+        {seats === null ? null : (
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <StatValue>
+              <Value loading={seats === undefined} width="6ch">
+                {seats &&
+                  `${format.count(seats.used)} / ${format.count(seats.limit)}`}
+              </Value>
+            </StatValue>
+            <span className="text-control text-muted-foreground">
+              {messages.figure}
+            </span>
+          </div>
+        )}
         {shown === undefined ? (
           <Box chart height={CHART_HEIGHT} />
         ) : highest(shown.execution_slots_used) === null ? (

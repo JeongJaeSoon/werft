@@ -12,7 +12,6 @@ const { render, waitFor } = await setupDom();
 // whether a DOM exists, for every later file in the run too.
 const { WerftProvider } = await import("../../provider.tsx");
 const { Findings } = await import("./findings.tsx");
-const { SessionCounts } = await import("./session-counts.tsx");
 const { ToolCalls } = await import("./tool-calls.tsx");
 const { ToolTable } = await import("./tool-table.tsx");
 const { ToolDetail } = await import("./tool-detail.tsx");
@@ -22,7 +21,6 @@ const { findTools, sortTools, TOOL_SEARCH_DEBOUNCE_MS, ToolsFilter } =
 const { InstallationLimits } = await import("./installation-limits.tsx");
 const { OperationsHead } = await import("./operations-head.tsx");
 const { UsageFilters } = await import("./usage-filters.tsx");
-const { UsageKpis } = await import("./usage-kpis.tsx");
 const { UsageCostTable } = await import("./usage-cost-table.tsx");
 const { UsageInitiatorSplit } = await import("./usage-initiator-split.tsx");
 const { UsageOutcomes } = await import("./usage-outcomes.tsx");
@@ -377,76 +375,6 @@ describe("ToolDetail loading", () => {
     expect(section.id).toBe(SECTION_ID);
     // The section never reaches up under the stuck heading.
     expect(section.className).not.toMatch(/(^|\s)-m[ty]?-/);
-  });
-});
-
-describe("SessionCounts", () => {
-  const link = (
-    status: string,
-    props: { readonly className: string; readonly children: ReactNode },
-  ) => (
-    <a href={`/sessions?status=${status}`} className={props.className}>
-      {props.children}
-    </a>
-  );
-
-  test("상태마다 세션 목록 링크이고, slots가 없으면 slot 줄이 없다", () => {
-    const counts = {
-      queued: 2,
-      running: 7,
-      needs_input: 3,
-      idle: 41,
-      failed: 1,
-      stopped: 12,
-      cut_off: 0,
-    };
-    const member = withPlatform(
-      <SessionCounts counts={counts} statusLink={link} />,
-    );
-    expect(
-      member.getAllByRole("link").map((a) => a.getAttribute("href")),
-    ).toEqual([
-      "/sessions?status=queued",
-      "/sessions?status=running",
-      "/sessions?status=needs_input",
-      "/sessions?status=idle",
-      "/sessions?status=failed",
-      "/sessions?status=stopped",
-    ]);
-    expect(member.queryByRole("meter")).toBeNull();
-    member.unmount();
-    const owner = withPlatform(
-      <SessionCounts
-        counts={counts}
-        slots={{ used: 7, limit: 10 }}
-        statusLink={link}
-      />,
-    );
-    expect(owner.getByRole("meter").getAttribute("aria-valuenow")).toBe("7");
-    expect(owner.getByRole("status").textContent).toBe("");
-  });
-
-  test("처음 읽는 동안 slot 줄은 자리를 지키고, 상태 알림은 하나다", () => {
-    const { getAllByRole, queryByRole, getByText } = withPlatform(
-      <SessionCounts counts={undefined} slots={null} statusLink={link} />,
-    );
-    expect(getByText("동시 실행 슬롯 · 설치 전체")).toBeTruthy();
-    expect(queryByRole("meter")).toBeNull();
-    expect(getAllByRole("status").map((s) => s.textContent)).toEqual([
-      "세션 수를 읽는 중",
-    ]);
-  });
-
-  test("화면이 알림을 맡으면 loading을 비워 상태 알림을 내지 않는다", () => {
-    const { queryAllByRole } = withPlatform(
-      <SessionCounts
-        counts={undefined}
-        slots={null}
-        statusLink={link}
-        messages={{ loading: "" }}
-      />,
-    );
-    expect(queryAllByRole("status")).toHaveLength(0);
   });
 });
 
@@ -1014,195 +942,6 @@ describe("InstallationLimits", () => {
     expect(getByText("읽지 못했습니다")).toBeTruthy();
     expect(queryByRole("table") === null).toBe(true);
     expect(queryByRole("heading", { name: "한도" }) === null).toBe(false);
-  });
-});
-
-describe("UsageKpis", () => {
-  const BUCKETS = [
-    {
-      date: "2026-10-22",
-      session_count: 150,
-      cost_usd: "400.00",
-      cost_complete: true,
-      token_count: 18160000,
-      run_seconds: 100000,
-      conversation_cost_usd: "0",
-      conversation_cost_complete: true,
-    },
-    {
-      date: "2026-10-23",
-      session_count: 250,
-      cost_usd: "645.48",
-      cost_complete: true,
-      token_count: 20000000,
-      run_seconds: 130580,
-      conversation_cost_usd: "0",
-      conversation_cost_complete: true,
-    },
-  ];
-
-  test("버킷 합을 locale 단위로 쓰고 카드마다 자기 필드의 스파크라인을 둔다", () => {
-    const { getAllByRole, queryByText } = withPlatform(
-      <UsageKpis buckets={BUCKETS} />,
-    );
-    const text = document.body.textContent ?? "";
-    for (const value of ["400", "64시간 3분", "$1,045.48", "3,816만"]) {
-      expect(text).toContain(value);
-    }
-    expect(
-      getAllByRole("img").map((img) => img.getAttribute("aria-label")),
-    ).toEqual([
-      "일자별 세션 수",
-      "일자별 실행 시간",
-      "일자별 비용",
-      "일자별 토큰",
-    ]);
-    // The design's stacked cards at 390 keep no empty lines under the cost.
-    expect(queryByText(/실제보다 적을 수 있음/)).toBeNull();
-  });
-
-  test("cost_complete=false인 날이 하나라도 있으면 비용 카드가 적을 수 있다고 말한다", () => {
-    const { getByText } = withPlatform(
-      <UsageKpis
-        buckets={BUCKETS.map((b, i) => ({ ...b, cost_complete: i === 0 }))}
-      />,
-    );
-    expect(
-      getByText(/실제보다 적을 수 있음/).closest("[aria-hidden=true]"),
-    ).toBeNull();
-  });
-
-  test("1센트에 못 미치는 비용은 $0.00이 아니라 <$0.01로 쓴다", () => {
-    withPlatform(
-      <UsageKpis
-        buckets={BUCKETS.map((b) => ({ ...b, cost_usd: "0.000063" }))}
-      />,
-    );
-    expect(document.body.textContent).toContain("<$0.01");
-    expect(document.body.textContent).not.toContain("$0.00");
-  });
-
-  test("대화 비용이 있으면 비용 카드가 둘을 더해 쓰고 세션·대화로 나눠 적는다", () => {
-    withPlatform(
-      <UsageKpis
-        buckets={BUCKETS.map((b, i) => ({
-          ...b,
-          conversation_cost_usd: i === 0 ? "4.52" : "0",
-        }))}
-      />,
-    );
-    const text = document.body.textContent ?? "";
-    expect(text).toContain("$1,050.00");
-    expect(text).toContain("세션 $1,045.48 · 대화 $4.52");
-    expect(text).not.toContain("실제보다 적을 수 있음");
-  });
-
-  test("단가 미상 호출이 있으면 금액은 그대로 두고, 건수·토큰과 금액을 알 수 없다는 말을 따로 적는다", () => {
-    withPlatform(
-      <UsageKpis
-        buckets={BUCKETS.map((b, i) => ({
-          ...b,
-          conversation_cost_usd: i === 0 ? "4.52" : "0",
-        }))}
-        unknownPrice={{ call_count: 12, token_count: 18160000 }}
-      />,
-    );
-    const text = document.body.textContent ?? "";
-    // The buckets' cost holds no amount for those calls: nothing is taken off.
-    expect(text).toContain("$1,050.00");
-    expect(text).toContain("세션 $1,045.48 · 대화 $4.52");
-    expect(text).toContain(
-      "+ 단가 미상 12건 · 토큰 1,816만. 금액을 알 수 없어 비용에 들어 있지 않습니다",
-    );
-  });
-
-  test("단가 미상 호출이 없으면 비용 카드에 그 줄이 없다", () => {
-    withPlatform(
-      <UsageKpis
-        buckets={BUCKETS}
-        unknownPrice={{ call_count: 0, token_count: 0 }}
-      />,
-    );
-    const text = document.body.textContent ?? "";
-    expect(text).toContain("$1,045.48");
-    expect(text).not.toContain("단가 미상");
-    expect(text).toContain("모든 호출의 토큰");
-    expect(text).not.toContain("비용을 센 호출의 토큰");
-  });
-
-  test("단가 미상 호출만 있는 기간은 비용 카드 앞에 $0.00이 아니라 금액 미상을 둔다", () => {
-    const { getByText } = withPlatform(
-      <UsageKpis
-        buckets={BUCKETS.map((b) => ({ ...b, cost_usd: "0.000000" }))}
-        unknownPrice={{ call_count: 3, token_count: 45 }}
-      />,
-    );
-    const text = document.body.textContent ?? "";
-    expect(getByText("금액 미상")).toBeTruthy();
-    expect(text).not.toContain("$0.00");
-    expect(text).toContain("+ 단가 미상 3건 · 토큰 45.");
-  });
-
-  test("대화 비용이 있어도 단가 미상 호출만 있는 세션 몫은 $0.00이 아니라 금액 미상이다", () => {
-    withPlatform(
-      <UsageKpis
-        buckets={BUCKETS.map((b) => ({
-          ...b,
-          cost_usd: "0.000000",
-          conversation_cost_usd: "0.300000",
-        }))}
-        unknownPrice={{ call_count: 3, token_count: 45 }}
-      />,
-    );
-    const text = document.body.textContent ?? "";
-    expect(text).not.toContain("$0.00");
-    expect(text).toContain("금액 미상");
-  });
-
-  test("토큰 카드는 모든 호출의 토큰을 두고, 단가 미상 토큰이 있으면 비용을 센 토큰과 따로 줄로 적는다", () => {
-    const buckets = BUCKETS.map((b, i) => ({
-      ...b,
-      token_count: i === 0 ? 35 : 45,
-    }));
-    const { getByText } = withPlatform(
-      <UsageKpis
-        buckets={buckets}
-        unknownPrice={{ call_count: 2, token_count: 45 }}
-      />,
-    );
-    expect(getByText("모든 호출의 토큰")).toBeTruthy();
-    expect(getByText("비용을 센 호출의 토큰 35")).toBeTruthy();
-    expect(getByText("단가 미상 호출의 토큰 45")).toBeTruthy();
-  });
-
-  test("대화 호출이 끝나지 않은 날이 있으면 비용 카드가 적을 수 있다고 말한다", () => {
-    const { getByText } = withPlatform(
-      <UsageKpis
-        buckets={BUCKETS.map((b, i) => ({
-          ...b,
-          conversation_cost_usd: "0.10",
-          conversation_cost_complete: i !== 0,
-        }))}
-      />,
-    );
-    expect(
-      getByText(/실제보다 적을 수 있음/).closest("[aria-hidden=true]"),
-    ).toBeNull();
-  });
-
-  test("영어는 백만 단위로 줄인다", () => {
-    withPlatform(<UsageKpis buckets={BUCKETS} />, "en");
-    expect(document.body.textContent).toContain("38.2M");
-  });
-
-  test("읽는 동안 값과 스파크라인 없이 한 번만 알린다", () => {
-    const { queryAllByRole, getAllByRole } = withPlatform(
-      <UsageKpis buckets={undefined} />,
-    );
-    expect(queryAllByRole("img")).toHaveLength(0);
-    expect(getAllByRole("status").map((s) => s.textContent)).toEqual([
-      "사용량을 읽는 중",
-    ]);
   });
 });
 
@@ -1907,7 +1646,7 @@ describe("OperationsHead", () => {
   test("주어진 탭만 링크로 그리고 지금 탭에 aria-current=page를 단다", () => {
     const { getAllByRole } = withPlatform(
       <OperationsHead
-        tabs={["overview", "limits"]}
+        tabs={["usage", "limits"]}
         current="limits"
         tabLink={(tab, label) => <a href={`/operations/${tab}`}>{label}</a>}
       />,
@@ -1918,17 +1657,17 @@ describe("OperationsHead", () => {
         a.getAttribute("aria-current"),
       ]),
     ).toEqual([
-      ["개요", null],
-      ["한도", "page"],
+      ["비용", null],
+      ["에이전트 예산", "page"],
     ]);
   });
 
   test("아직 없는 탭은 제자리에 비활성으로 두고, 포커스하면 이유를 말한다", async () => {
     const { getAllByRole, getByRole } = withPlatform(
       <OperationsHead
-        tabs={["overview", "usage", "tools", "limits"]}
-        soon={["usage", "tools"]}
-        current="overview"
+        tabs={["usage", "now", "tools", "limits"]}
+        soon={["now", "tools"]}
+        current="usage"
         tabLink={(tab, label) => <a href={`/operations/${tab}`}>{label}</a>}
       />,
     );
@@ -1939,21 +1678,21 @@ describe("OperationsHead", () => {
         a.getAttribute("aria-disabled"),
       ]),
     ).toEqual([
-      ["개요", "/operations/overview", null],
-      ["사용량", null, "true"],
+      ["비용", "/operations/usage", null],
+      ["지금 도는 것", null, "true"],
       ["도구 활동", null, "true"],
-      ["한도", "/operations/limits", null],
+      ["에이전트 예산", "/operations/limits", null],
     ]);
-    const usage = getByRole("link", { name: "사용량" });
-    expect(usage.tabIndex).toBe(0);
-    const reason = (usage.getAttribute("aria-describedby") ?? "")
+    const now = getByRole("link", { name: "지금 도는 것" });
+    expect(now.tabIndex).toBe(0);
+    const reason = (now.getAttribute("aria-describedby") ?? "")
       .split(" ")
       .map((id) => document.getElementById(id)?.textContent);
     expect(reason).toEqual(["아직 준비 중인 화면입니다."]);
     const user = await setupUser();
     await user.tab();
     await user.tab();
-    expect(document.activeElement === usage).toBe(true);
+    expect(document.activeElement === now).toBe(true);
     await waitFor(() =>
       expect(
         document.querySelector('[data-slot="popover-content"]')?.textContent,

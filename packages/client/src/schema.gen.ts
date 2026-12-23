@@ -7539,6 +7539,10 @@ export interface paths {
          *
          *     `history` is what the scheduler sampled once a minute, on the database's clock, over the last day: entry i of each series is the minute starting `i * minute_sec` seconds after `from`, the last entry the current minute. `sessions_in_line` counts as `GET /v1/limits` does, `execution_slots_used` is the slots held, and `execution_slot_limit` the limit that pass ran under. A minute no scheduling pass finished is null in every series and is never filled in. A server older than it leaves `history` out.
          *
+         *     `agents` lists every agent with a session running, waiting for an answer or idle, or with something waiting in a line now: the longest wait first, then the most sessions running or waiting for an answer. Its `sessions` counts every session, whoever may read it; a server older than it leaves `sessions` out and lists only the agents that wait.
+         *
+         *     `seat_sessions` names the sessions holding a slot now, the slot held longest first, and only those the caller may read. It never says that others were left out. A server older than it leaves it out.
+         *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
         get: operations["getExecutionQueueFlow"];
@@ -15217,6 +15221,11 @@ export interface components {
                     slug: string;
                     name: string;
                 } | null;
+                sessions?: {
+                    running: number;
+                    needs_input: number;
+                    idle: number;
+                };
                 seat_line: {
                     waiting: number;
                     oldest_wait_sec: number;
@@ -15225,6 +15234,25 @@ export interface components {
                     waiting: number;
                     oldest_wait_sec: number;
                 } | null;
+            }[];
+            seat_sessions?: {
+                /** Format: uuid */
+                session_id: string;
+                title: string | null;
+                agent: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                } | null;
+                created_by: {
+                    /** Format: uuid */
+                    user_id: string;
+                    display_name: string;
+                } | null;
+                /** @enum {string} */
+                status: "queued" | "running" | "needs_input" | "idle" | "failed" | "stopped";
+                /** Format: date-time */
+                held_since: string;
             }[];
         };
         UsageSummaryResponse: {
@@ -75495,7 +75523,39 @@ export interface operations {
                      *       "window_sec": 3600,
                      *       "refreshed_at": "2026-10-11T08:15:43.000Z",
                      *       "ended_turns": 42,
-                     *       "claim_wait_p95_ms": 8150
+                     *       "claim_wait_p95_ms": 8150,
+                     *       "agents": [
+                     *         {
+                     *           "agent": {
+                     *             "id": "0197e6a0-0000-7000-8000-0000000000a1",
+                     *             "slug": "reviewer",
+                     *             "name": "Reviewer"
+                     *           },
+                     *           "sessions": {
+                     *             "running": 1,
+                     *             "needs_input": 4,
+                     *             "idle": 14
+                     *           },
+                     *           "seat_line": {
+                     *             "waiting": 2,
+                     *             "oldest_wait_sec": 95
+                     *           },
+                     *           "model_line": null
+                     *         }
+                     *       ],
+                     *       "seat_sessions": [
+                     *         {
+                     *           "session_id": "0197e6a0-0000-7000-8000-000000000001",
+                     *           "title": "Summarize the week's pull requests",
+                     *           "agent": {
+                     *             "id": "0197e6a0-0000-7000-8000-0000000000a1",
+                     *             "name": "Reviewer"
+                     *           },
+                     *           "created_by": null,
+                     *           "status": "running",
+                     *           "held_since": "2026-10-11T08:03:10.000Z"
+                     *         }
+                     *       ]
                      *     }
                      */
                     "application/json": components["schemas"]["ExecutionQueueFlow"];

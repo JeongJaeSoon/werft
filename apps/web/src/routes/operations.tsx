@@ -10,9 +10,8 @@ import {
   useRouterState,
   useSearch,
 } from "@tanstack/react-router";
-import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
+import { type ApiClient, unwrap } from "@werft-ai/client";
 import type {
-  CountSessionsResponse,
   MemberLimitsResponse,
   UsageBreakdownBy,
   UsageBreakdownResponse,
@@ -27,17 +26,11 @@ import type {
 import { readOnceMore, scopedKey, teamsQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
-  Findings,
   findTools,
   InstallationLimits,
-  MoreLink,
   OPERATIONS_MESSAGES,
   OperationsHead,
   type OperationsTab,
-  QueueAgents,
-  QueueFlow,
-  QueueHistoryChart,
-  SessionCounts,
   sortTools,
   TOOL_DETAIL_CALLS,
   type ToolCallSort,
@@ -52,12 +45,10 @@ import {
   UsageBasis,
   UsageBreakdown,
   UsageCell,
-  UsageCostTable,
   UsageCostTrend,
   UsageFilters,
   UsageGrid,
   UsageInitiatorSplit,
-  UsageKpis,
   UsageOutcomes,
   type UsagePeriod,
   type UsagePickOption,
@@ -68,7 +59,6 @@ import {
   UsageTotalsCard,
   UsageTrendCard,
   type UsageTrendKind,
-  viewerSessionCounts,
 } from "@werft-ai/react/components";
 import {
   Badge,
@@ -81,9 +71,8 @@ import {
 import { useEffect, useId, useRef, useState } from "react";
 import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { UnansweredAgentsNotice } from "../components/unanswered-agents.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
-import { slotsOf, useInstallationLimits } from "./execution-now.tsx";
+import { useInstallationLimits } from "./execution-now.tsx";
 import {
   type OperationsSearch,
   type OperationsToolsSearch,
@@ -91,7 +80,6 @@ import {
   operationsSearch,
 } from "./operations-search.ts";
 import { builtinToolNote } from "./operations-tool-notes.ts";
-import { SESSION_FILTERS } from "./sessions.tsx";
 import {
   narrowed,
   narrowKey,
@@ -103,7 +91,6 @@ import {
 import { UsageAdminZeroed } from "./usage-admin-zeroed.tsx";
 
 const USAGE_STALE_MS = 60_000;
-const TOP_AGENTS = 3;
 const USAGE_TRENDS: readonly UsageTrendKind[] = [
   "sessions",
   "runTime",
@@ -453,66 +440,23 @@ function usageToolCallsQuery(
   });
 }
 
-/**
- * The execution queue over the last hour, for the installation's readers.
- * An api from before it answers 404: the section is left out.
- */
-function ExecutionQueue() {
-  const { client } = useWerft();
-  const flow = useQuery({
-    queryKey: scopedKey(client, "execution-queue"),
-    queryFn: () => unwrap(client.GET("/v1/execution-queue")),
-    refetchInterval: readOnceMore(60_000),
-    retry: false,
-  });
-  if (flow.isError && isApiError(flow.error, "NOT_FOUND")) return null;
-  return (
-    <>
-      <QueueFlow
-        flow={flow.data}
-        error={
-          flow.isError ? (
-            <Card className="py-0">
-              <LoadFailure
-                error={flow.error}
-                onRetry={() => void flow.refetch()}
-              />
-            </Card>
-          ) : undefined
-        }
-      />
-      {/* An api from before the samples answers without them: no chart. */}
-      {flow.isError || (flow.data && !flow.data.history) ? null : (
-        <QueueHistoryChart history={flow.data?.history} />
-      )}
-      {flow.isError || (flow.data && !flow.data.agents) ? null : (
-        <QueueAgents agents={flow.data?.agents} />
-      )}
-    </>
-  );
-}
-
 const TAB_PATHS: Readonly<Record<OperationsTab, string>> = {
-  overview: "/operations",
   usage: "/operations/usage",
+  now: "/operations",
   tools: "/operations/tools",
   limits: "/operations/limits",
 };
 
-const TABS: readonly OperationsTab[] = ["overview", "usage", "tools", "limits"];
+const TABS: readonly OperationsTab[] = ["usage", "now", "tools", "limits"];
 
 function useCurrentTab() {
   const pathname = useRouterState({
     // The screen on show, not the one still loading: the head moves with it.
     select: (s) => (s.resolvedLocation ?? s.location).pathname,
   });
-  const tabs = TABS;
   const current =
-    tabs.find(
-      (tab) =>
-        tab !== "overview" && pathname.replace(/\/$/, "") === TAB_PATHS[tab],
-    ) ?? "overview";
-  return { tabs, current };
+    TABS.find((tab) => pathname.replace(/\/$/, "") === TAB_PATHS[tab]) ?? "now";
+  return { tabs: TABS, current };
 }
 
 function periodFiltersFor(
@@ -547,173 +491,6 @@ export function OperationsLayout() {
       <MenuHead />
       <Outlet />
     </>
-  );
-}
-
-export function OperationsOverviewScreen() {
-  const { t } = useI18n();
-  const { client } = useWerft();
-  const filters = useUsageFilters();
-  const { since, until } = usagePeriod(filters.days);
-  const counts = useQuery({
-    queryKey: scopedKey(client, "session-counts"),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/sessions/counts"),
-      ) as Promise<CountSessionsResponse>,
-    refetchInterval: readOnceMore(30_000),
-    retry: false,
-  });
-  const limits = useInstallationLimits(filters.operator);
-  const installationCounts = filters.operator
-    ? limits.data?.usage.sessions
-    : undefined;
-  // The KPIs add up the series: the summary is slow over a long period.
-  const series = useQuery({
-    ...usageSeriesQuery(client, filters.scope, since, until),
-    placeholderData: keepPreviousData,
-    staleTime: USAGE_STALE_MS,
-  });
-  const tools = useQuery({
-    ...usageToolsQuery(client, filters.scope, since, until, undefined),
-    placeholderData: keepPreviousData,
-    staleTime: USAGE_STALE_MS,
-  });
-  const agents = useQuery({
-    ...usageBreakdownQuery(client, filters.scope, since, "agent", until),
-    placeholderData: keepPreviousData,
-    staleTime: USAGE_STALE_MS,
-  });
-  return (
-    <div
-      aria-busy={
-        series.isPending || tools.isPending || agents.isPending || undefined
-      }
-      className="flex min-w-0 flex-col gap-8"
-    >
-      <UnansweredAgentsNotice />
-      <SessionCounts
-        // The whole installation's for its operator; a server older than
-        // those figures, or anyone else, gets the ones they can see.
-        installation={installationCounts !== undefined}
-        counts={
-          installationCounts ??
-          (filters.operator && !limits.isError && !limits.data
-            ? undefined
-            : counts.data && viewerSessionCounts(counts.data.counts))
-        }
-        slots={
-          !filters.operator || limits.isError
-            ? undefined
-            : limits.data
-              ? slotsOf(limits.data)
-              : null
-        }
-        statusLink={(status, link) => {
-          const filter = SESSION_FILTERS.find((name) => name === status);
-          return (
-            <Link
-              to="/sessions"
-              search={filter ? { status: filter } : {}}
-              className={link.className}
-            >
-              {link.children}
-            </Link>
-          );
-        }}
-        error={
-          counts.isError ? (
-            <Card className="py-0">
-              <LoadFailure
-                error={counts.error}
-                onRetry={() => void counts.refetch()}
-              />
-            </Card>
-          ) : undefined
-        }
-      />
-      {filters.operator ? <ExecutionQueue /> : null}
-      <div>
-        <UsageFilters
-          {...(filters.operator
-            ? { scope: filters.scope, onScopeChange: filters.setScope }
-            : {})}
-          days={filters.days}
-          onDaysChange={filters.setDays}
-        />
-        <Section
-          title={t("operations.recent", { days: filters.days })}
-          actions={
-            <MoreLink asChild>
-              <Link to="/operations/usage" search={(prev) => prev}>
-                {t("operations.usageMore")}
-              </Link>
-            </MoreLink>
-          }
-        >
-          {series.isError ? (
-            <Card className="py-0">
-              <LoadFailure
-                error={series.error}
-                onRetry={() => void series.refetch()}
-              />
-            </Card>
-          ) : (
-            <UsageKpis
-              buckets={series.data?.buckets}
-              unknownPrice={series.data?.unknown_price}
-            />
-          )}
-        </Section>
-      </div>
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
-        <Section
-          title={t("operations.findings")}
-          description={t("operations.findings.description")}
-          actions={
-            <MoreLink asChild>
-              <Link to="/operations/tools" search={(prev) => prev}>
-                {t("operations.findings.more")}
-              </Link>
-            </MoreLink>
-          }
-        >
-          {tools.isError ? (
-            <Card className="py-0">
-              <LoadFailure
-                error={tools.error}
-                onRetry={() => void tools.refetch()}
-              />
-            </Card>
-          ) : (
-            <Findings data={tools.data} />
-          )}
-        </Section>
-        <Section
-          title={t("operations.topAgents")}
-          description={t("operations.topAgentsNote", { days: filters.days })}
-        >
-          {agents.isError ? (
-            <Card className="py-0">
-              <LoadFailure
-                error={agents.error}
-                onRetry={() => void agents.refetch()}
-              />
-            </Card>
-          ) : (
-            <UsageCostTable
-              label={t("operations.topAgents")}
-              head={t("operations.agent")}
-              by="agent"
-              rows={agents.data?.rows.slice(0, TOP_AGENTS)}
-              tokens={false}
-              conversation
-              placeholderRows={TOP_AGENTS}
-            />
-          )}
-        </Section>
-      </div>
-    </div>
   );
 }
 

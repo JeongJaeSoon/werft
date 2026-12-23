@@ -45,7 +45,7 @@ export interface OperationsFormat {
   readonly clock: (iso: string, timeZone?: string) => string;
 }
 
-export type OperationsTab = "overview" | "usage" | "tools" | "limits";
+export type OperationsTab = "usage" | "now" | "tools" | "limits";
 
 export interface OperationsHeadMessages {
   readonly title: string;
@@ -58,12 +58,7 @@ export interface OperationsHeadMessages {
 
 export interface UsageKpisMessages {
   readonly sessions: string;
-  readonly sessionsNote: string;
-  readonly sessionsChart: string;
   readonly runTime: string;
-  readonly runTimeNote: string;
-  readonly runTimeChart: string;
-  readonly cost: string;
   readonly estimated: string;
   readonly costIncomplete: string;
   /** Shown when the period had conversation calls: the cost's two parts. */
@@ -73,10 +68,7 @@ export interface UsageKpisMessages {
    * calls and their tokens, which have no amount for the card to hold.
    */
   readonly costUnknown: (calls: string, tokens: string) => string;
-  readonly costChart: string;
   readonly tokens: string;
-  readonly tokensNote: string;
-  readonly tokensChart: string;
   readonly loading: string;
 }
 
@@ -287,11 +279,6 @@ const EN_MONTH = new Intl.DateTimeFormat("en", {
 });
 
 export interface SessionCountsMessages {
-  readonly title: string;
-  readonly description: string;
-  /** The title and description over every owner's sessions. */
-  readonly installationTitle: string;
-  readonly installationDescription: string;
   readonly status: (status: SessionStatus) => string;
   readonly slots: string;
   readonly slotsUsed: (
@@ -301,21 +288,6 @@ export interface SessionCountsMessages {
   readonly slotsMeter: string;
   /** Sessions in line for a slot, and of them those that gave one back. */
   readonly slotsLine: (inLine: string, afterReturn: string) => string;
-  readonly loading: string;
-}
-
-export interface QueueFlowMessages {
-  readonly title: string;
-  readonly description: string;
-  readonly ended: string;
-  readonly endedNote: string;
-  readonly waitP95: string;
-  readonly waitP95Note: string;
-  /** In place of a figure no turn is behind. */
-  readonly notMeasured: string;
-  /** The note under a figure no turn is behind. */
-  readonly noTurn: string;
-  readonly loading: string;
 }
 
 export interface FindingsMessages {
@@ -416,7 +388,6 @@ export interface OperationsMessages {
   readonly format: OperationsFormat;
   readonly unknownPrice: UnknownPriceMessages;
   readonly sessionCounts: SessionCountsMessages;
-  readonly queueFlow: QueueFlowMessages;
   readonly findings: FindingsMessages;
   readonly toolTable: ToolTableMessages;
   readonly toolsSummary: ToolsSummaryMessages;
@@ -537,30 +508,12 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         unknownTokens: (tokens) => `단가 미상 호출의 토큰 ${tokens}`,
       },
       sessionCounts: {
-        title: "지금 · 내가 볼 수 있는 세션",
-        description:
-          "공유받았거나 내가 시작한 세션만 셉니다 · 상태를 누르면 세션 목록으로 갑니다 · 30초마다 새로 읽음",
-        installationTitle: "지금 · 설치 전체 세션",
-        installationDescription:
-          "모든 사람의 세션을 셉니다 · 1,000을 넘는 수는 1분마다 다시 센 값입니다 · 30초마다 새로 읽음",
         status: (status) => STATUS_KO[status],
         slots: "동시 실행 슬롯 · 설치 전체",
         slotsUsed: (used, limit) => [used, ` / ${limit} 사용`],
         slotsMeter: "동시 실행 슬롯 사용률, 설치 전체",
         slotsLine: (inLine, afterReturn) =>
           `슬롯을 기다리는 세션 ${inLine} · 그중 슬롯을 넘겨주고 다시 기다리는 세션 ${afterReturn}`,
-        loading: "세션 수를 읽는 중",
-      },
-      queueFlow: {
-        title: "실행 대기열 · 최근 1시간",
-        description: "설치 전체 · 최근 1시간에 실행된 턴만 셉니다",
-        ended: "끝난 턴",
-        endedNote: "실행을 시작해 최근 1시간 안에 끝난 턴 수",
-        waitP95: "대기 시간 p95",
-        waitP95Note: "줄에 선 뒤 실행이 시작되기까지, 턴 95%가 이 안에 시작",
-        notMeasured: "잴 수 없음",
-        noTurn: "최근 1시간에 실행된 턴이 없습니다",
-        loading: "실행 대기열을 읽는 중",
       },
       findings: {
         most_time: "가장 오래 걸리는 도구: ",
@@ -636,27 +589,22 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         quiet: (period) => `최근 ${period} 동안 부르지 않았습니다.`,
       },
       head: {
-        title: "사용량·한도",
+        title: "사용량",
         description:
-          "에이전트가 얼마나 돌고, 얼마나 쓰고, 어디서 막히는지 봅니다.",
-        tabs: "사용량·한도 탭",
+          "에이전트가 얼마나 돌고, 얼마를 쓰고, 어디서 기다리는지 봅니다.",
+        tabs: "사용량 탭",
         tab: {
-          overview: "개요",
-          usage: "사용량",
+          usage: "비용",
+          now: "지금 도는 것",
           tools: "도구 활동",
-          limits: "한도",
+          limits: "에이전트 예산",
         },
         soon: "아직 준비 중인 화면입니다.",
       },
       usageFilters: USAGE_FILTERS_MESSAGES.ko,
       usageKpis: {
         sessions: "세션",
-        sessionsNote: "이 기간에 시작한 세션",
-        sessionsChart: "일자별 세션 수",
         runTime: "실행 시간",
-        runTimeNote: "턴 시작부터 끝까지, 답을 기다린 시간 포함",
-        runTimeChart: "일자별 실행 시간",
-        cost: "비용",
         estimated: "추정",
         costIncomplete:
           "진행 중이거나 비용을 보고하지 않은 턴이 있어 실제보다 적을 수 있음",
@@ -664,10 +612,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           `세션 ${sessions} · 대화 ${conversations}`,
         costUnknown: (calls, tokens) =>
           `+ 단가 미상 ${calls}건 · 토큰 ${tokens}. 금액을 알 수 없어 비용에 들어 있지 않습니다`,
-        costChart: "일자별 비용",
         tokens: "토큰",
-        tokensNote: "모든 호출의 토큰",
-        tokensChart: "일자별 토큰",
         loading: "사용량을 읽는 중",
       },
       installationLimits: {
@@ -815,32 +760,12 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         unknownTokens: (tokens) => `単価不明の呼び出しのトークン ${tokens}`,
       },
       sessionCounts: {
-        title: "現在 · 閲覧できるセッション",
-        description:
-          "共有されたか自分が開始したセッションのみ数えます · 状態を押すとセッション一覧へ移動します · 30秒ごとに再読み込み",
-        installationTitle: "現在 · インストール全体のセッション",
-        installationDescription:
-          "全員のセッションを数えます · 1,000を超える数は1分ごとに数え直した値です · 30秒ごとに再読み込み",
         status: (status) => STATUS_JA[status],
         slots: "同時実行スロット · インストール全体",
         slotsUsed: (used, limit) => [used, ` / ${limit} 使用中`],
         slotsMeter: "同時実行スロット使用率、インストール全体",
         slotsLine: (inLine, afterReturn) =>
           `スロットを待つセッション ${inLine} · うちスロットを譲って再び待つセッション ${afterReturn}`,
-        loading: "セッション数を読み込み中",
-      },
-      queueFlow: {
-        title: "実行キュー · 直近1時間",
-        description:
-          "インストール全体 · 直近1時間に実行されたターンのみ数えます",
-        ended: "終了したターン",
-        endedNote: "実行を始め、直近1時間に終了したターン数",
-        waitP95: "待ち時間 p95",
-        waitP95Note:
-          "列に並んでから実行が始まるまで。ターンの95%がこの時間内に開始",
-        notMeasured: "測定できません",
-        noTurn: "直近1時間に実行されたターンはありません",
-        loading: "実行キューを読み込み中",
       },
       findings: {
         most_time: "最も時間がかかるツール: ",
@@ -916,27 +841,22 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         quiet: (period) => `${period}のあいだ呼ばれていません。`,
       },
       head: {
-        title: "使用量・上限",
+        title: "利用状況",
         description:
-          "エージェントがどれだけ動き、どれだけ使い、どこで詰まっているかを見ます。",
-        tabs: "使用量・上限タブ",
+          "エージェントの稼働量、費用、待ちが発生している場所を確認します。",
+        tabs: "利用状況のタブ",
         tab: {
-          overview: "概要",
-          usage: "使用量",
-          tools: "ツールの活動",
-          limits: "上限",
+          usage: "費用",
+          now: "現在の稼働",
+          tools: "ツールの利用",
+          limits: "エージェントの予算",
         },
         soon: "この画面はまだ準備中です。",
       },
       usageFilters: USAGE_FILTERS_MESSAGES.ja,
       usageKpis: {
         sessions: "セッション",
-        sessionsNote: "この期間に開始したセッション",
-        sessionsChart: "日別セッション数",
         runTime: "実行時間",
-        runTimeNote: "ターンの開始から終了まで、回答待ちの時間を含みます",
-        runTimeChart: "日別実行時間",
-        cost: "コスト",
         estimated: "推定",
         costIncomplete:
           "実行中またはコスト未報告のターンがあるため、実際より少ない可能性があります",
@@ -944,10 +864,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           `セッション ${sessions} · 会話 ${conversations}`,
         costUnknown: (calls, tokens) =>
           `+ 単価不明 ${calls}件 · トークン ${tokens}。金額が分からないため、コストには含まれていません`,
-        costChart: "日別コスト",
         tokens: "トークン",
-        tokensNote: "すべての呼び出しのトークン",
-        tokensChart: "日別トークン",
         loading: "使用量を読み込み中",
       },
       installationLimits: {
@@ -1100,32 +1017,12 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           `Tokens from calls of unknown price: ${tokens}`,
       },
       sessionCounts: {
-        title: "Now · sessions you can see",
-        description:
-          "Counts only sessions shared with you or started by you · Pick a status to open the session list · Refreshed every 30 seconds",
-        installationTitle: "Now · sessions across the installation",
-        installationDescription:
-          "Counts everyone's sessions · A count over 1,000 is the one taken each minute · Refreshed every 30 seconds",
         status: (status) => STATUS_EN[status],
         slots: "Concurrent slots · whole installation",
         slotsUsed: (used, limit) => [used, ` / ${limit} in use`],
         slotsMeter: "Concurrent slot use, whole installation",
         slotsLine: (inLine, afterReturn) =>
           `Sessions waiting for a slot: ${inLine} · of them, waiting again after giving one up: ${afterReturn}`,
-        loading: "Loading session counts",
-      },
-      queueFlow: {
-        title: "Execution queue · last hour",
-        description:
-          "Whole installation · counts only turns that ran in the last hour",
-        ended: "Turns finished",
-        endedNote: "Turns that started running and finished in the last hour",
-        waitP95: "Wait time p95",
-        waitP95Note:
-          "From joining the line to starting to run; 95% of turns started within this",
-        notMeasured: "Not measurable",
-        noTurn: "No turn ran in the last hour",
-        loading: "Loading the execution queue",
       },
       findings: {
         most_time: "Takes the most time: ",
@@ -1200,28 +1097,22 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         quiet: (period) => `Not called in the last ${period}.`,
       },
       head: {
-        title: "Usage & limits",
+        title: "Usage",
         description:
-          "See how much agents run, what they spend, and where they get stuck.",
-        tabs: "Usage & limits tabs",
+          "How much agents run, what they spend, and where they wait.",
+        tabs: "Usage tabs",
         tab: {
-          overview: "Overview",
-          usage: "Usage",
+          usage: "Cost",
+          now: "Running now",
           tools: "Tool activity",
-          limits: "Limits",
+          limits: "Agent budgets",
         },
         soon: "This screen is not ready yet.",
       },
       usageFilters: USAGE_FILTERS_MESSAGES.en,
       usageKpis: {
         sessions: "Sessions",
-        sessionsNote: "Sessions started in this period",
-        sessionsChart: "Sessions per day",
         runTime: "Run time",
-        runTimeNote:
-          "From each turn's start to its end, time waiting for answers included",
-        runTimeChart: "Run time per day",
-        cost: "Cost",
         estimated: "Estimate",
         costIncomplete:
           "Turns still running or without a reported cost may make this lower than the real cost",
@@ -1229,10 +1120,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           `Sessions ${sessions} · conversations ${conversations}`,
         costUnknown: (calls, tokens) =>
           `+ calls of unknown price: ${calls} · tokens ${tokens}. Their cost is not known, so it is not in this amount`,
-        costChart: "Cost per day",
         tokens: "Tokens",
-        tokensNote: "Tokens from every call",
-        tokensChart: "Tokens per day",
         loading: "Loading usage",
       },
       installationLimits: {

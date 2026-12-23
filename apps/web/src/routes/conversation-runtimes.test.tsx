@@ -182,7 +182,7 @@ describe("답하지 못하는 에이전트", () => {
       "ko",
       "warn",
     );
-    await screen.findByRole("link", { name: "사용량 자세히" });
+    await screen.findByRole("link", { name: /^쉬는 중/ });
     expect(screen.queryByText(TITLE) === null).toBe(true);
     expect(calls(api, "GET", LIST)).toHaveLength(0);
   });

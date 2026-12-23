@@ -70,6 +70,9 @@ const READS: Record<string, readonly Call[] | string> = {
   "/v1/agents/{id}/github/activity": [
     [`${DB}/github/agent-github.ts`, "sessionVisibleTo("],
   ],
+  "/v1/execution-queue": [
+    [`${DB}/sessions/execution-queue.ts`, "sessionVisibleTo("],
+  ],
   "/v1/usage/achievements": [
     [`${DB}/usage/usage-reader.ts`, "sessionVisibleTo("],
   ],

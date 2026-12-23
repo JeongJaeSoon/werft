@@ -406,207 +406,41 @@ function splitSeries<T extends ReturnType<typeof series>>(
   };
 }
 
-describe("사용량·한도", () => {
+describe("사용량", () => {
   afterEach(() => {
     setSystemTime();
   });
 
-  test("owner: 사이드바 '사용량'에서 개요를 열고, '지금' 숫자는 /v1/sessions/counts 그대로다", async () => {
+  test("사이드바의 사용량은 비용 탭을 열고, 탭은 비용, 지금 도는 것, 도구 활동, 에이전트 예산 차례다", async () => {
     setSystemTime(NOW);
-    const { api } = renderAt("/operations", {
+    renderAt("/operations", {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/limits": () => json(200, LIMITS),
       ...usageRoutes,
     });
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
-    expect(
-      within(nav)
-        .getByRole("link", { name: "사용량" })
-        .getAttribute("aria-current"),
-    ).toBe("page");
-    const counts = await screen.findByRole("link", {
-      name: /^실행 중|진행 중/,
-    });
-    expect(counts.textContent).toBe("진행 중7");
-    const cells = screen
-      .getAllByRole("link")
-      .filter(
-        (a) =>
-          a.getAttribute("href")?.startsWith("/sessions") &&
-          /\d$/.test(a.textContent ?? ""),
-      )
-      .map((a) => [a.textContent, a.getAttribute("href")]);
-    expect(cells).toEqual([
-      ["대기 중2", "/sessions"],
-      ["진행 중7", "/sessions?status=running"],
-      ["답변 대기3", "/sessions?status=needs_input"],
-      ["쉬는 중41", "/sessions?status=idle"],
-      ["실패1", "/sessions?status=failed"],
-      ["멈춤12", "/sessions?status=stopped"],
-    ]);
-    expect(await screen.findByText("동시 실행 슬롯 · 설치 전체")).toBeTruthy();
-    const tabs = screen.getByRole("navigation", { name: "사용량·한도 탭" });
+    const row = within(nav).getByRole("link", { name: "사용량" });
+    expect(row.getAttribute("aria-current")).toBe("page");
+    expect(row.getAttribute("href")).toBe("/operations/usage");
+    const tabs = await screen.findByRole("navigation", { name: "사용량 탭" });
     expect(
       within(tabs)
         .getAllByRole("link")
-        .map((a) => a.textContent),
-    ).toEqual(["개요", "사용량", "도구 활동", "한도"]);
-    expect(screen.getByRole("group", { name: "집계 범위" })).toBeTruthy();
-    const asked = api.calls.find((call) => call.path === "/v1/usage/series");
-    expect(asked?.search).toBe(
-      "?scope=installation&since=2026-09-25T00%3A00%3A00.000Z&until=2026-10-25T00%3A00%3A00.000Z",
-    );
-  });
-
-  test("owner: '지금'은 /v1/limits의 설치 전체 수이고, null은 1,000+, 1,000 넘는 1분 값은 그대로 쓴다", async () => {
-    setSystemTime(NOW);
-    renderAt("/operations", {
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/limits": () =>
-        json(200, {
-          ...LIMITS,
-          usage: {
-            ...LIMITS.usage,
-            sessions: {
-              queued: 2,
-              running: 1_500,
-              needs_input: 3,
-              idle: null,
-              failed: 1,
-              stopped: 1_412_003,
-              total: null,
-            },
-          },
-        }),
-      ...usageRoutes,
-    });
-    expect(await screen.findByText("지금 · 설치 전체 세션")).toBeTruthy();
-    const cell = (status: string) =>
-      document.querySelector(`a[href="/sessions?status=${status}"]`)
-        ?.textContent;
-    await waitFor(() => expect(cell("idle")).toBe("쉬는 중1,000+"));
-    expect(cell("running")).toBe("진행 중1,500");
-    expect(cell("stopped")).toBe("멈춤1,412,003");
-    expect(screen.queryByText("지금 · 내가 볼 수 있는 세션")).toBeNull();
-  });
-
-  test("member: '지금'은 내가 볼 수 있는 수이고, 쌓이는 수가 1,000을 넘으면 1,000+, 살아 있는 수는 그대로다", async () => {
-    setSystemTime(NOW);
-    renderAt("/operations", {
-      "GET /v1/auth/me": () => json(200, memberMe()),
-      ...usageRoutes,
-      "GET /v1/sessions/counts": () =>
-        json(200, {
-          ...COUNTS,
-          counts: { ...COUNTS.counts, running: 1_500, idle: 1_001 },
-        }),
-    });
-    expect(await screen.findByText("지금 · 내가 볼 수 있는 세션")).toBeTruthy();
-    const cell = (status: string) =>
-      document.querySelector(`a[href="/sessions?status=${status}"]`)
-        ?.textContent;
-    await waitFor(() => expect(cell("idle")).toBe("쉬는 중1,000+"));
-    expect(cell("running")).toBe("진행 중1,500");
-  });
-
-  test("KPI 4개는 summary를 부르지 않고 같은 series 버킷의 합이다", async () => {
-    setSystemTime(NOW);
-    const { api } = renderAt("/operations", {
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/limits": () => json(200, LIMITS),
-      ...usageRoutes,
-    });
-    expect(await screen.findByText("435")).toBeTruthy();
-    const text = document.body.textContent ?? "";
-    for (const value of ["64시간 15분", "$1,045.50", "3,816만"]) {
-      expect(text).toContain(value);
-    }
+        .map((a) => [a.textContent, a.getAttribute("href")]),
+    ).toEqual([
+      ["비용", "/operations/usage"],
+      ["지금 도는 것", "/operations"],
+      ["도구 활동", "/operations/tools"],
+      ["에이전트 예산", "/operations/limits"],
+    ]);
     expect(
-      api.calls
-        .filter((call) => call.path.startsWith("/v1/usage/"))
-        .map((call) => call.path)
-        .sort(),
-    ).toEqual(["/v1/usage/breakdown", "/v1/usage/series", "/v1/usage/tools"]);
+      within(tabs)
+        .getByRole("link", { name: "지금 도는 것" })
+        .getAttribute("aria-current"),
+    ).toBe("page");
   });
 
-  test("개요의 '살펴볼 것'은 /v1/usage/tools의 findings이고 도구 활동 탭으로 이어진다", async () => {
-    setSystemTime(NOW);
-    renderAt("/operations?days=7", {
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/limits": () => json(200, LIMITS),
-      ...usageRoutes,
-    });
-    const section = (
-      await screen.findByRole("heading", { name: "살펴볼 것" })
-    ).closest("section");
-    if (!section) throw new Error("no 살펴볼 것 section");
-    await waitFor(() =>
-      expect(
-        within(section)
-          .getAllByRole("listitem")
-          .map((item) => item.textContent),
-      ).toEqual([
-        "가장 오래 걸리는 도구: Bash3시간 42분 · 전체 도구 시간의 67%",
-        "자주 실패하는 도구: Edit702번 중 12번 실패 (1.7%)",
-        "가장 느린 도구: WebFetch보통 12.4초 · 호출 214번",
-      ]),
-    );
-    expect(
-      within(section)
-        .getByRole("link", { name: "도구 활동" })
-        .getAttribute("href"),
-    ).toBe("/operations/tools?days=7");
-  });
-
-  test("개요의 '비용이 큰 에이전트'는 에이전트별 비용 위 3개이고, '사용량 자세히'는 기간을 들고 간다", async () => {
-    setSystemTime(NOW);
-    const { api, history } = renderAt("/operations?days=7", {
-      "GET /v1/auth/me": () => json(200, memberMe()),
-      ...usageRoutes,
-    });
-    const table = await screen.findByRole("table", {
-      name: "비용이 큰 에이전트",
-    });
-    await within(table).findByText("release-notes-writer");
-    expect(within(table).getByText("pr-reviewer")).toBeTruthy();
-    expect(within(table).queryByText("에이전트 없음")).toBeNull();
-    expect(within(table).queryByText("토큰")).toBeNull();
-    expect(screen.getByText("최근 7일 추정 비용 순")).toBeTruthy();
-    const asked = api.calls.find((call) => call.path === "/v1/usage/breakdown");
-    expect(asked?.search).toBe(
-      "?scope=me&since=2026-10-18T00%3A00%3A00.000Z&by=agent&until=2026-10-25T00%3A00%3A00.000Z",
-    );
-    const user = await setupUser();
-    await user.click(screen.getByRole("link", { name: "사용량 자세히" }));
-    await waitFor(() =>
-      expect(history.location.pathname).toBe("/operations/usage"),
-    );
-    expect(history.location.search).toBe("?days=7");
-  });
-
-  test("사용량·도구 활동 탭은 비활성 없이 제 화면을 연다", async () => {
-    setSystemTime(NOW);
-    const { history } = renderAt("/operations", {
-      "GET /v1/auth/me": () => json(200, memberMe()),
-      ...usageRoutes,
-    });
-    const tabs = await screen.findByRole("navigation", {
-      name: "사용량·한도 탭",
-    });
-    const usage = within(tabs).getByRole("link", { name: "사용량" });
-    const tools = within(tabs).getByRole("link", { name: "도구 활동" });
-    expect(usage.getAttribute("aria-disabled")).toBeNull();
-    expect(usage.getAttribute("href")).toBe("/operations/usage");
-    expect(tools.getAttribute("aria-disabled")).toBeNull();
-    expect(tools.getAttribute("href")).toBe("/operations/tools");
-    const user = await setupUser();
-    await user.click(usage);
-    await waitFor(() =>
-      expect(history.location.pathname).toBe("/operations/usage"),
-    );
-  });
-
-  test("탭을 오가도 기간·범위가 남고, 한도 탭과 도구의 에이전트는 들고 가지 않는다", async () => {
+  test("탭을 오가도 기간·범위가 남고, 에이전트 예산 탭과 도구의 에이전트는 들고 가지 않는다", async () => {
     setSystemTime(NOW);
     const { history } = renderAt(
       "/operations/tools?days=7&scope=me&agent_id=00000000-0000-4000-8000-000000000001",
@@ -618,308 +452,25 @@ describe("사용량·한도", () => {
     );
     const tab = async (name: string) =>
       within(
-        await screen.findByRole("navigation", { name: "사용량·한도 탭" }),
+        await screen.findByRole("navigation", { name: "사용량 탭" }),
       ).getByRole("link", { name });
     const search = () =>
       Object.fromEntries(new URLSearchParams(history.location.search));
     const user = await setupUser();
     for (const [name, path] of [
-      ["개요", "/operations"],
-      ["사용량", "/operations/usage"],
+      ["지금 도는 것", "/operations"],
+      ["비용", "/operations/usage"],
       ["도구 활동", "/operations/tools"],
     ] as const) {
       await user.click(await tab(name));
       await waitFor(() => expect(history.location.pathname).toBe(path));
       expect(search()).toEqual({ days: "7", scope: "me" });
     }
-    await user.click(await tab("한도"));
+    await user.click(await tab("에이전트 예산"));
     await waitFor(() =>
       expect(history.location.pathname).toBe("/operations/limits"),
     );
     expect(search()).toEqual({});
-  });
-
-  test("admin: 개요에 설치 전체 범위와 slot 줄이 있고, 소유자처럼 설치 전체를 읽는다", async () => {
-    setSystemTime(NOW);
-    const { api } = renderAt("/operations", {
-      "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
-      "GET /v1/limits": () => json(200, LIMITS),
-      ...usageRoutes,
-    });
-    expect(await screen.findByText("동시 실행 슬롯 · 설치 전체")).toBeTruthy();
-    expect(screen.getByRole("group", { name: "집계 범위" })).toBeTruthy();
-    expect(
-      api.calls.find((call) => call.path === "/v1/usage/series")?.search,
-    ).toStartWith("?scope=installation&");
-  });
-
-  describe("개요의 실행 대기열", () => {
-    const FLOW = {
-      window_sec: 3600,
-      refreshed_at: "2026-10-24T12:40:00.000Z",
-      ended_turns: 42,
-      claim_wait_p95_ms: 8200,
-    };
-    const statCard = (label: string) =>
-      screen.getByText(label).closest("[data-slot='stat-card']");
-    const AGENTS = [
-      {
-        agent: {
-          id: crypto.randomUUID(),
-          slug: "queue-reviewer",
-          name: "Reviewer",
-        },
-        seat_line: { waiting: 3, oldest_wait_sec: 420 },
-        model_line: { waiting: 5, oldest_wait_sec: 95 },
-      },
-      {
-        agent: null,
-        seat_line: { waiting: 1, oldest_wait_sec: 4 },
-        model_line: null,
-      },
-      {
-        agent: {
-          id: crypto.randomUUID(),
-          slug: "night-triage",
-          name: "Triage",
-        },
-        seat_line: null,
-        model_line: { waiting: 2, oldest_wait_sec: 3 },
-      },
-    ];
-
-    test("member: 에이전트별 줄이 오는 api여도 그 줄을 읽지도 보이지도 않는다", async () => {
-      setSystemTime(NOW);
-      const { api } = renderAt("/operations", {
-        "GET /v1/auth/me": () => json(200, memberMe()),
-        "GET /v1/limits": () => json(200, LIMITS),
-        "GET /v1/execution-queue": () => json(200, { ...FLOW, agents: AGENTS }),
-        ...usageRoutes,
-      });
-      expect(await screen.findByText("17")).toBeTruthy();
-      expect(
-        api.calls.some((call) => call.path === "/v1/execution-queue"),
-      ).toBe(false);
-      expect(screen.queryByText("에이전트별 대기 · 지금")).toBeNull();
-      expect(screen.queryByText("queue-reviewer")).toBeNull();
-    });
-
-    test("owner: /v1/execution-queue의 끝난 턴 수와 대기 p95를 slot 줄 아래에 보인다", async () => {
-      setSystemTime(NOW);
-      const { api } = renderAt("/operations", {
-        "GET /v1/auth/me": () => json(200, me()),
-        "GET /v1/limits": () => json(200, LIMITS),
-        "GET /v1/execution-queue": () => json(200, FLOW),
-        ...usageRoutes,
-      });
-      const section = await screen.findByRole("region", {
-        name: "실행 대기열 · 최근 1시간",
-      });
-      await within(section).findByText("42");
-      expect(statCard("끝난 턴")?.textContent).toContain("42");
-      expect(statCard("대기 시간 p95")?.textContent).toContain("8.2초");
-      expect(
-        api.calls.filter((call) => call.path === "/v1/execution-queue"),
-      ).toHaveLength(1);
-    });
-
-    test("history가 오면 시간별 그래프를 그리고, 기록 없는 분은 선이 끊긴 빈칸이다", async () => {
-      setSystemTime(NOW);
-      const inLine = [...Array<number | null>(1437).fill(null), 2, null, 5];
-      renderAt("/operations", {
-        "GET /v1/auth/me": () => json(200, me()),
-        "GET /v1/limits": () => json(200, LIMITS),
-        "GET /v1/execution-queue": () =>
-          json(200, {
-            ...FLOW,
-            history: {
-              from: "2026-10-23T12:41:00.000Z",
-              minute_sec: 60,
-              sessions_in_line: inLine,
-              execution_slots_used: inLine.map((v) => (v === null ? null : 1)),
-              execution_slot_limit: inLine.map((v) => (v === null ? null : 4)),
-            },
-          }),
-        ...usageRoutes,
-      });
-      const section = await screen.findByRole("region", {
-        name: "시간별 실행 대기열",
-      });
-      const chart = await within(section).findByRole("img", {
-        name: "최근 24시간 슬롯을 기다리는 세션 수. 지금 5, 가장 많을 때 5, 동시 실행 슬롯 4.",
-      });
-      const line = chart.querySelector('[data-series="in-line"]');
-      expect(line?.getAttribute("d")?.match(/M/g)).toHaveLength(2);
-      expect(statCard("끝난 턴")?.textContent).toContain("42");
-    });
-
-    test("history 없는 옛 api면 그래프만 빠지고 두 칸은 남는다", async () => {
-      setSystemTime(NOW);
-      renderAt("/operations", {
-        "GET /v1/auth/me": () => json(200, me()),
-        "GET /v1/limits": () => json(200, LIMITS),
-        "GET /v1/execution-queue": () => json(200, FLOW),
-        ...usageRoutes,
-      });
-      await screen.findByText("8.2초");
-      expect(screen.queryByText("시간별 실행 대기열")).toBeNull();
-      expect(screen.queryByText("에이전트별 대기 · 지금")).toBeNull();
-    });
-
-    test("agents가 오면 에이전트별로 기다리는 세션 수와 가장 오래 기다린 시간을 온 순서대로 보인다", async () => {
-      setSystemTime(NOW);
-      renderAt("/operations", {
-        "GET /v1/auth/me": () => json(200, me()),
-        "GET /v1/limits": () => json(200, LIMITS),
-        "GET /v1/execution-queue": () => json(200, { ...FLOW, agents: AGENTS }),
-        ...usageRoutes,
-      });
-      const section = await screen.findByRole("region", {
-        name: "에이전트별 대기 · 지금",
-      });
-      await within(section).findByText("Reviewer");
-      const rows = within(section)
-        .getAllByRole("row")
-        .slice(1)
-        .map((row) =>
-          [...row.querySelectorAll("th, td")].map((cell) => cell.textContent),
-        );
-      expect(rows).toEqual([
-        ["Reviewer queue-reviewer", "3", "7분", "5", "1분"],
-        ["에이전트 없음", "1", "4.0초", "0", "없음"],
-        ["Triage night-triage", "0", "없음", "2", "3.0초"],
-      ]);
-    });
-
-    test("기다리는 세션이 없으면 빈 표 대신 없다고 말한다", async () => {
-      setSystemTime(NOW);
-      renderAt("/operations", {
-        "GET /v1/auth/me": () => json(200, me()),
-        "GET /v1/limits": () => json(200, LIMITS),
-        "GET /v1/execution-queue": () => json(200, { ...FLOW, agents: [] }),
-        ...usageRoutes,
-      });
-      expect(
-        await screen.findByText("지금 기다리는 세션도 모델 호출도 없습니다."),
-      ).toBeTruthy();
-    });
-
-    test("잰 턴이 없으면 두 칸 모두 0이 아니라 잴 수 없음이다", async () => {
-      setSystemTime(NOW);
-      renderAt("/operations", {
-        "GET /v1/auth/me": () => json(200, me()),
-        "GET /v1/limits": () => json(200, LIMITS),
-        "GET /v1/execution-queue": () =>
-          json(200, { ...FLOW, ended_turns: null, claim_wait_p95_ms: null }),
-        ...usageRoutes,
-      });
-      expect(await screen.findAllByText("잴 수 없음")).toHaveLength(2);
-    });
-
-    test("옛 api(404)면 두 칸만 빠지고 slot 줄과 나머지 개요는 남는다", async () => {
-      setSystemTime(NOW);
-      const { api } = renderAt("/operations", {
-        "GET /v1/auth/me": () => json(200, me()),
-        "GET /v1/limits": () => json(200, LIMITS),
-        "GET /v1/execution-queue": () =>
-          apiError(404, "NOT_FOUND", "Not found"),
-        ...usageRoutes,
-      });
-      expect(
-        await screen.findByText("동시 실행 슬롯 · 설치 전체"),
-      ).toBeTruthy();
-      await waitFor(() =>
-        expect(
-          api.calls.some((call) => call.path === "/v1/execution-queue"),
-        ).toBe(true),
-      );
-      await waitFor(() =>
-        expect(screen.queryByText("실행 대기열 · 최근 1시간")).toBeNull(),
-      );
-      expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
-      expect(await screen.findByText("release-notes-writer")).toBeTruthy();
-    });
-
-    test("읽지 못하면 그 자리에만 실패와 다시 시도가 나오고, 다시 시도하면 값이 선다", async () => {
-      setSystemTime(NOW);
-      let fail = true;
-      renderAt("/operations", {
-        "GET /v1/auth/me": () => json(200, me()),
-        "GET /v1/limits": () => json(200, LIMITS),
-        "GET /v1/execution-queue": () =>
-          fail ? apiError(500, "internal", "boom") : json(200, FLOW),
-        ...usageRoutes,
-      });
-      const retry = await screen.findByRole("button", { name: "다시 시도" });
-      const section = screen.getByRole("region", {
-        name: "실행 대기열 · 최근 1시간",
-      });
-      expect(within(section).getByRole("button", { name: "다시 시도" })).toBe(
-        retry,
-      );
-      expect(screen.getByText("동시 실행 슬롯 · 설치 전체")).toBeTruthy();
-      fail = false;
-      await (await setupUser()).click(retry);
-      await within(section).findByText("8.2초");
-    });
-  });
-
-  for (const [role, who] of [["member", memberMe]] as const) {
-    test(`${role}: 개요에 설치 전체 범위·slot 줄이 없고 /v1/limits를 읽지 않으며, 한도 탭은 있다`, async () => {
-      setSystemTime(NOW);
-      const { api } = renderAt("/operations", {
-        "GET /v1/auth/me": () => json(200, who()),
-        ...usageRoutes,
-      });
-      expect(await screen.findByText("17")).toBeTruthy();
-      const tabs = screen.getByRole("navigation", { name: "사용량·한도 탭" });
-      expect(
-        within(tabs)
-          .getAllByRole("link")
-          .map((a) => a.textContent),
-      ).toEqual(["개요", "사용량", "도구 활동", "한도"]);
-      expect(screen.queryByRole("group", { name: "집계 범위" })).toBeNull();
-      expect(screen.queryByText("동시 실행 슬롯 · 설치 전체")).toBeNull();
-      expect(api.calls.some((call) => call.path === "/v1/limits")).toBe(false);
-      expect(
-        api.calls.some((call) => call.path === "/v1/execution-queue"),
-      ).toBe(false);
-      expect(screen.queryByText("실행 대기열 · 최근 1시간")).toBeNull();
-      expect(
-        api.calls
-          .filter((call) => call.path.startsWith("/v1/usage/"))
-          .every((call) => call.search.startsWith("?scope=me&")),
-      ).toBe(true);
-    });
-  }
-
-  test("기간을 바꾸면 URL이 바뀌고 그 기간을 한 번씩 읽는다", async () => {
-    setSystemTime(NOW);
-    const { api, history } = renderAt("/operations", {
-      "GET /v1/auth/me": () => json(200, memberMe()),
-      ...usageRoutes,
-    });
-    expect(
-      await screen.findByRole("heading", { name: "최근 30일" }),
-    ).toBeTruthy();
-    const user = await setupUser();
-    await user.click(screen.getByRole("button", { name: "7일" }));
-    await waitFor(() =>
-      expect(screen.getByRole("heading", { name: "최근 7일" })).toBeTruthy(),
-    );
-    expect(history.location.search).toBe("?days=7");
-    await waitFor(() =>
-      expect(
-        api.calls
-          .filter(
-            (call) =>
-              call.path.startsWith("/v1/usage/") &&
-              call.search.includes("since=2026-10-18"),
-          )
-          .map((call) => call.path)
-          .sort(),
-      ).toEqual(["/v1/usage/breakdown", "/v1/usage/series", "/v1/usage/tools"]),
-    );
   });
 
   // An older server lists a nameless row for a session the reader cannot see.
@@ -971,7 +522,7 @@ describe("사용량·한도", () => {
         "WebFetch웹 페이지를 가져온다2141시간 6분12.4초1",
       ]),
     );
-    const tabs = screen.getByRole("navigation", { name: "사용량·한도 탭" });
+    const tabs = screen.getByRole("navigation", { name: "사용량 탭" });
     expect(
       within(tabs)
         .getByRole("link", { name: "도구 활동" })
@@ -1604,10 +1155,10 @@ describe("사용량·한도", () => {
         "435",
       ),
     ).toBeTruthy();
-    const tabs = screen.getByRole("navigation", { name: "사용량·한도 탭" });
+    const tabs = screen.getByRole("navigation", { name: "사용량 탭" });
     expect(
       within(tabs)
-        .getByRole("link", { name: "사용량" })
+        .getByRole("link", { name: "비용" })
         .getAttribute("aria-current"),
     ).toBe("page");
     const usage = api.calls.filter((call) =>
@@ -1739,46 +1290,6 @@ describe("사용량·한도", () => {
     expect(cachedKeys(services, "usage-tools")).toEqual([
       ["usage-tools", "me", ...PERIOD, agent],
     ]);
-  });
-
-  test("쿼리 키: 개요는 세션 수·실행 대기열·도구·일자별·에이전트별을 이 꼴로 캐시한다", async () => {
-    setSystemTime(NOW);
-    const { services } = renderAt("/operations", {
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/limits": () => json(200, LIMITS),
-      ...usageRoutes,
-    });
-    await screen.findByRole("navigation", { name: "주요 메뉴" });
-    await waitFor(() =>
-      expect(
-        cachedKeys(
-          services,
-          "session-counts",
-          "execution-queue",
-          "usage-series",
-          "usage-tools",
-          "usage-breakdown",
-        ),
-      ).toHaveLength(5),
-    );
-    expect(
-      cachedKeys(
-        services,
-        "session-counts",
-        "execution-queue",
-        "usage-series",
-        "usage-tools",
-        "usage-breakdown",
-      ),
-    ).toEqual(
-      sortKeys([
-        ["session-counts"],
-        ["execution-queue"],
-        ["usage-series", "installation", ...PERIOD],
-        ["usage-tools", "installation", ...PERIOD, null],
-        ["usage-breakdown", "installation", ...PERIOD, "agent"],
-      ]),
-    );
   });
 
   test("쿼리 키: member의 한도 탭은 limits와 me를 키에 넣는다", async () => {
@@ -2465,49 +1976,6 @@ describe("사용량·한도", () => {
     });
     expect(await within(agents).findByText("free-helper")).toBeTruthy();
     expect(screen.queryByText("이 기간에 시작한 세션이 없습니다.")).toBeNull();
-  });
-
-  test("개요의 '비용이 큰 에이전트'도 대화 비용을 세션 비용 옆에 보인다", async () => {
-    setSystemTime(NOW);
-    const talk = {
-      call_count: 3,
-      cost_usd: "10.000000",
-      cost_complete: true,
-      by_class: {
-        judgment_usd: "1.000000",
-        turn_usd: "9.000000",
-        summary_usd: "0",
-        other_usd: "0",
-      },
-      by_requester: { person_usd: "9.000000", agent_usd: "1.000000" },
-    };
-    renderAt("/operations?days=7", {
-      "GET /v1/auth/me": () => json(200, memberMe()),
-      ...usageRoutes,
-      "GET /v1/usage/breakdown": () =>
-        json(200, {
-          rows: [
-            {
-              key: "a1",
-              label: "slack-helper",
-              ...figures(0, "0"),
-              conversation: talk,
-            },
-          ],
-          totals: { ...figures(0, "0"), conversation: talk },
-        }),
-    });
-    const table = await screen.findByRole("table", {
-      name: "비용이 큰 에이전트",
-    });
-    expect(await within(table).findByText("slack-helper")).toBeTruthy();
-    expect(
-      within(table)
-        .getAllByRole("columnheader")
-        .map((head) => head.textContent),
-    ).toEqual(["에이전트", "세션", "대화", "비용"]);
-    expect(within(table).getByText("$10.00")).toBeTruthy();
-    expect(within(table).getByText("대화 턴 $9.00")).toBeTruthy();
   });
 
   test("사용량 탭: 에이전트별이 실패하면 세션 없는 기간이어도 빈 상태로 가리지 않고 다시 시도를 남긴다", async () => {
@@ -3588,7 +3056,7 @@ describe("사용량 탭: 팀·에이전트 필터", () => {
     await user.selectOptions(await select("팀"), SUPPORT);
     await user.click(
       within(
-        await screen.findByRole("navigation", { name: "사용량·한도 탭" }),
+        await screen.findByRole("navigation", { name: "사용량 탭" }),
       ).getByRole("link", { name: "도구 활동" }),
     );
     await waitFor(() =>
