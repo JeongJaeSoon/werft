@@ -241,6 +241,15 @@ export interface ConversationReadToolStore {
     events: number;
   }): Promise<ConversationThreadTask | null>;
   /**
+   * What the turn's own thread was told as the answers of these turns of its
+   * task: the text of each reply Slack took.
+   */
+  postedReplies(input: {
+    turn: ConversationToolTurn;
+    sessionId: string;
+    turnIds: readonly string[];
+  }): Promise<string[]>;
+  /**
    * The topic's newest turn but `turnId`: the one its live session last
    * ran, whichever API process served that turn's tools.
    */

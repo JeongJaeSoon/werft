@@ -332,7 +332,7 @@ describe("topic turn fragments", () => {
 
     const goalsIn = async (topic: ConversationTopicId) =>
       (await proposalsIn(topic)).flatMap((f) =>
-        f.kind === "open_proposal" ? [f.draft.goal] : [],
+        f.kind === "open_proposal" ? [f.draft?.goal] : [],
       );
     expect(await goalsIn(topicId)).toEqual(["own goal"]);
     expect(await goalsIn(sibling)).toEqual(["sibling goal"]);
@@ -353,7 +353,7 @@ describe("topic turn fragments", () => {
       [turnId],
     );
     const goals = (await proposalsIn()).flatMap((f) =>
-      f.kind === "open_proposal" ? [f.draft.goal] : [],
+      f.kind === "open_proposal" ? [f.draft?.goal] : [],
     );
     expect(goals).toEqual(["first goal"]);
   });

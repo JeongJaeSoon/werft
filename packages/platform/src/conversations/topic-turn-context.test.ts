@@ -9,6 +9,7 @@ import {
   conversationInstructions,
   type SlackChannelSharing,
   scopeKeyOf,
+  type TaskProposalId,
 } from "@werft-ai/contracts";
 import type {
   ContextFragment,
@@ -358,6 +359,34 @@ describe("topicTurnContexts", () => {
         instructionsLeftOut: false,
         internal: false,
       });
+    },
+  );
+
+  test.each([
+    [
+      "internal",
+      "| [message] kept post\n| [open proposal] goal: the goal | done when: the end",
+    ],
+    ["external", "| [open proposal] your proposal in this thread"],
+    [null, "| [open proposal] your proposal in this thread"],
+  ] as const)(
+    "the kept posts and the open proposal of a channel whose sharing is %p",
+    async (sharing, pieces) => {
+      const proposal: ContextFragment = {
+        kind: "open_proposal",
+        scope: own,
+        sources: [{ inputId: null, place: place("4.1") }],
+        proposalId: crypto.randomUUID() as TaskProposalId,
+        draft: { goal: "the goal", doneWhen: "the end", repository: null },
+        openedAt: at(4),
+      };
+      const { source } = sourceOf([said(10, "kept post"), proposal]);
+      expect(
+        await contextsOf(source, sharing).assemble(topic, {
+          instructions: "",
+          current: now,
+        }),
+      ).toMatchObject({ outcome: "assembled", text: fenced(pieces) });
     },
   );
 

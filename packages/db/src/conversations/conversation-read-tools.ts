@@ -647,6 +647,26 @@ export function createPostgresConversationReadToolStore(
       };
     },
 
+    async postedReplies({ turn, sessionId, turnIds }) {
+      if (turn.thread === null || turnIds.length === 0) return [];
+      // The outbox key of a turn's reply (adapters' slackTurnDedupeKey).
+      const keys = turnIds.map(
+        (id) => sql`'reply:' || l.id::text || ':' || ${id}::text`,
+      );
+      const rows = rowsOf<{ text: string }>(
+        await db.execute(sql`
+          SELECT o.body ->> 'text' AS text
+          FROM session_links l
+          JOIN slack_outbox o ON o.dedupe_key IN (${sql.join(keys, sql`, `)})
+          WHERE l.session_id = ${sessionId}::uuid
+            AND l.workspace_id = ${turn.workspaceId}::uuid
+            AND l.channel_id = ${turn.thread.channelId}
+            AND l.thread_id = ${turn.thread.ts}
+            AND o.status = 'sent'`),
+      );
+      return rows.map((row) => row.text);
+    },
+
     async previousTurn({ workspaceId, topicId, turnId }) {
       const [row] = rowsOf<{
         id: ConversationTurnId;

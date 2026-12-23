@@ -57,6 +57,14 @@ function turnOf(
   };
 }
 
+const openTask = (title: string): ConversationOpenTask => ({
+  sessionId: crypto.randomUUID(),
+  title,
+  titleSources: [],
+  status: "running",
+  createdAt: new Date(0),
+});
+
 /** The service over doubles the test sets as it goes. */
 function setup(turn: ConversationToolTurn = turnOf()) {
   const state = {
@@ -83,6 +91,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     records: [] as ConversationTurnRecord[],
     tasks: [] as ConversationOpenTask[],
     threadTask: null as ConversationThreadTask | null,
+    posted: [] as string[],
     events: [] as SseEvent[],
     // Fewer than asked when a page's bytes cut it short.
     pageSize: Number.POSITIVE_INFINITY,
@@ -154,6 +163,9 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     async threadTask(input) {
       seen.taskAsks.push(input);
       return state.threadTask;
+    },
+    async postedReplies() {
+      return state.posted;
     },
     async previousTurn() {
       return null;
@@ -618,7 +630,7 @@ describe("createConversationReadTools", () => {
     [null, "audience_unconfirmed"],
     ["internal", null],
   ] as const)(
-    "in a channel whose sharing is %p the summary answers %p, and turns are listed of the thread alone unless it is internal",
+    "in a channel whose sharing is %p the summary answers %p, and turns are listed of the thread alone, with no reason, unless it is internal",
     async (sharing, reason) => {
       const s = setup();
       s.state.channelSharing = sharing;
@@ -645,19 +657,61 @@ describe("createConversationReadTools", () => {
       if (reason === null) expect(summary.outcome).toBe("read");
       else expect(summary).toEqual({ outcome: "refused", reason });
       const { turns } = await s.data("read_turns");
-      expect((turns as { answer: string }[]).map((t) => t.answer)).toEqual(
+      expect(turns).toMatchObject(
         sharing === "internal"
-          ? ["this thread", "another thread"]
-          : ["this thread"],
+          ? [
+              { answer: "this thread", reason: "asked" },
+              { answer: "another thread", reason: "asked" },
+            ]
+          : [{ answer: "this thread", reason: null }],
       );
       if (sharing !== "internal") expect(s.seen.marked).toEqual([]);
     },
   );
 
-  test.each(["read_channel_summary", "read_turns"] as const)(
+  test.each(["external", null] as const)(
+    "the open tasks of a channel whose sharing is %p are the turn's own thread's",
+    async (sharing) => {
+      const s = setup();
+      const own = openTask("this thread's task");
+      const other = openTask("another thread's task");
+      s.state.channelSharing = sharing;
+      s.state.tasks = [own, other];
+      const route = (task: ConversationOpenTask) =>
+        s.decide({
+          tool: "route_to_task",
+          task_id: task.sessionId,
+          reason: "its",
+        });
+      expect(await s.data("list_open_tasks")).toMatchObject({ tasks: [] });
+      expect(await route(other)).toEqual({
+        outcome: "refused",
+        reason: "unknown_task",
+      });
+      s.state.threadTask = { ...own, ownerId: "o", eventsAfter: undefined };
+      expect(await s.data("list_open_tasks")).toMatchObject({
+        tasks: [{ name: "this thread's task" }],
+      });
+      expect(await route(own)).toEqual({ outcome: "accepted" });
+      s.state.threadTask = { ...s.state.threadTask, status: "stopped" };
+      expect(await s.data("list_open_tasks")).toMatchObject({ tasks: [] });
+    },
+  );
+
+  test.each([
+    "read_channel_summary",
+    "read_turns",
+    "list_open_tasks",
+    "read_task_progress",
+  ] as const)(
     "%s in an internal channel is kept on its turn as an internal read, and hands on nothing when that is not kept",
     async (tool) => {
       const s = setup();
+      s.state.threadTask = {
+        ...openTask("this thread's task"),
+        ownerId: "o",
+        eventsAfter: undefined,
+      };
       expect((await s.call(tool)).outcome).toBe("read");
       expect(s.seen.marked).toEqual([s.turn.turnId]);
       s.state.marks = false;
@@ -806,6 +860,33 @@ describe("read_task_progress", () => {
     ]);
     expect(s.seen.added).toEqual([[placeSource(at("90.0"))]]);
   });
+
+  test.each(["external", null] as const)(
+    "the words of a task's steps in a channel whose sharing is %p are the ones posted in its thread",
+    async (sharing) => {
+      const s = setup(btw());
+      s.state.channelSharing = sharing;
+      s.state.threadTask = taskOf();
+      s.state.posted = ["The docs are up."];
+      s.state.events = [
+        event(11, "assistant", { type: "assistant", text: "Looking." }),
+        event(12, "error", { message: "The build failed." }),
+        event(13, "assistant", { type: "assistant", text: "The docs are up." }),
+      ];
+      const at = (n: number) => `2026-12-08T01:00:${n}.000Z`;
+      expect(await s.data("read_task_progress")).toMatchObject({
+        events: [
+          { at: at(11), kind: "said", withheld: true },
+          { at: at(12), kind: "error", withheld: true },
+          { at: at(13), kind: "said", text: "The docs are up." },
+        ],
+      });
+      s.state.channelSharing = "internal";
+      expect(await s.data("read_task_progress")).toMatchObject({
+        events: [{ text: "Looking." }, { message: "The build failed." }, {}],
+      });
+    },
+  );
 
   test("a person's turn asks for the thread's task with that person's view, as list_open_tasks does", async () => {
     const userId = crypto.randomUUID();

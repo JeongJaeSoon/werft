@@ -172,6 +172,7 @@ export function fragmentText(fragment: ContextFragment): string {
     case "buffered_message":
       return fragment.body;
     case "open_proposal": {
+      if (fragment.draft === null) return "your proposal in this thread";
       const { goal, doneWhen, repository } = fragment.draft;
       return `goal: ${goal} | done when: ${doneWhen}${repository === null ? "" : ` | repository: ${repository}`}`;
     }
@@ -273,7 +274,7 @@ export function fitContext(input: {
     const piece: ContextFragment =
       fragment.kind === "buffered_message"
         ? { ...fragment, body: truncatePost(fragment.body) }
-        : fragment.kind === "open_proposal"
+        : fragment.kind === "open_proposal" && fragment.draft !== null
           ? {
               ...fragment,
               draft: {
@@ -580,7 +581,10 @@ export function topicTurnContexts(
       return conversation === null ? null : sharingOf(conversation);
     },
 
-    /** The channel's summary is in it only while the channel is internal. */
+    /**
+     * The channel's summary, the posts kept there and a proposal's
+     * instructions are in it only while the channel is internal.
+     */
     async assemble(
       topic: TopicRef,
       input: {
@@ -596,7 +600,14 @@ export function topicTurnContexts(
       const read = await readContext(source, conversation, topic.topicId);
       const fragments = internal
         ? read.fragments
-        : read.fragments.filter((f) => f.kind !== "channel_summary_line");
+        : read.fragments
+            .filter(
+              ({ kind }) =>
+                kind !== "channel_summary_line" && kind !== "buffered_message",
+            )
+            .map((f) =>
+              f.kind === "open_proposal" ? { ...f, draft: null } : f,
+            );
       const textWith = (instructions: string, room = 0) =>
         topicTurnText(instructions, room, input.current, fragments);
       const whole = textWith(input.instructions, input.room);
