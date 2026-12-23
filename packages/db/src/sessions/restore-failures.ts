@@ -67,6 +67,11 @@ export const RESTORE_FAILURES_CLEARED = {
   restoreFailureReason: null,
 } as const;
 
+export const RESTORE_SUCCEEDED = {
+  ...RESTORE_FAILURES_CLEARED,
+  restoreSuccessCount: sql`${sessions.restoreSuccessCount} + 1`,
+} as const;
+
 /**
  * A session with a restore point hands every claim a checkpoint, so its
  * failed startups are failed restores; one without has only the workspace
@@ -200,7 +205,7 @@ export async function recordStartupFailure(
 
 /**
  * Tells the thread why a session stopped, when it was its repository refusing
- * the fetch its checkpoint needs; once per checkpoint.
+ * the fetch its checkpoint needs; once per checkpoint until a restore succeeds.
  */
 export async function noticeIfRefused(
   tx: Database,
@@ -213,6 +218,7 @@ export async function noticeIfRefused(
     .select({
       reason: sessions.restoreFailureReason,
       revision: sessions.checkpointRevision,
+      restoreSuccessCount: sessions.restoreSuccessCount,
     })
     .from(sessions)
     .where(eq(sessions.id, sessionId))
@@ -226,6 +232,7 @@ export async function noticeIfRefused(
   await notices.enqueueRemoteBaseRefusedNotices(tx, {
     sessionId,
     checkpointRevision: session.revision,
+    restoreSuccessCount: session.restoreSuccessCount,
   });
 }
 

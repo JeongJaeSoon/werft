@@ -170,7 +170,11 @@ export type SessionThreadNotices = {
   ): Promise<number>;
   enqueueRemoteBaseRefusedNotices(
     tx: Database,
-    input: { sessionId: string; checkpointRevision: number },
+    input: {
+      sessionId: string;
+      checkpointRevision: number;
+      restoreSuccessCount?: number;
+    },
   ): Promise<number>;
   /** Only a muted thread: the others hear the cut turn's own line. */
   enqueueMutedUnsavedDrainNotice(

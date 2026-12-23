@@ -322,6 +322,7 @@ export const sessions = pgTable(
     restoreFailureCount: integer("restore_failure_count").notNull().default(0),
     restoreRetryAt: timestamp("restore_retry_at", { withTimezone: true }),
     restoreFailureReason: text("restore_failure_reason"),
+    restoreSuccessCount: integer("restore_success_count").notNull().default(0),
     // The worker pool that may run this session. Chosen when the
     // session is created and never changed after: every signal and launch
     // copies it, and a claim only binds a session whose partition is the
@@ -1402,7 +1403,7 @@ export const approvalCheckpoints = pgTable("approval_checkpoints", {
   manifestVersion: text("manifest_version"),
   versionsHeld: boolean("versions_held").notNull(),
   transcriptBytes: bigint("transcript_bytes", { mode: "number" }),
-  // Carried to checkpoints.runtime_* when promoted.
+  remoteBaseCommit: text("remote_base_commit"),
   runtimeEngine: text("runtime_engine"),
   runtimeSdkVersion: text("runtime_sdk_version"),
   runtimeCliVersion: text("runtime_cli_version"),

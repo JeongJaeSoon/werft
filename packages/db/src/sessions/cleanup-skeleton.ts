@@ -197,6 +197,7 @@ export const SESSION_SKELETON = {
   restore_failure_count: "keep",
   restore_retry_at: "keep",
   restore_failure_reason: { emptied: "NULL", unless: RESTORE_FAILURE_CODES },
+  restore_success_count: "keep",
   partition: "keep",
   pause_reason: "keep",
   paused_at: "keep",

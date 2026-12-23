@@ -1,6 +1,6 @@
 {
-  "id": "3f42ce5f-945b-4c37-8390-32b0c34a8bbd",
-  "prevId": "e382fc38-05e4-4d25-b896-79daad5f5e1e",
+  "id": "019a90e8-6b92-41be-9762-d56042b095f5",
+  "prevId": "3f42ce5f-945b-4c37-8390-32b0c34a8bbd",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -19296,6 +19296,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "remote_base_commit": {
+          "name": "remote_base_commit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "runtime_engine": {
           "name": "runtime_engine",
           "type": "text",
@@ -21560,6 +21566,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "restore_success_count": {
+          "name": "restore_success_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         },
         "partition": {
           "name": "partition",

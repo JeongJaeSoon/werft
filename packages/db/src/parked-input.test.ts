@@ -24,6 +24,7 @@ import {
 import * as schema from "./schema.ts";
 import {
   attempts,
+  checkpoints,
   events,
   memberships,
   pendingRequests,
@@ -89,9 +90,14 @@ afterEach(async () => {
   await client.close();
 });
 
-function gateway() {
+function gateway(remoteBaseCommit?: string) {
   return testWorkerGateway(db, CATALOG, {
     pending: createPostgresWorkerPendingStore(db),
+    ...(remoteBaseCommit && {
+      checkpoints: {
+        verify: async () => ({ status: "verified", remoteBaseCommit }),
+      },
+    }),
     options: {
       sessionBudget: { costUsd: 1_000, tokens: null },
       leaseTtlMs: 60_000,
@@ -114,13 +120,15 @@ async function asking(call?: AskedCall) {
 type AskedCall = {
   classifier?: { verdict: "blocked"; reason: string };
   inputHash?: string;
+  /** What the verifier reads from a light checkpoint's manifest. */
+  remoteBaseCommit?: string;
 };
 
 /** The worker's next turn asks a person, its request due to park. */
 async function ask(
   worker: TestWorker & { sessionId: string },
   revision = 0,
-  { inputHash = "a".repeat(64), ...refused }: AskedCall = {},
+  { inputHash = "a".repeat(64), remoteBaseCommit, ...refused }: AskedCall = {},
 ) {
   const next = await gateway().nextInput(worker.principal, worker.scope);
   if (!next.input) throw new Error("no input delivered");
@@ -145,7 +153,7 @@ async function ask(
     },
     timed_park: true,
   };
-  await gateway().registerPending(worker.principal, body);
+  await gateway(remoteBaseCommit).registerPending(worker.principal, body);
   await db
     .update(pendingRequests)
     .set({ parkAt: new Date(Date.now() - 1_000) })
@@ -394,6 +402,17 @@ async function resumed(sessionId: string) {
 }
 
 describe("input sent to a session a park holds for a person's answer", () => {
+  test("its promoted checkpoint keeps the remote base the restore needs", async () => {
+    const remoteBaseCommit = "b".repeat(40);
+    const turn = await parked({ remoteBaseCommit });
+
+    const [row] = await db
+      .select({ remoteBaseCommit: checkpoints.remoteBaseCommit })
+      .from(checkpoints)
+      .where(eq(checkpoints.sessionId, turn.sessionId));
+    expect(row).toEqual({ remoteBaseCommit });
+  });
+
   test("is taken, not refused SESSION_PAUSED: its turn waits queued, past the place left for the turn that carries the answer, and the session stays paused", async () => {
     const turn = await parked();
 

@@ -963,6 +963,9 @@ export function createWorkerGateway(deps: {
         ? {}
         : { transcriptBytes: verdict.transcriptBytes }),
       ...(verdict.runtime === undefined ? {} : { runtime: verdict.runtime }),
+      ...(verdict.remoteBaseCommit === undefined
+        ? {}
+        : { remoteBaseCommit: verdict.remoteBaseCommit }),
       answersThrough: answers_through,
     };
   }

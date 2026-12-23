@@ -386,7 +386,11 @@ export function enqueueWorkspaceReplacedNotices(
  */
 export function enqueueRemoteBaseRefusedNotices(
   tx: Database,
-  input: { sessionId: string; checkpointRevision: number },
+  input: {
+    sessionId: string;
+    checkpointRevision: number;
+    restoreSuccessCount?: number;
+  },
 ): Promise<number> {
   return enqueueThreadNotice(tx, input.sessionId, {
     throughMute: true,
@@ -397,6 +401,7 @@ export function enqueueRemoteBaseRefusedNotices(
         input.sessionId,
         input.checkpointRevision,
         linkId,
+        input.restoreSuccessCount,
       ),
   });
 }

@@ -256,7 +256,7 @@ import {
 import {
   boundedReason,
   noticeIfRefused,
-  RESTORE_FAILURES_CLEARED,
+  RESTORE_SUCCEEDED,
   recordRestoreLeftOut,
 } from "./restore-failures.ts";
 import { completeResume, failResume } from "./resume-control.ts";
@@ -880,6 +880,9 @@ async function parkOnApprovalCheckpoint(
       ? {}
       : { transcriptBytes: checkpoint.transcriptBytes }),
     ...(promotedRuntime === null ? {} : { runtime: promotedRuntime }),
+    ...(checkpoint.remoteBaseCommit === null
+      ? {}
+      : { remoteBaseCommit: checkpoint.remoteBaseCommit }),
   });
   if (advanced.outcome !== "committed") return false;
   // No out/ list is kept for an approval checkpoint, so whether it changed is
@@ -2220,7 +2223,7 @@ export function createPostgresWorkerUnitOfWork(
         if (fenced.session.restoreAttemptId === fence.attemptId) {
           await tx
             .update(sessions)
-            .set(RESTORE_FAILURES_CLEARED)
+            .set(RESTORE_SUCCEEDED)
             .where(eq(sessions.id, fence.sessionId));
         }
         // Read under the session lock the fence holds, and finalize adds to
@@ -3350,7 +3353,7 @@ export function createPostgresWorkerUnitOfWork(
           ) {
             await tx
               .update(sessions)
-              .set(RESTORE_FAILURES_CLEARED)
+              .set(RESTORE_SUCCEEDED)
               .where(eq(sessions.id, session.id));
           }
           // Only a resume from `paused` waits on this report; a fresh or a

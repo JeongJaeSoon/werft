@@ -205,7 +205,71 @@ describe("a session its repository refused", () => {
     await gone(next.worker.executionId);
 
     expect(told.mock.calls.map(([, input]) => input)).toEqual([
-      { sessionId: worker.sessionId, checkpointRevision: 0 },
+      {
+        sessionId: worker.sessionId,
+        checkpointRevision: 0,
+        restoreSuccessCount: 0,
+      },
+    ]);
+    told.mockRestore();
+  });
+
+  test("is told again when a restore succeeded since the last refusal", async () => {
+    const worker = await checkpointed();
+    const gone = (executionId: string) =>
+      createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
+        executionId,
+        now: new Date(),
+      });
+    await gateway.release(worker.principal, {
+      ...worker.scope,
+      reason: "idle",
+    });
+    await gone(worker.executionId);
+    const [session] = await db
+      .select({ ownerId: sessions.ownerId })
+      .from(sessions)
+      .where(eq(sessions.id, worker.sessionId));
+    const nextWorker = async (text: string) => {
+      await sendInput(
+        db,
+        { ownerId: session?.ownerId ?? "" },
+        worker.sessionId,
+        text,
+      );
+      return (await claimLaunch(db, gateway, worker.sessionId)).worker;
+    };
+    const restored = await nextWorker("restores");
+    await gateway.ready(restored.principal, {
+      ...restored.scope,
+      restored_revision: 0,
+    });
+    await gateway.release(restored.principal, {
+      ...restored.scope,
+      reason: "idle",
+    });
+    await gone(restored.executionId);
+    await db
+      .update(sessions)
+      .set({ restoreFailureCount: RESTORE_FAILURE_LIMIT - 1 })
+      .where(eq(sessions.id, worker.sessionId));
+    const told = spyOn(
+      slackSessionThreadNotices,
+      "enqueueRemoteBaseRefusedNotices",
+    );
+    const refused = await nextWorker("is refused");
+    await gateway.release(refused.principal, {
+      ...refused.scope,
+      reason: "remote_base_refused",
+    });
+    await gone(refused.executionId);
+
+    expect(told.mock.calls.map(([, input]) => input)).toEqual([
+      {
+        sessionId: worker.sessionId,
+        checkpointRevision: 0,
+        restoreSuccessCount: 1,
+      },
     ]);
     told.mockRestore();
   });
@@ -232,7 +296,11 @@ describe("a session its repository refused", () => {
     await stoppedAs("remote_base_refused");
 
     expect(told).toEqual([
-      { sessionId: worker.sessionId, checkpointRevision: 0 },
+      {
+        sessionId: worker.sessionId,
+        checkpointRevision: 0,
+        restoreSuccessCount: 0,
+      },
     ]);
   });
 });

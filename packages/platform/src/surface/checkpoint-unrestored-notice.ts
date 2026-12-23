@@ -215,14 +215,20 @@ export function workspaceReplacedNoticeText(
   ].join(" ");
 }
 
-/** One post per checkpoint the repository would not give the base of. */
+/**
+ * One post per checkpoint the repository would not give the base of, and one
+ * more after each restore that succeeded in between.
+ */
 export function remoteBaseRefusedDedupeKey(
   workspaceId: string,
   sessionId: string,
   checkpointRevision: number,
   sessionLinkId: string,
+  restoreSuccessCount = 0,
 ): string {
-  return `remote-base-refused:${workspaceId}:${sessionId}:${checkpointRevision}:${sessionLinkId}`;
+  const key = `remote-base-refused:${workspaceId}:${sessionId}:${checkpointRevision}:${sessionLinkId}`;
+  // Zero keeps the key earlier releases wrote.
+  return restoreSuccessCount === 0 ? key : `${key}:${restoreSuccessCount}`;
 }
 
 const REFUSED_COPY: Record<UserLocale, string> = {
