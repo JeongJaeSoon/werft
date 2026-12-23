@@ -322,7 +322,7 @@ This box is console-only and is not for API keys or scripts. Opening it only rea
 
 ## Manage API connections [#api-connections]
 
-An API connection registers the address and key of an external API that needs a key. An agent never receives the real key. It gets a stand-in value, and the egress proxy swaps the stand-in for the stored key as the request leaves. This version does not yet put the stand-in in the session's environment variables.
+An API connection registers the address and key of an external API that needs a key. An agent never receives the real key. It gets a stand-in value, and the egress proxy swaps the stand-in for the stored key as the request leaves. When a session runs, the environment variable named by each connection that has a key gets the stand-in. Runs started by a look-around get none.
 
 A connection belongs to the workspace or to one agent.
 
@@ -337,6 +337,8 @@ There is no switch. A connection is in use as soon as it has a key. Members and 
 1. Register a connection with a `POST` to a path in the table. Give a name, the addresses (`host` and an optional `port`, default `443`), where the value goes (a Bearer header or a named request header), and the environment variable name. If you set the stand-in length (`fake_length`), at least 14 characters must remain after its prefix (`fake_prefix`).
 2. Store a key with `PUT .../{connection_id}/key` under the same path. Send a value for each registered field. A value must be at least 8 bytes. There are no personal keys. Saving again creates a new version.
 3. Delete it with `DELETE .../{connection_id}`. No operation changes an address. Delete the connection and register it again.
+
+Write an environment variable name with uppercase letters, digits and `_`. Names the platform sets, and names a tool reads its own settings from (`EDITOR`, names that start with `NPM_CONFIG_`, engine settings), are refused as `reserved`. The list is the one a repository's `.werft` file is held to. If a connection registered earlier uses a name that is blocked now, the session does not get it and that field in the `GET` list has `env_name_usable: false`. Delete the connection and register it under another name.
 
 `GET` returns the name, the addresses, the environment variable names, and when and by whom the connection last changed. An agent's list also shows the workspace connections, and marks the ones its own replace as `overridden`. No part of a stored value can be read back.
 
@@ -359,6 +361,8 @@ When an agent connection and a workspace connection use the same environment var
 - **The address of a replaced workspace connection**: If the agent connection has the same host and port and the workspace connection has a key, the address stays open and gets the agent's key. Deleting the workspace connection closes it from the next request.
 
 An entry that blocks or narrows that host and port always applies. Only workspace admins change outbound network settings.
+
+An address that only public web read opens gets no key, since nobody named it as allowed.
 
 ### When a request leaves [#api-connection-requests]
 
