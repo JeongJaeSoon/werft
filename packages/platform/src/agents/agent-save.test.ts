@@ -277,9 +277,32 @@ const save = (
   };
 };
 
-describe("a save with activate: false makes the release and leaves it off", () => {
-  test("it answers saved with the release and activates nothing", async () => {
+/** The agent before it was ever published. */
+function unpublished(): AgentRecord {
+  const base = record();
+  return {
+    ...base,
+    agent: { ...base.agent, active_release_id: null },
+    releases: [],
+    active_release: null,
+  };
+}
+
+describe("an unpublished agent's save with activate: false makes the release and leaves it off", () => {
+  test("a published agent's is 400 agent_published before anything is written", async () => {
     const { calls, result } = save({}, { card, activate: false });
+    await expect(result).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+      details: { reason_code: "agent_published" },
+    });
+    expect(calls.update).toEqual([]);
+  });
+
+  test("it answers saved with the release and activates nothing", async () => {
+    const { calls, result } = save(
+      { record: unpublished() },
+      { card, connection_id: TEST_CONNECTION_ID, activate: false },
+    );
     const saved = await result;
     expect(saved.release.status).toBe("saved");
     expect(saved.release.release_id).toBe(
@@ -299,8 +322,8 @@ describe("a save with activate: false makes the release and leaves it off", () =
   test("a newer save that lands while its release is made supersedes it", async () => {
     // Save A's release is built after save B wrote the draft.
     const { calls, result } = save(
-      { holds: [false] },
-      { card, activate: false },
+      { record: unpublished(), holds: [false] },
+      { card, connection_id: TEST_CONNECTION_ID, activate: false },
     );
     expect((await result).release).toEqual({
       status: "superseded",
@@ -315,7 +338,7 @@ describe("a save with activate: false makes the release and leaves it off", () =
 
   test("a release it cannot make keeps the draft and records why", async () => {
     const { calls, result } = save(
-      {},
+      { record: unpublished() },
       { card, connection_id: "no-such-connection", activate: false },
     );
     const saved = await result;
@@ -351,7 +374,7 @@ describe("a save with activate: false makes the release and leaves it off", () =
           },
         },
       },
-      { connection_id: TEST_CONNECTION_ID, activate: false },
+      { connection_id: TEST_CONNECTION_ID },
     );
     await result.catch(() => undefined);
     const [first] = calls.update as { card: { contentSha256: string } }[];
@@ -459,6 +482,13 @@ describe("a card save asks releaseAgent for what the request changes", () => {
     // The save is written once; only the release is asked again.
     expect(calls.update).toHaveLength(1);
     expect(calls.insert).toHaveLength(2);
+  });
+
+  test("a published agent's save naming activate: true applies as one that leaves it out", async () => {
+    const { calls, result } = save({}, { card, activate: true });
+    expect((await result).release.status).toBe("applied");
+    expect(calls.update).toHaveLength(1);
+    expect(calls.activate).toHaveLength(1);
   });
 
   test("a lost activation compare-and-swap asks the release again with the revision the save was given", async () => {

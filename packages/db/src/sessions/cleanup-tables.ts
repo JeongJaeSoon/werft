@@ -19,6 +19,7 @@ export const SESSION_TABLES_ON_PURGE = {
   // empty once the wait has ended, and a session that is purged is long closed.
   agent_waits: "keep",
   approval_checkpoint_voids: "purge",
+  approval_spends: "purge",
   approval_checkpoints: "purge",
   // No text; the usage ledger and the provider exchanges point at it.
   attempts: "keep",

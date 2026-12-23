@@ -539,11 +539,30 @@ for (const engine of ENGINES) {
 
     test("a preview stays private and changes no kept choice, whatever it sends", async () => {
       const admin = await person("admin");
-      const sessionId = await started(
-        await start(admin.web, "workspace", randomUUID(), { preview: true }),
-      );
-      expect((await shareOf(admin, sessionId)).scope).toBe("private");
-      expect(await stored(admin)).toBeNull();
+      const [release] = await db
+        .select({ agentId: agentReleases.agentId })
+        .from(agentReleases)
+        .where(eq(agentReleases.id, releaseId));
+      const agentId = release?.agentId ?? "";
+      const activate = (activeReleaseId: string | null) =>
+        db
+          .update(agents)
+          .set({
+            activeReleaseId,
+            activationRevision: activeReleaseId === null ? -1 : 0,
+          })
+          .where(eq(agents.id, agentId));
+      // Only an agent not published yet has previews.
+      await activate(null);
+      try {
+        const sessionId = await started(
+          await start(admin.web, "workspace", randomUUID(), { preview: true }),
+        );
+        expect((await shareOf(admin, sessionId)).scope).toBe("private");
+        expect(await stored(admin)).toBeNull();
+      } finally {
+        await activate(releaseId);
+      }
     });
 
     test("a refused start keeps no choice, and a replay of the same key writes none again", async () => {

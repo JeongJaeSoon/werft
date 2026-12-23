@@ -332,10 +332,30 @@ export function createPostgresLookAroundProposals(
 }
 
 /**
- * A look-around proposal as a press of its card's [Start] reads it: the
- * card's place, in its routine's install and channel, and the channel's
- * conversation, which its task is opened under and judged on. Null until
- * the card is in Slack, or with no such conversation.
+ * Where a look-around proposal `p` stands, as a subquery of one row or none:
+ * its routine, its card in Slack, and the conversation of the routine's
+ * channel, which its task is opened under and judged on. No row for a
+ * thread's proposal, before its card is sent, or with no such conversation.
+ */
+export const lookAroundPlace = sql`(
+  SELECT r.id AS routine_id, r.name AS routine_name, r.state AS routine_state,
+    r.installation_id, i.team_id, r.channel_id, card.slack_ts AS card_ts,
+    card.thread_ts AS card_thread_ts, c.id AS conversation_id
+  FROM routine_runs rr
+  JOIN routines r ON r.id = rr.routine_id
+    AND r.agent_id = p.agent_id AND r.workspace_id = p.workspace_id
+  JOIN slack_installations i ON i.id = r.installation_id
+  JOIN slack_outbox card
+    ON card.dedupe_key = 'look_around_proposal:' || p.id::text
+    AND card.agent_id = p.agent_id AND card.status = 'sent'
+    AND card.slack_ts IS NOT NULL
+  JOIN conversations c ON c.agent_id = p.agent_id
+    AND c.team_id = i.team_id AND c.channel_id = r.channel_id
+  WHERE rr.id = p.routine_run_id)`;
+
+/**
+ * A look-around proposal as a press of its card's [Start] reads it. Null
+ * where `lookAroundPlace` has no row.
  */
 export async function lookAroundStartable(
   db: Database,
@@ -358,7 +378,7 @@ export async function lookAroundStartable(
     channel_id: string;
     card_ts: string;
     card_thread_ts: string;
-    conversation_id: ConversationId | null;
+    conversation_id: ConversationId;
     binding_id: string | null;
     surface_kind: SurfaceChannelKind | null;
   }>(
@@ -366,34 +386,21 @@ export async function lookAroundStartable(
       SELECT p.id, p.workspace_id, p.agent_id, p.draft, p.state,
         p.started_by_user_id, p.started_session_id, p.start_post_ts,
         p.expires_at <= now() AS past_expiry, p.withdrawn_reason,
-        a.active_release_id AS release_id, r.installation_id, i.team_id,
-        r.channel_id, card.slack_ts AS card_ts, card.thread_ts AS card_thread_ts,
-        (SELECT c.id FROM conversations c
-          WHERE c.workspace_id = p.workspace_id AND c.agent_id = p.agent_id
-            AND c.kind = 'channel' AND c.team_id = i.team_id
-            AND c.channel_id = r.channel_id) AS conversation_id,
-        b.id AS binding_id, b.surface_kind
+        a.active_release_id AS release_id, l.*, b.id AS binding_id,
+        b.surface_kind
       FROM task_proposals p
-      JOIN routine_runs rr ON rr.id = p.routine_run_id
-      JOIN routines r ON r.id = rr.routine_id
-        AND r.agent_id = p.agent_id AND r.workspace_id = p.workspace_id
-      JOIN slack_installations i ON i.id = r.installation_id
+      JOIN LATERAL ${lookAroundPlace} l ON true
       JOIN agents a ON a.id = p.agent_id
-      JOIN slack_outbox card
-        ON card.dedupe_key = 'look_around_proposal:' || p.id::text
-        AND card.agent_id = p.agent_id AND card.status = 'sent'
-        AND card.slack_ts IS NOT NULL
       LEFT JOIN LATERAL (
         SELECT sb.id, sb.surface_kind FROM surface_bindings sb
-        WHERE sb.installation_id = r.installation_id
+        WHERE sb.installation_id = l.installation_id
           AND sb.agent_id = p.agent_id AND sb.status = 'ready'
-          AND sb.external_surface_id = r.channel_id
+          AND sb.external_surface_id = l.channel_id
         ORDER BY sb.created_at DESC LIMIT 1) b ON true
       WHERE p.id = ${input.proposalId}::uuid
-        AND p.agent_id = ${input.agentId}::uuid
-        AND p.source_kind = 'look_around'`),
+        AND p.agent_id = ${input.agentId}::uuid`),
   );
-  if (row === undefined || row.conversation_id === null) return null;
+  if (row === undefined) return null;
   return {
     proposalId: row.id,
     workspaceId: row.workspace_id,

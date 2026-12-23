@@ -7,19 +7,19 @@ This page explains how administrators and workspace members check and configure 
 
 Agent permissions work in three layers:
 
-1. **Tools and permission mode**: The built-in tools pinned by a release and how calls are judged before execution (`default` or `auto`).
+1. **Tools and permission mode**: The built-in tools pinned by the saved settings and how calls are judged before execution (`default` or `auto`).
 2. **Human approval**: Rules for who may allow or deny permission requests and questions.
 3. **Administration and access control**: Agent administrators and responsible teams, credential bindings, workspace MCP servers, and caller limits.
 
 ## Tools
 
-A release pins every built-in tool of its connection's runtime (`effective_tools.tools` in the release response). The only built-in tool you can turn off on its own is web search (WebSearch) ([Web search](/agents/network-access#web-search)). Whether a tool asks before running is decided by the permission mode below and the platform's workspace rules.
+Saved settings pin every built-in tool of their connection's runtime (`effective_tools.tools` in the API response). The only built-in tool you can turn off on its own is web search (WebSearch) ([Web search](/agents/network-access#web-search)). Whether a tool asks before running is decided by the permission mode below and the platform's workspace rules.
 
 Cards do not block MCP tools. Allow or block each MCP tool in **Tool access** on its [workspace MCP server](#workspace-mcp-servers); an agent administrator can block additional tools for that agent on its **Settings** tab. In a card's `tool_policy`, the default for MCP tools is `ask`.
 
 ## Permission mode
 
-The permission mode is decided automatically from the connection and model each time a session runs, and appears in `runtime.permission_mode` on the session detail. No setting chooses the mode, a session request cannot change it, and the mode recorded on a release is not read.
+The permission mode is decided automatically from the connection and model each time a session runs, and appears in `runtime.permission_mode` on the session detail. No setting chooses the mode, a session request cannot change it, and the mode stored with the agent's settings is not read.
 
 | Item | `default` | `auto` |
 | --- | --- | --- |
@@ -59,7 +59,7 @@ In `auto` mode, a model classifier judges each call instead of a person, with no
 - **Sensitive file-write paths and engine asks go to a person**: Writes under `.git`, `.mcp.json`, `.aws`, `.env.*`, `credentials`, and paths outside the workspace go straight to a person as permission requests when written with the Write and Edit tools. Writes made with shell commands go to the classifier.
 - **Writes under `.claude` go to the classifier**: Whether made with the Write and Edit tools or with shell commands, the classifier judges them (in `default`, the engine asks a person).
 - **Blocked, unjudged, or repeated blocks**: Calls the classifier blocks or cannot judge (including a third consecutive blocked call) go to a person with the classifier's reason. Allowing runs the call once in that turn; denying or letting it expire returns a refusal to the model (retries of the same call in that turn are refused without asking). These requests have no "Allow for session", and the session is not paused while waiting.
-- **Built-in GitHub tools exception**: Push, PR writes, and repository reads skip the classifier and are decided by the server (push policy, release tool list, session grant). Review submissions and workflow tools still go through the classifier.
+- **Built-in GitHub tools exception**: Push, PR writes, and repository reads skip the classifier and are decided by the server (push policy, tool list of the saved settings, session grant). Review submissions and workflow tools still go through the classifier.
 
 Platform action-level rules guide the classifier: workspace commits, pushing to the session branch (`agent/<session-id>`), opening a PR from that branch, editing/commenting/closing/reopening PRs opened by this session, and listing/attaching granted repositories for reading lean toward allow. Pushing to default, protected, or non-platform branches, force pushes, merging or approving PRs, submitting reviews, modifying other PRs, pushing to other repositories (including attached ones), secrets, changing repository settings/branch protection/webhooks/deploy keys/Actions secrets, and deleting branches or repositories lean toward deny.
 
@@ -150,13 +150,15 @@ The agent's own follow-up turn is judged by the last input before it that was no
 
 A caller who can only view a shared session gets `403 FORBIDDEN` (`reason_code: role`) and the session stays in `needs_input` (unseen sessions return `404`). Check `answerable` in `GET /v1/sessions/{id}/pending-requests`; when `false`, the console disables allow/deny buttons with the reason.
 
+A GitHub tool call a person approved has the approver's rights checked again just before it runs. If they can no longer approve, the call is refused and needs a new approval ([Tool calls a person approved](/integrations/github#approved-tool-calls)).
+
 Opening a PR is separate from approval eligibility: any caller allowed to send input to the session (including via share) can open a PR. [Preview](/sessions/start#preview) sessions are the exception: only the creator sees them, and only a signed-in web console user who can currently manage the agent can open or comment on their PR (never an API key or Slack). See [Waiting for approval and resuming](/sessions/waiting-and-resume) for how to answer.
 
 ## Agent administrators
 
 The creator becomes an agent's administrator, and every agent has one **responsible team** that can be changed but never cleared (non-admins can only pick a team they belong to). Every member (`lead` and `member`) of the responsible team administers the agent. For agents held by the **holding team**, only its `lead` members administer the agent while `member` has read-only access.
 
-Even a workspace `member` who administers an agent can edit the card, create and activate releases, bind credentials, manage administrators, and issue agent keys. Only workspace admins can add a team as administrator; a `member` administrator can add/remove people and remove existing teams. Direct SQL/script inserts into `agents` must insert an `agent_admins` or `agent_admin_teams` row in the same transaction or commit fails. Team roles (`lead` and `member`) are managed on the team screen.
+Even a workspace `member` who administers an agent can change, save and go back to settings, publish the agent, bind credentials, manage administrators, and issue agent keys. Only workspace admins can add a team as administrator; a `member` administrator can add/remove people and remove existing teams. Direct SQL/script inserts into `agents` must insert an `agent_admins` or `agent_admin_teams` row in the same transaction or commit fails. Team roles (`lead` and `member`) are managed on the team screen.
 
 | Role | Read agent info | Read settings, bindings, receipts | Change settings |
 | --- | --- | --- | --- |
@@ -222,7 +224,7 @@ An active ownerless agent continues starting and running sessions across web, AP
 
 ## Credential bindings
 
-A card lists only credential **names** in `capabilities.credential_refs`; values live outside Werft (secret store or remote MCP connection). If any named credential is not bound by an administrator, release activation fails with `409 CREDENTIAL_UNBOUND`.
+A card lists only credential **names** in `capabilities.credential_refs`; values live outside Werft (secret store or remote MCP connection). If any named credential is not bound by an administrator, using those settings is refused with `409 CREDENTIAL_UNBOUND`.
 
 Bindings are created and removed on the agent's console screen only; they are not for API keys or scripts. Removing a binding does not stop running sessions and blocks from the next session. Revoke the credential at the external service to cut access immediately.
 

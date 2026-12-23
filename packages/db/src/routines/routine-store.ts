@@ -643,6 +643,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           session_tokens_now: Big | null;
           paused_for_tokens: boolean;
           paused_for_input: boolean;
+          proposals: RoutineRunRead["proposals"];
           cursor_at: string;
         }
       >(
@@ -664,6 +665,25 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
                   sql`(SELECT x.agent_id FROM routines x WHERE x.id = u.routine_id)`,
                 )})
                 AS paused_for_input,
+              (SELECT json_build_object(
+                  'open', count(*) FILTER (WHERE p.state = 'open'
+                    AND p.expires_at > now()),
+                  'started', count(*) FILTER (WHERE p.state = 'started'),
+                  'expired', count(*) FILTER (WHERE p.state = 'expired'
+                    OR (p.state = 'open' AND p.expires_at <= now())),
+                  'withdrawn', count(*) FILTER (WHERE p.state = 'withdrawn'),
+                  'unposted', count(*) FILTER (WHERE
+                    coalesce(card.status, post.status)
+                      NOT IN ('pending', 'sending', 'sent')
+                    OR (card.status IS NULL AND (p.state = 'expired'
+                      OR (p.state = 'open' AND p.expires_at <= now())))))
+                FROM task_proposals p
+                LEFT JOIN slack_outbox card
+                  ON card.dedupe_key = 'look_around_proposal:' || p.id::text
+                LEFT JOIN slack_outbox post
+                  ON post.dedupe_key = 'look_around_post:' || u.id::text
+                WHERE p.routine_run_id = u.id)
+                AS proposals,
               ${microsecondText(sql`u.scheduled_at`)} AS cursor_at
             FROM routine_runs u
             WHERE u.routine_id = ${routineId}::uuid ${before}
@@ -680,12 +700,45 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
             sessionTokensNow: numberOrNull(row.session_tokens_now),
             pausedForTokens: row.paused_for_tokens,
             pausedForInput: row.paused_for_input,
+            proposals: row.proposals,
           }),
         ),
         nextCursor:
           rows.length > page.size && last !== undefined
             ? encodeRoutineRunCursor({ at: last.cursor_at })
             : null,
+      };
+    },
+
+    async runSums(routineId, since) {
+      const [row] = rowsOf<{
+        runs: number;
+        proposals: number;
+        started: number;
+        cost_usd: string;
+      }>(
+        await db.execute(sql`
+          WITH ran AS (
+            SELECT id, session_id FROM routine_runs
+            WHERE routine_id = ${routineId}::uuid
+              AND scheduled_at >= ${instant(since)}::timestamptz
+          ), made AS (
+            SELECT p.state FROM task_proposals p
+            WHERE p.routine_run_id IN (SELECT id FROM ran)
+          )
+          SELECT (SELECT count(*)::int FROM ran) AS runs,
+            (SELECT count(*)::int FROM made) AS proposals,
+            (SELECT count(*)::int FROM made WHERE state = 'started')
+              AS started,
+            (SELECT coalesce(sum(s.cost_usd), 0)::text FROM sessions s
+              WHERE s.id IN (SELECT session_id FROM ran)) AS cost_usd`),
+      );
+      if (row === undefined) throw new Error("no sums");
+      return {
+        runs: row.runs,
+        proposals: row.proposals,
+        started: row.started,
+        costUsd: row.cost_usd,
       };
     },
 
