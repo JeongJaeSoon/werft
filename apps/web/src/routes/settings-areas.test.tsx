@@ -76,7 +76,12 @@ const MENU = {
 const PATHS = [
   ["", "/login", "/permissions", "/api-keys"],
   ["/integrations/slack", "/mcp-servers", "/skills"],
-  ["/model-connections", "/limits", "/network-access"],
+  [
+    "/model-connections",
+    "/limits",
+    "/conversation-runtimes",
+    "/network-access",
+  ],
 ];
 const menuIn = (locale: keyof typeof MENU) =>
   MENU[locale].map(([group, ...rows], at) => [

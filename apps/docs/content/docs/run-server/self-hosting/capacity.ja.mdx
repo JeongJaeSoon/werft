@@ -172,7 +172,7 @@ kubectl -n werft logs deploy/werft-scheduler | grep -E 'Node capacity check|Node
 
 有効にすると、chart は Node を読むだけの ClusterRole（`nodes` の get・list）とその binding を scheduler に作成します。namespace 権限だけを持つ設置者は ClusterRole を作成できず install が失敗するため、既定は無効です。無効ならこの ClusterRole を作成しません。Node を読めなかった場合、scheduler は警告を省略して `Node capacity check skipped` だけを記録し、そのまま動作します。
 
-#### 応答サーバーの Pod
+#### 応答サーバーの Pod [#conversation-runtime-pod]
 
 `conversationRuntime.enabled: true` の環境では、応答サーバーの Pod も上の計算の「他の Pod の requests」に含まれます。既定の `conversationRuntime.resources` は request と limit がともに 2560Mi です。単一ノードでは、worker の分からこの分が減ります。
 
