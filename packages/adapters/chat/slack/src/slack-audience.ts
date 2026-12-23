@@ -33,6 +33,8 @@ export type SlackChannelQuestion = {
   heard?: { sharing: SlackChannelSharing; askedAt: Date };
   /** Throws Slack's 429 instead of answering null, for a caller that stops on it. */
   rateLimitThrows?: boolean;
+  /** Told why `conversations.info` gave no answer. */
+  failed?: (error: unknown) => void;
 };
 
 export type SlackAuthorQuestion = SlackChannelQuestion & {
@@ -176,6 +178,7 @@ export function createSlackAudience(deps: {
         throw error;
       }
       unanswered("conversations.info", question, error);
+      question.failed?.(error);
       return null;
     }
     return record(key, question, sharing, askedAt);
@@ -187,16 +190,16 @@ export function createSlackAudience(deps: {
     sharing: SlackChannelSharing,
     askedAt: Date,
   ): Promise<SlackChannelSharing> {
-    const recorded = await deps.bindings.recordExternalShared(
+    const held = await deps.bindings.recordExternalShared(
       question.agentId,
       question.channelId,
       sharing === "external",
       askedAt,
     );
     // Only a share is kept: a kept "internal" would let posts be held after a
-    // share whose event never came. Nor is an answer older than the binding's.
-    if (recorded && sharing === "external") keep(channels, key, sharing);
-    return sharing;
+    // share whose event never came.
+    if (held === "external") keep(channels, key, held);
+    return held ?? sharing;
   }
 
   async function authorKind(

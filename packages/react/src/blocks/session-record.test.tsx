@@ -218,6 +218,51 @@ describe("the activity tab's record", () => {
     expect(many.rows[0]?.under).toContain("배포 지기 · ");
   });
 
+  test.each([
+    [
+      "ko",
+      "다른 조직에 공유했거나 초대 중인 채널이라 워크스페이스에 연결된 도구를 쓰지 않았습니다",
+      "게스트나 다른 조직 사람이 함께한 요청이라 워크스페이스에 연결된 도구를 쓰지 않았습니다",
+      "Slack에서 채널의 공유 여부나 요청한 사람을 확인하지 못해 워크스페이스에 연결된 도구를 쓰지 않았습니다",
+    ],
+    [
+      "en",
+      "The channel is shared with another organization or has a pending invitation to one, so tools connected to the workspace were not used",
+      "A guest or someone from another organization took part in the request, so tools connected to the workspace were not used",
+      "Slack could not confirm whether the channel is shared or who made the request, so tools connected to the workspace were not used",
+    ],
+    [
+      "ja",
+      "他の組織と共有中、または招待中のチャンネルのため、ワークスペースに接続されたツールは使いませんでした",
+      "ゲストまたは他の組織の人が加わった依頼のため、ワークスペースに接続されたツールは使いませんでした",
+      "Slackでチャンネルの共有状況または依頼した人を確認できなかったため、ワークスペースに接続されたツールは使いませんでした",
+    ],
+  ] as const)(
+    "%s: a turn that left the workspace's tools unused says why at its end; one that did not says nothing",
+    (locale, shared, requester, unconfirmed) => {
+      const at = (minute: number) => `2026-12-19T01:0${minute}:00.000Z`;
+      const { rows } = record({
+        locale,
+        turns: [
+          turn("1", at(1), { workspace_tools_skipped: "shared_channel" }),
+          turn("2", at(3), { workspace_tools_skipped: "requester" }),
+          turn("3", at(5), {
+            workspace_tools_skipped: "unconfirmed",
+            ended_at: at(6),
+          }),
+          turn("4", at(8)),
+        ],
+      });
+      const said = rows.map((row) => row.what);
+      expect(said.length).toBe(7);
+      expect([said[1], said[3], said[5]]).toEqual([
+        unconfirmed,
+        requester,
+        shared,
+      ]);
+    },
+  );
+
   const DUE = "2026-12-19T04:00:00.000Z";
   const wakeup = (
     id: string,
@@ -356,6 +401,37 @@ describe("the activity tab's record", () => {
     expect(rows.map((row) => row.status)).toEqual(["지켜보는 중", "끝남"]);
   });
 
+  test("a watch the agent stopped goes only when the next is for the same thing", () => {
+    const call = (id: string, at: string, input: Record<string, unknown>) => ({
+      ...frame(id, at, {
+        event: "assistant",
+        data: {
+          type: "assistant",
+          tool_call: { id, name: "ScheduleWakeup", input },
+        },
+      }),
+      attemptId: "a1",
+    });
+    const after = (prompt: string) => {
+      const { view, rows } = record({
+        session: pending("next"),
+        events: [
+          call("c1", "2026-12-19T00:09:00.000Z", { prompt: "CI를 본다" }),
+          set("e1", "2026-12-19T00:10:00.000Z", EARLIER),
+          call("c2", "2026-12-19T01:00:00.000Z", { stop: true }),
+          call("c3", "2026-12-19T01:01:00.000Z", { prompt }),
+          set("e2", "2026-12-19T01:02:00.000Z", DUE),
+        ],
+      });
+      view.unmount();
+      return rows
+        .filter((row) => row.tag === "지켜보기")
+        .map((row) => row.status);
+    };
+    expect(after("CI를 본다")).toEqual(["지켜보는 중"]);
+    expect(after("배포를 본다")).toEqual(["지켜보는 중", "멈춤"]);
+  });
+
   test("a watch is kept when nothing shows the same engine replaced it", () => {
     const later = set("e3", "2026-12-19T01:02:00.000Z", DUE);
     const first = set("e1", "2026-12-19T00:10:00.000Z", EARLIER);
@@ -392,6 +468,24 @@ describe("the activity tab's record", () => {
       events: [wakeup("e1", "2026-12-19T01:02:00.000Z", "wakeup_set")],
     });
     expect(view.container.querySelector("button")).toBeNull();
+  });
+
+  test("who and when are cut to one line only where the line opens to show them", () => {
+    const clamped = (props: Parameters<typeof record>[0]) => {
+      const { view } = record(props);
+      const who = view.container.querySelector(
+        "[data-slot=session-record-under]",
+      ) as HTMLElement;
+      view.unmount();
+      return who.className.includes("line-clamp-1");
+    };
+    expect(clamped({ requests: [request({})] })).toBe(true);
+    expect(
+      clamped({
+        session: pending("next"),
+        events: [wakeup("e1", "2026-12-19T01:02:00.000Z", "wakeup_set")],
+      }),
+    ).toBe(false);
   });
 
   test("an opened line repeats who and when only if they did not fit", () => {

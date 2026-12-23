@@ -208,8 +208,6 @@ export type ChatSetup = {
   slackUrl: string;
   owner: Cookie;
   workspaceId: string;
-  /** The managing team of the run's agents. */
-  teamId: string;
   tag: string;
   chat: ChatSpec;
   makeAgent: (slug: string) => Promise<Agent>;
@@ -291,12 +289,6 @@ export async function setUpChat(setup: ChatSetup): Promise<Channel[]> {
     body: unknown = {},
     expect = 200,
   ) => send(apiUrl, owner.cookie, method, path, body, expect);
-  // An agent's own calls (the judgments of overheard posts) are refused
-  // while its team has no budget limit: one the scene never reaches.
-  await ownerSend("PUT", `/v1/teams/${setup.teamId}/budget-limit`, {
-    cost_usd: null,
-    tokens: 1_000_000_000_000,
-  });
   const minted = await mock(slackUrl, "/fake/config-tokens", {});
   await ownerSend(
     "PUT",

@@ -53,7 +53,10 @@ export type SettingsEntries = {
   connection_models?: Record<string, ConnectionModels>;
   /** By connection id: what the operator set some models' charge to. */
   connection_model_billing?: Record<string, Record<string, ModelBilling>>;
-  /** By connection id: the operator's own rates, each model `per_token`. */
+  /**
+   * By connection id: the operator's own rates. Each model is `per_token`
+   * unless `connection_model_billing` names it `none`.
+   */
   connection_model_rates?: Record<string, Record<string, ModelRates>>;
   repositories: Record<string, CatalogRepositoryConfig>;
 };
@@ -259,17 +262,16 @@ function modelBillingsOf(
           `${path}.${model}: not one of the connection's models`,
         );
       }
-      const refused = modelBillingRefusal(
-        model,
-        value,
-        network,
-        rated[id]?.[model] !== undefined,
-      );
+      const hasRates = rated[id]?.[model] !== undefined;
+      const refused = modelBillingRefusal(model, value, network, hasRates);
       if (refused !== null) {
         throw new SettingsDocumentError(`${path}.${model}: ${refused}`);
       }
-      // What the definition says already is no setting of its own.
-      if (value !== (connection?.billing ?? "per_token")) kept[model] = value;
+      // What the definition says already is no setting of its own, except
+      // beside rates, which alone make a model `per_token`.
+      if (hasRates || value !== (connection?.billing ?? "per_token")) {
+        kept[model] = value;
+      }
     }
     if (Object.keys(kept).length > 0) checked[id] = kept;
   }
@@ -284,7 +286,8 @@ const modelRatesDocumentSchema = z.record(
 /**
  * Each connection's `model_rates`, checked as the console checks a model's
  * rates: only for a model the connection lists and no price table names,
- * and never on the judge's connection. A model with rates is `per_token`.
+ * and never on the judge's connection. A model with rates is `per_token`
+ * unless `model_billing` names it `none`.
  */
 function modelRatesOf(
   rates: Record<string, unknown>,

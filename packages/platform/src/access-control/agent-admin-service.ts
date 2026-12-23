@@ -10,11 +10,7 @@ import {
   type SetAgentManagingTeamResponse,
   TEAM_LIST_LIMIT,
 } from "@werft-ai/contracts";
-import {
-  type AuthorizationPolicy,
-  type Caller,
-  MANAGEMENT_ROLES,
-} from "./policy.ts";
+import type { AuthorizationPolicy, Caller } from "./policy.ts";
 import type {
   AgentAdminStore,
   AgentAdmins,
@@ -119,9 +115,6 @@ export function createAgentAdminService(deps: {
 }) {
   const { authorization, store } = deps;
   const newId = deps.newId ?? (() => crypto.randomUUID());
-  const managerRoles = MANAGEMENT_ROLES["agent.admin.manage"] ?? [];
-  const teamManagerRoles = MANAGEMENT_ROLES["team.manage"] ?? [];
-  const ownerlessRoles = MANAGEMENT_ROLES["agent.ownerless.manage"] ?? [];
 
   const onOwnerless = (caller: Caller) =>
     requirePermitted(authorization, caller, "agent.ownerless.manage", {
@@ -160,8 +153,6 @@ export function createAgentAdminService(deps: {
       receiptId,
       agentId,
       subject: { kind: kind === "users" ? "user" : "team", id: subjectId },
-      // The store re-reads the actor's role in its transaction against these.
-      managerRoles: lendsTeam ? teamManagerRoles : managerRoles,
     } as const;
     const result = accepted(
       add ? await store.add(input) : await store.remove(input),
@@ -213,7 +204,6 @@ export function createAgentAdminService(deps: {
           receiptId,
           agentId,
           teamId,
-          managerRoles,
         }),
       );
       return {
@@ -254,7 +244,6 @@ export function createAgentAdminService(deps: {
           receiptId,
           agentId,
           subject: { kind: kind === "users" ? "user" : "team", id: subjectId },
-          managerRoles: ownerlessRoles,
         }),
         {
           subject_not_found: () =>

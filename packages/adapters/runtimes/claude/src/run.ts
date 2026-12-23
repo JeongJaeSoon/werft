@@ -222,6 +222,7 @@ export class ClaudeSdkRun implements DriverRun {
       this.ledger.release(input.uuid);
       throw error;
     }
+    this.ledger.carryAnswers?.(input);
   }
 
   finishInput(): void {
@@ -309,6 +310,15 @@ export class ClaudeSdkRun implements DriverRun {
   async holdsInput(uuid: string): Promise<boolean> {
     if (this.ledger.wasSent(uuid)) return true;
     return (await this.history.uuids()).has(uuid);
+  }
+
+  async stopShellTasks(): Promise<void> {
+    // One that ended meanwhile is refused; its answer is on its way.
+    await Promise.allSettled(
+      this.ledger
+        .backgroundShellTaskIds()
+        .map((id) => this.sdkQuery.stopTask(id)),
+    );
   }
 
   async interrupt(): Promise<{ stillQueued: string[] }> {

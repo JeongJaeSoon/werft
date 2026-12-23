@@ -16,6 +16,7 @@ import {
 import { createStorageS3Client, type StorageS3Settings } from "./index.ts";
 import {
   DEFAULT_BODY_READ_BOUNDS,
+  isObjectStoreRefusal,
   isObjectStoreUnreachable,
   S3_MAX_ATTEMPTS,
   S3_METADATA_REQUEST_TIMEOUT_MS,
@@ -157,6 +158,58 @@ describe("storage S3 client request bounds", () => {
       ),
     ).toBe(false);
   });
+
+  test("a write is refused for sure when the only answer is a 4xx, and not after a retry, a 5xx, a 4xx that says later, or no answer", async () => {
+    const write = async (...answers: readonly [number, string][]) => {
+      let asked = 0;
+      const server = createHttpServer((request, response) => {
+        request.resume();
+        const [status, code] = answers[asked] ?? answers.at(-1) ?? [500, ""];
+        asked += 1;
+        response.writeHead(status, { "content-type": "application/xml" });
+        response.end(`<Error><Code>${code}</Code></Error>`);
+      });
+      const endpoint = await listen(server);
+      const client = createStorageS3Client(configFor(endpoint));
+      const failure = await client
+        .send(new PutObjectCommand({ Body: "b", Bucket: "bucket", Key: "k" }))
+        .then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+      client.destroy();
+      await new Promise((resolve) => server.close(resolve));
+      return { asked, refused: isObjectStoreRefusal(failure) };
+    };
+    expect(await write([403, "AccessDenied"])).toEqual({
+      asked: 1,
+      refused: true,
+    });
+    // The first request may have been stored before it failed.
+    expect(await write([500, "InternalError"], [403, "AccessDenied"])).toEqual({
+      asked: 2,
+      refused: false,
+    });
+    expect((await write([503, "ServiceUnavailable"])).refused).toBe(false);
+
+    const once = (status: number | undefined, name: string) =>
+      Object.assign(new Error(name), {
+        name,
+        $metadata: { attempts: 1, httpStatusCode: status },
+      });
+    for (const unknown of [
+      once(301, "PermanentRedirect"),
+      once(429, "TooManyRequests"),
+      once(400, "RequestTimeout"),
+      once(500, "InternalError"),
+      once(undefined, "TimeoutError"),
+      new Error("anything else"),
+      undefined,
+    ]) {
+      expect(isObjectStoreRefusal(unknown)).toBe(false);
+    }
+    expect(isObjectStoreRefusal(once(400, "InvalidRequest"))).toBe(true);
+  }, 20_000);
 
   test("lets a slow but advancing upload finish", async () => {
     // Why the client's bound is measured in minutes: it covers the upload

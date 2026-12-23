@@ -1,5 +1,8 @@
 import {
   BUDGET_ACCOUNT_NOTICE,
+  type BudgetZeroReader,
+  budgetReserveNotice,
+  budgetZeroNotice,
   costUsdSchema,
   DEFAULT_USER_LOCALE,
   egressDeniedText,
@@ -216,20 +219,24 @@ export function slackTurnDedupeKey(
 }
 
 /**
- * A budget account's refusal of a session's call: its reserve alone, at its
- * cost, when that took the account over its line; else whose limit it is. A
- * refusal an older image kept has no cost and reads as the limit reached.
+ * A budget account's refusal of a session's call: what is left being too
+ * little for it when its reserve alone took the account over its line, with
+ * no amount; else whose limit it is. A refusal an older image kept has no
+ * cost and reads as the limit reached.
  */
 function budgetRefusalText(
   locale: UserLocale,
   refusal: NonNullable<SurfaceUnansweredTurn["budgetRefusal"]>,
+  /** Who reads a refusal over no budget; null outside the workspace. */
+  zeroReader: BudgetZeroReader | null,
+  /** Whether the thread may be told that too little is left. */
+  tellable: boolean,
 ): string {
-  const reserve = costUsdSchema.safeParse(refusal.reserveCost);
-  return reserve.success
-    ? slackNoticeText(locale, {
-        message: "budgetReserve",
-        cost: Number(reserve.data),
-      })
+  if (refusal.zero) {
+    return slackNoticeText(locale, budgetZeroNotice(zeroReader));
+  }
+  return costUsdSchema.safeParse(refusal.reserveCost).success
+    ? SLACK_NOTICE_MESSAGES[locale][budgetReserveNotice(tellable)]
     : inBudgetTimeZone(
         SLACK_NOTICE_MESSAGES[locale][BUDGET_ACCOUNT_NOTICE[refusal.owner]],
         refusal.timeZone,
@@ -676,7 +683,7 @@ export async function enqueueSlackTurnAnswers(deps: {
     // the first, and every one in a direct message, to the thread.
     const alone =
       refusal != null &&
-      !refusal.first &&
+      (!refusal.first || refusal.zero === true) &&
       !turn.channelId.startsWith("D") &&
       turn.requesterSlackUserId !== null
         ? turn.requesterSlackUserId
@@ -715,7 +722,12 @@ export async function enqueueSlackTurnAnswers(deps: {
           : card !== null
             ? card.text
             : refusal != null
-              ? budgetRefusalText(locale, refusal)
+              ? budgetRefusalText(
+                  locale,
+                  refusal,
+                  turn.budgetZeroReader ?? null,
+                  turn.budgetTellable ?? false,
+                )
               : sessionLimit !== null
                 ? SLACK_NOTICE_MESSAGES[locale][
                     sessionLimit === "spend"
@@ -731,7 +743,9 @@ export async function enqueueSlackTurnAnswers(deps: {
                     : turn.terminalReason === TURN_STALLED_REASON
                       ? SLACK_NOTICE_MESSAGES[locale].turnStalled
                       : SLACK_NOTICE_MESSAGES[locale].failed;
-    // Said once, under the turn's own answer in the thread.
+    // Said once: in a channel to the person who asked alone, and of a turn
+    // no one asked for only in the session's record; in a direct message,
+    // where no one else reads, under the turn's own answer.
     const skipped =
       turn.workspaceToolsSkipped == null ||
       card !== null ||
@@ -755,23 +769,29 @@ export async function enqueueSlackTurnAnswers(deps: {
               turn.egressDenied,
               agentAccessUrl(deps.consoleOrigin, turn.agentId),
             );
-    const below = [skipped, denied].filter((line) => line !== null);
-    await deps.outbox.enqueue({
+    const direct = turn.channelId.startsWith("D");
+    const below = [direct ? skipped : null, denied].filter(
+      (line) => line !== null,
+    );
+    const place = {
       workspaceId: turn.workspaceId,
       agentId: turn.agentId,
       appId: turn.slackAppId,
       installationId: turn.installationId,
+      channelId: turn.channelId,
+      threadTs: turn.threadTs,
+      sessionId: turn.sessionId,
+      sessionLinkId: turn.sessionLinkId,
+    };
+    await deps.outbox.enqueue({
+      ...place,
       kind:
         turn.state === "completed"
           ? "reply"
           : alone === null
             ? "failure_notice"
             : "notice",
-      channelId: turn.channelId,
-      threadTs: turn.threadTs,
       surfaceUserId: alone,
-      sessionId: turn.sessionId,
-      sessionLinkId: turn.sessionLinkId,
       body: {
         text: [text, ...below].join("\n\n"),
         locale,
@@ -795,6 +815,15 @@ export async function enqueueSlackTurnAnswers(deps: {
       sources: turn.sources,
       sourcesTurn: turn.turnId,
     });
+    if (skipped !== null && !direct && turn.requesterSlackUserId !== null) {
+      await deps.outbox.enqueue({
+        ...place,
+        kind: "notice",
+        surfaceUserId: turn.requesterSlackUserId,
+        body: { text: skipped, locale },
+        dedupeKey: `workspace_tools:${turn.sessionLinkId}:${turn.turnId}`,
+      });
+    }
   }
   return turns.length;
 }

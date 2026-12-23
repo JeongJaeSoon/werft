@@ -22,7 +22,11 @@ import {
   withDirectSources,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
-import { channelKindOf, sessionVisibleTo } from "../access-control/index.ts";
+import {
+  channelKindOf,
+  sessionVisibleTo,
+  workspaceStoppedOf,
+} from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {
   firstTurnSources,
@@ -34,11 +38,13 @@ import {
 } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { threadLinkSession } from "../surface/index.ts";
+import {
+  recordIntroductionDrafts,
+  threadLinkSession,
+} from "../surface/index.ts";
 import { lockedTurnReadDeleted } from "./conversation-turns.ts";
 import { directSourceDeletedAt, servedTitle } from "./deleted-sources.ts";
 import { turnAnswerTexts } from "./input-texts.ts";
-import { recordIntroductionDrafts } from "./introduction-drafts.ts";
 import { leaseHeldUnder } from "./runtime-tokens.ts";
 import { dmTaskHere, standaloneTaskOf } from "./standalone-tasks.ts";
 import {
@@ -56,6 +62,7 @@ const taskDraftOf = (
   goal: decision.goal,
   doneWhen: decision.done_when,
   repository: decision.repository ?? null,
+  ...(decision.tool === "propose_task" ? { changes: decision.changes } : {}),
 });
 
 const routineDraftOf = (
@@ -187,13 +194,20 @@ export function createPostgresConversationReadToolStore(
         }
         // A turn ends on one decision: no tool call after it. Its own
         // statement, as one written while this waited on the permit reads as
-        // running in the statement that took it.
-        const [turn] = rowsOf<{ state: string }>(
+        // running in the statement that took it. None after its agent's
+        // delete either, answered as of a turn an emergency stop ended.
+        const [turn] = rowsOf<{ state: string; stopped: boolean }>(
           await tx.execute(sql`
-            SELECT state FROM conversation_turns
-            WHERE id = ${input.turnId}::uuid`),
+            SELECT ct.state, ${workspaceStoppedOf(
+              sql`ct.workspace_id`,
+              sql`ct.agent_id`,
+            )} AS stopped
+            FROM conversation_turns ct
+            WHERE ct.id = ${input.turnId}::uuid`),
         );
-        if (turn?.state !== "running") return { outcome: "not_holder" };
+        if (turn?.state !== "running" || turn.stopped) {
+          return { outcome: "not_holder" };
+        }
         const toolCalls = row.tool_calls + 1;
         const readsThread =
           input.tool === "read_thread" &&
@@ -255,9 +269,9 @@ export function createPostgresConversationReadToolStore(
           if (read === null || turn?.state !== "running") {
             return { outcome: "turn_not_held" as const };
           }
-          // The lease or permit ran out since the call was admitted, read in
-          // a statement after the locks: one that waited on them reads the
-          // clock from before (db-clock.ts).
+          // The lease or permit ran out, or the agent was deleted, since the
+          // call was admitted, read in a statement after the locks: one that
+          // waited on them reads the clock from before (db-clock.ts).
           const [held] = rowsOf<{ held: boolean }>(
             await tx.execute(sql`
               SELECT p.expires_at > clock_timestamp() AND EXISTS (
@@ -267,8 +281,12 @@ export function createPostgresConversationReadToolStore(
                   AND q.runtime_id = ${runtimeId}::uuid
                   AND ${leaseHeldUnder(sql.raw("q.runtime_token_id"), token)}
                   AND q.lease_expires_at > clock_timestamp()
-              ) AS held
+              ) AND NOT ${workspaceStoppedOf(
+                sql`ct.workspace_id`,
+                sql`ct.agent_id`,
+              )} AS held
               FROM conversation_turn_permits p
+              JOIN conversation_turns ct ON ct.id = p.turn_id
               WHERE p.turn_id = ${turnId}::uuid`),
           );
           if (held?.held !== true) return { outcome: "turn_not_held" as const };
@@ -428,6 +446,18 @@ export function createPostgresConversationReadToolStore(
       });
     },
 
+    async markInternalRead(turnId) {
+      const marked = rowsOf(
+        await db.execute(sql`
+          UPDATE conversation_turn_permits p SET read_internal = true
+          FROM conversation_turns ct
+          WHERE p.turn_id = ${turnId}::uuid AND ct.id = p.turn_id
+            AND ct.state = 'running'
+          RETURNING p.turn_id`),
+      );
+      return marked.length > 0;
+    },
+
     async deletedAmong(workspaceId, places) {
       if (places.length === 0) return [];
       // No mark lock: a read that misses a delete under way withholds the
@@ -453,7 +483,7 @@ export function createPostgresConversationReadToolStore(
       );
     },
 
-    endedTurns({ turn, limit }) {
+    endedTurns({ turn, topicOnly, limit }) {
       return db.transaction(async (tx) => {
         const rows = rowsOf<{
           id: ConversationTurnId;
@@ -474,6 +504,7 @@ export function createPostgresConversationReadToolStore(
               AND ct.state IN ('decided', 'no_decision')
               AND ct.ended_at IS NOT NULL
               AND ct.id <> ${turn.turnId}::uuid
+              ${topicOnly ? sql`AND ct.topic_id = ${turn.topicId}::uuid` : sql``}
               -- Past its list, a deleted source would not be seen.
               AND NOT COALESCE(ct.sources ? 'overflow', false)
               AND ${directSourceDeletedAt(allSources("ct.sources"), sql`ct.workspace_id`)} IS NULL
@@ -621,9 +652,14 @@ export function createPostgresConversationReadToolStore(
         id: ConversationTurnId;
         ended_at: Date | string | null;
         sources: unknown;
+        read_internal: boolean;
       }>(
         await db.execute(sql`
-          SELECT id, ended_at, sources FROM conversation_turns
+          SELECT id, ended_at, sources,
+            EXISTS (SELECT 1 FROM conversation_turn_permits p
+              WHERE p.turn_id = conversation_turns.id
+                AND p.read_internal) AS read_internal
+          FROM conversation_turns
           WHERE topic_id = ${topicId}::uuid
             AND workspace_id = ${workspaceId}::uuid
             AND origin = 'm2'
@@ -638,6 +674,7 @@ export function createPostgresConversationReadToolStore(
         ended: row.ended_at !== null,
         sources: [...set.direct, ...set.inherited],
         overflow: set.overflow,
+        readInternal: row.read_internal,
       };
     },
 

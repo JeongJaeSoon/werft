@@ -25,21 +25,29 @@ import {
   FieldError,
   FieldLabel,
   focusBack,
-  GridTable,
-  GridTableCell,
-  GridTableColumnHeader,
-  GridTableHeader,
-  GridTableRow,
   Heading,
   Input,
   NativeSelect,
   NativeSelectOption,
+  RowLines,
   RowMenu,
   RowMenuItem,
   Skeleton,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
   Text,
 } from "@werft-ai/ui";
-import { type FormEvent, useEffect, useId, useState } from "react";
+import {
+  type FormEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useState,
+} from "react";
 import { scopedKey } from "../api/queries.ts";
 import { refusalText, useMe, useRole } from "../auth/guard.tsx";
 import {
@@ -61,12 +69,49 @@ export const repositoriesKey = (client: ApiClient, workspaceId: string) =>
   scopedKey(client, "workspace", workspaceId, "github-repositories");
 
 const PER_PAGE = 20;
-// The repository takes the leftover; the branch is cut at 112px; the agent
-// count and the menu are as wide as their widest cell.
-const COLUMNS = "minmax(0,1fr) 112px max-content max-content";
-const NARROW_COLUMNS = "minmax(0,1fr) max-content max-content";
-const ALIGN = ["start", "start", "end", "action"] as const;
-const NARROW_ONLY = "[@container(width>=480px)]:hidden";
+const NAME_CELL = "whitespace-normal py-2";
+
+// The repository takes the leftover; the branch or the status, which a phone
+// puts under the name, the agent count and the menu are as wide as their
+// widest cell.
+function RepositoryTable({
+  second,
+  children,
+  ...label
+}: {
+  readonly second: string;
+  readonly children: ReactNode;
+  readonly "aria-label"?: string;
+  readonly "aria-labelledby"?: string;
+}) {
+  const { t } = useI18n();
+  return (
+    <Table {...label} className="[--werft-row-padding-x:0px]">
+      <TableHeader>
+        <TableRow>
+          <TableHead scope="col" ratio={1}>
+            {t("github.sheet.col.repository")}
+          </TableHead>
+          <TableHead
+            scope="col"
+            ratio={0}
+            variant="nowrap"
+            className="max-md:hidden"
+          >
+            {second}
+          </TableHead>
+          <TableHead scope="col" ratio={0} variant="numeric">
+            {t("github.sheet.col.agents")}
+          </TableHead>
+          <TableHead scope="col" ratio={0} variant="actions">
+            <span className="sr-only">{t("github.sheet.col.menu")}</span>
+          </TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>{children}</TableBody>
+    </Table>
+  );
+}
 
 type CatalogRow = ListGitHubRepositoriesResponse["catalog"][number];
 
@@ -295,67 +340,52 @@ export function RepositorySheet({
               <Text variant="sub">{t("github.repo.pickEmpty")}</Text>
             ) : (
               <>
-                <GridTable
-                  className="[--werft-row-padding-x:0px]"
+                <RepositoryTable
                   aria-label={tableName}
-                  columns={COLUMNS}
-                  align={ALIGN}
-                  narrowAt={480}
-                  narrowColumns={NARROW_COLUMNS}
-                  framed={false}
+                  second={t("github.repo.branch")}
                 >
-                  <GridTableHeader>
-                    <GridTableColumnHeader>
-                      {t("github.sheet.col.repository")}
-                    </GridTableColumnHeader>
-                    <GridTableColumnHeader hideNarrow>
-                      {t("github.repo.branch")}
-                    </GridTableColumnHeader>
-                    <GridTableColumnHeader>
-                      {t("github.sheet.col.agents")}
-                    </GridTableColumnHeader>
-                    <GridTableColumnHeader>
-                      {t("github.sheet.col.menu")}
-                    </GridTableColumnHeader>
-                  </GridTableHeader>
                   {data.repositories.map((repository) => {
                     const row = catalogOf(repository.catalog_id);
                     return (
-                      <GridTableRow key={repository.github_repository_id}>
-                        <GridTableCell {...{ role: "rowheader" }} lines>
-                          <Text
-                            as="span"
-                            className="flex min-w-0 items-center gap-2"
-                          >
-                            <Text as="span" truncate>
-                              {repository.full_name}
+                      <TableRow key={repository.github_repository_id}>
+                        <TableCell role="rowheader" className={NAME_CELL}>
+                          <RowLines>
+                            <Text
+                              as="span"
+                              className="flex min-w-0 items-center gap-2"
+                            >
+                              <Text as="span" truncate>
+                                {repository.full_name}
+                              </Text>
+                              {repository.private ? (
+                                <Badge>{t("github.repo.private")}</Badge>
+                              ) : null}
                             </Text>
-                            {repository.private ? (
-                              <Badge>{t("github.repo.private")}</Badge>
-                            ) : null}
-                          </Text>
-                          <Text
-                            as="span"
-                            variant="meta"
-                            truncate
-                            className={NARROW_ONLY}
-                          >
+                            <Text
+                              as="span"
+                              variant="meta"
+                              truncate
+                              className="md:hidden"
+                            >
+                              {row?.branch ?? repository.default_branch}
+                            </Text>
+                          </RowLines>
+                        </TableCell>
+                        <TableCell className="max-md:hidden">
+                          <Text as="span" truncate className="block max-w-28">
                             {row?.branch ?? repository.default_branch}
                           </Text>
-                        </GridTableCell>
-                        <GridTableCell hideNarrow>
-                          <Text as="span" truncate>
-                            {row?.branch ?? repository.default_branch}
-                          </Text>
-                        </GridTableCell>
-                        <GridTableCell>{repository.agent_count}</GridTableCell>
-                        <GridTableCell>
+                        </TableCell>
+                        <TableCell variant="numeric">
+                          {repository.agent_count}
+                        </TableCell>
+                        <TableCell variant="actions">
                           {menu(row, repository.full_name)}
-                        </GridTableCell>
-                      </GridTableRow>
+                        </TableCell>
+                      </TableRow>
                     );
                   })}
-                </GridTable>
+                </RepositoryTable>
                 {data.total_count > data.per_page || data.page > 1 ? (
                   <nav
                     aria-label={tableName}
@@ -399,54 +429,41 @@ export function RepositorySheet({
                   {t("github.sheet.outside")}
                 </Heading>
                 <Text variant="meta">{t("github.sheet.outsideHint")}</Text>
-                <GridTable
-                  className="[--werft-row-padding-x:0px]"
+                <RepositoryTable
                   aria-labelledby={outsideId}
-                  columns={COLUMNS}
-                  align={ALIGN}
-                  narrowAt={480}
-                  narrowColumns={NARROW_COLUMNS}
-                  framed={false}
+                  second={t("github.sheet.col.status")}
                 >
-                  <GridTableHeader>
-                    <GridTableColumnHeader>
-                      {t("github.sheet.col.repository")}
-                    </GridTableColumnHeader>
-                    <GridTableColumnHeader hideNarrow>
-                      {t("github.sheet.col.status")}
-                    </GridTableColumnHeader>
-                    <GridTableColumnHeader>
-                      {t("github.sheet.col.agents")}
-                    </GridTableColumnHeader>
-                    <GridTableColumnHeader>
-                      {t("github.sheet.col.menu")}
-                    </GridTableColumnHeader>
-                  </GridTableHeader>
                   {outside.map((row) => {
                     const name = row.full_name ?? row.id;
                     return (
-                      <GridTableRow key={row.id}>
-                        <GridTableCell {...{ role: "rowheader" }} lines>
-                          <Text as="span" truncate>
-                            {name}
-                          </Text>
-                          <Text as="span" className={NARROW_ONLY}>
-                            <Badge variant="amber">
-                              {t("github.sheet.outsideBadge")}
-                            </Badge>
-                          </Text>
-                        </GridTableCell>
-                        <GridTableCell hideNarrow>
+                      <TableRow key={row.id}>
+                        <TableCell role="rowheader" className={NAME_CELL}>
+                          <RowLines>
+                            <Text as="span" truncate>
+                              {name}
+                            </Text>
+                            <Text as="span" className="md:hidden">
+                              <Badge variant="amber">
+                                {t("github.sheet.outsideBadge")}
+                              </Badge>
+                            </Text>
+                          </RowLines>
+                        </TableCell>
+                        <TableCell variant="nowrap" className="max-md:hidden">
                           <Badge variant="amber">
                             {t("github.sheet.outsideBadge")}
                           </Badge>
-                        </GridTableCell>
-                        <GridTableCell>{row.agent_count}</GridTableCell>
-                        <GridTableCell>{menu(row, name)}</GridTableCell>
-                      </GridTableRow>
+                        </TableCell>
+                        <TableCell variant="numeric">
+                          {row.agent_count}
+                        </TableCell>
+                        <TableCell variant="actions">
+                          {menu(row, name)}
+                        </TableCell>
+                      </TableRow>
                     );
                   })}
-                </GridTable>
+                </RepositoryTable>
               </section>
             ) : null}
           </>

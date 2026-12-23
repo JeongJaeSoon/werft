@@ -4,13 +4,16 @@ import type {
   AuthorizationReason,
 } from "../access-control/authorization.ts";
 import type { SlackSurfaceAction } from "../agents/surfaces.ts";
-import type { ApprovalPlace } from "../api/event.ts";
 import {
   TURN_STORAGE_UNAVAILABLE_REASON,
   TURN_WORKER_GONE_REASON,
 } from "../worker-protocol/turn-reasons.ts";
-import type { BudgetOwnerKind } from "./budget.ts";
-import { noticeUsd } from "./cost.ts";
+import {
+  type NamedAdmins,
+  namedAdminsText,
+  withNamedAdmins,
+} from "./budget.ts";
+import { AGENT_BUDGET_NOTICE_MESSAGES } from "./slack-budget-notices.ts";
 
 import { SLACK_THREAD_NOTICES } from "./slack-thread-notices.ts";
 
@@ -20,6 +23,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
   connect: "웹에서 Slack 계정을 연결해 주세요",
   noRequestRight: "이 채널에서 이 에이전트에게 요청할 권한이 없어요",
   noApproveRight: "이 요청을 승인할 권한이 없어요",
+  restrictedByAdmin:
+    "워크스페이스 관리자가 이 일을 할 권한을 제한했어요. 필요하면 관리자에게 문의하세요",
   guestDisabled: "이 워크스페이스는 게스트의 에이전트 사용을 허용하지 않아요",
   membersOnly: "이 에이전트는 이 워크스페이스 구성원만 쓸 수 있어요",
   outOfShare:
@@ -147,13 +152,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀려요",
   budgetAccountAgent:
     "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀려요",
-  // The account's limit refused only for the call's reserve, its `{cost}`:
-  // what it spent is still under the line. The unasked line is an agent's
-  // own turn's, which a mention makes a person's request.
-  budgetReserve:
-    "이번 호출의 최대 예상 비용({cost})이 남은 예산 기준을 넘어 모델을 부르지 않았어요",
-  budgetReserveUnasked:
-    "이번 대화 호출의 최대 예상 비용({cost})이 남은 예산 기준을 넘어 답하지 않았어요. 멘션하면 사람 요청으로 처리돼요",
+  ...AGENT_BUDGET_NOTICE_MESSAGES.ko,
   // The call's model has no known price, or a call of the account (with
   // none, the agent's) this month had a cost that could not be counted: no
   // limit lifts that.
@@ -229,9 +228,14 @@ const SLACK_NOTICE_MESSAGES_KO = {
   mentionFailed: "시도했지만 답하지 못했어요. 잠시 뒤 다시 불러 주세요",
   // Its call was larger than all its provider gives: no try again follows.
   mentionTooLarge: "요청이 이 모델의 한도보다 커서 처리할 수 없어요",
+  // Its provider refused the connection's key, or its model to it. Neither
+  // that nor the connection is named: those are for the admins to read.
+  // Where not only members are known to read it, the short line below.
+  mentionProviderRefused:
+    "모델 연결에 문제가 있어 답할 수 없어요. 워크스페이스 어드민에게 알려 주세요",
   // A mention's try no runtime took for its whole wait: said once to its
   // caller, with no try after it. The short one is for a guest, and for a
-  // channel another organization shares.
+  // channel not known to be free of another organization.
   mentionExpired:
     "지금은 답할 수 없습니다. 잠시 뒤 다시 불러 주세요. 계속되면 워크스페이스 어드민에게 알려 주세요.",
   mentionExpiredShort: "지금은 답할 수 없습니다. 잠시 뒤 다시 불러 주세요.",
@@ -249,10 +253,10 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // Once in each thread whose turns not started yet were cancelled as the
   // agent's conversation switch left on.
   rolloutLowered: "이 에이전트가 지금 꺼져 있어 요청을 처리하지 못했어요.",
-  // Under a turn's answer, once: the workspace's MCP servers were not
+  // To whoever asked for a turn, once: the workspace's MCP servers were not
   // used where another organization or a guest takes part.
   workspaceToolsSharedChannel:
-    "이 채널은 외부와 공유되어 있어 워크스페이스에 연결된 도구를 쓰지 않았어요",
+    "다른 조직에 공유했거나 초대 중인 채널이라 워크스페이스에 연결된 도구를 쓰지 않았어요",
   workspaceToolsRequester:
     "게스트나 다른 조직 사람이 함께한 요청이라 워크스페이스에 연결된 도구를 쓰지 않았어요",
   // Slack could not tell whether the place is shared, or who asked.
@@ -315,11 +319,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   proposalStartWordsUnread:
     "처음 답에 쓴 말을 다시 읽지 못해서, 그 말을 빼고 초안만으로 작업을 열었어요",
   // A look-around run's post over what it proposed, `{name}` its routine and
-  // `{count}` the proposals, each a card in its thread; and a card's line
-  // before how a person would know the task is done.
+  // `{count}` the proposals, each a card in its thread.
   lookAroundPostHeading:
     "'{name}' 둘러보기에서 할 만한 일을 {count}개 찾았어요. 스레드의 제안마다 [시작]을 누르면 작업을 열어요.",
-  lookAroundDoneWhen: "끝났다고 볼 때:",
   // Werft's post a task started from a card in a look-around run's list
   // works under.
   lookAroundStartPost:
@@ -428,7 +430,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
   listenNoRight: "에이전트 관리자나 워크스페이스 관리자만 바꿀 수 있어요.",
   listenAlready: "이 채널에서는 이미 먼저 제안하지 않아요",
   listenUndoAlready: "이 채널의 설정이 이미 바뀌어 있어서 되돌릴 것이 없어요",
-  listenUndoShared: "다른 조직과 공유한 채널이라 여기서는 되돌릴 수 없어요",
+  listenUndoShared:
+    "다른 조직에 공유했거나 초대 중인 채널이라 여기서는 되돌릴 수 없어요",
   listenUnavailable:
     "지금은 채널 설정을 바꾸지 못했어요. 잠시 뒤 다시 눌러 주세요",
 } as const;
@@ -444,6 +447,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noRequestRight:
       "このチャンネルでこのエージェントにリクエストする権限がありません",
     noApproveRight: "このリクエストを承認する権限がありません",
+    restrictedByAdmin:
+      "ワークスペースの管理者がこの操作の権限を制限しています。必要な場合は管理者にお問い合わせください",
     guestDisabled:
       "このワークスペースでは、ゲストによるエージェントの利用が許可されていません",
     membersOnly:
@@ -543,10 +548,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください",
     budgetAccountAgent:
       "エージェントの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください",
-    budgetReserve:
-      "この呼び出しの最大見込み費用（{cost}）が予算の残りの基準を超えるため、モデルを呼び出しませんでした",
-    budgetReserveUnasked:
-      "この会話の呼び出しの最大見込み費用（{cost}）が予算の残りの基準を超えるため、返信しませんでした。メンションすると人の依頼として処理されます",
+    ...AGENT_BUDGET_NOTICE_MESSAGES.ja,
     unknownPriceTokens:
       "費用を数えられないため、モデルを呼び出しませんでした。要求したモデルの単価が分からないか、今月この予算に費用を数えられない呼び出しがあったためです。前者の場合は、単価が分かるモデルに替えるか、ワークスペースの管理者に問い合わせてください。後者は来月1日（UTC）に解除されます",
     budgetAccountUserAndUnknownPrice:
@@ -596,6 +598,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "試しましたが、お答えできませんでした。しばらくしてからもう一度呼んでください",
     mentionTooLarge:
       "リクエストがこのモデルの上限より大きいため、処理できません",
+    mentionProviderRefused:
+      "モデル接続に問題があるため、お答えできません。ワークスペース管理者に知らせてください",
     mentionExpired:
       "今はお答えできません。しばらくしてからもう一度呼んでください。続く場合はワークスペースの管理者に知らせてください。",
     mentionExpiredShort:
@@ -610,7 +614,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     rolloutLowered:
       "このエージェントは現在オフになっているため、リクエストを処理できませんでした。",
     workspaceToolsSharedChannel:
-      "このチャンネルは外部と共有されているため、ワークスペースに接続されたツールは使いませんでした",
+      "他の組織と共有中、または招待中のチャンネルのため、ワークスペースに接続されたツールは使いませんでした",
     workspaceToolsRequester:
       "ゲストまたは他の組織の人が加わった依頼のため、ワークスペースに接続されたツールは使いませんでした",
     workspaceToolsUnconfirmed:
@@ -655,7 +659,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "最初の返信をもう一度読めなかったため、その言葉を除いて下書きだけで作業を開きました",
     lookAroundPostHeading:
       "「{name}」の見回りで、取り組めそうなことが{count}件見つかりました。スレッドの提案ごとに［開始］を押すと作業を開きます。",
-    lookAroundDoneWhen: "完了の目安:",
     lookAroundStartPost:
       "見回りの提案から作業を始めました。このスレッドで進めます。",
     cleanupNoticeTask:
@@ -747,7 +750,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     listenUndoAlready:
       "このチャンネルの設定はすでに変わっているため、元に戻すものがありません",
     listenUndoShared:
-      "他の組織と共有しているチャンネルのため、ここでは元に戻せません",
+      "他の組織と共有中、または招待中のチャンネルのため、ここでは元に戻せません",
     listenUnavailable:
       "今はチャンネルの設定を変更できませんでした。しばらくしてからもう一度押してください",
   },
@@ -756,6 +759,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noRequestRight:
       "You don't have permission to make requests to this agent in this channel",
     noApproveRight: "You don't have permission to approve this request",
+    restrictedByAdmin:
+      "A workspace admin restricted your permission to do this. Contact an admin if you need it",
     guestDisabled: "This workspace doesn't allow guests to use agents",
     membersOnly: "Only members of this workspace can use this agent",
     outOfShare:
@@ -853,10 +858,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
     budgetAccountAgent:
       "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
-    budgetReserve:
-      "This call's highest expected cost ({cost}) goes past what is left of the budget, so the model was not called",
-    budgetReserveUnasked:
-      "This conversation call's highest expected cost ({cost}) goes past what is left of the budget, so I did not answer. Mention me and it is handled as a person's request",
+    ...AGENT_BUDGET_NOTICE_MESSAGES.en,
     unknownPriceTokens:
       "The cost can't be counted, so the model was not called: the requested model has no known price, or this budget had a call this month whose cost could not be counted. In the first case, switch to a model with a known price or ask a workspace admin. The second case lifts on the 1st of next month (UTC)",
     budgetAccountUserAndUnknownPrice:
@@ -905,6 +907,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "I tried but couldn't answer. Please mention me again in a moment.",
     mentionTooLarge:
       "This request is larger than this model's limit, so it can't be processed.",
+    mentionProviderRefused:
+      "There's a problem with the model connection, so I can't answer. Please let a workspace admin know.",
     mentionExpired:
       "I can't answer right now. Please call me again in a moment. If this keeps happening, tell your workspace admin.",
     mentionExpiredShort:
@@ -919,7 +923,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     rolloutLowered:
       "This agent is turned off right now, so your request could not be handled.",
     workspaceToolsSharedChannel:
-      "This channel is shared with another organization, so tools connected to the workspace were not used",
+      "This channel is shared with another organization or has a pending invitation to one, so tools connected to the workspace were not used",
     workspaceToolsRequester:
       "A guest or someone from another organization took part in this request, so tools connected to the workspace were not used",
     workspaceToolsUnconfirmed:
@@ -963,7 +967,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Your first reply couldn't be read again, so the task opened with the draft alone, without it",
     lookAroundPostHeading:
       "The '{name}' look-around found {count} things worth doing. Press [Start] on a proposal in the thread to open its task.",
-    lookAroundDoneWhen: "Done when:",
     lookAroundStartPost:
       "Started work from a look-around proposal. It goes on in this thread.",
     cleanupNoticeTask:
@@ -1057,19 +1060,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     listenUndoAlready:
       "This channel's setting has already changed, so there is nothing to change back",
     listenUndoShared:
-      "This channel is shared with another organization, so it can't be changed back here",
+      "This channel is shared with another organization or has a pending invitation to one, so it can't be changed back here",
     listenUnavailable:
       "I couldn't change this channel's setting just now. Press again in a moment",
   },
-};
-
-/** Whose monthly limit a budget account's refusal names. */
-export const BUDGET_ACCOUNT_NOTICE: Readonly<
-  Record<BudgetOwnerKind, SlackNoticeMessage>
-> = {
-  user: "budgetAccountUser",
-  team: "budgetAccountTeam",
-  agent: "budgetAccountAgent",
 };
 
 // Every refusal has a notice, so a new reason code cannot reach Slack as
@@ -1082,6 +1076,7 @@ const NOTICE_FOR: Record<
   // Linking again is what clears a link that went stale.
   stale_link: "connect",
   role: "noRight",
+  restricted_by_admin: "restrictedByAdmin",
   surface_ceiling: "noRight",
   surface_mismatch: "pressMismatch",
   agent_ceiling: "noRight",
@@ -1133,8 +1128,8 @@ export type SlackNotice = {
   count?: number;
   /** What a message's `{time}` stands for, as a Slack date. */
   time?: Date;
-  /** What a message's `{cost}` stands for, in USD. */
-  cost?: number;
+  /** What a message's `{admins}` stands for. */
+  admins?: NamedAdmins;
   /** A console page the line points to: where the person links their Slack account, or the agent list. */
   link_url?: string;
 };
@@ -1157,17 +1152,29 @@ export function slackCutOffWords(
   return undefined;
 }
 
-/** A notice's words in one language, its `{count}`, `{time}` and `{cost}` filled in. */
+// A name is written by its owner: as Slack text it must not read as a mention
+// or a link.
+const slackEscaped = (text: string) =>
+  text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+
+/** A Slack date each reader sees in their own time zone, UTC where Slack cannot. */
+export function slackDateTime(at: Date): string {
+  const seconds = Math.floor(at.getTime() / 1000);
+  const fallback = `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+  return `<!date^${seconds}^{date_short_pretty} {time}|${fallback}>`;
+}
+
+/** A notice's words in one language, its `{count}`, `{time}` and `{admins}` filled in. */
 export function slackNoticeText(
   locale: UserLocale,
-  notice: Pick<SlackNotice, "message" | "count" | "time" | "cost">,
+  notice: Pick<SlackNotice, "message" | "count" | "time" | "admins">,
 ): string {
-  let text: string = SLACK_NOTICE_MESSAGES[locale][notice.message];
+  let text = withNamedAdmins(
+    SLACK_NOTICE_MESSAGES[locale][notice.message],
+    slackEscaped(namedAdminsText(locale, notice.admins)),
+  );
   if (notice.count !== undefined) {
     text = text.replaceAll("{count}", String(notice.count));
-  }
-  if (notice.cost !== undefined) {
-    text = text.replaceAll("{cost}", noticeUsd(notice.cost));
   }
   if (notice.time !== undefined) {
     if (Number.isNaN(notice.time.getTime())) {
@@ -1284,76 +1291,4 @@ export function slackNoticeFor(
     };
   }
   return { message: key };
-}
-
-// Where a request asked in Slack was asked has a thread to go on in; one
-// asked on the web, through the API or by a schedule has its session.
-const SLACK_PLACES: ReadonlySet<ApprovalPlace> = new Set([
-  "public_channel",
-  "private_channel",
-  "dm",
-]);
-
-/** A Slack date each reader sees in their own time zone, UTC where Slack cannot. */
-function slackDateTime(at: Date): string {
-  const seconds = Math.floor(at.getTime() / 1000);
-  const fallback = `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
-  return `<!date^${seconds}^{date_short_pretty} {time}|${fallback}>`;
-}
-
-/**
- * A parked turn's approval wait line for its stage: when its group lapses,
- * as a Slack date each reader sees in their own time zone, and where the
- * work goes on after that, by where the request was asked.
- */
-export function approvalWaitText(
-  locale: UserLocale,
-  input:
-    | {
-        stage: "parked" | "reminder" | "last";
-        expiresAt: Date;
-        place: ApprovalPlace;
-      }
-    | { stage: "expired"; place: ApprovalPlace },
-): string {
-  const messages = SLACK_NOTICE_MESSAGES[locale];
-  let text: string = messages.approvalWaitExpired;
-  if (input.stage !== "expired") {
-    const time = slackDateTime(input.expiresAt);
-    text = messages[
-      input.stage === "parked"
-        ? "approvalWaitParked"
-        : input.stage === "last"
-          ? "approvalWaitLastDay"
-          : "approvalWaitReminder"
-    ].replaceAll("{time}", time);
-  }
-  return text.replaceAll(
-    "{continue}",
-    messages[
-      SLACK_PLACES.has(input.place)
-        ? "approvalWaitContinueThread"
-        : "approvalWaitContinueWeb"
-    ],
-  );
-}
-
-/**
- * The line told in the thread of a session long unused: how many whole days
- * it went unused and the earliest it is deleted, as a Slack date.
- */
-export function cleanupNoticeText(
-  locale: UserLocale,
-  input: { task: boolean; idleDays: number; deleteAfter: Date },
-): string {
-  if (!Number.isSafeInteger(input.idleDays) || input.idleDays < 1) {
-    throw new RangeError("idleDays must be a whole number of days, 1 or more");
-  }
-  if (Number.isNaN(input.deleteAfter.getTime())) {
-    throw new RangeError("deleteAfter must be a valid date");
-  }
-  const messages = SLACK_NOTICE_MESSAGES[locale];
-  return messages[input.task ? "cleanupNoticeTask" : "cleanupNoticeSession"]
-    .replaceAll("{days}", String(input.idleDays))
-    .replaceAll("{time}", slackDateTime(input.deleteAfter));
 }

@@ -21,8 +21,10 @@ export {
   shareAgentRow,
 } from "./conversation-call-store.ts";
 export {
+  clearUnconfirmedMirror,
   dropInputMirror,
   expireUnmirroredInputs,
+  markMirrorUnconfirmed,
   replyAwaitsMirror,
   threadTopicInputs,
   unmirroredWebInputs,
@@ -33,7 +35,9 @@ export {
   conversationChannelOf,
   conversationKindOf,
   createPostgresConversationStore,
+  markConversationRecordsDeleted,
 } from "./conversation-store.ts";
+export { listedTurns } from "./conversation-turn-list.ts";
 export {
   conversationRuntimeReport,
   countedTries,
@@ -54,9 +58,13 @@ export {
   withdrawUntakenTurn,
 } from "./conversation-turn-queue.ts";
 export {
+  countTaskOpenFailure,
+  deleteRuntimeTurns,
   lockedTurnReadDeleted,
   markTurnGaveUp,
   proposalEffectWriter,
+  recordRouteEffect,
+  recordTaskEffect,
   turnThreads,
 } from "./conversation-turns.ts";
 export {
@@ -71,14 +79,14 @@ export {
   sessionHoldsSource,
   titleDeletedAt,
 } from "./deleted-sources.ts";
-export { postEngaged } from "./engagements.ts";
+export { deleteChannelEngagements, postEngaged } from "./engagements.ts";
 export {
   dropFollowUpsOfAgent,
   dropFollowUpsOfSource,
   followUpSourceOfTurn,
 } from "./follow-up-wake.ts";
 export { createPostgresFollowUpStore } from "./follow-ups.ts";
-export { linkInputAlias } from "./input-aliases.ts";
+export { linkInputAlias, linkIntroductionThread } from "./input-aliases.ts";
 export { inputTexts } from "./input-texts.ts";
 export { batchWaitingUntil } from "./judgment-batches.ts";
 export {
@@ -122,10 +130,12 @@ export {
   createPostgresTaskProposalStore,
   openIntroductionProposals,
   proposalStateOfTurn,
+  reopenAbandonedTaskProposal,
   taskProposalStateOfTurn,
   turnProposal,
   withdrawForThreadWork,
 } from "./task-proposals.ts";
+export { readRepositoryReadTallies } from "./turn-repository-reads.ts";
 export { recordOpenedSession, turnsOpening } from "./turn-sessions.ts";
 export {
   newTurnSources,

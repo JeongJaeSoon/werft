@@ -21,17 +21,19 @@ import {
   Field,
   FieldDescription,
   FieldLabel,
-  GridTable,
-  GridTableCell,
-  GridTableColumnHeader,
-  GridTableHeader,
-  GridTableRow,
   Input,
   LinkTab,
   LinkTabs,
   Page,
   RelativeTime,
   Skeleton,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
@@ -39,6 +41,7 @@ import { Plus } from "lucide-react";
 import { useState } from "react";
 import { useHasPermission, useRole } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { PHONE_LINE, PHONE_ROW } from "../components/stacked-cells.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { FormDialog } from "./settings-entries.tsx";
@@ -158,38 +161,40 @@ function RepositoryTable({
   if (repositories.data.items.length === 0)
     return <EmptyState framed title={t("skills.repos.empty")} />;
   return (
-    <GridTable
-      // The settings layout zeroes the row inset; a framed table needs it.
-      className="[--werft-row-padding-x:var(--werft-space-4)]"
-      aria-label={t("skills.repos.table")}
-      columns="minmax(0,1.4fr) max-content minmax(0,1fr) max-content"
-      align={["start", "end", "start", "start"]}
-      narrowAt={640}
-      narrowCards
-      framed
-    >
-      <GridTableHeader>
-        <GridTableColumnHeader>
-          {t("skills.repos.column.repository")}
-        </GridTableColumnHeader>
-        <GridTableColumnHeader>
-          {t("skills.repos.column.skills")}
-        </GridTableColumnHeader>
-        <GridTableColumnHeader>
-          {t("skills.repos.column.lastSync")}
-        </GridTableColumnHeader>
-        <GridTableColumnHeader>
-          {t("skills.repos.column.state")}
-        </GridTableColumnHeader>
-      </GridTableHeader>
-      {repositories.data.items.map((repository) => (
-        <RepositoryRow
-          key={repository.id}
-          repository={repository}
-          readAt={repositories.dataUpdatedAt}
-        />
-      ))}
-    </GridTable>
+    <TableContainer label={t("skills.repos.table")} framed>
+      <Table aria-label={t("skills.repos.table")} stackOnPhone>
+        <TableHeader>
+          <TableRow>
+            <TableHead scope="col" ratio={1.4}>
+              {t("skills.repos.column.repository")}
+            </TableHead>
+            <TableHead
+              scope="col"
+              ratio={0}
+              variant="nowrap"
+              className="text-right"
+            >
+              {t("skills.repos.column.skills")}
+            </TableHead>
+            <TableHead scope="col" ratio={1}>
+              {t("skills.repos.column.lastSync")}
+            </TableHead>
+            <TableHead scope="col" ratio={0} variant="nowrap">
+              {t("skills.repos.column.state")}
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {repositories.data.items.map((repository) => (
+            <RepositoryRow
+              key={repository.id}
+              repository={repository}
+              readAt={repositories.dataUpdatedAt}
+            />
+          ))}
+        </TableBody>
+      </Table>
+    </TableContainer>
   );
 }
 
@@ -204,8 +209,8 @@ function RepositoryRow({
   const sync = repository.last_sync;
   const removed = repository.state === "removed";
   return (
-    <GridTableRow inactive={removed}>
-      <GridTableCell>
+    <TableRow inactive={removed} className={PHONE_ROW}>
+      <TableCell className={`${PHONE_LINE} whitespace-normal py-2`}>
         <div className="flex min-w-0 flex-col gap-[var(--werft-row-line-gap)]">
           <TextLink asChild>
             <Link
@@ -223,11 +228,20 @@ function RepositoryRow({
             {t("skills.repos.sourceValue", { source: repository.source_name })}
           </Code>
         </div>
-      </GridTableCell>
-      <GridTableCell cardLabel={t("skills.repos.column.skills")}>
+      </TableCell>
+      <TableCell
+        keepOnPhone
+        variant="nowrap"
+        className={`${PHONE_LINE} text-right max-md:text-left`}
+        data-label={t("skills.repos.column.skills")}
+      >
         {repository.skill_count}
-      </GridTableCell>
-      <GridTableCell cardLabel={t("skills.repos.column.lastSync")}>
+      </TableCell>
+      <TableCell
+        keepOnPhone
+        className={`${PHONE_LINE} whitespace-normal`}
+        data-label={t("skills.repos.column.lastSync")}
+      >
         <Text as="span" variant="meta" className="wrap-anywhere">
           {sync === null ? (
             t("skills.repos.neverSynced")
@@ -239,8 +253,13 @@ function RepositoryRow({
             </>
           )}
         </Text>
-      </GridTableCell>
-      <GridTableCell cardLabel={t("skills.repos.column.state")}>
+      </TableCell>
+      <TableCell
+        keepOnPhone
+        variant="nowrap"
+        className={PHONE_LINE}
+        data-label={t("skills.repos.column.state")}
+      >
         <Badge variant={removed ? "gray" : "green"}>
           {t(
             removed
@@ -248,8 +267,8 @@ function RepositoryRow({
               : "skills.repos.state.active",
           )}
         </Badge>
-      </GridTableCell>
-    </GridTableRow>
+      </TableCell>
+    </TableRow>
   );
 }
 

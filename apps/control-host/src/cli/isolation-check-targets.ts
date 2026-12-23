@@ -1,6 +1,7 @@
 import { isIP } from "node:net";
 import { readArgs, UNREADABLE_ARGS, withUsage } from "./cli-args.ts";
 import { type DatabaseCommandIo, runIoCommand } from "./database-command.ts";
+import { kubeRequest } from "./kube-request.ts";
 
 /**
  * The chart's hook for an install whose workers have a namespace of their own.
@@ -130,30 +131,6 @@ export async function isolationCheckTargetsMain(
 
 if (import.meta.main) {
   await runIoCommand(NAME, isolationCheckTargetsMain, {
-    // A plain in-cluster request: only the scheduler reaches the Kubernetes backend.
-    async kubeRequest(request) {
-      const host = process.env.KUBERNETES_SERVICE_HOST;
-      const port = process.env.KUBERNETES_SERVICE_PORT;
-      if (!host || !port) throw new Error("not running in a cluster");
-      const account = "/var/run/secrets/kubernetes.io/serviceaccount";
-      const [credential, ca] = await Promise.all([
-        Bun.file(`${account}/token`).text(),
-        Bun.file(`${account}/ca.crt`).text(),
-      ]);
-      const response = await fetch(
-        `https://${host.includes(":") ? `[${host}]` : host}:${port}${request.path}`,
-        {
-          method: request.method,
-          headers: {
-            authorization: `Bearer ${credential.trim()}`,
-            "content-type": request.contentType,
-          },
-          body: request.body,
-          tls: { ca },
-          signal: AbortSignal.timeout(10_000),
-        },
-      );
-      return response.status;
-    },
+    kubeRequest: async (request) => (await kubeRequest(request)).status,
   });
 }

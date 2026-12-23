@@ -42,7 +42,7 @@ const MENU = {
   ko: [
     ["조직 설정", "일반", "로그인", "역할과 권한", "조직 API 키"],
     ["연결·도구", "앱 연동", "MCP 서버", "스킬 라이브러리"],
-    ["시스템 설정", "AI 모델", "세션 규칙", "외부 사이트 접속"],
+    ["시스템 설정", "AI 모델", "세션 규칙", "응답 서버", "외부 사이트 접속"],
   ],
   en: [
     [
@@ -53,18 +53,35 @@ const MENU = {
       "Organization API keys",
     ],
     ["Connections & tools", "App integrations", "MCP servers", "Skill library"],
-    ["System", "AI models", "Session rules", "Website access"],
+    [
+      "System",
+      "AI models",
+      "Session rules",
+      "Response servers",
+      "Website access",
+    ],
   ],
   ja: [
     ["組織設定", "一般", "ログイン", "ロールと権限", "組織 API キー"],
     ["連携・ツール", "アプリ連携", "MCP サーバー", "スキルライブラリ"],
-    ["システム設定", "AI モデル", "セッションルール", "外部サイトへのアクセス"],
+    [
+      "システム設定",
+      "AI モデル",
+      "セッションルール",
+      "応答サーバー",
+      "外部サイトへのアクセス",
+    ],
   ],
 } as const;
 const PATHS = [
   ["", "/login", "/permissions", "/api-keys"],
   ["/integrations/slack", "/mcp-servers", "/skills"],
-  ["/model-connections", "/limits", "/network-access"],
+  [
+    "/model-connections",
+    "/limits",
+    "/conversation-runtimes",
+    "/network-access",
+  ],
 ];
 const menuIn = (locale: keyof typeof MENU) =>
   MENU[locale].map(([group, ...rows], at) => [

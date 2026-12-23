@@ -109,7 +109,7 @@ function service(
     botRemovedFrom: async () => false,
     lastLeaveNoted: async () => null,
     recordJoin: async () => true,
-    recordExternalShared: async () => false,
+    recordExternalShared: async () => null,
     unconfirmExternalShared: async () => {},
     endEmergencyStop: async () => ({ outcome: "not_found" }),
     findBinding: async () => null,
@@ -709,7 +709,6 @@ describe("a member of a stopped private channel turns it on (reenable)", () => {
         agentId: AGENT,
         bindingId: "binding-1",
         reason: "checked",
-        managerRoles: ["admin", "member"],
       }),
     ]);
   });

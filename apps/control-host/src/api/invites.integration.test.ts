@@ -780,6 +780,10 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
         displayName: "Owner elsewhere",
       });
       await db.insert(memberships).values({ ...elsewhere, role: "admin" });
+      await db
+        .update(workspaces)
+        .set({ primaryOwnerUserId: elsewhere.userId })
+        .where(eq(workspaces.id, elsewhere.workspaceId));
       await db.insert(loginMethods).values({
         id: crypto.randomUUID(),
         userId: elsewhere.userId,

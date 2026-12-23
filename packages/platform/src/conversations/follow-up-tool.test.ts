@@ -36,7 +36,8 @@ const SET: FollowUpToolArgs = {
   note: "Check whether the PR was reviewed.",
 };
 const TAKES = {
-  usage: { costUsd: { agentStopped: false }, tokens: { agentStopped: null } },
+  limit: { costUsd: 100 },
+  usage: { costUsd: { agentStopped: false } },
 };
 
 function turnOf(
@@ -300,17 +301,15 @@ describe("a turn that may not set one is refused, and nothing is written", () =>
     }
   });
 
-  test("an agent budget that does not take the agent's own work, or none: budget_refused", async () => {
+  test("an agent budget that does not take the agent's own work, or one of 0: budget_refused", async () => {
     for (const options of [
       { budget: null },
-      {
+      ...[0, 100].map((costUsd) => ({
         budget: {
-          usage: {
-            costUsd: { agentStopped: true },
-            tokens: { agentStopped: null },
-          },
+          limit: { costUsd },
+          usage: { costUsd: { agentStopped: true } },
         },
-      },
+      })),
     ] as Parameters<typeof rig>[1][]) {
       const { call, seen } = rig(person(), options);
       expect(await call(SET)).toEqual({

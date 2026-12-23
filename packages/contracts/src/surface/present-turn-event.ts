@@ -59,7 +59,9 @@ export type TurnEventMessageKey =
   | "session.event.error.budgetAccountUserDated"
   | "session.event.error.budgetAccountTeamDated"
   | "session.event.error.budgetAccountAgentDated"
+  | "session.event.error.agentBudgetZero"
   | "session.event.error.budgetReserve"
+  | "session.event.error.budgetShort"
   | "session.event.error.sessionSpend"
   | "session.event.error.sessionUnknownPriceTokens"
   | "session.event.noCapacity"
@@ -81,6 +83,7 @@ export type TurnEventMessageKey =
   | "session.event.configTools"
   | "session.event.commandsGiven"
   | `session.event.commandResult.${WerftConfigFailureReason | "succeeded"}`
+  | "session.event.commandResult.refused.reason"
   | "session.event.commandsStopped"
   | "session.event.checkpointRestoreFallback"
   | "session.event.workspacePathsNotRestored"
@@ -99,6 +102,8 @@ export type TurnEventMessageKey =
   | "session.event.inputWaitParked"
   | "session.event.inputWaitExpired"
   | "session.event.inputWaitHeld"
+  | "session.event.agentDeleted"
+  | "session.event.permissionRevoked"
   | "session.event.heavyTokenUsePaused"
   | "session.event.init"
   | "session.event.vcsChanged"
@@ -605,7 +610,17 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
         Object.hasOwn(results, data.outcome)
       ) {
         const key = results[data.outcome as keyof typeof results];
-        return { label, summary: [message(key, words)] };
+        return {
+          label,
+          summary: [
+            data.outcome === "refused" && typeof data.reason === "string"
+              ? message("session.event.commandResult.refused.reason", {
+                  ...words,
+                  reason: clip(data.reason, 500),
+                })
+              : message(key, words),
+          ],
+        };
       }
       if (data.subtype === "repository_commands_stopped") {
         return {
@@ -811,9 +826,32 @@ function present(
         typeof data.budget_owner === "string" &&
         Object.hasOwn(BUDGET_ACCOUNT_EVENT_MESSAGES, data.budget_owner)
       ) {
-        // Only the call's reserve took the account over its line; an event
-        // an older image wrote keeps none and reads as the limit reached.
+        if (data.budget_zero === "true") {
+          return {
+            label: message("session.event.kind.error"),
+            summary: [message("session.event.error.agentBudgetZero")],
+            error: true,
+          };
+        }
+        // Only the call's reserve took the account over its line. A reader
+        // who may not see the budget gets no amount, and an event an older
+        // image wrote keeps the cost alone.
         const reserve = costUsdSchema.safeParse(data.reserve_cost_usd);
+        const left = costUsdSchema.safeParse(data.budget_left_usd);
+        if (reserve.success || data.budget_short === "true") {
+          return {
+            label: message("session.event.kind.error"),
+            summary: [
+              reserve.success && left.success
+                ? message("session.event.error.budgetReserve", {
+                    cost: noticeUsd(Number(reserve.data)),
+                    left: noticeUsd(Number(left.data)),
+                  })
+                : message("session.event.error.budgetShort"),
+            ],
+            error: true,
+          };
+        }
         // UTC, or none as an older image kept it, keeps the UTC words.
         const zone =
           typeof data.budget_time_zone === "string" &&
@@ -830,15 +868,11 @@ function present(
         return {
           label: message("session.event.kind.error"),
           summary: [
-            reserve.success
-              ? message("session.event.error.budgetReserve", {
-                  cost: noticeUsd(Number(reserve.data)),
-                })
-              : date !== null
-                ? message(words.dated, { date, zone: zone ?? "UTC" })
-                : zone === null
-                  ? message(words.plain)
-                  : message(words.zoned, { zone }),
+            date !== null
+              ? message(words.dated, { date, zone: zone ?? "UTC" })
+              : zone === null
+                ? message(words.plain)
+                : message(words.zoned, { zone }),
           ],
           error: true,
         };

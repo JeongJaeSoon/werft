@@ -3,6 +3,7 @@ import type {
   CreateSessionResponse,
 } from "@werft-ai/contracts";
 import {
+  ACTOR_INACTIVE,
   type AuthorizationPolicy,
   type Caller,
   NOT_FOUND,
@@ -20,6 +21,7 @@ import type {
   AcceptSessionTask,
   SessionInputOrigin,
 } from "./ports/session-unit-of-work.ts";
+import { agentDeletedError } from "./session-refusals.ts";
 import type { SessionService } from "./session-service.ts";
 
 /**
@@ -92,12 +94,15 @@ export function createSessionForks(deps: {
       }
       const result = await forks.request({
         asker,
+        principal: actor,
         firstInput: input.message,
         requestKey: input.requestKey,
         sourceSessionId: sessionId,
         ...(input.origin === undefined ? {} : { origin: input.origin }),
       });
       if (result.outcome === "not_found") throw NOT_FOUND();
+      if (result.outcome === "actor_inactive") throw ACTOR_INACTIVE();
+      if (result.outcome === "agent_deleted") throw agentDeletedError();
       if (result.outcome === "no_checkpoint") {
         throw new SessionServiceError(
           "CHECKPOINT_UNAVAILABLE",

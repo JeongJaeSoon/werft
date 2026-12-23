@@ -306,3 +306,25 @@ describe("the release an achievement is counted for", () => {
     expect(await releasesCounted(sessionId)).toEqual([release]);
   });
 });
+
+describe("the session's judging cost", () => {
+  test("lists the finished judgments' cost and those of their calls settled from an estimate", async () => {
+    const { workspaceId, release } = await workspace();
+    const sessionId = await session(workspaceId, release);
+    await turn(sessionId, 1, release, "ended");
+    await pullRequest(workspaceId, sessionId);
+    expect(await judged(sessionId)).toEqual([{ status: "succeeded" }]);
+    await db
+      .update(schema.achievementJudgments)
+      .set({ calls: 2, estimatedCalls: 1, costUsd: 0.000_25 })
+      .where(eq(schema.achievementJudgments.sessionId, sessionId));
+
+    expect(
+      await createPostgresAchievementJudgments(db).list(workspaceId, sessionId),
+    ).toMatchObject({
+      judgment_count: 1,
+      judge_cost_usd: 0.000_25,
+      judge_estimated_call_count: 1,
+    });
+  });
+});

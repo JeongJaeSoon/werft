@@ -22,8 +22,6 @@ import {
   inArray,
   isNotNull,
   isNull,
-  lt,
-  lte,
   notInArray,
   or,
   sql,
@@ -39,7 +37,6 @@ import {
   deleteChannelSummary,
   dropUnlistenedBuffer,
   holdChannelSummary,
-  lockAgentsForTally,
   lockBindingAgents,
 } from "../conversations/index.ts";
 import { DB_NOW, dbNow } from "../db-clock.ts";
@@ -68,6 +65,7 @@ import {
   stopChannelWork,
 } from "./channel-stop.ts";
 import { heardListen, insertDmBindingRow } from "./dm-rows.ts";
+import { externalSharingRecords } from "./external-sharing.ts";
 import {
   noteOf,
   noteUntimedLeave,
@@ -103,7 +101,7 @@ async function set(
         input.principal,
         workspaceId,
         agentId,
-        input.managerRoles,
+        "binding.manage",
       );
       if ("outcome" in right) return right;
       const [agent] = await tx
@@ -341,7 +339,7 @@ async function emergencyStop(
       input.principal,
       workspaceId,
       agentId,
-      input.managerRoles,
+      "binding.manage",
     );
     if ("outcome" in right) return right;
     const [agent] = await tx
@@ -469,7 +467,7 @@ async function findBinding(
 
 // A member's turn-on writes the one live binding asked for, never its
 // manager's settings: another install's binding keeps its own stop.
-// `managerRoles` only re-reads a role; the right was decided before.
+// The right was the channel's, decided before; only membership is re-read.
 async function endEmergencyStop(
   db: Database,
   input: Parameters<SurfaceBindingStore["endEmergencyStop"]>[0],
@@ -481,14 +479,10 @@ async function endEmergencyStop(
   const agentId = input.agentId.toLowerCase();
   const bindingId = input.bindingId.toLowerCase();
   return db.transaction(async (tx) => {
-    const right = await callerHoldsRight(
-      tx,
-      input.principal,
-      workspaceId,
-      agentId,
-      input.managerRoles,
-    );
-    if ("outcome" in right) return { outcome: "actor_inactive" };
+    const userId = input.principal.actor?.userId;
+    if (!userId || (await lockedRole(tx, workspaceId, userId)) === null) {
+      return { outcome: "actor_inactive" };
+    }
     const [agent] = await tx
       .select({ status: agents.status })
       .from(agents)
@@ -741,52 +735,7 @@ export function createPostgresSurfaceBindingStore(
       channelNotFound(db, installationId, channelId, askedAt),
     approve: (input) => resolve(db, input, "approve"),
     reject: (input) => resolve(db, input, "reject"),
-    async recordExternalShared(agentId, channelId, shared, at) {
-      if (!UUID.test(agentId)) return false;
-      return db.transaction(async (tx) => {
-        if (shared) await lockAgentsForTally(tx, sql`${agentId}::uuid`);
-        const written = await tx
-          .update(surfaceBindings)
-          .set({ externalShared: shared, externalSharedAt: at })
-          .where(
-            and(
-              eq(surfaceBindings.agentId, agentId.toLowerCase()),
-              eq(surfaceBindings.surface, "slack"),
-              eq(surfaceBindings.externalSurfaceId, channelId),
-              isNull(surfaceBindings.revokedAt),
-              or(
-                isNull(surfaceBindings.externalSharedAt),
-                // At the same instant a share wins: holding is what must not slip.
-                shared
-                  ? lte(surfaceBindings.externalSharedAt, at)
-                  : lt(surfaceBindings.externalSharedAt, at),
-              ),
-            ),
-          )
-          .returning({ id: surfaceBindings.id });
-        if (shared && written.length > 0) {
-          await dropUnlistenedBuffer(tx, { agentId, channelId });
-        }
-        return written.length > 0;
-      });
-    },
-
-    async unconfirmExternalShared(agentId, channelId, at) {
-      if (!UUID.test(agentId)) return;
-      await db
-        .update(surfaceBindings)
-        .set({ externalSharedAt: null })
-        .where(
-          and(
-            eq(surfaceBindings.agentId, agentId.toLowerCase()),
-            eq(surfaceBindings.surface, "slack"),
-            eq(surfaceBindings.externalSurfaceId, channelId),
-            isNull(surfaceBindings.revokedAt),
-            eq(surfaceBindings.externalShared, false),
-            lt(surfaceBindings.externalSharedAt, at),
-          ),
-        );
-    },
+    ...externalSharingRecords(db),
 
     async setMembership(bindingId, membership, expected, leaveNoted) {
       if (!UUID.test(bindingId)) return;

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  BUDGET_SHORT_EVENT_MESSAGE,
   CONVERSATION_READ_TOOL_RESULT_MAX_BYTES,
   type ConversationDecision,
   type ConversationReadTool,
@@ -86,6 +87,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     // Fewer than asked when a page's bytes cut it short.
     pageSize: Number.POSITIVE_INFINITY,
     running: true,
+    marks: true as boolean | Error,
     recorded: { outcome: "recorded", state: "decided" } as Awaited<
       ReturnType<ConversationReadToolStore["recordDecision"]>
     >,
@@ -96,6 +98,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     usable: [] as { id: string; repo: { owner: string; name: string } }[],
     servers: [] as { serverId: string; name: string }[],
     sharing: "unbound" as SlackChannelSharing | null | "unbound",
+    channelSharing: "internal" as SlackChannelSharing | null,
   };
   const seen = {
     admitted: [] as unknown[],
@@ -103,6 +106,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     threadDms: [] as (boolean | undefined)[],
     closed: [] as string[],
     added: [] as SourceKey[][],
+    marked: [] as string[],
     doors: [] as unknown[],
     viewers: [] as (SessionViewer | null)[],
     decisions: [] as unknown[],
@@ -130,11 +134,18 @@ function setup(turn: ConversationToolTurn = turnOf()) {
       seen.added.push([...keys]);
       return state.running;
     },
+    async markInternalRead(turnId) {
+      seen.marked.push(turnId);
+      if (state.marks instanceof Error) throw state.marks;
+      return state.marks;
+    },
     async deletedAmong(_workspaceId, places) {
       return places.filter((place) => state.deleted.has(place.ts));
     },
-    async endedTurns() {
-      return state.records;
+    async endedTurns({ turn: { topicId }, topicOnly }) {
+      return state.records.filter(
+        (record) => !topicOnly || record.topicId === topicId,
+      );
     },
     async openTasks({ viewer }) {
       seen.viewers.push(viewer);
@@ -192,6 +203,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
         outcome: "read" as const,
         lines: state.summaryLines,
       }),
+      sharing: async () => state.channelSharing,
     },
     events: {
       // A page of `limit` from after the cursor, as the session reader gives.
@@ -316,6 +328,7 @@ describe("a repository read through the read tools", () => {
       },
       contexts: {
         channelSummary: async () => ({ outcome: "read", lines: [] }),
+        sharing: async () => null,
       },
       events: { readEvents: async () => null },
       sharingOf: async () => null,
@@ -600,6 +613,60 @@ describe("createConversationReadTools", () => {
     expect(s.seen.added).toEqual([[lineSource], [source]]);
   });
 
+  test.each([
+    ["external", "external_shared_channel"],
+    [null, "audience_unconfirmed"],
+    ["internal", null],
+  ] as const)(
+    "in a channel whose sharing is %p the summary answers %p, and turns are listed of the thread alone unless it is internal",
+    async (sharing, reason) => {
+      const s = setup();
+      s.state.channelSharing = sharing;
+      s.state.summaryLines = [
+        { text: "made while internal", writtenAt: new Date(0), sources: [] },
+      ];
+      const record = (answer: string, topicId = s.turn.topicId) => ({
+        turnId: conversationTurnIdSchema.parse(crypto.randomUUID()),
+        topicId,
+        endedAt: new Date(0),
+        decision: "reply" as const,
+        reason: "asked",
+        answer,
+        sources: [],
+      });
+      s.state.records = [
+        record("this thread"),
+        record(
+          "another thread",
+          conversationTopicIdSchema.parse(crypto.randomUUID()),
+        ),
+      ];
+      const summary = await s.call("read_channel_summary");
+      if (reason === null) expect(summary.outcome).toBe("read");
+      else expect(summary).toEqual({ outcome: "refused", reason });
+      const { turns } = await s.data("read_turns");
+      expect((turns as { answer: string }[]).map((t) => t.answer)).toEqual(
+        sharing === "internal"
+          ? ["this thread", "another thread"]
+          : ["this thread"],
+      );
+      if (sharing !== "internal") expect(s.seen.marked).toEqual([]);
+    },
+  );
+
+  test.each(["read_channel_summary", "read_turns"] as const)(
+    "%s in an internal channel is kept on its turn as an internal read, and hands on nothing when that is not kept",
+    async (tool) => {
+      const s = setup();
+      expect((await s.call(tool)).outcome).toBe("read");
+      expect(s.seen.marked).toEqual([s.turn.turnId]);
+      s.state.marks = false;
+      expect(await s.call(tool)).toEqual({ outcome: "not_holder" });
+      s.state.marks = new Error("database down");
+      await expect(s.call(tool)).rejects.toThrow("database down");
+    },
+  );
+
   test("a result past the cap keeps the thread's first message and drops its oldest replies; only what was shown is a source", async () => {
     const s = setup();
     const long = "x".repeat(1_500);
@@ -817,6 +884,25 @@ describe("read_task_progress", () => {
         { kind: "error", message: "failed with [REDACTED]" },
       ],
     });
+  });
+
+  test("a call its budget refused is told with no amount, though an older image wrote one into its words", async () => {
+    const s = setup(btw());
+    s.state.threadTask = taskOf();
+    s.state.events = [
+      event(11, "error", {
+        code: "BUDGET_EXCEEDED",
+        message: "This call's highest expected cost ($2.87) goes past",
+        budget_owner: "agent",
+        reserve_cost_usd: "2.867200",
+      }),
+    ];
+    const answered = await s.call("read_task_progress");
+    if (answered.outcome !== "read") throw new Error("not read");
+    expect(JSON.parse(answered.text).events).toMatchObject([
+      { kind: "error", message: BUDGET_SHORT_EVENT_MESSAGE },
+    ]);
+    expect(answered.text).not.toContain("2.87");
   });
 
   test("a secret across the 500-character cut is masked before the cut, so no piece of it is left", async () => {

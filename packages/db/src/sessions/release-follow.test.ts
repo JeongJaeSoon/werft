@@ -46,6 +46,7 @@ import {
   TEST_MODEL,
   TEST_RUNTIME_VERSION,
 } from "../testing/spec-pins.ts";
+import { NEW_WORKER_LINE } from "./cut-off-input.ts";
 import { createPostgresRepositoryAttachments } from "./repository-attachments.ts";
 
 /**
@@ -187,7 +188,9 @@ describe("a session whose agent's settings changed while its worker ran a turn",
     await confirmExecutionGone(db, first.worker.executionId);
     const second = await claim(sessionId);
     expect(second.claimed.runtime_config.model).toBe("claude-opus-5");
-    expect((await poll(second.worker)).input?.message).toBe("second input");
+    expect((await poll(second.worker)).input?.message).toBe(
+      `${NEW_WORKER_LINE}\n\nsecond input`,
+    );
     // Each attempt keeps the release it claimed on.
     expect(await turnsOf(sessionId)).toEqual([
       { status: "completed", release: relA },
@@ -310,7 +313,9 @@ describe("a session with no worker when its agent's settings changed", () => {
 
     const second = await claim(sessionId);
     expect(second.claimed.runtime_config.model).toBe("claude-opus-5");
-    expect((await poll(second.worker)).input?.message).toBe("second input");
+    expect((await poll(second.worker)).input?.message).toBe(
+      `${NEW_WORKER_LINE}\n\nsecond input`,
+    );
     expect(await turnsOf(sessionId)).toEqual([
       { status: "completed", release: relA },
       { status: "running", release: relB },

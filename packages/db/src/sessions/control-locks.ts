@@ -1,6 +1,10 @@
 import { ENDED_ATTEMPT_STATES } from "@werft-ai/contracts";
 import { and, eq, min, notInArray } from "drizzle-orm";
 import {
+  lockSessionWriter,
+  type SessionWrite,
+} from "../access-control/index.ts";
+import {
   BindingMoved,
   controlReplay,
   findIdempotent,
@@ -127,13 +131,14 @@ export function controlClock(callerNow: Date, startedAt: number): Date {
 /**
  * How an owner's control on a session opens: the idempotency scope and a
  * replay of its key, the session row (`scope.resource`) under
- * lockSessionForControl, the clock, and the refusals every control shares.
- * `done` is the result to return as it is.
+ * lockSessionForControl, whoever asks judged again under it, the clock, and
+ * the refusals every control shares. `done` is the result to return as it is.
  */
 export async function openControl(
   tx: Database,
   attempt: number,
   scope: IdempotencyScope,
+  write: SessionWrite,
   input: {
     payloadHash: string;
     // null: the caller pins the decision some other way.
@@ -146,7 +151,7 @@ export async function openControl(
   | {
       done:
         | NonNullable<ReturnType<typeof controlReplay>>
-        | { outcome: "not_found" }
+        | { outcome: "not_found" | "actor_inactive" }
         | { outcome: "rejected"; admissionState: "closed" }
         | { outcome: "revision_conflict"; currentRevision: number };
     }
@@ -159,6 +164,9 @@ export async function openControl(
   );
   const replay = controlReplay(existing, input.payloadHash);
   if (replay) return { done: replay };
+  const writer = await measure("requester_lock_ms", () =>
+    lockSessionWriter(tx, write),
+  );
   const session = await lockSessionForControl(tx, {
     sessionId: scope.resource,
     ownerId: scope.principal,
@@ -166,6 +174,10 @@ export async function openControl(
     ...(input.measure ? { measure: input.measure } : {}),
   });
   if (!session) return { done: { outcome: "not_found" } };
+  const refused = await measure("requester_judge_ms", () =>
+    writer.refusal(session),
+  );
+  if (refused !== null) return { done: { outcome: refused } };
   const now = controlClock(input.now, input.startedAt);
   if (session.admissionState === "closed") {
     return { done: { outcome: "rejected", admissionState: "closed" } };

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   TERMINAL_TURN_STATUS_VALUES,
+  TURN_AGENT_DELETED_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
   TURN_STATUS_VALUES,
 } from "@werft-ai/contracts";
@@ -45,10 +46,15 @@ const PURPOSES: EgressPurpose[] = [
 
 describe("egressTurnStopped, every case", () => {
   // The statuses a person's stop leaves on the turn, and the reason that
-  // marks an emergency stop's `failed`; everything else is not a stop.
+  // marks an emergency stop's or an agent deletion's `failed`; everything
+  // else is not a stop.
   const stoppedStatuses = new Set(["interrupted", "cancelled"]);
   const knownStatuses = new Set<string>(TURN_STATUS_VALUES);
-  const reasons = [null, TURN_EMERGENCY_STOPPED_REASON, "error"];
+  const stops: readonly (string | null)[] = [
+    TURN_EMERGENCY_STOPPED_REASON,
+    TURN_AGENT_DELETED_REASON,
+  ];
+  const reasons = [null, ...stops, "error"];
   const cells: { purpose: EgressPurpose; turn: LastHandedTurn }[] = [];
   for (const purpose of PURPOSES) {
     cells.push({ purpose, turn: null });
@@ -87,8 +93,7 @@ describe("egressTurnStopped, every case", () => {
           stoppedStatuses.has(turn.status) ||
           // A status the check does not know is not known to be no stop.
           !knownStatuses.has(turn.status) ||
-          (turn.status === "failed" &&
-            turn.terminalReason === TURN_EMERGENCY_STOPPED_REASON));
+          (turn.status === "failed" && stops.includes(turn.terminalReason)));
       expect(egressTurnStopped(purpose, turn)).toBe(expected);
     },
   );

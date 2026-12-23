@@ -5,11 +5,7 @@ import type {
 } from "@werft-ai/contracts";
 import { personOf } from "./agent-admin-service.ts";
 import { ifMatchOf } from "./if-match.ts";
-import {
-  type AuthorizationPolicy,
-  type Caller,
-  MANAGEMENT_ROLES,
-} from "./policy.ts";
+import type { AuthorizationPolicy, Caller } from "./policy.ts";
 import type { AgentUsageStore } from "./ports/agent-usage-store.ts";
 import { requirePermitted } from "./require-permitted.ts";
 import {
@@ -33,7 +29,6 @@ export function createAgentUsageService(deps: {
 }) {
   const { authorization, store } = deps;
   const newId = deps.newId ?? (() => crypto.randomUUID());
-  const managerRoles = MANAGEMENT_ROLES["agent.usage.manage"] ?? [];
 
   return {
     async getAgentUsage(caller: Caller, agentId: string): Promise<AgentUsage> {
@@ -67,7 +62,6 @@ export function createAgentUsageService(deps: {
         scope: request.scope,
         teamIds: request.teams.map((team) => team.id),
         ifMatch: expected,
-        managerRoles,
       });
       switch (result.outcome) {
         case "not_found":

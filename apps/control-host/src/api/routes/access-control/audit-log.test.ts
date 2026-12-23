@@ -8,6 +8,7 @@ import {
   auditExportEndSchema,
   auditExportRowSchema,
   countAuditEventsResponseSchema,
+  listAuditActorsResponseSchema,
   listAuditEventsResponseSchema,
   WEB_SESSION_COOKIE_NAME,
 } from "@werft-ai/contracts";
@@ -23,7 +24,7 @@ import {
 } from "@werft-ai/platform";
 import { errorOf } from "../../../testing/api-error.ts";
 import { generateWebSessionToken, hashWebSessionToken } from "../../auth.ts";
-import { hashApiKey } from "../../keys.ts";
+import { generateApiKey, hashApiKey } from "../../keys.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import {
   type AuditLogRouteOptions,
@@ -134,7 +135,11 @@ type Hooks = {
   agentId?: string;
   /** Given to every row: the reads it stands for. */
   counted?: AuditEvent["counted"];
+  /** Given to every row: the reason its request was made with. */
+  justified?: Partial<AuditEvent>;
 };
+
+const ACTORS = [{ user_id: crypto.randomUUID(), display_name: "Mina" }];
 
 // Pages over `rows` rows; the cursor is the next row's index.
 function readerWith(hooks: Hooks): AuditLogReader & {
@@ -149,12 +154,17 @@ function readerWith(hooks: Hooks): AuditLogReader & {
       actor: { ...one.actor, agent_id: hooks.agentId ?? null },
       mcp: hooks.mcp ?? null,
       ...(hooks.counted && { counted: hooks.counted }),
+      ...hooks.justified,
     };
   });
   const reader = {
     calls: 0,
     counted: [] as { filter: unknown; stopAt: number }[],
     paged: [] as unknown[],
+    async actors(workspaceId: string) {
+      reader.calls += 1;
+      return workspaceId === WORKSPACE ? [...ACTORS] : [];
+    },
     async count(_ownerId: string, filter: unknown, stopAt: number) {
       reader.calls += 1;
       if (hooks.fail) throw hooks.fail;
@@ -294,6 +304,39 @@ for (const role of ["member"] as const) {
     ]);
   });
 }
+
+test("the people's names need audit_log.read alone, and nothing of the member list comes with them", async () => {
+  const granting = createAuthorizationPolicy({
+    permissions: {
+      sources: async (_workspaceId, userId) => [
+        {
+          action: "audit_log.read",
+          effect: "allow",
+          target: { kind: "user", id: userId },
+          role_id: null,
+          group_id: null,
+        },
+      ],
+    },
+  });
+  const names = (app: ReturnType<typeof appWith>["app"]) =>
+    app.request("/v1/audit/actors", {
+      headers: { Cookie: signIn("member").cookie },
+    });
+
+  const granted = await names(appWith({}, {}, granting).app);
+  expect(granted.status).toBe(200);
+  expect(await granted.json()).toEqual({ items: ACTORS });
+  expect(
+    listAuditActorsResponseSchema.safeParse({
+      items: [{ ...ACTORS[0], email: "mina@example.com" }],
+    }).success,
+  ).toBe(false);
+
+  const { app, reader } = appWith();
+  expect((await names(app)).status).toBe(403);
+  expect(reader.calls).toBe(0);
+});
 
 test("an API key is refused whatever its scopes, and the refusal is on record", async () => {
   const { app, reader } = appWith();
@@ -782,6 +825,62 @@ test("how many reads a row stands for, and when the last was, reach an admin in 
     await get(appWith({ rows: 1 }).app, signIn("admin"))
   ).json()) as { items: object[] };
   expect(plain.items.map((item) => "counted" in item)).toEqual([false]);
+});
+
+test("a decision's justification reaches the list and the export, and the category filter reaches the reader", async () => {
+  const justified = {
+    justification: "Checking a leaked token",
+    justification_category: "security_incident",
+    justification_reference: "SEC-12",
+  };
+  const { app, reader } = appWith({ rows: 1, justified });
+  const admin = signIn("admin");
+  const query = "?justification_category=security_incident";
+  const page = listAuditEventsResponseSchema.parse(
+    await (await get(app, admin, query)).json(),
+  );
+  expect(page.items[0]).toMatchObject(justified);
+  const exported = await lines(
+    await get(app, admin, query, AUDIT_EXPORT_MEDIA_TYPE),
+  );
+  expect(auditExportRowSchema.parse(exported[0])).toMatchObject(justified);
+  expect((await counts(app, admin, query)).status).toBe(200);
+  const filter = { justification_category: "security_incident" };
+  expect(reader.paged).toEqual([filter, filter]);
+  expect(reader.counted).toEqual([{ filter, stopAt: 1001 }]);
+});
+
+// Stored before request bodies were masked, so the row still holds the key.
+function pastedReason() {
+  const pasted = generateApiKey();
+  return {
+    justified: {
+      justification: `leaked ${pasted}`,
+      justification_reference: `ref ${pasted}`,
+    },
+    shown: {
+      justification: "leaked [REDACTED]",
+      justification_reference: "ref [REDACTED]",
+    },
+  };
+}
+
+test("a key left in a stored reason is masked in the list", async () => {
+  const { justified, shown } = pastedReason();
+  const { app } = appWith({ rows: 1, justified });
+  const page = listAuditEventsResponseSchema.parse(
+    await (await get(app, signIn("admin"))).json(),
+  );
+  expect(page.items[0]).toMatchObject(shown);
+});
+
+test("a key left in a stored reason is masked in the export", async () => {
+  const { justified, shown } = pastedReason();
+  const { app } = appWith({ rows: 1, justified });
+  const exported = await lines(
+    await get(app, signIn("admin"), "", AUDIT_EXPORT_MEDIA_TYPE),
+  );
+  expect(auditExportRowSchema.parse(exported[0])).toMatchObject(shown);
 });
 
 test("an MCP call's server, tool and agent reach an admin, and nobody else: a member or an API key is refused before any row is read", async () => {

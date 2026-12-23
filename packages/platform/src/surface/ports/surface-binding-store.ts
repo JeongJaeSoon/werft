@@ -4,11 +4,11 @@ import type {
   MemoryWritePolicy,
   ReportModeChoice,
   SessionShareScope,
+  SlackChannelSharing,
   SurfaceBindingStatus,
   SurfaceCeiling,
   SurfaceChannelKind,
   SurfaceMembership,
-  WorkspaceRole,
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 
@@ -243,7 +243,6 @@ export interface SurfaceBindingStore {
     reportMode?: ReportModeChoice | null;
     home: boolean;
     ceiling: SurfaceCeiling;
-    managerRoles: readonly WorkspaceRole[];
     /**
      * Why an emergency-stopped channel is turned on: required then, kept in
      * the receipt with the stop it ends. Ignored on any other save.
@@ -257,7 +256,7 @@ export interface SurfaceBindingStore {
    * and no binding is made. What the stop held back stays unsent, sessions
    * it paused stay paused, and the `set_surface_binding` receipt keeps the
    * reason, the stop it ended and `ended_by`. Who may is decided before;
-   * `managerRoles` only re-reads that the caller still holds one. A binding
+   * only the caller's live membership is re-read here. A binding
    * no stop holds is left as it is (`not_stopped`); a revoked one is
    * `not_found`.
    */
@@ -267,7 +266,6 @@ export interface SurfaceBindingStore {
     agentId: string;
     bindingId: string;
     reason: string;
-    managerRoles: readonly WorkspaceRole[];
   }): Promise<EndEmergencyStopResult>;
   /** The binding, live or revoked with a stop it still marks; never cached. */
   findBinding(
@@ -290,7 +288,6 @@ export interface SurfaceBindingStore {
     agentId: string;
     bindingId: string;
     reason: string;
-    managerRoles: readonly WorkspaceRole[];
   }): Promise<EmergencyStopResult>;
   /** The agent's live bindings, home first, then oldest first. */
   list(
@@ -492,14 +489,15 @@ export interface SurfaceBindingStore {
    * share at an equal time passes, so a retried channel_shared runs again; an
    * unshare at an equal time does not undo a share. Shared, the channel's
    * held posts are removed in the same transaction, and no post of it is held
-   * until an answer says otherwise. False when nothing was written.
+   * until an answer says otherwise. What the binding holds then: this answer,
+   * or a newer one it kept; null with no live binding.
    */
   recordExternalShared(
     agentId: string,
     channelId: string,
     shared: boolean,
     at: Date,
-  ): Promise<boolean>;
+  ): Promise<SlackChannelSharing | null>;
   /**
    * Slack could not say, as of `at`, whether another organization shares the
    * channel: an "internal" recorded before then is no longer taken as known,

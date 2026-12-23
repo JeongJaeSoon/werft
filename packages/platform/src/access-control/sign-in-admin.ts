@@ -1,8 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type {
-  AuthorizationAction,
-  InstallationConfigKey,
-} from "@werft-ai/contracts";
+import type { InstallationConfigKey } from "@werft-ai/contracts";
+import type { RoleAction } from "./permission-policy.ts";
 import type { AuthorizationPolicy, Caller } from "./policy.ts";
 import type { LoginProviderAudit } from "./ports/login-provider-store.ts";
 import { requirePermitted } from "./require-permitted.ts";
@@ -59,11 +57,11 @@ const configActions = {
   budget_time_zone: manage,
   slack_channel_kind_check_utc_minute: manage,
   slack_channel_kind_check_interval_hours: manage,
-} satisfies Record<InstallationConfigKey, AuthorizationAction>;
+} satisfies Record<InstallationConfigKey, RoleAction>;
 
 /** A mixed save needs every action. Even an empty one returns the admin view. */
 export function installationConfigActions(keys: readonly string[]) {
-  const actions = new Set<AuthorizationAction>([manage]);
+  const actions = new Set<RoleAction>([manage]);
   for (const key of keys) {
     if (!Object.hasOwn(configActions, key))
       throw new SessionServiceError(
@@ -105,6 +103,26 @@ export async function requireSignInAdmin(
     receiptId: randomUUID(),
     requestId: caller.requestId,
   };
+}
+
+/**
+ * Runs a login-method write. One the store refuses, the workspace having been
+ * handed over since the policy allowed it, is asked of the policy again, which
+ * records the denial and throws.
+ */
+export async function asLoginMethodOwner<T>(
+  authorization: AuthorizationPolicy,
+  caller: Caller,
+  write: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await write();
+  } catch (error) {
+    if (error instanceof SessionServiceError && error.code === "FORBIDDEN") {
+      await requireLoginMethodOwner(authorization, caller);
+    }
+    throw error;
+  }
 }
 
 /** `requireSignInAdmin` for a change to how people sign in: the primary owner's. */

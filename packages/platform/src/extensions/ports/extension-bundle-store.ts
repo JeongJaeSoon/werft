@@ -1,4 +1,4 @@
-import type { SkillAvailability, WorkspaceRole } from "@werft-ai/contracts";
+import type { SkillAvailability } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 import type { BundleManifest } from "../bundles/bundle-validator.ts";
 import type { ExtensionMode } from "../bundles/resolve.ts";
@@ -250,7 +250,6 @@ export interface ExtensionBundleStore {
   mayManage(input: {
     workspaceId: string;
     principal: Principal;
-    managerRoles: readonly WorkspaceRole[];
   }): Promise<"ok" | "actor_inactive" | "outranked">;
   /**
    * A failed `register_extension` or `approve_extension` receipt for what
@@ -287,7 +286,6 @@ export interface ExtensionBundleStore {
     sizeBytes: number;
     manifest: BundleManifest;
     principal: Principal;
-    managerRoles: readonly WorkspaceRole[];
   }): Promise<RegisterExtensionBundleResult>;
   /**
    * Sets the review state and writes the `approve_extension` receipt. The
@@ -304,7 +302,6 @@ export interface ExtensionBundleStore {
     /** When the check the approver saw ran: a later one refuses the approval. */
     checkedAt?: string;
     principal: Principal;
-    managerRoles: readonly WorkspaceRole[];
   }): Promise<ReviewExtensionBundleResult>;
   /**
    * Moves the skill's current version one step down: to the highest
@@ -315,7 +312,6 @@ export interface ExtensionBundleStore {
     workspaceId: string;
     name: string;
     principal: Principal;
-    managerRoles: readonly WorkspaceRole[];
   }): Promise<RevertSkillResult>;
   /**
    * Offers a bundle version to a workspace or to one agent (or takes it
@@ -324,8 +320,7 @@ export interface ExtensionBundleStore {
    * attaching another version of a name replaces the earlier row.
    * `scope` defaults to `agent`, which needs `agentId`; a `workspace`
    * attachment names no agent. `mode` defaults to `optional`. On an agent,
-   * `managerRoles` are the workspace roles that manage every agent; the
-   * agent's own managers pass too. With `follow`, the row names the skill
+   * the agent's own managers pass too. With `follow`, the row names the skill
    * `bundleId` belongs to and follows its current version (never
    * `forbidden`); a detach then takes back the following row.
    */
@@ -339,7 +334,6 @@ export interface ExtensionBundleStore {
     mode?: ExtensionMode;
     kind: "attach" | "detach";
     principal: Principal;
-    managerRoles: readonly WorkspaceRole[];
   }): Promise<AttachmentReceiptResult>;
   /**
    * Marks a version archived and writes the `archive_extension` receipt. A
@@ -351,7 +345,6 @@ export interface ExtensionBundleStore {
     workspaceId: string;
     bundleId: string;
     principal: Principal;
-    managerRoles: readonly WorkspaceRole[];
   }): Promise<ArchiveExtensionBundleResult>;
   /**
    * The bundles the workspace offers, and with `agentId` those its agent

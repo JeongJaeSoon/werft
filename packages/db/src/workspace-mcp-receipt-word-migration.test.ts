@@ -145,7 +145,6 @@ const saveHere = (name: Name, serverIds: string[]) =>
     serverIds,
     userId: admin,
     principal: { ownerId: workspaceId } as Principal,
-    managerRoles: ["admin"],
   });
 const secondsFromNow = (seconds: number) =>
   new Date(Date.now() + seconds * 1000).toISOString();
@@ -308,6 +307,10 @@ beforeAll(async () => {
   await writeReceipt(agent.failedGap, [s2], [s1], undefined, "failed");
 
   await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER });
+  // An agent with no monthly budget starts no session.
+  await client.exec(
+    "INSERT INTO budget_limits (workspace_id, subject, subject_id, cost_usd) SELECT workspace_id, 'agent', id, 1 FROM agents",
+  );
   // Starting a session reads columns later migrations add.
   for (const name of NAMES) session[name] = await sessionOf(name);
 });
@@ -400,7 +403,6 @@ test("a save here of the servers already on mends a pair left in both tables", a
     serverIds: [s2],
     userId: admin,
     principal: { ownerId: workspaceId } as Principal,
-    managerRoles: ["admin"],
   });
   expect(saved).toMatchObject({ outcome: "saved" });
   expect(await pairs("kept")).toEqual({ on: ["s2"], off: ["s1"] });
@@ -413,7 +415,6 @@ test("a save here of the servers already on mends a pair left in both tables", a
       serverIds: [s2],
       userId: admin,
       principal: { ownerId: workspaceId } as Principal,
-      managerRoles: ["admin"],
     }),
   ).toEqual({ outcome: "saved", receiptId: null });
 });

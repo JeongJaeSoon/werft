@@ -126,6 +126,7 @@ describe("0448 memory harvest refusal cause", () => {
   test("a control host with the cause reads a database from before as an error, never as rows with no cause", async () => {
     const store = createPostgresMemoryRefusalListStore(
       drizzle(older) as unknown as Database,
+      "disabled",
     );
     await expect(
       store.page({ workspaceId, agentId, cursor: undefined, limit: 50 }),

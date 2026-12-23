@@ -49,9 +49,13 @@ import {
   SLACK_CHANNEL_NAME_MAX,
 } from "@werft-ai/contracts";
 import {
+  CONVERSATION_REPOSITORY_READ_TOOL_VALUES,
+  type ConversationRepositoryReadTool,
   REPOSITORY_PATH_CHARS,
   REPOSITORY_READ_KIND_VALUES,
+  REPOSITORY_READ_OUTCOME_VALUES,
   type RepositoryReadKind,
+  type RepositoryReadOutcome,
 } from "@werft-ai/contracts/repository-reads";
 import type {
   ConversationRoutineDraft,
@@ -562,6 +566,8 @@ export const conversationTurnPermits = pgTable(
     toolCalls: integer("tool_calls").notNull().default(0),
     threadReads: integer("thread_reads").notNull().default(0),
     readTools: text("read_tools").array().default(sql`'{}'::text[]`),
+    // One of its tools read what only an internal channel's turn is given.
+    readInternal: boolean("read_internal").notNull().default(false),
     // When GitHub refused one of its repository reads for its rate limit:
     // GitHub is not asked again in the turn. Null: not refused so.
     repositoryReadsClosedAt: timestamp("repository_reads_closed_at", {
@@ -580,6 +586,12 @@ export const conversationTurnPermits = pgTable(
     // only that reserve took the account over its line, not what it spent.
     // Null: it spent to the line, it bills nothing, or an older image wrote it.
     refusedReserveCostUsd: numeric("refused_reserve_cost_usd", {
+      precision: 14,
+      scale: 6,
+      mode: "number",
+    }),
+    // Beside that cost, what was left of the budget. Null as the cost is.
+    refusedBudgetLeftUsd: numeric("refused_budget_left_usd", {
       precision: 14,
       scale: 6,
       mode: "number",
@@ -1119,6 +1131,34 @@ export const conversationEngagements = pgTable(
     check(
       "conversation_engagements_slack_check",
       sql`${table.teamId} ~ '^[A-Za-z0-9_-]{1,64}$' AND ${table.channelId} ~ '^[A-Za-z0-9_-]{1,64}$' AND ${table.ts} ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'`,
+    ),
+  ],
+);
+
+// Counts span all agents and survive deletion, so a tally only grows.
+export const conversationRepositoryReadTallies = pgTable(
+  "conversation_repository_read_tallies",
+  {
+    tool: text().$type<ConversationRepositoryReadTool>().notNull(),
+    outcome: text().$type<RepositoryReadOutcome>().notNull(),
+    count: bigint({ mode: "number" }).notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: "conversation_repository_read_tallies_pk",
+      columns: [table.tool, table.outcome],
+    }),
+    check(
+      "conversation_repository_read_tallies_tool_check",
+      sql`${table.tool} IN (${sql.raw(sqlList(CONVERSATION_REPOSITORY_READ_TOOL_VALUES))})`,
+    ),
+    check(
+      "conversation_repository_read_tallies_outcome_check",
+      sql`${table.outcome} IN (${sql.raw(sqlList(REPOSITORY_READ_OUTCOME_VALUES))})`,
+    ),
+    check(
+      "conversation_repository_read_tallies_count_check",
+      sql`${table.count} > 0`,
     ),
   ],
 );

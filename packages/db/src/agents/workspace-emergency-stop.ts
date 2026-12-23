@@ -5,7 +5,11 @@ import {
   type WorkspaceEmergencyStopStore,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
-import { lockManager, workspaceStopped } from "../access-control/index.ts";
+import {
+  lockManager,
+  setWorkspaceStopped,
+  workspaceStopped,
+} from "../access-control/index.ts";
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import { stopWorkspaceConversationTurns } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
@@ -39,12 +43,6 @@ async function readStopped(
   return row?.stopped ?? null;
 }
 
-const setStopped = (tx: Database, workspaceId: string, stopped: boolean) =>
-  tx.execute(sql`
-    UPDATE workspaces
-    SET settings = jsonb_set(settings, '{kill_switch}', to_jsonb(${stopped}::boolean))
-    WHERE id = ${workspaceId}::uuid`);
-
 /**
  * The stop, in one transaction. The workspace's row first, held as a
  * turn-on holds it: the read waits for a session start that holds the row
@@ -66,7 +64,7 @@ async function stop(
         tx,
         workspaceId,
         input.actorUserId,
-        input.managerRoles,
+        "workspace.emergency_stop",
       ))
     ) {
       return { outcome: "not_found" };
@@ -80,7 +78,7 @@ async function stop(
       attempt,
       skip: [],
     });
-    await setStopped(tx, workspaceId, true);
+    await setWorkspaceStopped(tx, workspaceId, true);
     const late = await stopWorkspaceSessions(tx, workspaceId, {
       now,
       attempt,
@@ -127,7 +125,7 @@ async function reenable(
         tx,
         workspaceId,
         input.actorUserId,
-        input.managerRoles,
+        "workspace.emergency_stop",
       ))
     ) {
       return { outcome: "not_found" };
@@ -144,7 +142,7 @@ async function reenable(
         ORDER BY r.created_at DESC, r.id
         LIMIT 1`),
     );
-    await setStopped(tx, workspaceId, false);
+    await setWorkspaceStopped(tx, workspaceId, false);
     const receiptId = await writeSucceededReceipt(tx, input.principal, {
       operation: "reenable_workspace",
       resource: { kind: "workspace", id: workspaceId },

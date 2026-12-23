@@ -5,6 +5,7 @@ import {
   type AuditExportWaiting,
   countAuditEventsQuerySchema,
   countAuditEventsResponseSchema,
+  listAuditActorsResponseSchema,
   listAuditEventsQuerySchema,
   listAuditEventsResponseSchema,
 } from "@werft-ai/contracts";
@@ -48,6 +49,14 @@ export function registerAuditLogRoutes(
     const counts = await service.count(context.get("caller"), query);
     return jsonWithSchema(context, countAuditEventsResponseSchema, counts);
   });
+
+  apiRoute(router, "listAuditActors", async (context) =>
+    jsonWithSchema(
+      context,
+      listAuditActorsResponseSchema,
+      await service.actors(context.get("caller")),
+    ),
+  );
 
   apiRoute(router, "listAuditEvents", async (context) => {
     const query = requireQuery(context, listAuditEventsQuerySchema);

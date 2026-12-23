@@ -508,6 +508,7 @@ export function createUsageService(deps: {
         judgment_count: read.judgmentCount,
         judge_calls: read.judgeCalls,
         judge_cost_usd: read.judgeCostUsd,
+        judge_estimated_call_count: read.judgeEstimatedCalls,
         cost_per_achievement_usd: read.costPerAchievementUsd,
         by_category: read.byCategory.map(({ id, name, ...row }) => ({
           id,
@@ -739,9 +740,9 @@ export function createUsageService(deps: {
       };
     },
 
-    // Each person's own conversation calls: the workspace's for its managers,
-    // one agent's for that agent's admins too. Another workspace's agent is
-    // not found, whoever asks.
+    // Each person's own conversation calls, the workspace's or one agent's:
+    // for the workspace's managers alone, never an agent's admins. Another
+    // workspace's agent is not found, whoever asks.
     async getUsagePeople(
       actor: Caller,
       query: UsagePeopleQuery,

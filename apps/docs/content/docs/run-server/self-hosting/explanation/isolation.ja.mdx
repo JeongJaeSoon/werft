@@ -287,7 +287,7 @@ worker と `egress-proxy` はサービスメッシュ（Istio）の外に置き�
 - chart が作る worker namespace には、release namespace の Pod Security Admission ラベル（`pod-security.kubernetes.io/*`）を設置・アップグレード時に読んで移します。worker は release namespace で受けていた水準をそのまま受け、worker Pod がその水準を満たさなければ worker は起動しません。`worker.namespace.podSecurity`（例: `{enforce: restricted}`）で決めた値は、移した同じ名前の値より優先します。render がクラスタを読めない設置（`helm template`、GitOps）と `worker.namespace.create=false` で事前に作った namespace には移せないため、NOTES の案内どおり worker namespace に PSA ラベルを直接付けます。
 - この設定より前に設置した release は、アップグレードしても worker を release namespace に置きます。移す方法は [Kubernetes アップグレードの worker namespace の移動](/run-server/self-hosting/upgrade-kubernetes#worker-namespace-옮기기)を参照してください。
 - 新規設置かどうかはクラスタを読んで決めます。`helm template` で描く GitOps 設置はクラスタを読めないため、`worker.namespace.name` を決めなければ release namespace を使い、pull Secret の確認も行いません。
-- worker namespace にある chart の Role は 2 つだけです。scheduler の Role と、隔離点検のアドレスを渡す hook の Role です。その hook の Role は ConfigMap 1 つ（`<fullname>-isolation-handoff`）の get と patch だけを許し、Secret や Pod には届きません。その token を mount するのは release namespace の hook Pod だけで、worker Pod は token を持ちません。
+- worker namespace にある chart の Role は 2 つです。scheduler の Role と、隔離点検のアドレスを渡す hook の Role です。その hook の Role は ConfigMap 1 つ（`<fullname>-isolation-handoff`）の get と patch だけを許し、Secret や Pod には届きません。`worker.vm.runtimeClassName` を設定した設置には、専用VMの隔離点検を起動する hook の Role（`<fullname>-isolation-vm`）が加わります。Job の作成、Pod とイベントの一覧、Pod ログの読み取りを許します。Job の作成は名前で絞れないため、この namespace に Pod を起動できる権限です。この Role とそのアカウントは hook が成功すると削除されます。二つの hook の token を mount するのは release namespace の hook Pod だけで、worker Pod は token を持ちません。
 
 <a id="실행-격리-수준과-worker-runtime" />
 ### 実行の分離レベルと worker の runtime
@@ -300,7 +300,7 @@ Kubernetes 設置の worker は、実行の分離レベルによって別の run
 
 設置は worker を起動する最低レベルも決めます。Helm chart では `worker.lowestIsolation`（既定は `reduced`）、Docker Compose では `EXECUTION_WORKER_LOWEST_ISOLATION` です。これより低いエージェントのセッションはこのレベルに引き上げて起動し、エージェントのレベルはそのままで、計画には設置が決めたと記録されます。このレベルの runtime が設置になく、それより弱い runtime でしか起動できないセッションは、worker を起動せず上と同じように待機に残ります。`highest` にして `worker.vm.runtimeClassName` を空にすると、専用VMから標準の runtime へ下がる道も閉じてすべてのセッションが待ち、`standard` 以上にした Docker Compose の設置も同じです。chart はこの場合を `helm install` と `helm upgrade` の出力に警告として書きます。ほかの runtime の値と同じく、Helm の設置では `api.extraEnv`、`scheduler.extraEnv`、`config.limits` に `EXECUTION_WORKER_LOWEST_ISOLATION` を書くとレンダリングを拒否します。
 
-実行の分離レベルは worker に適用されます。会話ランタイムの Pod にはコマンドを実行するツールがなく、エージェントのレベルに関係なく標準の runtime（gVisor）で動きます。専用VMレベルの runtime では起動しません。`worker.runtimeClassName` を空にした設置では、この Pod もノードの既定 runtime で動きます。最低レベルを `highest` にしてもこの Pod は変わりません。
+実行の分離レベルは worker に適用されます。応答サーバーの Pod にはコマンドを実行するツールがなく、エージェントのレベルに関係なく標準の runtime（gVisor）で動きます。専用VMレベルの runtime では起動しません。`worker.runtimeClassName` を空にした設置では、この Pod もノードの既定 runtime で動きます。最低レベルを `highest` にしてもこの Pod は変わりません。
 
 chart は RuntimeClass を作らず、名前だけを受け取ります。どのレベルも NetworkPolicy の代わりにはならないため、worker の隔離は引き続き NetworkPolicy を強制する CNI に依存します。設置の値に書いた名前がクラスターにないと、worker Pod の作成が拒否されてセッションが始まらず、より低いレベルで黙って起動することもありません。scheduler と `isolationCheck.enabled`（既定で有効）が有効な設置では、設置とアップグレードのたびに、隔離確認 Job が標準レベルの runtime（値が空ならノードの既定 runtime）で一度実行され、`worker.vm.runtimeClassName` を設定していればその runtime でもう一度実行されます。二つの値に必要なもの、名前の規則、EKS のノードの案内は [Kubernetes 設置のより強い隔離](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)に従ってください。
 

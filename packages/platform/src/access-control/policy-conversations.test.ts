@@ -414,12 +414,12 @@ describe("task.spawn", () => {
     ).toMatchObject({ outcome: "allow" });
     expect(
       await decide(member, "task.spawn", PUBLIC, { permissions }),
-    ).toMatchObject({ outcome: "deny", reason_code: "role" });
+    ).toMatchObject({ outcome: "deny", reason_code: "restricted_by_admin" });
     expect(
       await slackDecide(slackSubject("member", PUBLIC), "task.spawn", PUBLIC, {
         permissions,
       }),
-    ).toMatchObject({ outcome: "deny", reason_code: "role" });
+    ).toMatchObject({ outcome: "deny", reason_code: "restricted_by_admin" });
   });
 
   test("posting does not let anyone start a task", async () => {

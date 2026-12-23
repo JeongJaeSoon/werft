@@ -15,14 +15,16 @@ import {
   Field,
   FieldDescription,
   FieldLabel,
-  GridTable,
-  GridTableCell,
-  GridTableColumnHeader,
-  GridTableHeader,
-  GridTableRow,
   Input,
   Page,
   Skeleton,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
@@ -66,13 +68,6 @@ type UploadFile = {
   executable?: true;
 };
 type UploadBody = { name: string; files: UploadFile[] };
-
-// name with its source, latest version, pending, workspace attachment; a
-// phone keeps the name (with the latest version) and the pending count.
-const COLUMNS = [
-  "minmax(0,1.4fr) minmax(0,1fr) max-content minmax(0,1fr)",
-  "minmax(0,1fr) max-content",
-] as const;
 
 export function SkillsScreen() {
   const { tab } = useSearch({ from: "/authed/settings/workspace/skills" });
@@ -176,32 +171,36 @@ function SkillTable({
   if (skills.data.items.length === 0)
     return <EmptyState framed title={t("skills.empty")} />;
   return (
-    <GridTable
-      // The settings layout zeroes the row inset; a framed table needs it.
-      className="[--werft-row-padding-x:var(--werft-space-4)]"
-      aria-label={t("skills.title")}
-      columns={COLUMNS[0]}
-      align={["start", "start", "end", "start"]}
-      narrowAt={640}
-      narrowColumns={COLUMNS[1]}
-      framed
-    >
-      <GridTableHeader>
-        <GridTableColumnHeader>{t("skills.column.name")}</GridTableColumnHeader>
-        <GridTableColumnHeader hideNarrow>
-          {t("skills.column.latest")}
-        </GridTableColumnHeader>
-        <GridTableColumnHeader>
-          {t("skills.column.pending")}
-        </GridTableColumnHeader>
-        <GridTableColumnHeader hideNarrow>
-          {t("skills.column.workspace")}
-        </GridTableColumnHeader>
-      </GridTableHeader>
-      {skills.data.items.map((skill) => (
-        <SkillRow key={skill.name} skill={skill} />
-      ))}
-    </GridTable>
+    <TableContainer label={t("skills.title")} framed>
+      <Table aria-label={t("skills.title")}>
+        <TableHeader>
+          <TableRow>
+            <TableHead scope="col" ratio={1.4}>
+              {t("skills.column.name")}
+            </TableHead>
+            <TableHead scope="col" ratio={1} className="max-md:hidden">
+              {t("skills.column.latest")}
+            </TableHead>
+            <TableHead
+              scope="col"
+              ratio={0}
+              variant="nowrap"
+              className="text-right"
+            >
+              {t("skills.column.pending")}
+            </TableHead>
+            <TableHead scope="col" ratio={1} className="max-md:hidden">
+              {t("skills.column.workspace")}
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {skills.data.items.map((skill) => (
+            <SkillRow key={skill.name} skill={skill} />
+          ))}
+        </TableBody>
+      </Table>
+    </TableContainer>
   );
 }
 
@@ -210,8 +209,8 @@ function SkillRow({ skill }: { readonly skill: Skill }) {
   const latest = skill.versions.at(-1);
   const latestText = latest ? versionLabel(t, latest) : null;
   return (
-    <GridTableRow>
-      <GridTableCell>
+    <TableRow>
+      <TableCell className="whitespace-normal py-2">
         <div className="flex min-w-0 items-center gap-2">
           <SkillSourceIcon source={skill.source} />
           <div className="flex min-w-0 flex-col gap-[var(--werft-row-line-gap)]">
@@ -230,23 +229,19 @@ function SkillRow({ skill }: { readonly skill: Skill }) {
               </Text>
             ) : null}
             {latestText ? (
-              <Text
-                as="span"
-                variant="meta"
-                className="[@container(min-width:641px)]:hidden"
-              >
+              <Text as="span" variant="meta" className="md:hidden">
                 {latestText}
               </Text>
             ) : null}
           </div>
         </div>
-      </GridTableCell>
-      <GridTableCell hideNarrow>
+      </TableCell>
+      <TableCell className="whitespace-normal max-md:hidden">
         {latestText ? (
           <Code className="wrap-anywhere">{latestText}</Code>
         ) : null}
-      </GridTableCell>
-      <GridTableCell>
+      </TableCell>
+      <TableCell variant="nowrap" className="text-right">
         {skill.pending_count > 0 ? (
           <Badge variant="amber">
             {t("skills.pendingCount", { count: skill.pending_count })}
@@ -256,15 +251,15 @@ function SkillRow({ skill }: { readonly skill: Skill }) {
             {t("skills.noPending")}
           </Text>
         )}
-      </GridTableCell>
-      <GridTableCell hideNarrow>
+      </TableCell>
+      <TableCell className="max-md:hidden">
         <Text as="span" variant="meta">
           {skill.workspace_attachment
             ? t(MODE_LABEL[skill.workspace_attachment.mode])
             : t("skills.notAttached")}
         </Text>
-      </GridTableCell>
-    </GridTableRow>
+      </TableCell>
+    </TableRow>
   );
 }
 

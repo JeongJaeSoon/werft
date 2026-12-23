@@ -5,7 +5,7 @@ description: Invite, change roles for, and disable workspace members, and manage
 
 This page explains how workspace admins invite members, change workspace roles, disable or re-enable accounts, and manage teams and team roles (`lead` and `member`).
 
-A workspace has two roles: `admin` and `member`. Because Werft does not send invitation emails, an admin creates an invite link and hands it directly to the invitee, who opens the link to join. Teams group members so they can be assigned as an agent's responsible team or admin.
+A workspace's base roles are `admin` and `member`, and one admin is the primary owner. Roles, permission groups and individual exceptions divide permissions further ([Roles and permissions](/roles-and-permissions)). Because Werft does not send invitation emails, an admin creates an invite link and hands it directly to the invitee, who opens the link to join. Teams group members so they can be assigned as an agent's responsible team or admin.
 
 ## Creating an invite link
 
@@ -98,7 +98,7 @@ The new role takes effect immediately and writes a `change_member_role` receipt 
 ### Disable and re-enable
 
 1. Choose **Disable** in the row menu and confirm.
-2. Disabling immediately cuts web logins and personal API keys in this workspace (agent keys stay active), and stops the turns that person asked for. Their private sessions freeze and take nothing more, while sessions shared with others stay open to those people. It also writes a `disable_member` receipt. If the person was the last admin of any agents, the screen lists them so you can add an active member to their responsible teams. The departed member's running turn is asked to stop. When the worker finishes with a checkpoint, its seven credentials are revoked and another person's queued turn continues on a new worker. If the turn has not finished within 10 seconds, credentials are cut off and the existing recovery rules apply to uncertain outcomes. A turn already running for another person finishes first.
+2. Disabling immediately cuts web logins and personal API keys in this workspace (agent keys stay active), and stops the turns that person asked for. Their private sessions freeze and take nothing more, while sessions shared with others stay open to those people. It also writes a `disable_member` receipt. If the person was the last admin of any agents, the screen lists them so you can add an active member to their responsible teams. The departed member's running turn is asked to stop. When the worker finishes with a checkpoint, its seven credentials are revoked and another person's queued turn continues on a new worker. If the turn has not finished within 10 seconds, credentials are cut off and the existing recovery rules apply to uncertain outcomes. Another person's queued turn then also waits for the recovery decision. A turn already running for another person finishes first.
 3. Click **Re-enable** to restore membership only; previously cut logins and personal keys do not return, so the user must sign in again and issue new keys.
 
 For session takeover and suspending an account across the installation, see [Offboarding members and taking over sessions](/run-server/self-hosting/users-and-keys#5-offboarding-members-and-taking-over-sessions).
@@ -125,13 +125,9 @@ Another admin can revoke the primary owner's key too. Only a signed-in admin can
 
 ## Assign roles and permissions
 
-Admins can adjust access for teams and individuals in **Roles and permissions** while keeping the two base roles. For example, a reviewer can read the audit log. Reading a session outside its share still requires the primary owner to give a reason and a reference.
+Admins can adjust access for teams and individuals in **Roles and permissions** while keeping their base roles. See [Roles and permissions](/roles-and-permissions) for the actions you can assign, what happens when a grant and a denial overlap, and the steps. No denial applies to the primary owner, and none can name them directly.
 
-1. In **Roles and groups**, create a group that allows `audit_log.read`. You can combine several groups in a role.
-2. In **Assignments**, choose a team or member. Select one or more roles and groups, or set an exception for an action. A denial from any source takes precedence.
-3. Select **Review changes** and check additions, edits and removals before saving. In **Access by member**, choose a member to see the saved decisions and their sources.
-
-Revoking submission access can interrupt a turn that person requested. Queued inputs are checked again before execution. Export the current policy before importing JSON or YAML. An import replaces the entire policy for the same workspace.
+Revoking submission access interrupts a turn that person requested. So does revoking the API key that started it, no longer sharing the session with them, or taking away their use of the agent. The turn continues if they can still reach the session another way. Queued inputs are checked again before execution. Assignments of a disabled member or team are kept and apply again once it is re-enabled. Export the current policy before importing JSON or YAML. An import replaces the entire policy for the same workspace.
 
 ## Manage teams and team roles
 

@@ -38,6 +38,14 @@ import type { ConversationTurnSurfaceSubject } from "../conversation-tasks.ts";
  */
 export interface ConversationCallStore {
   /**
+   * Whether the provider's refusal of the connection's key, or of the model
+   * to it, stands: then no call that no one asked for goes out there.
+   */
+  providerRefused(call: {
+    connectionId: string;
+    model: string;
+  }): Promise<boolean>;
+  /**
    * Reserves on the agent's account, held to the line its root picks, and
    * records the call, in one transaction: refused, neither exists.
    */
@@ -180,6 +188,7 @@ export interface ConversationCallStore {
       rates: ModelRateBook;
     }): {
       costUsd: number;
+      convertedUsd?: number;
       pricedBy: ConversationCallPricedBy;
     };
   }): Promise<ConversationCallSettle>;

@@ -1,4 +1,4 @@
-import type { MemoryAccess, WorkspaceRole } from "@werft-ai/contracts";
+import type { MemoryAccess } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 
 export type SetAgentMemoryAccessResult =
@@ -28,7 +28,6 @@ export interface MemoryAccessStore {
     agentId: string;
     access: MemoryAccess;
     principal: Principal;
-    managerRoles: readonly WorkspaceRole[];
   }): Promise<SetAgentMemoryAccessResult>;
   /**
    * `actor_inactive` when `actorUserId` is no longer an active admin of the

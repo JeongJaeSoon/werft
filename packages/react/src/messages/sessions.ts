@@ -208,6 +208,7 @@ export const sessionsKo = {
   "session.pending.closedEmergencyStop": "에이전트가 긴급 정지되어 취소됨",
   "session.pending.closedWorkspaceEmergencyStop":
     "워크스페이스가 긴급 정지되어 취소됨",
+  "session.pending.closedAgentDeleted": "에이전트가 삭제되어 취소됨",
   "session.pending.parked":
     "답을 기다리며 일시 정지했습니다. 답이 없으면 {at}에 거절로 보고, 작업은 열려 있어 {continue}",
   "session.pending.parkExpired":
@@ -238,7 +239,7 @@ export const sessionsKo = {
   "session.pending.classifierUnavailableReason":
     "자동 모드의 분류기를 쓸 수 없어 판정하지 못했습니다.",
   "session.pending.classifierOnce":
-    "허용하면 에이전트가 이번 턴에 같은 호출을 한 번 다시 실행할 수 있습니다.",
+    "허용하면 에이전트가 같은 호출을 한 번 다시 실행할 수 있습니다.",
   "session.chat.tools": "도구 호출 {count}",
   "session.chat.agent": "에이전트",
   "session.chat.egressDenied": "막은 주소: {destination} (허용 목록에 없음)",
@@ -481,6 +482,9 @@ export const sessionsKo = {
     "기한이 지나 일시 정지했습니다. 카드에 답하면 이어 가고, 답하지 않고 메시지를 보내거나 다시 시작하면 그 요청은 거절로 처리합니다.",
   "session.event.heavyTokenUsePaused":
     "토큰을 많이 써서 일시 정지했습니다. 계속하려면 메시지를 남겨 주세요.",
+  "session.event.agentDeleted": "에이전트가 삭제되어 이 작업을 멈췄습니다.",
+  "session.event.permissionRevoked":
+    "이 작업을 요청한 사람이나 API 키의 권한이 거둬져 멈췄습니다.",
   "session.event.noApproverChannel":
     "이 요청을 승인할 수 있는 사람이 이 채널에 없어 진행하지 않았습니다. 에이전트 관리자가 이 채널에 참여하고 Slack 계정을 연결하게 해 주세요.",
   "session.event.init": "세션 시작",
@@ -696,6 +700,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Cancelled because the agent was emergency-stopped",
   "session.pending.closedWorkspaceEmergencyStop":
     "Cancelled because the workspace was emergency-stopped",
+  "session.pending.closedAgentDeleted":
+    "Cancelled because the agent was deleted",
   "session.pending.parked":
     "Paused while waiting for an answer. With no answer by {at}, it counts as declined; the task stays open, and {continue}",
   "session.pending.parkExpired":
@@ -728,7 +734,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.pending.classifierUnavailableReason":
     "Auto mode's classifier was unavailable, so it gave no verdict.",
   "session.pending.classifierOnce":
-    "If allowed, the agent may run the same call once more in this turn.",
+    "If allowed, the agent may run the same call once more.",
   "session.chat.tools": "Tool calls {count}",
   "session.chat.agent": "Agent",
   "session.chat.egressDenied":
@@ -975,6 +981,10 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The request expired and the work is paused. Answering the card carries it on; sending a message or resuming without answering counts the request as declined.",
   "session.event.heavyTokenUsePaused":
     "Paused because this work has used a lot of tokens. Send a message to keep going.",
+  "session.event.agentDeleted":
+    "This work stopped because the agent was deleted.",
+  "session.event.permissionRevoked":
+    "This work stopped because the person or API key that asked for it lost permission.",
   "session.event.noApproverChannel":
     "No one in this channel can approve this request, so it was not carried out. Ask an agent admin to join this channel and connect their Slack account.",
   "session.event.init": "Session started",
@@ -1185,6 +1195,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "エージェントが緊急停止されたため取り消し",
   "session.pending.closedWorkspaceEmergencyStop":
     "ワークスペースが緊急停止されたため取り消し",
+  "session.pending.closedAgentDeleted": "エージェントが削除されたため取り消し",
   "session.pending.parked":
     "回答を待って一時停止しました。{at}までに回答がなければ拒否として扱い、作業は開いたままなので{continue}",
   "session.pending.parkExpired":
@@ -1216,7 +1227,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.pending.classifierUnavailableReason":
     "自動モードの分類器が使えず、判定できませんでした。",
   "session.pending.classifierOnce":
-    "許可すると、エージェントはこのターンで同じ呼び出しをもう一度だけ実行できます。",
+    "許可すると、エージェントは同じ呼び出しをもう一度だけ実行できます。",
   "session.chat.tools": "ツール呼び出し {count}",
   "session.chat.agent": "エージェント",
   "session.chat.egressDenied":
@@ -1458,6 +1469,10 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "期限が過ぎたため一時停止しました。カードに回答すると再開し、回答せずにメッセージを送るか再開すると、そのリクエストは拒否として扱います。",
   "session.event.heavyTokenUsePaused":
     "トークンを多く使ったため一時停止しました。続けるにはメッセージを残してください。",
+  "session.event.agentDeleted":
+    "エージェントが削除されたため、この作業を停止しました。",
+  "session.event.permissionRevoked":
+    "この作業を依頼した人またはAPIキーの権限が取り消されたため、停止しました。",
   "session.event.noApproverChannel":
     "このチャンネルにはこのリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者にこのチャンネルへの参加とSlackアカウントの連携を依頼してください。",
   "session.event.init": "セッション開始",

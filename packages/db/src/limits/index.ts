@@ -1,6 +1,8 @@
 // The entrance other db domains import (A2 in tests/architecture.test.ts):
 // only the names other domains use, not a barrel over the directory.
 export {
+  agentBudgetIsZero,
+  budgetDaysOf,
   budgetLimitRowOf,
   budgetUsageOf,
   lateReportJoin,
@@ -9,6 +11,10 @@ export {
   saveBudgetLimit,
   toStoredCost,
 } from "./budget-accounts.ts";
+export {
+  agentBudgetAlertsOf,
+  standingAgentBudgetAlerts,
+} from "./budget-alerts.ts";
 export {
   BUDGET_TIME_ZONE_CHANGE_KEY,
   BUDGET_TIME_ZONE_CHANGES_KEY,
@@ -46,6 +52,7 @@ export {
   conversationCallLineFacts,
 } from "./provider-call-grade.ts";
 export {
+  connectionRatesColumn,
   type EndedAttemptExchange,
   endedAttemptExchanges,
   lockProviderExchange,
@@ -59,6 +66,12 @@ export {
   providerCallAnswered,
   providerLineAsking,
 } from "./provider-line.ts";
+export {
+  clearProviderRefusals,
+  providerRefusalsOf,
+  providerRefused,
+  readProviderRefusals,
+} from "./provider-refusals.ts";
 export {
   type ProviderThrottleReport,
   type ProviderThrottleRow,

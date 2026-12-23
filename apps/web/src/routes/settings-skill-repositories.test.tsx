@@ -308,7 +308,7 @@ const librarySkill = (name: string, versionId = VERSION_ID): Skill => ({
 
 const toggle = (name: string) => screen.findByRole("switch", { name });
 const rowOf = async (name: string) =>
-  (await toggle(name)).closest("[role=row]") as HTMLElement;
+  (await toggle(name)).closest("tr") as HTMLElement;
 
 describe("저장소 주소", () => {
   test("owner/name과 github.com 주소를 API가 받는 주소로 바꾸고, 다른 꼴은 받지 않는다", () => {
@@ -367,7 +367,8 @@ describe("스킬 저장소 목록", () => {
     expect(first.textContent).toContain("추가 · 목록을 읽음");
     expect(first.textContent).toContain("따라가는 중");
     // A cell carries its column's name for the card a phone draws.
-    expect(within(first).getAllByRole("cell")[1]?.textContent).toBe("스킬5");
+    const count = within(first).getAllByRole("cell")[1];
+    expect([count?.dataset.label, count?.textContent]).toEqual(["스킬", "5"]);
     expect(second.textContent).toContain("acme/old-skills");
     expect(second.textContent).toContain("제거됨");
     // The settings nav and the page trail still read as the skills page.
@@ -1000,6 +1001,54 @@ describe("스킬 저장소 상세", () => {
     const docx = await rowOf("docx");
     expect(docx.textContent).not.toContain(unchecked);
     expect(docx.textContent).toContain("경고 1개: 지시처럼 보이는 문장");
+  });
+
+  test("켜 둔 스킬의 행은 마지막 검사가 찾은 실행 환경에 없는 모듈을, 목록이 없으면 판정하지 않았다고 보인다", async () => {
+    const SCRIPT = "skills/pdf/scripts/fill.py";
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(
+          200,
+          detail([
+            {
+              ...on(1, "pdf"),
+              last_check: check({
+                warnings: [
+                  { rule: "instruction_like", paths: [SCRIPT], samples: [] },
+                ],
+                notices: [
+                  {
+                    rule: "module_missing",
+                    paths: [SCRIPT],
+                    samples: ["reportlab"],
+                  },
+                  { rule: "license_changed", paths: [], samples: [] },
+                ],
+              }),
+            },
+            {
+              ...on(2, "docx"),
+              last_check: check({
+                notices: [
+                  { rule: "modules_unjudged", paths: [SCRIPT], samples: [] },
+                ],
+              }),
+            },
+            { ...on(3, "xlsx"), last_check: check() },
+          ]),
+        ),
+    });
+    const pdf = await rowOf("pdf");
+    expect(pdf.textContent).toContain("경고 1개: 지시처럼 보이는 문장");
+    expect(pdf.textContent).toContain("실행 환경에 없는 모듈: reportlab");
+    expect(pdf.textContent).not.toContain("라이선스 변경");
+    expect((await rowOf("docx")).textContent).toContain(
+      "실행 환경의 패키지 목록이 없거나 스크립트를 읽을 수 없어 모듈을 판정하지 않음",
+    );
+    const xlsx = await rowOf("xlsx");
+    expect(xlsx.textContent).not.toContain("실행 환경");
+    expect(xlsx.textContent).not.toContain("경고");
   });
 
   test("소유자가 바뀐 저장소는 업데이트가 멈췄다고 알린다", async () => {
@@ -1781,7 +1830,7 @@ describe("스킬 스위치", () => {
         ) !== null;
       await settle(running);
       expect(running()).toBe(true);
-      const row = () => control()?.closest("[role=row]")?.textContent ?? "";
+      const row = () => control()?.closest("tr")?.textContent ?? "";
       await settle(() => row().includes("유효"));
       expect(row()).toContain("유효");
     });
@@ -1814,7 +1863,7 @@ describe("스킬 스위치", () => {
             "pdf 스킬을 켰습니다. 검사가 끝나면 상태가 바뀝니다.",
           ) !== null,
       );
-      const row = () => control()?.closest("[role=row]")?.textContent ?? "";
+      const row = () => control()?.closest("tr")?.textContent ?? "";
       await settle(() => row().includes("검사 중"));
       expect(row()).toContain("검사 중");
       expect(row()).toContain("켠 뒤 아직 검사한 기록이 없습니다.");
@@ -1846,7 +1895,7 @@ describe("검사 중에 연 화면", () => {
           ),
       });
       const row = () =>
-        screen.queryByRole("switch", { name: "pdf" })?.closest("[role=row]")
+        screen.queryByRole("switch", { name: "pdf" })?.closest("tr")
           ?.textContent ?? "";
       await settle(() => row().includes("검사 중"));
       expect(row()).toContain("검사 중");
@@ -1885,7 +1934,7 @@ describe("검사 중에 연 화면", () => {
       const row = () =>
         screen
           .queryByRole("switch", { name: "web-artifacts-builder" })
-          ?.closest("[role=row]")?.textContent ?? "";
+          ?.closest("tr")?.textContent ?? "";
       const marked = () => screen.queryAllByText(/스킬 업데이트 알림 1개/);
       await settle(() => row().includes("검사 중") && listReads === 1);
       expect(row()).toContain("검사 중");
@@ -1937,7 +1986,7 @@ describe("검사 중에 연 화면", () => {
       const row = () =>
         screen
           .queryByRole("switch", { name: "web-artifacts-builder" })
-          ?.closest("[role=row]")?.textContent ?? "";
+          ?.closest("tr")?.textContent ?? "";
       const marked = () => screen.queryAllByText(/스킬 업데이트 알림 1개/);
       await settle(() => row().includes("실패") && first.answer !== null);
       expect(row()).toContain("실패");
@@ -3429,7 +3478,7 @@ describe("밀리거나 답이 없는 확인", () => {
       const control = () => screen.queryByRole("switch", { name: "pdf" });
       await settle(() => control() !== null);
       fireEvent.click(control() as HTMLElement);
-      const row = () => control()?.closest("[role=row]")?.textContent ?? "";
+      const row = () => control()?.closest("tr")?.textContent ?? "";
       await settle(() => row().includes("업데이트 막힘"));
       expect(row()).toContain("업데이트 막힘");
       expect(row()).toContain("a.tar.gz");
@@ -4447,6 +4496,63 @@ describe("승인 대기", () => {
       name: "pdf v4을(를) 승인할까요?",
     });
     expect(within(dialog).getByText("라이선스 변경")).toBeDefined();
+  });
+
+  test("스크립트가 쓰는 모듈이 실행 환경에 없으면 카드와 승인 다이얼로그에 그 모듈을, 목록이 없으면 판정하지 않았다고 보인다", async () => {
+    const SCRIPT = "skills/pdf/scripts/fill.py";
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(
+          200,
+          detail([
+            waiting(1, "pdf", {
+              notices: [
+                {
+                  rule: "module_missing",
+                  paths: [SCRIPT],
+                  samples: ["reportlab", "pandas"],
+                },
+              ],
+            }),
+            waiting(2, "docx", {
+              version_id: crypto.randomUUID(),
+              notices: [
+                { rule: "modules_unjudged", paths: [SCRIPT], samples: [] },
+              ],
+            }),
+            waiting(3, "xlsx", {
+              version_id: crypto.randomUUID(),
+              notices: [],
+            }),
+          ]),
+        ),
+    });
+    const list = await screen.findByRole("list", { name: "승인 대기" });
+    const card = (name: string) =>
+      within(list)
+        .getByText(`${name} v4 승인 대기`)
+        .closest("li") as HTMLElement;
+    expect(card("pdf").textContent).toContain(
+      "실행 환경에 없는 모듈: reportlab, pandas",
+    );
+    expect(card("docx").textContent).toContain(
+      "실행 환경의 패키지 목록이 없거나 스크립트를 읽을 수 없어 모듈을 판정하지 않음",
+    );
+    expect(card("xlsx").textContent).toContain(
+      "자동 검사가 알릴 변화를 찾지 못했습니다.",
+    );
+    expect(card("xlsx").textContent).not.toContain("실행 환경");
+    const user = await setupUser();
+    await user.click(
+      within(list).getByRole("button", { name: "pdf v4 검토하고 승인" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "pdf v4을(를) 승인할까요?",
+    });
+    expect(
+      within(dialog).getByText("실행 환경에 없는 모듈: reportlab, pandas"),
+    ).toBeDefined();
   });
 
   test("거절 뒤 기준이 바뀐 판은 승인 버튼 대신 지금 확인을 권한다", async () => {

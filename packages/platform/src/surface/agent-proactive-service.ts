@@ -8,7 +8,6 @@ import {
   type Caller,
   consoleSessionRequired,
   consoleUserOf,
-  MANAGEMENT_ROLES,
   NOT_FOUND,
   OUTRANKED,
   requirePermitted,
@@ -24,13 +23,6 @@ import type {
 // `binding.manage`, held by workspace admins and the agent's own admins, the
 // same right that changes a channel's setting.
 const MANAGE = "binding.manage";
-
-/**
- * The workspace roles that hold it, which a store reads again under its lock
- * beside the agent's own admins. Whatever else changes a channel's setting
- * for this right, a button in Slack included, asks the store with these.
- */
-export const BINDING_MANAGE_ROLES = MANAGEMENT_ROLES[MANAGE] ?? [];
 
 /**
  * An agent's speaking first, read by whoever reads its settings and changed
@@ -105,7 +97,6 @@ export function createAgentProactiveService(deps: {
         enabled,
         userId,
         principal: caller,
-        managerRoles: BINDING_MANAGE_ROLES,
       });
       switch (result.outcome) {
         case "saved":

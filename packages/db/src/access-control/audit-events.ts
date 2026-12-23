@@ -6,7 +6,7 @@ import {
   type ReceiptOperation,
 } from "@werft-ai/contracts";
 import type { AuditLogFilter, AuditLogReader } from "@werft-ai/platform";
-import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import {
   type AuditCursor,
@@ -19,9 +19,11 @@ import {
   agentReleases,
   authzDecisionRepeats,
   authzDecisions,
+  memberships,
   receipts,
   routines,
   sessions,
+  users,
   workspaces,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -192,9 +194,15 @@ function matching(ownerId: string, filter: AuditLogFilter, start: string) {
             filter.include_ordinary_allows === "true"
               ? undefined
               : sql`NOT ${authzDecisions.ordinaryAllow}`,
+            filter.justification_category
+              ? eq(
+                  authzDecisions.justificationCategory,
+                  filter.justification_category,
+                )
+              : undefined,
           ),
     receipts:
-      filter.kind === "decision"
+      filter.kind === "decision" || filter.justification_category
         ? undefined
         : and(
             eq(receipts.ownerId, ownerId),
@@ -216,6 +224,14 @@ function matching(ownerId: string, filter: AuditLogFilter, start: string) {
 
 export function createPostgresAuditLogReader(db: Database): AuditLogReader {
   return {
+    actors: (workspaceId) =>
+      db
+        .select({ user_id: users.id, display_name: users.displayName })
+        .from(memberships)
+        .innerJoin(users, eq(users.id, memberships.userId))
+        .where(eq(memberships.workspaceId, workspaceId))
+        .orderBy(asc(memberships.createdAt), asc(memberships.userId)),
+
     async count(ownerId, filter, stopAt) {
       const start = await retentionStart(db, ownerId);
       const where = matching(ownerId, filter, start);
@@ -262,6 +278,9 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
                 resourceId: authzDecisions.resourceId,
                 outcome: authzDecisions.outcome,
                 reasonCode: authzDecisions.reasonCode,
+                justification: authzDecisions.justification,
+                justificationCategory: authzDecisions.justificationCategory,
+                justificationReference: authzDecisions.justificationReference,
                 surface: sql<
                   string | null
                 >`${authzDecisions.surface} ->> 'kind'`,
@@ -330,6 +349,11 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
                   WHEN ${receipts.operation} = 'call_mcp'
                     AND ${receipts.result} ->> 'reason' = 'more_refusals'
                   THEN 'more_refusals' END`,
+                egressBlock: sql<boolean | null>`CASE
+                  WHEN ${receipts.operation} IN
+                    ('allow_egress_destination', 'remove_egress_destination')
+                    AND ${receipts.result} ->> 'kind' = 'block'
+                  THEN true END`,
               })
               .from(receipts)
               .where(
@@ -359,6 +383,9 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
             target: { kind: row.resourceKind, id: row.resourceId },
             outcome: row.outcome,
             reason_code: row.reasonCode,
+            justification: row.justification,
+            justification_category: row.justificationCategory,
+            justification_reference: row.justificationReference,
             surface: row.surface,
             mcp: null,
             ...(row.count !== null && {
@@ -383,6 +410,9 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
             target: receiptTarget(row.targetRef as TargetRef),
             outcome: row.status,
             reason_code: row.reasonCode,
+            justification: null,
+            justification_category: null,
+            justification_reference: null,
             surface: null,
             mcp:
               row.mcpServer === null
@@ -394,6 +424,7 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
             ...(row.adminReason !== null && {
               key_revocation: { name: row.keyName, reason: row.adminReason },
             }),
+            ...(row.egressBlock && { egress_block: true as const }),
           };
         }),
       ].sort(newerFirst);

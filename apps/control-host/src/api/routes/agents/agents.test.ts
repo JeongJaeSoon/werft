@@ -166,6 +166,7 @@ function store(overrides: Partial<AgentStore> = {}): AgentStore {
     findVersion: async () => detail.versions[0] ?? null,
     findRelease: async () => storedRelease(),
     agentStatus: async () => "active",
+    budgetZeroReader: async () => null,
     releaseSuperseded: async () => false,
     create: async () => ({ outcome: "created", detail }),
     update: async () => ({ outcome: "updated", detail, saved: null }),
@@ -943,7 +944,7 @@ describe("POST /v1/agents", () => {
       body,
     );
     expect(created.status).toBe(201);
-    expect(asked).toEqual({ id: TEAM, managerRoles: ["admin"] });
+    expect(asked).toEqual({ id: TEAM });
     const missing = await send(
       app(store({ create: async () => ({ outcome: "team_not_found" }) })),
       "POST",

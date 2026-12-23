@@ -40,13 +40,15 @@ import {
   useRef,
   useState,
 } from "react";
-import { useCan, useMe } from "../auth/guard.tsx";
+import { queryKeysOf } from "../api/queries.ts";
+import { useMe, useScopeReason } from "../auth/guard.tsx";
 import { MESSAGE_MAX_BYTES } from "../auth/limits.ts";
 import { useI18n } from "../i18n/i18n.tsx";
 import { newSessionRefusal } from "../routes/agent-detail/new-session.tsx";
 import { AgentTile } from "./agent-avatar.tsx";
 import { EmergencyStopWord, listedAgentState } from "./agent-state.tsx";
 import { FormError } from "./auth-page.tsx";
+import { reasonCode } from "./refusal.ts";
 
 const emergencyStopped = (agent: AgentListItem) =>
   listedAgentState(agent) === "emergencyStopped";
@@ -87,11 +89,12 @@ type CreateBody = {
 
 type Attempt = { readonly key: string; readonly body: CreateBody };
 
-/** An agent a session can be asked of here: switched on, not stopped. */
+/** An agent a session can be asked of here: switched on, not stopped, with a budget. */
 function startable(agent: AgentListItem): boolean {
   return (
     agent.activation === "active" &&
     !emergencyStopped(agent) &&
+    !agent.awaiting_budget &&
     agent.active_release_id !== null
   );
 }
@@ -111,7 +114,7 @@ export function NewConversation({
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const canWrite = useCan("sessions:write");
+  const scopeReason = useScopeReason("sessions:write");
   const shareScope = startShareScope(useMe()?.session_defaults?.share_scope);
   const legendId = useId();
   const textId = useId();
@@ -163,6 +166,10 @@ export function NewConversation({
     },
     onError: (error) => {
       if (error.status >= 400 && error.status < 500) unanswered.current = null;
+      if (reasonCode(error) === "agent_budget_zero")
+        void queryClient.invalidateQueries({
+          queryKey: queryKeysOf(client).agents,
+        });
     },
   });
 
@@ -210,9 +217,6 @@ export function NewConversation({
     submit();
   };
 
-  const scopeReason = canWrite
-    ? undefined
-    : t("guard.missingScope", { scope: "sessions:write" });
   const error = create.error
     ? newSessionRefusal(create.error, t, locale)
     : undefined;
@@ -306,6 +310,8 @@ export function NewConversation({
                       >
                         {emergencyStopped(each) ? (
                           <EmergencyStopWord short={false} />
+                        ) : each.awaiting_budget ? (
+                          t("budgetZero.state")
                         ) : (
                           (each.description ?? "")
                         )}

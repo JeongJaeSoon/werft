@@ -114,8 +114,20 @@ const input = z.strictObject({
   changed_at: z.iso
     .datetime({ offset: true })
     .describe("When the item last changed, as its place reports it."),
-  goal: text.describe("What the task would do, in one or two sentences."),
-  done_when: text.describe("How a person would know it is done."),
+  offer: text.describe(
+    "What the channel reads on the card: what you suggest and why, in one or two sentences in the channel's language, said politely to a person who may start it (in Korean, 합니다체). Leave out instructions, how it ends, what it will not do and where it answers.",
+  ),
+  changes: z
+    .boolean()
+    .describe(
+      "Whether the task would change files, GitHub or another service; false when it only reads and answers. The card says which.",
+    ),
+  goal: text.describe(
+    "The task's instructions, which the card does not show. Its first line names the task in short, in the channel's language; the rest says what to do and what not to do.",
+  ),
+  done_when: text.describe(
+    "How a person would know it is done. The task gets it; the card does not show it.",
+  ),
   repository: z
     .string()
     .min(1)
@@ -151,6 +163,8 @@ const SKIPPED: Record<LookAroundProposalSkip, string> = {
     "Not proposed: work about this item is already running. Do not propose it again in this run.",
   expired_without_change:
     "Not proposed: an earlier proposal about this item expired and the item has not changed since. Propose it again only after it changes.",
+  started_without_change:
+    "Not proposed: a person already started a task about this item and the item has not changed since. Propose it again only after it changes.",
 };
 
 const REFUSED: Record<
@@ -167,8 +181,8 @@ const REFUSED: Record<
 
 const DESCRIPTION = [
   "Proposes one task about one item found in a place this look-around routine watches. A person starts it, or it expires; nothing runs until then.",
-  "It writes only the proposal in Werft and nothing outside it. Call it once per item worth a task, with the place's id, the item, when the item last changed, what the task would do, and how much it matters beside the run's others.",
-  "The answer says whether it was proposed, or why not: a proposal or work about the item is already open, or an earlier one expired with no change since.",
+  "It writes only the proposal in Werft and nothing outside it. Call it once per item worth a task, with the place's id, the item, when the item last changed, what you offer the channel, what the task would do, and how much it matters beside the run's others.",
+  "The answer says whether it was proposed, or why not: a proposal or work about the item is already open, or an earlier one expired or was started with no change since.",
 ].join(" ");
 
 /**
@@ -225,6 +239,8 @@ export function lookAroundPart(deps: {
                 goal: args.goal,
                 doneWhen: args.done_when,
                 repository: args.repository ?? null,
+                offer: args.offer,
+                changes: args.changes,
               },
               importance: args.importance,
               targetState: now === "open" || now === "closed" ? now : null,

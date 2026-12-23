@@ -478,6 +478,7 @@ domains:
       - tests/docker-slot.test.ts
       - tests/e2e/real-model.test.ts
       - tests/e2e/shared-network.test.ts
+      - tests/eks-probe.test.ts
       - tests/kata-docker-check.test.ts
       - tests/local-sh.test.ts
       - tests/seat-load.test.ts
@@ -534,6 +535,7 @@ domains:
       - tests/integration-jobs.
       - tests/seat-load.
       - tests/kata-docker-check.
+      - tests/eks-probe.
       - tests/docker-slot.
       - tests/kind-smoke.
       - tests/kind-measure.
@@ -712,6 +714,7 @@ domains:
       - tests/docs-i18n-code.
       - tests/docs-links.
       - tests/docs-meta-pairs.
+      - tests/docs-permission-tables.
       - tests/docs-reader-contract.
       - tests/docs-self-hosting-commands.
       - tests/docs-self-hosting-facts.

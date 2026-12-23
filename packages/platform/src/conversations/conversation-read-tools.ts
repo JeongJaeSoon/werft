@@ -22,6 +22,7 @@ import type {
 import { repositoryIdOf } from "../catalog/index.ts";
 import type { ConversationRuntimeTokenCaller } from "../ports/conversation-turn-queue.ts";
 import { nextRunAt, readRoutineSchedule } from "../routines/index.ts";
+import { withoutBudgetAmounts } from "../sessions/index.ts";
 import type { SessionViewer } from "../sessions/ports/session-share-store.ts";
 import type { SessionReader } from "../sessions/ports/session-unit-of-work.ts";
 import type {
@@ -204,7 +205,7 @@ export function createConversationReadTools(deps: {
   threads: ConversationThreadReader;
   door: ConversationChannelDoor;
   /** The channel summary, read through the context assembler. */
-  contexts: Pick<TopicTurnContexts, "channelSummary">;
+  contexts: Pick<TopicTurnContexts, "channelSummary" | "sharing">;
   /** A task's events, read as the session API reads them. */
   events: Pick<SessionReader, "readEvents">;
   /** The agent's repository reads; absent, every one is refused. */
@@ -259,6 +260,12 @@ export function createConversationReadTools(deps: {
     // The topic's next turn reads them back from there, whichever API
     // process hands it out.
     if (!(await deps.store.addDirectSources(turn.turnId, keys))) {
+      throw new ReadAfterTurnEnded();
+    }
+  }
+
+  async function internalRead(turn: ConversationToolTurn): Promise<void> {
+    if (!(await deps.store.markInternalRead(turn.turnId))) {
       throw new ReadAfterTurnEnded();
     }
   }
@@ -332,14 +339,18 @@ export function createConversationReadTools(deps: {
   async function readSummary(
     turn: ConversationToolTurn,
   ): Promise<ConversationReadToolOutcome> {
+    const sharing = await deps.contexts.sharing(turn);
+    if (sharing !== "internal") {
+      return {
+        outcome: "refused",
+        reason:
+          sharing === null ? "audience_unconfirmed" : "external_shared_channel",
+      };
+    }
     // A DM has no channel, so no summary.
     const summary =
       turn.place.kind === "channel"
-        ? await deps.contexts.channelSummary({
-            workspaceId: turn.workspaceId,
-            agentId: turn.agentId,
-            conversationId: turn.conversationId,
-          })
+        ? await deps.contexts.channelSummary(turn)
         : null;
     const lines = summary?.outcome === "read" ? summary.lines : [];
     const text = fittedReadResult(
@@ -352,6 +363,7 @@ export function createConversationReadTools(deps: {
       dropLast,
     );
     const kept = (JSON.parse(text) as { lines: unknown[] }).lines.length;
+    await internalRead(turn);
     await sourcesRead(
       turn,
       lines.slice(0, kept).flatMap((line) => line.sources),
@@ -362,8 +374,10 @@ export function createConversationReadTools(deps: {
   async function readTurns(
     turn: ConversationToolTurn,
   ): Promise<ConversationReadToolOutcome> {
+    const internal = (await deps.contexts.sharing(turn)) === "internal";
     const records = await deps.store.endedTurns({
       turn,
+      topicOnly: !internal,
       limit: CONVERSATION_READ_LIST_LIMIT,
     });
     const text = fittedReadResult(
@@ -379,6 +393,7 @@ export function createConversationReadTools(deps: {
       dropLast,
     );
     const kept = (JSON.parse(text) as { turns: unknown[] }).turns.length;
+    if (internal) await internalRead(turn);
     await sourcesRead(
       turn,
       records.slice(0, kept).flatMap((record) => record.sources),
@@ -463,7 +478,8 @@ export function createConversationReadTools(deps: {
       };
     }
     const steps = (await newestEvents(task)).flatMap((item) => {
-      const step = stepOf(item);
+      // Said on to a channel, whose readers may not all see the budget.
+      const step = stepOf(withoutBudgetAmounts(item));
       return step === null ? [] : [step];
     });
     const text = fittedReadResult(

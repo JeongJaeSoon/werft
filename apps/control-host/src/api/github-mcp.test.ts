@@ -7,7 +7,12 @@ import {
   expect,
   test,
 } from "bun:test";
-import { generateKeyPairSync, randomUUID } from "node:crypto";
+import {
+  createHmac,
+  generateKeyPairSync,
+  randomBytes,
+  randomUUID,
+} from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type AgentGitHub,
@@ -30,6 +35,7 @@ import {
   createPostgresPushIntents,
   createPostgresPushRequests,
   createPostgresSessionUnitOfWork,
+  createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
   settleTurnPushIntents,
   turnRowPlace,
@@ -59,7 +65,9 @@ import {
   GITHUB_MCP_UPSTREAM_PATH,
   githubMcpBinding,
   type PushActor,
+  SecretKey,
   type SessionCatalog,
+  signBuiltinMcpGrant,
   WERFT_MCP_INSTRUCTIONS,
   WERFT_MCP_UPSTREAM_PATH,
   WERFT_PROPOSE_TASK_TOOL,
@@ -86,17 +94,25 @@ import {
 import { werftMcpParts } from "./routes/extensions/builtin/werft-mcp.ts";
 
 const AUTHORIZER_BEARER = "authorizer-bearer-for-tests-0123456789abcdef";
-const GRANT_KEY = githubMcpGrantKeyOf({
-  hostname: "127.0.0.1",
-  port: 1,
-  token: AUTHORIZER_BEARER,
-});
-
-const WERFT_GRANT_KEY = werftMcpGrantKeyOf({
-  hostname: "127.0.0.1",
-  port: 1,
-  token: AUTHORIZER_BEARER,
-});
+const MASTER_KEY_HEX = randomBytes(32).toString("hex");
+// Each call reads the master key anew, as each API replica does at its start:
+// the gateway that signs and the listener that checks share no key object.
+const replicaKeys = () => {
+  const masterKey = SecretKey.fromHex(MASTER_KEY_HEX, "test");
+  return {
+    github: githubMcpGrantKeyOf(masterKey),
+    werft: werftMcpGrantKeyOf(masterKey),
+  };
+};
+const SIGNING = replicaKeys();
+const CHECKING = replicaKeys();
+// Keys that are not the API's own.
+const OTHER_GITHUB_KEY = createHmac("sha256", AUTHORIZER_BEARER)
+  .update("werft github mcp grant v1")
+  .digest();
+const OTHER_WERFT_KEY = createHmac("sha256", AUTHORIZER_BEARER)
+  .update("werft werft mcp grant v1")
+  .digest();
 const WERFT_VERSION = "v9.9.9-test";
 
 const catalog: SessionCatalog = testCatalog({
@@ -172,10 +188,12 @@ beforeEach(async () => {
     work: createPostgresWorkerUnitOfWork(db),
     catalog,
     checkpoints: acceptAllCheckpoints,
+    authorization,
+    pending: createPostgresWorkerPendingStore(db),
     mcp: createPostgresMcpEgressStore(db),
-    githubMcp: { store, grantKey: GRANT_KEY },
+    githubMcp: { store, grantKey: SIGNING.github },
     werftMcp: {
-      grantKey: WERFT_GRANT_KEY,
+      grantKey: SIGNING.werft,
       tools: werftMcpToolNames(werftParts),
     },
     options: {
@@ -191,14 +209,14 @@ beforeEach(async () => {
     logger: createLogger({ sinks: [] }),
     token: AUTHORIZER_BEARER,
     werftMcp: {
-      grantKey: WERFT_GRANT_KEY,
+      grantKey: CHECKING.werft,
       handle: createWerftMcpServer({
         parts: werftParts,
         version: WERFT_VERSION,
       }),
     },
     githubMcp: {
-      grantKey: GRANT_KEY,
+      grantKey: CHECKING.github,
       handle: createGitHubMcpServer({
         store,
         authorization,
@@ -668,6 +686,7 @@ describe("the built-in github MCP server on stored rows", () => {
         .from(schema.turns)
         .where(eq(schema.turns.sessionId, seed.claim.session_id));
       let ended = 0;
+      let answered = 0;
       const allow = async (
         id: string,
         overrides: {
@@ -738,7 +757,10 @@ describe("the built-in github MCP server on stored rows", () => {
           asked = old?.id ?? 0;
         }
         const over = asked !== (turn?.id ?? 0);
+        answered += 1;
         await db.insert(schema.pendingRequests).values({
+          answerSequence: answered,
+          answeredAt: new Date(Date.now() + answered),
           requestId,
           sessionId: seed.claim.session_id,
           turnId: asked,
@@ -1010,25 +1032,69 @@ describe("the built-in github MCP server on stored rows", () => {
         },
       ],
     ];
+    const anotherGiver = async (userId: string) => {
+      const [member] = await db
+        .select({ workspaceId: schema.memberships.workspaceId })
+        .from(schema.memberships)
+        .where(eq(schema.memberships.userId, userId));
+      const workspaceId = member?.workspaceId ?? "";
+      const giver = randomUUID();
+      await db.insert(schema.users).values({
+        id: giver,
+        email: `${giver}@example.invalid`,
+        passwordHash: "argon2id$placeholder",
+        displayName: "giver",
+      });
+      await db
+        .insert(schema.memberships)
+        .values({ workspaceId, userId: giver, role: "admin" });
+      return { workspaceId, giver };
+    };
     for (const [what, change] of gone) {
+      // Any tool's allow: past this the call runs inside the worker.
+      test(`an allow reaches the worker as a denial once its giver ${what}, a new one as given, and one it took is not recalled`, async () => {
+        const { allow, claim, token, userId } = await asking();
+        const { workspaceId, giver } = await anotherGiver(userId);
+        const scope = {
+          session_id: claim.session_id,
+          turn_id: null,
+          attempt_id: claim.attempt_id,
+          lease_epoch: claim.lease_epoch,
+          execution_generation: claim.execution_generation,
+          auth_revision: claim.auth_revision,
+        };
+        const decisions = async (after: number) =>
+          (
+            await gateway.pendingControl(
+              {
+                kind: "session",
+                attemptId: scope.attempt_id,
+                sessionId: scope.session_id,
+                leaseEpoch: scope.lease_epoch,
+                executionGeneration: scope.execution_generation,
+                authRevision: scope.auth_revision,
+              },
+              { ...scope, answers_after: after },
+            )
+          ).answers.map(({ answer }) =>
+            answer.kind === "permission" ? answer.decision : answer.kind,
+          );
+        const id = randomUUID();
+        await allow(id, { by: giver });
+        expect(await decisions(0)).toEqual(["allow"]);
+        await change(workspaceId, giver);
+        expect(await decisions(1)).toEqual([]);
+        expect(await decisions(0)).toEqual(["deny"]);
+        await allow(id);
+        expect(await decisions(1)).toEqual(["allow"]);
+        // The withheld one is unspent on record, and the new one still counts.
+        expect(outcome(await merge(token, id))).toBe("internal_error");
+      });
+
       for (const parked of [false, true]) {
         test(`an allow ${parked ? "given after the turn parked" : "of this very call"} runs nothing once its giver ${what}, and a new one runs it`, async () => {
           const { token, allow, userId } = await asking();
-          const [member] = await db
-            .select({ workspaceId: schema.memberships.workspaceId })
-            .from(schema.memberships)
-            .where(eq(schema.memberships.userId, userId));
-          const workspaceId = member?.workspaceId ?? "";
-          const giver = randomUUID();
-          await db.insert(schema.users).values({
-            id: giver,
-            email: `${giver}@example.invalid`,
-            passwordHash: "argon2id$placeholder",
-            displayName: "giver",
-          });
-          await db
-            .insert(schema.memberships)
-            .values({ workspaceId, userId: giver, role: "admin" });
+          const { workspaceId, giver } = await anotherGiver(userId);
           const id = randomUUID();
           await allow(id, { by: giver, ...(parked ? { moved: {} } : {}) });
           await change(workspaceId, giver);
@@ -1338,6 +1404,24 @@ describe("the built-in werft MCP server on stored rows", () => {
     expect((await report(args)).body).toMatchObject({
       result: { structuredContent: { outcome: "refused" } },
     });
+  });
+
+  test("a grant signed with any key but the API's own is refused by both servers", async () => {
+    const { claim } = await seeded({ werft: true });
+    for (const [path, key] of [
+      [GITHUB_MCP_UPSTREAM_PATH, OTHER_GITHUB_KEY],
+      [WERFT_MCP_UPSTREAM_PATH, OTHER_WERFT_KEY],
+    ] as const) {
+      const signed = signBuiltinMcpGrant(
+        key,
+        { sessionId: claim.session_id, attemptId: claim.attempt_id },
+        Date.now(),
+      );
+      const answered = await call(path, [
+        ["authorization", `Bearer ${signed}`],
+      ]);
+      expect({ path, status: answered.status }).toEqual({ path, status: 401 });
+    }
   });
 
   test("a grant for one built-in server does not open the other", async () => {
@@ -2386,7 +2470,6 @@ describe("get_pull_request by number, on stored rows and a fake GitHub", () => {
             agentId: w.agentId,
             reason: "stop",
             principal: w.otherAdmin.principal,
-            managerRoles: ["admin"],
           }),
         ).toMatchObject({ outcome: "stopped" }),
     ],

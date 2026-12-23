@@ -436,6 +436,7 @@ describe("routineRunInput", () => {
       "no_agent_admin",
       "place_unreachable",
       "membership_unconfirmed",
+      "channel_shared",
       "sharing_unconfirmed",
       "thread_work_stopped",
       "budget_refused",

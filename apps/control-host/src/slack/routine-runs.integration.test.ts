@@ -118,7 +118,6 @@ const PERSON = "U0OWNER";
 const STRANGER = "U0OTHER";
 const CHANNEL = "C0OPS";
 const BOT_CREDENTIAL = `bot-${randomUUID()}`;
-const MANAGERS = ["admin"] as const;
 const LIMITS = {
   EXECUTION_SLOT_LIMIT: "10",
   SESSION_COST_LIMIT_USD: "25",
@@ -195,7 +194,8 @@ function useDatabase(engine: string) {
  */
 async function agentInSlack(
   options: {
-    budgetUsd?: number | null;
+    /** 100 by default; `spent`: a budget already used up this month. */
+    budgetUsd?: number | "spent";
     /** A budget on the agent's managing team as well; none by default. */
     teamBudgetUsd?: number;
     /**
@@ -304,7 +304,6 @@ async function agentInSlack(
     agentId,
     key: { appId: APP_ID, teamId: TEAM },
     credentialRef: "slack_bot_token",
-    managerRoles: MANAGERS,
   });
   if (linked.outcome !== "linked") throw new Error(linked.outcome);
   const bound = await createPostgresSurfaceBindingStore(db).set({
@@ -316,7 +315,6 @@ async function agentInSlack(
     mode: "on",
     home: false,
     ceiling: DEFAULT_SURFACE_CEILING,
-    managerRoles: MANAGERS,
   });
   if (bound.outcome !== "set") throw new Error(bound.outcome);
   if (options.privateChannel) {
@@ -337,9 +335,18 @@ async function agentInSlack(
       people: options.privateChannel === true ? [PERSON] : [],
     });
   }
-  const budgetUsd = options.budgetUsd === undefined ? 100 : options.budgetUsd;
-  if (budgetUsd !== null) {
-    await setAgentBudget({ workspaceId, agentId, owner }, budgetUsd);
+  const spent = options.budgetUsd === "spent";
+  const budgetUsd = spent ? 1 : Number(options.budgetUsd ?? 100);
+  await setAgentBudget({ workspaceId, agentId, owner }, budgetUsd);
+  if (spent) {
+    await db.insert(schema.budgetAccounts).values({
+      id: randomUUID() as never,
+      workspaceId,
+      ownerKind: "agent",
+      ownerId: agentId,
+      periodStart: sql<string>`date_trunc('month', clock_timestamp() AT TIME ZONE 'UTC')::date`,
+      spentCostUsd: budgetUsd,
+    });
   }
   if (options.teamBudgetUsd !== undefined) {
     const set = await createPostgresTeamStore(db).setBudgetLimit({
@@ -383,10 +390,9 @@ async function setAgentBudget(
     workspaceId: of.workspaceId,
     agentId: of.agentId,
     principal: of.owner,
-    managerRoles: MANAGERS,
     agentAdmins: false,
     receiptId: randomUUID(),
-    limit: { costUsd, tokens: null },
+    limit: { costUsd },
   });
   if (set.outcome !== "set") throw new Error(set.outcome);
 }
@@ -680,9 +686,9 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     (fixture: Fixture) => Promise<unknown>,
   ][] = [
     [
-      "an agent with no budget of its own",
+      "an agent whose budget is used up",
       "budget_refused",
-      { budgetUsd: null },
+      { budgetUsd: "spent" },
       async () => {},
     ],
     [
@@ -708,7 +714,6 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
           agentId: fixture.agentId,
           bindingId: fixture.bindingId,
           reason: "test",
-          managerRoles: MANAGERS,
         });
         expect(stopped.outcome).toBe("stopped");
       },
@@ -772,7 +777,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     slack.channels.set(CHANNEL, { isExtShared: true });
     expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
     expect((await stateOf(fixture, routine.id)).runs).toEqual([
-      ["skipped", "place_unreachable"],
+      ["skipped", "channel_shared"],
     ]);
     expect(await sessionsOf(fixture)).toEqual([]);
     expect(await channelHeard(fixture)).toEqual([true, true]);
@@ -920,7 +925,6 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       agentId: fixture.agentId,
       bindingId: fixture.bindingId,
       reason: "test",
-      managerRoles: MANAGERS,
     });
     expect(stopped.outcome).toBe("stopped");
     const [after] = await queuedTurnsOf(fixture);
@@ -1205,25 +1209,35 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     },
   );
 
-  test("an agent with no budget takes no routine run though its team has one: skipped as budget_refused, nothing posted", async () => {
-    const fixture = await agentInSlack({ budgetUsd: null, teamBudgetUsd: 100 });
+  test("an agent with a budget of 0 takes no routine run though its team has one: skipped as budget_zero with nothing posted and no miss counted, and the first time after a budget runs", async () => {
+    const fixture = await agentInSlack({ budgetUsd: 0, teamBudgetUsd: 100 });
     // What the settings tab reads to say its own work is off.
     const screen = await createPostgresAgentBudgetStore(db).get(
       fixture.workspaceId,
       fixture.agentId,
     );
-    expect(screen?.limit).toEqual({ costUsd: null, tokens: null });
+    expect(screen?.limit).toEqual({ costUsd: 0 });
     const routine = await routineOf(fixture);
-    expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+    // One more than the misses in a row that pause a routine.
+    for (let run = 0; run < 4; run += 1) {
+      if (run > 0) await dueAgain(routine.id);
+      expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+    }
     expect(await noticesOf(routine.id)).toEqual([]);
     expect(await sessionsOf(fixture)).toEqual([]);
-    expect(
-      (await runsOf(routine.id)).map((run) => [run.state, run.reason]),
-    ).toEqual([["skipped", "budget_refused"]]);
+    expect(await stateOf(fixture, routine.id)).toEqual({
+      misses: 0,
+      runs: Array.from({ length: 4 }, () => ["skipped", "budget_zero"]),
+    });
+
+    await setAgentBudget(fixture, 100);
+    await dueAgain(routine.id);
+    expect(await pass()).not.toMatchObject({ skipped: 1 });
+    expect((await stateOf(fixture, routine.id)).runs).toHaveLength(5);
   });
 
   test("a budget that refuses three times in a row: after two the routine is on; the third pauses it for misses and one line goes to the top of its channel, calling its maker and admin once", async () => {
-    const fixture = await agentInSlack({ budgetUsd: null });
+    const fixture = await agentInSlack({ budgetUsd: "spent" });
     await db.execute(
       sql`UPDATE users SET locale = 'en' WHERE id = ${fixture.ownerId}::uuid`,
     );
@@ -1313,8 +1327,8 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     };
   };
 
-  test("a channel introduction asks no model on the agent's team budget: the agent with none of its own is greeted, and queues once it has its own", async () => {
-    const fixture = await agentInSlack({ budgetUsd: null, teamBudgetUsd: 100 });
+  test("a channel introduction asks no model on the agent's team budget: the agent with a budget of 0 is greeted, and queues once it has its own", async () => {
+    const fixture = await agentInSlack({ budgetUsd: 0, teamBudgetUsd: 100 });
     const catalog = slackCatalog(db, LIMITS);
     await catalog.refresh();
     let queued = 0;
@@ -1365,13 +1379,18 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
   });
 
   test("a due follow-up of the agent is read against the agent's budget: its team's alone wakes none, its own does", async () => {
-    const fixture = await agentInSlack({ budgetUsd: null, teamBudgetUsd: 100 });
+    const fixture = await agentInSlack({ budgetUsd: 0, teamBudgetUsd: 100 });
     const read = slackFollowUpPlaces(db, {
-      membership: async () => {
-        throw new Error("no channel's membership is asked here");
+      door: {
+        membership: async () => {
+          throw new Error("no channel's membership is asked here");
+        },
+        slackMembership: async () => {
+          throw new Error("no channel's membership is asked here");
+        },
       },
-      slackMembership: async () => {
-        throw new Error("no channel's membership is asked here");
+      sharingOf: async () => {
+        throw new Error("no channel's sharing is asked here");
       },
     });
     const due = {
@@ -1386,6 +1405,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     expect(await read(due)).toEqual({
       block: "budget_refused",
       asker: null,
+      sharing: null,
       release: expect.objectContaining({ id: fixture.releaseId }),
     });
 
@@ -2705,7 +2725,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     });
 
     test("a budget that refuses three times in a row: the third pauses it for misses and its one line goes in the thread, not at the top of the channel, calling its maker once", async () => {
-      const fixture = await agentInSlack({ budgetUsd: null });
+      const fixture = await agentInSlack({ budgetUsd: "spent" });
       await db.execute(
         sql`UPDATE users SET locale = 'en' WHERE id = ${fixture.ownerId}::uuid`,
       );
@@ -3153,3 +3173,94 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     });
   });
 });
+
+describe.each(ENGINES)(
+  "a budget line for a home channel no one heard who shares (%s)",
+  (engine) => {
+    useDatabase(engine);
+
+    /** An agent at 80% of its budget, not yet told in its quiet home channel. */
+    async function atLine() {
+      const fixture = await agentInSlack();
+      await db
+        .update(surfaceBindings)
+        .set({ home: true })
+        .where(eq(surfaceBindings.id, fixture.bindingId));
+      const account = randomUUID();
+      await db.execute(sql`
+      INSERT INTO budget_accounts (id, workspace_id, owner_kind, owner_id, period_start)
+      VALUES (${account}, ${fixture.workspaceId}, 'agent', ${fixture.agentId},
+        (date_trunc('month', clock_timestamp() AT TIME ZONE 'UTC'))::date)`);
+      await db.execute(sql`
+      INSERT INTO agent_budget_alerts (account_id, line, workspace_id, limit_usd)
+      VALUES (${account}, 80, ${fixture.workspaceId}, 1000000)`);
+      return async () => {
+        const lines = await db
+          .select({
+            status: schema.slackOutbox.status,
+            code: schema.slackOutbox.errorCode,
+          })
+          .from(schema.slackOutbox)
+          .where(eq(schema.slackOutbox.kind, "budget_notice"));
+        const [home] = await db
+          .select({
+            shared: surfaceBindings.externalShared,
+            heardAt: surfaceBindings.externalSharedAt,
+          })
+          .from(surfaceBindings)
+          .where(eq(surfaceBindings.id, fixture.bindingId));
+        return {
+          posted: slack.messages.map((message) => message.channelId),
+          lines,
+          heard: home?.heardAt == null ? null : home.shared,
+        };
+      };
+    }
+
+    test.each([
+      ["not shared, so it goes", {}, [CHANNEL], "sent", null, false],
+      ["shared", { isExtShared: true }, [], "failed", "channel_shared", true],
+      [
+        "another organization invited",
+        { isPendingExtShared: true },
+        [],
+        "failed",
+        "channel_shared",
+        true,
+      ],
+    ])(
+      "Slack is asked as the line goes out, and its answer is kept: %s",
+      async (_what, channel, posted, status, code, heard) => {
+        const state = await atLine();
+        slack.channels.set(CHANNEL, channel);
+        await sendOutbox();
+        await sendOutbox();
+        expect(await state()).toEqual({
+          posted,
+          lines: [{ status: status as "sent" | "failed", code }],
+          heard,
+        });
+      },
+    );
+
+    test("while Slack does not say, the line is neither sent nor kept as sent; the next try asks again, and it goes once", async () => {
+      const state = await atLine();
+      slack.failures.set("conversations.info", "fatal_error");
+      await sendOutbox();
+      expect(await state()).toEqual({
+        posted: [],
+        lines: [{ status: "pending", code: "sharing_unconfirmed" }],
+        heard: null,
+      });
+      slack.failures.clear();
+      await db.execute(sql`UPDATE slack_outbox SET next_attempt_at = now()`);
+      await sendOutbox();
+      await sendOutbox();
+      expect(await state()).toEqual({
+        posted: [CHANNEL],
+        lines: [{ status: "sent", code: null }],
+        heard: false,
+      });
+    });
+  },
+);

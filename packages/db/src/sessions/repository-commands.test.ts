@@ -195,6 +195,7 @@ test("only names cross the API connection boundary and history holds no commands
     "createdAt",
     "moment",
     "outcome",
+    "reason",
     "reportedAt",
     "repositoryId",
     "sessionId",
@@ -233,13 +234,14 @@ test("a public-looking API connection name is excluded from claim and marked sec
   expect(event?.payload).toMatchObject({ skipped: ["secret_name"] });
 });
 
-test("old workers receive only safe values in the prompt, and a stale fence gets neither", async () => {
+test("old workers receive no values, only a note, and a stale fence gets neither", async () => {
   expect(await claimRepositoryEnvironment(db, scope, false, false)).toEqual({});
   const stale = { ...scope, auth_revision: 10 };
   expect(await claimRepositoryEnvironment(db, stale, true, true)).toEqual({});
   expect(await repositoryTurnInstructions(db, stale, 1)).toBeNull();
   const line = await repositoryTurnInstructions(db, scope, 1);
-  expect(line).toContain(publicValue);
+  expect(line).toContain("after the session has moved to a new worker");
+  expect(line).not.toContain(publicValue);
   expect(line).not.toContain(secret);
   expect(line).not.toContain("forbidden");
 });
@@ -286,6 +288,32 @@ async function deliver(sequence: number, canReport = true) {
   await claimRepositoryEnvironment(db, scope, true, canReport);
   return repositoryTurnInstructions(db, scope, sequence, "web");
 }
+
+test.each([
+  ["refused", true],
+  ["failed", false],
+] as const)(
+  "the agent's reason is kept, masked, only on a refusal (%s)",
+  async (outcome, kept) => {
+    await deliver(1);
+    const value = crypto.randomUUID();
+    const store = createPostgresRepositoryCommandStore(db);
+    await store.record(grant, {
+      repository: "web",
+      outcome,
+      reason: ` it wants token=${value} first `,
+    });
+    await closeTurn();
+    const [result] = (await db.select().from(schema.events))
+      .map((event) => event.payload as Record<string, unknown>)
+      .filter((data) => data.subtype === "repository_command_result");
+    expect(result?.reason).toBe(
+      kept ? "it wants token=[REDACTED] first" : undefined,
+    );
+    const rows = await db.select().from(schema.sessionRepositoryCommands);
+    expect(JSON.stringify([rows, result])).not.toContain(value);
+  },
+);
 
 test("a new worker still gets the setup of a delivery whose turn was cut before it was judged", async () => {
   expect(await deliver(1)).toContain("prepare");

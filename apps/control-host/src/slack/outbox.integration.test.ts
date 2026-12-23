@@ -140,7 +140,6 @@ const THREAD = "100.000100";
 const CONSOLE = "https://console.example";
 // Made here, at runtime: the fake only checks it is the one it handed out.
 const BOT_CREDENTIAL = `bot-${randomBytes(12).toString("hex")}`;
-const MANAGERS = ["admin"] as const;
 const ENVIRONMENT = {
   EXECUTION_SLOT_LIMIT: "10",
   SESSION_COST_LIMIT_USD: "25",
@@ -318,7 +317,6 @@ async function agentInSlack({
     agentId,
     key: { appId: APP_ID, teamId: TEAM },
     credentialRef: "slack_bot_token",
-    managerRoles: MANAGERS,
   });
   if (linked.outcome !== "linked") throw new Error(linked.outcome);
   const bound = await createPostgresSurfaceBindingStore(db).set({
@@ -330,7 +328,6 @@ async function agentInSlack({
     mode: "on",
     home: false,
     ceiling: DEFAULT_SURFACE_CEILING,
-    managerRoles: MANAGERS,
   });
   if (bound.outcome !== "set") throw new Error(bound.outcome);
   await db.insert(linkedAccounts).values({
@@ -3765,7 +3762,6 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
       mode: "on",
       home: false,
       ceiling: DEFAULT_SURFACE_CEILING,
-      managerRoles: MANAGERS,
     });
     if (rebound.outcome !== "set") throw new Error(rebound.outcome);
     expect(rebound.binding.status).toBe("pending_approval");

@@ -17,6 +17,8 @@
       "requesterSlackUserId": null,
       "locale": null,
       "budgetRefusal": null,
+      "budgetZeroReader": null,
+      "budgetTellable": false,
       "sessionLimit": null,
       "state": "failed",
       "events": []
@@ -40,6 +42,8 @@
       "requesterSlackUserId": null,
       "locale": null,
       "budgetRefusal": null,
+      "budgetZeroReader": null,
+      "budgetTellable": false,
       "sessionLimit": null,
       "state": "failed",
       "events": []
@@ -63,6 +67,8 @@
       "requesterSlackUserId": null,
       "locale": null,
       "budgetRefusal": null,
+      "budgetZeroReader": null,
+      "budgetTellable": false,
       "sessionLimit": null,
       "state": "failed",
       "events": []
@@ -86,6 +92,8 @@
       "requesterSlackUserId": null,
       "locale": null,
       "budgetRefusal": null,
+      "budgetZeroReader": null,
+      "budgetTellable": false,
       "sessionLimit": null,
       "state": "completed",
       "events": []
@@ -107,6 +115,8 @@
       "requesterSlackUserId": null,
       "locale": null,
       "budgetRefusal": null,
+      "budgetZeroReader": null,
+      "budgetTellable": false,
       "sessionLimit": null,
       "state": "failed",
       "events": []
@@ -130,6 +140,8 @@
       "requesterSlackUserId": null,
       "locale": null,
       "budgetRefusal": null,
+      "budgetZeroReader": null,
+      "budgetTellable": false,
       "sessionLimit": null,
       "state": "failed",
       "events": []
@@ -151,6 +163,8 @@
       "requesterSlackUserId": null,
       "locale": null,
       "budgetRefusal": null,
+      "budgetZeroReader": null,
+      "budgetTellable": false,
       "sessionLimit": null,
       "state": "failed",
       "events": []
@@ -174,6 +188,8 @@
       "requesterSlackUserId": null,
       "locale": null,
       "budgetRefusal": null,
+      "budgetZeroReader": null,
+      "budgetTellable": false,
       "sessionLimit": null,
       "state": "failed",
       "events": []
@@ -197,6 +213,8 @@
       "requesterSlackUserId": null,
       "locale": null,
       "budgetRefusal": null,
+      "budgetZeroReader": null,
+      "budgetTellable": false,
       "sessionLimit": null,
       "state": "failed",
       "events": []
@@ -220,6 +238,8 @@
       "requesterSlackUserId": null,
       "locale": null,
       "budgetRefusal": null,
+      "budgetZeroReader": null,
+      "budgetTellable": false,
       "sessionLimit": null,
       "state": "failed",
       "events": []
@@ -243,6 +263,8 @@
       "requesterSlackUserId": null,
       "locale": null,
       "budgetRefusal": null,
+      "budgetZeroReader": null,
+      "budgetTellable": false,
       "sessionLimit": null,
       "state": "failed",
       "events": []
@@ -266,6 +288,8 @@
       "requesterSlackUserId": null,
       "locale": null,
       "budgetRefusal": null,
+      "budgetZeroReader": null,
+      "budgetTellable": false,
       "sessionLimit": null,
       "state": "failed",
       "events": []
@@ -289,6 +313,8 @@
       "requesterSlackUserId": null,
       "locale": null,
       "budgetRefusal": null,
+      "budgetZeroReader": null,
+      "budgetTellable": false,
       "sessionLimit": null,
       "state": "failed",
       "events": []
@@ -312,6 +338,8 @@
       "requesterSlackUserId": null,
       "locale": null,
       "budgetRefusal": null,
+      "budgetZeroReader": null,
+      "budgetTellable": false,
       "sessionLimit": null,
       "state": "failed",
       "events": []
@@ -335,6 +363,8 @@
       "requesterSlackUserId": null,
       "locale": null,
       "budgetRefusal": null,
+      "budgetZeroReader": null,
+      "budgetTellable": false,
       "sessionLimit": null,
       "state": "failed",
       "events": []
@@ -358,6 +388,8 @@
       "requesterSlackUserId": null,
       "locale": null,
       "budgetRefusal": null,
+      "budgetZeroReader": null,
+      "budgetTellable": false,
       "sessionLimit": null,
       "state": "failed",
       "events": []
@@ -381,6 +413,8 @@
       "requesterSlackUserId": null,
       "locale": null,
       "budgetRefusal": null,
+      "budgetZeroReader": null,
+      "budgetTellable": false,
       "sessionLimit": null,
       "state": "failed",
       "events": []
@@ -404,6 +438,8 @@
       "requesterSlackUserId": null,
       "locale": null,
       "budgetRefusal": null,
+      "budgetZeroReader": null,
+      "budgetTellable": false,
       "sessionLimit": null,
       "state": "failed",
       "events": []
@@ -427,6 +463,8 @@
       "requesterSlackUserId": null,
       "locale": null,
       "budgetRefusal": null,
+      "budgetZeroReader": null,
+      "budgetTellable": false,
       "sessionLimit": null,
       "state": "failed",
       "events": []
@@ -450,6 +488,8 @@
       "requesterSlackUserId": null,
       "locale": null,
       "budgetRefusal": null,
+      "budgetZeroReader": null,
+      "budgetTellable": false,
       "sessionLimit": null,
       "state": "failed",
       "events": []
@@ -473,6 +513,8 @@
       "requesterSlackUserId": null,
       "locale": null,
       "budgetRefusal": null,
+      "budgetZeroReader": null,
+      "budgetTellable": false,
       "sessionLimit": null,
       "state": "completed",
       "events": []
@@ -497,6 +539,8 @@
       "requesterSlackUserId": null,
       "locale": null,
       "budgetRefusal": null,
+      "budgetZeroReader": null,
+      "budgetTellable": false,
       "sessionLimit": null,
       "state": "failed",
       "events": []
@@ -518,6 +562,8 @@
       "requesterSlackUserId": null,
       "locale": null,
       "budgetRefusal": null,
+      "budgetZeroReader": null,
+      "budgetTellable": false,
       "sessionLimit": null,
       "state": "failed",
       "events": []
@@ -550,6 +596,8 @@
       "requesterSlackUserId": "U0A2ASKER",
       "locale": "ja",
       "budgetRefusal": null,
+      "budgetZeroReader": null,
+      "budgetTellable": false,
       "sessionLimit": null,
       "state": "completed",
       "events": [
@@ -592,6 +640,8 @@
       "requesterSlackUserId": "U0A2FIXED",
       "locale": "ko",
       "budgetRefusal": null,
+      "budgetZeroReader": null,
+      "budgetTellable": false,
       "sessionLimit": null,
       "state": "completed",
       "events": []
@@ -618,6 +668,8 @@
         "first": true,
         "owner": "team"
       },
+      "budgetZeroReader": null,
+      "budgetTellable": false,
       "sessionLimit": null,
       "state": "failed",
       "events": []
@@ -642,6 +694,8 @@
         "first": false,
         "owner": "user"
       },
+      "budgetZeroReader": null,
+      "budgetTellable": false,
       "sessionLimit": null,
       "state": "failed",
       "events": []
@@ -665,6 +719,8 @@
       "requesterSlackUserId": null,
       "locale": null,
       "budgetRefusal": null,
+      "budgetZeroReader": null,
+      "budgetTellable": false,
       "sessionLimit": "spend",
       "state": "failed",
       "events": []
@@ -688,6 +744,8 @@
       "requesterSlackUserId": "U0A2STARTER",
       "locale": "ja",
       "budgetRefusal": null,
+      "budgetZeroReader": null,
+      "budgetTellable": false,
       "sessionLimit": null,
       "state": "completed",
       "events": []
@@ -709,6 +767,8 @@
       "requesterSlackUserId": "U0A2LATER",
       "locale": "ja",
       "budgetRefusal": null,
+      "budgetZeroReader": null,
+      "budgetTellable": false,
       "sessionLimit": null,
       "state": "completed",
       "events": []

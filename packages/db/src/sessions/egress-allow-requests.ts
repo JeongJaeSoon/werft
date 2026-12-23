@@ -6,7 +6,7 @@ import type {
 } from "@werft-ai/contracts";
 import type { EgressAllowRequestStore, Principal } from "@werft-ai/platform";
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
-import { userDisplayName } from "../access-control/index.ts";
+import { lockManager, userDisplayName } from "../access-control/index.ts";
 import { unarchivedAgents } from "../agents/index.ts";
 import {
   decodeCreatedAtCursor,
@@ -24,7 +24,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { placedFor, plainAllow } from "./egress-bundle-match.ts";
 import { createPostgresEgressDenialRead } from "./egress-denials.ts";
-import { addEgressDestination, stillManager } from "./egress-destinations.ts";
+import { addEgressDestination, egressBlocked } from "./egress-destinations.ts";
 
 // Requests to allow a host:port the workspace's agents were refused. One open
 // request per address (a partial unique index), each agent's ask a row of its
@@ -277,6 +277,9 @@ export function createPostgresEgressAllowRequestStore(
         if (!(await unarchivedAgents(tx, ws, [agentId])).has(agentId)) {
           return { outcome: "agent_not_found" as const };
         }
+        if (await egressBlocked(tx, ws, agentId, input.host, input.port)) {
+          return { outcome: "address_blocked" as const };
+        }
         const [allowed] = await tx
           .select({ id: egressBundleEntries.id })
           .from(egressBundleEntries)
@@ -449,7 +452,7 @@ export function createPostgresEgressAllowRequestStore(
           await tx.execute(
             sql`SELECT pg_advisory_xact_lock(hashtext('installation_config'))`,
           );
-          if (!(await stillManager(tx, ws, input.actorUserId))) {
+          if (!(await lockManager(tx, ws, input.actorUserId))) {
             return { outcome: "actor_inactive" as const };
           }
           const [request] = await tx
@@ -480,6 +483,19 @@ export function createPostgresEgressAllowRequestStore(
             rowsFor = askers.filter((agentId) => live.has(agentId));
             if (rowsFor.length === 0) {
               return { outcome: "requesters_archived" as const };
+            }
+          }
+          // A block is added under the lock taken above, so none lands between
+          // this and the rows. A workspace row opens nothing for an asking
+          // agent's own block either.
+          for (const agentId of new Set([
+            ...rowsFor,
+            ...(input.scope === "workspace" ? askers : []),
+          ])) {
+            if (
+              await egressBlocked(tx, ws, agentId, request.host, request.port)
+            ) {
+              return { outcome: "address_blocked" as const };
             }
           }
           const destinationIds: string[] = [];
@@ -537,7 +553,7 @@ export function createPostgresEgressAllowRequestStore(
     return(input) {
       const ws = input.workspaceId.toLowerCase();
       return db.transaction(async (tx) => {
-        if (!(await stillManager(tx, ws, input.actorUserId))) {
+        if (!(await lockManager(tx, ws, input.actorUserId))) {
           return { outcome: "actor_inactive" as const };
         }
         const [request] = await tx
@@ -586,7 +602,7 @@ export function createPostgresEgressAllowRequestStore(
     returnOpen(input) {
       const ws = input.workspaceId.toLowerCase();
       return db.transaction(async (tx) => {
-        if (!(await stillManager(tx, ws, input.actorUserId))) {
+        if (!(await lockManager(tx, ws, input.actorUserId))) {
           return { outcome: "actor_inactive" as const };
         }
         const closed = await tx

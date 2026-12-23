@@ -1,6 +1,8 @@
 import {
   auditRetentionRequestSchema,
   auditRetentionResponseSchema,
+  auditSlackTextRequestSchema,
+  auditSlackTextResponseSchema,
   personalMcpReviewRequestSchema,
   personalMcpReviewResponseSchema,
   publicWebReadRequestSchema,
@@ -14,6 +16,7 @@ import {
   workspaceParamsSchema,
 } from "@werft-ai/contracts";
 import {
+  type AuditChatTextSettingStore,
   type AuditRetentionStore,
   type AuthorizationPolicy,
   NOT_FOUND,
@@ -35,6 +38,7 @@ import { requireParams } from "../errors.ts";
 export interface WorkspaceRouteDeps {
   authorization: AuthorizationPolicy;
   retention: AuditRetentionStore;
+  auditSlackText: AuditChatTextSettingStore;
   slackGuests: SlackGuestSettingStore;
   webFetchPreflight: WebFetchPreflightSettingStore;
   webSearch: WebSearchSettingStore;
@@ -87,6 +91,46 @@ export function registerWorkspaceRoutes(
       throw NOT_FOUND();
     }
     return jsonWithSchema(context, auditRetentionResponseSchema, body);
+  });
+  apiRoute(router, "setAuditSlackText", async (context) => {
+    const caller = context.get("caller");
+    const principal = context.get("principal");
+    const params = requireParams(context, workspaceParamsSchema);
+    const workspaceId = params.id.toLowerCase();
+    // Asked before the body is read, as for audit retention.
+    const decision = await deps.authorization.authorize({
+      subject: caller.subject,
+      action: "audit_slack_text.manage",
+      resource: {
+        kind: "workspace",
+        id: workspaceId,
+        owner_scope: workspaceId,
+      },
+      request_id: caller.requestId,
+    });
+    if (decision.reason_code === "not_found") {
+      throw NOT_FOUND();
+    }
+    if (decision.outcome !== "allow" || principal.kind !== "user") {
+      throw new SessionServiceError(
+        "FORBIDDEN",
+        "Only the primary owner can change what audit reads hide",
+      );
+    }
+    const body = await parseJsonBody(context, auditSlackTextRequestSchema);
+    const receiptId = await deps.auditSlackText.setAuditSlackTextHidden({
+      workspaceId,
+      actorUserId: principal.id,
+      principal: caller,
+      hidden: body.audit_slack_text_hidden,
+    });
+    if (receiptId === null) {
+      throw NOT_FOUND();
+    }
+    return jsonWithSchema(context, auditSlackTextResponseSchema, {
+      audit_slack_text_hidden: body.audit_slack_text_hidden,
+      receipt_id: receiptId,
+    });
   });
   apiRoute(router, "setSlackGuest", async (context) => {
     const caller = context.get("caller");

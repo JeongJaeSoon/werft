@@ -292,6 +292,28 @@ describe("chatItems for a turn its worker's lost lease cut off", () => {
     expect(items.filter((item) => "ownershipLost" in item)).toHaveLength(1);
   });
 
+  test.each([
+    ["agent_deleted", "failed", "session.event.agentDeleted"],
+    ["permission_revoked", "interrupted", "session.event.permissionRevoked"],
+  ] as const)(
+    "a turn ended for %s says so, running or still queued, and offers no way on",
+    (terminal_reason, ended, text) => {
+      const items = chatItems(
+        [],
+        [ended, "cancelled" as const].map((status, index) => ({
+          ...turn(String(index + 1), "Run the ten steps", null),
+          status,
+          terminal_reason,
+          ended_at: "2026-11-23T01:01:30.000Z",
+        })),
+        ({ key }) => key,
+      );
+      expect(items.filter((item) => item.kind !== "user")).toMatchObject(
+        ["ended:1", "ended:2"].map((id) => ({ kind: "notice", id, text })),
+      );
+    },
+  );
+
   test("each cut-off reason is marked apart: the lost lease, the gone worker, the emergency stop", () => {
     const marks = (terminal_reason: string) => {
       const [, cut] = chatItems(
@@ -821,7 +843,13 @@ describe("chatItems for a repository's commands", () => {
   const system = (id: string, data: Record<string, unknown>) =>
     frame(id, "1", "1", { event: "system", data: { type: "system", ...data } });
 
-  test("says in the conversation that they stopped, and nothing for each run", () => {
+  test.each([
+    ["command_failed", undefined, "command_failed"],
+    ["refused", undefined, "refused"],
+    ["refused", "it deletes files", "refused.reason"],
+    ["no_result", undefined, "no_result"],
+    ["succeeded", undefined, null],
+  ])("says what came of them in one line (%s, %s)", (outcome, reason, key) => {
     expect(
       shape(
         chatItems(
@@ -830,8 +858,22 @@ describe("chatItems for a repository's commands", () => {
               subtype: "repository_command_result",
               repository: "web",
               moment: "resume",
-              outcome: "no_result",
+              outcome,
+              reason,
             }),
+          ],
+          [],
+          (part) => part.key,
+        ),
+      ),
+    ).toEqual(key ? [["notice", `session.event.commandResult.${key}`]] : []);
+  });
+
+  test("says in the conversation that they stopped", () => {
+    expect(
+      shape(
+        chatItems(
+          [
             system("2", {
               subtype: "repository_commands_stopped",
               repository: "web",

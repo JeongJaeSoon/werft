@@ -31,6 +31,19 @@ Workspace admins manage entries in the console under **Settings > System > Websi
 
 There is no cap on the number of addresses. Adding an address leaves an `allow_egress_destination` receipt and removing one leaves `remove_egress_destination`. Leaving the port empty uses `443`, and picking no agent applies the entry to the whole workspace. Picking methods (one or more of GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS) and path patterns makes an entry that opens only those requests. When `methods` is left out, the API and the console both save the entry as read-only (`GET`, `HEAD`, `OPTIONS`). To open every method, name all seven; the console's **All methods** sends them so. An entry saved without methods before this default keeps every method. Write a private address as its IP address and press **Allow private address** in the confirmation to add it as `private`. That confirmation applies to IP addresses only. A name that resolves to a private address is refused with `resolves_to_private` whether or not it is confirmed, because the address a name points to can change after it is saved. Agent code reaches internal addresses with no credentials and no request inspection, so verify the target before allowing it.
 
+### Block an address [#block]
+
+A workspace admin can block a `host:port` (or a `*.` name) by choosing **Block** in the **Add address** dialog, or by sending `kind: "block"` to the API. A block names a host, a port and a scope; it cannot be narrowed to methods or paths.
+
+- A block wins over every allow for the address. A block on the workspace also shuts an agent's allow. A covered allow row is not removed; it says "Block wins".
+- A covered address cannot be requested or approved (`address_blocked`). Remove the block first.
+- A refusal a block made is recorded with the reason "blocked by an admin".
+- **It does not apply to model, Git or MCP requests.** The routes that carry credentials do not read blocks; remove that connection to stop them. The [direct call](#credential-addresses) to a model connection address is shut by a block.
+- **Only that port of that name is blocked.** A block on `example.org:443` leaves `example.org:80` as it was. To block other ports too, add a row for each. If public web reading is on, other ports of the site or its IP address may still be open for reading only.
+- New connections are refused as soon as the block is saved, and open connections usually close within 30 seconds. While the server does not answer, they can last about 90 seconds longer.
+- Removing a block opens again the allows and public web reading it covered.
+- Adding and removing write `allow_egress_destination` and `remove_egress_destination` receipts with `kind: "block"`; the audit log screen shows them as "Add a blocked address" and "Remove a blocked address".
+
 ### Opening every name under a name [#wildcard]
 
 A leading `*.` opens every name under the rest. `*.docs.example.com` opens `cdn1.docs.example.com` and `a.b.docs.example.com` at any depth, and not `docs.example.com` itself; add that as its own entry. Only a leading `*.` and a name of two labels or more is accepted. `*` alone, `*.com`, `docs.*.com`, `example.*`, `cdn*.example.com` and `*.*.example.com` are refused with `400 host_invalid`.
@@ -53,6 +66,7 @@ A leading `*.` opens every name under the rest. `*.docs.example.com` opens `cdn1
 | `400 private_address_unacknowledged` | Private address sent without `"acknowledge_private": true` |
 | `400 path_pattern_invalid` | A path pattern that is not accepted. In `details`, `index` (pattern position counted from 0), `problem` (`syntax`, `too_long`, `repeat_too_large`, `too_complex`), and `at` (character position counted from 0) tell where it went wrong; the console shows the position and character counted from 1 |
 | `400 path_patterns_too_long` | An entry's path patterns together exceed 2,000 bytes (3 bytes per Korean character, 4 more per pattern). `details.bytes` carries the count. Split them by adding another entry for the same address |
+| `400 block_narrowed` | A block (`kind: "block"`) sent with `methods`, `path_patterns` or `preset` |
 | `404 agent_not_found` | `agent_id` does not belong to this workspace |
 | `503 unreachable` | Host name failed DNS resolution (nothing saved) |
 | `503 installation_hosts_pending` | Installation's own host list not yet known (includes `retry`; nothing saved) |
@@ -136,14 +150,14 @@ Connections blocked because their address is not listed, or because the request 
 
 When a turn asked for in Slack ends after a connection outside the allowed addresses was refused, one line under that turn's answer names the refused `host:port`. Paths and queries are not included. A method or path refused at an address that is already open is not listed there, and neither is a `host:port` refused because it carries a credential.
 
-Where someone outside the company may read it, the line names no address and says only "Some addresses were blocked. Ask a workspace admin." That covers a channel shared with another organization, a turn asked for by a guest or a person of another organization, a channel already known to hold a guest, and a channel whose kind or sharing is unknown. Werft does not ask Slack again to find guests, so an internal channel where no guest is known yet does show the addresses. Sharing is read from what Slack last reported, so a channel whose share event (`channel_shared`) was missed still counts as internal.
+Where someone outside the company may read it, the line names no address and says only "Some addresses were blocked. Ask a workspace admin." That covers a channel shared with another organization or with a pending invitation to one, a turn asked for by a guest or a person of another organization, a channel already known to hold a guest, and a channel whose kind or sharing is unknown. Werft does not ask Slack again to find guests, so an internal channel where no guest is known yet does show the addresses. Sharing is read from what Slack last reported, so a channel whose share event (`channel_shared`) was missed still counts as internal.
 
 Each row's `reasons`, `methods`, and `hints` carry each value from the refusals grouped into it once, and the console shows the reasons and refused methods under the row. The API and records from before these fields existed have none of the three.
 
 | `reasons` value | Meaning |
 | --- | --- |
 | `not_listed` | Not an allowed address |
-| `blocked` | A block entry matched |
+| `blocked` | Blocked by an admin |
 | `method` | Method not allowed |
 | `path` | Path not allowed |
 | `traversal` | A path that could be read another way |
@@ -160,7 +174,7 @@ Rows are ordered newest-refused first, 50 per page (up to 100 via `limit`, pagin
 
 | Scope | Console screen | API |
 | --- | --- | --- |
-| Whole workspace (admins only) | Website access › **Refused addresses** tab | `GET /v1/workspace/egress-denials` (`agent_id: null` for sessions without an agent) |
+| Whole workspace (admins only) | Website access › **Refusal log** tab | `GET /v1/workspace/egress-denials` (`agent_id: null` for sessions without an agent) |
 | One agent (admins · agent admins) | Agent detail › **Access** tab | `GET /v1/agents/{id}/egress-denials` (`404` if missing or deleted) |
 
 ## Check reached addresses
@@ -191,7 +205,7 @@ Agent admins can ask workspace admins to allow a refused destination for their a
 
 ### Agent admins: submit an allow request
 
-1. On the agent's **Access** tab under **Refused addresses**, click **Ask to allow** on the row. Rows with an open or already-allowed request hide the button.
+1. On the agent's **Access** tab under **Refusal log**, click **Ask to allow** on the row. Rows with an open or already-allowed request hide the button.
 2. Optionally add a one-line note for the workspace admins and submit.
 3. Opening or joining a request records a `request_egress_destination` receipt along with the agent's first/last refused times and `recorded_denied_turns` ("N recorded refused turns").
 4. Track request status (Requested, Allowed, or Returned with reason) on the agent's **Access** tab. A returned request shown there is only one that this agent also asked for.
@@ -275,7 +289,7 @@ Web search (WebSearch) is a path of its own, apart from allowed addresses. Queri
 | One agent | Follows the workspace | Agent detail **Permissions** tab › **Web search** | Workspace admins (agent admins only read it) |
 
 - A session uses web search only while the workspace has it on and the agent is not turned off. While the workspace has it off, it is off whatever the agent's value.
-- Sessions of a turned-off agent do not see the WebSearch tool (from the next session started or resumed). For a session already running, the egress proxy refuses with `403` any model call carrying the web search tool from the next call on, and leaves one line under **Refused addresses** of the session and the agent with the model connection's host and the reason `web_search_off`. The request body is not kept.
+- Sessions of a turned-off agent do not see the WebSearch tool (from the next session started or resumed). For a session already running, the egress proxy refuses with `403` any model call carrying the web search tool from the next call on, and leaves one line under **Refusal log** of the session and the agent with the model connection's host and the reason `web_search_off`. The request body is not kept.
 - Each change leaves a receipt (`set_web_search`, and `set_agent_web_search` for an agent).
 - Reading a result page needs its address among the allowed addresses.
 

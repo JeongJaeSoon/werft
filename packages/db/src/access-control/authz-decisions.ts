@@ -8,29 +8,15 @@ import {
   countedRead,
   type DecisionEntry,
   type DecisionLog,
-  MANAGEMENT_ROLES,
   type RefusalOf,
+  roleHolds,
   type UnrecordedAllow,
 } from "@werft-ai/platform";
-import {
-  and,
-  eq,
-  getTableColumns,
-  inArray,
-  isNull,
-  type SQL,
-  sql,
-} from "drizzle-orm";
+import { eq, getTableColumns, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import {
-  authzDecisionRepeats,
-  authzDecisions,
-  memberships,
-  users,
-  workspaces,
-} from "../schema.ts";
+import { authzDecisionRepeats, authzDecisions, workspaces } from "../schema.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
-import { lockActorAccount } from "./people-locks.ts";
+import { lockedRole } from "./people-locks.ts";
 
 function decisionRow({ request, decision, ordinary }: DecisionEntry) {
   const { subject, resource, access } = request;
@@ -333,25 +319,7 @@ export function createPostgresAuditRetention(
       // Same lock as offboarding takes, so an admin disabled mid-request
       // cannot still write the setting.
       return db.transaction(async (tx) => {
-        await lockActorAccount(tx, adminUserId);
-        const admin = await tx
-          .select({ userId: memberships.userId })
-          .from(memberships)
-          .innerJoin(users, eq(users.id, memberships.userId))
-          .where(
-            and(
-              eq(memberships.workspaceId, workspaceId),
-              eq(memberships.userId, adminUserId),
-              inArray(memberships.role, [
-                ...(MANAGEMENT_ROLES["audit_retention.manage"] ?? []),
-              ]),
-              isNull(memberships.disabledAt),
-              isNull(users.disabledAt),
-            ),
-          )
-          .limit(1)
-          .for("share", { of: memberships });
-        if (admin.length === 0) return false;
+        const role = await lockedRole(tx, workspaceId, adminUserId);
         // The row is held so the value before is the one this replaces.
         const [before] = await tx
           .select({
@@ -362,7 +330,9 @@ export function createPostgresAuditRetention(
           .where(eq(workspaces.id, workspaceId))
           .for("update");
         // The same row lock a transfer of the primary owner waits for.
-        if (before?.primaryOwnerUserId !== adminUserId) return false;
+        const primaryOwner = before?.primaryOwnerUserId === adminUserId;
+        if (!before || !roleHolds(role, "audit_retention.manage", primaryOwner))
+          return false;
         await tx
           .update(workspaces)
           .set({

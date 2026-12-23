@@ -1,4 +1,5 @@
 import {
+  eventToolCall,
   type PendingRequest,
   type SessionDetail as SessionDetailData,
   type SessionEgressDenial,
@@ -56,6 +57,15 @@ type SystemRow = {
 
 type RecordRow = PlainRow | SystemRow;
 
+const TOOLS_SKIPPED = {
+  shared_channel: "session.record.toolsSkipped.sharedChannel",
+  requester: "session.record.toolsSkipped.requester",
+  unconfirmed: "session.record.toolsSkipped.unconfirmed",
+} as const satisfies Record<
+  NonNullable<TurnSummary["workspace_tools_skipped"]>,
+  string
+>;
+
 const brief = (text: string) =>
   text.length > BODY_MAX ? `${text.slice(0, BODY_MAX)}…` : text;
 
@@ -84,8 +94,10 @@ function groupLabel(at: string, now: number, t: BlockText, locale: string) {
 /**
  * The session's log in the activity tab, newest first and grouped by day:
  * its start and each message, the agent's replies and runs of tool calls,
- * and the system events (a routine's start, a watch, a reminder, a wait for
- * an answer, a failure, the end). Drawn from what the chat already holds.
+ * the system events (a routine's start, a watch, a reminder, a wait for an
+ * answer, a failure, the end), and notices such as a refused destination or
+ * why a turn left the workspace's tools unused. Drawn from what the chat
+ * already holds.
  */
 export function SessionRecord({
   session,
@@ -119,6 +131,15 @@ export function SessionRecord({
         destination: destinationOf(denial),
       }),
     }));
+    for (const turn of turns ?? []) {
+      if (turn.workspace_tools_skipped === undefined) continue;
+      notices.push({
+        kind: "notice",
+        id: `tools-skipped:${turn.turn_id}`,
+        at: turn.ended_at ?? turn.created_at,
+        text: t(TOOLS_SKIPPED[turn.workspace_tools_skipped]),
+      });
+    }
     for (const item of groupTools(
       chatItems(events, turns, formatMessage, notices),
     )) {
@@ -219,6 +240,41 @@ export function SessionRecord({
       return notice ? [{ notice, frame, index }] : [];
     });
     const current = session.wakeup;
+    // What the engine asked of its wakeup tool: the events say when a watch is
+    // due, and only these say what it was for and whether the agent stopped it.
+    const asked = events.flatMap(({ payload, attemptId }, index) => {
+      if (payload.event !== "assistant") return [];
+      const call = eventToolCall(payload.data);
+      // A subagent's wakeups are not the session's.
+      const { parent_tool_use_id } = payload.data as {
+        parent_tool_use_id?: unknown;
+      };
+      if (call?.name !== "ScheduleWakeup" || parent_tool_use_id != null)
+        return [];
+      const { stop, prompt } = call.input as {
+        stop?: unknown;
+        prompt?: unknown;
+      };
+      return [{ index, attemptId, stop: stop === true, prompt }];
+    });
+    /** False only when the agent stopped the one and then watched for something else. */
+    const tookItsPlace = (
+      one: (typeof wakeups)[number],
+      other: (typeof wakeups)[number],
+    ) => {
+      const mine = asked.filter(
+        (call) => call.attemptId === one.frame.attemptId,
+      );
+      const stopped = mine.some(
+        (call) =>
+          call.stop && call.index > one.index && call.index < other.index,
+      );
+      if (!stopped) return true;
+      const promptOf = (before: number) =>
+        mine.filter((call) => !call.stop && call.index < before).pop()?.prompt;
+      const prompt = promptOf(one.index);
+      return typeof prompt === "string" && prompt === promptOf(other.index);
+    };
     const watch = (
       id: string,
       at: string,
@@ -268,8 +324,12 @@ export function SessionRecord({
               frame.attemptId !== null &&
               other.frame.attemptId === frame.attemptId),
       );
-      if (next?.notice.kind === "set") continue;
-      const closing = next;
+      if (
+        next?.notice.kind === "set" &&
+        tookItsPlace({ notice, frame, index }, next)
+      )
+        continue;
+      const closing = next?.notice.kind === "set" ? undefined : next;
       const isCurrent =
         current !== null &&
         current !== undefined &&

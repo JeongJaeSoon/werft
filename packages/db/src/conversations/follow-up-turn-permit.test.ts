@@ -87,6 +87,7 @@ describe("the permit of a turn a follow-up woke", () => {
       followUp,
       block: null,
       asker: null,
+      sharing: "internal",
       claimMs: MINUTE,
       turnId: randomUUID() as ConversationTurnId,
       releaseId: null,
@@ -159,7 +160,7 @@ describe("the permit of a turn a follow-up woke", () => {
       db,
       world.workspaceId,
       { kind: "agent", agentId: world.agentId },
-      { costUsd: null, tokens: RESERVE.tokens * 100 },
+      { costUsd: RESERVE.costUsd * 100 },
     );
   }, 60_000);
 

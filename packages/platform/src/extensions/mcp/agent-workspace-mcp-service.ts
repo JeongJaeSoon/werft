@@ -11,7 +11,6 @@ import {
   type Caller,
   consoleSessionRequired,
   consoleUserOf,
-  MANAGEMENT_ROLES,
   NOT_FOUND,
   OUTRANKED,
   requirePermitted,
@@ -153,7 +152,6 @@ export function createAgentWorkspaceMcpService(deps: {
           seenServerIds: seen,
           userId,
           principal: caller,
-          managerRoles: MANAGEMENT_ROLES["agent.manage"] ?? [],
         }),
       );
       if (result.outcome !== "saved") throw NOT_FOUND();
@@ -190,7 +188,6 @@ export function createAgentWorkspaceMcpService(deps: {
           blocked: names,
           userId,
           principal: caller,
-          managerRoles: MANAGEMENT_ROLES["agent.manage"] ?? [],
         }),
         // The server is in the path, not in the request body.
         { server_unknown: NOT_FOUND },

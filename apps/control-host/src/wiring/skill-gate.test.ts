@@ -42,6 +42,7 @@ const input = (extra: ReturnType<typeof file>[] = []): SkillGateInput => ({
   after: [file("skills/pdf/SKILL.md", text(SKILL)), ...extra],
   repositoryRootFiles: ["LICENSE"],
   allowedHosts: new Set(["example.com"]),
+  pythonModules: null,
 });
 
 describe("the gate in a process of its own", () => {
