@@ -42,6 +42,10 @@ export type EndedModelCall = {
   streamError: ModelCallStreamError | null;
   providerRequestId: string | null;
   providerMessageId: string | null;
+  inputTokens?: number;
+  outputTokens?: number;
+  cacheCreationInputTokens?: number;
+  cacheReadInputTokens?: number;
   firstHeaderMs: number | null;
   durationMs: number;
   /** How long ago it ended, in ms. */

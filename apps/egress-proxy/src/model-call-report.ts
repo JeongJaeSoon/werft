@@ -4,7 +4,7 @@ import { secretsOf } from "./credential-headers.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { providerBusy } from "./provider-line-hold.ts";
 import { createReportLine } from "./report-line.ts";
-import type { UsageMeter } from "./usage.ts";
+import type { MessagesUsage, UsageMeter } from "./usage.ts";
 
 /** How a model call ended, as the control host's record names it. */
 type ModelCallEnd =
@@ -30,6 +30,14 @@ export type ModelCall = {
   provider_request_id: string | null;
   /** The provider's own number for the message a successful answer carried. */
   provider_message_id: string | null;
+  /** As the usage report says them of a successful answer; null for no such. */
+  tokens: Pick<
+    MessagesUsage,
+    | "input_tokens"
+    | "output_tokens"
+    | "cache_creation_input_tokens"
+    | "cache_read_input_tokens"
+  > | null;
   /** The answer's head, in ms from the request's going; null before one. */
   first_header_ms: number | null;
   /** The answer's end or its cut, from the same instant. */
@@ -81,6 +89,7 @@ export function modelCallRecord(
       stream_error: null,
       provider_request_id: requestId,
       provider_message_id: null,
+      tokens: null,
       first_header_ms: headMs,
       duration_ms: Math.round(endedAt - sentAt),
       endedAt,
@@ -98,13 +107,19 @@ export function modelCallRecord(
       );
       if (!response.ok) ended(providerBusy(response) ? "busy" : "error");
     },
-    /** A successful answer's body was read to `read`, by the model it named. */
-    answered(meter: UsageMeter, read: BodyEnd, answeredBy: string): void {
+    /** A successful answer's body was read to `read`, and used `usage`. */
+    answered(meter: UsageMeter, read: BodyEnd, usage: MessagesUsage): void {
       const end = meter.end();
       ended(answerEnd(end, read), {
-        model: answeredBy,
+        model: usage.model,
         stream_error: end.streamError,
         provider_message_id: numbered(end.messageId),
+        tokens: {
+          input_tokens: usage.input_tokens,
+          output_tokens: usage.output_tokens,
+          cache_creation_input_tokens: usage.cache_creation_input_tokens,
+          cache_read_input_tokens: usage.cache_read_input_tokens,
+        },
       });
     },
     /** No answer came. One that never went out because Werft held it is no call. */

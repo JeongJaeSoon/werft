@@ -330,6 +330,12 @@ describe("the egress ledgers the API server wires", () => {
         stream_error: "api_error",
         provider_request_id: "req_1",
         provider_message_id: "msg_1",
+        tokens: {
+          input_tokens: 1,
+          output_tokens: 2,
+          cache_creation_input_tokens: 3,
+          cache_read_input_tokens: 4,
+        },
         first_header_ms: 40,
         duration_ms: 40,
         ended_ago_ms: 0,
@@ -348,6 +354,10 @@ describe("the egress ledgers the API server wires", () => {
         streamError: "api_error",
         providerRequestId: "req_1",
         providerMessageId: "msg_1",
+        inputTokens: 1,
+        outputTokens: 2,
+        cacheCreationInputTokens: 3,
+        cacheReadInputTokens: 4,
       },
     ]);
     expect(dropped).toEqual([3]);

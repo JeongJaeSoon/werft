@@ -17,6 +17,10 @@ CREATE TABLE "model_calls" (
 	"stream_error" text,
 	"provider_request_id" text,
 	"provider_message_id" text,
+	"input_tokens" integer,
+	"output_tokens" integer,
+	"cache_creation_input_tokens" integer,
+	"cache_read_input_tokens" integer,
 	"first_header_ms" integer,
 	"duration_ms" integer,
 	"ended_at" timestamp with time zone NOT NULL,
@@ -26,6 +30,6 @@ CREATE TABLE "model_calls" (
 	CONSTRAINT "model_calls_times_check" CHECK ("model_calls"."first_header_ms" >= 0 AND "model_calls"."duration_ms" >= 0)
 );
 --> statement-breakpoint
-CREATE INDEX "model_calls_workspace_idx" ON "model_calls" USING btree ("workspace_id","ended_at") WHERE "model_calls"."workspace_id" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "model_calls_workspace_idx" ON "model_calls" USING btree ("workspace_id","ended_at","session_id","conversation_id","agent_id","connection_id","model","ended_as","http_status","first_header_ms","input_tokens","output_tokens","cache_creation_input_tokens","cache_read_input_tokens") WHERE "model_calls"."workspace_id" IS NOT NULL;--> statement-breakpoint
 CREATE INDEX "model_calls_session_idx" ON "model_calls" USING btree ("session_id","ended_at") WHERE "model_calls"."session_id" IS NOT NULL;--> statement-breakpoint
 CREATE INDEX "model_calls_provider_request_idx" ON "model_calls" USING btree ("provider_request_id") WHERE "model_calls"."provider_request_id" IS NOT NULL;

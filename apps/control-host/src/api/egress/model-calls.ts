@@ -18,6 +18,9 @@ export const EGRESS_MODEL_CALLS_PATH = "/model-calls";
 // What fits the integer column, over eleven days.
 const ms = z.number().int().nonnegative().max(999_999_999);
 
+// Four of them add up inside an integer too.
+const tokens = z.number().int().nonnegative().max(500_000_000);
+
 const streamErrors = z.enum(MODEL_CALL_STREAM_ERROR_VALUES);
 
 const providerNumber = z
@@ -47,6 +50,14 @@ const seen = {
     ),
   provider_request_id: providerNumber,
   provider_message_id: providerNumber,
+  tokens: z
+    .object({
+      input_tokens: tokens,
+      output_tokens: tokens,
+      cache_creation_input_tokens: tokens,
+      cache_read_input_tokens: tokens,
+    })
+    .nullable(),
   first_header_ms: ms.nullable(),
   duration_ms: ms,
   ended_ago_ms: ms,
@@ -105,6 +116,12 @@ export function answerModelCall(
         streamError: report.stream_error,
         providerRequestId: report.provider_request_id,
         providerMessageId: report.provider_message_id,
+        ...(report.tokens && {
+          inputTokens: report.tokens.input_tokens,
+          outputTokens: report.tokens.output_tokens,
+          cacheCreationInputTokens: report.tokens.cache_creation_input_tokens,
+          cacheReadInputTokens: report.tokens.cache_read_input_tokens,
+        }),
         firstHeaderMs: report.first_header_ms,
         durationMs: report.duration_ms,
         endedAgoMs: report.ended_ago_ms,

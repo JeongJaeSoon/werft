@@ -167,6 +167,12 @@ describe("how a model call ended", () => {
       stream_error: null,
       provider_request_id: null,
       provider_message_id: null,
+      tokens: {
+        input_tokens: 9,
+        output_tokens: expect.any(Number),
+        cache_creation_input_tokens: 0,
+        cache_read_input_tokens: 0,
+      },
       first_header_ms: expect.any(Number),
       duration_ms: expect.any(Number),
       ended_ago_ms: expect.any(Number),
@@ -242,6 +248,24 @@ describe("how a model call ended", () => {
     ] as const) {
       const { record } = await recordOf(answer);
       expect(record.provider_message_id).toBe(id);
+    }
+  });
+
+  test("a successful answer's four token counts are told, and none of an error", async () => {
+    const tokens = {
+      input_tokens: 1,
+      output_tokens: 2,
+      cache_creation_input_tokens: 3,
+      cache_read_input_tokens: 4,
+    };
+    for (const [status, told] of [
+      [200, tokens],
+      [500, null],
+    ] as const) {
+      const { record } = await recordOf(() =>
+        Response.json({ id: "msg_1", model: "m", usage: tokens }, { status }),
+      );
+      expect(record.tokens).toEqual(told);
     }
   });
 

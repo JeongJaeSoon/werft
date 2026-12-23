@@ -1301,7 +1301,7 @@ export function startCredentialProxy(
     return new Response(
       metered(guarded, meter, signal, (read) => {
         const usage = meter.result(sent);
-        record?.answered(meter, read, usage.model);
+        record?.answered(meter, read, usage);
         if (usage.estimated) {
           logger.warn("Provider usage estimated", {
             ...fields,

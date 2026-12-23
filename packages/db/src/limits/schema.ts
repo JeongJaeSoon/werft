@@ -223,6 +223,13 @@ export const modelCalls = pgTable(
     // `message.id` of the session's events (events.payload): it joins a call
     // to the tools it asked for. Null when no message came, or as above.
     providerMessageId: text("provider_message_id"),
+    // The money's own numbers for the call, written again here for a month of
+    // them to be added up without joining its three tables. No amount is
+    // worked out from these. Null unless a successful answer began.
+    inputTokens: integer("input_tokens"),
+    outputTokens: integer("output_tokens"),
+    cacheCreationInputTokens: integer("cache_creation_input_tokens"),
+    cacheReadInputTokens: integer("cache_read_input_tokens"),
     // The answer's head, not its first word, in ms from the request's going:
     // provider_usage's first_header_ms. Null when no head came.
     firstHeaderMs: integer("first_header_ms"),
@@ -250,9 +257,26 @@ export const modelCalls = pgTable(
       "model_calls_times_check",
       sql`${table.firstHeaderMs} >= 0 AND ${table.durationMs} >= 0`,
     ),
-    // A workspace's calls of a period, and a page of them, newest first.
+    // A workspace's calls of a period, and a page of them, newest first. What
+    // follows the time orders nothing: a month is counted from the index
+    // alone, without its rows.
     index("model_calls_workspace_idx")
-      .on(table.workspaceId, table.endedAt)
+      .on(
+        table.workspaceId,
+        table.endedAt,
+        table.sessionId,
+        table.conversationId,
+        table.agentId,
+        table.connectionId,
+        table.model,
+        table.endedAs,
+        table.httpStatus,
+        table.firstHeaderMs,
+        table.inputTokens,
+        table.outputTokens,
+        table.cacheCreationInputTokens,
+        table.cacheReadInputTokens,
+      )
       .where(sql`${table.workspaceId} IS NOT NULL`),
     // One session's calls, and through it an attempt's or a turn's.
     index("model_calls_session_idx")

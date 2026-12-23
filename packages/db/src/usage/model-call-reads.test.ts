@@ -315,11 +315,39 @@ test("each bucket counts its own calls by how they ended, with the wait of the c
   expect(read.firstResponse).toEqual({ p50Ms: 300, p95Ms: 5_000 });
 });
 
+test("a bucket's tokens are of the calls it kept whose answer began", async () => {
+  const it = await world();
+  const used = (inputTokens: number, more: Call = {}) =>
+    it.call({
+      sessionId: it.open,
+      inputTokens,
+      outputTokens: 20,
+      cacheCreationInputTokens: 300,
+      cacheReadInputTokens: 4_000,
+      endedAt: after(0),
+      ...more,
+    });
+  await used(1);
+  await used(2, { endedAs: "broken" });
+  await used(5, { endedAt: after(HOUR) });
+  await used(7, { model: "model-b" });
+  await used(9, { sessionId: it.hidden });
+  await it.call({ sessionId: it.open, endedAs: "busy", endedAt: after(0) });
+  const none = { input: 0, output: 0, cacheCreation: 0, cacheRead: 0 };
+  const read = await summary(it.reader, { models: ["model-a"] });
+  expect(read.buckets.map(({ tokens }) => tokens)).toEqual([
+    { input: 3, output: 40, cacheCreation: 600, cacheRead: 8_000 },
+    { input: 5, output: 20, cacheCreation: 300, cacheRead: 4_000 },
+    none,
+    none,
+  ]);
+});
+
 test("a filter narrows the figures and the list, and its own choices keep the counts it would have", async () => {
   const it = await world();
   const sessionId = it.open;
   const otherAgent = randomUUID();
-  const kept = await it.call({ sessionId, endedAs: "busy", firstHeaderMs: 9 });
+  const kept = await it.call({ sessionId, endedAs: "busy", firstHeaderMs: 15 });
   await it.call({ sessionId, firstHeaderMs: 700 });
   await it.call({ sessionId, endedAs: "busy", model: "model-b" });
   await it.call({ sessionId, endedAs: "busy", connectionId: "conn-b" });
@@ -336,7 +364,8 @@ test("a filter narrows the figures and the list, and its own choices keep the co
   expect(read.buckets.flatMap(({ ends }) => ends)).toEqual([
     { endedAs: "busy", httpStatus: null, calls: 1 },
   ]);
-  expect(read.firstResponse.p50Ms).toBe(9);
+  // To ten milliseconds.
+  expect(read.firstResponse.p50Ms).toBe(20);
   const byKey = (choices: { key: string | null; calls: number }[]) =>
     Object.fromEntries(choices.map(({ key, calls }) => [key, calls]));
   expect(
@@ -449,14 +478,22 @@ test("the usual is of the same connection and model's successes of seven days", 
     calls: 0,
     firstResponseMs: null,
     answerMs: null,
+    cacheRead: null,
   });
-  for (const [firstHeaderMs, durationMs] of [
-    [100, 1_100],
-    [200, 5_200],
-    [900, 3_900],
+  for (const [firstHeaderMs, durationMs, cacheReadInputTokens] of [
+    [100, 1_100, 0],
+    [200, 5_200, 12],
+    [900, 3_900, 196],
   ]) {
-    const endedAt = after(-DAY);
-    await it.call({ sessionId, endedAt, firstHeaderMs, durationMs });
+    const times = { endedAt: after(-DAY), firstHeaderMs, durationMs };
+    await it.call({
+      sessionId,
+      ...times,
+      inputTokens: 1,
+      outputTokens: 500,
+      cacheCreationInputTokens: 3,
+      cacheReadInputTokens,
+    });
   }
   const far = { sessionId, firstHeaderMs: 1, durationMs: 2 };
   await it.call({ ...far, endedAt: after(-7 * DAY - 1) });
@@ -472,6 +509,7 @@ test("the usual is of the same connection and model's successes of seven days", 
     calls: 3,
     firstResponseMs: 200,
     answerMs: 3_000,
+    cacheRead: 0.75,
   });
 });
 
@@ -504,13 +542,25 @@ test("a session's call knows which of its turn's calls it was", async () => {
 
 test("pages in every order hold each call once, those of the same time too", async () => {
   const it = await world();
-  const calls: { id: string; at: number; wait: number; took: number }[] = [];
-  for (let index = 0; index < 7; index += 1) {
+  // Each of the four counts decides a place among them.
+  const used = [
+    [9, 0, 0, 0],
+    [0, 8, 0, 0],
+    [0, 0, 7, 0],
+    [0, 0, 0, 6],
+    [2, 1, 1, 1],
+    [1, 1, 2, 1],
+    [1, 1, 1, 1],
+  ] as const;
+  type Placed = Record<"at" | "wait" | "took" | "tokens", number>;
+  const calls: (Placed & { id: string })[] = [];
+  for (const [index, [input, output, created, read]] of used.entries()) {
     const call = {
       id: randomUUID(),
       at: Math.floor(index / 3),
       wait: index % 2,
       took: 10 - Math.floor(index / 2),
+      tokens: input + output + created + read,
     };
     calls.push(call);
     await it.call({
@@ -519,14 +569,19 @@ test("pages in every order hold each call once, those of the same time too", asy
       endedAt: after(call.at),
       firstHeaderMs: call.wait,
       durationMs: call.took,
+      inputTokens: input,
+      outputTokens: output,
+      cacheCreationInputTokens: created,
+      cacheReadInputTokens: read,
     });
   }
   const untimed = await it.call({ sessionId: it.open, endedAt: after(HOUR) });
-  const sorted = (of: "at" | "wait" | "took") =>
+  const sorted = (of: keyof Placed) =>
     calls
       .toSorted((a, b) => b[of] - a[of] || (a.id < b.id ? 1 : -1))
       .map(({ id }) => id);
   expect(await listed(it, "recent")).toEqual([untimed, ...sorted("at")]);
   expect(await listed(it, "slowest_first_response")).toEqual(sorted("wait"));
   expect(await listed(it, "longest")).toEqual(sorted("took"));
+  expect(await listed(it, "most_tokens")).toEqual(sorted("tokens"));
 });

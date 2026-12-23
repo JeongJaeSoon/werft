@@ -54,13 +54,23 @@ export type ModelCallRow = {
   streamError: ModelCallStreamError | null;
   providerRequestId: string | null;
   providerMessageId: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  cacheCreationInputTokens: number | null;
+  cacheReadInputTokens: number | null;
+  /** The four added up. */
+  tokens: number | null;
   firstHeaderMs: number | null;
   durationMs: number | null;
   /** As the database writes it, to the microsecond a page goes on from. */
   endedAt: string;
 };
 
-export type ModelCallSort = "recent" | "longest" | "slowest_first_response";
+export type ModelCallSort =
+  | "recent"
+  | "longest"
+  | "slowest_first_response"
+  | "most_tokens";
 
 type EndCount = {
   endedAs: ModelCallEnd;
@@ -68,11 +78,19 @@ type EndCount = {
   httpStatus: number | null;
   calls: number;
 };
+/** To ten milliseconds. */
 type Latency = { p50Ms: number | null; p95Ms: number | null };
+/** Of the calls whose answer began. */
+type Tokens = {
+  input: number;
+  output: number;
+  cacheCreation: number;
+  cacheRead: number;
+};
 
 export type ModelCallSummary = {
   /** Every bucket of the period in order, one with no call too. */
-  buckets: ({ since: Date; ends: EndCount[] } & Latency)[];
+  buckets: ({ since: Date; ends: EndCount[]; tokens: Tokens } & Latency)[];
   firstResponse: Latency;
   /** What each choice of a filter would keep, under the other filters. */
   counts: {
@@ -117,37 +135,6 @@ const sessionSeen = (db: Database, viewer: SessionViewer, id: SQL): SQL =>
   sql`EXISTS (SELECT 1 FROM ${sessions} WHERE ${sessions.id} = ${id}
     AND ${sessionVisibleTo(db, viewer)} AND NOT ${sessionCleanedUp(sessions.id)})`;
 
-/**
- * The viewer may see the session or the conversation of the call `c`; one
- * that names neither is hidden. A call is left out of every figure and list
- * by this one rule, so no number tells that a hidden one is there.
- */
-const callSeen = (db: Database, viewer: SessionViewer): SQL =>
-  sql`CASE WHEN c.session_id IS NOT NULL
-    THEN ${sessionSeen(db, viewer, sql`c.session_id`)}
-    ELSE ${conversationVisibleTo(viewer, sql`c.conversation_id`)} END`;
-
-/** `callSeen`, asked once of each place in `calls` instead of each call. */
-const placesSeen = (db: Database, viewer: SessionViewer, calls: SQL): SQL =>
-  sql`SELECT place FROM (
-      SELECT DISTINCT session_id AS place FROM ${calls}
-      WHERE session_id IS NOT NULL) asked
-    WHERE ${sessionSeen(db, viewer, sql`asked.place`)}
-    UNION ALL
-    SELECT place FROM (
-      SELECT DISTINCT conversation_id AS place FROM ${calls}
-      WHERE session_id IS NULL AND conversation_id IS NOT NULL) talked
-    WHERE ${conversationVisibleTo(viewer, sql`talked.place`)}`;
-
-const PLACE = sql`COALESCE(c.session_id, c.conversation_id)`;
-
-/** `seen`: the places of the calls `read` keeps that the viewer may see. */
-const withSeen = (db: Database, viewer: SessionViewer, read: SQL): SQL =>
-  sql`WITH asked AS MATERIALIZED (
-      SELECT DISTINCT c.session_id, c.conversation_id
-      FROM ${modelCalls} c WHERE ${read}
-    ), seen AS MATERIALIZED (${placesSeen(db, viewer, sql`asked`)})`;
-
 // Its subqueries push a plan's cost past jit_above_cost, and compiling then
 // takes longer than the read (statusCounts in session-fleet.ts).
 const withoutJit = <T>(db: Database, statement: SQL): Promise<T[]> =>
@@ -155,6 +142,46 @@ const withoutJit = <T>(db: Database, statement: SQL): Promise<T[]> =>
     await tx.execute(sql`SET LOCAL jit = off`);
     return rowsOf<T>(await tx.execute(statement));
   });
+
+/**
+ * `read`, kept to the calls whose session or conversation the viewer may see;
+ * one that names neither is hidden. Every figure and list is of these alone,
+ * so no number tells that a hidden call is there. Asked once a place, and in
+ * a statement of its own: PostgreSQL shares the reading of the calls among
+ * workers when it is handed a list, not when it joins them to this query.
+ */
+async function seenOnly(
+  db: Database,
+  { viewer }: ModelCallReader,
+  read: SQL,
+): Promise<SQL> {
+  const places = await withoutJit<{ place: string }>(
+    db,
+    sql`WITH asked AS MATERIALIZED (
+      SELECT DISTINCT c.session_id, c.conversation_id
+      FROM ${modelCalls} c WHERE ${read}
+    )
+    SELECT session_id AS place
+    FROM (SELECT DISTINCT session_id FROM asked) asked
+    WHERE ${sessionSeen(db, viewer, sql`asked.session_id`)}
+    UNION ALL
+    SELECT conversation_id FROM asked
+    WHERE session_id IS NULL
+      AND ${conversationVisibleTo(viewer, sql`asked.conversation_id`)}`,
+  );
+  const ids = sql.param(places.map(({ place }) => place));
+  return sql`${read} AND COALESCE(c.session_id, c.conversation_id) = ANY(${ids}::uuid[])`;
+}
+
+// To ten milliseconds, so that a period's calls share few enough waits to be
+// counted by them: sorting each call's own takes longer than all the rest.
+const WAIT = sql`(c.first_header_ms + 5) / 10 * 10`;
+
+/** Of `waits` (`ms`, `calls`) by `key`: the calls up to each wait, and all. */
+const ranked = (waits: SQL, key: SQL): SQL =>
+  sql`SELECT ${key}, ms, sum(calls) OVER (PARTITION BY ${key} ORDER BY ms) AS upto,
+      sum(calls) OVER (PARTITION BY ${key}) AS total
+    FROM ${waits}`;
 
 /**
  * What the viewer may see of a period: its calls by how they ended and the
@@ -170,9 +197,13 @@ export async function modelCallSummary(
 ): Promise<ModelCallSummary> {
   const since = period.since.getTime();
   const width = (period.until.getTime() - since) / count;
-  const bucket = sql`width_bucket(extract(epoch FROM c.ended_at)::float8,
+  const bucket = sql`width_bucket(date_part('epoch', c.ended_at),
     ${since / 1_000}::float8, ${period.until.getTime() / 1_000}::float8, ${count}::integer)`;
-  const read = sql`${inReach(reader)} AND ${inPeriod(period)} AND ${ofSession(filter)}`;
+  const read = await seenOnly(
+    db,
+    reader,
+    sql`${inReach(reader)} AND ${inPeriod(period)} AND ${ofSession(filter)}`,
+  );
   const kept = filters(filter);
   const all = and(...Object.values(kept)) ?? sql`true`;
   const besides = (own: keyof typeof kept) =>
@@ -182,35 +213,48 @@ export async function modelCallSummary(
       NULL::integer, NULL::integer
     FROM cube c WHERE ${besides(part)} GROUP BY ${key}`;
   const rows = await withoutJit<{
-    part: "bucket" | "ends" | "models" | "agents" | "connections" | "wait";
+    part:
+      | "bucket"
+      | "tokens"
+      | "ends"
+      | "models"
+      | "agents"
+      | "connections"
+      | "wait";
     bucket: number | null;
     ended_as: ModelCallEnd;
     http_status: number | null;
     key: string | null;
-    calls: string | number;
+    /** The tokens of the kind `key`, of a `tokens` row. */
+    calls: string | number | null;
     p50: number | null;
     p95: number | null;
   }>(
     db,
-    // Cells keep the place apart, so who may see it is asked once a place and
-    // the period is counted once; the cube drops it.
-    sql`WITH cells AS MATERIALIZED (
-      SELECT c.session_id, c.conversation_id, ${bucket} AS bucket, c.ended_as,
+    sql`WITH cube AS MATERIALIZED (
+      SELECT ${bucket} AS bucket, c.ended_as,
         CASE WHEN c.ended_as = 'error' THEN c.http_status END AS http_status,
-        c.model, c.agent_id, c.connection_id, count(*) AS calls
+        c.model, c.agent_id, c.connection_id, count(*) AS calls,
+        sum(c.input_tokens) AS input, sum(c.output_tokens) AS output,
+        sum(c.cache_creation_input_tokens) AS created,
+        sum(c.cache_read_input_tokens) AS read
       FROM ${modelCalls} c WHERE ${read}
-      GROUP BY 1, 2, 3, 4, 5, 6, 7, 8
-    ), seen AS MATERIALIZED (${placesSeen(db, reader.viewer, sql`cells`)}),
-    cube AS MATERIALIZED (
-      SELECT c.bucket, c.ended_as, c.http_status, c.model, c.agent_id,
-        c.connection_id, sum(c.calls) AS calls
-      FROM cells c JOIN seen ON seen.place = ${PLACE}
       GROUP BY 1, 2, 3, 4, 5, 6
+    ), waits AS (
+      SELECT ${bucket} AS bucket, ${WAIT} AS ms, count(*) AS calls
+      FROM ${modelCalls} c
+      WHERE ${read} AND ${all} AND c.first_header_ms IS NOT NULL GROUP BY 1, 2
     )
     SELECT 'bucket' AS part, c.bucket, c.ended_as, c.http_status,
       NULL::text AS key, sum(c.calls) AS calls,
       NULL::integer AS p50, NULL::integer AS p95
     FROM cube c WHERE ${all} GROUP BY c.bucket, c.ended_as, c.http_status
+    UNION ALL
+    SELECT 'tokens', c.bucket, NULL, NULL, used.kind, sum(used.tokens), NULL, NULL
+    FROM cube c CROSS JOIN LATERAL (VALUES ('input', c.input),
+      ('output', c.output), ('cacheCreation', c.created), ('cacheRead', c.read)
+    ) used(kind, tokens)
+    WHERE ${all} GROUP BY c.bucket, used.kind
     UNION ALL
     SELECT 'ends', NULL, c.ended_as, c.http_status, NULL, sum(c.calls), NULL, NULL
     FROM cube c WHERE ${besides("ends")} GROUP BY c.ended_as, c.http_status
@@ -218,13 +262,15 @@ export async function modelCallSummary(
     UNION ALL ${choices("agents", sql`c.agent_id::text`)}
     UNION ALL ${choices("connections", sql`c.connection_id`)}
     UNION ALL
-    SELECT 'wait', waited.bucket, NULL, NULL, NULL, count(*),
-      percentile_disc(0.5) WITHIN GROUP (ORDER BY waited.ms),
-      percentile_disc(0.95) WITHIN GROUP (ORDER BY waited.ms)
-    FROM (SELECT ${bucket} AS bucket, c.first_header_ms AS ms
-      FROM ${modelCalls} c JOIN seen ON seen.place = ${PLACE}
-      WHERE ${read} AND ${all} AND c.first_header_ms IS NOT NULL) waited
-    GROUP BY GROUPING SETS ((waited.bucket), ())`,
+    SELECT 'wait', bucket, NULL, NULL, NULL, max(total),
+      min(ms) FILTER (WHERE upto >= total * 0.5),
+      min(ms) FILTER (WHERE upto >= total * 0.95)
+    FROM (${ranked(
+      sql`(SELECT bucket, ms, sum(calls) AS calls FROM waits
+        GROUP BY GROUPING SETS ((bucket, ms), (ms))) every`,
+      sql`bucket`,
+    )}) waited
+    GROUP BY bucket`,
   );
   const of = (part: (typeof rows)[number]["part"]) =>
     rows.filter((row) => row.part === part);
@@ -236,6 +282,11 @@ export async function modelCallSummary(
   const choicesOf = (part: "agents" | "connections") =>
     of(part).map(({ key, calls }) => ({ key, calls: Number(calls) }));
   const ended = Map.groupBy(of("bucket"), (row) => row.bucket);
+  const used = new Map(
+    of("tokens").map((row) => [`${row.bucket} ${row.key}`, Number(row.calls)]),
+  );
+  const tokens = (nth: number, kind: keyof Tokens) =>
+    used.get(`${nth} ${kind}`) ?? 0;
   const waits = new Map(of("wait").map((row) => [row.bucket, row]));
   const latency = (nth: number | null): Latency => ({
     p50Ms: waits.get(nth)?.p50 ?? null,
@@ -245,6 +296,12 @@ export async function modelCallSummary(
     buckets: Array.from({ length: count }, (_, index) => ({
       since: new Date(since + index * width),
       ends: (ended.get(index + 1) ?? []).map(endCount),
+      tokens: {
+        input: tokens(index + 1, "input"),
+        output: tokens(index + 1, "output"),
+        cacheCreation: tokens(index + 1, "cacheCreation"),
+        cacheRead: tokens(index + 1, "cacheRead"),
+      },
       ...latency(index + 1),
     })),
     firstResponse: latency(null),
@@ -292,7 +349,11 @@ export async function modelCallHealth(
   period: ModelCallPeriod,
   picked: ModelCallPeriod = period,
 ): Promise<ModelCallHealth> {
-  const read = sql`${inReach(reader)} AND ${inPeriod(period)} AND c.connection_id IS NOT NULL`;
+  const read = await seenOnly(
+    db,
+    reader,
+    sql`${inReach(reader)} AND ${inPeriod(period)} AND c.connection_id IS NOT NULL`,
+  );
   const failed = inArray(sql`c.ended_as`, endsOf(["failed", "interrupted"]));
   const within = inPeriod(picked);
   const rows = await withoutJit<{
@@ -307,38 +368,49 @@ export async function modelCallHealth(
     p50: number | null;
   }>(
     db,
-    sql`WITH cells AS MATERIALIZED (
-      SELECT c.session_id, c.conversation_id, c.connection_id, c.model,
+    // The hours after a failure's own are added up whole; the calls of the
+    // hour it was in are read again, to count those after it.
+    sql`WITH hours AS MATERIALIZED (
+      SELECT c.connection_id, c.model,
         date_trunc('hour', c.ended_at, 'UTC') AS hour, count(*) AS calls,
         count(*) FILTER (WHERE c.ended_as = 'busy') AS busy,
         count(*) FILTER (WHERE ${failed}) AS failed,
-        max(c.ended_at) FILTER (WHERE ${failed}) AS failed_at
-      FROM ${modelCalls} c WHERE ${read} GROUP BY 1, 2, 3, 4, 5
-    ), seen AS MATERIALIZED (${placesSeen(db, reader.viewer, sql`cells`)}),
-    hours AS MATERIALIZED (
-      SELECT c.connection_id, c.model, c.hour, sum(c.calls) AS calls,
-        sum(c.busy) AS busy, sum(c.failed) AS failed,
-        max(c.failed_at) AS failed_at
-      FROM cells c JOIN seen ON seen.place = ${PLACE} GROUP BY 1, 2, 3
-    ), last AS (
-      SELECT connection_id, model, max(failed_at) AS at FROM hours GROUP BY 1, 2
+        count(*) FILTER (WHERE c.ended_as = 'succeeded') AS succeeded,
+        max(c.ended_at) FILTER (WHERE ${failed}) AS failed_at,
+        count(*) FILTER (WHERE ${within}) AS picked,
+        count(*) FILTER (WHERE ${within} AND c.ended_as = 'busy') AS picked_busy,
+        count(*) FILTER (WHERE ${within} AND ${failed}) AS picked_failed
+      FROM ${modelCalls} c WHERE ${read} GROUP BY 1, 2, 3
+    ), models AS (
+      SELECT connection_id, model, max(failed_at) AS at, sum(picked) AS calls,
+        sum(picked_busy) AS busy, sum(picked_failed) AS failed
+      FROM hours GROUP BY 1, 2
+    ), waits AS (
+      SELECT c.connection_id, ${WAIT} AS ms, count(*) AS calls
+      FROM ${modelCalls} c
+      WHERE ${read} AND ${within} AND c.first_header_ms IS NOT NULL GROUP BY 1, 2
     )
     SELECT 'hour' AS part, connection_id, model, hour::text AS at, calls, busy,
       failed, 0 AS since, NULL::integer AS p50
     FROM hours WHERE busy >= 2 AND busy * 5 > calls
     UNION ALL
-    SELECT CASE grouping(c.model) WHEN 1 THEN 'connection' ELSE 'model' END,
-      c.connection_id, c.model, max(last.at)::text,
-      count(*) FILTER (WHERE ${within}),
-      count(*) FILTER (WHERE ${within} AND c.ended_as = 'busy'),
-      count(*) FILTER (WHERE ${within} AND ${failed}),
-      count(*) FILTER (WHERE c.ended_as = 'succeeded' AND c.ended_at > last.at),
-      percentile_disc(0.5) WITHIN GROUP (ORDER BY c.first_header_ms)
-        FILTER (WHERE ${within})
-    FROM ${modelCalls} c JOIN seen ON seen.place = ${PLACE}
-      JOIN last ON last.connection_id = c.connection_id AND last.model = c.model
-    WHERE ${read}
-    GROUP BY GROUPING SETS ((c.connection_id, c.model), (c.connection_id))
+    SELECT 'model', m.connection_id, m.model, m.at::text, m.calls, m.busy, m.failed,
+      (SELECT COALESCE(sum(h.succeeded), 0) FROM hours h
+        WHERE h.connection_id = m.connection_id AND h.model = m.model AND h.hour > m.at)
+      + (SELECT count(*) FROM ${modelCalls} c
+        WHERE ${read} AND c.connection_id = m.connection_id AND c.model = m.model
+          AND c.ended_as = 'succeeded' AND c.ended_at > m.at
+          AND c.ended_at < date_trunc('hour', m.at, 'UTC') + interval '1 hour'),
+      NULL
+    FROM models m
+    UNION ALL
+    SELECT 'connection', m.connection_id, NULL, NULL, sum(m.calls), sum(m.busy),
+      sum(m.failed), 0, (SELECT min(ms) FROM (${ranked(
+        sql`waits`,
+        sql`connection_id`,
+      )}) waited
+        WHERE waited.connection_id = m.connection_id AND upto >= total * 0.5)
+    FROM models m GROUP BY m.connection_id
     ORDER BY part, connection_id, model, at`,
   );
   const of = (part: (typeof rows)[number]["part"]) =>
@@ -385,29 +457,42 @@ export async function modelCallUsual(
   firstResponseMs: number | null;
   /** From the first response to the answer's end. */
   answerMs: number | null;
+  /** Of a call's input tokens, those read from the cache: 0 to 1. */
+  cacheRead: number | null;
 }> {
   const since = new Date(until.getTime() - USUAL_MS);
-  const read = sql`${inReach(reader)} AND ${inPeriod({ since, until })}
-    AND c.connection_id = ${connectionId} AND c.model = ${model}
-    AND c.ended_as = 'succeeded'`;
+  const read = await seenOnly(
+    db,
+    reader,
+    sql`${inReach(reader)} AND ${inPeriod({ since, until })}
+      AND c.connection_id = ${connectionId} AND c.model = ${model}
+      AND c.ended_as = 'succeeded'`,
+  );
   const [row] = await withoutJit<{
     calls: number;
     first: number | null;
     answer: number | null;
+    cached: number | null;
   }>(
     db,
-    sql`${withSeen(db, reader.viewer, read)}
-      SELECT count(*)::integer AS calls,
+    sql`SELECT count(*)::integer AS calls,
         percentile_disc(0.5) WITHIN GROUP (ORDER BY c.first_header_ms) AS first,
-        percentile_disc(0.5) WITHIN GROUP (ORDER BY c.duration_ms - c.first_header_ms) AS answer
-      FROM ${modelCalls} c JOIN seen ON seen.place = ${PLACE} WHERE ${read}`,
+        percentile_disc(0.5) WITHIN GROUP (ORDER BY c.duration_ms - c.first_header_ms) AS answer,
+        percentile_disc(0.5) WITHIN GROUP (ORDER BY c.cache_read_input_tokens::float8
+          / NULLIF(c.input_tokens + c.cache_creation_input_tokens
+            + c.cache_read_input_tokens, 0)) AS cached
+      FROM ${modelCalls} c WHERE ${read}`,
   );
   return {
     calls: row?.calls ?? 0,
     firstResponseMs: row?.first ?? null,
     answerMs: row?.answer ?? null,
+    cacheRead: row?.cached ?? null,
   };
 }
+
+const ALL_TOKENS = sql`(c.input_tokens + c.output_tokens
+  + c.cache_creation_input_tokens + c.cache_read_input_tokens)`;
 
 const COLUMNS = sql`c.exchange_id AS "exchangeId", c.kind,
   c.agent_id AS "agentId", c.connection_id AS "connectionId",
@@ -423,11 +508,14 @@ const COLUMNS = sql`c.exchange_id AS "exchangeId", c.kind,
   c.stream_error AS "streamError",
   c.provider_request_id AS "providerRequestId",
   c.provider_message_id AS "providerMessageId",
+  c.input_tokens AS "inputTokens", c.output_tokens AS "outputTokens",
+  c.cache_creation_input_tokens AS "cacheCreationInputTokens",
+  c.cache_read_input_tokens AS "cacheReadInputTokens", ${ALL_TOKENS} AS tokens,
   c.first_header_ms AS "firstHeaderMs", c.duration_ms AS "durationMs",
   c.ended_at::text AS "endedAt"`;
 
-// The calls a sort by time leaves out have no such time to be placed by.
 const SORTED = {
+  most_tokens: { by: ALL_TOKENS, of: "tokens", type: sql`integer` },
   recent: { by: sql`c.ended_at`, of: "endedAt", type: sql`timestamptz` },
   longest: { by: sql`c.duration_ms`, of: "durationMs", type: sql`integer` },
   slowest_first_response: {
@@ -439,7 +527,7 @@ const SORTED = {
 
 /**
  * One page of the calls the viewer may see, after the row `after` of the page
- * before it. A sort by a time leaves out the calls that have none.
+ * before it. A sort leaves out the calls that have nothing to be placed by.
  */
 export async function modelCallPage(
   db: Database,
@@ -451,23 +539,21 @@ export async function modelCallPage(
   const { by, of, type } = SORTED[page.sort];
   const last = page.after;
   const from = sql`${last?.[of] ?? null}::${type}`;
-  const read = sql`${inReach(reader)} AND ${inPeriod(period)} AND ${ofSession(filter)}
-    AND ${and(...Object.values(filters(filter))) ?? sql`true`}
-    AND ${by} IS NOT NULL AND ${
-      last === undefined
-        ? sql`true`
-        : sql`${by} <= ${from} AND (${by}, c.exchange_id) < (${from}, ${last.exchangeId})`
-    }`;
-  const order = sql`ORDER BY ${by} DESC, c.exchange_id DESC LIMIT ${page.limit}`;
+  const read = await seenOnly(
+    db,
+    reader,
+    sql`${inReach(reader)} AND ${inPeriod(period)} AND ${ofSession(filter)}`,
+  );
   return withoutJit<ModelCallRow>(
     db,
-    page.sort === "recent"
-      ? // Stops at a page's worth, so each call asks for itself.
-        sql`SELECT ${COLUMNS} FROM ${modelCalls} c
-          WHERE ${read} AND ${callSeen(db, reader.viewer)} ${order}`
-      : sql`${withSeen(db, reader.viewer, read)}
-        SELECT ${COLUMNS} FROM ${modelCalls} c
-        JOIN seen ON seen.place = ${PLACE} WHERE ${read} ${order}`,
+    sql`SELECT ${COLUMNS} FROM ${modelCalls} c
+      WHERE ${read} AND ${and(...Object.values(filters(filter))) ?? sql`true`}
+        AND ${by} IS NOT NULL AND ${
+          last === undefined
+            ? sql`true`
+            : sql`${by} <= ${from} AND (${by}, c.exchange_id) < (${from}, ${last.exchangeId})`
+        }
+      ORDER BY ${by} DESC, c.exchange_id DESC LIMIT ${page.limit}`,
   );
 }
 
@@ -497,11 +583,14 @@ export async function modelCallsNumbered(
   of: ModelCallNumber,
   limit: number,
 ): Promise<ModelCallRow[]> {
+  const read = await seenOnly(
+    db,
+    reader,
+    sql`${inReach(reader)} AND ${numbered(of)}`,
+  );
   return withoutJit<ModelCallRow>(
     db,
-    sql`SELECT ${COLUMNS} FROM ${modelCalls} c
-      WHERE ${inReach(reader)} AND ${numbered(of)}
-        AND ${callSeen(db, reader.viewer)}
+    sql`SELECT ${COLUMNS} FROM ${modelCalls} c WHERE ${read}
       ORDER BY c.ended_at DESC, c.exchange_id DESC LIMIT ${limit}`,
   );
 }

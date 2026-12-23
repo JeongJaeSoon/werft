@@ -18,6 +18,12 @@ const SEEN = {
   stream_error: null,
   provider_request_id: "req_01-Ab",
   provider_message_id: "msg_01-Ab",
+  tokens: {
+    input_tokens: 1,
+    output_tokens: 2,
+    cache_creation_input_tokens: 3,
+    cache_read_input_tokens: 4,
+  },
   first_header_ms: 700,
   duration_ms: 9_000,
   ended_ago_ms: 5,
@@ -169,6 +175,11 @@ describe("the route the proxies tell how a model call ended", () => {
       { ...SEEN, ...OWNERS.session, ended_as: "stopped" },
       { ...SEEN, ...OWNERS.session, ended_as: "unreported" },
       { ...SEEN, ...OWNERS.session, http_status: 99 },
+      {
+        ...SEEN,
+        ...OWNERS.session,
+        tokens: { ...SEEN.tokens, input_tokens: 500_000_001 },
+      },
       { ...SEEN, ...OWNERS.session, duration_ms: -1 },
       { ...SEEN, ...OWNERS.session, duration_ms: 1_000_000_000 },
     ]) {
