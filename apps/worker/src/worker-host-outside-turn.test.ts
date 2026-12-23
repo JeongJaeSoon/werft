@@ -1383,11 +1383,12 @@ describe("WorkerHost counts how a spent budget's exit left the last turn", () =>
     ]);
   });
 
-  test("background work still running leaves the turn uncovered, and that shows as failed", async () => {
+  test("background work is stopped for the capture, and a capture that still fails lets the worker go", async () => {
     const work = oneProcess();
-    const { entries, gateway, host } = harness(oneTurn, {
+    const { captures, entries, gateway, host, log } = harness(oneTurn, {
       ...NEVER_IDLE,
       engines: work.engines,
+      everyTime: INFRASTRUCTURE,
     });
     gateway.enqueue("start a dev server and leave it");
     const loop = host.runLoop();
@@ -1396,6 +1397,10 @@ describe("WorkerHost counts how a spent budget's exit left the last turn", () =>
     gateway.overBudget = true;
     await loop;
 
+    expect(log).toContain("worker.idle.background_stopped");
+    expect(captures).toHaveLength(2);
+    // Not a worker kept on: that metric is for the idle exit's.
+    expect(log).not.toContain("worker.idle.stop_blocked");
     expect(gateway.checkpointCommits).toEqual([]);
     expect(fieldsOf(entries, "worker.budget.capture_owed_settled")).toEqual([
       budgetSettled("failed"),
@@ -1861,6 +1866,61 @@ function loggingServer(path: string) {
   };
   return { engines, signals };
 }
+
+describe("WorkerHost told the budget is spent with background work running", () => {
+  let root: string;
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), "spent-budget-"));
+  });
+
+  afterEach(async () => {
+    await rm(root, { force: true, recursive: true });
+  });
+
+  test("stops it even when set to wait it out, captures what it wrote, then goes", async () => {
+    const serverLog = join(root, "server.log");
+    await writeFile(serverLog, "listening\n");
+    const work = loggingServer(serverLog);
+    let snapshot: ReturnType<typeof snapshotPort> | undefined;
+    const { gateway, host, log } = harness(oneTurn, {
+      // Neither clock comes due: only the budget answer ends this.
+      outsideTurnCheckpoint: {
+        idleBackgroundGraceMs: 60_000,
+        afterIdleGrace: "wait",
+      },
+      timeouts: { idleTimeoutMs: 60_000 },
+      engines: work.engines,
+      port: (fake) => {
+        snapshot = snapshotPort(fake, root);
+        return snapshot.port;
+      },
+    });
+    gateway.enqueue("start a dev server and leave it");
+    const loop = host.runLoop();
+    await eventually(() => gateway.finalized.length === 1);
+    // Written after the turn's own capture, which the running server refused.
+    await appendFile(serverLog, "GET / 200\n");
+
+    gateway.overBudget = true;
+    const summary = await loop;
+
+    expect(summary.reason).toContain("BUDGET_EXCEEDED");
+    expect(work.signals).toEqual([["SIGTERM", [4243]]]);
+    expect(log).toContain("worker.idle.background_stopped");
+    expect(snapshot?.captures).toEqual([
+      { status: "rejected", kind: "turn_end" },
+      { status: "ready", kind: "before_idle_exit" },
+    ]);
+    expect(gateway.checkpointCommits.map((commit) => commit.turn_id)).toEqual([
+      "1",
+    ]);
+    // The checkpoint holds the server's writes, its last one at the stop too.
+    expect(snapshot?.snapshots.get(0)).toEqual({
+      "server.log": "listening\nGET / 200\nstopped\n",
+    });
+  });
+});
 
 describe("WorkerHost the scheduler asks to stop while it owes the last turn a checkpoint", () => {
   let root: string;

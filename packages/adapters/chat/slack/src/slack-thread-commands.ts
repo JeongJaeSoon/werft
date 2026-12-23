@@ -130,7 +130,10 @@ export function slackWorkStatus(
       count: detail.pending_request_count,
     });
   } else if (detail.last_turn_cut_off) {
-    lines.push({ message: "statusCutOff" });
+    // A held turn is one no bare mention goes on from.
+    lines.push({
+      message: facts.lastInterrupted ? "statusHeld" : "statusCutOff",
+    });
   } else if (on !== null) {
     const started = detail.current_turn_id === null ? null : on.startedAt;
     lines.push(

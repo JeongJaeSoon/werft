@@ -388,13 +388,15 @@ export function chatItems(
       } else {
         const presented = presentTurnEvent(payload).summary;
         // The turns from here on run other settings than the ones above it,
-        // or without a repository's commands, so the person reads where.
+        // or without a repository's commands, or nothing runs until the reader
+        // replies: said where it happened.
         if (
           presented.some(
             (part) =>
               "key" in part &&
               (part.key === "session.event.agentReleaseChanged" ||
                 part.key === "session.event.agentReleaseChangedModel" ||
+                part.key === "session.event.drainHeld" ||
                 part.key === "session.event.commandsStopped" ||
                 part.key === "session.event.configPrevious" ||
                 part.key === "session.event.configDefault" ||

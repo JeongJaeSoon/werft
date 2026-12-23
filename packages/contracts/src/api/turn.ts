@@ -155,6 +155,18 @@ export const turnSummarySchema = z.object({
       description:
         "Who the instruction is recorded as coming from, as stored. `kind` is `user` (a person: console, linked Slack account or personal key), `api_key` (a key no person holds, `id` the key), `slack_bot` (an allowed Slack bot, `id` its Slack user id) or `agent` (work the platform queued as the agent's own, such as the follow-up to a push decision, `id` the agent); a client takes any other kind as unknown. `auth_method` is the credential it came in on: `web_session`, `personal_key`, `agent_key`, `service_key`, `slack_link`, `slack_bot`, `unauthenticated` or `push_decision` (not a credential: the push decision an `agent` turn follows), any other value read as unknown; null when none was recorded. `carried` is true for a turn that took its requester from an earlier one, such as the continuation after an approval. Null for a turn with no requester recorded: one from before it was, or one the platform queued itself.",
     }),
+  routine: z
+    .union([
+      z.strictObject({ id: z.uuid(), name: z.string().min(1) }),
+      z.strictObject({ deleted: z.literal(true) }),
+      z.strictObject({ withheld: z.literal(true) }),
+    ])
+    .nullable()
+    .default(null)
+    .meta({
+      description:
+        "The routine that opened this turn, by its name now. `{ deleted: true }` for a deleted routine, and `{ withheld: true }` if the caller cannot read the routine's agent, deleted or not. Null for a turn no routine opened, and from a server before the field.",
+    }),
   slack_permalink: slackPermalinkSchema.nullable().default(null).meta({
     description:
       "The Slack message the instruction came from, as the link Slack gave for it (`chat.getPermalink`); it opens only for someone who can read that message in Slack. Null for an instruction not from Slack, one from before links were kept, or when Slack did not give a link.",

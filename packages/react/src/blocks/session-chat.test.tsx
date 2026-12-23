@@ -27,6 +27,7 @@ const turn = (
   channel: "slack",
   created_by: null,
   requester: null,
+  routine: null,
   slack_permalink: null,
   slack_channel: null,
   source_deleted_at,
@@ -538,6 +539,23 @@ describe("chatItems for background work stopped while idle", () => {
       ),
     ).toEqual([]);
   });
+});
+
+test("a session held after repeated server shutdowns says so as a notice line", () => {
+  expect(
+    chatItems(
+      [
+        frame("5", "1", "1", {
+          event: "system",
+          data: { type: "system", subtype: "turn_drain_held" },
+        }),
+      ],
+      [],
+      (part) => part.key,
+    ),
+  ).toMatchObject([
+    { kind: "notice", id: "5", text: "session.event.drainHeld" },
+  ]);
 });
 
 describe("chatItems for a turn's wait on an answer", () => {
