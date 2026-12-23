@@ -4,7 +4,6 @@ import {
   DEFAULT_USER_LOCALE,
   SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
-import { UNSAVED_DRAIN_NOTICE_KEY_PREFIX } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { slackOutbox } from "../schema.ts";
 import type { SessionCleanupNotices } from "../sessions/index.ts";
@@ -41,17 +40,9 @@ const cleanupDeferredKey = (noticeId: SQL) =>
  * session's thread is told of its posts (adapters slack-hidden-work.ts) is
  * one too, by its key.
  */
-const cleanupNoticeRow = (row: SQL) => sql`(
+export const cleanupNoticeRow = (row: SQL) => sql`(
   ${row}.kind = 'failure_notice'
   AND starts_with(${row}.dedupe_key, ${sqlLiterals([SESSION_CLEANUP_NOTICE_KEY_PREFIX])}))`;
-
-/**
- * Whether a muted thread takes row `row` all the same: the cleanup's line, or
- * the one for a turn a shutdown could not save (unsaved-drain-notice.ts).
- */
-export const passesMute = (row: SQL) => sql`(${cleanupNoticeRow(row)} OR (
-  ${row}.kind = 'model_notice'
-  AND starts_with(${row}.dedupe_key, ${sqlLiterals([UNSAVED_DRAIN_NOTICE_KEY_PREFIX])})))`;
 
 /**
  * Slack's part in the cleanup. The line goes to the session's open thread,

@@ -23,6 +23,7 @@ import {
 import {
   type AgentIdentityStore,
   type ChannelMemberStore,
+  type ChannelSharingReadable,
   type ConversationThreadReader,
   createSurfaceBindingService,
   createTaskProposalListService,
@@ -528,6 +529,7 @@ export interface SlackInteractionsStageDeps {
   authorization: Param<typeof createSlackInteractionService>["authorization"];
   agents: AgentIdentityStore;
   bindings: SurfaceBindingStore;
+  sharing: ChannelSharingReadable;
   pending: Param<typeof createSlackInteractionService>["pending"];
   /** The role's session service: a press continues turns and opens tasks. */
   sessions: Param<typeof createSlackInteractionService>["sessions"] &

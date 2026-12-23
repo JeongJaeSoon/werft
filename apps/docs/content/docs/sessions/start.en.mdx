@@ -5,7 +5,7 @@ description: Start sessions with or without a repository, run previews, use Idem
 
 This guide shows SDK/HTTP API developers and web console users how to start a session with or without a repository, run preview sessions, and inspect session lists, share scopes, and errors.
 
-A session is a conversation that runs on an agent's active release. Creating a session queues the first message as turn 1 and lets the scheduler launch a worker container (required scope: `sessions:write`). The SDK examples below use the `werft` client from [Install the SDK](/getting-started/quickstart#create-a-client), and the HTTP API examples use the `API` and `KEY` shell variables along with `WERFT_AGENT_RELEASE_ID` ([Create and set up an agent](/agents/create)).
+A session is a conversation that runs on an agent's current settings, the ones saved last. Creating a session queues the first message as turn 1 and lets the scheduler launch a worker container (required scope: `sessions:write`). The SDK examples below use the `werft` client from [Install the SDK](/getting-started/quickstart#create-a-client), and the HTTP API examples use the `API` and `KEY` shell variables along with `WERFT_AGENT_ID`, which holds the agent ID ([Create and set up an agent](/agents/create)).
 
 <Callout>
 The `GATE-SPEC {…}` strings in the examples are scripts for the fake model on the [development server](/run-server/dev-server). On a server running a real model, send ordinary instructions instead.
@@ -15,7 +15,7 @@ The `GATE-SPEC {…}` strings in the examples are scripts for the fake model on 
 
 1. Open **Agents** in the left sidebar and open the agent you want to use.
 2. Click **New session with this agent**, write the first message, choose **Only me** (the creator alone) or **Team** (`workspace`: the whole workspace, not the `team` scope in the table below) under **Who can see it**, and send. The choice is remembered per person and workspace as the next dialog's default; it starts as **Team**.
-3. Conditions known upfront (not yet published, so no settings in use; paused agent; missing permission) disable the button and display the reason; runtime refusals such as a missing credential binding appear in the dialog.
+3. Conditions known upfront (not yet published, so no settings in use; paused agent; missing permission) disable the button and display the reason; runtime refusals such as a caller limit appear in the dialog.
 
 You can also start without opening the agent's detail screen: click **New conversation** at the top of the sidebar, pick an agent (a box to find one by name appears past eight agents), write the **First message**, and press `Enter` to send (`Shift+Enter` breaks the line). When the session is created its screen opens, and the start of the first message becomes the session title. This dialog has no **Who can see it** choice: it uses the remembered choice (**Team** when none is remembered) and leaves the remembered choice as it was. An agent under an emergency stop, or one with no settings in use, cannot be picked, and **New conversation** is disabled without the `sessions:write` permission.
 
@@ -28,7 +28,7 @@ You can also start without opening the agent's detail screen: click **New conver
 
 ```ts
 const created = await werft.sessions.create({
-  agent_release_id: process.env.WERFT_AGENT_RELEASE_ID ?? "",
+  agent_id: process.env.WERFT_AGENT_ID ?? "",
   repository_id: "sample-app",
   message: 'GATE-SPEC {"id":"start","steps":[],"final":"started"}',
 });
@@ -55,7 +55,7 @@ created=$(curl -sS "$API/v1/sessions" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
   -d "$(jq -nc --arg m 'GATE-SPEC {"id":"start","steps":[],"final":"started"}' \
-    '{agent_release_id: env.WERFT_AGENT_RELEASE_ID, repository_id: "sample-app", message: $m}')")
+    '{agent_id: env.WERFT_AGENT_ID, repository_id: "sample-app", message: $m}')")
 echo "$created" | jq .
 SID=$(echo "$created" | jq -r .session_id)
 ```
@@ -77,14 +77,14 @@ Reference: [`POST /v1/sessions`](/reference/http-api/sessions/createSession)
 
 | Field | Required | Description |
 | --- | --- | --- |
-| `agent_release_id` | Yes | Release ID that identifies the target agent |
+| `agent_id` | Yes | ID of the target agent (only a preview uses [another field](#preview)) |
 | `message` | Yes | First turn input (up to 32,768 UTF-8 bytes) |
 | `repository_id` | No | Catalog repository ID (omit to start without a repository) |
-| `model` | No | Model offered by the connection (defaults to the release card's model) |
+| `model` | No | Model offered by the connection (defaults to the agent card's model) |
 | `title` | No | Session title (derived from the first `message` if omitted) |
 | `preview` | No | Set `true` to start a pre-publish preview session (web login only) |
 
-`agent_release_id` identifies the agent; regular sessions always start on the agent's current active release even if you send an older release ID ([Bind to a session](/agents/create#bind-to-a-session)). The release actually used appears under `agent` (`release_label`, `release_version_no`, `release_is_active`) in the session detail. If the release's connection is disabled or its model left the connection's list, the API returns `409 RELEASE_SPEC_UNAVAILABLE`.
+Regular sessions always start on the agent's current settings ([Bind to a session](/agents/create#bind-to-a-session)). `agent.release_is_active` in the session detail says whether the session runs on the current settings. If the connection the agent uses is disabled or its model left the connection's list, the API returns `409 RELEASE_SPEC_UNAVAILABLE`.
 
 ## Start without a repository [#without-repository]
 
@@ -95,7 +95,7 @@ Omitting `repository_id` starts the worker in an empty workspace without cloning
 
 ```ts
 const created = await werft.sessions.create({
-  agent_release_id: process.env.WERFT_AGENT_RELEASE_ID ?? "",
+  agent_id: process.env.WERFT_AGENT_ID ?? "",
   message: 'GATE-SPEC {"id":"no-repo","steps":[],"final":"no repository here"}',
 });
 console.log(created.status);
@@ -117,7 +117,7 @@ NOREPO=$(curl -sS "$API/v1/sessions" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
   -d "$(jq -nc --arg m 'GATE-SPEC {"id":"no-repo","steps":[],"final":"no repository here"}' \
-    '{agent_release_id: env.WERFT_AGENT_RELEASE_ID, message: $m}')" | jq -r .session_id)
+    '{agent_id: env.WERFT_AGENT_ID, message: $m}')" | jq -r .session_id)
 curl -sS "$API/v1/sessions/$NOREPO" -H "Authorization: Bearer $KEY" | jq -c '{repository_id, repository}'
 ```
 
@@ -128,13 +128,14 @@ curl -sS "$API/v1/sessions/$NOREPO" -H "Authorization: Bearer $KEY" | jq -c '{re
 </Tab>
 </Tabs>
 
-Without a starting repository, no repository `CLAUDE.md` is read, and sending a [push request](/approvals/request) before attaching a repository returns `409 PUSH_SOURCE_MISSING`. Place deliverable files under `out/` at the workspace root so checkpoints collect them as outputs. A checkpoint of a session without a repository leaves out dependency and cache folders (`node_modules/`, `.venv/`, `__pycache__/`, `.cache/`) at any depth, and build output folders (`dist/`, `build/`, `target/`, `.next/`, `.nuxt/`, `.svelte-kit/`, `.turbo/`, `.gradle/`) only at the top of the workspace. A restore on another worker does not have these folders, so dependencies have to be installed and the build run again. A deeper folder of the same name, such as `src/build/`, is kept. Only an agent with no GitHub settings whose release pins a repository starts on that repository when `repository_id` is omitted.
+Without a starting repository, no repository `CLAUDE.md` is read, and sending a [push request](/approvals/request) before attaching a repository returns `409 PUSH_SOURCE_MISSING`. Place deliverable files under `out/` at the workspace root so checkpoints collect them as outputs. A checkpoint of a session without a repository leaves out dependency and cache folders (`node_modules/`, `.venv/`, `__pycache__/`, `.cache/`) at any depth, and build output folders (`dist/`, `build/`, `target/`, `.next/`, `.nuxt/`, `.svelte-kit/`, `.turbo/`, `.gradle/`) only at the top of the workspace. A restore on another worker does not have these folders, so dependencies have to be installed and the build run again. A deeper folder of the same name, such as `src/build/`, is kept. Only an agent with no GitHub settings whose settings pin a repository starts on that repository when `repository_id` is omitted.
 
 ## Preview
 
-An agent administrator can test a release privately before publishing by adding `"preview": true` ([Test before you publish](/agents/create#try-it-before-you-publish)).
+An agent administrator can test an agent privately before publishing it by adding `"preview": true` ([Test before you publish](/agents/create#try-it-before-you-publish)). To choose the settings to test, send the ID of the saved settings in `agent_release_id` instead of `agent_id`.
 
-- **Pinned to the requested release**: Starts even on a release that has never been activated, and unlike regular sessions, does not follow active release updates across turn boundaries.
+- **Before publishing only**: A published agent uses saved settings at once, so the request is refused with `400 BAD_REQUEST` (`reason_code: agent_published`). Leave out `preview` and start a regular session.
+- **Pinned to the settings sent**: Starts on settings saved before publishing, and unlike regular sessions, does not follow changes to the current settings across turn boundaries.
 - **Web-logged-in admins only**: Calling with an API key or from Slack returns `400 BAD_REQUEST` (`reason_code: preview_web_only`). Callers outside the agent receive `404`; read-only viewers receive `403 FORBIDDEN` (`reason_code: role`).
 - **Creator-only and re-checked on every action**: Visible only to the creator and cannot widen share scope (`409 REVISION_CONFLICT`, `reason_code: preview_session`). Follow-up messages, resumes, and pending request answers re-verify current admin status.
 - **Real execution, excluded from outcomes**: Runs with real tools and permissions and counts toward usage and cost, but is excluded from outcome and achievement counts. Session responses set `preview: true`.
@@ -150,7 +151,7 @@ The SDK automatically generates a key per call and reuses it across retries. Pas
 
 ```ts
 const params = {
-  agent_release_id: process.env.WERFT_AGENT_RELEASE_ID ?? "",
+  agent_id: process.env.WERFT_AGENT_ID ?? "",
   repository_id: "sample-app",
   message: 'GATE-SPEC {"id":"retry","steps":[],"final":"once"}',
 };
@@ -170,7 +171,7 @@ same session
 ```bash
 IDEM=$(uuidgen)
 BODY=$(jq -nc --arg m 'GATE-SPEC {"id":"retry","steps":[],"final":"once"}' \
-  '{agent_release_id: env.WERFT_AGENT_RELEASE_ID, repository_id: "sample-app", message: $m}')
+  '{agent_id: env.WERFT_AGENT_ID, repository_id: "sample-app", message: $m}')
 first=$(curl -sS "$API/v1/sessions" -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $IDEM" -d "$BODY")
 second=$(curl -sS "$API/v1/sessions" -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
@@ -233,7 +234,7 @@ Reference: [`GET /v1/sessions`](/reference/http-api/sessions/listSessions), [`GE
 | `agent_id` | Filter to sessions of a specific agent |
 | `last_turn_cut_off` | With `status=idle`, split sessions cut off by lease loss (`true`) from normal idle (`false`) |
 
-`GET /v1/sessions/counts` (HTTP API only; send the login cookie `$WERFT_COOKIE`, see "Before you start" in the [API guide](/reference/api-guide#before-you-start) for how to get one, because an API key is refused with `403` `web_session_required`) returns per-status counts, `total`, and `cut_off` (idle sessions whose last turn lost its worker lease). It takes the same `status`, `admission_state`, `relation`, `agent_id`, and `q` filters as the list and counts what the list would show. For an admin who can list every session in the workspace, the response also carries `out_of_view`: the sessions the caller cannot read, which `counts` leaves out, counted per status with the same filters. It holds numbers only, and is absent when `q` is sent. In the console session list, the **All**, **Idle**, **Cut off**, **Stopped**, and **Failed** tabs show `1,000+` once their count passes 1,000. Each session includes `agent` (agent and release info), `created_by` (unchanged after takeover), `channel` (`web`, `api`, `slack`), and, for Slack-originated sessions, `slack_permalink` and `slack_channel` (the starting channel's `name` and `is_private`; see [who sees a private channel's name](/integrations/slack)). `repository` snapshots `id`, `full_name`, and the cloned `branch` at creation time and never exposes the repository URL.
+`GET /v1/sessions/counts` (HTTP API only; send the login cookie `$WERFT_COOKIE`, see "Before you start" in the [API guide](/reference/api-guide#before-you-start) for how to get one, because an API key is refused with `403` `web_session_required`) returns per-status counts, `total`, and `cut_off` (idle sessions whose last turn lost its worker lease). It takes the same `status`, `admission_state`, `relation`, `agent_id`, and `q` filters as the list and counts what the list would show. For an admin who can list every session in the workspace, the response also carries `out_of_view`: the sessions the caller cannot read, which `counts` leaves out, counted per status with the same filters. It holds numbers only, and is absent when `q` is sent. In the console session list, the **All**, **Idle**, **Cut off**, **Stopped**, and **Failed** tabs show `1,000+` once their count passes 1,000. Each session includes `agent` (the agent and the settings the session uses), `created_by` (unchanged after takeover), `channel` (`web`, `api`, `slack`), and, for Slack-originated sessions, `slack_permalink` and `slack_channel` (the starting channel's `name` and `is_private`; see [who sees a private channel's name](/integrations/slack)). `repository` snapshots `id`, `full_name`, and the cloned `branch` at creation time and never exposes the repository URL.
 
 The admin side's **Sessions** screen (`/sessions`) shows this list as a table. Its columns are Title, Agent, Status, Requested by, Started from, ID, Started, Duration, and Cost. Status is a dot and words, with extra words such as the wait time of an answer-waiting session or "Needs recovery" on an idle one. Started from shows only the kind of `channel` (Slack, Web console, API). Duration adds up finished turns. A running session reads like "13 min · In progress" (a narrow cell shows only the sum, and its hover says the turn running now is left out), an idle session with no finished turn reads "—", and a session waiting for an answer reads "Not finished". The line under the table gives the number of sessions on this page and the page's **Total cost**. An admin who can list every session gets a grey **Admin stop** icon button at the end of each open session's row ([Admin stop](/sessions/lifecycle)). On a narrow screen (phone) each row shows one line under the title, "Status · Agent · Requested by", while the stop button and the **Total cost** stay beside it.
 
@@ -293,7 +294,7 @@ import { isApiError } from "@werft-ai/sdk";
 
 try {
   await werft.sessions.create({
-    agent_release_id: process.env.WERFT_AGENT_RELEASE_ID ?? "",
+    agent_id: process.env.WERFT_AGENT_ID ?? "",
     repository_id: "sample-app",
     model: "claude-opus-9",
     message: "hello",
@@ -325,9 +326,9 @@ try {
 | 401 | Missing, invalid, or revoked API key |
 | 403 | Key lacks `sessions:write` scope |
 | 403 `GITHUB_REFUSED` | `repository_id` outside agent's allowed list or workspace ceiling (`reason_code: repository_not_allowed`) |
-| 404 | Unknown release or caller lacks access to the agent |
+| 404 | Unknown or unpublished agent, or caller lacks access to the agent |
 | 409 `IDEMPOTENCY_CONFLICT` | Same `Idempotency-Key` sent with a different body |
-| 409 `RELEASE_SPEC_UNAVAILABLE` | Release connection disabled or model removed from connection |
+| 409 `RELEASE_SPEC_UNAVAILABLE` | Connection the agent uses is disabled or model removed from connection |
 | 413 | Message exceeds 32,768 bytes (`STORAGE_LIMIT_EXCEEDED` if the storage space is exceeded) |
 | 422 `UNSUPPORTED_CAPABILITY` | Repository not in catalog, model not offered by connection, or runtime missing from worker image |
 

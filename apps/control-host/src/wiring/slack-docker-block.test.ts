@@ -10,7 +10,6 @@ import {
   agentAdmins,
   createDatabaseIdentityReader,
   createPostgresAgentStore,
-  createPostgresCredentialBindingStore,
   type Database,
   memberships,
   memberTeamMembers,
@@ -89,9 +88,6 @@ async function setup() {
       ...testSessionCatalog(),
       tool_catalogs: testToolCatalogs(["Read"]),
     } as SessionCatalog,
-    credentials: createPostgresCredentialBindingStore(
-      db as unknown as Database,
-    ),
     runtimes: TEST_RUNTIMES,
   });
   const callerOf = (id: string) =>

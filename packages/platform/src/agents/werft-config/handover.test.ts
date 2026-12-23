@@ -50,6 +50,7 @@ test("each repository gets its own moment; only public variables reach the engin
   });
   expect(handover.instructions).toContain('"MODE":"api"');
   expect(handover.instructions).toContain("restore-web");
+  expect(handover.instructions).toContain("\nBefore the request below:\n");
   expect(handover.instructions).not.toContain("install-web");
   expect(handover.instructions).toContain("install-api");
   expect(handover.instructions).not.toContain("restore-api");
@@ -102,6 +103,14 @@ test("the attachment only gets its own start commands and scoped values", () => 
     destination: { kind: "attachment", repositoryId: "api" },
   });
   expect(handover.instructions).toContain("install-api");
+  expect(handover.instructions).toContain(
+    "\nBefore you work in this repository:\n",
+  );
+  expect(handover.instructions).toContain(
+    "\nSay what happened with each command, then carry on with the task.\n",
+  );
+  // A tool's answer: no request comes after it.
+  expect(handover.instructions).not.toContain("request below");
   expect(handover.instructions).toContain('"MODE":"api"');
   expect(handover.instructions).not.toContain("web");
   expect(handover.instructions).not.toContain("from-file");

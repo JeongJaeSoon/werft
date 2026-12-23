@@ -187,6 +187,7 @@ export function enqueueCheckpointFallbackNotices(
   },
 ): Promise<number> {
   return enqueueThreadNotice(tx, input.sessionId, {
+    throughMute: true,
     text: checkpointFallbackNoticeText,
     dedupeKey: (workspaceId, linkId) =>
       checkpointFallbackDedupeKey(
@@ -213,6 +214,7 @@ export function enqueueCheckpointStorageLimitNotices(
   },
 ): Promise<number> {
   return enqueueThreadNotice(tx, input.sessionId, {
+    throughMute: true,
     text: (locale) =>
       checkpointStorageLimitNoticeText(locale, input.limitBytes, input.refusal),
     dedupeKey: (workspaceId, linkId) =>
@@ -249,6 +251,7 @@ export async function enqueueCheckpointRefusalNotices(
     input.pendingReason === "transcript_part_too_large"
   ) {
     await enqueueThreadNotice(tx, at.sessionId, {
+      throughMute: true,
       text: (locale) => checkpointTranscriptFullNoticeText(locale, refusal),
       dedupeKey: (workspaceId, linkId) =>
         checkpointTranscriptFullDedupeKey(workspaceId, at.sessionId, linkId),
@@ -299,6 +302,7 @@ export function enqueueCheckpointUnrestoredNotices(
   },
 ): Promise<number> {
   return enqueueThreadNotice(tx, input.sessionId, {
+    throughMute: true,
     text: (locale) => checkpointUnrestoredNoticeText(locale, input.unrestored),
     dedupeKey: (workspaceId, linkId) =>
       checkpointUnrestoredDedupeKey(
@@ -429,6 +433,8 @@ async function enqueueThreadNotice(
   sessionId: string,
   notice: {
     mutedOnly?: true;
+    /** A muted thread takes it too (mutedWorkTakes). */
+    throughMute?: true;
     text: (locale: UserLocale | null, agent: string) => string;
     dedupeKey: (workspaceId: string, linkId: string) => string;
   },
@@ -436,7 +442,11 @@ async function enqueueThreadNotice(
   const link = await sessionNoticeThread(
     tx,
     sessionId,
-    notice.mutedOnly ? "any" : "reporting",
+    notice.mutedOnly
+      ? "any"
+      : notice.throughMute
+        ? "through_mute"
+        : "reporting",
   );
   if (!link || (notice.mutedOnly && !link.muted)) return 0;
   const [agent] = await tx

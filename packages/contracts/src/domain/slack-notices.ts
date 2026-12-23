@@ -86,7 +86,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   startFreshContinue: "새 문맥으로 계속",
   startFreshContinued: "새 문맥에서 같은 요청을 다시 하고 있어요",
   repositoryRequired:
-    "이 에이전트의 릴리스에 쓸 수 있는 저장소가 없거나(저장소를 고르지 않았거나, 카탈로그에서 빠졌거나, 워크스페이스 상한이 허용하지 않아요) 에이전트의 GitHub 설정을 읽을 수 없어 시작하지 못했어요. 에이전트 관리자가 웹 콘솔에서 GitHub 설정을 확인하고, 저장소가 필요하면 골라 새 릴리스를 만들고 활성화해야 해요",
+    "이 에이전트가 쓸 수 있는 저장소가 없거나(저장소를 고르지 않았거나, 카탈로그에서 빠졌거나, 워크스페이스 상한이 허용하지 않아요) 에이전트의 GitHub 설정을 읽을 수 없어 시작하지 못했어요. 에이전트 관리자가 웹 콘솔에서 GitHub 설정을 확인하고, 저장소가 필요하면 골라 저장해야 해요",
   // The thread's connect card for a start a missing GitHub piece refused:
   // what is missing, who can connect it, and to mention again after, over
   // the [connectInConsole] button. The unknown one says the line above.
@@ -95,10 +95,10 @@ const SLACK_NOTICE_MESSAGES_KO = {
   githubRepositoryNotChosen:
     "이 에이전트가 쓸 저장소가 아직 골라지지 않았어요. 저장소는 에이전트 관리자가 고를 수 있어요. 연결한 뒤 다시 불러 주세요.",
   githubSetupUnknown:
-    "이 에이전트의 릴리스에 쓸 수 있는 저장소가 없거나(저장소를 고르지 않았거나, 카탈로그에서 빠졌거나, 워크스페이스 상한이 허용하지 않아요) 에이전트의 GitHub 설정을 읽을 수 없어 시작하지 못했어요. 연결은 워크스페이스 관리자나 에이전트 관리자가 할 수 있어요. 연결한 뒤 다시 불러 주세요.",
+    "이 에이전트가 쓸 수 있는 저장소가 없거나(저장소를 고르지 않았거나, 카탈로그에서 빠졌거나, 워크스페이스 상한이 허용하지 않아요) 에이전트의 GitHub 설정을 읽을 수 없어 시작하지 못했어요. 연결은 워크스페이스 관리자나 에이전트 관리자가 할 수 있어요. 연결한 뒤 다시 불러 주세요.",
   connectInConsole: "콘솔에서 연결",
   releaseUnavailable:
-    "이 에이전트의 릴리스가 쓰는 연결이 꺼졌거나 그 모델이 연결 목록에서 빠져 시작하지 못했어요. 에이전트 관리자가 웹 콘솔에서 쓸 수 있는 연결과 모델로 새 릴리스를 만들고 활성화해야 해요",
+    "이 에이전트가 쓰는 모델 연결이 꺼졌거나 그 모델이 연결 목록에서 빠져 시작하지 못했어요. 에이전트 관리자가 웹 콘솔의 에이전트 설정에서 쓸 수 있는 연결과 모델을 골라 저장해야 해요",
   noActiveRelease:
     "이 에이전트는 아직 게시되지 않았어요. 웹 콘솔에서 미리 써 본 뒤 게시하면 Slack에서 쓸 수 있어요",
   // A mention the agent does not hear (handling table rows 1 and 7, and
@@ -163,11 +163,16 @@ const SLACK_NOTICE_MESSAGES_KO = {
   statusAnswering: "지금 답을 만들고 있어요.",
   statusWaitingTurn: "차례를 기다리고 있어요({count}초째).",
   statusMuted: "이 스레드는 음소거돼 있어요.",
+  statusLate: "답이 늦어지고 있어요.",
   statusNoRead: "이 작업의 상태를 볼 수 없어요.",
+  // What a progress line or message already out is edited into as its thread
+  // is muted: the work goes on, only its guidance stops.
+  mentionMuted:
+    "음소거해서 진행 안내를 멈췄어요. 지금 상태는 !status로 볼 수 있어요.",
   // `!mute` / `!unmute`: the first two said in the thread, the rest to the
   // writer alone.
   muteOn:
-    "이 스레드에는 글을 올리지 않을게요. 글은 계속 읽고 일도 계속하며, 결과는 웹에 남겨요. 다시 올리게 하려면 저를 멘션해서 요청하거나 `!unmute`라고 써 주세요.",
+    "이 스레드에는 글을 올리지 않을게요. 일이 실패하거나 답이 필요할 때만 알려요.",
   muteOff: "다시 답할게요.",
   muteAlready: "이미 조용히 있어요.",
   unmuteAlready: "지금도 답하고 있어요.",
@@ -435,6 +440,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
   routineProposalAlreadyStarted: "이 정해진 시간 실행은 이미 켜졌어요",
   routineProposalNoRight:
     "이 채널에서 정해진 시간 실행을 켤 권한이 없어요. 이 에이전트의 담당 팀에 켜 달라고 부탁해 주세요",
+  routineProposalSharingUnconfirmed:
+    "채널이 다른 조직과 공유됐는지 확인하지 못했어요. 잠시 뒤 다시 해 주세요",
   routinePauseRunOver: "이미 끝난 회차예요",
   // [Block] on the notice that a repository file turned Docker on.
   dockerBlock: "막기",
@@ -550,16 +557,16 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     startFreshContinue: "新しい文脈で続ける",
     startFreshContinued: "新しい文脈で同じ依頼をやり直しています",
     repositoryRequired:
-      "このエージェントのリリースで使えるリポジトリがないか(リポジトリが選ばれていない、カタログから外れている、またはワークスペースの上限が許可していません)、エージェントのGitHub設定を読み取れないため、開始できませんでした。エージェントの管理者がWebコンソールでGitHub設定を確認し、リポジトリが必要なら選んで、新しいリリースを作成して有効化する必要があります",
+      "このエージェントが使えるリポジトリがないか(リポジトリが選ばれていない、カタログから外れている、またはワークスペースの上限が許可していません)、エージェントのGitHub設定を読み取れないため、開始できませんでした。エージェントの管理者がWebコンソールでGitHub設定を確認し、リポジトリが必要なら選んで保存する必要があります",
     githubAppMissing:
       "PRを開くには、このリポジトリにGitHub Appが必要です。接続はワークスペースの管理者ができます。接続したあと、もう一度呼んでください。",
     githubRepositoryNotChosen:
       "このエージェントが使うリポジトリがまだ選ばれていません。リポジトリはエージェントの管理者が選べます。接続したあと、もう一度呼んでください。",
     githubSetupUnknown:
-      "このエージェントのリリースで使えるリポジトリがないか(リポジトリが選ばれていない、カタログから外れている、またはワークスペースの上限が許可していません)、エージェントのGitHub設定を読み取れないため、開始できませんでした。接続はワークスペースの管理者かエージェントの管理者ができます。接続したあと、もう一度呼んでください。",
+      "このエージェントが使えるリポジトリがないか(リポジトリが選ばれていない、カタログから外れている、またはワークスペースの上限が許可していません)、エージェントのGitHub設定を読み取れないため、開始できませんでした。接続はワークスペースの管理者かエージェントの管理者ができます。接続したあと、もう一度呼んでください。",
     connectInConsole: "コンソールで接続",
     releaseUnavailable:
-      "このエージェントのリリースが使う接続が無効になったか、そのモデルが接続の一覧から外れたため、開始できませんでした。エージェントの管理者がWebコンソールで使える接続とモデルの新しいリリースを作成して有効化する必要があります",
+      "このエージェントが使うモデル接続が無効になったか、そのモデルが接続の一覧から外れたため、開始できませんでした。エージェントの管理者がWebコンソールのエージェント設定で、使える接続とモデルを選んで保存する必要があります",
     noActiveRelease:
       "このエージェントはまだ公開されていません。Webコンソールで試してから公開すると、Slackで使えるようになります",
     channelOff: "このチャンネルではオフになっています",
@@ -609,9 +616,12 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     statusAnswering: "今、答えを作っています。",
     statusWaitingTurn: "順番を待っています（{count}秒目）。",
     statusMuted: "このスレッドはミュートされています。",
+    statusLate: "回答が遅れています。",
     statusNoRead: "この作業の状態は見られません。",
+    mentionMuted:
+      "ミュートしたため、進み具合のお知らせを止めました。今の状態は !status で確認できます。",
     muteOn:
-      "このスレッドには投稿しません。メッセージは引き続き読み、作業も続け、結果はWebに残します。また投稿させるには、私をメンションして依頼するか、`!unmute`と書いてください。",
+      "このスレッドには投稿しません。作業が失敗したときと、回答が必要なときだけお知らせします。",
     muteOff: "また答えます。",
     muteAlready: "すでに静かにしています。",
     unmuteAlready: "今も答えています。",
@@ -794,6 +804,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineProposalAlreadyStarted: "この定期実行はすでに開始されています",
     routineProposalNoRight:
       "このチャンネルで定期実行を開始する権限がありません。このエージェントの担当チームに開始を依頼してください",
+    routineProposalSharingUnconfirmed:
+      "チャンネルが他の組織と共有されているか確認できませんでした。しばらくしてからもう一度お試しください",
     routinePauseRunOver: "この回はすでに終了しています",
     dockerBlock: "ブロック",
     dockerBlockAlready: "すでにブロックされています",
@@ -898,16 +910,16 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     startFreshContinue: "Continue in a new context",
     startFreshContinued: "Running the same request again in a new context",
     repositoryRequired:
-      "The agent couldn't start because its release has no repository it can use (none was chosen, it was removed from the catalog, or the workspace ceiling does not allow it) or its GitHub settings can't be read. An agent admin needs to check the GitHub settings in the web console and, if a repository is needed, choose one, then create and activate a new release",
+      "The agent couldn't start because it has no repository it can use (none was chosen, it was removed from the catalog, or the workspace ceiling does not allow it) or its GitHub settings can't be read. An agent admin needs to check the GitHub settings in the web console and, if a repository is needed, choose one and save",
     githubAppMissing:
       "Opening a pull request needs the GitHub App on this repository. A workspace admin can connect it. Mention me again once it is connected.",
     githubRepositoryNotChosen:
       "No repository has been chosen for this agent yet. An agent admin can choose one. Mention me again once it is connected.",
     githubSetupUnknown:
-      "The agent couldn't start because its release has no repository it can use (none was chosen, it was removed from the catalog, or the workspace ceiling does not allow it) or its GitHub settings can't be read. A workspace admin or an agent admin can connect it. Mention me again once it is connected.",
+      "The agent couldn't start because it has no repository it can use (none was chosen, it was removed from the catalog, or the workspace ceiling does not allow it) or its GitHub settings can't be read. A workspace admin or an agent admin can connect it. Mention me again once it is connected.",
     connectInConsole: "Connect in the console",
     releaseUnavailable:
-      "The agent couldn't start because its release's connection was disabled or its model left the connection's list. An agent admin needs to create and activate a new release on an available connection and model in the web console",
+      "The agent couldn't start because its model connection was disabled or its model left the connection's list. An agent admin needs to choose an available connection and model in the agent's settings in the web console and save",
     noActiveRelease:
       "This agent is not published yet. Try it in the web console and publish it to use it in Slack",
     channelOff: "This agent is turned off in this channel",
@@ -955,9 +967,12 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     statusAnswering: "Writing an answer now.",
     statusWaitingTurn: "Waiting for my turn ({count}s so far).",
     statusMuted: "This thread is muted.",
+    statusLate: "The answer is running late.",
     statusNoRead: "You can't see the status of this task.",
+    mentionMuted:
+      "Progress updates are off because this thread is muted. Use !status to see where things stand.",
     muteOn:
-      "I won't post in this thread. I'll keep reading and working, and results stay on the web. To have me post here again, mention me with a request or write `!unmute`.",
+      "I won't post in this thread. I'll only tell you if the work fails or needs your answer.",
     muteOff: "I'll answer here again.",
     muteAlready: "I'm already quiet here.",
     unmuteAlready: "I'm already answering here.",
@@ -1140,6 +1155,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineProposalAlreadyStarted: "This scheduled run is already on",
     routineProposalNoRight:
       "You don't have permission to turn on a scheduled run in this channel. Ask the agent's managing team to turn it on",
+    routineProposalSharingUnconfirmed:
+      "Couldn't check whether another organization shares this channel. Try again in a moment",
     routinePauseRunOver: "This run is already over",
     dockerBlock: "Block",
     dockerBlockAlready: "Docker is already blocked",

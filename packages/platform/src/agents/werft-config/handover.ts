@@ -134,7 +134,7 @@ export function repositoryHandover(
     });
   }
 
-  const line = environmentLine(commands);
+  const line = environmentLine(commands, destination.kind === "attachment");
   if (line) instructions.push(line);
   const expected = commands.filter(hasDueCommands).map(({ name }) => name);
   if (options.reportsResults && expected.length)

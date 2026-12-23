@@ -20,6 +20,7 @@ import {
   type RoutineLocalTime,
   type RoutineTimeZone,
   SLACK_INTERACTION_ACTIONS,
+  type SlackChannelSharing,
   type TaskProposalId,
 } from "@werft-ai/contracts";
 import {
@@ -82,6 +83,9 @@ export const PROPOSAL_DRAFT = {
   doneWhen: "CI is green three runs in a row",
   repository: null,
 };
+
+/** What the task opened from the draft alone is asked. */
+export const PROPOSAL_MESSAGE = `Your task, as a conversation proposed it and a person started it:\n<<<DATA\n| Goal: ${PROPOSAL_DRAFT.goal}\n| Done when: ${PROPOSAL_DRAFT.doneWhen}\nDATA>>>`;
 
 /** The one repository the stage's agent may use. */
 export const PRESS_CATALOG = {
@@ -395,6 +399,9 @@ export function wiredProposalPresses(
   /** A look-around target as GitHub answers a press's read of it now. */
   let targetReading: LookAroundTargetReading = "unchecked";
   const targetReads: Parameters<LookAroundTargetReader>[] = [];
+  /** Who Slack says shares a channel; null when it does not say. */
+  let sharing: SlackChannelSharing | null = "internal";
+  const sharingAsks: string[][] = [];
   const asked: AuthorizationRequest[] = [];
   /** The requests of `asked` whose decision was not to be recorded. */
   const unrecorded: AuthorizationRequest[] = [];
@@ -528,6 +535,12 @@ export function wiredProposalPresses(
       }),
     } as unknown as SlackInteractionsStageDeps["agents"],
     bindings: createPostgresSurfaceBindingStore(db),
+    sharing: {
+      sharingOf: async (...at) => {
+        sharingAsks.push(at);
+        return sharing;
+      },
+    },
     pending: {} as SlackInteractionsStageDeps["pending"],
     sessions,
     catalog: PRESS_CATALOG,
@@ -706,6 +719,11 @@ export function wiredProposalPresses(
       targetReading = reading;
     },
     targetReads,
+    /** Slack says `says` of who shares a channel from now on. */
+    sharingIs: (says: SlackChannelSharing | null) => {
+      sharing = says;
+    },
+    sharingAsks,
     /** What Slack answers the next post with; the ones after go up again. */
     answerNextPost: (answer: Promise<object>) => {
       const later = postAnswer;

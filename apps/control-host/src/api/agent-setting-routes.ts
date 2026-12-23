@@ -20,6 +20,8 @@ import {
   type AgentStore,
   type AuthorizationPolicy,
   type ChannelMemberCheckable,
+  type ChannelSharingReadable,
+  channelSharingNow,
   createAgentBudgetService,
   createAgentEmergencyStopService,
   createAgentProactiveService,
@@ -56,17 +58,16 @@ import { registerShadowDayResultRoutes } from "./routes/surface/shadow-day-resul
  * and the emergency stop of the whole workspace, which applies at once as
  * an agent's does.
  */
-export function agentSettingRoutes(
-  deps: {
-    db: Parameters<typeof createPostgresMemoryAccessStore>[0];
-    authorization: AuthorizationPolicy;
-    agents: Pick<AgentStore, "get">;
-    routineThreads: RoutineThreadFinder;
-    channelMembers: ChannelMemberCheckable;
-  },
-  logger: StructuredLogger,
-): (router: ApiRouter) => void {
-  const { db, authorization, agents } = deps;
+export function agentSettingRoutes(deps: {
+  db: Parameters<typeof createPostgresMemoryAccessStore>[0];
+  authorization: AuthorizationPolicy;
+  agents: Pick<AgentStore, "get">;
+  routineThreads: RoutineThreadFinder;
+  channelMembers: ChannelMemberCheckable;
+  channelSharing: ChannelSharingReadable;
+  logger: StructuredLogger;
+}): (router: ApiRouter) => void {
+  const { db, authorization, agents, logger } = deps;
   const refusals = createMemoryRefusalListService({
     authorization,
     agents,
@@ -96,6 +97,7 @@ export function agentSettingRoutes(
     workspaceMcp: createPostgresAgentWorkspaceMcpStore(db),
     threads: deps.routineThreads,
     members: deps.channelMembers,
+    sharingOf: channelSharingNow({ sharing: deps.channelSharing }),
   });
   const emergencyStop = createAgentEmergencyStopService({
     authorization,

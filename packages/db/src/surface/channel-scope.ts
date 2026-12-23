@@ -6,6 +6,7 @@ import type {
   ChannelSessionPlace,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
+import { channelKindOf } from "../access-control/index.ts";
 import { UUID } from "../control-shared.ts";
 import {
   channelConversationIdOf,
@@ -103,31 +104,22 @@ export async function markChannelKindChecked(
 
 /**
  * The kind the bindings of the place's channel record, read as the private
- * channel's door reads them (session-shares `channelKindOf`): of those that
- * know a kind, a live one before a revoked one, a private one first. Null
- * when none knows it, which the door holds private.
+ * channel's door reads them. Null when none knows it, which the door holds
+ * private.
  */
 export async function channelBindingKind(
   db: Database,
   place: ChannelSessionPlace,
 ): Promise<ChannelKindNow | null> {
   if (!UUID.test(place.workspaceId)) return null;
-  const [row] = rowsOf<{ surface_kind: string }>(
+  // A DM's binding names no channel, so it is never one of them.
+  const [row] = rowsOf<{ kind: ChannelKindNow | null }>(
     await db.execute(sql`
-      SELECT b.surface_kind FROM surface_bindings b
-      JOIN slack_installations i ON i.id = b.installation_id
-      WHERE b.workspace_id = ${lower(place.workspaceId)}::uuid
-        AND i.team_id = ${place.teamId}
-        AND b.external_surface_id = ${place.channelId}
-        AND b.surface_kind IS NOT NULL
-      ORDER BY (b.revoked_at IS NULL) DESC,
-        (b.surface_kind = 'private_channel') DESC, b.updated_at DESC, b.id DESC
-      LIMIT 1`),
+      SELECT ${channelKindOf(sql`p`)} AS kind
+      FROM (VALUES (${lower(place.workspaceId)}::uuid, ${place.teamId}::text,
+        ${place.channelId}::text)) p(workspace_id, team_id, channel_id)`),
   );
-  return row?.surface_kind === "public_channel" ||
-    row?.surface_kind === "private_channel"
-    ? row.surface_kind
-    : null;
+  return row?.kind ?? null;
 }
 
 const linkedSessionIds = (place: ChannelSessionPlace) => sql`

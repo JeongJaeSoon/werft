@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import {
   type CallerLimit,
@@ -24,7 +25,6 @@ const rule = (
   tools_deny: [],
   repositories: null,
   mcp_servers: null,
-  credentials_deny: [],
   ...patch,
 });
 
@@ -76,7 +76,7 @@ describe("mergeCallerLimit", () => {
       tools_deny: union(hit.map((r) => r.tools_deny)),
       repositories: meet(hit.map((r) => r.repositories)),
       mcp_servers: meet(hit.map((r) => r.mcp_servers)),
-      credentials_deny: union(hit.map((r) => r.credentials_deny)),
+      credentials_deny: [],
       revision,
     };
   };
@@ -89,7 +89,6 @@ describe("mergeCallerLimit", () => {
           tools_deny: union([a.tools_deny, b.tools_deny]),
           repositories: meet([a.repositories, b.repositories]),
           mcp_servers: meet([a.mcp_servers, b.mcp_servers]),
-          credentials_deny: union([a.credentials_deny, b.credentials_deny]),
         };
   const within = (
     inner: readonly string[] | null,
@@ -118,13 +117,11 @@ describe("mergeCallerLimit", () => {
     tools_deny: pick("Bash", "Edit", "Read", "Write"),
     repositories: allowance("a", "b", "c", "d"),
     mcp_servers: allowance("github", "jira"),
-    credentials_deny: pick("slack", "x", "y"),
   });
   const ALL_REACH: SessionReach = {
     tools: ["Bash", "Edit", "Read", "Write"],
     repositories: ["a", "b", "c", "d"],
     mcp_servers: ["github", "jira"],
-    credentials: ["slack", "x", "y"],
   };
 
   type Input = [
@@ -170,7 +167,6 @@ describe("mergeCallerLimit", () => {
           tools: pick("Bash", "Edit", "Read", "Write"),
           repositories: pick("a", "b", "c", "d"),
           mcp_servers: pick("github", "jira"),
-          credentials: pick("slack", "x", "y"),
         }),
         fc.constant<CallerLimit | null | undefined>(undefined),
         (rules, subject, revision, order, cut, extra, reach, expected) => {
@@ -197,9 +193,6 @@ describe("mergeCallerLimit", () => {
             expect(more).not.toBeNull();
             if (more === null) return;
             expect(covers(more.tools_deny, merged.tools_deny)).toBe(true);
-            expect(covers(more.credentials_deny, merged.credentials_deny)).toBe(
-              true,
-            );
             expect(within(more.repositories, merged.repositories)).toBe(true);
             expect(within(more.mcp_servers, merged.mcp_servers)).toBe(true);
           }
@@ -221,7 +214,6 @@ describe("mergeCallerLimit", () => {
                 {
                   tools_deny: ["Bash", "Write"],
                   repositories: ["a", "b", "c"],
-                  credentials_deny: ["x"],
                 },
               ),
               rule(
@@ -230,7 +222,6 @@ describe("mergeCallerLimit", () => {
                   tools_deny: ["Write", "Edit"],
                   repositories: ["b", "c", "d"],
                   mcp_servers: ["github"],
-                  credentials_deny: ["y"],
                 },
               ),
               rule({ kind: "channel", id: "C1" }, { repositories: null }),
@@ -242,7 +233,7 @@ describe("mergeCallerLimit", () => {
               tools_deny: ["Bash", "Edit", "Write"],
               repositories: ["b", "c"],
               mcp_servers: ["github"],
-              credentials_deny: ["x", "y"],
+              credentials_deny: [],
               revision: 4,
             },
           ),
@@ -352,10 +343,17 @@ describe("callerLimitDigest", () => {
       { repositories: [] },
       { repositories: null },
       { mcp_servers: [] },
-      { credentials_deny: ["k"] },
     ]) {
       expect(callerLimitDigest({ ...limit, ...changed })).not.toBe(base);
     }
+  });
+
+  test("is the digest earlier releases wrote for the same limit", () => {
+    const written =
+      '{"tools_deny":["Bash"],"repositories":["a"],"mcp_servers":null,"credentials_deny":[]}';
+    expect(callerLimitDigest(limit)).toBe(
+      `sha256:${createHash("sha256").update(written).digest("hex")}`,
+    );
   });
 });
 
@@ -364,7 +362,6 @@ describe("callerLimitRefusal", () => {
     tools: ["Bash", "Read"],
     repositories: ["a"],
     mcp_servers: ["github"],
-    credentials: ["slack"],
   };
   const limit = (patch: Partial<CallerLimit>): CallerLimit => ({
     v: 1,
@@ -387,11 +384,10 @@ describe("callerLimitRefusal", () => {
     ["an mcp server outside", limit({ mcp_servers: [] }), "mcp_server"],
     ["the mcp server allowed", limit({ mcp_servers: ["github"] }), null],
     [
-      "a credential denied",
+      "a limit an earlier release pinned with a credential",
       limit({ credentials_deny: ["slack"] }),
-      "credential",
+      null,
     ],
-    ["another credential denied", limit({ credentials_deny: ["x"] }), null],
   ] as const)("%s", (_name, given, dimension) => {
     expect(callerLimitRefusal(given, reach)).toBe(dimension);
   });
@@ -401,7 +397,6 @@ describe("callerLimitRefusal", () => {
       tools: [],
       repositories: [],
       mcp_servers: [],
-      credentials: [],
     };
     expect(
       callerLimitRefusal(
@@ -417,7 +412,6 @@ describe("narrowReach", () => {
     tools: ["Bash", "Read"],
     repositories: ["a", "b"],
     mcp_servers: ["github"],
-    credentials: ["slack", "jira"],
   };
 
   test("a session without a pinned limit keeps all it loads", () => {
@@ -430,14 +424,13 @@ describe("narrowReach", () => {
       tools_deny: ["Bash"],
       repositories: ["a"],
       mcp_servers: [],
-      credentials_deny: ["slack"],
+      credentials_deny: [],
       revision: 1,
     };
     expect(narrowReach(reach, pinned)).toEqual({
       tools: ["Read"],
       repositories: ["a"],
       mcp_servers: [],
-      credentials: ["jira"],
     });
   });
 });

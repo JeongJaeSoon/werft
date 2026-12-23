@@ -32,6 +32,9 @@ export const MAX_TEST_FILES = 40;
 // The exit code for tests that were not run. It is no pass.
 export const DEFERRED = 3;
 
+// What a test could run: everything else is prose, data or configuration.
+const SOURCE = /\.(m?[jt]sx?|sh|sql|css)$/;
+
 // Integration files are CI's: their domains need a real database.
 const IGNORE_INTEGRATION = "--path-ignore-patterns=**/*.integration.test.ts";
 
@@ -171,11 +174,16 @@ export function plan(
       !file.endsWith(".integration.test.ts") &&
       (changed.has(file) || imports(file).some((dep) => changed.has(dep))),
   );
-  if (picked.length === 0)
-    return {
-      run: "stop",
-      message: "no test file changed or imports a changed file",
-    };
+  if (picked.length === 0) {
+    // A source that only a barrel's users reach picks nothing, which is no pass.
+    if (files.some((file) => SOURCE.test(file)))
+      return {
+        run: "defer",
+        message:
+          "not run, check in CI: no test file imports the changed source itself",
+      };
+    return { run: "stop", message: "no source or test file changed" };
+  }
   if (picked.length > MAX_TEST_FILES)
     return {
       run: "defer",

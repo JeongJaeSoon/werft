@@ -103,6 +103,9 @@ function service(
       calls.push("credentialRoute");
       return false;
     },
+    async modelEndpoint() {
+      return false;
+    },
     async credentialHosts(_workspaceId, port) {
       calls.push("credentialHosts");
       return port === 8443 ? ["llm.corp"] : [];
@@ -248,6 +251,107 @@ describe("the proxy's question about a destination", () => {
       });
       expect(recorded).toEqual([]);
     }
+  });
+
+  test("a row for a model connection's endpoint opens it and leaves it off the proxy's refusal list", async () => {
+    const { answer } = service(LISTED("public"), {
+      credentialRoute: async () => true,
+      modelEndpoint: async () => true,
+      credentialHosts: async () => ["llm.corp", "mcp.corp"],
+    });
+    expect(await answer("llm.corp")).toMatchObject({
+      answer: { decision: "allow", credential_hosts: ["mcp.corp"] },
+    });
+  });
+
+  test("a wildcard or public web read names no model endpoint, so it stays with its route", async () => {
+    const { answer } = service(
+      {
+        outcome: "listed",
+        workspaceId: WORKSPACE,
+        network: "public",
+        allowedBy: "*.corp",
+      },
+      {
+        credentialRoute: async () => true,
+        modelEndpoint: async () => true,
+      },
+    );
+    expect(await answer("llm.corp")).toEqual({
+      kind: "answer",
+      answer: { decision: "deny", reason: "credential_route" },
+    });
+  });
+
+  test("[보안] an exact row beside a wildcard opens a model endpoint as far as the exact row says, and leaves other addresses as they were", async () => {
+    const posts = [
+      { kind: "allow" as const, methods: ["POST"], pathPatterns: ["^/v1/"] },
+    ];
+    const found = {
+      outcome: "listed",
+      workspaceId: WORKSPACE,
+      network: "public",
+      allowedBy: "*.corp",
+      rules: [{ kind: "allow", methods: null, pathPatterns: [] }, ...posts],
+      exact: { network: "public", rules: posts },
+    } satisfies EgressForwardFinding;
+    const model = service(found, {
+      credentialRoute: async () => true,
+      modelEndpoint: async (workspaceId, host, port) =>
+        workspaceId === WORKSPACE && host === "llm.corp" && port === 443,
+      credentialHosts: async () => ["llm.corp"],
+    });
+    expect(await model.answer("llm.corp")).toEqual({
+      kind: "answer",
+      answer: {
+        decision: "allow",
+        network: "public",
+        deny: ["db.internal", "10.9.9.9"],
+        credential_hosts: [],
+        rules: [{ kind: "allow", methods: ["POST"], path_patterns: ["^/v1/"] }],
+      },
+    });
+
+    const other = await service(found).answer("api.corp");
+    expect(other).toMatchObject({
+      answer: { rules: [{ methods: null }, { methods: ["POST"] }] },
+    });
+  });
+
+  test("[보안] a wildcard row alone is never read as public web read", async () => {
+    const { answer } = service({
+      outcome: "listed",
+      workspaceId: WORKSPACE,
+      network: "public",
+      allowedBy: "*.example.com",
+    });
+    expect(await answer()).toEqual({
+      kind: "answer",
+      answer: {
+        decision: "allow",
+        network: "public",
+        deny: ["db.internal", "10.9.9.9"],
+        credential_hosts: [],
+      },
+    });
+  });
+
+  test("[보안] another path's address is asked of the workspace the row is in", async () => {
+    const { answer } = service(LISTED("public"), {
+      credentialRoute: async (workspaceId) => workspaceId === WORKSPACE,
+      modelEndpoint: async (workspaceId) => workspaceId !== WORKSPACE,
+    });
+    expect(await answer("llm.corp")).toEqual({
+      kind: "answer",
+      answer: { decision: "deny", reason: "credential_route" },
+    });
+    const own = service(LISTED("public"), {
+      credentialRoute: async () => true,
+      modelEndpoint: async (workspaceId) => workspaceId === WORKSPACE,
+    });
+    expect(await own.answer("llm.corp")).toMatchObject({
+      answer: { decision: "allow" },
+    });
   });
 
   test("a row whose address a server was registered at later is refused", async () => {
@@ -654,6 +758,7 @@ function byAddress(found: EgressBoundAttempt[]) {
     recordAccess: unused,
     revoked: () => {},
     credentialRoute: unused,
+    modelEndpoint: unused,
     credentialHosts: unused,
     installationHosts: unused,
     recordDenial: unused,
@@ -879,6 +984,7 @@ function startBoundToken() {
     recordAccess: async () => {},
     revoked: (move) => moves.push(move),
     credentialRoute: async () => false,
+    modelEndpoint: async () => false,
     credentialHosts: async () => [],
     installationHosts: async () => ["db.internal"],
     recordDenial: async () => {},
@@ -960,6 +1066,7 @@ describe("whose attempt a token the proxy let through is", () => {
       recordAccess: unused,
       revoked: () => {},
       credentialRoute: unused,
+      modelEndpoint: unused,
       credentialHosts: unused,
       installationHosts: unused,
       recordDenial: unused,

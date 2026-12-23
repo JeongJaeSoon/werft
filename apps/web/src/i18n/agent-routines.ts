@@ -33,6 +33,7 @@ export const agentRoutinesKo = {
     "제안을 낸 회차가 세 번 이어서 시작되지 않아 스스로 멈췄습니다.",
   "agent.routines.next.none": "—",
   "agent.routines.place.channel": "{channel}, 회차마다 새 스레드",
+  "agent.routines.place.channelTop": "{channel} 맨 위",
   "agent.routines.place.thread": "{channel}의 한 스레드",
   "agent.routines.maker.unknown": "알 수 없음",
   "agent.routines.schedule.once": "{date} {time} 한 번",
@@ -66,6 +67,8 @@ export const agentRoutinesKo = {
   "agent.routines.refused.bad_time_zone": "이 서버가 모르는 시간대입니다.",
   "agent.routines.refused.bad_date": "달력에 없는 날짜입니다.",
   "agent.routines.refused.schedule": "돌 수 없는 일정입니다.",
+  "agent.routines.refused.sharing_unconfirmed":
+    "채널이 다른 조직과 공유됐는지 확인하지 못했습니다. 잠시 뒤 다시 해 주세요",
   "agent.routines.detail.tokenMaxNone": "정하지 않음",
   "agent.routines.detail.instructions": "할 일",
   "agent.routines.detail.instructionsHidden":
@@ -108,6 +111,8 @@ export const agentRoutinesKo = {
   "agent.routines.run.reason.budget_refused": "에이전트 예산이 모자랐습니다",
   "agent.routines.run.reason.membership_unconfirmed":
     "봇이 채널에 있는지 확인하지 못했습니다",
+  "agent.routines.run.reason.sharing_unconfirmed":
+    "채널이 다른 조직과 공유됐는지 확인하지 못했습니다",
   "agent.routines.run.reason.unchanged": "바뀐 게 없어 열지 않음",
   "agent.routines.run.reason.source_unreadable":
     "에이전트가 읽을 수 없는 볼 곳이 있었습니다",
@@ -129,6 +134,10 @@ export const agentRoutinesKo = {
   "agent.routines.run.proposals.expired": "만료됨 {count}",
   "agent.routines.run.proposals.withdrawn": "거둠 {count}",
   "agent.routines.run.unposted": "채널에 올라가지 못한 제안 {count}건",
+  "agent.routines.run.unposted.channelShared":
+    "채널이 다른 조직과 공유됨 {count}",
+  "agent.routines.run.unposted.sharingUnconfirmed":
+    "채널이 다른 조직과 공유됐는지 확인하지 못함 {count}",
   "agent.routines.month": "이번 달",
   "agent.routines.month.counts":
     "회차 {runs} · 제안 {proposals} · 시작됨 {started}",
@@ -217,6 +226,7 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
     "Paused itself after three runs in a row proposed work no one started.",
   "agent.routines.next.none": "—",
   "agent.routines.place.channel": "{channel}, a new thread each run",
+  "agent.routines.place.channelTop": "The top of {channel}",
   "agent.routines.place.thread": "A thread in {channel}",
   "agent.routines.maker.unknown": "Unknown",
   "agent.routines.schedule.once": "Once on {date} at {time}",
@@ -252,6 +262,8 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
     "This server does not know that time zone.",
   "agent.routines.refused.bad_date": "That date is not on the calendar.",
   "agent.routines.refused.schedule": "That schedule can never run.",
+  "agent.routines.refused.sharing_unconfirmed":
+    "Couldn't check whether another organization shares this channel. Try again in a moment",
   "agent.routines.detail.tokenMaxNone": "Not set",
   "agent.routines.detail.instructions": "Task",
   "agent.routines.detail.instructionsHidden":
@@ -294,6 +306,8 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.reason.budget_refused": "The agent's budget ran short",
   "agent.routines.run.reason.membership_unconfirmed":
     "Could not confirm the bot is in the channel",
+  "agent.routines.run.reason.sharing_unconfirmed":
+    "Could not check whether another organization shares the channel",
   "agent.routines.run.reason.unchanged": "Nothing changed, not started",
   "agent.routines.run.reason.source_unreadable":
     "The agent could not read a place it watches",
@@ -316,6 +330,10 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.proposals.withdrawn": "withdrawn {count}",
   "agent.routines.run.unposted":
     "Proposals that did not go up in the channel: {count}",
+  "agent.routines.run.unposted.channelShared":
+    "another organization shares the channel {count}",
+  "agent.routines.run.unposted.sharingUnconfirmed":
+    "could not check whether another organization shares the channel {count}",
   "agent.routines.month": "This month",
   "agent.routines.month.counts":
     "Runs {runs} · Proposals {proposals} · Started {started}",
@@ -406,6 +424,7 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
     "提案を出した回が3回続けて開始されなかったため自動で停止しました。",
   "agent.routines.next.none": "—",
   "agent.routines.place.channel": "{channel}、回ごとに新しいスレッド",
+  "agent.routines.place.channelTop": "{channel} の先頭",
   "agent.routines.place.thread": "{channel} のスレッド",
   "agent.routines.maker.unknown": "不明",
   "agent.routines.schedule.once": "{date} {time} に1回",
@@ -440,6 +459,8 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
     "このサーバーが知らないタイムゾーンです。",
   "agent.routines.refused.bad_date": "カレンダーにない日付です。",
   "agent.routines.refused.schedule": "実行できないスケジュールです。",
+  "agent.routines.refused.sharing_unconfirmed":
+    "チャンネルが他の組織と共有されているか確認できませんでした。しばらくしてからもう一度お試しください",
   "agent.routines.detail.tokenMaxNone": "未設定",
   "agent.routines.detail.instructions": "タスク",
   "agent.routines.detail.instructionsHidden":
@@ -483,6 +504,8 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
     "エージェントの予算が足りませんでした",
   "agent.routines.run.reason.membership_unconfirmed":
     "ボットがチャンネルにいるか確認できませんでした",
+  "agent.routines.run.reason.sharing_unconfirmed":
+    "チャンネルが他の組織と共有されているか確認できませんでした",
   "agent.routines.run.reason.unchanged": "変更がないため実行せず",
   "agent.routines.run.reason.source_unreadable":
     "エージェントが読めない見る場所がありました",
@@ -502,6 +525,10 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.proposals.expired": "期限切れ {count}",
   "agent.routines.run.proposals.withdrawn": "取り下げ {count}",
   "agent.routines.run.unposted": "チャンネルに投稿できなかった提案 {count}件",
+  "agent.routines.run.unposted.channelShared":
+    "チャンネルが他の組織と共有されている {count}",
+  "agent.routines.run.unposted.sharingUnconfirmed":
+    "チャンネルが他の組織と共有されているか確認できず {count}",
   "agent.routines.month": "今月",
   "agent.routines.month.counts":
     "実行 {runs} · 提案 {proposals} · 開始済み {started}",
