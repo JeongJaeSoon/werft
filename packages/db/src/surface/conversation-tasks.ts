@@ -1,5 +1,6 @@
 import {
   SLACK_NOTICE_MESSAGES,
+  type SlackNotice,
   type SurfaceChannelKind,
 } from "@werft-ai/contracts";
 import {
@@ -27,6 +28,7 @@ import { condition, joinOn, sessionOfRequestInput } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
 import { conversationTurnLocale } from "./notice-locale.ts";
+import { releaseReservation } from "./session-link-openers.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 /**
@@ -167,50 +169,118 @@ export function createPostgresConversationTasks(
     },
 
     async settle(task, settled: SettledConversationTask, line) {
-      return db.transaction(async (tx) => {
-        const written = rowsOf(
-          await tx.execute(sql`
-            UPDATE conversation_turns SET task_effect = ${settled.effect}
-            WHERE id = ${task.turnId}::uuid AND decision = 'spawn_task'
-              AND task_effect IS NULL
-            RETURNING id`),
-        );
-        await releaseKeptTurnRequest(tx, task.turnId);
-        if (written.length === 0) return false;
-        if (settled.effect === "opened") {
-          await recordOpenedSession(tx, task.turnId, settled.sessionId);
-          await withdrawForThreadWork(tx, task);
-        }
-        if (line === null || task.thread.appId === null) return true;
-        const { message, count: _count, ...link } = line;
-        const locale = await conversationTurnLocale(tx, task.turnId);
-        await createPostgresSlackOutboxStore(tx).enqueue({
-          workspaceId: task.workspaceId,
-          agentId: task.agentId,
-          appId: task.thread.appId,
-          installationId: task.thread.installationId,
-          kind: "conversation_reply",
-          channelId: task.thread.channelId,
-          threadTs: task.thread.threadTs,
-          surfaceUserId: null,
-          sessionLinkId: null,
-          sessionId: null,
-          body: asWerftNotice({
-            text: SLACK_NOTICE_MESSAGES[locale][message],
-            locale,
-            ...link,
-          }),
-          // One line per turn, as its answer would be.
-          dedupeKey: conversationReplyDedupeKey(task.turnId),
-          sources: task.sources,
-          conversationTurnId: task.turnId,
-        });
-        return true;
-      });
+      return db.transaction((tx) => settleIn(tx, task, settled, line));
+    },
+
+    async giveUp(task, limit) {
+      // Counted on its own, so no row is held under the lock taken below.
+      const [tried] = rowsOf<{ spent: boolean }>(
+        await db.execute(sql`
+          UPDATE conversation_turns
+          SET task_failures = task_failures + 1,
+            task_failed_at = coalesce(task_failed_at, now())
+          WHERE id = ${task.turnId}::uuid AND decision = 'spawn_task'
+            AND task_effect IS NULL
+          RETURNING task_failures >= ${limit.tries}
+            AND task_failed_at <= now()
+              - ${limit.afterMs} * interval '1 millisecond' AS spent`),
+      );
+      if (!tried?.spent) return false;
+      // Another try made its session meanwhile: the next one adopts it.
+      if ((await this.madeSession(task)) !== null) return false;
+      return db.transaction((tx) =>
+        settleIn(tx, task, { effect: "failed" }, { message: "taskFailed" }),
+      );
     },
 
     dropUnopenedLink: (link) => dropUnopenedSessionLink(db, link),
   };
+}
+
+/**
+ * Lets the thread's reservation go, so that what waits for the task goes on
+ * to the conversation. False when its session was made after all: the next
+ * try adopts it.
+ */
+async function releaseTaskLink(
+  tx: Database,
+  task: PendingConversationTask,
+): Promise<boolean> {
+  const { thread } = task;
+  // Held against a session create for the task, which shares it.
+  await tx.execute(sql`
+    SELECT 1 FROM conversation_turns
+    WHERE id = ${task.turnId}::uuid FOR UPDATE`);
+  // Linked or not: a session made since the caller looked is found by it.
+  const [link] = rowsOf<{ id: string; workspace_id: string }>(
+    await tx.execute(sql`
+      SELECT id, workspace_id FROM session_links
+      WHERE installation_id = ${thread.installationId}::uuid
+        AND channel_id = ${thread.channelId}
+        AND thread_id = ${thread.threadTs}
+        AND opened_by_ts = ${thread.messageTs}`),
+  );
+  return (
+    link === undefined ||
+    releaseReservation(tx, {
+      id: link.id,
+      workspaceId: link.workspace_id,
+      openedByTs: thread.messageTs,
+    })
+  );
+}
+
+/**
+ * Records the effect and its line, within `tx`; false when recorded already,
+ * or when an effect that opens nothing finds the task's session made.
+ */
+async function settleIn(
+  tx: Database,
+  task: PendingConversationTask,
+  settled: SettledConversationTask,
+  line: SlackNotice | null,
+): Promise<boolean> {
+  if (settled.effect !== "opened" && !(await releaseTaskLink(tx, task))) {
+    return false;
+  }
+  const written = rowsOf(
+    await tx.execute(sql`
+      UPDATE conversation_turns SET task_effect = ${settled.effect}
+      WHERE id = ${task.turnId}::uuid AND decision = 'spawn_task'
+        AND task_effect IS NULL
+      RETURNING id`),
+  );
+  await releaseKeptTurnRequest(tx, task.turnId);
+  if (written.length === 0) return false;
+  if (settled.effect === "opened") {
+    await recordOpenedSession(tx, task.turnId, settled.sessionId);
+    await withdrawForThreadWork(tx, task);
+  }
+  if (line === null || task.thread.appId === null) return true;
+  const { message, count: _count, ...link } = line;
+  const locale = await conversationTurnLocale(tx, task.turnId);
+  await createPostgresSlackOutboxStore(tx).enqueue({
+    workspaceId: task.workspaceId,
+    agentId: task.agentId,
+    appId: task.thread.appId,
+    installationId: task.thread.installationId,
+    kind: "conversation_reply",
+    channelId: task.thread.channelId,
+    threadTs: task.thread.threadTs,
+    surfaceUserId: null,
+    sessionLinkId: null,
+    sessionId: null,
+    body: asWerftNotice({
+      text: SLACK_NOTICE_MESSAGES[locale][message],
+      locale,
+      ...link,
+    }),
+    // One line per turn, as its answer would be.
+    dedupeKey: conversationReplyDedupeKey(task.turnId),
+    sources: task.sources,
+    conversationTurnId: task.turnId,
+  });
+  return true;
 }
 
 /** Takes back a thread's link a task reserved that never got its session. */

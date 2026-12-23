@@ -146,7 +146,7 @@ DB에 미수거 checkpoint 행이 있는데 bucket에 object version이 하나�
 
 `INSTALLATION_PROFILE=test`(chart `config.installation.profile: test`)이고 `AWS_ENDPOINT_URL`의 첫 host 마디가 `localstack`인 시험 설치에서만 `CHECKPOINT_OBJECTS_LOST=forget`(chart `config.checkpoints.objectsLost: forget`)을 허용한다. 이 경우 API가 잃은 checkpoint를 포기하고 기동하며, 영향 받은 미종료 세션은 `recovery_required`로 전환되고 `/readyz`의 `detail.checkpoints_forgotten_on_boot`와 콘솔 배너에 수가 표시된다.
 
-checkpoint 바이트는 실행 설정의 저장량 한도에 포함되지 않는다. `locked`에서는 GC가 hold를 풀고 지우기 전까지 줄지 않으므로 주간 checkpoint GC와 bucket 크기를 함께 관찰한다.
+checkpoint 바이트는 세션 규칙의 저장량 한도에 포함되지 않는다. `locked`에서는 GC가 hold를 풀고 지우기 전까지 줄지 않으므로 주간 checkpoint GC와 bucket 크기를 함께 관찰한다.
 
 ## 확인
 

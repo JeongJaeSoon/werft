@@ -603,9 +603,9 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
     "このエージェントはレビュー承認がオフです。管理者がエージェントの GitHub 設定でオンにできます。",
   "agentGitHub.refusal.not_own_pull_request": "このセッションが開いていない PR",
   "agentGitHub.refusalNext.ambiguous_app":
-    "設定 > 接続・ツール > アプリ連携 > GitHub > リポジトリを管理 で、このリポジトリを担当する App を選んでください",
+    "設定 > 連携・ツール > アプリ連携 > GitHub > リポジトリを管理 で、このリポジトリを担当する App を選んでください",
   "agentGitHub.refusalNext.pinned_app_removed":
-    "設定 > 接続・ツール > アプリ連携 > GitHub > リポジトリを管理 で、このリポジトリを担当する別の App を選んでください",
+    "設定 > 連携・ツール > アプリ連携 > GitHub > リポジトリを管理 で、このリポジトリを担当する別の App を選んでください",
   "agentGitHub.saveRefused": "保存できませんでした: {reason}",
   "agentGitHub.refused": "拒否",
 };

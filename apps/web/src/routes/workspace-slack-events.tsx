@@ -27,6 +27,7 @@ import { refusalText, useRole } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { useI18n } from "../i18n/i18n.tsx";
+import { sectionTarget } from "./integration-sections.tsx";
 import type { OnOutcome } from "./workspace-settings.tsx";
 
 const PERMISSION = "installation.settings.manage";
@@ -199,16 +200,21 @@ export function SlackEventsSetting({
     },
   });
 
+  const section = {
+    ...sectionTarget("slack-events"),
+    titleAs: "h3",
+    title: t("workspace.eventsTitle"),
+  } as const;
   if (read.isPending) {
     return (
-      <SettingsSection titleAs="h3" title={t("workspace.eventsTitle")} box>
+      <SettingsSection {...section} box>
         <Skeleton width="50%" label={t("status.loading.title")} />
       </SettingsSection>
     );
   }
   if (read.isError) {
     return (
-      <SettingsSection titleAs="h3" title={t("workspace.eventsTitle")} box>
+      <SettingsSection {...section} box>
         <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
       </SettingsSection>
     );
@@ -234,12 +240,7 @@ export function SlackEventsSetting({
   };
 
   return (
-    <SettingsSection
-      titleAs="h3"
-      title={t("workspace.eventsTitle")}
-      description={t("workspace.eventsHint")}
-      box
-    >
+    <SettingsSection {...section} description={t("workspace.eventsHint")} box>
       <form className="flex w-full flex-col gap-4" noValidate onSubmit={submit}>
         <Field>
           <FieldLabel>{t("workspace.eventsLabel")}</FieldLabel>

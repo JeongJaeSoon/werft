@@ -21,9 +21,9 @@ afterEach(() => {
 
 describe("preferences", () => {
   test("language and theme are labelled radio groups, each language in its own words", async () => {
-    renderAt("/settings/preferences", signedIn);
+    renderAt("/account", signedIn);
     expect(
-      await screen.findByRole("heading", { level: 1, name: "언어·테마" }),
+      await screen.findByRole("heading", { level: 1, name: "내 계정" }),
     ).toBeDefined();
     const language = screen.getByRole("radiogroup", { name: "언어" });
     expect(
@@ -54,23 +54,23 @@ describe("preferences", () => {
   });
 
   test("a language chosen here applies at once and is still chosen on the next visit", async () => {
-    renderAt("/settings/preferences", unsaved, null);
+    renderAt("/account", unsaved, null);
     const user = await setupUser();
     const start = (await screen.findByRole("heading", { level: 1 }))
       .textContent;
-    expect(start).not.toBe("言語・テーマ");
+    expect(start).not.toBe("アカウント");
 
     await user.click(screen.getByRole("radio", { name: /日本語/ }));
     expect(
-      await screen.findByRole("heading", { level: 1, name: "言語・テーマ" }),
+      await screen.findByRole("heading", { level: 1, name: "アカウント" }),
     ).toBeDefined();
     expect(document.documentElement.lang).toBe("ja");
     expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe("ja");
 
     cleanup();
-    renderAt("/settings/preferences", unsaved, null);
+    renderAt("/account", unsaved, null);
     expect(
-      await screen.findByRole("heading", { level: 1, name: "言語・テーマ" }),
+      await screen.findByRole("heading", { level: 1, name: "アカウント" }),
     ).toBeDefined();
     expect(
       screen
@@ -82,7 +82,7 @@ describe("preferences", () => {
     expect(
       await screen.findByRole("heading", {
         level: 1,
-        name: "Language & theme",
+        name: "My account",
       }),
     ).toBeDefined();
     cleanup();
@@ -94,7 +94,7 @@ describe("preferences", () => {
 
   test("the saved language wins when the console opens, and a language chosen here is saved for Slack", async () => {
     let saved: "ja" | "en" = "ja";
-    const { api } = renderAt("/settings/preferences", {
+    const { api } = renderAt("/account", {
       "GET /v1/auth/me": () =>
         json(200, { ...me(), user: { ...me().user, locale: saved } }),
       "PATCH /v1/auth/me": async (request) => {
@@ -104,7 +104,7 @@ describe("preferences", () => {
     });
     const user = await setupUser();
     expect(
-      await screen.findByRole("heading", { level: 1, name: "言語・テーマ" }),
+      await screen.findByRole("heading", { level: 1, name: "アカウント" }),
     ).toBeDefined();
     const saves = () =>
       api.calls.filter(
@@ -116,7 +116,7 @@ describe("preferences", () => {
     expect(
       await screen.findByRole("heading", {
         level: 1,
-        name: "Language & theme",
+        name: "My account",
       }),
     ).toBeDefined();
     await waitFor(() => expect(saves()).toHaveLength(1));
@@ -132,7 +132,7 @@ describe("preferences", () => {
   test("a user with no saved language saves one only once they pick it", async () => {
     // English is what Slack writes without a saved language, so nothing to save.
     const { api } = renderAt(
-      "/settings/preferences",
+      "/account",
       {
         ...unsaved,
         "PATCH /v1/auth/me": () => new Response(null, { status: 204 }),
@@ -143,7 +143,7 @@ describe("preferences", () => {
     expect(
       await screen.findByRole("heading", {
         level: 1,
-        name: "Language & theme",
+        name: "My account",
       }),
     ).toBeDefined();
     const saves = () =>
@@ -158,7 +158,7 @@ describe("preferences", () => {
   test("with none saved, a console that opens in a language other than en saves it, since Slack would write en", async () => {
     localStorage.setItem(LOCALE_STORAGE_KEY, "ko");
     const { api } = renderAt(
-      "/settings/preferences",
+      "/account",
       {
         ...unsaved,
         "PATCH /v1/auth/me": () => new Response(null, { status: 204 }),
@@ -166,7 +166,7 @@ describe("preferences", () => {
       null,
     );
     expect(
-      await screen.findByRole("heading", { level: 1, name: "언어·테마" }),
+      await screen.findByRole("heading", { level: 1, name: "내 계정" }),
     ).toBeDefined();
     await waitFor(() =>
       expect(
@@ -181,7 +181,7 @@ describe("preferences", () => {
     let saved: "ja" | "en" | null = null;
     let releaseFirst = () => {};
     const { api } = renderAt(
-      "/settings/preferences",
+      "/account",
       {
         "GET /v1/auth/me": () =>
           json(200, { ...me(), user: { ...me().user, locale: saved } }),
@@ -200,7 +200,7 @@ describe("preferences", () => {
       "en",
     );
     const user = await setupUser();
-    await screen.findByRole("heading", { level: 1, name: "Language & theme" });
+    await screen.findByRole("heading", { level: 1, name: "My account" });
     const patches = () =>
       api.calls.filter((call) => call.method === "PATCH").length;
     await user.click(screen.getByRole("radio", { name: /日本語/ }));
@@ -214,13 +214,13 @@ describe("preferences", () => {
     expect(
       await screen.findByRole("heading", {
         level: 1,
-        name: "Language & theme",
+        name: "My account",
       }),
     ).toBeDefined();
   });
 
   test("theme and language chosen here show in the account menu at once, and the other way round", async () => {
-    renderAt("/settings/preferences", signedIn);
+    renderAt("/account", signedIn);
     const user = await setupUser();
     const themes = await screen.findByRole("radiogroup", { name: "테마" });
     const openMenu = async () => {

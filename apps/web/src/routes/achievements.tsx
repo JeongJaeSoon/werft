@@ -13,7 +13,6 @@ import {
 } from "@werft-ai/react/components";
 import {
   Badge,
-  Button,
   Card,
   EmptyState,
   ItemCount,
@@ -38,6 +37,7 @@ import { agentsQuery, scopedKey } from "../api/queries.ts";
 import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { PrivateChannelsPending } from "../components/private-channels-pending.tsx";
+import { ScreenTabs } from "../components/screen-tabs.tsx";
 import { SelectFilter } from "../components/select-filter.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import {
@@ -94,6 +94,24 @@ function phoneLine(cells: ReadonlyArray<readonly [string, string]>): string {
     .filter(([, value]) => value !== "—")
     .map(([column, value]) => `${column} ${value}`)
     .join(" · ");
+}
+
+/** The figures and the rules they are counted by, which every member reads. */
+export function AchievementTabs({
+  current,
+}: {
+  readonly current: "/achievements" | "/achievements/rules";
+}) {
+  return (
+    <ScreenTabs
+      label="achievements.title"
+      current={current}
+      tabs={[
+        { to: "/achievements", label: "achievements.title" },
+        { to: "/achievements/rules", label: "achievementRules.nav" },
+      ]}
+    />
+  );
 }
 
 export function AchievementsScreen() {
@@ -164,14 +182,9 @@ export function AchievementsScreen() {
     <Page
       title={t("achievements.title")}
       description={t("achievements.description")}
-      actions={
-        <Button asChild variant="outline">
-          <RouterLink to="/settings/workspace/achievement-rules">
-            {t("achievementRules.nav")}
-          </RouterLink>
-        </Button>
-      }
     >
+      <AchievementTabs current="/achievements" />
+
       <PrivateChannelsPending pending={privateChannelsPending(figures.data)} />
       <div data-slot="achievements-top" className="flex min-w-0 flex-col gap-4">
         <div className="flex flex-wrap gap-2">

@@ -2,6 +2,12 @@ import { readdir, readFile, readlink } from "node:fs/promises";
 import { join } from "node:path";
 import type { RuntimeProcessObserver } from "@werft-ai/runtime-core";
 
+/**
+ * Totals since a process started, reaped children included: CPU time in clock
+ * ticks, and bytes it passed through reads and writes, sockets and pipes too.
+ */
+export type ProcessUsage = { cpuTicks: number; ioBytes: number };
+
 /** What the host needs to know about the engine processes it started. */
 export type EngineExitWatch = {
   /** Processes still descended from a live engine at a turn boundary. */
@@ -11,6 +17,8 @@ export type EngineExitWatch = {
    * `comm`, so never an argument or an environment value.
    */
   commands?(pids: readonly number[]): Promise<string[]>;
+  /** What each of `pids` still there has used so far. */
+  usage?(pids: readonly number[]): Promise<Map<number, ProcessUsage>>;
   /** Signals what `descendants` named; one already gone is passed over. */
   signal?(pids: readonly number[], signal: "SIGTERM" | "SIGKILL"): void;
   /** Resolves true once every spawned engine has exited, false on timeout. */
@@ -130,6 +138,33 @@ export class EngineProcesses
       if (name !== "" && !names.includes(name)) names.push(name);
     }
     return names;
+  }
+
+  async usage(pids: readonly number[]): Promise<Map<number, ProcessUsage>> {
+    const used = new Map<number, ProcessUsage>();
+    for (const pid of pids) {
+      const read = (file: string) =>
+        readFile(join(this.procRoot, String(pid), file), "utf8").catch(
+          () => "",
+        );
+      const stat = await read("stat");
+      if (stat === "") continue;
+      // Counted from after comm, which may hold spaces and parentheses:
+      // utime, stime, cutime, cstime.
+      const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+      // Unreadable for a process that changed user: CPU time still tells.
+      const io = await read("io");
+      used.set(pid, {
+        cpuTicks: fields
+          .slice(11, 15)
+          .reduce((sum, ticks) => sum + Number(ticks), 0),
+        ioBytes: [...io.matchAll(/^[rw]char: (\d+)$/gm)].reduce(
+          (sum, [, bytes]) => sum + Number(bytes),
+          0,
+        ),
+      });
+    }
+    return used;
   }
 
   signal(pids: readonly number[], signal: "SIGTERM" | "SIGKILL"): void {

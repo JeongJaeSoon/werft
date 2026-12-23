@@ -231,6 +231,9 @@ function server(
         ],
         truncated: false,
       }),
+      readPullRequest: async () => {
+        throw new Error("the sample reads by push request");
+      },
       rerun: answer({ receipt_id: RECEIPT }),
       review: answer({
         receipt_id: RECEIPT,

@@ -34,7 +34,7 @@
 - [웹 로그인](./web-login.md): 첫 owner bootstrap, 로그인 수단 목록(Google 꺼짐 404), 로그인, `me`(`permissions`·`workspace.settings`), 로그아웃, CSRF·잘못된 비밀번호 거절.
 - [웹 콘솔](./web-console.md): 브라우저로 `/bootstrap` → `/login` → `/`(사이드바 shell) → 사용자 메뉴의 로그아웃, 언어(ko·ja·en), SPA fallback과 `/v1` JSON 404, `browser.mjs`로 1280·390 폭·light·dark·오류·로딩 스크린샷.
 - [웹 초대·구성원·에이전트](./web-members-agents.md): `/members`의 초대 대화상자 → `/invite/{token}` 두 단계 수락 → 역할 변경(확인)·비활성, `/agents/new` 네 단계 마법사(member도), 상세 설정 탭의 저장 → 변경 이력 되돌리기와 두 탭 409.
-- [웹 로그인 선택·팀·연동 계정·API key·워크스페이스 설정](./web-settings.md): 비밀번호/로그인 공급자 선택, 팀과 에이전트 관리자 지정, Slack 연결·해제, API key 화면의 개인 key·에이전트 key 탭과 만들기 화면, 조직 관리 key 자리(준비 중), 감사 보존 29일 거절, Slack 게스트 사용 토글(member는 읽기 전용).
+- [웹 로그인 선택·팀·연동 계정·API key·워크스페이스 설정](./web-settings.md): 비밀번호/로그인 공급자 선택, 팀과 에이전트 관리자 지정, Slack 연결·해제, 내 계정의 개인 API 키·에이전트 키 구역과 만들기 화면, 조직 API 키 자리(준비 중), 감사 보존 29일 거절, Slack 게스트 사용 토글(member는 권한 없음).
 - [실제 Keycloak으로 로그인 공급자 몰기](./keycloak-login.md): 별도 run(`scripts/verify/keycloak-up.sh`)에서 화면으로 공급자 추가 → Keycloak의 폼을 거친 테스트 로그인 → 켜기 → 계정 연결 → 첫 가입 → 검증 안 된 주소 거절 → 끄기와 세션 끊김, 틀린 PKCE verifier 거절(`scripts/verify/keycloak-pkce.sh`), 로그에 secret 없음. `scripts/verify/keycloak-login.sh`가 전부 돌고, CI의 `Keycloak login` workflow도 같은 스크립트를 부른다.
 - [API key](./api-keys.md): 개인 key를 내 scope 검사와 폐기 후 401을 확인한다. 역할별 상한과 에이전트 key는 access-control d.
 - [세션](./sessions.md): fake model 대본으로 세션 생성·turn 완료·권한 요청·pause/resume (전체 경로는 `docs/quickstart.md` 3장), 웹 사용자가 개인 key로 만든 세션이 웹 `/sessions`에 보이기.

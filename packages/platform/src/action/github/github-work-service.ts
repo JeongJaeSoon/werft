@@ -4,13 +4,14 @@ import type {
   GitHubCiStatusView,
   GitHubReviewOutcomeMetadata,
   GitHubWorkflowRunView,
+  PullRequestRead,
   ReceiptActor,
   RerunWorkflowRequest,
   RerunWorkflowResponse,
   SubmitPullRequestReviewRequest,
   SubmitPullRequestReviewResponse,
 } from "@werft-ai/contracts";
-import { GITHUB_CI_RUNS_MAX } from "@werft-ai/contracts";
+import { GITHUB_CI_RUNS_MAX, isRecord } from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
   NOT_FOUND,
@@ -29,6 +30,7 @@ import {
   type GrantWith,
 } from "../../github/ports/github-gate.ts";
 import { delay } from "../../polling.ts";
+import { pullRequestReadOf } from "../change-request/pull-request-read.ts";
 import { cleanBody } from "../change-request/pull-request-text.ts";
 import { type PushActor, receiptBy } from "../change-request/push-decision.ts";
 import type {
@@ -359,6 +361,31 @@ export function createGitHubWorkService(deps: {
       );
     },
 
+    /**
+     * Pull request `number`, whoever opened it, of the session's repository or
+     * of the added one `repositoryId` names, read with a read-only token.
+     */
+    async readPullRequest(
+      actor: PushActor,
+      sessionId: string,
+      number: number,
+      repositoryId?: string,
+    ): Promise<PullRequestRead> {
+      let grant: WorkGrant;
+      try {
+        grant = await granted(actor, sessionId, "session.read", {
+          purpose: "pull_request_read",
+          ...(repositoryId === undefined ? {} : { repositoryId }),
+        });
+      } catch (error) {
+        throw withAttachHint(error);
+      }
+      const { pullRequest } = await readGitHub(() =>
+        grant.api.getPullRequest(number),
+      );
+      return pullRequestReadOf(pullRequest, redact);
+    },
+
     async rerun(
       actor: PushActor,
       sessionId: string,
@@ -491,6 +518,22 @@ export function createGitHubWorkService(deps: {
 
 const named = (repository: string | undefined) =>
   repository === undefined ? {} : { repositoryName: repository };
+
+/** Says how a repository the session may not read yet becomes readable. */
+function withAttachHint(error: unknown): unknown {
+  if (
+    !(error instanceof SessionServiceError) ||
+    !isRecord(error.details) ||
+    (error.details.reason_code !== "repository_not_allowed" &&
+      error.details.reason_code !== "repository_none")
+  ) {
+    return error;
+  }
+  return new SessionServiceError(error.code, error.message, undefined, {
+    ...error.details,
+    hint: "This session reads pull requests of its own repository and of the repositories added to it. Once `attach_repository` adds a repository that `list_repositories` shows as `not_attached`, its pull requests can be read with its `repository_id`.",
+  });
+}
 
 /**
  * A read of GitHub: what GitHub does not know (404, or the status a read

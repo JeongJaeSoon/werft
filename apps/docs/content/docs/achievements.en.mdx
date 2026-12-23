@@ -24,7 +24,7 @@ Because `out/` files and conversations are agent-authored text, they are exclude
 
 Achievement rules require an enabled decision model (`openai_decisions` connection fixed to `gpt-6-luna`). Without an enabled decision model, the **Achievement rules** screen locks to read-only, all rule edits, confirmations, rejections, and re-judgments are refused, and even count-at-once rules stop counting.
 
-1. As a workspace admin, open **Settings > Workspace > Achievement rules** and click **Set up decision model** in the header.
+1. As a workspace admin, open **Achievements > Achievement rules** and click **Set up decision model** in the header.
 2. Enter the endpoint (default `https://api.openai.com`) and OpenAI API key, then save. The key is stored encrypted with only its last four characters shown; rotate keys, disable, or re-enable in the same dialog.
 3. If the judging settings have no Luna connection selected, the first connection created is selected automatically. This connection is used only for judging and never runs agents.
 
@@ -34,7 +34,7 @@ If no Luna connection is selected or the selected one is disabled, Luna rules st
 
 ## Create categories, types, and rules
 
-Workspace admins configure rules under **Settings > Workspace > Achievement rules** (other members have read-only access).
+Workspace admins configure rules under **Achievements > Achievement rules** (other members have read-only access).
 
 1. Create a **category** to group rules (name 1–32 characters). Renaming updates past achievements' category label; categories with active rules cannot be archived.
 2. Pick a built-in **achievement type** (`pull_request`, `code_review`, `document`) or create a custom type with a name, key, and one evidence kind (up to 50 unarchived types per workspace). A custom type's key and evidence kind are immutable after creation, and its achievements carry only title, link, evidence kind, and evidence ID.

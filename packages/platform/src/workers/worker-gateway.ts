@@ -2022,6 +2022,7 @@ export function createWorkerGateway(deps: {
             ...(gitAuthor === undefined ? {} : { git_author: gitAuthor }),
             ...(issued.length === 0 ? {} : { git_issued: issued }),
             ...(agentMemory ? { agent_memory: true as const } : {}),
+            ...binding.repositoryOnWire,
             ...(deps.telemetry === undefined
               ? {}
               : { telemetry: await deps.telemetry.claim() }),

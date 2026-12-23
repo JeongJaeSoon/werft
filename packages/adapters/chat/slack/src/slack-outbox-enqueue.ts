@@ -666,7 +666,7 @@ export async function enqueueSlackTurnAnswers(deps: {
       turn.state === "completed" || ownershipLost || startFresh
         ? null
         : turn.budgetRefusal;
-    // One of the session's own limits: the owner's Execution settings lift it,
+    // One of the session's own limits: the owner's Session rules lift it,
     // not waiting, so it is told in place of "try again".
     const sessionLimit =
       turn.state === "completed" || ownershipLost || startFresh

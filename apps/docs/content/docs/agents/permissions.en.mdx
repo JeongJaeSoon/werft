@@ -210,7 +210,7 @@ An agent is `ownerless: true` when no active individual admin, admin-team member
 
 An active ownerless agent continues starting and running sessions across web, API, Slack, and agent keys. Pause it or revoke keys if needed, and recover administrators in order:
 
-1. Open **Settings › Workspace › Needs an admin** (earliest `ownerless_since` first, up to 100 items plus the total, web admin only).
+1. Open **Agents › Needs an admin** (earliest `ownerless_since` first, up to 100 items plus the total, web admin only).
 2. Click **Name admin** and pick an active member or a team with an active member (writes `assign_ownerless_agent_admin` receipt). Adding an admin, changing the responsible team, or adding an active member (or `lead` for the holding team) also clears `ownerless`.
 3. Take over any sessions whose requester was disabled separately (independent of naming an admin): check the detail warning, then run **Take over session** (unshared sessions require a reason).
 
@@ -301,7 +301,7 @@ On a server with the workspace level off, putting in a token or starting the wor
 
 ### Personal account MCP review switch
 
-The workspace setting **Personal account MCP review** (**Review every result from a personal account before posting**) is off by default. While it is on, a result that someone's own MCP connection produced in a channel is never posted to the thread before that person reviews it, and the question card no longer offers [Allow]. An [Allow] chosen before the switch was turned on is read as review. DMs and sessions only that person can see post nothing to a shared place, so they do not change. Only workspace admins can change it.
+**Personal account MCP review** (**Review every result from a personal account before posting**), under **Settings › Connections & tools › MCP servers**, is off by default. While it is on, a result that someone's own MCP connection produced in a channel is never posted to the thread before that person reviews it, and the question card no longer offers [Allow]. An [Allow] chosen before the switch was turned on is read as review. DMs and sessions only that person can see post nothing to a shared place, so they do not change. Only workspace admins can change it.
 
 This version **only stores** the value. Applying it to results comes in a later PR, and until that lands nothing about how results are posted changes.
 

@@ -3,13 +3,11 @@ import {
   BookOpen,
   Bot,
   Briefcase,
-  FileText,
   Gauge,
   Globe,
   Inbox,
   KeyRound,
   LayoutDashboard,
-  Link,
   List,
   Lock,
   type LucideIcon,
@@ -20,9 +18,7 @@ import {
   Settings,
   SlidersHorizontal,
   SquarePen,
-  Trash2,
   Trophy,
-  User,
   Users,
 } from "lucide-react";
 import type { JSX, ReactNode, Ref } from "react";
@@ -90,35 +86,29 @@ const SETTINGS_GROUPS: readonly (readonly [
   readonly (readonly [string, LucideIcon])[],
 ])[] = [
   [
-    "워크스페이스",
+    "조직 설정",
     [
       ["일반", Settings],
-      ["성과 규칙", Trophy],
       ["로그인", Lock],
-      ["실행 설정", Server],
-      ["조직 관리 키", KeyRound],
-      ["관리자 지정 필요", User],
-      ["오래된 세션 정리", Trash2],
-      ["감사 기록", FileText],
+      ["역할과 권한", Users],
+      ["조직 API 키", KeyRound],
     ],
   ],
   [
     "연결·도구",
     [
       ["앱 연동", Plug],
-      ["모델 프로바이더", Bot],
       ["MCP 서버", Server],
-      ["외부 접속 주소", Globe],
       ["스킬 라이브러리", BookOpen],
     ],
   ],
   [
-    "개인 설정",
+    "시스템 설정",
     [
-      ["언어·테마", Globe],
-      ["연동 계정", Link],
-      ["로그인 세션", Monitor],
-      ["API 키", KeyRound],
+      ["AI 모델", Bot],
+      ["세션 규칙", SlidersHorizontal],
+      ["응답 서버", Monitor],
+      ["외부 사이트 접속", Globe],
     ],
   ],
 ];
@@ -223,7 +213,7 @@ function Shell({
             end={<span className="text-subtle-foreground">어드민</span>}
             asChild={true}
           >
-            <a href="/settings/preferences">정서윤</a>
+            <a href="/account">정서윤</a>
           </AppNavItem>
         </AppNavFoot>
       </AppNav>
