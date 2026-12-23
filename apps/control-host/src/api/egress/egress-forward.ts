@@ -3,6 +3,7 @@ import { isIP } from "node:net";
 import type { ApiErrorCode } from "@werft-ai/contracts";
 import {
   addEgressAccessBatch,
+  createPostgresApiConnectionRequests,
   createPostgresEgressForwardBinding,
   createPostgresEgressForwardMark,
   createPostgresEgressForwardRead,
@@ -12,6 +13,7 @@ import {
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  createApiConnectionRequestService,
   createEgressForwardService,
   type EgressForwardService,
   type EgressMarkedBy,
@@ -20,15 +22,21 @@ import {
   egressClientAddressOf,
   hashToken,
   type SecretKey,
+  type SessionPlaceObserver,
   signEgressLeaf,
 } from "@werft-ai/platform";
 import { z } from "zod";
+import { loadSecretKey } from "../catalog-config.ts";
 import { listenerProblem } from "../listener-problem.ts";
 import {
   createEgressAccessHandler,
   EGRESS_ACCESSES_PATH,
 } from "./egress-accesses.ts";
-import { egressCaStoreOf } from "./egress-ca.ts";
+import { egressCaStoreOf, keyReadOnce } from "./egress-ca.ts";
+import {
+  createEgressConnectionRequestHandler,
+  EGRESS_CONNECTION_REQUEST_PATH,
+} from "./egress-connection-request.ts";
 import { egressCredentialRoutesOf } from "./egress-credential-route.ts";
 import {
   createEgressDenialHandler,
@@ -307,6 +315,7 @@ export function createEgressForwardHandler(deps: {
           port,
           client,
           entryRules: features?.includes("entry-rules") === true,
+          apiConnections: features?.includes("api-connections") === true,
         }),
         late,
       ]);
@@ -358,6 +367,8 @@ export function routeEgressReports(
     objectStoreUrl: string | null;
     /** Left out, this process's master key (`egressCaStoreOf`). */
     secretKey?: SecretKey | undefined;
+    /** Asks Slack again before a key goes where its word has grown old. */
+    observePlace: SessionPlaceObserver;
   },
   rest: (request: Request) => Promise<Response>,
 ): (request: Request) => Promise<Response> {
@@ -365,29 +376,37 @@ export function routeEgressReports(
   const record = (report: Parameters<typeof recordEgressDenial>[1]) =>
     recordEgressDenial(db, report);
   const credential = egressCredentialRoutesOf(db, deps.objectStoreUrl);
-  const forward = createEgressForwardHandler({
-    service: createEgressForwardService({
-      read: createPostgresEgressForwardRead(db),
-      binding: createPostgresEgressForwardBinding(db),
-      mark: createPostgresEgressForwardMark(db),
-      recordAccess: (access) =>
-        recordEgressAccess(db, { ...access, route: "forward", routeRef: null }),
-      shownElsewhere: (shown) =>
-        logger.warn(...egressTokenElsewhereLine(shown)),
-      credentialRoute: credential.route,
-      credentialHosts: credential.hosts,
-      modelEndpoint: credential.modelEndpoint,
-      installationHosts: deps.installationHosts,
-      recordDenial: record,
-      recordFailed: (error) =>
-        logger.warn("Egress denial not recorded", {
-          error: error instanceof Error ? error.message : String(error),
-        }),
+  const service = createEgressForwardService({
+    read: createPostgresEgressForwardRead(db),
+    binding: createPostgresEgressForwardBinding(db),
+    mark: createPostgresEgressForwardMark(db),
+    recordAccess: (access) =>
+      recordEgressAccess(db, { ...access, route: "forward", routeRef: null }),
+    shownElsewhere: (shown) => logger.warn(...egressTokenElsewhereLine(shown)),
+    credentialRoute: credential.route,
+    credentialHosts: credential.hosts,
+    modelEndpoint: credential.modelEndpoint,
+    installationHosts: deps.installationHosts,
+    recordDenial: record,
+    recordFailed: (error) =>
+      logger.warn("Egress denial not recorded", {
+        error: error instanceof Error ? error.message : String(error),
+      }),
+  });
+  const forward = createEgressForwardHandler({ service, logger, token });
+  const authorities = egressCaStoreOf(db, deps.secretKey);
+  const own = keyReadOnce(() => loadSecretKey(process.env));
+  const masterKey = () => deps.secretKey ?? own();
+  const connectionRequest = createEgressConnectionRequestHandler({
+    answer: createApiConnectionRequestService({
+      store: createPostgresApiConnectionRequests(db, masterKey),
+      secretKey: masterKey,
+      observePlace: deps.observePlace,
+      holds: (question) => service.mark(question),
     }),
     logger,
     token,
   });
-  const authorities = egressCaStoreOf(db, deps.secretKey);
   const leaf = createEgressLeafHandler({
     sign: (input) => signEgressLeaf(authorities, input),
     logger,
@@ -404,6 +423,9 @@ export function routeEgressReports(
       const { pathname } = new URL(request.url);
       if (pathname === EGRESS_FORWARD_PATH) return forward(request);
       if (pathname === EGRESS_ACCESSES_PATH) return accesses(request);
+      if (pathname === EGRESS_CONNECTION_REQUEST_PATH) {
+        return connectionRequest(request);
+      }
       return pathname === EGRESS_LEAF_PATH ? leaf(request) : rest(request);
     },
   );

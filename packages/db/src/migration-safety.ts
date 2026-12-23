@@ -39,6 +39,7 @@ export const GROWING_TABLES: readonly string[] = [
   "conversation_turns",
   "conversations",
   "egress_accesses",
+  "egress_requests",
   "events",
   "executions",
   "github_workflow_dispatches",

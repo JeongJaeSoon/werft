@@ -24,6 +24,8 @@ export {
   setAsideReclaimable,
 } from "./dormant.ts";
 export { CLOSE, openDrainReceipt } from "./drain.ts";
+export { placedFor } from "./egress-bundle-match.ts";
+export { createPostgresEgressForwardRead } from "./egress-forward.ts";
 export {
   cancelWaitingRequests,
   cutTurnsOf,
@@ -347,3 +349,4 @@ export {
   readCheckpointPointer,
   type WorkerSources,
 } from "./worker-unit-of-work.ts";
+export type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
