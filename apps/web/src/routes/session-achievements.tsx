@@ -383,7 +383,7 @@ export function EstimatedCalls({
   const { t, locale } = useI18n();
   if (count === 0) return null;
   return (
-    <span data-slot="judge-estimated-calls" className="block">
+    <span data-slot="judge-estimated-calls" className="block whitespace-normal">
       {t(
         count === 1
           ? "session.usage.estimatedCalls.one"
