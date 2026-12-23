@@ -13,6 +13,7 @@ export const AGENT_TABS = [
   "permissions",
   "memory",
   "routines",
+  "connect",
   "slack",
   "github",
   "conversations",
@@ -20,22 +21,25 @@ export const AGENT_TABS = [
 ] as const;
 export type AgentTab = (typeof AGENT_TABS)[number];
 
-/** The tabs settings and permissions took in, and where each one's address now opens. */
-const MOVED_TABS = {
+/** Tabs that are gone, `tab#section` for one section, and where each now opens. */
+const MOVED = {
   card: { tab: "settings", section: "set-basic" },
   instructions: { tab: "settings", section: "set-instr" },
   release: { tab: "settings", section: "set-release" },
-  access: { tab: "settings", section: "set-mcp" },
-  admins: { tab: "permissions", section: "acc-people" },
+  access: { tab: "connect", section: "con-mcp" },
+  "settings#set-mcp": { tab: "connect", section: "con-mcp" },
+  admins: { tab: "permissions", section: "acc-admins" },
 } as const satisfies Record<
   string,
   { readonly tab: AgentTab; readonly section: string }
 >;
 
-export function movedTab(tab: unknown) {
-  return typeof tab === "string" && Object.hasOwn(MOVED_TABS, tab)
-    ? MOVED_TABS[tab as keyof typeof MOVED_TABS]
-    : undefined;
+export function movedTab(tab: unknown, section: string) {
+  return [`${tab}#${section}`, String(tab)]
+    .filter((address): address is keyof typeof MOVED =>
+      Object.hasOwn(MOVED, address),
+    )
+    .map((address) => MOVED[address])[0];
 }
 
 export interface AgentSearch {
@@ -65,9 +69,6 @@ export function agentSearch(search: Record<string, unknown>): AgentSearch {
 /** The tab holding each section a result is placed in. */
 export const PLACE_TAB = {
   page: undefined,
-  card: "settings",
-  workspaceMcp: "settings",
-  skills: "settings",
   releases: "settings",
   admins: "permissions",
 } as const satisfies Record<Place, AgentTab | undefined>;

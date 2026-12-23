@@ -46,7 +46,7 @@ async function textsFor(
 }
 
 const ACCESS =
-  "https://console.example/agents/00000000-0000-4000-8000-00000000a6e1?tab=permissions";
+  "https://console.example/agents/00000000-0000-4000-8000-00000000a6e1?tab=connect#con-addr";
 
 test("a turn the egress refused addresses in says which under its answer, once, with the agent's access page, in the thread's language", async () => {
   expect(

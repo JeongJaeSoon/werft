@@ -5,7 +5,6 @@ import {
   ConfirmDialog,
   FieldError,
   RowList,
-  Section,
   SettingRow,
   SettingsSection,
   StatusText,
@@ -22,7 +21,6 @@ import {
 } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import type { Outcome } from "../components/outcome.tsx";
-import { SECTION_BODY } from "../components/section-body.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 
@@ -261,14 +259,14 @@ export function AgentPublicWebRead({ agentId }: { readonly agentId: string }) {
     );
   })();
   return (
-    <Section title={title}>
-      <div className={SECTION_BODY}>{body}</div>
+    <SettingsSection title={title}>
+      {body}
       <ConfirmOn
         open={confirming}
         busy={save.isPending}
         onClose={() => setConfirming(false)}
         onConfirm={() => save.mutate(true)}
       />
-    </Section>
+    </SettingsSection>
   );
 }

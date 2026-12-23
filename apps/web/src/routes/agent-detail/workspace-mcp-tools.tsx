@@ -29,15 +29,11 @@ export function AgentWorkspaceMcpTools({
   readonly server: AgentWorkspaceMcpServer;
   readonly locked: boolean;
   readonly busy: boolean;
-  /** Every tool of the server the agent blocks once this is saved. */
-  readonly onBlock: (blocked: readonly string[]) => void;
+  readonly onBlock: (tool: string, blocked: boolean) => void;
 }) {
   const { t } = useI18n();
   const titleId = useId();
   if (server.tools.length === 0) return null;
-  const blocked = server.tools
-    .filter((tool) => tool.agent_blocked)
-    .map((tool) => tool.name);
   return (
     <details className="group flex flex-col" aria-labelledby={titleId}>
       <summary className="flex min-h-7 w-fit cursor-pointer list-none items-center gap-2 rounded-control [&::-webkit-details-marker]:hidden">
@@ -84,12 +80,7 @@ export function AgentWorkspaceMcpTools({
                     disabled={locked}
                     aria-disabled={busy || undefined}
                     onCheckedChange={(next) => {
-                      if (busy) return;
-                      onBlock(
-                        next === true
-                          ? [...blocked, tool.name]
-                          : blocked.filter((name) => name !== tool.name),
-                      );
+                      if (!busy) onBlock(tool.name, next === true);
                     }}
                   />
                   <FieldLabel className="font-normal">

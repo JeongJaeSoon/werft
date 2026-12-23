@@ -14,7 +14,7 @@ import { appHarness } from "../../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
-const ACCESS = `/agents/${AGENT_ID}?tab=access`;
+const ACCESS = `/agents/${AGENT_ID}?tab=connect`;
 const SERVERS = `/v1/agents/${AGENT_ID}/mcp/workspace-servers`;
 const SERVER_ID = "3f2b1c4d-0000-4000-8000-000000000001";
 const TOOLS = `${SERVERS}/${SERVER_ID}/tools`;
@@ -222,7 +222,8 @@ describe("에이전트의 워크스페이스 MCP 도구", () => {
       expect(
         api.calls.filter((c) => c.method === "GET" && c.path === SERVERS)
           .length,
-      ).toBe(2),
+        // On opening, before the save and after its refusal.
+      ).toBe(3),
     );
   });
 });

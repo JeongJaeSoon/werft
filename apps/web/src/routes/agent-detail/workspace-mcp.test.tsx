@@ -12,9 +12,9 @@ import {
 } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { act, renderAt, screen, waitFor, within } = await appHarness();
 
-const ACCESS = `/agents/${AGENT_ID}?tab=access`;
+const ACCESS = `/agents/${AGENT_ID}?tab=connect`;
 const SERVERS = `/v1/agents/${AGENT_ID}/mcp/workspace-servers`;
 const id = (n: number) => `3f2b1c4d-0000-4000-8000-00000000000${n}`;
 
@@ -166,7 +166,63 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
     expect(
       await within(mcp).findByText(/워크스페이스에 없는 서버입니다/),
     ).toBeDefined();
-    await waitFor(() => expect(reads()).toBe(2));
+    // On opening, before the save and after its refusal.
+    await waitFor(() => expect(reads()).toBe(3));
+    expect(
+      within(mcp)
+        .getByRole("switch", { name: "srv-1 켜기" })
+        .getAttribute("aria-checked"),
+    ).toBe("false");
+  });
+
+  test("a switch keeps what someone else changed since the page was read", async () => {
+    let items = [1, 2, 3].map((n) => server(n, { on: true }));
+    const { api } = renderAt(ACCESS, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${SERVERS}`]: () => json(200, { items }),
+      [`PUT ${SERVERS}`]: () =>
+        json(200, { servers: { items }, receipt_id: RECEIPT_ID }),
+    });
+    const toggle = await within(await section()).findByRole("switch", {
+      name: "srv-2 켜기",
+    });
+    items = [
+      server(1, { on: false }),
+      server(2, { on: true }),
+      server(3, { on: true }),
+    ];
+    await (await setupUser()).click(toggle);
+    await waitFor(() =>
+      expect(puts(api).map((c) => c.body)).toEqual([
+        { server_ids: [id(3)], seen_server_ids: [id(1), id(2), id(3)] },
+      ]),
+    );
+  });
+
+  test("a save still running when the page is left is kept, and shows on return", async () => {
+    let items = [server(1, { on: true })];
+    const gate = Promise.withResolvers<void>();
+    const { api, history } = renderAt(ACCESS, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${SERVERS}`]: () => json(200, { items }),
+      [`PUT ${SERVERS}`]: async () => {
+        await gate.promise;
+        items = [server(1, { on: false })];
+        return json(200, { servers: { items }, receipt_id: RECEIPT_ID });
+      },
+    });
+    const toggle = async () =>
+      within(await section()).findByRole("switch", { name: "srv-1 켜기" });
+    await (await setupUser()).click(await toggle());
+    await waitFor(() => expect(puts(api)).toHaveLength(1));
+    await act(async () => history.push("/"));
+    gate.resolve();
+    await act(async () => history.push(ACCESS));
+    await waitFor(async () =>
+      expect((await toggle()).getAttribute("aria-checked")).toBe("false"),
+    );
   });
 
   test("someone who may not read it gets the reason and no switches", async () => {

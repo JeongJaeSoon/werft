@@ -1,24 +1,26 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { unwrap } from "@werft-ai/client";
 import type { ListEgressDenialSummariesResponse } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
   Badge,
   Code,
+  EmptyState,
   formatTimestamp,
+  MoreLink,
   RowLines,
   RowList,
   RowListItem,
-  Section,
+  SettingsSection,
   Text,
 } from "@werft-ai/ui";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { scopedKey } from "../../api/queries.ts";
-import { useManagesAgent } from "../../components/agent-access.tsx";
+import { useHasPermission } from "../../auth/guard.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
 import { PagedListFooter } from "../../components/paged-list-footer.tsx";
-import { SECTION_BODY } from "../../components/section-body.ts";
 import { StatusScreen } from "../../components/status-screen.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { addressOf } from "../egress-allow-requests-data.ts";
@@ -28,7 +30,6 @@ import {
   narrowsNothing,
   RulesLine,
 } from "../network-access-rules.tsx";
-import { AgentPublicWebRead } from "../public-web-read.tsx";
 import {
   AskToAllow,
   RequestState,
@@ -36,34 +37,15 @@ import {
 } from "./egress-request.tsx";
 
 /**
- * What the agent may reach without a credential and what it was refused,
- * for whoever manages it: the workspace's admins and the agent's own. Both
- * read only; the workspace's admins change the list in settings.
+ * What the agent may reach without a credential and what it was refused.
+ * Both read only; the workspace's admins change the list in settings.
  */
-export function AgentEgress({ agentId }: { readonly agentId: string }) {
-  if (!useManagesAgent()) return null;
+export function AgentAddresses({ agentId }: { readonly agentId: string }) {
   return (
     <>
       <AllowedAddresses agentId={agentId} />
-      <AgentPublicWebRead agentId={agentId} />
       <RefusedAddresses agentId={agentId} />
     </>
-  );
-}
-
-function Body({
-  title,
-  description,
-  children,
-}: {
-  readonly title: string;
-  readonly description?: string;
-  readonly children: ReactNode;
-}) {
-  return (
-    <Section title={title} {...(description ? { description } : {})}>
-      <div className={SECTION_BODY}>{children}</div>
-    </Section>
   );
 }
 
@@ -83,30 +65,43 @@ function useAgentDestinations(agentId: string) {
 
 function AllowedAddresses({ agentId }: { readonly agentId: string }) {
   const { t } = useI18n();
+  const managesWorkspace = useHasPermission("workspace.manage");
   const listed = useAgentDestinations(agentId);
   const title = t("agentEgress.allowed.title");
   if (listed.isPending)
     return (
-      <Body title={title}>
+      <SettingsSection title={title}>
         <StatusScreen kind="loading" />
-      </Body>
+      </SettingsSection>
     );
   if (listed.isError)
     return (
-      <Body title={title}>
+      <SettingsSection title={title}>
         <LoadFailure
           error={listed.error}
           onRetry={() => void listed.refetch()}
         />
-      </Body>
+      </SettingsSection>
     );
   const { items } = listed.data;
   return (
-    <Body title={title} description={t("agentEgress.allowed.description")}>
+    <SettingsSection
+      title={title}
+      description={t("agentEgress.allowed.description")}
+      actions={
+        managesWorkspace ? (
+          <MoreLink asChild size="control">
+            <Link to="/settings/workspace/network-access">
+              {t("agentEgress.settings")}
+            </Link>
+          </MoreLink>
+        ) : null
+      }
+    >
       {items.length === 0 ? (
-        <Text variant="sub">{t("agentEgress.allowed.empty")}</Text>
+        <EmptyState framed size="sm" title={t("agentEgress.allowed.empty")} />
       ) : (
-        <RowList aria-label={title}>
+        <RowList variant="joined" aria-label={title}>
           {items.map((row) => (
             <RowListItem key={row.id}>
               <RowLines>
@@ -143,7 +138,7 @@ function AllowedAddresses({ agentId }: { readonly agentId: string }) {
           ))}
         </RowList>
       )}
-    </Body>
+    </SettingsSection>
   );
 }
 
@@ -178,24 +173,27 @@ function RefusedAddresses({ agentId }: { readonly agentId: string }) {
   const title = t("agentEgress.denied.title");
   if (lines.isPending)
     return (
-      <Body title={title}>
+      <SettingsSection title={title}>
         <StatusScreen kind="loading" />
-      </Body>
+      </SettingsSection>
     );
   if (lines.isError && lines.data === undefined)
     return (
-      <Body title={title}>
+      <SettingsSection title={title}>
         <LoadFailure error={lines.error} onRetry={() => void lines.refetch()} />
-      </Body>
+      </SettingsSection>
     );
   const items = lines.data.pages.flatMap((page) => page.items);
   return (
-    <Body title={title} description={t("agentEgress.denied.description")}>
+    <SettingsSection
+      title={title}
+      description={t("agentEgress.denied.description")}
+    >
       <OutcomeLine outcome={outcome} live />
       {items.length === 0 ? (
-        <Text variant="sub">{t("agentEgress.denied.empty")}</Text>
+        <EmptyState framed size="sm" title={t("agentEgress.denied.empty")} />
       ) : (
-        <RowList aria-label={title}>
+        <RowList variant="joined" aria-label={title}>
           {items.map((line) => (
             <RowListItem key={`${line.host}:${line.port}`}>
               <RowLines>
@@ -241,6 +239,6 @@ function RefusedAddresses({ agentId }: { readonly agentId: string }) {
         </RowList>
       )}
       <PagedListFooter list={lines} />
-    </Body>
+    </SettingsSection>
   );
 }
