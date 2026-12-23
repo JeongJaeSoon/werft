@@ -13447,7 +13447,7 @@ export const API_ROUTE_DECLARATIONS = [
             outcome: "ok",
           },
           {
-            session_id: null,
+            session_id: EXAMPLE_SESSION_ID,
             title: null,
             agent: null,
             occurred_at: "2026-10-24T09:12:41.004Z",
