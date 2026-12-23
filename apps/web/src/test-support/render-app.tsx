@@ -59,6 +59,7 @@ export async function appHarness() {
     [WAITING_SESSIONS]: () => json(200, { items: [], next_cursor: null }),
     "GET /v1/pending-requests": () =>
       json(200, { items: [], more: false, stopped_waits: [] }),
+    "GET /v1/repository-docker-notices": () => json(200, { items: [] }),
   };
 
   // `null` leaves the language to the app: stored choice, then the browser.

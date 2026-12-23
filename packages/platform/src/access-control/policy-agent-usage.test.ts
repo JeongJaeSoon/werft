@@ -64,13 +64,11 @@ function policyOf(
   agents: AgentAuthority,
   extra: {
     identity?: IdentityReader;
-    unbound?: string[];
     decisions?: DecisionLog;
   } = {},
 ): AuthorizationPolicy {
   return createAuthorizationPolicy({
     agents,
-    credentials: { unboundRefs: async () => extra.unbound ?? [] },
     ...(extra.identity ? { identity: extra.identity } : {}),
     ...(extra.decisions ? { decisions: extra.decisions } : {}),
   });
@@ -171,18 +169,11 @@ describe("a private agent's usage", () => {
     ]);
   });
 
-  test("the refusal is kept under agent_private and the credentials are not read", async () => {
+  test("the refusal is kept under agent_private", async () => {
     const kept: Parameters<DecisionLog["record"]>[0][] = [];
-    let read = false;
     const { agents } = authority(CLOSED);
     const policy = createAuthorizationPolicy({
       agents,
-      credentials: {
-        unboundRefs: async () => {
-          read = true;
-          return ["mcp-x"];
-        },
-      },
       decisions: {
         async record(entry) {
           kept.push(entry);
@@ -190,7 +181,6 @@ describe("a private agent's usage", () => {
       },
     });
     await policy.authorize(starting());
-    expect(read).toBe(false);
     expect(kept.map((entry) => entry.decision.reason_code)).toEqual([
       "agent_private",
     ]);
@@ -223,12 +213,11 @@ describe("a private agent's usage", () => {
   test("a decision that throws is a refusal, and the failure is logged", async () => {
     const warned: [string, unknown][] = [];
     const policy = createAuthorizationPolicy({
-      agents: authority(OPEN).agents,
-      credentials: {
-        unboundRefs: async () => {
-          throw new RangeError("credentials down");
+      agents: authority(OPEN, {
+        usageOf: async () => {
+          throw new RangeError("usage down");
         },
-      },
+      }).agents,
       logger: { warn: (message, fields) => warned.push([message, fields]) },
     });
     expect(await policy.authorize(starting())).toMatchObject({
@@ -241,13 +230,6 @@ describe("a private agent's usage", () => {
         expect.objectContaining({ error_name: "RangeError" }),
       ],
     ]);
-  });
-
-  test("a person with the grant meets the credential check after it", async () => {
-    const { agents } = authority(OPEN);
-    expect(
-      await policyOf(agents, { unbound: ["mcp-x"] }).authorize(starting()),
-    ).toMatchObject({ reason_code: "credential_unbound" });
   });
 
   test("a refusal that is the same for a public agent keeps its reason", async () => {

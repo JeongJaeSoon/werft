@@ -12,9 +12,9 @@ This guide walks SDK and HTTP API developers through installing `@werft-ai/sdk`,
 | Server URL | Werft server URL (dev server: `http://127.0.0.1:3000`) |
 | API key | Starts with `csp_`, scopes `sessions:read`, `sessions:write`, `sessions:control` |
 | Runtime | Node 20.3 or later, or Bun |
-| Agent release ID | Set in `WERFT_AGENT_RELEASE_ID` |
+| Agent ID | Set in `WERFT_AGENT_ID` |
 
-If you do not have a server yet, start the [development server](/run-server/dev-server) with `--fake-model` and get an [API key](/run-server/dev-server#get-an-api-key). On a live server, issue a key in the web console ([API keys](/api-keys)). If you have no release yet, create an agent in [Create](/agents/create) make a release on the `fake-messages` connection, and then use it as the current settings. A release that is only made and never used makes session creation fail with `AGENT_NOT_RUNNABLE` (`release_unapproved`). To use it, send `{"release_id": "<release ID>", "expected_revision": -1}` to `POST /v1/agents/{id}/activate` (`-1` is the value for the first activation; the call works only with a console login cookie, not with an API key; see [Use as the current settings](/agents/create#activate)).
+If you do not have a server yet, start the [development server](/run-server/dev-server) with `--fake-model` and get an [API key](/run-server/dev-server#get-an-api-key). On a live server, issue a key in the web console ([API keys](/api-keys)). If you have no agent yet, [create one](/agents/create) on the `fake-messages` connection in the web console and click **Publish**. Creating a session on an unpublished agent returns `404 NOT_FOUND`. The agent ID is the `id` that `GET /v1/usable-agents` returns.
 
 ## 1. Install the package
 
@@ -59,7 +59,7 @@ WERFT_API_KEY=csp_… node check.ts
 
 ## 3. Create a session and read the reply
 
-Every session runs on the agent's current settings (an agent release in the API) and inherits the connection, model, runtime, and permission mode those settings pin. When the current settings change, new sessions use them at once, and sessions under way from their next turn (preview sessions excepted). The examples below target the development server's `--fake-model` and read-only `sample-app` repository using `GATE-SPEC {…}` scripts; on a server running real Claude, send plain text.
+Every session runs on the agent's current settings and inherits the connection, model, runtime, and permission mode those settings pin. When the current settings change, new sessions use them at once, and sessions under way from their next turn (preview sessions excepted). The examples below target the development server's `--fake-model` and read-only `sample-app` repository using `GATE-SPEC {…}` scripts; on a server running real Claude, send plain text.
 
 1. Create `first-session.ts` to start a session, wait for turn 1, and stream the assistant's text.
 
@@ -68,7 +68,7 @@ import { waitForTurn } from "@werft-ai/sdk";
 import { werft } from "./werft.ts";
 
 const created = await werft.sessions.create({
-  agent_release_id: process.env.WERFT_AGENT_RELEASE_ID ?? "",
+  agent_id: process.env.WERFT_AGENT_ID ?? "",
   repository_id: "sample-app",
   message: 'GATE-SPEC {"id":"hello","steps":[],"final":"hello from Werft"}',
 });
@@ -89,7 +89,7 @@ for await (const event of stream) {
 stream.close();
 ```
 
-2. Run `WERFT_API_KEY=csp_… WERFT_AGENT_RELEASE_ID=… node first-session.ts`.
+2. Run `WERFT_API_KEY=csp_… WERFT_AGENT_ID=… node first-session.ts`.
 
 `sessions.create` accepts the request (`status: "queued"`) and automatically attaches an `Idempotency-Key` reused across retries. The first turn takes tens of seconds while the worker starts and clones the repository. `waitForTurn` polls every 2 seconds until a terminal status (`completed`, `failed`, `interrupted`, `cancelled`, or `outcome_unknown`). Because `failed` is returned as a status rather than thrown, inspect events to verify the outcome and call `stream.close()` when done.
 
@@ -106,7 +106,7 @@ import { werft } from "./werft.ts";
 const signal = AbortSignal.timeout(5 * 60_000);
 
 const created = await werft.sessions.create({
-  agent_release_id: process.env.WERFT_AGENT_RELEASE_ID ?? "",
+  agent_id: process.env.WERFT_AGENT_ID ?? "",
   repository_id: "sample-app",
   message: `GATE-SPEC ${JSON.stringify({
     id: "first",
@@ -150,7 +150,7 @@ console.log(`close: ${receipt.status}`, closeResult(receipt));
 The follow-up message runs on the same working tree and Claude Code conversation, and read commands do not prompt for permission. `sessions.close` requires the current `revision` as `expected_revision` (the SDK does not retry `REVISION_CONFLICT`), drains the active turn, commits a checkpoint, and moves the session to `closed`. Closed sessions reject further messages with `409 SESSION_CLOSED`.
 
 <Callout type="info" title="Running the same flow with the HTTP API">
-Send `Authorization: Bearer <key>` on every request and an `Idempotency-Key` header on POST requests. The equivalent endpoints are [`POST /v1/sessions`](/reference/http-api/sessions/createSession) → [`GET /v1/sessions/{id}/turns/{turn_id}`](/reference/http-api/messages-and-turns/getSessionTurn) → [`GET /v1/sessions/{id}/events`](/reference/http-api/events/streamSessionEvents) → [`GET /v1/sessions/{id}/pending-requests`](/reference/http-api/pending-requests/listPendingRequests) → [`POST /v1/sessions/{id}/answers`](/reference/http-api/pending-requests/answerPendingRequest) (web session cookie + `X-Requested-With: werft-web`) → [`POST /v1/sessions/{id}/messages`](/reference/http-api/messages-and-turns/appendSessionMessage) → [`POST /v1/sessions/{id}/close`](/reference/http-api/session-control/closeSession). See [API use-case guide](/reference/api-guide) for runnable `curl` scripts.
+In this flow, use `Authorization: Bearer <key>` for all requests except `POST /v1/sessions/{id}/answers`. Include `Idempotency-Key` on all POST requests. The equivalent endpoints are [`POST /v1/sessions`](/reference/http-api/sessions/createSession) → [`GET /v1/sessions/{id}/turns/{turn_id}`](/reference/http-api/messages-and-turns/getSessionTurn) → [`GET /v1/sessions/{id}/events`](/reference/http-api/events/streamSessionEvents) → [`GET /v1/sessions/{id}/pending-requests`](/reference/http-api/pending-requests/listPendingRequests) → [`POST /v1/sessions/{id}/answers`](/reference/http-api/pending-requests/answerPendingRequest) (web session cookie + `X-Requested-With: werft-web`) → [`POST /v1/sessions/{id}/messages`](/reference/http-api/messages-and-turns/appendSessionMessage) → [`POST /v1/sessions/{id}/close`](/reference/http-api/session-control/closeSession). See [API use-case guide](/reference/api-guide) for runnable `curl` scripts.
 </Callout>
 
 ## Next steps

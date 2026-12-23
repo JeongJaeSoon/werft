@@ -78,7 +78,7 @@ import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode, reasonRefusal } from "../components/refusal.ts";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
 import { subjectParticle } from "../i18n/korean-particle.ts";
-import { achievementPeriod } from "./achievements.tsx";
+import { AchievementTabs, achievementPeriod } from "./achievements.tsx";
 import {
   useAchievementJudge,
   useDecisionModelSetup,
@@ -195,9 +195,8 @@ function useCatalog() {
 }
 
 /**
- * The workspace's figures for a period, or `readable: false` for a caller
- * who cannot read the whole installation: a caller's own sessions would pass
- * for the workspace's spend.
+ * The workspace's figures for a period, or `readable: false` for a caller who
+ * cannot read them: their own sessions would pass for the workspace's spend.
  */
 function useUsage(period: "1" | "30" | "month") {
   const { client } = useWerft();
@@ -256,7 +255,7 @@ export function AchievementRulesScreen() {
 
   return (
     <Page
-      title={t("achievementRules.title")}
+      title={t("achievements.title")}
       description={t("achievementRules.description")}
       actions={
         <>
@@ -277,6 +276,7 @@ export function AchievementRulesScreen() {
         </>
       }
     >
+      <AchievementTabs current="/achievements/rules" />
       <div className="flex min-w-0 flex-col gap-[var(--werft-space-section)]">
         <OutcomeLine outcome={outcome} />
         <div className="relative min-w-0">

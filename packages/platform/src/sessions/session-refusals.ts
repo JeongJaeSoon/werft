@@ -1,8 +1,7 @@
 import {
   type AdmissionState,
   type ApiErrorCode,
-  CREDENTIAL_UNBOUND_GUIDANCE,
-  type SessionCredentialUnboundDetails,
+  TURN_AGENT_DELETED_REASON,
 } from "@werft-ai/contracts";
 import {
   ACTOR_INACTIVE,
@@ -16,7 +15,6 @@ import {
 } from "../access-control/index.ts";
 import type { CallerLimitDimension } from "../access-control/ports/agent-caller-limits-store.ts";
 import type { ExtensionRefusal } from "../extensions/index.ts";
-import { adminContactsFrom } from "./admin-contacts.ts";
 import { workspaceStoppedError } from "./not-runnable.ts";
 import { PLAIN_ORIGIN_WORDS } from "./plain-origin-words.ts";
 import type { OriginRefusal } from "./ports/origin-wording.ts";
@@ -140,9 +138,18 @@ export function callerLimitedError(
   );
 }
 
+/** 403 as for a stop, but for good: no one turns a deleted agent on again. */
+export const agentDeletedError = () =>
+  new SessionServiceError(
+    "FORBIDDEN",
+    "The agent of this session was deleted; the session takes no input and cannot go on",
+    undefined,
+    { reason_code: TURN_AGENT_DELETED_REASON },
+  );
+
 /** The errors a session write's refusals become, in the host's words. */
 export function sessionRefusals(
-  deps: Pick<SessionServiceDeps, "originWording" | "credentials">,
+  deps: Pick<SessionServiceDeps, "originWording">,
 ) {
   function originWords(refusal: OriginRefusal): string {
     return (deps.originWording ?? ((r) => PLAIN_ORIGIN_WORDS[r]))(refusal);
@@ -171,33 +178,6 @@ export function sessionRefusals(
     throw new SessionServiceError(
       "FORBIDDEN",
       originWords("emergency_stopped"),
-    );
-  }
-
-  // Who can fix what a session lacks: the agent's administrators.
-  async function adminContactsOf(workspaceId: string, agentId: string) {
-    return adminContactsFrom(
-      (await deps.credentials?.contacts(workspaceId, agentId)) ?? [],
-    );
-  }
-
-  async function credentialUnbound(
-    workspaceId: string,
-    agentId: string,
-    receiptId: string,
-  ): Promise<SessionServiceError> {
-    const details: SessionCredentialUnboundDetails = {
-      reason_code: "credential_unbound",
-      guidance: CREDENTIAL_UNBOUND_GUIDANCE,
-      agent_id: agentId,
-      receipt_id: receiptId,
-      ...(await adminContactsOf(workspaceId, agentId)),
-    };
-    return new SessionServiceError(
-      "CREDENTIAL_UNBOUND",
-      "A credential this agent's release uses is no longer bound to the agent",
-      undefined,
-      details,
     );
   }
 
@@ -258,6 +238,7 @@ export function sessionRefusals(
         "TAKEOVER_REQUIRED",
         "The person who asked for this session has left; it takes no messages until an owner takes it over",
       ),
+    agent_deleted: agentDeletedError,
     emergency_stopped: sessionEmergencyStopped,
     source_deleted: sessionSourceDeleted,
     actor_inactive: ACTOR_INACTIVE,
@@ -350,7 +331,6 @@ export function sessionRefusals(
 
   return {
     accepted,
-    credentialUnbound,
     sessionSourceDeleted,
     sourceDeleted,
   };

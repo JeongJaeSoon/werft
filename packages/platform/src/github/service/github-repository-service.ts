@@ -26,7 +26,6 @@ import {
   type Caller,
   consoleSessionRequired,
   consoleUserOf,
-  MANAGEMENT_ROLES,
   NOT_FOUND,
   OUTRANKED,
   receiptActorOf,
@@ -644,7 +643,7 @@ export function createGitHubRepositoryService(deps: {
     if ((await installedCeiling(workspaceId, agentId)) !== null) {
       throw refused(
         "repository_not_allowed",
-        "The active release's ceiling does not run on the App's repositories",
+        "The ceiling in the agent's settings does not run on the App's repositories",
       );
     }
     const apps = await credentials(workspaceId);
@@ -835,7 +834,6 @@ export function createGitHubRepositoryService(deps: {
       const result = await store.resolve({
         ...write,
         agentId,
-        managerRoles: MANAGEMENT_ROLES["agent.manage"] ?? [],
         receiptId,
         base: repositoryIdBase(repository.name),
         githubRepositoryId: repository.id,

@@ -14,6 +14,7 @@ import {
   type DeciderKey,
   ownerScopeOf,
   type PrincipalRef,
+  RESTRICTED_BY_ADMIN_REASON,
   type ReceiptActor,
   type SessionScope,
   type SlackUserKind,
@@ -34,6 +35,7 @@ import type { SurfaceBindingLookup } from "../surface/ports/surface-binding-stor
 import {
   ACTION_SCOPES,
   AGENT_ADMIN_ACTIONS,
+  AGENT_INSIDE_ACTIONS,
   AGENT_READ_ACTIONS,
   CONVERSATION_ACTIONS,
   judgedAction,
@@ -237,19 +239,6 @@ export const noAgentAuthority: AgentAuthority = {
   },
 };
 
-/** The credential names a release needs that its agent has no binding for. */
-export interface CredentialCheck {
-  unboundRefs(workspaceId: string, releaseId: string): Promise<string[]>;
-}
-
-// Without a store nothing can show a release's credentials are bound, so a
-// session that names one is refused (fail-closed).
-export const noCredentialCheck: CredentialCheck = {
-  async unboundRefs() {
-    throw new Error("no credential binding store");
-  },
-};
-
 /** The workspace's Slack guest setting, read for every guest's decision. */
 export interface SlackGuestSetting {
   enabled(workspaceId: string): Promise<boolean>;
@@ -449,7 +438,6 @@ export function createAuthorizationPolicy(
     identity?: IdentityReader;
     permissions?: PermissionReader;
     agents?: AgentAuthority;
-    credentials?: CredentialCheck;
     slackGuests?: SlackGuestSetting;
     sessions?: SessionAccess;
     /** Without it no one passes a private channel's door. */
@@ -476,7 +464,6 @@ export function createAuthorizationPolicy(
   const errorName = (error: unknown) =>
     error instanceof Error ? error.name : typeof error;
   const agents = deps.agents ?? noAgentAuthority;
-  const credentials = deps.credentials ?? noCredentialCheck;
   const slackGuests = deps.slackGuests ?? slackGuestsDisabled;
   const sessions = deps.sessions ?? workspaceWideSessions;
 
@@ -614,10 +601,10 @@ export function createAuthorizationPolicy(
         : reading.keyCreator;
     if (starter === undefined) return false;
     if (WORKSPACE_MANAGERS.includes(starter.role)) return true;
-    return agents.isInside
-      ? agents.isInside(workspaceId, agentId, starter.userId)
-      : agents.isAdmin(workspaceId, agentId, starter.userId);
+    return personInside(workspaceId, agentId, starter.userId);
   }
+  const personInside: AgentAuthority["isAdmin"] = (...who) =>
+    agents.isInside ? agents.isInside(...who) : agents.isAdmin(...who);
 
   // For a reach question where use of the agent is already judged, or is not
   // judged at all: whoever is not inside it asks as one of its users.
@@ -987,7 +974,8 @@ export function createAuthorizationPolicy(
         justified,
         surface,
       );
-      if (reason === "ok" && effect === "deny") return ["role", scopes];
+      if (reason === "ok" && effect === "deny")
+        return [RESTRICTED_BY_ADMIN_REASON, scopes];
       return [reason, reason === "error" ? [] : scopes];
     }
     // The share comes next: a session outside it does not exist for this
@@ -1066,7 +1054,7 @@ export function createAuthorizationPolicy(
     }
 
     let scopes = authorityScopes(reading);
-    if (effect === "deny") return ["role", scopes];
+    if (effect === "deny") return [RESTRICTED_BY_ADMIN_REASON, scopes];
     if (action === "session.share") {
       // Judged above; a key never changes a share.
     } else if (action === "workspace.read") {
@@ -1081,9 +1069,7 @@ export function createAuthorizationPolicy(
         if (agentId === null) return ["not_found", scopes];
         const inside =
           WORKSPACE_MANAGERS.includes(principal.role) ||
-          (await (agents.isInside
-            ? agents.isInside(resource.owner_scope, agentId, principal.id)
-            : agents.isAdmin(resource.owner_scope, agentId, principal.id)));
+          (await personInside(resource.owner_scope, agentId, principal.id));
         const reach = decideReach({
           relation: userRelation(inside),
           place: "web",
@@ -1095,12 +1081,16 @@ export function createAuthorizationPolicy(
     } else if (roles !== undefined) {
       if (principal.kind !== "user") return ["role", scopes];
       if (effect !== "allow" && !roles.includes(principal.role)) {
-        const agentId = AGENT_ADMIN_ACTIONS.has(action)
-          ? await agentOfResource(resource)
-          : null;
+        const holds = AGENT_ADMIN_ACTIONS.has(action)
+          ? agents.isAdmin
+          : AGENT_INSIDE_ACTIONS.has(action)
+            ? personInside
+            : null;
+        const agentId = holds && (await agentOfResource(resource));
         if (
+          !holds ||
           agentId === null ||
-          !(await agents.isAdmin(principal.workspace_id, agentId, principal.id))
+          !(await holds(principal.workspace_id, agentId, principal.id))
         ) {
           return ["role", scopes];
         }
@@ -1158,8 +1148,7 @@ export function createAuthorizationPolicy(
       return ["error", []];
     }
     // Who may use a private agent and who may start one, after every refusal
-    // that is the same for a public one, and before the credential check,
-    // whose answer names the agent's admins. A workspace's session that is
+    // that is the same for a public one. A workspace's session that is
     // visible to the requester is judged for use too: the share does not make
     // the agent theirs.
     const judgesUse =
@@ -1197,27 +1186,19 @@ export function createAuthorizationPolicy(
         if (!reach.allowed) return [reach.reason, scopes];
       }
     }
-    // Re-read at every start: a binding revoked since activation stops the
-    // next session.
-    if (resource.release_id !== undefined) {
-      if (resource.kind !== "session") {
-        if (agents.agentOfRelease === undefined) return ["error", []];
-        const releaseAgent = await agents.agentOfRelease(
-          resource.owner_scope,
-          resource.release_id,
-        );
-        if (
-          releaseAgent === null ||
-          releaseAgent.toLowerCase() !== (await agentOfResource(resource))
-        ) {
-          return ["agent_ceiling", scopes];
-        }
-      }
-      const unbound = await credentials.unboundRefs(
+    // A start names a release of the agent it starts.
+    if (resource.release_id !== undefined && resource.kind !== "session") {
+      if (agents.agentOfRelease === undefined) return ["error", []];
+      const releaseAgent = await agents.agentOfRelease(
         resource.owner_scope,
         resource.release_id,
       );
-      if (unbound.length > 0) return ["credential_unbound", scopes];
+      if (
+        releaseAgent === null ||
+        releaseAgent.toLowerCase() !== (await agentOfResource(resource))
+      ) {
+        return ["agent_ceiling", scopes];
+      }
     }
     // A summary is still a ceiling: the reason names it.
     return redact ? ["surface_ceiling", scopes, true] : ["ok", scopes];

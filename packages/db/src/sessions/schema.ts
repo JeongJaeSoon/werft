@@ -404,14 +404,14 @@ export const sessions = pgTable(
     // written once when the task opens; so are the closing rules, which a
     // standalone session also gets when a task is handed to it and loses
     // when that is taken back. The interpretation is the model's. The closed
-    // reason is set when the task closes, which is only ever a closing or
-    // closed session.
+    // reason and time are set when the task closes (closing or closed only).
     taskRequest: jsonb("task_request").$type<TaskRequest>(),
     taskInterpretation: jsonb(
       "task_interpretation",
     ).$type<TaskInterpretation>(),
     taskClosing: jsonb("task_closing").$type<TaskClosing>(),
     taskClosedReason: text("task_closed_reason").$type<TaskClosedReason>(),
+    taskClosedAt: timestamp("task_closed_at", { withTimezone: true }),
   },
   (table) => [
     check(
@@ -675,7 +675,6 @@ export const turns = pgTable(
       "turns_boundary_stop_check",
       sql`(${table.boundaryStopRequestedAt} IS NULL) = (${table.boundaryStopReason} IS NULL) AND (${table.boundaryStopReason} IS NULL OR ${table.boundaryStopReason} IN (${sqlLiterals(BOUNDARY_STOP_REASON_VALUES)})) AND (${table.boundaryStopDeclinedAt} IS NULL OR ${table.boundaryStopRequestedAt} IS NOT NULL)`,
     ),
-    // Queued turns per owner.
     index("turns_queued_owner_idx")
       .on(table.queueOwner)
       .where(sql`${table.status} = 'queued'`),

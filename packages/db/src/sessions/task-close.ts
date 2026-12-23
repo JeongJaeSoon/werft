@@ -290,6 +290,8 @@ async function closeTask(
           : "refused";
       case "not_found":
         return "not_found";
+      case "actor_inactive":
+        return "not_permitted";
       case "replayed":
       case "conflict":
         // A fresh key each time: nothing to replay or conflict with.
@@ -508,6 +510,7 @@ export async function readSessionTask(
     closing: unknown;
     interpretation: unknown;
     reason: string | null;
+    closed_at: Date | string | null;
     at: Date | string;
     turns: number | string;
     worked_ms: number | string;
@@ -520,6 +523,7 @@ export async function readSessionTask(
       SELECT s.task_closing AS closing,
         s.task_interpretation AS interpretation,
         s.task_closed_reason AS reason,
+        s.task_closed_at AS closed_at,
         a.at, a.turns,
         greatest(0, floor(extract(epoch FROM a.worked) * 1000)) AS worked_ms,
         coalesce(${LIMITS_REACHED}, false) AS reached,
@@ -566,6 +570,8 @@ export async function readSessionTask(
         : asDate(row.dormant_since).toISOString(),
     closed_reason: reason,
     closed_by: reason === null ? null : await closedBy(db, sessionId),
+    closed_at:
+      row.closed_at === null ? null : asDate(row.closed_at).toISOString(),
   };
 }
 

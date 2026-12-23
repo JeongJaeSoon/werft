@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import {
   type ConversationRollout,
   defaultReportMode,
-  isWorkspaceManager,
   SETTABLE_CONVERSATION_ROLLOUT_VALUES,
   SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
@@ -10,16 +9,20 @@ import {
   asWerftNotice,
   type ConversationRolloutChange,
   type ConversationRolloutStore,
+  liveRuntimes,
+  roleHolds,
   shadowDayOf,
   shadowDayOver,
 } from "@werft-ai/platform";
 import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
-import { lockedRole } from "../access-control/index.ts";
+import { lockManager } from "../access-control/index.ts";
 import { rolloutOf } from "../agents/index.ts";
 import {
   conversationRuntimeReport,
+  createPostgresConversationRuntimeTokenStore,
   dropUnlistenedBuffer,
   endUnstartedAgentTurns,
+  turnsHeldByToken,
   turnThreads,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
@@ -46,10 +49,7 @@ async function lockAdminAndAgent(
   place: Place,
   userId: string,
 ): Promise<"not_admin" | "not_found" | null> {
-  // Locks the account first, as lockedRole does for every role check, so a
-  // disable committed while this waited is seen.
-  const role = await lockedRole(tx, place.workspaceId, userId);
-  if (!isWorkspaceManager(role)) {
+  if (!(await lockManager(tx, place.workspaceId, userId))) {
     return "not_admin";
   }
   return (await rolloutOf(tx, place, "no key update")) === null
@@ -85,7 +85,7 @@ export async function managesWorkspace(
       ),
     )
     .limit(1);
-  return isWorkspaceManager(row?.role);
+  return roleHolds(row?.role, "workspace.manage");
 }
 
 export function createPostgresConversationRolloutStore(
@@ -227,8 +227,9 @@ export async function beginShadowDay(
  * Turns on each agent whose shadow day is over at `now`, one transaction
  * each, as a person raising it would: report modes kept, one receipt (`by`
  * `shadow_day`). Each is read again under its lock, so a person's choice
- * made meanwhile stands. None is turned on while no conversation runtime has
- * ever asked a turn on this install. Each keeps when its day began and when
+ * made meanwhile stands. None is turned on while no conversation runtime is
+ * there, since an `on` mention then goes unanswered. Each keeps when its day
+ * began and when
  * this pass ended it (`shadowDayStartedAt`, `shadowDayEndedAt`). How many were
  * turned on.
  */
@@ -237,7 +238,12 @@ export async function endShadowDays(
   now: Date,
   limit: number,
 ): Promise<number> {
-  if ((await conversationRuntimeReport(db)) === null) return 0;
+  const there = await liveRuntimes({
+    rows: createPostgresConversationRuntimeTokenStore(db),
+    queue: { heldByToken: (liveAt) => turnsHeldByToken(db, liveAt) },
+    now,
+  });
+  if (there.runtimes === 0) return 0;
   const listening = await db
     .select({
       workspaceId: agents.workspaceId,

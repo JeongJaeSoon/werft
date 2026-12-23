@@ -164,7 +164,6 @@ function AgentView({
   const canStop = useCanEmergencyStop(administers);
   const agentName = useRef<HTMLSpanElement>(null);
   const releaseSection = useRef<HTMLDivElement>(null);
-  const credentialsTitle = useRef<HTMLHeadingElement>(null);
   const activation = useReleaseActivation({
     detail,
     onOutcome: outcomeAt("releases"),
@@ -262,7 +261,6 @@ function AgentView({
           outcomeAt={outcomeAt}
           activation={activation}
           onReload={onReload}
-          onGoCredentials={() => open("permissions", credentialsTitle)}
           releaseSection={releaseSection}
         />
       </TabsContent>
@@ -272,8 +270,6 @@ function AgentView({
           manages={manages}
           placed={placed}
           outcomeAt={outcomeAt}
-          unbound={activation.unbound}
-          credentialsTitle={credentialsTitle}
         />
       </TabsContent>
       <TabsContent {...tabPanel("memory")}>
@@ -325,6 +321,7 @@ function AgentView({
           <AgentAvatar name={agent.name} />
           <span
             ref={agentName}
+            data-page-name=""
             tabIndex={-1}
             className="min-w-0 outline-none [overflow-wrap:anywhere]"
           >

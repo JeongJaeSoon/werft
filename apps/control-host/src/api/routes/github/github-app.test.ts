@@ -498,7 +498,7 @@ describe("the GitHub App API", () => {
         apiBase: github.origin,
       },
       strangerKey,
-      { principal: { ownerId: WORKSPACE }, receiptId: "r", roles: [] },
+      { principal: { ownerId: WORKSPACE }, receiptId: "r" },
     );
     const reviewer = memory.reviewer();
     expect((await call("GET", { cookie: owner })).json.github_app).toBeNull();
@@ -517,7 +517,6 @@ describe("the GitHub App API", () => {
       {
         principal: { ownerId: WORKSPACE },
         receiptId: "r",
-        roles: [],
       },
     );
   });

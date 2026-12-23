@@ -23,6 +23,8 @@ import {
   markCutTurnsTold,
   slackSessionStopParticipation,
 } from "./channel-stop.ts";
+import { closeProgressLines } from "./muted-lines.ts";
+import { reservationHold } from "./session-link-openers.ts";
 
 const t = sessionLinks;
 
@@ -301,19 +303,34 @@ export function createPostgresSessionLinkStore(db: Database): SessionLinkStore {
     },
 
     async setMuted(link, muted) {
-      const changed = await db
-        .update(t)
-        .set({ muted, revision: sql`${t.revision} + 1` })
-        .where(
-          and(
-            eq(t.id, link.id.toLowerCase()),
-            eq(t.sessionId, link.sessionId.toLowerCase()),
-            ne(t.muted, muted),
-          ),
-        )
-        .returning({ id: t.id });
-      return changed.length > 0;
+      return db.transaction(async (tx) => {
+        const [changed] = await tx
+          .update(t)
+          .set({ muted, revision: sql`${t.revision} + 1` })
+          .where(
+            and(
+              eq(t.id, link.id.toLowerCase()),
+              eq(t.sessionId, link.sessionId.toLowerCase()),
+              ne(t.muted, muted),
+            ),
+          )
+          .returning({
+            agentId: t.agentId,
+            channelId: t.channelId,
+            threadTs: t.threadId,
+          });
+        if (changed === undefined) return false;
+        if (muted) {
+          await closeProgressLines(tx, changed, {
+            id: link.id.toLowerCase(),
+            sessionId: link.sessionId.toLowerCase(),
+          });
+        }
+        return true;
+      });
     },
+
+    openingHold: (link) => reservationHold(db, link),
 
     async reopen(linkId, openedByTs) {
       await db

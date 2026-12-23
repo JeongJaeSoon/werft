@@ -5,7 +5,6 @@ import { agentAccessEn } from "./agent-access.ts";
 import { agentAdminsEn } from "./agent-admins.ts";
 import { agentBudgetEn } from "./agent-budget.ts";
 import { agentConversationsEn } from "./agent-conversations.ts";
-import { agentCredentialsEn } from "./agent-credentials.ts";
 import { agentDockerEn } from "./agent-docker.ts";
 import { agentEmergencyStopEn } from "./agent-emergency-stop.ts";
 import { agentFollowUpsEn } from "./agent-follow-ups.ts";
@@ -15,6 +14,7 @@ import { agentListEn } from "./agent-list.ts";
 import { agentMemoryEn } from "./agent-memory.ts";
 import { agentNewEn } from "./agent-new.ts";
 import { agentOverviewEn } from "./agent-overview.ts";
+import { agentPackagesEn } from "./agent-packages.ts";
 import { agentProposalsEn } from "./agent-proposals.ts";
 import { agentReleasesEn } from "./agent-releases.ts";
 import { agentRoutinesEn } from "./agent-routines.ts";
@@ -493,8 +493,8 @@ export const en: Record<MessageKey, string> = {
   ...agentNewEn,
   ...agentSettingsEn,
   ...agentReleasesEn,
-  ...agentCredentialsEn,
   ...agentDockerEn,
+  ...agentPackagesEn,
   ...agentOverviewEn,
   ...agentAdminsEn,
   ...agentBudgetEn,

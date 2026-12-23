@@ -29,12 +29,12 @@ import {
 import type { AgentWorkspaceMcpStore } from "../extensions/ports/agent-workspace-mcp-store.ts";
 import type { AgentGitHubStore } from "../github/ports/agent-github-store.ts";
 import { payloadHash } from "../payload-hash.ts";
+import type { ChannelSharingNow } from "../surface/index.ts";
 import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
 import type {
   SurfaceBindingLookup,
   SurfaceBindingRecord,
 } from "../surface/ports/surface-binding-store.ts";
-import { lookAroundPlaceAllowed } from "./look-around-rules.ts";
 import type { RoutineRecord, RoutineStore } from "./ports/routine-store.ts";
 import {
   nextRunAt,
@@ -177,6 +177,8 @@ export function createRoutineService(deps: {
     ChannelMemberCheckable,
     "answerMembership" | "cachedMembership"
   >;
+  /** Asked for a look-around routine alone. */
+  sharingOf: ChannelSharingNow;
   now?: () => number;
 }) {
   const { authorization, store, bindings, github, workspaceMcp } = deps;
@@ -368,7 +370,7 @@ export function createRoutineService(deps: {
     workspaceId: string,
     agentId: string,
     body: CreateRoutineRequest,
-    binding: SurfaceBindingRecord,
+    place: Parameters<ChannelSharingNow>[0],
   ): Promise<LookAroundSource[] | null> => {
     if (body.kind === "task") {
       if (body.sources !== null) {
@@ -391,12 +393,16 @@ export function createRoutineService(deps: {
         "A look-around routine is made in a channel, not in a thread",
       );
     }
-    if (
-      !lookAroundPlaceAllowed({
-        kind: "channel",
-        channel: { is_ext_shared: binding.externalShared === true },
-      })
-    ) {
+    const sharing = await deps.sharingOf(place);
+    if (sharing === null) {
+      throw new SessionServiceError(
+        "BACKEND_UNAVAILABLE",
+        "Slack could not say whether another organization shares the channel, retry later",
+        { afterSeconds: 1 },
+        { reason_code: "sharing_unconfirmed" },
+      );
+    }
+    if (sharing === "external") {
       throw badRequest(
         "look_around_shared_channel",
         "A look-around routine is not made in a channel another organization shares",
@@ -639,12 +645,10 @@ export function createRoutineService(deps: {
       if (first === null) {
         throw badRequest("no_run_left", "The schedule's one run is past");
       }
-      const sources = await sourcesOf(
-        caller.ownerId,
-        agentId,
-        body,
-        place.binding,
-      );
+      const sources = await sourcesOf(caller.ownerId, agentId, body, {
+        ...place.binding,
+        channelId: place.channelId,
+      });
       const made = await store.createAudited(
         {
           id: crypto.randomUUID(),

@@ -15,6 +15,10 @@ import {
 import { memoryPathSchema } from "../domain/memory.ts";
 import { TASK_INTERPRETATION_TEXT_MAX } from "../domain/task.ts";
 import {
+  CONVERSATION_INSTRUCTIONS_MAX_BYTES,
+  CONVERSATION_TURN_FRESH_TEXT_MAX,
+} from "../shared/conversation-bounds.ts";
+import {
   agentIdSchema,
   timestampSchema,
   workspaceIdSchema,
@@ -85,15 +89,8 @@ export const CONVERSATION_RUNTIME_STALE_MS =
 export const CONVERSATION_TURN_MODEL_CALL_LIMIT = 8;
 /** How many tool calls one conversation turn may make, whatever their outcome. */
 export const CONVERSATION_TURN_TOOL_CALL_LIMIT = 12;
-/** The longest context a new topic session starts from. */
-export const CONVERSATION_TURN_FRESH_TEXT_MAX = 32_000;
 /** How long a topic's session lives past its last turn's end. */
 export const CONVERSATION_TOPIC_SESSION_IDLE_MS = 10 * 60_000;
-/**
- * How much a topic session may have been sent and said, in UTF-8 bytes, before
- * its next turn starts anew: four times the context assembler's cap.
- */
-export const CONVERSATION_TOPIC_SESSION_MAX_BYTES = 4 * 24_576;
 
 /**
  * What bounds a turn: the one topic, of the one conversation of the one
@@ -343,6 +340,9 @@ export const conversationDecisionSchema = z.discriminatedUnion("tool", [
 ]);
 export type ConversationDecision = z.infer<typeof conversationDecisionSchema>;
 
+const FRESH_TEXT_WITH_INSTRUCTIONS_MAX =
+  CONVERSATION_TURN_FRESH_TEXT_MAX + CONVERSATION_INSTRUCTIONS_MAX_BYTES;
+
 export const conversationRuntimeTurnSchema = z
   .object({
     turn_id: conversationTurnIdSchema,
@@ -374,7 +374,8 @@ export const conversationRuntimeTurnSchema = z
     fresh_input: z
       .object({
         id: z.uuid(),
-        text: z.string().min(1).max(CONVERSATION_TURN_FRESH_TEXT_MAX),
+        // Past CONVERSATION_TURN_FRESH_TEXT_MAX only beside `instructions_bytes`.
+        text: z.string().min(1).max(FRESH_TEXT_WITH_INSTRUCTIONS_MAX),
       })
       .strict(),
     /**
@@ -432,6 +433,29 @@ export const conversationRuntimeTurnSchema = z
       .min(1)
       .max(32)
       .optional(),
+    /**
+     * What to tell a session that goes on when its agent's instructions are
+     * not the ones it was given: put ahead of `input`, and left out of a new
+     * session, whose `fresh_input` holds the instructions. Only in a turn
+     * handed to a runtime that said it takes the field (`takes`).
+     */
+    instructions_notice: z
+      .string()
+      .min(1)
+      .max(FRESH_TEXT_WITH_INSTRUCTIONS_MAX)
+      .optional(),
+    /**
+     * What the agent's instructions add to the bounds of `fresh_input`,
+     * `instructions_notice`, the topic's session and each request of the
+     * turn, as the control host measured them. Only in a turn handed to a
+     * runtime that said it takes the field (`takes`); absent, they add nothing.
+     */
+    instructions_bytes: z
+      .number()
+      .int()
+      .min(1)
+      .max(CONVERSATION_INSTRUCTIONS_MAX_BYTES)
+      .optional(),
   })
   .strict();
 export type ConversationRuntimeTurn = z.infer<
@@ -446,6 +470,8 @@ export const CONVERSATION_TURN_TAKES = [
   "reads_first",
   "repository_read_tools",
   "follow_up_tools",
+  "instructions_notice",
+  "instructions_bytes",
 ] as const;
 export type ConversationTurnTake = (typeof CONVERSATION_TURN_TAKES)[number];
 
@@ -756,6 +782,8 @@ export const CONVERSATION_DECISION_TOOL_REFUSAL_VALUES = [
   // A look-around asked for in a channel another organization shares, or one
   // the agent is no longer bound to.
   "look_around_not_here",
+  // A look-around asked for in a channel Slack would not say who shares.
+  "sharing_unconfirmed",
 ] as const;
 export type ConversationDecisionToolRefusal =
   (typeof CONVERSATION_DECISION_TOOL_REFUSAL_VALUES)[number];

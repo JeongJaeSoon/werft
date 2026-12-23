@@ -70,7 +70,7 @@ import { type CheckpointSpan, NO_TURN_SPANS } from "./telemetry/turn-spans.ts";
 import { ToolAuditCollector } from "./tool-audit.ts";
 import { LIMIT_CUTS, type TurnLimit } from "./turn-limits.ts";
 import { TurnPhases } from "./turn-phases.ts";
-import { isActivity, watchStall } from "./turn-stall.ts";
+import { isActivity, stallClock, watchStall } from "./turn-stall.ts";
 import { settledWithin, until } from "./waits.ts";
 import { TurnApprovals } from "./worker-host-approvals.ts";
 import { idleStopReason, OwedCapture } from "./worker-host-capture.ts";
@@ -109,7 +109,7 @@ import {
 } from "./worker-host-types.ts";
 import { WakeupNotices } from "./worker-host-wakeups.ts";
 import { WorkspaceQuota } from "./workspace-quota.ts";
-import { INTERRUPT_CAPTURE_MS } from "./yield-preflight.ts";
+import { captureBudgetMs } from "./yield-preflight.ts";
 
 export type { WorkerLogger };
 export {
@@ -1751,7 +1751,7 @@ export class WorkerHost {
     const afterSec = turn.stallAfterSec;
     if (afterSec === undefined) return;
     turn.stall = watchStall({
-      afterMs: afterSec * 1000,
+      ...stallClock(this.options, run, afterSec),
       waiting: () => (this.pending?.outstanding ?? 0) > 0,
       onStall: () => {
         if (this.turn !== turn || !cuttable(turn) || this.ownerLost) return;
@@ -2608,8 +2608,7 @@ export class WorkerHost {
         return none;
       },
     );
-    const budgetMs =
-      this.options.timeouts.interruptCaptureMs ?? INTERRUPT_CAPTURE_MS;
+    const budgetMs = captureBudgetMs(this.options.timeouts, this.abandonsAt);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<Captured>((resolve) => {
       timer = setTimeout(() => {
@@ -2946,7 +2945,7 @@ export class WorkerHost {
   // Recheck the stop after each wait. A heartbeat, poll or write may learn
   // that the lease is gone.
   private async shutdown(run: AgentRun | undefined): Promise<void> {
-    this.options.closeRepositoryRelay?.();
+    this.options.closeCredentialRelay?.();
     this.wakeups.ended(run, this.stopping);
     this.pending?.cancelAll(
       "shutdown",

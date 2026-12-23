@@ -13,7 +13,6 @@ import {
   callerFor,
   createApiConnectionService,
   createAuthorizationPolicy,
-  MANAGEMENT_ROLES,
   SecretKey,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -730,7 +729,6 @@ describe("API connections as stored", () => {
       principal: admin,
       workspaceId: ws,
       agentId: gone,
-      managerRoles: MANAGEMENT_ROLES["agent.manage"] ?? [],
       deletedBy: idOf(admin),
     });
 

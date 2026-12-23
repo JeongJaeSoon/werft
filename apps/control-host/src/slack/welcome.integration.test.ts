@@ -34,7 +34,6 @@ import {
   createPostgresAgentIdentityStore,
   createPostgresAgentStore,
   createPostgresChannelMemberStore,
-  createPostgresCredentialBindingStore,
   createPostgresSecretStore,
   createPostgresSlackAppStore,
   createPostgresSlackInboundEventStore,
@@ -87,7 +86,6 @@ import { slackWelcomeSweep } from "./welcome-sweep.ts";
 const APP_ID = "A0WELCOME";
 const TEAM = "T0ACME";
 const BOT_USER = "U0BOT";
-const MANAGERS = ["admin"] as const;
 const ENVIRONMENT = {
   EXECUTION_SLOT_LIMIT: "10",
   SESSION_COST_LIMIT_USD: "25",
@@ -237,7 +235,6 @@ async function installedAgent(
     authorization,
     store: agentStore,
     catalog: await settingsCatalog(db),
-    credentials: createPostgresCredentialBindingStore(db),
     runtimes: TEST_RUNTIMES,
     welcome,
   });
@@ -308,7 +305,6 @@ async function installedAgent(
     agentId,
     key: { appId: APP_ID, teamId: TEAM },
     credentialRef: "slack_bot_token",
-    managerRoles: MANAGERS,
   });
   if (linked.outcome !== "linked") throw new Error(linked.outcome);
 
@@ -381,6 +377,7 @@ function outboxPass() {
       botToken,
       consoleOrigin: null,
     }),
+    sharingOf: async () => null,
     logger,
     consoleOrigin: null,
     batchSize: 10,

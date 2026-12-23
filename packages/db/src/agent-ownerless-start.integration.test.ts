@@ -23,7 +23,6 @@ import {
   agents,
   agentVersions,
   apiKeys,
-  credentialBindings,
   memberships,
   memberTeams,
   sessionShares,
@@ -43,7 +42,6 @@ import {
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
 const LIMITS = { storageLimitBytes: 1e15 };
 const ACCEPTED = { outcome: "accepted" } as const;
 const INACTIVE = { outcome: "not_runnable", reason: "agent_inactive" } as const;
@@ -102,7 +100,6 @@ integration("starting an ownerless agent on PostgreSQL", () => {
       receiptId: randomUUID(),
       agentId,
       subject: { kind: "user", id: idOf(who) },
-      managerRoles: MANAGERS,
     });
 
   // A workspace owner, one member who administers the agent, and an agent
@@ -190,7 +187,6 @@ integration("starting an ownerless agent on PostgreSQL", () => {
       receiptId: randomUUID(),
       agentId: w.agentId,
       subject: { kind: "user", id: idOf(w.keeper) },
-      managerRoles: MANAGERS,
     });
 
   const disable = (by: Caller, who: Caller) =>
@@ -386,30 +382,23 @@ integration("starting an ownerless agent on PostgreSQL", () => {
   });
 
   test("a pause waits for a start that holds the agent row", async () => {
-    // Holding the agent's credential binding parks the start right after its
-    // agent lock, before it commits: the start share-locks the bindings.
+    // Holding the storage usage row parks the start at its commit, where the
+    // turn's charge takes it, after its agent lock.
     const w = await world();
     await noAdminRows(w);
     await markedAgo(w.agentId, "30 days");
-    const bindingId = randomUUID();
-    await db.insert(credentialBindings).values({
-      id: bindingId,
-      workspaceId: w.ws,
-      credentialRef: "unused-ref",
-      target: "agent",
-      targetId: w.agentId,
-      boundBy: idOf(w.owner),
-    });
+    await pool.query(
+      "INSERT INTO storage_usage (scope, bytes) VALUES ('installation', 0) ON CONFLICT DO NOTHING",
+    );
     await holding(async (client, started) => {
       const holder = await backendPid(client);
       await client.query(
-        "SELECT 1 FROM credential_bindings WHERE id = $1 FOR UPDATE",
-        [bindingId],
+        "SELECT 1 FROM storage_usage WHERE scope = 'installation' FOR UPDATE",
       );
       const start = create(w.owner, w.releaseId);
       started.push(start);
       await waiting(holder, { onHolder: 1, onOthers: 0 });
-      // The pause waits on the start, not on the held binding row.
+      // The pause waits on the start, not on the held usage row.
       const pause = db
         .update(agents)
         .set({ status: "paused" })

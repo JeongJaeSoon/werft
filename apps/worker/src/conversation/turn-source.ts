@@ -154,6 +154,8 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
         takes: [
           "reads_first",
           "repository_read_tools",
+          "instructions_notice",
+          "instructions_bytes",
         ] satisfies ConversationTurnTake[],
       },
       AbortSignal.any([

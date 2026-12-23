@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { WORKSPACE_MANAGER_ROLES } from "@werft-ai/contracts";
 import { type Caller, SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
@@ -81,7 +80,6 @@ describe("default installs reach only agents created after them", () => {
       name,
       defaultInstall: on,
       principal: by ?? w.owner,
-      managerRoles: WORKSPACE_MANAGER_ROLES,
     });
   const servers = () =>
     createPostgresWorkspaceMcpStore(

@@ -1,5 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import {
+  Link,
+  useNavigate,
+  useRouter,
+  useRouterState,
+} from "@tanstack/react-router";
 import { waitingSessionsQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
@@ -32,19 +37,21 @@ import {
   FileText,
   Gauge,
   Globe,
-  House,
   Inbox,
   KeyRound,
+  LayoutDashboard,
   Link as LinkIcon,
   Lock,
   LogIn,
   LogOut,
   type LucideIcon,
+  MessageSquare,
   Monitor,
   Moon,
   Package,
   Plug,
   Server,
+  Shield,
   SlidersHorizontal,
   Sun,
   Trophy,
@@ -71,15 +78,12 @@ import {
   useI18n,
 } from "../i18n/i18n.tsx";
 import { menuTeams, TEAM_ROLE_LABEL } from "../routes/team-directory.tsx";
+import { personInitials } from "./agent-avatar.tsx";
 import { useEgressRequestAttention } from "./egress-request-marker.tsx";
 import { MAIN_CONTENT_ID } from "./main.tsx";
 import { MenuSearch } from "./menu-search.tsx";
 import { useSidebarFold } from "./sidebar-fold.ts";
-import {
-  type Attention,
-  attentionOf,
-  useSkillAttention,
-} from "./skill-pending-marker.tsx";
+import { type Attention, useSkillAttention } from "./skill-pending-marker.tsx";
 import { chooseTheme, THEMES, type Theme, useTheme } from "./theme.ts";
 import { isWorkPath, WorkNavList } from "./work-nav.tsx";
 
@@ -87,32 +91,29 @@ type NavPath =
   | "/"
   | "/inbox"
   | "/sessions"
+  | "/sessions/cleanups"
   | "/agents"
+  | "/agents/ownerless"
   | "/dm"
   | "/teams"
   | "/operations"
   | "/achievements"
+  | "/achievements/rules"
   | "/members"
+  | "/audit-log"
   | "/settings/workspace"
-  | "/settings/workspace/achievement-rules"
   | "/settings/workspace/integrations/slack"
   | "/settings/workspace/api-keys"
   | "/settings/workspace/login"
   | "/settings/workspace/limits"
   | "/settings/workspace/runtime/packages"
-  | "/settings/workspace/audit-log"
-  | "/settings/workspace/ownerless-agents"
   | "/settings/workspace/permissions"
-  | "/settings/workspace/session-cleanups"
   | "/settings/workspace/model-connections"
   | "/settings/workspace/mcp-servers"
   | "/settings/workspace/network-access"
   | "/settings/workspace/skills"
-  | "/settings/linked-accounts"
-  | "/settings/login-methods"
-  | "/settings/login-sessions"
-  | "/settings/api-keys"
-  | "/settings/preferences";
+  | "/account"
+  | "/my-sessions";
 
 type NavIcon = ComponentType<{ readonly "aria-hidden"?: "true" }>;
 
@@ -120,7 +121,7 @@ export interface NavItem {
   readonly to: NavPath;
   readonly label: MessageKey;
   readonly icon: NavIcon;
-  /** The path prefix the item stands for when it is wider than `to`. */
+  /** Another path prefix the item stands for, besides `to`. */
   readonly match?: string;
   /**
    * The item stands for its own address only, not for what sits under it.
@@ -197,7 +198,7 @@ const MEMBERS_ITEM: NavItem = {
 };
 // Every settings page sits behind one item; on a settings page the sidebar
 // lists them in its place.
-export const WORKSPACE_SETTINGS_ITEM: NavItem = {
+const WORKSPACE_SETTINGS_ITEM: NavItem = {
   to: "/settings/workspace",
   match: "/settings/workspace",
   label: "nav.workspaceSettings",
@@ -210,23 +211,30 @@ export const WORKSPACE_SETTINGS_ITEM: NavItem = {
  */
 export function useNavGroups(): readonly [work: NavGroup, admin: NavGroup] {
   const workspaceManage = useHasPermission("workspace.manage");
-  const retentionManage = useHasPermission("audit_retention.manage");
   const memberManage = useHasPermission("member.manage");
+  const auditRead = useHasPermission("audit_log.read");
   // The overview is the workspace admins' page, so its row is theirs alone.
   // The address itself still opens for anyone until the first-screen change
   // sends everyone else on to the inbox; the two share this one condition.
   const admin: NavItem[] =
-    useRole() === "admin" ? [{ to: "/", label: "nav.home", icon: House }] : [];
+    useRole() === "admin"
+      ? [{ to: "/", label: "nav.home", icon: LayoutDashboard }]
+      : [];
   admin.push(
     { to: "/agents", label: "nav.agents", icon: Bot },
     { to: "/sessions", label: "nav.sessions", icon: ListIcon },
     { to: "/operations", label: "nav.operations", icon: Gauge },
     { to: "/achievements", label: "nav.achievements", icon: Trophy },
   );
-  // Members and settings are the workspace managers'. A member's own settings
-  // open from the account menu; the screens and the server keep the rights.
+  // Members, the audit log and settings are the workspace managers'. A
+  // member's own settings open from the account menu; the screens and the
+  // server keep the rights. Reading the log can be given to a member or denied
+  // to a manager, who still has its retention setting on that page.
   if (memberManage) admin.push(MEMBERS_ITEM);
-  if (workspaceManage || retentionManage) admin.push(WORKSPACE_SETTINGS_ITEM);
+  if (auditRead || workspaceManage) {
+    admin.push({ to: "/audit-log", label: "auditLog.nav", icon: FileText });
+  }
+  if (workspaceManage) admin.push(WORKSPACE_SETTINGS_ITEM);
   // The work side draws its own rows (work-nav.tsx); the inbox is the one
   // the switch opens.
   return [
@@ -239,172 +247,192 @@ export function useNavGroups(): readonly [work: NavGroup, admin: NavGroup] {
 }
 
 /** The signed-in person's own settings, the same for every role. */
-export const PERSONAL_SETTINGS_GROUP: NavGroup = {
-  label: "nav.personalSettings",
-  items: [
-    { to: "/settings/preferences", label: "nav.preferences", icon: Globe },
-    {
-      to: "/settings/linked-accounts",
-      label: "nav.linkedAccounts",
-      icon: LinkIcon,
-    },
-    {
-      to: "/settings/login-methods",
-      label: "nav.loginMethods",
-      icon: LogIn,
-    },
-    {
-      to: "/settings/login-sessions",
-      label: "nav.loginSessions",
-      icon: Monitor,
-    },
-    { to: "/settings/api-keys", label: "nav.apiKeys", icon: KeyIcon },
-  ],
+export const ACCOUNT_ITEM: NavItem = {
+  to: "/account",
+  label: "nav.account",
+  icon: User,
 };
 
-export type SettingsArea = "workspace" | "personal";
+export const isSettingsPath = (pathname: string): boolean =>
+  /^\/settings\/workspace(\/|$)/.test(pathname);
 
-/** Which settings area a path under /settings belongs to. */
-export function settingsAreaOf(pathname: string): SettingsArea | undefined {
-  if (/^\/settings\/workspace(\/|$)/.test(pathname)) return "workspace";
-  if (/^\/settings(\/|$)/.test(pathname)) return "personal";
-  return undefined;
-}
+// The page comes with the runtimes it lists; until its route is registered the
+// row stays out of the menu and the search.
+const RESPONSE_SERVERS_PATH: string =
+  "/settings/workspace/conversation-runtimes";
 
-export const SETTINGS_AREA_LABEL: Record<SettingsArea, MessageKey> = {
-  workspace: "nav.workspaceSettings",
-  personal: "nav.personalSettings",
-};
+const allowed = <Item extends NavItem>(...items: (Item | false)[]): Item[] =>
+  items.filter((item) => item !== false);
 
 /**
- * The workspace's settings pages the viewer's sidebar lists: the workspace's
- * own and what agents connect to. The person's own follow in
- * PERSONAL_SETTINGS_GROUP.
+ * The settings pages the viewer's sidebar lists, in the order they are set up:
+ * the organization's own, what agents connect to, then how the system runs. A
+ * page left out for the viewer may still open by its address.
  */
 export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
+  const { routesByPath } = useRouter();
   const workspaceManage = useHasPermission("workspace.manage");
-  const retentionManage = useHasPermission("audit_retention.manage");
-  const workspace: NavItem[] = [];
-  if (workspaceManage || retentionManage) {
-    workspace.push({
-      to: "/settings/workspace",
-      label: "workspace.general",
-      icon: SettingsIcon,
-      // Its siblings sit under this address; an unknown one is not "General".
-      exact: true,
-    });
-  }
-  // Every member reads the rules; only admins change them.
-  workspace.push({
-    to: "/settings/workspace/achievement-rules",
-    label: "achievementRules.nav",
-    icon: Trophy,
-  });
-  // What agents connect to: Slack and GitHub for the workspace managers, the
-  // model connections and MCP servers for the installation's admins. One group,
-  // a page each.
-  const agentConnections: NavItem[] = [];
-  if (workspaceManage) {
-    agentConnections.push({
-      to: "/settings/workspace/integrations/slack",
-      match: "/settings/workspace/integrations",
-      label: "integrations.nav",
-      icon: Plug,
-    });
-  }
   const installationManage = useHasPermission("installation.settings.manage");
-  if (installationManage) {
-    // Who signs in, and through which provider, is an admin's to set.
-    workspace.push({
-      to: "/settings/workspace/login",
-      label: "loginProviders.nav",
-      icon: Lock,
-    });
-    workspace.push({
-      to: "/settings/workspace/limits",
-      label: "limits.nav",
-      icon: Server,
-    });
-    agentConnections.push({
-      to: "/settings/workspace/model-connections",
-      label: "settings.connections.nav",
-      icon: Bot,
-    });
-  }
-  // The workspace's servers, registered by its admins.
-  if (workspaceManage || installationManage) {
-    agentConnections.push({
-      to: "/settings/workspace/mcp-servers",
-      label: "settings.mcp.nav",
-      icon: Server,
-    });
-  }
-  // The addresses agents reach without a credential: the managers' to change.
-  if (workspaceManage) {
-    agentConnections.push({
-      to: "/settings/workspace/network-access",
-      label: "networkAccess.nav",
-      icon: Globe,
-    });
-  }
-  // The managers register and approve skills. A member reads the library at
-  // its address, as with the other pages this group leaves out for them.
-  if (workspaceManage) {
-    agentConnections.push({
-      to: "/settings/workspace/skills",
-      label: "skills.nav",
-      icon: Book,
-    });
-    // What the worker images can run: every member reads it at its address.
-    agentConnections.push({
-      to: "/settings/workspace/runtime/packages",
-      label: "runtimePackages.nav",
-      icon: Package,
-    });
-  }
-  // The admin key's place is the workspace managers'; the server says who.
-  if (useHasPermission("api_key.manage")) {
-    workspace.push({
-      to: "/settings/workspace/api-keys",
-      label: "apiKeys.orgTitle",
-      icon: KeyIcon,
-    });
-  }
-  if (useHasPermission("member.manage")) {
-    workspace.push({
-      to: "/settings/workspace/permissions",
-      label: "permissions.title",
-      icon: User,
-    });
-  }
-  // Naming an admin of an agent no one administers is the workspace managers'.
-  if (useHasPermission("agent.ownerless.manage")) {
-    workspace.push({
-      to: "/settings/workspace/ownerless-agents",
-      label: "ownerlessAgents.nav",
-      icon: User,
-    });
-  }
-  // The sessions the cleanup told, hid or put off: the workspace managers'.
-  if (useHasPermission("session.admin_list")) {
-    workspace.push({
-      to: "/settings/workspace/session-cleanups",
-      label: "sessionCleanups.nav",
-      icon: TrashIcon,
-    });
-  }
-  if (useHasPermission("audit_log.read")) {
-    workspace.push({
-      to: "/settings/workspace/audit-log",
-      label: "auditLog.nav",
-      icon: FileText,
-    });
-  }
+  const memberManage = useHasPermission("member.manage");
+  const keyManage = useHasPermission("api_key.manage");
   const groups: NavGroup[] = [
-    { label: "shell.group.workspace", items: workspace },
-    { label: "shell.group.agentConnections", items: agentConnections },
+    {
+      label: "shell.group.organization",
+      items: allowed<NavItem>(
+        workspaceManage && {
+          to: "/settings/workspace",
+          label: "workspace.general",
+          icon: SettingsIcon,
+          // Its siblings sit under this address; an unknown one is not
+          // "General".
+          exact: true,
+        },
+        installationManage && {
+          to: "/settings/workspace/login",
+          label: "loginProviders.nav",
+          icon: Lock,
+        },
+        memberManage && {
+          to: "/settings/workspace/permissions",
+          label: "permissions.title",
+          icon: Shield,
+        },
+        keyManage && {
+          to: "/settings/workspace/api-keys",
+          label: "apiKeys.orgTitle",
+          icon: KeyIcon,
+        },
+      ),
+    },
+    {
+      label: "shell.group.agentConnections",
+      items: allowed<NavItem>(
+        workspaceManage && {
+          to: "/settings/workspace/integrations/slack",
+          match: "/settings/workspace/integrations",
+          label: "integrations.nav",
+          icon: Plug,
+        },
+        workspaceManage && {
+          to: "/settings/workspace/mcp-servers",
+          label: "settings.mcp.nav",
+          icon: Server,
+        },
+        workspaceManage && {
+          to: "/settings/workspace/skills",
+          label: "skills.nav",
+          icon: Book,
+        },
+      ),
+    },
+    {
+      label: "shell.group.system",
+      items: allowed<NavItem>(
+        installationManage && {
+          to: "/settings/workspace/model-connections",
+          label: "settings.connections.nav",
+          icon: Bot,
+        },
+        installationManage && {
+          to: "/settings/workspace/limits",
+          // The installed software opens from the session rules.
+          match: "/settings/workspace/runtime/packages",
+          label: "limits.nav",
+          icon: Server,
+        },
+        installationManage &&
+          RESPONSE_SERVERS_PATH in routesByPath && {
+            to: RESPONSE_SERVERS_PATH as NavPath,
+            label: "nav.responseServers",
+            icon: MessageSquare,
+          },
+        workspaceManage && {
+          to: "/settings/workspace/network-access",
+          label: "networkAccess.nav",
+          icon: Globe,
+        },
+      ),
+    },
   ];
   return groups.filter((group) => group.items.length > 0);
+}
+
+interface UnlistedScreen extends NavItem {
+  /** The name of the screen it opens from. */
+  readonly under: MessageKey;
+  /** The section of that screen it is, when not a page of its own. */
+  readonly hash?: string;
+}
+
+/**
+ * The screens that open from another screen or its tabs instead of a menu
+ * row. The search lists them.
+ */
+export function useUnlistedScreens(): readonly UnlistedScreen[] {
+  const ownerless = useHasPermission("agent.ownerless.manage");
+  const cleanups = useHasPermission("session.admin_list");
+  const packages = useHasPermission("workspace.manage");
+  return allowed<UnlistedScreen>(
+    ownerless && {
+      to: "/agents/ownerless",
+      label: "ownerlessAgents.nav",
+      icon: User,
+      under: "nav.agents",
+    },
+    cleanups && {
+      to: "/sessions/cleanups",
+      label: "sessionCleanups.nav",
+      icon: TrashIcon,
+      under: "nav.sessions",
+    },
+    // Every member reads the rules; only admins change them.
+    {
+      to: "/achievements/rules",
+      label: "achievementRules.nav",
+      icon: Trophy,
+      under: "nav.achievements",
+    },
+    packages && {
+      to: "/settings/workspace/runtime/packages",
+      label: "runtimePackages.title",
+      icon: Package,
+      under: "limits.nav",
+    },
+    {
+      to: "/account",
+      label: "nav.preferences",
+      icon: Globe,
+      under: "nav.account",
+    },
+    {
+      to: "/account",
+      hash: "linked-accounts",
+      label: "nav.linkedAccounts",
+      icon: LinkIcon,
+      under: "nav.account",
+    },
+    {
+      to: "/account",
+      hash: "login-methods",
+      label: "nav.loginMethods",
+      icon: LogIn,
+      under: "nav.account",
+    },
+    {
+      to: "/account",
+      hash: "login-sessions",
+      label: "nav.loginSessions",
+      icon: Monitor,
+      under: "nav.account",
+    },
+    {
+      to: "/account",
+      hash: "api-keys",
+      label: "nav.apiKeys",
+      icon: KeyIcon,
+      under: "nav.account",
+    },
+  );
 }
 
 export function navItemFor(
@@ -415,16 +443,17 @@ export function navItemFor(
   let found: { group: NavGroup; item: NavItem; base: string } | undefined;
   for (const group of groups) {
     for (const item of group.items) {
-      const base = item.match ?? item.to;
-      const match =
-        base === "/"
-          ? pathname === "/"
-          : pathname === base ||
-            (item.exact
-              ? pathname === `${base}/`
-              : pathname.startsWith(`${base}/`));
-      if (match && base.length > (found?.base.length ?? -1)) {
-        found = { group, item, base };
+      for (const base of [item.to, item.match ?? item.to]) {
+        const match =
+          base === "/"
+            ? pathname === "/"
+            : pathname === base ||
+              (item.exact
+                ? pathname === `${base}/`
+                : pathname.startsWith(`${base}/`));
+        if (match && base.length > (found?.base.length ?? -1)) {
+          found = { group, item, base };
+        }
       }
     }
   }
@@ -468,12 +497,10 @@ export function AppSidebar({
   // The address says which side shows: the work side's own addresses, and
   // the admin side for everything else, the settings included.
   const side = isWorkPath(pathname) ? work : admin;
-  // A settings page lists the settings pages in place of the side's rows.
-  const settings = [
-    ...useWorkspaceSettingsNavGroups(),
-    PERSONAL_SETTINGS_GROUP,
-  ];
-  const inSettings = settingsAreaOf(pathname) !== undefined;
+  // A settings page lists the settings pages in place of the side's rows, for
+  // those who have any: the few a member may open by address leave the rows.
+  const settings = useWorkspaceSettingsNavGroups();
+  const inSettings = isSettingsPath(pathname) && settings.length > 0;
   const back = admin.items[0];
   const appName = t("common.appName");
   const workspace = me?.workspace?.name;
@@ -498,6 +525,7 @@ export function AppSidebar({
         {/* The workspace this console is signed in to. */}
         <AppNavHead
           className="max-md:hidden"
+          home={<Link to="/" onClick={onNavigate} />}
           mark={initial(workspace ?? appName)}
           name={workspace ? `${workspace} · ${appName}` : appName}
           collapseLabel={t("shell.collapse")}
@@ -549,12 +577,6 @@ export function AppSidebar({
             {side.items.map((item) =>
               item.to === "/sessions" ? (
                 <SessionsRow
-                  key={item.to}
-                  item={item}
-                  onNavigate={onNavigate}
-                />
-              ) : item.to === "/settings/workspace" ? (
-                <WorkspaceSettingsRow
                   key={item.to}
                   item={item}
                   onNavigate={onNavigate}
@@ -671,13 +693,6 @@ function CountedRow({
       title={`${t(props.item.label)} · ${label}`}
     />
   );
-}
-
-/** The settings row counts all that waits on the workspace's managers. */
-function WorkspaceSettingsRow(props: NavRowProps) {
-  const skills = useSkillAttention();
-  const egress = useEgressRequestAttention();
-  return <CountedRow {...props} attention={attentionOf([skills, egress])} />;
 }
 
 function SkillsRow(props: NavRowProps) {
@@ -1039,7 +1054,7 @@ function UserMenu({
           <hr className={MENU_RULE} />
           <MenuItem asChild>
             <Link
-              to="/settings/preferences"
+              to="/account"
               role="menuitem"
               data-menu="account"
               tabIndex={-1}
@@ -1047,12 +1062,14 @@ function UserMenu({
             >
               {/* Lucide's stroke, like the menu's other icons. */}
               <SettingsIcon strokeWidth={2} className={MENU_ICON} />
-              {t("nav.personalSettings")}
+              {t("nav.account")}
             </Link>
           </MenuItem>
           <MenuItem asChild>
             <Link
-              to="/settings/linked-accounts"
+              to="/account"
+              hash="linked-accounts"
+              activeOptions={{ includeHash: true }}
               role="menuitem"
               data-menu="account"
               tabIndex={-1}
@@ -1078,7 +1095,9 @@ function UserMenu({
           <hr className={MENU_RULE} />
           <MenuItem asChild>
             <Link
-              to="/settings/api-keys"
+              to="/account"
+              hash="api-keys"
+              activeOptions={{ includeHash: true }}
               role="menuitem"
               data-menu="account"
               tabIndex={-1}
@@ -1143,7 +1162,8 @@ function UserMenu({
         }}
         icon={
           <Avatar
-            initials={initial(
+            tone={2}
+            initials={personInitials(
               me?.user?.display_name ?? me?.workspace?.name ?? "",
             )}
           />

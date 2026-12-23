@@ -1,5 +1,6 @@
 import { useLocation } from "@tanstack/react-router";
 import { type ReactNode, type Ref, useEffect, useRef } from "react";
+import { MAIN_CONTENT_ID } from "../../components/main.tsx";
 import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
 
 export type Place =
@@ -7,7 +8,6 @@ export type Place =
   | "card"
   | "workspaceMcp"
   | "skills"
-  | "credentials"
   | "releases"
   | "admins";
 
@@ -38,21 +38,21 @@ const LANDING_MS = 10_000;
 
 /**
  * Scrolls to the section the address's hash names (an old tab's address names
- * the section that took its contents in). Sections above it fill in after the
- * first draw, in waves, and push it down, so it lands again each time its tab
- * panel changes size, until the reader moves or the reads have had their time.
+ * the section that took its contents in). Sections fill in after the first draw,
+ * in waves: one above it pushes it down, and its own may come only then. So it
+ * lands again each time the page changes size, until the reader moves or the
+ * reads have had their time.
  */
 export function LandOnHash() {
   const hash = useLocation({ select: (location) => location.hash });
   useEffect(() => {
-    const target = hash ? document.getElementById(hash) : null;
-    if (!target) return;
-    const land = () => target.scrollIntoView?.();
+    if (!hash) return;
+    const land = () => document.getElementById(hash)?.scrollIntoView?.();
     land();
-    const panel = target.closest("[role=tabpanel]");
-    if (!panel || typeof ResizeObserver === "undefined") return;
+    const page = document.getElementById(MAIN_CONTENT_ID);
+    if (!page) return;
     const observer = new ResizeObserver(land);
-    observer.observe(panel);
+    observer.observe(page);
     const stop = () => {
       observer.disconnect();
       clearTimeout(timer);

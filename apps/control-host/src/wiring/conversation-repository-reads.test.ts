@@ -1,9 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type AgentGitHubSettingsRow,
+  CONVERSATION_TOPIC_SESSION_MAX_BYTES,
   type ConversationRuntimeTurn,
+  type ConversationTurnId,
+  conversationCallKeySchema,
   conversationIdSchema,
+  conversationRuntimeIdSchema,
   conversationTopicIdSchema,
   conversationTurnIdSchema,
   GITHUB_CEILING_NONE,
@@ -11,6 +16,12 @@ import {
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
+import {
+  activateRelease,
+  makeFixtureRelease,
+  releaseAgent,
+  TEST_MODEL,
+} from "@werft-ai/db/testing/spec-pins";
 import {
   type AgentRecord,
   type ConversationChannelBinding,
@@ -22,6 +33,7 @@ import {
   type SessionCatalog,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   PRESS_CATALOG,
@@ -42,6 +54,8 @@ const sha = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(20)), (byte) =>
     byte.toString(16).padStart(2, "0"),
   ).join("");
+const sha256 = (text: string) =>
+  createHash("sha256").update(text).digest("hex");
 const CATALOG = {
   connections: {},
   repositories: {
@@ -313,6 +327,149 @@ describe("wireConversationReads", () => {
     await client.close();
   });
 
+  test("a topic's turn is told its agent's active release's instructions: never a draft's, an earlier release's again after a rollback, and none in another workspace", async () => {
+    const workspaceId = crypto.randomUUID();
+    const first = await makeFixtureRelease(db, {
+      workspaceId,
+      card: { agents_md: "Answer in Korean." },
+    });
+    const { agentId } = await releaseAgent(db, first);
+    let last: unknown = null;
+    const { topicSessionChecks } = wireConversationReads({
+      db,
+      store: { previousTurn: () => Promise.resolve(last) },
+      logger: { warn() {} },
+    } as unknown as Parameters<typeof wireConversationReads>[0]);
+    const conversations = schema.createPostgresConversationStore(db);
+    const place = { teamId: "T1", channelId: "C1" };
+    const conversation = await conversations.findOrCreateConversation({
+      kind: "channel",
+      workspaceId,
+      agentId,
+      ...place,
+    });
+    const topic = await conversations.findOrCreateThreadTopic(conversation.id, {
+      ...place,
+      threadTs: "1792800000.000100",
+    });
+    const scope = {
+      workspace_id: workspaceId,
+      agent_id: agentId,
+      conversation_id: conversation.id,
+      topic_id: topic.id,
+    };
+    const told = async () => {
+      const turnId = conversationTurnIdSchema.parse(crypto.randomUUID());
+      const out = await topicSessionChecks.handOut(
+        {
+          turn_id: turnId,
+          scope,
+          input: { text: "hi" },
+          fresh_input: { text: "hi" },
+        } as ConversationRuntimeTurn,
+        conversationRuntimeIdSchema.parse(scope.topic_id),
+        true,
+      );
+      topicSessionChecks.ended(turnId, true);
+      last = { turnId, ended: true, sources: [], overflow: false };
+      return {
+        started: out.fresh_input.text,
+        notice: out.instructions_notice?.split("\n\n")[1],
+      };
+    };
+
+    expect((await told()).started).toContain("Answer in Korean.");
+
+    const [release] = await db
+      .select()
+      .from(schema.agentReleases)
+      .where(eq(schema.agentReleases.id, first));
+    if (release === undefined) throw new Error("release vanished");
+    const versionId = crypto.randomUUID();
+    await db.insert(schema.agentVersions).values({
+      id: versionId,
+      agentId,
+      versionNo: 2,
+      card: { model: TEST_MODEL, agents_md: "Answer in Japanese." },
+      contentSha256: sha256(versionId),
+    });
+    const draft = `sha256:${sha256("draft")}`;
+    await db
+      .insert(schema.agentReleases)
+      .values({ ...release, id: draft, versionId });
+    expect((await told()).notice).toBeUndefined();
+    await activateRelease(db, draft);
+    expect((await told()).notice).toBe("Answer in Japanese.");
+    await activateRelease(db, first);
+    expect((await told()).notice).toBe("Answer in Korean.");
+
+    expect(await schema.activeAgentsMd(db, crypto.randomUUID(), agentId)).toBe(
+      "",
+    );
+  });
+
+  test("a turn's permit is raised by the bytes of its agent's stored instructions, for its own calls alone, and never lowered", async () => {
+    const stage = await proposalPressStage(db);
+    const other = await proposalPressStage(db);
+    const permits = schema.conversationTurnPermits;
+    const bytesOf = async (turnId: ConversationTurnId) => {
+      const [row] = await db
+        .select({ bytes: permits.maxRequestBytes })
+        .from(permits)
+        .where(eq(permits.turnId, turnId));
+      return row?.bytes;
+    };
+    for (const { turnId } of [stage, other]) {
+      await db.insert(permits).values({
+        turnId,
+        tokenHash: Buffer.from(sha256(turnId), "hex"),
+        rootKind: "none",
+        connectionId: "conn",
+        path: "/v1/messages",
+        model: TEST_MODEL,
+        maxTokens: 1,
+        maxRequestBytes: CONVERSATION_TOPIC_SESSION_MAX_BYTES,
+        callKey: conversationCallKeySchema.parse(`turn-${turnId}:m2`),
+        expiresAt: new Date(),
+      });
+    }
+    const release = await makeFixtureRelease(db, {
+      workspaceId: stage.workspaceId,
+      card: { agents_md: '지침\n"' },
+    });
+    const { agentId } = await releaseAgent(db, release);
+    const { topicSessionChecks } = wireConversationReads({
+      db,
+      store: { previousTurn: () => Promise.resolve(null) },
+      logger: { warn() {} },
+    } as unknown as Parameters<typeof wireConversationReads>[0]);
+    const topicId = conversationTopicIdSchema.parse(crypto.randomUUID());
+    await topicSessionChecks.handOut(
+      {
+        turn_id: stage.turnId,
+        scope: {
+          workspace_id: stage.workspaceId,
+          agent_id: agentId,
+          conversation_id: conversationIdSchema.parse(crypto.randomUUID()),
+          topic_id: topicId,
+        },
+        input: { text: "hi" },
+        fresh_input: { text: "hi" },
+      } as ConversationRuntimeTurn,
+      conversationRuntimeIdSchema.parse(crypto.randomUUID()),
+      true,
+      true,
+    );
+    // Two characters of three bytes, a line break and a quote of two.
+    const raised = CONVERSATION_TOPIC_SESSION_MAX_BYTES + 10;
+    expect(await bytesOf(stage.turnId)).toBe(raised);
+    expect(await bytesOf(other.turnId)).toBe(
+      CONVERSATION_TOPIC_SESSION_MAX_BYTES,
+    );
+    await schema.allowTurnRequestBytes(db, stage.turnId, 1);
+    expect(await bytesOf(stage.turnId)).toBe(raised);
+  });
+
   test("the follow-up tool asks Slack whether the turn's channel is shared now, and refuses a shared one", async () => {
     const stage = await proposalPressStage(db);
     const asked: string[] = [];
@@ -464,7 +621,10 @@ describe("wireConversationReads", () => {
       catalog: PRESS_CATALOG,
       store: {
         admit: async () => ({ outcome: "admitted", turn }),
-        channelBinding: async () => ({ externalShared: false }),
+        channelBinding: async () => ({
+          externalShared: false,
+          sharingObservedAt: new Date(),
+        }),
         recordDecision: async ({ sources }: { sources: unknown }) => {
           recorded.push(sources);
           return { outcome: "recorded" };

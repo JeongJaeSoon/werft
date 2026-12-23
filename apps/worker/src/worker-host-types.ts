@@ -233,7 +233,7 @@ export type WorkerHostOptions = {
     workspace: WorkspaceDescriptor,
     token?: string,
   ) => Promise<boolean>;
-  closeRepositoryRelay?: () => void;
+  closeCredentialRelay?: () => void;
   /** Points the engine's package managers at the claim's packages route. */
   packageManagers?: (
     token: string,
@@ -725,6 +725,14 @@ export function releaseReason(error: unknown): string {
     error.code === "INCOMPATIBLE_CHECKPOINT"
   ) {
     return "incompatible_checkpoint";
+  }
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === "REMOTE_BASE_REFUSED"
+  ) {
+    return "remote_base_refused";
   }
   return describe(error);
 }

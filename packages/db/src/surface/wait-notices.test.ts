@@ -229,7 +229,6 @@ describe("a wait that goes no further", () => {
       agentId: world.agentId,
       limit: { costUsd: 10, tokens: null },
       receiptId: randomUUID(),
-      managerRoles: ["admin"],
       agentAdmins: false,
     });
     expect(set.outcome).toBe("set");

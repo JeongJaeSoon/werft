@@ -55,6 +55,7 @@ import { createPostgresSessionFleet as createSessionFleetWith } from "./sessions
 import { createPostgresSessionStops as createSessionStopsWith } from "./sessions/stop-control.ts";
 import { createPostgresTaskCloses as createTaskClosesWith } from "./sessions/task-close.ts";
 import { createTimelineStoreWith } from "./sessions/timeline-events.ts";
+import { withStartingRoutines } from "./sessions/usage-record.ts";
 import { createPostgresWorkerUnitOfWork as createWorkerUnitOfWorkWith } from "./sessions/worker-unit-of-work.ts";
 import {
   createPostgresWorkspaceMcpEgressStore as createWorkspaceMcpEgressStoreWith,
@@ -98,7 +99,6 @@ export * from "./access-control/api-keys.ts";
 export * from "./access-control/audit-events.ts";
 export * from "./access-control/auth-attempts.ts";
 export * from "./access-control/authz-decisions.ts";
-export * from "./access-control/credential-bindings.ts";
 export { countUserVariables } from "./access-control/env-variables.ts";
 export * from "./access-control/identity.ts";
 export * from "./access-control/identity-reader.ts";
@@ -442,14 +442,30 @@ export const createPostgresSessionReader = (
   db: Database,
   options?: Parameters<typeof createSessionReaderWith>[2],
 ): SessionReader => {
+  const sources = { ...sessionSources, readStartingRoutines };
   const reader = createSessionReaderWith(
     db,
-    { ...sessionSources, readStartingRoutines },
+    sources,
     options,
     slackSessionCloseParticipation,
   );
   return {
     ...reader,
+    async listTurns(ownerId, sessionId, query) {
+      const page = await reader.listTurns(ownerId, sessionId, query);
+      if (!page) return page;
+      const { items } = page;
+      return {
+        ...page,
+        items: await withStartingRoutines(db, ownerId, items, sources),
+      };
+    },
+    async getTurn(ownerId, sessionId, turnId) {
+      const turn = await reader.getTurn(ownerId, sessionId, turnId);
+      if (!turn) return turn;
+      const [asked] = await withStartingRoutines(db, ownerId, [turn], sources);
+      return asked ?? turn;
+    },
     async getSession(ownerId, sessionId, viewer) {
       const session = await reader.getSession(ownerId, sessionId, viewer);
       if (!session) return session;
@@ -556,6 +572,7 @@ export const createPostgresTimelineStore = (db: Database) =>
   createTimelineStoreWith(db, {
     linkedOutsidePublicChannel,
     conversationIsDm,
+    servedTitle: sessionSources.servedTitle,
     replies: timelineReplies,
   });
 
@@ -685,6 +702,7 @@ export * from "./agents/agent-budget.ts";
 export * from "./agents/agent-emergency-stop.ts";
 export * from "./agents/dm-enabled.ts";
 export * from "./agents/public-web-read.ts";
+export { activeAgentsMd } from "./agents/session-agents-md.ts";
 export * from "./agents/web-search.ts";
 export * from "./agents/workspace-emergency-stop.ts";
 export * from "./sessions/image-packages.ts";

@@ -176,6 +176,7 @@ function requested(
 ) {
   return forks.request({
     asker: askerOf(by),
+    principal: by,
     firstInput,
     origin: { surface: "slack", note: "kept until the fork ends" },
     requestKey,
@@ -326,6 +327,7 @@ describe("asking for a fork", () => {
     expect(
       await forks.request({
         asker: { ...askerOf(ASKER), ownerId: randomUUID() },
+        principal: ASKER,
         firstInput: "x",
         requestKey: "other-owner",
         sourceSessionId: source,
@@ -557,6 +559,27 @@ describe("opening a fork's session", () => {
     expect(origin?.forkedFromSessionId).toBeNull();
   });
 
+  test("a fork keeps its source's remote base commit", async () => {
+    const fork = await copiedFork();
+    const remoteBase = randomBytes(20).toString("hex");
+    await db
+      .update(checkpoints)
+      .set({ remoteBaseCommit: remoteBase })
+      .where(
+        and(eq(checkpoints.sessionId, source), eq(checkpoints.revision, 0)),
+      );
+
+    await createPostgresSessionUnitOfWork(db).acceptInputAtomic(
+      await openInput(fork.id),
+    );
+
+    const [copied] = await db
+      .select({ remoteBaseCommit: checkpoints.remoteBaseCommit })
+      .from(checkpoints)
+      .where(eq(checkpoints.sessionId, fork.id));
+    expect(copied?.remoteBaseCommit).toBe(remoteBase);
+  });
+
   test("opened twice is one session", async () => {
     const fork = await copiedFork();
     const accept = createPostgresSessionUnitOfWork(db);
@@ -748,6 +771,7 @@ describe("opening a fork's session", () => {
     await commitSource(0);
     const made = await forks.request({
       asker: { ownerId: by.ownerId, userId: by.actor?.userId as string },
+      principal: by,
       firstInput: start.message,
       requestKey: randomUUID(),
       sourceSessionId: source,

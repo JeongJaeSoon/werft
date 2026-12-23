@@ -15,7 +15,17 @@ import type {
   ReceiptActor,
   RepositoryCeiling,
 } from "@werft-ai/contracts";
+import { AGENT_DELETED_REFUSAL } from "../../github/ports/github-gate.ts";
 import { GITHUB_SETTINGS_UNSUPPORTED } from "./pull-requests.ts";
+
+/** PUSH_REFUSAL_ERRORS, in the gate's words when the agent was deleted. */
+export const pushRefusalError = (
+  refusal: PushRefusal,
+  reasonCode?: PushReasonCode | null,
+): { code: ApiErrorCode; message: string } =>
+  reasonCode === "agent_deleted"
+    ? { code: "GITHUB_REFUSED", message: AGENT_DELETED_REFUSAL }
+    : PUSH_REFUSAL_ERRORS[refusal];
 
 /** What every refused push operation answers, and its receipt records. */
 export const PUSH_REFUSAL_ERRORS: Record<
@@ -122,7 +132,7 @@ export const PUSH_REFUSAL_ERRORS: Record<
   repository_not_allowed: {
     code: "FORBIDDEN",
     message:
-      "The session's release does not let it push to this repository: it is not listed, or pushes to it are set to deny. A person who manages the agent can change that in the agent's GitHub settings; tell the requester",
+      "The agent's settings do not let this session push to this repository: it is not listed, or pushes to it are set to deny. A person who manages the agent can change that in the agent's GitHub settings; tell the requester",
   },
   attribution_mismatch: {
     code: "FORBIDDEN",
@@ -302,6 +312,7 @@ export interface PushRequestStore {
     sessionId: string,
   ): Promise<{
     repositoryId: string | null;
+    agentDeleted?: boolean;
     stopped?: boolean;
     /** The session's checkpoint pointer; absent or null when unknown. */
     checkpointRevision?: number | null;

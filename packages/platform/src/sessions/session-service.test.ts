@@ -1,8 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  CREDENTIAL_UNBOUND_GUIDANCE,
-  scopesForRole,
-} from "@werft-ai/contracts";
+import { scopesForRole } from "@werft-ai/contracts";
 import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import {
   type AuthorizationPolicy,
@@ -278,6 +275,16 @@ const EMERGENCY_STOPPED = error(
   "An admin emergency-stopped this agent where the session works; it takes no input and cannot be resumed until that is turned on again",
   403,
 );
+const agentDeleted = (method: Method): Row => [
+  method,
+  { outcome: "agent_deleted" },
+  error(
+    "FORBIDDEN",
+    "The agent of this session was deleted; the session takes no input and cannot go on",
+    403,
+    { reason_code: "agent_deleted" },
+  ),
+];
 const WORKSPACE_STOPPED_WORDS =
   "An admin emergency-stopped this workspace; it starts no session, takes no input and makes no call out until it is turned on again";
 const workspaceStopped = (method: Method): Row => [
@@ -314,21 +321,6 @@ const ADMIN_TERMINATED = error(
   403,
   { reason_code: "admin_terminated" },
 );
-const credentialUnbound = (receiptId: string) =>
-  error(
-    "CREDENTIAL_UNBOUND",
-    "A credential this agent's release uses is no longer bound to the agent",
-    409,
-    {
-      reason_code: "credential_unbound",
-      guidance: CREDENTIAL_UNBOUND_GUIDANCE,
-      agent_id: AGENT,
-      receipt_id: receiptId,
-      admins: [],
-      admin_link: null,
-    },
-  );
-
 const ADMISSION: [string, string, string, number][] = [
   ["pausing", "SESSION_PAUSED", "Session is pausing", 409],
   ["paused", "SESSION_PAUSED", "Session is paused", 409],
@@ -404,7 +396,7 @@ const ROWS: Row[] = [
     { outcome: "not_runnable", reason: "release_unapproved" },
     error(
       "AGENT_NOT_RUNNABLE",
-      "This release was never approved; activate it before starting a session on it",
+      "This agent is not published yet; publish it before starting a session",
       409,
       {
         reason_code: "release_unapproved",
@@ -421,11 +413,6 @@ const ROWS: Row[] = [
       agent_id: AGENT,
       release_id: "rel-1",
     }),
-  ],
-  [
-    "create",
-    { outcome: "credential_unbound", receiptId: RECEIPT },
-    credentialUnbound(RECEIPT),
   ],
   ["create", { outcome: "source_deleted" }, SOURCE_DELETED],
   ["create", { outcome: "emergency_stopped" }, EMERGENCY_STOPPED],
@@ -479,12 +466,8 @@ const ROWS: Row[] = [
   ],
   ["append", { outcome: "emergency_stopped" }, EMERGENCY_STOPPED],
   workspaceStopped("append"),
+  agentDeleted("append"),
   ["append", { outcome: "actor_inactive" }, ACTOR_INACTIVE],
-  [
-    "append",
-    { outcome: "credential_unbound", agentId: AGENT, receiptId: RECEIPT },
-    credentialUnbound(RECEIPT),
-  ],
   ["append", { outcome: "pin_required" }, PIN_NO_INPUT],
   ["append", { outcome: "source_deleted" }, SOURCE_DELETED],
   [
@@ -697,6 +680,7 @@ const ROWS: Row[] = [
   ["recover", { outcome: "source_deleted" }, SESSION_SOURCE_DELETED],
   ["recover", { outcome: "emergency_stopped" }, EMERGENCY_STOPPED],
   workspaceStopped("recover"),
+  agentDeleted("recover"),
   ["recover", { outcome: "admin_terminated" }, ADMIN_TERMINATED],
   [
     "recover",
@@ -777,6 +761,7 @@ const ROWS: Row[] = [
   ],
   ["resume", { outcome: "emergency_stopped" }, EMERGENCY_STOPPED],
   workspaceStopped("resume"),
+  agentDeleted("resume"),
   [
     "resume",
     { outcome: "budget_exceeded" },

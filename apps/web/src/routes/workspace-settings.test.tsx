@@ -13,12 +13,27 @@ import { appHarness } from "../test-support/render-app.tsx";
 const harness = await appHarness();
 const { screen, waitFor, within } = harness;
 
+// Where the settings that left "General" are now.
+const AUDIT_LOG = "/audit-log";
+const NETWORK_ACCESS = "/settings/workspace/network-access";
+const MCP_SERVERS = "/settings/workspace/mcp-servers";
+
 // The Slack page also reads the token, the apps it made and, for the owner,
-// the events entrance.
+// the events entrance; the pages the settings moved to read their own lists.
 const renderAt: typeof harness.renderAt = (path, routes, locale) =>
   harness.renderAt(
     path,
     {
+      "GET /v1/audit/events": () =>
+        json(200, {
+          items: [],
+          next_cursor: null,
+          retention_start: "2026-10-01T00:00:00.000Z",
+        }),
+      "GET /v1/workspace/egress-destinations": () => json(200, { items: [] }),
+      "GET /v1/workspace/egress-ca": () =>
+        json(200, { items: [], waiting: false }),
+      "GET /v1/workspace/mcp-servers": () => json(200, { items: [] }),
       [`GET ${TOKEN}`]: () => json(200, REGISTERED_TOKEN),
       [`GET ${APPS}`]: () => json(200, { items: [] }),
       "GET /v1/slack-settings": () =>
@@ -135,7 +150,7 @@ describe("워크스페이스 설정", () => {
         },
       };
     };
-    const { api } = renderAt("/settings/workspace", {
+    const { api } = renderAt(AUDIT_LOG, {
       "GET /v1/auth/me": () => json(200, ownerMe()),
       [`POST ${RETENTION}`]: async (request: Request) => {
         days = ((await request.json()) as { audit_retention_days: number })
@@ -162,9 +177,7 @@ describe("워크스페이스 설정", () => {
     await user.clear(input);
     await user.type(input, "180");
     await user.click(retentionSave());
-    expect((await screen.findByRole("status")).textContent).toBe(
-      "감사 기록 화면에 180일치를 보여 줍니다.",
-    );
+    await screen.findByText("감사 기록 화면에 180일치를 보여 줍니다.");
     expect(
       api.calls.filter((c) => c.method === "POST").map((c) => c.body),
     ).toEqual([{ audit_retention_days: 180 }]);
@@ -187,7 +200,7 @@ describe("워크스페이스 설정", () => {
         },
       };
     };
-    const { services } = renderAt("/settings/workspace", {
+    const { services } = renderAt(AUDIT_LOG, {
       "GET /v1/auth/me": () => json(200, ownerMe()),
     });
     const input = (await screen.findByLabelText(
@@ -205,7 +218,7 @@ describe("워크스페이스 설정", () => {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
-    renderAt("/settings/workspace", {
+    renderAt(AUDIT_LOG, {
       "GET /v1/auth/me": () => json(200, me()),
       [`POST ${RETENTION}`]: async () => {
         await held;
@@ -222,9 +235,7 @@ describe("워크스페이스 설정", () => {
     await user.clear(input);
     await user.type(input, "200");
     release();
-    expect((await screen.findByRole("status")).textContent).toBe(
-      "감사 기록 화면에 180일치를 보여 줍니다.",
-    );
+    await screen.findByText("감사 기록 화면에 180일치를 보여 줍니다.");
     expect(input.value).toBe("200");
   });
 
@@ -236,7 +247,7 @@ describe("워크스페이스 설정", () => {
     ["90.5", "보여 줄 기간은 소수 없이 일 단위의 정수로 정하세요."],
   ] as const)
     test(`${typed}일은 서버에 보내지 않고 그 이유를 보인다`, async () => {
-      const { api } = renderAt("/settings/workspace", {
+      const { api } = renderAt(AUDIT_LOG, {
         "GET /v1/auth/me": () => json(200, me()),
         [`POST ${RETENTION}`]: () =>
           apiError(400, "BAD_REQUEST", "Invalid request body"),
@@ -262,7 +273,7 @@ describe("워크스페이스 설정", () => {
   });
 
   test("최대치를 넘기면 최대치를 넘겼다고 알린다", async () => {
-    renderAt("/settings/workspace", {
+    renderAt(AUDIT_LOG, {
       "GET /v1/auth/me": () => json(200, me()),
       [`POST ${RETENTION}`]: () =>
         apiError(400, "BAD_REQUEST", "Invalid request body"),
@@ -278,7 +289,7 @@ describe("워크스페이스 설정", () => {
   });
 
   test("서버가 403이면 같은 이유 문구이고 서버의 영어 문구는 없다", async () => {
-    renderAt("/settings/workspace", {
+    renderAt(AUDIT_LOG, {
       "GET /v1/auth/me": () => json(200, me()),
       [`POST ${RETENTION}`]: () =>
         apiError(403, "FORBIDDEN", "Only an owner can change audit retention"),
@@ -399,25 +410,6 @@ describe("워크스페이스 설정", () => {
     );
   });
 
-  test("멤버는 WebFetch 사전 도메인 확인을 읽기만 하고, 값이 없던 워크스페이스는 꺼짐으로 읽는다", async () => {
-    const body = memberMe();
-    const { web_fetch_preflight: _, ...older } = body.workspace?.settings ?? {};
-    renderAt("/settings/workspace", {
-      "GET /v1/auth/me": () =>
-        json(200, {
-          ...body,
-          workspace: body.workspace && { ...body.workspace, settings: older },
-        }),
-    });
-    const region = await screen.findByRole("region", {
-      name: "WebFetch 사전 도메인 확인(Anthropic)",
-    });
-    expect(within(region).queryByRole("switch")).toBeNull();
-    expect(region.textContent).toContain(
-      "WebFetch가 Anthropic 도메인 확인 없이 동작합니다.",
-    );
-  });
-
   test("[보안] 관리자가 웹 검색을 켜면 저장하고, 스위치 옆 설명 줄은 남고 꺼져 있을 때만의 안내는 사라진다", async () => {
     const SEARCH = `/v1/workspaces/${WORKSPACE_ID}/web-search`;
     let saved: { web_search: boolean; web_search_domains: unknown } = {
@@ -434,7 +426,7 @@ describe("워크스페이스 설정", () => {
         },
       };
     };
-    const { api } = renderAt("/settings/workspace", {
+    const { api } = renderAt(NETWORK_ACCESS, {
       "GET /v1/auth/me": () => json(200, withSearch()),
       [`POST ${SEARCH}`]: async (request: Request) => {
         saved = (await request.json()) as typeof saved;
@@ -464,7 +456,7 @@ describe("워크스페이스 설정", () => {
     );
     const user = await setupUser();
     await user.click(toggle);
-    expect((await screen.findByRole("status")).textContent).toBe(
+    await screen.findByText(
       "이제부터 세션이 웹 검색을 쓸 수 있습니다. 에이전트 권한 탭에서 끈 에이전트는 쓰지 않습니다.",
     );
     expect(
@@ -493,7 +485,7 @@ describe("워크스페이스 설정", () => {
         },
       };
     };
-    const { api } = renderAt("/settings/workspace", {
+    const { api } = renderAt(NETWORK_ACCESS, {
       "GET /v1/auth/me": () => json(200, withSearch()),
       [`POST ${SEARCH}`]: async (request: Request) =>
         json(200, {
@@ -526,9 +518,7 @@ describe("워크스페이스 설정", () => {
     await user.clear(field);
     await user.type(field, "Docs.Example.com{Enter}{Enter}example.org/Blog");
     await user.click(within(region).getByRole("button", { name: "목록 저장" }));
-    expect((await screen.findByRole("status")).textContent).toBe(
-      "검색 도메인 목록을 저장했습니다.",
-    );
+    await screen.findByText("검색 도메인 목록을 저장했습니다.");
     expect(
       api.calls.filter((c) => c.path === SEARCH).map((c) => c.body),
     ).toEqual([
@@ -540,67 +530,6 @@ describe("워크스페이스 설정", () => {
         },
       },
     ]);
-  });
-
-  test("멤버는 웹 검색을 읽기만 하고, 목록과 설명 줄, 꺼져 있을 때의 안내를 본다", async () => {
-    const body = memberMe();
-    renderAt("/settings/workspace", {
-      "GET /v1/auth/me": () =>
-        json(200, {
-          ...body,
-          workspace: body.workspace && {
-            ...body.workspace,
-            settings: {
-              ...body.workspace.settings,
-              web_search: false,
-              web_search_domains: {
-                kind: "block",
-                domains: ["spam.example.com"],
-              },
-            },
-          },
-        }),
-    });
-    const region = await screen.findByRole("region", {
-      name: "웹 검색(WebSearch)",
-    });
-    expect(within(region).queryByRole("switch")).toBeNull();
-    expect(region.textContent).toContain("세션이 웹 검색을 쓰지 않습니다.");
-    expect(region.textContent).toContain("차단 목록: spam.example.com");
-    expect(region.textContent).toContain(
-      "모델 제공사가 검색하고 결과를 에이전트에게 돌려줍니다. 에이전트가 주소를 직접 여는 것(WebFetch, curl 등)은 이 스위치와 관계없이 허용 주소 표와 공개 웹 읽기를 따릅니다.",
-    );
-    expect(region.textContent).toContain(
-      "새 워크스페이스에서는 꺼져 있습니다. 켜면 이 워크스페이스의 모든 에이전트가 쓸 수 있고, 에이전트마다 따로 끌 수 있습니다.",
-    );
-  });
-
-  test("웹 검색이 켜진 워크스페이스의 멤버는 설명 줄만 보고, 꺼져 있을 때의 안내는 보지 않는다", async () => {
-    const body = memberMe();
-    renderAt("/settings/workspace", {
-      "GET /v1/auth/me": () =>
-        json(200, {
-          ...body,
-          workspace: body.workspace && {
-            ...body.workspace,
-            settings: {
-              ...body.workspace.settings,
-              web_search: true,
-              web_search_domains: null,
-            },
-          },
-        }),
-    });
-    const region = await screen.findByRole("region", {
-      name: "웹 검색(WebSearch)",
-    });
-    expect(within(region).queryByRole("switch")).toBeNull();
-    expect(region.textContent).toContain(
-      "모델 제공사가 검색하고 결과를 에이전트에게 돌려줍니다.",
-    );
-    expect(region.textContent).not.toContain(
-      "새 워크스페이스에서는 꺼져 있습니다.",
-    );
   });
 
   test("관리자가 개인 계정 MCP 결과 검토를 켜면 서버에 저장하고 다시 읽은 값으로 켜짐이다", async () => {
@@ -619,7 +548,7 @@ describe("워크스페이스 설정", () => {
         },
       };
     };
-    const { api } = renderAt("/settings/workspace", {
+    const { api } = renderAt(MCP_SERVERS, {
       "GET /v1/auth/me": () => json(200, withReview()),
       [`POST ${REVIEW}`]: async (request: Request) => {
         enabled = (
@@ -646,7 +575,7 @@ describe("워크스페이스 설정", () => {
     );
     const user = await setupUser();
     await user.click(toggle);
-    expect((await screen.findByRole("status")).textContent).toBe(
+    await screen.findByText(
       "이제 개인 계정으로 얻은 결과는 모두 본인이 검토한 뒤 올라갑니다.",
     );
     expect(
@@ -657,24 +586,13 @@ describe("워크스페이스 설정", () => {
     );
   });
 
-  test("멤버는 개인 계정 MCP 결과 검토를 읽기만 하고, 값이 없던 워크스페이스는 꺼짐으로 읽는다", async () => {
-    const body = memberMe();
-    const { personal_mcp_review_all: _, ...older } =
-      body.workspace?.settings ?? {};
-    renderAt("/settings/workspace", {
-      "GET /v1/auth/me": () =>
-        json(200, {
-          ...body,
-          workspace: body.workspace && { ...body.workspace, settings: older },
-        }),
-    });
-    const region = await screen.findByRole("region", {
-      name: "개인 계정 MCP 결과 검토",
-    });
-    expect(within(region).queryByRole("switch")).toBeNull();
-    expect(region.textContent).toContain(
-      "개인 계정으로 얻은 결과에 [허락]을 고를 수 있습니다.",
-    );
+  test("구성원이 MCP 서버 주소를 열면 목록만 있고 개인 계정 MCP 결과 검토는 없다", async () => {
+    renderAt(MCP_SERVERS, { "GET /v1/auth/me": () => json(200, memberMe()) });
+    await screen.findByText("등록한 서버가 없습니다.");
+    expect(
+      screen.queryByRole("region", { name: "개인 계정 MCP 결과 검토" }) ===
+        null,
+    ).toBe(true);
   });
 
   test("키보드로 스위치에 가서 Space로 켜고 Enter로 끈다", async () => {
@@ -768,7 +686,7 @@ describe("워크스페이스 설정", () => {
 
   test("보존 기간 저장 중에도 포커스가 저장 버튼에 남고, 다시 눌러도 한 번만 보낸다", async () => {
     let release = () => {};
-    const { api } = renderAt("/settings/workspace", {
+    const { api } = renderAt(AUDIT_LOG, {
       "GET /v1/auth/me": () => json(200, me()),
       [`POST ${RETENTION}`]: async () => {
         await new Promise<void>((resolve) => {
@@ -786,7 +704,7 @@ describe("워크스페이스 설정", () => {
     expect(document.activeElement === button).toBe(true);
     await user.keyboard("{Enter}");
     release();
-    expect((await screen.findByRole("status")).textContent).toContain("90");
+    await screen.findByText("감사 기록 화면에 90일치를 보여 줍니다.");
     expect(document.activeElement === button).toBe(true);
     expect(api.calls.filter((c) => c.path === RETENTION)).toHaveLength(1);
   });
@@ -828,23 +746,15 @@ describe("워크스페이스 설정", () => {
     ).toEqual([{ slack_guest_enabled: false }]);
   });
 
-  test("구성원은 입력 칸 없이 지금 설정만 읽고, 서버에 묻지 않는다", async () => {
-    const { api } = renderAt("/settings/workspace", {
+  test("[보안] 구성원이 일반 주소를 열면 다른 어드민 화면과 같은 권한 안내이고, 설정은 없다", async () => {
+    renderAt("/settings/workspace", {
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
-    expect(
-      await screen.findByText("감사 기록 화면에 90일치를 보여 줍니다."),
-    ).toBeDefined();
-    expect(
-      screen.getByText("Slack 게스트는 에이전트를 쓸 수 없습니다."),
-    ).toBeDefined();
-    expect(screen.queryByRole("switch")).toBeNull();
-    expect(screen.queryByRole("button", { name: "저장" })).toBeNull();
-    expect(screen.queryByRole("spinbutton")).toBeNull();
-    expect(document.body.textContent).not.toContain(".manage");
-    expect(
-      api.calls.some((c) => c.path === GUEST || c.path === RETENTION),
-    ).toBe(false);
+    await screen.findByText("이 화면을 볼 권한이 없습니다");
+    expect(screen.queryAllByRole("switch")).toHaveLength(0);
+    expect(screen.queryByRole("region", { name: "기본 정보" }) === null).toBe(
+      true,
+    );
   });
 
   test("게스트 설정을 서버가 403으로 거절하면 같은 이유 문구이고 서버의 영어 문구는 없다", async () => {
@@ -874,10 +784,13 @@ describe("워크스페이스 설정", () => {
     expect(name.value).toBe("Acme");
     expect(name.readOnly).toBe(true);
     expect(screen.getByText(WORKSPACE_ID).className).toContain("font-mono");
-    // Only the retention card saves; the name has no API to.
-    await waitFor(() =>
-      expect(screen.getAllByRole("button", { name: "저장" })).toHaveLength(1),
-    );
+    // Nothing here saves: the name has no API to.
+    expect(
+      within(screen.getByRole("region", { name: "기본 정보" })).queryAllByRole(
+        "button",
+        { name: "저장" },
+      ),
+    ).toHaveLength(0);
     expect(screen.getAllByText("읽기 전용")).toHaveLength(1);
     // Model connections in Settings own the models; this page lists none.
     expect(screen.queryByRole("region", { name: "사용할 모델" }) === null).toBe(
@@ -934,7 +847,7 @@ describe("워크스페이스 설정", () => {
   test("구성원의 사이드바에는 워크스페이스 설정이 없다(개인 설정은 계정 메뉴: layout.test)", async () => {
     renderAt("/", { "GET /v1/auth/me": () => json(200, memberMe()) });
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
-    await within(nav).findByRole("link", { name: "에이전트" });
+    await within(nav).findByRole("link", { name: "에이전트 관리" });
     expect(
       within(nav).queryByRole("link", { name: "워크스페이스 설정" }) === null,
     ).toBe(true);
@@ -1730,27 +1643,23 @@ describe("워크스페이스 설정", () => {
     );
   });
 
-  for (const [who, body] of [
-    ["어드민", adminMe],
-    ["구성원", memberMe],
-  ] as const) {
-    test(`${who}에게도 에이전트 접근 카드가 없다: 에이전트는 담당 팀의 것이라 고를 값이 없다`, async () => {
-      const { api } = renderAt("/settings/workspace", {
-        "GET /v1/auth/me": () => json(200, body()),
-      });
-      await screen.findByRole("region", { name: "기본 정보" });
-      await screen.findByRole("region", { name: "감사 기록 보존 기간" });
-      expect(
-        screen.queryByRole("region", { name: "에이전트 접근" }) === null,
-      ).toBe(true);
-      expect(
-        screen.queryByRole("radiogroup", { name: "에이전트 접근" }) === null,
-      ).toBe(true);
-      expect(api.calls.some((c) => c.path.endsWith("/agent-access"))).toBe(
-        false,
-      );
+  test("일반에는 기본 정보와 WebFetch 확인, 기억 상한만 있다: 나간 설정 셋은 새 자리에만 있다", async () => {
+    renderAt("/settings/workspace", {
+      "GET /v1/auth/me": () => json(200, adminMe()),
+      [`GET /v1/workspaces/${WORKSPACE_ID}/memory-ceiling`]: () =>
+        json(200, { access_ceiling: "read_write" }),
     });
-  }
+    await screen.findByRole("radiogroup", { name: "에이전트 기억 상한" });
+    expect(
+      within(screen.getByRole("main"))
+        .getAllByRole("heading", { level: 2 })
+        .map((heading) => heading.textContent),
+    ).toEqual([
+      "기본 정보",
+      "WebFetch 사전 도메인 확인(Anthropic)",
+      "에이전트 기억 상한",
+    ]);
+  });
 
   test("끝에 /가 붙은 주소에서도 설정 내비가 지금 페이지를 가리킨다", async () => {
     renderAt("/settings/workspace/", {

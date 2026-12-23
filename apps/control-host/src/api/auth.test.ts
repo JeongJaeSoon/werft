@@ -1393,6 +1393,24 @@ describe("login, logout, me", () => {
     expect(await errorCode(oversized)).toBe("PAYLOAD_TOO_LARGE");
   });
 
+  // hono before 4.13.18 did not take some of these for JSON and validated {}
+  // in their place; a route reads its body itself, whatever the type says.
+  test.each([
+    "application/json ;charset=utf-8",
+    "application/json;",
+    "application/json; charset",
+    "text/plain",
+  ])("a wrong body is 400 when it is sent as %j", async (type) => {
+    const h = harness();
+    const response = await h.app.request("/v1/auth/login", {
+      method: "POST",
+      headers: { ...BROWSER, "Content-Type": type },
+      body: JSON.stringify({ email: 1 }),
+    });
+    expect(response.status).toBe(400);
+    expect(await errorCode(response)).toBe("BAD_REQUEST");
+  });
+
   test("a disabled account or membership cannot log in", async () => {
     const h = harness();
     await h.bootstrap();
@@ -1608,8 +1626,10 @@ describe("login, logout, me", () => {
     const before = await me();
     expect(before.permissions).toContain("agent.create");
     expect(before.scopes).toContain("sessions:control");
+    expect(before.restricted).toBeUndefined();
     revoked = true;
     const after = await me();
+    expect(after.restricted).toEqual(["agent.create", "session.control"]);
     expect(after.permissions).not.toContain("agent.create");
     expect(after.scopes).not.toContain("sessions:control");
     expect(after.scopes).toContain("sessions:write");

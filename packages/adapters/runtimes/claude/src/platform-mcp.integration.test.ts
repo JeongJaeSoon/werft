@@ -15,6 +15,7 @@ import {
   type IsolatedWorkspace,
 } from "@werft-ai/testkit/workspace";
 import { remoteMcpRelay } from "./remote-mcp.ts";
+import { GITHUB_TOOLS_NOT_GH } from "./repository-instructions.ts";
 import { ClaudeSdkRuntime } from "./runtime.ts";
 
 const BEARER = "platform-mcp-local";
@@ -40,6 +41,7 @@ afterEach(async () => {
  */
 async function turn(
   server: Omit<Parameters<typeof startFakePlatformMcp>[0], "bearer"> = {},
+  name = "werft",
 ) {
   isolated = await createIsolatedWorkspace({ prefix: "platform-mcp-" });
   const { home, workspace } = isolated;
@@ -73,10 +75,10 @@ async function turn(
       // No release pins the server's tool: it is in no allowlist.
       tools: [],
       servedTools: served,
-      identities: { mcpServers: { werft: "binding-1" } },
+      identities: { mcpServers: { [name]: "binding-1" } },
       mcpServers: {
-        werft: remoteMcpRelay({
-          name: "werft",
+        [name]: remoteMcpRelay({
+          name,
           url: platform.url,
           token: BEARER,
           tools: served,
@@ -147,5 +149,13 @@ describe("a platform MCP server against the actual SDK", () => {
     const { requests } = await turn({ bare: true });
     expect(requests).toHaveLength(1);
     expect(requests[0]).toContain(FAKE_PLATFORM_INSTRUCTIONS);
+    expect(requests[0]).not.toContain(GITHUB_TOOLS_NOT_GH);
+  }, 90_000);
+
+  test("with the github server, the model is told gh has no login and to use the server's tools", async () => {
+    const { requests } = await turn({ bare: true }, "github");
+    expect(requests).toHaveLength(1);
+    const { system } = JSON.parse(requests[0] ?? "") as { system: unknown };
+    expect(JSON.stringify(system)).toContain(GITHUB_TOOLS_NOT_GH);
   }, 90_000);
 });

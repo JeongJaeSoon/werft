@@ -1,8 +1,9 @@
-import type {
-  AuthorizationAction,
-  AuthorizationDecision,
-  AuthorizationRequest,
-  AuthorizationResource,
+import {
+  type AuthorizationAction,
+  type AuthorizationDecision,
+  type AuthorizationRequest,
+  type AuthorizationResource,
+  RESTRICTED_BY_ADMIN_REASON,
 } from "@werft-ai/contracts";
 import { type AuthorizationPolicy, type Caller, scopeOf } from "./policy.ts";
 import type { UnrecordedAllow } from "./ports/decision-log.ts";
@@ -223,15 +224,15 @@ function refuse(
       { reason_code: "self_approval" },
     );
   }
-  if (decision?.reason_code === "agent_private") throw agentPrivateError();
-  if (decision?.reason_code === "credential_unbound") {
+  if (decision?.reason_code === RESTRICTED_BY_ADMIN_REASON) {
     throw new SessionServiceError(
-      "CREDENTIAL_UNBOUND",
-      "A credential this agent's release uses is no longer bound to the agent",
+      "FORBIDDEN",
+      "A workspace admin restricted this action for this principal",
       undefined,
-      { reason_code: "credential_unbound" },
+      { reason_code: RESTRICTED_BY_ADMIN_REASON },
     );
   }
+  if (decision?.reason_code === "agent_private") throw agentPrivateError();
   const scope = scopeOf(action);
   throw new SessionServiceError(
     "FORBIDDEN",

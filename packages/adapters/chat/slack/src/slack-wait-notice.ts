@@ -9,7 +9,7 @@ import {
   type WaitTurnOffResult,
 } from "@werft-ai/contracts";
 import type { SlackInteractionOutcome } from "./slack-interactions.ts";
-import type { createListenPress } from "./slack-listen-press.ts";
+import type { PressApp, PressHost } from "./slack-press-host.ts";
 import { button } from "./slack-prompts.ts";
 import type { RoutinePress } from "./slack-routine-notice.ts";
 
@@ -47,15 +47,12 @@ export function slackWaitArmedBlocks(input: {
  * presser judged and the wait ended by the turner, and the presser alone told.
  */
 export function createWaitPress(
-  host: Omit<
-    Parameters<typeof createListenPress>[0],
-    "changer" | "channelLeftFor" | "edit"
-  >,
+  host: PressHost,
   deps: { waits?: WaitTurner; connectUrl: string },
 ) {
   return async function pressWait(
     agentId: string,
-    app: { workspaceId: string; slackAppId: string; appId: string },
+    app: PressApp,
     payload: SlackBlockActionsPayload,
     raw: string | undefined,
   ): Promise<SlackInteractionOutcome> {

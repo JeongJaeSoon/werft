@@ -545,6 +545,7 @@ jobs:
       BUN_TEST_IMAGE: ghcr.io/jeongjaesoon/werft-ci/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
       DOCKER_BACKEND_TEST_HELPER_IMAGE: ghcr.io/jeongjaesoon/werft-ci/busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
       DOCKER_BACKEND_TEST_IMAGE: ghcr.io/jeongjaesoon/werft-ci/busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
+      DOCKER_SLOT_TEST_IMAGE: ghcr.io/jeongjaesoon/werft-ci/docker@sha256:2e5afaf0dca61bfd7da2939d4d446772b9fdcd2f9da0d18a4613d4a454dfb30c
       EGRESS_CURL_TEST_IMAGE: ghcr.io/jeongjaesoon/werft-ci/curl@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69
       EGRESS_PROXY_TEST_IMAGE: ghcr.io/jeongjaesoon/werft-ci/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
       EXECUTION_WORKSPACE_MIGRATION_IMAGE: ghcr.io/jeongjaesoon/werft-ci/busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
@@ -564,6 +565,10 @@ jobs:
         run: .github/scripts/ci-services.sh start
       - uses: ./.github/actions/bun-setup
       - run: scripts/bun-install.sh --frozen-lockfile
+      # tests/package-routes.test.ts installs with Bundler, which the runner
+      # image ships off PATH.
+      - if: matrix.domain == 'egress'
+        run: ls -d "$RUNNER_TOOL_CACHE"/Ruby/3.3.*/x64/bin >>"$GITHUB_PATH"
       # Unset rather than empty where the service is absent: a test reading
       # `?? default` would take an empty string as a value.
       - name: Opt-in variables of this job's services
@@ -1624,10 +1629,26 @@ jobs:
           echo "WEB_E2E_BROWSER=$RUNNER_TEMP/chrome-headless-shell-linux64/chrome-headless-shell" >>"$GITHUB_ENV"
       # The console's own fonts have no kanji: without a CJK font the
       # Japanese screens are boxes. Pinned, since another build moves pixels.
+      # The package is cached and installed without apt's index: fetching from
+      # the mirror has taken 15 minutes. It depends on no other package.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/fonts-noto-cjk.deb
+          key: fonts-noto-cjk-20230817+repack1-3
       - name: CJK font
+        env:
+          FONT_SHA256: 7d64b985f6fe128c99eae5610d5c047338e572bdcfb2bb09736be01b824a7f6c
+          FONT_PATH: ubuntu/pool/main/f/fonts-noto-cjk/fonts-noto-cjk_20230817%2Brepack1-3_all.deb
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk=1:20230817+repack1-3
+          cd "$RUNNER_TEMP"
+          verify() { echo "${FONT_SHA256}  fonts-noto-cjk.deb" | sha256sum -c -; }
+          if ! verify; then
+            for host in azure.archive.ubuntu.com archive.ubuntu.com; do
+              curl -fsSL --speed-limit 200000 --speed-time 20 -o fonts-noto-cjk.deb "http://$host/$FONT_PATH" && break
+            done
+            verify
+          fi
+          sudo dpkg -i fonts-noto-cjk.deb
       - name: Build the console
         run: bun run --cwd apps/web build
       # A run that only takes a new baseline compares nothing, so it goes by

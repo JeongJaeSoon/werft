@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import type { ApiError } from "@werft-ai/client";
 import type { AgentCard, AgentDetail } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { permissionReason } from "../auth/guard.tsx";
 import type { Locale } from "../i18n/i18n.tsx";
 import {
   AGENT_ID,
@@ -307,6 +308,24 @@ describe("agentRefusal", () => {
     );
   });
 
+  test("어드민이 막은 일은 모자란 역할이 아니라 그 제한을 세 언어로 말한다", () => {
+    const restricted = { reason_code: "restricted_by_admin" };
+    for (const [locale, said] of [
+      ["ko", "어드민이 이 일을 할 권한을 제한했습니다"],
+      ["en", "A workspace admin restricted"],
+      ["ja", "管理者がこの操作の権限を制限しています"],
+    ] as const) {
+      expect(refusal(locale, "FORBIDDEN", "", restricted)).toContain(said);
+      expect(refusal(locale, "FORBIDDEN", "", { reason_code: "role" })).toBe(
+        permissionReason(
+          (key, vars) => translate(locale, key, vars),
+          "agent.manage",
+          "owner",
+        ),
+      );
+    }
+  });
+
   test("형식 오류 code나 code 없는 400은 MCP 안내가 아니라 일반 문구를 보인다", () => {
     for (const details of [
       FORBIDDEN_ISSUE("card_forbidden_shape"),
@@ -360,12 +379,10 @@ function costedAgents() {
       role: null,
       instructions: null,
       mcp_servers: [],
-      credential_refs: [],
     },
     connection_id: CONNECTION,
     release_label: "2026-12-02_09:30:00",
     release_model: "claude-sonnet-5-5",
-    bound_credential_refs: [],
     admins: [],
     needs_input_count: 1,
     running_count: 2,
@@ -392,6 +409,7 @@ function costedAgents() {
     active_release_id: crypto.randomUUID(),
     activation_revision: 0,
     activation: "active" as const,
+    updated_at: "2026-12-02T00:30:00.000Z",
     summary,
   });
   const on = agent(
@@ -471,7 +489,7 @@ describe("에이전트 목록", () => {
       ["지금", "nowrap", undefined],
       ["담당 팀", "default", "0.8"],
       ["모델", "nowrap", "0.8"],
-      ["릴리스", "nowrap", "0.8"],
+      ["마지막 변경", "nowrap", "0.8"],
       ["30일 비용", "numeric", undefined],
     ]);
     await waitFor(() => expect(cellsOf("배포 지기")[7]).toBe("$96.40"));
@@ -481,7 +499,7 @@ describe("에이전트 목록", () => {
       "진행 중 2 · 답변 대기 1",
       "플랫폼 팀",
       "claude-sonnet-5-5",
-      "v9 · 12월 2일",
+      "12월 2일",
       "$96.40",
     ]);
     // The model is a mono tag; the avatar beside the name is decoration.
@@ -738,13 +756,13 @@ describe("에이전트 목록", () => {
     [
       "en",
       ["Agent", "About", "Status", "Now", "Managing team"],
-      ["On", "In progress 2 · Waiting for an answer 1", "v9 · Dec 2"],
+      ["On", "In progress 2 · Waiting for an answer 1", "Dec 2"],
       ["4 items", "Total cost"],
     ],
     [
       "ja",
       ["エージェント", "紹介", "状態", "現在", "担当チーム"],
-      ["オン", "進行中 2 · 回答待ち 1", "v9 · 12月2日"],
+      ["オン", "進行中 2 · 回答待ち 1", "12月2日"],
       ["4件", "費用合計"],
     ],
   ] as const)(
@@ -986,24 +1004,42 @@ describe("에이전트 목록", () => {
     await waitFor(() => expect(history.location.pathname).toBe("/agents/new"));
   });
 
-  test("agent.create가 없으면 새 에이전트 버튼을 끈 채 말로 된 이유를 적는다", async () => {
-    const none = { ...memberMe(), permissions: [] };
-    const { history } = renderAt("/agents", {
-      "GET /v1/auth/me": () => json(200, none),
-      "GET /v1/agents": () =>
-        apiError(403, "FORBIDDEN", "This principal does not hold agent.manage"),
-      "GET /v1/administered-agents": () => json(200, { items: [] }),
-    });
-    const user = await setupUser();
-    const button = await screen.findByRole("button", { name: "새 에이전트" });
-    expect(button.getAttribute("aria-disabled")).toBe("true");
-    await user.click(button);
-    expect(history.location.pathname).toBe("/agents");
-    expect(
-      document.getElementById(button.getAttribute("aria-describedby") ?? "")
-        ?.textContent,
-    ).toBe("에이전트 만들기 권한이 있어야 할 수 있습니다. 지금 역할: 멤버.");
-  });
+  test.each([
+    [
+      "역할에",
+      {},
+      "에이전트 만들기 권한이 있어야 할 수 있습니다. 지금 역할: 멤버.",
+    ],
+    [
+      "어드민이 막아",
+      { restricted: ["agent.create" as const] },
+      "워크스페이스 어드민이 이 일을 할 권한을 제한했습니다. 필요하면 어드민에게 문의하세요.",
+    ],
+  ])(
+    "%s agent.create가 없으면 새 에이전트 버튼을 끈 채 말로 된 이유를 적는다",
+    async (_why, denied, reason) => {
+      const none = { ...memberMe(), permissions: [], ...denied };
+      const { history } = renderAt("/agents", {
+        "GET /v1/auth/me": () => json(200, none),
+        "GET /v1/agents": () =>
+          apiError(
+            403,
+            "FORBIDDEN",
+            "This principal does not hold agent.manage",
+          ),
+        "GET /v1/administered-agents": () => json(200, { items: [] }),
+      });
+      const user = await setupUser();
+      const button = await screen.findByRole("button", { name: "새 에이전트" });
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      await user.click(button);
+      expect(history.location.pathname).toBe("/agents");
+      expect(
+        document.getElementById(button.getAttribute("aria-describedby") ?? "")
+          ?.textContent,
+      ).toBe(reason);
+    },
+  );
 
   test("영어 화면도 권한 식별자와 서버 문구 없이 안내한다", async () => {
     renderAt(
@@ -1350,18 +1386,17 @@ describe("에이전트 목록 탭과 검색", () => {
       active_release_id: crypto.randomUUID(),
       activation_revision: 0,
       activation: "active" as const,
+      updated_at: "2026-12-02T00:30:00.000Z",
       summary: {
         version: {
           version_no: 1,
           role: null,
           instructions: null,
           mcp_servers: [],
-          credential_refs: [],
         },
         connection_id: CONNECTION,
         release_label: "2026-12-02_09:30:00",
         release_model: model,
-        bound_credential_refs: [],
         admins: [],
         needs_input_count: 0,
         parked_wait_count: 0,
@@ -1450,13 +1485,13 @@ describe("에이전트 목록 탭과 검색", () => {
     expect(all).toEqual([
       "진행 중 3 · 답변 대기 0",
       "claude-sonnet-5-5",
-      "v1 · 12월 2일",
+      "12월 2일",
     ]);
     const allSecond = await columns("두 번째");
     expect(allSecond).toEqual([
       "진행 중 1 · 답변 대기 0",
       "claude-haiku-5-5",
-      "v1 · 12월 2일",
+      "12월 2일",
     ]);
     await showList(await setupUser(), "관리하는 에이전트 2");
     await waitFor(async () => expect(await columns()).toEqual(all));
@@ -1742,12 +1777,10 @@ describe("Slack 조치 링크", () => {
           role: null,
           instructions: null,
           mcp_servers: [],
-          credential_refs: [],
         },
         connection_id: null,
         release_label: null,
         release_model: null,
-        bound_credential_refs: [],
         admins: [],
         needs_input_count: 0,
         running_count: 0,
@@ -4336,7 +4369,7 @@ describe("에이전트 상세", () => {
     expect(within(table).getAllByRole("row")).toHaveLength(3);
     expect(table.querySelector('[data-kind="access"]')).toBeNull();
   });
-  test("릴리스마다 직전 릴리스 대비 바뀐 것을 보이고, 자격 증명은 값 없이 변경됨으로만 보이며 카드의 이름은 싣지 않는다", async () => {
+  test("릴리스마다 직전 릴리스 대비 바뀐 것을 보이고, 자격 증명은 값 없이 변경됨으로만 보인다", async () => {
     const user = await setupUser();
     const server = agentServer();
     await seedRelease(server);
@@ -4346,13 +4379,8 @@ describe("에이전트 상세", () => {
       id: "7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f",
       version_no: 2,
       content_sha256: "f".repeat(64),
-      card: {
-        ...first.card,
-        capabilities: {
-          ...first.card.capabilities,
-          credential_refs: ["github-token"],
-        },
-      },
+      // A field no release change shows, so the second save makes a release.
+      card: { ...first.card, instructions: "환불도 맡는다." },
     });
     await seedRelease(server);
     const [older, newer] = server.releases as [
@@ -4401,9 +4429,8 @@ describe("에이전트 상세", () => {
     expect(within(repositories).getByText("+ agent-skills")).toBeTruthy();
     const secrets = within(dialog).getByRole("region", { name: "자격 증명" });
     expect(within(secrets).getAllByText("변경됨")).toHaveLength(1);
-    for (const value of ["OLD_SECRET_NAME", "NEW_SECRET_NAME", "github-token"])
+    for (const value of ["OLD_SECRET_NAME", "NEW_SECRET_NAME"])
       expect(dialog.textContent).not.toContain(value);
-    expect(within(dialog).queryByText("자격 증명 이름")).toBeNull();
     expect(dialog.textContent).toContain(`직전 설정 ${older.label}와 비교`);
     await user.click(within(dialog).getByRole("button", { name: "닫기" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -5548,7 +5575,7 @@ describe("새 에이전트: 브라우저 history", () => {
     await user.click(
       within(screen.getByRole("navigation", { name: "주요 메뉴" })).getByRole(
         "link",
-        { name: "에이전트" },
+        { name: "에이전트 관리" },
       ),
     );
     await user.click(
@@ -5653,10 +5680,10 @@ describe("에이전트 머리 경로", () => {
   test("상세는 제목 위에 에이전트 목록으로 가는 링크 하나가 있다", async () => {
     renderAt(DETAIL, { ...meOk, ...agentServer().routes });
     const trail = await trailAbove("결제 담당");
-    expect(trail.textContent).toBe("에이전트");
+    expect(trail.textContent).toBe("에이전트 관리");
     expect(
       within(trail)
-        .getByRole("link", { name: "에이전트" })
+        .getByRole("link", { name: "에이전트 관리" })
         .getAttribute("href"),
     ).toBe("/agents");
   });
@@ -5666,7 +5693,7 @@ describe("에이전트 머리 경로", () => {
     const trail = await trailAbove("새 에이전트");
     expect(
       within(trail)
-        .getByRole("link", { name: "에이전트" })
+        .getByRole("link", { name: "에이전트 관리" })
         .getAttribute("href"),
     ).toBe("/agents");
   });

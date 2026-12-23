@@ -4,7 +4,6 @@ import { scopesForRole } from "@werft-ai/contracts";
 import {
   callerFor,
   type GitHubAppInstallationView,
-  MANAGEMENT_ROLES,
   type SecretAudit,
   SecretKey,
 } from "@werft-ai/platform";
@@ -30,7 +29,6 @@ import { createPostgresGitHubAppStore } from "./github-apps.ts";
 import { createPostgresGitHubInstallationStore } from "./github-installations.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
-const MANAGERS = MANAGEMENT_ROLES["workspace.manage"] ?? [];
 
 const pemOf = () =>
   generateKeyPairSync("rsa", { modulusLength: 2048 })
@@ -109,7 +107,6 @@ integration("GitHub installation records on PostgreSQL", () => {
         randomUUID(),
       ),
       receiptId: randomUUID(),
-      roles: MANAGERS,
     });
     const apps = createPostgresGitHubAppStore(db, key);
     const put = await apps.put(

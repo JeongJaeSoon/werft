@@ -252,13 +252,11 @@ describe("데모 픽스처", () => {
 
   // The inbox clock starts just before the fetch's, so a request recorded
   // exactly N minutes old would read N-1: the recording sits 30 s further back.
-  test("홈 요청함의 대기 시간은 시안과 같다: 12분, 34분, 65분, 120분", async () => {
-    renderAt("/", demoRoutes());
+  test("수신함 요청의 대기 시간은 시안과 같다: 12분, 34분, 65분, 120분", async () => {
+    renderAt("/inbox", demoRoutes());
 
-    for (const minutes of [12, 34, 65, 120])
-      expect(
-        await screen.findByText(`${minutes}분째 대기`, { exact: false }),
-      ).toBeDefined();
+    for (const wait of ["12분", "34분", "1시간 5분", "2시간"])
+      expect((await screen.findAllByText(wait)).length).toBeGreaterThan(0);
   });
 
   // The demo signs in as an admin; the sidebar shows 구성원 only for
@@ -268,7 +266,7 @@ describe("데모 픽스처", () => {
     renderAt("/members", { "GET /v1/auth/me": () => json(200, me) });
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
     expect(
-      await within(nav).findByRole("link", { name: "구성원" }),
+      await within(nav).findByRole("link", { name: "구성원·팀" }),
     ).toBeDefined();
     const tabs = await screen.findByRole("navigation", { name: "구성원 보기" });
     expect(within(tabs).getByRole("link", { name: "구성원" })).toBeDefined();
@@ -347,14 +345,11 @@ describe("데모 픽스처", () => {
     }
   });
 
-  test("설정 사이드바에 시안처럼 오래된 세션 정리 줄이 보인다", async () => {
+  test("세션 관리에 시안처럼 '삭제 예정·삭제됨' 탭이 보인다", async () => {
     const me = answer<unknown>("/v1/auth/me");
-    renderAt("/settings/workspace", { "GET /v1/auth/me": () => json(200, me) });
-    const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
+    renderAt("/sessions", { "GET /v1/auth/me": () => json(200, me) });
     expect(
-      (
-        await within(nav).findByRole("link", { name: "오래된 세션 정리" })
-      ).getAttribute("href"),
-    ).toBe("/settings/workspace/session-cleanups");
+      (await screen.findByRole("tab", { name: "삭제 예정·삭제됨" })).tagName,
+    ).toBe("BUTTON");
   });
 });

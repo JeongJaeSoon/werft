@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { MAIN_CONTENT_ID } from "../../components/main.tsx";
 import {
   AGENT_ID,
   agentServer,
@@ -86,12 +87,10 @@ const listed = (
       role: "결제 문의 담당",
       instructions: "결제 문의에 답한다",
       mcp_servers: [],
-      credential_refs: [],
     },
     connection_id: null,
     release_label: null,
     release_model: null,
-    bound_credential_refs: [],
     admins: ["Owner"],
     slack_action: null,
     pending_channel_count: 0,
@@ -172,7 +171,7 @@ describe("에이전트 상세 탭", () => {
       within(trail)
         .getAllByRole("link")
         .map((link) => [link.textContent, link.getAttribute("href")]),
-    ).toEqual([["에이전트", "/agents"]]);
+    ).toEqual([["에이전트 관리", "/agents"]]);
     // The trail's link is the head's only one: no button back to the list.
     expect(within(header).getAllByRole("link")).toEqual(
       within(trail).getAllByRole("link"),
@@ -241,7 +240,7 @@ describe("에이전트 상세 탭", () => {
     expect(selected()).toBe("개요");
   });
 
-  test("설정 탭은 옛 상세 설정·접근(MCP·스킬·패키지)·변경 이력을, 권한 탭은 옛 관리자·접근(주소·자격 증명)을 시안 구역 순서로 그린다", async () => {
+  test("설정 탭은 옛 상세 설정·접근(MCP·스킬·패키지)·변경 이력을, 권한 탭은 옛 관리자·접근(주소)을 시안 구역 순서로 그린다", async () => {
     const server = agentServer();
     await released(server);
     renderAt(`${DETAIL}?tab=settings`, {
@@ -274,9 +273,7 @@ describe("에이전트 상세 탭", () => {
       "위험 구역",
     ]);
     await user.click(screen.getByRole("tab", { name: "권한" }));
-    await within(visiblePanel()).findByRole("heading", {
-      name: "자격 증명 연결",
-    });
+    await within(visiblePanel()).findByRole("heading", { name: "웹 검색" });
     expect(await headings()).toEqual([
       "담당 팀",
       "에이전트 관리자",
@@ -284,7 +281,6 @@ describe("에이전트 상세 탭", () => {
       "공개 웹 읽기",
       "막힌 주소",
       "웹 검색",
-      "자격 증명 연결",
     ]);
   });
 
@@ -325,13 +321,13 @@ describe("에이전트 상세 탭", () => {
   }
 
   /**
-   * Counts how often the old address's section is scrolled to. The panel's
+   * Counts how often the old address's section is scrolled to. The page's
    * size changes, told by hand: the DOM here lays nothing out. Timers set for
    * `LANDING_MS` are held, so a test decides when the landing time is over.
    */
   function watchLanding() {
     const scrolled: string[] = [];
-    const panels: { grow: () => void; live: boolean }[] = [];
+    const pages: { grow: () => void; live: boolean }[] = [];
     const timeUps: { delay: number; fire: () => void }[] = [];
     const scroll = Element.prototype.scrollIntoView;
     const Observer = globalThis.ResizeObserver;
@@ -348,7 +344,7 @@ describe("에이전트 상세 탭", () => {
         };
       }
       observe(target: Element) {
-        if (target.getAttribute("role") === "tabpanel") panels.push(this.watch);
+        if (target.id === MAIN_CONTENT_ID) pages.push(this.watch);
       }
       unobserve() {}
       disconnect() {
@@ -367,7 +363,7 @@ describe("에이전트 상세 탭", () => {
     return {
       landings: () => scrolled.filter((id) => id === "set-release").length,
       grow: () => {
-        for (const panel of panels) if (panel.live) panel.grow();
+        for (const page of pages) if (page.live) page.grow();
       },
       timeUps,
       restore: () => {
@@ -378,7 +374,7 @@ describe("에이전트 상세 탭", () => {
     };
   }
 
-  test("옛 주소의 구역은 위쪽이 늦게 채워져 패널이 자라면 다시 그 구역으로 가고, 읽는 사람이 움직이면 멈춘다", async () => {
+  test("옛 주소의 구역은 위쪽이 늦게 채워져 쪽이 자라면 다시 그 구역으로 가고, 읽는 사람이 움직이면 멈춘다", async () => {
     const { landings, grow, restore } = watchLanding();
     try {
       renderAt(`${DETAIL}?tab=release`, { ...meOk, ...agentServer().routes });
@@ -393,7 +389,7 @@ describe("에이전트 상세 탭", () => {
     }
   });
 
-  test("옛 주소의 구역은 10초가 지나면 패널이 더 자라도 다시 가지 않는다", async () => {
+  test("옛 주소의 구역은 10초가 지나면 쪽이 더 자라도 다시 가지 않는다", async () => {
     const { landings, grow, timeUps, restore } = watchLanding();
     try {
       renderAt(`${DETAIL}?tab=release`, { ...meOk, ...agentServer().routes });
@@ -425,7 +421,6 @@ describe("에이전트 상세 탭", () => {
       "식별자",
       "지금 설정",
       "설명",
-      "자격 증명",
       "모델",
       "판단 모델",
       "답변 언어",
@@ -1433,9 +1428,6 @@ describe("에이전트 상세 탭", () => {
         .getAllByRole("heading", { level: 2 })
         .map((heading) => heading.textContent),
     ).toEqual(["변경 이력"]);
-    expect(
-      within(visiblePanel()).queryByRole("heading", { name: "자격 증명 연결" }),
-    ).toBeNull();
   });
 
   test("구성원 목록은 설정 탭을 열 때 읽고, 다른 탭을 볼 때는 읽지 않는다", async () => {

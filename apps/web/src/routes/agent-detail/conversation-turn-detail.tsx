@@ -24,6 +24,7 @@ import {
   Heading,
   Link,
   Skeleton,
+  StatusText,
   TableTime,
   Text,
 } from "@werft-ai/ui";
@@ -37,6 +38,13 @@ import {
   type Translate,
   useI18n,
 } from "../../i18n/i18n.tsx";
+
+// A running turn whose mention is tried again, or waits long: by key, as a
+// later server may name another.
+export const WAITING_LABEL = {
+  retrying: "agent.conversations.waiting.retrying",
+  late: "agent.conversations.waiting.late",
+} as const;
 
 const BODY_STATE_LABEL = {
   withheld: "agent.conversations.withheld",
@@ -346,7 +354,7 @@ export function ProposalStart({
         <Text variant="sub" role="status">
           {t("agent.conversations.proposal.start.unlinked")}{" "}
           <Link asChild underline="always">
-            <RouterLink to="/settings/linked-accounts">
+            <RouterLink to="/account" hash="linked-accounts">
               {t("dm.composer.slackLink")}
             </RouterLink>
           </Link>
@@ -380,6 +388,9 @@ function TurnBody({
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {turn.withheld ? <Missing state="withheld" /> : null}
+      {turn.waiting ? (
+        <StatusText status="run">{t(WAITING_LABEL[turn.waiting])}</StatusText>
+      ) : null}
       <Part title={t("agent.conversations.detail.message")}>
         {messages.length === 0 && slackOnly ? (
           <div className="flex min-w-0 flex-col gap-1">

@@ -715,7 +715,8 @@ describe("WorkerHost stop signal against the actual Claude SDK", () => {
 });
 
 describe("WorkerHost resuming after the repository's instructions changed, against the actual Claude SDK", () => {
-  const NOTICE = "지침이 바뀌었어요. 새 지침이 앞 것보다 우선해요:";
+  const NOTICE =
+    "of the repository you are working in changed. This version replaces the one you were given before:";
   const ALPHA = "End every answer with the word ALPHA.";
   const BRAVO = "End every answer with the word BRAVO.";
 

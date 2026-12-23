@@ -50,11 +50,13 @@ export {
   turnGoneUntaken,
   turnOutOnTopic,
   turnOutOnTopicSince,
+  turnsHeldByToken,
   withdrawUntakenTurn,
 } from "./conversation-turn-queue.ts";
 export {
   lockedTurnReadDeleted,
   markTurnGaveUp,
+  proposalEffectWriter,
   turnThreads,
 } from "./conversation-turns.ts";
 export {
@@ -93,6 +95,7 @@ export {
   tallyStaleTurn,
 } from "./judgment-buffer.ts";
 export { leaveMentionThreadResets } from "./mention-turn-statuses.ts";
+export { createPostgresConversationRuntimeTokenStore } from "./runtime-tokens.ts";
 export { adoptSessionParent } from "./session-parents.ts";
 export { emptyInputTextOf } from "./session-purge.ts";
 export { conversationSessionSourceParticipation } from "./session-source-participation.ts";

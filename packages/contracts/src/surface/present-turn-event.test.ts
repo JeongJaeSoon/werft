@@ -781,6 +781,26 @@ describe("presentTurnEvent", () => {
     ).toMatchObject({ summary: [{ text: "workspace_paths_not_restored" }] });
   });
 
+  test("a restore onto a replaced base says how many conflicts and kept files", () => {
+    expect(
+      presentTurnEvent({
+        event: "system",
+        data: {
+          type: "system",
+          subtype: "workspace_base_missing",
+          restored_revision: 2,
+          conflicts: 3,
+          kept: 1,
+        },
+      }).summary,
+    ).toEqual([
+      {
+        key: "session.event.workspaceBaseMissing",
+        params: { conflicts: "3", kept: "1" },
+      },
+    ]);
+  });
+
   test("a session moved to the next model of its series names both models", () => {
     expect(
       presentTurnEvent({
@@ -912,6 +932,18 @@ describe("presentTurnEvent", () => {
         data: { ...lowered, reason: "other" },
       }),
     ).toMatchObject({ summary: [{ text: "isolation_lowered" }] });
+  });
+
+  test("a session held after repeated server shutdowns says why on its timeline", () => {
+    expect(
+      presentTurnEvent({
+        event: "system",
+        data: { type: "system", subtype: "turn_drain_held" },
+      }),
+    ).toEqual({
+      label: { key: "session.event.kind.system" },
+      summary: [{ key: "session.event.drainHeld" }],
+    });
   });
 
   test("a restore that went back to an earlier checkpoint says what was lost", () => {
@@ -1058,4 +1090,34 @@ describe("presentTurnEvent", () => {
       ],
     });
   });
+});
+
+test("a repository's command events say which repository and what came of them", () => {
+  const said = (subtype: string, outcome?: string) =>
+    presentTurnEvent({
+      event: "system",
+      data: { type: "system", subtype, repository: "docs", outcome },
+    }).summary;
+  const params = { repository: "docs" };
+  expect(said("repository_commands")).toEqual([
+    { key: "session.event.commandsGiven", params },
+  ]);
+  for (const outcome of [
+    "succeeded",
+    "refused",
+    "command_failed",
+    "no_result",
+  ] as const) {
+    expect(said("repository_command_result", outcome)).toEqual([
+      { key: `session.event.commandResult.${outcome}`, params },
+    ]);
+  }
+  // Another line about the repository is not read as a result.
+  expect(said("repository_commands_stopped", "succeeded")).toEqual([
+    { key: "session.event.commandsStopped", params },
+  ]);
+  // An outcome this build does not know gets no line of its own.
+  expect(
+    JSON.stringify(said("repository_command_result", "exploded")),
+  ).not.toContain('"repository"');
 });

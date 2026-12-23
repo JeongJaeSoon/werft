@@ -1,9 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { TURN_EMERGENCY_STOPPED_REASON } from "@werft-ai/contracts";
+import {
+  TURN_AGENT_DELETED_REASON,
+  TURN_EMERGENCY_STOPPED_REASON,
+} from "@werft-ai/contracts";
 import {
   type Principal,
   publicStatus,
+  REQUEST_CANCELLED_BY_AGENT_DELETION,
   REQUEST_CANCELLED_BY_AGENT_STOP,
+  REQUEST_CANCELLED_BY_WORKSPACE_STOP,
   type RequestStopReason,
   receiptActorOf,
 } from "@werft-ai/platform";
@@ -49,6 +54,26 @@ import { settleTurnInterrupts } from "./turn-interrupts.ts";
 export const EMERGENCY_STOPPED = TURN_EMERGENCY_STOPPED_REASON;
 
 /**
+ * What stops the sessions: an emergency stop someone may end, or the deletion
+ * of their agent, which no one ends. A deletion pauses for no reason of the
+ * platform's, since a pause reason names what a resume waits for.
+ */
+type StopCause = typeof EMERGENCY_STOPPED | typeof TURN_AGENT_DELETED_REASON;
+const CAUSES = {
+  [EMERGENCY_STOPPED]: {
+    by: "emergency stop",
+    pauseReason: EMERGENCY_STOPPED,
+    cut: "cut off by an emergency stop of its Slack channel",
+  },
+  [TURN_AGENT_DELETED_REASON]: {
+    by: "agent deletion",
+    pauseReason: null,
+    cut: "cut off by the deletion of its agent",
+  },
+} as const;
+type StopInput = { now: Date; attempt: number; cause?: StopCause };
+
+/**
  * The part the surface a stop is of has in stopping a session: the rows it
  * keeps of what the stop did, each written where the stop wrote it when it
  * did that itself.
@@ -91,13 +116,14 @@ export const stoppableSessions = (workspaceId: string) => ({
  * queued input is cancelled and its worker is fenced out, so nothing it does
  * after this is taken. One with a restore point is paused for
  * `emergency_stopped`, one already paused is marked so; neither resumes
- * while the stop holds. Refused without the surface's part, before any
- * statement.
+ * while the stop holds. For the deletion of their agent (`cause`) the same,
+ * under that reason, and the pause has none. Refused without the surface's
+ * part, before any statement.
  */
 export async function stopSessionsWork(
   tx: Database,
   sessionIds: readonly string[],
-  input: { now: Date; attempt: number },
+  input: StopInput,
   participation: SessionStopParticipation,
 ): Promise<{ sessions: number; turns: number }> {
   refuseWithoutSurface(participation);
@@ -148,24 +174,26 @@ export const sessionMadeUnderLinkKey = (link: "l") => {
   };
 };
 
+const REQUEST_STOPPED_BY: Record<RequestStopReason, string> = {
+  [REQUEST_CANCELLED_BY_AGENT_STOP]: "an emergency stop of its agent",
+  [REQUEST_CANCELLED_BY_WORKSPACE_STOP]: "an emergency stop of its workspace",
+  [REQUEST_CANCELLED_BY_AGENT_DELETION]: "the deletion of its agent",
+};
 const cancelledByStop = (reason: RequestStopReason) => ({
   code: "REQUEST_STALE",
-  message:
-    reason === REQUEST_CANCELLED_BY_AGENT_STOP
-      ? "the request was cancelled by an emergency stop of its agent"
-      : "the request was cancelled by an emergency stop of its workspace",
+  message: `the request was cancelled by ${REQUEST_STOPPED_BY[reason]}`,
 });
 
 /**
  * The approvals and questions the sessions wait on, cancelled in an
- * emergency stop of their agent or their workspace (`reason` says which),
- * after the stop locked and stopped each session: a parked one, answered or
- * not, as a person's end of its turn cancels it, and one of a fenced worker
- * the stop's own `now` closed. Each settles cancelled with `reason`, which
- * refuses every later answer to it, turned on again or not. An answer given
- * to one fails its receipt; one nobody answered gets a failed `answer`
- * receipt with that reason, as a refused answer does. Answers how many it
- * cancelled.
+ * emergency stop of their agent or their workspace or as their agent is
+ * deleted (`reason` says which), after the stop locked and stopped each
+ * session: a parked one, answered or not, as a person's end of its turn
+ * cancels it, and one of a fenced worker the stop's own `now` closed. Each
+ * settles cancelled with `reason`, which refuses every later answer to it,
+ * turned on again or not. An answer given to one fails its receipt; one
+ * nobody answered gets a failed `answer` receipt with that reason, as a
+ * refused answer does. Answers how many it cancelled.
  */
 export async function cancelWaitingRequests(
   tx: Database,
@@ -299,10 +327,11 @@ async function writePlatformPause(
 async function stopSession(
   tx: Database,
   sessionId: string,
-  input: { now: Date; attempt: number },
+  input: StopInput,
   participation: SessionStopParticipation,
 ): Promise<{ paused: boolean; cut: number }> {
-  const { now } = input;
+  const { now, cause = EMERGENCY_STOPPED } = input;
+  const { by, pauseReason } = CAUSES[cause];
   const session = await lockSessionForControl(tx, {
     sessionId,
     attempt: input.attempt,
@@ -312,13 +341,13 @@ async function stopSession(
   // Paused already: it stays so, under the stop, until the channel is on,
   // and what waited for its resume never runs.
   if (from === "paused") {
-    await stopExecution(tx, session, { now, by: "emergency stop" });
-    if (session.pauseReason !== EMERGENCY_STOPPED) {
+    await stopExecution(tx, session, { now, by });
+    if (session.pauseReason !== pauseReason) {
       await tx
         .update(sessions)
         .set({
           revision: sql`${sessions.revision} + 1`,
-          pauseReason: EMERGENCY_STOPPED,
+          pauseReason,
           updatedAt: now,
         })
         .where(eq(sessions.id, session.id));
@@ -335,7 +364,7 @@ async function stopSession(
     from === "stopping" ||
     from === "stopped"
   ) {
-    await cancelQueuedInput(tx, session.id, { now, by: "emergency stop" });
+    await cancelQueuedInput(tx, session.id, { now, by });
     return { paused: false, cut: 0 };
   }
   // Only these run or are about to; a legacy pod binding has no fence to
@@ -348,11 +377,8 @@ async function stopSession(
   }
   // Queued input never runs, open questions close, the execution is told
   // to stop and a pause or resume under way is superseded.
-  const { pendingKill } = await stopExecution(tx, session, {
-    now,
-    by: "emergency stop",
-  });
-  const cut = await cutRunningTurns(tx, session.id, now, participation);
+  const { pendingKill } = await stopExecution(tx, session, { now, by });
+  const cut = await cutRunningTurns(tx, session.id, now, cause, participation);
   // Nothing is left to run: a launch the scheduler has not made yet is not
   // made, and a session that only waited for one reads idle.
   await tx
@@ -370,9 +396,7 @@ async function stopSession(
       revision: sql`${sessions.revision} + 1`,
       // Every request of the fenced worker is refused from now.
       ...(pendingKill ? { leaseEpoch: sql`${sessions.leaseEpoch} + 1` } : {}),
-      ...(pauses
-        ? { admissionState: into, pauseReason: EMERGENCY_STOPPED }
-        : {}),
+      ...(pauses ? { admissionState: into, pauseReason } : {}),
       ...(idle ? { status: "idle" as const } : {}),
       ...(cut.length > 0 ? { lastTurnAt: now } : {}),
       updatedAt: now,
@@ -385,7 +409,7 @@ async function stopSession(
       idle ? "idle" : session.status,
       await awaitingInputAt(tx, session.id, await dbNow(tx)),
     ),
-    extra: { admission_state: into, reason: EMERGENCY_STOPPED },
+    extra: { admission_state: into, reason: cause },
     turnRowId: null,
     now,
   });
@@ -394,7 +418,7 @@ async function stopSession(
     type: "system",
     payload: {
       type: "system",
-      subtype: EMERGENCY_STOPPED,
+      subtype: cause,
       from_admission_state: from,
       admission_state: into,
       cut_turn_ids: cut.map((turn) => String(turn.sequence)),
@@ -414,6 +438,7 @@ async function cutRunningTurns(
   tx: Database,
   sessionId: string,
   now: Date,
+  cause: StopCause,
   participation: SessionStopParticipation,
 ): Promise<{ id: number; sequence: number }[]> {
   const cut = await tx
@@ -421,7 +446,7 @@ async function cutRunningTurns(
     .set({
       status: "failed",
       endedAt: now,
-      terminalReason: EMERGENCY_STOPPED,
+      terminalReason: cause,
     })
     .where(
       and(
@@ -437,7 +462,7 @@ async function cutRunningTurns(
       turnRowId: turn.id,
       turnSequence: turn.sequence,
       terminal: "failed",
-      terminalReason: EMERGENCY_STOPPED,
+      terminalReason: cause,
       at: now,
     });
     // The turn left no state to push.
@@ -455,7 +480,7 @@ async function cutRunningTurns(
       status: "failed",
       error: {
         code: "SESSION_STOPPED",
-        message: "cut off by an emergency stop of its Slack channel",
+        message: CAUSES[cause].cut,
       },
       updatedAt: now,
     })

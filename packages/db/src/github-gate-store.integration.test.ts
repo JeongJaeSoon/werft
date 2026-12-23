@@ -152,7 +152,7 @@ integration("GitHub gate and ceiling stores on PostgreSQL", () => {
       attachedRepositoryIds: null,
       repository: { url: "https://github.com/acme/app.git", branch: "main" },
       startedBy: userId,
-      agent: { id: agentId, workspaceId, githubEnabled: true },
+      agent: { id: agentId, workspaceId, githubEnabled: true, deleted: false },
       release: { id: releaseId },
       policy: {
         source: "release",
@@ -515,6 +515,7 @@ integration("GitHub gate and ceiling stores on PostgreSQL", () => {
       repositoryId: "sample-app",
       // The pointer set above: approvability reads it from here.
       checkpointRevision: 1,
+      agentDeleted: false,
       stopped: false,
       attached: null,
       policySource: "release",
@@ -552,6 +553,7 @@ integration("GitHub gate and ceiling stores on PostgreSQL", () => {
     expect(await pushes.findSession(workspaceId, other)).toEqual({
       repositoryId: "sample-app",
       checkpointRevision: null,
+      agentDeleted: false,
       stopped: false,
       attached: null,
       policySource: "release",

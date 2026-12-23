@@ -150,3 +150,53 @@ spec:
 EOF
   kubectl -n "$namespace" wait --for=condition=Ready "pod/${name}" --timeout=120s >/dev/null
 }
+
+# docker_rules <pod json> <policy name prefix>: the docker namespace's rules
+# as the API server compiles and runs them, in server dry-runs that start
+# nothing. The docker session Pod as the scheduler makes it is admitted; each
+# copy that breaks one rule is refused by that policy.
+docker_rules() {
+  local pod="$1" policy="$2" out
+  local d='(.spec.containers[] | select(.name == "docker"))'
+  local w='(.spec.containers[] | select(.name == "worker"))'
+  local start='(.volumeMounts[] | select(.name == "docker-start"))'
+  out="$(kubectl create --dry-run=server -o name -f - <<<"$pod" 2>&1)" ||
+    fail "the docker session Pod is refused: ${out}"
+  echo "admitted: the docker session Pod"
+  docker_refused "another ConfigMap" '(.spec.volumes[] | select(.name == "docker-start") | .configMap.name) = "another-script"'
+  docker_refused "another command" "${d}.command = [\"/bin/sh\", \"-c\", \"dockerd\"]"
+  docker_refused "no command" "del(${d}.command)"
+  docker_refused "args" "${d}.args = [\"--debug\"]"
+  docker_refused "a writable script mount" "(${d} | ${start}.readOnly) = false"
+  docker_refused "part of the script mounted" "(${d} | ${start}.subPath) = \"docker-start.sh\""
+  docker_refused "a mount over the script" "${d}.volumeMounts += [{\"name\": \"docker-sock\", \"mountPath\": \"/opt/werft-docker/docker-start.sh\"}]"
+  docker_refused "an exec probe" "${d}.livenessProbe = {\"exec\": {\"command\": [\"true\"]}}"
+  docker_refused "an env the rules do not name" "${d}.env += [{\"name\": \"WERFT_DOCKER_DEV_DIR\", \"value\": \"/tmp\"}]"
+  docker_refused "docker env from a ConfigMap" "${d}.envFrom = [{\"configMapRef\": {\"name\": \"docker-env\"}}]"
+  docker_refused "a named docker env from elsewhere" "${d}.env += [{\"name\": \"HTTPS_PROXY\", \"valueFrom\": {\"fieldRef\": {\"fieldPath\": \"status.podIP\"}}}]"
+  docker_refused "worker env from a ConfigMap" "${w}.envFrom = [{\"configMapRef\": {\"name\": \"docker-env\"}}]"
+  docker_refused "another DOCKER_HOST" "(${w}.env[] | select(.name == \"DOCKER_HOST\") | .value) = \"tcp://10.0.0.1:2375\""
+  docker_refused "another image" "${d}.image = \"docker@sha256:\" + (\"0\" * 64)"
+  local i='.spec.initContainers[0]'
+  docker_refused "no init container" "del(.spec.initContainers)"
+  docker_refused "a second init container" ".spec.initContainers += [${i} | .name = \"docker-disk-2\"]"
+  docker_refused "an init container of another name" "${i}.name = \"disk\""
+  docker_refused "an init container off the worker's image" "${i}.image = \"busybox@sha256:\" + (\"0\" * 64)"
+  docker_refused "another init command" "${i}.command = [\"/bin/sh\", \"-c\", \"true\"]"
+  # The API server itself refuses privileged without privilege escalation.
+  docker_refused "a privileged init container" "${i}.securityContext |= (.privileged = true | .allowPrivilegeEscalation = true)"
+  docker_refused "the workspace in the init container" "${i}.volumeMounts += [{\"name\": \"workspace\", \"mountPath\": \"/workspace\"}]"
+  docker_refused "a second init env" "${i}.env += [{\"name\": \"HTTPS_PROXY\", \"value\": \"http://proxy:3128\"}]"
+  docker_refused "an init sidecar" "${i}.restartPolicy = \"Always\""
+}
+
+# docker_refused <what> <jq filter>, inside docker_rules: the filter's copy of
+# its Pod is refused, and by its policy rather than anything else.
+docker_refused() {
+  if out="$(jq -c "$2" <<<"$pod" | kubectl create --dry-run=server -o name -f - 2>&1)"; then
+    fail "a docker Pod with $1 is admitted"
+  fi
+  grep -qF "ValidatingAdmissionPolicy '${policy}" <<<"$out" ||
+    fail "a docker Pod with $1 is refused, but not by ${policy}: ${out}"
+  echo "refused: $1"
+}

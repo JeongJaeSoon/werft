@@ -22,7 +22,6 @@ import {
 import { eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresCredentialBindingStore } from "./access-control/credential-bindings.ts";
 import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
 import { createPostgresAgentStore } from "./agents/agents.ts";
 import * as schema from "./schema.ts";
@@ -108,7 +107,6 @@ integration("a card save releases (Z1) on PostgreSQL", () => {
       }),
       store: store(),
       catalog: CATALOG,
-      credentials: createPostgresCredentialBindingStore(db),
       repositoryCeiling: async () => ({
         repository_ids: ["app"],
         github_app_repositories: "listed",
@@ -399,7 +397,6 @@ integration("a card save releases (Z1) on PostgreSQL", () => {
     const agentsService = service();
     const agentsStore = store();
     const made = await newAgent(caller, { connection_id: TEST_CONNECTION_ID });
-    const roles = ["admin"] as const;
     // A: a different card, judged and waiting for its release.
     const a = card("A");
     const judged = await agentsStore.update({
@@ -412,7 +409,6 @@ integration("a card save releases (Z1) on PostgreSQL", () => {
       },
       behavior: { connectionId: TEST_CONNECTION_ID },
       updatedBy: caller.actor?.userId ?? "",
-      managerRoles: roles,
     });
     if (judged.outcome !== "updated" || judged.saved === null) {
       throw new Error("expected a pending save");
@@ -436,7 +432,6 @@ integration("a card save releases (Z1) on PostgreSQL", () => {
       releaseId: release.release.id,
       expectedRevision: b.agent.activation_revision,
       approvedBy: caller.actor?.userId ?? "",
-      managerRoles: roles,
       intent: {
         kind: "save",
         behaviorRevision: judged.saved.behaviorRevision,
@@ -463,7 +458,6 @@ integration("a card save releases (Z1) on PostgreSQL", () => {
     const agentsService = service();
     const agentsStore = store();
     const made = await newAgent(caller, { connection_id: TEST_CONNECTION_ID });
-    const roles = ["admin"] as const;
     const a = card("same");
     const judge = () =>
       agentsStore.update({
@@ -473,7 +467,6 @@ integration("a card save releases (Z1) on PostgreSQL", () => {
         card: { card: a, contentSha256: cardContentSha256(a) },
         behavior: { connectionId: TEST_CONNECTION_ID },
         updatedBy: caller.actor?.userId ?? "",
-        managerRoles: roles,
       });
     const first = await judge();
     const second = await judge();
@@ -501,7 +494,6 @@ integration("a card save releases (Z1) on PostgreSQL", () => {
         releaseId: release.release.id,
         expectedRevision: made.agent.activation_revision,
         approvedBy: caller.actor?.userId ?? "",
-        managerRoles: roles,
         intent: {
           kind: "save",
           behaviorRevision,

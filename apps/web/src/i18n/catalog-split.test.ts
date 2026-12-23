@@ -1,10 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { agentAdminsEn, agentAdminsJa, agentAdminsKo } from "./agent-admins.ts";
-import {
-  agentCredentialsEn,
-  agentCredentialsJa,
-  agentCredentialsKo,
-} from "./agent-credentials.ts";
 import { agentListEn, agentListJa, agentListKo } from "./agent-list.ts";
 import { agentNewEn, agentNewJa, agentNewKo } from "./agent-new.ts";
 import {
@@ -12,6 +7,11 @@ import {
   agentOverviewJa,
   agentOverviewKo,
 } from "./agent-overview.ts";
+import {
+  agentPackagesEn,
+  agentPackagesJa,
+  agentPackagesKo,
+} from "./agent-packages.ts";
 import {
   agentReleasesEn,
   agentReleasesJa,
@@ -58,7 +58,7 @@ const parts = {
     agentNewKo,
     agentSettingsKo,
     agentReleasesKo,
-    agentCredentialsKo,
+    agentPackagesKo,
     agentOverviewKo,
     agentAdminsKo,
   ],
@@ -73,7 +73,7 @@ const parts = {
     agentNewEn,
     agentSettingsEn,
     agentReleasesEn,
-    agentCredentialsEn,
+    agentPackagesEn,
     agentOverviewEn,
     agentAdminsEn,
   ],
@@ -88,7 +88,7 @@ const parts = {
     agentNewJa,
     agentSettingsJa,
     agentReleasesJa,
-    agentCredentialsJa,
+    agentPackagesJa,
     agentOverviewJa,
     agentAdminsJa,
   ],
@@ -107,8 +107,8 @@ describe("skills and agents catalogs after the split", () => {
         total += Object.keys(part).length;
         Object.assign(merged, part);
       }
-      expect(Object.keys(snapshot[locale])).toHaveLength(833);
-      expect(total).toBe(833);
+      expect(Object.keys(snapshot[locale])).toHaveLength(803);
+      expect(total).toBe(803);
       expect(merged).toEqual(snapshot[locale]);
     },
   );

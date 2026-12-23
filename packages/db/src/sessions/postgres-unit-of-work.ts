@@ -9,7 +9,6 @@ import {
   type CreateSessionResponse,
   CUT_OFF_TURN_REASONS,
   checkpointBlockReasonSchema,
-  createSessionResponseSchema,
   executionObservationSchema,
   type InputWait,
   knownSurface,
@@ -18,14 +17,10 @@ import {
   PAUSE_REASON_VALUES,
   type PostSessionMessageResponse,
   postSessionMessageResponseSchema,
-  type Receipt,
   type ReceiptRead,
-  type ReceiptSessionTarget,
   type RequesterAuth,
   type RuntimeKind,
   readStoredEvent,
-  receiptReadSchema,
-  receiptSchema,
   SESSION_STATUS_VALUES,
   type SessionExtension,
   type SpecSource,
@@ -93,12 +88,10 @@ import {
   lockPreviewManager,
   lockRequester,
   lockSessionReach,
-  lockUnboundRefs,
   lockWritePermission,
   NO_REQUESTER,
   pinnedLimitOf,
   recordCallerLimited,
-  recordUnboundRefusal,
   requesterAuthOf,
   sessionReach,
   sessionVisibilityBranches,
@@ -154,6 +147,7 @@ import {
 } from "./close-participation.ts";
 import { contextGapAttention } from "./context-gap.ts";
 import { givenUpContext } from "./context-restart.ts";
+import { answeredCreate } from "./create-session-replay.ts";
 import { drainAttention } from "./drain.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import {
@@ -183,12 +177,14 @@ import {
   READ_AT,
 } from "./pending-status.ts";
 import { newTurnQueue, turnPersonFlags } from "./queue-keys.ts";
+import { receiptReadFromRow } from "./receipt-reads.ts";
 import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
 import { startFreshAvailable } from "./recovery-control.ts";
 import { releaseStanding } from "./release-follow.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
 import { resultParts } from "./result-parts.ts";
 import {
+  agentIsDeleted,
   lockedNotRunnable,
   workspaceStopRefusesInput,
   workspaceStopRefusesStart,
@@ -208,7 +204,12 @@ import {
   sessionFilter,
   statusCounts,
 } from "./session-fleet.ts";
-import { forkLinksOf, lockCopiedFork, openFork } from "./session-forks.ts";
+import {
+  forkLinksOf,
+  lockCopiedFork,
+  lockForkSource,
+  openFork,
+} from "./session-forks.ts";
 import { newSessionPin, pinRefusesLive } from "./session-spec-pin.ts";
 import { sessionWakeups } from "./session-wakeups.ts";
 import {
@@ -386,37 +387,16 @@ export function createPostgresSessionUnitOfWork(
         key: input.idempotencyKey,
       };
       return acceptanceTransaction(db, async (tx) => {
-        await lockIdempotencyScope(tx, scope);
-        const existing = await findIdempotent(tx, scope);
-        if (existing) {
-          if (existing.payloadHash !== input.payloadHash) {
-            return { outcome: "conflict" };
-          }
-          return {
-            outcome: "replayed",
-            response: createSessionResponseSchema.parse(existing.result),
-          };
-        }
+        const answered = await answeredCreate(tx, scope, input, participation);
+        if (answered) return answered;
         // What the input brought from its surface, read once: every use
         // below is of these values (see SessionInputParticipation).
         const from: StartFrom = originOf(participation, input, {
           handedOn: input.task !== undefined,
         });
-        const unbound = async (releaseId: string) => {
-          const { receiptId } = await recordUnboundRefusal(tx, {
-            ownerId: scope.principal,
-            actor: scope.actor,
-            requestId: scope.requestId,
-            operation: CREATE_SESSION,
-            releaseId,
-            sessionId: null,
-          });
-          return { outcome: "credential_unbound" as const, receiptId };
-        };
         // Who asks is judged first, so every refusal below (a paused agent,
-        // an unbound credential, a repository the catalog lost) is said only to
-        // someone who may still use the agent: it names the agent's admins
-        // or its state.
+        // a repository the catalog lost) is said only to someone who may
+        // still use the agent: it names the agent's admins or its state.
         const requester = await lockRequester(
           tx,
           input.principal,
@@ -428,6 +408,14 @@ export function createPostgresSessionUnitOfWork(
         ) {
           return { outcome: "actor_inactive" };
         }
+        const forkAsker = {
+          ownerId: scope.principal,
+          userId: input.principal.actor?.userId ?? null,
+        };
+        const forkSource =
+          input.fork === undefined
+            ? undefined
+            : await lockForkSource(tx, input.fork.id, forkAsker);
         // Keys from before workspaces have no settings.
         const workspaceId = input.principal.actor?.workspaceId;
         if (
@@ -494,6 +482,13 @@ export function createPostgresSessionUnitOfWork(
         } else if (input.preview) {
           return { outcome: "preview_refused" };
         }
+        // As a fork that never was, to someone who no longer sees its source.
+        if (
+          forkSource !== undefined &&
+          (await lockSessionReach(tx, requester, forkSource)) !== "ok"
+        ) {
+          return { outcome: "fork_not_copied", status: null };
+        }
         if (await workspaceStopRefusesStart(tx, scope, workspaceId)) {
           return { outcome: "not_runnable", reason: "workspace_stopped" };
         }
@@ -502,11 +497,6 @@ export function createPostgresSessionUnitOfWork(
             outcome: "not_runnable" as const,
             reason: input.notRunnableReason,
           };
-        }
-        if (input.credentialsUnbound && input.agentReleaseId !== undefined) {
-          const reason = await lockedNotRunnable(tx, input.agentReleaseId);
-          if (reason !== null) return { outcome: "not_runnable", reason };
-          return unbound(input.agentReleaseId);
         }
         if (input.repository === null || input.extensionsRefused) {
           return { outcome: "unsupported" };
@@ -527,8 +517,7 @@ export function createPostgresSessionUnitOfWork(
               );
         // The same merge and the same coverage check as the service made,
         // over the rows locked above: when a rule moved since, this answer
-        // wins. Before the unbound check, which would hide a limit that
-        // keeps the caller from the card's credentials at all.
+        // wins.
         if (
           callerLimit !== null &&
           input.agentReleaseId !== undefined &&
@@ -561,17 +550,6 @@ export function createPostgresSessionUnitOfWork(
             return { outcome: "caller_limited", dimension };
           }
         }
-        if (
-          input.agentReleaseId !== undefined &&
-          (
-            await lockUnboundRefs(tx, {
-              workspaceId: scope.principal,
-              releaseId: input.agentReleaseId,
-            })
-          ).length > 0
-        ) {
-          return unbound(input.agentReleaseId);
-        }
         // What the input's surface refuses it for, with the locks it takes
         // for that: after every lock taken above, and before the task
         // count's lock and the GitHub policy's rows below.
@@ -596,10 +574,7 @@ export function createPostgresSessionUnitOfWork(
         const fork =
           input.fork === undefined
             ? null
-            : await lockCopiedFork(tx, input.fork.id, {
-                ownerId: scope.principal,
-                userId: input.principal.actor?.userId ?? null,
-              });
+            : await lockCopiedFork(tx, input.fork.id, forkAsker);
         if (fork !== null && "outcome" in fork) return fork;
         const sessionId = fork?.id ?? randomUUID();
         const actor = input.principal.actor;
@@ -957,6 +932,9 @@ export function createPostgresSessionUnitOfWork(
             return { outcome: "caller_limited", dimension };
           }
         }
+        if (await agentIsDeleted(tx, session.agentReleaseId)) {
+          return { outcome: "agent_deleted" };
+        }
         if (session.takeoverRequiredAt !== null) {
           return { outcome: "awaiting_takeover" };
         }
@@ -998,26 +976,6 @@ export function createPostgresSessionUnitOfWork(
           storedPendingReasonHoldsWork(pendingReason)
         ) {
           return { outcome: "checkpoint_unavailable", reason: pendingReason };
-        }
-        if (
-          session.agentReleaseId !== null &&
-          (
-            await lockUnboundRefs(tx, {
-              workspaceId: scope.principal,
-              releaseId: session.agentReleaseId,
-              sessionId,
-            })
-          ).length > 0
-        ) {
-          const refusal = await recordUnboundRefusal(tx, {
-            ownerId: scope.principal,
-            actor: scope.actor,
-            requestId: scope.requestId,
-            operation: APPEND_MESSAGE,
-            releaseId: session.agentReleaseId,
-            sessionId,
-          });
-          return { outcome: "credential_unbound", ...refusal };
         }
         // This input revives a failed session, which an authoritative spec
         // pin refuses unless the session has one on its own model.
@@ -1166,45 +1124,6 @@ export function createPostgresSessionUnitOfWork(
       });
     },
   };
-}
-
-function receiptFields(row: typeof receipts.$inferSelect) {
-  // A resource or user target (the interface-track routes, account recovery)
-  // parses as stored, strict, rather than being forced into the session shape.
-  const stored = (row.targetRef ?? {}) as Partial<ReceiptSessionTarget>;
-  const target =
-    "resource" in stored || "user_id" in stored
-      ? stored
-      : {
-          session_id: stored.session_id,
-          turn_id: stored.turn_id ?? null,
-          request_id: stored.request_id ?? null,
-        };
-  return {
-    id: row.id,
-    operation: row.operation,
-    target_ref: target,
-    ...(row.actor === null ? {} : { actor: row.actor }),
-    status: row.status,
-    result: row.result ?? null,
-    error: row.error ?? null,
-    created_at: row.createdAt.toISOString(),
-    updated_at: row.updatedAt.toISOString(),
-  };
-}
-
-// The strict feed reader: its callers already filter by the operations this
-// build knows, so a row it cannot represent is not one to show. Let it throw.
-export function receiptFromRow(row: typeof receipts.$inferSelect): Receipt {
-  return receiptSchema.parse(receiptFields(row));
-}
-
-// The single read passes an operation this build does not know, as a newer
-// replica may have written it; the row stays visible under its stored name.
-export function receiptReadFromRow(
-  row: typeof receipts.$inferSelect,
-): ReceiptRead {
-  return receiptReadSchema.parse(receiptFields(row));
 }
 
 const CREATED_AT_TEXT = sql<string>`${sessions.createdAt}::text`;

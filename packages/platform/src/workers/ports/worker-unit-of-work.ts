@@ -1,6 +1,7 @@
 import type {
   ApiErrorCode,
   AttemptState,
+  BootstrapClaimResponse,
   CheckpointBlockReason,
   CheckpointRef,
   CheckpointRequest,
@@ -13,10 +14,12 @@ import type {
   PauseBlockedReason,
   PermissionGrant,
   PlatformPrompt,
+  ReplacedBase,
   RuntimeKind,
   SanitizedToolDecision,
   SessionExtension,
   SpecSource,
+  StashLeftOut,
   WebSearchDomains,
   WorkerEvent,
   WorkspaceMcpLeftOut,
@@ -156,6 +159,9 @@ export type WorkerBinding = {
   // none. The claim's engine version comes from it, not the catalog: a
   // launch on the previous image runs that image's engine.
   launchRuntime?: ImageRuntime | undefined;
+  // What its claim response adds from the repositories' configuration files;
+  // empty for a worker that did not announce `session_environment`.
+  repositoryOnWire?: Pick<BootstrapClaimResponse, "session_environment">;
 };
 
 export type ClaimInput = {
@@ -229,9 +235,19 @@ export type ClaimInput = {
   // restarted is not bound to one that did not: where the volume is gone
   // that worker would clone anew and the uncommitted files would be lost.
   workspaceRestore?: true;
+  // The worker announced `remote_base_restore`. A session whose checkpoint
+  // names a remote base is not bound to one that did not: that worker could
+  // not open the bundles, which leave out what the remote has.
+  remoteBaseRestore?: true;
   // The worker announced `egress_start_bind`: its `egress_report` token waits
   // for the worker's own bind, and no `/forward` question binds it.
   egressStartBind?: true;
+  // The worker announced `session_environment`: its claim may carry the
+  // public values of its repositories' configuration files.
+  sessionEnvironment?: true;
+  // It also announced `werft_mcp`, so it can report how their commands went.
+  // A worker that cannot is never counted as silent.
+  reportsRepositoryCommands?: true;
   // The fingerprints of the authorities the claim hands the worker
   // (`egress_trust`), kept on the attempt as what it trusts; absent when it
   // hands none.
@@ -399,6 +415,9 @@ export type ClaimResult =
   // The session's context was restarted and this worker did not announce
   // `workspace_restore`. Nothing was bound, counted or marked.
   | { outcome: "workspace_restore_unsupported" }
+  // The session's checkpoint names a remote base and this worker did not
+  // announce `remote_base_restore`. Nothing was bound, counted or marked.
+  | { outcome: "remote_base_restore_unsupported" }
   // The worker runs another combination than its launch was reserved under:
   // the image's configured runtime is wrong. Nothing was bound and the
   // session is untouched; the launch was asked to go and the image refused
@@ -595,6 +614,7 @@ export type FinalizeInput = {
   checkpointTranscriptBytes?: number;
   checkpointOutputs?: readonly CheckpointOutputObject[];
   checkpointOutputsDigest?: string | null;
+  checkpointRemoteBaseCommit?: string;
   checkpointRuntime?: RuntimeFingerprint;
   checkpointChanges?: CheckpointChanges | undefined;
 };
@@ -638,6 +658,7 @@ export type CommitCheckpointInput = {
   checkpointTranscriptBytes?: number;
   checkpointOutputs?: readonly CheckpointOutputObject[];
   checkpointOutputsDigest?: string | null;
+  checkpointRemoteBaseCommit?: string;
   checkpointRuntime?: RuntimeFingerprint;
   checkpointChanges?: CheckpointChanges | undefined;
 };
@@ -773,6 +794,10 @@ export type ReadyInput = {
    * stored; the session's thread and timeline are told once per revision.
    */
   unrestoredPaths?: { paths: readonly string[]; count: number };
+  /** Stash entries that checkpoint did not carry, by reason; told once per revision. */
+  stashLeftOut?: StashLeftOut;
+  /** That checkpoint's changes were merged onto a new base; told once. */
+  replacedBase?: ReplacedBase & { revision: number };
 };
 export type ReadyResult =
   // `activated` when this report completed a resume from `paused`.

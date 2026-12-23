@@ -10,8 +10,9 @@ export const shellKo = {
   "shell.search.none": "찾은 것이 없습니다",
   "shell.search.count": "{count}개 찾음",
   "shell.search.hint": "↑↓ 고르기 · Enter 열기 · Esc 닫기",
-  "shell.group.workspace": "워크스페이스",
+  "shell.group.organization": "조직 설정",
   "shell.group.agentConnections": "연결·도구",
+  "shell.group.system": "시스템 설정",
   "shell.backToAdmin": "관리로 돌아가기",
   "shell.account": "사용자 메뉴",
   "shell.docs": "Werft 문서",
@@ -28,7 +29,6 @@ export const shellKo = {
   "shell.all": "전체 {count}",
   "shell.agentsAll": "에이전트 모두 보기",
   "shell.sessionsAll": "세션 모두 보기",
-  "shell.more": "{count}개 더 보기",
   "shell.statusUnknown": "상태를 알지 못함",
   "shell.start.lead":
     "에이전트를 고르고 첫 글을 씁니다. 세션이 하나 생기고 내 세션에 보입니다.",
@@ -60,7 +60,10 @@ export const shellKo = {
   "shell.more.note.operations": "비용, 지금 도는 것, 도구, 에이전트 예산",
   "shell.more.note.achievements": "성과와 그 비용",
   "shell.more.note.members": "사람, 팀, 초대",
-  "shell.more.note.workspaceSettings": "일반, 로그인, 연결·도구",
+  "shell.more.note.auditLog": "누가 무엇을 바꿨는지",
+  "shell.more.note.workspaceSettings": "조직, 연결·도구, 시스템",
+  "shell.more.note.account":
+    "언어·테마, 연동 계정, 로그인 수단, 로그인한 기기, 개인 API 키",
   "shell.mySessions": "내 세션",
   "shell.lostCheckpoints":
     "시험 설치: 다시 켜서 세션 {count}개의 맥락을 잃었습니다",
@@ -86,8 +89,9 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
   "shell.search.none": "Nothing found",
   "shell.search.count": "{count} found",
   "shell.search.hint": "↑↓ to move · Enter to open · Esc to close",
-  "shell.group.workspace": "Workspace",
+  "shell.group.organization": "Organization",
   "shell.group.agentConnections": "Connections & tools",
+  "shell.group.system": "System",
   "shell.backToAdmin": "Back to Admin",
   "shell.account": "User menu",
   "shell.docs": "Werft docs",
@@ -104,7 +108,6 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
   "shell.all": "All {count}",
   "shell.agentsAll": "View all agents",
   "shell.sessionsAll": "View all sessions",
-  "shell.more": "{count} more",
   "shell.statusUnknown": "Status unknown",
   "shell.start.lead":
     "Pick an agent and write the first message. A session is created and shows in My sessions.",
@@ -138,7 +141,11 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
   "shell.more.note.operations": "Cost, running now, tools, agent budgets",
   "shell.more.note.achievements": "Achievements and their cost",
   "shell.more.note.members": "People, teams, invites",
-  "shell.more.note.workspaceSettings": "General, login, connections & tools",
+  "shell.more.note.auditLog": "Who changed what",
+  "shell.more.note.workspaceSettings":
+    "Organization, connections & tools, system",
+  "shell.more.note.account":
+    "Language & theme, linked accounts, sign-in methods, signed-in devices, personal API keys",
   "shell.mySessions": "My sessions",
   "shell.lostCheckpoints":
     "Test installation: a restart lost the context of {count} sessions",
@@ -164,8 +171,9 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.search.none": "見つかりませんでした",
   "shell.search.count": "{count}件見つかりました",
   "shell.search.hint": "↑↓ で移動 · Enter で開く · Esc で閉じる",
-  "shell.group.workspace": "ワークスペース",
-  "shell.group.agentConnections": "接続・ツール",
+  "shell.group.organization": "組織設定",
+  "shell.group.agentConnections": "連携・ツール",
+  "shell.group.system": "システム設定",
   "shell.backToAdmin": "管理に戻る",
   "shell.account": "ユーザーメニュー",
   "shell.docs": "Werft ドキュメント",
@@ -182,7 +190,6 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.all": "すべて {count}",
   "shell.agentsAll": "エージェントをすべて表示",
   "shell.sessionsAll": "セッションをすべて表示",
-  "shell.more": "ほか {count} 件",
   "shell.statusUnknown": "状態不明",
   "shell.start.lead":
     "エージェントを選んで最初のメッセージを書きます。セッションが1件作成され、自分のセッションに表示されます。",
@@ -216,7 +223,10 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.more.note.operations": "費用・現在の稼働・ツール・エージェントの予算",
   "shell.more.note.achievements": "成果とその費用",
   "shell.more.note.members": "メンバー・チーム・招待",
-  "shell.more.note.workspaceSettings": "一般・ログイン・接続・ツール",
+  "shell.more.note.auditLog": "誰が何を変更したか",
+  "shell.more.note.workspaceSettings": "組織、連携・ツール、システム",
+  "shell.more.note.account":
+    "言語・テーマ、連携アカウント、ログイン方法、ログイン中の端末、個人 API キー",
   "shell.mySessions": "自分のセッション",
   "shell.lostCheckpoints":
     "試験インストール: 再起動でセッション{count}件のコンテキストを失いました",

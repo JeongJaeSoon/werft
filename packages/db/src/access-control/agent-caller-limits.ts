@@ -7,7 +7,6 @@ import {
   effectiveToolsSchema,
   GITHUB_MCP_SERVER,
   MCP_TOOL_PREFIX,
-  mcpStartSchema,
   retiredCatalogServerOf,
   type WorkspaceMcpStart,
   workspaceMcpStartSchema,
@@ -48,7 +47,6 @@ import {
   catalogRepositories,
   memberTeamMembers,
   memberTeams,
-  retiredCatalogMcp,
   turns,
 } from "../schema.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
@@ -82,7 +80,6 @@ function ruleOf(row: Row): CallerLimitRuleFacts {
     tools_deny: sorted(row.toolsDeny) ?? [],
     repositories: sorted(row.repositories),
     mcp_servers: sorted(row.mcpServers),
-    credentials_deny: sorted(row.credentialsDeny) ?? [],
   };
 }
 
@@ -262,16 +259,10 @@ export function lockCallerLimit(
   return callerLimitOf(tx, input, true);
 }
 
-const strings = (value: unknown): string[] =>
-  Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === "string")
-    : [];
-
 // What a release reaches less the retired catalog server its card names:
-// that server, its `mcp__<name>__` tools and the credential name it used.
+// that server and its `mcp__<name>__` tools.
 type ReleaseFacts = {
   agentId: string;
-  credentialRefs: string[];
   /** `effective_tools.mcp` less the retired server's tools. */
   mcpTools: string[];
   snapshot: unknown;
@@ -294,26 +285,12 @@ async function releaseFacts(
     .where(eq(agentReleases.id, releaseId))
     .limit(1);
   if (!row) return null;
-  const capabilities = (
-    row.card as { capabilities?: { credential_refs?: unknown } } | null
-  )?.capabilities;
   const retired = retiredCatalogServerOf(row.card);
-  const [retiredRow] =
-    retired === null
-      ? []
-      : await tx
-          .select({ credentialRef: retiredCatalogMcp.credentialRef })
-          .from(retiredCatalogMcp)
-          .where(eq(retiredCatalogMcp.name, retired))
-          .limit(1);
   const effective = effectiveToolsSchema.safeParse(row.effectiveTools);
   const retiredPrefix =
     retired === null ? null : `${MCP_TOOL_PREFIX}${retired}__`;
   return {
     agentId: row.agentId,
-    credentialRefs: strings(capabilities?.credential_refs).filter(
-      (ref) => ref !== retiredRow?.credentialRef,
-    ),
     mcpTools: (effective.success ? effective.data.mcp : []).filter(
       (tool) => retiredPrefix === null || !tool.startsWith(retiredPrefix),
     ),
@@ -333,8 +310,6 @@ async function reachOf(
   input: {
     builtinTools: readonly string[];
     workspaceMcpStart: WorkspaceMcpStart | null;
-    /** A running session's `startRefsOf`, which wins over the card's. */
-    startRefs?: readonly string[] | null;
     githubPolicySource: string;
     repositories: readonly string[];
   },
@@ -359,7 +334,6 @@ async function reachOf(
     ],
     repositories: input.repositories,
     mcp_servers: [...servers],
-    credentials: input.startRefs ?? release.credentialRefs,
   };
 }
 
@@ -495,33 +469,12 @@ async function policyRepositories(
     : policy.settings.repositories;
 }
 
-// The names a session started with (`mcp_start`), less the one the retired
-// catalog server it names used: a selection could pick another server than
-// the card's. Null without a snapshot.
-async function startRefsOf(
-  tx: Database,
-  mcpStart: unknown,
-): Promise<string[] | null> {
-  const start = mcpStartSchema.safeParse(mcpStart).data;
-  if (start === undefined) return null;
-  const [retired] =
-    start.server === null
-      ? []
-      : await tx
-          .select({ credentialRef: retiredCatalogMcp.credentialRef })
-          .from(retiredCatalogMcp)
-          .where(eq(retiredCatalogMcp.name, start.server))
-          .limit(1);
-  return start.credential_refs.filter((ref) => ref !== retired?.credentialRef);
-}
-
 export async function sessionReach(
   tx: Database,
   session: {
     agentReleaseId: string | null;
     repositoryId: string | null;
     attachedRepositoryIds: readonly string[] | null;
-    mcpStart: unknown;
     workspaceMcpStart: unknown;
     githubPolicySource: string;
     githubPolicyStart: unknown;
@@ -542,7 +495,6 @@ export async function sessionReach(
     builtinTools: releaseBuiltinTools(release),
     workspaceMcpStart:
       workspaceMcpStartSchema.safeParse(session.workspaceMcpStart).data ?? null,
-    startRefs: await startRefsOf(tx, session.mcpStart),
     githubPolicySource: session.githubPolicySource,
     repositories: [
       ...(session.repositoryId === null ? [] : [session.repositoryId]),
@@ -711,7 +663,6 @@ async function put(
       tools_deny: sorted(rule.tools_deny) ?? [],
       repositories: sorted(rule.repositories),
       mcp_servers: sorted(rule.mcp_servers),
-      credentials_deny: sorted(rule.credentials_deny) ?? [],
     })),
   );
   return db.transaction(async (tx) => {
@@ -719,7 +670,6 @@ async function put(
       workspaceId,
       agentId,
       actorUserId: actor.userId,
-      managerRoles: input.managerRoles,
     });
     if ("outcome" in locked) return locked;
     const { manager, usage } = locked;
@@ -811,7 +761,6 @@ async function put(
           toolsDeny: rule.tools_deny,
           repositories: rule.repositories,
           mcpServers: rule.mcp_servers,
-          credentialsDeny: rule.credentials_deny,
           createdBy: actor.userId,
         })),
       );

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { type Caller, MANAGEMENT_ROLES } from "@werft-ai/platform";
+import type { Caller } from "@werft-ai/platform";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -74,7 +74,6 @@ integration("agent budget limit writes racing on PostgreSQL", () => {
         workspaceId,
         agentId,
         principal: by,
-        managerRoles: MANAGEMENT_ROLES["agent.budget.manage"] ?? [],
         agentAdmins: false,
         receiptId: randomUUID(),
         limit: { costUsd, tokens: null },

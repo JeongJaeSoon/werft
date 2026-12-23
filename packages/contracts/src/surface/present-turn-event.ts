@@ -1,3 +1,4 @@
+import type { WerftConfigFailureReason } from "../agents/werft-config.ts";
 import type {
   ApprovalCheckpointFailure,
   StatusEventPhase,
@@ -9,6 +10,8 @@ import {
   eventToolCall,
   eventToolResult,
   eventTurnEnd,
+  replacedBaseOf,
+  stashLeftOutOf,
   stoppedBackgroundCommands,
   stoppedForSeatHandover,
   unrestoredPathsOf,
@@ -65,6 +68,7 @@ export type TurnEventMessageKey =
   | "session.event.workerGone"
   | "session.event.cutTurnRetrying"
   | "session.event.cutTurnGaveUp"
+  | "session.event.drainHeld"
   | "session.event.modelMigrated"
   | "session.event.agentReleaseChanged"
   | "session.event.agentReleaseChangedModel"
@@ -75,10 +79,15 @@ export type TurnEventMessageKey =
   | "session.event.configBlocked"
   | "session.event.configUnavailable"
   | "session.event.configTools"
+  | "session.event.commandsGiven"
+  | `session.event.commandResult.${WerftConfigFailureReason | "succeeded"}`
+  | "session.event.commandsStopped"
   | "session.event.checkpointRestoreFallback"
   | "session.event.workspacePathsNotRestored"
   | "session.event.workspacePathsNotRestoredUnnamed"
   | "session.event.workspacePathsNotRestoredUnnamed.one"
+  | "session.event.workspaceStashNotRestored"
+  | "session.event.workspaceBaseMissing"
   | `session.event.approvalCheckpointFailed.${ApprovalCheckpointFailure}`
   | "session.event.repositoryRestoreFailed"
   | "session.event.backgroundTasksStopped"
@@ -90,6 +99,8 @@ export type TurnEventMessageKey =
   | "session.event.inputWaitParked"
   | "session.event.inputWaitExpired"
   | "session.event.inputWaitHeld"
+  | "session.event.agentDeleted"
+  | "session.event.permissionRevoked"
   | "session.event.heavyTokenUsePaused"
   | "session.event.init"
   | "session.event.vcsChanged"
@@ -415,6 +426,9 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
         ],
       };
     }
+    if (data.subtype === "turn_drain_held") {
+      return { label, summary: [message("session.event.drainHeld")] };
+    }
     // The release ids it carries name nothing to a reader; the models do,
     // and an event from before they were recorded has none.
     if (
@@ -536,6 +550,32 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
         ],
       };
     }
+    const replaced = replacedBaseOf(data);
+    if (replaced !== null) {
+      return {
+        label,
+        summary: [
+          message("session.event.workspaceBaseMissing", {
+            conflicts: String(replaced.conflicts),
+            kept: String(replaced.kept),
+          }),
+        ],
+      };
+    }
+    const stash = stashLeftOutOf(data);
+    if (stash !== null) {
+      return {
+        label,
+        summary: [
+          message("session.event.workspaceStashNotRestored", {
+            count: String(stash.ignored + stash.overLimit + stash.skipped),
+            ignored: String(stash.ignored),
+            overLimit: String(stash.overLimit),
+            skipped: String(stash.skipped),
+          }),
+        ],
+      };
+    }
     const stopped = stoppedBackgroundCommands(data);
     if (stopped !== null && stopped.length > 0) {
       return {
@@ -546,6 +586,35 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
           }),
         ],
       };
+    }
+    if (typeof data.repository === "string") {
+      const words = { repository: clip(data.repository) };
+      if (data.subtype === "repository_commands") {
+        return {
+          label,
+          summary: [message("session.event.commandsGiven", words)],
+        };
+      }
+      const results = {
+        succeeded: "session.event.commandResult.succeeded",
+        refused: "session.event.commandResult.refused",
+        command_failed: "session.event.commandResult.command_failed",
+        no_result: "session.event.commandResult.no_result",
+      } as const;
+      if (
+        data.subtype === "repository_command_result" &&
+        typeof data.outcome === "string" &&
+        Object.hasOwn(results, data.outcome)
+      ) {
+        const key = results[data.outcome as keyof typeof results];
+        return { label, summary: [message(key, words)] };
+      }
+      if (data.subtype === "repository_commands_stopped") {
+        return {
+          label,
+          summary: [message("session.event.commandsStopped", words)],
+        };
+      }
     }
     if (
       data.subtype === "repository_restore_failed" &&

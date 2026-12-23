@@ -968,7 +968,7 @@ describe("a session under the agent's settings", () => {
           ko: "workflow 파일 수정과 CI 결과 보기",
           ja: "ワークフローファイルの変更と CI 結果の確認",
         },
-        hint: '"Edit workflow files and see CI results" is off in this agent\'s GitHub settings; a workspace admin turns it on there. A session that started with it off keeps it off; a new session takes the change.',
+        hint: "\"Edit workflow files and see CI results\" is off in this agent's GitHub settings; a workspace admin turns it on there. This session takes the change at its next turn; only a preview session, or one the agent's new settings could not be applied to, needs a new session.",
       },
     });
 
@@ -978,7 +978,7 @@ describe("a session under the agent's settings", () => {
     ).toMatchObject({
       reason_code: "actions_off",
       off_in: "both",
-      hint: "\"Run workflows directly (run, rerun, cancel)\" is off in both the workspace GitHub ceiling and this agent's GitHub settings; a workspace admin turns on the ceiling first, then the agent's settings. The ceiling applies from the next call; a session that started with the agent's switch off keeps it off, and a new session takes the change.",
+      hint: "\"Run workflows directly (run, rerun, cancel)\" is off in both the workspace GitHub ceiling and this agent's GitHub settings; a workspace admin turns on the ceiling first, then the agent's settings. The ceiling applies from the next call, and the agent's settings from this session's next turn; only a preview session, or one the agent's new settings could not be applied to, needs a new session.",
     });
 
     // On for the agent, off in the ceiling: the same code, not the gate's
@@ -2140,13 +2140,55 @@ describe("get_pull_request (94S-1453)", () => {
     ).toEqual({ body: { ok: true, result: { number: 7, untrusted: true } } });
     expect(h.reads).toEqual([{ sessionId: SESSION, pushRequestId: PUSH }]);
     expect(h.configurationReads).toEqual([]);
-    for (const args of [{}, { push_request_id: PUSH, number: 7 }]) {
+    for (const args of [
+      {},
+      { push_request_id: PUSH, number: 7 },
+      { push_request_id: PUSH, repository_id: "app" },
+      { repository_id: "app" },
+      { number: 0 },
+      { number: 2_147_483_648 },
+    ]) {
       expect(payload(await h.call("get_pull_request", args))).toMatchObject({
         isError: true,
         body: { refusal: { code: "validation_error" } },
       });
     }
     expect(h.reads).toHaveLength(1);
+    expect(h.works).toEqual([]);
+  });
+
+  test("by number, asks the gate for a read of the session's repository or the one named", async () => {
+    const h = harness();
+    for (const args of [{ number: 7 }, { number: 7, repository_id: "docs" }]) {
+      expect(payload(await h.call("get_pull_request", args))).toMatchObject({
+        body: { ok: true, result: { number: 7, untrusted: true } },
+      });
+    }
+    expect(h.reads).toEqual([]);
+    expect(
+      h.works.map(({ purpose, repositoryId }) => [purpose, repositoryId]),
+    ).toEqual([
+      ["pull_request_read", undefined],
+      ["pull_request_read", "docs"],
+    ]);
+  });
+
+  test("only a refusal of the repository says how to add one", async () => {
+    const h = harness();
+    const hint = async (refusal: GitHubRefusal) => {
+      h.control.gateRefusal = refusal;
+      const { body } = payload(await h.call("get_pull_request", { number: 7 }));
+      const details = (body.refusal as { details: Record<string, unknown> })
+        .details;
+      expect(details.reason_code).toBe(refusal);
+      return details.hint;
+    };
+    for (const refusal of [
+      "repository_not_allowed",
+      "repository_none",
+    ] as const)
+      expect(await hint(refusal)).toContain("`attach_repository`");
+    expect(await hint("app_permission_missing")).toBeUndefined();
   });
 });
 

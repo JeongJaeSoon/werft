@@ -13,7 +13,6 @@ import type {
   AuditExportWaiting,
   CountAuditEventsResponse,
   ListAuditEventsResponse,
-  ListMembersResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import { ListToolbar } from "@werft-ai/react/components";
@@ -54,6 +53,7 @@ import {
   type Translate,
   useI18n,
 } from "../i18n/i18n.tsx";
+import { AuditRetention } from "./workspace-settings.tsx";
 
 /** Rows on one page of the list. */
 export const AUDIT_PAGE_SIZE = 50;
@@ -246,39 +246,35 @@ function auditPagesQuery(client: ApiClient, filter: Filter) {
   });
 }
 
-/** Every member a person can be picked from, read 100 at a time to the end. */
+/** Every member a person can be picked from. */
 function auditActorsQuery(client: ApiClient) {
   return {
     queryKey: scopedKey(client, "audit-actors"),
-    queryFn: async () => {
-      const items: ListMembersResponse["items"][number][] = [];
-      let cursor: string | null = null;
-      do {
-        const page = (await unwrap(
-          client.GET("/v1/members", {
-            params: { query: { limit: 100, ...(cursor ? { cursor } : {}) } },
-          }),
-        )) as ListMembersResponse;
-        items.push(...page.items);
-        cursor = page.next_cursor;
-      } while (cursor !== null);
-      return items;
-    },
+    queryFn: async () => (await unwrap(client.GET("/v1/audit/actors"))).items,
     retry: false,
   };
 }
 
-/** Settings > Workspace > Audit log: the admins' alone, menu and address. */
+/**
+ * The audit log and how long it shows. A workspace manager denied the log
+ * still has the retention setting here, and no records.
+ */
 export function AuditLogScreen() {
   const { t } = useI18n();
   const search = auditLogSearch(useSearch({ strict: false }));
-  if (!useHasPermission("audit_log.read")) {
-    return <StatusScreen kind="not-found" />;
-  }
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const reads = useHasPermission("audit_log.read");
+  const manages = useHasPermission("workspace.manage");
+  if (!reads && !manages) return <StatusScreen kind="not-found" />;
   return (
-    <Page title={t("auditLog.title")} description={t("auditLog.description")}>
+    <Page
+      title={t("auditLog.title")}
+      description={t(reads ? "auditLog.description" : "auditLog.denied")}
+    >
       {/* Another link opens the list afresh with its own filters. */}
-      <AuditLog key={JSON.stringify(search)} search={search} />
+      {reads ? <AuditLog key={JSON.stringify(search)} search={search} /> : null}
+      <OutcomeLine outcome={outcome} />
+      <AuditRetention onOutcome={setOutcome} />
     </Page>
   );
 }

@@ -3,7 +3,6 @@ import type {
   AgentIdentityStatus,
   SlackEventAgent,
   SlackEventKey,
-  WorkspaceRole,
 } from "@werft-ai/contracts";
 import type { Principal } from "../index.ts";
 
@@ -50,7 +49,7 @@ export interface AgentIdentityStore {
   /**
    * Pins the agent to the verified install of `appId` in `teamId`, under the
    * install's row lock so two links cannot both win it. Re-reads the
-   * caller's membership and right (`managerRoles`, or admin of that agent)
+   * caller's membership and right (their role, or admin of that agent)
    * in the same transaction. Writes a `link_agent_identity` receipt.
    */
   link(input: {
@@ -59,7 +58,6 @@ export interface AgentIdentityStore {
     agentId: string;
     key: SlackEventKey;
     credentialRef: string;
-    managerRoles: readonly WorkspaceRole[];
   }): Promise<LinkAgentIdentityResult>;
   /** Revokes the identity and writes a `revoke_agent_identity` receipt. */
   revoke(input: {
@@ -67,7 +65,6 @@ export interface AgentIdentityStore {
     workspaceId: string;
     agentId: string;
     identityId: string;
-    managerRoles: readonly WorkspaceRole[];
   }): Promise<RevokeAgentIdentityResult>;
   /** The agent's identities, active first, newest first within each. */
   list(

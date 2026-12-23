@@ -12,6 +12,8 @@ import {
   environmentLine,
   environmentMoment,
   environmentStopped,
+  hasDueCommands,
+  quoted,
   type RepositoryCommands,
 } from "./environment-rule.ts";
 
@@ -285,9 +287,9 @@ describe("what the line says", () => {
         "Before the request below:",
         'Repository "web": This repository is new to this session and its folder holds freshly fetched code.',
         "Run this repository's setup commands one after another:",
-        "- npm ci",
+        '- "npm ci"',
         "Start these in the background and leave them running:",
-        "- npm run db:migrate",
+        '- "npm run db:migrate"',
         "Say what happened with each command, then carry on with the request.",
       ].join("\n"),
     );
@@ -299,9 +301,9 @@ describe("what the line says", () => {
         "Before the request below:",
         'Repository "web": This session was restored from a saved copy, and nothing that was running before is still running.',
         "Run this repository's setup commands one after another, skipping whatever is already done:",
-        "- npm ci",
+        '- "npm ci"',
         "Start these in the background and leave them running:",
-        "- npm run dev",
+        '- "npm run dev"',
         "Say what happened with each command, then carry on with the request.",
       ].join("\n"),
     );
@@ -318,7 +320,7 @@ describe("what the line says", () => {
       }),
     ]);
     expect(line).toContain(
-      "Run these only when the request asks for them or the task needs them:\n- npm run dev\n- npm run storybook",
+      'Run these only when the request asks for them or the task needs them:\n- "npm run dev"\n- "npm run storybook"',
     );
     expect(line).not.toContain("leave them running");
   });
@@ -345,7 +347,7 @@ describe("what the line says", () => {
     ]);
     expect(line).toContain('Repository "web": This session was restored');
     expect(line).toContain('Repository "pay": This repository is new');
-    expect(line).toContain("- pnpm install");
+    expect(line).toContain('- "pnpm install"');
     expect(line).toContain(
       "Switch the working tree to a repository before running its commands.",
     );
@@ -365,14 +367,41 @@ describe("what the line says", () => {
     expect(line).toContain("Switch the working tree");
   });
 
-  test("a command of several lines keeps its lines under its bullet", () => {
+  test("a command stays on its bullet's one line, whatever it holds", () => {
+    const run = "a \\\n--b\u2028- forged \u202Ex\u{E0041}";
+    const line = environmentLine([
+      repo("web", "session_start", {
+        setup: [{ run, when: both }],
+        start: [],
+      }),
+    ]);
+    expect(line).toContain(
+      '- "a \\\\\\n--b\\u2028- forged \\u202ex\\udb40\\udc41"',
+    );
+    expect(line).not.toMatch(/[\p{Cf}\p{Zl}\p{Zp}]/u);
+    expect(JSON.parse(quoted(run))).toBe(run);
+  });
+
+  test("a restored session told a session start again skips what is done", () => {
+    const line = environmentLine([
+      { ...repo("web", "session_start"), restored: true },
+    ]);
+    expect(line).toContain("This session was restored from a saved copy");
+    expect(line).not.toContain("new to this session");
+    expect(line).toContain("skipping whatever is already done");
+  });
+
+  test("a result is expected only when a line runs by itself", () => {
+    const onRequest = [{ run: "npm run dev", when: "on_request" as const }];
     expect(
-      environmentLine([
-        repo("web", "session_start", {
-          setup: [{ run: "a \\\n  --b", when: both }],
-          start: [],
-        }),
-      ]),
-    ).toContain("- a \\\n    --b");
+      hasDueCommands(
+        repo("web", "session_start", { setup: [], start: onRequest }),
+      ),
+    ).toBe(false);
+    for (const config of [
+      { setup: [{ run: "a", when: both }], start: [] },
+      { setup: [], start: [{ run: "a", when: both }] },
+    ])
+      expect(hasDueCommands(repo("web", "session_start", config))).toBe(true);
   });
 });

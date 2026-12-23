@@ -172,7 +172,7 @@ describe("the work side's rows", () => {
       `${AGENT} · 끝남 1`,
       `${AGENT} · 끝남 2`,
     ]);
-    expect(moreOf("세션")).toEqual([["2개 더 보기", "/my-sessions"]]);
+    expect(moreOf("세션")).toEqual([]);
     const all = within(group("세션")).getByRole("link", {
       name: "전체 8, 세션 모두 보기",
     });
@@ -199,7 +199,7 @@ describe("the work side's rows", () => {
         `${AGENT} · 끝남 3`,
       ]),
     );
-    expect(moreOf("세션")).toEqual([["2개 더 보기", "/my-sessions"]]);
+    expect(moreOf("세션")).toEqual([]);
     expect(
       within(group("세션"))
         .getByRole("link", { current: "page" })
@@ -224,7 +224,7 @@ describe("the work side's rows", () => {
         `${AGENT} · 오래된 1`,
       ]),
     );
-    expect(moreOf("세션")).toEqual([["3개 더 보기", "/my-sessions"]]);
+    expect(moreOf("세션")).toEqual([]);
   });
 
   test("someone else's open session is not put among mine", async () => {
@@ -256,34 +256,49 @@ describe("the work side's rows", () => {
     expect(moreOf("세션")).toEqual([]);
   });
 
-  test("past 1,000 the rest's count says it is more", async () => {
+  test("past 1,000 the heading's total says it is more", async () => {
     renderAt("/inbox", {
       ...signedIn,
       ...workRoutes({ sessions: sessions(), total: 1_001 }),
     });
-    await waitFor(() =>
-      expect(moreOf("세션")).toEqual([["995+개 더 보기", "/my-sessions"]]),
-    );
+    await waitFor(() => expect(sessionRows()).toHaveLength(6));
     expect(
       within(group("세션")).getByRole("link", {
         name: "전체 1,000+, 세션 모두 보기",
       }).textContent,
     ).toBe("전체 1,000+");
+    expect(moreOf("세션")).toEqual([]);
   });
 
-  test("exactly 1,000: the rest's count is a number, not 'more'", async () => {
+  test("exactly 1,000: the heading's total is a number, not 'more'", async () => {
     renderAt("/inbox", {
       ...signedIn,
       ...workRoutes({ sessions: sessions(), total: 1_000 }),
     });
-    await waitFor(() =>
-      expect(moreOf("세션")).toEqual([["994개 더 보기", "/my-sessions"]]),
-    );
+    await waitFor(() => expect(sessionRows()).toHaveLength(6));
     expect(
       within(group("세션")).getByRole("link", {
         name: "전체 1000, 세션 모두 보기",
       }).textContent,
     ).toBe("전체 1000");
+    expect(moreOf("세션")).toEqual([]);
+  });
+
+  test("313 sessions: no 'more' row, and the heading's 전체 313 opens /my-sessions", async () => {
+    renderAt("/inbox", {
+      ...signedIn,
+      ...workRoutes({ sessions: sessions(), total: 313 }),
+    });
+    await waitFor(() => expect(sessionRows()).toHaveLength(6));
+    const all = within(group("세션")).getByRole("link", {
+      name: "전체 313, 세션 모두 보기",
+    });
+    expect([all.textContent, all.getAttribute("href")]).toEqual([
+      "전체 313",
+      "/my-sessions",
+    ]);
+    expect(moreOf("세션")).toEqual([]);
+    expect(sessionRows()).toHaveLength(6);
   });
 
   test("a status this build has not learned reads as unknown; the screen still draws", async () => {
@@ -331,7 +346,7 @@ describe("the work side's rows", () => {
         "에이전트 8",
       ]),
     );
-    expect(moreOf("에이전트")).toEqual([["2개 더 보기", "/dm"]]);
+    expect(moreOf("에이전트")).toEqual([]);
     expect(
       within(group("에이전트"))
         .getByRole("link", { name: "전체 8, 에이전트 모두 보기" })
@@ -368,6 +383,7 @@ describe("the work side's rows", () => {
     stopped_at: "2026-12-18T01:00:00.000Z",
   });
   for (const [items, more, shown, name, stopped] of [
+    [0, false, "0", "수신함 할 일 0개", undefined],
     [2, false, "2", "수신함 할 일 2개", undefined],
     [100, true, "100+", "수신함 할 일 100개 이상", undefined],
     [1, false, "3", "수신함 할 일 3개", [stoppedWait(), stoppedWait()]],
@@ -405,6 +421,19 @@ describe("the work side's rows", () => {
       );
     });
   }
+
+  test("the inbox's badge says no 0 while the docker notices are unread", async () => {
+    renderAt("/dm", {
+      ...signedIn,
+      ...workRoutes({}),
+      "GET /v1/pending-requests": () => json(200, { items: [], more: false }),
+      "GET /v1/repository-docker-notices": () => json(503, {}),
+    });
+    await waitFor(() => expect(agentRows()).toEqual([]));
+    await expect(
+      screen.findByRole("link", { name: "수신함 할 일 0개" }),
+    ).rejects.toThrow();
+  });
 
   test("folded, each list is one row whose count past 1,000 reads 1k+", async () => {
     localStorage.setItem(SIDEBAR_FOLD_STORAGE_KEY, "folded");

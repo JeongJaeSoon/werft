@@ -2,7 +2,6 @@ import type {
   AgentCallerLimitRule,
   AgentCallerLimits,
   AuthorizationSubject,
-  WorkspaceRole,
 } from "@werft-ai/contracts";
 import type { CallerLimitDimension } from "../index.ts";
 import type { TeamActor } from "./team-store.ts";
@@ -14,7 +13,7 @@ export type { CallerLimitDimension };
  * kind the table holds, a person's included, though the v1 API takes none.
  * `repositories` and `mcp_servers` list all the caller may use (`null` no
  * limit, `[]` none); a repository id the catalog no longer holds is not an
- * allowance. `tools_deny` and `credentials_deny` list what is refused.
+ * allowance. `tools_deny` lists what is refused.
  */
 export type CallerLimitRuleFacts = Omit<AgentCallerLimitRule, "target"> & {
   target: AgentCallerLimitRule["target"] | { kind: "user"; id: string };
@@ -30,8 +29,8 @@ export type CallerLimitsFacts = {
  * `unchanged`: the same rules were already stored (no receipt, no revision
  * move). `version_mismatch`: `ifMatch` is not the stored `limits_revision`;
  * `current` is. `team_not_found`: a rule names a team that is not live in the
- * agent's workspace. `team_not_allowed`: an actor outside `managerRoles`
- * named a team they are not in. `repository_not_in_catalog`: `repositoryIds`
+ * agent's workspace. `team_not_allowed`: an actor whose role does not
+ * hold the right named a team they are not in. `repository_not_in_catalog`: `repositoryIds`
  * are ids this edit adds to a target that the catalog does not hold (an id
  * the target already stored passes, whatever the catalog says now).
  * `actor_inactive`: the actor no longer manages the agent, read in the
@@ -66,9 +65,8 @@ export interface CallerLimitGate {
 export interface AgentCallerLimitsStore {
   get(workspaceId: string, agentId: string): Promise<AgentCallerLimits | null>;
   /**
-   * Replaces the whole set. `managerRoles` hold the right outright; anyone
-   * else must administer the agent, and may add a rule only for a team they
-   * are in.
+   * Replaces the whole set. Anyone whose role does not hold the right must
+   * administer the agent, and may add a rule only for a team they are in.
    */
   put(input: {
     actor: TeamActor;
@@ -76,6 +74,5 @@ export interface AgentCallerLimitsStore {
     agentId: string;
     rules: readonly AgentCallerLimitRule[];
     ifMatch: number;
-    managerRoles: readonly WorkspaceRole[];
   }): Promise<PutAgentCallerLimitsResult>;
 }

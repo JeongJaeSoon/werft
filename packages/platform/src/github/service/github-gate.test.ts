@@ -26,6 +26,7 @@ import type {
   GitHubRepositoryPin,
 } from "../ports/github-app-store.ts";
 import {
+  AGENT_DELETED_REFUSAL,
   type GitHubConnection,
   type GitHubConnections,
   type GitHubDispatchRecord,
@@ -239,6 +240,7 @@ function harness(
     repositoryCeiling?: RepositoryCeiling | null;
     githubEnabled?: boolean;
     pushStopped?: boolean;
+    agentDeleted?: boolean;
     ceiling?: GitHubCeiling;
     author?: ReturnType<typeof fakeConnection> | null;
     reviewer?: ReturnType<typeof fakeConnection> | null;
@@ -320,6 +322,7 @@ function harness(
               id: "agent-1",
               workspaceId: "owner-a",
               githubEnabled: state.githubEnabled,
+              deleted: options.agentDeleted === true,
             },
             release: { id: "release-1" },
             policy: state.policy ?? releasePolicy(state.github),
@@ -980,6 +983,50 @@ describe("refusals", () => {
     });
     expect(rerun.receipts[0]?.result).toMatchObject({ run_id: 5 });
   });
+
+  const review = { number: 1, commitId: "a".repeat(40), event: "COMMENT" };
+  test.each([
+    [{ purpose: "push" }, true],
+    [{ purpose: "pull_request" }, true],
+    [{ purpose: "merge" }, true],
+    [{ purpose: "review", review }, true],
+    [{ purpose: "dispatch", workflow: { file: "ci.yml", ref: "main" } }, true],
+    [{ purpose: "rerun", runId: 5 }, true],
+    [{ purpose: "clone" }, false],
+    [{ purpose: "actions_read" }, false],
+    [{ purpose: "pull_request_read" }, false],
+    [{ purpose: "outcome_refresh" }, false],
+  ] as Array<[Omit<GitHubWork, "sessionId">, boolean]>)(
+    "a deleted agent's session: %j is refused: %p",
+    async (work, writes) => {
+      // Stopped as the deletion leaves it; every switch is on.
+      const { grant, receipts, author, reviewer } = harness({
+        agentDeleted: true,
+        pushStopped: true,
+        github: settings({
+          features: features({ workflows: true, actions: true, review: true }),
+          actions_allow: [{ workflow: "ci.yml" }],
+        }),
+        ceiling: ALL_ON,
+      });
+      if (!writes) {
+        expect(await grant(work)).toMatchObject({ role: "author" });
+        return;
+      }
+      await expect(grant(work)).rejects.toMatchObject({
+        reasonCode: "agent_deleted",
+        message: AGENT_DELETED_REFUSAL,
+      });
+      expect(receipts).toMatchObject([
+        {
+          status: "failed",
+          result: { reason_code: "agent_deleted", purpose: work.purpose },
+          error: { message: AGENT_DELETED_REFUSAL },
+        },
+      ]);
+      expect([author?.issued, reviewer?.issued]).toEqual([[], []]);
+    },
+  );
 
   test("a refusal receipt names the human who started the session unless the work names an actor", async () => {
     const { grant, receipts } = harness({ githubEnabled: false });
@@ -2434,6 +2481,13 @@ describe("sessionGrant", () => {
   test("is null when the agent has GitHub off, and when no App serves the repositories", async () => {
     expect(await bundle({ githubEnabled: false }).sessionGrant()).toBeNull();
     expect(await bundle({ author: null }).sessionGrant()).toBeNull();
+  });
+
+  test("refuses a deleted agent's session", async () => {
+    const { sessionGrant } = bundle({ agentDeleted: true });
+    expect((await refused(sessionGrant() as Promise<unknown>)).reason).toBe(
+      "agent_deleted",
+    );
   });
 
   test("refuses settings it cannot read, without a receipt", async () => {

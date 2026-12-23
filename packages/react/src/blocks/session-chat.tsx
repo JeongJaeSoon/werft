@@ -7,11 +7,16 @@ import {
   isCutOffTurnReason,
   isNoApproverNotice,
   presentTurnEvent,
+  replacedBaseOf,
   type SessionDetail,
+  stashLeftOutOf,
   stoppedBackgroundCommands,
+  TURN_AGENT_DELETED_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
+  TURN_PERMISSION_REVOKED_REASON,
   TURN_WORKER_GONE_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
+  type TurnEventMessageKey,
   type TurnSummary,
   unrestoredPathsOf,
   type WakeupDropReason,
@@ -53,6 +58,12 @@ import { cutOffReasonWords } from "./session-steps.ts";
 import { SlackSource } from "./slack-message-link.tsx";
 import { useBlockText } from "./text.ts";
 import { toolLabel, toolTarget } from "./tool-line.ts";
+
+/** The words of a turn, started or not, that lost what it ran on. */
+const TAKEN_BACK: Partial<Record<string, TurnEventMessageKey>> = {
+  [TURN_AGENT_DELETED_REASON]: "session.event.agentDeleted",
+  [TURN_PERMISSION_REVOKED_REASON]: "session.event.permissionRevoked",
+};
 
 /** Closed without failing: the person or a rule ended it after its work. */
 export function sessionFinished(session: SessionDetail): boolean {
@@ -346,7 +357,11 @@ export function chatItems(
           at: frame.occurredAt,
           text,
         });
-      } else if (unrestoredPathsOf(payload.data) !== null) {
+      } else if (
+        unrestoredPathsOf(payload.data) !== null ||
+        stashLeftOutOf(payload.data) !== null ||
+        replacedBaseOf(payload.data) !== null
+      ) {
         // What a restore left out is gone from disk; the person may be
         // counting on it, so it is said in the conversation.
         items.push({
@@ -382,13 +397,21 @@ export function chatItems(
       } else {
         const presented = presentTurnEvent(payload).summary;
         // The turns from here on run other settings than the ones above it,
-        // so the person reads where that happened.
+        // or without a repository's commands, or nothing runs until the reader
+        // replies: said where it happened.
         if (
           presented.some(
             (part) =>
               "key" in part &&
               (part.key === "session.event.agentReleaseChanged" ||
-                part.key === "session.event.agentReleaseChangedModel"),
+                part.key === "session.event.agentReleaseChangedModel" ||
+                part.key === "session.event.drainHeld" ||
+                part.key === "session.event.commandsStopped" ||
+                part.key === "session.event.configPrevious" ||
+                part.key === "session.event.configDefault" ||
+                part.key === "session.event.configBlocked" ||
+                part.key === "session.event.configUnavailable" ||
+                part.key === "session.event.configTools"),
           )
         ) {
           items.push({
@@ -489,6 +512,16 @@ export function chatItems(
     }
   }
   for (const turn of turns ?? []) {
+    const taken = TAKEN_BACK[turn.terminal_reason ?? ""];
+    if (taken) {
+      items.push({
+        kind: "notice",
+        id: `ended:${turn.turn_id}`,
+        at: turn.ended_at ?? turn.created_at,
+        text: formatMessage({ key: taken }),
+      });
+      continue;
+    }
     if (turn.status !== "failed") continue;
     if (turn.terminal_reason === TURN_WORKSPACE_QUOTA_EXCEEDED_REASON) {
       items.push({

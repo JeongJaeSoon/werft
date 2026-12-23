@@ -80,7 +80,7 @@ async function set(
     if (role === null) return { outcome: "actor_inactive" };
     const holds = await holdsRight(tx, workspaceId, userId, {
       role,
-      roles: input.managerRoles,
+      action: "agent.budget.manage",
       agentId: input.agentAdmins ? agentId : null,
     });
     if (!holds) return { outcome: "outranked" };

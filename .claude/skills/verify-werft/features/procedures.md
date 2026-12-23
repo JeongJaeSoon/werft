@@ -193,10 +193,9 @@ ap_web GET /v1/agents
 ap_web GET /v1/administered-agents
 ap_web POST "/v1/agents/$AID/admins" "$(jq -nc --arg t "$TID" '{team_id:$t}')"
 ap_web GET "/v1/agents/$AID/admins"
-ap_web GET "/v1/agents/$AID/credential-bindings"
 ```
 
-기대: connections 200 `items`(연결마다 모델 목록). agent create 201 `agent`·`versions`. release 200 `release.id`. activate 200. 관리 목록에 에이전트가 있고 관리자 목록에 만든 owner와 추가 팀이 있다. credential-bindings는 200 빈 목록. 소스: `apps/control-host/src/api/routes/agents/agents.ts`, `agent-identities.ts`, `credential-bindings.ts`, `teams.ts`와 contracts의 access-control 스키마.
+기대: connections 200 `items`(연결마다 모델 목록). agent create 201 `agent`·`versions`. release 200 `release.id`. activate 200. 관리 목록에 에이전트가 있고 관리자 목록에 만든 owner와 추가 팀이 있다. 소스: `apps/control-host/src/api/routes/agents/agents.ts`, `agent-identities.ts`, `teams.ts`와 contracts의 access-control 스키마.
 
 ## P-WEB-AGENTS — 목록·마법사·상세
 
@@ -219,28 +218,9 @@ node "$B" "$RUN" open /agents/new
 node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 ```
 
-기대: 목록 “전체”·“관리하는 에이전트” SegmentedControl과 개수, 카드/표 보기. 상세 탭은 개요·설정·권한·기억·정해진 시간 실행·Slack·GitHub·대화. 자격 연결은 권한 탭에 있다. 각 탭의 `aria-selected`가 true인지 출력으로 확인한다. Radix 탭은 `el.click()`만으로 활성화되지 않으므로 `press … Enter`를 쓴다. 탭 주소 `?tab=settings|permissions|…`, 개요는 생략한다. 새 에이전트 마법사는 이름 → 하는 일 → 시험 → 채널 연결이다. [web-members-agents.md](web-members-agents.md)의 `/agents/new` 명령을 지금 owner 브라우저에서 한 번 실행한다(owner는 고를 팀이 둘 이상이면 `select @3 "$TID"`. 이름이 겹치면 실패).
+기대: 목록 “전체”·“관리하는 에이전트” SegmentedControl과 개수, 카드/표 보기. 상세 탭은 개요·설정·권한·기억·정해진 시간 실행·Slack·GitHub·대화. 각 탭의 `aria-selected`가 true인지 출력으로 확인한다. Radix 탭은 `el.click()`만으로 활성화되지 않으므로 `press … Enter`를 쓴다. 탭 주소 `?tab=settings|permissions|…`, 개요는 생략한다. 새 에이전트 마법사는 이름 → 하는 일 → 시험 → 채널 연결이다. [web-members-agents.md](web-members-agents.md)의 `/agents/new` 명령을 지금 owner 브라우저에서 한 번 실행한다(owner는 고를 팀이 둘 이상이면 `select @3 "$TID"`. 이름이 겹치면 실패).
 
-기대: 새 상세에 Member Helper가 있다("나중에 게시"라 게시 전). 설정 탭에서 카드 저장 후 버전 증가를 API로 재조회한다. API PATCH 카드·관리자 삭제·자격 연결/해제·활성화 충돌은 같은 파일의 상세 절차와 [access-control.md](access-control.md) f를 쓴다. f는 secret catalog 전제가 없으면 생략 사유를 기록한다.
-
-## P-API-CREDENTIALS — 자격 이름 연결·해제
-
-전제: AID, owner cookie. secret 값이 아니라 사용하지 않는 이름만 연결한다. 실제 외부 자격값의 유효성을 검사하는 절차가 아니다.
-
-```sh
-# Actor: owner.
-ap_as owner
-BOUND=$(ap_web POST "/v1/agents/$AID/credential-bindings" '{"credential_ref":"verify-reference"}')
-printf '%s\n' "$BOUND"
-BINDING=$(printf '%s\n' "$BOUND" | head -1 | jq -r .binding.id)
-printf 'BINDING=%s\n' "$BINDING"
-ap_web GET "/v1/agents/$AID/credential-bindings"
-ap_web POST "/v1/agents/$AID/credential-bindings" '{"credential_ref":"verify-reference"}'
-ap_web DELETE "/v1/agents/$AID/credential-bindings/$BINDING"
-ap_web GET "/v1/agents/$AID/credential-bindings"
-```
-
-기대: 최초 연결 200 `created:true`, binding.credential_ref verify-reference, receipt_id. 중복 연결 200 `created:false`, receipt_id null. 목록에 해당 이름, 삭제 200 revoked_at·revoke_notice·receipt_id. 마지막 활성 목록에서 빠진다. source: `packages/contracts/src/access-control/credential-bindings.ts`, `packages/platform/src/access-control/credential-binding-service.ts`.
+기대: 새 상세에 Member Helper가 있다("나중에 게시"라 게시 전). 설정 탭에서 카드 저장 후 버전 증가를 API로 재조회한다. API PATCH 카드·관리자 삭제·활성화 충돌은 같은 파일의 상세 절차를 쓴다.
 
 ## P-API-KEYS — 개인 key·에이전트 key
 
@@ -393,7 +373,7 @@ node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 
 `key Tab 1`로 키보드 입력 모드(focus-visible)를 활성화해야 focus 시 tooltip이 열린다.
 
-기대: sidebar는 "업무 | 관리" 전환과 그 쪽의 줄이다. `/`는 관리 쪽이라 owner sidebar 링크는 홈·에이전트·세션·사용량·한도·성과·구성원·워크스페이스 설정이다(업무 쪽의 "대화"는 전환을 눌러야 보인다). member에는 홈·구성원·워크스페이스 설정이 없으며 /usage와 팀 단독 sidebar 링크는 없다. 연동 계정·내 key·언어·테마는 sidebar 아래 사용자 줄의 메뉴에 있다. 홈 최근 세션의 에이전트는 이 SID에서 “—”다. 홈 “답이 필요한 요청”·“최근 세션”, 요청이 없으면 “지금 답할 요청이 없습니다”. 세션의 최근 시각은 상대 시각이다. 시각에 hover 또는 키보드 focus하면 정확한 시각 tooltip. 제목 속성만 검사하지 않는다. 요청이 있는 경우는 다음 권한 대본을 만든 뒤 다시 온다. 소스: `apps/web/src/routes/home.tsx`, `components/app-sidebar.tsx`, `apps/web/src/i18n/home.ts`.
+기대: sidebar는 "업무 | 관리" 전환과 그 쪽의 줄이다. `/`는 관리 쪽이라 owner sidebar 링크는 홈·에이전트·세션·사용량·한도·성과·구성원·워크스페이스 설정이다(업무 쪽의 "대화"는 전환을 눌러야 보인다). member에는 홈·구성원·워크스페이스 설정이 없으며 /usage와 팀 단독 sidebar 링크는 없다. 감사 기록 줄은 그 기록을 볼 수 있는 사람에게 보인다. 연동 계정·개인 API 키·언어·테마는 sidebar 아래 사용자 줄이 여는 내 계정에 있다. 홈 최근 세션의 에이전트는 이 SID에서 “—”다. 홈 “답이 필요한 요청”·“최근 세션”, 요청이 없으면 “지금 답할 요청이 없습니다”. 세션의 최근 시각은 상대 시각이다. 시각에 hover 또는 키보드 focus하면 정확한 시각 tooltip. 제목 속성만 검사하지 않는다. 요청이 있는 경우는 다음 권한 대본을 만든 뒤 다시 온다. 소스: `apps/web/src/routes/home.tsx`, `components/app-sidebar.tsx`, `apps/web/src/i18n/home.ts`.
 
 ## P-API-PENDING — 권한 요청·응답·SSE
 
@@ -496,28 +476,22 @@ node "$B" "$RUN" shot limits-member
 ```sh
 # Actor: member.
 ap_as member
-node "$B" "$RUN" open /settings/linked-accounts
+node "$B" "$RUN" open /account
 node "$B" "$RUN" eval 'document.querySelector("main").innerText'
-node "$B" "$RUN" shot linked
-node "$B" "$RUN" open /settings/api-keys
+node "$B" "$RUN" shot account
+node "$B" "$RUN" open /account/api-keys/new
 node "$B" "$RUN" eval 'document.querySelector("main").innerText'
-node "$B" "$RUN" open /settings/api-keys/new
-node "$B" "$RUN" eval 'document.querySelector("main").innerText'
-node "$B" "$RUN" open /settings/api-keys/agents
-node "$B" "$RUN" eval 'document.querySelector("main").innerText'
-node "$B" "$RUN" open /settings/api-keys/agents/new
+node "$B" "$RUN" open /account/api-keys/agents/new
 node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 node "$B" "$RUN" eval '({targets:[...document.querySelectorAll("main select option")].map(x=>x.textContent),submit:[...document.querySelectorAll("main button[type=submit]")].map(x=>({text:x.innerText,disabled:x.disabled,ariaDisabled:x.getAttribute("aria-disabled")}))})'
-node "$B" "$RUN" open /settings/preferences
-node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 node "$B" "$RUN" open /settings/workspace
 node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 node "$B" "$RUN" eval '({switches:document.querySelectorAll("main [role=switch]").length,links:[...document.querySelectorAll("[data-slot=app-sidebar] nav a")].map(x=>x.innerText)})'
 ```
 
-기대: 연동 목록 Slack “연결 안 됨”, GitHub·Google Workspace “준비 중”. key는 개인/에이전트 LinkTabs와 로드 후 개수(관리하는 에이전트가 없는 member는 탭이 없다). member에게 “조직 관리 key” 탭은 없다. 폼은 이름·권한 카드·만료일(필수 아님), 에이전트 폼은 에이전트 선택. 이 member는 P-API-TEAMS·AGENTS에서 Verify Helper 관리 팀에 속했으므로 그 에이전트의 에이전트 key를 발급할 수 있다. 폼의 에이전트 칸은 “에이전트를 고르세요 / Verify Helper”이며 선택 전 제출은 비활성이다. admin은 모든 에이전트, 에이전트 관리자는 그 에이전트의 key를 발급한다(`api-key-service.ts`의 `rightFor`, `api-keys.tsx`의 `AgentKeyForm`). 역할 member만으로 발급 불가라고 판정하지 않는다. key를 화면에서 발급하면 “새 key”에 값이 한 번 보이므로 shot/eval을 하지 않고 “목록으로”를 누른다. 발급·폐기 API는 P-API-KEYS와 마지막 정리로 확인한다.
+기대: 연동 목록 Slack “연결 안 됨”, GitHub·Google Workspace “준비 중”. 같은 쪽에 언어·테마, 로그인 수단, 로그인한 기기, 개인 API 키, 에이전트 키 구역이 있다(관리하는 에이전트가 없는 member는 에이전트 키 구역이 없다). member에게 “조직 API 키”는 없다. 폼은 이름·권한 카드·만료일(필수 아님), 에이전트 폼은 에이전트 선택. 이 member는 P-API-TEAMS·AGENTS에서 Verify Helper 관리 팀에 속했으므로 그 에이전트의 에이전트 key를 발급할 수 있다. 폼의 에이전트 칸은 “에이전트를 고르세요 / Verify Helper”이며 선택 전 제출은 비활성이다. admin은 모든 에이전트, 에이전트 관리자는 그 에이전트의 key를 발급한다(`api-key-service.ts`의 `rightFor`, `api-keys.tsx`의 `AgentKeyForm`). 역할 member만으로 발급 불가라고 판정하지 않는다. key를 화면에서 발급하면 “새 key”에 값이 한 번 보이므로 shot/eval을 하지 않고 “목록으로”를 누른다. 발급·폐기 API는 P-API-KEYS와 마지막 정리로 확인한다.
 
-언어·테마 화면에서 한국어·日本語·English와 테마를 고른다. member workspace는 switch 없이 읽기 전용. owner로 다시 로그인한다.
+언어·테마 구역에서 한국어·日本語·English와 테마를 고른다. member가 `/settings/workspace`를 열면 권한 없음 안내만 보인다. owner로 다시 로그인한다.
 
 ```sh
 # Actor: owner.
@@ -533,8 +507,9 @@ ap_web POST "/v1/workspaces/$WS/audit-retention" '{"audit_retention_days":29}'
 ap_web POST "/v1/workspaces/$WS/audit-retention" '{"audit_retention_days":30}'
 ap_web POST "/v1/workspaces/$WS/audit-retention" '{"audit_retention_days":90}'
 ap_web POST "/v1/workspaces/$WS/slack-guest" '{"slack_guest_enabled":true}'
-node "$B" "$RUN" open /settings/workspace
+node "$B" "$RUN" open /audit-log
 node "$B" "$RUN" eval 'document.querySelector("main").innerText'
+node "$B" "$RUN" open /settings/workspace/integrations/slack
 node "$B" "$RUN" eval '[...document.querySelectorAll("[role=switch]")].map(x=>({label:x.getAttribute("aria-label"),checked:x.getAttribute("aria-checked")}))'
 ap_web GET /v1/auth/me
 ap_as member
@@ -542,7 +517,7 @@ ap_web POST "/v1/workspaces/$WS/slack-guest" '{"slack_guest_enabled":false}'
 ap_as owner
 ```
 
-기대: workspace는 이름·ID·모델·감사 보존·Slack 게스트 Card. ID는 SecretField 복사, 모델은 mono Badge. 보존 29일은 400 `BAD_REQUEST` “Request body is invalid”, 30일은 200 `audit_retention_days:30`, 90일 복원도 200이다. 허용 범위 30–3650일. guest owner 200 뒤 me.settings 값 true, member 403 `details.reason_code:"role"`. 화면 switch도 true. 소스: `apps/web/src/routes/workspace-settings.tsx`, `apps/control-host/src/api/routes/access-control/workspaces.ts`. 다른 JSON 키로 보내 생긴 400을 보존 기간 경계 검증 성공으로 세지 않는다.
+기대: workspace는 이름·ID·모델 Card. 감사 보존은 `/audit-log`, Slack 게스트는 앱 연동의 Slack 탭에 있다. ID는 SecretField 복사, 모델은 mono Badge. 보존 29일은 400 `BAD_REQUEST` “Request body is invalid”, 30일은 200 `audit_retention_days:30`, 90일 복원도 200이다. 허용 범위 30–3650일. guest owner 200 뒤 me.settings 값 true, member 403 `details.reason_code:"role"`. 화면 switch도 true. 소스: `apps/web/src/routes/workspace-settings.tsx`, `apps/control-host/src/api/routes/access-control/workspaces.ts`. 다른 JSON 키로 보내 생긴 400을 보존 기간 경계 검증 성공으로 세지 않는다.
 
 ## P-API-SESSION-CONTROL — 후속 메시지·pause·resume·close
 

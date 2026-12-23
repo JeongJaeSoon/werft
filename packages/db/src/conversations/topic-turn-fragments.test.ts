@@ -33,9 +33,8 @@ const CHANNEL = "C0TOPIC";
 const OTHER_CHANNEL = "C0OTHER";
 
 /**
- * A topic's earlier answers as context (a1/T4): the conversation turn rows
- * of that topic only, read through the fragment source, and what a live
- * topic session read checked for deletion at each turn.
+ * The fragment source must return earlier answers from this topic only.
+ * Each turn checks whether anything the live topic session read was deleted.
  */
 describe("topic turn fragments", () => {
   let client: PGlite;
@@ -375,7 +374,9 @@ describe("topic turn fragments", () => {
     });
     expect(assembled).toMatchObject({
       outcome: "assembled",
-      text: "[your earlier answer] the deploy is at five\n[now] when was it?",
+      text: expect.stringMatching(
+        /\n\| \[your earlier answer\] the deploy is at five\nDATA>>>\n\n\[now\] when was it\?$/,
+      ),
     });
   });
 
@@ -407,6 +408,7 @@ describe("topic turn fragments", () => {
             : { turnId: last, ended: true, sources: [], overflow: false };
         },
       },
+      instructions: () => Promise.resolve(""),
       now: () => clock,
     });
     const turnOf = (text: string) =>
@@ -433,7 +435,7 @@ describe("topic turn fragments", () => {
     const runtimeId = conversationRuntimeIdSchema.parse(randomUUID());
     const serve = async (text: string) => {
       const turn = turnOf(text);
-      const out = await checks.handOut(turn, runtimeId);
+      const out = await checks.handOut(turn, runtimeId, true);
       checks.ended(turn.turn_id, true);
       last = turn.turn_id;
       return out;

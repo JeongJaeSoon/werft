@@ -11,7 +11,6 @@ import {
   type Caller,
   consoleSessionRequired,
   consoleUserOf,
-  MANAGEMENT_ROLES,
   NOT_FOUND,
   OUTRANKED,
   requirePermitted,
@@ -20,8 +19,6 @@ import {
 } from "../../access-control/index.ts";
 import type { GitHubAppStore } from "../ports/github-app-store.ts";
 import type { GitHubOAuthStore } from "../ports/github-settings.ts";
-
-const MANAGERS = MANAGEMENT_ROLES["workspace.manage"] ?? [];
 
 const noAuthorApp = () =>
   new SessionServiceError(
@@ -150,7 +147,7 @@ export function createGitHubAccountLinkService(deps: {
         await deps.oauth.putClientSecret(
           workspaceId,
           body.client_secret,
-          { principal: caller, receiptId, roles: MANAGERS },
+          { principal: caller, receiptId },
           body.client_id,
         ),
       );
@@ -180,7 +177,6 @@ export function createGitHubAccountLinkService(deps: {
         await deps.apps.setUserLink(workspaceId, body.connection_id, {
           principal: caller,
           receiptId,
-          roles: MANAGERS,
         }),
       );
       return {

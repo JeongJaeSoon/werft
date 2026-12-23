@@ -24,7 +24,6 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createPostgresAgentCallerLimitsStore } from "../access-control/agent-caller-limits.ts";
 import { createPostgresTeamStore } from "../access-control/member-teams.ts";
-import { createPostgresAgentStore } from "../agents/agents.ts";
 import { createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork } from "../index.ts";
 import * as schema from "../schema.ts";
 import {
@@ -50,7 +49,6 @@ import {
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
 const LIMITS = { storageLimitBytes: 1e15 };
 const SCOPES: SessionScope[] = [
   "sessions:read",
@@ -132,7 +130,6 @@ integration("caller limits on session create and input", () => {
   async function agentRelease(
     workspaceId: string,
     options: {
-      credentialRefs?: string[];
       tools?: string[];
       mcp?: string[];
     } = {},
@@ -151,9 +148,7 @@ integration("caller limits on session create and input", () => {
       id: versionId,
       agentId,
       versionNo: 1,
-      card: {
-        capabilities: { credential_refs: options.credentialRefs ?? [] },
-      },
+      card: { capabilities: {} },
       contentSha256: "a".repeat(64),
     });
     const releaseId = `rel-${randomUUID()}`;
@@ -264,7 +259,6 @@ integration("caller limits on session create and input", () => {
       agentId,
       rules,
       ifMatch: current?.revision ?? 1,
-      managerRoles: MANAGERS,
     });
     expect(["set", "unchanged"]).toContain(result.outcome);
   }
@@ -277,7 +271,6 @@ integration("caller limits on session create and input", () => {
     tools_deny: [],
     repositories: null,
     mcp_servers: null,
-    credentials_deny: [],
     ...patch,
   });
 
@@ -361,22 +354,6 @@ integration("caller limits on session create and input", () => {
       expect(
         (await create(outside, releaseId, { repository: repoB })).outcome,
       ).toBe("accepted");
-    });
-
-    test("a credential the card needs and the caller's limit denies is refused", async () => {
-      const ws = await workspace();
-      const owner = await person(ws, "admin");
-      const member = await person(ws);
-      const { agentId, releaseId } = await agentRelease(ws, {
-        credentialRefs: ["slack"],
-      });
-      await setRules(owner, agentId, [
-        rule({ kind: "workspace" }, { credentials_deny: ["slack"] }),
-      ]);
-      expect(await create(member, releaseId)).toEqual({
-        outcome: "caller_limited",
-        dimension: "credential",
-      });
     });
 
     test("a tool the release loads and the caller's limit denies is refused and logged; one the release lacks is not", async () => {
@@ -675,38 +652,6 @@ integration("caller limits on session create and input", () => {
         rule({ kind: "team", id: narrowTeam }, { repositories: [repoA.id] }),
       ]);
       expect((await append(narrow, id)).outcome).toBe("accepted");
-    });
-  });
-
-  describe("usable agents", () => {
-    test("an agent whose active release needs a denied credential is left out; a repository limit never hides one", async () => {
-      const ws = await workspace();
-      const owner = await person(ws, "admin");
-      const member = await person(ws);
-      const a = await agentRelease(ws, { credentialRefs: ["slack"] });
-      const b = await agentRelease(ws, { credentialRefs: ["jira"] });
-      const c = await agentRelease(ws);
-      const memberTeam = await team(owner, [member]);
-      await setRules(owner, a.agentId, [
-        rule({ kind: "team", id: memberTeam }, { credentials_deny: ["slack"] }),
-      ]);
-      await setRules(owner, c.agentId, [
-        rule({ kind: "workspace" }, { repositories: [] }),
-      ]);
-      const store = createPostgresAgentStore(db);
-      const listed = async (who: Caller) =>
-        (
-          await store.listUsable(
-            ws,
-            { userId: idOf(who), keyAgentId: null },
-            { after: null, size: 50 },
-          )
-        ).map((row) => row.agent.id);
-      const seen = await listed(member);
-      expect(seen).not.toContain(a.agentId);
-      expect(seen).toContain(b.agentId);
-      expect(seen).toContain(c.agentId);
-      expect(await listed(owner)).toContain(a.agentId);
     });
   });
 

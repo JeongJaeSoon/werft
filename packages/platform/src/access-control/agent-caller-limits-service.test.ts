@@ -24,7 +24,6 @@ const LIMITS: AgentCallerLimits = {
       tools_deny: ["shell"],
       repositories: [],
       mcp_servers: null,
-      credentials_deny: [],
     },
   ],
   revision: 2,
@@ -112,7 +111,6 @@ describe("caller limits service", () => {
       agentId: AGENT,
       rules: REQUEST.rules,
       ifMatch: 1,
-      managerRoles: ["admin"],
     });
   });
 

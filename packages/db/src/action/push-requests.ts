@@ -22,12 +22,12 @@ import {
   WORKFLOWS_PUSH_REASON_VALUES,
 } from "@werft-ai/contracts";
 import {
-  PUSH_REFUSAL_ERRORS,
   type PushJob,
   type PushRefusalRecord,
   type PushRequestDisplayReader,
   type PushRequestStore,
   type PushWriteResult,
+  pushRefusalError,
   type ToolSummaryContext,
 } from "@werft-ai/platform";
 import {
@@ -427,7 +427,7 @@ async function insertRefusal(
       ...input.result,
       ...(await routineOfAsk(tx, input.sessionId, input.actor, input.turnId)),
     },
-    error: PUSH_REFUSAL_ERRORS[input.refusal],
+    error: pushRefusalError(input.refusal, input.result.reason_code),
     actor: input.actor,
   });
   return id;
@@ -496,6 +496,7 @@ export function createPostgresPushRequests(
           attached: sessions.attachedRepositoryIds,
           releaseId: agentReleases.id,
           githubEnabled: agents.githubEnabled,
+          agentStatus: agents.status,
           repositoryCeiling: githubWorkspaceSettings.repositoryCeiling,
           ceilingRevision: githubWorkspaceSettings.revision,
           ...githubPolicyColumns,
@@ -522,6 +523,7 @@ export function createPostgresPushRequests(
       const policy = githubPolicyOfRow(row);
       return {
         repositoryId: row.repositoryId,
+        agentDeleted: row.agentStatus === "archived",
         stopped: await sessionPushStopped(
           db,
           sessionId.toLowerCase(),
@@ -1033,7 +1035,9 @@ export function createPostgresPushRequests(
           .where(eq(sessions.id, row.sessionId))
           .limit(1);
         const pushed = outcome.state === "pushed";
-        const error = pushed ? null : PUSH_REFUSAL_ERRORS[outcome.refusal];
+        const error = pushed
+          ? null
+          : pushRefusalError(outcome.refusal, outcome.reasonCode);
         const receiptId = randomUUID();
         await insertSystemReceipt(tx, {
           id: receiptId,
@@ -1098,7 +1102,13 @@ export function createPostgresPushRequests(
               ? {}
               : pushed
                 ? { prState: "due", prNextAttemptAt: null }
-                : { prState: "cancelled", prError: outcome.refusal }),
+                : {
+                    prState: "cancelled",
+                    prError:
+                      outcome.reasonCode === "agent_deleted"
+                        ? outcome.reasonCode
+                        : outcome.refusal,
+                  }),
           })
           .where(eq(pushRequests.id, row.id));
         if (row.flow === "actions") {

@@ -29,7 +29,7 @@ import type {
   ConversationTaskOutcome,
   ConversationTurnSurfaceSubject,
 } from "./conversation-tasks.ts";
-import { dataBlock } from "./m1-judge.ts";
+import { dataBlock } from "./data-block.ts";
 import type { M1Speaker } from "./m1-judgments.ts";
 import {
   MENTION_TURN_ATTEMPTS,
@@ -726,12 +726,14 @@ export async function endMentionTurns(deps: {
       await deps.retries.letGo(turnId);
       return "retried";
     }
-    // Deleted since, the channel stopped, the agent paused, its one-to-one
-    // conversations off, or the rollout off: as a first try, nothing said.
+    // Deleted since (its message or its agent), the channel stopped, the
+    // agent paused, its one-to-one conversations off, or the rollout off: as
+    // a first try, nothing said.
     // An input gone with a stop that came after this pass read the try's end
     // (and the channel on again) is said nothing too.
     if (
       started.outcome === "source_deleted" ||
+      started.outcome === "unknown_agent" ||
       started.outcome === "channel_stopped" ||
       started.outcome === "agent_inactive" ||
       started.outcome === "dm_off" ||
@@ -1172,6 +1174,14 @@ export function createConversationRuntimeTurns(deps: {
         input.takes?.includes(
           "follow_up_tools" satisfies ConversationTurnTake,
         ) === true;
+      const takesInstructionsNotice =
+        input.takes?.includes(
+          "instructions_notice" satisfies ConversationTurnTake,
+        ) === true;
+      const takesInstructionsBytes =
+        input.takes?.includes(
+          "instructions_bytes" satisfies ConversationTurnTake,
+        ) === true;
       const deadline = now().getTime() + input.waitMs;
       for (;;) {
         if (input.stop?.aborted === true) return null;
@@ -1194,7 +1204,12 @@ export function createConversationRuntimeTurns(deps: {
               ...checked
             } = deps.topicSessions === undefined
               ? turn
-              : await deps.topicSessions.handOut(turn, input.runtimeId);
+              : await deps.topicSessions.handOut(
+                  turn,
+                  input.runtimeId,
+                  takesInstructionsNotice,
+                  takesInstructionsBytes,
+                );
             const handed: ConversationRuntimeTurn = {
               ...checked,
               ...(takesRepositoryReadTools && repositoryReadTools !== undefined

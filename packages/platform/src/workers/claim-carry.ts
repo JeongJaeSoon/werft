@@ -28,6 +28,9 @@ export const UNCARRIED_CLAIMS: Record<Uncarried["outcome"], string> = {
   // `workspace_restore`.
   workspace_restore_unsupported:
     "The session's context was restarted and this worker does not bring a workspace back without its conversation yet",
+  // `remote_base_restore`.
+  remote_base_restore_unsupported:
+    "The session's checkpoint leaves out history its remote has and this worker does not fetch a remote base yet",
 };
 
 /**
@@ -45,17 +48,27 @@ export function claimCapabilitiesOf(
   | "qualifiedExtensionNames"
   | "renamedExtensionPlugins"
   | "workspaceRestore"
+  | "remoteBaseRestore"
   | "egressStartBind"
+  | "sessionEnvironment"
+  | "reportsRepositoryCommands"
 > {
   const on = <K extends string>(key: K, announced: true | undefined) =>
     announced === true ? ({ [key]: true } as { [P in K]: true }) : {};
   return {
+    ...on("sessionEnvironment", capabilities?.session_environment),
+    // The report tool is the built-in `werft` server's.
+    ...on(
+      "reportsRepositoryCommands",
+      capabilities?.session_environment && capabilities.werft_mcp,
+    ),
     ...on("workspaceMcp", capabilities?.workspace_mcp),
     ...on("workspaceMcpWide", capabilities?.workspace_mcp_wide),
     ...on("workspaceMcpOrdered", capabilities?.workspace_mcp_ordered),
     ...on("qualifiedExtensionNames", capabilities?.qualified_extension_names),
     ...on("renamedExtensionPlugins", capabilities?.renamed_extension_plugins),
     ...on("workspaceRestore", capabilities?.workspace_restore),
+    ...on("remoteBaseRestore", capabilities?.remote_base_restore),
     ...on("egressStartBind", capabilities?.egress_start_bind),
   };
 }

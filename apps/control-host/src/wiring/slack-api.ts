@@ -23,6 +23,7 @@ import {
 import {
   type AgentIdentityStore,
   type ChannelMemberStore,
+  type ChannelSharingReadable,
   type ConversationThreadReader,
   createSurfaceBindingService,
   createTaskProposalListService,
@@ -69,6 +70,7 @@ import {
   slackBotToken,
   slackPublicUrlsOf,
 } from "./chat-slack.ts";
+import { slackDockerBlocker } from "./slack-docker-block.ts";
 import { slackListenChanger } from "./slack-listen-change.ts";
 import {
   consoleTaskProposalStart,
@@ -528,6 +530,7 @@ export interface SlackInteractionsStageDeps {
   authorization: Param<typeof createSlackInteractionService>["authorization"];
   agents: AgentIdentityStore;
   bindings: SurfaceBindingStore;
+  sharing: ChannelSharingReadable;
   pending: Param<typeof createSlackInteractionService>["pending"];
   /** The role's session service: a press continues turns and opens tasks. */
   sessions: Param<typeof createSlackInteractionService>["sessions"] &
@@ -540,6 +543,8 @@ export interface SlackInteractionsStageDeps {
     typeof slackTaskProposalStarter
   >[0]["lookAroundTargets"];
   logger: StructuredLogger;
+  /** What a press of [Block] on the Docker notice saves the agent through. */
+  agentSettings: Parameters<typeof slackDockerBlocker>[0]["agentSettings"];
 }
 
 export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
@@ -557,6 +562,7 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     tasks: deps.tasks,
     proposals: slackTaskProposalStarter({ ...deps, links }),
     routines: slackRoutinePauser({ ...deps, links }),
+    docker: slackDockerBlocker({ ...deps, links }),
     routineProposals: slackRoutineProposalStarter({ ...deps, links }),
     listen: slackListenChanger({ ...deps, links }),
     waits: slackWaitTurner({ ...deps, links }),

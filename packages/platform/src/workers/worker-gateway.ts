@@ -56,7 +56,6 @@ import type {
   WorkerScope,
 } from "@werft-ai/contracts";
 import {
-  authorizationSubjectSchema,
   CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT,
   DEFAULT_WORKSPACE_ENFORCE,
   EGRESS_PACKAGES_OFF_REASON,
@@ -71,7 +70,6 @@ import {
   WORKSPACE_STOPPED_MESSAGE,
   WORKSPACE_STOPPED_REASON,
 } from "@werft-ai/contracts";
-import type { RuntimeFingerprint } from "@werft-ai/runtime-core";
 import {
   type AuthorizationPolicy,
   AuthorizationUndecidedError,
@@ -84,6 +82,7 @@ import {
   type JudgeConnections,
   type JudgmentEgressStore,
 } from "../achievements/index.ts";
+import { giverMayApprove } from "../action/index.ts";
 import type { CommitAttributionLedger } from "../action/ports/commit-attributions.ts";
 import { repoRefOf } from "../action/ports/forge.ts";
 import type {
@@ -115,11 +114,7 @@ import {
   sessionObjectPrefix,
 } from "../checkpoints/index.ts";
 import type { CheckpointPointer } from "../checkpoints/ports/checkpoint-store.ts";
-import type {
-  CheckpointChanges,
-  CheckpointOutputObject,
-  CheckpointVerifier,
-} from "../checkpoints/ports/checkpoint-verifier.ts";
+import type { CheckpointVerifier } from "../checkpoints/ports/checkpoint-verifier.ts";
 import {
   attachedMcpServers,
   attachedSkills,
@@ -181,6 +176,7 @@ import {
 } from "../titles/index.ts";
 import type { SessionTitleStore } from "../titles/ports/session-title-store.ts";
 import { hashToken } from "../token-hash.ts";
+import { standingAnswers } from "./answer-recheck.ts";
 import { forgeUnavailable, moved } from "./catalog-refusals.ts";
 import { claimCapabilitiesOf, UNCARRIED_CLAIMS } from "./claim-carry.ts";
 import {
@@ -256,6 +252,7 @@ import {
   proxyReads,
   publicRegistry,
 } from "./private-upstream.ts";
+import { readyLeftOut } from "./ready-left-out.ts";
 import {
   type RestorePlanInput,
   restorableOnWire,
@@ -269,6 +266,7 @@ import {
 } from "./settings-named-for.ts";
 import { slotOnWire, type WorkerHold } from "./slot-wire.ts";
 import { type TurnSettingOptions, turnSettingsOf } from "./turn-settings.ts";
+import { type VerdictFields, verdictFields } from "./verdict-fields.ts";
 import {
   type EgressAccessWriter,
   type EgressGrant,
@@ -540,6 +538,7 @@ export function createWorkerGateway(deps: {
     observePlace?: SessionPlaceObserver;
   };
   onMcpReceiptError?: (error: unknown) => void;
+  onAnswerJudgeError?: Parameters<typeof standingAnswers>[3];
   // Called when the note on why a model was cut could not be written; the
   // cut stands either way, and a lost note is not retried by a later regrant.
   onModelCutError?: (
@@ -1640,11 +1639,10 @@ export function createWorkerGateway(deps: {
     return pending;
   }
 
-  // The person who allowed the request, judged as they stand now on the
-  // request they answered: a member who took it over from a requester who
-  // left still passes only while that holds. Their Slack click's channel no
-  // longer stands in for the member check. A caller limit that now refuses
-  // the turn's requester refuses the call, whoever allowed it.
+  // The person who allowed the request, judged as they stand now: a member who
+  // took it over from a requester who left still passes only while that holds.
+  // A caller limit that now refuses the turn's requester refuses the call,
+  // whoever allowed it.
   async function judgeAllow(
     principal: WorkerPrincipal,
     request: AllowCheckRequest,
@@ -1669,50 +1667,37 @@ export function createWorkerGateway(deps: {
     if (before.callerLimited !== undefined) {
       return limited(before.callerLimited);
     }
-    const subject = authorizationSubjectSchema.safeParse(before.grant?.subject);
-    if (
-      before.grant === null ||
-      !subject.success ||
-      deps.authorization === undefined
-    ) {
+    if (before.grant === null || deps.authorization === undefined) {
       return { allowed: false };
     }
-    const { channel_id: _clicked, ...surface } = subject.data.surface;
-    const decision = await deps.authorization
-      .authorize({
-        subject: { ...subject.data, surface },
-        action: "session.approve",
-        resource: {
-          kind: "session",
-          id: fence.sessionId,
-          owner_scope: before.grant.ownerScope,
-          pending_request_id: request.request_id,
-        },
-        request_id: request.tool_call_id,
-      })
-      .catch((error: unknown) => {
-        // Neither yes nor no: the worker asks again rather than a person.
-        if (error instanceof AuthorizationUndecidedError) {
-          throw new WorkerGatewayError(
-            503,
-            "BACKEND_UNAVAILABLE",
-            "The allow could not be checked: storage is unavailable",
-            true,
-            undefined,
-            undefined,
-            error.retry?.afterSeconds,
-          );
-        }
-        throw error;
-      });
+    const { ownerScope, subject } = before.grant;
+    const stands = await giverMayApprove(deps.authorization, {
+      sessionId: fence.sessionId,
+      ownerScope,
+      allow: { requestId: request.request_id, subject },
+      requestId: request.tool_call_id,
+    }).catch((error: unknown) => {
+      // Neither yes nor no: the worker asks again rather than a person.
+      if (error instanceof AuthorizationUndecidedError) {
+        throw new WorkerGatewayError(
+          503,
+          "BACKEND_UNAVAILABLE",
+          "The allow could not be checked: storage is unavailable",
+          true,
+          undefined,
+          undefined,
+          error.retry?.afterSeconds,
+        );
+      }
+      throw error;
+    });
     // The lease or the session may have moved while the policy was asked,
     // and a limit set meanwhile refuses the call even when the policy says
     // no: refused, it is not put to a person.
     const after = await read();
     if (after.outcome !== "ok") return rejected(after);
     if (after.callerLimited !== undefined) return limited(after.callerLimited);
-    if (decision.outcome !== "allow") return { allowed: false };
-    return { allowed: after.grant !== null };
+    return { allowed: stands && after.grant !== null };
   }
 
   const imagePackages = imagePackagesCalls(deps.imagePackages);
@@ -1846,6 +1831,7 @@ export function createWorkerGateway(deps: {
         case "qualified_extension_names_unsupported":
         case "renamed_extension_plugins_unsupported":
         case "workspace_restore_unsupported":
+        case "remote_base_restore_unsupported":
           throw new WorkerGatewayError(
             503,
             "BACKEND_UNAVAILABLE",
@@ -2024,8 +2010,7 @@ export function createWorkerGateway(deps: {
             ...(binding.grants === undefined || binding.grants.length === 0
               ? {}
               : {
-                  // Only an image that keeps the allow bound gets the
-                  // rules, as pending-control-wire's withoutUnparsedRemember.
+                  // As pending-control-wire's withoutUnparsedRemember.
                   grants: binding.grants.map(
                     ({
                       remember_offer: offer,
@@ -2051,6 +2036,7 @@ export function createWorkerGateway(deps: {
             ...(gitAuthor === undefined ? {} : { git_author: gitAuthor }),
             ...(issued.length === 0 ? {} : { git_issued: issued }),
             ...(agentMemory ? { agent_memory: true as const } : {}),
+            ...binding.repositoryOnWire,
             ...(deps.telemetry === undefined
               ? {}
               : { telemetry: await deps.telemetry.claim() }),
@@ -2993,7 +2979,17 @@ export function createWorkerGateway(deps: {
         fence,
         request.capabilities?.repository_pins === true,
       );
-      return pendingControlResponseOf(result, request, attachments);
+      const answers = await standingAnswers(
+        deps.authorization,
+        fence.sessionId,
+        result.answers,
+        deps.onAnswerJudgeError,
+      );
+      return pendingControlResponseOf(
+        { ...result, answers },
+        request,
+        attachments,
+      );
     },
 
     // From one statement that judges the token, before anything else reads
@@ -3109,12 +3105,10 @@ export function createWorkerGateway(deps: {
       const settled = await work.peekFinalizeAtomic(attempt);
       if (settled.outcome !== "open") return finalizeAnswer(settled);
       const budget = await budgetNow();
-      let checkpointVersionsHeld = false;
-      let checkpointTranscriptBytes: number | undefined;
-      let checkpointOutputs: readonly CheckpointOutputObject[] | undefined;
-      let checkpointOutputsDigest: string | null | undefined;
-      let checkpointRuntime: RuntimeFingerprint | undefined;
-      let checkpointChanges: CheckpointChanges | undefined;
+      let recorded: VerdictFields = {
+        checkpointVersionsHeld: false,
+        checkpointChanges: undefined,
+      };
       if (request.checkpoint) {
         const checkpoint = request.checkpoint;
         const verdict = await checkpointInfrastructure(() =>
@@ -3143,12 +3137,7 @@ export function createWorkerGateway(deps: {
             `Checkpoint manifest rejected: ${verdict.reason}`,
           );
         }
-        checkpointVersionsHeld = verdict.versionsHeld === true;
-        checkpointTranscriptBytes = verdict.transcriptBytes;
-        checkpointOutputs = verdict.outputs;
-        checkpointOutputsDigest = verdict.outputsDigest;
-        checkpointRuntime = verdict.runtime;
-        checkpointChanges = verdict.changes;
+        recorded = verdictFields(verdict);
       }
       // Verification is a network call that can outlast the lease, so the
       // fence is judged against the clock at commit time, not the one this
@@ -3156,16 +3145,7 @@ export function createWorkerGateway(deps: {
       const finalized = await work.finalizeAtomic({
         ...attempt,
         budget,
-        checkpointVersionsHeld,
-        ...(checkpointTranscriptBytes === undefined
-          ? {}
-          : { checkpointTranscriptBytes }),
-        ...(checkpointOutputs === undefined ? {} : { checkpointOutputs }),
-        ...(checkpointOutputsDigest === undefined
-          ? {}
-          : { checkpointOutputsDigest }),
-        ...(checkpointRuntime === undefined ? {} : { checkpointRuntime }),
-        checkpointChanges,
+        ...recorded,
         now: now(),
       });
       // Not awaited: naming the session must never hold up its turn.
@@ -3262,20 +3242,7 @@ export function createWorkerGateway(deps: {
         await work.commitCheckpointAtomic({
           ...attempt,
           now: now(),
-          checkpointVersionsHeld: verdict.versionsHeld === true,
-          ...(verdict.transcriptBytes === undefined
-            ? {}
-            : { checkpointTranscriptBytes: verdict.transcriptBytes }),
-          ...(verdict.outputs === undefined
-            ? {}
-            : { checkpointOutputs: verdict.outputs }),
-          ...(verdict.outputsDigest === undefined
-            ? {}
-            : { checkpointOutputsDigest: verdict.outputsDigest }),
-          ...(verdict.runtime === undefined
-            ? {}
-            : { checkpointRuntime: verdict.runtime }),
-          checkpointChanges: verdict.changes,
+          ...verdictFields(verdict),
         }),
       );
     },
@@ -3575,10 +3542,7 @@ export function createWorkerGateway(deps: {
         fence,
         now: now(),
         restoredRevision: request.restored_revision,
-        ...(request.unrestored_paths === undefined ||
-        request.restored_revision === null
-          ? {}
-          : { unrestoredPaths: request.unrestored_paths }),
+        ...readyLeftOut(request),
       });
       if (result.outcome === "restore_mismatch") {
         throw new WorkerGatewayError(

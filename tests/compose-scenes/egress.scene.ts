@@ -60,3 +60,63 @@ test(
   },
   TIMEOUT,
 );
+
+// Prints counts, a status and the proxy's reason, never what a file holds.
+const packages = String.raw`bun -e '
+  import { readdirSync, readFileSync } from "node:fs";
+  const token = /we[k]_[A-Za-z0-9_-]{20,}/;
+  const read = (path) => { try { return readFileSync(path, "utf8"); } catch { return ""; } };
+  const home = process.env.HOME;
+  const files = readdirSync(home, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => read(entry.parentPath + "/" + entry.name));
+  const environments = readdirSync("/proc").filter((name) => /^\d+$/.test(name))
+    .map((pid) => read("/proc/" + pid + "/environ")).filter(Boolean);
+  const registry = /^registry=(.+)$/m.exec(read(home + "/.npmrc"))?.[1] ?? "";
+  const answer = await fetch(registry + "left-pad", { keepalive: false });
+  console.log("packages files=%d environments=%d held=%d host=%s status=%d refusal=%s",
+    files.filter(Boolean).length, environments.length,
+    [...files, ...environments].filter((text) => token.test(text)).length,
+    new URL(registry).hostname, answer.status,
+    (answer.headers.get("x-werft-refusal") ?? "none").split(":")[0]);
+'`;
+
+test(
+  "the packages token stays with the worker, and a package manager's read still meets the proxy's own check",
+  async () => {
+    const created = await api.createSession(
+      scripted("cs-packages-1", [bash(packages)], "probed"),
+    );
+    expect(created.status).toBe(201);
+    const sessionId = created.body.session_id;
+    expect((await api.settleAllowing(sessionId, "1")).status).toBe("completed");
+    const result = JSON.stringify(
+      (
+        await api.events(
+          sessionId,
+          (event) =>
+            event.event === "tool_result" && event.data.turn_id === "1",
+        )
+      ).at(-1)?.data.data,
+    );
+    const report =
+      /packages files=(\d+) environments=(\d+) held=(\d+) host=(\S+) status=(\d+) refusal=(\w+)/.exec(
+        result,
+      );
+    if (report === null) throw new Error("no packages probe counters");
+    console.log(report[0]);
+    const [, read, environments, held, host, status, refusal] = report;
+    // Four configuration files at least, and some process beside the probe.
+    expect(Number(read)).toBeGreaterThanOrEqual(4);
+    expect(Number(environments)).toBeGreaterThan(1);
+    // The suite's agent has the registries off, which the authorizer says
+    // only to a token it knows.
+    expect({ held, host, status, refusal }).toEqual({
+      held: "0",
+      host: "127.0.0.1",
+      status: "403",
+      refusal: "packages_off",
+    });
+  },
+  TIMEOUT,
+);

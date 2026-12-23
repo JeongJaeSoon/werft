@@ -160,7 +160,7 @@ config:
   # (STORAGE_LIMIT_BYTES, SESSION_COST_LIMIT_USD, SESSION_TOKEN_LIMIT), the
   # turn time
   # (MAX_TURN_SECONDS) and the provider retries (PROVIDER_MAX_RETRIES) are
-  # the owner's, in Settings > Workspace > Execution settings. Read and
+  # the owner's, in Settings > System > Session rules. Read and
   # carried no more: one still set here goes only to the migrate Job, which
   # names it as ignored. Remove it.
   limits:
@@ -207,7 +207,7 @@ config:
     # Pod: while one does not, those connections' calls are refused.
     privateDenyHosts: ""
     # Read by nothing now: the packages redirect hosts are kept in the
-    # console's Execution settings. Handed to the migrate Job one release
+    # console's Session rules. Handed to the migrate Job one release
     # more so it names the value as ignored; remove it.
     packagesRedirectAllowlist: ""
 
@@ -325,7 +325,7 @@ slack:
     requests: {cpu: 100m, memory: 256Mi}
     limits: {memory: 1Gi}
   # How long a Slack row waits for its web input's post before it closes is
-  # the owner's, in Settings > Workspace > Execution settings. One still set
+  # the owner's, in Settings > System > Session rules. One still set
   # here goes to the migrate Job, which carries it in while that setting has
   # nothing saved, and to the slack role for a rollback to the release
   # before; this release's slack role does not read it.
@@ -373,8 +373,8 @@ egressProxy:
   extraEnv: {}
 
 # The conversation runtime answers agents' conversation turns, such as a reply
-# to a Slack mention. It runs as one Pod of the newest Claude worker image that
-# is not retracted. If there is none, the release renders without it.
+# to a Slack mention. It runs the newest Claude worker image that is not
+# retracted. If there is none, the release renders without it.
 #
 # It is held as a worker Pod is (egress proxy only, no DNS, no provider key),
 # runs on the worker Pods' nodes (worker.nodeSelector, worker.tolerations) and
@@ -383,6 +383,12 @@ egressProxy:
 # token, so the Secret needs nothing for it. Its Pod requests 2560Mi of memory.
 conversationRuntime:
   enabled: true
+  # How many runtime Pods. An upgrade replaces them one at a time with no surge
+  # past this count (a terminating Pod is not counted), so with 1 no runtime
+  # takes new turns while its Pod is replaced. With 2 or more they are spread
+  # over zones and nodes, and a node drain evicts one at a time. Each Pod
+  # requests the memory below.
+  replicas: 1
   # A stopped runtime lets its running turns end, each until its lease (150s)
   # is up, then cuts one still running and reports it: the lease and 15s.
   terminationGracePeriodSeconds: 165
@@ -477,8 +483,8 @@ isolationCheck:
 checkpointGc:
   enabled: true
   schedule: "0 4 * * 0"
-  # Whether a run only counts is the owner's, in Settings > Workspace >
-  # Execution settings. Read and carried no more: one still set here goes
+  # Whether a run only counts is the owner's, in Settings > System >
+  # Session rules. Read and carried no more: one still set here goes
   # only to the migrate Job, which names it as ignored. Remove it.
   dryRun: null
   resources:
@@ -489,7 +495,7 @@ checkpointGc:
 
 # Moves events of long-idle sessions into held objects under session-archive/.
 # How long idle, and whether it only counts, are the owner's in Settings >
-# Workspace > Execution settings: an afterDays or dryRun set here goes only
+# System > Session rules: an afterDays or dryRun set here goes only
 # to the migrate Job, which names it as ignored. Remove it. Runs only with CHECKPOINT_OBJECT_PROTECTION=locked. Must not run
 # while a backup is being taken.
 sessionArchive:
@@ -589,8 +595,18 @@ worker:
         # images.pullSecrets Secrets in it.
         create: true
       # The docker slot's image, the one image the docker namespace runs
-      # privileged: <image>@sha256:<digest>. Empty: the chart's.
+      # privileged: <image>@sha256:<digest>. Empty: the official dind image
+      # the chart pins. It runs the chart's start script, files/docker-start.sh.
+      # On a closed network, change the registry alone and keep the digest.
       image: ""
+      # The docker disk, for pulled images and the data of the containers
+      # docker runs: a volume made for each Pod and gone with it, from
+      # storageClass (empty: the cluster's default).
+      diskMb: 8192
+      storageClass: ""
+      # The docker slot's own memory limit and CPUs, on top of the worker's.
+      memoryMb: 2048
+      cpus: 1
   # The level no worker is launched below: reduced, standard or highest.
   # An agent set lower launches at this level, and a session whose worker
   # would land below it (the installation lacks that level's runtime) waits
@@ -633,7 +649,7 @@ worker:
   priorityClasses:
     enabled: false
   # How long a worker with no input stays up is the owner's, in Settings >
-  # Workspace > Execution settings. Read and carried no more: one still set
+  # System > Session rules. Read and carried no more: one still set
   # here goes only to the migrate Job, which names it as ignored. Remove it.
   idleTimeoutSeconds: null
   # Node disk a worker may use outside its PVC (mostly its log), request
@@ -642,7 +658,7 @@ worker:
   workspace:
     quotaMb: 4096
     # How old an unowned workspace must be before it is reclaimed is the
-    # owner's, in Settings > Workspace > Execution settings. Read and carried
+    # owner's, in Settings > System > Session rules. Read and carried
     # no more: one still set here goes only to the migrate Job, which names
     # it as ignored. Remove it.
     gcMinAgeSec: null

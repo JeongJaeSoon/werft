@@ -60,17 +60,22 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { administers, insideAgent } from "./administers.ts";
 import { lockPeople } from "./people-locks.ts";
+import { notifyPermissionChange } from "./permission-store.ts";
 
 // The kind the channel of conversation `conversation` (a conversations row
 // or alias) has now, read from every binding of that channel in the
-// workspace, whichever agent or install holds it: of those that know a kind
-// (a partial or failed one may not), a live one before a revoked one, and a
-// private one first, so one binding that says private holds the channel
-// private; null with no binding that knows it.
+// workspace, whichever agent or install holds it, of those that know a kind
+// (a partial or failed one may not): a live private one, a live public one
+// whose bot is known to be in the channel, a revoked private one, then any
+// public one; null with no binding that knows it.
 // Qualified by hand: the outer query may read these tables.
-/** The kind a channel conversation's bindings record: private first, unknown is null. */
+/**
+ * The kind a channel conversation's bindings record, null when unknown. The
+ * one reading of it: `conversation` is any row with a workspace_id, team_id
+ * and channel_id.
+ */
 export const channelKindOf = (conversation: SQL) =>
-  sql`(SELECT pb.surface_kind FROM ${surfaceBindings} pb JOIN ${slackInstallations} pi ON pi.id = pb.installation_id WHERE pb.workspace_id = ${conversation}.workspace_id AND pi.team_id = ${conversation}.team_id AND pb.external_surface_id = ${conversation}.channel_id ORDER BY (pb.surface_kind IS NULL), (pb.revoked_at IS NULL) DESC, (pb.surface_kind = 'private_channel') DESC, pb.updated_at DESC, pb.id DESC LIMIT 1)`;
+  sql`(SELECT pb.surface_kind FROM ${surfaceBindings} pb JOIN ${slackInstallations} pi ON pi.id = pb.installation_id WHERE pb.workspace_id = ${conversation}.workspace_id AND pi.team_id = ${conversation}.team_id AND pb.external_surface_id = ${conversation}.channel_id AND pb.surface_kind IS NOT NULL ORDER BY CASE WHEN pb.surface_kind = 'private_channel' THEN CASE WHEN pb.revoked_at IS NULL THEN 0 ELSE 2 END WHEN pb.revoked_at IS NULL AND pb.membership = 'joined' THEN 1 ELSE 3 END LIMIT 1)`;
 
 /**
  * The session the enclosing query reads from `sessions` sits behind a private
@@ -174,26 +179,27 @@ export function sessionVisibleTo(db: Database, viewer: SessionViewer): SQL {
   return withinShare(db, viewer, inViewerChannel(viewer));
 }
 
-/** Recheck the database share for a turn admitted under the channel policy.
- * Slack membership cannot be queried under the session lock. A key never
- * passes the channel check, including when a channel became private later.
+/** Recheck the database share for turns admitted under the channel policy:
+ * which of the sessions are still shared with who asked. Slack membership
+ * cannot be queried under the session lock. A key never passes the channel
+ * check, including when a channel became private later.
  */
-export async function submittedTurnInShare(
+export async function submittedSessionsInShare(
   db: Database,
-  sessionId: string,
+  sessionIds: readonly string[],
   viewer: SessionViewer,
-) {
+): Promise<Set<string>> {
   const person = viewer.userId !== null && viewer.apiKeyId === null;
-  const [row] = await db
+  const rows = await db
     .select({ id: sessions.id })
     .from(sessions)
     .where(
       and(
-        eq(sessions.id, sessionId),
+        inArray(sessions.id, [...sessionIds]),
         withinShare(db, viewer, person ? sql`true` : null),
       ),
     );
-  return !!row;
+  return new Set(rows.map((row) => row.id));
 }
 
 function withinShare(db: Database, viewer: SessionViewer, channel: SQL | null) {
@@ -515,6 +521,7 @@ async function setShare(
     // Open streams re-read on this wakeup, and one that can no longer see
     // the session is refused there and ends.
     await notifyAfterCommit(tx, "session_events", sessionId);
+    await notifyPermissionChange(tx, input.workspaceId);
     const share = await readShare(tx, input.ownerId, sessionId);
     if (!share) throw new Error("session share vanished inside its write");
     return { outcome: "changed", share };

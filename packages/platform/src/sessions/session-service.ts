@@ -54,21 +54,16 @@ export function createSessionService(deps: SessionServiceDeps) {
   const kit = sessionServiceKit(deps);
   const { inputLimits, now, observePlace } = kit;
   const refusals = sessionRefusals(deps);
-  const { accepted, credentialUnbound, sessionSourceDeleted, sourceDeleted } =
-    refusals;
+  const { accepted, sessionSourceDeleted, sourceDeleted } = refusals;
   const details = sessionDetails(deps);
   const { detailOf } = details;
 
   // What an input's write came to, as the service answers it; null for a
   // push follow-up the session already has.
-  async function appended(
-    ownerId: string,
+  function appended(
     result: AppendMessageResult,
     agentPrivate: SessionServiceError | null,
-  ): Promise<PostSessionMessageResponse | null> {
-    if (result.outcome === "credential_unbound") {
-      throw await credentialUnbound(ownerId, result.agentId, result.receiptId);
-    }
+  ): PostSessionMessageResponse | null {
     const answer = accepted(result, {
       agent_private: () => agentPrivate ?? agentPrivateError(),
       source_deleted: (refused) =>
@@ -152,7 +147,7 @@ export function createSessionService(deps: SessionServiceDeps) {
           : { conversationTurnId: input.conversationTurnId }),
         ...(agentPrivate ? { agentPrivate: true as const } : {}),
       });
-      const response = await appended(actor.ownerId, result, agentPrivate);
+      const response = appended(result, agentPrivate);
       if (response === null)
         throw new Error("Only a push follow-up is queued once");
       return response;
@@ -196,7 +191,7 @@ export function createSessionService(deps: SessionServiceDeps) {
         channel: actor.subject.surface.kind,
         ...(agentPrivate ? { agentPrivate: true as const } : {}),
       });
-      const response = await appended(actor.ownerId, result, agentPrivate);
+      const response = appended(result, agentPrivate);
       if (response === null)
         throw new Error("Only a push follow-up is queued once");
       return response;
@@ -232,6 +227,7 @@ export function createSessionService(deps: SessionServiceDeps) {
           reason: "Continued in a new context from the Slack notice",
         },
         byTurn: true,
+        asWriter: true,
         now: now(),
       });
       return recoveryDecided(result);
@@ -273,7 +269,7 @@ export function createSessionService(deps: SessionServiceDeps) {
           decision: input.decision,
         },
       });
-      return appended(ownerId, result, null);
+      return appended(result, null);
     },
 
     async terminateSession(
@@ -458,6 +454,8 @@ export function createSessionService(deps: SessionServiceDeps) {
         idempotencyKey: input.idempotencyKey,
         payloadHash: payloadHash(input.body),
         decision: input.body,
+        asWriter: writerMay,
+        justified: input.justification !== undefined,
         now: now(),
       });
       return recoveryDecided(result);

@@ -10,7 +10,6 @@ import {
   EmptyState,
   formatTimestamp,
   IconTile,
-  Page,
   RowLines,
   RowList,
   SettingsSection,
@@ -32,6 +31,9 @@ import {
   useI18n,
 } from "../i18n/i18n.tsx";
 import { useLeave } from "../services.tsx";
+
+// The hash of the links that open this section.
+const SECTION_ID = "login-methods";
 
 /**
  * The `state` of the link this tab left for the provider with, so the
@@ -117,7 +119,7 @@ function MethodRow({
  * removing one. The server allows a change only from a session made in the
  * last ten minutes and says so in `can_change`.
  */
-export function LoginMethodsScreen() {
+export function LoginMethods() {
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const me = useMe();
@@ -162,6 +164,7 @@ export function LoginMethodsScreen() {
       void navigate({
         to: ".",
         replace: true,
+        resetScroll: false,
         state: ({ loginMethodLink: _, ...rest }) => rest,
       });
   };
@@ -242,12 +245,7 @@ export function LoginMethodsScreen() {
     const isLast = (method: MyLoginMethod) =>
       usable.every((other) => other.id === method.id);
     return (
-      <RowList
-        variant="joined"
-        aria-label={t("loginMethods.section")}
-        // The settings layout zeroes the row inset; a framed list needs it.
-        className="[--werft-row-padding-x:var(--werft-space-4)]"
-      >
+      <RowList variant="joined" aria-label={t("loginMethods.section")}>
         {methods.map((method) => {
           const isPassword = method.kind === "password";
           return (
@@ -344,11 +342,15 @@ export function LoginMethodsScreen() {
   };
 
   return (
-    <Page
+    <SettingsSection
+      id={SECTION_ID}
+      tabIndex={-1}
       title={t("loginMethods.title")}
-      description={t("loginMethods.description")}
+      description={t("loginMethods.sectionHint", {
+        email: me?.user?.email ?? "",
+      })}
     >
-      {/* Out of the flow while empty, or it takes a gap of the page's own. */}
+      {/* Out of the flow while empty, or it takes a gap of the section's own. */}
       <div
         ref={outcomeRef}
         tabIndex={-1}
@@ -371,14 +373,7 @@ export function LoginMethodsScreen() {
               {t("loginMethods.stale")}
             </Text>
           )}
-          <SettingsSection
-            title={t("loginMethods.section")}
-            description={t("loginMethods.sectionHint", {
-              email: me?.user?.email ?? "",
-            })}
-          >
-            {rows()}
-          </SettingsSection>
+          {rows()}
         </>
       )}
       <ConfirmDialog
@@ -411,6 +406,6 @@ export function LoginMethodsScreen() {
           if (removing) unlink.mutate(removing);
         }}
       />
-    </Page>
+    </SettingsSection>
   );
 }

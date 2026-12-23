@@ -1,6 +1,5 @@
 export const achievementRulesKo = {
   "achievementRules.nav": "성과 규칙",
-  "achievementRules.title": "성과 규칙",
   "achievementRules.description":
     "세션이 한 일 가운데 무엇을 성과로 셀지 정합니다. 규칙은 구분 아래 한 줄이고, 제목·성과 type·성과 정의를 하나씩 가집니다.",
   "achievementRules.addRule": "규칙 추가",
@@ -131,7 +130,6 @@ export const achievementRulesEn: Record<
   string
 > = {
   "achievementRules.nav": "Achievement rules",
-  "achievementRules.title": "Achievement rules",
   "achievementRules.description":
     "Decide which of the things sessions do count as achievements. A rule is one line under a category, with one title, one achievement type and one definition.",
   "achievementRules.addRule": "Add rule",
@@ -269,7 +267,6 @@ export const achievementRulesJa: Record<
   string
 > = {
   "achievementRules.nav": "成果ルール",
-  "achievementRules.title": "成果ルール",
   "achievementRules.description":
     "セッションがしたことのうち、何を成果として数えるかを決めます。ルールは区分の下の 1 行で、タイトル・成果 type・成果の定義を 1 つずつ持ちます。",
   "achievementRules.addRule": "ルールを追加",

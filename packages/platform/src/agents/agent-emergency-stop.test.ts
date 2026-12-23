@@ -73,13 +73,13 @@ function serviceWith(
   const store: AgentEmergencyStopStore = {
     async stop(input) {
       calls.push(
-        `stop:${input.workspaceId === WORKSPACE}:${input.agentId === AGENT}:${input.reason}:${JSON.stringify(input.managerRoles)}`,
+        `stop:${input.workspaceId === WORKSPACE}:${input.agentId === AGENT}:${input.reason}`,
       );
       return stopped;
     },
     async reenable(input) {
       calls.push(
-        `reenable:${input.workspaceId === WORKSPACE}:${input.agentId === AGENT}:${input.reason}:${JSON.stringify(input.managerRoles)}`,
+        `reenable:${input.workspaceId === WORKSPACE}:${input.agentId === AGENT}:${input.reason}`,
       );
       return { outcome: "reenabled", receiptId: null };
     },
@@ -137,8 +137,8 @@ describe("the agent's emergency stop service", () => {
         receipt_id: null,
       });
       expect(calls).toEqual([
-        'stop:true:true:leak:["admin"]',
-        'reenable:true:true:closed:["admin"]',
+        "stop:true:true:leak",
+        "reenable:true:true:closed",
       ]);
     });
   }
@@ -156,8 +156,8 @@ describe("the agent's emergency stop service", () => {
   test("an admin of another workspace asks the store only of their own workspace", async () => {
     const { calls } = await both(stranger);
     expect(calls).toEqual([
-      'stop:false:true:leak:["admin"]',
-      'reenable:false:true:closed:["admin"]',
+      "stop:false:true:leak",
+      "reenable:false:true:closed",
     ]);
   });
 

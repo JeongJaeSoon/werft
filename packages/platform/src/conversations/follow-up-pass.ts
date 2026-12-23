@@ -4,8 +4,8 @@ import {
   SCHEDULED_TURN_GRACE_MS,
 } from "@werft-ai/contracts";
 import type { ChannelMembership } from "../surface/ports/channel-member-checkable.ts";
+import { dataBlock } from "./data-block.ts";
 import { followUpNext } from "./follow-up-rules.ts";
-import { dataBlock } from "./m1-judge.ts";
 import type {
   DueFollowUp,
   FollowUpBlock,

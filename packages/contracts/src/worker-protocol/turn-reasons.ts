@@ -45,6 +45,19 @@ export const TURN_WORKER_GONE_REASON = "worker_gone";
 export const TURN_EMERGENCY_STOPPED_REASON = "emergency_stopped";
 
 /**
+ * The terminal reason of a turn the deletion of its agent ended, running or
+ * still queued. The session is only read from then on, so it is no cut-off
+ * reason a person may go on from.
+ */
+export const TURN_AGENT_DELETED_REASON = "agent_deleted";
+
+/**
+ * The terminal reason of a turn, running or still queued, that whoever asked
+ * for it could not ask for now: their permission, key or link was taken back.
+ */
+export const TURN_PERMISSION_REVOKED_REASON = "permission_revoked";
+
+/**
  * The reason a DM turn not started yet ends with when its agent's one-to-one
  * conversations are turned off: it is not tried again.
  */
@@ -152,6 +165,12 @@ export const TURN_RAN_LONG_REASON = "ran_long";
  * interrupt: nothing carries the turn on.
  */
 export const TURN_WORKER_DRAINED_REASON = "worker_drained";
+
+/**
+ * The subtype of the system event a session records when server shutdowns kept
+ * cutting a turn and it waits for a person.
+ */
+export const TURN_DRAIN_HELD = "turn_drain_held";
 
 /**
  * `details.reason_code` of the egress authorizer's refusal of an attempt's

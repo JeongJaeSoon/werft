@@ -114,9 +114,9 @@ describe("상태 화면", () => {
 describe("workspace shell", () => {
   test("/auth/me의 사용자·워크스페이스와 bootstrap checklist를 보인다", async () => {
     renderAt("/", meOk);
-    expect(await screen.findByRole("heading", { name: "홈" })).toBeDefined();
+    expect(await screen.findByRole("heading", { name: "현황" })).toBeDefined();
     expect(
-      screen.getByText("설치 전체 현황과 워크스페이스 점검 항목입니다."),
+      screen.getByText("워크스페이스가 지금 어떤지와 관리자가 볼 일입니다."),
     ).toBeDefined();
     const steps = within(
       await screen.findByRole("region", { name: "시작하기" }),
@@ -226,9 +226,10 @@ describe("workspace shell", () => {
         }),
       );
       await user.click(screen.getByRole("menuitem", { name: "로그아웃" }));
-      expect((await screen.findByRole("alert")).textContent).toContain(
-        "로그아웃하지 못해 아직 로그인된 상태입니다.",
-      );
+      // Home's own failed reads are alerts too.
+      expect(
+        await screen.findByText(/로그아웃하지 못해 아직 로그인된 상태입니다\./),
+      ).toBeDefined();
       expect(callsTo(api.calls, "/v1/auth/logout").length).toBe(1);
       expect(history.location.pathname).toBe("/");
     });
@@ -247,9 +248,9 @@ describe("workspace shell", () => {
       }),
     );
     await user.click(screen.getByRole("menuitem", { name: "로그아웃" }));
-    expect((await screen.findByRole("alert")).textContent).toContain(
-      "로그아웃하지 못해 아직 로그인된 상태입니다.",
-    );
+    expect(
+      await screen.findByText(/로그아웃하지 못해 아직 로그인된 상태입니다\./),
+    ).toBeDefined();
     expect(history.location.pathname).toBe("/");
     expect(screen.queryByText("로그아웃했습니다.")).toBeNull();
   });
@@ -283,7 +284,7 @@ describe("workspace shell", () => {
           ? apiError(401, "UNAUTHORIZED", "Authentication is required")
           : json(200, me()),
     });
-    expect(await screen.findByRole("heading", { name: "홈" })).toBeDefined();
+    expect(await screen.findByRole("heading", { name: "현황" })).toBeDefined();
     expired = true;
     await services.queryClient.refetchQueries({ queryKey: ["me"] });
     expect(await screen.findByText("로그인이 필요합니다")).toBeDefined();
@@ -318,7 +319,7 @@ describe("로그인", () => {
     );
     await user.type(screen.getByLabelText("비밀번호"), "correct horse battery");
     await user.click(screen.getByRole("button", { name: "로그인" }));
-    expect(await screen.findByRole("heading", { name: "홈" })).toBeDefined();
+    expect(await screen.findByRole("heading", { name: "현황" })).toBeDefined();
     expect(history.location.pathname).toBe("/");
     expect(services.queryClient.getQueryData(["stale"])).toBeUndefined();
     expect(callsTo(api.calls, "/v1/auth/login")[0]?.body).toEqual({
@@ -675,7 +676,9 @@ describe("i18n·반응형·키보드", () => {
       const { setViewport } = await import("@werft-ai/ui/test-support/dom");
       setViewport({ width, height: 800 });
       renderAt("/", meOk);
-      expect(await screen.findByRole("heading", { name: "홈" })).toBeDefined();
+      expect(
+        await screen.findByRole("heading", { name: "현황" }),
+      ).toBeDefined();
       expect(
         screen.getByRole("button", {
           name: "Owner · 어드민",
@@ -691,7 +694,7 @@ describe("i18n·반응형·키보드", () => {
     // axe label-content-name-mismatch compares an aria-label with the
     // visible text, avatar letter included; the name comes from content.
     expect(trigger.hasAttribute("aria-label")).toBe(false);
-    expect(trigger.textContent).toBe("OOwner · 어드민");
+    expect(trigger.textContent).toBe("OWOwner · 어드민");
     // The address is not written on the row; its title holds it.
     expect(within(trigger).queryByText("owner@example.com")).toBeNull();
     expect(trigger.getAttribute("title")).toBe("owner@example.com");
@@ -751,7 +754,7 @@ describe("i18n·반응형·키보드", () => {
     );
     await user.type(screen.getByLabelText("비밀번호"), "long enough to pass");
     await user.click(screen.getByRole("button", { name: "로그인" }));
-    await screen.findByRole("heading", { name: "홈" });
+    await screen.findByRole("heading", { name: "현황" });
     await waitFor(() => expect(streams()).toBe(2));
   });
 
@@ -786,7 +789,7 @@ describe("i18n·반응형·키보드", () => {
         signOuts += 1;
         signOut();
       };
-      await screen.findByRole("heading", { name: "홈" });
+      await screen.findByRole("heading", { name: "현황" });
       await waitFor(() => expect(streams()).toBe(1));
       await new Promise((resolve) => setTimeout(resolve, 100));
       expect(signOuts).toBe(0);
@@ -800,7 +803,7 @@ describe("i18n·반응형·키보드", () => {
       );
       await user.type(screen.getByLabelText("비밀번호"), "long enough to pass");
       await user.click(screen.getByRole("button", { name: "로그인" }));
-      await screen.findByRole("heading", { name: "홈" });
+      await screen.findByRole("heading", { name: "현황" });
       await waitFor(() => expect(streams()).toBe(2));
     },
   );

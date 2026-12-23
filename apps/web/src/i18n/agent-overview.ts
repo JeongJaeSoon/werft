@@ -9,7 +9,8 @@ export const agentOverviewKo = {
     "새 세션을 더 받지 않고, Slack 연결과 에이전트 API 키도 함께 끊깁니다. 지난 세션은 그대로 볼 수 있습니다.",
   "agent.deleteTitle": "다음 에이전트를 삭제할까요? {name}",
   "agent.deleteConsequence":
-    "되돌릴 수 없습니다. 같은 식별자는 새 에이전트에 다시 쓸 수 있습니다.",
+    "도는 작업이 멈추고 기존 세션은 읽기만 됩니다. 되돌릴 수 없습니다. 같은 식별자는 새 에이전트에 다시 쓸 수 있습니다.",
+  "session.agentDeleted": "삭제된 에이전트라 이어 갈 수 없습니다.",
   "agent.panel.none": "없음",
   "agent.overview.notActive":
     "아직 게시하지 않았습니다. 저장한 설정을 시험해 본 뒤 게시하면 담당 팀의 새 세션이 이 에이전트를 씁니다.",
@@ -58,11 +59,6 @@ export const agentOverviewKo = {
   "agent.ready.todo": "할 일 있음",
   "agent.ready.stepDone": "(완료)",
   "agent.ready.stepTodo": "(할 일)",
-  "agent.ready.credentials": "자격 증명 연결",
-  "agent.ready.credentialsNone": "이 카드는 자격 증명이 필요 없습니다.",
-  "agent.ready.credentialsBound": "필요한 {count}개를 모두 연결했습니다.",
-  "agent.ready.credentialsMissing": "연결이 필요합니다: {names}",
-  "agent.ready.credentialsUnknown": "연결 상태를 불러오지 못했습니다.",
   "agent.ready.release": "저장한 설정",
   "agent.ready.releaseDone": "저장한 설정이 {count}개 있습니다.",
   "agent.ready.releaseTodo":
@@ -91,7 +87,9 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
     "It takes no new sessions, and its Slack connection and agent API keys are cut too. Past sessions stay readable.",
   "agent.deleteTitle": "Delete agent {name}?",
   "agent.deleteConsequence":
-    "This cannot be undone. A new agent can use the same identifier.",
+    "Running work stops and existing sessions become read-only. This cannot be undone. A new agent can use the same identifier.",
+  "session.agentDeleted":
+    "The agent was deleted, so this session cannot go on.",
   "agent.panel.none": "None",
   "agent.overview.notActive":
     "Not published yet. Test your saved settings, then publish them, and the responsible team's new sessions will use this agent.",
@@ -141,11 +139,6 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.ready.todo": "Steps left",
   "agent.ready.stepDone": "(done)",
   "agent.ready.stepTodo": "(to do)",
-  "agent.ready.credentials": "Connect credentials",
-  "agent.ready.credentialsNone": "This card needs no credentials.",
-  "agent.ready.credentialsBound": "All {count} it needs are connected.",
-  "agent.ready.credentialsMissing": "Still to connect: {names}",
-  "agent.ready.credentialsUnknown": "Could not load the connections.",
   "agent.ready.release": "Saved settings",
   "agent.ready.releaseDone": "Saved settings: {count}.",
   "agent.ready.releaseTodo":
@@ -215,11 +208,6 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.ready.todo": "残りの手順あり",
   "agent.ready.stepDone": "(完了)",
   "agent.ready.stepTodo": "(未完了)",
-  "agent.ready.credentials": "認証情報の接続",
-  "agent.ready.credentialsNone": "このカードに認証情報は必要ありません。",
-  "agent.ready.credentialsBound": "必要な{count}件をすべて接続しました。",
-  "agent.ready.credentialsMissing": "接続が必要です: {names}",
-  "agent.ready.credentialsUnknown": "接続状態を読み込めませんでした。",
   "agent.ready.release": "保存した設定",
   "agent.ready.releaseDone": "保存した設定が{count}件あります。",
   "agent.ready.releaseTodo":
@@ -238,7 +226,9 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
     "新しいセッションを受け付けなくなり、Slack の接続とエージェントの API キーも切れます。過去のセッションはそのまま見られます。",
   "agent.deleteTitle": "エージェント「{name}」を削除しますか？",
   "agent.deleteConsequence":
-    "元に戻せません。同じ識別子は新しいエージェントで使えます。",
+    "実行中の作業は停止し、既存のセッションは閲覧のみになります。元に戻せません。同じ識別子は新しいエージェントで使えます。",
+  "session.agentDeleted":
+    "エージェントが削除されたため、このセッションは続けられません。",
   "agent.panel.none": "なし",
   "agent.newSession.blocked.connection":
     "現在の設定のモデル接続が無効になったか、そのモデルが接続から外れたため、セッションを開始できません。使える接続とモデルに変えて保存してください。",

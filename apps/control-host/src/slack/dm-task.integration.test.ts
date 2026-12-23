@@ -43,7 +43,6 @@ import {
   createPostgresAgentStore,
   createPostgresConversationReadToolStore,
   createPostgresConversationTurnQueue,
-  createPostgresCredentialBindingStore,
   createPostgresSecretStore,
   createPostgresSlackAppStore,
   createPostgresSlackInboundEventStore,
@@ -102,7 +101,6 @@ const BOT_USER = "U0BOT";
 const PERSON = "U0OWNER";
 const CHANNEL = "C0OPS";
 const BOT_CREDENTIAL = "fake-bot-credential";
-const MANAGERS = ["admin"] as const;
 const LIMITS = {
   EXECUTION_SLOT_LIMIT: "10",
   SESSION_COST_LIMIT_USD: "25",
@@ -242,7 +240,6 @@ async function agentInSlack(
     catalog: (options.releasedUnder ?? ((same) => same))(
       await settingsCatalog(db),
     ),
-    credentials: createPostgresCredentialBindingStore(db),
     runtimes: TEST_RUNTIMES,
   });
   const managingTeamId = randomUUID();
@@ -315,7 +312,6 @@ async function agentInSlack(
     agentId,
     key: { appId, teamId: TEAM },
     credentialRef: "slack_bot_token",
-    managerRoles: MANAGERS,
   });
   if (linked.outcome !== "linked") throw new Error(linked.outcome);
   const bound = await createPostgresSurfaceBindingStore(db).set({
@@ -327,7 +323,6 @@ async function agentInSlack(
     mode: options.mode ?? "on",
     home: false,
     ceiling: DEFAULT_SURFACE_CEILING,
-    managerRoles: MANAGERS,
   });
   if (bound.outcome !== "set") throw new Error(bound.outcome);
   // Set after the channel was connected: it covers that channel too.
@@ -572,6 +567,7 @@ describe.each(ENGINES)("Slack DM turns opening tasks on %s", (engine) => {
         botToken,
         consoleOrigin: null,
       }),
+      sharingOf: async () => null,
       logger,
       consoleOrigin: null,
       batchSize: 10,

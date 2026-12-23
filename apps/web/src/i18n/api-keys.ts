@@ -1,5 +1,4 @@
 export const apiKeysKo = {
-  "apiKeys.title": "API 키",
   "apiKeys.guideTitle": "키 종류",
   "apiKeys.guide.personal.actsAs":
     "발급한 사람으로 동작합니다. 이 키로 시작한 세션은 그 사람의 세션입니다.",
@@ -23,21 +22,17 @@ export const apiKeysKo = {
     "API 문서에서 키를 Bearer 칸에 넣고 Test Request로 실제 요청을 보내 볼 수 있습니다.",
   "apiKeys.docsLink": "API 문서 열기",
   "apiKeys.docsNewTab": "(새 탭에서 열림)",
-  "apiKeys.nav": "키 목록",
-  "apiKeys.navCount": "{count}개",
-  "apiKeys.personalTitle": "개인 키",
   "apiKeys.personalIntro":
     "나로 동작하는 키입니다. CLI나 스크립트가 내 권한 안에서 API를 부를 때 씁니다.",
   "apiKeys.agentTitle": "에이전트 키",
   "apiKeys.agentIntro":
     "사람이 아니라 에이전트 하나에 속한 키입니다. 그 에이전트의 세션에만 닿고, 발급한 사람이 떠나도 계속 동작합니다.",
-  "apiKeys.orgTitle": "조직 관리 키",
+  "apiKeys.orgTitle": "조직 API 키",
   "apiKeys.orgIntro":
     "사람에 묶이지 않는 조직 소유 키입니다. Terraform·CI·SCIM 같은 자동화가 워크스페이스 관리 API를 부를 때 씁니다.",
   "apiKeys.orgPending": "준비 중입니다",
   "apiKeys.orgPendingBody":
     "아직 발급할 수 없습니다. 세션을 다루는 자동화에는 에이전트 키를 쓰세요. 발급할 수 있게 되면 만료일은 반드시 정해야 합니다.",
-  "apiKeys.new": "새 키",
   "apiKeys.newPersonalTitle": "새 개인 키",
   "apiKeys.newAgentTitle": "새 에이전트 키",
   "apiKeys.generate": "키 만들기",
@@ -113,7 +108,6 @@ export const apiKeysKo = {
 };
 
 export const apiKeysEn: Record<keyof typeof apiKeysKo, string> = {
-  "apiKeys.title": "API keys",
   "apiKeys.guideTitle": "Key types",
   "apiKeys.guide.personal.actsAs":
     "Acts as the person who issued it. Sessions it starts are that person's.",
@@ -137,21 +131,17 @@ export const apiKeysEn: Record<keyof typeof apiKeysKo, string> = {
     "In the API reference, put a key in the Bearer field and send a real request with Test Request.",
   "apiKeys.docsLink": "Open the API reference",
   "apiKeys.docsNewTab": "(opens in a new tab)",
-  "apiKeys.nav": "Key lists",
-  "apiKeys.navCount": "{count} keys",
-  "apiKeys.personalTitle": "Personal keys",
   "apiKeys.personalIntro":
     "Keys that act as you. Use them when the CLI or a script calls the API with your permissions.",
   "apiKeys.agentTitle": "Agent keys",
   "apiKeys.agentIntro":
     "Keys that belong to one agent, not a person. They reach that agent's sessions only and keep working after their issuer leaves.",
-  "apiKeys.orgTitle": "Organization admin keys",
+  "apiKeys.orgTitle": "Organization API keys",
   "apiKeys.orgIntro":
     "Keys the organization owns, tied to no person, for automation such as Terraform, CI or SCIM that calls the workspace admin API.",
   "apiKeys.orgPending": "Coming soon",
   "apiKeys.orgPendingBody":
     "You can't issue one yet. For automation that works with sessions, use an agent key. Once they're available, every one will need an expiry date.",
-  "apiKeys.new": "New key",
   "apiKeys.newPersonalTitle": "New personal key",
   "apiKeys.newAgentTitle": "New agent key",
   "apiKeys.generate": "Generate key",
@@ -230,7 +220,6 @@ export const apiKeysEn: Record<keyof typeof apiKeysKo, string> = {
 };
 
 export const apiKeysJa: Record<keyof typeof apiKeysKo, string> = {
-  "apiKeys.title": "API キー",
   "apiKeys.guideTitle": "キーの種類",
   "apiKeys.guide.personal.actsAs":
     "発行した人として動作します。このキーで開始したセッションは、その人のものになります。",
@@ -254,21 +243,17 @@ export const apiKeysJa: Record<keyof typeof apiKeysKo, string> = {
     "API リファレンスでキーを Bearer 欄に入れ、Test Request で実際のリクエストを送れます。",
   "apiKeys.docsLink": "API リファレンスを開く",
   "apiKeys.docsNewTab": "(新しいタブで開きます)",
-  "apiKeys.nav": "キーの一覧",
-  "apiKeys.navCount": "{count}件",
-  "apiKeys.personalTitle": "個人キー",
   "apiKeys.personalIntro":
     "あなたとして動作するキーです。CLI やスクリプトがあなたの権限の範囲で API を呼び出すときに使います。",
   "apiKeys.agentTitle": "エージェントキー",
   "apiKeys.agentIntro":
     "人ではなく、1 つのエージェントに属するキーです。そのエージェントのセッションにのみアクセスでき、発行した人が離れても動作し続けます。",
-  "apiKeys.orgTitle": "組織管理キー",
+  "apiKeys.orgTitle": "組織 API キー",
   "apiKeys.orgIntro":
     "人に紐づかない、組織が所有するキーです。Terraform・CI・SCIM などの自動化がワークスペース管理 API を呼び出すときに使います。",
   "apiKeys.orgPending": "準備中です",
   "apiKeys.orgPendingBody":
     "まだ発行できません。セッションを扱う自動化にはエージェントキーを使ってください。発行できるようになったら、有効期限の設定が必須になります。",
-  "apiKeys.new": "新しいキー",
   "apiKeys.newPersonalTitle": "新しい個人キー",
   "apiKeys.newAgentTitle": "新しいエージェントキー",
   "apiKeys.generate": "キーを作成",

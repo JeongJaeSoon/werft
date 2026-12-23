@@ -1,15 +1,12 @@
 import { randomUUID } from "node:crypto";
-import type {
-  SlackEventAgent,
-  SlackEventKey,
-  WorkspaceRole,
-} from "@werft-ai/contracts";
+import type { SlackEventAgent, SlackEventKey } from "@werft-ai/contracts";
 import type {
   AgentIdentityRecord,
   AgentIdentityStore,
   LinkAgentIdentityResult,
   Principal,
   RevokeAgentIdentityResult,
+  RoleAction,
 } from "@werft-ai/platform";
 import { receiptActorOf } from "@werft-ai/platform";
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
@@ -24,11 +21,12 @@ import {
   surfaceBindings,
 } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
-import { holdsRight, lockedRole } from "./api-keys.ts";
+import { holdsRight } from "./api-keys.ts";
 import {
   bindCredentialRef,
   releaseCredentialRefs,
 } from "./credential-bindings.ts";
+import { lockedRole } from "./people-locks.ts";
 
 // Lock order: the actor's membership, the agent, the install, the identity
 // rows, the agent's surface bindings, then the credential name, as the api
@@ -109,7 +107,7 @@ export async function callerHoldsRight(
   principal: Principal,
   workspaceId: string,
   agentId: string,
-  managerRoles: readonly WorkspaceRole[],
+  action: RoleAction,
 ): Promise<{ userId: string } | { outcome: "actor_inactive" | "outranked" }> {
   const userId = principal.actor?.userId;
   if (!userId) return { outcome: "actor_inactive" };
@@ -117,7 +115,7 @@ export async function callerHoldsRight(
   if (role === null) return { outcome: "actor_inactive" };
   return (await holdsRight(tx, workspaceId, userId, {
     role,
-    roles: managerRoles,
+    action,
     agentId,
   }))
     ? { userId }
@@ -137,7 +135,7 @@ async function link(
       input.principal,
       workspaceId,
       agentId,
-      input.managerRoles,
+      "binding.manage",
     );
     if ("outcome" in right) return right;
     const { userId } = right;
@@ -188,17 +186,15 @@ async function link(
         : { outcome: "taken" };
     }
     const id = randomUUID();
-    // The bot token's name is this identity's alone: no agent may be bound
-    // to it, nor another identity.
+    // The bot token's name is this identity's alone.
     const bound = await bindCredentialRef(tx, {
-      id: randomUUID(),
+      principal: input.principal,
       workspaceId,
       credentialRef: input.credentialRef,
-      target: "agent_identity",
-      targetId: id,
+      identityId: id,
       boundBy: userId,
     });
-    if (bound.outcome === "ref_in_use") {
+    if (bound === "ref_in_use") {
       return { outcome: "credential_ref_in_use" };
     }
     await tx.insert(agentIdentities).values({
@@ -262,8 +258,7 @@ async function revokeIdentityRow(
     .returning({ id: surfaceBindings.id });
   await releaseCredentialRefs(tx, {
     workspaceId: identity.workspaceId,
-    target: "agent_identity",
-    targetId: identity.id,
+    identityId: identity.id,
   });
   return bindings.length;
 }
@@ -348,7 +343,7 @@ async function revoke(
       input.principal,
       workspaceId,
       agentId,
-      input.managerRoles,
+      "binding.manage",
     );
     if ("outcome" in right) return right;
     const current = await findIdentity(

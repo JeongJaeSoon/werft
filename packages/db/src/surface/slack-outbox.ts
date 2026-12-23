@@ -148,18 +148,20 @@ import {
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { ofDeletedAgentsTurn, stopCovers } from "./emergency-stop-hold.ts";
 import {
   closingReportMode,
+  endsProgressMessage,
+  keepsProgressMessage,
   mirrorsInstructions,
   owesInstruction,
   postsPrompts,
-  reportsProgress,
   reportsStartOnly,
   reportsTurns,
   reportsWorkOnly,
 } from "./link-posting.ts";
+import { beginMuted, mutedWorkTakes, passesMute } from "./muted-lines.ts";
 import { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
-import { passesMute } from "./session-cleanup-notice.ts";
 import {
   slackTurnNoteColumns,
   turnRequesterId,
@@ -316,6 +318,7 @@ const addressed = (
     JOIN slack_installations bi ON bi.id = b.installation_id
     WHERE ${stopCovers(row)} AND b.emergency_stopped_at IS NOT NULL
   ))
+  AND NOT ${ofDeletedAgentsTurn(row)}
   AND (${row}.kind <> 'channel_notice' OR ${channelNoticeCurrent(row, noticeVersions)})
   -- A line to an agent's admin has no session on its row: an image from
   -- before it closes every row with a session and no link in the thread.
@@ -334,18 +337,6 @@ const addressed = (
   )))
 )`;
 };
-
-// Binding `b` (its install `bi`) is one an emergency stop of row `row`'s
-// channel covers: its agent's in the channel in any install of the row's
-// Slack team, as one stop covers them all; a revoked one only while it holds
-// a stop, which outlives its binding.
-const stopCovers = (row: SQL) => sql`(
-  b.external_surface_id = ${row}.channel_id
-  AND (b.revoked_at IS NULL OR b.emergency_stopped_at IS NOT NULL)
-  AND b.agent_id = ${row}.agent_id
-  AND coalesce(bi.team_id, bi.id::text) = (
-    SELECT coalesce(ri.team_id, ri.id::text) FROM slack_installations ri
-    WHERE ri.id = ${row}.installation_id))`;
 
 // The rate limits Slack's 429s set (slack_outbox_rate_blocks) that still
 // cover row `row`: its channel's posts (a reaction: the install's reactions.add) and,
@@ -429,27 +420,6 @@ async function linkTakesNew(
 
 const UNCERTAIN_PREFIX = "uncertain:";
 
-// Whether link `link` keeps a progress message (progressDue): a primary
-// link with a thread whose report mode is progress.
-const keepsProgressMessage = (link: SQL) => sql`(
-  ${link}.role = 'primary' AND ${link}.thread_id <> '' AND ${reportsProgress(link)}
-)`;
-
-// Whether link `link` has a progress message up (Slack took it, or may be
-// taking it) that it no longer keeps: its mode moved off progress mid-work
-// (a channel's pick, an agent's rollout). The message takes no more
-// updates, but still the work's end (idle, then closed), so it never stays
-// at running. The end is only ever an edit (beginSend): one never up gets
-// none.
-const endsProgressMessage = (link: SQL) => sql`(
-  ${link}.role = 'primary' AND ${link}.thread_id <> '' AND ${reportsTurns(link)}
-  AND EXISTS (
-    SELECT 1 FROM slack_outbox pm
-    WHERE pm.installation_id = ${link}.installation_id
-      AND pm.progress_key = 'progress:' || ${link}.id
-      AND pm.status IN ('sent', 'sending'))
-)`;
-
 // How long a closed link still takes the follow-ups of answers stored before
 // it closed (afterTurnReplies). A follow-up waits for its turn's reply,
 // which retries and rate limits hold for minutes, hours at worst; a day
@@ -457,9 +427,11 @@ const endsProgressMessage = (link: SQL) => sql`(
 const AFTER_TURN_CLOSED_LINK_GRACE = sql.raw("interval '1 day'");
 
 // Whether link `l` still takes the row: not revoked, and either the cleanup's
-// line or unmuted and posting its kind. A closed link's last report still goes.
+// line, or posting its kind while unmuted or one a mute lets through. A closed
+// link's last report still goes.
 const linkTakes = (row: SQL) => sql`(
-  l.revoked_at IS NULL AND (${passesMute(row)} OR (NOT l.muted
+  l.revoked_at IS NULL AND (${passesMute(row)} OR (
+  (NOT l.muted OR ${mutedWorkTakes(row)})
   AND CASE ${row}.kind
     WHEN 'instruction' THEN ${mirrorsInstructions(sql.raw("l"))}
     WHEN 'input_notice' THEN ${postsPrompts(sql.raw("l"))}
@@ -1052,7 +1024,8 @@ export function createPostgresSlackOutboxStore(
           WHERE s.admission_state = 'closed'
             AND l2.closed_at IS NULL
             AND l2.revoked_at IS NULL
-            AND (l2.muted OR CASE WHEN ${reportsTurns(sql.raw("l2"))}
+            -- A muted link owes its failures still, not its answers.
+            AND (CASE WHEN ${reportsTurns(sql.raw("l2"))}
               THEN NOT EXISTS (
                 -- Past the mark with its report row not yet in. Unlike
                 -- advanceAnswered, an outcome_unknown turn with its failure
@@ -1069,13 +1042,14 @@ export function createPostgresSlackOutboxStore(
                           THEN 'reply' ELSE 'failure' END)
                         || ':' || l2.id || ':' || t.sequence
                     )))
-                  AND NOT ${completedPassed("t", sql.raw("l2"))}
+                  AND NOT ${completedPassed("t", sql.raw("l2"))} AND NOT ${retryRunAgain("t")}
+                  AND NOT (l2.muted AND t.status = 'completed')
               )
               -- A progress message that went up says the work closed
               -- first, even one its link stopped keeping: the link takes no
               -- update once closed. A revoked install takes none, so it is
               -- not waited for.
-              AND (NOT (${keepsProgressMessage(sql.raw("l2"))}
+              AND (l2.muted OR NOT (${keepsProgressMessage(sql.raw("l2"))}
                 OR ${endsProgressMessage(sql.raw("l2"))}) OR EXISTS (
                 SELECT 1 FROM slack_installations ri
                 WHERE ri.id = l2.installation_id AND ri.status = 'revoked'
@@ -1089,7 +1063,7 @@ export function createPostgresSlackOutboxStore(
                   AND p.progress_key = 'progress:' || l2.id
                   AND p.dedupe_key LIKE 'progress:%:closed:%'
               ))
-              ELSE NOT EXISTS (
+              ELSE l2.muted OR NOT EXISTS (
                 SELECT 1 ${fromTurns("ot")}
                 WHERE ot.session_id = l2.session_id
                   AND ot.sequence > l2.answered_through
@@ -1366,6 +1340,8 @@ export function createPostgresSlackOutboxStore(
                 WHERE ot.session_id = ol.session_id
                   AND ot.sequence > ol.answered_through
                   AND ot.status IN (${ENDED_WITH_POST_TURNS})
+                  -- A muted thread gets no answer, and still how it failed.
+                  AND NOT (ol.muted AND ot.status = 'completed')
                   AND ot.created_at >= ol.created_at
                   AND NOT EXISTS (
                     SELECT 1 FROM ${t} oo
@@ -1380,13 +1356,11 @@ export function createPostgresSlackOutboxStore(
                 LIMIT ${limit}
               ) open
               WHERE ol.revoked_at IS NULL
-                AND NOT ol.muted
                 AND ${reportsTurns(sql.raw("ol"))}
                 AND ol.closed_at IS NULL
             ))`,
             isNull(sessionLinks.revokedAt),
-            // A muted thread, or one that hears of no turns, gets no answer.
-            eq(sessionLinks.muted, false),
+            // A thread that hears of no turns gets no answer.
             reportsTurns(sql.raw('"session_links"')),
             isNull(sessionLinks.closedAt),
             ne(slackInstallations.status, "revoked"),
@@ -1859,7 +1833,8 @@ export function createPostgresSlackOutboxStore(
             ) r
             WHERE session_links.session_id IS NOT NULL
               AND session_links.revoked_at IS NULL
-              AND NOT session_links.muted
+              -- Muted, it still hears that a person is needed.
+              AND (NOT session_links.muted OR r.report <> 'started')
               AND session_links.closed_at IS NULL
               AND ${sessionOpen(sessionAlias("sessions"))}
               AND i.status <> 'revoked'
@@ -1910,9 +1885,9 @@ export function createPostgresSlackOutboxStore(
           sql`${sessionLinks.installationId}`,
         ),
       };
+      // A muted thread still gets the card that waits on a person.
       const live = and(
         isNull(sessionLinks.revokedAt),
-        eq(sessionLinks.muted, false),
         postsPrompts(sql.raw('"session_links"')),
         isNull(sessionLinks.closedAt),
         ne(slackInstallations.status, "revoked"),
@@ -2404,6 +2379,7 @@ export function createPostgresSlackOutboxStore(
             sources: t.sources,
             throughTurn: t.sourcesTurn,
             progressKey: t.progressKey,
+            dedupeKey: t.dedupeKey,
             installationId: t.installationId,
             conversationTurnId: t.conversationTurnId,
           })
@@ -2413,17 +2389,22 @@ export function createPostgresSlackOutboxStore(
               fenced(fence),
               eq(t.status, "pending"),
               sql`${t.leaseExpiresAt} > now()`,
+              // Deleted since the claim: left for closeUnaddressed to end.
+              sql`NOT ${ofDeletedAgentsTurn(outboxRow('"slack_outbox"'))}`,
             ),
           )
           .for("update");
         if (row === undefined) return false;
+        const muted = await beginMuted(tx, fence.id, row);
+        if (muted === false) return false;
         // Read again under the message's lock, as a claim made beside
         // another pass's may not have seen it: the update edits the post the
         // last sent one left. A post Slack never confirmed (uncertain, or
         // no ts in its answer) may be in Slack: with no ts known the message
         // stops, and after an edit it may have been the one post again.
-        let progress: { ts: string | null; reposted: boolean } | undefined;
-        if (row.progressKey !== null) {
+        let progress: { ts: string | null; reposted: boolean } | undefined =
+          muted;
+        if (progress === undefined && row.progressKey !== null) {
           // The message's own link (a key 'progress:<link id>'), as an
           // enqueue takes it (linkTakesNew): a close under way is waited
           // for, and one after skips the link.

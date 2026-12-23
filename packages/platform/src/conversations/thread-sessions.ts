@@ -43,6 +43,8 @@ export type ThreadOpening = {
   message: string;
   /** The session's name; absent for one derived from the message. */
   title?: string;
+  /** What the derived name is cut from, when the message says more than it. */
+  titleFrom?: string;
   /** The repository the session works in; absent for the release's own. */
   repositoryId?: string;
   shareScope: "private" | "private_channel" | undefined;
@@ -89,7 +91,12 @@ export function joinedSession(
 export function createThreadSessionRouter(deps: {
   links: Pick<
     SessionLinkStore,
-    "find" | "reserve" | "attachSession" | "openedSession" | "reopen"
+    | "find"
+    | "reserve"
+    | "attachSession"
+    | "openedSession"
+    | "openingHold"
+    | "reopen"
   >;
   sessions: Pick<SessionService, "createSession" | "appendMessage">;
   conversations: Pick<
@@ -176,15 +183,22 @@ export function createThreadSessionRouter(deps: {
       return deps.links.attachSession(linkId, sessionId);
     },
 
+    /** Who may still be opening the link's session; see the store. */
+    openingHold: (link: SessionLinkRecord) => deps.links.openingHold(link),
+
     /**
      * The link as the message at `ts` finds it. When its opening message gave
      * out before the link learned its session, the session it made is kept,
-     * or the opening is handed to this message (`reopened`).
+     * or the opening is handed to this message (`reopened`). Not while its
+     * opener is still at it (`held`), nor when the link was just let go
+     * (`released`): the message is looked at again.
      */
     async claim(
       link: SessionLinkRecord,
       ts: string,
-    ): Promise<{ link: SessionLinkRecord; reopened: boolean }> {
+    ): Promise<
+      { link: SessionLinkRecord; reopened: boolean } | "held" | "released"
+    > {
       if (link.sessionId !== null || link.openedByTs === ts) {
         return { link, reopened: false };
       }
@@ -195,6 +209,8 @@ export function createThreadSessionRouter(deps: {
           reopened: false,
         };
       }
+      const hold = await deps.links.openingHold(link);
+      if (hold !== "free") return hold;
       return { link: await deps.links.reopen(link.id, ts), reopened: true };
     },
 
@@ -209,6 +225,8 @@ export function createThreadSessionRouter(deps: {
     ): Promise<string> {
       const created = await deps.sessions.createSession(caller, {
         idempotencyKey: link.id,
+        // A reservation given up on meanwhile gets no session.
+        threadLinkId: link.id,
         body: {
           agent_release_id: link.releaseId,
           message: opening.message,
@@ -217,6 +235,9 @@ export function createThreadSessionRouter(deps: {
             ? {}
             : { repository_id: opening.repositoryId }),
         },
+        ...(opening.titleFrom === undefined
+          ? {}
+          : { titleFrom: opening.titleFrom }),
         ...(opening.shareScope === undefined
           ? {}
           : { shareScope: opening.shareScope }),

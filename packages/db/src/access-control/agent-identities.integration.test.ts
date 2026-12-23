@@ -35,12 +35,10 @@ import {
   createPostgresAgentIdentityStore,
   resolveSlackEventAgent,
 } from "./agent-identities.ts";
-import { bindCredentialRef } from "./credential-bindings.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
 // binding.manage's roles.
-const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
 
 async function refusal(query: PromiseLike<unknown>): Promise<string> {
   try {
@@ -140,7 +138,6 @@ integration("agent identities on PostgreSQL", () => {
       agentId,
       key,
       credentialRef,
-      managerRoles: MANAGERS,
     });
 
   const revokeAs = (caller: Caller, agentId: string, identityId: string) =>
@@ -149,7 +146,6 @@ integration("agent identities on PostgreSQL", () => {
       workspaceId: caller.ownerId,
       agentId,
       identityId,
-      managerRoles: MANAGERS,
     });
 
   test("an event's app and team resolve to the one linked agent", async () => {
@@ -435,46 +431,18 @@ integration("agent identities on PostgreSQL", () => {
     ).toContain("agent_identities_credential_ref_check");
   });
 
-  test("the bot token's name is the identity's alone, both ways, until it is revoked", async () => {
+  test("the bot token's name is the identity's alone until it is revoked", async () => {
     const workspaceId = await workspace();
     const owner = await person(workspaceId, "admin");
     const research = await agent(workspaceId);
     const finance = await agent(workspaceId);
-    const bindToAgent = (credentialRef: string) =>
-      db.transaction((tx) =>
-        bindCredentialRef(tx, {
-          id: randomUUID(),
-          workspaceId,
-          credentialRef,
-          target: "agent",
-          targetId: finance,
-          boundBy: owner.actor?.userId ?? "",
-        }),
-      );
-
-    // A name an agent already holds cannot become a bot token's.
-    expect((await bindToAgent("notion-token")).outcome).toBe("bound");
     const app = await installed(workspaceId);
-    expect(await linkAs(owner, research, app, "notion-token")).toEqual({
-      outcome: "credential_ref_in_use",
-    });
-    expect(
-      await db
-        .select()
-        .from(agentIdentities)
-        .where(eq(agentIdentities.workspaceId, workspaceId)),
-    ).toEqual([]);
-
-    // Nor can another identity's, and a linked one cannot go to an agent.
     const linked = await linkAs(owner, research, app, "slack/research-bot");
     if (linked.outcome !== "linked") throw new Error(linked.outcome);
     const other = await installed(workspaceId, "B0OTHER");
     expect(await linkAs(owner, finance, other, "slack/research-bot")).toEqual({
       outcome: "credential_ref_in_use",
     });
-    expect((await bindToAgent("slack/research-bot")).outcome).toBe(
-      "ref_in_use",
-    );
     const [binding] = await db
       .select({
         target: credentialBindings.target,
@@ -489,9 +457,10 @@ integration("agent identities on PostgreSQL", () => {
       boundBy: owner.actor?.userId ?? "",
     });
 
-    // Revoking the identity frees the name.
     await revokeAs(owner, research, linked.identity.id);
-    expect((await bindToAgent("slack/research-bot")).outcome).toBe("bound");
+    expect(
+      (await linkAs(owner, finance, other, "slack/research-bot")).outcome,
+    ).toBe("linked");
   });
 
   test("an admin and the agent's admin link; another member is outranked", async () => {

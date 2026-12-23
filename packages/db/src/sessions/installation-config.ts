@@ -3,12 +3,10 @@ import { type BudgetTimeZoneChange, parseRequestId } from "@werft-ai/contracts";
 import {
   addedRedirectHostOverlaps,
   installationConfigActions,
-  MANAGEMENT_ROLES,
-  PRIMARY_OWNER_ACTIONS,
   SessionServiceError,
 } from "@werft-ai/platform";
 import { inArray, sql } from "drizzle-orm";
-import { lockManager, lockPrimaryOwner } from "../access-control/index.ts";
+import { lockManager } from "../access-control/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import {
   BUDGET_TIME_ZONE_KEY,
@@ -132,14 +130,7 @@ export function createPostgresInstallationConfigStore(
       return db.transaction(async (tx) => {
         for (const action of installationConfigActions(keys)) {
           if (
-            !(await lockManager(
-              tx,
-              audit.workspaceId,
-              audit.userId,
-              MANAGEMENT_ROLES[action] ?? [],
-            )) ||
-            (PRIMARY_OWNER_ACTIONS.has(action) &&
-              !(await lockPrimaryOwner(tx, audit.workspaceId, audit.userId)))
+            !(await lockManager(tx, audit.workspaceId, audit.userId, action))
           ) {
             throw new SessionServiceError(
               "FORBIDDEN",

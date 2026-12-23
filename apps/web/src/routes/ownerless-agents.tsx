@@ -46,13 +46,14 @@ import { SEARCH_MAX, SEARCH_SETTLE_MS } from "../components/search-term.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
+import { AgentTabs } from "./agents.tsx";
 
 type Agent = ListOwnerlessAgentsResponse["items"][number]["agent"];
 
 const ownerlessKey = (client: Parameters<typeof scopedKey>[0]) =>
   scopedKey(client, "ownerless-agents");
 
-/** Settings > Workspace: the agents no one administers, and naming an admin. */
+/** The agents page's second tab: the agents no one administers, and naming an admin. */
 export function OwnerlessAgentsScreen() {
   const { t } = useI18n();
   if (!useHasPermission("agent.ownerless.manage")) {
@@ -61,9 +62,10 @@ export function OwnerlessAgentsScreen() {
   return (
     <ToastProvider dismissLabel={t("common.dismiss")}>
       <Page
-        title={t("ownerlessAgents.title")}
+        title={t("agents.title")}
         description={t("ownerlessAgents.description")}
       >
+        <AgentTabs current="/agents/ownerless" />
         <OwnerlessAgents />
       </Page>
     </ToastProvider>
