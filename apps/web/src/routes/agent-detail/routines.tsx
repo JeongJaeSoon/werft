@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link as RouterLink } from "@tanstack/react-router";
+import { Link as RouterLink, useNavigate } from "@tanstack/react-router";
 import {
   type ApiClient,
   type ApiError,
@@ -13,17 +13,16 @@ import {
   Badge,
   Button,
   EmptyState,
-  GridTable,
-  GridTableCell,
-  GridTableColumnHeader,
-  GridTableHeader,
-  GridTableNarrowOnly,
-  GridTableRow,
-  GridTableRowOpener,
-  RowLines,
   Skeleton,
   type StatusDotStatus,
   StatusText,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
   TableTime,
   Text,
 } from "@werft-ai/ui";
@@ -316,16 +315,16 @@ export function KindBadge({ kind }: { readonly kind: Routine["kind"] }) {
   );
 }
 
-// The table, its column heads and rows answer to the prototype's slot names,
-// the ones scripts/verify/design-compare.mjs reads.
-const HEAD_SLOT = { "data-slot": "table-head" } as const;
-
 // Routine | state | kind | schedule | reports to | next run, in the widths the
 // prototype gives them at 1440px.
-const COLUMNS =
-  "minmax(0,3.4fr) minmax(0,1.04fr) minmax(0,1.27fr) minmax(0,1.4fr) minmax(0,1.6fr) minmax(0,1.42fr)";
-// A phone keeps the name, and the state and schedule under it.
-const NARROW_COLUMNS = "minmax(0,1fr)";
+const RATIOS = {
+  name: 3.4,
+  state: 1.04,
+  kind: 1.27,
+  schedule: 1.4,
+  place: 1.6,
+  next: 1.42,
+} as const;
 
 function RoutineTable({
   rows,
@@ -335,6 +334,7 @@ function RoutineTable({
   readonly channelOf: (channelId: string) => string;
 }) {
   const { t, locale } = useI18n();
+  const navigate = useNavigate();
   const column = {
     name: t("agent.routines.column.name"),
     state: t("agent.routines.column.state"),
@@ -344,82 +344,80 @@ function RoutineTable({
     next: t("agent.routines.column.next"),
   };
   return (
-    <GridTable
-      aria-label={t("agent.routines.title")}
-      columns={COLUMNS}
-      align={["start", "start", "start", "start", "start", "start"]}
-      narrowAt={640}
-      narrowColumns={NARROW_COLUMNS}
-      data-slot="table"
-    >
-      <GridTableHeader>
-        {Object.entries(column).map(([key, name]) => (
-          <GridTableColumnHeader
-            key={key}
-            hideNarrow={key !== "name"}
-            {...HEAD_SLOT}
-          >
-            {name}
-          </GridTableColumnHeader>
-        ))}
-      </GridTableHeader>
-      {rows.map((row) => {
-        const schedule = scheduleText(t, locale, row.schedule, row.time_zone);
-        return (
-          <GridTableRow
-            key={row.id}
-            data-slot="table-row"
-            data-state={row.state}
-          >
-            <GridTableCell className="min-w-0">
-              <GridTableRowOpener
-                asChild
-                aria-label={t("agent.routines.open", { name: row.name })}
+    <TableContainer label={t("agent.routines.title")}>
+      <Table aria-label={t("agent.routines.title")} stackOnPhone>
+        <TableHeader>
+          <TableRow>
+            {(Object.keys(RATIOS) as (keyof typeof RATIOS)[]).map((key) => (
+              <TableHead key={key} scope="col" ratio={RATIOS[key]}>
+                {column[key]}
+              </TableHead>
+            ))}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((row) => {
+            const schedule = scheduleText(
+              t,
+              locale,
+              row.schedule,
+              row.time_zone,
+            );
+            const params = { id: row.agent_id, routineId: row.id };
+            return (
+              <TableRow
+                key={row.id}
+                data-state={row.state}
+                className="cursor-pointer"
+                onClick={(event) => {
+                  // The link goes there itself. A modified click asks for a
+                  // new tab, which only the link can give.
+                  if ((event.target as HTMLElement).closest("a")) return;
+                  if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+                  void navigate({
+                    to: "/agents/$id/routines/$routineId",
+                    params,
+                  });
+                }}
               >
-                <RouterLink
-                  to="/agents/$id/routines/$routineId"
-                  params={{ id: row.agent_id, routineId: row.id }}
-                />
-              </GridTableRowOpener>
-              <RowLines>
-                <Text as="span" className="min-w-0 truncate" title={row.name}>
-                  {row.name}
-                </Text>
-                <GridTableNarrowOnly>
+                <TableCell
+                  summary={
+                    <>
+                      <StateText row={row} /> · {schedule}
+                    </>
+                  }
+                >
+                  <RouterLink
+                    to="/agents/$id/routines/$routineId"
+                    params={params}
+                    aria-label={t("agent.routines.open", { name: row.name })}
+                  >
+                    {row.name}
+                  </RouterLink>
+                </TableCell>
+                <TableCell>
                   <StateText row={row} />
-                  <Text as="span" variant="meta" className="min-w-0 truncate">
-                    · {schedule}
-                  </Text>
-                </GridTableNarrowOnly>
-              </RowLines>
-            </GridTableCell>
-            <GridTableCell hideNarrow>
-              <StateText row={row} />
-            </GridTableCell>
-            <GridTableCell hideNarrow>
-              <KindBadge kind={row.kind} />
-            </GridTableCell>
-            <GridTableCell hideNarrow className="min-w-0">
-              <Text as="span" className="whitespace-normal">
-                {schedule}
-              </Text>
-            </GridTableCell>
-            <GridTableCell hideNarrow className="min-w-0">
-              <Text as="span" className="whitespace-normal wrap-anywhere">
-                {placeText(t, channelOf(row.channel_id), row)}
-              </Text>
-            </GridTableCell>
-            <GridTableCell hideNarrow>
-              {row.next_run_at === null ? (
-                <Text variant="meta">{t("agent.routines.next.none")}</Text>
-              ) : (
-                <TableTime value={row.next_run_at} locale={locale} />
-              )}
-            </GridTableCell>
-          </GridTableRow>
-        );
-      })}
-    </GridTable>
+                </TableCell>
+                <TableCell>
+                  <KindBadge kind={row.kind} />
+                </TableCell>
+                <TableCell className="whitespace-normal">{schedule}</TableCell>
+                <TableCell className="whitespace-normal wrap-anywhere">
+                  {placeText(t, channelOf(row.channel_id), row)}
+                </TableCell>
+                <TableCell>
+                  {row.next_run_at === null ? (
+                    <Text variant="meta">{t("agent.routines.next.none")}</Text>
+                  ) : (
+                    <TableTime value={row.next_run_at} locale={locale} />
+                  )}
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
+    </TableContainer>
   );
 }
 
