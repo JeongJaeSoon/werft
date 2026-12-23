@@ -206,6 +206,8 @@ export type ResumeSessionResult =
   // Paused for heavy token use with its spend past the session's limits:
   // it stays paused until an admin raises them.
   | { outcome: "budget_exceeded" }
+  // No admin has given the session's agent a budget.
+  | { outcome: "agent_budget_zero" }
   // The spec pin is authoritative and the session has no release or no pin
   // on its own model, so it cannot go live again; retrying changes nothing.
   | { outcome: "pin_required" }

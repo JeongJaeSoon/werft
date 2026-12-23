@@ -366,7 +366,7 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     const { row, details } = await opened();
     expect(row.textContent).not.toContain("월 예산의 80%를 씀");
     expect(
-      within(details).queryByRole("link", { name: "월 예산 올리기" }),
+      within(details).queryByRole("link", { name: "예산 바꾸기" }),
     ).toBeNull();
   });
 
@@ -402,7 +402,7 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       );
       const { details } = await opened();
       expect(
-        within(details).queryAllByRole("link", { name: "월 예산 올리기" }),
+        within(details).queryAllByRole("link", { name: "예산 바꾸기" }),
       ).toHaveLength(links);
       cleanup();
     }

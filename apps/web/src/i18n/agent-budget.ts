@@ -2,35 +2,32 @@
 export const agentBudgetKo = {
   "agentBudget.title": "월 예산",
   "agentBudget.description":
-    "이 에이전트가 한 달에 쓸 돈과 토큰입니다. 워크스페이스 어드민이 정하고, 에이전트 관리자는 봅니다.",
-  "agentBudget.none":
-    "월 예산이 없어 스스로 하는 일은 꺼져 있습니다. 워크스페이스 어드민이 정하면 켜집니다.",
+    "이 에이전트가 한 달에 쓸 돈입니다. 워크스페이스 어드민만 정합니다.",
   "agentBudget.note":
-    "{percent}%를 쓰면 스스로 하는 일(루틴, 지켜보는 일, 끼어드는 대화)이 먼저 멈추고, 다 쓰면 사람이 시킨 일도 다음 모델 호출부터 멈춥니다. 저장한 값은 다음 모델 호출부터 쓰입니다.",
+    "{percent}%를 쓰면 스스로 하는 일(루틴, 지켜보기, 끼어드는 대화)이 먼저 멈추고, 다 쓰면 다음 달 1일까지 모두 멈춥니다. 저장하면 바로 적용됩니다.",
   "agentBudget.state.label": "예산 상태",
   "agentBudget.state.ok": "여유 있음",
   "agentBudget.state.own": "스스로 하는 일 멈춤",
   "agentBudget.state.stop": "멈춤",
-  "agentBudget.state.none": "예산 없음",
-  "agentBudget.spent.cost": "이번 달 쓴 돈",
-  "agentBudget.spent.tokens": "이번 달 쓴 토큰",
+  "agentBudget.spent": "이번 달 쓴 예산",
   "agentBudget.spent.period": "{month} · {next} 00:00 ({zone})에 다시 시작",
-  "agentBudget.spent.tokensHint":
-    "과금 없는 세션은 돈을 0으로 세고 토큰만 셉니다.",
-  "agentBudget.stop.ask": "에이전트 관리자에게 월 예산을 올려 달라고 하세요.",
-  "agentBudget.stop.raise": "월 예산 올리기",
+  "agentBudget.stop.ask":
+    "워크스페이스 어드민에게 월 예산을 올려 달라고 하세요.",
   "agentBudget.spent.of": "{spent} / {limit}",
-  "agentBudget.spent.meter": "{part} 예산 사용률",
-  "agentBudget.spent.reserved": "진행 중인 호출이 잡아 둔 {amount} 포함",
-  "agentBudget.notSet": "정하지 않음",
-  "agentBudget.tokensUnit": "토큰",
-  "agentBudget.cost.title": "월 비용 예산 (USD)",
-  "agentBudget.cost.hint": "비워 두면 돈으로는 막지 않습니다.",
-  "agentBudget.cost.invalid":
-    "0부터 {max}까지의 금액을 소수 여섯째 자리까지 적으세요.",
-  "agentBudget.tokens.title": "월 토큰 예산",
-  "agentBudget.tokens.hint": "비워 두면 토큰으로는 막지 않습니다.",
-  "agentBudget.tokens.invalid": "0부터 {max}까지의 정수를 적으세요.",
+  "agentBudget.spent.meter": "이번 달 예산 사용률",
+  "agentBudget.spent.reserved": "진행 중인 호출이 잡아 둔 금액 {amount}",
+  "agentBudget.amount": "월 예산 (USD)",
+  "agentBudget.amount.hint":
+    "정하지 않으면 0이고, 0이면 누가 불러도 움직이지 않습니다.",
+  "agentBudget.amount.invalid":
+    "0부터 {max}까지의 금액을 적으세요. 센트는 두 자리까지 됩니다.",
+  "agentBudget.toZero.title": "{agent}의 월 예산을 $0으로 바꿀까요?",
+  "agentBudget.toZero.stops":
+    "새 일을 시작하지 않습니다. 누가 불러도 같습니다.",
+  "agentBudget.toZero.sessions":
+    "지금 열린 세션 {count}개도 다음 모델 호출부터 멈춥니다.",
+  "agentBudget.toZero.back": "예산을 올리면 다시 움직입니다.",
+  "agentBudget.toZero.confirm": "$0으로 바꾸기",
   "agentBudget.pending": "저장하지 않은 변경이 있습니다.",
   "agentBudget.clean": "저장하지 않은 변경이 없습니다.",
   "agentBudget.saved":
@@ -43,80 +40,69 @@ export const agentBudgetKo = {
 export const agentBudgetEn: Record<keyof typeof agentBudgetKo, string> = {
   "agentBudget.title": "Monthly budget",
   "agentBudget.description":
-    "What this agent may spend in a month, in money and tokens. A workspace admin sets it; the agent's admins can see it.",
-  "agentBudget.none":
-    "With no monthly budget, this agent's own work is off. It turns on once a workspace admin sets one.",
+    "What this agent may spend in a month. Only workspace admins set it.",
   "agentBudget.note":
-    "At {percent}% the agent's own work (routines, watched items, stepping into a conversation) stops first; once the budget is used up, work people asked for stops too, from the next model call. A saved value applies from the next model call.",
+    "At {percent}% the agent's own work (routines, watched items, stepping into a conversation) stops first. Once the budget is used up, everything stops until the 1st of next month. A saved value applies at once.",
   "agentBudget.state.label": "Budget",
   "agentBudget.state.ok": "Within budget",
   "agentBudget.state.own": "Own work stopped",
   "agentBudget.state.stop": "Stopped",
-  "agentBudget.state.none": "No budget",
-  "agentBudget.spent.cost": "Spent this month",
-  "agentBudget.spent.tokens": "Tokens this month",
+  "agentBudget.spent": "Budget used this month",
   "agentBudget.spent.period": "{month} · starts again {next}, 00:00 ({zone})",
-  "agentBudget.spent.tokensHint":
-    "A no-charge session counts no money, only tokens.",
-  "agentBudget.stop.ask": "Ask the agent's admin to raise its monthly budget.",
-  "agentBudget.stop.raise": "Raise the monthly budget",
+  "agentBudget.stop.ask": "Ask a workspace admin to raise its monthly budget.",
   "agentBudget.spent.of": "{spent} / {limit}",
-  "agentBudget.spent.meter": "{part}: share of the budget",
-  "agentBudget.spent.reserved": "Includes {amount} held by running calls",
-  "agentBudget.notSet": "Not set",
-  "agentBudget.tokensUnit": "tokens",
-  "agentBudget.cost.title": "Monthly cost budget (USD)",
-  "agentBudget.cost.hint": "Left empty, money stops nothing.",
-  "agentBudget.cost.invalid":
-    "Enter an amount from 0 to {max}, to six decimal places.",
-  "agentBudget.tokens.title": "Monthly token budget",
-  "agentBudget.tokens.hint": "Left empty, tokens stop nothing.",
-  "agentBudget.tokens.invalid": "Enter a whole number from 0 to {max}.",
+  "agentBudget.spent.meter": "Share of this month's budget used",
+  "agentBudget.spent.reserved": "{amount} held by running calls",
+  "agentBudget.amount": "Monthly budget (USD)",
+  "agentBudget.amount.hint":
+    "Unless set it is 0, and at 0 the agent does not run for anyone.",
+  "agentBudget.amount.invalid":
+    "Enter an amount from 0 to {max}, with up to two decimals.",
+  "agentBudget.toZero.title": "Set the monthly budget of {agent} to $0?",
+  "agentBudget.toZero.stops": "It starts nothing new, whoever calls it.",
+  "agentBudget.toZero.sessions":
+    "Open sessions ({count}) also stop at their next model call.",
+  "agentBudget.toZero.back": "It runs again once the budget is raised.",
+  "agentBudget.toZero.confirm": "Set to $0",
   "agentBudget.pending": "You have unsaved changes.",
   "agentBudget.clean": "No unsaved changes.",
   "agentBudget.saved":
     "Saved the monthly budget. The change is on record in a receipt.",
   "agentBudget.unchanged":
-    "The budget already had these values; nothing changed.",
+    "The budget already had this value. Nothing changed.",
   "agentBudget.conflict":
-    "This was changed elsewhere. The new values are loaded.",
+    "This was changed elsewhere. The new value is loaded.",
   "agentBudget.ofMonth": "{percent}% of this month's budget",
 };
 
 export const agentBudgetJa: Record<keyof typeof agentBudgetKo, string> = {
   "agentBudget.title": "月間予算",
   "agentBudget.description":
-    "このエージェントが1か月に使える金額とトークンです。ワークスペースの管理者が設定し、エージェント管理者は閲覧できます。",
-  "agentBudget.none":
-    "月間予算がないため、自発的な作業はオフです。ワークスペースの管理者が設定するとオンになります。",
+    "このエージェントが1か月に使える金額です。設定できるのはワークスペースの管理者だけです。",
   "agentBudget.note":
-    "{percent}%に達すると自発的な作業(ルーティン、見守り、会話への参加)が先に止まり、使い切ると人が依頼した作業も次のモデル呼び出しから止まります。保存した値は次のモデル呼び出しから適用されます。",
+    "{percent}%に達すると自発的な作業（ルーティン、見守り、会話への参加）が先に止まり、使い切ると翌月1日まですべて止まります。保存するとすぐに適用されます。",
   "agentBudget.state.label": "予算の状態",
   "agentBudget.state.ok": "余裕あり",
   "agentBudget.state.own": "自発的な作業を停止",
   "agentBudget.state.stop": "停止",
-  "agentBudget.state.none": "予算なし",
-  "agentBudget.spent.cost": "今月の使用額",
-  "agentBudget.spent.tokens": "今月の使用トークン",
+  "agentBudget.spent": "今月使った予算",
   "agentBudget.spent.period": "{month} · {next} 00:00 ({zone}) に再開",
-  "agentBudget.spent.tokensHint":
-    "課金のないセッションは金額を0として数え、トークンのみ数えます。",
   "agentBudget.stop.ask":
-    "エージェントの管理者に月間予算を上げてもらってください。",
-  "agentBudget.stop.raise": "月間予算を上げる",
+    "ワークスペースの管理者に月間予算を上げてもらってください。",
   "agentBudget.spent.of": "{spent} / {limit}",
-  "agentBudget.spent.meter": "{part}の予算使用率",
-  "agentBudget.spent.reserved":
-    "実行中の呼び出しが確保した {amount} を含みます",
-  "agentBudget.notSet": "未設定",
-  "agentBudget.tokensUnit": "トークン",
-  "agentBudget.cost.title": "月間費用予算 (USD)",
-  "agentBudget.cost.hint": "空欄の場合、金額では止めません。",
-  "agentBudget.cost.invalid":
-    "0から{max}までの金額を小数第6位まで入力してください。",
-  "agentBudget.tokens.title": "月間トークン予算",
-  "agentBudget.tokens.hint": "空欄の場合、トークンでは止めません。",
-  "agentBudget.tokens.invalid": "0から{max}までの整数を入力してください。",
+  "agentBudget.spent.meter": "今月の予算使用率",
+  "agentBudget.spent.reserved": "実行中の呼び出しが確保した金額 {amount}",
+  "agentBudget.amount": "月間予算 (USD)",
+  "agentBudget.amount.hint":
+    "設定しなければ0です。0の間は、誰が呼び出しても動きません。",
+  "agentBudget.amount.invalid":
+    "0から{max}までの金額を小数点以下2桁までで入力してください。",
+  "agentBudget.toZero.title": "{agent} の月間予算を$0にしますか？",
+  "agentBudget.toZero.stops": "誰が呼び出しても、新しい作業を始めません。",
+  "agentBudget.toZero.sessions":
+    "開いているセッション{count}件も、次のモデル呼び出しから止まります。",
+  "agentBudget.toZero.back": "予算を上げると再び動きます。",
+  "agentBudget.toZero.confirm": "$0にする",
   "agentBudget.pending": "保存していない変更があります。",
   "agentBudget.clean": "保存していない変更はありません。",
   "agentBudget.saved":

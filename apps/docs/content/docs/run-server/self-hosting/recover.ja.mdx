@@ -97,7 +97,7 @@ idle worker がノード枠を占有しているなど API key なしでセッ�
 
 ```bash
 docker ps --filter label=werft.session-id --format '{{.Names}} {{.Label "werft.session-id"}}'
-kubectl -n werft get pods -l app.kubernetes.io/component=worker -L werft.session-id
+kubectl get pods -A -l app.kubernetes.io/component=worker -L werft.session-id
 ```
 
 ```bash

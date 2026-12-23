@@ -3652,8 +3652,15 @@
     {
       "idx": 696,
       "version": "7",
-      "when": 1798019014785,
-      "tag": "0696_inbound_events",
+      "when": 1798017913253,
+      "tag": "0696_agent_budget_rest",
+      "breakpoints": true
+    },
+    {
+      "idx": 697,
+      "version": "7",
+      "when": 1798027176637,
+      "tag": "0697_inbound_events",
       "breakpoints": true
     }
   ]

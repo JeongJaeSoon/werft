@@ -163,7 +163,7 @@ async function raiseBudget({ asker, workspaceId, agentId }: WaitWorld) {
     principal: asker,
     workspaceId,
     agentId,
-    limit: { costUsd: 10, tokens: null },
+    limit: { costUsd: 10 },
     receiptId: randomUUID(),
     agentAdmins: false,
   });

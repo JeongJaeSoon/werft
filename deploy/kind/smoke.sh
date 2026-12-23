@@ -460,6 +460,32 @@ grep -Eq '^ *[1-9][0-9]* pass$' "$log" || fail "no test ran"
 ! grep -Eq '^ *[1-9][0-9]* (skip|todo|fail)$' "$log" || fail "a test skipped or failed"
 pass
 
+# A class whose handler no node has: the upgrade fails before the check's own
+# 240 seconds are over, and helm's output names what to fix. The next step
+# upgrades from the release deployed before this one.
+step missing-handler
+kubectl apply -f - <<EOF
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: werft-no-handler
+handler: werft-no-handler
+EOF
+log="$STATE_DIR/smoke-missing-handler.log"
+if helm upgrade "$RELEASE" "$root/deploy/helm/werft" \
+  --namespace "$NAMESPACE" --reuse-values --set worker.vm.runtimeClassName=werft-no-handler --timeout 10m >"$log" 2>&1; then
+  fail "the upgrade passed with a class no node has a handler for"
+fi
+cat "$log"
+# helm wraps a hook's line in one of its own.
+grep -q "FAIL     the handler of RuntimeClass werft-no-handler is not on node " "$log" ||
+  fail "helm's output does not say the handler is missing"
+took="$(k get job "${fullname}-isolation-vm" -o json |
+  jq '(.status.conditions[] | select(.type == "Failed") | .lastTransitionTime | fromdate) - (.status.startTime | fromdate)')"
+echo "the hook ended after ${took}s"
+[ "$took" -lt 240 ] || fail "the hook took ${took}s, not less than the check's 240"
+pass
+
 # The highest level's own isolation-check Job (`-vm`), among the last steps
 # because the release keeps the setting: a RuntimeClass over runc stands in for the
 # microVM class, since kind has no /dev/kvm. The verdict proves the worker

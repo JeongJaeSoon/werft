@@ -141,7 +141,7 @@ async function failThrice(id: WaitId) {
 }
 
 const HELD_BUDGET =
-  "The agent's budget for this month ran short, so work on PR #412 has stopped. It carries on if the budget opens again before DAY. Ask the agent's admin to raise its monthly budget.";
+  "The agent's budget for this month ran short, so work on PR #412 has stopped. It carries on if the budget opens again before DAY. Ask a workspace admin to raise its monthly budget.";
 const HELD_FAILURE =
   "The same failure came three times in a row, so work on PR #412 has stopped. Write in this thread and it carries on, until DAY.";
 const EXPIRED =
@@ -232,7 +232,7 @@ describe("a wait that goes no further", () => {
       principal: world.asker,
       workspaceId: world.workspaceId,
       agentId: world.agentId,
-      limit: { costUsd: 10, tokens: null },
+      limit: { costUsd: 10 },
       receiptId: randomUUID(),
       agentAdmins: false,
     });
@@ -266,7 +266,7 @@ describe("a wait that goes no further", () => {
     const unfinished = `<@${ASKER}> The end date, DAY, has passed, so work on PR #412 won't carry on. Tell me to carry on if you still need it.`;
     expect((await lines()).map(({ text }) => text)).toEqual([
       `<@${ASKER}> ${HELD_BUDGET}`,
-      `<@${ASKER}> Work had been stopped since DAY for lack of budget, and the end date, DAY, has passed, so I've stopped waiting on PR #412. If you still need it, ask the agent's admin to raise its monthly budget, then tell me to carry on.`,
+      `<@${ASKER}> Work had been stopped since DAY for lack of budget, and the end date, DAY, has passed, so I've stopped waiting on PR #412. If you still need it, ask a workspace admin to raise its monthly budget, then tell me to carry on.`,
       `<@${ASKER}> ${HELD_FAILURE}`,
       unfinished,
       unfinished,

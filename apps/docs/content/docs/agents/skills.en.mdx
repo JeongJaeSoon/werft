@@ -67,6 +67,8 @@ Skill scripts can use only the Python packages, system packages and commands in 
 - Find by name filters the three tables, Python packages, system packages and commands, at once.
 - Until a worker has taken a session, the list is empty. It appears once a worker has started.
 
+The automatic check of a repository skill compares the modules that Python scripts under `scripts/` import with the image of the session that started last, and reports **Modules missing from the runtime**. If the image has not reported which modules it can import, or a script has a string that never closes, the check says the modules were not checked. Neither notice blocks approval.
+
 Every member of the workspace can read this page; the sidebar shows it to admins only. Through the API, read it with `GET /v1/workspace/image-packages`.
 
 ## Read next

@@ -1,4 +1,5 @@
 import { type SQL, sql } from "drizzle-orm";
+import { channelInside } from "./slack-channel-left.ts";
 
 type Reader = {
   installationId: SQL;
@@ -36,13 +37,8 @@ export const readByMembersAlone = (reader: Reader): SQL<boolean> => {
   const { installationId, channelId, judgedKind } = reader;
   return sql<boolean>`(coalesce(${judgedKind} = 'member', false)
     AND NOT ${readByOutsider(reader)}
-    AND (left(${channelId}, 1) = 'D' OR (EXISTS (
-        SELECT 1 FROM surface_bindings b
-        WHERE b.installation_id = ${installationId}
-          AND b.external_surface_id = ${channelId}
-          AND b.revoked_at IS NULL
-          AND b.external_shared_at IS NOT NULL)
-      AND EXISTS (SELECT 1 FROM slack_channel_member_cache mc
+    AND ${channelInside(installationId, channelId)}
+    AND (${channelId} LIKE 'D%' OR EXISTS (SELECT 1 FROM slack_channel_member_cache mc
         WHERE mc.installation_id = ${installationId}
           AND mc.channel_id = ${channelId}
           AND cardinality(mc.member_ids) > 0
@@ -51,5 +47,5 @@ export const readByMembersAlone = (reader: Reader): SQL<boolean> => {
             LEFT JOIN slack_people_kinds k
               ON k.installation_id = mc.installation_id
               AND k.slack_user_id = m.id
-            WHERE k.kind IS DISTINCT FROM 'member')))))`;
+            WHERE k.kind IS DISTINCT FROM 'member'))))`;
 };

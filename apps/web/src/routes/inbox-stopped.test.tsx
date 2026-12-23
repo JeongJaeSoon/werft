@@ -74,7 +74,7 @@ test.each<[string, string, (number | null)?]>([
 );
 
 const BUDGET = `GET /v1/agents/${AGENT_ID}/budget-limit`;
-const ASK = "에이전트 관리자에게 월 예산을 올려 달라고 하세요.";
+const ASK = "워크스페이스 어드민에게 월 예산을 올려 달라고 하세요.";
 
 const budgetStop = (who: ReturnType<typeof me>) =>
   renderAt("/inbox", {
@@ -88,7 +88,7 @@ const budgetStop = (who: ReturnType<typeof me>) =>
     [BUDGET]: () =>
       json(200, {
         agent_id: AGENT_ID,
-        limit: { cost_usd: 50, tokens: null },
+        limit: { cost_usd: 50 },
         revision: "1",
         usage: {
           period_start: "2026-12-01",
@@ -97,31 +97,28 @@ const budgetStop = (who: ReturnType<typeof me>) =>
           estimated_call_count: 0,
           cost_usd: {
             spent: 41,
+            billed: 41,
+            converted: 0,
             reserved: 0,
             agent_stopped: true,
             stopped: false,
           },
-          tokens: {
-            spent: 7_000,
-            reserved: 0,
-            agent_stopped: null,
-            stopped: null,
-          },
+          tokens: { spent: 7_000, reserved: 0 },
         },
+        unpriced_model: null,
       }),
   });
 
-test("whoever sets budgets sees what the stopped work's agent spent, of the set part alone, and the way to raise it", async () => {
+test("whoever sets budgets sees what the stopped work's agent spent of its budget, and the way to it", async () => {
   budgetStop(me());
   const panel = await detail();
   await waitFor(() => expect(panel.textContent).toContain("$41.00 / $50.00"));
-  expect(panel.textContent).not.toContain("정하지 않음");
   expect(panel.textContent).not.toContain(ASK);
   expect(
     within(panel)
-      .getByRole("link", { name: "월 예산 올리기" })
+      .getByRole("link", { name: "예산 바꾸기" })
       .getAttribute("href"),
-  ).toBe(`/agents/${AGENT_ID}?tab=settings`);
+  ).toBe(`/agents/${AGENT_ID}?tab=settings#set-budget`);
 });
 
 test("anyone else is told whom to ask, and no amount is read for them", async () => {
@@ -129,7 +126,7 @@ test("anyone else is told whom to ask, and no amount is read for them", async ()
   const panel = await detail();
   expect(panel.textContent).toContain(ASK);
   expect(
-    within(panel).queryByRole("link", { name: "월 예산 올리기" }),
+    within(panel).queryByRole("link", { name: "예산 바꾸기" }),
   ).toBeNull();
   expect(
     api.calls.filter(({ path }) => path.endsWith("/budget-limit")),

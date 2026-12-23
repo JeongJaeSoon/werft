@@ -82,6 +82,25 @@ describe("Claude SDK run", () => {
     expect(await run.holdsInput("second")).toBe(false);
   });
 
+  test("the answers an input carries reach the turn's grants once it is sent, and never when it is not", () => {
+    const carried: unknown[] = [];
+    const ledger = new TurnLedger();
+    ledger.carryAnswers = (answers) => carried.push(answers);
+    const run = new ClaudeSdkRun(
+      "carried",
+      new InputStream(),
+      { interrupt: async () => undefined, close: () => undefined } as never,
+      new AbortController(),
+      ResumedHistory.empty(),
+      ledger,
+    );
+    const input = { message: "go on", uuid: "one", refusedCalls: ["a"] };
+    run.send(input);
+    run.finishInput();
+    expect(() => run.send({ ...input, uuid: "late" })).toThrow();
+    expect(carried).toEqual([input]);
+  });
+
   test("stops each live shell task, one the engine refuses not holding the others", async () => {
     const asked: string[] = [];
     const ledger = new TurnLedger("s1");

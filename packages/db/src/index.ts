@@ -198,6 +198,7 @@ export * from "./github/github-webhook-settings.ts";
 export * from "./github/mcp-egress.ts";
 export * from "./inbound/index.ts";
 export * from "./limits/budget-accounts.ts";
+export * from "./limits/budget-alerts.ts";
 export * from "./limits/budget-unknown.ts";
 export * from "./limits/conversation-calls.ts";
 export {
@@ -708,6 +709,7 @@ export const settleDeadUnknownBudget = (
 
 export * from "./agents/agent-budget.ts";
 export * from "./agents/agent-emergency-stop.ts";
+export { agentsWithoutBudget } from "./agents/agents-without-budget.ts";
 export * from "./agents/dm-enabled.ts";
 export * from "./agents/public-web-read.ts";
 export { activeAgentsMd } from "./agents/session-agents-md.ts";
