@@ -855,6 +855,7 @@ export function slackMentionTurnEndings(deps: {
   now?: () => Date;
   statuses?: MentionTurnStatusStore;
   tasks: Parameters<typeof endMentionTurns>[0]["tasks"];
+  consoleOrigin?: string | null;
 }) {
   const { db } = deps;
   const statuses = deps.statuses ?? createPostgresMentionTurnStatuses(db);
@@ -869,7 +870,7 @@ export function slackMentionTurnEndings(deps: {
     db,
     deps.secretKey,
     deps.now,
-    consoleOriginFrom(deps.environment),
+    deps.consoleOrigin,
   );
   const mentionTurns = createMentionConversationTurns({
     calls,
@@ -1059,6 +1060,7 @@ export async function main(
     );
     // Before the outbox: a turn that ended sets its thread back now.
     const mentions = await slackMentionTurnEndings({
+      consoleOrigin,
       db,
       secretKey,
       catalog,
