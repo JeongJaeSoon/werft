@@ -28,6 +28,11 @@ export {
   type LoadMoreButtonProps,
 } from "./list/load-more-button.tsx";
 export {
+  type BudgetTrendAgent,
+  BudgetTrendCard,
+  type BudgetTrendCardProps,
+} from "./operations/budget-trend.tsx";
+export {
   CostReviewCard,
   type CostReviewCardProps,
   SeatTimeByLevelCard,
@@ -38,13 +43,8 @@ export {
 } from "./operations/cost-cards.tsx";
 export { Findings, type FindingsProps } from "./operations/findings.tsx";
 export {
-  InstallationLimits,
-  type InstallationLimitsProps,
-} from "./operations/installation-limits.tsx";
-export {
   costWithUnknownPrice,
   type FindingsMessages,
-  type InstallationLimitsMessages,
   OPERATIONS_MESSAGES,
   type OperationsFormat,
   type OperationsHeadMessages,

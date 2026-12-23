@@ -12,7 +12,6 @@ import {
 } from "@tanstack/react-router";
 import { type ApiClient, unwrap } from "@werft-ai/client";
 import type {
-  MemberLimitsResponse,
   UsageBreakdownBy,
   UsageBreakdownResponse,
   UsagePeopleResponse,
@@ -27,7 +26,6 @@ import { useWerft } from "@werft-ai/react";
 import {
   Findings,
   findTools,
-  InstallationLimits,
   OperationsHead,
   type OperationsTab,
   sortTools,
@@ -72,7 +70,7 @@ import { useEffect, useRef, useState } from "react";
 import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
-import { useInstallationLimits } from "./execution-now.tsx";
+import { INSTALLATION_READ } from "./execution-now.tsx";
 import {
   type OperationsSearch,
   type OperationsToolsSearch,
@@ -432,7 +430,12 @@ function useCurrentTab() {
   });
   const current =
     TABS.find((tab) => pathname.replace(/\/$/, "") === TAB_PATHS[tab]) ?? "now";
-  return { tabs: TABS, current };
+  // Budgets are the admins' to read.
+  const admin = useHasPermission(INSTALLATION_READ);
+  return {
+    tabs: admin ? TABS : TABS.filter((tab) => tab !== "limits"),
+    current,
+  };
 }
 
 function periodFiltersFor(
@@ -979,37 +982,5 @@ export function OperationsToolsScreen() {
         )}
       </Sheet>
     </>
-  );
-}
-
-export function OperationsLimitsScreen() {
-  const { client } = useWerft();
-  const operator = useHasPermission("usage.installation_read");
-  const installation = useInstallationLimits(operator);
-  const own = useQuery({
-    queryKey: scopedKey(client, "limits", "me"),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/limits", { params: { query: { scope: "me" } } }),
-      ) as Promise<MemberLimitsResponse>,
-    enabled: !operator,
-    retry: false,
-  });
-  const limits = operator ? installation : own;
-  return (
-    <InstallationLimits
-      scope={operator ? "installation" : "me"}
-      limits={limits.data}
-      error={
-        limits.isError ? (
-          <Card className="py-0">
-            <LoadFailure
-              error={limits.error}
-              onRetry={() => void limits.refetch()}
-            />
-          </Card>
-        ) : undefined
-      }
-    />
   );
 }

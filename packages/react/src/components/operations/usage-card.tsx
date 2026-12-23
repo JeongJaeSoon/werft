@@ -20,6 +20,7 @@ export type UsageCardId =
   | "outcomes"
   | "review"
   | "sessionLimits"
+  | "budgets"
   | "seatLevels"
   | "seatTeams"
   | "line"

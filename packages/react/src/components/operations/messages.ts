@@ -91,52 +91,6 @@ export interface UnknownPriceMessages {
   readonly unknownTokens: (tokens: string) => string;
 }
 
-export interface InstallationLimitsMessages {
-  readonly capacity: string;
-  readonly capacityNote: string;
-  readonly asOf: (at: string) => string;
-  readonly slotsInUse: string;
-  readonly slotsFree: (free: string) => string;
-  readonly slotsMeter: string;
-  readonly storage: string;
-  readonly storageMeter: string;
-  readonly storageNote: string;
-  readonly limits: string;
-  readonly item: string;
-  readonly current: string;
-  readonly limit: string;
-  readonly note: string;
-  readonly perSession: string;
-  readonly notSet: string;
-  readonly slots: string;
-  readonly slotsRowNote: string;
-  readonly storageRowNote: string;
-  readonly outputs: string;
-  readonly outputsRowNote: string;
-  /** `usage.outputs.complete` is false: the figure may be short. */
-  readonly outputsIncompleteNote: string;
-  /** The figure when it may be short: a lower bound. */
-  readonly outputsAtLeast: (bytes: string) => string;
-  readonly noLimit: string;
-  readonly sessionCost: string;
-  readonly sessionCostNote: string;
-  readonly sessionTokens: string;
-  readonly sessionTokensNote: string;
-  readonly maxTurn: string;
-  readonly maxTurnNote: string;
-  readonly loading: string;
-  /** `scope="me"`: the limits a member's own sessions run under. */
-  readonly memberNote: string;
-  readonly memberSlots: string;
-  readonly memberSlotsNote: string;
-  readonly memberOutputs: string;
-  readonly memberOutputsNote: string;
-  /** A figure the platform keeps for no member. */
-  readonly notMeasured: string;
-  /** Read out in place of the "—" of a figure no API gives. */
-  readonly noFigure: string;
-}
-
 export interface UsageCostTableMessages {
   readonly sessions: string;
   readonly tokens: string;
@@ -392,7 +346,6 @@ export interface OperationsMessages {
   readonly head: OperationsHeadMessages;
   readonly usageFilters: UsageFiltersMessages;
   readonly usageKpis: UsageKpisMessages;
-  readonly installationLimits: InstallationLimitsMessages;
   readonly usageCostTable: UsageCostTableMessages;
   readonly usageInitiatorSplit: UsageInitiatorSplitMessages;
   readonly usageOutcomes: UsageOutcomesMessages;
@@ -612,50 +565,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         tokens: "토큰",
         loading: "사용량을 읽는 중",
       },
-      installationLimits: {
-        capacity: "실행 용량",
-        capacityNote: "설치 전체에 적용됩니다",
-        asOf: (at) => `${at} 기준`,
-        slotsInUse: "사용 중인 슬롯",
-        slotsFree: (free) => `빈 슬롯 ${free}개`,
-        slotsMeter: "슬롯 사용률",
-        storage: "입력 보관",
-        storageMeter: "입력 보관 사용률",
-        storageNote: "입력 메시지만 셉니다",
-        limits: "한도",
-        item: "항목",
-        current: "현재",
-        limit: "한도",
-        note: "설명",
-        perSession: "세션마다 셉니다",
-        notSet: "설정 안 됨",
-        slots: "동시 실행 슬롯",
-        slotsRowNote: "설치 설정의 상한. 빈 슬롯이 없으면 세션이 대기합니다",
-        storageRowNote:
-          "세션에 보낸 입력 메시지만 셉니다. 성과물은 따로 셉니다",
-        outputs: "성과물 저장",
-        outputsRowNote:
-          "세션 성과물이 차지한 용량. 보여 주기만 하고 막지 않습니다",
-        outputsIncompleteNote:
-          "성과물을 세기 전 체크포인트가 남아 있어 실제보다 적을 수 있습니다",
-        outputsAtLeast: (bytes) => `${bytes} 이상`,
-        noLimit: "한도 없음",
-        sessionCost: "세션 비용",
-        sessionCostNote: "추정 비용이 넘은 세션은 새 턴을 시작하지 않습니다",
-        sessionTokens: "세션 토큰",
-        sessionTokensNote: "토큰이 넘은 세션은 새 턴을 시작하지 않습니다",
-        maxTurn: "턴 시간",
-        maxTurnNote: "턴 하나가 돌 수 있는 시간",
-        loading: "한도를 읽는 중",
-        memberNote: "내 세션에 적용됩니다",
-        memberSlots: "구성원당 동시 실행 슬롯",
-        memberSlotsNote:
-          "구성원별 상한은 없습니다. 설치 전체의 슬롯을 함께 씁니다",
-        memberOutputs: "구성원당 성과물 저장",
-        memberOutputsNote: "구성원별 성과물 용량은 세지 않습니다",
-        notMeasured: "미계측",
-        noFigure: "제공 안 됨",
-      },
       usageCostTable: {
         sessions: "세션",
         tokens: "토큰",
@@ -859,52 +768,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           `+ 単価不明 ${calls}件 · トークン ${tokens}。金額が分からないため、コストには含まれていません`,
         tokens: "トークン",
         loading: "使用量を読み込み中",
-      },
-      installationLimits: {
-        capacity: "実行容量",
-        capacityNote: "インストール全体に適用されます",
-        asOf: (at) => `${at} 時点`,
-        slotsInUse: "使用中のスロット",
-        slotsFree: (free) => `空きスロット ${free}個`,
-        slotsMeter: "スロット使用率",
-        storage: "入力の保管",
-        storageMeter: "入力の保管の使用率",
-        storageNote: "入力メッセージのみ数えます",
-        limits: "上限",
-        item: "項目",
-        current: "現在",
-        limit: "上限",
-        note: "説明",
-        perSession: "セッションごとに数えます",
-        notSet: "未設定",
-        slots: "同時実行スロット",
-        slotsRowNote:
-          "インストール設定の上限。空きスロットがないとセッションは待機します",
-        storageRowNote:
-          "セッションに送った入力メッセージのみ数えます。成果物は別に数えます",
-        outputs: "成果物の保存",
-        outputsRowNote: "セッションの成果物が使う容量。表示のみで制限しません",
-        outputsIncompleteNote:
-          "成果物を集計する前のチェックポイントが残っているため、実際より少ない場合があります",
-        outputsAtLeast: (bytes) => `${bytes} 以上`,
-        noLimit: "上限なし",
-        sessionCost: "セッションの費用",
-        sessionCostNote:
-          "推定コストが上限を超えたセッションは、新しいターンを開始しません",
-        sessionTokens: "セッションのトークン",
-        sessionTokensNote:
-          "トークン数が上限を超えたセッションは、新しいターンを開始しません",
-        maxTurn: "ターンの時間",
-        maxTurnNote: "1つのターンを実行できる時間",
-        loading: "上限を読み込み中",
-        memberNote: "自分のセッションに適用されます",
-        memberSlots: "メンバーあたりの同時実行スロット",
-        memberSlotsNote:
-          "メンバーごとの上限はありません。インストール全体のスロットを共有します",
-        memberOutputs: "メンバーあたりの成果物の保存",
-        memberOutputsNote: "メンバーごとの成果物の容量は数えません",
-        notMeasured: "未計測",
-        noFigure: "提供なし",
       },
       usageCostTable: {
         sessions: "セッション",
@@ -1112,52 +975,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           `+ calls of unknown price: ${calls} · tokens ${tokens}. Their cost is not known, so it is not in this amount`,
         tokens: "Tokens",
         loading: "Loading usage",
-      },
-      installationLimits: {
-        capacity: "Execution capacity",
-        capacityNote: "Applies to the whole installation",
-        asOf: (at) => `As of ${at}`,
-        slotsInUse: "Slots in use",
-        slotsFree: (free) => `${free} free`,
-        slotsMeter: "Slot use",
-        storage: "Kept input",
-        storageMeter: "Kept input use",
-        storageNote: "Counts input messages only",
-        limits: "Limits",
-        item: "Item",
-        current: "Current",
-        limit: "Limit",
-        note: "Note",
-        perSession: "Counted per session",
-        notSet: "Not set",
-        slots: "Concurrent slots",
-        slotsRowNote:
-          "The installation's cap. Sessions wait when no slot is free",
-        storageRowNote:
-          "Counts only the input messages sent to sessions; outputs are counted separately",
-        outputs: "Output storage",
-        outputsRowNote: "Space session outputs take. Shown, never enforced",
-        outputsIncompleteNote:
-          "Checkpoints from before outputs were counted may remain, so this can be low",
-        outputsAtLeast: (bytes) => `At least ${bytes}`,
-        noLimit: "No limit",
-        sessionCost: "Session cost",
-        sessionCostNote:
-          "Sessions over the estimated cost limit cannot start new turns",
-        sessionTokens: "Session tokens",
-        sessionTokensNote:
-          "Sessions over the token limit cannot start new turns",
-        maxTurn: "Turn time",
-        maxTurnNote: "How long one turn may run",
-        loading: "Loading limits",
-        memberNote: "Applies to your sessions",
-        memberSlots: "Concurrent slots per member",
-        memberSlotsNote:
-          "No cap per member. Members share the installation's slots",
-        memberOutputs: "Output storage per member",
-        memberOutputsNote: "Outputs are not counted per member",
-        notMeasured: "Not measured",
-        noFigure: "Not provided",
       },
       usageCostTable: {
         sessions: "Sessions",

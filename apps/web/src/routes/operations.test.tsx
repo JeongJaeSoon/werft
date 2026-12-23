@@ -444,6 +444,20 @@ describe("사용량", () => {
     ).toBe("page");
   });
 
+  test("에이전트 예산 탭은 어드민이 아니면 없다", async () => {
+    setSystemTime(NOW);
+    renderAt("/operations/usage", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      ...usageRoutes,
+    });
+    const tabs = await screen.findByRole("navigation", { name: "사용량 탭" });
+    expect(
+      within(tabs)
+        .getAllByRole("link")
+        .map((a) => a.textContent),
+    ).toEqual(["비용", "지금 도는 것", "도구 활동"]);
+  });
+
   test("탭을 오가도 기간·범위가 남고, 에이전트 예산 탭과 도구의 에이전트는 들고 가지 않는다", async () => {
     setSystemTime(NOW);
     const { history } = renderAt(
@@ -451,6 +465,8 @@ describe("사용량", () => {
       {
         "GET /v1/auth/me": () => json(200, me()),
         "GET /v1/limits": () => json(200, LIMITS),
+        "GET /v1/agent-budgets": () =>
+          json(200, { items: [], next_cursor: null }),
         ...usageRoutes,
       },
     );
@@ -1031,13 +1047,13 @@ describe("사용량", () => {
     ]);
   });
 
-  test("쿼리 키: member의 한도 탭은 limits와 me를 키에 넣는다", async () => {
+  test("쿼리 키: 구성원의 비용 탭은 자기 한도를 limits와 me로 담는다", async () => {
     setSystemTime(NOW);
-    const { services } = renderAt("/operations/limits", {
+    const { services } = renderAt("/operations/usage", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/limits?scope=me": () => json(200, MEMBER_LIMITS),
+      ...usageRoutes,
     });
-    await screen.findByRole("table", { name: "한도" });
+    await screen.findByText("$25.00");
     expect(cachedKeys(services, "limits")).toContainEqual(["limits", "me"]);
   });
 
@@ -2219,70 +2235,6 @@ describe("사용량", () => {
       ),
     ).toHaveLength(1);
   });
-
-  test("한도 탭: owner는 한도 표를 본다", async () => {
-    setSystemTime(NOW);
-    renderAt("/operations/limits", {
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/limits": () => json(200, LIMITS),
-    });
-    const table = await screen.findByRole("table", { name: "한도" });
-    // Wait on a figure from the response: the row labels render while loading.
-    expect(await within(table).findByText("7 / 10")).toBeTruthy();
-    const tokens = within(table).getByText("세션 토큰").closest("tr");
-    expect(tokens?.textContent).toContain("한도 없음");
-  });
-
-  for (const [role, who] of [["member", memberMe]] as const) {
-    test(`한도 탭: ${role}는 /v1/limits?scope=me만 읽어 세션 한도 4개와 정적 행을 본다`, async () => {
-      setSystemTime(NOW);
-      const { api } = renderAt("/operations/limits", {
-        "GET /v1/auth/me": () => json(200, who()),
-        "GET /v1/limits?scope=me": () => json(200, MEMBER_LIMITS),
-      });
-      const table = await screen.findByRole("table", { name: "한도" });
-      await within(table).findByText("$25.00");
-      const rows = [...table.querySelectorAll("tr")]
-        .slice(1)
-        .map((row) =>
-          [...row.querySelectorAll("td")]
-            .slice(0, 3)
-            .map((cell) => cell.textContent),
-        );
-      expect(rows).toEqual([
-        ["구성원당 동시 실행 슬롯", "—제공 안 됨", "설정 안 됨"],
-        ["구성원당 성과물 저장", "미계측", "한도 없음"],
-        ["세션 비용", "세션마다 셉니다", "$25.00"],
-        ["세션 토큰", "세션마다 셉니다", "한도 없음"],
-        ["턴 시간", "세션마다 셉니다", "1시간 0분"],
-      ]);
-      expect(screen.queryByText("실행 용량") === null).toBe(true);
-      expect(
-        api.calls
-          .filter((call) => call.path === "/v1/limits")
-          .map((call) => call.search),
-      ).toEqual(["?scope=me"]);
-    });
-  }
-
-  test("한도 탭: member의 한도 읽기가 실패하면 0이나 빈 표가 아니라 다시 시도할 수 있는 실패를 보인다", async () => {
-    let calls = 0;
-    renderAt("/operations/limits", {
-      "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/limits?scope=me": () =>
-        ++calls === 1
-          ? json(500, { error: { code: "INTERNAL", message: "x" } })
-          : json(200, MEMBER_LIMITS),
-    });
-    const retry = await screen.findByRole("button", { name: "다시 시도" });
-    expect(screen.queryByRole("table", { name: "한도" }) === null).toBe(true);
-    expect(screen.queryByText("설정 안 됨") === null).toBe(true);
-    const user = await setupUser();
-    await user.click(retry);
-    const table = await screen.findByRole("table", { name: "한도" });
-    expect(await within(table).findByText("$25.00")).toBeTruthy();
-    expect(calls).toBe(2);
-  });
 });
 
 describe("비용 탭: 살펴볼 것, 세션 하나의 최대치, 자리 시간", () => {
@@ -2385,6 +2337,28 @@ describe("비용 탭: 살펴볼 것, 세션 하나의 최대치, 자리 시간",
           call.path === "/v1/usage/summary",
       ),
     ).toEqual([]);
+  });
+
+  test("구성원의 최대치를 읽지 못하면 '없음'이 아니라 다시 시도할 수 있는 실패가 나온다", async () => {
+    setSystemTime(NOW);
+    let reads = 0;
+    renderAt("/operations/usage", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      ...withZeroed,
+      "GET /v1/limits?scope=me": () =>
+        ++reads === 1
+          ? apiError(503, "UNAVAILABLE", "down", true)
+          : json(200, MEMBER_LIMITS),
+    });
+    const card = await waitFor(() => cardOf("sessionLimits"));
+    const retry = await within(card).findByRole("button", {
+      name: /다시 시도/,
+    });
+    expect(within(card).queryByText("없음")).toBeNull();
+    const user = await setupUser();
+    await user.click(retry);
+    expect(await within(card).findByText("$25.00")).toBeTruthy();
+    expect(reads).toBe(2);
   });
 
   test("세션이 없던 기간에도 구성원은 최대치를, 어드민은 자리 시간을 본다", async () => {

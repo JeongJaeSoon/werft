@@ -618,7 +618,10 @@ const operationsTools = createRoute({
 const operationsLimits = createRoute({
   getParentRoute: () => operations,
   path: "limits",
-  component: lazyRouteComponent(loadOperations, "OperationsLimitsScreen"),
+  component: lazyRouteComponent(
+    () => import("./routes/agent-budgets.tsx"),
+    "AgentBudgetsScreen",
+  ),
 });
 
 const achievements = createRoute({
