@@ -61,7 +61,7 @@ afterEach(() => {
 });
 
 /** An upstream whose answers stay open until `finish`. */
-function upstream(tls = false) {
+function upstream(tls = false, status = 200) {
   const finishers: Array<() => void> = [];
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -69,8 +69,8 @@ function upstream(tls = false) {
     idleTimeout: 30,
     ...(tls ? { tls: { cert: certificate.cert, key: certificate.pair } } : {}),
     fetch: (request) =>
-      new URL(request.url).pathname.endsWith("/short")
-        ? new Response("short")
+      status !== 200 || new URL(request.url).pathname.endsWith("/short")
+        ? new Response("short", { status })
         : new Response(
             new ReadableStream({
               start(controller) {
@@ -95,6 +95,7 @@ function upstream(tls = false) {
 /** The credential routes in front of `up`, under a grant `ended` can end. */
 function credentialProxy(upstreamPort: number) {
   let ended = false;
+  let released = 0;
   const authorizer = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -104,6 +105,12 @@ function credentialProxy(upstreamPort: number) {
         return new Response("no", { status: 404 });
       }
       if (path === "/exchanges") {
+        const { op } = (await request.json()) as { op?: string };
+        if (op === "release") {
+          // Slow enough that a stop which does not wait for it would be seen.
+          await Bun.sleep(100);
+          released += 1;
+        }
         return Response.json({ state: "open" }, { status: 201 });
       }
       if (path === "/usage") return Response.json({});
@@ -146,6 +153,7 @@ function credentialProxy(upstreamPort: number) {
     end: () => {
       ended = true;
     },
+    released: () => released,
   };
 }
 
@@ -218,6 +226,18 @@ describe("a stopping proxy", () => {
     await stopping;
     expect(await text).toBe("first,last");
     expect(log.warned).toEqual([]);
+  });
+
+  test("ends only once the ledger has been told of the calls that ended", async () => {
+    const up = upstream(false, 400);
+    const proxy = credentialProxy(up.port);
+    await (await proxy.call()).text();
+    await drainThenStop({
+      credential: proxy.server,
+      forward: noForward,
+      logger: silent,
+    });
+    expect(proxy.released()).toBe(1);
   });
 
   test("cuts what outlasts the cap and logs how many", async () => {
@@ -311,6 +331,24 @@ describe("a stopping proxy", () => {
     });
     secure.finish();
     expect(await tunnelled).toBe("first,last");
+  });
+
+  test("keeps a reused connection whose next request is under way", async () => {
+    const up = upstream();
+    const forward = await forwardProxy(up.port);
+    expect(await (await forward.get("/short", "http")).text()).toBe("short");
+    const second = outcome((await forward.get("/stream", "http")).text());
+    // One connection carried both.
+    expect(forward.server.open()).toBe(1);
+    const stopping = drainThenStop({
+      credential: null,
+      forward: forward.server,
+      logger: silent,
+    });
+    await Bun.sleep(100);
+    up.finish();
+    expect(await second).toBe("first,last");
+    await stopping;
   });
 
   test("closes a plain request's connection after its answer", async () => {
