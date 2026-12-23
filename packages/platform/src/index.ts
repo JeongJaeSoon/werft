@@ -200,6 +200,7 @@ export * from "./routines/routine-run-thread.ts";
 export { routineScheduleText } from "./routines/routine-schedule.ts";
 export * from "./routines/routine-service.ts";
 export * from "./routines/routine-stop.ts";
+export * from "./waits/wait-github-read.ts";
 export * from "./waits/wait-rules.ts";
 export * from "./conversations/ports/conversation-proposal-store.ts";
 export * from "./checkpoints/ports/checkpoint-collection.ts";
