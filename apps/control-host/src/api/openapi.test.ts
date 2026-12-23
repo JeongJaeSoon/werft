@@ -686,6 +686,7 @@ describe("OpenAPI document", () => {
         "/v1/agents/{id}/admins",
         "/v1/agents/{id}/admins/{kind}/{subject_id}",
         "/v1/administered-agents",
+        "/v1/repository-docker-notices",
         "/v1/ownerless-agents",
         "/v1/ownerless-agents/{id}/admins",
         "/v1/usable-agents",

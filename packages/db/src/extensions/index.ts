@@ -2,7 +2,10 @@
 // only the names other domains use, not a barrel over the directory.
 
 export { agentApiConnectionFields } from "./api-connections/agent-fields.ts";
-export { dropAgentApiConnections } from "./api-connections/api-connections.ts";
+export {
+  dropAgentApiConnections,
+  envNameUnusable,
+} from "./api-connections/api-connections.ts";
 export { installDefaultsForNewAgent } from "./bundles/default-installs.ts";
 export {
   createPostgresExtensionBundleStore,

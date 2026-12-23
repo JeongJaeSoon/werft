@@ -916,6 +916,20 @@ describe("API connections as stored", () => {
       envName: "dd_api_key",
       problem: "invalid",
     });
+    // The names a repository file may not set: by name, by prefix and an
+    // engine's settings.
+    for (const name of [
+      "EDITOR",
+      "NPM_CONFIG_REGISTRY",
+      "DISABLE_PROMPT_CACHING_HAIKU",
+      "MAX_THINKING_TOKENS",
+    ]) {
+      expect(await attempt(ws, [envName(), name])).toEqual({
+        outcome: "env_name_refused",
+        envName: name,
+        problem: "reserved",
+      });
+    }
     // Another workspace's sessions never meet this one's names.
     expect(await attempt((await world()).ws, [taken])).toEqual({
       outcome: "created",

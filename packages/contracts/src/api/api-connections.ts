@@ -89,6 +89,11 @@ const connectionSummaryShape = {
   fields: z.array(
     z.strictObject({
       env_name: z.string(),
+      /**
+       * False: the name is one a tool reads its own settings from, blocked
+       * since it was registered, so no session is given a value under it.
+       */
+      env_name_usable: z.boolean(),
       placement: z.enum(["bearer", "header", "basic_password", "query"]),
       param_name: z.string().nullable(),
     }),

@@ -11,6 +11,7 @@ import {
   type SecretOwnerRef,
   type SecretSlot,
   secretOwnerRef,
+  unusableEnvNames,
   type WorkspaceMcpSubject,
   workspaceMcpSubjectRef,
 } from "@werft-ai/platform";
@@ -82,6 +83,10 @@ export type PutApiConnectionKeyResult =
 
 const PURPOSE = "api_connection_key";
 
+/** Blocked in a repository file, so blocked for a secret value too. */
+export const envNameUnusable = (name: string) =>
+  unusableEnvNames({ [name]: "" }).length > 0;
+
 const slotOf = (
   workspaceId: string,
   connectionId: string,
@@ -134,7 +139,8 @@ export async function createApiConnection(
 ): Promise<CreateApiConnectionResult> {
   const envNames = input.fields.map((field) => field.envName);
   for (const envName of envNames) {
-    const problem = envNameProblem(envName);
+    const problem =
+      envNameProblem(envName) ?? (envNameUnusable(envName) ? "reserved" : null);
     if (problem !== null) {
       return { outcome: "env_name_refused", envName, problem };
     }

@@ -12,6 +12,7 @@ import {
 } from "@werft-ai/platform";
 import { slackAiLabelBlock, slackAiLabelMrkdwn } from "./slack-ai-label.ts";
 import { slackStartCardBlocks } from "./slack-channel-introduction.ts";
+import { withDockerActions } from "./slack-docker-block.ts";
 import { stripSlackGroupMentions } from "./slack-group-mentions.ts";
 import { slackListenChangeBlocks } from "./slack-listen-change.ts";
 import { markdownToSlackMrkdwn, markdownToSlackParts } from "./slack-mrkdwn.ts";
@@ -386,7 +387,11 @@ export function slackOutboxPresentation(
     // Longer than one element holds, it goes as plain text.
     return line === null
       ? { kind: "text" }
-      : { kind: "blocks", blocks: [line], fallback: true };
+      : {
+          kind: "blocks",
+          blocks: withDockerActions(line, claim.body, locale),
+          fallback: true,
+        };
   }
   const table =
     claim.kind === "reply" || claim.kind === "conversation_reply"

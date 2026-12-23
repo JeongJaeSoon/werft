@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  ALLOWED_BY_PUBLIC_WEB_READ,
   parseAgentId,
   parseUserId,
   parseWorkspaceId,
@@ -16,6 +17,7 @@ import type { Database } from "../../queries.ts";
 import * as schema from "../../schema.ts";
 import {
   agents,
+  apiConnectionFields,
   apiConnectionKeys,
   egressBundleEntries,
   egressRequests,
@@ -43,6 +45,7 @@ import {
   readApiConnectionKey,
 } from "./api-connections.ts";
 import { listAgentApiConnections, listApiConnections } from "./list.ts";
+import { createPostgresApiConnectionRequestStore } from "./requests.ts";
 
 const CATALOG: SessionCatalog = testSessionCatalog({
   provider: {
@@ -214,6 +217,11 @@ describe("a workspace's and an agent's API connections", () => {
     network: "public" as const,
     connectionHeaders: ["authorization"],
   });
+  /** Opened by the workspace's connection alone, no row. */
+  const byConnection = () => ({
+    ...listed(),
+    connectionOnly: true as const,
+  });
   const UNLISTED = { outcome: "unlisted" as const };
 
   test("[보안] an agent uses the workspace's connections and its own, never another agent's", async () => {
@@ -268,7 +276,7 @@ describe("a workspace's and an agent's API connections", () => {
     expect(await used(agentId, WORKSPACE_HOST)).toEqual([
       { connectionId: shared, opensAddress: true },
     ]);
-    expect(await find(WORKSPACE_HOST)).toEqual(listed());
+    expect(await find(WORKSPACE_HOST)).toEqual(byConnection());
   });
 
   test("[보안] an agent's connection without a key leaves no workspace key in its place", async () => {
@@ -291,7 +299,7 @@ describe("a workspace's and an agent's API connections", () => {
     expect(await used(agentId, host)).toEqual([
       { connectionId: mine, opensAddress: true },
     ]);
-    expect(await find(host)).toEqual(listed());
+    expect(await find(host)).toEqual(byConnection());
     expect(await find(host, 8443)).toEqual(UNLISTED);
     await remove(shared);
     expect(await used(agentId, host)).toEqual([
@@ -316,6 +324,36 @@ describe("a workspace's and an agent's API connections", () => {
       false,
     ]);
     expect(await find(host)).toEqual(UNLISTED);
+  });
+
+  test("[보안] public web read opens an address with no connection's key", async () => {
+    const { agentId, workspaceId } = world;
+    await connection(agentId, {
+      env: "SERVICE_KEY",
+      host: AGENT_HOST,
+      opensHosts: false,
+    });
+    await db.execute(
+      sql`UPDATE workspaces SET settings = settings || '{"public_web_read": true}'::jsonb WHERE id = ${workspaceId}`,
+    );
+
+    const found = await find(AGENT_HOST);
+    expect(found).toMatchObject({
+      outcome: "listed",
+      allowedBy: ALLOWED_BY_PUBLIC_WEB_READ,
+    });
+    expect(found).not.toHaveProperty("connectionHeaders");
+    const requests = createPostgresApiConnectionRequestStore(db as never, {
+      secretKey: () => secret,
+      participation: { place: async () => "internal" },
+    });
+    expect(
+      await requests.allowedApart({
+        tokenHash: world.reportHash,
+        host: AGENT_HOST,
+        port: 443,
+      }),
+    ).toBe(false);
   });
 
   test("[보안] a connection that opens nothing is listed only while the address is allowed apart", async () => {
@@ -405,7 +443,14 @@ describe("a workspace's and an agent's API connections", () => {
       expect.objectContaining({
         id: shared,
         hosts: [{ host: WORKSPACE_HOST, port: 443 }],
-        fields: [{ env_name: env, placement: "bearer", param_name: null }],
+        fields: [
+          {
+            env_name: env,
+            env_name_usable: true,
+            placement: "bearer",
+            param_name: null,
+          },
+        ],
         opens_hosts: true,
         last_used_at: "2026-12-02T00:00:00.000Z",
         updated_by: world.admin,
@@ -432,5 +477,14 @@ describe("a workspace's and an agent's API connections", () => {
     expect(JSON.stringify([workspace, forAgent])).not.toContain(
       "not-a-real-key",
     );
+    // Stored before its name was blocked: the list says so.
+    await db
+      .update(apiConnectionFields)
+      .set({ envName: "PYTHONHOME" })
+      .where(eq(apiConnectionFields.connectionId, shared));
+    const blocked = await listApiConnections(db, workspaceId);
+    expect(blocked.connections[0]?.fields).toMatchObject([
+      { env_name: "PYTHONHOME", env_name_usable: false },
+    ]);
   });
 });

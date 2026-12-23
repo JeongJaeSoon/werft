@@ -12,6 +12,7 @@ import {
   apiConnections,
   egressRequests,
 } from "../../schema.ts";
+import { envNameUnusable } from "./api-connections.ts";
 
 // What the console lists of connections. No query here reads a key value.
 
@@ -67,6 +68,7 @@ async function summaries(
           .filter((field) => field.connectionId === row.id)
           .map(({ envName, placement, paramName }) => ({
             env_name: envName,
+            env_name_usable: !envNameUnusable(envName),
             placement,
             param_name: paramName,
           })),

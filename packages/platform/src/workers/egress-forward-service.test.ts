@@ -283,6 +283,26 @@ describe("the proxy's question about a destination", () => {
     });
   });
 
+  test("[보안] an API connection alone names no model endpoint, so it stays with its route", async () => {
+    const { answer } = service(
+      {
+        outcome: "listed",
+        workspaceId: WORKSPACE,
+        network: "public",
+        connectionOnly: true,
+        connectionHeaders: ["authorization"],
+      },
+      {
+        credentialRoute: async () => true,
+        modelEndpoint: async () => true,
+      },
+    );
+    expect(await answer("llm.corp")).toEqual({
+      kind: "answer",
+      answer: { decision: "deny", reason: "credential_route" },
+    });
+  });
+
   test("[보안] an exact row beside a wildcard opens a model endpoint as far as the exact row says, and leaves other addresses as they were", async () => {
     const posts = [
       { kind: "allow" as const, methods: ["POST"], pathPatterns: ["^/v1/"] },

@@ -1,4 +1,8 @@
-import { envNameProblem } from "@werft-ai/contracts";
+import {
+  ENGINE_SETTING_NAMES,
+  ENGINE_SETTING_PREFIXES,
+  envNameProblem,
+} from "@werft-ai/contracts";
 import { sanitizeText } from "@werft-ai/system";
 
 export type EnvSkipReason =
@@ -67,14 +71,68 @@ function looksSecret(name: string, value: string): boolean {
   );
 }
 
+// These make a tool run code or read its settings from the workspace. Neither a
+// repository file nor a secret value of an API connection may use them.
+const BLOCKED_PREFIXES = [
+  "XDG_",
+  "NPM_CONFIG_",
+  "PERL5",
+  "SSH_",
+  "BASH_",
+  ...ENGINE_SETTING_PREFIXES,
+];
+const BLOCKED_NAMES = new Set([
+  "PYTHONHOME",
+  "PYTHONUSERBASE",
+  "RUBYOPT",
+  "RUBYLIB",
+  "JAVA_TOOL_OPTIONS",
+  "JDK_JAVA_OPTIONS",
+  "RUSTC_WRAPPER",
+  "RUSTC_WORKSPACE_WRAPPER",
+  "RUSTFLAGS",
+  "CARGO_HOME",
+  "GOFLAGS",
+  "GOENV",
+  "MAKEFLAGS",
+  "OPENSSL_CONF",
+  "OPENSSL_MODULES",
+  "PROMPT_COMMAND",
+  "PAGER",
+  "EDITOR",
+  "VISUAL",
+  "LESSOPEN",
+  "LESSCLOSE",
+  "RIPGREP_CONFIG_PATH",
+  ...ENGINE_SETTING_NAMES,
+]);
+
+function nameReason(name: string): "invalid_name" | "reserved" | null {
+  const problem = envNameProblem(name);
+  if (problem === "invalid") return "invalid_name";
+  return problem === "reserved" ||
+    BLOCKED_NAMES.has(name) ||
+    BLOCKED_PREFIXES.some((prefix) => name.startsWith(prefix))
+    ? "reserved"
+    : null;
+}
+
+/** The names of a file's `env` that no session can take, whoever reads it. */
+export function unusableEnvNames(
+  env: Readonly<Record<string, string>>,
+): string[] {
+  return Object.keys(env)
+    .filter((name) => nameReason(name) !== null)
+    .map((name) => name.slice(0, 64));
+}
+
 function reasonToSkip(
   name: string,
   value: string,
   connectionNames: ReadonlySet<string>,
 ): EnvSkipReason | null {
-  const problem = envNameProblem(name);
-  if (problem === "invalid") return "invalid_name";
-  if (problem === "reserved") return "reserved";
+  const named = nameReason(name);
+  if (named) return named;
   if (connectionNames.has(name)) return "secret_name";
   return looksSecret(name, value) ? "looks_secret" : null;
 }
