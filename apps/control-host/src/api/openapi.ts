@@ -7930,7 +7930,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "List an agent's API connections",
     description:
-      "Agent administrators can list the agent's own connections and the workspace's. A workspace connection that shares a variable name with one of the agent's is marked overridden: the agent's sessions do not use it. No key or part of a key is returned.",
+      "Agent administrators can list the agent's own connections and the workspace's. A workspace connection that shares a variable name with one of the agent's is marked overridden: the agent's sessions do not use it. Each address says in `open` whether the agent's requests can carry the connection's key to it as the settings stand. No key or part of a key is returned.",
     auth: "session",
     screenPending: true,
     success: {
@@ -7942,7 +7942,7 @@ export const API_ROUTE_DECLARATIONS = [
           {
             id: "019a0000-0000-7000-8000-0000000000c2",
             name: "METRICS_TOKEN",
-            hosts: [{ host: "metrics.example.com", port: 443 }],
+            hosts: [{ host: "metrics.example.com", port: 443, open: false }],
             fields: [
               {
                 env_name: "METRICS_TOKEN",

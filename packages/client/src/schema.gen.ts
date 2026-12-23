@@ -3915,7 +3915,7 @@ export interface paths {
         };
         /**
          * List an agent's API connections
-         * @description Agent administrators can list the agent's own connections and the workspace's. A workspace connection that shares a variable name with one of the agent's is marked overridden: the agent's sessions do not use it. No key or part of a key is returned.
+         * @description Agent administrators can list the agent's own connections and the workspace's. A workspace connection that shares a variable name with one of the agent's is marked overridden: the agent's sessions do not use it. Each address says in `open` whether the agent's requests can carry the connection's key to it as the settings stand. No key or part of a key is returned.
          *
          *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope.
          */
@@ -17910,6 +17910,7 @@ export interface components {
                 hosts: {
                     host: string;
                     port: number;
+                    open: boolean;
                 }[];
                 fields: {
                     env_name: string;
@@ -48760,7 +48761,8 @@ export interface operations {
                      *           "hosts": [
                      *             {
                      *               "host": "metrics.example.com",
-                     *               "port": 443
+                     *               "port": 443,
+                     *               "open": false
                      *             }
                      *           ],
                      *           "fields": [

@@ -127,6 +127,19 @@ export const listAgentApiConnectionsResponseSchema = z.strictObject({
   connections: z.array(
     z.strictObject({
       ...connectionSummaryShape,
+      hosts: z.array(
+        z.strictObject({
+          host: z.string(),
+          port: z.number().int().positive(),
+          /**
+           * Whether this agent's requests with the connection's key can go to
+           * the address as the settings stand now. False: an administrator of
+           * the workspace has to allow it first, a block covers it, or the
+           * agent's own connection replaces this one.
+           */
+          open: z.boolean(),
+        }),
+      ),
       level: z.enum(["workspace", "agent"]),
       /** A workspace connection one of the agent's replaces. */
       overridden: z.boolean(),
