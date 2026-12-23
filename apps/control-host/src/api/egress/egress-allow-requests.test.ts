@@ -508,6 +508,39 @@ describe("asking to allow a refused address", () => {
     expect((await ask(admin(), agentsOf.a2)).outcome).toBe("created");
   });
 
+  test("[보안] an address a block covers cannot be asked for, even beside an allow of it", async () => {
+    await allowedRow(null, "api.example.com");
+    await fixtureEgressEntry(db, {
+      workspaceId: ws.a,
+      host: "*.example.com",
+      kind: "block",
+    });
+    expect(await refusal(ask(agentAdmin(), agentsOf.a1))).toEqual({
+      code: "REVISION_CONFLICT",
+      reason: "address_blocked",
+    });
+    expect(await states()).toEqual([]);
+  });
+
+  test("[보안] a request asked before the block is not allowed past it: refused and left open", async () => {
+    const { request } = await ask(agentAdmin(), agentsOf.a1);
+    await fixtureEgressEntry(db, {
+      workspaceId: ws.a,
+      agentId: agentsOf.a1,
+      host: "api.example.com",
+      kind: "block",
+    });
+    for (const scope of ["workspace", "agent"] as const) {
+      expect(
+        await refusal(
+          requests.decide(admin(), request.id, { decision: "allow", scope }),
+        ),
+      ).toEqual({ code: "REVISION_CONFLICT", reason: "address_blocked" });
+    }
+    expect(await states()).toEqual([{ workspace_id: ws.a, state: "open" }]);
+    expect(await receipts("allow_egress_destination")).toEqual([]);
+  });
+
   test("a host that is no exact name or address is 400 host_invalid", async () => {
     expect(
       await refusal(ask(agentAdmin(), agentsOf.a1, "*.example.com")),

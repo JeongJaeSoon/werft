@@ -788,6 +788,70 @@ describe("what is never an allowed address", () => {
     expect(await rowCount()).toBe(0);
   });
 
+  test("[보안] a block row is saved unresolved with a receipt that says so, warns on a credential address and never claims direct calls", async () => {
+    const { destination, created } = await service.add(admin(), {
+      host: "llm.example.com",
+      kind: "block",
+    });
+    expect(created).toBe(true);
+    expect(destination).toMatchObject({
+      kind: "block",
+      network: null,
+      notice: "credential_route",
+    });
+    expect(destination).not.toHaveProperty("direct_calls");
+    expect(asked).toEqual({});
+    expect(
+      (await receipts(ws.a)).map(
+        ({ result }) => (result as { kind?: unknown }).kind,
+      ),
+    ).toEqual(["block"]);
+    // Listed as it was answered, beside an allow of the same address.
+    await service.add(admin(), { host: "llm.example.com" });
+    expect(
+      (await service.list(admin())).items.map((item) => item.kind).sort(),
+    ).toEqual(["block", undefined]);
+  });
+
+  test("[보안] a block takes no methods, paths or preset, and only an admin adds or removes one", async () => {
+    for (const extra of [
+      { methods: ["GET" as const] },
+      { path_patterns: ["^/v1/"] },
+      { preset: "npm" as const },
+    ]) {
+      expect(
+        await refusal(
+          service.add(admin(), {
+            host: "api.example.com",
+            kind: "block",
+            ...extra,
+          }),
+        ),
+      ).toEqual({ code: "BAD_REQUEST", reason: "block_narrowed" });
+    }
+    expect(
+      (
+        await refusal(
+          service.add(member(), { host: "api.example.com", kind: "block" }),
+        )
+      ).code,
+    ).toBe("FORBIDDEN");
+    expect(await rowCount()).toBe(0);
+    const { destination } = await service.add(admin(), {
+      host: "*.example.com",
+      kind: "block",
+    });
+    expect(
+      (await refusal(service.remove(member(), destination.id))).code,
+    ).toBe("FORBIDDEN");
+    await service.remove(admin(), destination.id);
+    expect((await receipts(ws.a)).map(({ operation }) => operation)).toEqual([
+      "allow_egress_destination",
+      "remove_egress_destination",
+    ]);
+    expect(await rowCount()).toBe(0);
+  });
+
   // No operator's list names them: the repository's git host and the object
   // store come from their settings, as the connection and the MCP server do.
   test("[보안] an address a credential is carried to for the workspace is saved and marked: a repository's git host, a model connection, an MCP server", async () => {
