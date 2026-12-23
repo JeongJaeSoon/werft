@@ -43,12 +43,7 @@ import {
   SettingsSection,
   Skeleton,
   Switch,
-  Table,
-  TableBody,
   TableCell,
-  TableContainer,
-  TableHead,
-  TableHeader,
   TableRow,
   Text,
   Link as TextLink,
@@ -102,6 +97,7 @@ import {
   updateHeld,
 } from "./skill-repositories-data.ts";
 import { RepositoryInstallHelp } from "./skill-repository-install-help.tsx";
+import { RepositorySkillsTable } from "./skill-repository-skills-table.tsx";
 import {
   digestShort,
   skillRepositoriesKey,
@@ -1731,77 +1727,51 @@ function RepositorySkills({
                   {heading}
                 </Heading>
               )}
-              <TableContainer
+              <RepositorySkillsTable
                 label={heading ?? t("skills.repos.skills.title")}
-                framed
               >
-                <Table
-                  aria-label={heading ?? t("skills.repos.skills.title")}
-                  stackOnPhone
-                >
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead scope="col" ratio={1.2}>
-                        {t("skills.repos.skills.column.skill")}
-                      </TableHead>
-                      <TableHead scope="col" ratio={0.8}>
-                        {t("skills.repos.skills.column.content")}
-                      </TableHead>
-                      <TableHead scope="col" ratio={1.3}>
-                        {t("skills.repos.skills.column.status")}
-                      </TableHead>
-                      <TableHead scope="col" ratio={0} variant="switch">
-                        {t("skills.repos.skills.column.use")}
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {group.skills.map((skill) => (
-                      <SkillRow
-                        key={skill.id}
-                        skill={skill}
-                        removed={removed}
-                        busy={held(skill)}
-                        ambiguous={
-                          skill.name === null ||
-                          (named.get(skill.name) ?? 0) > 1
-                        }
-                        libraryName={linkable(skill)}
-                        onLockedFocus={() =>
-                          document.getElementById(sectionId)?.focus()
-                        }
-                        onFlip={(enabled) => {
-                          const flipping = rowAtClick(
-                            skill,
-                            enabled,
-                            repository.generation,
-                          );
-                          if (flipping === null) return;
-                          // Only a skill agents can have been given is confirmed: off,
-                          // it leaves their new sessions; on, it comes back to the
-                          // agents still attached to it. An agent's pin keeps one
-                          // with no current version a new attachment takes, so
-                          // its count asks too, and not knowing it does.
-                          const use = usageAtClick(flipping.skill);
-                          if (
-                            use === undefined ||
-                            use.agents > 0 ||
-                            (!enabled &&
-                              flipping.skill.current_version_id !== null)
-                          )
-                            setAsking({
-                              skill: flipping.skill,
-                              enabled,
-                              open: true,
-                              generation: flipping.generation,
-                            });
-                          else flip.mutate(flipping);
-                        }}
-                      />
-                    ))}
-                  </TableBody>
-                </Table>
-              </TableContainer>
+                {group.skills.map((skill) => (
+                  <SkillRow
+                    key={skill.id}
+                    skill={skill}
+                    removed={removed}
+                    busy={held(skill)}
+                    ambiguous={
+                      skill.name === null || (named.get(skill.name) ?? 0) > 1
+                    }
+                    libraryName={linkable(skill)}
+                    onLockedFocus={() =>
+                      document.getElementById(sectionId)?.focus()
+                    }
+                    onFlip={(enabled) => {
+                      const flipping = rowAtClick(
+                        skill,
+                        enabled,
+                        repository.generation,
+                      );
+                      if (flipping === null) return;
+                      // Only a skill agents can have been given is confirmed: off,
+                      // it leaves their new sessions; on, it comes back to the
+                      // agents still attached to it. An agent's pin keeps one
+                      // with no current version a new attachment takes, so
+                      // its count asks too, and not knowing it does.
+                      const use = usageAtClick(flipping.skill);
+                      if (
+                        use === undefined ||
+                        use.agents > 0 ||
+                        (!enabled && flipping.skill.current_version_id !== null)
+                      )
+                        setAsking({
+                          skill: flipping.skill,
+                          enabled,
+                          open: true,
+                          generation: flipping.generation,
+                        });
+                      else flip.mutate(flipping);
+                    }}
+                  />
+                ))}
+              </RepositorySkillsTable>
             </div>
           );
         })
