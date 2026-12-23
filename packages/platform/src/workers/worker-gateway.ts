@@ -282,10 +282,7 @@ import {
   WorkerGatewayError,
 } from "./worker-gateway-heartbeat.ts";
 import { type LeaseOptions, leaseTtlOf } from "./worker-gateway-lease.ts";
-import {
-  type WorkerReportDeps,
-  workerReportCalls,
-} from "./worker-report-calls.ts";
+import { workerReportCalls } from "./worker-report-calls.ts";
 
 // The repository binding of a session without a repository of its own:
 // its repository route reaches only attached ones, each through the gate.
@@ -674,7 +671,7 @@ export function createWorkerGateway(
     telemetry?: ClaimTelemetrySource;
     egressTrust?: EgressTrustSource;
     options: WorkerGatewayOptions;
-  } & WorkerReportDeps,
+  } & Parameters<typeof workerReportCalls>[2],
 ) {
   const { work, catalog, checkpoints, pending, neutralize } = deps;
 

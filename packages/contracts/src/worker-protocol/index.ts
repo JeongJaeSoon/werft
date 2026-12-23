@@ -50,6 +50,7 @@ import {
   executionIdSchema,
   INT4_MAX,
   opaqueCursorSchema,
+  repositoryPinCommitSchema,
   requestIdSchema,
   requiredUnknownSchema,
   revisionSchema,
@@ -82,6 +83,7 @@ import {
   TURN_INPUT_WAIT_PARKED_REASON,
 } from "./turn-reasons.ts";
 import { workerScopeSchema } from "./worker-scope.ts";
+import { workspaceReuseSchema } from "./workspace-stamp.ts";
 
 export * from "./capabilities.ts";
 export * from "./checkpoint-block-reason.ts";
@@ -94,6 +96,7 @@ export * from "./startup-report.ts";
 export * from "./tool-call-audit.ts";
 export * from "./turn-reasons.ts";
 export * from "./worker-scope.ts";
+export * from "./workspace-stamp.ts";
 
 // An object store version id (S3 VersionId): opaque UTF-8, at most 1024
 // bytes. "null" is S3's name for the replaceable unversioned slot, so it
@@ -171,13 +174,6 @@ export const workspaceRepositorySchema = z
     access: egressTokenAuthSchema.optional(),
   })
   .strict();
-// The commit a session fetched an attached repository at first, which every
-// later fetch of it in that session takes again, whatever the branch did
-// since. SHA-1 or SHA-256 object names, as git reports them.
-export const repositoryPinCommitSchema = z
-  .string()
-  .regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/);
-
 // Another catalog repository the session's release lets it work on: a git remote named `id` in the
 // workspace, its `branch` fetched through the egress route for `id`, at
 // `commit` when the session has pinned one (sent only to a worker that
@@ -660,15 +656,8 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   restore: checkpointRefSchema.nullable(),
   // With `restore` null: the checkpoint of the `workspace_restore` capability.
   workspace_restore: checkpointRefSchema.optional(),
-  // The volume's seal for `restore`, of the `workspace_reuse` capability.
-  // Handed to one claim only.
-  workspace_reuse: z
-    .object({
-      nonce: z.string().min(1),
-      fingerprint: sha256HexSchema,
-      instructions_commit: repositoryPinCommitSchema.optional(),
-    })
-    .optional(),
+  // Of the `workspace_reuse` capability, handed to one claim only.
+  workspace_reuse: workspaceReuseSchema.optional(),
   // Present when the session's checkpoints up to `restore` were committed
   // under other configs than the one it runs now (its model was moved):
   // the checkpoint restored, the pointer's or a fallback's, may be checked
@@ -1263,21 +1252,6 @@ export const repositoryPinsResponseSchema = z
   .object({ pins: z.array(repositoryPinSchema).max(REPOSITORY_PINS_MAX) })
   .strict();
 
-// The attempt asks, on its way out, to seal its workspace volume as what
-// `revision` restores.
-export const workspaceStampRequestSchema = workerScopeSchema
-  .extend({
-    revision: revisionSchema,
-    manifest_sha256: sha256HexSchema,
-    fingerprint: sha256HexSchema,
-    instructions_commit: repositoryPinCommitSchema.optional(),
-  })
-  .strict();
-// No nonce: not sealed, and the next attempt restores.
-export const workspaceStampResponseSchema = z
-  .object({ nonce: z.string().min(1).optional() })
-  .strict();
-
 // One file of an agent's memory folder as an attempt mounts it: its path
 // under the folder, and the revision its body is.
 export const memoryFolderFileSchema = z.object({
@@ -1747,10 +1721,6 @@ export type ProtectedCommitsRequest = z.infer<
 export type ProtectedCommitsResponse = z.infer<
   typeof protectedCommitsResponseSchema
 >;
-export type WorkspaceStampRequest = z.infer<typeof workspaceStampRequestSchema>;
-export type WorkspaceStampResponse = z.infer<
-  typeof workspaceStampResponseSchema
->;
 export type RepositoryPinsRequest = z.infer<typeof repositoryPinsRequestSchema>;
 export type RepositoryPinsResponse = z.infer<
   typeof repositoryPinsResponseSchema
@@ -1888,10 +1858,6 @@ export const WORKER_PROTOCOL_ROUTES = {
   "/repository-pins": {
     request: repositoryPinsRequestSchema,
     response: repositoryPinsResponseSchema,
-  },
-  "/workspace-stamp": {
-    request: workspaceStampRequestSchema,
-    response: workspaceStampResponseSchema,
   },
   "/memory-files": {
     request: memoryFilesRequestSchema,

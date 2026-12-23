@@ -2631,7 +2631,7 @@ async function replaceWorkspaceWithLeftovers(): Promise<void> {
 }
 
 function restoring(
-  from: Published,
+  from: Omit<Published, "port">,
   options: {
     answer?: (request: RestorePlanRequest) => RestorePlanResponse;
     claimed?: Partial<CheckpointRef>;

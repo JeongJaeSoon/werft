@@ -1,5 +1,6 @@
 import {
   lstat,
+  mkdtemp,
   readdir,
   readFile,
   rename,
@@ -7,18 +8,42 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { join } from "node:path";
-import type { WorkerScope, WorkspaceDescriptor } from "@werft-ai/contracts";
-import type { WorkerGatewayClient } from "@werft-ai/runtime-core";
-import type { WorkerCheckpointPort } from "./checkpoint.ts";
+import type {
+  BootstrapClaimResponse,
+  CheckpointRef,
+  WorkerScope,
+  WorkspaceDescriptor,
+} from "@werft-ai/contracts";
+import {
+  type CheckpointManifest,
+  storedOutputs,
+  type TranscriptStore,
+  type WorkerGatewayClient,
+  type WorkspaceArtifact,
+} from "@werft-ai/runtime-core";
+import {
+  currentInstructions,
+  InstructionsPins,
+} from "./branch-instructions.ts";
+import type { RuntimeResumePlan, WorkerCheckpointPort } from "./checkpoint.ts";
 import { localGit } from "./checkpoint-restore.ts";
+import type { WorkerLogger } from "./console-logger.ts";
 import type { EngineExitWatch } from "./engine-processes.ts";
+import { repositoryAccess } from "./light-checkpoint.ts";
+import { messageOf } from "./message-of.ts";
+import { fetchCommitAlone } from "./remote-base.ts";
 import { RESTORE_SPOOL_PREFIX } from "./restore-plan-parts.ts";
 import { settleReusedGitDirectory } from "./reused-git-directory.ts";
+import type { SessionCheckpointsOptions } from "./session-checkpoints.ts";
+import { settledWithin } from "./waits.ts";
+import type { WorkerHostOptions } from "./worker-host-types.ts";
 import {
   check,
+  committedInstructionsOf,
   storableRepositoryUrl,
   sweepWorkerScratch,
 } from "./workspace.ts";
+import { workspaceFingerprint } from "./workspace-capture.ts";
 
 /** Whether a volume is sealed on the way out, and a sealed one reused. */
 export const WORKSPACE_REUSE: boolean = false;
@@ -99,6 +124,117 @@ export async function removePlacedInstructions(input: {
 }
 
 /**
+ * The volume as it is, where it is still what the sealed checkpoint was
+ * captured from; undefined to restore over it. Nothing the disk says is
+ * believed beyond that: the instructions commit is the seal's, fetched
+ * again, and the next bundle builds on no earlier one.
+ */
+export async function resumeSealedVolume(
+  options: SessionCheckpointsOptions,
+  claim: BootstrapClaimResponse,
+  seal: NonNullable<BootstrapClaimResponse["workspace_reuse"]>,
+  from: {
+    restoring: CheckpointRef;
+    manifest: CheckpointManifest;
+    store: TranscriptStore;
+    untracked: readonly WorkspaceArtifact[];
+    remote: readonly string[];
+    transcriptsDirectory: () => Promise<string | undefined>;
+  },
+  signal: AbortSignal,
+) {
+  const { instructionFiles, logger, workspaceRoot: root } = options;
+  const { repository } = claim.workspace;
+  const { manifest, restoring, store } = from;
+  const declined = (reason: string) => {
+    logger.info("worker.workspace.reuse_declined", { reason });
+    return undefined;
+  };
+  const refused = await openSealedDisk({
+    root,
+    nonce: seal.nonce,
+    repository,
+    signal,
+  });
+  if (refused !== undefined) return declined(refused);
+  let current: Awaited<ReturnType<typeof currentInstructions>> | undefined;
+  const commit = seal.instructions_commit;
+  if (repository !== null) {
+    const { remoteBase } = options;
+    const access = remoteBase && repositoryAccess(remoteBase, claim);
+    if (access === undefined || commit === undefined) {
+      return declined("the instructions commit cannot be fetched");
+    }
+    const into = await mkdtemp(join(root, ".git", "werft-instructions-"));
+    const fetched = await fetchCommitAlone(access, into, commit, signal).catch(
+      (error: unknown) => {
+        if (signal.aborted) throw error;
+        return false;
+      },
+    );
+    if (!fetched) return declined("the instructions commit was not fetched");
+    current = await currentInstructions(
+      options,
+      { instructions: commit, repository: into },
+      claim.workspace,
+      signal,
+    );
+  }
+  const { limits } = options;
+  const now = await workspaceFingerprint({
+    root,
+    signal,
+    ...(limits === undefined ? {} : { limits }),
+    ...(current?.pins.pin === undefined
+      ? {}
+      : { instructions: current.pins.pin }),
+    ...(repository === null ? { markNewFiles: true } : {}),
+    keepBranches: true,
+    instructionFiles,
+  });
+  if (now.status !== "captured" || now.fingerprint !== seal.fingerprint) {
+    return declined("the workspace changed since it was sealed");
+  }
+  await removePlacedInstructions({
+    root,
+    files: instructionFiles,
+    carried: new Set(from.untracked.map((file) => file.path)),
+    signal,
+  });
+  const projects = await from.transcriptsDirectory();
+  if (projects !== undefined) await store.materialize(projects, signal);
+  signal.throwIfAborted();
+  logger.info("worker.checkpoint.restored", {
+    revision: restoring.revision,
+    manifest_ref: restoring.manifest_ref,
+    reused: true,
+  });
+  const file = current?.file;
+  const plan: RuntimeResumePlan = {
+    mode: "resume",
+    resume: manifest.resume,
+    ...(store.mirror === undefined ? {} : { sessionStore: store.mirror }),
+    ...(file && { committedInstructions: () => committedInstructionsOf(file) }),
+    ...(current?.changed ? { instructionsChanged: true as const } : {}),
+    restoredRevision: restoring.revision,
+  };
+  return {
+    plan,
+    bound: {
+      instructions: current?.pins ?? InstructionsPins.of(undefined),
+      remote: commit === undefined ? from.remote : [commit, ...from.remote],
+      committed: {
+        revision: restoring.revision,
+        links: [],
+        tips: [],
+        untracked: from.untracked,
+        outputs: storedOutputs(manifest.outputs),
+      },
+    },
+  };
+}
+
+/**
  * Offers the volume to the server as the last published checkpoint's
  * workspace, and names the disk after the seal it grants. Only once nothing
  * else in the container can still write to it.
@@ -124,4 +260,31 @@ export async function sealWorkspaceOnExit(input: {
   await writeFile(staged, nonce, { flag: "wx" });
   await rename(staged, path);
   return true;
+}
+
+/**
+ * The host's way out: seals where it has a volume and can watch its engines,
+ * within `budgetMs`. A volume left unsealed is restored over.
+ */
+export async function sealBeforeRelease(
+  options: Pick<
+    WorkerHostOptions,
+    "sealRoot" | "engines" | "gateway" | "checkpoints"
+  >,
+  scope: WorkerScope,
+  logger: WorkerLogger,
+  budgetMs: number,
+): Promise<void> {
+  const { sealRoot: root, engines, gateway, checkpoints } = options;
+  if (root === undefined || engines === undefined) return;
+  const sealing = sealWorkspaceOnExit({
+    root,
+    scope,
+    gateway,
+    checkpoints,
+    engines,
+  }).catch((error: unknown) => {
+    logger.warn("worker.workspace.unsealed", { reason: messageOf(error) });
+  });
+  await settledWithin(sealing, budgetMs);
 }

@@ -3,8 +3,8 @@ import type { WorkerFence, WorkspaceSeal } from "@werft-ai/platform";
 import { and, eq } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { launchPlans, sessions, turns, workerLaunches } from "../schema.ts";
+import { readCheckpointPointer } from "./checkpoint-pointer.ts";
 import { acquireFence } from "./fence.ts";
-import { readCheckpointPointer } from "./worker-unit-of-work.ts";
 
 /**
  * Records that the attempt's workspace volume is what `revision` restores, in

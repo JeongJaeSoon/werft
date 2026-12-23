@@ -78,6 +78,12 @@ export const sessionLinkIdSchema = z.uuid();
 export const installationIdSchema = z.uuid();
 export const memoryIdSchema = z.uuid();
 export const sha256HexSchema = z.string().regex(/^[0-9a-f]{64}$/);
+// The commit a session fetched an attached repository at first, which every
+// later fetch of it in that session takes again, whatever the branch did
+// since. SHA-1 or SHA-256 object names, as git reports them.
+export const repositoryPinCommitSchema = z
+  .string()
+  .regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/);
 
 export const sessionIdParamsSchema = z.object({ id: sessionIdSchema });
 export const turnIdParamsSchema = sessionIdParamsSchema.extend({

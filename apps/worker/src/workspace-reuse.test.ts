@@ -26,7 +26,11 @@ let root: string;
 const git = isolatedGit(() => scratch);
 const nonce = "ab".repeat(32);
 const signal = new AbortController().signal;
-const repository = { url: "https://example.test/o/r.git", branch: "main" };
+const repository = {
+  id: null,
+  url: "https://example.test/o/r.git",
+  branch: "main",
+};
 
 beforeEach(async () => {
   scratch = await mkdtemp(join(tmpdir(), "workspace-reuse-"));

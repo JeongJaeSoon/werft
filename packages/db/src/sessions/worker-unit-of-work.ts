@@ -24,7 +24,6 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   budgetExceeded,
   type CheckpointChanges,
-  type CheckpointPointer,
   type CheckpointStateInput,
   type CheckpointStateResult,
   type ClaimCatalog,
@@ -170,6 +169,7 @@ import {
   insertCheckpointFileChanges,
   parentRevisionOf,
 } from "./checkpoint-changes.ts";
+import { readCheckpointPointer } from "./checkpoint-pointer.ts";
 import {
   contextCoverage,
   contextGap,
@@ -1011,57 +1011,6 @@ function storedPendingReason(
   value: string | null,
 ): CheckpointBlockReason | null {
   return value === null ? null : checkpointBlockReasonSchema.parse(value);
-}
-
-/**
- * The pointer as the session row states it, read inside the caller's
- * transaction so it belongs to the same snapshot as the fence. A row that
- * points at a revision with no checkpoint row is corruption, not a state, and
- * is reported rather than read around as "no checkpoint".
- */
-export async function readCheckpointPointer(
-  tx: Database,
-  session: Pick<
-    SessionRow,
-    "id" | "checkpointRevision" | "checkpointCommittedAt"
-  >,
-): Promise<CheckpointPointer | null> {
-  if (session.checkpointRevision === null) return null;
-  const [checkpoint] = await tx
-    .select({
-      manifestRef: checkpoints.manifestRef,
-      manifestSha256: checkpoints.manifestSha256,
-      manifestVersion: checkpoints.manifestVersion,
-      versionsHeld: checkpoints.versionsHeld,
-      parentRevision: checkpoints.parentRevision,
-      committedAt: checkpoints.committedAt,
-      turnSequence: turns.sequence,
-    })
-    .from(checkpoints)
-    .leftJoin(turns, eq(turns.id, checkpoints.turnId))
-    .where(
-      and(
-        eq(checkpoints.sessionId, session.id),
-        eq(checkpoints.revision, session.checkpointRevision),
-      ),
-    )
-    .limit(1);
-  if (!checkpoint) {
-    throw new Error(
-      `Session ${session.id} points at checkpoint revision ${session.checkpointRevision}, which has no row`,
-    );
-  }
-  return {
-    committedAt: session.checkpointCommittedAt ?? checkpoint.committedAt,
-    manifestRef: checkpoint.manifestRef,
-    manifestSha256: checkpoint.manifestSha256,
-    manifestVersion: checkpoint.manifestVersion,
-    parentRevision: checkpoint.parentRevision,
-    revision: session.checkpointRevision,
-    versionsHeld: checkpoint.versionsHeld,
-    turnId:
-      checkpoint.turnSequence === null ? null : String(checkpoint.turnSequence),
-  };
 }
 
 type RunnableFields = Pick<

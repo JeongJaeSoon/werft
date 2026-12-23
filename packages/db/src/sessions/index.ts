@@ -3,6 +3,7 @@ export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
 export type { ApprovalWaitNotice } from "./approval-reminders.ts";
 export { spendCallApproval } from "./approval-spends.ts";
 export { parentRevisionOf } from "./checkpoint-changes.ts";
+export { readCheckpointPointer } from "./checkpoint-pointer.ts";
 export { sessionCleanedUp, sessionCleanedUpAt } from "./cleanup-hidden.ts";
 export type { SessionPurgeParticipation } from "./cleanup-purge.ts";
 export type { SessionCleanupNotices } from "./cleanup-sweep.ts";
@@ -333,6 +334,5 @@ export {
 } from "./worker-startup-totals.ts";
 export {
   confirmExecutionGone,
-  readCheckpointPointer,
   type WorkerSources,
 } from "./worker-unit-of-work.ts";

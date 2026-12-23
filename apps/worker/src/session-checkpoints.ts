@@ -7,7 +7,6 @@ import {
   type CheckpointRef,
   type CheckpointRequestResponse,
   MAX_RESTORE_ALTERNATES,
-  type RestorePlanWire,
   type WorkerScope,
 } from "@werft-ai/contracts";
 import {
@@ -87,7 +86,6 @@ import {
 import { messageOf as describe } from "./message-of.ts";
 import { isObjectStoreOutage } from "./object-store.ts";
 import {
-  fetchCommitAlone,
   fetchRemoteBase,
   RemoteBaseRefused,
   RemoteBaseUnreachable,
@@ -105,7 +103,9 @@ import {
 import {
   answeredBusy,
   distinctRefs,
+  planFor,
   RESTORE_SPOOL_PREFIX,
+  RestoreRefused,
   sleepUnlessAborted,
   storeWait,
   transcriptsWith,
@@ -125,7 +125,6 @@ import {
   type UntrackedCapture,
   type WorkspaceCaptureLimits,
   type WorkspaceCaptureResult,
-  workspaceFingerprint,
   workspaceRefusal,
 } from "./workspace-capture.ts";
 import {
@@ -134,7 +133,7 @@ import {
   type OutputIndex,
   type OutputLimits,
 } from "./workspace-outputs.ts";
-import { openSealedDisk, removePlacedInstructions } from "./workspace-reuse.ts";
+import { resumeSealedVolume } from "./workspace-reuse.ts";
 
 const UPLOAD_CONCURRENCY = 8;
 /** One read of an untracked part on its way to the store. */
@@ -250,24 +249,7 @@ type PublishedCheckpoint = BundleChain & {
   seal?: WorkerCheckpointPort["workspaceSeal"];
 };
 
-/**
- * A checkpoint this worker will not resume from. The claim fails on it, as on
- * any restore that cannot finish: starting a fresh engine session on top of a
- * session that has a checkpoint is what the pointer exists to stop. `code` is
- * the restore plan's, when the gateway gave one.
- */
-export class RestoreRefused extends Error {
-  constructor(
-    readonly code:
-      | "CHECKPOINT_UNAVAILABLE"
-      | "INCOMPATIBLE_CHECKPOINT"
-      | "REMOTE_BASE_REFUSED",
-    reason: string,
-  ) {
-    super(`Checkpoint restore refused (${code}): ${reason}`);
-    this.name = "RestoreRefused";
-  }
-}
+export { RestoreRefused };
 
 /**
  * A publish that stopped short. Never thrown past the port: it is logged and
@@ -638,20 +620,24 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     signal.throwIfAborted();
     const seal = claim.workspace_reuse;
     if (seal && !replaced && !workspaceOnly && restoring === pointer) {
-      const reused = await this.#reuse(
+      const reused = await resumeSealedVolume(
+        this.#options,
         claim,
         seal,
         {
-          runtime,
           restoring,
           manifest,
           store,
           untracked: manifest.workspace.untracked.map(pinned),
           remote: light?.commits ?? [],
+          transcriptsDirectory: () => this.#transcriptsDirectory(),
         },
         signal,
       );
-      if (reused !== undefined) return reused;
+      if (reused !== undefined) {
+        this.#bound = { claim, runtime, store, ...reused.bound };
+        return reused.plan;
+      }
     }
     await clearWorkspace(workspaceRoot, signal);
     if (replaced) await remote?.clone(claim.workspace, signal);
@@ -864,121 +850,6 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         await rm(spool, { force: true, recursive: true });
       }
     }
-  }
-
-  /**
-   * The volume as it is, where it is still what the sealed checkpoint was
-   * captured from; undefined to restore over it. Nothing the disk says is
-   * believed beyond that: the instructions commit is the seal's, fetched
-   * again, and the next bundle builds on no earlier one.
-   */
-  async #reuse(
-    claim: BootstrapClaimResponse,
-    seal: NonNullable<BootstrapClaimResponse["workspace_reuse"]>,
-    from: {
-      runtime: RuntimeFingerprint;
-      restoring: CheckpointRef;
-      manifest: CheckpointManifest;
-      store: TranscriptStore;
-      untracked: readonly WorkspaceArtifact[];
-      remote: readonly string[];
-    },
-    signal: AbortSignal,
-  ): Promise<RuntimeResumePlan | undefined> {
-    const { instructionFiles, logger, workspaceRoot: root } = this.#options;
-    const { repository } = claim.workspace;
-    const { manifest, restoring, store } = from;
-    const declined = (reason: string) => {
-      logger.info("worker.workspace.reuse_declined", { reason });
-      return undefined;
-    };
-    const refused = await openSealedDisk({
-      root,
-      nonce: seal.nonce,
-      repository,
-      signal,
-    });
-    if (refused !== undefined) return declined(refused);
-    let current: Awaited<ReturnType<typeof currentInstructions>> | undefined;
-    const commit = seal.instructions_commit;
-    if (repository !== null) {
-      const { remoteBase } = this.#options;
-      const access = remoteBase && repositoryAccess(remoteBase, claim);
-      if (access === undefined || commit === undefined) {
-        return declined("the instructions commit cannot be fetched");
-      }
-      const into = await mkdtemp(join(root, ".git", "werft-instructions-"));
-      const fetched = await fetchCommitAlone(
-        access,
-        into,
-        commit,
-        signal,
-      ).catch((error: unknown) => {
-        if (signal.aborted) throw error;
-        return false;
-      });
-      if (!fetched) return declined("the instructions commit was not fetched");
-      current = await currentInstructions(
-        this.#options,
-        { instructions: commit, repository: into },
-        claim.workspace,
-        signal,
-      );
-    }
-    const limits = this.#options.limits;
-    const now = await workspaceFingerprint({
-      root,
-      signal,
-      ...(limits === undefined ? {} : { limits }),
-      ...(current?.pins.pin === undefined
-        ? {}
-        : { instructions: current.pins.pin }),
-      ...(repository === null ? { markNewFiles: true } : {}),
-      keepBranches: true,
-      instructionFiles,
-    });
-    if (now.status !== "captured" || now.fingerprint !== seal.fingerprint) {
-      return declined("the workspace changed since it was sealed");
-    }
-    await removePlacedInstructions({
-      root,
-      files: instructionFiles,
-      carried: new Set(from.untracked.map((file) => file.path)),
-      signal,
-    });
-    const projects = await this.#transcriptsDirectory();
-    if (projects !== undefined) await store.materialize(projects, signal);
-    signal.throwIfAborted();
-    this.#bound = {
-      claim,
-      instructions: current?.pins ?? InstructionsPins.of(undefined),
-      runtime: from.runtime,
-      store,
-      remote: commit === undefined ? from.remote : [commit, ...from.remote],
-      committed: {
-        revision: restoring.revision,
-        links: [],
-        tips: [],
-        untracked: from.untracked,
-        outputs: storedOutputs(manifest.outputs),
-      },
-    };
-    logger.info("worker.checkpoint.restored", {
-      revision: restoring.revision,
-      manifest_ref: restoring.manifest_ref,
-      reused: true,
-    });
-    const file = current?.file;
-    return {
-      mode: "resume",
-      resume: manifest.resume,
-      ...(store.mirror === undefined ? {} : { sessionStore: store.mirror }),
-      ...(file && {
-        committedInstructions: () => committedInstructionsOf(file),
-      }),
-      ...(current?.changed ? { instructionsChanged: true as const } : {}),
-      restoredRevision: restoring.revision,
-    };
   }
 
   #remoteOptions(claim: BootstrapClaimResponse): RemoteBaseOptions {
@@ -2043,74 +1914,6 @@ function claimScope(claim: BootstrapClaimResponse): WorkerScope {
     execution_generation: claim.execution_generation,
     auth_revision: claim.auth_revision,
   };
-}
-
-/**
- * The gateway's plan for the claim's checkpoint, or a refusal, with the
- * checkpoint it restores. A plan for another revision or manifest means the
- * pointer moved after the claim, and the claim is what this worker restores
- * — unless the plan says it falls back from the claim's own pointer, which
- * was damaged, to an earlier revision. That one is pinned by the
- * digest the plan carries, since the claim only knows the pointer's.
- */
-function planFor(
-  answer: Awaited<ReturnType<WorkerGatewayClient["restorePlan"]>>,
-  pointer: CheckpointRef,
-): { plan: RestorePlanWire; restoring: CheckpointRef } {
-  switch (answer.status) {
-    case "none":
-      throw new RestoreRefused(
-        "CHECKPOINT_UNAVAILABLE",
-        `the claim names revision ${pointer.revision} and the gateway has no checkpoint`,
-      );
-    case "unavailable":
-      throw new RestoreRefused(answer.code, answer.reason);
-    case "incompatible":
-      throw new RestoreRefused(
-        answer.code,
-        answer.mismatches
-          .map(
-            ({ expected, field, found }) =>
-              `${field} ${found} where this worker runs ${expected}`,
-          )
-          .join("; "),
-      );
-    case "ready":
-      break;
-  }
-  const { plan } = answer;
-  if (plan.fallback !== undefined) {
-    if (
-      plan.fallback.pointer_revision !== pointer.revision ||
-      plan.revision >= pointer.revision
-    ) {
-      throw new RestoreRefused(
-        "CHECKPOINT_UNAVAILABLE",
-        `the gateway falls back from revision ${plan.fallback.pointer_revision} to ${plan.revision}, not from the claim's ${pointer.revision} to an earlier one`,
-      );
-    }
-    return {
-      plan,
-      restoring: {
-        revision: plan.revision,
-        manifest_ref: plan.manifest_ref,
-        manifest_sha256: plan.manifest_sha256,
-        ...(plan.manifest_version === undefined
-          ? {}
-          : { manifest_version: plan.manifest_version }),
-      },
-    };
-  }
-  if (
-    plan.revision !== pointer.revision ||
-    plan.manifest_ref !== pointer.manifest_ref
-  ) {
-    throw new RestoreRefused(
-      "CHECKPOINT_UNAVAILABLE",
-      `the gateway planned revision ${plan.revision} (${plan.manifest_ref}), not the claim's ${pointer.revision} (${pointer.manifest_ref})`,
-    );
-  }
-  return { plan, restoring: pointer };
 }
 
 /**
