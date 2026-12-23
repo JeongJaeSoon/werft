@@ -1081,6 +1081,8 @@ export async function startEgressProxy(
     /** The upstream has sent something since this exchange took it. */
     let heard = false;
     let kept = false;
+    /** The upstream connection failed: what it was cut off in is not flushed. */
+    let broken = false;
     /** A kept connection that closed unanswered, its request sent again. */
     const sentAgain = (): boolean => {
       if (!kept || heard || phase !== "adopted" || resend?.() !== true) {
@@ -1161,16 +1163,22 @@ export async function startEgressProxy(
       }
       // The upstream closing is how a close-delimited response ends — but
       // the tail of that response may still be queued for a slow client.
+      const rest = broken ? undefined : answer?.close();
+      if (rest !== undefined && rest.byteLength > 0) {
+        enqueue(client, client.data.toClient, rest);
+      }
       endClient();
     };
     const onError = (error: Error): void => {
       if (phase === "finished") return;
       if (sentAgain()) return;
       logger.warn("Upstream connection failed", { error: error.message });
+      broken = true;
       client.end();
     };
     const handlers: UpstreamHandlers = {
-      close() {
+      close(_socket, error) {
+        if (error !== undefined) broken = true;
         if (phase === "abandoned") return;
         if (phase === "pending") {
           closedEarly = true;

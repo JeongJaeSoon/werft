@@ -49,6 +49,11 @@ const NOTHING = new Uint8Array(0);
 export type ResponseRewriter = {
   /** Bytes for the client, possibly none yet; an error ends the exchange. */
   push(chunk: Uint8Array): { bytes: Uint8Array } | { error: string };
+  /**
+   * The upstream closed in order: what was still held for a key is owed to
+   * the client where that close is how the body ends.
+   */
+  close(): Uint8Array;
   /** The final head has gone through; the rest is body. */
   readonly done: boolean;
   /**
@@ -103,15 +108,25 @@ export function createResponseRewriter(
   let overran = false;
   /** Null until the final head, and for a close-delimited body. */
   let body: BodyFramer | null = null;
+  /** The body bytes of this push, for the guard. */
+  let framed = 0;
+  let runs: Array<{ at: number; data: Uint8Array }> = [];
+  let taking: Uint8Array = NOTHING;
+  const heard = (data: Uint8Array) => {
+    runs.push({ at: data.byteOffset - taking.byteOffset, data });
+  };
   /** Anything past the body is the upstream's, and nobody's to receive. */
   const bodyBytes = (bytes: Uint8Array): Uint8Array | { error: string } => {
+    taking = bytes;
     if (body === null) {
-      guard?.body(bytes);
+      heard(bytes);
+      framed = bytes.byteLength;
       return bytes;
     }
     const taken = body.take(bytes);
     if ("error" in taken) return { error: `response ${taken.error}` };
     if (taken.dropped > 0) overran = true;
+    framed = taken.forward.byteLength;
     return taken.forward;
   };
   const step: ResponseRewriter["push"] = (chunk) => {
@@ -163,7 +178,7 @@ export function createResponseRewriter(
       body =
         framing.kind === "close"
           ? null
-          : createBodyFramer(framing, guard?.body);
+          : createBodyFramer(framing, guard === null ? undefined : heard);
       const rest = bodyBytes(buffer);
       if (!(rest instanceof Uint8Array)) return rest;
       // The status line passes as the upstream wrote it, and HTTP/1.0
@@ -194,10 +209,20 @@ export function createResponseRewriter(
       return started;
     },
     push(chunk) {
+      framed = 0;
+      runs = [];
       const result = step(chunk);
       return guard === null || "error" in result
         ? result
-        : guard.release(result.bytes, body?.complete ?? false);
+        : guard.release(result.bytes, body?.complete ?? false, {
+            framed,
+            runs,
+          });
+    },
+    close() {
+      if (guard === null || !done || body !== null) return NOTHING;
+      const rest = guard.release(NOTHING, true);
+      return "error" in rest ? NOTHING : rest.bytes;
     },
   };
 }

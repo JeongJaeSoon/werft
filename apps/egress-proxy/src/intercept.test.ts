@@ -512,6 +512,41 @@ describe("a tunnel to an API connection's address", () => {
     }
     expect(lines.join("\n")).not.toContain(realKey);
   });
+
+  test("an answer the upstream's close ends arrives whole, though its tail could begin the key", async () => {
+    const tail = `done: ${realKey.slice(0, 9)}`;
+    const closing = Bun.listen({
+      hostname: "127.0.0.1",
+      port: 0,
+      tls: { key: site.key, cert: site.cert },
+      socket: {
+        data(socket) {
+          socket.end(`HTTP/1.1 200 OK\r\n\r\n${tail}`);
+        },
+      },
+    });
+    const through = startProxy({
+      connect: (options) =>
+        Bun.connect({
+          hostname: "127.0.0.1",
+          port: closing.port,
+          socket: options.socket,
+          ...(options.tls === undefined
+            ? {}
+            : { tls: { ...options.tls, ca: roots.pem } }),
+        }),
+    });
+    try {
+      const { raw } = await tunnel("api.example.com:443", await through);
+      const socket = await secured(raw, "api.example.com");
+      const answer = await exchange(socket, withStandIn("/"));
+      expect(answer).toEndWith(`\r\n\r\n${tail}`);
+      socket.destroy();
+    } finally {
+      (await through).stop();
+      closing.stop(true);
+    }
+  });
 });
 
 describe("a tunnel to an address whose entries name methods or paths", () => {
