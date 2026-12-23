@@ -419,29 +419,30 @@ describe("topic turn fragments", () => {
     expect(written.outcome).toBe("written");
     await answered({ answer: "the deploy is at five" });
 
-    const EARLIER = "[your earlier answer] the deploy is at five\n[now] ";
-    const textIn = async (said: SlackChannelSharing | null) => {
+    const readIn = async (said: SlackChannelSharing | null) => {
       const assembled = await contexts(said).assemble(ref(), asked);
-      return "text" in assembled ? assembled.text : assembled.outcome;
+      return "text" in assembled
+        ? assembled.text.split("\n").filter((line) => line.startsWith("| "))
+        : assembled.outcome;
     };
-    const withSummary = `[channel summary] the summary\n${EARLIER}when was it?`;
-    const without = `${EARLIER}when was it?`;
+    const without = ["| [your earlier answer] the deploy is at five"];
+    const withSummary = ["| [channel summary] the summary", ...without];
     // What the binding heard just now stands; Slack is not asked.
-    expect(await textIn("external")).toBe(withSummary);
+    expect(await readIn("external")).toEqual(withSummary);
     await heard("external_shared = true");
-    expect(await textIn("internal")).toBe(without);
+    expect(await readIn("internal")).toEqual(without);
     // Heard long ago, it is Slack's word that counts.
     await heard(
       "external_shared = false, external_shared_at = now() - interval '1 hour'",
     );
-    expect(await textIn("external")).toBe(without);
-    expect(await textIn(null)).toBe(without);
-    expect(await textIn("internal")).toBe(withSummary);
+    expect(await readIn("external")).toEqual(without);
+    expect(await readIn(null)).toEqual(without);
+    expect(await readIn("internal")).toEqual(withSummary);
     // An install that is not verified holds no binding to go by.
     await client.query(
       "UPDATE slack_installations SET status = 'pending', verified_at = NULL",
     );
-    expect(await textIn("internal")).toBe(without);
+    expect(await readIn("internal")).toEqual(without);
   });
 
   test("knows the agent's conversation by its id, and no other agent's", async () => {
