@@ -67,8 +67,8 @@ type Worker = {
   executionId: string;
 };
 
-// A worker killed while its turn waits on an approval (design §6.2 E2): no
-// finalize, no release; only the execution observed gone.
+// The worker dies while waiting for approval. The platform observes the
+// execution disappear without a finalize or release.
 integration("crash park on an approval-wait checkpoint", () => {
   let database: TempDatabase;
   let pool: Pool;
