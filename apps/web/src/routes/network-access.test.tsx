@@ -647,7 +647,7 @@ describe("허용 주소 화면", () => {
     [false, true, true],
   ] as const) {
     test(`[보안] 에이전트 차단의 공개 웹 읽기 안내: 에이전트 ${own}, 워크스페이스 ${workspace}면 ${warns ? "보인다" : "보이지 않는다"}`, async () => {
-      renderAt(PAGE, {
+      const { api } = renderAt(PAGE, {
         ...routes([PUBLIC]),
         [`GET /v1/agents/${AGENT}/public-web-read`]: () =>
           json(200, {
@@ -656,11 +656,15 @@ describe("허용 주소 화면", () => {
           }),
       });
       const { user, dialog } = await openForm();
-      await user.click(within(dialog).getByRole("radio", { name: "차단" }));
       await user.selectOptions(
         dialog.querySelector('select[name="agent_id"]') as HTMLElement,
         AGENT,
       );
+      // Only a block needs the switch.
+      expect(
+        api.calls.filter((call) => call.path.endsWith("/public-web-read")),
+      ).toEqual([]);
+      await user.click(within(dialog).getByRole("radio", { name: "차단" }));
       await waitFor(() =>
         expect(dialog.textContent?.includes("공개 웹 읽기가 켜져")).toBe(warns),
       );
