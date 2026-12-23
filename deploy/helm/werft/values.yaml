@@ -383,10 +383,11 @@ egressProxy:
 # token, so the Secret needs nothing for it. Its Pod requests 2560Mi of memory.
 conversationRuntime:
   enabled: true
-  # How many runtime Pods. An upgrade replaces them one at a time and starts no
-  # extra one, so with 1 no runtime answers while its Pod is replaced. With 2 or
-  # more they are spread over zones and nodes, and a node drain evicts one at a
-  # time. Each Pod requests the memory below.
+  # How many runtime Pods. An upgrade replaces them one at a time with no surge
+  # past this count (a terminating Pod is not counted), so with 1 no runtime
+  # takes new turns while its Pod is replaced. With 2 or more they are spread
+  # over zones and nodes, and a node drain evicts one at a time. Each Pod
+  # requests the memory below.
   replicas: 1
   # A stopped runtime lets its running turns end, each until its lease (150s)
   # is up, then cuts one still running and reports it: the lease and 15s.

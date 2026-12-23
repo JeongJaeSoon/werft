@@ -18,8 +18,8 @@ metadata:
     {{- include "ap.labels" (dict "root" . "component" "conversation-runtime") | nindent 4 }}
 spec:
   replicas: {{ int .Values.conversationRuntime.replicas }}
-  # One at a time and never one more: an old Pod's turns end and are reported
-  # before the Pod that replaces it asks.
+  # One at a time, with no surge past the count (a terminating Pod is not
+  # counted, so it may still be ending its turns as its successor starts).
   strategy:
     type: RollingUpdate
     rollingUpdate:

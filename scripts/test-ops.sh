@@ -8,7 +8,10 @@
 #                                              the conversation runtime unless turned off here
 #                                              (the installation keeps the choice from then on)
 #   scripts/test-ops.sh upgrade <manifest> [--approve-sessions <file>]
-#                                              preflight, then move to another release. A worker image
+#       [--conversation-runtime | --no-conversation-runtime]
+#                                              preflight, then move to another release, with the
+#                                              conversation runtime turned on or off (also when an
+#                                              upgrade that stopped is run again). A worker image
 #                                              change is refused while a session has an uncollected
 #                                              checkpoint the new image cannot restore (every session with
 #                                              one when that cannot be checked), unless <file> lists
@@ -129,7 +132,7 @@ WAIT_TIMEOUT_SEC=600
 EXIT_REFUSED=3
 
 usage() {
-  sed -n '2,62p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,64p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
   exit "$EXIT_USAGE"
 }
 
@@ -177,6 +180,8 @@ case "$VERB" in
     while [ $# -gt 0 ]; do
       case "$1" in
         --approve-sessions) [ $# -ge 2 ] || usage; APPROVED="$2"; shift 2 ;;
+        --conversation-runtime) CONVERSATION_RUNTIME=1; shift ;;
+        --no-conversation-runtime) CONVERSATION_RUNTIME=0; shift ;;
         *) usage ;;
       esac
     done
@@ -444,6 +449,8 @@ runtime_memory() {
   local replicas total need
   conversation_runtime_on || return 0
   replicas="$(printf '%s' "$RENDER" | jq -r '.services["conversation-runtime"].deploy.replicas // 1')"
+  [ "$replicas" != 0 ] \
+    || die "CONVERSATION_RUNTIME_REPLICAS is 0; to run no conversation runtime, unset it and give deploy, upgrade or start --no-conversation-runtime"
   need=$((replicas * 2560))
   total="$(docker info --format '{{.MemTotal}}' 2>/dev/null)" || total=""
   if ! [[ "$total" =~ ^[1-9][0-9]*$ ]]; then
@@ -453,7 +460,7 @@ runtime_memory() {
   total=$((total / 1048576))
   log "preflight: the conversation runtime takes ${need} MiB of this daemon's ${total} MiB"
   [ "$total" -ge "$need" ] \
-    || log "preflight: WARNING: this daemon has less memory than the conversation runtime takes; --no-conversation-runtime leaves it out"
+    || log "preflight: WARNING: this daemon has less memory than the conversation runtime takes; --no-conversation-runtime on deploy, upgrade or start leaves it out"
 }
 
 # compose on the installation's settings: the env file through --env-file,
@@ -813,12 +820,19 @@ start_runtimes() {
   runtimes_up
 }
 
-# Those an installation that now runs none still has.
+# Those an installation that now runs none still has. Found by their labels:
+# compose knows no such service once its overlay is left out.
 remove_runtimes() {
-  [ -z "$(ops_compose ps -aq conversation-runtime)" ] && return 0
+  local ids id
+  ids="$(docker ps -aq --filter "label=com.docker.compose.project=${PROJECT}" \
+    --filter "label=com.docker.compose.service=conversation-runtime")" \
+    || die "docker ps failed; cannot tell whether a conversation runtime is left"
+  [ -z "$ids" ] && return 0
   log "removing the conversation runtime"
-  ops_compose rm --stop --force --volumes conversation-runtime \
-    || die "could not remove the conversation runtime; run the same command again"
+  for id in $ids; do
+    docker stop "$id" >/dev/null && docker rm -v "$id" >/dev/null \
+      || die "could not remove conversation runtime container $id; run the same command again"
+  done
 }
 
 # Starts as many as CONVERSATION_RUNTIME_REPLICAS asks for, replacing none.
@@ -869,6 +883,8 @@ reopen() {
 # container for yet is not made from the release that was refused.
 reopen_current() {
   load_manifest "$CURRENT"
+  # What the refused upgrade was told about the runtime is not kept.
+  CONVERSATION_RUNTIME=""
   reopen
   rm -f "$PENDING"
 }
@@ -1174,6 +1190,8 @@ upgrade() {
       lost_bucket_refusal "$bucket"
     fi
   fi
+  # Before the apps, as deploy: a run that stops in them is run again under it.
+  keep_conversation_runtime_choice
   start_apps
   # The document seeded the empty installation at deploy; the console keeps
   # the settings since, so a changed one is not imported.
