@@ -1,6 +1,7 @@
 import {
   createPostgresExecutionRevocationAdmin,
   createPostgresSessionCleanupAdmin,
+  overdueSlackUninstallsOf,
 } from "@werft-ai/db";
 import {
   type AuthorizationPolicy,
@@ -32,6 +33,8 @@ export function sessionCleanupRoutes(deps: {
   return (router) => {
     registerSessionCleanupRoutes(router, service);
     registerExecutionRevocationRoutes(router, revocations);
-    registerSlackOverduePurgeRoutes(router, deps.authorization, deps.db);
+    registerSlackOverduePurgeRoutes(router, deps.authorization, (workspaceId) =>
+      overdueSlackUninstallsOf(deps.db, workspaceId, new Date()),
+    );
   };
 }

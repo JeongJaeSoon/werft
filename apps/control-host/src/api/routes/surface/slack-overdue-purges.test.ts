@@ -82,7 +82,8 @@ const app = () =>
       registerSlackOverduePurgeRoutes(
         router,
         createAuthorizationPolicy({}),
-        db,
+        (workspaceId) =>
+          schema.overdueSlackUninstallsOf(db, workspaceId, new Date()),
       ),
   });
 

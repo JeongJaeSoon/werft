@@ -3026,6 +3026,7 @@ export const API_ROUTE_DECLARATIONS = [
           {
             installation_id: "0b9c6f3e-2b0a-4f7e-9d6a-1c2b3a4d5e6f",
             team_id: "T0EXAMPLE",
+            agent_name: "Helper",
             due_at: "2026-12-01T00:00:00.000Z",
           },
         ],
