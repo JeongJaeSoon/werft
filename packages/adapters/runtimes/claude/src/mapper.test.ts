@@ -87,7 +87,7 @@ describe("native SDK message mapping", () => {
           content: [
             {
               type: "text",
-              text: "지침이 바뀌었어요. 새 지침이 앞 것보다 우선해요:",
+              text: "The instruction file (AGENTS.md, else CLAUDE.md) of the repository you are working in changed.",
             },
             { type: "text", text: "what the person wrote" },
           ],

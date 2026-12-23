@@ -30,7 +30,6 @@ import {
   attempts,
   memberships,
   pendingRequests,
-  receipts,
   sessions,
   turns,
   users,
@@ -171,7 +170,6 @@ integration("private agents on PostgreSQL", () => {
       idempotencyKey?: string;
       message?: string;
       agentPrivate?: true;
-      credentialsUnbound?: true;
       notRunnableReason?: "agent_inactive";
       callerLimited?: "repository";
     } = {},
@@ -186,9 +184,6 @@ integration("private agents on PostgreSQL", () => {
       message: extra.message ?? "start",
       limits: LIMITS,
       ...(extra.agentPrivate ? { agentPrivate: true as const } : {}),
-      ...(extra.credentialsUnbound
-        ? { credentialsUnbound: true as const }
-        : {}),
       ...(extra.notRunnableReason
         ? { notRunnableReason: extra.notRunnableReason }
         : {}),
@@ -419,24 +414,17 @@ integration("private agents on PostgreSQL", () => {
       expect(await create(w.outsider, w.releaseId)).toEqual({
         outcome: "agent_private",
       });
-      // Before the agent's state, the credentials or the catalog.
+      // Before the agent's state or the catalog.
       expect(
         await create(w.outsider, w.releaseId, {
           notRunnableReason: "agent_inactive",
         }),
-      ).toEqual({ outcome: "agent_private" });
-      expect(
-        await create(w.outsider, w.releaseId, { credentialsUnbound: true }),
       ).toEqual({ outcome: "agent_private" });
       // Nor do they find a session of it someone inside started.
       const sessionId = await session(w.owner, w.releaseId);
       expect(await append(w.outsider, sessionId)).toEqual({
         outcome: "not_found",
       });
-      const stored = await db.select().from(receipts);
-      expect(stored.some((r) => r.operation === "credential_unbound")).toBe(
-        false,
-      );
     });
 
     test("a session the requester cannot see stays not found, whatever its agent", async () => {
@@ -465,7 +453,6 @@ integration("private agents on PostgreSQL", () => {
       // neither, as if they had never been inside.
       for (const extra of [
         { notRunnableReason: "agent_inactive" },
-        { credentialsUnbound: true },
         { callerLimited: "repository" },
       ] as const) {
         expect(await create(w.outsider, w.releaseId, extra)).toEqual({

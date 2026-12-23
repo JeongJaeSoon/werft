@@ -78,6 +78,7 @@ const REFUSAL_REASON = {
   no_days: "agent.routines.refused.schedule",
   bad_day: "agent.routines.refused.schedule",
   bad_hours: "agent.routines.refused.schedule",
+  sharing_unconfirmed: "agent.routines.refused.sharing_unconfirmed",
 } as const satisfies Record<string, MessageKey>;
 
 export const labelOf = (
@@ -274,6 +275,8 @@ export function useChannelNames(
 }
 
 export function placeText(t: Translate, channel: string, row: Routine) {
+  if (row.kind === "look_around")
+    return t("agent.routines.place.channelTop", { channel });
   return row.thread_ts === null
     ? t("agent.routines.place.channel", { channel })
     : t("agent.routines.place.thread", { channel });

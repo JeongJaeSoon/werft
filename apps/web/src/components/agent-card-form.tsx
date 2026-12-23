@@ -89,8 +89,8 @@ export function cardDraftOf(value: unknown): CardDraft | null {
 
 /**
  * The card to send. An edit starts from `base` and overwrites only what the
- * form has a field for, so fields without an editor (rules, tool_policy,
- * credential_refs, an earlier role and instructions) survive the save.
+ * form has a field for, so fields without an editor (rules, tool_policy, an
+ * earlier role and instructions) survive the save.
  */
 export function cardFromDraft(draft: CardDraft, base?: AgentCard): ApiCard {
   const { judgment_model: _kept, ...rest } = base ?? { rules: [] };

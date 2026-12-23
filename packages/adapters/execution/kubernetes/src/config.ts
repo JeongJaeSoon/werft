@@ -5,7 +5,10 @@ import {
   DEFAULT_WORKSPACE_QUOTA_MB,
   MIN_WORKSPACE_QUOTA_MB,
 } from "@werft-ai/contracts/execution";
-import { integerSetting } from "@werft-ai/contracts/settings";
+import {
+  integerSetting,
+  positiveNumberSetting,
+} from "@werft-ai/contracts/settings";
 import {
   checkEgressCredentialPort,
   checkGatewayUrl,
@@ -115,7 +118,45 @@ export type KubernetesBackendConfig = {
   command?: string[];
   workerLimits?: { maxTurnSeconds: number; providerMaxRetries: number };
   logLevel?: string;
+  /** Docker sessions; absent or null while the chart has them off. */
+  docker?: DockerSessionConfig | null;
+  /**
+   * The namespace docker sessions left, turned off or renamed: read like
+   * `previousNamespace` until it empties. A docker session whose workspace
+   * claim is there and not in the current one launches there again.
+   */
+  previousDockerNamespace?: string | null;
 };
+
+/**
+ * What a docker session's Pod needs beyond a worker's (`worker.vm.docker`):
+ * it runs in a namespace of its own, at the highest level's RuntimeClass,
+ * with a privileged docker slot the namespace's admission rules allow there
+ * alone.
+ */
+export type DockerSessionConfig = {
+  /** Where docker session Pods, their nonce Secrets and workspace PVCs live. */
+  namespace: string;
+  /** The docker slot's image by digest, the one the admission rule admits. */
+  image: string;
+  /**
+   * The chart's immutable ConfigMap of the slot's start script, named for its
+   * content: the one the admission rule admits.
+   */
+  startConfigMap: string;
+  /** The docker disk: a generic ephemeral volume of this size. */
+  diskBytes: number;
+  memoryBytes: number;
+  cpus: number;
+  /** Null leaves the docker disk to the cluster's default StorageClass. */
+  storageClass: string | null;
+  /** The chart's digest of the docker namespace's policies. */
+  policyDigest: string;
+};
+
+export const DEFAULT_DOCKER_DISK_MB = 8192;
+export const DEFAULT_DOCKER_MEMORY_MB = 2048;
+export const DEFAULT_DOCKER_CPUS = 1;
 
 /** Shaped like the process environment so it can be passed straight through. */
 export type KubernetesBackendEnvironment = {
@@ -136,6 +177,7 @@ const DNS_LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 export const DEFAULT_VOLUME_NAME_PREFIX = "werft-ws-";
 // Part of a PVC name, so a DNS label fragment that ends where the id begins.
 const VOLUME_NAME_PREFIX = /^[a-z0-9][a-z0-9-]{0,30}-$/;
+const DIGEST_IMAGE = /^[^@\s]+@sha256:[a-f0-9]{64}$/;
 const DNS_SUBDOMAIN =
   /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/;
 
@@ -162,6 +204,7 @@ export function kubernetesConfigFromEnv(
     );
   }
   return validateKubernetesConfig({
+    docker: dockerFromEnv(environment),
     egressCredentialPort: integerSetting(
       environment,
       "EXECUTION_EGRESS_CREDENTIAL_PORT",
@@ -198,6 +241,9 @@ export function kubernetesConfigFromEnv(
         }),
     namespace,
     previousNamespace: nonEmpty(environment.EXECUTION_K8S_PREVIOUS_NAMESPACE),
+    previousDockerNamespace: nonEmpty(
+      environment.EXECUTION_K8S_PREVIOUS_DOCKER_NAMESPACE,
+    ),
     nodeSelector: jsonSetting(
       environment,
       "EXECUTION_K8S_WORKER_NODE_SELECTOR",
@@ -336,6 +382,7 @@ export function validateKubernetesConfig(
     }
   }
   checkObjectStoreAccess(config.objectStore);
+  checkDocker(config);
   return config;
 }
 
@@ -372,6 +419,96 @@ function required(
 
 function nonEmpty(value: string | undefined): string | null {
   return value === undefined || value.trim() === "" ? null : value.trim();
+}
+
+/**
+ * Docker sessions are on while the chart names their namespace; the rest is
+ * read only then, so an install without them is never refused over it.
+ */
+function dockerFromEnv(
+  environment: KubernetesBackendEnvironment,
+): DockerSessionConfig | null {
+  const namespace = nonEmpty(environment.EXECUTION_K8S_DOCKER_NAMESPACE);
+  if (namespace === null) return null;
+  const MiB = 1024 * 1024;
+  return {
+    cpus: positiveNumberSetting(environment, "EXECUTION_K8S_DOCKER_CPUS", {
+      default: DEFAULT_DOCKER_CPUS,
+    }),
+    diskBytes:
+      integerSetting(environment, "EXECUTION_K8S_DOCKER_DISK_MB", {
+        default: DEFAULT_DOCKER_DISK_MB,
+        min: 1,
+      }) * MiB,
+    image: required(environment, "EXECUTION_K8S_DOCKER_IMAGE"),
+    memoryBytes:
+      integerSetting(environment, "EXECUTION_K8S_DOCKER_MEMORY_MB", {
+        default: DEFAULT_DOCKER_MEMORY_MB,
+        min: 1,
+      }) * MiB,
+    namespace,
+    policyDigest: required(environment, "EXECUTION_K8S_DOCKER_POLICY_DIGEST"),
+    startConfigMap: required(
+      environment,
+      "EXECUTION_K8S_DOCKER_START_CONFIGMAP",
+    ),
+    storageClass: nonEmpty(environment.EXECUTION_K8S_DOCKER_STORAGE_CLASS),
+  };
+}
+
+/**
+ * A docker namespace of its own, a slot image the admission rule can name,
+ * and the highest level's RuntimeClass to run in: without one, every docker
+ * Pod would be refused.
+ */
+function checkDocker(config: KubernetesBackendConfig): void {
+  const docker = config.docker ?? null;
+  const taken = [config.namespace, config.previousNamespace ?? null];
+  for (const [name, value] of [
+    ["EXECUTION_K8S_DOCKER_NAMESPACE", docker?.namespace ?? null],
+    [
+      "EXECUTION_K8S_PREVIOUS_DOCKER_NAMESPACE",
+      config.previousDockerNamespace ?? null,
+    ],
+  ] as const) {
+    if (value === null) continue;
+    if (!DNS_LABEL.test(value) || taken.includes(value)) {
+      throw new Error(
+        `${name} ${value} is not a namespace name of its own, apart from the worker namespaces and each other`,
+      );
+    }
+    taken.push(value);
+  }
+  if (docker === null) return;
+  if (!DIGEST_IMAGE.test(docker.image)) {
+    throw new Error(
+      "EXECUTION_K8S_DOCKER_IMAGE must name an image by digest, <image>@sha256:<64 hex digits>",
+    );
+  }
+  if (config.vmRuntimeClassName === null) {
+    throw new Error(
+      "EXECUTION_K8S_DOCKER_NAMESPACE needs EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS: docker sessions run only at the highest level",
+    );
+  }
+  for (const [name, value] of [
+    ["EXECUTION_K8S_DOCKER_START_CONFIGMAP", docker.startConfigMap],
+    ["EXECUTION_K8S_DOCKER_STORAGE_CLASS", docker.storageClass],
+  ] as const) {
+    if (value !== null && !DNS_SUBDOMAIN.test(value)) {
+      throw new Error(`${name} ${value} is not a Kubernetes object name`);
+    }
+  }
+  for (const [name, value] of [
+    ["docker diskBytes", docker.diskBytes],
+    ["docker memoryBytes", docker.memoryBytes],
+  ] as const) {
+    if (!Number.isSafeInteger(value) || value < 1) {
+      throw new Error(`${name} ${value} is not a positive integer`);
+    }
+  }
+  if (!Number.isFinite(docker.cpus) || docker.cpus <= 0) {
+    throw new Error(`docker cpus ${docker.cpus} is not a positive number`);
+  }
 }
 
 /** Both or neither: a Pod for one kind of work alone would rank nothing. */

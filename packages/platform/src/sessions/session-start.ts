@@ -49,11 +49,7 @@ import { startRepositoryRefusal } from "./start-repositories.ts";
 export function sessionStart(
   deps: SessionServiceDeps,
   { inputLimits, observePlace }: ReturnType<typeof sessionServiceKit>,
-  {
-    accepted,
-    credentialUnbound,
-    sourceDeleted,
-  }: ReturnType<typeof sessionRefusals>,
+  { accepted, sourceDeleted }: ReturnType<typeof sessionRefusals>,
 ) {
   const { authorization, inputs, catalog } = deps;
 
@@ -156,6 +152,8 @@ export function sessionStart(
       input: {
         idempotencyKey: string;
         body: CreateSessionRequest;
+        /** What a derived title is cut from; absent, `body.message`. */
+        titleFrom?: string;
         /** private_channel needs the channel's conversation as the parent. */
         shareScope?: "private" | "private_channel";
         parentConversationId?: ConversationId;
@@ -220,9 +218,7 @@ export function sessionStart(
         : null;
       const notRunnableReason =
         preview && judged === "release_unapproved" ? null : judged;
-      // An unbound name refuses a new session but not the replay of one
-      // accepted before the unbind, which only the acceptance can tell.
-      const credentialsUnbound = await requirePermitted(
+      const hidden = await requirePermitted(
         authorization,
         actor,
         "session.submit",
@@ -235,18 +231,12 @@ export function sessionStart(
       ).then(
         () => false,
         (error: unknown) => {
-          if (
-            error instanceof SessionServiceError &&
-            error.code === "CREDENTIAL_UNBOUND"
-          ) {
-            return true;
-          }
           // The agent turned private since the release was read above.
-          if (isAgentPrivate(error)) return "private" as const;
+          if (isAgentPrivate(error)) return true;
           throw error;
         },
       );
-      if (credentialsUnbound === "private") {
+      if (hidden) {
         return hiddenStart(actor, input, {
           agentId: release.agent_id,
           releaseId: release.id,
@@ -368,7 +358,7 @@ export function sessionStart(
         channel: actor.subject.surface.kind,
         title:
           input.body.title === undefined
-            ? deriveSessionTitle(input.body.message)
+            ? deriveSessionTitle(input.titleFrom ?? input.body.message)
             : normalizeSessionTitle(input.body.title),
         titleSource: input.body.title === undefined ? "derived" : "user",
         repository: !runnable
@@ -399,9 +389,6 @@ export function sessionStart(
         ...(policy.source === "agent"
           ? { captureGitHubPolicyStart: true as const }
           : {}),
-        ...(credentialsUnbound === true
-          ? { credentialsUnbound: true as const }
-          : {}),
         ...(notRunnableReason === null ? {} : { notRunnableReason }),
         ...(preview
           ? { preview: true as const, shareScope: "private" as const }
@@ -422,13 +409,6 @@ export function sessionStart(
       });
       if (result.outcome === "not_runnable") {
         throw notRunnable(result.reason, release);
-      }
-      if (result.outcome === "credential_unbound") {
-        throw await credentialUnbound(
-          actor.ownerId,
-          release.agent_id,
-          result.receiptId,
-        );
       }
       if (result.outcome === "fork_not_copied") {
         throw forkNotCopied(result.status);

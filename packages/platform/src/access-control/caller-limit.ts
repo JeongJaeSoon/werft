@@ -22,6 +22,10 @@ export type CallerLimit = {
   tools_deny: string[];
   repositories: string[] | null;
   mcp_servers: string[] | null;
+  /**
+   * Retired and always empty. Earlier releases cannot read a pinned limit
+   * without it and would run the session with no limit.
+   */
   credentials_deny: string[];
   revision: number;
 };
@@ -35,7 +39,6 @@ export type SessionReach = {
   tools: readonly string[];
   repositories: readonly string[];
   mcp_servers: readonly string[];
-  credentials: readonly string[];
 };
 
 const sortedUnique = (list: readonly string[]) => [...new Set(list)].sort();
@@ -94,9 +97,7 @@ export function mergeCallerLimit(
     tools_deny: sortedUnique(matching.flatMap((rule) => rule.tools_deny)),
     repositories: allowed((rule) => rule.repositories),
     mcp_servers: allowed((rule) => rule.mcp_servers),
-    credentials_deny: sortedUnique(
-      matching.flatMap((rule) => rule.credentials_deny),
-    ),
+    credentials_deny: [],
     revision,
   };
 }
@@ -106,7 +107,7 @@ export function callerLimitDigest(limit: CallerLimit): string {
     tools_deny: limit.tools_deny,
     repositories: limit.repositories,
     mcp_servers: limit.mcp_servers,
-    credentials_deny: limit.credentials_deny,
+    credentials_deny: [],
   });
   return `sha256:${createHash("sha256").update(canonical).digest("hex")}`;
 }
@@ -122,9 +123,6 @@ export function narrowReach(
     tools: reach.tools.filter((tool) => !pinned.tools_deny.includes(tool)),
     repositories: kept(reach.repositories, pinned.repositories),
     mcp_servers: kept(reach.mcp_servers, pinned.mcp_servers),
-    credentials: reach.credentials.filter(
-      (name) => !pinned.credentials_deny.includes(name),
-    ),
   };
 }
 
@@ -136,9 +134,6 @@ export function callerLimitRefusal(
   const outside = (list: readonly string[], allow: readonly string[] | null) =>
     allow !== null && list.some((item) => !allow.includes(item));
   if (outside(reach.repositories, limit.repositories)) return "repository";
-  if (reach.credentials.some((name) => limit.credentials_deny.includes(name))) {
-    return "credential";
-  }
   if (outside(reach.mcp_servers, limit.mcp_servers)) return "mcp_server";
   if (reach.tools.some((tool) => limit.tools_deny.includes(tool))) {
     return "tool";
