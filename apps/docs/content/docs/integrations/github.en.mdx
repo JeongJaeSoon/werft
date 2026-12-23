@@ -140,7 +140,7 @@ Reference: [`POST …/pull-request/comments`](/reference/http-api/push-requests/
 
 Titles, bodies, and comments redact secret-looking lines and neutralize `@mentions` and auto-close keywords such as `Closes #N`. The platform appends a footer containing the session id, commit, agent, and `Requested by`.
 
-Inside a session, the agent uses built-in MCP tools for the same operations: `open_pull_request`, `update_pull_request` (with `expected_body_sha256` to guard concurrent edits), `get_pull_request` (truncates bodies above 64 KiB), `comment_pull_request`, `close_pull_request`, `reopen_pull_request`, `merge_pull_request` (squash-merges only this session's PR when enabled and checks pass), and CI tools `get_ci_status` and `get_workflow_run` (read-only tokens, no human approval).
+Inside a session, the agent uses built-in MCP tools for the same operations: `open_pull_request`, `update_pull_request` (with `expected_body_sha256` to guard concurrent edits), `get_pull_request` (reads any pull request of the session's repositories by number, whoever opened it; truncates bodies above 64 KiB), `comment_pull_request`, `close_pull_request`, `reopen_pull_request`, `merge_pull_request` (squash-merges only this session's PR when enabled and checks pass), and CI tools `get_ci_status` and `get_workflow_run` (read-only tokens, no human approval).
 
 <a id="approved-tool-calls" />
 ### Tool calls a person approved

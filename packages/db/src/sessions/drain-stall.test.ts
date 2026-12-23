@@ -292,6 +292,27 @@ async function held(sessionId: string) {
 }
 
 describe("a turn drains cut before any tool finished", () => {
+  test("held for a person, its repository commands are not judged", async () => {
+    const third = await drainedTimes(await start(), 3);
+    await db.insert(schema.sessionRepositoryCommands).values({
+      sessionId: third.sessionId,
+      repositoryId: "sample-app",
+      turnId: (await turnRow(third)).id,
+      attemptId: third.scope.attempt_id,
+      moment: "session_start",
+      configCommit: "c1",
+      configHash: "a".repeat(64),
+      canReport: true,
+    });
+
+    await drain(third);
+
+    expect(await held(third.sessionId)).toEqual([4]);
+    expect(await db.select().from(schema.sessionRepositoryCommands)).toEqual([
+      expect.objectContaining({ outcome: null }),
+    ]);
+  });
+
   test("is carried on three times, and the fourth drain leaves the session waiting for a person", async () => {
     const third = await drainedTimes(await start(), 3);
     expect(third.turn).toBe("4");

@@ -354,7 +354,7 @@ describe("drainSlackInbox lines", () => {
     expect(lane.ended).toEqual(["Ev3", "Ev4", "Ev1", "Ev2"]);
   });
 
-  test("a thread in backoff holds back its own later posts and a channel event behind it; other threads go on", async () => {
+  test("a thread in backoff holds back its own later posts alone; a channel event and other threads go on", async () => {
     let clock = 1_000_000;
     const inbox = createMemorySlackInboundEventStore({ now: () => clock });
     const post = async (eventId: string, event: Record<string, unknown>) =>
@@ -398,11 +398,11 @@ describe("drainSlackInbox lines", () => {
       user: "U1",
     });
     await post("Ev5", { channel: "C1", ts: "5.0" });
-    expect(await pass()).toMatchObject({ claimed: 0 });
+    expect(await pass()).toMatchObject({ processed: 2 });
     failing = false;
     clock += slackInboundBackoffMs(1);
-    expect(await pass()).toMatchObject({ processed: 4 });
-    expect(ran).toEqual(["Ev3", "Ev1", "Ev2", "Ev4", "Ev5"]);
+    expect(await pass()).toMatchObject({ processed: 2 });
+    expect(ran).toEqual(["Ev3", "Ev4", "Ev5", "Ev1", "Ev2"]);
   });
 
   test("no more run at once than the concurrency, and each claim leases only what starts", async () => {

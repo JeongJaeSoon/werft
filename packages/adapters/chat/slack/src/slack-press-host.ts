@@ -1,0 +1,35 @@
+import type { UserLocale } from "@werft-ai/contracts";
+import type { SlackInteractionOutcome } from "./slack-interactions.ts";
+
+export type PressApp = {
+  workspaceId: string;
+  slackAppId: string;
+  appId: string;
+};
+export type PressPlace = {
+  teamId: string;
+  userId: string;
+  channelId: string;
+  threadTs: string;
+};
+export type Pressed = PressPlace &
+  PressApp & { agentId: string; botToken: string; locale: UserLocale };
+
+/** What a button handled outside the interaction service borrows from it. */
+export type PressHost = {
+  ok(result: string): SlackInteractionOutcome;
+  defer(work: () => Promise<void>): void;
+  botToken(workspaceId: string, slackAppId: string): Promise<string | null>;
+  localeOf(
+    agentId: string,
+    app: PressApp,
+    input: PressPlace,
+  ): Promise<UserLocale>;
+  tell(pressed: Pressed, text: string, linkUrl?: string): Promise<void>;
+  edit(
+    botToken: string,
+    message: { channelId: string; ts: string; text: string; blocks: unknown[] },
+  ): Promise<unknown>;
+  failed(pressed: Pressed, error: unknown): void;
+  handled(agentId: string, outcome: SlackInteractionOutcome): void;
+};

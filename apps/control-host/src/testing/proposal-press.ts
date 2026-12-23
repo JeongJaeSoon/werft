@@ -552,6 +552,7 @@ export function wiredProposalPresses(
       return targetReading;
     },
     logger: new StructuredLogger({ sinks: [sink] }),
+    agentSettings: {} as SlackInteractionsStageDeps["agentSettings"],
   };
   const service = wireSlackInteractions(deps);
 

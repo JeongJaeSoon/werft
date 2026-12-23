@@ -863,6 +863,10 @@
         }
       }
     },
+    "/v1/repository-docker-notices": {
+      "status": 200,
+      "json": { "items": [] }
+    },
     "/v1/pending-requests": {
       "status": 200,
       "json": {

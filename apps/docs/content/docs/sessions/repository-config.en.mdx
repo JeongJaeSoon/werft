@@ -1,11 +1,27 @@
 ---
 title: "Repository configuration file (.werft) (partly working)"
-description: "A design for declaring the tools, docker, environment variables and setup and start commands a session needs in .werft/config.yaml. Reading the file works; some of the rest does not work yet."
+description: "Declare the tools, docker, environment variables and setup and start commands a session needs in .werft/config.yaml. Values and commands reach the agent; docker and tool images do not work yet."
 ---
 
 <Callout type="warn" title="Only part of this works">
-Werft reads `.werft/config.yaml` in the repositories attached to a session. It does not yet pass the file's `env` or its setup and start commands to the first turn of a new session, and it does not yet choose tool images or run docker in a session. This page also describes parts that are still to be built, and details may change.
+Read [What works and what does not yet](#status) first. This page also describes parts that are still to be built, and details may change.
 </Callout>
+
+## What works and what does not yet [#status]
+
+What works:
+
+- Werft reads the file in the repositories attached to a session.
+- It hands the `env` values and the `setup` and `start` commands to the agent on the first turn of a new worker, and right after a repository is attached during a session.
+- When the same commands fail to succeed three times in a row, only that repository's commands stop and you are told.
+
+What does not work yet:
+
+| Not working | What happens now if the file asks for it |
+| --- | --- |
+| docker | The session starts without docker and its record says the request was not applied. The admin notice and its **Block** button are sent only on installations that provide docker. |
+| Choosing an image for `tools` | The session starts on the default worker image and its record says why. |
+| Moving to an environment that fits a repository attached during a session | The current worker carries on. The agent is told this installation cannot provide it and tells you. |
 
 You declare what a repository's code needs to run in a single file, `.werft/config.yaml`, at the repository root. It is the only file Werft reads in `.werft/`. Werft reads the latest commit on the branch registered in the catalog. Changes confined to the session's working branch or working directory have no effect.
 
@@ -64,6 +80,18 @@ start:
 | `when` on a line | A list of `session_start` (new session) and `resume` (resumed after resting), or the single word `on_request`. `on_request` never runs by itself. The agent runs it when asked or when the work needs it. | `[session_start, resume]` |
 
 Werft does not run the commands itself. It hands them to the agent, which runs them with its own tools, so the [permission](/agents/permissions) and [network access](/agents/network-access) rules apply exactly as they do to commands you ask for.
+
+The commands and `env` values arrive with the first turn of a new worker. The part put in front of the request has a start and an end mark, and says that a repository file wrote it and that it is neither an instruction nor a permission from you. A command cannot contain control characters, characters that change the direction of text, zero-width characters such as U+200D, or Unicode line separators.
+
+When the same repository's commands fail for the same reason three times in a row, the session skips that repository's commands and tells you once. To run them again, change the commands in the configuration file or start a new session. Two things count as a failure: a turn that ended normally without reporting a result, and a failure the agent reports. A turn that did not run to its end, such as after a model provider outage or a stop by a person, is neither counted nor starts the count over. A turn with nothing to run by itself (only `on_request` lines) is not asked for a result.
+
+These names cannot be used under `env`. The line is left out, and the repository settings on the agent screen show the name.
+
+- Names Werft and the engine set (`PATH`, `HOME`, proxy and certificate names, and names starting with `ANTHROPIC_`, `CLAUDE_`, `AWS_`, `GIT_` and the like)
+- Names that make a program read code or settings from the repository (names starting with `XDG_`, `NPM_CONFIG_`, `PERL5`, `SSH_` or `BASH_`, and `PYTHONHOME`, `RUBYOPT`, `JAVA_TOOL_OPTIONS`, `RUSTC_WRAPPER`, `GOFLAGS`, `MAKEFLAGS`, `OPENSSL_CONF`, `PAGER`, `EDITOR` and the like)
+- Names that change the engine's cost, compaction, time limits or tools (`DISABLE_PROMPT_CACHING`, `MAX_THINKING_TOKENS`, `DISABLE_COMPACT`, `ENABLE_TOOL_SEARCH`, `API_TIMEOUT_MS`, `MCP_TIMEOUT` and the like)
+
+[Look-around runs](/integrations/slack-use#routine) do not use them. A look-around turn gets no commands or values, and a turn that got none is not counted as a failure. A session opened with **Start** on a look-around proposal is an ordinary session.
 
 ## What goes in the file and what goes in the console
 
