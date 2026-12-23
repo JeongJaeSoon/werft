@@ -464,15 +464,19 @@ export function providerBusy(provider: Response): boolean {
 }
 
 /**
- * A provider's answer read for the error type its body names, a ReadAnswer:
- * a 503 with no retry-after, whose type alone tells its load from a failure,
- * and a 403, whose type tells the provider's own from that of something in
- * front of it. Any other answer is not read.
+ * A model provider's answer read for the error type its body names, a
+ * ReadAnswer: a 503 with no retry-after, whose type alone tells its load from
+ * a failure, and a 403, whose type tells the provider's own from that of
+ * something in front of it. Any other answer, or route, is not read.
  */
-export async function withErrorType(provider: Response): Promise<Response> {
+export async function withErrorType(
+  provider: Response,
+  purpose: string,
+): Promise<Response> {
   if (
-    provider.status !== 403 &&
-    (provider.status !== 503 || provider.headers.has("retry-after"))
+    (purpose !== "provider" && purpose !== "judgment") ||
+    (provider.status !== 403 &&
+      (provider.status !== 503 || provider.headers.has("retry-after")))
   ) {
     return provider;
   }

@@ -119,7 +119,6 @@ import {
 import {
   type AuthorizationPolicy,
   CATALOG_REFRESH_MS,
-  type ConnectionDiscovery,
   conversationCallGates,
   createAchievementJudge,
   createAchievementRuleService,
@@ -1377,17 +1376,6 @@ const settingsDocument = createSettingsDocumentService({
   reread: rereadSettings,
   repositoryNetwork: connectionNetwork,
 });
-const connectionDiscovery: ConnectionDiscovery = {
-  connection: (id) => catalogRegistry.settings?.connections[id],
-  urlProblem: connectionEndpointProblem,
-  // A connection from before its network was written down is held as a
-  // public one.
-  http: publicConnectionOutbound(installationOwn),
-  publicHttp: publicConnectionOutbound(installationOwn),
-  privateHttp: privateConnectionOutbound(installationHosts),
-  log: (fields) => logger.info("Connection model list read", fields),
-  caughtUp: () => catalogRegistry.caughtUp(),
-};
 const settingsConsole = createSettingsConsoleService({
   authorization,
   store: settingsDocumentStore,
@@ -1395,7 +1383,17 @@ const settingsConsole = createSettingsConsoleService({
   secretStoreOn: true,
   reread: rereadSettings,
   endpointNetwork: connectionNetwork,
-  discovery: connectionDiscovery,
+  discovery: {
+    connection: (id) => catalogRegistry.settings?.connections[id],
+    urlProblem: connectionEndpointProblem,
+    // A connection from before its network was written down is held as a
+    // public one.
+    http: publicConnectionOutbound(installationOwn),
+    publicHttp: publicConnectionOutbound(installationOwn),
+    privateHttp: privateConnectionOutbound(installationHosts),
+    log: (fields) => logger.info("Connection model list read", fields),
+    caughtUp: () => catalogRegistry.caughtUp(),
+  },
 });
 // Not awaited: each name is resolved, and until a row is carried it is held
 // as a public one. Both passes end on shutdown (wired below).
@@ -2074,11 +2072,10 @@ const authorizerListener =
                   privateDeny: () => installationHosts(),
                   packagesRedirectHosts: () =>
                     installationConfig.get("packages_redirect_hosts"),
-                  ...wireEgressLedgers({
+                  ...wireEgressLedgers(settingsConsole.connectionKeyRefused, {
                     db,
                     logger,
                     sessionBudget: installationConfig.sessionBudget,
-                    discovery: connectionDiscovery,
                   }),
                   ...(githubMcpGrantKey === null
                     ? {}

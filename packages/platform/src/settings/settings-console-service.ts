@@ -894,6 +894,10 @@ export function createSettingsConsoleService(deps: {
         store.retryConnection(id, actor),
       );
     },
+
+    /** For the server itself, not a caller: see `connectionKeyRefused`. */
+    connectionKeyRefused: (id: string) =>
+      connectionKeyRefused(deps.discovery, id),
   };
 }
 

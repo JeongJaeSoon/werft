@@ -10,7 +10,12 @@ import type { PGlite } from "@electric-sql/pglite";
 import * as schema from "@werft-ai/db";
 import { createPostgresWorkerUnitOfWork } from "@werft-ai/db";
 import { createLogger } from "@werft-ai/observability";
-import { createWorkerGateway, hashJudgmentToken } from "@werft-ai/platform";
+import {
+  type ConnectionDiscovery,
+  connectionKeyRefused,
+  createWorkerGateway,
+  hashJudgmentToken,
+} from "@werft-ai/platform";
 import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
@@ -54,6 +59,18 @@ const PROVIDER = {
 /** What the provider answers when asked which models it serves. */
 let providerAnswers: number;
 let providerAsked: number;
+const discovery: ConnectionDiscovery = {
+  connection: () => ({ provider: PROVIDER, models: [] }),
+  urlProblem: () => null,
+  http: async () => {
+    providerAsked += 1;
+    return {
+      status: providerAnswers,
+      headers: new Headers(),
+      text: '{"data":[],"has_more":false}',
+    };
+  },
+};
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
@@ -88,22 +105,10 @@ beforeEach(async () => {
   authorize = createEgressAuthorizer({
     gateway,
     logger,
-    ...wireEgressLedgers({
+    ...wireEgressLedgers((id) => connectionKeyRefused(discovery, id), {
       db,
       logger,
       sessionBudget: async () => ({ costUsd: 25, tokens: null }),
-      discovery: {
-        connection: () => ({ provider: PROVIDER, models: [] }),
-        urlProblem: () => null,
-        http: async () => {
-          providerAsked += 1;
-          return {
-            status: providerAnswers,
-            headers: new Headers(),
-            text: '{"data":[],"has_more":false}',
-          };
-        },
-      },
     }),
     token: bearer,
   });
