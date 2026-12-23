@@ -38,6 +38,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  TableTime,
   Text,
   type TimestampLocale,
 } from "@werft-ai/ui";
@@ -59,8 +60,10 @@ import {
 } from "../auth/guard.tsx";
 import { GitHubTileMark } from "../components/brand-marks.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { SummaryDot } from "../components/member-table.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
+import { AgentNames } from "../components/using-agents.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { SECTION_TARGET } from "./agent-detail/slack/shared.ts";
 import {
@@ -88,7 +91,7 @@ import {
 import { githubNavigation } from "./workspace-github-new-app.tsx";
 import {
   defaultInstallation,
-  outsideInstallations,
+  installationRequired,
   RepositorySheet,
   repositoriesKey,
   useRepositoryPage,
@@ -158,10 +161,10 @@ function WorkspaceGitHubScreen() {
             ...(connected && canManage
               ? (["github-repositories"] as const)
               : []),
-            ...(canSetWebhook ? (["github-webhook"] as const) : []),
             ...(connected
               ? (["github-features", "github-user-link"] as const)
               : []),
+            ...(canSetWebhook ? (["github-webhook"] as const) : []),
           ]}
           danger={connected && canManage ? "github-danger" : null}
         >
@@ -369,7 +372,7 @@ function GitHubCard({
             />
             <Installations connections={connections} onOutcome={onOutcome} />
             {canManage ? (
-              <RepositoriesLine
+              <Repositories
                 connections={connections}
                 onOpen={(from) => {
                   setOpener(from);
@@ -379,7 +382,6 @@ function GitHubCard({
             ) : null}
           </>
         )}
-        {canSetWebhook ? <GitHubWebhookSetting onOutcome={onOutcome} /> : null}
         {canManage ? (
           <>
             <AddAppDialog
@@ -405,6 +407,7 @@ function GitHubCard({
         ) : null}
       </section>
       {after}
+      {canSetWebhook ? <GitHubWebhookSetting onOutcome={onOutcome} /> : null}
       {canManage && !empty ? (
         <DangerZone
           {...sectionTarget("github-danger")}
@@ -1273,25 +1276,22 @@ function InstallationBadge({
   );
 }
 
-/** Its own line, apart from the table: open even once every installation is gone. */
-function RepositoriesLine({
+/** Apart from the installations: here even once every one of them is gone. */
+function Repositories({
   connections,
   onOpen,
 }: {
   readonly connections: readonly GitHubSettingsConnection[];
   readonly onOpen: (from: HTMLElement) => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const list = useRepositoryPage(defaultInstallation(connections), 1);
-  const catalog = list.data?.catalog ?? [];
-  const outside = outsideInstallations(catalog).length;
   return (
     <SettingsSection
       {...sectionTarget("github-repositories")}
       titleAs="h3"
       title={t("github.repos.title")}
       description={t("github.repos.hint")}
-      box
       actions={
         <Button
           type="button"
@@ -1304,18 +1304,77 @@ function RepositoriesLine({
         </Button>
       }
     >
-      <div>
-        <Text variant="sub">
-          {list.data
-            ? outside > 0
-              ? t("github.repos.countsOutside", {
-                  count: catalog.length,
-                  outside,
-                })
-              : t("github.repos.counts", { count: catalog.length })
-            : " "}
-        </Text>
-      </div>
+      {list.isPending ? (
+        <Skeleton width="60%" label={t("status.loading.title")} />
+      ) : installationRequired(list.error) ? (
+        <Text variant="sub">{t("github.repo.pickNoInstallation")}</Text>
+      ) : list.isError ? (
+        <LoadFailure error={list.error} onRetry={() => void list.refetch()} />
+      ) : list.data.catalog.length === 0 ? (
+        <EmptyState framed size="sm" title={t("github.repos.empty")} />
+      ) : (
+        <TableContainer label={t("github.repos.title")} framed>
+          <Table aria-label={t("github.repos.title")} stackOnPhone>
+            <TableHeader>
+              <TableRow>
+                <TableHead scope="col" ratio={1.4}>
+                  {t("github.sheet.col.repository")}
+                </TableHead>
+                <TableHead scope="col" ratio={1}>
+                  {t("usingAgents.title")}
+                </TableHead>
+                <TableHead scope="col" ratio={0} variant="nowrap">
+                  {t("github.repos.lastUsed")}
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {list.data.catalog.map((row) => {
+                // An older server sends no time at all: that is not "never".
+                const lastUsed = row.last_used_at ? (
+                  <TableTime value={row.last_used_at} locale={locale} />
+                ) : row.last_used_at === null ? (
+                  t("github.repos.neverUsed")
+                ) : null;
+                return (
+                  <TableRow key={row.id}>
+                    <TableCell
+                      summary={
+                        <>
+                          {row.agents?.length === 0
+                            ? t("usingAgents.none")
+                            : row.agents?.map((agent) => agent.name).join(", ")}
+                          {lastUsed ? (
+                            <>
+                              <SummaryDot />
+                              {t("github.repos.lastUsed")} {lastUsed}
+                            </>
+                          ) : null}
+                        </>
+                      }
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <Text as="span" truncate title={row.full_name}>
+                          {row.full_name}
+                        </Text>
+                        {row.installed === false ? (
+                          <Badge variant="amber">
+                            {t("github.sheet.outsideBadge")}
+                          </Badge>
+                        ) : null}
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      <AgentNames agents={row.agents} />
+                    </TableCell>
+                    <TableCell variant="nowrap">{lastUsed}</TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      )}
     </SettingsSection>
   );
 }

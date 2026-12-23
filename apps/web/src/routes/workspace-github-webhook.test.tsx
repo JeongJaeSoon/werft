@@ -19,7 +19,7 @@ const APPS = `/v1/workspaces/${WORKSPACE_ID}/github-apps`;
 const REPOSITORIES = `/v1/workspaces/${WORKSPACE_ID}/github-repositories`;
 const BASE = "https://hooks.example.test/in";
 const URL = `${BASE}/v1/github/webhook`;
-const TITLE = "웹훅 입구 주소";
+const TITLE = "GitHub 알림을 받는 주소";
 const RECEIPT = "019a0000-0000-7000-8000-0000000000e1";
 
 const APP_LIST = [
@@ -64,10 +64,10 @@ const section = async () =>
   ) as HTMLElement;
 const field = (area: HTMLElement) =>
   within(area).getByRole("textbox", {
-    name: "입구의 https 주소",
+    name: "https 주소",
   }) as HTMLInputElement;
 
-describe("연동 › GitHub의 웹훅 입구 주소", () => {
+describe("연동 › GitHub 알림을 받는 주소", () => {
   test("저장 전에 바꿀 App과 다른 워크스페이스의 App도 바뀐다는 것을 보인다", async () => {
     renderAt(PATH, routes());
     const user = await setupUser();
@@ -135,7 +135,7 @@ describe("연동 › GitHub의 웹훅 입구 주소", () => {
     );
     expect(failure.textContent).not.toContain("werft-agent");
     await screen.findByText(
-      "웹훅 입구 주소를 저장하고 GitHub App 1개의 webhook URL을 바꿨습니다.",
+      "GitHub 알림을 받는 주소를 저장하고 GitHub App 1개의 webhook URL을 바꿨습니다.",
     );
     await user.click(
       within(failure).getByRole("button", { name: "다시 시도" }),
@@ -209,8 +209,9 @@ describe("연동 › GitHub의 웹훅 입구 주소", () => {
       }),
     );
     const area = await section();
-    const rows = (await within(area).findAllByRole("listitem")).map(
-      (row) => row.textContent,
+    const rows = (await within(area).findAllByRole("listitem")).map((row) =>
+      // The whole date a relative time carries for screen readers.
+      row.textContent?.replaceAll(/\d{4}년 [^·]*?GMT\+\d+/g, ""),
     );
     expect(rows).toEqual([
       "app-ok정상마지막 알림 12분 전 · push · acme/skills",
@@ -284,7 +285,7 @@ describe("연동 › GitHub의 웹훅 입구 주소", () => {
     expect(api.calls.filter((call) => call.method === "PUT")).toHaveLength(0);
     await user.click(within(area).getByRole("button", { name: "비우기" }));
     await screen.findByText(
-      "웹훅 입구 주소를 비웠습니다. GitHub App에 걸린 webhook URL은 바꾸지 않았습니다.",
+      "GitHub 알림을 받는 주소를 비웠습니다. GitHub App에 걸린 webhook URL은 바꾸지 않았습니다.",
     );
     expect(api.calls.find((call) => call.method === "PUT")?.body).toEqual({
       webhook_public_url: null,

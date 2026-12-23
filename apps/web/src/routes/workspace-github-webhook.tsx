@@ -263,9 +263,8 @@ export function GitHubWebhookSetting({
 
   const section = {
     ...sectionTarget("github-webhook"),
-    titleAs: "h3",
     title: t("github.webhook.title"),
-  } as const;
+  };
   if (read.isPending) {
     return (
       <SettingsSection {...section} box>
@@ -338,6 +337,7 @@ export function GitHubWebhookSetting({
               setShownError(null);
             }}
           />
+          <FieldDescription>{t("github.webhook.scope")}</FieldDescription>
           <FieldError>{shownError}</FieldError>
         </Field>
         <div className="flex min-w-0 flex-col gap-1">
