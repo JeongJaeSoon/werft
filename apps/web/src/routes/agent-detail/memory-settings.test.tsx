@@ -119,7 +119,7 @@ describe("에이전트 기억 탭의 기억 설정", () => {
       });
       const user = await setupUser();
       await user.click(await option("읽고 쓰기"));
-      await screen.findByText(text);
+      expect((await screen.findByRole("alert")).textContent).toMatch(text);
       await waitFor(async () => expect(await picked()).toEqual(["읽기 전용"]));
     },
   );

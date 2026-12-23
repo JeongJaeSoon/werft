@@ -503,9 +503,8 @@ describe("에이전트 상세 탭", () => {
     expect(
       api.calls.filter((c) => c.search === AGENT_SESSIONS_SEARCH).length,
     ).toBe(1);
-    const recent = table.closest("section") as HTMLElement;
     expect(
-      within(recent)
+      screen
         .getByRole("link", { name: "이 에이전트의 세션 모두" })
         .getAttribute("href"),
     ).toBe(`/sessions?agent_id=${AGENT_ID}`);

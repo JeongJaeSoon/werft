@@ -95,6 +95,7 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
     const { api } = renderAt(TAB, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/my-teams": () => json(200, { items: [] }),
     });
     await screen.findByText(
       "기억은 워크스페이스 어드민과 이 에이전트의 관리자만 봅니다.",
@@ -796,8 +797,7 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
       },
     });
     await rowsOf(1);
-    const section = (await table()).closest("section") as HTMLElement;
-    await within(section).findByRole("button", { name: "다시 시도" });
+    await screen.findByRole("button", { name: "다시 시도" });
     expect(held).toBe(1);
   });
 
@@ -826,9 +826,8 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
     });
     await rowsOf(1);
     expect(held).toBe(1);
-    const section = (await table()).closest("section") as HTMLElement;
-    expect(
-      within(section).queryByRole("button", { name: "다시 시도" }) === null,
-    ).toBe(true);
+    expect(screen.queryByRole("button", { name: "다시 시도" }) === null).toBe(
+      true,
+    );
   });
 });
