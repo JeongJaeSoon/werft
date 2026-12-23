@@ -153,32 +153,37 @@ AT="1 tcp" probe C silent slot tcp 10.0.0.1 3128`);
   }, 30_000);
 
   test.each([
-    ["answered", "AT", "", "answered, but nothing reached the target"],
-    ["answered", "AT", PACKET, "answered"],
-    ["silent", "AT", PACKET, "silent, but it reached the target"],
-    ["silent", "AT", "", "silent"],
-    ["answered", "NODE", "", "answered, but the node saw nothing"],
-    ["silent", "NODE", "", "unproven: never left the Pod"],
-    ["silent", "NODE", PACKET, "silent"],
-  ])("a probe that says %s is judged by the %s capture (packet: %p)", (said, where, packet, want) => {
-    const at = where === "AT" ? 'AT="1 tcp"' : 'NODE="tcp"';
-    const { got } = withRows(`
-tcpdump() { ${LISTENING} ${packet} exec sleep 30; }
+    ["answered", "AT", "none", "answered, but nothing reached the target"],
+    ["answered", "AT", "one", "answered"],
+    ["silent", "AT", "one", "silent, but it reached the target"],
+    ["silent", "AT", "none", "silent"],
+    ["answered", "NODE", "none", "answered, but the node saw nothing"],
+    ["silent", "NODE", "none", "unproven: never left the Pod"],
+    ["silent", "NODE", "one", "silent"],
+  ])(
+    "a probe that says %s, judged by the %s capture holding %s packet",
+    (said, where, packets, want) => {
+      const { got } = withRows(`
+tcpdump() { ${LISTENING} ${packets === "one" ? PACKET : ""} exec sleep 30; }
 ctx_read() { echo ${said}; }
-${at} probe C ${said === "answered" ? "answered" : "silent"} slot tcp 10.0.0.1 3128`);
-    expect(got).toEqual([want]);
-  });
+${where}="1 tcp" probe C ${said} slot tcp 10.0.0.1 3128`);
+      expect(got).toEqual([want]);
+    },
+  );
 
   test.each([
     ["1", "silent", "unchecked: the sender got no answer either"],
     ["must", "silent", "unproven: the sender got no answer either"],
     ["must", "answered", "silent"],
-  ])("with LIVE=%s, a silent row whose sender control is %s", (live, control, want) => {
-    const { got } = withRows(`
+  ])(
+    "with LIVE=%s, a silent row whose sender's control is %s",
+    (live, control, want) => {
+      const { got } = withRows(`
 ctx_read() { if [ "$1" = sender ]; then echo ${control}; else echo silent; fi; }
 LIVE=${live} probe N5 silent slot tcp 10.0.0.9 22`);
-    expect(got).toEqual([want]);
-  });
+      expect(got).toEqual([want]);
+    },
+  );
 
   const okRow = "N1\ttcp 1.1.1.1 443\tslot\tsilent\tsilent\t#1\n";
   test.each([
@@ -259,7 +264,9 @@ describe("kata-check probe.sh", () => {
     ],
     [
       "its tool refuses the options",
-      { nc: 'echo "BusyBox v1.37.0 multi-call binary."; echo; echo "Usage: nc [OPTIONS] HOST PORT"; exit 1' },
+      {
+        nc: 'echo "BusyBox v1.37.0 multi-call binary."; echo; echo "Usage: nc [OPTIONS] HOST PORT"; exit 1',
+      },
       ["tcp", "10.0.0.1", "53"],
       "error: try 1 did not run",
     ],
