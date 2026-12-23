@@ -353,9 +353,12 @@ describe("a stopping proxy", () => {
       credential: null,
       forward: forward.server,
       logger: silent,
+      // The answered tunnel stays open, so the stop waits the grace out.
+      tunnelGraceMs: 500,
     });
     secure.finish();
     expect(await tunnelled).toBe("first,last");
+    await stopping;
   });
 
   test("keeps a reused connection whose next request is under way", async () => {

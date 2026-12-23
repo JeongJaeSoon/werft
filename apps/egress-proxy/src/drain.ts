@@ -33,7 +33,7 @@ export async function drainThenStop(proxy: {
   credential: Drainable | null;
   forward: Drainable;
   logger: ProxyLogger;
-  capMs?: number;
+  capMs?: number | undefined;
   tunnelGraceMs?: number;
 }): Promise<void> {
   const { credential, forward, logger } = proxy;

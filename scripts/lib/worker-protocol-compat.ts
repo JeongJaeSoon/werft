@@ -39,7 +39,7 @@ export type ContractsModule = {
 };
 
 /** The workers' routes and the conversation runtime's, which share paths. */
-export function protocolRoutes(contracts: ContractsModule) {
+function protocolRoutes(contracts: ContractsModule) {
   const enroll = contracts.CONVERSATION_RUNTIME_ENROLL_ROUTE;
   return Object.entries({
     ...contracts.WORKER_PROTOCOL_ROUTES,

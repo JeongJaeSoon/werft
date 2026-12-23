@@ -9,7 +9,6 @@ import {
   describeProtocol,
   opaqueParts,
   type Protocol,
-  protocolRoutes,
 } from "../scripts/lib/worker-protocol-compat.ts";
 import { BASELINE_FILE } from "../scripts/worker-protocol-baseline.ts";
 
@@ -83,7 +82,7 @@ describe("worker protocol against the baseline release", () => {
   // The routes the control-host registers are the table's (worker.test.ts);
   // a new route the baseline worker never calls is no difference.
   test("every route of the baseline is still in the route table", () => {
-    expect(protocolRoutes(contracts).map(([path]) => path)).toEqual(
+    expect(Object.keys(current.routes)).toEqual(
       expect.arrayContaining(Object.keys(baseline.routes)),
     );
   });

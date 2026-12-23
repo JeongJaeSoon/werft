@@ -298,7 +298,7 @@ export async function startEgressProxy(
   /** Every client connection open, for a stop to wait out. */
   const clients = new Set<Socket<ClientState>>();
   /** Set once the proxy drains; told when the last connection is gone. */
-  let drained: PromiseWithResolvers<void> | null = null;
+  let drained: ReturnType<typeof Promise.withResolvers<void>> | null = null;
 
   /** The client is gone, whether or not a close follows an error. */
   const gone = (socket: Socket<ClientState>): void => {
