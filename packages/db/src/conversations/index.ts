@@ -137,6 +137,7 @@ export {
   turnProposal,
   withdrawForThreadWork,
 } from "./task-proposals.ts";
+export { turnClosedToAsker } from "./turn-asker.ts";
 export { readRepositoryReadTallies } from "./turn-repository-reads.ts";
 export { recordOpenedSession, turnsOpening } from "./turn-sessions.ts";
 export {

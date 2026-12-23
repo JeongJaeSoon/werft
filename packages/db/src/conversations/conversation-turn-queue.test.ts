@@ -38,6 +38,12 @@ import {
   conversationTurnQueueFixture,
   heldReply,
 } from "../testing/conversation-turn-queue.ts";
+import {
+  allowGuests,
+  linkSlackAccount,
+  withGuestUseOpen,
+} from "../testing/linked-slack.ts";
+import { idOf, person } from "../testing/people.ts";
 import { staleOverheardTurnScene } from "../testing/stale-overheard-turn.ts";
 import {
   endUnstartedAgentTurns,
@@ -183,6 +189,76 @@ describe("the conversation turn queue in the database (0355)", () => {
       "SELECT count(*)::text AS n FROM conversation_turn_queue WHERE turn_nonce IS NOT NULL OR input_kept_until IS NOT NULL",
     );
     expect(left.rows[0]?.n).toBe("0");
+  }, 60_000);
+
+  test("a guest's queued turns, from Slack or the console, end unrun with their input gone, whatever the workspace stored; a member's goes out, and with guest use open so do a guest's", async () => {
+    const { client, db } = await database();
+    const fixture = await conversationTurnQueueFixture(db);
+    const queue = createPostgresConversationTurnQueue(db, key());
+    const asked = async (kind: "guest" | "member", from: "slack" | "web") => {
+      const turn = await fixture.turn();
+      const { workspace_id: workspaceId, agent_id: agentId } = turn.scope;
+      if (from === "slack") {
+        await client.query(
+          "UPDATE conversation_turns SET slack_subject = $2::jsonb WHERE id = $1",
+          [
+            turn.turn_id,
+            JSON.stringify({ subject: { surface: { slack_user_kind: kind } } }),
+          ],
+        );
+      } else {
+        const userId = idOf(await person(db, workspaceId, "member"));
+        await linkSlackAccount(db, { workspaceId, agentId, userId, kind });
+        await client.query(
+          "UPDATE conversation_turns SET requester_id = $2 WHERE id = $1",
+          [turn.turn_id, userId],
+        );
+      }
+      await allowGuests(db, workspaceId, true);
+      await queue.enqueue(turn, entry());
+      return turn.turn_id;
+    };
+    const lease = async () =>
+      (
+        await queue.lease({
+          runtimeId,
+          now,
+          leaseMs: CONVERSATION_TURN_LEASE_MS,
+        })
+      )?.turn_id ?? null;
+
+    const guests = [await asked("guest", "slack"), await asked("guest", "web")];
+    const members = [
+      await asked("member", "slack"),
+      await asked("member", "web"),
+    ];
+    expect([await lease(), await lease(), await lease()]).toEqual([
+      ...members,
+      null,
+    ]);
+    for (const turnId of guests) {
+      expect(await queue.outcome(turnId, now)).toEqual({
+        outcome: "failed",
+        reason: "rollout_lowered",
+      });
+      expect(
+        (
+          await client.query(
+            `SELECT turn_ciphertext, input_kept_until
+             FROM conversation_turn_queue WHERE turn_id = $1`,
+            [turnId],
+          )
+        ).rows,
+      ).toEqual([{ turn_ciphertext: null, input_kept_until: null }]);
+    }
+
+    await withGuestUseOpen(async () => {
+      const letIn = [
+        await asked("guest", "slack"),
+        await asked("guest", "web"),
+      ];
+      expect([await lease(), await lease()]).toEqual(letIn);
+    });
   }, 60_000);
 
   test("a turn sealed under another key is ended as not taken, and the next one is still handed out", async () => {
