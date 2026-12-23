@@ -766,16 +766,13 @@ export function SlackChannels({
                                 item.state === "known",
                             )?.name)
                           : undefined;
-                      const name =
-                        row.surface_kind === "dm"
-                          ? t("slack.dm")
-                          : archivedName
-                            ? t("slack.archivedChannel", { name: archivedName })
-                            : known
-                              ? `#${known.name}`
-                              : t("slack.channelId", {
-                                  id: row.external_surface_id ?? "",
-                                });
+                      const name = archivedName
+                        ? t("slack.archivedChannel", { name: archivedName })
+                        : known
+                          ? `#${known.name}`
+                          : t("slack.channelId", {
+                              id: row.external_surface_id ?? "",
+                            });
                       const trouble = joinTroubleOf(row);
                       const meta =
                         row.status === "gone" ? (
@@ -818,13 +815,11 @@ export function SlackChannels({
                                 <Text as="span" weight="medium">
                                   <ChannelName>{name}</ChannelName>
                                 </Text>
-                                {row.surface_kind === "dm" ? null : (
-                                  <VisibilityBadge
-                                    isPrivate={
-                                      row.surface_kind === "private_channel"
-                                    }
-                                  />
-                                )}
+                                <VisibilityBadge
+                                  isPrivate={
+                                    row.surface_kind === "private_channel"
+                                  }
+                                />
                                 {row.home ? (
                                   <Badge variant="gray">
                                     {t("slack.home")}
@@ -945,9 +940,7 @@ export function SlackChannels({
                                   {t("slack.inactive")}
                                 </Text>
                               ) : manages ? (
-                                // Stacked on a phone, so the column stays narrow
-                                // enough to leave the channel's name room.
-                                <div className="flex flex-col items-end gap-2 max-md:flex-row max-md:flex-wrap max-md:items-center md:flex-row md:items-center md:justify-end">
+                                <div className="flex items-center gap-2 max-md:flex-wrap md:justify-end">
                                   {row.status === "pending_approval" &&
                                   canApprove
                                     ? DECISIONS.map((one) => (
@@ -1161,9 +1154,6 @@ export function SlackChannels({
   );
 }
 
-// The channel, its state and what to do about it; how it reports; then the
-// in-use switch and any approve button beside it, as wide as the widest
-// row's.
 // A channel that hears nothing is not in use, whatever its mode says.
 const inUse = (row: Binding) => row.mode !== "off" && row.listen !== "off";
 
