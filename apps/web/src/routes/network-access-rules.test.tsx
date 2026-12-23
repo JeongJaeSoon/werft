@@ -65,8 +65,8 @@ const posts = (calls: readonly Call[]) =>
 
 async function openAdvanced() {
   const user = await setupUser();
-  await user.click(await screen.findByRole("button", { name: "주소 더하기" }));
-  const dialog = await screen.findByRole("dialog", { name: "주소 더하기" });
+  await user.click(await screen.findByRole("button", { name: "주소 추가" }));
+  const dialog = await screen.findByRole("dialog", { name: "주소 추가" });
   await user.type(within(dialog).getByLabelText("주소"), "git.example.com");
   await user.click(within(dialog).getByText("고급: 읽기 전용"));
   return { user, dialog };
@@ -212,7 +212,7 @@ const IP_WARNING = {
 
 const ADD_WORDS = {
   ko: {
-    add: "주소 더하기",
+    add: "주소 추가",
     host: "주소",
     advanced: "고급: 읽기 전용",
     readOnly: "읽기 전용",
@@ -237,7 +237,7 @@ const ADD_WORDS = {
   },
 } as const;
 
-describe("주소 더하기 창의 IP 주소 읽기 전용 경고", () => {
+describe("주소 추가 창의 IP 주소 읽기 전용 경고", () => {
   for (const locale of ["ko", "en", "ja"] as const) {
     test(`[${locale}] IP 주소 + 읽기 전용이면 고급을 닫은 채로 보이고, 이름이거나 전체 메서드면 안 보인다`, async () => {
       const words = ADD_WORDS[locale];
@@ -274,10 +274,8 @@ describe("주소 더하기 창의 IP 주소 읽기 전용 경고", () => {
   test("사용자 지정 메서드이거나 경로 패턴이 있으면 IP 주소에 경고가 보이고, 전체 메서드에 경로가 없으면 IP 주소에도 이름에도 보이지 않는다", async () => {
     renderAt(PAGE, routes([]));
     const user = await setupUser();
-    await user.click(
-      await screen.findByRole("button", { name: "주소 더하기" }),
-    );
-    const dialog = await screen.findByRole("dialog", { name: "주소 더하기" });
+    await user.click(await screen.findByRole("button", { name: "주소 추가" }));
+    const dialog = await screen.findByRole("dialog", { name: "주소 추가" });
     const host = within(dialog).getByLabelText("주소");
     const shown = () => within(dialog).queryByText(IP_WARNING.ko) !== null;
     await user.type(host, "10.0.0.5");
@@ -308,15 +306,13 @@ describe("주소 더하기 창의 IP 주소 읽기 전용 경고", () => {
       [`POST ${LIST}`]: () => json(201, destination({})),
     });
     const user = await setupUser();
-    await user.click(
-      await screen.findByRole("button", { name: "주소 더하기" }),
-    );
-    const dialog = await screen.findByRole("dialog", { name: "주소 더하기" });
+    await user.click(await screen.findByRole("button", { name: "주소 추가" }));
+    const dialog = await screen.findByRole("dialog", { name: "주소 추가" });
     // Typed, `[` would start a key name; pasted, it is text.
     await user.click(within(dialog).getByLabelText("주소"));
     await user.paste("[2001:db8::1]");
     expect(await within(dialog).findByText(IP_WARNING.ko)).toBeDefined();
-    await user.click(within(dialog).getByRole("button", { name: "더하기" }));
+    await user.click(within(dialog).getByRole("button", { name: "추가" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBe(null));
     expect(posts(api.calls)).toEqual([
       {
@@ -328,12 +324,12 @@ describe("주소 더하기 창의 IP 주소 읽기 전용 경고", () => {
   });
 });
 
-describe("주소 더하기 창의 고급", () => {
+describe("주소 추가 창의 고급", () => {
   test("사용자 지정에서 메서드를 하나도 고르지 않으면 저장을 막고 그렇게 알린다", async () => {
     const { api } = renderAt(PAGE, routes([]));
     const { user, dialog } = await openAdvanced();
     await user.click(within(dialog).getByLabelText("사용자 지정"));
-    await user.click(within(dialog).getByRole("button", { name: "더하기" }));
+    await user.click(within(dialog).getByRole("button", { name: "추가" }));
     expect(
       await within(dialog).findByText("메서드를 하나 이상 고르세요."),
     ).toBeDefined();
@@ -353,7 +349,7 @@ describe("주소 더하기 창의 고급", () => {
     await user.click(within(dialog).getByLabelText("경로 패턴(선택)"));
     await user.paste("^/[^/]+/[^/]+/(info/refs|git-upload-pack)$");
     expect(within(dialog).getByText(INSPECTED)).toBeDefined();
-    await user.click(within(dialog).getByRole("button", { name: "더하기" }));
+    await user.click(within(dialog).getByRole("button", { name: "추가" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBe(null));
     expect(posts(api.calls)).toEqual([
       {
@@ -374,7 +370,7 @@ describe("주소 더하기 창의 고급", () => {
     expect(within(dialog).getByText(INSPECTED)).toBeDefined();
     await user.click(within(dialog).getByLabelText("전체 메서드"));
     expect(within(dialog).queryByText(INSPECTED)).toBe(null);
-    await user.click(within(dialog).getByRole("button", { name: "더하기" }));
+    await user.click(within(dialog).getByRole("button", { name: "추가" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBe(null));
     expect(posts(api.calls)).toEqual([
       {
@@ -411,7 +407,7 @@ describe("주소 더하기 창의 고급", () => {
       within(dialog).getByLabelText("경로 패턴(선택)"),
       "^/a(?=b)",
     );
-    await user.click(within(dialog).getByRole("button", { name: "더하기" }));
+    await user.click(within(dialog).getByRole("button", { name: "추가" }));
     expect(
       await within(dialog).findByText(
         "경로 패턴 1(^/a(?=b))의 4번째 글자를 읽을 수 없습니다. 앞뒤보기, 뒤참조, 게으른 반복, 이름 붙은 묶음은 받지 않습니다.",
@@ -421,7 +417,19 @@ describe("주소 더하기 창의 고급", () => {
 });
 
 describe("허용 주소 줄의 메서드와 경로", () => {
-  test("좁힌 줄은 메서드·경로와 풀어 본다는 안내를 보이고, 칸이 없거나 전부 연 줄은 보이지 않는다", async () => {
+  const rowsOf = async (name: string) =>
+    within(await screen.findByRole("table", { name }))
+      .getAllByRole("row")
+      .slice(1);
+  const NOTE = /Werft가 HTTPS를 풀어 확인합니다. Java와 JVM 도구/;
+
+  test("표 아래의 풀어 본다는 안내는 좁힌 줄이 있을 때만 보인다", async () => {
+    renderAt(PAGE, routes([destination({ host: "e.example.com" })]));
+    await rowsOf("허용 주소");
+    expect(screen.queryByText(NOTE)).toBe(null);
+  });
+
+  test("줄마다 허용하는 요청이 보인다: 읽기만, 경로, 고른 메서드, 그리고 칸이 없거나 전부 연 줄은 모두", async () => {
     renderAt(
       PAGE,
       routes([
@@ -443,18 +451,12 @@ describe("허용 주소 줄의 메서드와 경로", () => {
         destination({ host: "e.example.com" }),
       ]),
     );
-    const rows = within(
-      await screen.findByRole("list", { name: "허용 주소" }),
-    ).getAllByRole("listitem");
-    expect(rows[0]?.textContent).toContain("읽기 전용(GET, HEAD, OPTIONS)");
-    expect(rows[1]?.textContent).toContain("전체 메서드 · 경로 ^/v1/");
-    expect(rows[2]?.textContent).toContain("메서드 GET, POST");
-    for (const row of rows.slice(0, 3))
-      expect(row.textContent).toContain(INSPECTED);
-    for (const row of rows.slice(3)) {
-      expect(row.textContent).not.toContain(INSPECTED);
-      expect(row.textContent).not.toContain("메서드");
-    }
+    expect(
+      (await rowsOf("허용 주소")).map(
+        (row) => within(row).getAllByRole("cell")[2]?.textContent,
+      ),
+    ).toEqual(["읽기만", "모두 · ^/v1/", "GET, POST", "모두", "모두"]);
+    expect(screen.getByText(NOTE)).toBeDefined();
   });
 
   test("[보안] 같은 host:port에 그 줄의 에이전트 모두에게 전체를 연 줄이 있으면 좁힌 줄 아래에 좁히기가 적용되지 않는다고 알린다", async () => {
@@ -489,9 +491,7 @@ describe("허용 주소 줄의 메서드와 경로", () => {
       narrowed("f.example.com", { methods: ["POST"] }),
     ];
     renderAt(PAGE, routes(items));
-    const rows = within(
-      await screen.findByRole("list", { name: "허용 주소" }),
-    ).getAllByRole("listitem");
+    const rows = await rowsOf("허용 주소");
     const UNNARROWED =
       "같은 주소에 전체 메서드·전체 경로를 허용하는 줄이 있어 이 줄의 좁히기가 적용되지 않습니다. 요청은 한 줄이라도 허용하면 지나갑니다.";
     expect(rows).toHaveLength(items.length);
@@ -536,12 +536,11 @@ describe("막힌 주소의 까닭, 메서드, git 받기 안내", () => {
       ),
     );
     const user = await setupUser();
-    await user.click(await screen.findByRole("tab", { name: "막힌 기록" }));
-    const rows = await screen.findByRole("list", { name: "막힌 기록" });
+    await user.click(await screen.findByRole("tab", { name: "막힌 주소" }));
+    const rows = await screen.findByRole("table", { name: "막힌 주소" });
     expect(rows.textContent).toContain(
-      "까닭: 허용한 메서드가 아님, websocket 같은 연결 바꾸기(풀어 보는 주소에서는 받지 않음)",
+      "허용한 메서드가 아님, websocket 같은 연결 바꾸기(풀어 보는 주소에서는 받지 않음) (POST)",
     );
-    expect(rows.textContent).toContain("막힌 메서드: POST");
     expect(rows.textContent).toContain(GIT_FETCH);
     expect(
       within(rows)
@@ -570,14 +569,16 @@ describe("막힌 주소의 까닭, 메서드, git 받기 안내", () => {
       "warn",
     );
     const user = await setupUser();
-    await user.click(await screen.findByRole("tab", { name: "막힌 기록" }));
+    await user.click(await screen.findByRole("tab", { name: "막힌 주소" }));
     const rows = within(
-      await screen.findByRole("list", { name: "막힌 기록" }),
-    ).getAllByRole("listitem");
-    expect(rows[0]?.textContent).not.toContain("까닭");
-    expect(rows[0]?.textContent).not.toContain("git 받기");
-    expect(rows[1]?.textContent).toContain("까닭: later_reason");
-    expect(rows[1]?.textContent).not.toContain("git 받기");
+      await screen.findByRole("table", { name: "막힌 주소" }),
+    ).getAllByRole("row");
+    expect(
+      rows
+        .slice(1)
+        .map((row) => within(row).getAllByRole("cell")[2]?.textContent),
+    ).toEqual(["", "later_reason"]);
+    for (const row of rows) expect(row.textContent).not.toContain("git 받기");
   });
 
   test("에이전트 권한 탭의 막힌 주소도 같은 안내를 보인다", async () => {

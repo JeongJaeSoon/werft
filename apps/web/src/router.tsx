@@ -64,7 +64,10 @@ import { MemberKeysScreen } from "./routes/member-keys.tsx";
 import { MembersLayout, MembersScreen } from "./routes/members.tsx";
 import { MoreScreen } from "./routes/more.tsx";
 import { MoreSettingsScreen } from "./routes/more-settings.tsx";
-import { NetworkAccessScreen } from "./routes/network-access.tsx";
+import {
+  NetworkAccessScreen,
+  networkAccessSearch,
+} from "./routes/network-access.tsx";
 import {
   type OperationsSearch,
   type OperationsToolsSearch,
@@ -424,6 +427,7 @@ const mcpServers = createRoute({
 const networkAccess = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace/network-access",
+  validateSearch: networkAccessSearch,
   component: NetworkAccessScreen,
 });
 

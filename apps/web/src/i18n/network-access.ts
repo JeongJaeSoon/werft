@@ -2,15 +2,16 @@ export const networkAccessKo = {
   "networkAccess.nav": "외부 사이트 접속",
   "networkAccess.title": "외부 사이트 접속",
   "networkAccess.description":
-    "에이전트가 자격 증명 없이 닿아도 되는 주소입니다. 주소마다 워크스페이스 전체나 에이전트 하나에 허용합니다.",
-  "networkAccess.add": "주소 더하기",
+    "에이전트가 로그인 정보 없이 접속해도 되는 바깥 사이트를 정합니다. 어드민만 바꿀 수 있습니다.",
+  "networkAccess.add": "주소 추가",
   "networkAccess.empty": "허용한 주소가 없습니다.",
   "networkAccess.filter": "주소로 찾기",
   "networkAccess.noMatch": "찾는 주소가 없습니다.",
   "networkAccess.scope.workspace": "워크스페이스 전체",
   "networkAccess.scope.agent": "에이전트: {name}",
   "networkAccess.notice.credentialRoute":
-    "이 주소는 이미 열려 있고 Werft가 처리합니다.",
+    "'이미 열려 있음' 주소(GitHub, 모델 주소)는 Werft가 키를 붙여 따로 처리합니다. 추가해도 막지 않지만 그 줄이 하는 일은 없습니다.",
+  "networkAccess.alreadyOpen": "이미 열려 있음",
   "networkAccess.notice.directCalls":
     "세션이 이 주소를 직접 부를 수 있습니다. 설치의 키는 붙지 않고, 이 호출은 사용량과 비용에 잡히지 않습니다.",
   "networkAccess.wildcard": "하위 이름 전부",
@@ -48,7 +49,21 @@ export const networkAccessKo = {
   "networkAccess.pending.editBody": "고친 값은 [저장]을 누를 때 보내집니다.",
   "networkAccess.pending.editSubmit": "고치기",
   "networkAccess.otherPaths":
-    "이 표는 WebFetch와 세션 안 프로그램(curl 등)이 여는 주소입니다. 웹 검색은 이 표와 따로 정합니다. 검색은 모델 제공사가 대신 하고 결과만 돌려주므로, 켜고 끄기와 검색할 도메인은 아래의 웹 검색에서 바꿉니다.",
+    "에이전트가 직접 여는 주소입니다. 검색은 따로 정합니다:",
+  "networkAccess.table.for": "누구에게",
+  "networkAccess.table.allows": "허용하는 요청",
+  "networkAccess.table.addedBy": "추가한 사람·날짜",
+  "networkAccess.table.none": "모두 막음",
+  "networkAccess.table.all": "모두",
+  "networkAccess.table.readOnly": "읽기만",
+  "networkAccess.table.readOnlyNote":
+    "읽기만은 가져오기(GET, HEAD, OPTIONS)만 되고, 보내거나 바꾸는 요청(POST 등)은 막습니다.",
+  "networkAccess.table.inspected":
+    "허용하는 요청이나 경로를 좁힌 주소는 Werft가 HTTPS를 풀어 확인합니다. Java와 JVM 도구(Maven, Gradle), 인증서를 고정한 도구는 그 주소에서 실패하니, 그런 도구가 쓰는 주소는 좁히지 않고 추가하세요.",
+  "networkAccess.table.agent": "에이전트",
+  "networkAccess.table.why": "까닭",
+  "networkAccess.table.span": "처음 – 마지막",
+  "networkAccess.table.turns": "막힌 턴",
   "networkAccess.private": "사설 주소",
   "networkAccess.block.scope":
     "워크스페이스에 둔 차단은 에이전트의 허용도 닫습니다. 모델, Git, MCP 연결의 요청에는 듣지 않습니다.",
@@ -59,11 +74,11 @@ export const networkAccessKo = {
   "networkAccess.block.added":
     "{address}을(를) 차단했습니다. 새 연결은 바로 막히고, 열려 있던 연결은 보통 30초 안에 끊깁니다.",
   "networkAccess.block.removed":
-    "{address} 차단을 뺐습니다. 이 차단이 덮고 있던 허용과 공개 웹 읽기는 다시 열립니다.",
+    "{address} 차단을 삭제했습니다. 이 차단이 덮고 있던 허용과 공개 웹 읽기는 다시 열립니다.",
   "networkAccess.block.removeConsequence":
-    "차단을 빼면 덮여 있던 허용과 공개 웹 읽기가 다시 열립니다.",
+    "차단을 삭제하면 덮여 있던 허용과 공개 웹 읽기가 다시 열립니다.",
   "networkAccess.block.portOnly":
-    "이 이름의 이 포트만 막습니다. 다른 포트도 막으려면 줄을 하나씩 더하세요.",
+    "이 이름의 이 포트만 막습니다. 다른 포트도 막으려면 줄을 하나씩 추가하세요.",
   "networkAccess.block.portOnlyPublic":
     "공개 웹 읽기가 켜져 있으면 이 사이트의 다른 포트나 IP 주소는 읽기 전용으로 열려 있을 수 있습니다.",
   "networkAccess.block.kind": "줄 종류",
@@ -99,18 +114,17 @@ export const networkAccessKo = {
   "publicWebRead.confirm.packageAge":
     "패키지도 공개 웹에서 바로 받을 수 있어, 새로 나온 패키지를 거르는 나이 검사를 거치지 않을 수 있습니다.",
   "publicWebRead.confirm.submit": "켜기",
-  "networkAccess.createdBy": "더한 사람 {name} · {at}",
   "networkAccess.createdByUnknown": "알 수 없음",
   "networkAccess.added":
     "{address}을(를) 허용했습니다. 길게는 5초 뒤 새 연결부터 열립니다.",
-  "networkAccess.remove": "빼기",
-  "networkAccess.removeFor": "{address} 빼기",
-  "networkAccess.removeTitle": "이 주소를 뺄까요?",
+  "networkAccess.remove": "삭제",
+  "networkAccess.removeFor": "{address} 삭제",
+  "networkAccess.removeTitle": "이 주소를 삭제할까요?",
   "networkAccess.removeConsequence":
-    "다음 새 연결부터 막히고, 이미 열린 연결은 30초 안에 끊깁니다.",
+    "새 연결부터 막히고, 열린 연결은 30초 안에 끊깁니다.",
   "networkAccess.removed":
-    "{address}을(를) 뺐습니다. 다음 새 연결부터 막히고, 열린 연결은 30초 안에 끊깁니다.",
-  "networkAccess.form.title": "주소 더하기",
+    "{address}을(를) 삭제했습니다. 새 연결부터 막히고, 열린 연결은 30초 안에 끊깁니다.",
+  "networkAccess.form.title": "주소 추가",
   "networkAccess.form.body":
     "이름이나 IP 주소 하나와 포트를 적습니다. scheme과 경로는 받지 않습니다.",
   "networkAccess.form.host": "주소",
@@ -119,8 +133,8 @@ export const networkAccessKo = {
   "networkAccess.form.port": "포트",
   "networkAccess.form.portHint": "비우면 443입니다.",
   "networkAccess.form.scope": "적용 범위",
-  "networkAccess.form.submit": "더하기",
-  "networkAccess.form.pending": "더하는 중…",
+  "networkAccess.form.submit": "추가",
+  "networkAccess.form.pending": "추가하는 중…",
   "networkAccess.rules.advanced": "고급: {choice}",
   "networkAccess.rules.methods": "메서드",
   "networkAccess.rules.read_only": "읽기 전용",
@@ -154,7 +168,7 @@ export const networkAccessKo = {
   "networkAccess.error.pattern.too_complex":
     "경로 패턴 {index}({pattern})이(가) 너무 복잡합니다. 상태 1,000개까지 받습니다.",
   "networkAccess.error.path_patterns_too_long":
-    "경로 패턴이 모두 합쳐 {bytes}바이트입니다. 2,000바이트(한글 글자당 3바이트, 패턴마다 4바이트 더함)까지 받으니 같은 주소를 한 줄 더 더해 나누세요.",
+    "경로 패턴이 모두 합쳐 {bytes}바이트입니다. 2,000바이트(한글 글자당 3바이트, 패턴마다 4바이트 더함)까지 받으니 같은 주소를 한 줄 더 추가해 나누세요.",
   "networkAccess.plaintext":
     "이 포트는 암호화되지 않은 연결에 자주 쓰입니다. 주고받는 내용이 보호되지 않을 수 있습니다.",
   "networkAccess.private.title": "사설 주소를 허용할까요?",
@@ -174,12 +188,12 @@ export const networkAccessKo = {
   "networkAccess.redirectOverlapping":
     "워크스페이스의 허용 주소에도 있는 주소가 저장되어 있습니다: {hosts}. 에이전트가 이 주소에 바로 닿습니다. 두 목록 중 한쪽에서 지우세요.",
   "networkAccess.savedRefusals":
-    "지금은 허용 주소로 받지 않는 주소가 워크스페이스의 허용 주소에 저장되어 있습니다: {hosts}. 예전 목록에서 옮겨졌거나 그렇게 되기 전에 더한 주소라 그대로 남아 있습니다. 그 워크스페이스의 허용 주소에서 지우세요. 패키지 다운로드 주소는 이 목록에서 빼도 됩니다.",
+    "지금은 허용 주소로 받지 않는 주소가 워크스페이스의 허용 주소에 저장되어 있습니다: {hosts}. 예전 목록에서 옮겨졌거나 그렇게 되기 전에 추가한 주소라 그대로 남아 있습니다. 그 워크스페이스의 허용 주소에서 지우세요. 패키지 다운로드 주소는 이 목록에서 빼도 됩니다.",
   "networkAccess.savedRefusal.credential_route_host":
     "자격 증명이 실려 가는 주소",
   "networkAccess.savedRefusal.packages_redirect_host": "패키지 다운로드 주소",
   "networkAccess.savedRefusal.resolves_to_private":
-    "사설 주소로 풀리는 이름, IP 주소로 다시 더하세요",
+    "사설 주소로 풀리는 이름, IP 주소로 다시 추가하세요",
   "networkAccess.error.address_not_allowed":
     "이 주소는 metadata, loopback, link-local 같은 열 수 없는 주소나 이 설치 자신의 주소로 풀립니다. 허용할 수 없습니다.",
   "networkAccess.error.unreachable":
@@ -193,13 +207,15 @@ export const networkAccessKo = {
   "networkAccess.error.web_session_required":
     "허용 주소는 콘솔에 로그인한 세션에서만 바꿀 수 있습니다.",
   "networkAccess.tab.allowed": "허용 주소",
-  "networkAccess.tab.denied": "막힌 기록",
+  "networkAccess.tab.denied": "막힌 주소",
+  "networkAccess.tab.web": "웹 검색·웹 읽기",
+  "networkAccess.web.read": "웹 읽기",
+  "networkAccess.web.readDescription":
+    "에이전트가 웹 페이지를 읽는 방법입니다. (WebFetch)",
   "networkAccess.denied.description":
-    "허용 주소에 없거나 허용한 메서드·경로 밖이라 에이전트의 세션에서 막힌 주소입니다. 에이전트와 주소마다 한 줄이고, 최근에 막힌 것이 위에 옵니다. turn 수는 기록된 막힌 turn 수입니다. 같은 실행 시도에서 같은 주소가 5초 안에 다시 막히면 한 번만 기록됩니다. 주소와 포트, 막힌 까닭, 풀어 본 요청의 메서드만 남고 경로는 남지 않습니다.",
-  "networkAccess.denied.empty": "막힌 기록이 없습니다.",
+    "세션이 열려다 막힌 주소입니다. 최근 것이 위에 옵니다. 주소의 경로는 남기지 않습니다.",
+  "networkAccess.denied.empty": "막힌 주소가 없습니다.",
   "networkAccess.denied.noAgent": "에이전트 없는 세션",
-  "networkAccess.denied.summary":
-    "turn {count}개에서 막힘 · 처음 {first} · 마지막 {last}",
   "networkAccess.denied.reasons": "까닭: {reasons}",
   "networkAccess.denied.reason.not_listed": "허용한 주소가 아님",
   "networkAccess.denied.reason.blocked": "어드민이 차단한 주소",
@@ -219,12 +235,13 @@ export const networkAccessKo = {
   "networkAccess.denied.gitFetchDoc": "받기만 예 보기",
   "networkAccess.docsNewTab": "(새 탭에서 열림)",
   "networkAccess.error.request_closed":
-    "이미 허용했거나 돌려보낸 요청입니다. 목록을 새로 읽었습니다.",
+    "이미 허용했거나 거절한 요청입니다. 목록을 새로 읽었습니다.",
   "networkAccess.error.requesters_archived":
-    "요청한 에이전트가 모두 보관되어 에이전트별로 허용할 곳이 없습니다. 워크스페이스 전체로 허용하거나 돌려보내세요. 요청은 열린 채 남았습니다.",
+    "요청한 에이전트가 모두 보관되어 에이전트별로 허용할 곳이 없습니다. 워크스페이스 전체로 허용하거나 거절하세요. 요청은 열린 채 남았습니다.",
   "networkAccess.tab.requests": "요청",
+  "networkAccess.requests.title": "접속 요청",
   "networkAccess.requests.description":
-    "에이전트 관리자가 막힌 주소를 허용해 달라고 보낸 요청입니다. 같은 주소의 요청은 한 줄로 모입니다. 허용하면 주소를 더할 때와 같은 판정을 다시 거칩니다.",
+    "에이전트 관리자가 막힌 주소를 열어 달라고 보낸 요청입니다. 같은 주소는 한 줄로 모입니다.",
   "networkAccess.requests.show": "보기",
   "networkAccess.requests.show.open": "열린 요청",
   "networkAccess.requests.show.closed": "처리한 요청",
@@ -233,79 +250,79 @@ export const networkAccessKo = {
   "networkAccess.requests.marker": "열린 주소 요청 {count}개",
   "networkAccess.requests.ask": "{name} · 요청한 사람 {by} · {at}",
   "networkAccess.requests.denied":
-    "기록된 막힌 turn {count}개 · 처음 {first} · 마지막 {last}",
+    "막힌 턴 {count}개 · 처음 {first} · 마지막 {last}",
   "networkAccess.requests.note": "메모: {note}",
   "networkAccess.requests.decidedBy": "처리한 사람 {name} · {at}",
   "networkAccess.requests.reason.line": "이유: {reason}",
   "networkAccess.requests.lastReturned":
-    "같은 주소의 이전 요청을 돌려보냄 ({at}) · 이유: {reason}",
+    "같은 주소의 이전 요청을 거절함 ({at}) · 이유: {reason}",
   "networkAccess.requests.state.allowedWorkspace": "허용됨 · 워크스페이스 전체",
   "networkAccess.requests.state.allowedAgent": "허용됨 · 요청한 에이전트만",
-  "networkAccess.requests.state.returned": "돌려보냄",
+  "networkAccess.requests.state.returned": "거절함",
   "networkAccess.requests.allow": "허용",
   "networkAccess.requests.allowFor": "{address} 허용",
   "networkAccess.requests.allowTitle": "{address}을(를) 허용할까요?",
   "networkAccess.requests.allowBody":
-    "주소를 더할 때와 같은 판정을 거칩니다. 열 수 없는 주소는 허용되지 않고, 요청은 열린 채 남습니다.",
+    "주소를 추가할 때와 같이 확인합니다. 열 수 없는 주소면 요청은 그대로 남습니다.",
   "networkAccess.requests.allowPending": "허용하는 중…",
   "networkAccess.requests.scope.agent": "요청한 에이전트만 ({count}개)",
   "networkAccess.requests.allowed":
     "{address}을(를) 허용했습니다. 길게는 5초 뒤 새 연결부터 열립니다.",
-  "networkAccess.requests.return": "돌려보내기",
-  "networkAccess.requests.returnFor": "{address} 돌려보내기",
-  "networkAccess.requests.returnTitle": "{address} 요청을 돌려보낼까요?",
-  "networkAccess.requests.returnAll": "모두 돌려보내기",
+  "networkAccess.requests.return": "거절",
+  "networkAccess.requests.returnFor": "{address} 거절",
+  "networkAccess.requests.returnTitle": "{address} 요청을 거절할까요?",
+  "networkAccess.requests.returnAll": "모두 거절",
   "networkAccess.requests.returnAllTitle":
-    "열린 요청 {count}개를 모두 돌려보낼까요?",
+    "열린 요청 {count}개를 모두 거절할까요?",
   "networkAccess.requests.returnBody":
     "이유는 요청한 에이전트의 관리자에게 보입니다. 에이전트가 다시 막히면 새로 요청할 수 있습니다.",
   "networkAccess.requests.reason": "이유",
   "networkAccess.requests.reasonHint": "한 줄로 적습니다.",
-  "networkAccess.requests.returnPending": "돌려보내는 중…",
-  "networkAccess.requests.returned": "{address} 요청을 돌려보냈습니다.",
-  "networkAccess.requests.returnedAll": "열린 요청 {count}개를 돌려보냈습니다.",
-  "networkAccess.ca.title": "HTTPS 풀기",
+  "networkAccess.requests.returnPending": "거절하는 중…",
+  "networkAccess.requests.returned": "{address} 요청을 거절했습니다.",
+  "networkAccess.requests.returnedAll": "열린 요청 {count}개를 거절했습니다.",
+  "networkAccess.ca.title": "암호화된 연결 검사 인증서",
   "networkAccess.ca.description":
-    "풀어 보는 HTTPS에 쓰는 이 설치의 인증 기관(CA)입니다. 설치 전체에 하나입니다. 여기에는 공개 인증서만 보이고, 개인키는 어디에도 나오지 않습니다.",
+    "읽기만이나 경로를 건 주소는 Werft가 HTTPS를 풀어 확인합니다. 그때 쓰는 서버 전체의 인증 기관(CA)입니다. 여기에는 공개 인증서만 보입니다.",
   "networkAccess.ca.empty":
     "아직 만들지 않았습니다. 처음 필요할 때 만들어집니다.",
   "networkAccess.ca.create": "지금 만들기",
   "networkAccess.ca.createPending": "만드는 중…",
-  "networkAccess.ca.created": "CA를 만들었습니다.",
+  "networkAccess.ca.created": "인증서를 만들었습니다.",
   "networkAccess.ca.state.current": "지금",
   "networkAccess.ca.state.next": "다음",
-  "networkAccess.ca.state.retired": "물러남",
+  "networkAccess.ca.state.retired": "이전",
   "networkAccess.ca.fingerprint": "지문(SHA-256)",
   "networkAccess.ca.dates": "만든 날 {created} · 끝나는 날 {expires}",
   "networkAccess.ca.trustedUntil": "새 세션이 {at}까지 믿습니다.",
   "networkAccess.ca.download": "인증서 내려받기",
-  "networkAccess.ca.downloadFor": "{state} CA의 인증서 내려받기",
+  "networkAccess.ca.downloadFor": "{state} 인증서 내려받기",
   "networkAccess.ca.waiting":
-    "넘김을 기다리는 중: 옛 CA로 시작한 실행이 아직 있습니다.",
+    "이전 인증서로 시작한 작업이 남아 있어, 끝나면 새 인증서로 넘어갑니다.",
   "networkAccess.ca.expiry":
-    "Werft는 CA가 끝나기 전에 스스로 돌리지 않습니다. CA가 끝나면 그 CA가 서명한 잎 인증서도 믿기지 않아 풀어 보는 주소의 연결이 실패합니다. 끝나는 날보다 넉넉히 앞서 돌리기를 누르세요.",
-  "networkAccess.ca.rotate": "돌리기",
-  "networkAccess.ca.rotateTitle": "CA를 돌릴까요?",
+    "자동으로 교체되지 않습니다. 끝난 인증서로는 검사하는 주소에 접속할 수 없으니, 끝나는 날보다 넉넉히 앞서 교체하세요.",
+  "networkAccess.ca.rotate": "교체하기",
+  "networkAccess.ca.rotateTitle": "인증서를 교체할까요?",
   "networkAccess.ca.rotateBody":
-    "새 CA를 '다음'으로 만듭니다. 그 뒤에 시작하는 세션은 둘 다 믿습니다. 그 전에 시작한 실행이 모두 끝나면 새 CA가 서명을 넘겨받고, 옛 CA의 개인키는 그때 지워집니다.",
+    "새 인증서를 '다음'으로 만듭니다. 그 전에 시작한 작업이 모두 끝나면 새 것이 넘겨받고, 이전 인증서의 개인키는 그때 지워집니다.",
   "networkAccess.ca.rotated":
-    "새 CA를 '다음'으로 만들었습니다. 그 전에 시작한 실행이 모두 끝나면 넘겨받습니다.",
-  "networkAccess.ca.now": "지금 바꾸기",
-  "networkAccess.ca.nowTitle": "CA를 지금 바꿀까요?",
+    "새 인증서를 '다음'으로 만들었습니다. 그 전에 시작한 작업이 모두 끝나면 넘겨받습니다.",
+  "networkAccess.ca.now": "지금 바로 교체",
+  "networkAccess.ca.nowTitle": "인증서를 지금 바로 교체할까요?",
   "networkAccess.ca.nowBody":
-    "지금 도는 세션은 풀어 보는 주소에서 인증서 오류를 봅니다(닫힌 쪽). 새 세션은 바로 됩니다. 옛 CA의 개인키는 바로 지워집니다.",
-  "networkAccess.ca.switched": "새 CA로 바꿨습니다.",
+    "지금 일하는 세션은 검사하는 주소에서 인증서 오류가 납니다. 새 세션은 바로 됩니다. 이전 인증서의 개인키는 바로 지워집니다.",
+  "networkAccess.ca.switched": "새 인증서로 교체했습니다.",
   "networkAccess.ca.error.rotation_pending":
-    "넘김을 기다리는 CA가 이미 있습니다. 목록을 새로 읽었습니다.",
+    "넘겨받기를 기다리는 인증서가 이미 있습니다. 목록을 새로 읽었습니다.",
   "networkAccess.ca.error.web_session_required":
-    "CA는 콘솔에 로그인한 세션에서만 돌릴 수 있습니다.",
+    "인증서는 콘솔에 로그인한 세션에서만 교체할 수 있습니다.",
 } as const;
 
 export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.nav": "Website access",
   "networkAccess.title": "Website access",
   "networkAccess.description":
-    "Addresses agents may reach without a credential. Each one is allowed for the whole workspace or for one agent.",
+    "Sets the outside sites agents may open without signing in. Only admins can change it.",
   "networkAccess.add": "Add address",
   "networkAccess.empty": "No addresses are allowed.",
   "networkAccess.filter": "Find an address",
@@ -313,7 +330,8 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.scope.workspace": "Whole workspace",
   "networkAccess.scope.agent": "Agent: {name}",
   "networkAccess.notice.credentialRoute":
-    "This address is already open and Werft handles it.",
+    'Werft handles addresses marked "Already open" (GitHub, model addresses) itself, with its own key. Adding one is not refused, but the row does nothing.',
+  "networkAccess.alreadyOpen": "Already open",
   "networkAccess.notice.directCalls":
     "A session can call this address directly. The installation's key is not attached, and these calls are not counted in usage or cost.",
   "networkAccess.wildcard": "Every name under it",
@@ -354,7 +372,21 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
     "Your changes are sent when you select Save.",
   "networkAccess.pending.editSubmit": "Update",
   "networkAccess.otherPaths":
-    "This table is the addresses WebFetch and programs in a session (curl and the like) open. Web search is set apart from it: the model provider searches and returns only the results, so turn it on or off and pick its domains under Web search below.",
+    "Addresses agents open themselves. Search is set separately:",
+  "networkAccess.table.for": "For",
+  "networkAccess.table.allows": "Allowed requests",
+  "networkAccess.table.addedBy": "Added by, on",
+  "networkAccess.table.none": "All blocked",
+  "networkAccess.table.all": "All",
+  "networkAccess.table.readOnly": "Read only",
+  "networkAccess.table.readOnlyNote":
+    "Read only allows GET, HEAD and OPTIONS. Requests that send or change something (POST and the like) are blocked.",
+  "networkAccess.table.inspected":
+    "Werft opens HTTPS to check an address narrowed by request or path. Java and JVM tools (Maven, Gradle) and tools that pin certificates fail there, so add an address such tools use without narrowing it.",
+  "networkAccess.table.agent": "Agent",
+  "networkAccess.table.why": "Why",
+  "networkAccess.table.span": "First – last",
+  "networkAccess.table.turns": "Blocked turns",
   "networkAccess.private": "Private address",
   "networkAccess.block.scope":
     "A block on the workspace also shuts an agent's allow. It does not apply to requests of model, Git or MCP connections.",
@@ -406,7 +438,6 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "publicWebRead.confirm.packageAge":
     "Packages can also be fetched straight from the public web, so they may skip the age check that holds back newly published packages.",
   "publicWebRead.confirm.submit": "Turn on",
-  "networkAccess.createdBy": "Added by {name} · {at}",
   "networkAccess.createdByUnknown": "Unknown",
   "networkAccess.added":
     "Allowed {address}. New connections open within 5 seconds.",
@@ -414,9 +445,9 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.removeFor": "Remove {address}",
   "networkAccess.removeTitle": "Remove this address?",
   "networkAccess.removeConsequence":
-    "New connections are blocked from the next one, and open connections close within 30 seconds.",
+    "New connections are blocked, and open ones close within 30 seconds.",
   "networkAccess.removed":
-    "Removed {address}. New connections are blocked from the next one, and open connections close within 30 seconds.",
+    "Removed {address}. New connections are blocked, and open ones close within 30 seconds.",
   "networkAccess.form.title": "Add address",
   "networkAccess.form.body":
     "Enter one name or IP address and a port. Schemes and paths are not accepted.",
@@ -499,13 +530,14 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.error.web_session_required":
     "Allowed addresses can be changed only from a signed-in console session.",
   "networkAccess.tab.allowed": "Allowed addresses",
-  "networkAccess.tab.denied": "Refusal log",
+  "networkAccess.tab.denied": "Blocked addresses",
+  "networkAccess.tab.web": "Web search & reading",
+  "networkAccess.web.read": "Web reading",
+  "networkAccess.web.readDescription": "How agents read web pages. (WebFetch)",
   "networkAccess.denied.description":
-    "Addresses the agents' sessions were refused because they are not allowed or the request was outside the allowed methods and paths, one line per agent and address, the latest refused first. The turn count is the number of recorded turns. When the same attempt is refused the same address again within 5 seconds, it is recorded once. Only the host and port, why it was refused and the method of a request that was read are kept, never the path.",
-  "networkAccess.denied.empty": "No refusal is recorded.",
+    "Addresses sessions tried to open and could not, the latest first. Paths are not kept.",
+  "networkAccess.denied.empty": "No blocked addresses.",
   "networkAccess.denied.noAgent": "Session without an agent",
-  "networkAccess.denied.summary":
-    "Refused in {count} turns · first {first} · last {last}",
   "networkAccess.denied.reasons": "Why: {reasons}",
   "networkAccess.denied.reason.not_listed": "not an allowed address",
   "networkAccess.denied.reason.blocked": "blocked by an admin",
@@ -526,12 +558,13 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.denied.gitFetchDoc": "See the fetch-only example",
   "networkAccess.docsNewTab": "(opens in a new tab)",
   "networkAccess.error.request_closed":
-    "This request was already allowed or returned. The list has been read again.",
+    "This request was already allowed or declined. The list has been read again.",
   "networkAccess.error.requesters_archived":
-    "Every agent that asked is archived, so there is no agent to allow it for. Allow it for the whole workspace, or return it. The request is still open.",
+    "Every agent that asked is archived, so there is no agent to allow it for. Allow it for the whole workspace, or decline it. The request is still open.",
   "networkAccess.tab.requests": "Requests",
+  "networkAccess.requests.title": "Access requests",
   "networkAccess.requests.description":
-    "Requests from agent admins to allow an address their agent was refused. Requests for the same address are gathered on one line. Allowing one judges the address again, as adding it does.",
+    "Agent managers ask to open a blocked address. Requests for one address share a row.",
   "networkAccess.requests.show": "Show",
   "networkAccess.requests.show.open": "Open requests",
   "networkAccess.requests.show.closed": "Decided requests",
@@ -540,79 +573,79 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.requests.marker": "{count} open address requests",
   "networkAccess.requests.ask": "{name} · asked by {by} · {at}",
   "networkAccess.requests.denied":
-    "{count} recorded refused turns · first {first} · last {last}",
+    "{count} blocked turns · first {first} · last {last}",
   "networkAccess.requests.note": "Note: {note}",
   "networkAccess.requests.decidedBy": "Decided by {name} · {at}",
   "networkAccess.requests.reason.line": "Reason: {reason}",
   "networkAccess.requests.lastReturned":
-    "An earlier request for this address was returned ({at}) · reason: {reason}",
+    "An earlier request for this address was declined ({at}) · reason: {reason}",
   "networkAccess.requests.state.allowedWorkspace": "Allowed · whole workspace",
   "networkAccess.requests.state.allowedAgent":
     "Allowed · the agents that asked",
-  "networkAccess.requests.state.returned": "Returned",
+  "networkAccess.requests.state.returned": "Declined",
   "networkAccess.requests.allow": "Allow",
   "networkAccess.requests.allowFor": "Allow {address}",
   "networkAccess.requests.allowTitle": "Allow {address}?",
   "networkAccess.requests.allowBody":
-    "The address is judged as it is when you add one. An address that cannot be opened is not allowed, and the request stays open.",
+    "The address is checked as when you add one. If it cannot be opened, the request stays open.",
   "networkAccess.requests.allowPending": "Allowing…",
   "networkAccess.requests.scope.agent": "The agents that asked ({count})",
   "networkAccess.requests.allowed":
     "Allowed {address}. New connections open within 5 seconds.",
-  "networkAccess.requests.return": "Return",
-  "networkAccess.requests.returnFor": "Return {address}",
-  "networkAccess.requests.returnTitle": "Return the request for {address}?",
-  "networkAccess.requests.returnAll": "Return all",
-  "networkAccess.requests.returnAllTitle": "Return all {count} open requests?",
+  "networkAccess.requests.return": "Decline",
+  "networkAccess.requests.returnFor": "Decline {address}",
+  "networkAccess.requests.returnTitle": "Decline the request for {address}?",
+  "networkAccess.requests.returnAll": "Decline all",
+  "networkAccess.requests.returnAllTitle": "Decline all {count} open requests?",
   "networkAccess.requests.returnBody":
-    "The admins of the agents that asked see the reason. If an agent is refused again, they can ask again.",
+    "The managers of the agents that asked see the reason. If an agent is blocked again, they can ask again.",
   "networkAccess.requests.reason": "Reason",
   "networkAccess.requests.reasonHint": "One line.",
-  "networkAccess.requests.returnPending": "Returning…",
-  "networkAccess.requests.returned": "Returned the request for {address}.",
-  "networkAccess.requests.returnedAll": "Returned {count} open requests.",
-  "networkAccess.ca.title": "HTTPS inspection",
+  "networkAccess.requests.returnPending": "Declining…",
+  "networkAccess.requests.returned": "Declined the request for {address}.",
+  "networkAccess.requests.returnedAll": "Declined {count} open requests.",
+  "networkAccess.ca.title": "Certificate for inspecting HTTPS",
   "networkAccess.ca.description":
-    "This installation's certificate authority (CA) for inspected HTTPS. There is one for the whole installation. Only public certificates are shown here; the private key appears nowhere.",
+    "Werft opens HTTPS to check addresses limited to reading or to a path, using this server-wide certificate authority (CA). Only public certificates are shown here.",
   "networkAccess.ca.empty":
     "None has been made yet. One is made when it is first needed.",
-  "networkAccess.ca.create": "Make one now",
-  "networkAccess.ca.createPending": "Making…",
-  "networkAccess.ca.created": "The CA was made.",
+  "networkAccess.ca.create": "Create now",
+  "networkAccess.ca.createPending": "Creating…",
+  "networkAccess.ca.created": "The certificate was created.",
   "networkAccess.ca.state.current": "Current",
   "networkAccess.ca.state.next": "Next",
-  "networkAccess.ca.state.retired": "Retired",
+  "networkAccess.ca.state.retired": "Previous",
   "networkAccess.ca.fingerprint": "Fingerprint (SHA-256)",
-  "networkAccess.ca.dates": "Made {created} · Expires {expires}",
+  "networkAccess.ca.dates": "Created {created} · Expires {expires}",
   "networkAccess.ca.trustedUntil": "New sessions trust it until {at}.",
   "networkAccess.ca.download": "Download certificate",
-  "networkAccess.ca.downloadFor": "Download the certificate of the {state} CA",
+  "networkAccess.ca.downloadFor": "Download certificate: {state}",
   "networkAccess.ca.waiting":
-    "Waiting to take over: a run that started with the old CA is still open.",
+    "Work started on the old certificate is still running. The new one takes over when it ends.",
   "networkAccess.ca.expiry":
-    "Werft does not rotate the CA on its own before it expires. Once the CA expires, the leaf certificates it signed are no longer trusted either, and connections to inspected addresses fail. Rotate well before the expiry date.",
-  "networkAccess.ca.rotate": "Rotate",
-  "networkAccess.ca.rotateTitle": "Rotate the CA?",
+    "It is not replaced automatically. Once it expires, connections to inspected addresses fail, so replace it well before then.",
+  "networkAccess.ca.rotate": "Replace",
+  "networkAccess.ca.rotateTitle": "Replace the certificate?",
   "networkAccess.ca.rotateBody":
-    "A new CA is made as 'Next'. Sessions started after that trust both. Once every run that started before it has ended, the new CA takes over signing and the old CA's private key is deleted.",
+    "A new one is created as 'Next'. It takes over once all earlier work has ended, and the old certificate's private key is deleted then.",
   "networkAccess.ca.rotated":
-    "A new CA was made as 'Next'. It takes over once every run that started before it has ended.",
-  "networkAccess.ca.now": "Switch now",
-  "networkAccess.ca.nowTitle": "Switch the CA now?",
+    "A new certificate was created as 'Next'. It takes over once all earlier work has ended.",
+  "networkAccess.ca.now": "Replace now",
+  "networkAccess.ca.nowTitle": "Replace the certificate now?",
   "networkAccess.ca.nowBody":
-    "Sessions that are running get certificate errors on inspected addresses (they fail closed). New sessions work right away. The old CA's private key is deleted at once.",
-  "networkAccess.ca.switched": "Switched to the new CA.",
+    "Sessions working now get certificate errors on inspected addresses. New sessions work at once. The old certificate's private key is deleted at once.",
+  "networkAccess.ca.switched": "The new certificate is in use.",
   "networkAccess.ca.error.rotation_pending":
-    "A CA is already waiting to take over. The list was read again.",
+    "A certificate is already waiting to take over. The list was read again.",
   "networkAccess.ca.error.web_session_required":
-    "The CA can be rotated only from a session signed in to the console.",
+    "The certificate can be replaced only from a session signed in to the console.",
 };
 
 export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.nav": "外部サイトへのアクセス",
   "networkAccess.title": "外部サイトへのアクセス",
   "networkAccess.description":
-    "エージェントが認証情報なしで届いてよいアドレスです。アドレスごとに、ワークスペース全体かエージェント1つに許可します。",
+    "エージェントがログイン情報なしで接続できる外部サイトを決めます。変更できるのは管理者だけです。",
   "networkAccess.add": "アドレスを追加",
   "networkAccess.empty": "許可したアドレスはありません。",
   "networkAccess.filter": "アドレスで探す",
@@ -620,7 +653,8 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.scope.workspace": "ワークスペース全体",
   "networkAccess.scope.agent": "エージェント: {name}",
   "networkAccess.notice.credentialRoute":
-    "このアドレスはすでに開いていて、Werft が処理します。",
+    "「接続済み」のアドレス（GitHub、モデル）は Werft がキーを付けて別に処理します。追加は拒否されませんが、その行は何もしません。",
+  "networkAccess.alreadyOpen": "接続済み",
   "networkAccess.notice.directCalls":
     "セッションはこのアドレスを直接呼び出せます。インストールのキーは付かず、この呼び出しは使用量と費用に含まれません。",
   "networkAccess.wildcard": "下のすべての名前",
@@ -664,7 +698,21 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
     "直した値は［保存］を押したときに送られます。",
   "networkAccess.pending.editSubmit": "直す",
   "networkAccess.otherPaths":
-    "この表は、WebFetch とセッション内のプログラム（curl など）が開くアドレスです。Web 検索はこの表とは別に決めます。検索はモデル提供元が代わりに行い結果だけを返すため、オン・オフと検索するドメインは下の Web 検索で変えます。",
+    "エージェントが直接開くアドレスです。検索は別に設定します:",
+  "networkAccess.table.for": "対象",
+  "networkAccess.table.allows": "許可する操作",
+  "networkAccess.table.addedBy": "追加者・日付",
+  "networkAccess.table.none": "すべてブロック",
+  "networkAccess.table.all": "すべて",
+  "networkAccess.table.readOnly": "読み取りのみ",
+  "networkAccess.table.readOnlyNote":
+    "読み取りのみは GET・HEAD・OPTIONS だけを通し、送信や変更（POST など）はブロックします。",
+  "networkAccess.table.inspected":
+    "操作やパスを絞ったアドレスでは Werft が HTTPS を開いて確認します。Java と JVM ツール（Maven、Gradle）、証明書を固定するツールはそのアドレスで失敗するため、そうしたツールが使うアドレスは絞らずに追加してください。",
+  "networkAccess.table.agent": "エージェント",
+  "networkAccess.table.why": "理由",
+  "networkAccess.table.span": "最初〜最後",
+  "networkAccess.table.turns": "ブロックされたターン",
   "networkAccess.private": "プライベートアドレス",
   "networkAccess.block.scope":
     "ワークスペースに置いた遮断は、エージェントの許可も閉じます。モデル・Git・MCP 接続のリクエストには適用されません。",
@@ -675,9 +723,9 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.block.added":
     "{address} を遮断しました。新しい接続はすぐに拒否され、開いている接続は通常30秒以内に切れます。",
   "networkAccess.block.removed":
-    "{address} の遮断を外しました。この遮断が覆っていた許可と公開 Web の読み取りは再び開きます。",
+    "{address} の遮断を削除しました。この遮断が覆っていた許可と公開 Web の読み取りは再び開きます。",
   "networkAccess.block.removeConsequence":
-    "遮断を外すと、覆われていた許可と公開 Web の読み取りが再び開きます。",
+    "遮断を削除すると、覆われていた許可と公開 Web の読み取りが再び開きます。",
   "networkAccess.block.portOnly":
     "この名前のこのポートだけを遮断します。ほかのポートも遮断するには、行を一つずつ追加してください。",
   "networkAccess.block.portOnlyPublic":
@@ -718,17 +766,16 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "publicWebRead.confirm.packageAge":
     "パッケージも公開 Web から直接取得できるため、公開されたばかりのパッケージを除く公開経過時間の確認を通らないことがあります。",
   "publicWebRead.confirm.submit": "オンにする",
-  "networkAccess.createdBy": "追加した人 {name} · {at}",
   "networkAccess.createdByUnknown": "不明",
   "networkAccess.added":
     "{address} を許可しました。長くても5秒後の新しい接続から開きます。",
-  "networkAccess.remove": "外す",
-  "networkAccess.removeFor": "{address} を外す",
-  "networkAccess.removeTitle": "このアドレスを外しますか?",
+  "networkAccess.remove": "削除",
+  "networkAccess.removeFor": "{address} を削除",
+  "networkAccess.removeTitle": "このアドレスを削除しますか？",
   "networkAccess.removeConsequence":
-    "次の新しい接続から遮断され、すでに開いている接続は30秒以内に切れます。",
+    "新しい接続からブロックし、開いている接続は30秒以内に切れます。",
   "networkAccess.removed":
-    "{address} を外しました。次の新しい接続から遮断され、開いている接続は30秒以内に切れます。",
+    "{address} を削除しました。新しい接続からブロックし、開いている接続は30秒以内に切れます。",
   "networkAccess.form.title": "アドレスを追加",
   "networkAccess.form.body":
     "名前か IP アドレス1つとポートを入力します。scheme とパスは受け付けません。",
@@ -789,11 +836,11 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.error.resolves_to_private":
     "この名前はプライベートアドレスに解決されるため、許可できません。名前が指すアドレスは後で変わることがあるためです。プライベートな宛先は IP アドレスで入力し、プライベートアドレスの許可を確認してください。",
   "networkAccess.redirectOverlap":
-    "ワークスペースの許可するアドレスにもあります: {hosts}。そのワークスペースの許可するアドレスから消すか、この一覧から外してください。",
+    "ワークスペースの許可アドレスにもあります: {hosts}。そのワークスペースの許可アドレスから消すか、この一覧から外してください。",
   "networkAccess.redirectOverlapping":
-    "ワークスペースの許可するアドレスにもあるアドレスが保存されています: {hosts}。エージェントはこのアドレスに直接届きます。どちらかの一覧から消してください。",
+    "ワークスペースの許可アドレスにもあるアドレスが保存されています: {hosts}。エージェントはこのアドレスに直接届きます。どちらかの一覧から消してください。",
   "networkAccess.savedRefusals":
-    "今は許可するアドレスとして受け付けないアドレスが、ワークスペースの許可するアドレスに保存されています: {hosts}。以前の一覧から移されたか、そうなる前に追加されたため残っています。そのワークスペースの許可するアドレスから消してください。パッケージのダウンロード先はこの一覧から外してもかまいません。",
+    "今は許可アドレスとして受け付けないアドレスが、ワークスペースの許可アドレスに保存されています: {hosts}。以前の一覧から移されたか、そうなる前に追加されたため残っています。そのワークスペースの許可アドレスから消してください。パッケージのダウンロード先はこの一覧から外してもかまいません。",
   "networkAccess.savedRefusal.credential_route_host": "認証情報が送られる宛先",
   "networkAccess.savedRefusal.packages_redirect_host":
     "パッケージのダウンロード先",
@@ -810,15 +857,17 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.error.agent_not_found":
     "このワークスペースにそのエージェントはありません。",
   "networkAccess.error.web_session_required":
-    "許可するアドレスは、コンソールにログインしたセッションからだけ変更できます。",
-  "networkAccess.tab.allowed": "許可するアドレス",
-  "networkAccess.tab.denied": "拒否の記録",
+    "許可アドレスは、コンソールにログインしたセッションからだけ変更できます。",
+  "networkAccess.tab.allowed": "許可アドレス",
+  "networkAccess.tab.denied": "ブロックされたアドレス",
+  "networkAccess.tab.web": "Web 検索・Web 閲覧",
+  "networkAccess.web.read": "Web 閲覧",
+  "networkAccess.web.readDescription":
+    "エージェントが Web ページを読む方法です。(WebFetch)",
   "networkAccess.denied.description":
-    "許可されていない、または許可したメソッド・パスの外にあるため、エージェントのセッションで拒否されたアドレスです。エージェントとアドレスごとに 1 行で、最近拒否されたものが上に来ます。ターン数は記録されたターンの数です。同じ実行の試行で同じアドレスが 5 秒以内にもう一度拒否された場合、記録は 1 回だけです。残るのはホストとポート、拒否の理由、検査したリクエストのメソッドだけでパスは残りません。",
-  "networkAccess.denied.empty": "拒否の記録はありません。",
+    "セッションが開こうとしてブロックされたアドレスです。新しい順で、パスは残しません。",
+  "networkAccess.denied.empty": "ブロックされたアドレスはありません。",
   "networkAccess.denied.noAgent": "エージェントのないセッション",
-  "networkAccess.denied.summary":
-    "{count} 回のターンで拒否 · 最初 {first} · 最後 {last}",
   "networkAccess.denied.reasons": "理由: {reasons}",
   "networkAccess.denied.reason.not_listed": "許可したアドレスではない",
   "networkAccess.denied.reason.blocked": "管理者が遮断したアドレス",
@@ -838,12 +887,13 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.denied.gitFetchDoc": "取得専用の例を見る",
   "networkAccess.docsNewTab": "（新しいタブで開きます）",
   "networkAccess.error.request_closed":
-    "この申請はすでに許可または差し戻されています。一覧を読み直しました。",
+    "この申請はすでに許可または却下されています。一覧を読み直しました。",
   "networkAccess.error.requesters_archived":
-    "申請したエージェントがすべてアーカイブされているため、エージェントごとに許可する先がありません。ワークスペース全体に許可するか、差し戻してください。申請は未処理のまま残っています。",
+    "申請したエージェントがすべてアーカイブされているため、エージェントごとに許可する先がありません。ワークスペース全体に許可するか、却下してください。申請は未処理のまま残っています。",
   "networkAccess.tab.requests": "申請",
+  "networkAccess.requests.title": "接続の申請",
   "networkAccess.requests.description":
-    "エージェントの管理者が、拒否されたアドレスの許可を求めた申請です。同じアドレスの申請は 1 行にまとまります。許可すると、アドレスを追加するときと同じ判定をもう一度行います。",
+    "エージェント管理者からの、ブロックされたアドレスを開く申請です。同じアドレスは 1 行にまとまります。",
   "networkAccess.requests.show": "表示",
   "networkAccess.requests.show.open": "未処理の申請",
   "networkAccess.requests.show.closed": "処理済みの申請",
@@ -852,73 +902,73 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.requests.marker": "未処理のアドレス申請 {count} 件",
   "networkAccess.requests.ask": "{name} · 申請した人 {by} · {at}",
   "networkAccess.requests.denied":
-    "記録された拒否ターン {count} 回 · 最初 {first} · 最後 {last}",
+    "ブロックされたターン {count} 回 · 最初 {first} · 最後 {last}",
   "networkAccess.requests.note": "メモ: {note}",
   "networkAccess.requests.decidedBy": "処理した人 {name} · {at}",
   "networkAccess.requests.reason.line": "理由: {reason}",
   "networkAccess.requests.lastReturned":
-    "同じアドレスの以前の申請は差し戻されました ({at}) · 理由: {reason}",
+    "同じアドレスの以前の申請は却下されました ({at}) · 理由: {reason}",
   "networkAccess.requests.state.allowedWorkspace":
     "許可済み · ワークスペース全体",
   "networkAccess.requests.state.allowedAgent":
     "許可済み · 申請したエージェントのみ",
-  "networkAccess.requests.state.returned": "差し戻し",
+  "networkAccess.requests.state.returned": "却下済み",
   "networkAccess.requests.allow": "許可",
   "networkAccess.requests.allowFor": "{address} を許可",
   "networkAccess.requests.allowTitle": "{address} を許可しますか？",
   "networkAccess.requests.allowBody":
-    "アドレスを追加するときと同じ判定を行います。開けないアドレスは許可されず、申請は未処理のまま残ります。",
+    "アドレスを追加するときと同じ確認をします。開けないアドレスなら申請は未処理のまま残ります。",
   "networkAccess.requests.allowPending": "許可しています…",
   "networkAccess.requests.scope.agent": "申請したエージェントのみ ({count})",
   "networkAccess.requests.allowed":
     "{address} を許可しました。長くても5秒後の新しい接続から開きます。",
-  "networkAccess.requests.return": "差し戻す",
-  "networkAccess.requests.returnFor": "{address} を差し戻す",
-  "networkAccess.requests.returnTitle": "{address} の申請を差し戻しますか？",
-  "networkAccess.requests.returnAll": "すべて差し戻す",
+  "networkAccess.requests.return": "却下",
+  "networkAccess.requests.returnFor": "{address} を却下",
+  "networkAccess.requests.returnTitle": "{address} の申請を却下しますか？",
+  "networkAccess.requests.returnAll": "すべて却下",
   "networkAccess.requests.returnAllTitle":
-    "未処理の申請 {count} 件をすべて差し戻しますか？",
+    "未処理の申請 {count} 件をすべて却下しますか？",
   "networkAccess.requests.returnBody":
-    "理由は申請したエージェントの管理者に表示されます。エージェントがもう一度拒否されれば、改めて申請できます。",
+    "理由は申請したエージェントの管理者に表示されます。エージェントがもう一度ブロックされれば、改めて申請できます。",
   "networkAccess.requests.reason": "理由",
   "networkAccess.requests.reasonHint": "1 行で入力します。",
-  "networkAccess.requests.returnPending": "差し戻しています…",
-  "networkAccess.requests.returned": "{address} の申請を差し戻しました。",
+  "networkAccess.requests.returnPending": "却下しています…",
+  "networkAccess.requests.returned": "{address} の申請を却下しました。",
   "networkAccess.requests.returnedAll":
-    "未処理の申請 {count} 件を差し戻しました。",
-  "networkAccess.ca.title": "HTTPS の検査",
+    "未処理の申請 {count} 件を却下しました。",
+  "networkAccess.ca.title": "HTTPS 検査用の証明書",
   "networkAccess.ca.description":
-    "検査する HTTPS に使う、このインストールの認証局（CA）です。インストール全体で 1 つです。ここには公開証明書だけが表示され、秘密鍵はどこにも表示されません。",
+    "読み取りのみやパス指定のアドレスでは Werft が HTTPS を開いて確認します。そのためのサーバー共通の認証局（CA）です。ここには公開証明書だけが表示されます。",
   "networkAccess.ca.empty":
     "まだ作成されていません。最初に必要になったときに作成されます。",
   "networkAccess.ca.create": "今すぐ作成",
   "networkAccess.ca.createPending": "作成しています…",
-  "networkAccess.ca.created": "CA を作成しました。",
+  "networkAccess.ca.created": "証明書を作成しました。",
   "networkAccess.ca.state.current": "現在",
   "networkAccess.ca.state.next": "次",
-  "networkAccess.ca.state.retired": "退役",
+  "networkAccess.ca.state.retired": "以前",
   "networkAccess.ca.fingerprint": "フィンガープリント（SHA-256）",
   "networkAccess.ca.dates": "作成日 {created} · 有効期限 {expires}",
   "networkAccess.ca.trustedUntil": "新しいセッションは {at} まで信頼します。",
   "networkAccess.ca.download": "証明書をダウンロード",
-  "networkAccess.ca.downloadFor": "{state}の CA の証明書をダウンロード",
+  "networkAccess.ca.downloadFor": "証明書をダウンロード（{state}）",
   "networkAccess.ca.waiting":
-    "引き継ぎを待っています: 古い CA で開始した実行がまだ残っています。",
+    "古い証明書で始めた作業が残っています。終わると新しい証明書に移ります。",
   "networkAccess.ca.expiry":
-    "Werft は CA の有効期限が来る前に自動でローテーションしません。CA の有効期限が切れると、その CA が署名したリーフ証明書も信頼されなくなり、検査するアドレスへの接続が失敗します。有効期限より十分前にローテーションしてください。",
-  "networkAccess.ca.rotate": "ローテーション",
-  "networkAccess.ca.rotateTitle": "CA をローテーションしますか？",
+    "自動では入れ替わりません。期限が切れると検査対象のアドレスへの接続が失敗するため、期限より十分前に入れ替えてください。",
+  "networkAccess.ca.rotate": "入れ替える",
+  "networkAccess.ca.rotateTitle": "証明書を入れ替えますか？",
   "networkAccess.ca.rotateBody":
-    "新しい CA を「次」として作成します。その後に開始するセッションは両方を信頼します。それより前に開始した実行がすべて終わると、新しい CA が署名を引き継ぎ、古い CA の秘密鍵はそのとき削除されます。",
+    "新しい証明書を「次」として作ります。以前の作業がすべて終わると切り替わり、古い証明書の秘密鍵はそのとき削除されます。",
   "networkAccess.ca.rotated":
-    "新しい CA を「次」として作成しました。それより前に開始した実行がすべて終わると引き継ぎます。",
-  "networkAccess.ca.now": "今すぐ切り替え",
-  "networkAccess.ca.nowTitle": "CA を今すぐ切り替えますか？",
+    "新しい証明書を「次」として作りました。以前の作業がすべて終わると切り替わります。",
+  "networkAccess.ca.now": "今すぐ入れ替える",
+  "networkAccess.ca.nowTitle": "今すぐ証明書を入れ替えますか？",
   "networkAccess.ca.nowBody":
-    "実行中のセッションは、検査するアドレスで証明書エラーになります（閉じる側に倒れます）。新しいセッションはすぐに使えます。古い CA の秘密鍵はすぐに削除されます。",
-  "networkAccess.ca.switched": "新しい CA に切り替えました。",
+    "動いているセッションは検査対象のアドレスで証明書エラーになります。新しいセッションはすぐ使えます。古い証明書の秘密鍵はすぐに削除されます。",
+  "networkAccess.ca.switched": "新しい証明書に入れ替えました。",
   "networkAccess.ca.error.rotation_pending":
-    "引き継ぎを待っている CA がすでにあります。一覧を読み直しました。",
+    "切り替えを待っている証明書がすでにあります。一覧を読み直しました。",
   "networkAccess.ca.error.web_session_required":
-    "CA はコンソールにサインインしたセッションからのみローテーションできます。",
+    "証明書はコンソールにログインしたセッションからだけ入れ替えられます。",
 };
