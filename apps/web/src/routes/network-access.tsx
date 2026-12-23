@@ -385,7 +385,6 @@ function DestinationRow({
           })}
         </Text>
         <RulesLine row={destination} unnarrowed={unnarrowed} />
-
         {/* A row a block covers opens nothing, so it says nothing of calls. */}
         {destination.notice === "credential_route" &&
         !(overridden && destination.direct_calls === true) ? (

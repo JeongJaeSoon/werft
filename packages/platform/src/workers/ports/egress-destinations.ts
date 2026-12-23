@@ -72,16 +72,6 @@ export type EgressDestinationStore = {
     /** A package download host saved since the address was judged. */
     | { outcome: "packages_redirect_host" }
   >;
-  /**
-   * Whether a block shuts host:port for the whole workspace or, when one is
-   * named, for that agent: its own block or a wildcard's above it.
-   */
-  blocked(
-    workspaceId: string,
-    agentId: string | null,
-    host: string,
-    port: number,
-  ): Promise<boolean>;
   remove(
     input: EgressDestinationChange & { id: EgressDestinationId },
   ): Promise<{ outcome: "removed" | "not_found" | "actor_inactive" }>;

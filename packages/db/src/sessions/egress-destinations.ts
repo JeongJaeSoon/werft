@@ -296,7 +296,10 @@ export async function savedRedirectHosts(tx: Database): Promise<string[]> {
   return Array.isArray(row?.value) ? (row.value as string[]) : [];
 }
 
-/** `EgressDestinationStore.blocked`, on `db` or inside a caller's transaction. */
+/**
+ * Whether a block shuts host:port for the whole workspace or, when one is
+ * named, for that agent: its own block or a wildcard's above it.
+ */
 export async function egressBlocked(
   db: Database,
   workspaceId: string,
@@ -432,9 +435,6 @@ export function createPostgresEgressDestinationStore(db: Database) {
     },
 
     add: (input) => addEgressDestination(db, input),
-
-    blocked: (workspaceId, agentId, host, port) =>
-      egressBlocked(db, workspaceId, agentId, host, port),
 
     remove(input) {
       const ws = input.workspaceId.toLowerCase();
