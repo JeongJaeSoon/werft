@@ -3003,7 +3003,9 @@ export class WorkerHost {
     }
     const releasable = await this.settleBeforeRelease();
     // Under the lease still: the server seals nothing for an attempt without.
-    if (releasable && !this.ownerLost && !this.released) {
+    // Nor is a disk this attempt did not build anything to vouch for.
+    const vouched = !this.startup.leftoverDisk;
+    if (releasable && vouched && !this.ownerLost && !this.released) {
       const within = this.withinGrace(this.options.timeouts.requestTimeoutMs);
       await sealBeforeRelease(this.options, this.scope, this.logger, within);
     }

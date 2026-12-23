@@ -25,6 +25,7 @@ import { sessionEnvironments } from "./session-environment.ts";
 import type { Stop, WorkerHostOptions } from "./worker-host-types.ts";
 import { AttachLimitError } from "./workspace.ts";
 import { firstInputLine, leftOutInputLine } from "./workspace-mcp-left-out.ts";
+import { reportReuseDeclined } from "./workspace-reuse.ts";
 
 /** What the startup steps read of the host, and the host's waits they run under. */
 export type WorkerStartupDeps = {
@@ -68,6 +69,8 @@ export class WorkerStartup {
    * read-write turns changed and could not tell, as the mount answered them.
    */
   earlierDropped: MemoryDropped | undefined;
+  /** The disk holds what this attempt did not put there. */
+  leftoverDisk = false;
   // What the startup report says, on the monotonic clock.
   private startKind: WorkerStartKind | undefined;
   private workspaceDone: { at: number; ms: number } | undefined;
@@ -340,11 +343,58 @@ export class WorkerStartup {
     if (prepared === undefined || this.deps.stopping !== undefined) return;
     // A refusal throws above, so every action here is a start kind.
     if (prepared !== "refuse") this.startKind = prepared;
+    // Taken up as an earlier attempt left it. A restore replaces the disk
+    // whole, and `prepare` answers neither of these when one is due.
+    this.leftoverDisk = prepared === "reuse" || prepared === "keep";
     this.deps.logger.info("worker.workspace.prepared", {
       action: prepared,
       repository_id: repository?.id ?? null,
       branch: repository?.branch ?? null,
     });
+    let plan = await this.restorePlan(claim);
+    const reused = plan?.mode === "resume" && plan.reusedVolume === true;
+    // One start, one kind: a volume taken as it is was not restored.
+    if (reused) this.startKind = "reuse";
+    const extra = claim.workspace.additional_repositories ?? [];
+    const attach = this.deps.options.workspace.attachRepositories;
+    if (plan === undefined || extra.length === 0 || attach === undefined) {
+      return plan;
+    }
+    // After the restore, which rebuilds the checkout with origin alone.
+    const attachAll = () =>
+      this.deps.untilStopped(
+        attach.call(this.deps.options.workspace, {
+          descriptor: claim.workspace,
+          signal: this.deps.preparation.signal,
+        }),
+      );
+    let attached = await attachAll();
+    if (attached === undefined || this.deps.stopping !== undefined) return;
+    // A volume taken as it is still holds what was fetched into it before,
+    // so one that cannot fetch it again now is restored over after all.
+    if (reused && attached.failed.length > 0) {
+      reportReuseDeclined(this.deps.logger, "attach_failed");
+      const { workspace_reuse: _, ...unsealed } = claim;
+      plan = await this.restorePlan(unsealed);
+      if (plan === undefined) return;
+      this.startKind = "restore";
+      attached = await attachAll();
+      if (attached === undefined || this.deps.stopping !== undefined) return;
+    }
+    this.deps.logger.info("worker.workspace.repositories_attached", {
+      attached: attached.attached,
+      failed: attached.failed,
+    });
+    const pinned = await this.deps.untilStopped(
+      this.pinRepositories(claim, attached.commits, attached.failed),
+    );
+    if (pinned === undefined || this.deps.stopping !== undefined) return;
+    return plan;
+  }
+
+  private async restorePlan(
+    claim: BootstrapClaimResponse,
+  ): Promise<RuntimeResumePlan | undefined> {
     const restoring = this.deps.checkpoints
       .restorePlan(claim, this.deps.preparation.signal)
       .catch((error: unknown) => {
@@ -355,31 +405,7 @@ export class WorkerStartup {
       () => {},
       () => {},
     );
-    const plan = await this.deps.untilStopped(restoring);
-    // One start, one kind: a volume taken as it is was not restored.
-    if (plan?.mode === "resume" && plan.reusedVolume) this.startKind = "reuse";
-    const extra = claim.workspace.additional_repositories ?? [];
-    const attach = this.deps.options.workspace.attachRepositories;
-    if (plan === undefined || extra.length === 0 || attach === undefined) {
-      return plan;
-    }
-    // After the restore, which rebuilds the checkout with origin alone.
-    const attached = await this.deps.untilStopped(
-      attach.call(this.deps.options.workspace, {
-        descriptor: claim.workspace,
-        signal: this.deps.preparation.signal,
-      }),
-    );
-    if (attached === undefined || this.deps.stopping !== undefined) return;
-    this.deps.logger.info("worker.workspace.repositories_attached", {
-      attached: attached.attached,
-      failed: attached.failed,
-    });
-    const pinned = await this.deps.untilStopped(
-      this.pinRepositories(claim, attached.commits, attached.failed),
-    );
-    if (pinned === undefined || this.deps.stopping !== undefined) return;
-    return plan;
+    return this.deps.untilStopped(restoring);
   }
 
   /**

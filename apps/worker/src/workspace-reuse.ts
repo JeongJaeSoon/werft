@@ -64,6 +64,7 @@ export type ReuseDeclined =
   | "instructions_unfetched"
   | "workspace_changed"
   | "other_checkpoint"
+  | "attach_failed"
   | "error";
 
 export function reportReuseDeclined(

@@ -175,7 +175,11 @@ function harness(
     logger,
     runtimes,
     timeouts: { ...timeouts, ...overrides.timeouts },
-    workspace: noWorkspace,
+    // A disk taken up as it was left is never sealed.
+    workspace:
+      overrides.sealRoot === undefined
+        ? noWorkspace
+        : { ...noWorkspace, prepare: async () => "clone" as const },
     // Short everywhere: no test waits out a production grace.
     outsideTurnCheckpoint: {
       idleBackgroundGraceMs: 400,

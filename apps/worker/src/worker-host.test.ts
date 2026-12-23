@@ -5065,7 +5065,11 @@ describe("WorkerHost sealing its volume", () => {
     alone: async () => true,
   };
 
-  async function leave(seal: () => Promise<object>, requestTimeoutMs?: number) {
+  async function leave(
+    seal: () => Promise<object>,
+    requestTimeoutMs?: number,
+    found: "clone" | "reuse" | "keep" = "clone",
+  ) {
     const gateway = new FakeWorkerGateway();
     Object.assign(gateway, {
       workspaceStamp: async () => {
@@ -5081,6 +5085,7 @@ describe("WorkerHost sealing its volume", () => {
       engines,
       gateway,
       sealRoot: "/nowhere",
+      workspace: { ...noWorkspace, prepare: async () => found },
       ...(requestTimeoutMs === undefined
         ? {}
         : { timeouts: { requestTimeoutMs } }),
@@ -5097,6 +5102,16 @@ describe("WorkerHost sealing its volume", () => {
     expect(asked).toBeGreaterThan(-1);
     expect(gateway.calls.indexOf("release")).toBeGreaterThan(asked);
   });
+
+  test.each(["reuse", "keep"] as const)(
+    "asks for a seal only over a disk the attempt built, not on %s",
+    async (found) => {
+      const { gateway } = await leave(async () => ({}), undefined, found);
+
+      expect(gateway.calls).not.toContain("workspaceStamp");
+      expect(gateway.calls).toContain("release");
+    },
+  );
 
   test("still releases when the seal fails", async () => {
     const { gateway } = await leave(async () => {
