@@ -94,7 +94,15 @@ async function settle(page: Page, path: string) {
       { timeout: 3_000 },
     )
     .catch(() => console.log(`still loading after 3 s: ${path}`));
-  await page.evaluate(() => document.fonts.ready);
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    // A tab strip scrolls to its active tab once, on mount: before or after
+    // the fonts arrived, a few pixels apart. Land it again from the start.
+    const tab = document.querySelector('[role="tab"][data-state="active"]');
+    for (let box = tab?.parentElement; box; box = box.parentElement)
+      box.scrollLeft = 0;
+    tab?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  });
 }
 
 /** The screen once two shots half a second apart are the same. */
