@@ -143,8 +143,11 @@ function record(props: {
       "[data-slot=session-record-row]",
     ),
   ].map((row) => ({
-    what: row.querySelector("div > span:nth-child(2)")?.textContent ?? "",
-    under: row.querySelector("div > span:nth-child(3)")?.textContent ?? "",
+    what:
+      row.querySelector("[data-slot=session-record-what]")?.textContent ?? "",
+    under:
+      row.querySelector("[data-slot=session-record-under]")?.textContent ?? "",
+    status: row.querySelector("button [data-status]")?.textContent ?? null,
     heading: row.querySelector("h3")?.textContent ?? null,
     tag: row.querySelector("[data-slot=badge]")?.textContent ?? null,
   }));
