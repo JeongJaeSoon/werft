@@ -1,0 +1,9 @@
+# Laid over values.yaml for KIND_SHORT_GRACE=1 (smoke.sh). The
+# cut-turn-retry-since hook sleeps the longest of these after every install and
+# upgrade. upgrade.sh and replicas.sh keep the chart's.
+api:
+  terminationGracePeriodSeconds: 20
+scheduler:
+  terminationGracePeriodSeconds: 20
+egressProxy:
+  terminationGracePeriodSeconds: 20
