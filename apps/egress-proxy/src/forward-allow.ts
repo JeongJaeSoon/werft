@@ -30,7 +30,7 @@ export type ForwardQuestion = {
   token: string;
   host: string;
   port: number;
-  /** The connection's peer; the API holds the token to the first that asks. */
+  /** The connection's peer; the API holds the token to its worker's. */
   client: string;
 };
 

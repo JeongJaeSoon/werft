@@ -73,7 +73,7 @@ const questionSchema = z
     token: tokenSchema,
     host: z.string().refine((host) => isIP(host) !== 0 || DNS_NAME.test(host)),
     port: z.number().int().min(1).max(65_535),
-    // The connection's peer: the token is held to the first that asks.
+    // The connection's peer, compared with the address the worker bound.
     client: clientSchema,
     // What the asking proxy keeps to. Without "entry-rules" it holds no
     // method or path, so an address with an entry naming one stays shut.
