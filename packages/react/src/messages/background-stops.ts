@@ -6,6 +6,7 @@ export const backgroundStopsKo = {
     "작업 자리가 모두 차서, 기다리는 다른 작업에 자리를 넘기려고 배경 작업을 멈췄습니다: {commands}. 대화와 파일은 그대로입니다. 다시 필요하면 띄워 달라고 요청해 주세요.",
   "session.event.backgroundTasksStopped.workerChange":
     "다음 요청을 새 worker에서 처리하려고 배경 작업을 멈췄습니다: {commands}. 대화와 파일은 그대로입니다. 다시 필요하면 띄워 달라고 요청해 주세요.",
+  "session.event.backgroundTasksStopped.subagent": "하위 에이전트",
 };
 
 export const backgroundStopsEn: Record<keyof typeof backgroundStopsKo, string> =
@@ -16,6 +17,7 @@ export const backgroundStopsEn: Record<keyof typeof backgroundStopsKo, string> =
       "Every work slot was in use, so background work was stopped to give this slot to other work that was waiting: {commands}. The conversation and files are kept. Ask the agent to start it again if you still need it.",
     "session.event.backgroundTasksStopped.workerChange":
       "Background work was stopped so a new worker can take the next request: {commands}. The conversation and files are kept. Ask the agent to start it again if you still need it.",
+    "session.event.backgroundTasksStopped.subagent": "subagent",
   };
 
 export const backgroundStopsJa: Record<keyof typeof backgroundStopsKo, string> =
@@ -26,4 +28,5 @@ export const backgroundStopsJa: Record<keyof typeof backgroundStopsKo, string> =
       "作業枠がすべて使用中のため、待っている別の作業に枠を譲るためにバックグラウンド作業を停止しました: {commands}。会話とファイルはそのままです。まだ必要な場合は、もう一度起動するよう依頼してください。",
     "session.event.backgroundTasksStopped.workerChange":
       "次の依頼を新しい worker で処理するために、バックグラウンド作業を停止しました: {commands}。会話とファイルはそのままです。まだ必要な場合は、もう一度起動するよう依頼してください。",
+    "session.event.backgroundTasksStopped.subagent": "サブエージェント",
   };

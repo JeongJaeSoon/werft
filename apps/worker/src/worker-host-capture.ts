@@ -6,6 +6,7 @@ import type {
 import {
   BACKGROUND_TASKS_STOPPED_SUBTYPE,
   SEAT_HANDOVER_REASON,
+  STOPPED_SUBAGENT,
   WORKER_CHANGE_REASON,
 } from "@werft-ai/contracts";
 import {
@@ -841,7 +842,7 @@ export class OwedCapture {
       }
       await settledWithin(Promise.allSettled(told), config.stopSignalWaitMs);
     }
-    if (subagents > 0) commands.push("subagent");
+    if (subagents > 0) commands.push(STOPPED_SUBAGENT);
     // Named again right before each signal: only what is under the run then.
     // Undefined is a scan that did not answer, so nothing is known to be left.
     // Every read is cut at a signal window: a scan that never answers must

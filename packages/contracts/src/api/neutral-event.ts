@@ -26,6 +26,8 @@ export const BACKGROUND_TASKS_STOPPED_SUBTYPE = "background_tasks_stopped";
 export const SEAT_HANDOVER_REASON = "seat_handover";
 // The same, stopped so that a new worker takes the session's next turn.
 export const WORKER_CHANGE_REASON = "worker_change";
+/** A stopped subagent among its `commands`: it runs none that names it. */
+export const STOPPED_SUBAGENT = "subagent";
 const STOPPED_BACKGROUND_COMMAND = /^[A-Za-z0-9._+-]{1,32}$/;
 const MAX_STOPPED_BACKGROUND_COMMANDS = 16;
 
