@@ -7,7 +7,12 @@ import {
   expect,
   test,
 } from "bun:test";
-import { generateKeyPairSync, randomUUID } from "node:crypto";
+import {
+  createHmac,
+  generateKeyPairSync,
+  randomBytes,
+  randomUUID,
+} from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type AgentGitHub,
@@ -60,7 +65,9 @@ import {
   GITHUB_MCP_UPSTREAM_PATH,
   githubMcpBinding,
   type PushActor,
+  SecretKey,
   type SessionCatalog,
+  signBuiltinMcpGrant,
   WERFT_MCP_INSTRUCTIONS,
   WERFT_MCP_UPSTREAM_PATH,
   WERFT_PROPOSE_TASK_TOOL,
@@ -87,17 +94,25 @@ import {
 import { werftMcpParts } from "./routes/extensions/builtin/werft-mcp.ts";
 
 const AUTHORIZER_BEARER = "authorizer-bearer-for-tests-0123456789abcdef";
-const GRANT_KEY = githubMcpGrantKeyOf({
-  hostname: "127.0.0.1",
-  port: 1,
-  token: AUTHORIZER_BEARER,
-});
-
-const WERFT_GRANT_KEY = werftMcpGrantKeyOf({
-  hostname: "127.0.0.1",
-  port: 1,
-  token: AUTHORIZER_BEARER,
-});
+const MASTER_KEY_HEX = randomBytes(32).toString("hex");
+// Each call reads the master key anew, as each API replica does at its start:
+// the gateway that signs and the listener that checks share no key object.
+const replicaKeys = () => {
+  const masterKey = SecretKey.fromHex(MASTER_KEY_HEX, "test");
+  return {
+    github: githubMcpGrantKeyOf(masterKey),
+    werft: werftMcpGrantKeyOf(masterKey),
+  };
+};
+const SIGNING = replicaKeys();
+const CHECKING = replicaKeys();
+// Keys that are not the API's own.
+const OTHER_GITHUB_KEY = createHmac("sha256", AUTHORIZER_BEARER)
+  .update("werft github mcp grant v1")
+  .digest();
+const OTHER_WERFT_KEY = createHmac("sha256", AUTHORIZER_BEARER)
+  .update("werft werft mcp grant v1")
+  .digest();
 const WERFT_VERSION = "v9.9.9-test";
 
 const catalog: SessionCatalog = testCatalog({
@@ -176,9 +191,9 @@ beforeEach(async () => {
     authorization,
     pending: createPostgresWorkerPendingStore(db),
     mcp: createPostgresMcpEgressStore(db),
-    githubMcp: { store, grantKey: GRANT_KEY },
+    githubMcp: { store, grantKey: SIGNING.github },
     werftMcp: {
-      grantKey: WERFT_GRANT_KEY,
+      grantKey: SIGNING.werft,
       tools: werftMcpToolNames(werftParts),
     },
     options: {
@@ -194,14 +209,14 @@ beforeEach(async () => {
     logger: createLogger({ sinks: [] }),
     token: AUTHORIZER_BEARER,
     werftMcp: {
-      grantKey: WERFT_GRANT_KEY,
+      grantKey: CHECKING.werft,
       handle: createWerftMcpServer({
         parts: werftParts,
         version: WERFT_VERSION,
       }),
     },
     githubMcp: {
-      grantKey: GRANT_KEY,
+      grantKey: CHECKING.github,
       handle: createGitHubMcpServer({
         store,
         authorization,
@@ -1389,6 +1404,24 @@ describe("the built-in werft MCP server on stored rows", () => {
     expect((await report(args)).body).toMatchObject({
       result: { structuredContent: { outcome: "refused" } },
     });
+  });
+
+  test("a grant signed with any key but the API's own is refused by both servers", async () => {
+    const { claim } = await seeded({ werft: true });
+    for (const [path, key] of [
+      [GITHUB_MCP_UPSTREAM_PATH, OTHER_GITHUB_KEY],
+      [WERFT_MCP_UPSTREAM_PATH, OTHER_WERFT_KEY],
+    ] as const) {
+      const signed = signBuiltinMcpGrant(
+        key,
+        { sessionId: claim.session_id, attemptId: claim.attempt_id },
+        Date.now(),
+      );
+      const answered = await call(path, [
+        ["authorization", `Bearer ${signed}`],
+      ]);
+      expect({ path, status: answered.status }).toEqual({ path, status: 401 });
+    }
   });
 
   test("a grant for one built-in server does not open the other", async () => {
