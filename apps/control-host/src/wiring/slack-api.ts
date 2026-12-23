@@ -24,6 +24,7 @@ import {
 } from "@werft-ai/observability";
 import {
   type AgentIdentityStore,
+  type AgentStore,
   type ChannelMemberStore,
   type ChannelSharingReadable,
   type ConversationThreadReader,
@@ -32,10 +33,13 @@ import {
   type DeletionRecords,
   messageOf,
   type RoutineThreadFinder,
+  resolveAgentRelease,
   type SecretKey,
   type SecretStore,
+  type SessionCatalogView,
   type SessionPlaceObserver,
   type SessionService,
+  SessionServiceError,
   type SessionStartChannels,
   type SurfaceAppApprovalStore,
   type SurfaceAppStore,
@@ -76,6 +80,7 @@ import {
   slackBotToken,
   slackPublicUrlsOf,
 } from "./chat-slack.ts";
+import { releaseStartableIn } from "./release-startable.ts";
 import { slackDockerBlocker } from "./slack-docker-block.ts";
 import { slackListenChanger } from "./slack-listen-change.ts";
 import {
@@ -411,6 +416,37 @@ export function slackEventsStores(
     people: createPostgresSlackPeopleKindStore(db),
   };
 }
+
+/** What stops an agent's active release from answering in Slack, if anything. */
+export const slackActiveReleaseWarning =
+  (
+    db: Database,
+    agents: AgentStore,
+    catalog: SessionCatalogView,
+  ): SlackServicesStageDeps["activeReleaseWarning"] =>
+  async (workspaceId, agentId) => {
+    const release = (await agents.get(workspaceId, agentId))?.active_release;
+    if (!release) return { code: "no_active_release" };
+    try {
+      await resolveAgentRelease(
+        { store: agents, catalog },
+        workspaceId,
+        release.id,
+      );
+    } catch (error) {
+      if (
+        error instanceof SessionServiceError &&
+        error.code === "RELEASE_SPEC_UNAVAILABLE"
+      ) {
+        return { code: "release_unavailable", release_id: release.id };
+      }
+      throw error;
+    }
+    // Missing and dropped from the catalog take the same fix: a new release.
+    return (await releaseStartableIn(db, catalog, workspaceId, release))
+      ? null
+      : { code: "repository_required", release_id: release.id };
+  };
 
 /** The binding service, with the introductions store that only closes over `db`. */
 export function wireSlackBindings(

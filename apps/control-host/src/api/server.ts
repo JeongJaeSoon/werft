@@ -177,8 +177,6 @@ import {
   derivedSecretKey,
   publicUpstreamJudge,
   registryCatalog,
-  resolveAgentRelease,
-  SessionServiceError,
   SKILL_DAILY_CHECK_PASS_MS,
   settingsJudgeConnections,
   turnNoApprover,
@@ -219,10 +217,9 @@ import {
   wireBranchHeads,
   wireReleaseInstructions,
 } from "../wiring/release-instructions.ts";
-import { releaseStartableIn } from "../wiring/release-startable.ts";
 import { renderedHostExtractor } from "../wiring/skill-hosts.ts";
 import {
-  type SlackServicesStageDeps,
+  slackActiveReleaseWarning,
   slackEventsStores,
   slackRemovalStores,
   wireSlackBindings,
@@ -917,31 +914,6 @@ const installationStatusReader = createInstallationStatusReader({
   // Declared with the hosts below; read only once a request comes.
   installationHosts: () => hostsHealth.state(),
 });
-const slackActiveReleaseWarning: SlackServicesStageDeps["activeReleaseWarning"] =
-  async (workspaceId, agentId) => {
-    const release = (await agentStore.get(workspaceId, agentId))
-      ?.active_release;
-    if (!release) return { code: "no_active_release" };
-    try {
-      await resolveAgentRelease(
-        { store: agentStore, catalog },
-        workspaceId,
-        release.id,
-      );
-    } catch (error) {
-      if (
-        error instanceof SessionServiceError &&
-        error.code === "RELEASE_SPEC_UNAVAILABLE"
-      ) {
-        return { code: "release_unavailable", release_id: release.id };
-      }
-      throw error;
-    }
-    // Missing and dropped from the catalog take the same fix: a new release.
-    return (await releaseStartableIn(db, catalog, workspaceId, release))
-      ? null
-      : { code: "repository_required", release_id: release.id };
-  };
 const {
   secrets: slackSecrets,
   signingSecrets: slackSigningSecrets,
@@ -970,7 +942,7 @@ const {
   consoleOrigin,
   eventsPublicUrl: slackEventsBase,
   appKind: (ws, appId) => slackAppKind(db, ws, appId),
-  activeReleaseWarning: slackActiveReleaseWarning,
+  activeReleaseWarning: slackActiveReleaseWarning(db, agentStore, catalog),
   logger,
 });
 // Once per start: an agent app whose manifest lacks only the events this
