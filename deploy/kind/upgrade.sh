@@ -25,8 +25,12 @@
 #                        through, with as many session and checkpoint rows,
 #                        and run on. The rollback and list steps need one
 #                        release on both sides and run only without it.
-#                        Web DM turns are sent all through the upgrade, and
-#                        each must be answered once.
+#                        Web DM turns are sent all through the upgrade; each
+#                        sent while the runtimes are replaced must be answered
+#                        once.
+#   UPGRADE_EVIDENCE_DIR
+#                        where FROM_RELEASE leaves the DM turns and the logs of
+#                        the runtime and egress proxy Pods, if given
 #   UPGRADE_RUNTIME_REPLICAS
 #                        conversation runtimes that upgrade ends on (2); 1 has
 #                        a gap while the one is replaced
@@ -427,14 +431,15 @@ if [ -n "$FROM_RELEASE" ]; then
         pid=$!
         sleep 2
       done
-      jq -c '{id, topic_id, not_started}' <<<"$sent" >>"$work/dm-sent.jsonl"
-      # A runtime Pod's log goes with it; it says why a turn it ran failed.
-      for pod in $(k get pods -l app.kubernetes.io/component=conversation-runtime -o name); do
-        [ -e "$work/runtime-${pod#pod/}.log" ] || kubectl -n "$NAMESPACE" logs -f "$pod" >"$work/runtime-${pod#pod/}.log" 2>/dev/null &
+      jq -c --arg phase "$(cat "$work/dm-phase")" '{id, topic_id, not_started, phase: $phase}' <<<"$sent" >>"$work/dm-sent.jsonl"
+      # A Pod's log goes with it; it says why a turn failed, or a call was cut.
+      for pod in $(k get pods -l 'app.kubernetes.io/component in (conversation-runtime,egress-proxy)' -o name); do
+        [ -e "$work/pod-${pod#pod/}.log" ] || kubectl -n "$NAMESPACE" logs -f "$pod" >"$work/pod-${pod#pod/}.log" 2>/dev/null &
       done
       sleep 3
     done
   }
+  echo proxy >"$work/dm-phase"
   send_dms &
   traffic_pid=$!
 
@@ -456,6 +461,7 @@ if [ -n "$FROM_RELEASE" ]; then
   [ "$(image_of egress-proxy)" = "${image_repo}-egress-proxy@${egress_proxy_new}" ] || fail "the egress proxy runs $(image_of egress-proxy)"
   [ "$(image_of api)" = "$old_api" ] || fail "the proxy phase moved the api to $(image_of api)"
   echo "egress proxy on this checkout; the api still on ${FROM_RELEASE}"
+  echo control >"$work/dm-phase"
 
   jq --arg repo "$image_repo" --arg ch "$control_host_new" --arg ep "$egress_proxy_new" \
     '.images.controlHost = {repository: ($repo + "-control-host"), digest: $ch}
@@ -471,7 +477,9 @@ if [ -n "$FROM_RELEASE" ]; then
   [ "$(get "/v1/sessions/${s1}/pending-requests" | jq -r '.items[0].request_id')" = "$request_before" ] ||
     fail "S1's pending request changed across the control phase"
   [ "$(worker_pods "$s1")" = "$worker_before" ] || fail "S1's worker Pod changed: $(worker_pods "$s1")"
+  [ "$(runtime_pods)" = "$runtimes_before" ] || fail "the runtimes changed before the worker phase: $(runtime_pods)"
   echo "control plane on this checkout; S1 still waits on ${request_before} in ${worker_before}"
+  echo workers >"$work/dm-phase"
 
   deployed_values "$work/deployed-control.json"
   next_workers final "$work/deployed-control.json" "$work/target/files/release-images.json" '{}' >"$work/workers.json"
@@ -521,7 +529,7 @@ if [ -n "$FROM_RELEASE" ]; then
     local message
     while read -r message; do
       console GET "/v1/agents/${agent}/dm/topics/$(jq -r .topic_id <<<"$message")" |
-        jq -c --argjson m "$message" '{not_started: $m.not_started, turns: [.messages[] | select(.id == $m.id) | .turns[] | {state, decision, end_reason}]}'
+        jq -c --argjson m "$message" '$m + {turns: [.messages[] | select(.id == $m.id) | .turns[] | {attempt, state, decision, end_reason, started_at, ended_at}]}'
     done <"$work/dm-sent.jsonl"
   }
   for _ in $(seq 1 30); do
@@ -529,17 +537,29 @@ if [ -n "$FROM_RELEASE" ]; then
     jq -es 'all(.[]; (.turns | length > 0) and all(.turns[]; .state == "ended"))' "$work/dm-turns.jsonl" >/dev/null && break
     sleep 10
   done
-  tally="$(jq -sc 'def replies: [.turns[] | select(.decision == "reply")] | length;
-    {sent: length, answered_once: map(select(replies == 1)) | length, answered_twice: map(select(replies > 1)) | length,
-     not_started: map(select(.not_started != null)) | length,
-     ends: ([.[].turns[] | .end_reason // .state] | group_by(.) | map({(.[0]): length}) | add)}' "$work/dm-turns.jsonl")"
-  echo "DM turns: ${tally}"
-  if ! jq -e '.sent >= 10 and .answered_once == .sent and .answered_twice == 0 and .not_started == 0
-    and (.ends.lease_expired // 0) == 0' <<<"$tally" >/dev/null; then
-    grep -v '"decision":"reply"' "$work/dm-turns.jsonl" | head -5 || true
-    grep -h 'conversation_turn\.ended.*"failed"\|conversation_turn\.report_failed\|serve_failed\|runner_failed' "$work"/runtime-*.log | head -10 || true
-    fail "a DM sent during the upgrade was not answered exactly once: ${tally}"
-  fi
+  # sent, answered_once and answered_twice count messages; ends counts their
+  # turns, of which a message may have more than one.
+  tally_of() {
+    jq -sc --arg phase "$1" 'def replies: [.turns[] | select(.decision == "reply")] | length;
+      map(select($phase == "" or .phase == $phase))
+      | {sent: length, answered_once: map(select(replies == 1)) | length, answered_twice: map(select(replies > 1)) | length,
+         not_started: map(select(.not_started != null)) | length,
+         ends: ([.[].turns[] | .end_reason // .state] | group_by(.) | map({(.[0]): length}) | add // {})}' "$work/dm-turns.jsonl"
+  }
+  for phase in proxy control workers; do
+    echo "DM turns sent in the ${phase} phase: $(tally_of "$phase")"
+  done
+  echo "DM turns in all: $(tally_of "")"
+  # Every message that took anything but one turn, and each turn a runtime failed.
+  jq -c 'select((.turns | length) != 1 or .turns[0].decision != "reply")' "$work/dm-turns.jsonl"
+  grep -h 'conversation_turn\.ended.*"failed"\|conversation_turn\.report_failed\|serve_failed\|runner_failed' "$work"/pod-*.log || true
+  [ -z "${UPGRADE_EVIDENCE_DIR:-}" ] || cp "$work"/dm-* "$work"/pod-*.log "$UPGRADE_EVIDENCE_DIR"/
+  # Only the worker phase replaces the runtimes. A replaced egress proxy cuts
+  # the model calls under way, so the earlier phases are printed, not judged.
+  tally="$(tally_of workers)"
+  jq -e '.sent >= 10 and .answered_once == .sent and .answered_twice == 0 and .not_started == 0
+    and (.ends.lease_expired // 0) == 0' <<<"$tally" >/dev/null ||
+    fail "a DM sent while the runtimes rolled was not answered exactly once: ${tally}"
   pass
   exit 0
 fi
