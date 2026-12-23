@@ -16,7 +16,7 @@ Use the agent's **Slack** tab (or the **Connect channel** step when creating an 
 1. **Save the App Configuration Token**: A workspace admin saves a Slack App Configuration Token under **Settings > Connections & tools > App integrations > Slack**. If events arrive at a different host than the console, also save the **Events entrance URL**.
 2. **Create and install the app**: Enable the agent, click **Create and install Slack app** in the **Slack** tab, and finish consent in Slack. When scopes or events change, click **Reinstall** or **Reauthorize** on the app row under **Slack apps created automatically**.
 3. **Pick a home channel**: Choose a home channel in **Pick home channel** right after installation. When the agent is first published, an [introduction](/integrations/slack-use#channel-introduction) is posted there once. If it ends without a post (nothing to say, the day passed, a guest is present, or a person turned the conversation mode off), the first greeting is posted once instead (when the home channel is also the managing channel of the responsible team, the [publish notice card](/integrations/slack-use#publish-notice) takes the greeting's place). Nothing is posted while the channel has a guest or someone from another organization, or while that cannot be told yet; the first greeting is posted once none is confirmed. Replies to mentions are unchanged.
-4. **Add channels and defaults**: In **Connected channels**, click **Add channel**, search by prefix, and connect. Configure **Use in this channel** (`mode`) and **Report mode** (`report_mode`) per channel. Whether the agent proposes first on messages no one addressed to it is one **Propose first** switch; under it, a sentence and a list show which channels it proposes in and which answer only when called. Set **Default response for new channels** under **Defaults**. Toggle Slack DMs from **One-to-one conversations** at the top of the agent's **Conversations** tab.
+4. **Add channels and defaults**: In **Connected channels**, click **Add channel**, search by prefix, and connect. Configure **Use in this channel** (`mode`) and **Report mode** (`report_mode`) per channel. Under **Listens to**, pick **Every message**, **Mentions only**, or **Nothing** for each channel. The choice saves as you pick it. One **Propose first** switch decides whether the agent proposes on messages no one addressed to it. When it is on, the agent proposes only in channels set to **Every message**. Turn Slack DMs on or off with **One-to-one conversations** on the agent's **Settings** tab.
 5. **Invite and approve private channels**: For public channels, the bot joins automatically when enabled. For private channels, run `/invite @<agent-slug>` in Slack, then have an admin of that agent click **Approve** on the row (workspace admins who are not admins of that agent cannot approve). After approval, when someone calls the agent in a thread, it also reads that thread's earlier messages, including those posted before the approval.
 
 When the bot cannot join a channel, the row shows a tag and retry guidance based on `membership.state`.
@@ -74,7 +74,7 @@ Agent admins manage Slack apps and channel bindings on the agent detail's Slack 
 | On the screen | Purpose |
 | --- | --- |
 | App state | See app state, event request URL, subscribed events, and the manifest |
-| Default reaction | Read or update default `mention_only` behavior |
+| How it converses | Pick **Off**, **Listen quietly**, or **Answer when called** (workspace admins only) |
 | Channel list | Look up up to 50 channel names and states (60s cache) |
 | Channel settings | Save per-channel `mode` (`on`/`off`), `listen` (`free`/`mention`/`off`), and `report_mode` |
 | App identity | Bind, list, or remove an agent's Slack bot identity |
@@ -143,7 +143,7 @@ Mention the agent (or write directly in a DM) with a single `!` command to run i
 
 ### Judgment records
 
-Agent admins and workspace admins can view the last 7 days of M1 judgment counts and the latest 50 records by reason and outcome under **Slack > Judgment records** (`GET /v1/agents/{id}/slack/judgments`, web session only). A private channel's records are shown only to people in it now, and the counts cover only the channels you can see. Message bodies are never stored; links open in Slack. Step-in judgments run within 3 minutes of posting; older backlogs fold into channel summaries (buffer cap `JUDGMENT_BUFFER_DISK_MB`, [Configuration reference](/run-server/self-hosting/reference/configuration)).
+Agent admins and workspace admins can see recent judgments under **Slack > Judgment records** (`GET /v1/agents/{id}/slack/judgments`, web session only). **View all** opens the last 7 days of M1 judgment counts and the latest 50 records, filtered by reason and outcome. A private channel's records are shown only to people in it now, and the counts cover only the channels you can see. Message bodies are never stored; links open in Slack. Step-in judgments run within 3 minutes of posting; older backlogs fold into channel summaries (buffer cap `JUDGMENT_BUFFER_DISK_MB`, [Configuration reference](/run-server/self-hosting/reference/configuration)).
 
 When you decide whether to move the conversation switch from `shadow` to `on`, read the shadow line in the judgment records. It counts only judgments over a day old.
 
@@ -161,7 +161,7 @@ An agent whose conversation switch is `on` and whose [**Propose first**](/integr
 - A proposal stays open for a day. After that it expires and the **Start** button goes away (installation setting `task_proposal_open_sec`).
 - The repository a proposal picks must be one the agent's GitHub settings and the workspace ceiling allow. If the task cannot open, only the presser is told why and the proposal opens again. If waiting can clear the refusal, the same person presses again to carry on. A refusal that opens the proposal again is kept on the audit log.
 
-You can also start it from the console. Open a turn on the agent's **Conversations** tab to see **Task proposal** and **Proposal text**; an open proposal has **Start**.
+You can also start it from the console. Open a turn on the agent's **Conversation log** tab to see **Task proposal** and **Proposal text**; an open proposal has **Start**.
 
 - Workspace admins and agent admins can see turn details.
 - A press on the web counts as a press in that thread by the presser's linked Slack account. So you need a [linked Slack account](#link-a-slack-account) and permission to ask for tasks in that channel.

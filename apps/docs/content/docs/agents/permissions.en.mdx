@@ -36,7 +36,7 @@ The permission mode is decided automatically from the connection and model each 
 
 Auto mode works only on models that support it ([auto mode requirements in Claude Code](https://code.claude.com/docs/en/permission-modes#eliminate-prompts-with-auto-mode)). When a session's model changes, the same rule recalculates the mode on the next run.
 
-GitHub `push` never asks a person, regardless of mode. It runs only when the attached-repository push policy is `allow`; `deny`, `ask`, and unreadable values block it. Before a repository switch is first saved on the GitHub tab, sessions have no GitHub tools; flipping the first repository switch saves the default (`allow`), so set the policy to `deny` to stop pushes.
+GitHub `push` never asks a person, regardless of mode. It runs only when the attached-repository push policy is `allow`; `deny`, `ask`, and unreadable values block it. Before a repository switch is first saved on the GitHub tab, sessions have no GitHub tools; flipping the first repository switch saves the default (`allow`). To stop pushes, turn the repository's switch off or use GitHub's repository rules. An agent blocked earlier says so on its GitHub tab, where **Unblock** lifts the block.
 
 ### `default` mode behavior
 
@@ -253,7 +253,7 @@ Servers and tools have no fixed count cap, but a session loads up to **2 MiB** t
 
 | `session_left_out` value | Cause | Action |
 | --- | --- | --- |
-| `session_full` | Excluded after hitting the 2 MiB limit | Turn off unused servers on the agent's Settings tab |
+| `session_full` | Excluded after hitting the 2 MiB limit | Turn off unused servers on the agent's Connections tab |
 | `server_too_large` | Single server's tool list exceeds 2 MiB on its own | Reduce exposed tools on the server |
 | `tools_unfinished` | Paginated tool list read did not finish within 20 seconds | Check server response and click **Read tools again** |
 
