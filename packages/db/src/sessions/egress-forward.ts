@@ -154,7 +154,7 @@ async function findForEntryRules(
     ...new Map(found.map((entry) => [entry.id, entry])).values(),
   ];
   if (entries.some((entry) => entry.kind === "block" && !narrowed(entry))) {
-    return { outcome: "unlisted" };
+    return { outcome: "unlisted", blocked: true };
   }
   const fields =
     where.apiConnections && where.agentId !== null

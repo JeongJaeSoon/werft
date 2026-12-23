@@ -36,7 +36,7 @@ worker が Werft 自身へ送るリクエスト（worker gateway と、設定し
 | どこへ | ワークスペース全体、または 1 つのエージェントに登録した[許可するアドレス](/agents/network-access)の `host:port` です。 |
 | どの経路 | コンテナから直接: egress proxy の `3128` ポートを通って接続先へ接続します。 |
 | キーは誰が付けるか | 誰も付けません。人がセッションにキーを入れた場合、エージェントはそのキーを使えます。 |
-| 何が記録されるか（どこで見るか） | 許可された接続は[接続記録 API](/agents/network-access)（`GET /v1/sessions/{id}/egress-accesses` など）、遮断された接続はコンソールの**拒否されたアドレス**、egress proxy ログの `Egress allowed` と `Egress denied` の行で確認します。パス、ヘッダー、本文は残りません。 |
+| 何が記録されるか（どこで見るか） | 許可された接続は[接続記録 API](/agents/network-access)（`GET /v1/sessions/{id}/egress-accesses` など）、遮断された接続はコンソールの**拒否の記録**、egress proxy ログの `Egress allowed` と `Egress denied` の行で確認します。パス、ヘッダー、本文は残りません。 |
 | 既定のオン・オフ | オフです。登録した接続先がなければ外へ出られません。 |
 | 管理者が止める方法 | **設定 > システム設定 > 外部サイトへのアクセス**で行を削除します。 |
 

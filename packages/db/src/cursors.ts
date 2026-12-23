@@ -114,6 +114,24 @@ export function decodeAuditCursor(value: string): AuditCursor {
   );
 }
 
+// Audit targets mix conversations and sessions, newest activity first, `at`
+// as the audit cursor writes it.
+export type AuditTargetCursor = { at: string; id: string };
+
+export function encodeAuditTargetCursor(cursor: AuditTargetCursor): string {
+  return encodeJsonCursor(cursor);
+}
+
+export function decodeAuditTargetCursor(value: string): AuditTargetCursor {
+  return decodeJsonCursor(value, (parsed) =>
+    typeof parsed.at === "string" &&
+    AUDIT_AT_TEXT.test(parsed.at) &&
+    uuidSchema.safeParse(parsed.id).success
+      ? (parsed as AuditTargetCursor)
+      : undefined,
+  );
+}
+
 // The cleanup's admin list pages on (at, session id), `at` as the audit
 // cursor writes it, or `infinity` for a notice whose time is not set yet.
 // The list it was minted for comes with it.

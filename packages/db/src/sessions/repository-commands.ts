@@ -580,6 +580,7 @@ export async function repositoryTurnInstructions(
           },
       shell: Array.isArray(tools) && tools.includes("Bash"),
       reportsResults: current.reportsResults,
+      workerTakesValues: current.acceptsEnvironment,
     });
     const now = await dbNow(tx);
     for (const delivery of result.deliveries) {

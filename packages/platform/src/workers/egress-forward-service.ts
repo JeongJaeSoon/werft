@@ -135,6 +135,7 @@ export type EgressForwardServiceDeps = {
     host: string;
     port: number;
     credentialRoute: boolean;
+    reason?: "blocked";
   }) => Promise<unknown>;
   /** A refusal that could not be recorded; the answer goes out all the same. */
   recordFailed: (error: unknown) => void;
@@ -181,6 +182,8 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
     host: string,
     port: number,
     reason: "not_listed" | "credential_route",
+    /** An admin's block row: the record says so, the proxy is told no more. */
+    blocked = false,
   ): Promise<EgressForwardOutcome> {
     try {
       await deps.recordDenial({
@@ -188,6 +191,7 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
         host,
         port,
         credentialRoute: reason === "credential_route",
+        ...(blocked ? { reason: "blocked" as const } : {}),
       });
     } catch (error) {
       deps.recordFailed(error);
@@ -282,7 +286,13 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
         return stale;
       }
       if (host === null || found.outcome === "unlisted") {
-        return refuse(tokenHash, question.host, port, "not_listed");
+        return refuse(
+          tokenHash,
+          question.host,
+          port,
+          "not_listed",
+          found.outcome === "unlisted" && found.blocked === true,
+        );
       }
       // An admin's row for a model connection's very endpoint opens it, with
       // none of our keys, as far as that row says: a wildcard beside it adds

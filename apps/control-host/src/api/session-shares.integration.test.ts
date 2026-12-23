@@ -988,7 +988,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     await shareOver("creator", { scope: "private" });
   });
 
-  test("an audit read withholds a turn whose Slack message was deleted before it, and says when", async () => {
+  test("an audit read shows a turn whose Slack message was deleted before it, and says when; other reads withhold it", async () => {
     const path = `/v1/sessions/${sessionId}/audit-read`;
     const place = {
       team_id: "T0AUDIT",
@@ -1028,22 +1028,19 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
         deletedAt,
       });
       expect(await turnOne("after the delete")).toEqual([
-        "",
+        first.message,
         deletedAt.toISOString(),
       ]);
-      // What the read withheld is read back from the record and the mark:
-      // the decision is later than the message's deleted_at.
-      const [decision] = await db
-        .select({ at: authzDecisions.at })
-        .from(authzDecisions)
-        .where(
-          and(
-            eq(authzDecisions.resourceId, sessionId),
-            eq(authzDecisions.action, "session.audit_read"),
-            eq(authzDecisions.justification, "after the delete"),
-          ),
-        );
-      expect(decision?.at.getTime()).toBeGreaterThan(deletedAt.getTime());
+      const ordinary = await send(
+        "GET",
+        `/v1/sessions/${sessionId}/turns/1`,
+        asCookie(cookies.creator),
+      );
+      expect(ordinary.status).toBe(200);
+      expect(await ordinary.json()).toMatchObject({
+        message: "",
+        source_deleted_at: deletedAt.toISOString(),
+      });
     } finally {
       await db
         .delete(deletedSources)

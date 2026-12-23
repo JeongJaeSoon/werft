@@ -11,6 +11,7 @@ import type {
 } from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
+  asLoginMethodOwner,
   type Caller,
   type LoginSettingsRecord,
   type LoginSettingsStore,
@@ -95,13 +96,14 @@ export function createLoginSettingsAdmin(deps: {
           "Name exactly one field to change",
         );
       }
-      const result =
-        value !== undefined
-          ? await deps.store.setPasswordLogin({ value, audit })
-          : await deps.store.setEmergencyAdmin({
-              userId: userId as string,
-              audit,
-            });
+      const result = await asLoginMethodOwner(
+        deps.authorization,
+        caller,
+        async () =>
+          value !== undefined
+            ? deps.store.setPasswordLogin({ value, audit })
+            : deps.store.setEmergencyAdmin({ userId: userId as string, audit }),
+      );
       if (result.outcome !== "changed" && result.outcome !== "unchanged") {
         throw refused(result.outcome);
       }

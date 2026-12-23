@@ -45,6 +45,7 @@ import { parkDueRequests } from "./timed-park.ts";
 
 const CAPABLE: WorkerCapabilities = {
   session_environment: true,
+  session_shell_environment: true,
   werft_mcp: true,
 };
 const publicValue = crypto.randomUUID();
@@ -207,6 +208,20 @@ test("a worker that lacks either capability is not expected to report", async ()
   expect(input.message).toContain("prepare-the-app");
   expect(input.message).not.toContain("report_repository_commands");
   expect(await deliveries()).toMatchObject([{ canReport: false }]);
+});
+
+test("a worker that cannot keep the values from its engine gets none, and is told to wait", async () => {
+  const { sessionId } = await sessionWithConfig();
+  const { claimed, input } = await firstTurn(sessionId, {
+    session_environment: true,
+    werft_mcp: true,
+  });
+  expect(claimed.session_environment).toBeUndefined();
+  expect(input.message).toContain(
+    "after the session has moved to a new worker",
+  );
+  expect(input.message).not.toContain(publicValue);
+  expect(input.message).toContain("prepare-the-app");
 });
 
 test("a turn that stops at a boundary and carries on is not judged", async () => {

@@ -6,12 +6,14 @@ import {
   sessionDetailSchema,
   sessionStatusSchema,
 } from "../api/session.ts";
-import { listTurnsResponseSchema } from "../api/turn.ts";
+import { turnSummarySchema } from "../api/turn.ts";
+import { conversationKindSchema } from "../domain/conversation.ts";
 import {
   agentReleaseIdSchema,
   opaqueCursorSchema,
   PAGE_LIMIT_DEFAULT,
   PAGE_LIMIT_MAX,
+  pageSchema,
   receiptIdSchema,
   revisionSchema,
   sessionIdSchema,
@@ -150,7 +152,17 @@ export const auditReadRequestSchema = z
 export const auditReadResponseSchema = z
   .object({
     session: sessionDetailSchema,
-    turns: listTurnsResponseSchema,
+    turns: pageSchema(
+      turnSummarySchema.extend({
+        message_hidden: z.boolean().default(false).meta({
+          description: "True when `audit_slack_text_hidden` emptied `message`.",
+        }),
+      }),
+    ),
+    title_hidden: z.boolean().default(false).meta({
+      description:
+        "True when `audit_slack_text_hidden` removed `session.title`.",
+    }),
   })
   .strict();
 
@@ -173,6 +185,53 @@ export const adminSessionSchema = z
 
 export const listAdminSessionsResponseSchema = z
   .object({ items: z.array(adminSessionSchema).max(ADMIN_SESSION_LIST_LIMIT) })
+  .strict();
+
+export const auditTargetsQuerySchema = z
+  .object({
+    user_id: userIdSchema.describe("Whose conversations and sessions to list."),
+    cursor: opaqueCursorSchema.optional(),
+    limit: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(PAGE_LIMIT_MAX)
+      .default(PAGE_LIMIT_DEFAULT),
+  })
+  .strict();
+
+/** Ids, kinds, counts and times only: nothing anyone wrote. */
+export const auditTargetSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("conversation"),
+      id: z.uuid(),
+      conversation_kind: conversationKindSchema,
+      agent_id: z.uuid(),
+      last_activity_at: timestampSchema,
+      turn_count: z.number().int().min(0),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("session"),
+      id: sessionIdSchema,
+      agent_id: z.uuid().nullable(),
+      last_activity_at: timestampSchema,
+      status: sessionStatusSchema,
+      share_scope: sessionShareScopeSchema,
+      frozen: z.boolean().meta({
+        description: "Frozen when its owner was disabled.",
+      }),
+    })
+    .strict(),
+]);
+
+export const listAuditTargetsResponseSchema = z
+  .object({
+    items: z.array(auditTargetSchema).max(PAGE_LIMIT_MAX),
+    next_cursor: opaqueCursorSchema.nullable(),
+  })
   .strict();
 
 export const adminTerminateSessionRequestSchema = z
@@ -216,7 +275,13 @@ export type SetSessionShareRequest = z.infer<
 export type SetSessionShareResponse = z.infer<
   typeof setSessionShareResponseSchema
 >;
+export type AuditReadRequest = z.infer<typeof auditReadRequestSchema>;
 export type AuditReadResponse = z.infer<typeof auditReadResponseSchema>;
+export type AuditTargetsQuery = z.infer<typeof auditTargetsQuerySchema>;
+export type AuditTarget = z.infer<typeof auditTargetSchema>;
+export type ListAuditTargetsResponse = z.infer<
+  typeof listAuditTargetsResponseSchema
+>;
 export type AdminSession = z.infer<typeof adminSessionSchema>;
 export type ListAdminSessionsResponse = z.infer<
   typeof listAdminSessionsResponseSchema

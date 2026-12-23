@@ -394,6 +394,23 @@ describe("a workspace's and an agent's API connections", () => {
     expect(await find(AGENT_HOST)).toEqual(UNLISTED);
   });
 
+  test("[보안] a block row shuts an address a connection opens", async () => {
+    const { agentId, workspaceId } = world;
+    await connection(null, { env: "SERVICE_KEY", host: WORKSPACE_HOST });
+    expect(await find(WORKSPACE_HOST)).toEqual(byConnection());
+    await insertEgressBundleEntries(db as never, [
+      {
+        id: randomUUID(),
+        bundleId: await placedBundle(db as never, workspaceId, agentId),
+        workspaceId,
+        host: WORKSPACE_HOST,
+        port: 443,
+        kind: "block",
+      },
+    ]);
+    expect(await find(WORKSPACE_HOST)).toEqual({ ...UNLISTED, blocked: true });
+  });
+
   test("deleting an agent's connections takes its own and no other", async () => {
     const { agentId, other, workspaceId } = world;
     const host = WORKSPACE_HOST;

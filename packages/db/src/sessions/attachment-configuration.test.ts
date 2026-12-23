@@ -122,6 +122,7 @@ beforeEach(async () => {
     leaseEpoch: 1,
     executionGeneration: 1,
     authRevision: 0,
+    acceptsSessionEnvironment: true,
     leaseExpiresAt: new Date(Date.now() + 60000),
   });
   await db.insert(schema.turns).values({
@@ -214,6 +215,17 @@ test("only the newly attached repository receives commands and scoped values, wi
   ]);
   for (const text of ["prepare-docs", unique, hidden])
     expect(stored).not.toContain(text);
+});
+
+test("an older worker is told to wait for the attached repository's values", async () => {
+  await db.update(schema.attempts).set({ acceptsSessionEnvironment: false });
+  const answer = await attachmentConfigurationDelivery(db)(
+    { sessionId, attemptId, repositoryId, receiptId },
+    async () => "ok",
+  );
+  expect(answer).toContain("after the session has moved to a new worker");
+  expect(answer).toContain("prepare-docs");
+  expect(answer).not.toContain(unique);
 });
 
 test("the next worker inherits the new values and resumes the attached repository", async () => {
