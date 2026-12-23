@@ -114,6 +114,8 @@ description: 에이전트 월 예산과 설치 실행 설정을 관리하고 사
 
 이 `403`은 API 호출자가 아니라 워커 엔진이 받는 응답이다. 막힌 턴은 오류로 끝나고 세션에 `BUDGET_EXCEEDED` 안내가 붙으며, 이후 들어오는 메시지는 큐에 쌓이지만 새 턴은 실행되지 않는다. 세션 한도든 예산 계정이든, 막힌 턴의 끝 까닭(`terminal_reason`)은 `budget_exceeded`이고 그 입력 receipt의 오류 코드는 `BUDGET_EXCEEDED`다. 엔진은 이 `403`을 인증 실패로 읽지만, 인증 실패로 기록되지 않는다.
 
+예산이 다해 worker가 내려갈 때 백그라운드 명령이 남아 있으면 멈추고 한 번 저장한 뒤 내려간다. 저장에 실패해도 내려가며, 마지막 저장 뒤의 변경은 남지 않고 세션은 [복구 결정](/sessions/lifecycle)을 기다린다.
+
 | 원인 | 세션 · API 표시 | 해제 방법 |
 | --- | --- | --- |
 | 세션 비용·토큰 한도 | `attention.code: BUDGET_EXCEEDED`, `budget_exceeded: true`, `attention.session_limit` | admin이 **실행 설정**에서 한도 상향 (다음 워커 배정 시 반영) |

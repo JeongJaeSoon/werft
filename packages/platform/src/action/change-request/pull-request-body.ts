@@ -1,15 +1,39 @@
-import type { RelatedIssue, UserLocale } from "@werft-ai/contracts";
+import {
+  DEFAULT_USER_LOCALE,
+  hasStructuredFields,
+  type PullRequestBodySource,
+  type PullRequestTemplateRecord,
+  type RelatedIssue,
+  type UserLocale,
+} from "@werft-ai/contracts";
+import type { SessionCatalog } from "../../catalog/index.ts";
+import { sessionUrlOf } from "../../sessions/index.ts";
+import type {
+  PullRequestWritable,
+  RepositoryReadable,
+} from "../ports/capabilities.ts";
 import { repoRefOf } from "../ports/forge.ts";
-import { closeOpenBlocks, withPullRequestTail } from "./pull-request-tail.ts";
+import type { PullRequestSource } from "../ports/pull-requests.ts";
+import type { SessionAttributionStore } from "../ports/session-attribution.ts";
+import {
+  closeOpenBlocks,
+  pullRequestTail,
+  surfaceOfChannel,
+  type TailRequester,
+  withPullRequestTail,
+} from "./pull-request-tail.ts";
 import {
   fillTemplate,
   type PreparedTemplate,
+  readRepositoryTemplate,
   SECTION_NAMES,
   type SectionBlocks,
   type SectionName,
+  templateRecord,
 } from "./pull-request-template.ts";
 import {
   cleanBodies,
+  cleanBody,
   cut,
   lineRedactor,
   stripEngineSignatures,
@@ -360,4 +384,103 @@ export function renderPullRequestBody(input: {
     body = render();
   }
   return { body, relatedDropped, templateUsed: template !== null };
+}
+
+export type PullRequestBodyDeps = {
+  catalog: SessionCatalog;
+  /** Applied to each line of caller text before the forge sees it. */
+  redact: (line: string) => string;
+  /** Who the session's work is attributed to, for the body's tail. */
+  attribution: SessionAttributionStore;
+  consoleOrigin: string | null;
+  logger: {
+    warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
+  };
+};
+
+export function createPullRequestBodyBuilder(deps: PullRequestBodyDeps) {
+  const { catalog, redact, logger } = deps;
+
+  async function requesterOf(
+    sessionId: string,
+    id: string,
+  ): Promise<TailRequester | null> {
+    const turn = await deps.attribution.requesterOfPushRequest(sessionId, id);
+    if (turn === null) return null;
+    if (turn.userId === null) return { kind: "none" };
+    return {
+      kind: "person",
+      github: await deps.attribution.githubLinkOf(sessionId, turn.userId),
+      surface: surfaceOfChannel(turn.channel),
+    };
+  }
+
+  async function tailFor(
+    source: Pick<PullRequestSource, "sessionId" | "id" | "gitCommit">,
+  ): Promise<string> {
+    const { sessionId, id, gitCommit } = source;
+    return pullRequestTail({
+      sessionId,
+      sessionUrl: sessionUrlOf(deps.consoleOrigin, sessionId),
+      commit: gitCommit,
+      pushRequestId: id,
+      record: await deps.attribution.attribution(sessionId),
+      requester: await requesterOf(sessionId, id),
+    });
+  }
+
+  async function bodyFor(
+    forge: RepositoryReadable & Pick<PullRequestWritable, "maxBodyLength">,
+    { repositoryId }: Pick<PullRequestSource, "repositoryId">,
+    content: PullRequestFields & { body?: string | undefined },
+    tail: string,
+  ): Promise<{
+    body: string;
+    source: PullRequestBodySource;
+    template: PullRequestTemplateRecord | null;
+    /** A legacy `body` that was cut to fit. */
+    cut?: boolean;
+  }> {
+    if (hasStructuredFields(content)) {
+      const read = await readRepositoryTemplate(forge);
+      if (read.kind === "skipped" && read.error !== undefined) {
+        logger.warn("Pull request template not read", { error: read.error });
+      }
+      const rendered = renderPullRequestBody({
+        fields: content,
+        locale: DEFAULT_USER_LOCALE,
+        tail,
+        maxLength: forge.maxBodyLength,
+        redact,
+        repository: { id: repositoryId, repositories: catalog.repositories },
+        template: read.kind === "found" ? read.template : null,
+      });
+      const record: PullRequestTemplateRecord =
+        read.kind === "found" && !rendered.templateUsed
+          ? { commit: read.commit, path: read.path, skipped: "too_large" }
+          : templateRecord(read);
+      return {
+        body: rendered.body,
+        source: {
+          kind: rendered.templateUsed ? "repository" : "platform",
+          ...(record.path === undefined ? {} : { path: record.path }),
+          ...(record.skipped === undefined ? {} : { skipped: record.skipped }),
+          ...(rendered.relatedDropped === 0
+            ? {}
+            : { related_dropped: rendered.relatedDropped }),
+        },
+        template: record,
+      };
+    }
+    const text = stripEngineSignatures(content.body ?? "");
+    const cleaned = cleanBody(text, forge.maxBodyLength - 2_000, redact);
+    return {
+      template: null,
+      body: withPullRequestTail(cleaned, tail),
+      source: { kind: content.body === undefined ? "platform" : "agent" },
+      cut: cleaned !== cleanBody(text, Number.POSITIVE_INFINITY, redact),
+    };
+  }
+
+  return { bodyFor, tailFor };
 }

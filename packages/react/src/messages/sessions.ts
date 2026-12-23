@@ -317,6 +317,7 @@ export const sessionsKo = {
   "session.composer.send": "보내기",
   "session.composer.hint":
     "Enter로 보내고 Shift+Enter로 줄을 바꿉니다. 지금 턴이 끝나면 다음 턴으로 이어집니다.",
+  "session.composer.drained": "답하면 하던 곳에서 이어 갑니다.",
   "session.composer.hintParked":
     "Enter로 보내고 Shift+Enter로 줄을 바꿉니다. 세션이 답을 기다리며 일시 정지했습니다. 요청에 답하면 그 답을 먼저 반영한 뒤 이 메시지를 처리합니다.",
   "session.composer.queued": "기다리는 메시지",
@@ -413,6 +414,8 @@ export const sessionsKo = {
   "session.event.storageUnavailable":
     "저장 서버에 닿지 못해 이 요청이 멈췄습니다. 이 요청에서 바뀐 파일은 저장되지 않았습니다.",
   "session.event.cutTurnRetrying": "하던 턴이 끊겨 다시 시도합니다.",
+  "session.event.drainHeld":
+    "서버가 거듭 내려가 일이 나아가지 않아 이어 가기를 멈췄습니다. 답하면 하던 곳에서 이어 갑니다.",
   "session.event.cutTurnGaveUp":
     "하던 턴이 끊겨 다시 시도했지만 이어 가지 못했습니다.",
   "session.event.emergencyStopped":
@@ -810,6 +813,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.composer.send": "Send",
   "session.composer.hint":
     "Enter sends; Shift+Enter starts a new line. It runs as the next turn once this one ends.",
+  "session.composer.drained": "Reply to go on from where it stopped.",
   "session.composer.hintParked":
     "Enter sends; Shift+Enter starts a new line. The session is paused while it waits for an answer. Once the request is answered, the answer is applied first and then this message runs.",
   "session.composer.queued": "Waiting messages",
@@ -906,6 +910,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.storageUnavailable":
     "Stopped because the storage server couldn't be reached. Files changed in this request weren't saved.",
   "session.event.cutTurnRetrying": "The turn was cut off. Trying again.",
+  "session.event.drainHeld":
+    "Servers kept shutting down before any step finished, so the work no longer carries on by itself. Reply to go on from where it stopped.",
   "session.event.cutTurnGaveUp":
     "The turn was cut off, and trying again did not get it going.",
   "session.event.emergencyStopped":
@@ -1300,6 +1306,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.composer.send": "送信",
   "session.composer.hint":
     "Enterで送信、Shift+Enterで改行します。現在のターンが終わると、次のターンとして実行されます。",
+  "session.composer.drained": "返信すると中断したところから続けます。",
   "session.composer.hintParked":
     "Enterで送信、Shift+Enterで改行します。セッションは回答を待ったまま一時停止しています。リクエストに答えると、その回答を先に反映してから、このメッセージを実行します。",
   "session.composer.queued": "待機中のメッセージ",
@@ -1391,6 +1398,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "保存サーバーに接続できず、この依頼は止まりました。この依頼で変更したファイルは保存されていません。",
   "session.event.cutTurnRetrying":
     "作業中のターンが途切れたため、再試行します。",
+  "session.event.drainHeld":
+    "サーバーの停止が続いて作業が進まないため、自動の再開を止めました。返信すると中断したところから続けます。",
   "session.event.cutTurnGaveUp":
     "作業中のターンが途切れ、再試行しましたが続けられませんでした。",
   "session.event.emergencyStopped":

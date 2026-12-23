@@ -7,6 +7,7 @@ import type {
 } from "@werft-ai/runtime-core/testing";
 import { installedRuntimes } from "@werft-ai/runtime-registry";
 import type { WorkerTimeouts } from "./config.ts";
+import type { EngineExitWatch } from "./engine-processes.ts";
 import { FakeWorkerGateway } from "./testing/fake-gateway.ts";
 import { noWorkspace } from "./testing/no-workspace.ts";
 import {
@@ -16,6 +17,7 @@ import {
 } from "./testing/scripted-engine.ts";
 import { unwiredCheckpoints } from "./testing/unwired-checkpoints.ts";
 import { waitFor } from "./testing/wait-for.ts";
+import { WORKING_CPU_TICKS } from "./turn-stall.ts";
 import {
   inputUuid,
   type RuntimeRegistry,
@@ -121,6 +123,7 @@ function harness(
     stallAfterSec?: number;
     timeouts?: Partial<WorkerTimeouts>;
     wrap?: (run: AgentRun) => AgentRun;
+    engines?: EngineExitWatch;
   } = {},
 ) {
   const gateway = new FakeWorkerGateway();
@@ -145,8 +148,43 @@ function harness(
     timeouts: { ...timeouts, ...options.timeouts },
     workspace: noWorkspace,
     eventCodecFor: () => codec,
+    ...(options.engines && { engines: options.engines }),
   });
   return { gateway, host, launched, runtime };
+}
+
+/** One process under the engine that has used `cpuTicks` more at each look. */
+function toolProcess(cpuTicks: number): EngineExitWatch {
+  let used = 0;
+  return {
+    descendants: async () => [7],
+    usage: async () => {
+      used += cpuTicks;
+      return new Map([[7, { cpuTicks: used, ioBytes: 0 }]]);
+    },
+    exited: async () => true,
+    running: [],
+    kill: () => {},
+  };
+}
+
+/** A run whose engine says a tool is executing. */
+function executing(run: AgentRun): AgentRun {
+  return Object.assign(Object.create(run) as AgentRun, {
+    parkable: () => ({ ok: false, reason: "tool_executing" }) as const,
+  });
+}
+
+/** A tool call that prints nothing for `quietMs`, then returns. */
+function quietTool(quietMs: number): ScriptedStep[] {
+  return [
+    { type: "await-input" },
+    { type: "emit", message: toolUse(["t1"]) },
+    { type: "delay", delayMs: quietMs },
+    { type: "emit", message: toolOutput("t1") },
+    { type: "emit", message: result(1) },
+    { type: "await-input" },
+  ];
 }
 
 describe("WorkerHost stalled turn", () => {
@@ -258,6 +296,62 @@ describe("WorkerHost stalled turn", () => {
 
     const summary = await host.runLoop();
 
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "failed", reason: TURN_STALLED_REASON },
+    ]);
+  });
+
+  test("a silent tool whose process keeps using CPU is not stalled", async () => {
+    const { gateway, host } = harness(quietTool(600), {
+      stallAfterSec: 0.1,
+      engines: toolProcess(WORKING_CPU_TICKS),
+      wrap: executing,
+    });
+    gateway.enqueue("build quietly");
+
+    expect((await host.runLoop()).turns).toEqual([
+      { turnId: "1", status: "completed", reason: null },
+    ]);
+  });
+
+  test("a silent tool whose process does not move is stalled", async () => {
+    const { gateway, host } = harness(quietTool(10_000), {
+      stallAfterSec: 0.1,
+      engines: toolProcess(0),
+      wrap: executing,
+    });
+    gateway.enqueue("wait on nothing");
+
+    expect((await host.runLoop()).turns).toEqual([
+      { turnId: "1", status: "failed", reason: TURN_STALLED_REASON },
+    ]);
+  });
+
+  test("processes at work with no tool running do not hold the clock off", async () => {
+    const { gateway, host } = harness(quietTool(10_000), {
+      stallAfterSec: 0.1,
+      engines: toolProcess(WORKING_CPU_TICKS),
+    });
+    gateway.enqueue("a request that never answers");
+
+    expect((await host.runLoop()).turns).toEqual([
+      { turnId: "1", status: "failed", reason: TURN_STALLED_REASON },
+    ]);
+  });
+
+  test("past the turn's time limit a silent tool at work is stalled too", async () => {
+    const { gateway, host } = harness(quietTool(10_000), {
+      stallAfterSec: 0.1,
+      timeouts: { maxTurnMs: 300 },
+      engines: toolProcess(WORKING_CPU_TICKS),
+      wrap: executing,
+    });
+    gateway.enqueue("spin");
+
+    const started = performance.now();
+    const summary = await host.runLoop();
+
+    expect(performance.now() - started).toBeGreaterThanOrEqual(300);
     expect(summary.turns).toEqual([
       { turnId: "1", status: "failed", reason: TURN_STALLED_REASON },
     ]);

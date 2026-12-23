@@ -49,6 +49,7 @@ const turn = (
   channel: "web",
   created_by: { user_id: "u1", display_name: "김도현" },
   requester: null,
+  routine: null,
   slack_permalink: null,
   slack_channel: null,
   source_deleted_at: null,

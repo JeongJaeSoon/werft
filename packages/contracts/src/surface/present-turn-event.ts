@@ -67,6 +67,7 @@ export type TurnEventMessageKey =
   | "session.event.workerGone"
   | "session.event.cutTurnRetrying"
   | "session.event.cutTurnGaveUp"
+  | "session.event.drainHeld"
   | "session.event.modelMigrated"
   | "session.event.agentReleaseChanged"
   | "session.event.agentReleaseChangedModel"
@@ -420,6 +421,9 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
           }),
         ],
       };
+    }
+    if (data.subtype === "turn_drain_held") {
+      return { label, summary: [message("session.event.drainHeld")] };
     }
     // The release ids it carries name nothing to a reader; the models do,
     // and an event from before they were recorded has none.
