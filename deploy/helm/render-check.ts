@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { packageChart } from "../../.github/scripts/chart-package.ts";
-import { DEFAULT_DRAIN_CAP_MS } from "../../apps/egress-proxy/src/drain.ts";
+import { DEFAULT_DRAIN_CAP_MS } from "../../apps/egress-proxy/src/drain-limits.ts";
 import {
   REFUSED,
   RUNTIME_CLASS_NAME_CASES,

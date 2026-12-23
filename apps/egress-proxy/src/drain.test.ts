@@ -10,6 +10,10 @@ import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+  startDrainAuthorizer,
+  startHeldUpstream,
+} from "@werft-ai/testkit/fakes/drain";
 import { startCredentialProxy } from "./credential.ts";
 import { drainThenStop } from "./drain.ts";
 import { createProxyLogger } from "./logger.ts";
@@ -60,77 +64,21 @@ afterEach(() => {
   for (const stop of stops.splice(0)) stop();
 });
 
-/** An upstream whose answers stay open until `finish`. */
 function upstream(tls = false, answer?: () => Response) {
-  const finishers: Array<() => void> = [];
-  const server = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    idleTimeout: 30,
+  const server = startHeldUpstream({
     ...(tls ? { tls: { cert: certificate.cert, key: certificate.pair } } : {}),
-    fetch: (request) =>
-      answer?.() ??
-      (new URL(request.url).pathname.endsWith("/short")
-        ? new Response("short")
-        : new Response(
-            new ReadableStream({
-              start(controller) {
-                controller.enqueue(new TextEncoder().encode("first,"));
-                finishers.push(() => {
-                  controller.enqueue(new TextEncoder().encode("last"));
-                  controller.close();
-                });
-              },
-            }),
-          )),
+    ...(answer ? { answer } : {}),
   });
-  stops.push(() => void server.stop(true));
-  return {
-    port: server.port ?? 0,
-    finish: () => {
-      for (const finish of finishers.splice(0)) finish();
-    },
-  };
+  stops.push(server.stop);
+  return server;
 }
 
 /** The credential routes in front of `up`, under a grant `ended` can end. */
 function credentialProxy(upstreamPort: number) {
-  let ended = false;
-  let released = 0;
-  let counted = 0;
-  const authorizer = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    async fetch(request) {
-      const path = new URL(request.url).pathname;
-      if (path === "/private-deny") {
-        return new Response("no", { status: 404 });
-      }
-      if (path === "/exchanges") {
-        const { op } = (await request.json()) as { op?: string };
-        if (op === "release") {
-          // Slow enough that a stop which does not wait for it would be seen.
-          await Bun.sleep(100);
-          released += 1;
-        }
-        return Response.json({ state: "open" }, { status: 201 });
-      }
-      if (path === "/usage") {
-        await Bun.sleep(100);
-        counted += 1;
-        return Response.json({});
-      }
-      if (ended) return new Response("ended", { status: 403 });
-      return Response.json({
-        session_id: "sess-1",
-        attempt_id: "att-1",
-        upstream: { url: `http://${HOST}:${upstreamPort}`, headers: [] },
-      });
-    },
-  });
+  const authorizer = startDrainAuthorizer(`http://${HOST}:${upstreamPort}`);
   const server = startCredentialProxy({
     authorizer: {
-      url: `http://127.0.0.1:${authorizer.port}`,
+      url: authorizer.url,
       token: bearer,
     },
     hostname: "127.0.0.1",
@@ -143,10 +91,7 @@ function credentialProxy(upstreamPort: number) {
     resolve,
     regrantIntervalMs: 20,
   });
-  stops.push(
-    () => server.stop(),
-    () => void authorizer.stop(true),
-  );
+  stops.push(() => server.stop(), authorizer.stop);
   const call = () =>
     fetch(`http://127.0.0.1:${server.port}/provider/v1/messages`, {
       method: "POST",
@@ -156,11 +101,9 @@ function credentialProxy(upstreamPort: number) {
   return {
     server,
     call,
-    end: () => {
-      ended = true;
-    },
-    released: () => released,
-    counted: () => counted,
+    end: authorizer.end,
+    released: authorizer.released,
+    counted: authorizer.counted,
   };
 }
 

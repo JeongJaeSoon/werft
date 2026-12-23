@@ -1,7 +1,6 @@
+import { DEFAULT_DRAIN_CAP_MS } from "./drain-limits.ts";
 import type { ProxyLogger } from "./logger.ts";
 
-/** The longest a stopping proxy waits for the calls under way. */
-export const DEFAULT_DRAIN_CAP_MS = 120_000;
 /**
  * What a forward connection gets once those are over: its bytes are TLS, so
  * one that is idle looks like one at work.

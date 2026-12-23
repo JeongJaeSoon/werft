@@ -64,9 +64,10 @@ const MIB = 1024 * 1024;
  */
 export async function main(
   environment: NodeJS.ProcessEnv = process.env,
-  /** How long a stop waits for the calls under way; DEFAULT_DRAIN_CAP_MS. */
-  drainCapMs?: number,
+  /** `drainCapMs`: how long a stop waits for the calls under way. */
+  stopping: { drainCapMs?: number | undefined } = {},
 ): Promise<{ readonly port: number; stop(): void | Promise<void> }> {
+  const { drainCapMs } = stopping;
   const config = egressProxyConfigFromEnv(environment);
   const logger = createProxyLogger(config.logLevel, undefined, {
     service: PROXY_SERVICE,
@@ -349,7 +350,9 @@ export function drainCapOf(args: string[]): number | undefined {
 }
 
 if (import.meta.main) {
-  const server = await main(process.env, drainCapOf(process.argv.slice(2)));
+  const server = await main(process.env, {
+    drainCapMs: drainCapOf(process.argv.slice(2)),
+  });
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     // Once: the same signal again ends the process without the drain.
     process.once(signal, () => {
