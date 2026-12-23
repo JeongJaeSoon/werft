@@ -10,7 +10,7 @@ import {
   type SurfaceInboundEventStore,
   type SurfaceInboundFence,
 } from "@werft-ai/platform";
-import { and, eq, gt, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import {
   dropBufferedInputs,
   holdBufferedInput,
@@ -172,13 +172,9 @@ export function createPostgresSlackInboundEventStore(
                   SELECT q.id FROM (
                     SELECT s.id, s.attempts, s.claim_token, s.lease_expires_at,
                       s.next_attempt_at, s.lane, s.conversation_key, s.aside,
+                      -- A channel event does not wait for a thread set aside:
+                      -- what waits there is judged again with what it changed.
                       row_number() OVER (PARTITION BY s.lane, s.aside ORDER BY ${order("s")}) AS place,
-                      -- A channel event keeps its place behind a thread set
-                      -- aside: a leave or an archive changes who may see it.
-                      COALESCE(bool_or(s.aside) OVER (
-                        PARTITION BY s.lane ORDER BY ${order("s")}
-                        ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
-                      ), false) AS behind_aside,
                       -- A late retry of an older event must not run beside
                       -- the one its channel already has in flight.
                       bool_or(s.claim_token IS NOT NULL AND s.lease_expires_at > now())
@@ -212,7 +208,6 @@ export function createPostgresSlackInboundEventStore(
                     AND (q.next_attempt_at IS NULL OR q.next_attempt_at <= now())
                     AND (q.lane IS NULL OR (
                       q.place = 1 AND NOT q.busy AND NOT q.aside
-                      AND (q.conversation_key IS NOT NULL OR NOT q.behind_aside)
                     ))
                   )
                   SELECT heads.id FROM heads
@@ -250,7 +245,7 @@ export function createPostgresSlackInboundEventStore(
               a.receivedAt.getTime() - b.receivedAt.getTime() ||
               a.id.localeCompare(b.id),
           )
-          .map(({ receivedAt: _, claimToken, payload, ...row }) => ({
+          .map(({ claimToken, payload, ...row }) => ({
             ...row,
             // Set by this very update, and received rows keep their payload
             // (slack_inbound_events_payload_check).
@@ -273,6 +268,23 @@ export function createPostgresSlackInboundEventStore(
 
     async complete(fence, input) {
       return db.transaction(async (tx) => {
+        // What a person who leaves wrote and still waits is not delivered.
+        // Before the leave's own end, which clears its payload.
+        await tx.execute(sql`
+          UPDATE slack_inbound_events f
+          SET status = 'processed', payload = NULL, next_attempt_at = NULL,
+            claim_token = NULL, lease_expires_at = NULL
+          FROM slack_inbound_events h
+          WHERE h.id = ${fence.id}::uuid
+            AND h.claim_token = ${fence.claimToken}::uuid
+            AND h.lease_expires_at > now()
+            AND h.event_type = 'member_left_channel'
+            AND f.status = 'received' AND f.id <> h.id
+            AND f.conversation_key IS NOT NULL
+            AND ${lane("f")} = ${lane("h")}
+            AND f.payload -> 'event' ->> 'user' = h.payload -> 'event' ->> 'user'
+            AND ${order("f")} < ${order("h")}
+            AND (f.claim_token IS NULL OR f.lease_expires_at <= now())`);
         const [row] = await tx
           .update(t)
           .set({ status: "processed", payload: null, ...released })
@@ -347,6 +359,55 @@ export function createPostgresSlackInboundEventStore(
             channel_id: received.channelId,
           });
         }
+        return true;
+      });
+    },
+
+    async expire(fence, { olderThanMs, line }) {
+      return db.transaction(async (tx) => {
+        const gone = rowsOf<{ id: string; writer: string | null }>(
+          await tx.execute(sql`
+            SELECT f.id, CASE WHEN f.from_bot IS TRUE THEN NULL
+              ELSE f.payload -> 'event' ->> 'user' END AS writer
+            FROM slack_inbound_events h
+            JOIN slack_inbound_events f ON f.id = h.id OR (
+              f.status = 'received' AND f.conversation_key = h.conversation_key
+              AND ${lane("f")} = ${lane("h")}
+              AND f.received_at <= now()
+                - ${olderThanMs} * interval '1 millisecond'
+              AND (f.claim_token IS NULL OR f.lease_expires_at <= now()))
+            WHERE h.id = ${fence.id}::uuid
+              AND h.claim_token = ${fence.claimToken}::uuid
+              AND h.lease_expires_at > now()
+            ORDER BY ${order("f")}
+            FOR UPDATE OF f`),
+        );
+        if (gone.length === 0) return false;
+        await tx
+          .update(t)
+          .set({
+            status: "processed",
+            payload: null,
+            nextAttemptAt: null,
+            ...released,
+          })
+          .where(
+            inArray(
+              t.id,
+              gone.map((row) => row.id),
+            ),
+          );
+        const writers = [
+          ...new Set(gone.flatMap((row) => (row.writer ? [row.writer] : []))),
+        ];
+        if (writers.length === 0) return true;
+        const { createPostgresSlackOutboxStore } = await import(
+          "./slack-outbox.ts"
+        );
+        const told = await createPostgresSlackOutboxStore(tx).enqueue(
+          line(writers),
+        );
+        if (told === "enqueued") await wakeSlack(tx, "outbox");
         return true;
       });
     },

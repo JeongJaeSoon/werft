@@ -24,6 +24,7 @@ import {
   slackSessionStopParticipation,
 } from "./channel-stop.ts";
 import { closeProgressLines } from "./muted-lines.ts";
+import { reservationHold } from "./session-link-openers.ts";
 
 const t = sessionLinks;
 
@@ -328,6 +329,8 @@ export function createPostgresSessionLinkStore(db: Database): SessionLinkStore {
         return true;
       });
     },
+
+    openingHold: (link) => reservationHold(db, link),
 
     async reopen(linkId, openedByTs) {
       await db
