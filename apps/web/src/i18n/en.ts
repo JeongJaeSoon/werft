@@ -63,6 +63,7 @@ import { slackChannelKindCheckEn } from "./slack-channel-kind-check.ts";
 import { teamBudgetEn } from "./team-budget.ts";
 import { teamsEn } from "./teams.ts";
 import { usageEn } from "./usage.ts";
+import { watchedWaitsEn } from "./watched-waits.ts";
 import { workspaceEn } from "./workspace.ts";
 import { workspaceMcpEn } from "./workspace-mcp.ts";
 
@@ -537,6 +538,7 @@ export const en: Record<MessageKey, string> = {
   ...agentAccessEn,
   ...agentConversationsEn,
   ...agentFollowUpsEn,
+  ...watchedWaitsEn,
   ...agentProposalsEn,
   ...agentRoutinesEn,
   ...agentMemoryEn,

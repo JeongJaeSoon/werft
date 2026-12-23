@@ -1,6 +1,15 @@
+-- migrate:no-transaction
 -- What came in from outside for an agent, and what became of it. A new table
 -- that references no other, so adding it locks nothing in use.
-CREATE TABLE "inbound_events" (
+-- `agent_waits` gains the turn that armed a session's wait and one more way
+-- to end. The column is nullable with no default, so no row is rewritten.
+-- Each CHECK is added NOT VALID, dropped first in the same statement so no
+-- write lands between, then validated in a statement of its own, so no scan
+-- holds a write lock. The wait on another session's lock ends, and the
+-- migration is run again: every statement may run again. An older image
+-- writes no row of either table.
+SET lock_timeout = '30s';--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS "inbound_events" (
 	"id" uuid PRIMARY KEY NOT NULL,
 	"workspace_id" uuid NOT NULL,
 	"agent_id" uuid NOT NULL,
@@ -41,14 +50,14 @@ CREATE TABLE "inbound_events" (
 	CONSTRAINT "inbound_events_settled_check" CHECK (("inbound_events"."state" = 'received') = ("inbound_events"."settled_at" IS NULL))
 );
 --> statement-breakpoint
-ALTER TABLE "inbound_events" ADD CONSTRAINT "inbound_events_resend_fk" FOREIGN KEY ("resend_of") REFERENCES "public"."inbound_events"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-CREATE UNIQUE INDEX "inbound_events_dedupe_uniq" ON "inbound_events" USING btree ("source","dedupe_key","target_kind",coalesce("target_id", '00000000-0000-0000-0000-000000000000'::uuid));--> statement-breakpoint
-CREATE INDEX "inbound_events_agent_idx" ON "inbound_events" USING btree ("agent_id","received_at");--> statement-breakpoint
-CREATE INDEX "inbound_events_target_idx" ON "inbound_events" USING btree ("target_id","received_at");--> statement-breakpoint
-CREATE INDEX "inbound_events_open_idx" ON "inbound_events" USING btree ("received_at") WHERE "inbound_events"."state" = 'received';--> statement-breakpoint
+ALTER TABLE "inbound_events" DROP CONSTRAINT IF EXISTS "inbound_events_resend_fk", ADD CONSTRAINT "inbound_events_resend_fk" FOREIGN KEY ("resend_of") REFERENCES "public"."inbound_events"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS "inbound_events_dedupe_uniq" ON "inbound_events" USING btree ("source","dedupe_key","target_kind",coalesce("target_id", '00000000-0000-0000-0000-000000000000'::uuid));--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "inbound_events_agent_idx" ON "inbound_events" USING btree ("agent_id","received_at");--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "inbound_events_target_idx" ON "inbound_events" USING btree ("target_id","received_at");--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "inbound_events_open_idx" ON "inbound_events" USING btree ("received_at") WHERE "inbound_events"."state" = 'received';--> statement-breakpoint
 -- A row changes once, from received to how it ended. The apps' role may
 -- update the table, so the database holds this, not only the store.
-CREATE FUNCTION "inbound_events_settle_once"() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION "inbound_events_settle_once"() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF OLD."state" <> 'received' THEN
     RAISE EXCEPTION 'inbound_events: a settled row is not changed';
@@ -60,14 +69,14 @@ BEGIN
   RETURN NEW;
 END
 $$;--> statement-breakpoint
+DROP TRIGGER IF EXISTS "inbound_events_settle_once" ON "inbound_events";--> statement-breakpoint
 CREATE TRIGGER "inbound_events_settle_once" BEFORE UPDATE ON "inbound_events"
   FOR EACH ROW EXECUTE FUNCTION "inbound_events_settle_once"();--> statement-breakpoint
--- No release has written a row of agent_waits yet, so its checks change with
--- nothing to read through.
-ALTER TABLE "agent_waits" DROP CONSTRAINT "agent_waits_end_reason_check";--> statement-breakpoint
-ALTER TABLE "agent_waits" DROP CONSTRAINT "agent_waits_place_check";--> statement-breakpoint
-ALTER TABLE "agent_waits" ADD COLUMN "armed_turn_sequence" integer;--> statement-breakpoint
-ALTER TABLE "agent_waits" ADD CONSTRAINT "agent_waits_end_reason_check" CHECK ("agent_waits"."end_reason" IS NULL OR "agent_waits"."end_reason" IN ('done','expired','cancelled_by_person','cancelled_by_agent','place_gone','asker_gone'));--> statement-breakpoint
-ALTER TABLE "agent_waits" ADD CONSTRAINT "agent_waits_place_check" CHECK (("agent_waits"."session_id" IS NULL) = ("agent_waits"."armed_turn_sequence" IS NULL)
+ALTER TABLE "agent_waits" ADD COLUMN IF NOT EXISTS "armed_turn_sequence" integer;--> statement-breakpoint
+ALTER TABLE "agent_waits" DROP CONSTRAINT IF EXISTS "agent_waits_end_reason_check", ADD CONSTRAINT "agent_waits_end_reason_check" CHECK ("agent_waits"."end_reason" IS NULL OR "agent_waits"."end_reason" IN ('done','expired','cancelled_by_person','cancelled_by_agent','place_gone','asker_gone')) NOT VALID;--> statement-breakpoint
+ALTER TABLE "agent_waits" VALIDATE CONSTRAINT "agent_waits_end_reason_check";--> statement-breakpoint
+ALTER TABLE "agent_waits" DROP CONSTRAINT IF EXISTS "agent_waits_place_check", ADD CONSTRAINT "agent_waits_place_check" CHECK (("agent_waits"."session_id" IS NULL) = ("agent_waits"."armed_turn_sequence" IS NULL)
         AND ("agent_waits"."topic_id" IS NULL) = ("agent_waits"."armed_turn_id" IS NULL)
-        AND num_nonnulls("agent_waits"."session_id", "agent_waits"."topic_id") = 1);
+        AND num_nonnulls("agent_waits"."session_id", "agent_waits"."topic_id") = 1) NOT VALID;--> statement-breakpoint
+ALTER TABLE "agent_waits" VALIDATE CONSTRAINT "agent_waits_place_check";--> statement-breakpoint
+RESET lock_timeout;

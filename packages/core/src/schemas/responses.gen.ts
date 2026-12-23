@@ -313,6 +313,10 @@ import {
 import {
   listTaskProposalsResponseSchema,
 } from "@werft-ai/contracts/task-proposals-api";
+import {
+  cancelWaitResponseSchema,
+  listWatchesResponseSchema,
+} from "@werft-ai/contracts/watches-api";
 import type { ZodType } from "zod";
 
 /**
@@ -558,6 +562,8 @@ export const responseSchemas = {
   "GET /v1/agents/{id}/conversation-turns/{turn_id}": readConversationTurnResponseSchema,
   "GET /v1/task-proposals": listTaskProposalsResponseSchema,
   "POST /v1/agents/{id}/task-proposals/{proposal_id}/start": startTaskProposalResponseSchema,
+  "GET /v1/watches": listWatchesResponseSchema,
+  "POST /v1/waits/{wait_id}/cancel": cancelWaitResponseSchema,
   "GET /v1/agents/{id}/follow-ups": listFollowUpsResponseSchema,
   "POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel": cancelFollowUpResponseSchema,
   "GET /v1/agents/{id}/dm/topics": listDmTopicsResponseSchema,

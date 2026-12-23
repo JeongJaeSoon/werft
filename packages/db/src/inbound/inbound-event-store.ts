@@ -3,7 +3,17 @@ import type {
   InboundEventStore,
   InboundTurn,
 } from "@werft-ai/platform";
-import { and, desc, eq, isNull, ne, type SQL } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  lte,
+  ne,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { inboundEvents } from "./schema.ts";
 
@@ -134,13 +144,34 @@ export function createPostgresInboundEventStore(
         limit,
       ),
 
-    listOfWait: (workspaceId, waitId, limit) =>
-      newest(
-        and(
-          eq(inboundEvents.workspaceId, workspaceId),
-          eq(inboundEvents.targetId, waitId),
+    async listOfWaits(workspaceId, waitIds, limit) {
+      const ranked = db
+        .select({
+          id: inboundEvents.id,
+          place: sql<number>`row_number() OVER (
+            PARTITION BY ${inboundEvents.targetId}
+            ORDER BY ${inboundEvents.receivedAt} DESC, ${inboundEvents.id} DESC)`.as(
+            "place",
+          ),
+        })
+        .from(inboundEvents)
+        .where(
+          and(
+            eq(inboundEvents.workspaceId, workspaceId),
+            inArray(inboundEvents.targetId, [...waitIds]),
+          ),
+        )
+        .as("ranked");
+      return newest(
+        inArray(
+          inboundEvents.id,
+          db
+            .select({ id: ranked.id })
+            .from(ranked)
+            .where(lte(ranked.place, limit)),
         ),
-        limit,
-      ),
+        limit * waitIds.length,
+      );
+    },
   };
 }

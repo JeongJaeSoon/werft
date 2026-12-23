@@ -77,10 +77,10 @@ export interface InboundEventStore {
     agentId: AgentId,
     limit: number,
   ): Promise<InboundEvent[]>;
-  /** Newest first. */
-  listOfWait(
+  /** Newest first, `limit` at most for each wait. */
+  listOfWaits(
     workspaceId: WorkspaceId,
-    waitId: WaitId,
+    waitIds: readonly WaitId[],
     limit: number,
   ): Promise<InboundEvent[]>;
 }

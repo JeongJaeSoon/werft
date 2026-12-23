@@ -112,7 +112,7 @@ describe("the inbound event store", () => {
     const event = await recorded();
     expect(await store.record(input({ workspaceId: elsewhere }))).toBeNull();
     expect(await store.listOfAgent(elsewhere, agentId, 100)).toEqual([]);
-    expect(await store.listOfWait(elsewhere, waitId, 100)).toEqual([]);
+    expect(await store.listOfWaits(elsewhere, [waitId], 100)).toEqual([]);
     expect(
       await store.settle(elsewhere, event.id, {
         state: "dropped",
@@ -176,11 +176,17 @@ describe("the inbound event store", () => {
     expect(ids(await store.listOfAgent(workspaceId, agentId, 1))).toEqual([
       unwaited.id,
     ]);
-    const ofWait = ids(await store.listOfWait(workspaceId, waitId, 100));
-    expect(ofWait).toContain(recent.id);
-    expect(ofWait).not.toContain(unwaited.id);
-    expect(ids(await store.listOfWait(workspaceId, waitId, 1))).toEqual([
-      recent.id,
-    ]);
+    const other = randomUUID() as WaitId;
+    const target = { kind: "wait" as const, id: other };
+    const theirs = await recorded({ dedupeKey: "e", target, now: later(500) });
+    const ofWaits = async (waits: WaitId[], limit: number) =>
+      ids(await store.listOfWaits(workspaceId, waits, limit));
+    const ofOne = await ofWaits([waitId], 100);
+    expect(ofOne).toContain(recent.id);
+    expect(ofOne).not.toContain(unwaited.id);
+    expect(ofOne).not.toContain(theirs.id);
+    // The limit is each wait's own.
+    expect(await ofWaits([waitId, other], 1)).toEqual([recent.id, theirs.id]);
+    expect(await ofWaits([], 1)).toEqual([]);
   });
 });

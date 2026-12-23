@@ -5,6 +5,7 @@ import {
   type ConversationId,
   type ConversationTopicId,
   type ConversationTurnId,
+  type SessionId,
   scopesForRole,
   type UserId,
 } from "@werft-ai/contracts";
@@ -30,6 +31,8 @@ const OUTSIDER = crypto.randomUUID();
 const PUBLIC = crypto.randomUUID() as ConversationId;
 const PRIVATE = crypto.randomUUID() as ConversationId;
 const SEEN_PRIVATE = crypto.randomUUID() as ConversationId;
+const ELSEWHERE = crypto.randomUUID() as ConversationId;
+const SESSION = crypto.randomUUID() as SessionId;
 const RECEIPT = crypto.randomUUID();
 
 // Roles are the fake policy's to judge; every caller is a plain member.
@@ -101,6 +104,7 @@ function listed(
     endedAt: null,
     heldAt: null,
     closed: conversationId !== PUBLIC,
+    sessionId: SESSION,
     thread: {
       teamId: "T0FOLLOW",
       channelId: "C0FOLLOW",
@@ -114,7 +118,7 @@ const CONVERSATIONS: FollowUpConversation[] = [
   { conversationId: PUBLIC, closed: false, pending: 2 },
   { conversationId: PRIVATE, closed: true, pending: 3 },
   { conversationId: SEEN_PRIVATE, closed: true, pending: 1 },
-];
+].map((of) => ({ ...of, agentId: AGENT, ended: 0 }));
 
 function service(
   rows: readonly FollowUpListed[] = [],
@@ -129,18 +133,31 @@ function service(
     find: async (workspaceId, id) =>
       rows.find((row) => row.workspaceId === workspaceId && row.id === id) ??
       null,
-    conversations: async (workspaceId, agentId) =>
-      workspaceId === WORKSPACE && agentId === AGENT ? CONVERSATIONS : [],
+    conversations: async ({ workspaceId, agentId, askedBy }) =>
+      agentId === null
+        ? rows
+            .filter((row) => row.askedBy.id === askedBy)
+            .map(({ conversationId, agentId, closed }) => ({
+              conversationId,
+              agentId,
+              closed,
+              pending: 1,
+              ended: 2,
+            }))
+        : workspaceId === WORKSPACE && agentId === AGENT
+          ? CONVERSATIONS
+          : [],
     page: async (input) => {
       paged.push(input);
-      return {
-        items: rows.filter(
+      return rows
+        .filter(
           (row) =>
-            input.conversationIds === null ||
-            input.conversationIds.includes(row.conversationId),
-        ),
-        nextCursor: null,
-      };
+            (input.conversationIds === null ||
+              input.conversationIds.includes(row.conversationId)) &&
+            (input.askedBy === undefined || row.askedBy.id === input.askedBy),
+        )
+        .slice(0, input.limit)
+        .map((row) => ({ at: "1", cursor: `after ${row.id}`, row }));
     },
     cancelAudited: async (input) => {
       cancelled.push(input);
@@ -265,6 +282,78 @@ describe("who reads an agent's follow-ups", () => {
     }
     expect(paged).toEqual([]);
     expect(cancelled).toEqual([]);
+  });
+
+  test("a page ends at its limit and names the next only when more follow", async () => {
+    const { followUps } = service([open, seen]);
+    const read = (limit: number) =>
+      followUps.list(person(ADMIN), AGENT, { limit });
+    expect(await read(1)).toMatchObject({
+      items: [{ id: open.id }],
+      next_cursor: `after ${open.id}`,
+    });
+    expect((await read(2)).next_cursor).toBeNull();
+  });
+
+  const PAGE = { state: null, cursor: undefined, limit: 50 };
+
+  test("a person reads those they asked for by each agent's own rule: none of an agent or a conversation they may not see", async () => {
+    const asked = (
+      by: string,
+      conversationId: ConversationId,
+      agentId = AGENT,
+    ) => listed(conversationId, { askedBy: { kind: "user", id: by }, agentId });
+    const read = async (
+      by: string,
+      rows: FollowUpListed[],
+      more: string[] = [],
+    ) => {
+      const { followUps } = service(rows, more);
+      const mine = await followUps.rows(person(by), { agentId: null }, PAGE);
+      return {
+        open: mine.open,
+        ended: mine.ended,
+        rows: mine.rows.map(({ row }) => [
+          row.follow_up.id,
+          row.session_id,
+          row.follow_up.withheld,
+        ]),
+      };
+    };
+    const seenHere = asked(MEMBER, PUBLIC);
+    const unseen = asked(MEMBER, PRIVATE);
+    const elsewhere = asked(MEMBER, ELSEWHERE, OTHER_AGENT);
+    const view = `conversation.view ${ELSEWHERE} ${MEMBER}`;
+    const rows = [open, seenHere, unseen, elsewhere];
+    expect(await read(MEMBER, rows, [view])).toEqual({
+      open: 1,
+      ended: 2,
+      rows: [[seenHere.id, SESSION, false]],
+    });
+    const sees = `agent.read ${OTHER_AGENT} ${MEMBER}`;
+    expect(await read(MEMBER, rows, [view, sees])).toEqual({
+      open: 2,
+      ended: 4,
+      rows: [
+        [seenHere.id, SESSION, false],
+        [elsewhere.id, SESSION, false],
+      ],
+    });
+    // An admin of the agent sees the line, not its note or its session.
+    const admins = asked(ADMIN, PRIVATE);
+    expect(await read(ADMIN, [admins])).toEqual({
+      open: 1,
+      ended: 2,
+      rows: [[admins.id, null, true]],
+    });
+  });
+
+  test("a key asked for its own is refused", async () => {
+    const { followUps } = service([open]);
+    const read = followUps.rows(testCaller(WORKSPACE), { agentId: null }, PAGE);
+    expect(codeOf(await read.catch((error: unknown) => error))).toBe(
+      "FORBIDDEN",
+    );
   });
 
   test("an item names a Werft user who asked, never a Slack one, and its thread's link", async () => {

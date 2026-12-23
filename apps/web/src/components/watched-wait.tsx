@@ -1,0 +1,360 @@
+import { Link as RouterLink } from "@tanstack/react-router";
+import type { components } from "@werft-ai/client";
+import {
+  Button,
+  Code,
+  KeyValueList,
+  Link,
+  StatusText,
+  TableTime,
+  Text,
+} from "@werft-ai/ui";
+import { ChevronRight } from "lucide-react";
+import type { ReactNode } from "react";
+import {
+  type Locale,
+  type MessageKey,
+  type Translate,
+  useI18n,
+} from "../i18n/i18n.tsx";
+import { withNodes } from "./with-nodes.tsx";
+
+// The pieces of one wait in a list of what agents watch. They know nothing of
+// the table around them, so any list of waits draws the same row.
+
+export type Watch =
+  components["schemas"]["ListWatchesResponse"]["items"][number];
+export type Wait = Extract<Watch, { type: "wait" }>["wait"];
+type WaitEvent = Wait["events"][number];
+
+// Each table is keyed by the server's words. A value a later server adds
+// still lists, as unknown.
+const TARGET_LABEL = {
+  pr_checks: "waits.on.pr_checks",
+  pr_review: "waits.on.pr_review",
+  pr_merged: "waits.on.pr_merged",
+} as const satisfies Record<string, MessageKey>;
+
+const STATE_LABEL = {
+  waiting: "waits.state.waiting",
+  waking: "waits.state.waking",
+  held: "waits.state.held",
+  ended: "waits.state.ended",
+} as const satisfies Record<Wait["state"], MessageKey>;
+
+const HELD_LABEL = {
+  same_failure: "waits.held.same_failure",
+  budget: "waits.held.budget",
+  work_stopped: "waits.held.work_stopped",
+} as const satisfies Record<NonNullable<Wait["held_reason"]>, MessageKey>;
+
+const END_LABEL = {
+  done: "waits.end.done",
+  expired: "waits.end.expired",
+  cancelled_by_person: "waits.end.cancelled_by_person",
+  cancelled_by_agent: "waits.end.cancelled_by_agent",
+  place_gone: "waits.end.place_gone",
+  asker_gone: "waits.end.asker_gone",
+} as const satisfies Record<NonNullable<Wait["end_reason"]>, MessageKey>;
+
+const RESULT_LABEL = {
+  received: "waits.result.received",
+  delivered: "waits.result.delivered",
+  dropped: "waits.result.dropped",
+  failed: "waits.result.failed",
+} as const satisfies Record<WaitEvent["state"], MessageKey>;
+
+const DROP_LABEL = {
+  not_repository_writer: "waits.drop.not_repository_writer",
+  not_a_person: "waits.drop.not_a_person",
+  already_a_turn: "waits.drop.already_a_turn",
+  target_ended: "waits.drop.target_ended",
+  expired: "waits.drop.expired",
+  superseded: "waits.drop.superseded",
+  asker_gone: "waits.drop.asker_gone",
+} as const satisfies Record<NonNullable<WaitEvent["drop_reason"]>, MessageKey>;
+
+const REVIEW_LABEL = {
+  APPROVED: "waits.event.review.APPROVED",
+  CHANGES_REQUESTED: "waits.event.review.CHANGES_REQUESTED",
+  COMMENTED: "waits.event.review.COMMENTED",
+} as const satisfies Record<string, MessageKey>;
+
+/** What happens next, or why nothing will; a cancelled one needs no more. */
+const NEXT_LABEL = {
+  same_failure: "waits.next.same_failure",
+  budget: "waits.next.budget",
+  work_stopped: "waits.next.work_stopped",
+  done: "waits.next.done",
+  place_gone: "waits.next.place_gone",
+  asker_gone: "waits.next.asker_gone",
+} as const satisfies Record<string, MessageKey>;
+
+export function labelOf(
+  table: Readonly<Record<string, MessageKey>>,
+  value: string,
+): MessageKey | null {
+  return Object.hasOwn(table, value) ? (table[value] as MessageKey) : null;
+}
+
+/** "12월 22일": a day named without its clock, for a date days away. */
+export function dayOf(value: string, locale: Locale): string {
+  return new Intl.DateTimeFormat(locale, {
+    month: "long",
+    day: "numeric",
+  }).format(new Date(value));
+}
+
+/** "PR #491 · CI가 끝나면"; null when the reader may not know what it is on. */
+export function waitTitle(t: Translate, wait: Wait): string | null {
+  return wait.target
+    ? t("waits.title", {
+        number: wait.target.pull_request_number,
+        what: t(labelOf(TARGET_LABEL, wait.target.kind) ?? "waits.unknown"),
+      })
+    : null;
+}
+
+/** The row's name, a button that opens the details below it. */
+export function WaitTitle({
+  wait,
+  open,
+  detailsId,
+  onToggle,
+}: {
+  readonly wait: Wait;
+  readonly open: boolean;
+  readonly detailsId: string;
+  readonly onToggle: () => void;
+}) {
+  const { t } = useI18n();
+  const title = waitTitle(t, wait);
+  if (title === null) {
+    return (
+      <Text variant="sub" className="whitespace-normal">
+        {t("waits.withheld")}
+      </Text>
+    );
+  }
+  return (
+    <Button
+      type="button"
+      variant="link"
+      className="h-auto w-fit max-w-full justify-start gap-1 whitespace-normal px-0 py-0 text-start text-foreground"
+      aria-expanded={open}
+      aria-controls={open ? detailsId : undefined}
+      onClick={onToggle}
+    >
+      <ChevronRight
+        aria-hidden="true"
+        data-open={open}
+        className="size-4 text-muted-foreground transition-transform data-[open=true]:rotate-90 motion-reduce:transition-none"
+      />
+      {title}
+    </Button>
+  );
+}
+
+/** "● 멈춤 · 같은 실패 세 번". */
+export function WaitStatus({ wait }: { readonly wait: Wait }) {
+  const { t } = useI18n();
+  const held =
+    wait.state === "held" && wait.held_reason
+      ? labelOf(HELD_LABEL, wait.held_reason)
+      : null;
+  const state = t(labelOf(STATE_LABEL, wait.state) ?? "waits.unknown");
+  return (
+    <StatusText
+      status={
+        wait.state === "waiting" || wait.state === "waking" ? "run" : "idle"
+      }
+      className="whitespace-normal"
+    >
+      {held ? `${state} · ${t(held)}` : state}
+    </StatusText>
+  );
+}
+
+/** "12월 22일까지" while open; "12월 14일 · 기한이 지남" once ended. */
+export function WaitWhen({ wait }: { readonly wait: Wait }) {
+  const { t, locale } = useI18n();
+  if (wait.ended_at === null) {
+    return t("waits.until", { date: dayOf(wait.expires_at, locale) });
+  }
+  const reason = wait.end_reason && labelOf(END_LABEL, wait.end_reason);
+  return [dayOf(wait.ended_at, locale), ...(reason ? [t(reason)] : [])].join(
+    " · ",
+  );
+}
+
+function EventWhat({ event }: { readonly event: WaitEvent }) {
+  const { t } = useI18n();
+  if (event.checks) {
+    const { failed_count: count, failed } = event.checks;
+    return count === 0
+      ? t("waits.event.checksPassed")
+      : withNodes((vars) => t("waits.event.checksFailed", { ...vars, count }), {
+          names: <Code className="wrap-anywhere">{failed.join(", ")}</Code>,
+        });
+  }
+  if (event.review) {
+    return t(
+      labelOf(REVIEW_LABEL, event.review.state) ?? "waits.event.review.other",
+      { author: event.review.author ?? t("waits.unknown") },
+    );
+  }
+  if (event.merged !== null) {
+    return t(event.merged ? "waits.event.merged" : "waits.event.closed");
+  }
+  return t("waits.unknown");
+}
+
+/** What became of an event, and why: "보류 · 같은 실패 세 번". */
+function resultOf(t: Translate, wait: Wait, event: WaitEvent): string {
+  const result = t(labelOf(RESULT_LABEL, event.state) ?? "waits.unknown");
+  const reason =
+    event.state === "received" && wait.held_reason
+      ? labelOf(HELD_LABEL, wait.held_reason)
+      : event.drop_reason && labelOf(DROP_LABEL, event.drop_reason);
+  // The server names no cause for one that broke on the way.
+  const why =
+    reason ?? (event.state === "failed" ? "waits.failed.unknown" : null);
+  return why ? `${result} · ${t(why)}` : result;
+}
+
+function nextOf(t: Translate, locale: Locale, wait: Wait): string | null {
+  const reason = wait.end_reason ?? wait.held_reason;
+  const key =
+    wait.state === "waiting" || wait.state === "waking"
+      ? (`waits.next.${wait.state}` as const)
+      : reason === "expired"
+        ? wait.target?.kind === "pr_review"
+          ? "waits.next.expiredReview"
+          : "waits.next.expired"
+        : reason && labelOf(NEXT_LABEL, reason);
+  return key && t(key, { date: dayOf(wait.expires_at, locale) });
+}
+
+/**
+ * What stands under an opened row: what it waits for and does next, what came
+ * in, and one sentence on what happens now. `narrowOnly` holds what the row's
+ * own columns say while it is wide, shown here once a container of 640px or
+ * less drops them.
+ */
+export function WaitDetails({
+  wait,
+  narrowOnly,
+}: {
+  readonly wait: Wait;
+  readonly narrowOnly: readonly {
+    readonly label: string;
+    readonly value: ReactNode;
+  }[];
+}) {
+  const { t, locale } = useI18n();
+  const { target } = wait;
+  const next = nextOf(t, locale, wait);
+  const name = target && `${target.repository} #${target.pull_request_number}`;
+  return (
+    <div className="flex min-w-0 flex-1 flex-col gap-3 py-2">
+      <div className="flex min-w-0 flex-col gap-2">
+        <KeyValueList
+          variant="grid"
+          stack="sm"
+          items={[
+            {
+              label: t("waits.detail.pullRequest"),
+              value: target?.url ? (
+                <Link href={target.url} target="_blank" rel="noreferrer">
+                  {name}
+                </Link>
+              ) : (
+                name
+              ),
+            },
+            // The note goes when the wait ends.
+            ...(wait.note === null
+              ? []
+              : [
+                  {
+                    label: t("waits.detail.note"),
+                    value: (
+                      <span className="whitespace-pre-wrap wrap-anywhere">
+                        {wait.note}
+                      </span>
+                    ),
+                  },
+                ]),
+            {
+              label: t("waits.detail.setAt"),
+              value: <TableTime value={wait.created_at} locale={locale} />,
+            },
+          ]}
+        />
+        <KeyValueList
+          variant="grid"
+          stack="sm"
+          className="[@container(width>640px)]:hidden"
+          items={[
+            {
+              label: t("waits.detail.until"),
+              value: dayOf(wait.expires_at, locale),
+            },
+            ...narrowOnly,
+          ]}
+        />
+      </div>
+      <div className="flex min-w-0 flex-col gap-1">
+        <h3 className="m-0 font-medium text-control">
+          {t("waits.events.title")}
+          {wait.events.length > 0 ? (
+            <span className="ms-1.5 text-subtle-foreground tabular-nums">
+              {wait.events.length}
+            </span>
+          ) : null}
+        </h3>
+        {wait.events.length === 0 ? (
+          <Text variant="sub">{t("waits.events.none")}</Text>
+        ) : (
+          <ol
+            aria-label={t("waits.events.title")}
+            className="m-0 grid list-none grid-cols-[max-content_max-content_minmax(0,1fr)_max-content_max-content] gap-x-4 p-0 text-control"
+          >
+            {wait.events.map((event) => (
+              <li
+                key={event.id}
+                className="col-span-full grid grid-cols-subgrid items-baseline gap-y-1 border-b py-1.5 last:border-b-0 [@container(max-width:640px)]:flex [@container(max-width:640px)]:flex-wrap"
+              >
+                <TableTime
+                  value={event.received_at}
+                  locale={locale}
+                  className="text-subtle-foreground"
+                />
+                <span className="text-subtle-foreground">GitHub</span>
+                <span className="min-w-0 wrap-anywhere">
+                  <EventWhat event={event} />
+                </span>
+                <span>{resultOf(t, wait, event)}</span>
+                {event.state === "delivered" ? (
+                  <Link asChild>
+                    <RouterLink
+                      to="/sessions/$id"
+                      params={{ id: wait.session_id }}
+                    >
+                      {t("waits.openConversation")}
+                    </RouterLink>
+                  </Link>
+                ) : null}
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
+      {next === null ? null : (
+        <Text variant="sub" className="whitespace-normal">
+          {next}
+        </Text>
+      )}
+    </div>
+  );
+}

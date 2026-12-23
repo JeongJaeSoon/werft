@@ -82,9 +82,9 @@ integration("waits read and woken by several servers on PostgreSQL", () => {
     expect(passes.reduce((sum, { woken }) => sum + woken, 0)).toBe(5);
     for (const { id, at } of armed) {
       expect(await turnsOf(db, at.sessionId)).toHaveLength(2);
-      const events = await createPostgresInboundEventStore(db).listOfWait(
+      const events = await createPostgresInboundEventStore(db).listOfWaits(
         world.workspaceId,
-        id,
+        [id],
         10,
       );
       expect(events.map(({ state }) => state)).toEqual(["delivered"]);

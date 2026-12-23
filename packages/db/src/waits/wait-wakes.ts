@@ -199,9 +199,10 @@ export function createPostgresWaitReadStore(
   async function leaseDue(
     limit: number,
     leaseMs: number,
-  ): Promise<SessionWait[]> {
+  ): Promise<{ waits: SessionWait[]; leasedUntil: Date }> {
     return db.transaction(async (tx) => {
       const now = await dbNow(tx);
+      const leasedUntil = new Date(now.getTime() + leaseMs);
       const due = rowsOf<{ id: string }>(
         await tx.execute(sql`
           SELECT w.id FROM agent_waits w
@@ -215,18 +216,17 @@ export function createPostgresWaitReadStore(
           LIMIT ${limit}
           FOR UPDATE OF w SKIP LOCKED`),
       );
-      if (due.length === 0) return [];
+      if (due.length === 0) return { waits: [], leasedUntil };
       const leased = rowsOf<WaitRow>(
         await tx.execute(sql`
-          UPDATE agent_waits
-          SET next_check_at = ${timestamp(new Date(now.getTime() + leaseMs))}
+          UPDATE agent_waits SET next_check_at = ${timestamp(leasedUntil)}
           WHERE id IN (${sql.join(
             due.map(({ id }) => sql`${id}::uuid`),
             sql`, `,
           )})
           RETURNING *`),
       );
-      return leased.map(recordOf).filter(isSessionWait);
+      return { waits: leased.map(recordOf).filter(isSessionWait), leasedUntil };
     });
   }
 
@@ -251,13 +251,14 @@ export function createPostgresWaitReadStore(
   return {
     async claimDue({ limit, leaseMs }) {
       const due: DueWait[] = [];
-      for (const wait of await leaseDue(limit, leaseMs)) {
+      const { waits, leasedUntil } = await leaseDue(limit, leaseMs);
+      for (const wait of waits) {
         const { sessionId } = wait.place;
         const [session] = await db
           .select()
           .from(sessions)
           .where(eq(sessions.id, sessionId));
-        if (session === undefined || wait.nextCheckAt === null) continue;
+        if (session === undefined) continue;
         const armedBy = await armingTurnOf(db, wait);
         const place = await turnRowPlace(
           db,
@@ -271,14 +272,13 @@ export function createPostgresWaitReadStore(
           sessionId,
           target: wait.target,
           baseline: wait.baseline,
-          leasedUntil: wait.nextCheckAt,
-          asker:
-            place === null || place.requesterUserId === null
-              ? null
-              : {
-                  userId: place.requesterUserId,
-                  channelIds: place.channels.map(({ channelId }) => channelId),
-                },
+          leasedUntil,
+          asker: place?.requesterUserId
+            ? {
+                userId: place.requesterUserId,
+                channelIds: place.channels.map(({ channelId }) => channelId),
+              }
+            : null,
         };
         const asker = await askerStands(db, wait, session, armedBy, parts);
         if (asker === "yes") due.push(claimed);
@@ -684,8 +684,9 @@ function judgeWait(
       .from(sessions)
       .where(eq(sessions.id, candidate.session_id))
       .for("update");
+    if (session === undefined) return null;
     const wait = await lockOpenWait(tx, candidate.workspace_id, candidate.id);
-    if (session === undefined || wait === null) return null;
+    if (wait === null) return null;
     const now = await dbNow(tx);
     if (wait.state !== "waking" && waitExpired(now, wait.expiresAt)) {
       await endWait(tx, wait, "expired", now);

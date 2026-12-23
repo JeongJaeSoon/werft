@@ -6,17 +6,20 @@ import {
   type ConversationTopicId,
   type ConversationTurnId,
   conversationRuntimeIdSchema,
+  type SessionId,
   type UserId,
 } from "@werft-ai/contracts";
 import {
   type FollowUpArmInput,
   type FollowUpPageInput,
+  type FollowUpScope,
   InvalidCursorError,
   placeSource,
   SecretKey,
   storedSourceSet,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -39,6 +42,7 @@ import {
   followUpTurn,
   followUpWorld,
 } from "../testing/follow-ups.ts";
+import { makeFixtureRelease } from "../testing/spec-pins.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
 import { createPostgresConversationTurnQueue } from "./conversation-turn-queue.ts";
 import {
@@ -53,6 +57,12 @@ describe("follow-ups", () => {
   let world: FollowUpWorld;
   let topicId: ConversationTopicId;
   const store = () => createPostgresFollowUpStore(db);
+  const conversationsOf = (scope: Partial<FollowUpScope> = {}) =>
+    store().conversations({
+      workspaceId: world.workspaceId,
+      agentId: world.agentId,
+      ...scope,
+    });
 
   async function armed(
     turnId: ConversationTurnId,
@@ -426,8 +436,8 @@ describe("follow-ups", () => {
         limit: 50,
         ...overrides,
       });
-    const ids = (listed: { items: { id: string }[] }) =>
-      listed.items.map((item) => item.id);
+    const ids = (listed: Awaited<ReturnType<typeof page>>) =>
+      listed.map(({ row }) => row.id);
 
     /** Another agent of the same workspace, in the same channel. */
     async function otherAgentWorld(): Promise<FollowUpWorld> {
@@ -487,31 +497,96 @@ describe("follow-ups", () => {
       expect(
         ids(await page({ conversationIds: [world.conversationId] })),
       ).toEqual([newer.followUp.id, older.followUp.id]);
-      expect(await page({ conversationIds: [] })).toEqual({
-        items: [],
-        nextCursor: null,
-      });
+      expect(await page({ conversationIds: [] })).toEqual([]);
 
       const first = await page({ limit: 1 });
       expect(ids(first)).toEqual([newer.followUp.id]);
-      if (first.nextCursor === null) throw new Error("no next page");
-      const second = await page({ limit: 1, cursor: first.nextCursor });
+      const second = await page({ limit: 1, cursor: first[0]?.cursor });
       expect(ids(second)).toEqual([older.followUp.id]);
-      expect(second.nextCursor).toBeNull();
+      expect(Number(first[0]?.at)).toBeGreaterThan(Number(second[0]?.at));
+      expect(await page({ cursor: second[0]?.cursor })).toEqual([]);
       await expect(page({ cursor: "x" })).rejects.toBeInstanceOf(
         InvalidCursorError,
       );
 
-      expect(
-        await store().conversations(world.workspaceId, world.agentId),
-      ).toEqual([
-        { conversationId: world.conversationId, closed: true, pending: 1 },
+      const { agentId, conversationId } = elsewhere;
+      expect(await conversationsOf()).toEqual([
+        {
+          conversationId: world.conversationId,
+          agentId: world.agentId,
+          closed: true,
+          pending: 1,
+          ended: 1,
+        },
       ]);
-      expect(
-        await store().conversations(world.workspaceId, elsewhere.agentId),
-      ).toEqual([
-        { conversationId: elsewhere.conversationId, closed: true, pending: 1 },
+      expect(await conversationsOf({ agentId })).toEqual([
+        { conversationId, agentId, closed: true, pending: 1, ended: 0 },
       ]);
+    });
+
+    test("a person's own are those they asked for, of every agent, and no one else's", async () => {
+      const person = await newUser();
+      const askedBy = { kind: "user" as const, id: person };
+      const mine = await armed(await followUpTurn(db, world, topicId), {
+        askedBy,
+      });
+      const other = await followUpThread(db, world, "1700000000.000300");
+      await armed(await followUpTurn(db, world, other));
+      const elsewhere = await otherAgentWorld();
+      const thread = await followUpThread(db, elsewhere, "1700000000.000700");
+      const theirs = await followUpArm(
+        db,
+        followUpArmInput(elsewhere, await followUpTurn(db, elsewhere, thread), {
+          askedBy,
+        }),
+      );
+      if (theirs.outcome !== "armed") throw new Error(theirs.outcome);
+      const own = { agentId: null, askedBy: person };
+      expect(ids(await page(own)).sort()).toEqual(
+        [mine.followUp.id, theirs.followUp.id].sort(),
+      );
+      const counted = await conversationsOf(own);
+      expect(counted.map(({ pending }) => pending)).toEqual([1, 1]);
+      expect(await page({ agentId: null, askedBy: randomUUID() })).toEqual([]);
+    });
+
+    test("a session's are those of the thread it is the newest session of", async () => {
+      const { installationId, bindingId } = await followUpPlace(db, world);
+      const { followUp } = await armed(await followUpTurn(db, world, topicId));
+      const other = await followUpThread(db, world, "1700000000.000300");
+      await armed(await followUpTurn(db, world, other));
+      const { workspaceId, agentId } = world;
+      const releaseId = await makeFixtureRelease(db, { workspaceId, agentId });
+      const link = async (ageMinutes: number) => {
+        const sessionId = randomUUID() as SessionId;
+        await db.execute(sql`
+          INSERT INTO sessions (id, workspace_id, owner_id, repository_mode)
+          VALUES (${sessionId}::uuid, ${world.workspaceId}::uuid, 'owner',
+            'none')`);
+        const ts = "1700000000.000100";
+        await db.execute(sql`
+          INSERT INTO session_links (id, workspace_id, owner_id, session_id,
+            installation_id, surface_binding_id, surface_ref, channel_id,
+            thread_id, opened_by_ts, agent_id, release_id, created_at,
+            closed_at, closed_reason)
+          SELECT gen_random_uuid(), ${world.workspaceId}::uuid,
+            ${world.workspaceId}, ${sessionId}::uuid, ${installationId}::uuid,
+            ${bindingId}::uuid, ${`${FOLLOW_UP_CHANNEL}:${ts}`},
+            ${FOLLOW_UP_CHANNEL}, ${ts}, ${ts}, ${agentId}::uuid,
+            ${releaseId}, now() - ${ageMinutes} * interval '1 minute', now(),
+            'completed'`);
+        return sessionId;
+      };
+      const earlier = await link(10);
+      const newest = await link(5);
+      const listed = await page({ sessionId: newest });
+      expect(listed.map(({ row }) => [row.id, row.sessionId])).toEqual([
+        [followUp.id, newest],
+      ]);
+      expect(await conversationsOf({ sessionId: newest })).toMatchObject([
+        { pending: 1 },
+      ]);
+      expect(await page({ sessionId: earlier })).toEqual([]);
     });
 
     test("a list narrowed to a conversation shows only that one's follow-ups, and pending counts only it", async () => {
@@ -551,20 +626,22 @@ describe("follow-ups", () => {
       expect(ids(await page({ conversationIds: [second.id] }))).toEqual([
         theirs.followUp.id,
       ]);
-      const counts = await store().conversations(
-        world.workspaceId,
-        world.agentId,
-      );
+      const counts = await conversationsOf();
+      const { agentId } = world;
       expect(counts).toHaveLength(2);
       expect(counts).toContainEqual({
         conversationId: world.conversationId,
+        agentId,
         closed: true,
         pending: 1,
+        ended: 0,
       });
       expect(counts).toContainEqual({
         conversationId: second.id,
+        agentId,
         closed: true,
         pending: 1,
+        ended: 0,
       });
     });
 
@@ -573,7 +650,7 @@ describe("follow-ups", () => {
       const elsewhere = randomUUID();
       expect(await store().find(elsewhere, followUp.id)).toBeNull();
       expect(ids(await page({ workspaceId: elsewhere }))).toEqual([]);
-      expect(await store().conversations(elsewhere, world.agentId)).toEqual([]);
+      expect(await conversationsOf({ workspaceId: elsewhere })).toEqual([]);
       expect(
         await store().cancelAudited(
           { workspaceId: elsewhere, id: followUp.id, userId: null },
@@ -701,9 +778,7 @@ describe("follow-ups", () => {
           ts: "1700000000.000100",
         },
       });
-      expect(
-        await store().conversations(world.workspaceId, world.agentId),
-      ).toEqual([
+      expect(await conversationsOf()).toMatchObject([
         { conversationId: world.conversationId, closed: false, pending: 1 },
       ]);
     });
@@ -1375,13 +1450,13 @@ describe("follow-ups", () => {
           cursor: undefined,
           limit: 50,
         });
-      expect((await list("pending")).items.map((item) => item.id)).toEqual([
+      expect((await list("pending")).map(({ row }) => row.id)).toEqual([
         record.id,
       ]);
-      expect((await list("ended")).items).toEqual([]);
-      expect(
-        await store().conversations(world.workspaceId, world.agentId),
-      ).toMatchObject([{ conversationId: world.conversationId, pending: 1 }]);
+      expect(await list("ended")).toEqual([]);
+      expect(await conversationsOf()).toMatchObject([
+        { conversationId: world.conversationId, pending: 1 },
+      ]);
     });
 
     test("a deleted post it rests on and its agent's closed app drop it, its note gone", async () => {

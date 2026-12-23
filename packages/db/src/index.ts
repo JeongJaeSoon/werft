@@ -577,7 +577,10 @@ export const runWaitWakes = (
   onError: Parameters<typeof runWaitWakesWith>[2],
 ) => runWaitWakesWith(db, waitWakeParts, onError);
 
-export type { WaitWakesApplied } from "./waits/index.ts";
+export {
+  createPostgresWaitListStore,
+  type WaitWakesApplied,
+} from "./waits/index.ts";
 
 /** The task closes, on the activity and hand-off of a task's threads. */
 export const createPostgresTaskCloses = (db: Database) =>

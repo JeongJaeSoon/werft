@@ -209,6 +209,11 @@ import {
 import { teamBudgetEn, teamBudgetJa, teamBudgetKo } from "./team-budget.ts";
 import { teamsEn, teamsJa, teamsKo } from "./teams.ts";
 import { usageEn, usageJa, usageKo } from "./usage.ts";
+import {
+  watchedWaitsEn,
+  watchedWaitsJa,
+  watchedWaitsKo,
+} from "./watched-waits.ts";
 import { workspaceEn, workspaceJa, workspaceKo } from "./workspace.ts";
 import {
   workspaceMcpEn,
@@ -808,6 +813,7 @@ describe("i18n", () => {
         agentAccessKo,
         agentConversationsKo,
         agentFollowUpsKo,
+        watchedWaitsKo,
         agentProposalsKo,
         agentRoutinesKo,
         agentMemoryKo,
@@ -879,6 +885,7 @@ describe("i18n", () => {
         agentAccessJa,
         agentConversationsJa,
         agentFollowUpsJa,
+        watchedWaitsJa,
         agentProposalsJa,
         agentRoutinesJa,
         agentMemoryJa,
@@ -950,6 +957,7 @@ describe("i18n", () => {
         agentAccessEn,
         agentConversationsEn,
         agentFollowUpsEn,
+        watchedWaitsEn,
         agentProposalsEn,
         agentRoutinesEn,
         agentMemoryEn,

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { components } from "@werft-ai/client";
 import type { MemberView } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import type { Wait, Watch } from "../../components/watched-wait.tsx";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import {
   apiError,
@@ -15,13 +16,18 @@ import { appHarness } from "../../test-support/render-app.tsx";
 const { renderAt, screen, waitFor, within } = await appHarness();
 
 type FollowUp = components["schemas"]["ListFollowUpsResponse"]["items"][number];
+type WaitEvent = Wait["events"][number];
 
 const TAB = `/agents/${AGENT_ID}?tab=conversations`;
-const LIST = `/v1/agents/${AGENT_ID}/follow-ups`;
-const cancelPath = (id: string) => `${LIST}/${id}/cancel`;
+const LIST = "/v1/watches";
+const cancelFollowUp = (id: string) =>
+  `/v1/agents/${AGENT_ID}/follow-ups/${id}/cancel`;
+const cancelWait = (id: string) => `/v1/waits/${id}/cancel`;
 const THREAD_URL = "https://example.slack.com/archives/C01/p1700000000000100";
-const DUE = "2026-12-17T00:00:00.000Z";
+const PULL_URL = "https://github.com/hanbit/payments/pull/491";
+const SET_AT = "2026-12-14T03:00:00.000Z";
 const OTHER_ID = crypto.randomUUID();
+const SESSION_ID = crypto.randomUUID();
 
 const owner: MemberView = {
   user_id: USER_ID,
@@ -39,33 +45,98 @@ const kim: MemberView = {
   role: "member",
 };
 
-function followUp(over: Partial<FollowUp> = {}): FollowUp {
+const thread = {
+  team_id: "T01",
+  channel_id: "C01",
+  thread_ts: "1700000000.000100",
+  url: THREAD_URL,
+};
+
+function followUp(over: Partial<FollowUp> = {}): Watch {
   return {
-    id: crypto.randomUUID(),
-    state: "pending",
-    end_reason: null,
-    due_at: DUE,
-    created_at: "2026-12-16T00:00:00.000Z",
-    ended_at: null,
-    held_at: null,
-    asked_by: { kind: "user", user_id: USER_ID },
-    ended_by_user_id: null,
-    armed_turn_id: crypto.randomUUID(),
-    woken_turn_id: null,
-    slack_thread: {
-      team_id: "T01",
-      channel_id: "C01",
-      thread_ts: "1700000000.000100",
-      url: THREAD_URL,
+    type: "follow_up",
+    agent_id: AGENT_ID,
+    session_id: null,
+    follow_up: {
+      id: crypto.randomUUID(),
+      state: "pending",
+      end_reason: null,
+      due_at: "2026-12-17T00:00:00.000Z",
+      created_at: SET_AT,
+      ended_at: null,
+      held_at: null,
+      asked_by: { kind: "user", user_id: USER_ID },
+      ended_by_user_id: null,
+      armed_turn_id: crypto.randomUUID(),
+      woken_turn_id: null,
+      slack_thread: thread,
+      note: "PR 리뷰가 달렸는지 본다",
+      withheld: false,
+      ...over,
     },
-    note: "PR 리뷰가 달렸는지 본다",
-    withheld: false,
-    ...over,
   };
 }
 
-const page = (items: FollowUp[], pending = items.length) =>
-  json(200, { items, next_cursor: null, pending_count: pending });
+function wait(over: Partial<Wait> = {}): Watch & { type: "wait" } {
+  return {
+    type: "wait",
+    wait: {
+      id: crypto.randomUUID(),
+      agent_id: AGENT_ID,
+      session_id: SESSION_ID,
+      state: "waiting",
+      held_reason: null,
+      end_reason: null,
+      target: {
+        kind: "pr_checks",
+        repository: "hanbit/payments",
+        pull_request_number: 491,
+        url: PULL_URL,
+      },
+      asked_by: { kind: "user", user_id: USER_ID },
+      created_at: SET_AT,
+      expires_at: "2026-12-21T03:00:00.000Z",
+      held_at: null,
+      ended_at: null,
+      slack_thread: thread,
+      note: "실패하면 고쳐서 다시 올리기",
+      withheld: false,
+      events: [],
+      ...over,
+    },
+  };
+}
+
+const event = (over: Partial<WaitEvent>): WaitEvent => ({
+  id: crypto.randomUUID(),
+  kind: "pr_checks",
+  received_at: "2026-12-14T04:00:00.000Z",
+  state: "received",
+  drop_reason: null,
+  turn_id: null,
+  checks: null,
+  review: null,
+  merged: null,
+  ...over,
+});
+const FAILED = { failed_count: 1, failed: ["integration"] };
+
+const page = (items: Watch[], open = items.length, ended = 0) =>
+  json(200, {
+    items,
+    next_cursor: null,
+    open_count: open,
+    ended_count: ended,
+  });
+
+/** The console as an admin of the agent, with these lines in the list. */
+const adminRoutes = (list: (request: Request) => Response) => ({
+  ...agentServer().routes,
+  "GET /v1/auth/me": () => json(200, me()),
+  "GET /v1/members": () =>
+    json(200, memberPage({ items: [owner, kim], next_cursor: null })),
+  [`GET ${LIST}`]: list,
+});
 
 const table = () =>
   screen.findByRole("table", { name: "지켜보는 일" }) as Promise<HTMLElement>;
@@ -74,103 +145,323 @@ const bodyRows = (list: HTMLElement, count: number) =>
   waitFor(() => {
     const found = within(list).getAllByRole("row").slice(1);
     expect(found.length).toBe(count);
-    return found;
+    return found as [HTMLElement, ...HTMLElement[]];
   });
 
-const cancelName = (due: string) =>
-  `${new Date(due).toLocaleString("ko")} 리마인드 끄기`;
-
-const memberRoutes = {
-  "GET /v1/auth/me": () => json(200, me(undefined, "member")),
-  "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
-  "GET /v1/members": () => apiError(403, "FORBIDDEN", "forbidden"),
-};
+/** Opens the one wait of the list; its details are the row after it. */
+async function opened() {
+  const [row] = await bodyRows(await table(), 1);
+  const user = await setupUser();
+  const title = within(row).getByRole("button", { expanded: false });
+  await user.click(title);
+  const [, details] = await bodyRows(await table(), 2);
+  return { row, details: details as HTMLElement, title, user };
+}
 
 describe("에이전트 대화 탭의 지켜보는 일", () => {
-  test("an open line reads note, state, next reminder, who asked and the thread, under named column headers", async () => {
-    renderAt(TAB, {
-      ...agentServer().routes,
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/members": () =>
-        json(200, memberPage({ items: [owner, kim], next_cursor: null })),
-      [`GET ${LIST}`]: () =>
+  test("both kinds of line stand in one table, under named column headers", async () => {
+    const { api } = renderAt(
+      TAB,
+      adminRoutes(() =>
         page([
-          followUp({ asked_by: { kind: "user", user_id: OTHER_ID } }),
+          wait({ asked_by: { kind: "user", user_id: OTHER_ID } }),
           followUp({ asked_by: { kind: "slack_user" }, slack_thread: null }),
         ]),
-    });
+      ),
+    );
     const list = await table();
     expect(
       within(list)
         .getAllByRole("columnheader")
         .map((header) => header.textContent),
-    ).toEqual(["메모", "다음 리마인드", "청한 사람", "스레드", "동작"]);
-    const [first, second] = (await bodyRows(list, 2)) as [
-      HTMLElement,
-      HTMLElement,
-    ];
+    ).toEqual([
+      "무엇을 지켜보나",
+      "상태",
+      "언제",
+      "요청한 사람",
+      "스레드",
+      "동작",
+    ]);
+    const [first, second] = await bodyRows(list, 2);
     await waitFor(() => expect(first.textContent).toContain("Kim"));
-    expect(first.textContent).toContain("PR 리뷰가 달렸는지 본다");
-    expect(first.textContent).toContain("지켜보는 중");
-    expect(
-      within(first)
-        .getByRole("link", { name: "Slack 스레드" })
-        .getAttribute("href"),
-    ).toBe(THREAD_URL);
-    expect(second.textContent).toContain("Slack 사용자");
-    expect(within(second).queryAllByRole("link").length).toBe(0);
-    expect(
-      screen
-        .getByRole("button", { name: /^열린 것/ })
-        .getAttribute("aria-pressed"),
-    ).toBe("true");
-    expect(
-      screen.getByRole("button", { name: /^열린 것/ }).textContent,
-    ).toContain("2");
+    expect(first.textContent).toContain("PR #491 · CI가 끝나면");
+    expect(first.textContent).toContain("기다리는 중");
+    expect(first.textContent).toContain("12월 21일까지");
+    expect(second?.textContent).toContain("PR 리뷰가 달렸는지 본다");
+    expect(second?.textContent).toContain("지켜보는 중");
+    expect(second?.textContent).toContain("다음 리마인드");
+    expect(second?.textContent).toContain("Slack 사용자");
+    const section = screen.getByRole("region", { name: "지켜보는 일" });
+    expect(within(section).getByText("2")).toBeDefined();
+    // Nothing has ended, so there is no fold to open.
+    expect(screen.queryByRole("button", { name: /^끝난 것/ })).toBeNull();
+    const [read] = api.calls.filter((call) => call.path === LIST);
+    const query = new URLSearchParams(read?.search);
+    expect(query.get("agent_id")).toBe(AGENT_ID);
+    expect(query.get("state")).toBe("open");
   });
 
-  test("an admin of the agent gets a turn-off on every open line, whoever asked", async () => {
-    renderAt(TAB, {
-      ...agentServer().routes,
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/members": () =>
-        json(200, memberPage({ items: [owner, kim], next_cursor: null })),
-      [`GET ${LIST}`]: () =>
+  test("an opened wait shows the pull request, what it does next and that nothing came in yet", async () => {
+    renderAt(
+      TAB,
+      adminRoutes(() => page([wait()])),
+    );
+    const { details, title, user } = await opened();
+    expect(
+      within(details)
+        .getByRole("link", { name: "hanbit/payments #491" })
+        .getAttribute("href"),
+    ).toBe(PULL_URL);
+    expect(details.textContent).toContain("실패하면 고쳐서 다시 올리기");
+    expect(details.textContent).toContain("아직 들어온 것이 없습니다.");
+    expect(details.textContent).toContain(
+      "12월 21일까지 소식이 없으면 그만 기다리고 요청한 사람에게 알립니다.",
+    );
+    await user.click(title);
+    await bodyRows(await table(), 1);
+  });
+
+  test.each([
+    [
+      "the same failure three times",
+      { state: "held", held_reason: "same_failure" },
+      "멈춤 · 같은 실패 세 번",
+      "같은 실패가 세 번 이어져 멈췄습니다.",
+    ],
+    [
+      "the budget",
+      { state: "held", held_reason: "budget" },
+      "멈춤 · 월 예산의 80%를 씀",
+      "12월 21일까지 예산이 다시 열리면 저절로 이어서 합니다.",
+    ],
+    [
+      "a stopped session",
+      { state: "held", held_reason: "work_stopped" },
+      "멈춤 · 세션이 멈춰 있음",
+      "12월 21일까지 세션이 다시 움직이면 저절로 이어서 합니다.",
+    ],
+    [
+      "a woken turn at work",
+      { state: "waking" },
+      "이어서 하는 중",
+      "들어온 소식으로 에이전트가 이어서 일하고 있습니다.",
+    ],
+    [
+      "its time running out",
+      {
+        state: "ended",
+        end_reason: "expired",
+        ended_at: "2026-12-21T03:00:30.000Z",
+      },
+      "12월 21일 · 기한이 지남",
+      "12월 21일까지 기다렸지만 이어서 일할 소식이 없어 끝냈고",
+    ],
+    [
+      "the person who asked losing access",
+      { state: "ended", end_reason: "asker_gone", ended_at: SET_AT },
+      "12월 14일 · 요청한 사람의 권한이 없어짐",
+      "요청한 사람이 이 에이전트나 세션을 더 쓸 수 없어 끝냈습니다.",
+    ],
+  ] as const)(
+    "%s reads in the row and in one sentence below it",
+    async (_what, over, inRow, below) => {
+      renderAt(
+        TAB,
+        adminRoutes(() => page([wait(over)])),
+      );
+      const { row, details } = await opened();
+      expect(row.textContent).toContain(inRow);
+      expect(details.textContent).toContain(below);
+    },
+  );
+
+  test("a wait on a review that ran out says no review came", async () => {
+    const { target } = wait().wait;
+    renderAt(
+      TAB,
+      adminRoutes(() =>
         page([
-          followUp({ asked_by: { kind: "user", user_id: OTHER_ID } }),
-          followUp({ asked_by: { kind: "slack_user" } }),
+          wait({
+            state: "ended",
+            end_reason: "expired",
+            ended_at: SET_AT,
+            target: target && { ...target, kind: "pr_review" },
+          }),
         ]),
+      ),
+    );
+    const { details } = await opened();
+    expect(details.textContent).toContain("이어서 일할 리뷰가 없어 끝냈고");
+  });
+
+  test("what came in reads what it was and what became of it, a conversation to open only where it went on", async () => {
+    const review = (state: string) => ({ author: "mona", state });
+    renderAt(
+      TAB,
+      adminRoutes(() =>
+        page([
+          wait({
+            state: "held",
+            held_reason: "same_failure",
+            events: [
+              event({ checks: FAILED, state: "delivered", turn_id: "3" }),
+              event({ checks: { failed_count: 0, failed: [] } }),
+              event({
+                kind: "pr_review",
+                review: review("CHANGES_REQUESTED"),
+                state: "dropped",
+                drop_reason: "not_repository_writer",
+              }),
+              event({
+                kind: "pr_review",
+                review: review("APPROVED"),
+                state: "failed",
+              }),
+              event({
+                kind: "pr_review",
+                review: { author: null, state: "DISMISSED" },
+                state: "dropped",
+                drop_reason: "expired",
+              }),
+              event({
+                kind: "pr_merged",
+                merged: true,
+                state: "dropped",
+                drop_reason: "superseded",
+              }),
+              event({
+                kind: "pr_merged",
+                merged: false,
+                state: "dropped",
+                drop_reason: "target_ended",
+              }),
+            ],
+          }),
+        ]),
+      ),
+    );
+    const { details } = await opened();
+    const lines = within(
+      within(details).getByRole("list", { name: "들어온 것" }),
+    )
+      .getAllByRole("listitem")
+      .map((line) => line.textContent);
+    const expected = [
+      ["CI 끝남: 실패 1 (integration)", "이어서 일함대화 보기"],
+      ["CI 끝남: 모두 통과", "보류 · 같은 실패 세 번"],
+      ["리뷰가 달림: 수정 요청 (mona)", "넘기지 않음 · 쓰기 권한이 없는 사람"],
+      ["리뷰가 달림: 승인 (mona)", "실패 · 까닭을 알 수 없음"],
+      ["리뷰가 달림 (알 수 없음)", "넘기지 않음 · 기한이 지남"],
+      ["머지됨", "넘기지 않음 · 그 뒤에 새로 바뀜"],
+      ["머지되지 않고 닫힘", "넘기지 않음 · 기다리기가 먼저 끝남"],
+    ];
+    expect(lines.length).toBe(expected.length);
+    expected.forEach(([what, result], index) => {
+      expect(lines[index]).toEndWith(`GitHub${what}${result}`);
     });
+    expect(
+      within(details)
+        .getByRole("link", { name: "대화 보기" })
+        .getAttribute("href"),
+    ).toBe(`/sessions/${SESSION_ID}`);
+  });
+
+  test("a wait the reader may not see says so, names no pull request and does not open", async () => {
+    renderAt(
+      TAB,
+      adminRoutes(() =>
+        page([wait({ target: null, note: null, withheld: true })]),
+      ),
+    );
+    const [row] = await bodyRows(await table(), 1);
+    expect(row.textContent).toContain(
+      "볼 수 없는 대화에서 건 것이라 내용을 가렸습니다.",
+    );
+    expect(row.textContent).not.toContain("PR #");
+    // The turn-off alone: the server takes it from who manages the agent.
+    expect(
+      within(row)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["끄기"]);
+  });
+
+  test("a private channel's note the reader may not see says so instead", async () => {
+    renderAt(
+      TAB,
+      adminRoutes(() => page([followUp({ note: null, withheld: true })])),
+    );
+    const [row] = await bodyRows(await table(), 1);
+    expect(row.textContent).toContain(
+      "비공개 채널의 메모라 그 채널에 있는 사람만 봅니다.",
+    );
+  });
+
+  test("a value a later server adds still lists, as unknown", async () => {
+    // Production only warns on an answer outside the contract.
+    renderAt(
+      TAB,
+      adminRoutes(() =>
+        page([
+          followUp({ state: "later" as FollowUp["state"] }),
+          wait({ state: "toString" as Wait["state"] }),
+        ]),
+      ),
+      "ko",
+      "warn",
+    );
     const rows = await bodyRows(await table(), 2);
     for (const row of rows) {
-      expect(
-        within(row).getAllByRole("button", { name: cancelName(DUE) }).length,
-      ).toBe(1);
+      expect(row.textContent).toContain("알 수 없음");
+      // Only an open line is the server's to turn off.
+      expect(within(row).queryAllByRole("button", { name: /끄기/ })).toEqual(
+        [],
+      );
     }
   });
 
-  test("someone who does not manage the agent sees the lines the server gives, a turn-off only on their own", async () => {
-    const mine = followUp({ note: "내가 청한 것" });
-    const theirs = followUp({
-      note: "남이 청한 것",
-      asked_by: { kind: "user", user_id: OTHER_ID },
-    });
-    const slack = followUp({
-      note: "Slack에서 청한 것",
-      asked_by: { kind: "slack_user" },
-    });
+  test("a held follow-up says since when and why, with no next reminder", async () => {
+    renderAt(
+      TAB,
+      adminRoutes(() =>
+        page([
+          followUp({
+            state: "held",
+            end_reason: "thread_quiet",
+            held_at: SET_AT,
+          }),
+        ]),
+      ),
+    );
+    const [row] = await bodyRows(await table(), 1);
+    expect(row.textContent).toContain(
+      "12월 14일부터 · 7일 동안 스레드에 새 글이 없습니다",
+    );
+    expect(row.textContent).not.toContain("다음 리마인드");
+  });
+
+  test("someone who does not manage the agent gets a turn-off only on the lines they asked for", async () => {
+    const theirs = { kind: "user", user_id: OTHER_ID } as const;
     renderAt(TAB, {
       ...agentServer().routes,
-      ...memberRoutes,
-      [`GET ${LIST}`]: () => page([mine, theirs, slack]),
+      "GET /v1/auth/me": () => json(200, me(undefined, "member")),
+      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
+      "GET /v1/members": () => apiError(403, "FORBIDDEN", "forbidden"),
+      [`GET ${LIST}`]: () =>
+        page([
+          wait(),
+          followUp(),
+          followUp({ asked_by: theirs }),
+          followUp({ asked_by: { kind: "slack_user" } }),
+        ]),
     });
-    const rows = await bodyRows(await table(), 3);
-    const turnOffs = rows.map(
-      (row) => within(row).queryAllByRole("button", { name: /끄기$/ }).length,
-    );
-    expect(turnOffs).toEqual([1, 0, 0]);
-    expect(rows[0]?.textContent).toContain("Owner");
-    expect(rows[1]?.textContent).toContain(`사용자 ${OTHER_ID.slice(0, 8)}`);
+    const rows = await bodyRows(await table(), 4);
+    expect(
+      rows.map(
+        (row) => within(row).queryAllByRole("button", { name: /끄기/ }).length,
+      ),
+    ).toEqual([1, 1, 0, 0]);
+    expect(rows[2]?.textContent).toContain(`사용자 ${OTHER_ID.slice(0, 8)}`);
     // The turns stay the managers' to read.
     expect(
       await screen.findByText(
@@ -179,230 +470,173 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     ).toBeDefined();
   });
 
-  test("a held line is open: its note, paused and why, no next reminder, and a turn-off named by when it was set", async () => {
-    const held = followUp({
-      state: "held",
-      end_reason: "thread_quiet",
-      due_at: "2026-12-01T00:00:00.000Z",
-      created_at: "2026-11-30T00:00:00.000Z",
-    });
-    renderAt(TAB, {
-      ...agentServer().routes,
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/members": () =>
-        json(200, memberPage({ items: [owner], next_cursor: null })),
-      [`GET ${LIST}`]: () => page([held]),
-    });
-    const [row] = (await bodyRows(await table(), 1)) as [HTMLElement];
-    expect(row.textContent).toContain("PR 리뷰가 달렸는지 본다");
-    expect(row.textContent).toContain(
-      "멈춤 · 7일 동안 스레드에 새 글이 없습니다",
-    );
-    expect(within(row).queryAllByRole("time").length).toBe(0);
-    expect(
-      within(row).getAllByRole("button", {
-        name: `${new Date(held.created_at).toLocaleString("ko")}에 건 멈춘 리마인드 끄기`,
-      }).length,
-    ).toBe(1);
-  });
-
-  test("a private channel's note the reader may not see says so instead", async () => {
-    renderAt(TAB, {
-      ...agentServer().routes,
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/members": () =>
-        json(200, memberPage({ items: [owner], next_cursor: null })),
-      [`GET ${LIST}`]: () => page([followUp({ note: null, withheld: true })]),
-    });
-    const [row] = await bodyRows(await table(), 1);
-    expect(row?.textContent).toContain(
-      "비공개 채널의 메모라 그 채널에 있는 사람만 봅니다.",
-    );
-  });
-
-  test("a state a later server adds still lists, as unknown", async () => {
-    // Production only warns on an answer outside the contract.
-    renderAt(
+  test("the ended ones are folded and unread until opened, then read how each ended and when, with no turn-off", async () => {
+    const ended = { ended_at: SET_AT, note: null };
+    const { api } = renderAt(
       TAB,
-      {
-        ...agentServer().routes,
-        "GET /v1/auth/me": () => json(200, me()),
-        "GET /v1/members": () =>
-          json(200, memberPage({ items: [owner], next_cursor: null })),
-        [`GET ${LIST}`]: () =>
-          page([
-            followUp({ state: "later" as FollowUp["state"] }),
-            followUp({ state: "toString" as FollowUp["state"] }),
-          ]),
-      },
-      "ko",
-      "warn",
-    );
-    const rows = await bodyRows(await table(), 2);
-    for (const row of rows) {
-      expect(row.textContent).toContain("알 수 없음");
-      // Only a pending line is the server's to turn off.
-      expect(within(row).queryAllByRole("button").length).toBe(0);
-    }
-  });
-
-  test("the ended view reads how each ended and when, with no turn-off", async () => {
-    const { api } = renderAt(TAB, {
-      ...agentServer().routes,
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/members": () =>
-        json(200, memberPage({ items: [owner], next_cursor: null })),
-      [`GET ${LIST}`]: (request: Request) =>
+      adminRoutes((request) =>
         new URL(request.url).searchParams.get("state") === "ended"
           ? page(
               [
-                followUp({
-                  state: "cancelled",
+                wait({
+                  ...ended,
+                  state: "ended",
                   end_reason: "cancelled_by_person",
-                  ended_at: "2026-12-16T03:00:00.000Z",
-                  note: null,
                 }),
                 followUp({
+                  ...ended,
                   state: "dropped",
                   end_reason: "budget_refused",
-                  ended_at: "2026-12-16T04:00:00.000Z",
-                  note: null,
                 }),
-                followUp({
-                  state: "woken",
-                  ended_at: "2026-12-16T05:00:00.000Z",
-                  note: null,
-                }),
+                followUp({ ...ended, state: "woken" }),
               ],
               0,
+              3,
             )
-          : page([], 0),
-    });
-    expect(await screen.findByText("지켜보는 일이 없습니다")).toBeDefined();
-    expect(
-      screen.getByText(
-        "에이전트가 Slack 스레드에서 다시 보기로 하면 여기에 보입니다.",
+          : page([], 0, 3),
       ),
-    ).toBeDefined();
-    const user = await setupUser();
-    await user.click(screen.getByRole("button", { name: /^끝난 것/ }));
-    const list = await table();
-    expect(
-      within(list)
-        .getAllByRole("columnheader")
-        .map((header) => header.textContent),
-    ).toEqual(["어떻게 끝났나", "끝난 때", "청한 사람", "스레드", "동작"]);
-    const rows = await bodyRows(list, 3);
-    expect(rows[0]?.textContent).toContain("꺼짐");
-    expect(rows[0]?.textContent).toContain("사람이 껐습니다");
-    expect(rows[1]?.textContent).toContain("다시 보지 못함");
-    expect(rows[1]?.textContent).toContain("에이전트 예산이 모자랐습니다");
-    expect(rows[2]?.textContent).toContain("다시 봄");
-    expect(within(list).queryAllByRole("button").length).toBe(0);
-    expect(
+    );
+    const reads = () =>
       api.calls
-        .filter((c) => c.method === "GET" && c.path === LIST)
-        .map((c) => new URLSearchParams(c.search).get("state")),
-    ).toEqual(["pending", "ended"]);
-  });
-
-  test("an empty ended view says so", async () => {
-    renderAt(TAB, {
-      ...agentServer().routes,
-      "GET /v1/auth/me": () => json(200, me()),
-      [`GET ${LIST}`]: () => page([], 0),
-    });
-    await screen.findByText("지켜보는 일이 없습니다");
+        .filter((call) => call.path === LIST)
+        .map((call) => new URLSearchParams(call.search).get("state"));
+    expect(await screen.findByText("지켜보는 일이 없습니다")).toBeDefined();
+    expect(reads()).toEqual(["open"]);
     const user = await setupUser();
-    await user.click(screen.getByRole("button", { name: /^끝난 것/ }));
-    expect(await screen.findByText("끝난 일이 없습니다")).toBeDefined();
+    const fold = screen.getByRole("button", { name: "끝난 것 3" });
+    await user.click(fold);
+    const list = await screen.findByRole("table", { name: "끝난 것" });
+    expect(reads()).toEqual(["open", "ended"]);
+    const rows = await bodyRows(list, 3);
+    expect(rows[0].textContent).toContain("끝남");
+    expect(rows[0].textContent).toContain("12월 14일 · 사람이 끔");
+    expect(rows[1]?.textContent).toContain("다시 보지 못함");
+    expect(rows[1]?.textContent).toContain(
+      "12월 14일 · 에이전트 예산이 모자랐습니다",
+    );
+    expect(rows[2]?.textContent).toContain("다시 봄");
+    expect(within(list).queryAllByRole("button", { name: /끄기/ })).toEqual([]);
+    await user.click(fold);
+    expect(screen.queryByRole("table", { name: "끝난 것" })).toBeNull();
   });
 
-  test("turning one off posts it, reads the list again and says it is off", async () => {
-    const line = followUp();
-    let ended = false;
-    const { api } = renderAt(TAB, {
-      ...agentServer().routes,
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/members": () =>
-        json(200, memberPage({ items: [owner], next_cursor: null })),
-      [`GET ${LIST}`]: () => (ended ? page([], 0) : page([line])),
-      [`POST ${cancelPath(line.id)}`]: () => {
-        ended = true;
-        return json(200, {
-          follow_up: {
-            ...line,
-            state: "cancelled",
-            end_reason: "cancelled_by_person",
-            ended_at: "2026-12-16T03:00:00.000Z",
-            ended_by_user_id: USER_ID,
-            note: null,
-          },
-          receipt_id: crypto.randomUUID(),
-        });
-      },
+  test.each([
+    [
+      "wait",
+      wait(),
+      "에이전트가 이 PR을 더 기다리지 않습니다.",
+      "기다리기를 껐습니다.",
+    ],
+    [
+      "follow-up",
+      followUp(),
+      "에이전트가 이 스레드를 다시 확인하지 않습니다.",
+      "리마인드를 껐습니다.",
+    ],
+  ] as const)(
+    "turning a %s off asks once, posts it, reads the list again and says so",
+    async (_kind, watch, body, said) => {
+      const path =
+        watch.type === "wait"
+          ? cancelWait(watch.wait.id)
+          : cancelFollowUp(watch.follow_up.id);
+      let off = false;
+      const { api } = renderAt(TAB, {
+        ...adminRoutes(() => page(off ? [] : [watch])),
+        [`POST ${path}`]: () => {
+          off = true;
+          return json(200, {
+            ...(watch.type === "wait"
+              ? { wait: watch.wait }
+              : { follow_up: watch.follow_up }),
+            receipt_id: crypto.randomUUID(),
+          });
+        },
+      });
+      const posts = () =>
+        api.calls.filter((c) => c.method === "POST").map((c) => c.path);
+      const [row] = await bodyRows(await table(), 1);
+      const user = await setupUser();
+      await user.click(within(row).getByRole("button", { name: /끄기/ }));
+      const dialog = await screen.findByRole("dialog", {
+        name: "이 일을 더 지켜보지 않을까요?",
+      });
+      expect(dialog.textContent).toContain(body);
+      expect(posts()).toEqual([]);
+      await user.click(within(dialog).getByRole("button", { name: "끄기" }));
+      expect(await screen.findByText("지켜보는 일이 없습니다")).toBeDefined();
+      expect(screen.getByText(said)).toBeDefined();
+      expect(posts()).toEqual([path]);
+      await waitFor(() =>
+        expect(document.activeElement?.textContent).toBe("지켜보는 일"),
+      );
+    },
+  );
+
+  test("cancelling the question posts nothing and leaves the row", async () => {
+    const { api } = renderAt(
+      TAB,
+      adminRoutes(() => page([wait()])),
+    );
+    const [row] = await bodyRows(await table(), 1);
+    const user = await setupUser();
+    await user.click(within(row).getByRole("button", { name: /끄기/ }));
+    await user.click(await screen.findByRole("button", { name: "취소" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.calls.some((c) => c.method === "POST")).toBe(false);
+    await bodyRows(await table(), 1);
+  });
+
+  test.each([
+    ["wait", wait(), "이미 끝난 기다리기입니다."],
+    ["follow-up", followUp(), "이미 끝난 리마인드입니다."],
+  ] as const)(
+    "a %s that had ended already says so",
+    async (_kind, watch, said) => {
+      const [path, body] =
+        watch.type === "wait"
+          ? [cancelWait(watch.wait.id), { wait: watch.wait }]
+          : [
+              cancelFollowUp(watch.follow_up.id),
+              { follow_up: watch.follow_up },
+            ];
+      renderAt(TAB, {
+        ...adminRoutes(() => page([watch])),
+        [`POST ${path}`]: () => json(200, { ...body, receipt_id: null }),
+      });
+      const [row] = await bodyRows(await table(), 1);
+      const user = await setupUser();
+      await user.click(within(row).getByRole("button", { name: /끄기/ }));
+      const dialog = await screen.findByRole("dialog");
+      await user.click(within(dialog).getByRole("button", { name: "끄기" }));
+      expect(await screen.findByText(said)).toBeDefined();
+    },
+  );
+
+  test("a refused turn-off says why in the question, which stays open", async () => {
+    const watch = wait();
+    renderAt(TAB, {
+      ...adminRoutes(() => page([watch])),
+      [`POST ${cancelWait(watch.wait.id)}`]: () =>
+        apiError(403, "FORBIDDEN", "forbidden"),
     });
     const [row] = await bodyRows(await table(), 1);
     const user = await setupUser();
-    await user.click(
-      within(row as HTMLElement).getByRole("button", {
-        name: cancelName(DUE),
-      }),
-    );
-    expect(await screen.findByText("리마인드를 껐습니다.")).toBeDefined();
-    expect(await screen.findByText("지켜보는 일이 없습니다")).toBeDefined();
+    await user.click(within(row).getByRole("button", { name: /끄기/ }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "끄기" }));
     expect(
-      api.calls.filter((c) => c.method === "POST").map((c) => c.path),
-    ).toEqual([cancelPath(line.id)]);
-    expect(
-      api.calls.filter((c) => c.method === "GET" && c.path === LIST).length,
-    ).toBe(2);
-    expect(document.activeElement?.textContent).toBe("지켜보는 일");
-  });
-
-  test("a line that had ended already says so, and a refused turn-off says why", async () => {
-    const done = followUp();
-    const refused = followUp();
-    renderAt(TAB, {
-      ...agentServer().routes,
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/members": () =>
-        json(200, memberPage({ items: [owner], next_cursor: null })),
-      [`GET ${LIST}`]: () =>
-        page([done, { ...refused, due_at: "2026-12-18T00:00:00.000Z" }]),
-      [`POST ${cancelPath(done.id)}`]: () =>
-        json(200, {
-          follow_up: { ...done, state: "woken", note: null },
-          receipt_id: null,
-        }),
-      [`POST ${cancelPath(refused.id)}`]: () =>
-        apiError(403, "FORBIDDEN", "forbidden"),
-    });
-    await bodyRows(await table(), 2);
-    const user = await setupUser();
-    await user.click(screen.getByRole("button", { name: cancelName(DUE) }));
-    expect(await screen.findByText("이미 끝난 리마인드입니다.")).toBeDefined();
-    await user.click(
-      screen.getByRole("button", {
-        name: cancelName("2026-12-18T00:00:00.000Z"),
-      }),
-    );
-    await waitFor(() =>
-      expect(screen.queryByText("이미 끝난 리마인드입니다.")).toBeNull(),
-    );
-    expect(
-      await screen.findByText(
+      await within(dialog).findByText(
         "에이전트 관리 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
       ),
     ).toBeDefined();
   });
 
   test("an agent the server no longer shows draws no section", async () => {
-    renderAt(TAB, {
-      ...agentServer().routes,
-      "GET /v1/auth/me": () => json(200, me()),
-      [`GET ${LIST}`]: () => apiError(404, "NOT_FOUND", "not found"),
-    });
+    renderAt(
+      TAB,
+      adminRoutes(() => apiError(404, "NOT_FOUND", "not found")),
+    );
     await screen.findByRole("heading", { name: "대화" });
     await waitFor(() =>
       expect(screen.queryByRole("heading", { name: "지켜보는 일" })).toBeNull(),

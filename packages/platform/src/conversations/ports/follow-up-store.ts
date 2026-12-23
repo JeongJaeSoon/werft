@@ -7,6 +7,7 @@ import type {
   ConversationTopicId,
   ConversationTurnId,
   ConversationTurnLeaseId,
+  SessionId,
   SlackUserKind,
   UserId,
 } from "@werft-ai/contracts";
@@ -206,19 +207,38 @@ export type FollowUpListed = FollowUpRecord & {
   /** A DM, or a channel no binding calls public: its note is not every admin's. */
   closed: boolean;
   thread: { teamId: string; channelId: string; ts: string } | null;
+  /** The newest session of its thread; null when it has none. */
+  sessionId: SessionId | null;
 };
 
-/** One conversation an agent's follow-ups are in. */
+/** One conversation, of one agent, that follow-ups are in. */
 export type FollowUpConversation = {
   conversationId: ConversationId;
+  agentId: string;
   closed: boolean;
   /** Its open follow-ups: pending and held. */
   pending: number;
+  ended: number;
 };
 
-export type FollowUpPageInput = {
+/**
+ * One row of a list that holds more than one kind, newest first: `at`, the
+ * time it was made, as text that sorts as the times do, and the cursor of the
+ * page after it.
+ */
+export type PageRow<T> = { at: string; cursor: string; row: T };
+
+export type FollowUpScope = {
   workspaceId: string;
-  agentId: string;
+  /** Null for every agent's. */
+  agentId: string | null;
+  /** Only those this person asked for; anyone's when left out. */
+  askedBy?: string | undefined;
+  /** Only those whose thread's newest session this is; any when left out. */
+  sessionId?: SessionId | undefined;
+};
+
+export type FollowUpPageInput = FollowUpScope & {
   /** `pending`: the open ones, pending and held. */
   state: "pending" | "ended" | null;
   /** Only these conversations' follow-ups; null for every one. */
@@ -295,16 +315,11 @@ export interface FollowUpStore {
   ): Promise<{ followUp: FollowUpListed; receiptId: string | null } | null>;
   /** One follow-up of the workspace; null for any other. */
   find(workspaceId: string, id: string): Promise<FollowUpListed | null>;
-  /** The conversations the agent's follow-ups are in, with open counts. */
-  conversations(
-    workspaceId: string,
-    agentId: string,
-  ): Promise<FollowUpConversation[]>;
+  /** The conversations the scope's follow-ups are in, with how many. */
+  conversations(scope: FollowUpScope): Promise<FollowUpConversation[]>;
   /**
    * Newest first by when set, then id. A cursor the store did not mint
    * throws InvalidCursorError.
    */
-  page(
-    input: FollowUpPageInput,
-  ): Promise<{ items: FollowUpListed[]; nextCursor: string | null }>;
+  page(input: FollowUpPageInput): Promise<PageRow<FollowUpListed>[]>;
 }

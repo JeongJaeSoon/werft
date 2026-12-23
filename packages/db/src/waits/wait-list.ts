@@ -1,0 +1,235 @@
+import type {
+  AgentId,
+  SessionId,
+  WaitId,
+  WaitTargetKind,
+  WorkspaceId,
+} from "@werft-ai/contracts";
+import type {
+  PageRow,
+  WaitListed,
+  WaitListScope,
+  WaitListStore,
+} from "@werft-ai/platform";
+import { and, eq, type SQL, sql } from "drizzle-orm";
+import { agentIdOfRelease } from "../agents/index.ts";
+import {
+  decodeCreatedAtCursor,
+  encodeCreatedAtCursor,
+  rethrowCursorCastError,
+} from "../cursors.ts";
+import { dbNow } from "../db-clock.ts";
+import { createPostgresInboundEventStore } from "../inbound/index.ts";
+import type { Database } from "../queries.ts";
+import { sessions } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { writeSucceededReceipt } from "../succeeded-receipt.ts";
+import { cancelWait, recordOf, type WaitRow } from "./wait-store.ts";
+
+/** How many of the things that came in a row shows. */
+const EVENTS_SHOWN = 50;
+
+type ListedRow = WaitRow & {
+  session_id: SessionId;
+  target_kind: Exclude<WaitTargetKind, "slack_reply">;
+  repository_id: string;
+  pull_request_number: number;
+  at: string;
+  cursor_at: string;
+  repository: string | null;
+  repository_url: string | null;
+  team_id: string | null;
+  channel_id: string | null;
+  thread_ts: string | null;
+};
+
+const listedRows = (where: SQL, tail: SQL = sql``) => sql`
+  SELECT w.*, w.created_at::text AS cursor_at,
+    extract(epoch FROM w.created_at)::text AS at,
+    r.owner || '/' || r.name AS repository, r.url AS repository_url,
+    th.team_id, th.channel_id, th.thread_id AS thread_ts
+  FROM agent_waits w
+  LEFT JOIN catalog_repositories r ON r.id = w.repository_id
+  LEFT JOIN LATERAL (
+    SELECT i.team_id, l.channel_id, l.thread_id
+    FROM session_links l
+    JOIN slack_installations i ON i.id = l.installation_id
+    WHERE l.session_id = w.session_id AND l.role = 'primary'
+      AND l.thread_id <> ''
+    ORDER BY l.created_at LIMIT 1) th ON true
+  WHERE w.session_id IS NOT NULL AND w.target_kind <> 'slack_reply'
+    AND ${where}
+  ${tail}`;
+
+function inScope(scope: WaitListScope): SQL {
+  return sql.join(
+    [
+      sql`w.workspace_id = ${scope.workspaceId}::uuid`,
+      ...(scope.agentId === null
+        ? []
+        : [sql`w.agent_id = ${scope.agentId}::uuid`]),
+      ...(scope.askedBy === null
+        ? []
+        : [sql`w.asked_by_kind = 'user' AND w.asked_by_id = ${scope.askedBy}`]),
+      ...(scope.sessionId === null
+        ? []
+        : [sql`w.session_id = ${scope.sessionId}::uuid`]),
+    ],
+    sql` AND `,
+  );
+}
+
+/** The rows as the list shows them, with the events of all read at once. */
+async function listedOf(
+  db: Database,
+  workspaceId: WorkspaceId,
+  rows: readonly ListedRow[],
+): Promise<PageRow<WaitListed>[]> {
+  const events = await createPostgresInboundEventStore(db).listOfWaits(
+    workspaceId,
+    rows.map(({ id }) => id),
+    EVENTS_SHOWN,
+  );
+  return rows.map((row) => ({
+    at: row.at,
+    cursor: encodeCreatedAtCursor({ created_at: row.cursor_at, id: row.id }),
+    row: {
+      ...recordOf(row),
+      sessionId: row.session_id,
+      target: {
+        kind: row.target_kind,
+        repository: row.repository ?? row.repository_id,
+        pullRequestNumber: row.pull_request_number,
+        url:
+          row.repository_url === null
+            ? null
+            : `${row.repository_url.replace(/\.git$/, "")}/pull/${row.pull_request_number}`,
+      },
+      // The three come of one joined row, all or none.
+      thread:
+        row.team_id === null
+          ? null
+          : {
+              teamId: row.team_id,
+              channelId: row.channel_id ?? "",
+              ts: row.thread_ts ?? "",
+            },
+      events: events
+        .filter(({ target }) => target.kind === "wait" && target.id === row.id)
+        .reverse(),
+    },
+  }));
+}
+
+async function findListed(
+  db: Database,
+  workspaceId: WorkspaceId,
+  id: WaitId,
+): Promise<WaitListed | null> {
+  const rows = rowsOf<ListedRow>(
+    await db.execute(
+      listedRows(
+        sql`w.workspace_id = ${workspaceId}::uuid AND w.id = ${id}::uuid`,
+      ),
+    ),
+  );
+  const [listed] = await listedOf(db, workspaceId, rows);
+  return listed?.row ?? null;
+}
+
+/** Ends the wait a person turned off, and the event it had not carried on. */
+async function cancelOpen(
+  tx: Database,
+  workspaceId: WorkspaceId,
+  id: WaitId,
+): Promise<boolean> {
+  const now = await dbNow(tx);
+  if ((await cancelWait(tx, workspaceId, id, "person", now)) === null) {
+    return false;
+  }
+  const events = createPostgresInboundEventStore(tx);
+  const { open } = await events.ofWait(workspaceId, id);
+  if (open !== null) {
+    await events.settle(workspaceId, open.id, {
+      state: "dropped",
+      reason: "target_ended",
+      now,
+    });
+  }
+  return true;
+}
+
+export function createPostgresWaitListStore(db: Database): WaitListStore {
+  return {
+    async page(input) {
+      const cursor = input.cursor ? decodeCreatedAtCursor(input.cursor) : null;
+      const rows = rowsOf<ListedRow>(
+        await db
+          .execute(
+            listedRows(
+              sql`${inScope(input)}
+                AND ${input.state === "open" ? sql`w.state <> 'ended'` : sql`w.state = 'ended'`}
+                ${
+                  cursor === null
+                    ? sql``
+                    : sql`AND (w.created_at, w.id) < (${cursor.created_at}::timestamptz, ${cursor.id}::uuid)`
+                }`,
+              sql`ORDER BY w.created_at DESC, w.id DESC LIMIT ${input.limit}`,
+            ),
+          )
+          .catch(rethrowCursorCastError),
+      );
+      return listedOf(db, input.workspaceId, rows);
+    },
+
+    async counts(scope) {
+      const [row] = rowsOf<{ open: string | number; ended: string | number }>(
+        await db.execute(sql`
+          SELECT count(*) FILTER (WHERE w.state <> 'ended') AS open,
+            count(*) FILTER (WHERE w.state = 'ended') AS ended
+          FROM agent_waits w
+          WHERE ${inScope(scope)} AND w.session_id IS NOT NULL
+            AND w.target_kind <> 'slack_reply'`),
+      );
+      return { open: Number(row?.open ?? 0), ended: Number(row?.ended ?? 0) };
+    },
+
+    async agentOfSession(workspaceId, sessionId) {
+      const [row] = await db
+        .select({ agentId: agentIdOfRelease(sessions.agentReleaseId) })
+        .from(sessions)
+        .where(
+          and(
+            eq(sessions.workspaceId, workspaceId),
+            eq(sessions.id, sessionId),
+          ),
+        );
+      return (row?.agentId ?? null) as AgentId | null;
+    },
+
+    find: (workspaceId, id) => findListed(db, workspaceId, id),
+
+    cancelAudited: ({ workspaceId, id }, audit) =>
+      db.transaction(async (tx) => {
+        const before = await findListed(tx, workspaceId, id);
+        if (before === null) return null;
+        if (!(await cancelOpen(tx, workspaceId, id))) {
+          return { wait: before, receiptId: null };
+        }
+        const wait = await findListed(tx, workspaceId, id);
+        if (wait === null) throw new Error("the cancelled wait is not there");
+        const receiptId = await writeSucceededReceipt(tx, audit.principal, {
+          id: audit.receiptId,
+          operation: "cancel_wait",
+          resource: { kind: "agent", id: wait.agentId },
+          workspaceId,
+          result: {
+            wait_id: wait.id,
+            session_id: wait.sessionId,
+            state_before: before.state,
+          },
+        });
+        return { wait, receiptId };
+      }),
+  };
+}

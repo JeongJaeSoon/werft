@@ -133,7 +133,11 @@ describe("a woken turn's input", () => {
       },
       {
         kind: "pr_checks",
-        facts: { failed_checks: [hostile], failure_shape: "shape" },
+        facts: {
+          failed_count: 1,
+          failed: [hostile],
+          failure_shape: "shape",
+        },
       },
     );
     const lines = input.split("\n");

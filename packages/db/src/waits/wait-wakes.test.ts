@@ -103,9 +103,9 @@ async function waitOf(id: WaitId) {
 /** The wait's events, oldest first: how each ended. */
 const eventsOf = async (id: WaitId) =>
   (
-    await createPostgresInboundEventStore(db).listOfWait(
+    await createPostgresInboundEventStore(db).listOfWaits(
       world.workspaceId,
-      id,
+      [id],
       50,
     )
   )
@@ -264,6 +264,13 @@ describe("waking", () => {
   });
 });
 
+test("a session's wait for a Slack reply is not read from GitHub", async () => {
+  await armedWait(db, world, {
+    target: { kind: "slack_reply", slackThreadKey: "A1:C1:1700000000.1" },
+  });
+  expect(await claim()).toEqual([]);
+});
+
 describe("a pass that stops partway", () => {
   test("a read whose server died is due again after its lease, and its late answer writes nothing", async () => {
     const id = await armedWait(db, world);
@@ -349,12 +356,15 @@ describe("what a read leaves", () => {
 describe("the four things that stop a wait", () => {
   test("the same checks failing three times hold it, until a person writes", async () => {
     const id = await armedWait(db, world);
+    // All on one commit, so only the count of events tells them apart.
+    const commit = randomUUID();
+    const failing = checksSeen(["lint", "test"], commit);
     for (const _ of [1, 2]) {
-      await read(id, checksSeen(["lint", "test"]));
+      await read(id, failing);
       expect(await wake()).toEqual({ ...NOTHING, woken: 1 });
       await armedAgain(id);
     }
-    await read(id, checksSeen(["test", "lint"]));
+    await read(id, checksSeen(["test", "lint"], commit));
     expect(await wake()).toEqual({ ...NOTHING, held: 1 });
     expect(await waitOf(id)).toMatchObject({
       state: "held",
@@ -369,7 +379,7 @@ describe("the four things that stop a wait", () => {
     expect(await wake()).toEqual(NOTHING);
     await endLastTurn("completed");
     expect(await wake()).toEqual({ ...NOTHING, waiting: 1 });
-    await read(id, checksSeen(["lint", "test"]));
+    await read(id, failing);
     expect(await wake()).toEqual({ ...NOTHING, woken: 1 });
     expect(await eventsOf(id)).toEqual([
       "delivered",
@@ -572,6 +582,38 @@ describe("who and where", () => {
       expect(await wake()).toEqual({ ...NOTHING, woken: 1 });
     },
   );
+
+  test.each([
+    ["the agent pausing", "UPDATE agents SET status = 'paused'"],
+    [
+      "the workspace stopping",
+      `UPDATE workspaces SET settings = settings || '{"kill_switch": true}'`,
+    ],
+  ])("%s while a pass goes on wakes no more in it", async (_, stop) => {
+    const first = await armedWait(db, world);
+    await read(first);
+    const next = await armedWait(db, {
+      ...world,
+      sessionId: await waitSession(db, world),
+    });
+    await read(next);
+    await db.execute(
+      sql.raw(`
+        CREATE FUNCTION test_stop() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN ${stop}; RETURN NEW; END $$`),
+    );
+    await db.execute(
+      sql.raw(`
+        CREATE TRIGGER test_stop AFTER UPDATE ON agent_waits FOR EACH ROW
+        WHEN (NEW.state = 'waking') EXECUTE FUNCTION test_stop()`),
+    );
+    expect(await wake()).toEqual({ ...NOTHING, woken: 1 });
+    const states = [await waitOf(first), await waitOf(next)];
+    expect(states.map(({ state }) => state).sort()).toEqual([
+      "waiting",
+      "waking",
+    ]);
+  });
 
   test.each([
     ["a turn cut off", () => endLastTurn("interrupted")],

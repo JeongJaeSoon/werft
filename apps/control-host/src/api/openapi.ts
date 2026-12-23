@@ -598,6 +598,12 @@ import {
   listTaskProposalsResponseSchema,
   skipTaskProposalParamsSchema,
 } from "@werft-ai/contracts/task-proposals-api";
+import {
+  cancelWaitResponseSchema,
+  listWatchesQuerySchema,
+  listWatchesResponseSchema,
+  waitParamsSchema,
+} from "@werft-ai/contracts/watches-api";
 import { z } from "zod";
 import {
   API_INFO_DESCRIPTION,
@@ -629,6 +635,7 @@ const requestComponents = {
   ListTeamsQuery: listTeamsQuerySchema,
   ListConversationTurnsQuery: listConversationTurnsQuerySchema,
   ListFollowUpsQuery: listFollowUpsQuerySchema,
+  ListWatchesQuery: listWatchesQuerySchema,
   ListTaskProposalsQuery: listTaskProposalsQuerySchema,
   ListEgressAccessesQuery: listEgressAccessesQuerySchema,
   ListLaunchRecordsQuery: listLaunchRecordsQuerySchema,
@@ -1124,6 +1131,8 @@ const responseComponents = {
   ReadConversationTurnResponse: readConversationTurnResponseSchema,
   ListFollowUpsResponse: listFollowUpsResponseSchema,
   CancelFollowUpResponse: cancelFollowUpResponseSchema,
+  ListWatchesResponse: listWatchesResponseSchema,
+  CancelWaitResponse: cancelWaitResponseSchema,
   StartTaskProposalResponse: startTaskProposalResponseSchema,
   ListTaskProposalsResponse: listTaskProposalsResponseSchema,
   ListDmTopicsResponse: listDmTopicsResponseSchema,
@@ -9256,6 +9265,122 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "get",
+    path: "/v1/watches",
+    operationId: "listWatches",
+    tag: "Agents",
+    summary: "What agents are watching, newest first",
+    description:
+      "Two kinds of row in one list, told apart by `type`. A `follow_up` is a time an agent set to look at a Slack thread again, as GET /v1/agents/{id}/follow-ups returns it. A `wait` is something on GitHub a session waits for (`target`): the checks of a pull request, a review of it, or its merge. When it happens, the server starts the session's next turn. Newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100); pass `next_cursor` back as `cursor`, null on the last page, and a cursor that does not decode answers 400. `state` is `open` (the default) or `ended`. With `agent_id`, the list is that agent's: the agent's admins and the workspace's admins see every row, and anyone else who may see the agent sees the follow-ups of the conversations they may view and the waits they asked for. An agent the caller may not see answers 404. With `session_id`, it is that session's by the same rule: the waits armed in it, and the follow-ups of the Slack thread it is the newest session of. A session the caller may not read is refused as GET /v1/sessions/{id} refuses it, and one of an agent they may not see answers 404. `agent_id` and `session_id` together answer 400. With neither, the list is what the caller asked for, whichever the agent; follow-ups of an agent or a conversation they may no longer see are left out. Cancel a follow-up with POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel and a wait with POST /v1/waits/{wait_id}/cancel. A wait ends at `expires_at` if nothing happens. Its `note` is what the agent wrote it does next, kept only while open. Its `events` are the last 50 things that came in for it, oldest first, and what became of each: `delivered` started the turn `turn_id` of the session, `dropped` woke no one for its `drop_reason`, and `received` is kept until the wait goes on. An event carries `checks` (how many failed, and the names of the first 20), `review` (its author and its state as GitHub names it) or `merged` (false when the pull request was closed unmerged), by its `kind`. When the caller may not see the wait's agent or read the session it was armed in, such as one in a private channel they are not in, `withheld` is true, `target` and `note` are null and `events` is empty. `open_count` and `ended_count` count the rows the caller sees in each state, whatever the page holds. Signed in; API keys are refused. It changes nothing.",
+    auth: "session",
+    query: "ListWatchesQuery",
+    success: {
+      status: 200,
+      schema: "ListWatchesResponse",
+      description: "A page of the follow-ups and waits the caller may see.",
+      example: {
+        items: [
+          {
+            type: "wait",
+            wait: {
+              id: "019a0000-0000-7000-8000-0000000000e1",
+              agent_id: "019a0000-0000-7000-8000-0000000000b1",
+              session_id: "019a0000-0000-7000-8000-000000000001",
+              state: "waiting",
+              held_reason: null,
+              end_reason: null,
+              target: {
+                kind: "pr_checks",
+                repository: "acme/api",
+                pull_request_number: 491,
+                url: "https://github.com/acme/api/pull/491",
+              },
+              asked_by: {
+                kind: "user",
+                user_id: "019a0000-0000-7000-8000-0000000000a1",
+              },
+              created_at: "2026-12-14T05:02:00.000Z",
+              expires_at: "2026-12-21T05:02:00.000Z",
+              held_at: null,
+              ended_at: null,
+              slack_thread: {
+                team_id: "T0123456",
+                channel_id: "C0123456",
+                thread_ts: "1763942400.000100",
+                url: "https://slack.com/archives/C0123456/p1763942400000100",
+              },
+              note: "Fix the failing test and push again",
+              withheld: false,
+              events: [
+                {
+                  id: "019a0000-0000-7000-8000-0000000000e2",
+                  kind: "pr_checks",
+                  received_at: "2026-12-14T05:20:00.000Z",
+                  state: "delivered",
+                  drop_reason: null,
+                  turn_id: "2",
+                  checks: { failed_count: 1, failed: ["unit"] },
+                  review: null,
+                  merged: null,
+                },
+              ],
+            },
+          },
+        ],
+        next_cursor: null,
+        open_count: 1,
+        ended_count: 0,
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/waits/{wait_id}/cancel",
+    operationId: "cancelWait",
+    tag: "Agents",
+    summary: "Turn off a wait",
+    description:
+      "Ends the wait with `end_reason` `cancelled_by_person` and clears its note, so nothing starts a turn for it any more. A turn it already started runs on. Those with `routine.manage` on the agent may turn off any of its waits, and the person who asked (`asked_by.user_id`) their own. A wait the caller would not see in GET /v1/watches, or none, answers 404. Writes a `cancel_wait` receipt on the agent. A wait that had ended already is returned as it is with `receipt_id` null and nothing written, so two calls at once end it once. Signed in; API keys are refused.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "CancelWaitResponse",
+      description: "Ended; the receipt, or null when it had ended already.",
+      example: {
+        wait: {
+          id: "019a0000-0000-7000-8000-0000000000e1",
+          agent_id: "019a0000-0000-7000-8000-0000000000b1",
+          session_id: "019a0000-0000-7000-8000-000000000001",
+          state: "ended",
+          held_reason: null,
+          end_reason: "cancelled_by_person",
+          target: {
+            kind: "pr_checks",
+            repository: "acme/api",
+            pull_request_number: 491,
+            url: "https://github.com/acme/api/pull/491",
+          },
+          asked_by: {
+            kind: "user",
+            user_id: "019a0000-0000-7000-8000-0000000000a1",
+          },
+          created_at: "2026-12-14T05:02:00.000Z",
+          expires_at: "2026-12-21T05:02:00.000Z",
+          held_at: null,
+          ended_at: "2026-12-14T06:00:00.000Z",
+          slack_thread: null,
+          note: null,
+          withheld: false,
+          events: [],
+        },
+        receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
+    method: "get",
     path: "/v1/agents/{id}/follow-ups",
     operationId: "listAgentFollowUps",
     tag: "Agents",
@@ -13665,6 +13790,7 @@ function paramsSchemaFor(path: string): z.ZodObject {
   if (path === "/v1/agents/{id}/follow-ups/{follow_up_id}/cancel") {
     return followUpParamsSchema;
   }
+  if (path === "/v1/waits/{wait_id}/cancel") return waitParamsSchema;
   if (path === "/v1/task-proposals/{proposal_id}/skip") {
     return skipTaskProposalParamsSchema;
   }

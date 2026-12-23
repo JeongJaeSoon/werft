@@ -1,0 +1,83 @@
+import type {
+  AgentId,
+  SessionId,
+  UserId,
+  WaitEndReason,
+  WaitHeldReason,
+  WaitId,
+  WaitState,
+  WorkspaceId,
+} from "@werft-ai/contracts";
+import type { Principal } from "../../access-control/index.ts";
+import type { PageRow } from "../../conversations/ports/follow-up-store.ts";
+import type { InboundEvent } from "../../inbound/ports/inbound-event-store.ts";
+import type { PullRequestWaitKind } from "../wait-github-read.ts";
+
+/** A session's wait as a list shows it, with what came in for it. */
+export type WaitListed = {
+  id: WaitId;
+  workspaceId: WorkspaceId;
+  agentId: AgentId;
+  sessionId: SessionId;
+  state: WaitState;
+  heldReason: WaitHeldReason | null;
+  endReason: WaitEndReason | null;
+  target: {
+    kind: PullRequestWaitKind;
+    /** `owner/name`, or the catalog's id once the repository left it. */
+    repository: string;
+    pullRequestNumber: number;
+    url: string | null;
+  };
+  askedBy: { kind: "user" | "slack_user"; id: string };
+  createdAt: Date;
+  expiresAt: Date;
+  heldAt: Date | null;
+  endedAt: Date | null;
+  /** The Slack thread the session answers in; null for one with none. */
+  thread: { teamId: string; channelId: string; ts: string } | null;
+  note: string | null;
+  /** The last ones, oldest first. */
+  events: InboundEvent[];
+};
+
+export type WaitListScope = {
+  workspaceId: WorkspaceId;
+  /** Null for every agent's. */
+  agentId: string | null;
+  /** Only those this person asked for; null for anyone's. */
+  askedBy: UserId | null;
+  /** Null for any session's. */
+  sessionId: SessionId | null;
+};
+
+/** Every call stays in the workspace it names, and tells of sessions' waits. */
+export interface WaitListStore {
+  /**
+   * Newest first by when armed, then id. A cursor the store did not mint
+   * throws InvalidCursorError.
+   */
+  page(
+    input: WaitListScope & {
+      state: "open" | "ended";
+      cursor: string | undefined;
+      limit: number;
+    },
+  ): Promise<PageRow<WaitListed>[]>;
+  counts(input: WaitListScope): Promise<{ open: number; ended: number }>;
+  /** The agent the session works as; null when the workspace has none. */
+  agentOfSession(
+    workspaceId: WorkspaceId,
+    sessionId: SessionId,
+  ): Promise<AgentId | null>;
+  find(workspaceId: WorkspaceId, id: WaitId): Promise<WaitListed | null>;
+  /**
+   * Ends the wait for a person in the console, with its receipt in the same
+   * transaction; a turn it woke already runs on. When it had ended already:
+   * the row as it is and no receipt. Null when the workspace has none.
+   */
+  cancelAudited(
+    input: { workspaceId: WorkspaceId; id: WaitId },
+    audit: { principal: Principal; receiptId: string },
+  ): Promise<{ wait: WaitListed; receiptId: string | null } | null>;
+}

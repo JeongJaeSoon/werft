@@ -1,0 +1,387 @@
+import { describe, expect, test } from "bun:test";
+import {
+  type AgentId,
+  type AuthorizationDecision,
+  type AuthorizationRequest,
+  type ConversationTurnId,
+  type SessionId,
+  scopesForRole,
+  type UserId,
+  type WaitId,
+  type WorkspaceId,
+} from "@werft-ai/contracts";
+import type { WatchItem } from "@werft-ai/contracts/watches-api";
+import { testCaller } from "@werft-ai/testkit/callers";
+import type { PageRow } from "../conversations/ports/follow-up-store.ts";
+import type { InboundEvent } from "../inbound/ports/inbound-event-store.ts";
+import type {
+  WaitListed,
+  WaitListScope,
+  WaitListStore,
+} from "../waits/ports/wait-list-store.ts";
+import type { ConversationFollowUpService } from "./conversation-follow-ups.ts";
+import { type AuthorizationPolicy, type Caller, callerFor } from "./policy.ts";
+import { SessionServiceError } from "./service-errors.ts";
+import { createWatchService } from "./watches.ts";
+
+const WORKSPACE = crypto.randomUUID() as WorkspaceId;
+const AGENT = crypto.randomUUID() as AgentId;
+const OPEN_SESSION = crypto.randomUUID() as SessionId;
+const PRIVATE_SESSION = crypto.randomUUID() as SessionId;
+const ADMIN = crypto.randomUUID() as UserId;
+// Reads every wait of the agent, and may not turn one off.
+const READER = crypto.randomUUID() as UserId;
+const ASKER = crypto.randomUUID() as UserId;
+const MEMBER = crypto.randomUUID() as UserId;
+const RECEIPT = crypto.randomUUID();
+
+const person = (id: string): Caller =>
+  callerFor(
+    {
+      kind: "user",
+      id,
+      workspace_id: WORKSPACE,
+      role: "member",
+      scopes: [...scopesForRole("member")],
+    },
+    { kind: "web" },
+    crypto.randomUUID(),
+  );
+
+const RULES = [
+  ...[ADMIN, MEMBER].map((id) => `agent.read ${AGENT} ${id}`),
+  `routine.manage ${AGENT} ${ADMIN}`,
+  ...[ADMIN, ASKER, MEMBER].map((id) => `session.read ${OPEN_SESSION} ${id}`),
+];
+
+const authorization: AuthorizationPolicy = {
+  authorize: async (request: AuthorizationRequest) =>
+    ({
+      outcome: RULES.includes(
+        `${request.action} ${request.resource.id} ${request.subject.principal?.id}`,
+      )
+        ? "allow"
+        : "deny",
+      reason_code: "role",
+      effective_scopes: [],
+    }) as unknown as AuthorizationDecision,
+};
+
+function event(overrides: Partial<InboundEvent>): InboundEvent {
+  return {
+    id: crypto.randomUUID(),
+    workspaceId: WORKSPACE,
+    agentId: AGENT,
+    source: "github_read",
+    kind: "pr_checks",
+    dedupeKey: "k",
+    target: { kind: "none" },
+    originRef: null,
+    facts: {},
+    state: "received",
+    reason: null,
+    turn: null,
+    receivedAt: new Date(Date.UTC(2026, 11, 15)),
+    settledAt: null,
+    ...overrides,
+  };
+}
+
+function wait(overrides: Partial<WaitListed> = {}): WaitListed {
+  return {
+    id: crypto.randomUUID() as WaitId,
+    workspaceId: WORKSPACE,
+    agentId: AGENT,
+    sessionId: OPEN_SESSION,
+    state: "waiting",
+    heldReason: null,
+    endReason: null,
+    target: {
+      kind: "pr_checks",
+      repository: "acme/api",
+      pullRequestNumber: 491,
+      url: "https://github.com/acme/api/pull/491",
+    },
+    askedBy: { kind: "user", id: ASKER },
+    createdAt: new Date(Date.UTC(2026, 11, 14)),
+    expiresAt: new Date(Date.UTC(2026, 11, 21)),
+    heldAt: null,
+    endedAt: null,
+    thread: { teamId: "T0WAIT", channelId: "C0WAIT", ts: "1700000000.0001" },
+    note: "fix the failing test",
+    events: [],
+    ...overrides,
+  };
+}
+
+const FOLLOW_UP: Extract<WatchItem, { type: "follow_up" }>["follow_up"] = {
+  id: crypto.randomUUID(),
+  state: "pending",
+  end_reason: null,
+  due_at: "2026-12-16T00:00:00.000Z",
+  created_at: "2026-12-15T00:00:00.000Z",
+  ended_at: null,
+  held_at: null,
+  asked_by: { kind: "slack_user" },
+  ended_by_user_id: null,
+  armed_turn_id: crypto.randomUUID() as ConversationTurnId,
+  woken_turn_id: null,
+  slack_thread: null,
+  note: null,
+  withheld: false,
+};
+
+type Timed = Awaited<ReturnType<ConversationFollowUpService["rows"]>>;
+
+function service(
+  waits: PageRow<WaitListed>[],
+  timed: Timed = { rows: [], open: 0, ended: 0 },
+) {
+  const asked: WaitListScope[] = [];
+  const timedPages: unknown[] = [];
+  const cancelled: WaitId[] = [];
+  const store: WaitListStore = {
+    page: async ({ state: _, cursor: __, limit, ...scope }) => {
+      asked.push(scope);
+      return waits.slice(0, limit);
+    },
+    counts: async () => ({ open: waits.length, ended: 7 }),
+    agentOfSession: async (_workspaceId, sessionId) =>
+      sessionId === OPEN_SESSION ? AGENT : null,
+    find: async (workspaceId, id) =>
+      waits.find(({ row }) => row.id === id && row.workspaceId === workspaceId)
+        ?.row ?? null,
+    cancelAudited: async ({ id }) => {
+      cancelled.push(id);
+      const found = waits.find(({ row }) => row.id === id)?.row;
+      return found === undefined
+        ? null
+        : {
+            wait: {
+              ...found,
+              state: "ended",
+              endReason: "cancelled_by_person",
+              note: null,
+            },
+            receiptId: RECEIPT,
+          };
+    },
+  };
+  const watches = createWatchService({
+    authorization,
+    followUps: {
+      rows: async (_caller, scope, page) => {
+        timedPages.push({ ...scope, ...page });
+        return { ...timed, rows: timed.rows.slice(0, page.limit) };
+      },
+      isAdmin: async (caller) =>
+        [ADMIN, READER].includes(caller.actor?.userId as UserId),
+    },
+    waits: store,
+  });
+  return { watches, asked, timedPages, cancelled };
+}
+
+const at = <T>(when: string, row: T): PageRow<T> => ({
+  at: when,
+  cursor: `after ${when}`,
+  row,
+});
+const QUERY = { agent_id: AGENT, state: "open", limit: 50 } as const;
+const idOfItem = (item: WatchItem) =>
+  item.type === "wait" ? item.wait.id : item.follow_up.id;
+const codeOf = (call: Promise<unknown>) =>
+  call.then(
+    () => "ok",
+    (error) => (error instanceof SessionServiceError ? error.code : error),
+  );
+
+describe("what a person sees watched", () => {
+  test("follow-ups and waits come in one list, newest first, and a page goes on from its last row of either kind", async () => {
+    const newer = wait();
+    const older = wait();
+    const timed = {
+      rows: [
+        at("200.5", {
+          agent_id: AGENT,
+          session_id: null,
+          follow_up: FOLLOW_UP,
+        }),
+      ],
+      open: 4,
+      ended: 1,
+    };
+    const { watches, timedPages } = service(
+      [at("300.5", newer), at("100.5", older)],
+      timed,
+    );
+    const first = await watches.list(person(ADMIN), { ...QUERY, limit: 2 });
+    expect(first.items.map(idOfItem)).toEqual([newer.id, FOLLOW_UP.id]);
+    expect(first.next_cursor).toBe("after 200.5");
+    expect(first).toMatchObject({ open_count: 6, ended_count: 8 });
+    const all = await watches.list(person(ADMIN), { ...QUERY, limit: 3 });
+    expect(all.items.map(idOfItem)).toEqual([newer.id, FOLLOW_UP.id, older.id]);
+    expect(all.next_cursor).toBeNull();
+    await watches.list(person(ADMIN), { ...QUERY, state: "ended" });
+    expect(timedPages).toMatchObject([
+      { agentId: AGENT, state: "pending", limit: 3 },
+      { state: "pending" },
+      { state: "ended" },
+    ]);
+  });
+
+  test("two armed at one time are ordered by id, as the stores page them", async () => {
+    const [low, high] = [wait(), wait()].sort((a, b) => (a.id < b.id ? -1 : 1));
+    if (low === undefined || high === undefined) throw new Error("no waits");
+    const { watches } = service([at("100.5", low), at("100.5", high)]);
+    const { items } = await watches.list(person(ADMIN), QUERY);
+    expect(items.map(idOfItem)).toEqual([high.id, low.id]);
+  });
+
+  test("an agent's admin reads all its waits; anyone else those they asked for", async () => {
+    const { watches, asked } = service([]);
+    await watches.list(person(ADMIN), QUERY);
+    await watches.list(person(MEMBER), QUERY);
+    await watches.list(person(ADMIN), { state: "open", limit: 50 });
+    const any = { workspaceId: WORKSPACE, sessionId: null };
+    expect(asked).toEqual([
+      { ...any, agentId: AGENT, askedBy: null },
+      { ...any, agentId: AGENT, askedBy: MEMBER },
+      { ...any, agentId: null, askedBy: ADMIN },
+    ]);
+  });
+
+  test("a session's are its agent's, by the same rule, and only of a session the reader may open", async () => {
+    const { watches, asked, timedPages } = service([]);
+    const read = (id: string, session_id: SessionId) =>
+      codeOf(
+        watches.list(person(id), { session_id, state: "open", limit: 50 }),
+      );
+    expect(await read(ADMIN, OPEN_SESSION)).toBe("ok");
+    expect(await read(MEMBER, OPEN_SESSION)).toBe("ok");
+    const its = { agentId: AGENT, sessionId: OPEN_SESSION };
+    expect(asked).toMatchObject([
+      { ...its, askedBy: null },
+      { ...its, askedBy: MEMBER },
+    ]);
+    expect(timedPages).toMatchObject([its, its]);
+    expect(await read(READER, OPEN_SESSION)).toBe("FORBIDDEN");
+    expect(await read(ADMIN, PRIVATE_SESSION)).toBe("FORBIDDEN");
+    expect(asked).toHaveLength(2);
+  });
+
+  test("a wait of an agent its asker no longer sees is listed without what it is on", async () => {
+    const { watches } = service([at("1", wait())]);
+    const { items } = await watches.list(person(ASKER), {
+      state: "open",
+      limit: 50,
+    });
+    expect(items).toMatchObject([
+      { wait: { withheld: true, target: null, note: null } },
+    ]);
+  });
+
+  test("a wait armed in a session the reader may not open is listed without its target, note or events", async () => {
+    const hidden = wait({
+      sessionId: PRIVATE_SESSION,
+      events: [event({ facts: { failed: ["unit"] } })],
+    });
+    const { watches } = service([at("2", hidden), at("1", wait())]);
+    const { items } = await watches.list(person(ADMIN), QUERY);
+    expect(items).toMatchObject([
+      {
+        wait: {
+          id: hidden.id,
+          withheld: true,
+          target: null,
+          note: null,
+          events: [],
+        },
+      },
+      {
+        wait: {
+          withheld: false,
+          target: { repository: "acme/api", pull_request_number: 491 },
+          note: "fix the failing test",
+        },
+      },
+    ]);
+    expect(JSON.stringify(items[0])).not.toContain("acme");
+  });
+
+  test("each thing that came in says what it was and what became of it", async () => {
+    const row = wait({
+      events: [
+        event({
+          facts: { failed_count: 2, failed: ["unit", "lint"], head_sha: "x" },
+          state: "delivered",
+          turn: { sessionId: OPEN_SESSION, sequence: 3 },
+        }),
+        event({
+          kind: "pr_review",
+          facts: { author: "mona", review_state: "COMMENTED" },
+          state: "dropped",
+          reason: "not_repository_writer",
+        }),
+        event({ kind: "pr_merged", facts: { merged: false } }),
+        event({ state: "failed", reason: "turn_refused" }),
+      ],
+    });
+    const { watches } = service([at("1", row)]);
+    const { items } = await watches.list(person(ADMIN), QUERY);
+    const none = { checks: null, review: null, merged: null };
+    expect(items[0]?.type === "wait" && items[0].wait.events).toMatchObject([
+      {
+        ...none,
+        state: "delivered",
+        turn_id: "3",
+        drop_reason: null,
+        checks: { failed_count: 2, failed: ["unit", "lint"] },
+      },
+      {
+        ...none,
+        turn_id: null,
+        drop_reason: "not_repository_writer",
+        review: { author: "mona", state: "COMMENTED" },
+      },
+      { ...none, merged: false },
+      { state: "failed", drop_reason: null },
+    ]);
+  });
+});
+
+describe("who turns a wait off", () => {
+  test.each([
+    ["the person who asked", ASKER],
+    ["one who manages the agent", ADMIN],
+  ])("%s does, with its receipt", async (_who, id) => {
+    const row = wait();
+    const { watches, cancelled } = service([at("1", row)]);
+    expect(await watches.cancel(person(id), row.id)).toMatchObject({
+      receipt_id: RECEIPT,
+      wait: { id: row.id, state: "ended", end_reason: "cancelled_by_person" },
+    });
+    expect(cancelled).toEqual([row.id]);
+  });
+
+  test("anyone else does not: 403 for one who sees it, 404 for one who does not, for another workspace's and for a key", async () => {
+    const row = wait();
+    const slack = wait({ askedBy: { kind: "slack_user", id: MEMBER } });
+    const foreign = wait({
+      workspaceId: crypto.randomUUID() as WorkspaceId,
+    });
+    const { watches, cancelled } = service([
+      at("3", row),
+      at("2", slack),
+      at("1", foreign),
+    ]);
+    const cancel = (caller: Caller, id: WaitId) =>
+      codeOf(watches.cancel(caller, id));
+    expect(await cancel(person(READER), row.id)).toBe("FORBIDDEN");
+    expect(await cancel(person(MEMBER), row.id)).toBe("NOT_FOUND");
+    expect(await cancel(person(MEMBER), slack.id)).toBe("NOT_FOUND");
+    expect(await cancel(person(ADMIN), foreign.id)).toBe("NOT_FOUND");
+    expect(await cancel(testCaller(WORKSPACE), row.id)).toBe("FORBIDDEN");
+    expect(cancelled).toEqual([]);
+  });
+});

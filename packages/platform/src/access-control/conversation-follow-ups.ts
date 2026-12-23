@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  type AgentId,
   type ConversationId,
   slackMessageUrl,
   type UserId,
@@ -14,6 +15,8 @@ import type { AgentStore } from "../agents/ports/agent-store.ts";
 import type {
   FollowUpConversation,
   FollowUpListed,
+  FollowUpPageInput,
+  FollowUpScope,
   FollowUpStore,
 } from "../conversations/ports/follow-up-store.ts";
 import type { AuthorizationPolicy, Caller } from "./policy.ts";
@@ -25,6 +28,20 @@ const personOf = (caller: Caller): string | null =>
   caller.subject.principal?.kind === "user"
     ? (caller.actor?.userId ?? null)
     : null;
+
+/** The signed-in person who calls; a key or anyone else is refused. */
+export function watchReaderOf(caller: Caller): UserId {
+  const person = personOf(caller);
+  if (person === null) {
+    throw new SessionServiceError(
+      "FORBIDDEN",
+      "Only a signed-in person reads or cancels what agents watch",
+      undefined,
+      { reason_code: "role" },
+    );
+  }
+  return person as UserId;
+}
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
@@ -80,14 +97,7 @@ export function createConversationFollowUpService(deps: {
    * empty list: it never reaches a conversation.
    */
   async function seenAgent(caller: Caller, agentId: string) {
-    if (personOf(caller) === null) {
-      throw new SessionServiceError(
-        "FORBIDDEN",
-        "Only a signed-in person reads or cancels follow-ups",
-        undefined,
-        { reason_code: "role" },
-      );
-    }
+    watchReaderOf(caller);
     await requirePermitted(authorization, caller, "agent.read", {
       kind: "agent",
       id: agentId,
@@ -115,7 +125,10 @@ export function createConversationFollowUpService(deps: {
   async function sightOf(
     caller: Caller,
     admin: boolean,
-    conversations: readonly FollowUpConversation[],
+    conversations: readonly Pick<
+      FollowUpConversation,
+      "conversationId" | "closed"
+    >[],
   ) {
     const sight = new Map<
       ConversationId,
@@ -137,40 +150,84 @@ export function createConversationFollowUpService(deps: {
     return sight;
   }
 
+  type Page = Pick<FollowUpPageInput, "state" | "cursor" | "limit">;
+
+  /**
+   * An agent's follow-ups the caller may see, of one session when named; or
+   * with no agent, those the caller asked for of the agents they see, by each
+   * agent's own rule. Each comes with where it stands in the list.
+   */
+  async function rowsFor(
+    caller: Caller,
+    { agentId, sessionId }: Pick<FollowUpScope, "agentId" | "sessionId">,
+    page: Page,
+  ) {
+    const askedBy = agentId === null ? watchReaderOf(caller) : undefined;
+    if (agentId !== null) await seenAgent(caller, agentId);
+    const scope = { workspaceId: caller.ownerId, agentId, askedBy, sessionId };
+    const conversations = await store.conversations(scope);
+    const sight: Awaited<ReturnType<typeof sightOf>> = new Map();
+    for (const id of new Set(conversations.map((of) => of.agentId))) {
+      const agent = { kind: "agent", id } as const;
+      if (await wouldAllow(authorization, caller, "agent.read", agent)) {
+        const seen = await sightOf(
+          caller,
+          await isAdmin(caller, id),
+          conversations.filter((of) => of.agentId === id),
+        );
+        for (const [conversationId, its] of seen) {
+          sight.set(conversationId, its);
+        }
+      }
+    }
+    const listed = conversations.filter(
+      (conversation) => sight.get(conversation.conversationId)?.listed,
+    );
+    const rows = await store.page({
+      ...page,
+      ...scope,
+      conversationIds:
+        agentId !== null && (await isAdmin(caller, agentId))
+          ? null
+          : listed.map((conversation) => conversation.conversationId),
+    });
+    return {
+      open: listed.reduce((sum, { pending }) => sum + pending, 0),
+      ended: listed.reduce((sum, { ended }) => sum + ended, 0),
+      rows: rows.map(({ row, ...at }) => {
+        // A conversation first set in after the sight was read shows no note.
+        const shown = sight.get(row.conversationId)?.noteShown ?? false;
+        return {
+          ...at,
+          row: {
+            agent_id: row.agentId as AgentId,
+            session_id: shown ? row.sessionId : null,
+            follow_up: itemOf(row, shown),
+          },
+        };
+      }),
+    };
+  }
+
   return {
+    isAdmin,
+    rows: rowsFor,
+
     async list(
       caller: Caller,
       rawAgentId: string,
-      query: ListFollowUpsQuery,
+      { state, cursor, limit }: ListFollowUpsQuery,
     ): Promise<ListFollowUpsResponse> {
-      const agentId = rawAgentId.toLowerCase();
-      await seenAgent(caller, agentId);
-      const admin = await isAdmin(caller, agentId);
-      const conversations = await store.conversations(caller.ownerId, agentId);
-      const sight = await sightOf(caller, admin, conversations);
-      const listed = conversations.filter(
-        (conversation) => sight.get(conversation.conversationId)?.listed,
+      const { rows, open } = await rowsFor(
+        caller,
+        { agentId: rawAgentId.toLowerCase() },
+        { state: state ?? null, cursor, limit: limit + 1 },
       );
-      const page = await store.page({
-        workspaceId: caller.ownerId,
-        agentId,
-        state: query.state ?? null,
-        conversationIds: admin
-          ? null
-          : listed.map((conversation) => conversation.conversationId),
-        cursor: query.cursor,
-        limit: query.limit,
-      });
+      const page = rows.slice(0, limit);
       return {
-        // A conversation first set in after the sight was read shows no note.
-        items: page.items.map((row) =>
-          itemOf(row, sight.get(row.conversationId)?.noteShown ?? false),
-        ),
-        next_cursor: page.nextCursor,
-        pending_count: listed.reduce(
-          (sum, conversation) => sum + conversation.pending,
-          0,
-        ),
+        items: page.map(({ row }) => row.follow_up),
+        next_cursor: rows.length > limit ? (page.at(-1)?.cursor ?? null) : null,
+        pending_count: open,
       };
     },
 
@@ -188,7 +245,7 @@ export function createConversationFollowUpService(deps: {
       if (row.closed) {
         // A line the list would not show this person is not theirs to end.
         const sight = await sightOf(caller, await isAdmin(caller, agentId), [
-          { conversationId: row.conversationId, closed: true, pending: 0 },
+          { conversationId: row.conversationId, closed: true },
         ]);
         if (!sight.get(row.conversationId)?.listed) throw NOT_FOUND();
       }

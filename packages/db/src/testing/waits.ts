@@ -152,8 +152,10 @@ export function checksSeen(
     kind: "happened",
     seen: { kind: "pr_checks", headSha },
     facts: {
+      pull_request_number: 412,
       head_sha: headSha,
-      failed_checks: [...failed],
+      failed_count: failed.length,
+      failed: [...failed],
       ...(failed.length === 0 ? {} : { failure_shape: ciFailureShape(failed) }),
     },
     baseline: {},

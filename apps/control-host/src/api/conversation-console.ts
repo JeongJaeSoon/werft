@@ -7,6 +7,7 @@ import {
   createPostgresConversationTurnQueue,
   createPostgresDirectMessageReadStore,
   createPostgresFollowUpStore,
+  createPostgresWaitListStore,
   rolloutOf,
 } from "@werft-ai/db";
 import {
@@ -17,6 +18,7 @@ import {
   createConversationTurnListService,
   createDirectMessageReadService,
   createDirectMessageWriteService,
+  createWatchService,
   type SessionCatalog,
   type ThreadPostTexts,
 } from "@werft-ai/platform";
@@ -27,6 +29,7 @@ import { registerConversationFollowUpRoutes } from "./routes/surface/conversatio
 import { registerConversationTurnRoutes } from "./routes/surface/conversation-turns.ts";
 import { registerDirectMessageWriteRoutes } from "./routes/surface/direct-message-writes.ts";
 import { registerDirectMessageRoutes } from "./routes/surface/direct-messages.ts";
+import { registerWatchRoutes } from "./routes/surface/watches.ts";
 
 /** The console's routes on an agent's conversations, a person's own DMs among them. */
 export function conversationConsoleRoutes(deps: {
@@ -49,6 +52,11 @@ export function conversationConsoleRoutes(deps: {
     authorization,
     agents,
     store: createPostgresFollowUpStore(db),
+  });
+  const watches = createWatchService({
+    authorization,
+    followUps,
+    waits: createPostgresWaitListStore(db),
   });
   const dms = createPostgresDirectMessageReadStore(db);
   const directMessages = createDirectMessageReadService({
@@ -85,6 +93,7 @@ export function conversationConsoleRoutes(deps: {
   return (router) => {
     registerConversationTurnRoutes(router, turnList);
     registerConversationFollowUpRoutes(router, followUps);
+    registerWatchRoutes(router, watches);
     registerDirectMessageRoutes(router, directMessages);
     registerDirectMessageWriteRoutes(router, directMessageWrites);
   };

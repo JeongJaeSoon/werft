@@ -654,6 +654,8 @@ describe("OpenAPI document", () => {
         "/v1/agents/{id}/conversation-turns/{turn_id}",
         "/v1/agents/{id}/follow-ups",
         "/v1/agents/{id}/follow-ups/{follow_up_id}/cancel",
+        "/v1/watches",
+        "/v1/waits/{wait_id}/cancel",
         "/v1/agents/{id}/task-proposals/{proposal_id}/start",
         "/v1/agents/{id}/memory/refusals",
         "/v1/agents/{id}/memory/revisions/{document_id}/{revision}/erase",

@@ -1,0 +1,218 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import type { AgentId, UserId, WaitId, WorkspaceId } from "@werft-ai/contracts";
+import { InvalidCursorError, type WaitListScope } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import { dbNow } from "../db-clock.ts";
+import { createPostgresInboundEventStore } from "../inbound/index.ts";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { agentWaits, receipts } from "../schema.ts";
+import {
+  armedWait,
+  type WaitWorld,
+  waitSession,
+  waitWorld,
+} from "../testing/waits.ts";
+import { createPostgresWaitListStore } from "./wait-list.ts";
+
+/** The console's list of the waits armed in sessions, and [Turn off]. */
+
+let client: PGlite;
+let db: Database;
+let world: WaitWorld;
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+  world = await waitWorld(db);
+}, 60_000);
+
+afterEach(async () => {
+  await client.close();
+});
+
+const store = () => createPostgresWaitListStore(db);
+const scope = (overrides: Partial<WaitListScope> = {}): WaitListScope => ({
+  workspaceId: world.workspaceId,
+  agentId: world.agentId,
+  askedBy: null,
+  sessionId: null,
+  ...overrides,
+});
+const page = (
+  overrides: Partial<Parameters<ReturnType<typeof store>["page"]>[0]> = {},
+) =>
+  store().page({
+    ...scope(),
+    state: "open",
+    cursor: undefined,
+    limit: 50,
+    ...overrides,
+  });
+const ids = (rows: Awaited<ReturnType<typeof page>>) =>
+  rows.map(({ row }) => row.id);
+
+const target = (pullRequestNumber: number) => ({
+  kind: "pr_checks" as const,
+  repositoryId: "acme/api",
+  pullRequestNumber,
+});
+
+/** Three waits, each armed a minute after the last. */
+async function three(): Promise<[WaitId, WaitId, WaitId]> {
+  const armed: WaitId[] = [];
+  for (const minutes of [3, 2, 1]) {
+    const id = await armedWait(db, world, { target: target(minutes) });
+    await db.execute(sql`
+      UPDATE agent_waits SET created_at = now() - ${minutes} * interval '1 minute'
+      WHERE id = ${id}::uuid`);
+    armed.push(id);
+  }
+  return armed as [WaitId, WaitId, WaitId];
+}
+
+const recordEvent = async (id: WaitId, dedupeKey: string) => {
+  const event = await createPostgresInboundEventStore(db).record({
+    id: randomUUID(),
+    workspaceId: world.workspaceId,
+    agentId: world.agentId,
+    source: "github_read",
+    kind: "pr_checks",
+    dedupeKey,
+    target: { kind: "wait", id },
+    originRef: null,
+    facts: { failed_count: 1, failed: ["unit"] },
+    now: await dbNow(db),
+  });
+  if (event === null) throw new Error("the event was not recorded");
+  return event;
+};
+
+const cancel = (id: WaitId, workspaceId = world.workspaceId) =>
+  store().cancelAudited(
+    { workspaceId, id },
+    { principal: world.asker, receiptId: randomUUID() },
+  );
+const cancelReceipts = () =>
+  db.select().from(receipts).where(eq(receipts.operation, "cancel_wait"));
+
+describe("the waits a scope lists", () => {
+  test("come newest first, a page after another, the ended apart from the open", async () => {
+    const [oldest, middle, newest] = await three();
+    await cancel(middle);
+    expect(ids(await page())).toEqual([newest, oldest]);
+    expect(ids(await page({ state: "ended" }))).toEqual([middle]);
+    const [first] = await page({ limit: 1 });
+    expect(ids(await page({ cursor: first?.cursor }))).toEqual([oldest]);
+    expect(Number(first?.at)).toBeGreaterThan(
+      Number((await page()).at(-1)?.at),
+    );
+    expect(await store().counts(scope())).toEqual({ open: 2, ended: 1 });
+    await expect(page({ cursor: "x" })).rejects.toBeInstanceOf(
+      InvalidCursorError,
+    );
+  });
+
+  test("are the workspace's, the agent's and the person's it names, and no other's", async () => {
+    const id = await armedWait(db, world);
+    const asker = world.asker.actor?.userId as UserId;
+    const other = randomUUID() as WorkspaceId;
+    const mine = { agentId: null, askedBy: asker };
+    expect(ids(await page(mine))).toEqual([id]);
+    const one = { open: 1, ended: 0 };
+    expect(await store().counts(scope(mine))).toEqual(one);
+    const elsewhere = await waitSession(db, world);
+    const theirs = await armedWait(db, { ...world, sessionId: elsewhere });
+    const ofSession = { sessionId: elsewhere };
+    expect(ids(await page(ofSession))).toEqual([theirs]);
+    expect(await store().counts(scope(ofSession))).toEqual(one);
+    const agentOf = (workspaceId: WorkspaceId) =>
+      store().agentOfSession(workspaceId, elsewhere);
+    expect(await agentOf(world.workspaceId)).toBe(world.agentId);
+    expect(await agentOf(other)).toBeNull();
+    for (const none of [
+      { workspaceId: other },
+      { agentId: randomUUID() as AgentId },
+      { askedBy: randomUUID() as UserId },
+    ]) {
+      expect(await page(none)).toEqual([]);
+      expect((await store().counts(scope(none))).open).toBe(0);
+    }
+    expect(await store().find(other, id)).toBeNull();
+  });
+
+  test("a row holds the pull request, who asked, and what came in for it, oldest first", async () => {
+    const id = await armedWait(db, world);
+    const first = await recordEvent(id, "a");
+    await createPostgresInboundEventStore(db).settle(
+      world.workspaceId,
+      first.id,
+      { state: "dropped", reason: "superseded", now: await dbNow(db) },
+    );
+    const second = await recordEvent(id, "b");
+    const [listed] = await page();
+    expect(listed?.row).toMatchObject({
+      id,
+      sessionId: world.sessionId,
+      state: "waiting",
+      // The catalog has no such repository, so its id stands in.
+      target: {
+        kind: "pr_checks",
+        repository: "acme/api",
+        pullRequestNumber: 412,
+        url: null,
+      },
+      askedBy: { kind: "user", id: world.asker.actor?.userId },
+      thread: null,
+    });
+    expect(listed?.row.events.map((event) => event.id)).toEqual([
+      first.id,
+      second.id,
+    ]);
+  });
+});
+
+describe("turning a wait off", () => {
+  test("ends it with a receipt, clears its note and drops what had not woken it; a second time changes nothing", async () => {
+    const id = await armedWait(db, world);
+    await recordEvent(id, "a");
+    const off = await cancel(id);
+    expect(off).toMatchObject({
+      receiptId: expect.any(String),
+      wait: {
+        state: "ended",
+        endReason: "cancelled_by_person",
+        note: null,
+        events: [{ state: "dropped", reason: "target_ended" }],
+      },
+    });
+    const again = await cancel(id);
+    expect(again).toEqual({ wait: off?.wait, receiptId: null } as never);
+    expect(await cancelReceipts()).toMatchObject([
+      {
+        id: off?.receiptId,
+        result: {
+          wait_id: id,
+          session_id: world.sessionId,
+          state_before: "waiting",
+        },
+      },
+    ]);
+  });
+
+  test("another workspace's stays as it is, with no receipt", async () => {
+    const id = await armedWait(db, world);
+    expect(await cancel(id, randomUUID() as WorkspaceId)).toBeNull();
+    expect(
+      await db
+        .select({ state: agentWaits.state })
+        .from(agentWaits)
+        .where(eq(agentWaits.id, id)),
+    ).toEqual([{ state: "waiting" }]);
+    expect(await cancelReceipts()).toEqual([]);
+  });
+});
