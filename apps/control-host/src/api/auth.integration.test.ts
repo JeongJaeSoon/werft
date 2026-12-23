@@ -98,7 +98,6 @@ integration("auth API on PostgreSQL", () => {
           authorization: createAuthorizationPolicy({
             identity: schema.createDatabaseIdentityReader(db),
             agents: schema.createDatabaseAgentAuthority(db),
-            credentials: schema.createPostgresCredentialBindingStore(db),
             sessions: schema.createPostgresSessionShareStore(db),
           }),
           catalog,

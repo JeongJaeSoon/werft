@@ -27,7 +27,6 @@ import {
   createPostgresConversationCalls,
   createPostgresConversationReadToolStore,
   createPostgresConversationTurnQueue,
-  createPostgresCredentialBindingStore,
   createPostgresExtensionBundleStore,
   createPostgresGitHubAppManifestStore,
   createPostgresGitHubAppStore,
@@ -135,7 +134,6 @@ import {
   createCatalogRegistry,
   createConversationCalls,
   createConversationRuntimeTurns,
-  createCredentialBindingService,
   createDecisionsClient,
   createExtensionBundleService,
   createGitHubAppService,
@@ -391,7 +389,6 @@ import {
   registerAuthRoutes,
   registerPublicAuthRoutes,
 } from "./routes/access-control/auth.ts";
-import { registerCredentialBindingRoutes } from "./routes/access-control/credential-bindings.ts";
 import {
   registerInviteRoutes,
   registerPublicInviteRoutes,
@@ -595,7 +592,7 @@ await startupWait(
 );
 const databases = apiDatabases(databaseUrl, logger, pool);
 const { db, heartbeatDb, beats, storagePressure, rollouts } = databases;
-const installationConfigStore = installationConfigStoreOf(db, objectStoreUrl);
+const installationConfigStore = installationConfigStoreOf(db);
 const installationConfig = createInstallationConfigSource({
   store: installationConfigStore,
   warn: (message, fields) => logger.warn(message, fields ?? {}),
@@ -730,7 +727,6 @@ const checkpoints = createApiCheckpoints(
   checkpointGitMemoryBytes,
   () => installationConfig.get("checkpoint_workspace_limit_bytes"),
 );
-const credentialBindings = createPostgresCredentialBindingStore(db);
 const slackGuests = createPostgresSlackGuestSetting(db);
 const sessionShares = createPostgresSessionShareStore(db);
 const slackSecretStore = () => createPostgresSecretStore(db, secretKey);
@@ -776,7 +772,6 @@ const agents = createAgentService({
   authorization,
   store: agentStore,
   catalog,
-  credentials: credentialBindings,
   githubSettings: githubSettingsStore,
   repositoryCeiling: (id) => workspaceRepositoryCeiling(db, id),
   welcome: slackWelcome,
@@ -809,7 +804,6 @@ const sessions = createSessionService({
   releases: { ...agents, ...newSessionGitHubReaders(db) },
   extensions: extensionDeps,
   slackChannels: slackStartChannels,
-  credentials: credentialBindings,
   callerLimits: createPostgresCallerLimitGate(db, logger),
   launchable: (spec) => launchableKind(spec.runtime.kind),
   limits: installationConfig.sessionLimits,
@@ -875,16 +869,15 @@ const conversationConsole = conversationConsoleRoutes({
   catalog,
   postTexts: createThreadPostTexts({ threads: slackThreads, logger }),
 });
-const agentSettings = agentSettingRoutes(
-  {
-    db,
-    authorization,
-    agents: agentStore,
-    routineThreads: slackThreads,
-    channelMembers: slackChannelMembers,
-  },
+const agentSettings = agentSettingRoutes({
+  db,
+  authorization,
+  agents: agentStore,
+  routineThreads: slackThreads,
+  channelMembers: slackChannelMembers,
+  channelSharing: slackChannelKinds,
   logger,
-);
+});
 const slackInstructionsHead = createInstructionsHeadService({
   authorization,
   agents: agentStore,
@@ -1010,10 +1003,6 @@ const slackSettingsAdmin = createSlackSettingsAdmin({
   consoleOrigin,
   resend: (slackAppIds, waitMs) =>
     slackApps.resendAgentAppEvents(slackAppIds, waitMs),
-});
-const credentialBindingService = createCredentialBindingService({
-  authorization,
-  store: credentialBindings,
 });
 for (const note of credentialListNotes(process.env)) logger.warn(note);
 // The egress proxy's authorizer, on a port of its own that no worker
@@ -2168,6 +2157,7 @@ const auth = {
 };
 const slackPresses = wireSlackPresses({
   ...proposalStarts,
+  sharing: slackChannelKinds,
   signingSecrets: slackSigningSecrets,
   gate: slackEventsGateOf(installationConfig),
   db,
@@ -2355,7 +2345,6 @@ const app = createApiApp({
     registerPermissionRoutes(router, access.permissions);
     registerAgentUsageRoutes(router, agentUsage);
     registerAgentCallerLimitsRoutes(router, agentCallerLimits);
-    registerCredentialBindingRoutes(router, credentialBindingService);
     registerWorkspaceMcpServerRoutes(router, workspaceMcp);
     egressDestinationRoutes({
       db,

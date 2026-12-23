@@ -29,7 +29,7 @@ import type {
   ConversationTaskOutcome,
   ConversationTurnSurfaceSubject,
 } from "./conversation-tasks.ts";
-import { dataBlock } from "./m1-judge.ts";
+import { dataBlock } from "./data-block.ts";
 import type { M1Speaker } from "./m1-judgments.ts";
 import {
   MENTION_TURN_ATTEMPTS,
@@ -1173,6 +1173,10 @@ export function createConversationRuntimeTurns(deps: {
         input.takes?.includes(
           "follow_up_tools" satisfies ConversationTurnTake,
         ) === true;
+      const takesInstructionsNotice =
+        input.takes?.includes(
+          "instructions_notice" satisfies ConversationTurnTake,
+        ) === true;
       const deadline = now().getTime() + input.waitMs;
       for (;;) {
         if (input.stop?.aborted === true) return null;
@@ -1195,7 +1199,11 @@ export function createConversationRuntimeTurns(deps: {
               ...checked
             } = deps.topicSessions === undefined
               ? turn
-              : await deps.topicSessions.handOut(turn, input.runtimeId);
+              : await deps.topicSessions.handOut(
+                  turn,
+                  input.runtimeId,
+                  takesInstructionsNotice,
+                );
             const handed: ConversationRuntimeTurn = {
               ...checked,
               ...(takesRepositoryReadTools && repositoryReadTools !== undefined

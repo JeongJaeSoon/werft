@@ -43,7 +43,6 @@ import {
   actorStillMember,
   administers,
   agentUsable,
-  credentialsAllowed,
   holdsRight,
   insideAgent,
   liveMember,
@@ -644,7 +643,6 @@ export function createPostgresAgentStore(db: Database): AgentStore {
             isNotNull(agents.activeReleaseId),
             keyAgentId === null ? undefined : eq(agents.id, keyAgentId),
             agentUsable(db, workspaceId, who, agents.id),
-            credentialsAllowed(workspaceId, who.userId, agents.id),
             // Only those inside an agent start it, as the policy has it. An
             // agent key is inside its own agent, the only one it lists.
             keyAgentId !== null

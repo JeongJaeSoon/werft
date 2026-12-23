@@ -63,6 +63,7 @@ export type RoutineRunBlock = Extract<
   | "thread_work_stopped"
   | "budget_refused"
   | "provider_refused"
+  | "sharing_unconfirmed"
   | "source_unreadable"
   | "unchanged"
 >;
@@ -158,6 +159,8 @@ const SKIP_WORDS = {
   no_agent_admin: "the agent had no admin",
   place_unreachable: "the channel could not be reached",
   membership_unconfirmed: "Slack could not say who was in the channel",
+  sharing_unconfirmed:
+    "Slack could not say whether another organization shared the channel",
   thread_work_stopped: "the work in the thread was stopped",
   budget_refused: "the agent's budget took no more of its own work",
   provider_refused: "the model provider refused the agent's connection",
@@ -486,6 +489,18 @@ export async function runRoutinePass(
     // The ended row: where the pause line goes reads the run's reason.
     await paused(finished.stopped, finished.run);
   };
+  const skip = async (
+    run: RoutineRunRecord,
+    reason: Parameters<RoutineStore["skipRun"]>[1],
+  ) => {
+    await deps.store.skipRun(run.id, reason);
+    result.skipped += 1;
+    deps.logger.info("Routine run skipped", {
+      routine_id: run.routineId,
+      run_id: run.id,
+      reason,
+    });
+  };
   // Slack takes a run's lines into a thread it no longer has without a
   // refusal, so the thread is asked for once per scheduled time. A Slack
   // that cannot answer now lets the run go: one failed ask loses no run.
@@ -647,6 +662,8 @@ export async function runRoutinePass(
     // Stopped or deleted since the run opened: its session would be refused.
     if (routine.state !== "on") return failOpen(`routine_${routine.state}`);
     const read = await deps.placeOf(routine);
+    // Only a look-around's: it has no line in Slack to close.
+    if (read.block === "sharing_unconfirmed") return skip(run, read.block);
     if (read.block !== null) return failOpen(read.block, read.block);
     const { place } = read;
     if (routine.kind === "look_around") return startLookAround(open, place);
@@ -676,13 +693,7 @@ export async function runRoutinePass(
     // Not the routine's doing: one grey line, and no miss counted.
     const skipAsDown = async () => {
       await deps.serverDown(open, place, threadId);
-      await deps.store.skipRun(run.id);
-      result.skipped += 1;
-      deps.logger.info("Routine run skipped", {
-        routine_id: routine.id,
-        run_id: run.id,
-        reason: "server_down",
-      });
+      await skip(run, "server_down");
       await closeNotice(run.id, routineRunOutcome("skipped"));
     };
     let next = routineRunNext(

@@ -548,6 +548,25 @@ describe("대화 턴의 판단 까닭과 상세", () => {
     );
   }
 
+  test.each([
+    ["retrying", "다시 시도하는 중"],
+    ["late", "답이 늦어지는 중"],
+  ] as const)(
+    "a %s turn says so on its row and in its detail",
+    async (waiting, label) => {
+      const running = turn(1, { state: "running", ended_at: null, waiting });
+      serve([running], detail(1, { turn: running }));
+      const user = await setupUser();
+      const list = await table();
+      await waitFor(() => expect(list.textContent).toContain(label));
+      await user.click(
+        within(list).getByRole("button", { name: /대화 턴 자세히 보기/ }),
+      );
+      const dialog = await screen.findByRole("dialog", { name: "대화 턴" });
+      await within(dialog).findByText(label);
+    },
+  );
+
   test("a row shows the agent's reason and what it read; a closed one says whose it is", async () => {
     serve(
       [

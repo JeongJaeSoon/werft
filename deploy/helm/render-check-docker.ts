@@ -8,6 +8,16 @@
 // Kubernetes 1.30 or a namespace of its own.
 
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  appendFileSync,
+  cpSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 
 import {
   type FakeObject,
@@ -26,6 +36,7 @@ type Rendered = {
   // biome-ignore lint/suspicious/noExplicitAny: rendered Kubernetes objects
   spec?: any;
   subjects?: { kind: string; name: string; namespace?: string }[];
+  rules?: unknown[];
 };
 
 const RELEASE = "werft";
@@ -35,6 +46,9 @@ const VM = "kata-qemu";
 const INSTALLATION = "local";
 const DOCKER_IMAGE =
   "docker:29.10.2-dind@sha256:2e5afaf0dca61bfd7da2939d4d446772b9fdcd2f9da0d18a4613d4a454dfb30c";
+// The scheduler's DOCKER_START_DIR and DOCKER_START_COMMAND (specs.ts).
+const START_DIR = "/opt/werft-docker";
+const START_COMMAND = ["/bin/sh", `${START_DIR}/docker-start.sh`];
 const PSA = "pod-security.kubernetes.io/";
 const KEEP = "helm.sh/resource-policy";
 
@@ -82,9 +96,7 @@ function dockerSide(manifests: Rendered[]) {
   );
   const env = Object.fromEntries(
     Object.entries(schedulerEnv(manifests)).filter(
-      ([name]) =>
-        name.includes("DOCKER") &&
-        name !== "EXECUTION_K8S_DOCKER_POLICY_DIGEST",
+      ([name]) => name.includes("DOCKER") && name.endsWith("_NAMESPACE"),
     ),
   );
   // Where the scheduler may end sessions and the workers stay fenced.
@@ -122,13 +134,13 @@ export async function checkWorkerDocker(
 ): Promise<string[]> {
   const errors: string[] = [];
   const fail = (message: string) => errors.push(`worker docker: ${message}`);
-  const helm = (verb: "template" | "install", args: string[]) => {
+  const helm = (verb: "template" | "install", args: string[], from = chart) => {
     const result = spawnSync(
       "helm",
       [
         verb,
         "ap",
-        chart,
+        from,
         "--namespace",
         RELEASE,
         ...(verb === "install" ? ["--dry-run=client"] : []),
@@ -232,6 +244,50 @@ export async function checkWorkerDocker(
     [
       "a volume other than a PVC, ephemeral or emptyDir",
       "has(v.persistentVolumeClaim) || has(v.ephemeral) || has(v.emptyDir)",
+    ],
+    ["part of the start script's ConfigMap", "!has(v.configMap.items)"],
+    [
+      "the start script mounted by another container",
+      "c.name == 'docker' || !has(c.volumeMounts) || c.volumeMounts.all(m, !(m.name in variables.startVolumes))",
+    ],
+    [
+      "the start script mounted writable, in part or elsewhere",
+      "(has(m.readOnly) && m.readOnly && !has(m.subPath) && !has(m.subPathExpr))",
+    ],
+    [
+      "a docker container mount other than its socket, disk, workspace and start script",
+      `m.mountPath in ['/run/docker-sock', '/disk', '/workspace', "${START_DIR}"]`,
+    ],
+    [
+      "another mount over the start script",
+      `(m.name in variables.startVolumes) == (m.mountPath == "${START_DIR}")`,
+    ],
+    [
+      "another or no docker command",
+      `has(c.command) && c.command == ${JSON.stringify(START_COMMAND)}`,
+    ],
+    ["docker args", "(!has(c.args) || size(c.args) == 0)"],
+    [
+      "a lifecycle hook or probe",
+      "!has(c.lifecycle) && !has(c.livenessProbe) && !has(c.readinessProbe) && !has(c.startupProbe)",
+    ],
+    [
+      "docker env beyond the proxy, the disk size and the socket's group",
+      "e.name in ['WERFT_DOCKER_DISK_BYTES', 'WERFT_DOCKER_SOCKET_GID'] && has(e.value) && e.value.matches('^[0-9]+$')",
+    ],
+    // Each container's clause by itself: the same words guard both.
+    [
+      "docker env from elsewhere",
+      "filter(c, c.name == 'docker').all(c, !has(c.envFrom)",
+    ],
+    ["a named docker env from elsewhere", "c.env.all(e, !has(e.valueFrom)"],
+    [
+      "worker env from elsewhere",
+      "filter(c, c.name == 'worker').all(c, !has(c.envFrom)",
+    ],
+    [
+      "another DOCKER_HOST",
+      "e.name != 'DOCKER_HOST' || (has(e.value) && e.value == 'unix:///run/docker-sock/docker.sock')",
     ],
     ["a device", "!has(c.volumeDevices)"],
     ["a DRA claim", "!has(object.spec.resourceClaims)"],
@@ -357,6 +413,112 @@ export async function checkWorkerDocker(
     env: { EXECUTION_K8S_DOCKER_NAMESPACE: DOCKER },
   });
   if (side !== WANT_SIDE) fail(`on, draws ${side}, not ${WANT_SIDE}`);
+  // The docker Pod's shape the scheduler builds: the image the rule admits.
+  const shapeOf = (args: string[]) => {
+    const { ok, out } = helm("template", args);
+    if (!ok) return `(render failed) ${out.slice(0, 300)}`;
+    const env = schedulerEnv(parse(out));
+    return JSON.stringify(
+      Object.fromEntries(
+        [
+          "EXECUTION_K8S_DOCKER_IMAGE",
+          "EXECUTION_K8S_DOCKER_DISK_MB",
+          "EXECUTION_K8S_DOCKER_MEMORY_MB",
+          "EXECUTION_K8S_DOCKER_CPUS",
+          "EXECUTION_K8S_DOCKER_STORAGE_CLASS",
+        ].map((name) => [name, env[name] ?? null]),
+      ),
+    );
+  };
+  const admitted = schedulerEnv(manifests).EXECUTION_K8S_DOCKER_IMAGE;
+  for (const [label, args, want] of [
+    [
+      "as left",
+      on,
+      { image: admitted, disk: "8192", memory: "2048", cpus: "1", sc: null },
+    ],
+    [
+      "sized",
+      [
+        ...on,
+        ...["--set", "worker.vm.docker.diskMb=4096"],
+        ...["--set", "worker.vm.docker.memoryMb=1024"],
+        ...["--set", "worker.vm.docker.cpus=1.5"],
+        ...["--set", "worker.vm.docker.storageClass=gp3"],
+      ],
+      { image: admitted, disk: "4096", memory: "1024", cpus: "1.5", sc: "gp3" },
+    ],
+  ] as const) {
+    const wantText = JSON.stringify({
+      EXECUTION_K8S_DOCKER_IMAGE: want.image,
+      EXECUTION_K8S_DOCKER_DISK_MB: want.disk,
+      EXECUTION_K8S_DOCKER_MEMORY_MB: want.memory,
+      EXECUTION_K8S_DOCKER_CPUS: want.cpus,
+      EXECUTION_K8S_DOCKER_STORAGE_CLASS: want.sc,
+    });
+    const got = shapeOf([...args]);
+    if (got !== wantText) {
+      fail(`${label}, the scheduler is told ${got}, not ${wantText}`);
+    }
+  }
+  if (
+    !/@sha256:[a-f0-9]{64}$/.test(admitted ?? "") ||
+    !JSON.stringify(
+      manifests.filter((m) => m.kind === "ValidatingAdmissionPolicy"),
+    ).includes(`c.image == \\"${admitted}\\"`)
+  ) {
+    fail(
+      `the docker Pod rule does not admit the image the scheduler runs, ${admitted}`,
+    );
+  }
+
+  // The start script: one immutable ConfigMap in the docker namespace, named
+  // for files/docker-start.sh as it is, the name the scheduler and the rule
+  // both have; the scheduler cannot touch ConfigMaps there.
+  const script = readFileSync(join(chart, "files/docker-start.sh"), "utf8");
+  const scriptHash = createHash("sha256").update(script).digest("hex");
+  const start = schedulerEnv(manifests).EXECUTION_K8S_DOCKER_START_CONFIGMAP;
+  const startMaps = manifests.filter(
+    (m) => m.kind === "ConfigMap" && m.metadata.name.includes("docker-start"),
+  ) as (Rendered & { immutable?: boolean; data?: Record<string, string> })[];
+  if (
+    start !== `ap-werft-docker-start-${scriptHash.slice(0, 16)}` ||
+    JSON.stringify(
+      startMaps.map((m) => [
+        m.metadata.name,
+        m.metadata.namespace,
+        m.immutable,
+        m.data,
+      ]),
+    ) !== JSON.stringify([[start, DOCKER, true, { "docker-start.sh": script }]])
+  ) {
+    fail(
+      `the start script is not one immutable ConfigMap in ${DOCKER} named for its hash, as the scheduler is told (${start})`,
+    );
+  }
+  if (!expressions.some((e) => e.includes(`v.configMap.name == "${start}"`))) {
+    fail(`the docker Pod rule admits a ConfigMap other than ${start}`);
+  }
+  const dockerRole = find(manifests, "Role", "ap-werft-scheduler", DOCKER);
+  if (!dockerRole || JSON.stringify(dockerRole.rules).includes("configmaps")) {
+    fail("the scheduler's Role in the docker namespace names ConfigMaps");
+  }
+  // One character more in the script: another name, rule digest and so
+  // isolation stamp.
+  const edited = join(mkdtempSync(join(tmpdir(), "docker-start-")), "werft");
+  cpSync(chart, edited, { recursive: true });
+  appendFileSync(join(edited, "files/docker-start.sh"), "#");
+  const moved = helm("template", on, edited);
+  const movedEnv = moved.ok ? schedulerEnv(parse(moved.out)) : {};
+  for (const name of [
+    "EXECUTION_K8S_DOCKER_START_CONFIGMAP",
+    "EXECUTION_K8S_DOCKER_POLICY_DIGEST",
+  ]) {
+    if (!movedEnv[name] || movedEnv[name] === schedulerEnv(manifests)[name]) {
+      fail(`a changed start script leaves ${name} as it was`);
+    }
+  }
+  rmSync(dirname(edited), { force: true, recursive: true });
   if (
     JSON.stringify(
       find(manifests, "RoleBinding", "ap-werft-scheduler", DOCKER)?.subjects,

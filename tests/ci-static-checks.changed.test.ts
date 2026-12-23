@@ -173,10 +173,24 @@ describe("the tests that bun run test:changed picks", () => {
         "tests/t.test.ts",
       ],
     });
-    // Nothing for the package, the folder or a file nobody imports.
-    expect(picked(["packages/core/other.ts", "docs/a.md"])).toEqual({
+  });
+
+  test("a changed source that no test imports itself is left to CI", () => {
+    for (const file of [
+      "packages/core/other.ts",
+      "apps/web/src/a.tsx",
+      "scripts/a.sh",
+      "packages/db/migrations/0700_new.sql",
+      "packages/db/c.integration.test.ts",
+    ])
+      expect(picked([file, "docs/a.md"], [])).toEqual({
+        run: "defer",
+        message:
+          "not run, check in CI: no test file imports the changed source itself",
+      });
+    expect(picked(["docs/a.md", ".changeset/a.json"])).toEqual({
       run: "stop",
-      message: "no test file changed or imports a changed file",
+      message: "no source or test file changed",
     });
   });
 

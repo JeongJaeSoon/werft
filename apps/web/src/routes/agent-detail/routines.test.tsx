@@ -44,13 +44,12 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
       [`GET ${LIST}`]: () =>
         listed(
           [
-            routine(),
+            routine({ thread_ts: "1700000000.000100" }),
             routine({
               name: "주간 정리",
               kind: "look_around",
               schedule: { kind: "weekly", days: [5, 1], time: "18:30" },
               time_zone: "America/New_York",
-              thread_ts: "1700000000.000100",
               state: "paused",
               paused_reason: "misses",
               next_run_at: null,
@@ -73,7 +72,7 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
     ];
     expect(first.textContent).toContain("평일 09:00 (Asia/Seoul)");
     await waitFor(() =>
-      expect(first.textContent).toContain("#deploys, 회차마다 새 스레드"),
+      expect(first.textContent).toContain("#deploys의 한 스레드"),
     );
     // A state is a dot and a word; a kind belongs to the routine, so it is a
     // badge. The table carries the prototype's slot names for the design check.
@@ -89,7 +88,7 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
     expect(second.textContent).toContain(
       "매주 월, 금 18:30 (America/New_York)",
     );
-    expect(second.textContent).toContain("#deploys의 한 스레드");
+    expect(second.textContent).toContain("#deploys 맨 위");
     // A row is one line: no maker, no reason for a stop. A paused one has no
     // next run, said as a dash.
     for (const row of [first, second]) {
@@ -530,33 +529,46 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
     ).toMatchObject({ name: name.trim() });
   });
 
-  test("a refusal to create says the reason the server gave", async () => {
-    renderAt(TAB, {
-      ...agentServer().routes,
-      ...managerRoutes,
-      [`GET ${LIST}`]: () => listed([], 0, 0),
-      [`POST ${PREVIEW}`]: () => json(200, { on_count: 0, runs_within_day: 0 }),
-      [`POST ${LIST}`]: () =>
-        apiError(400, "BAD_REQUEST", "past", false, {
-          reason_code: "no_run_left",
-        }),
-    });
-    await screen.findByText("정해진 시간 실행이 없습니다");
-    const user = await setupUser();
-    await user.click(await screen.findByRole("button", { name: "새 루틴" }));
-    const form = within(await screen.findByRole("dialog"));
-    await user.type(form.getByLabelText("이름"), "한 번");
-    await user.type(form.getByLabelText("할 일"), "한 번 해 줘.");
-    await waitFor(() =>
-      expect(form.getAllByRole("option").length).toBeGreaterThan(6),
-    );
-    await user.selectOptions(form.getByLabelText("채널"), BINDING_ID);
-    await user.selectOptions(form.getByLabelText("반복"), "once");
-    await user.click(form.getByRole("button", { name: "시작" }));
-    expect(
-      await form.findByText("한 번 도는 일정의 시각이 이미 지났습니다."),
-    ).toBeDefined();
-  });
+  test.each([
+    [
+      400,
+      "BAD_REQUEST",
+      "no_run_left",
+      "한 번 도는 일정의 시각이 이미 지났습니다.",
+    ],
+    [
+      503,
+      "BACKEND_UNAVAILABLE",
+      "sharing_unconfirmed",
+      "채널이 다른 조직과 공유됐는지 확인하지 못했습니다. 잠시 뒤 다시 해 주세요",
+    ],
+  ] as const)(
+    "a refusal to create says the reason the server gave: %i %s %s",
+    async (status, code, reason, words) => {
+      renderAt(TAB, {
+        ...agentServer().routes,
+        ...managerRoutes,
+        [`GET ${LIST}`]: () => listed([], 0, 0),
+        [`POST ${PREVIEW}`]: () =>
+          json(200, { on_count: 0, runs_within_day: 0 }),
+        [`POST ${LIST}`]: () =>
+          apiError(status, code, "refused", false, { reason_code: reason }),
+      });
+      await screen.findByText("정해진 시간 실행이 없습니다");
+      const user = await setupUser();
+      await user.click(await screen.findByRole("button", { name: "새 루틴" }));
+      const form = within(await screen.findByRole("dialog"));
+      await user.type(form.getByLabelText("이름"), "한 번");
+      await user.type(form.getByLabelText("할 일"), "한 번 해 줘.");
+      await waitFor(() =>
+        expect(form.getAllByRole("option").length).toBeGreaterThan(6),
+      );
+      await user.selectOptions(form.getByLabelText("채널"), BINDING_ID);
+      await user.selectOptions(form.getByLabelText("반복"), "once");
+      await user.click(form.getByRole("button", { name: "시작" }));
+      expect(await form.findByText(words)).toBeDefined();
+    },
+  );
 
   for (const [locale, title, schedule] of [
     ["en", "Scheduled runs", "Weekdays at 09:00 (Asia/Seoul)"],

@@ -25,7 +25,6 @@ import {
 import { eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresCredentialBindingStore } from "./access-control/credential-bindings.ts";
 import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
 import { createPostgresAgentStore } from "./agents/agents.ts";
 import { createPostgresConversationCalls } from "./conversations/conversation-call-store.ts";
@@ -164,7 +163,6 @@ integration("an agent's judgment model on PostgreSQL", () => {
       }),
       store: createPostgresAgentStore(db),
       catalog: catalogOf(ALL),
-      credentials: createPostgresCredentialBindingStore(db),
       runtimes: TEST_RUNTIMES,
     });
 

@@ -174,6 +174,14 @@ const routineRunProposalsSchema = z
       description:
         "Those of the counted that never went up in the routine's channel and will not: the send of the proposal's card, or of the post its run's cards go under, is over without Slack confirming it, or the proposal expired before a card was sent. One still being sent, or to be tried again, is not counted.",
     }),
+    unposted_channel_shared: z.int().min(0).meta({
+      description:
+        "Those of `unposted` held back because another organization shares the channel, as judged before each try to send.",
+    }),
+    unposted_sharing_unconfirmed: z.int().min(0).meta({
+      description:
+        "Those of `unposted` held back because Slack did not say, try after try, whether another organization shares the channel.",
+    }),
   })
   .strict();
 
@@ -194,6 +202,7 @@ export const routineRunSchema = z
         "budget_refused",
         "provider_refused",
         "membership_unconfirmed",
+        "sharing_unconfirmed",
         "unchanged",
         "source_unreadable",
         "awaited_input",

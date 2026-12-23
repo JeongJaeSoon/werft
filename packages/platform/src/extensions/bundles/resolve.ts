@@ -161,14 +161,14 @@ export function resolveExtensions(input: {
       return refuse(
         "feature_unsupported",
         state.ref.name,
-        `"${state.ref.name}" carries skills, which this release's runtime does not offer`,
+        `"${state.ref.name}" carries skills, which this agent's runtime does not offer`,
       );
     }
     if (calling.tool !== null && !input.tools.includes(calling.tool)) {
       return refuse(
         "skill_tool_not_allowed",
         state.ref.name,
-        `"${state.ref.name}" carries skills, which the model uses only through the "${calling.tool}" tool, and this release's tools do not list it.`,
+        `"${state.ref.name}" carries skills, which the model uses only through the "${calling.tool}" tool, and this agent's tools do not list it.`,
       );
     }
     for (const skill of skills) {

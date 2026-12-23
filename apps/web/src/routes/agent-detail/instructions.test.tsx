@@ -221,7 +221,7 @@ describe("에이전트 지침 구역", () => {
     );
     renderAt(SETTINGS, routes(server, patches));
     const found = await section();
-    expect(within(found).queryByText("지금 판 → 초안")).toBeNull();
+    expect(within(found).queryByText("지금 지침 → 초안")).toBeNull();
 
     const { field, user } = await openEditor();
     await user.type(field, " 짧게.");
@@ -264,7 +264,7 @@ describe("에이전트 지침 구역", () => {
     ]);
   });
 
-  test("기다리는 초안이 지침을 바꾸면 지금 판과의 줄 차이를 보인다", async () => {
+  test("기다리는 초안이 지침을 바꾸면 지금 지침과의 줄 차이를 보인다", async () => {
     const server = agentServer({
       card: { ...CARD, agents_md: "표로 답한다." },
     });
@@ -281,7 +281,7 @@ describe("에이전트 지침 구역", () => {
     );
     renderAt(SETTINGS, routes(server, []));
     const found = await section();
-    await within(found).findByText("지금 판 → 초안");
+    await within(found).findByText("지금 지침 → 초안");
     expect(
       [...found.querySelectorAll("[data-kind]")].map((line) => [
         line.getAttribute("data-kind"),
@@ -301,7 +301,11 @@ describe("에이전트 지침 구역", () => {
         const saved = await (await server.routes[PATCH]?.(request))?.json();
         return json(200, {
           ...saved,
-          warnings: ["agents_md_long", "agents_md_secret_lines"],
+          warnings: [
+            "agents_md_long",
+            "agents_md_past_conversation_turn",
+            "agents_md_secret_lines",
+          ],
           agents_md_secret_lines: [2, 5],
         });
       }),
@@ -317,6 +321,11 @@ describe("에이전트 지침 구역", () => {
     expect(
       within(found).getByText(
         "40,000자를 넘는 지침입니다. 저장은 되지만 이 에이전트의 모든 실행이 그만큼 더 읽습니다.",
+      ),
+    ).toBeDefined();
+    expect(
+      within(found).getByText(
+        "대화 턴에 싣기에는 긴 지침입니다. 작업은 이 지침을 다 읽지만, 대화에서는 지침 없이 답합니다.",
       ),
     ).toBeDefined();
   });

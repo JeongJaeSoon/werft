@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -262,6 +263,51 @@ describe("supply-chain-verdict.sh", () => {
     expect(run.out).toContain("::error::worker-arm64: no result");
   });
 
+  test("the daily and manual verdicts judge the pinned dind image on each arch, a release's does not wait on it", async () => {
+    const slot: Record<string, string> = {
+      "docker-slot-amd64": "clean",
+      "docker-slot-arm64": "clean",
+    };
+    for (const event of ["schedule", "workflow_dispatch"]) {
+      const env = { GITHUB_EVENT_NAME: event };
+      expect(
+        (await verdict({ ...all("clean"), ...slot }, "fail", "[]", env)).code,
+      ).toBe(0);
+      for (const arch of ["amd64", "arm64"]) {
+        const { [`docker-slot-${arch}`]: _, ...rest } = slot;
+        const run = await verdict(
+          { ...all("clean"), ...rest },
+          "warn",
+          "[]",
+          env,
+        );
+        expect(run.code).toBe(1);
+        expect(run.out).toContain(`::error::docker-slot-${arch}: no result`);
+      }
+      const found = {
+        ...all("clean"),
+        ...slot,
+        "docker-slot-arm64": "found 1",
+      };
+      expect((await verdict(found, "fail", "[]", env)).code).toBe(1);
+    }
+    for (const [event, scope] of [
+      ["push", "all"],
+      ["pull_request", "amd64"],
+      ["schedule", "dependencies"],
+    ]) {
+      const run = await verdict(
+        { ...all("clean"), "docker-slot-arm64": "found 1" },
+        "fail",
+        "[]",
+        { GITHUB_EVENT_NAME: event ?? "" },
+        scope,
+      );
+      expect(run.code).toBe(0);
+      expect(run.out).not.toContain("docker-slot");
+    }
+  });
+
   test("a result without its arch stands in for neither", async () => {
     const { "worker-amd64": _, "worker-arm64": __, ...rest } = all("clean");
     const run = await verdict({ ...rest, worker: "clean" }, "warn");
@@ -495,7 +541,7 @@ describe("images.yml supply-chain", () => {
   test("is one job, on pull requests, judging every build", () => {
     // Branch protection requires it by this name.
     expect(Object.keys(workflow.on)).toContain("pull_request");
-    expect(job?.needs).toEqual(["plan", "build"]);
+    expect(job?.needs).toEqual(["plan", "build", "docker-slot-scan"]);
     // Skipped would count as passed.
     expect(job?.if).toBe("always()");
     expect(job?.steps?.some((step) => step.run?.includes("npm-audit.ts"))).toBe(
@@ -504,6 +550,53 @@ describe("images.yml supply-chain", () => {
     expect(existsSync(join(root, ".github/workflows/supply-chain.yml"))).toBe(
       false,
     );
+  });
+
+  test("scans the one dind image the chart pins, on both arches, in the daily and manual runs", async () => {
+    const scan = workflow.jobs["docker-slot-scan"] as Job & {
+      strategy?: { matrix?: { arch?: string[] } };
+    };
+    expect(scan.if).toBe(
+      "needs.plan.outputs.images == 'build' && contains(fromJSON('[\"schedule\",\"workflow_dispatch\"]'), github.event_name)",
+    );
+    expect(scan.strategy?.matrix?.arch).toEqual(["amd64", "arm64"]);
+    const command = scan.steps?.find(
+      (s) => s.name === "Vulnerability scan",
+    )?.run;
+    if (!command) throw new Error("no docker-slot scan step");
+    // The step as written, with image-scan.sh replaced by one that echoes.
+    const dir = mkdtempSync(join(tmpdir(), "docker-slot-scan-"));
+    const runIn = (helpers: string) => {
+      mkdirSync(join(dir, "deploy/helm/werft/templates"), { recursive: true });
+      mkdirSync(join(dir, ".github/scripts"), { recursive: true });
+      writeFileSync(
+        join(dir, "deploy/helm/werft/templates/_helpers.tpl"),
+        helpers,
+      );
+      writeFileSync(
+        join(dir, ".github/scripts/image-scan.sh"),
+        'echo "scan $*"\n',
+        { mode: 0o755 },
+      );
+      const run = Bun.spawnSync(["bash", "-c", command], {
+        cwd: dir,
+        env: { ARCH: "arm64", PATH: process.env.PATH ?? "" },
+      });
+      return { code: run.exitCode, out: run.stdout.toString() };
+    };
+    const chartHelpers = readFileSync(
+      join(root, "deploy/helm/werft/templates/_helpers.tpl"),
+      "utf8",
+    );
+    const pinned = chartHelpers.match(/docker:[^"]*-dind@sha256:[a-f0-9]{64}/g);
+    expect(pinned).toHaveLength(1);
+    expect(runIn(chartHelpers)).toEqual({
+      code: 0,
+      out: `scan docker-slot-arm64 ${pinned?.[0]} vulnerabilities\n`,
+    });
+    expect(runIn("no pin").code).toBe(1);
+    expect(runIn(`${chartHelpers}\n"${pinned?.[0]}"`).code).toBe(1);
+    rmSync(dir, { force: true, recursive: true });
   });
 
   test("the build runs by the plan and the verdict reads plan and result", () => {
