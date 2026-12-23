@@ -4,6 +4,7 @@ import type {
   GitHubPolicySource,
   ReceiptActor,
 } from "@werft-ai/contracts";
+import type { AttemptRequesterRefusal } from "../../workers/index.ts";
 
 /** What the built-in `github` MCP server is judged on, read for every exchange. */
 export type GitHubMcpSessionState = {
@@ -38,6 +39,13 @@ export type GitHubMcpSessionState = {
    * tool that writes to GitHub, at once or by a push, is refused.
    */
   readsOnly: boolean;
+  /**
+   * What `attemptRequesterRefusal` says of a call made now: why the attempt
+   * may not use the GitHub tools for who asked for its turns, or null.
+   */
+  requesterRefusal: AttemptRequesterRefusal | null;
+  /** The running turn's public id as this was read; null between turns. */
+  turnId: string | null;
 };
 
 /**
@@ -85,7 +93,27 @@ export interface GitHubMcpStore {
    * sent, after the attempt is fenced out.
    */
   recordToolCall(input: GitHubToolCallRecord): Promise<GitHubToolCallOutcome>;
+  /**
+   * The failed `call_mcp` receipt of a call refused for `requesterRefusal`,
+   * which the turn's answer is told from: one per tool, turn and reason,
+   * however often it is called.
+   */
+  recordRequesterRefusal(input: GitHubRequesterRefusalRecord): Promise<void>;
 }
+
+export type GitHubRequesterRefusalRecord = Omit<
+  GitHubToolCallRecord,
+  "requestId" | "actor"
+> & {
+  /** The session's agent, which the record names whoever its actor is. */
+  agentId: string;
+  /** The turn the refusal was judged on. */
+  turnId: string | null;
+  /** `refusedCallActor`. */
+  actor: ReceiptActor | null;
+  reason: AttemptRequesterRefusal;
+  message: string;
+};
 
 export type GitHubToolCallRecord = {
   ownerId: string;
