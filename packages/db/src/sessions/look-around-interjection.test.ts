@@ -62,10 +62,14 @@ const routine = (kind: "look_around" | "task") =>
     }),
   );
 
-/** Ends whatever runs and starts the turn at `sequence`, as the next-input does. */
+/**
+ * Ends whatever runs and starts the turn at `sequence`, as the next-input
+ * does, on a worker of its own unless one is named.
+ */
 async function starts(
   sequence: number,
   requester: { kind: string; id: string },
+  attemptId: string = crypto.randomUUID(),
 ): Promise<void> {
   await db
     .update(turns)
@@ -75,7 +79,7 @@ async function starts(
     );
   const running = {
     status: "running" as const,
-    attemptId: crypto.randomUUID(),
+    attemptId,
     startedAt: new Date(),
     requesterKind: requester.kind,
     requesterId: requester.id,
@@ -96,7 +100,7 @@ async function starts(
   if (turn === undefined) throw new Error("no turn");
   await recordLookAroundInterjected(
     db,
-    world.sessionId,
+    { sessionId: world.sessionId, attemptId },
     { id: turn.id, sequence, requesterKind: requester.kind },
     new Date(),
   );
@@ -210,6 +214,43 @@ describe("a turn that comes into a look-around run's session", () => {
     await starts(4, { kind: "user", id: await person() });
     expect(await lines()).toEqual([]);
     expect(await receiptsOf()).toEqual([]);
+  });
+
+  test("on the worker that reads only writes nothing; the first on a new worker does, once", async () => {
+    const lookAround = await routine("look_around");
+    const reader = crypto.randomUUID();
+    await starts(1, { kind: "routine", id: lookAround.id }, reader);
+    await starts(2, { kind: "user", id: await person() }, reader);
+    await starts(3, agentTurn(), reader);
+    expect(await lines()).toEqual([]);
+    expect(await receiptsOf()).toEqual([]);
+
+    const writer = crypto.randomUUID();
+    await starts(4, { kind: "user", id: await person() }, writer);
+    expect(await lines()).toEqual([
+      expect.objectContaining({ routine_id: lookAround.id }),
+    ]);
+    expect((await receiptsOf()).map(({ targetRef }) => targetRef)).toEqual([
+      expect.objectContaining({ turn_id: "4" }),
+    ]);
+    await starts(5, { kind: "user", id: await person() }, writer);
+    await starts(6, { kind: "user", id: await person() });
+    expect(await lines()).toHaveLength(1);
+  });
+
+  test("the line names the look-around run the worker ran last", async () => {
+    const [earlier, later] = [
+      await routine("look_around"),
+      await routine("look_around"),
+    ];
+    const reader = crypto.randomUUID();
+    await starts(1, { kind: "routine", id: earlier.id }, reader);
+    await starts(2, { kind: "routine", id: later.id }, reader);
+    await starts(3, { kind: "user", id: await person() }, reader);
+    await starts(4, { kind: "user", id: await person() });
+    expect(await lines()).toEqual([
+      expect.objectContaining({ routine_id: later.id }),
+    ]);
   });
 
   test("a person's first turn of a session writes nothing", async () => {

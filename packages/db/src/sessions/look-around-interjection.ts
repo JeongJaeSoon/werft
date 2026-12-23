@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, lt, ne, sql } from "drizzle-orm";
-import { causeIsLookAround, causeOfTurn } from "../github/index.ts";
+import {
+  attemptReadsOnly,
+  causeOfTurn,
+  turnCarriesRoutine,
+} from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, sessions, turns } from "../schema.ts";
 import { recordYieldResumed } from "./boundary-stop.ts";
@@ -14,16 +18,16 @@ const INTERJECTING_KINDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * When a person's, a Slack bot's or an API key's turn starts right after a
- * look-around run's turn (or the agent's own after one), the session stops
- * reading only: one `look_around_interjected` line on its stream and one
- * `interject_look_around` receipt. Nothing for any other turn, so it is
- * written once: the turn after it is caused by that person. Under the session
- * lock of the next-input that starts the turn.
+ * When a person's, a Slack bot's or an API key's turn is the first on a
+ * worker that may write, after one that ran a look-around run's turn, the
+ * session stops reading only: one `look_around_interjected` line on its
+ * stream and one `interject_look_around` receipt. Nothing for a turn of the
+ * worker that only reads, which it does still, nor for any other: it is
+ * written once. Under the session lock of the next-input that starts the turn.
  */
 export async function recordLookAroundInterjected(
   tx: Database,
-  sessionId: string,
+  { sessionId, attemptId }: { sessionId: string; attemptId: string },
   turn: { id: number; sequence: number; requesterKind: string | null },
   now: Date,
 ): Promise<void> {
@@ -39,8 +43,9 @@ export async function recordLookAroundInterjected(
     .where(eq(sessions.id, sessionId))
     .limit(1);
   if (session === undefined) return;
+  const { agentId } = session;
   const [before] = await tx
-    .select({ sequence: turns.sequence })
+    .select({ sequence: turns.sequence, attemptId: turns.attemptId })
     .from(turns)
     .where(
       and(
@@ -52,12 +57,33 @@ export async function recordLookAroundInterjected(
     .orderBy(sql`${turns.sequence} DESC`)
     .limit(1);
   if (before === undefined) return;
+  // The last look-around turn of the worker that ran the turn before.
+  const [looked] = await tx
+    .select({ sequence: turns.sequence })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, sessionId),
+        before.attemptId === null
+          ? eq(turns.sequence, before.sequence)
+          : eq(turns.attemptId, before.attemptId),
+        turnCarriesRoutine(
+          sql`${turns.sessionId}`,
+          sql`${turns.sequence}`,
+          sql`${agentId}`,
+          "look_around",
+        ),
+      ),
+    )
+    .orderBy(sql`${turns.sequence} DESC`)
+    .limit(1);
+  if (looked === undefined) return;
+  if (await attemptReadsOnly(tx, { sessionId, attemptId, agentId })) return;
   const cause = await causeOfTurn(tx, {
     sessionId,
-    turn: { sequence: before.sequence },
+    turn: { sequence: looked.sequence },
   });
   if (cause?.id == null) return;
-  if (!(await causeIsLookAround(tx, cause, session.agentId))) return;
   await recordEvent(tx, {
     sessionId,
     type: "system",
@@ -91,7 +117,7 @@ export async function recordLookAroundInterjected(
 /** What the next-input that starts a turn records about it. */
 export async function recordTurnStart(
   tx: Database,
-  sessionId: string,
+  at: { sessionId: string; attemptId: string },
   turn: {
     id: number;
     sequence: number;
@@ -100,6 +126,6 @@ export async function recordTurnStart(
   },
   now: Date,
 ): Promise<void> {
-  await recordYieldResumed(tx, sessionId, turn, now);
-  await recordLookAroundInterjected(tx, sessionId, turn, now);
+  await recordYieldResumed(tx, at.sessionId, turn, now);
+  await recordLookAroundInterjected(tx, at, turn, now);
 }

@@ -2339,7 +2339,7 @@ export function createPostgresWorkerUnitOfWork(
             turnRowId: turn.id,
             now,
           });
-          await recordTurnStart(tx, fence.sessionId, turn, now);
+          await recordTurnStart(tx, fence, turn, now);
           expectFenced(
             await tx
               .update(attempts)
