@@ -1,0 +1,241 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import { callerFor } from "@werft-ai/platform";
+import { userPrincipal } from "@werft-ai/testkit/callers";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { and, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { auditHiddenTitles, auditReads } from "../sessions/audit-reads.ts";
+import { partitionedSession } from "../testing/sessions.ts";
+import { createPostgresAuditSlackTextSetting } from "./workspace-settings.ts";
+
+let client: PGlite;
+let db: Database;
+
+beforeAll(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+});
+
+afterAll(async () => {
+  await client.close();
+});
+
+async function admin(workspaceId: string) {
+  const id = randomUUID();
+  await db.insert(schema.users).values({
+    id,
+    email: `${id}@example.invalid`,
+    passwordHash: "argon2id$placeholder",
+    displayName: "admin",
+  });
+  await db
+    .insert(schema.memberships)
+    .values({ workspaceId, userId: id, role: "admin" });
+  return id;
+}
+
+async function session(
+  workspaceId: string,
+  channel: "web" | "slack",
+  titleSource: "derived" | "user",
+) {
+  const id = await partitionedSession(db, `audit-text-${randomUUID()}`, {
+    principal: { ownerId: workspaceId },
+  });
+  await db
+    .update(schema.sessions)
+    .set({ title: "a title", titleSource })
+    .where(eq(schema.sessions.id, id));
+  await db
+    .update(schema.turns)
+    .set({ channel })
+    .where(and(eq(schema.turns.sessionId, id), eq(schema.turns.sequence, 1)));
+  return id;
+}
+
+test("audit read fills a turn whose Slack source was deleted", async () => {
+  const workspaceId = randomUUID();
+  const id = await session(workspaceId, "slack", "derived");
+  await db
+    .update(schema.turns)
+    .set({ message: "deleted in Slack", terminalReason: "because" })
+    .where(eq(schema.turns.sessionId, id));
+  // Its turn has the same number and must stay out of the first one's read.
+  const other = await session(workspaceId, "slack", "derived");
+  await db
+    .update(schema.turns)
+    .set({ message: "another session's" })
+    .where(eq(schema.turns.sessionId, other));
+  const read = (ownerId: string, sessionId = id) =>
+    auditReads(db).auditDeletedTexts(ownerId, sessionId, ["1"]);
+  expect([...(await read(workspaceId))]).toEqual([
+    ["1", { message: "deleted in Slack", terminal_reason: "because" }],
+  ]);
+  // Both, since rows of two sessions would come in either order.
+  expect((await read(workspaceId, other)).get("1")?.message).toBe(
+    "another session's",
+  );
+  expect(await read(randomUUID())).toEqual(new Map());
+});
+
+/** Turns added after a session's first, numbered from 2. */
+function turnsOf(sessionId: string) {
+  let sequence = 1;
+  const newTurn = async (channel: "web" | "slack" = "web") => {
+    sequence += 1;
+    const [row] = await db
+      .insert(schema.turns)
+      .values({
+        sessionId,
+        sequence,
+        channel,
+        message: "m",
+        status: "completed",
+      })
+      .returning({ id: schema.turns.id });
+    return { id: row?.id ?? 0, turnId: String(sequence) };
+  };
+  // A parked turn with one request per surface, and the turn carrying it on.
+  const carrying = async (
+    surfaces: ("web" | "slack" | null | "unanswered")[],
+  ) => {
+    const parked = await newTurn();
+    const next = await newTurn();
+    await db
+      .insert(schema.turnContinuations)
+      .values({ turnId: next.id, parkedTurnId: parked.id });
+    for (const surface of surfaces) {
+      const surfaceKept = surface === "web" || surface === "slack";
+      await db.insert(schema.pendingRequests).values({
+        requestId: randomUUID(),
+        sessionId,
+        turnId: parked.id,
+        attemptId: "attempt",
+        kind: "question",
+        payload: {},
+        inputHash: "hash",
+        expiresAt: new Date(),
+        ...(surface !== "unanswered" && {
+          answer: {},
+          answeredAt: new Date(),
+        }),
+        ...(surfaceKept && {
+          answerSurface: surface,
+          answerDecisionId: randomUUID(),
+        }),
+      });
+    }
+    return next.turnId;
+  };
+  return { newTurn, carrying };
+}
+
+test("another session's answers say nothing about a turn of the same number", async () => {
+  const workspaceId = randomUUID();
+  const asked = await session(workspaceId, "web", "derived");
+  const plain = turnsOf(asked);
+  await plain.newTurn("slack");
+  const third = await plain.newTurn("slack");
+  const other = await session(workspaceId, "web", "derived");
+  expect(await turnsOf(other).carrying(["web"])).toBe(third.turnId);
+  expect(
+    await auditReads(db).auditAnsweredInSlack(workspaceId, asked, [
+      third.turnId,
+    ]),
+  ).toEqual(new Map());
+});
+
+test("a turn that carries answers on counts as Slack text by where they were typed", async () => {
+  const workspaceId = randomUUID();
+  const sessionId = await session(workspaceId, "web", "derived");
+  const { carrying } = turnsOf(sessionId);
+  const slack = await carrying(["slack"]);
+  const web = await carrying(["web"]);
+  const mixed = await carrying(["web", "slack", null]);
+  const unknown = await carrying(["web", null]);
+  // A request nobody answered has no surface and is not an unknown answer.
+  const lapsed = await carrying(["web", "unanswered"]);
+  const read = (ownerId: string) =>
+    auditReads(db).auditAnsweredInSlack(ownerId, sessionId, [
+      "1",
+      slack,
+      web,
+      mixed,
+      unknown,
+      lapsed,
+    ]);
+
+  expect(await read(workspaceId)).toEqual(
+    new Map([
+      [slack, true],
+      [web, false],
+      [mixed, true],
+      [lapsed, false],
+    ]),
+  );
+  expect(await read(randomUUID())).toEqual(new Map());
+});
+
+test("audit reads hide Slack text only once the primary owner turns it on, with a receipt", async () => {
+  const workspaceId = randomUUID();
+  await db
+    .insert(schema.workspaces)
+    .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "ws" });
+  const owner = await admin(workspaceId);
+  const other = await admin(workspaceId);
+  await db
+    .update(schema.workspaces)
+    .set({ primaryOwnerUserId: owner })
+    .where(eq(schema.workspaces.id, workspaceId));
+  const fromSlack = await session(workspaceId, "slack", "derived");
+  const named = await session(workspaceId, "slack", "user");
+  const fromWeb = await session(workspaceId, "web", "derived");
+  const ids = [fromSlack, named, fromWeb];
+
+  expect(await auditHiddenTitles(db, workspaceId, ids)).toBeNull();
+
+  const set = (userId: string) =>
+    createPostgresAuditSlackTextSetting(db).setAuditSlackTextHidden({
+      workspaceId,
+      actorUserId: userId,
+      principal: callerFor(
+        userPrincipal(userId, workspaceId, "admin"),
+        { kind: "web" },
+        randomUUID(),
+      ),
+      hidden: true,
+    });
+  expect(await set(other)).toBeNull();
+  expect(await auditHiddenTitles(db, workspaceId, ids)).toBeNull();
+
+  const receiptId = await set(owner);
+  expect(await auditHiddenTitles(db, workspaceId, ids)).toEqual(
+    new Set([fromSlack]),
+  );
+  // Another workspace with the switch on learns nothing about these.
+  const elsewhere = randomUUID();
+  await db.insert(schema.workspaces).values({
+    id: elsewhere,
+    slug: `ws-${elsewhere}`,
+    name: "ws",
+    settings: { audit_slack_text_hidden: true },
+  });
+  expect(await auditHiddenTitles(db, elsewhere, ids)).toEqual(new Set());
+  const receipts = await db
+    .select({ id: schema.receipts.id, result: schema.receipts.result })
+    .from(schema.receipts)
+    .where(eq(schema.receipts.operation, "set_audit_slack_text"));
+  expect(receipts).toEqual([
+    {
+      id: receiptId as string,
+      result: {
+        audit_slack_text_hidden_before: false,
+        audit_slack_text_hidden_after: true,
+      },
+    },
+  ]);
+});

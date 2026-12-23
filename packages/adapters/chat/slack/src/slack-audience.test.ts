@@ -155,7 +155,14 @@ describe("createSlackAudience", () => {
       if (fail) throw new SlackApiError("conversations.info", "timeout", false);
       return "internal";
     });
-    expect(await audience.unheardReason(question)).toBe("audience_unconfirmed");
+    const told: unknown[] = [];
+    expect(
+      await audience.channelSharing({
+        ...question,
+        failed: (error) => told.push(error),
+      }),
+    ).toBeNull();
+    expect(told).toEqual([expect.any(SlackApiError)]);
     expect(await audience.unheardReason({ ...question, botToken: null })).toBe(
       "audience_unconfirmed",
     );

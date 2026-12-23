@@ -279,7 +279,8 @@ export type ConversationThreadRead =
       /** What the chat asked to wait; absent when it named no wait. */
       retryAfterMs?: number;
     }
-  | { outcome: "unavailable" };
+  /** `noAccess`: the agent's app can no longer read the channel. */
+  | { outcome: "unavailable"; noAccess?: true };
 
 /** Reads one Slack thread with the agent's bot token. */
 export interface ConversationThreadReader {

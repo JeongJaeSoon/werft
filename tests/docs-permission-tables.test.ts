@@ -178,7 +178,11 @@ test("the primary owner's own acts, and the denial that does not reach them", as
         reason(
           person,
           action,
-          action === "session.audit_read" ? onSession : onWorkspace,
+          action === "session.audit_read"
+            ? onSession
+            : action === "audit_target.list"
+              ? on("user")
+              : onWorkspace,
           world,
         ),
       ),

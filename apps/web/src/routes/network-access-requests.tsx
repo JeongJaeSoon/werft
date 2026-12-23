@@ -63,6 +63,7 @@ const REFUSALS = {
   web_session_required: "networkAccess.error.web_session_required",
   request_closed: "networkAccess.error.request_closed",
   requesters_archived: "networkAccess.error.requesters_archived",
+  address_blocked: "networkAccess.error.address_blocked",
 } as const satisfies Record<string, MessageKey>;
 
 type Shown = "open" | "closed";

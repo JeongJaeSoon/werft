@@ -68,6 +68,9 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   // worker-host.ts puts a turn's `preface` ahead of its input.
   agents_md: true,
   session_environment: true,
+  // session-environment.ts keeps a repository's values out of the engine's
+  // environment, and the Claude adapter hands them to Bash commands alone.
+  session_shell_environment: true,
   // session-checkpoints.ts fetches what a light checkpoint leaves out before
   // it opens the bundles, or merges its changes onto a fresh clone.
   remote_base_restore: true,

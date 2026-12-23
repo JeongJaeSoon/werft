@@ -51,6 +51,9 @@ function close(
       getTurn: notReached,
       getReceipt: notReached,
       hiddenAgentRefs: notReached,
+      auditHiddenTitles: notReached,
+      auditDeletedTexts: notReached,
+      auditAnsweredInSlack: notReached,
       readEvents: notReached,
     },
   });
