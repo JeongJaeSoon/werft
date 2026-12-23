@@ -594,6 +594,7 @@ export const createPostgresStoppedWaitStore = (db: Database) =>
 
 export {
   createPostgresWaitListStore,
+  shortWaitUntil,
   type WaitWakesApplied,
 } from "./waits/index.ts";
 

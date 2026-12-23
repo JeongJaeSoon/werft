@@ -21,6 +21,7 @@ export {
   recheckBudgetHeldWaits,
   runWaitWakes,
   sessionHasOpenWait,
+  shortWaitUntil,
   type WaitWakeParts,
   type WaitWakesApplied,
 } from "./wait-wakes.ts";

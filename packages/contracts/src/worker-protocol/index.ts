@@ -794,6 +794,11 @@ export const nextInputResponseSchema = z.object({
   draining: z.boolean().optional(),
   reason: z.enum(["BUDGET_EXCEEDED"]).optional(),
   stop_background: z.literal(true).optional(), // a person waits for the slot
+  // The session waits for a pull request's checks, at the latest until then:
+  // an idle worker stays past its idle time, as long as it lets background
+  // work run on. An older worker drops it and goes at its idle time; the
+  // wait wakes the session either way.
+  hold_until: timestampSchema.optional(),
 });
 
 // The worker's view of its transcript mirror, reported with each heartbeat.

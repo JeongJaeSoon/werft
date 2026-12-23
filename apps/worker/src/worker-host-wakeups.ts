@@ -11,7 +11,11 @@ import {
 } from "@werft-ai/runtime-core";
 import type { WorkerTimeouts } from "./config.ts";
 import type { EventPublisher } from "./event-publisher.ts";
-import type { Settlement, Stop } from "./worker-host-types.ts";
+import {
+  OUTSIDE_TURN_CHECKPOINT,
+  type Settlement,
+  type Stop,
+} from "./worker-host-types.ts";
 
 /**
  * How many answers a wakeup woke, in a row with no person's turn between,
@@ -110,16 +114,27 @@ export class WakeupNotices {
    * engine, so it holds until its time, and one poll past it for the engine
    * to begin the answer. A person waiting for the slot does not wait for it
    * (`stop_background`), nor does a run of woken answers that keep coming
-   * back the same: that ends as idle, not refused.
+   * back the same: that ends as idle, not refused. A wait of the session's
+   * holds it too, until `holdUntil` (`hold_until`) and no longer than idle
+   * background work would, whatever date the gateway sends.
    */
   idledOut(
     run: AgentRun,
     idleFor: number,
     timeouts: Pick<WorkerTimeouts, "idleTimeoutMs" | "nextInputWaitMs">,
+    holdUntil?: string,
   ): boolean {
     if (idleFor < timeouts.idleTimeoutMs) return false;
     if (this.repeating()) return true;
     const now = this.clock().getTime();
+    const { idleBackgroundGraceMs } = OUTSIDE_TURN_CHECKPOINT;
+    if (
+      holdUntil !== undefined &&
+      Date.parse(holdUntil) > now &&
+      idleFor < timeouts.idleTimeoutMs + idleBackgroundGraceMs
+    ) {
+      return false;
+    }
     return !pendingWakeupsOf(run).some(
       (at) => at + timeouts.nextInputWaitMs > now,
     );

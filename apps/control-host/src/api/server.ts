@@ -244,6 +244,7 @@ import {
   wireSlackServices,
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
+import { waitWorkerHold } from "../wiring/wait-worker-hold.ts";
 import { startConfigReads } from "../wiring/werft-config-pass.ts";
 import {
   werftMcpStores,
@@ -1920,6 +1921,7 @@ const workers = createWorkerGateway({
   work: createPostgresWorkerUnitOfWork(db, { logger, beats }),
   ...installedGatewayRuntimes,
   wakeup: notifier,
+  holdUntil: waitWorkerHold(db),
   telemetry: createTelemetryPolicy(tracingSettings, installationConfig),
   egressTrust: egressTrustSource(db, logger),
   authorization,

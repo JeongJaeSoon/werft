@@ -508,6 +508,9 @@ export function createWorkerGateway(deps: {
     readonly listening: boolean;
     wait(sessionId: string, signal: AbortSignal): Promise<void>;
   };
+  // Until when a session's idle worker stays for something it waits for;
+  // null when it waits for nothing that comes soon. Absent, none stays.
+  holdUntil?: ((sessionId: string) => Promise<Date | null>) | undefined;
   // Absent, the pending routes answer 404 and the worker denies what it
   // cannot put to anyone; heartbeat then never reports an answer waiting.
   pending?: WorkerPendingStore;
@@ -2746,6 +2749,9 @@ export function createWorkerGateway(deps: {
                 ? await turnCoAuthor(fence.sessionId, result.input.actorId)
                 : undefined;
               const contentMode = await deps.telemetry?.contentMode();
+              const holdUntil = result.input
+                ? undefined
+                : await deps.holdUntil?.(fence.sessionId);
               return {
                 input: result.input
                   ? {
@@ -2781,6 +2787,7 @@ export function createWorkerGateway(deps: {
                     ? { draining: true }
                     : {}),
                 ...(result.stopBackground ? { stop_background: true } : {}),
+                ...(holdUntil ? { hold_until: holdUntil.toISOString() } : {}),
               };
             }
           }

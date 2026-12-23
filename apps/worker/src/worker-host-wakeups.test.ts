@@ -746,6 +746,41 @@ describe("WakeupNotices", () => {
     expect(notices.idledOut(fakeRun([NOW + 60_000]), 60, IDLE)).toBe(false);
   });
 
+  test("a wait keeps an idle worker thirty minutes past its idle time at most, and none keeps it two", () => {
+    const { notices } = noticesAt(NOW);
+    const at = (minutes: number, seconds: number) =>
+      (minutes * 60 + seconds) * 1000;
+    const idle = { idleTimeoutMs: at(2, 0), nextInputWaitMs: 10 };
+    const idledOut = (
+      idleFor: number,
+      until?: number,
+      wakeups: number[] = [],
+    ) =>
+      notices.idledOut(
+        fakeRun(wakeups),
+        idleFor,
+        idle,
+        until === undefined ? undefined : iso(until),
+      );
+    const nextWeek = NOW + 7 * 86_400_000;
+    expect(idledOut(at(1, 59))).toBe(false);
+    expect(idledOut(at(2, 0))).toBe(true);
+    expect(idledOut(at(31, 59), nextWeek)).toBe(false);
+    expect(idledOut(at(32, 0), nextWeek)).toBe(true);
+    expect(idledOut(at(32, 1), nextWeek)).toBe(true);
+    // A wait that ends sooner holds it no longer than that.
+    expect(idledOut(at(3, 0), NOW + 1)).toBe(false);
+    expect(idledOut(at(3, 0), NOW)).toBe(true);
+    // A wakeup due later than the wait's hold goes on holding it.
+    expect(idledOut(at(33, 0), nextWeek, [NOW + 60_000])).toBe(false);
+  });
+
+  test("a wait does not keep a worker whose woken answers come back the same", () => {
+    const { notices } = noticesAt(NOW);
+    const run = wokenAnswers(notices, [[said("a")], [said("a")], [said("a")]]);
+    expect(notices.idledOut(run, 60, IDLE, iso(NOW + 60_000))).toBe(true);
+  });
+
   test.each<[string, unknown, number[], unknown[]]>([
     ["committed", "committed", [NOW + 60_000], []],
     [

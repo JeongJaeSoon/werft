@@ -5,6 +5,7 @@ import {
   type RequesterAuth,
   type TurnStatus,
   UNFINISHED_TURN_STATUSES,
+  WAIT_TARGET_KIND_VALUES,
   type WaitId,
   type WaitNotice,
   type WorkspaceId,
@@ -22,6 +23,7 @@ import {
   turnFailureShape,
   type WaitReadStore,
   waitExpired,
+  waitLength,
   waitTurnInput,
   wakeVerdict,
 } from "@werft-ai/platform";
@@ -810,6 +812,26 @@ export async function recheckBudgetHeldWaits(
     UPDATE agent_waits SET next_check_at = clock_timestamp()
     WHERE workspace_id = ${workspaceId}::uuid AND agent_id = ${agentId}::uuid
       AND state = 'held' AND held_reason = 'budget'`);
+}
+
+/**
+ * The last end date among a session's short waits still waiting, so its
+ * worker can stay for them; null when it has none.
+ */
+export async function shortWaitUntil(
+  db: Database,
+  sessionId: string,
+): Promise<Date | null> {
+  const short = WAIT_TARGET_KIND_VALUES.filter(
+    (kind) => waitLength(kind) === "short",
+  );
+  const [row] = rowsOf<{ until: Date | string | null }>(
+    await db.execute(sql`
+      SELECT max(expires_at) AS until FROM agent_waits
+      WHERE session_id = ${sessionId}::uuid AND state = 'waiting'
+        AND target_kind IN (${sqlLiterals(short)})`),
+  );
+  return row?.until ? new Date(row.until) : null;
 }
 
 /**
