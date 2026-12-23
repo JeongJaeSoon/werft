@@ -264,7 +264,7 @@ describe("restore.sh over fake docker and bun", () => {
    * step as "<bucket>@<endpoint> <command>", an upload with the keys it
    * would write; the steps `failing` matches fail. `tables`, `journal` and
    * `count` are what the new database and bucket answer in place of a
-   * restore's own.
+   * restore's own; `docker` is a case of the fake docker before its others.
    */
   async function restoreWithMigrateLog(
     migrateLog: string,
@@ -276,6 +276,7 @@ describe("restore.sh over fake docker and bun", () => {
       tables = 0,
       journal,
       count = backedUp.length,
+      docker = "",
     }: {
       original?: readonly string[] | null;
       backedUp?: readonly string[];
@@ -284,6 +285,7 @@ describe("restore.sh over fake docker and bun", () => {
       tables?: number;
       journal?: string;
       count?: number;
+      docker?: string;
     } = {},
   ) {
     const fake = await mkdtemp(join(tmpdir(), "backup-restore-fake-"));
@@ -310,6 +312,7 @@ describe("restore.sh over fake docker and bun", () => {
         join(fake, "docker"),
         `#!/usr/bin/env bash
 case "$*" in
+  ${docker}
   *" up -d --wait "*) touch "${fake}/started" ;;
   *" run --rm -T migrate") cat "${fake}/migrate.log" ;;
   *__drizzle_migrations*) cat "${fake}/applied" ;;
@@ -483,6 +486,28 @@ esac
       expect(result.stderr).toContain(reason);
       expect(result.stdout).not.toContain("restore: done");
       expect(result.exitCode).toBe(1);
+    },
+    30_000,
+  );
+
+  test.each([
+    [
+      "is a project with a volume",
+      "volume*) echo left ;;",
+      "already has containers, volumes or networks",
+    ],
+    [
+      "is being restored into",
+      '"network create"*) exit 1 ;;',
+      "another restore into 'backup-restore-test' is in progress",
+    ],
+  ])(
+    "exits 4 before anything starts when the name %s",
+    async (_name, docker, reason) => {
+      const result = await restoreWithMigrateLog(NOOP, { docker });
+      expect(result.stderr).toContain(reason);
+      expect(result.started).toBe(false);
+      expect(result.exitCode).toBe(4);
     },
     30_000,
   );
