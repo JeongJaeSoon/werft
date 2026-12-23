@@ -880,14 +880,17 @@ describe("the channel is judged again at every read", () => {
     }
   });
 
-  test("a channel another organization shares is refused whatever the window, and Slack is not asked", async () => {
-    for (const observedAt of [
-      new Date(NOW - 1_000),
-      new Date(NOW - 301_000),
-      null,
-    ]) {
+  test("a channel last heard shared is refused: inside the window Slack is not asked, after it anything but Slack's internal leaves it refused", async () => {
+    for (const [observedAt, slack, asks] of [
+      [new Date(NOW - 1_000), "internal", 0],
+      [new Date(NOW - 301_000), "external", 4],
+      [new Date(NOW - 301_000), null, 4],
+      [new Date(NOW - 301_000), new Error("Slack is down"), 4],
+      [null, null, 4],
+    ] as const) {
       const s = setup();
       s.state.binding = bound(observedAt, true);
+      s.state.slack = slack;
       for (const asked of [
         FILE,
         { tool: "list_repositories", args: {} },
@@ -896,10 +899,17 @@ describe("the channel is judged again at every read", () => {
       ] as ConversationRepositoryRead[]) {
         expect(await s.read(asked)).toEqual(refused("external_shared_channel"));
       }
-      expect(s.seen.slackAsks).toEqual([]);
+      expect(s.seen.slackAsks).toHaveLength(asks);
       expect(s.seen.grants).toEqual([]);
       expect(s.seen.listings).toEqual([]);
     }
+  });
+
+  test("a channel last heard shared is read again once Slack says it is internal", async () => {
+    const s = setup();
+    s.state.binding = bound(new Date(NOW - 301_000), true);
+    s.state.slack = "internal";
+    expect((await s.read(FILE)).outcome).toBe("read");
   });
 
   test("a channel the agent is not bound to now is refused even inside the window", async () => {

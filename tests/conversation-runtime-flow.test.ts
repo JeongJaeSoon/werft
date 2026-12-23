@@ -841,18 +841,25 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
     let previous: ConversationTopicTurn | null = null;
     const first = s.turn(crypto.randomUUID(), "question 1");
     const checks = createTopicSessionChecks({
-      contexts: topicTurnContexts({
-        read: async () => ({ fragments: [], unreadable: 0 }),
-        conversationOf: async () => ({
-          kind: "channel",
-          workspaceId: first.scope.workspace_id,
-          agentId: first.scope.agent_id,
-          teamId: "T1",
-          channelId: "C1",
-        }),
-        recordsDeletedAt: async () => null,
-        anyDeleted: async () => false,
-      }),
+      contexts: topicTurnContexts(
+        {
+          read: async () => ({ fragments: [], unreadable: 0 }),
+          conversationOf: async () => ({
+            kind: "channel",
+            workspaceId: first.scope.workspace_id,
+            agentId: first.scope.agent_id,
+            teamId: "T1",
+            channelId: "C1",
+          }),
+          channelHeard: async () => ({
+            externalShared: false,
+            sharingObservedAt: new Date(),
+          }),
+          recordsDeletedAt: async () => null,
+          anyDeleted: async () => false,
+        },
+        async () => "internal",
+      ),
       turns: { previousTurn: async () => previous },
       instructions: async () => instructions,
     });
