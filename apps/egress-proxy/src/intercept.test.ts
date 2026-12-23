@@ -98,7 +98,7 @@ const authority = {
   /** The key headers of each host an API connection is on for. */
   connections: {} as Record<string, string[]>,
   /** The answer to a request on such a connection, and what each asked. */
-  swap: (): Served => ({ status: 503 }),
+  swap: (): Served | Promise<Served> => ({ status: 503 }),
   asked: [] as Array<Record<string, unknown>>,
   /** The features of each question about a destination. */
   features: [] as string[][],
@@ -218,7 +218,7 @@ beforeAll(async () => {
       }
       if (path === "/connection-request") {
         authority.asked.push(body as Record<string, unknown>);
-        const served = authority.swap();
+        const served = await authority.swap();
         return Response.json(served.body ?? {}, { status: served.status });
       }
       if (path !== "/forward") return new Response(null, { status: 404 });
@@ -471,6 +471,38 @@ describe("a tunnel to an API connection's address", () => {
     ]);
     expect(lines.join("\n")).not.toContain(realKey);
     expect(lines.join("\n")).not.toContain("secret-word");
+  });
+
+  test("a drain waits for a kept connection's request whose key is still being asked for", async () => {
+    const through = await startProxy();
+    try {
+      const { raw } = await tunnel("api.example.com:443", through);
+      const socket = await secured(raw, "api.example.com");
+      const kept = get("/", "connection: keep-alive");
+      expect(await exchange(socket, kept)).toStartWith("HTTP/1.1 200 OK\r\n");
+      const answered = authority.swap();
+      const told = Promise.withResolvers<void>();
+      authority.swap = async () => {
+        await told.promise;
+        return answered;
+      };
+      const second = exchange(socket, kept);
+      await until(() => authority.asked.length === 2);
+      let drained = false;
+      const draining = through.drain().then(() => {
+        drained = true;
+      });
+      await Bun.sleep(50);
+      expect(drained).toBe(false);
+      told.resolve();
+      expect(await second).toStartWith("HTTP/1.1 200 OK\r\n");
+      expect(upstreamHeaders[1]?.get("authorization")).toBe(
+        `Bearer ${realKey}`,
+      );
+      await draining;
+    } finally {
+      through.stop();
+    }
   });
 
   test("[보안] a refusal or an unread answer sends nothing upstream", async () => {
