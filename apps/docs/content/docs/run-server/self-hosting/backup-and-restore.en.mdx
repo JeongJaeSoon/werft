@@ -66,7 +66,7 @@ Deleting any of the following leaves a record under `deletions/` in the checkpoi
 - Content of sessions that [unused session cleanup](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리) purged. After a restore it is hidden at once, and the next purge job removes it
 - Messages deleted in Slack, if Werft held anything of them
 - [Conversation records an admin deleted](/run-server/self-hosting/reference/storage#대화-기록의-관리자-삭제). The channel summary goes whole, including lines added after the deletion. A conversation deleted again does not say who deleted it
-- [The removal of a Slack app](/integrations/slack-data) and the content cleaned up for it. The app is disconnected again, and content not yet cleaned up goes on the day it was due. If that day has passed, it goes 7 business days after the restore
+- [The removal of a Slack app](/integrations/slack-data) and the content cleaned up for it. The app is disconnected again, and content not yet cleaned up goes on the day it was due. If that day has passed, it goes 7 business days after the restore. A backup taken while the app was removed already holds the cleanup day, so if that day has passed, the content goes at the first cleanup after the restore
 
 A record holds ids, revision numbers, the location of a Slack message, and times. It holds no title, no path, no text, and not who deleted it. When the API deletes agent memory again, the audit log gets one line per file, with the time of the first deletion in its receipt. Who deleted it shows as "Unknown".
 
@@ -84,7 +84,7 @@ Sessions that had a cleanup notice or were hidden when the backup was taken show
 
 Content without a record can come back: whatever a release without this feature deleted, and a message that Werft no longer held when it was deleted in Slack but that the backup has. Werft removes such a message again by its own retention.
 
-If an app was removed and then installed again, a restore from a backup made before the removal starts with that app disconnected. Install it again right after the restore. Once its cleanup day passes, the app's conversation records are deleted. An app removed under a release without these records comes back connected instead. Delete such an app in the console again.
+If an app was removed and then installed again, a restore from a backup made before the removal, or while the app was removed, starts with that app disconnected. Install it again right after the restore. Once its cleanup day passes, the app's conversation records are deleted, and that day can be only hours after the restore. With a backup made while the app was removed, keep the `reconciler` stopped, start the API, and install the app again before you start the `reconciler`. An app removed under a release without these records comes back connected instead. Delete such an app in the console again.
 
 **If you restored with an older release's checkout**, copy the original's deletion records to the new store yourself before you start the API. A release whose `scripts/restore.sh --help` does not list `--allow-missing-deletions` does not copy them. After the restore and its verification, run the following from the checkout of the release you are upgrading to. Set `AWS_REGION` and credentials that can read and write both buckets (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`) in the environment first.
 
