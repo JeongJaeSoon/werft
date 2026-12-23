@@ -34,8 +34,13 @@ export const membersKo = {
     "계정이 정지된 사람은 여기서 다시 활성화할 수 없습니다 — 계정 정지를 먼저 풀어야 합니다.",
   "members.disable": "비활성화",
   "members.disableTitle": "{name} 계정을 비활성화할까요?",
-  "members.disableConsequence":
-    "이 사람의 웹 로그인과 개인 API 키가 바로 끊기고, 이 사람이 시작한 세션은 어드민이 넘겨받을 때까지 멈춥니다. 다시 활성화해도 끊긴 로그인과 키는 돌아오지 않습니다.",
+  "members.disableStops":
+    "이 사람의 웹 로그인과 개인 API 키가 바로 끊기고, 돌던 턴이 멈춥니다.",
+  "members.disableFreezes":
+    "\"나만 보기\" 세션은 얼어서 더 실행되지 않습니다.",
+  "members.disableShared": "공유한 세션은 다른 구성원이 이어 씁니다.",
+  "members.disableUndo":
+    "다시 활성화하면 얼린 세션이 풀립니다. 끊긴 로그인과 키, 멈춘 턴은 돌아오지 않습니다.",
   "members.disabled": "{name} 계정을 비활성화했습니다.",
   "members.disabledLeftWithoutAdmin":
     "{name} 계정을 비활성화했습니다. 이제 관리자가 없어 승인 요청을 받을 사람이 없는 에이전트: {agents}. 담당 팀에 활성 구성원을 추가하세요.",
@@ -156,8 +161,14 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
     "A suspended account cannot be re-enabled here — lift the suspension first.",
   "members.disable": "Disable",
   "members.disableTitle": "Disable {name}?",
-  "members.disableConsequence":
-    "Their web logins and personal API keys stop working right away, and sessions they started wait until an admin takes them over. Re-enabling them does not restore those logins or keys.",
+  "members.disableStops":
+    "Their web logins and personal API keys stop working right away, and their running turns stop.",
+  "members.disableFreezes":
+    "Their \"Only me\" sessions freeze and do not run again.",
+  "members.disableShared":
+    "Sessions they shared stay usable by other members.",
+  "members.disableUndo":
+    "Re-enabling them releases the frozen sessions. It does not restore logins, keys or stopped turns.",
   "members.disabled": "{name} is disabled.",
   "members.disabledLeftWithoutAdmin":
     "{name} is disabled. These agents now have no admin, so no one can answer their approval requests: {agents}. Add an active member to their responsible team.",
@@ -279,8 +290,13 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
     "アカウントが停止中のユーザーはここでは再有効化できません。先にアカウントの停止を解除してください。",
   "members.disable": "無効化",
   "members.disableTitle": "{name}のアカウントを無効化しますか？",
-  "members.disableConsequence":
-    "この人の Web ログインと個人 API キーはすぐに使えなくなり、この人が開始したセッションは管理者が引き継ぐまで停止します。再有効化しても、切断されたログインとキーは元に戻りません。",
+  "members.disableStops":
+    "この人の Web ログインと個人 API キーはすぐに使えなくなり、実行中のターンは停止します。",
+  "members.disableFreezes":
+    "「自分だけ」のセッションは凍結され、それ以上実行されません。",
+  "members.disableShared": "共有したセッションは他のメンバーが引き続き使えます。",
+  "members.disableUndo":
+    "再有効化すると凍結は解除されます。ログイン、キー、停止したターンは元に戻りません。",
   "members.disabled": "{name}のアカウントを無効化しました。",
   "members.disabledLeftWithoutAdmin":
     "{name}のアカウントを無効化しました。次のエージェントは管理者がいなくなり、承認リクエストに答える人がいません: {agents}。担当チームに有効なメンバーを追加してください。",

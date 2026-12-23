@@ -877,7 +877,18 @@ function MemberTable({
         title={t("members.disableTitle", {
           name: confirming?.display_name ?? "",
         })}
-        consequence={t("members.disableConsequence")}
+        consequence={(
+          [
+            "members.disableStops",
+            "members.disableFreezes",
+            "members.disableShared",
+            "members.disableUndo",
+          ] as const
+        ).map((key) => (
+          <span key={key} className="block">
+            {t(key)}
+          </span>
+        ))}
         confirmLabel={t("members.disable")}
         cancelLabel={t("common.cancel")}
         tone="danger"
