@@ -1381,6 +1381,19 @@ async function channelKindChanged(
         binding = nowPrivate ? "now_private" : "now_public";
       }
     }
+    // Locked in id order: another agent's change of the channel takes them too.
+    await tx.execute(sql`
+      UPDATE surface_bindings SET surface_kind = ${kind}, updated_at = now()
+      WHERE id IN (
+        SELECT b.id FROM surface_bindings b
+        JOIN slack_installations i ON i.id = b.installation_id
+        WHERE b.workspace_id = ${place.workspaceId}::uuid
+          AND i.team_id = ${place.teamId}
+          AND b.external_surface_id = ${place.channelId}
+          AND b.revoked_at IS NOT NULL
+          AND b.surface_kind IN ('public_channel', 'private_channel')
+          AND b.surface_kind <> ${kind}
+        ORDER BY b.id FOR UPDATE OF b)`);
     const plan = await moveChannelSessionScope(
       tx,
       place,
