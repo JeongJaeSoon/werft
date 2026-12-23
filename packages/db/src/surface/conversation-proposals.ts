@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type {
   ConversationId,
-  ConversationProposalEffect,
   ConversationRollout,
   ConversationTopicId,
   ConversationTurnId,
@@ -106,10 +105,7 @@ export function createPostgresConversationProposals(
         ) {
           return "none";
         }
-        const settle = proposalEffectWriter<ConversationProposalEffect>(
-          tx,
-          turnId,
-        );
+        const settle = proposalEffectWriter(tx, turnId);
         // Lowered since the turn was taken: the decision is all that is kept.
         if (turn.rollout !== "on") return settle("rollout_not_on");
         if (

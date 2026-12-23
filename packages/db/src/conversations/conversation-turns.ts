@@ -82,11 +82,13 @@ export async function markTurnGaveUp(
     WHERE id = ${turnId}::uuid AND state = 'no_decision'`);
 }
 
+type ProposalEffect =
+  | ConversationProposalEffect
+  | ConversationRoutineProposalEffect;
+
 // The caller holds the turn lock and has checked the decision and task_effect IS NULL.
-export function proposalEffectWriter<
-  Effect extends ConversationProposalEffect | ConversationRoutineProposalEffect,
->(tx: Database, turnId: ConversationTurnId) {
-  return async (effect: Effect) => {
+export function proposalEffectWriter(tx: Database, turnId: ConversationTurnId) {
+  return async <E extends ProposalEffect>(effect: E): Promise<E> => {
     await tx.execute(sql`
       UPDATE conversation_turns SET task_effect = ${effect}
       WHERE id = ${turnId}::uuid`);
