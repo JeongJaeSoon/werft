@@ -71,10 +71,10 @@ export async function cutTurnTrace(
 /**
  * Whether the calls of the attempt the turn ran on went out with its
  * `egress_report` token, so a call let out would have marked the turn: the
- * worker's own bind held the token (`start_bound_at`), and no `/forward` or
- * bind from another address revoked it. A worker whose bind failed, or an
- * older one that binds on its first `/forward`, may have sent calls that
- * marked nothing. Not when the attempt is not found.
+ * worker's own bind held the token (`start_bound_at`), and no receipt of an
+ * older release says it revoked the token since. A worker whose bind failed,
+ * or an older one that was issued no token, may have sent calls that marked
+ * nothing. Not when the attempt is not found.
  */
 export async function cutTurnTokenHeld(
   tx: Database,

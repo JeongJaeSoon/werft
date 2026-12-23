@@ -185,8 +185,8 @@ import {
   workspaceRestoreOnWire,
 } from "./context-restart.ts";
 import {
-  generateEgressReportToken,
   generateEgressToken,
+  issueEgressReportToken,
 } from "./egress-tokens.ts";
 import {
   type EgressTrustSource,
@@ -1741,7 +1741,7 @@ export function createWorkerGateway(deps: {
       const repositoryToken = generateEgressToken("repository");
       const objectStoreToken = generateEgressToken("object_store");
       const mcpToken = generateEgressToken("mcp");
-      const reportToken = generateEgressReportToken();
+      const reportToken = issueEgressReportToken(request.capabilities);
       const packagesToken = generateEgressToken("packages");
       // Read before the claim, so one that cannot read them spends no nonce;
       // the same read is what the engine is told it may spend.
@@ -1770,9 +1770,7 @@ export function createWorkerGateway(deps: {
               },
             }),
         ...(deps.engines === undefined ? {} : { engines: deps.engines }),
-        ...(deps.skillCalling === undefined
-          ? {}
-          : { skillCalling: deps.skillCalling }),
+        ...(deps.skillCalling && { skillCalling: deps.skillCalling }),
         attemptId: `att_${randomUUID()}`,
         credentialHash: hashWorkerToken(sessionToken),
         credentialTtlMs: sessionTokenTtlMs,
@@ -1781,7 +1779,7 @@ export function createWorkerGateway(deps: {
           repositoryHash: hashWorkerToken(repositoryToken),
           objectStoreHash: hashWorkerToken(objectStoreToken),
           mcpHash: hashWorkerToken(mcpToken),
-          reportHash: hashWorkerToken(reportToken),
+          ...(reportToken && { reportHash: hashWorkerToken(reportToken) }),
           packagesHash: hashWorkerToken(packagesToken),
           bindingsOf: (session) =>
             egressBindingsOf(session, request.capabilities?.werft_mcp === true),
@@ -1991,7 +1989,9 @@ export function createWorkerGateway(deps: {
               token: repositoryToken,
             },
             principal: { owner_scope: binding.ownerScope },
-            egress_report: { kind: "egress_token", token: reportToken },
+            ...(reportToken !== undefined && {
+              egress_report: { kind: "egress_token", token: reportToken },
+            }),
             ...egressTrust.response,
             ...(await imagePackages.wanted(request)),
             restore: binding.restore,
