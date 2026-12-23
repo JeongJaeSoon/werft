@@ -129,7 +129,7 @@ const remove = (t: Thread) =>
 // Past every booking's day.
 const DUE = new Date(Date.now() + 40 * 86_400_000);
 const purge = () =>
-  createPostgresSlackUninstallPurge(db).run(DUE, (error) => {
+  createPostgresSlackUninstallPurge(db, "disabled").run(DUE, (error) => {
     throw error;
   });
 

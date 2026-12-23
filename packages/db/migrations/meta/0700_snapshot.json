@@ -1,5 +1,5 @@
 {
-  "id": "5f41ad9c-2ff6-4cae-9529-5e3dbad95fa6",
+  "id": "beee5413-7ec2-48b3-a717-90e2b8804d9f",
   "prevId": "3f42ce5f-945b-4c37-8390-32b0c34a8bbd",
   "version": "7",
   "dialect": "postgresql",
@@ -9574,7 +9574,7 @@
       "checkConstraints": {
         "conversations_records_deleted_check": {
           "name": "conversations_records_deleted_check",
-          "value": "(\"conversations\".\"records_deleted_at\" IS NULL) = (\"conversations\".\"records_deleted_by_user_id\" IS NULL)"
+          "value": "\"conversations\".\"records_deleted_by_user_id\" IS NULL OR \"conversations\".\"records_deleted_at\" IS NOT NULL"
         },
         "conversations_kind_check": {
           "name": "conversations_kind_check",
@@ -18365,6 +18365,38 @@
       },
       "isRLSEnabled": false
     },
+    "public.pending_deletion_records": {
+      "name": "pending_deletion_records",
+      "schema": "",
+      "columns": {
+        "record_id": {
+          "name": "record_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "body": {
+          "name": "body",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "written_at": {
+          "name": "written_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.routine_proposals": {
       "name": "routine_proposals",
       "schema": "",
@@ -21333,12 +21365,6 @@
         "workspace_reclaimed_at": {
           "name": "workspace_reclaimed_at",
           "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "workspace_stamp": {
-          "name": "workspace_stamp",
-          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },
