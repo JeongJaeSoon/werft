@@ -296,9 +296,8 @@ function Approvals({ all }: { readonly all: ListSlackAppApprovalsResponse }) {
       ) : null}
       <Dialog
         open={detail !== null}
-        onOpenChange={(open) => {
-          if (!open) setDetail(null);
-        }}
+        // Opened by a row alone, so the only change asked for is to close.
+        onOpenChange={() => setDetail(null)}
       >
         <DialogContent aria-describedby={undefined} className="sm:max-w-160">
           <DialogHeader>

@@ -503,13 +503,17 @@ describe("starting an approval", () => {
   });
 
   test("a right lost while Slack was asked is refused", async () => {
-    for (const refusal of ["outranked", "actor_inactive"] as const) {
+    for (const [refusal, message] of [
+      ["outranked", "The caller no longer holds this right"],
+      [
+        "actor_inactive",
+        "This principal is no longer a member of the workspace",
+      ],
+    ] as const) {
       w.apps.faults.actorRefusal = refusal;
       const response = await w.start(agentAdmin);
-      expect([response.status, code(response.json).code]).toEqual([
-        403,
-        "FORBIDDEN",
-      ]);
+      expect(response.status).toBe(403);
+      expect(code(response.json)).toMatchObject({ code: "FORBIDDEN", message });
       nothingStarted();
     }
   });

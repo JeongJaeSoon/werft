@@ -128,6 +128,8 @@ const names = async (administeredBy: Caller | null) =>
     .sort() ?? null;
 
 test("only installed apps of the workspace's live agents are listed", async () => {
+  // Not null, which would say that the reader may approve nothing.
+  expect(await names(null)).toEqual([]);
   const { agentId } = await agentApp("archived");
   await db
     .update(agents)

@@ -2339,14 +2339,22 @@ describe("Slack management", () => {
       ).toEqual([[`${PATH}/slack/app/approval/start`, { return_to: "agent" }]]);
     });
 
-  test("says nothing about an approval once the install holds every scope", async () => {
-    renderAt(DETAIL, { ...routes(APP, true) });
-    const app = await screen.findByRole("region", {
-      name: "자동으로 만든 Slack 앱",
+  for (const [when, installed, missing_features] of [
+    ["once the install holds every scope", true, []],
+    ["before the app is installed", false, REACTIONS_OFF],
+  ] as const)
+    test(`says nothing about an approval ${when}`, async () => {
+      renderAt(DETAIL, {
+        ...routes(APP, installed),
+        [`GET ${PATH}/slack/app`]: () =>
+          json(200, { ...appResponse(APP), missing_features }),
+      });
+      const app = await screen.findByRole("region", {
+        name: "자동으로 만든 Slack 앱",
+      });
+      await within(app).findByText("A123");
+      expect(screen.queryAllByText("승인 필요")).toHaveLength(0);
     });
-    await within(app).findByText("A123");
-    expect(screen.queryByText("승인 필요")).toBeNull();
-  });
 
   test("shows no approval or its button to someone who does not manage the agent", async () => {
     renderAt(DETAIL, {

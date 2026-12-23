@@ -134,11 +134,10 @@ export function useSlackApp(agentId: string) {
     revoke,
     recheck,
     /** What is off until the installed app is approved again; empty for none. */
-    missingFeatures:
-      record?.state === "created" && identity
-        ? // An older API does not say.
-          (app.data?.missing_features ?? [])
-        : [],
+    missingFeatures: identity
+      ? // An older API does not say.
+        (app.data?.missing_features ?? [])
+      : [],
     approve: () => {
       setNotice("");
       approval.start.mutate(agentId);
