@@ -26,6 +26,17 @@ import { dropUnlistenedBuffer, lockAgentsForTally } from "./judgment-buffer.ts";
 
 type ConversationRow = typeof conversations.$inferSelect;
 
+export async function markConversationRecordsDeleted(
+  tx: Database,
+  conversationId: string,
+  adminId: string,
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE conversations
+    SET records_deleted_at = now(), records_deleted_by_user_id = ${adminId}::uuid
+    WHERE id = ${conversationId}::uuid`);
+}
+
 // Postgres takes a uuid in either case and hands it back in lower case, so
 // ids are compared in lower case.
 function lowerIds(key: ConversationKey): ConversationKey {

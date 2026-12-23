@@ -3,15 +3,17 @@ import {
   type ConversationId,
   WORKSPACE_MANAGER_ROLES,
 } from "@werft-ai/contracts";
-import type { StoredSourceSet } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import {
   conversationSessionSourceParticipation,
+  deleteChannelEngagements,
   deleteChannelSummary,
+  deleteRuntimeTurns,
   dropBufferedInputs,
   leaveMentionThreadResets,
   lockSlackChannelMarks,
   lockSlackSourceMark,
+  markConversationRecordsDeleted,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -324,14 +326,10 @@ export async function deleteConversationRecords(
           await tx.execute(leaveMentionThreadResets(conversation.id));
           // An engagement is written without the conversation's lock: all of
           // the conversation's go, and one not seen before starts again.
-          const engagementTs = rowsOf<{ ts: string }>(
-            await tx.execute(sql`
-            DELETE FROM conversation_engagements
-            WHERE (workspace_id, team_id, channel_id) =
-                (${place.workspaceId}::uuid, ${place.teamId}, ${place.channelId})
-              AND agent_id = ${conversation.agent_id}::uuid
-            RETURNING ts`),
-          ).map((row) => row.ts);
+          const engagementTs = await deleteChannelEngagements(tx, {
+            ...place,
+            agentId: conversation.agent_id,
+          });
           if (!within(engagementTs, seen.touched)) throw recordsMoved.abort();
           const engagements = engagementTs.length;
           // After the engagements that point at them, before the buffer, so
@@ -339,12 +337,7 @@ export async function deleteConversationRecords(
           // its row gone and writes no result; its calls stay, unlinked.
           // A turn begun since names messages under the locks it took, which
           // need not be these: one not seen starts again.
-          const gone = rowsOf<{ sources: StoredSourceSet | null }>(
-            await tx.execute(sql`
-            DELETE FROM conversation_turns
-            WHERE conversation_id = ${conversation.id}::uuid AND origin = 'm2'
-            RETURNING sources`),
-          );
+          const gone = await deleteRuntimeTurns(tx, conversation.id);
           const turns = gone.length;
           const turnTs = gone.flatMap(({ sources }) =>
             (sources?.direct ?? []).flatMap((s) =>
@@ -371,10 +364,7 @@ export async function deleteConversationRecords(
           if (engagements + summary.lines + buffered + turns + marked === 0) {
             return result;
           }
-          await tx.execute(sql`
-          UPDATE conversations
-          SET records_deleted_at = now(), records_deleted_by_user_id = ${admin}::uuid
-          WHERE id = ${conversation.id}::uuid`);
+          await markConversationRecordsDeleted(tx, conversation.id, admin);
           await insertUnlinkedReceipt(tx, {
             id: randomUUID(),
             ownerId: place.workspaceId,
