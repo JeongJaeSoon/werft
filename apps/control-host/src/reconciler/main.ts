@@ -224,7 +224,7 @@ export async function reconcilerPass(
     release: () => releaseSharedTakeoverMarks(db),
   });
   if (!dryRun) {
-    await withDeletionRecords(environment, logger, (records) =>
+    await withDeletionRecords(logger, environment,(records) =>
       runPendingDeletionRecords({ db, logger, records }),
     );
   }
@@ -334,7 +334,7 @@ export function reconcileOnce(
       createPostgresTaskCloses(db).applyTimeRules(limit),
     applySessionCleanup: sessionCleanupStep(db, logger, onSettingUnread),
     purgeSlackUninstalls: () =>
-      withDeletionRecords(environment, logger, (records) =>
+      withDeletionRecords(logger, environment,(records) =>
         createPostgresSlackUninstallPurge(db, records).run(
           new Date(),
           (error) =>

@@ -110,8 +110,8 @@ describe("the deletion records of a job or a command", () => {
     const server = bucketServer();
     const record = erasure();
     await withDeletionRecords(
-      server.environment,
       logged().logger,
+      server.environment,
       async (records) => {
         if (records === "disabled") throw new Error("no records");
         await records.write(record);
@@ -122,7 +122,7 @@ describe("the deletion records of a job or a command", () => {
   });
 
   test("fail each write under settings that name no bucket, and only then", async () => {
-    await withDeletionRecords({}, logged().logger, async (records) => {
+    await withDeletionRecords(logged().logger, {}, async (records) => {
       if (records === "disabled") throw new Error("no records");
       await expect(records.write(erasure())).rejects.toThrow("S3_BUCKET");
     });
@@ -131,8 +131,8 @@ describe("the deletion records of a job or a command", () => {
   test("are none only where the store is said to be disabled", async () => {
     expect(
       await withDeletionRecords(
-        { CHECKPOINT_OBJECT_STORE: "disabled" },
         logged().logger,
+        { CHECKPOINT_OBJECT_STORE: "disabled" },
         async (records) => records,
       ),
     ).toBe("disabled");

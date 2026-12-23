@@ -88,7 +88,7 @@ export async function runSessionPurge(input: {
       });
       return 1;
     }
-    const run = await withDeletionRecords(environment, logger, (records) =>
+    const run = await withDeletionRecords(logger, environment,(records) =>
       purgeDeletedSessions({
         steps: createPostgresSessionPurge(stores.db, records),
         objects: locked === null ? null : stores.objects,

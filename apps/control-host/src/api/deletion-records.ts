@@ -93,8 +93,8 @@ export function deletionRecordStore(
  * and so the deletions alone: the job's other work goes on.
  */
 export async function withDeletionRecords<T>(
-  environment: CheckpointStorageEnvironment,
   logger: Pick<StructuredLogger, "warn">,
+  environment: CheckpointStorageEnvironment,
   work: (records: DeletionRecords) => Promise<T>,
 ): Promise<T> {
   let config: ReturnType<typeof checkpointStorageConfigFromEnv>;
