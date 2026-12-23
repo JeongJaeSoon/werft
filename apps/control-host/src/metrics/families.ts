@@ -405,6 +405,15 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
       samples: [{ labels: {}, value: snapshot.waitingForCapacity }],
     },
     {
+      name: "warm_seats",
+      type: "gauge",
+      help: "Workers started ahead that no session was given yet, by state: starting (its Pod is coming up, or waits for a node with room), ready (its worker asks for a session), failed (it did not start or died; another is started ten minutes later).",
+      samples: Object.entries(snapshot.warmSeats).map(([state, value]) => ({
+        labels: { state },
+        value,
+      })),
+    },
+    {
       name: "held_replies_unanswered",
       type: "gauge",
       help: "Slack replies held for their work's judgment that M1 spoke to and nothing answers ten minutes on, by post: no unasked turn, no session turn.",

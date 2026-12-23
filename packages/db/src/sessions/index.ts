@@ -333,6 +333,8 @@ export {
   giveableWarm,
   holdsExecutionSlot,
   lockLaunchReservations,
+  readWarmSeats,
+  type WarmSeatState,
   warmLaunchStore,
 } from "./warm-launches.ts";
 export {

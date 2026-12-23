@@ -28,6 +28,7 @@ import {
 } from "../schema.ts";
 import { confirmExecutionGone } from "../testing/launches.ts";
 import { sessionPinColumns } from "../testing/spec-pins.ts";
+import { readPlatformMetrics } from "../usage/metrics-reader.ts";
 
 /** Workers started ahead of any session: whole passes on the real store. */
 
@@ -568,6 +569,36 @@ describe("when the nodes have no room", () => {
     expect(short.warmRetired).toHaveLength(1);
     expect(short.warmStarted).toEqual([]);
     expect(await standing()).toEqual([]);
+  });
+
+  test("the metrics count warm workers by how far they came, and only sessions as waiting for room", async () => {
+    const counted = async () => {
+      const { warmSeats, waitingForCapacity } = await readPlatformMetrics(db, {
+        budget: null,
+        buckets: [1],
+        storageLimitBytes: null,
+      });
+      return { ...warmSeats, waitingForCapacity };
+    };
+    const none = { starting: 0, ready: 0, failed: 0, waitingForCapacity: 0 };
+    backend.startsAs = NO_ROOM;
+    await warmPass(1);
+    await warmPass(1);
+    expect(await counted()).toEqual({ ...none, starting: 1 });
+
+    await db.update(workerLaunches).set({ warmFirstPolledAt: new Date() });
+    expect(await counted()).toEqual({ ...none, ready: 1 });
+
+    for (const pod of backend.warm()) {
+      pod.seen = { exitCode: 1, state: "terminated" };
+    }
+    await warmPass(1);
+    expect(await counted()).toEqual({ ...none, failed: 1 });
+
+    await sessionInLine();
+    await warmPass(1);
+    await warmPass(1);
+    expect((await counted()).waitingForCapacity).toBe(1);
   });
 
   test("one that found room is given again", async () => {

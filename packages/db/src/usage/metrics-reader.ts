@@ -58,11 +58,14 @@ import {
 } from "../schema.ts";
 import {
   actionableKindsBySession,
+  holdsExecutionSlot,
   INSTALLATION_STORAGE_SCOPE,
   readSchedulerPassTotals,
+  readWarmSeats,
   readWorkerStartupTotals,
   type SchedulerPassTotals,
   type SETTLED_TURN_STATUSES,
+  type WarmSeatState,
   type WorkerStartupTotals,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -221,6 +224,8 @@ export type PlatformMetricsSnapshot = {
   outcomeUnknownTurns: number;
   /** Open launches whose worker waits for room no node has. */
   waitingForCapacity: number;
+  /** Workers started ahead that no session was given, by how far they came. */
+  warmSeats: Record<WarmSeatState, number>;
   /**
    * Replies held for their work's judgment (`m1_to_task`) M1 spoke to that
    * neither an unasked turn nor a session's turn took, ten minutes on.
@@ -341,6 +346,7 @@ export async function readPlatformMetrics(
     settledTurns,
     outcomeUnknownTurns,
     waitingForCapacity,
+    warmSeats,
     heldRepliesUnanswered,
     slackUninstallPurgesOverdue,
     toolCallRows,
@@ -366,6 +372,7 @@ export async function readPlatformMetrics(
     readSettledTurns(db, options.buckets),
     readOutcomeUnknownTurns(db),
     readWaitingForCapacity(db),
+    readWarmSeats(db),
     readHeldRepliesUnanswered(db),
     readSlackUninstallPurgesOverdue(db),
     readToolCalls(db),
@@ -394,6 +401,7 @@ export async function readPlatformMetrics(
     settledTurns,
     outcomeUnknownTurns,
     waitingForCapacity,
+    warmSeats,
     heldRepliesUnanswered,
     slackUninstallPurgesOverdue,
     toolCalls: toolCallRows,
@@ -742,7 +750,8 @@ async function readWaitingForCapacity(db: Database) {
     .innerJoin(executions, eq(executions.id, workerLaunches.executionId))
     .where(
       and(
-        isNull(workerLaunches.slotReleasedAt),
+        // No session waits for a warm worker's room.
+        holdsExecutionSlot(),
         isNotNull(workerLaunches.capacityWaitSince),
         // A worker that claimed it is no longer waiting, cleared or not.
         isNull(workerLaunches.claimedAttemptId),

@@ -63,6 +63,36 @@ export async function countSeats(db: Database): Promise<{
   return counts ?? { activeExecutionCount: 0, warm: 0, warmStanding: 0 };
 }
 
+export type WarmSeatState = "starting" | "ready" | "failed";
+
+/**
+ * The warm launches a session may still be given, by how far they came: ready
+ * once its worker asked for a session, failed while the next start is held
+ * back. One being taken down is in none.
+ */
+export async function readWarmSeats(
+  db: Database,
+): Promise<Record<WarmSeatState, number>> {
+  const failed = sql`${workerLaunches.launchRetryAt} IS NOT NULL`;
+  const asked = sql`${workerLaunches.warmFirstPolledAt} IS NOT NULL`;
+  const [counts] = await db
+    .select({
+      starting: sql<number>`(count(*) FILTER (WHERE NOT ${failed} AND NOT ${asked}))::int`,
+      ready: sql<number>`(count(*) FILTER (WHERE NOT ${failed} AND ${asked}))::int`,
+      failed: sql<number>`(count(*) FILTER (WHERE ${failed}))::int`,
+    })
+    .from(workerLaunches)
+    .innerJoin(executions, eq(executions.id, workerLaunches.executionId))
+    .where(
+      and(
+        isNull(workerLaunches.slotReleasedAt),
+        unassignedWarm(),
+        eq(executions.desiredState, "running"),
+      ),
+    );
+  return counts ?? { starting: 0, ready: 0, failed: 0 };
+}
+
 /**
  * Serializes every reservation, a session's and a warm one's, so a check of
  * the free slots cannot be raced by another scheduler pass.
