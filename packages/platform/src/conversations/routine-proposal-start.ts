@@ -1,7 +1,16 @@
 import type { TaskProposalStartResult } from "@werft-ai/contracts";
 import type { Principal } from "../access-control/index.ts";
 import { nextRunAt, readRoutineSchedule } from "../routines/index.ts";
+import type { ChannelSharingNow } from "../surface/index.ts";
 import type { RoutineProposalStartStore } from "./ports/conversation-proposal-store.ts";
+
+/**
+ * What a press on a routine draft's [Start] came to: as a task proposal's,
+ * or a look-around whose channel Slack would not say who shares.
+ */
+export type RoutineProposalStartResult =
+  | TaskProposalStartResult
+  | "sharing_unconfirmed";
 
 /** A press of a routine draft's [Start], as Slack sent it. */
 export type RoutineProposalPress = {
@@ -34,6 +43,8 @@ export async function startRoutineProposal(
     judgePresser(
       press: RoutineProposalPress,
     ): Promise<RoutineProposalPresserJudgment>;
+    /** Asked for a look-around's draft alone. */
+    sharingOf: ChannelSharingNow;
     /** Redraws its card as started, with no [Start] left on it. */
     messages: {
       closeStarted(proposal: {
@@ -48,10 +59,10 @@ export async function startRoutineProposal(
     };
   },
   press: RoutineProposalPress,
-): Promise<TaskProposalStartResult> {
+): Promise<RoutineProposalStartResult> {
   const ids = { proposal_id: press.proposalId, agent_id: press.agentId };
   const not = (
-    result: Exclude<TaskProposalStartResult, "started">,
+    result: Exclude<RoutineProposalStartResult, "started">,
     reason: string,
   ) => {
     deps.logger.info("Routine proposal not started", { ...ids, reason });
@@ -79,9 +90,11 @@ export async function startRoutineProposal(
   if (judged.status === "refused" || judged.userId === null) {
     return not("refused", judged.status === "refused" ? "refused" : "unlinked");
   }
-  // Shared since the draft was made: no look-around is set up there.
-  if (proposal.draft.sources !== undefined && proposal.externalShared) {
-    return not("unavailable", "shared_channel");
+  if (proposal.draft.sources !== undefined) {
+    const sharing = await deps.sharingOf(proposal);
+    if (sharing === null) return not("sharing_unconfirmed", "unconfirmed");
+    // Shared since the draft was made: no look-around is set up there.
+    if (sharing === "external") return not("unavailable", "shared_channel");
   }
   const read = readRoutineSchedule(
     proposal.draft.schedule,

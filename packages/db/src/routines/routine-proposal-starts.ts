@@ -59,18 +59,17 @@ export function createPostgresRoutineProposalStarts(db: Database): {
         Pick<ProposalRow, "id" | "workspace_id" | "agent_id" | "turn_id"> &
           Pick<ProposalRow, "channel_id" | "draft"> & {
             card_thread_ts: string | null;
-            external_shared: boolean;
+            external_shared: boolean | null;
+            external_shared_at: Date | string | null;
           }
       >(
         await db.execute(sql`
           SELECT p.id, p.workspace_id, p.agent_id, p.turn_id, p.channel_id,
             p.draft, o.thread_ts AS card_thread_ts,
-            EXISTS (SELECT 1 FROM surface_bindings b
-              WHERE b.installation_id = p.installation_id
-                AND b.external_surface_id = p.channel_id
-                AND b.revoked_at IS NULL AND b.external_shared
-            ) AS external_shared
+            b.external_shared, b.external_shared_at
           FROM routine_proposals p
+          LEFT JOIN surface_bindings b ON b.installation_id = p.installation_id
+            AND b.external_surface_id = p.channel_id AND b.revoked_at IS NULL
           LEFT JOIN slack_outbox o ON o.conversation_turn_id = p.turn_id
             AND o.kind = 'routine_proposal'
           WHERE p.id = ${proposalId}::uuid
@@ -84,7 +83,11 @@ export function createPostgresRoutineProposalStarts(db: Database): {
         turnId: row.turn_id,
         channelId: row.channel_id,
         cardThreadTs: row.card_thread_ts,
-        externalShared: row.external_shared,
+        externalShared: row.external_shared === true,
+        sharingObservedAt:
+          row.external_shared_at === null
+            ? null
+            : new Date(row.external_shared_at),
         draft: row.draft,
       };
     },

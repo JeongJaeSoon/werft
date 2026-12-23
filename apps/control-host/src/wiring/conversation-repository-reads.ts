@@ -6,11 +6,11 @@ import {
   createPostgresTopicTurnContexts,
 } from "@werft-ai/db";
 import {
-  channelSharingNow,
   createConversationReadTools,
   createConversationRepositoryReads,
   createFollowUpTool,
   createTopicSessionChecks,
+  turnChannelSharingNow,
 } from "@werft-ai/platform";
 import { agentRepositoriesOn } from "./github-agent-context.ts";
 
@@ -42,7 +42,11 @@ export function wireConversationReads(
   deps: Omit<RepositoryReadDeps, "store"> &
     Omit<
       ReadToolDeps,
-      "repositories" | "repositoriesOf" | "serversOnOf" | "contexts"
+      | "repositories"
+      | "repositoriesOf"
+      | "serversOnOf"
+      | "contexts"
+      | "sharingOf"
     > & {
       db: Parameters<typeof agentRepositoriesOn>[0];
     },
@@ -51,15 +55,12 @@ export function wireConversationReads(
   const repositories = wireConversationRepositoryReads(deps);
   const contexts = createPostgresTopicTurnContexts(deps.db);
   const workspaceMcp = createPostgresAgentWorkspaceMcpStore(deps.db);
+  const sharingOf = turnChannelSharingNow({ store, sharing: deps.sharing });
   return {
     followUpTool: createFollowUpTool({
       store,
       followUps: createPostgresToldFollowUps(deps.db),
-      sharingOf: channelSharingNow({
-        store,
-        sharing: deps.sharing,
-        now: () => new Date(),
-      }),
+      sharingOf,
       budgets: createPostgresAgentBudgetStore(deps.db),
     }),
     topicSessionChecks: createTopicSessionChecks({
@@ -79,6 +80,7 @@ export function wireConversationReads(
         ((await workspaceMcp.list(workspaceId, agentId)) ?? []).filter(
           (server) => server.on,
         ),
+      sharingOf,
     }),
   };
 }

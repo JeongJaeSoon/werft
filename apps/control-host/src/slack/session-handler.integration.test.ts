@@ -4915,6 +4915,7 @@ describe.each(ENGINES)(
           botToken,
           consoleOrigin: null,
         }),
+        sharingOf: async () => null,
         logger,
         consoleOrigin: null,
         batchSize: 10,
@@ -7905,6 +7906,7 @@ describe.each(ENGINES)(
             slackMembership: async () => "member",
           },
           events: createPostgresSessionReader(db),
+          sharingOf: async () => "internal",
         });
         let attempt = 1;
         let modelCalls = 0;
@@ -12724,6 +12726,7 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
         botToken: tokenOf,
         consoleOrigin: null,
       }),
+      sharingOf: async () => null,
       logger,
       consoleOrigin: null,
       batchSize: 10,
@@ -17785,6 +17788,7 @@ describe.each(ENGINES)("`!status` on %s", (engine) => {
         botToken,
         consoleOrigin: null,
       }),
+      sharingOf: async () => null,
       logger,
       consoleOrigin: null,
       batchSize: 10,
