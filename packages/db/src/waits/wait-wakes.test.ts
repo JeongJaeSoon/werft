@@ -36,6 +36,7 @@ import {
   activatedRelease,
   makeFixtureRelease,
   releaseAgent,
+  sessionPinColumns,
   TEST_CONNECTION_ID,
   TEST_MODEL,
 } from "../testing/spec-pins.ts";
@@ -812,7 +813,7 @@ describe("a provider that refuses", () => {
   });
 
   test("a model its asker chose stays with the session on the agent's new settings", async () => {
-    await onSession({ model: "claude-chosen-3" });
+    await onSession(sessionPinColumns("claude-chosen-3"));
     await agentMoved();
     await callsOnly(
       { ...OTHER, model: "claude-chosen-3" },
