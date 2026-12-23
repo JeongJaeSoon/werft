@@ -38,6 +38,20 @@ export interface WorkspaceEmergencyStopStore {
   reenable(input: WorkspaceStopInput): Promise<ReenableWorkspaceResult>;
 }
 
+export interface AuditChatTextSettingStore {
+  /**
+   * Saves the setting with its `set_audit_slack_text` receipt and returns
+   * the receipt's id. Null when the workspace does not exist or
+   * `actorUserId` is no longer its primary owner when the write commits.
+   */
+  setAuditSlackTextHidden(input: {
+    workspaceId: string;
+    actorUserId: string;
+    principal: Principal;
+    hidden: boolean;
+  }): Promise<string | null>;
+}
+
 export interface WebFetchPreflightSettingStore {
   /**
    * Saves the setting with its `set_web_fetch_preflight` receipt and returns

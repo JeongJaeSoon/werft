@@ -23,6 +23,7 @@ import { StatusScreen } from "../../components/status-screen.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { addressOf } from "../egress-allow-requests-data.ts";
 import {
+  blockedOver,
   DenialLines,
   narrowsNothing,
   RulesLine,
@@ -66,10 +67,9 @@ function Body({
   );
 }
 
-function AllowedAddresses({ agentId }: { readonly agentId: string }) {
-  const { t } = useI18n();
+function useAgentDestinations(agentId: string) {
   const { client } = useWerft();
-  const listed = useQuery({
+  return useQuery({
     queryKey: scopedKey(client, "agent-egress-destinations", agentId),
     queryFn: () =>
       unwrap(
@@ -79,6 +79,11 @@ function AllowedAddresses({ agentId }: { readonly agentId: string }) {
       ),
     retry: false,
   });
+}
+
+function AllowedAddresses({ agentId }: { readonly agentId: string }) {
+  const { t } = useI18n();
+  const listed = useAgentDestinations(agentId);
   const title = t("agentEgress.allowed.title");
   if (listed.isPending)
     return (
@@ -116,6 +121,15 @@ function AllowedAddresses({ agentId }: { readonly agentId: string }) {
                         : "agentEgress.scope.agent",
                     )}
                   </Badge>
+                  {row.kind === "block" ? (
+                    <Badge variant="red">
+                      {t("networkAccess.block.badge")}
+                    </Badge>
+                  ) : blockedOver(row, items) ? (
+                    <Badge variant="amber">
+                      {t("networkAccess.block.overrides")}
+                    </Badge>
+                  ) : null}
                   {row.network === "private" ? (
                     <Badge variant="amber">{t("agentEgress.private")}</Badge>
                   ) : null}
@@ -142,6 +156,9 @@ function RefusedAddresses({ agentId }: { readonly agentId: string }) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const asked = useAgentRequests(agentId);
+  // A line's reasons cover all its history: only the rows say what is
+  // blocked now.
+  const destinations = useAgentDestinations(agentId);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const lines = useInfiniteQuery({
     queryKey: scopedKey(client, "agent-egress-denials", agentId),
@@ -202,7 +219,15 @@ function RefusedAddresses({ agentId }: { readonly agentId: string }) {
                 <DenialLines line={line} />
               </RowLines>
               {/* Allowing the model's host opens no web search. */}
-              {onlyWebSearch(line.reasons) ? null : (
+              {onlyWebSearch(line.reasons) ||
+              destinations.isPending ? null : blockedOver(
+                  { agent_id: agentId, host: line.host, port: line.port },
+                  destinations.data?.items ?? [],
+                ) ? (
+                <Text as="span" variant="meta">
+                  {t("networkAccess.block.noRequest")}
+                </Text>
+              ) : (
                 <AskToAllow
                   agentId={agentId}
                   host={line.host}

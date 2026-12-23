@@ -1719,7 +1719,7 @@ if (titleEgressUrl === null) {
   );
 }
 const githubMcpGrantKey =
-  egressAuthorizer === null ? null : githubMcpGrantKeyOf(egressAuthorizer);
+  egressAuthorizer === null ? null : githubMcpGrantKeyOf(secretKey);
 // The built-in `werft` MCP server every session has: what it serves is its
 // parts', and a claim trusts exactly the tools they name.
 const werftVersion = werftVersionOf(process.env);
@@ -1741,7 +1741,7 @@ const werftMcp = createWerftMcpServer({
     }),
 });
 const werftMcpGrantKey =
-  egressAuthorizer === null ? null : werftMcpGrantKeyOf(egressAuthorizer);
+  egressAuthorizer === null ? null : werftMcpGrantKeyOf(secretKey);
 const extensionBundles = extensionBundleSource(checkpointStorage, db);
 // Skill trees live in the checkpoint bucket; without one the routes are absent.
 const skillObjects = extensionBundleObjects(checkpointStorage);

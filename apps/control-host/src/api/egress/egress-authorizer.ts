@@ -1,13 +1,15 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
 import {
   ADDITIONAL_REPOSITORY_ID_PATTERN,
   mcpServerIdSchema,
 } from "@werft-ai/contracts";
 import {
+  derivedSecretKey,
   GITHUB_MCP_UPSTREAM_PATH,
   hashToken,
   InstallationConfigUnavailableError,
   PACKAGE_REGISTRY_NAMES,
+  type SecretKey,
   WERFT_MCP_UPSTREAM_PATH,
 } from "@werft-ai/platform";
 import { z } from "zod";
@@ -141,25 +143,21 @@ export function egressAuthorizerConfigFromEnv(
 }
 
 /**
- * The key the built-in `github` MCP server's grants are signed with: derived
- * from the bearer only the API and the proxy hold, under a name of its own
- * so a grant is never also an authorizer bearer.
+ * The key the built-in `github` MCP server's grants are signed with. It comes
+ * of the master key, which every API replica holds and the proxy that carries
+ * the grants does not.
  */
-export function githubMcpGrantKeyOf(config: EgressAuthorizerConfig): Buffer {
-  return createHmac("sha256", config.token)
-    .update("werft github mcp grant v1", "utf8")
-    .digest();
+export function githubMcpGrantKeyOf(masterKey: SecretKey): Buffer {
+  return derivedSecretKey(masterKey, "github-mcp-grant");
 }
 
 /**
  * The key the built-in `werft` MCP server's grants are signed with, derived
- * the same way under its own name: a grant for one built-in server opens
- * neither the other nor the authorizer.
+ * the same way for its own use: a grant for one built-in server does not open
+ * the other.
  */
-export function werftMcpGrantKeyOf(config: EgressAuthorizerConfig): Buffer {
-  return createHmac("sha256", config.token)
-    .update("werft werft mcp grant v1", "utf8")
-    .digest();
+export function werftMcpGrantKeyOf(masterKey: SecretKey): Buffer {
+  return derivedSecretKey(masterKey, "werft-mcp-grant");
 }
 
 const tokenSchema = z.string().min(1).max(512);

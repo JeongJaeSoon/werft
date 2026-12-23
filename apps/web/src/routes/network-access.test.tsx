@@ -97,7 +97,7 @@ describe("허용 주소 화면", () => {
     expect(rows[1]?.textContent).not.toContain("하위 이름 전부");
     expect(
       screen.getByText(
-        "이 표는 WebFetch와 세션 안 프로그램(curl 등)이 여는 주소입니다. 웹 검색은 이 표와 따로 정합니다. 검색은 모델 제공사가 대신 하고 결과만 돌려주므로, 켜고 끄기와 검색할 도메인은 웹 검색 설정에서 바꿉니다.",
+        "이 표는 WebFetch와 세션 안 프로그램(curl 등)이 여는 주소입니다. 웹 검색은 이 표와 따로 정합니다. 검색은 모델 제공사가 대신 하고 결과만 돌려주므로, 켜고 끄기와 검색할 도메인은 아래의 웹 검색에서 바꿉니다.",
       ),
     ).toBeDefined();
   });
@@ -133,6 +133,132 @@ describe("허용 주소 화면", () => {
     expect(rows[0]?.textContent).not.toContain("Werft가 처리합니다");
     expect(rows[1]?.textContent).toContain("Werft가 처리합니다");
     expect(rows[1]?.textContent).not.toContain(calls);
+  });
+
+  const blockRow = (host: string, over: Partial<EgressDestination> = {}) =>
+    destination({ host, kind: "block", network: null, ...over });
+
+  for (const [locale, words] of [
+    [
+      "ko",
+      {
+        scope:
+          "워크스페이스에 둔 차단은 에이전트의 허용도 닫습니다. 모델, Git, MCP 연결의 요청에는 듣지 않습니다.",
+        badge: "차단",
+        overrides: "차단이 앞섬",
+        route:
+          "이 차단은 모델, Git, MCP 요청에는 듣지 않습니다. 막으려면 그 연결을 지우세요.",
+      },
+    ],
+    [
+      "en",
+      {
+        scope:
+          "A block on the workspace also shuts an agent's allow. It does not apply to requests of model, Git or MCP connections.",
+        badge: "Block",
+        overrides: "Block wins",
+        route:
+          "This block does not apply to model, Git or MCP requests. To stop them, remove that connection.",
+      },
+    ],
+    [
+      "ja",
+      {
+        scope:
+          "ワークスペースに置いた遮断は、エージェントの許可も閉じます。モデル・Git・MCP 接続のリクエストには適用されません。",
+        badge: "遮断",
+        overrides: "遮断が優先",
+        route:
+          "この遮断はモデル・Git・MCP のリクエストには適用されません。止めるにはその接続を削除してください。",
+      },
+    ],
+  ] as const) {
+    test(`[보안] ${locale}: 차단 줄은 표시가 붙고, 덮인 허용 줄은 남아 차단이 앞선다고 말하며 직접 부를 수 있다고 하지 않는다`, async () => {
+      renderAt(
+        PAGE,
+        routes([
+          blockRow("llm.example.com", { notice: "credential_route" }),
+          destination({
+            agent_id: AGENT,
+            host: "llm.example.com",
+            notice: "credential_route",
+            direct_calls: true,
+          }),
+          PUBLIC,
+        ]),
+        locale,
+      );
+      await screen.findByText(words.scope);
+      const blocked = (await screen.findByText(words.route)).closest("li");
+      const rows = within(blocked?.parentElement as HTMLElement).getAllByRole(
+        "listitem",
+      );
+      expect(
+        within(rows[0] as HTMLElement).getByText(words.badge),
+      ).toBeDefined();
+      expect(rows[0]?.textContent).toContain(words.route);
+      expect(rows[1]?.textContent).toContain(words.overrides);
+      expect(rows[1]?.textContent).not.toContain(words.route);
+      expect(rows[1]?.textContent).not.toMatch(/직접 부를|directly|直接呼び出/);
+      expect(rows[2]?.textContent).not.toContain(words.overrides);
+    });
+  }
+
+  test("차단 줄은 좁히지 않은 허용 줄이 아니라서, 좁힌 허용 줄에 '좁히기가 적용되지 않는다'고 하지 않는다", async () => {
+    renderAt(
+      PAGE,
+      routes([
+        destination({ methods: READ_ONLY as ["GET"], path_patterns: [] }),
+        blockRow("api.example.com", { methods: null, path_patterns: [] }),
+      ]),
+    );
+    const rows = within(await list()).getAllByRole("listitem");
+    expect(rows[0]?.textContent).toContain("차단이 앞섬");
+    expect(rows[0]?.textContent).not.toContain("좁히기가 적용되지 않습니다");
+  });
+
+  test("[보안] '차단이 앞섬'은 그 차단이 덮는 호스트와 에이전트의 허용 줄에만 붙는다", async () => {
+    const OTHER = "99999999-9999-4999-8999-999999999999";
+    renderAt(
+      PAGE,
+      routes([
+        blockRow("*.blocked.example"),
+        blockRow("api.example.com"),
+        blockRow("mine.example.org", { agent_id: AGENT }),
+        destination({ host: "a.blocked.example" }),
+        destination({ host: "xapi.example.com" }),
+        destination({ host: "open.example.net" }),
+        destination({ host: "mine.example.org", agent_id: AGENT }),
+        destination({ host: "mine.example.org", agent_id: OTHER }),
+      ]),
+    );
+    const rows = within(await list()).getAllByRole("listitem");
+    expect(
+      rows.slice(3).map((row) => row.textContent?.includes("차단이 앞섬")),
+    ).toEqual([true, false, false, true, false]);
+  });
+
+  test("[보안] 차단을 고르면 호스트, 포트, 범위만 남고 kind block으로 저장하며, 자격 증명 주소면 바로 알린다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes([PUBLIC]),
+      [`POST ${LIST}`]: () =>
+        json(201, blockRow("llm.example.com", { notice: "credential_route" })),
+    });
+    const { user, dialog } = await openForm();
+    await user.click(within(dialog).getByRole("radio", { name: "차단" }));
+    expect(dialog.textContent).not.toContain("메서드");
+    await user.type(
+      within(dialog).getByRole("textbox", { name: /호스트|주소/ }),
+      "llm.example.com",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "더하기" }));
+    // The list still answers without the row, so only the save's notice says it.
+    await screen.findByText(/이 차단은 모델, Git, MCP 요청에는 듣지 않습니다/);
+    expect(posts(api.calls)[0]?.body).toEqual({
+      host: "llm.example.com",
+      port: 443,
+      kind: "block",
+    });
   });
 
   for (const [status, code] of [
@@ -408,6 +534,144 @@ describe("허용 주소 화면", () => {
     expect(deletes()).toEqual([`${LIST}/${PUBLIC.id}`]);
   });
 
+  for (const [locale, words] of [
+    [
+      "ko",
+      {
+        remove: "llm.example.com:443 빼기",
+        confirm: "빼기",
+        consequence:
+          "차단을 빼면 덮여 있던 허용과 공개 웹 읽기가 다시 열립니다.",
+        removed:
+          "llm.example.com:443 차단을 뺐습니다. 이 차단이 덮고 있던 허용과 공개 웹 읽기는 다시 열립니다.",
+        open: "주소 더하기",
+        block: "차단",
+        submit: "더하기",
+        portOnly:
+          "이 이름의 이 포트만 막습니다. 다른 포트도 막으려면 줄을 하나씩 더하세요. 공개 웹 읽기가 켜져 있으면 이 사이트의 다른 포트나 IP 주소는 읽기 전용으로 열려 있을 수 있습니다.",
+        added:
+          "llm.example.com:443을(를) 차단했습니다. 새 연결은 바로 막히고, 열려 있던 연결은 보통 30초 안에 끊깁니다.",
+      },
+    ],
+    [
+      "en",
+      {
+        remove: "Remove llm.example.com:443",
+        confirm: "Remove",
+        consequence:
+          "Removing the block opens again the allows and public web reading it covered.",
+        removed:
+          "Removed the block on llm.example.com:443. The allows and public web reading it covered are open again.",
+        open: "Add address",
+        block: "Block",
+        submit: "Add",
+        portOnly:
+          "Only this port of this name is blocked. To block other ports too, add a row for each. If public web reading is on, other ports of this site or its IP address may still be open for reading only.",
+        added:
+          "Blocked llm.example.com:443. New connections are refused at once, and open connections usually close within 30 seconds.",
+      },
+    ],
+    [
+      "ja",
+      {
+        remove: "llm.example.com:443 を外す",
+        confirm: "外す",
+        consequence:
+          "遮断を外すと、覆われていた許可と公開 Web の読み取りが再び開きます。",
+        removed:
+          "llm.example.com:443 の遮断を外しました。この遮断が覆っていた許可と公開 Web の読み取りは再び開きます。",
+        open: "アドレスを追加",
+        block: "遮断",
+        submit: "追加",
+        portOnly:
+          "この名前のこのポートだけを遮断します。ほかのポートも遮断するには、行を一つずつ追加してください。 公開 Web の読み取りがオンの場合、このサイトのほかのポートや IP アドレスは読み取り専用で開いていることがあります。",
+        added:
+          "llm.example.com:443 を遮断しました。新しい接続はすぐに拒否され、開いている接続は通常30秒以内に切れます。",
+      },
+    ],
+  ] as const) {
+    test(`[보안] ${locale}: 차단 줄을 빼는 확인 창과 알림은 덮였던 것이 다시 열린다고 말한다`, async () => {
+      const blocked = blockRow("llm.example.com");
+      renderAt(
+        PAGE,
+        {
+          ...routes([blocked]),
+          [`DELETE ${LIST}/${blocked.id}`]: () =>
+            json(200, { id: blocked.id, deleted: true }),
+        },
+        locale,
+      );
+      const user = await setupUser();
+      await user.click(
+        await screen.findByRole("button", { name: words.remove }),
+      );
+      const confirm = await screen.findByRole("dialog");
+      expect(confirm.textContent).toContain(words.consequence);
+      await user.click(
+        within(confirm).getByRole("button", { name: words.confirm }),
+      );
+      expect(await screen.findByText(words.removed)).toBeDefined();
+    });
+
+    test(`[보안] ${locale}: 차단을 고르면 포트 아래에 닫지 않는 것을 말하고, 저장하면 끊기는 때를 알린다`, async () => {
+      renderAt(
+        PAGE,
+        {
+          ...routes([PUBLIC]),
+          [`POST ${LIST}`]: () => json(201, blockRow("llm.example.com")),
+        },
+        locale,
+      );
+      const user = await setupUser();
+      await user.click(await screen.findByRole("button", { name: words.open }));
+      const dialog = await screen.findByRole("dialog");
+      expect(dialog.textContent).not.toContain(words.portOnly);
+      await user.click(
+        within(dialog).getByRole("radio", { name: words.block }),
+      );
+      expect(dialog.textContent).toContain(words.portOnly);
+      await user.type(
+        dialog.querySelector('input[name="host"]') as HTMLElement,
+        "llm.example.com",
+      );
+      await user.click(
+        within(dialog).getByRole("button", { name: words.submit }),
+      );
+      expect(await screen.findByText(words.added)).toBeDefined();
+    });
+  }
+
+  for (const [own, workspace, warns] of [
+    [false, false, false],
+    [true, false, true],
+    [false, true, true],
+  ] as const) {
+    test(`[보안] 에이전트 차단의 공개 웹 읽기 안내: 에이전트 ${own}, 워크스페이스 ${workspace}면 ${warns ? "보인다" : "보이지 않는다"}`, async () => {
+      const { api } = renderAt(PAGE, {
+        ...routes([PUBLIC]),
+        [`GET /v1/agents/${AGENT}/public-web-read`]: () =>
+          json(200, {
+            public_web_read: own,
+            workspace_public_web_read: workspace,
+          }),
+      });
+      const { user, dialog } = await openForm();
+      await user.selectOptions(
+        dialog.querySelector('select[name="agent_id"]') as HTMLElement,
+        AGENT,
+      );
+      // Only a block needs the switch.
+      expect(
+        api.calls.filter((call) => call.path.endsWith("/public-web-read")),
+      ).toEqual([]);
+      await user.click(within(dialog).getByRole("radio", { name: "차단" }));
+      await waitFor(() =>
+        expect(dialog.textContent?.includes("공개 웹 읽기가 켜져")).toBe(warns),
+      );
+      expect(dialog.textContent).toContain("이 이름의 이 포트만 막습니다.");
+    });
+  }
+
   test("[보안] workspace.manage가 없는 member: 메뉴에 없고, 주소로 열면 거절 화면이고, 쓰기 버튼과 목록 읽기가 없다", async () => {
     const { api } = renderAt(PAGE, routes([PUBLIC], memberMe()));
     expect(
@@ -513,8 +777,8 @@ describe("막힌 주소 탭", () => {
     await list();
     expect(denialReads(api.calls)).toEqual([]);
     const user = await setupUser();
-    await user.click(screen.getByRole("tab", { name: "막힌 주소" }));
-    const rows = await screen.findByRole("list", { name: "막힌 주소" });
+    await user.click(screen.getByRole("tab", { name: "막힌 기록" }));
+    const rows = await screen.findByRole("list", { name: "막힌 기록" });
     await waitFor(() =>
       expect(rows.textContent).toContain("에이전트: backend-fixer"),
     );
@@ -538,8 +802,8 @@ describe("막힌 주소 탭", () => {
     });
     await list();
     const user = await setupUser();
-    await user.click(screen.getByRole("tab", { name: "막힌 주소" }));
-    expect(await screen.findByText("막힌 주소가 없습니다.")).toBeDefined();
+    await user.click(screen.getByRole("tab", { name: "막힌 기록" }));
+    expect(await screen.findByText("막힌 기록이 없습니다.")).toBeDefined();
   });
 
   test("[보안] workspace.manage가 없는 member는 막힌 주소도 읽지 않는다", async () => {
@@ -547,7 +811,7 @@ describe("막힌 주소 탭", () => {
     expect(
       await screen.findByText("이 화면을 볼 권한이 없습니다"),
     ).toBeDefined();
-    expect(screen.queryByRole("tab", { name: "막힌 주소" })).toBe(null);
+    expect(screen.queryByRole("tab", { name: "막힌 기록" })).toBe(null);
     expect(denialReads(api.calls)).toEqual([]);
   });
 });
