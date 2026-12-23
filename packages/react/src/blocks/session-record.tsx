@@ -23,7 +23,6 @@ import {
 import { slackChannelWords } from "./slack-message-link.tsx";
 import { type BlockText, useBlockText } from "./text.ts";
 import { toolTarget } from "./tool-line.ts";
-import { workspaceToolsNotices } from "./workspace-tools-notices.ts";
 
 type RecordRow = {
   readonly id: string;
@@ -100,10 +99,7 @@ export function SessionRecord({
       }),
     }));
     for (const item of groupTools(
-      chatItems(events, turns, formatMessage, [
-        ...notices,
-        ...workspaceToolsNotices(turns, locale),
-      ]),
+      chatItems(events, turns, formatMessage, notices),
     )) {
       if (item.kind === "user") {
         const person = item.turn.created_by?.display_name ?? t("sessions.none");

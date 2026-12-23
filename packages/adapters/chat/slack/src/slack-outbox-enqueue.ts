@@ -18,7 +18,6 @@ import {
   TURN_STORAGE_UNAVAILABLE_REASON,
   TURN_TOOL_CALL_LIMIT_REASON,
   type UserLocale,
-  WORKSPACE_TOOLS_NOTICES,
 } from "@werft-ai/contracts";
 import type {
   SurfaceAfterTurnReply,
@@ -751,7 +750,16 @@ export async function enqueueSlackTurnAnswers(deps: {
       retrying ||
       alone !== null
         ? null
-        : WORKSPACE_TOOLS_NOTICES[locale][turn.workspaceToolsSkipped];
+        : SLACK_NOTICE_MESSAGES[locale][
+            (
+              {
+                shared_channel: "workspaceToolsSharedChannel",
+                requester: "workspaceToolsRequester",
+                unconfirmed: "workspaceToolsUnconfirmed",
+                earlier_requester: "workspaceToolsEarlierRequester",
+              } as const
+            )[turn.workspaceToolsSkipped]
+          ];
     const denied =
       !turn.egressDenied?.length || card !== null || retrying || alone !== null
         ? null

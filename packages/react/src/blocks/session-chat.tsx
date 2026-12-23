@@ -58,7 +58,6 @@ import { cutOffReasonWords } from "./session-steps.ts";
 import { SlackSource } from "./slack-message-link.tsx";
 import { useBlockText } from "./text.ts";
 import { toolLabel, toolTarget } from "./tool-line.ts";
-import { workspaceToolsNotices } from "./workspace-tools-notices.ts";
 
 /** The words of a turn, started or not, that lost what it ran on. */
 const TAKEN_BACK: Partial<Record<string, TurnEventMessageKey>> = {
@@ -813,14 +812,8 @@ export function SessionChat({
   const items = useMemo(
     () =>
       // Refused destinations are the activity tab's log, not the chat's.
-      chatItems(
-        events,
-        turns,
-        formatMessage,
-        workspaceToolsNotices(turns, locale),
-        ended,
-      ),
-    [events, turns, formatMessage, locale, ended],
+      chatItems(events, turns, formatMessage, [], ended),
+    [events, turns, formatMessage, ended],
   );
   // The chat draws no status lines; a screen reader still hears the latest.
   const lastStatus = [...events]

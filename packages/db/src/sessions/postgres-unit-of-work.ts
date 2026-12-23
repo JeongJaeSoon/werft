@@ -139,6 +139,7 @@ import {
   sessions,
   turns,
   users,
+  workerLaunches,
 } from "../schema.ts";
 import { auditReads, withheldTitle } from "./audit-reads.ts";
 import {
@@ -171,7 +172,11 @@ import { type LineRead, sessionWaits, waitPosition } from "./line-waits.ts";
 import { inputSequence, refusesInput } from "./park-order.ts";
 import type { ContinuationSources } from "./parked-group.ts";
 import { readInputWaits } from "./pending-requests.ts";
-import { actionableOfSession, READ_AT } from "./pending-status.ts";
+import {
+  actionableOfSession,
+  actionableOfTurn,
+  READ_AT,
+} from "./pending-status.ts";
 import { newTurnQueue, turnPersonFlags } from "./queue-keys.ts";
 import { receiptReadFromRow } from "./receipt-reads.ts";
 import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
@@ -216,11 +221,7 @@ import {
 import { readSessionTask } from "./task-close.ts";
 import { writeTaskRequest } from "./task-open.ts";
 import { wakeForInput } from "./token-pause.ts";
-import {
-  selectTurnReads,
-  slackPlaceOf,
-  summarizeTurn,
-} from "./turn-summary.ts";
+import { slackPlaceOf, summarizeTurn } from "./turn-summary.ts";
 import { finishedTurnTimes } from "./turn-timing.ts";
 import { startingRoutinesOf, usageRecord } from "./usage-record.ts";
 import { withheldEventPayload, withoutTitle } from "./withheld-events.ts";
@@ -1317,7 +1318,23 @@ export function createPostgresSessionReader(
     );
   }
 
-  const turnWithInput = () => selectTurnReads(db, turnSourceDeletedAt(sources));
+  // Reads a turn with whether it is waiting on a person, in one statement.
+  const turnWithInput = () =>
+    db
+      .select({
+        turn: turns,
+        awaitingInput: sql<boolean>`exists (${actionableOfTurn(db)})`,
+        creatorName: users.displayName,
+        sourceDeletedAt: turnSourceDeletedAt(sources),
+        launchedAt: workerLaunches.createdAt,
+      })
+      .from(turns)
+      .leftJoin(users, eq(users.id, turns.actorId))
+      .leftJoin(attempts, eq(attempts.id, turns.attemptId))
+      .leftJoin(
+        workerLaunches,
+        eq(workerLaunches.executionId, attempts.executionId),
+      );
 
   // A reason a newer build recorded reads as unknown after a rollback
   // rather than failing the whole detail.

@@ -9,4 +9,3 @@ export * from "./slack-notice.ts";
 export * from "./slack-notices.ts";
 export * from "./slack-routine-notice.ts";
 export * from "./task.ts";
-export * from "./workspace-tools-notices.ts";

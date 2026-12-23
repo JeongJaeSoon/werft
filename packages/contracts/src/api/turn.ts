@@ -4,7 +4,6 @@ import {
   slackStartChannelSchema,
   surfaceKindSchema,
 } from "../agents/surfaces.ts";
-import { WORKSPACE_TOOLS_SKIPPED_REASONS } from "../domain/workspace-tools-notices.ts";
 import {
   attemptIdSchema,
   epochSchema,
@@ -181,13 +180,6 @@ export const turnSummarySchema = z.object({
       "When Slack deleted the message the instruction came from. Set, the turn's `message` is empty, its `result` and `terminal_reason` null, and its events carry `source_deleted_at` with their text left out: the instruction, the agent's replies and what its tools read and returned. Only the turn the message was the instruction of is withheld; a later turn of the session shows as it is. What is stored is kept until an admin deletes it. Null otherwise, and from a server before the field.",
   }),
   terminal_reason: z.string().min(1).nullable(),
-  workspace_tools_skipped: z
-    .enum(WORKSPACE_TOOLS_SKIPPED_REASONS)
-    .optional()
-    .meta({
-      description:
-        "Why the turn left the workspace's MCP servers unused: `shared_channel` (a channel it answers in is shared with another organization), `requester` (a Slack guest or a person of another organization asked for it), `unconfirmed` (Slack could not tell whether the place is shared, or who asked) or `earlier_requester` (such a person asked for another turn of the same work). A client ignores any other value. Absent when none of its calls was refused so, and from a server before the field.",
-    }),
   prepended_turn_id: turnIdSchema.nullable().default(null).meta({
     description:
       "The turn right before this one, which ended `failed` with `terminal_reason` `worker_ownership_lost`, `worker_gone` or `storage_unavailable`, whose input the worker was given first, after a line saying that request was cut off midway: that input came after the checkpoint this turn starts from. Recorded when the turn is first handed to a worker, and a retried delivery gives it once, never twice. Null when no such turn came right before, when the turn was started by continuing it (`POST /v1/sessions/{id}/turns/{turn_id}/continue`, or the platform running it again by itself), when that turn left a trace of reaching outside (a call let out to an allowed address, an accepted MCP tool call), when its message was deleted, when the turn has not yet been handed over, and from a server before the field.",

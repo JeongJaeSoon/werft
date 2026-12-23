@@ -4,7 +4,6 @@ import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresSessionReader } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { sessions } from "../schema.ts";
@@ -102,11 +101,6 @@ const SCENES: Record<string, Scene> = {
     refused: "mcp_place_external",
     otherOwner: true,
   },
-  "a call no turn had asked for": {
-    requesterAuth: member,
-    refused: "attempt_no_turn",
-    noTurn: true,
-  },
 };
 
 let client: PGlite;
@@ -142,7 +136,6 @@ beforeAll(async () => {
       agentReleaseId: `rel-${agentId}`,
       admissionState: "active",
       status: "idle",
-      workspaceMcpStart: { servers: [] },
       ...sessionPinColumns(),
     });
     thread += 1;
@@ -185,22 +178,17 @@ beforeAll(async () => {
 
 afterAll(() => client.close());
 
-test("a turn's answer says why it left the workspace's MCP servers unused, the place or who asked, alike in Slack and in the session's turns", async () => {
+test("a turn's answer says why it left the workspace's MCP servers unused: the place, or who asked", async () => {
   const rows = await createPostgresSlackOutboxStore(db).unansweredTurns(100);
-  const reader = createPostgresSessionReader(db);
-  const inSlack: Record<string, unknown[]> = {};
-  const onWeb: Record<string, unknown[]> = {};
-  for (const [name, sessionId] of sessionOf) {
-    inSlack[name] = rows
-      .filter((row) => row.sessionId === sessionId)
-      .map((row) => row.workspaceToolsSkipped ?? null);
-    const listed = await reader.listTurns(WORKSPACE, sessionId, { limit: 10 });
-    onWeb[name] = (listed?.items ?? []).map(
-      (turn) => turn.workspace_tools_skipped ?? null,
-    );
-  }
-  expect(onWeb).toEqual(inSlack);
-  expect(inSlack).toEqual({
+  const said = Object.fromEntries(
+    [...sessionOf].map(([name, sessionId]) => [
+      name,
+      rows
+        .filter((row) => row.sessionId === sessionId)
+        .map((row) => row.workspaceToolsSkipped ?? null),
+    ]),
+  );
+  expect(said).toEqual({
     "no refusal": [null],
     "a shared channel": ["shared_channel"],
     "a guest asked": ["requester"],
@@ -221,6 +209,5 @@ test("a turn's answer says why it left the workspace's MCP servers unused, the p
     "a refusal naming no turn after the turn ended": [null],
     "another turn's refusal": [null],
     "another workspace's receipt": [null],
-    "a call no turn had asked for": [null],
   });
 });
