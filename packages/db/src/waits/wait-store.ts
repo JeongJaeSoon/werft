@@ -2,6 +2,7 @@ import type {
   AgentId,
   ConversationTopicId,
   ConversationTurnId,
+  InboundDropReason,
   SessionId,
   WaitEndReason,
   WaitHeldReason,
@@ -13,6 +14,7 @@ import type {
 import { WAIT_STATE_VALUES } from "@werft-ai/contracts";
 import { waitMoveAllowed } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { createPostgresInboundEventStore } from "../inbound/index.ts";
 import type { Database } from "../queries.ts";
 import { textArrayLiteral } from "../schema-shared.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -166,6 +168,8 @@ export type WaitArmInput = {
    * again then keeps the end date and who asked, and replaces the rest.
    */
   byWokenTurn: boolean;
+  /** What a new row starts with; one armed again keeps its own. */
+  failureShapes?: readonly string[];
   nextCheckAt: Date | null;
   now: Date;
 };
@@ -199,14 +203,16 @@ export async function armWait(
       INSERT INTO agent_waits (id, workspace_id, agent_id, session_id,
         armed_turn_sequence, topic_id, armed_turn_id, target_kind, repository_id,
         pull_request_number, slack_thread_key, baseline, note, state,
-        asked_by_kind, asked_by_id, expires_at, next_check_at, created_at)
+        asked_by_kind, asked_by_id, failure_shapes, expires_at, next_check_at,
+        created_at)
       VALUES (${input.id}::uuid, ${input.workspaceId}::uuid,
         ${input.agentId}::uuid, ${session}::uuid, ${sequence}::integer,
         ${topic}::uuid,
         ${armedTurn}::uuid, ${target.kind}, ${pullRequest?.repositoryId ?? null},
         ${pullRequest?.pullRequestNumber ?? null}::integer, ${thread},
         ${JSON.stringify(input.baseline)}::jsonb, ${input.note}, 'waiting',
-        ${input.askedBy.kind}, ${input.askedBy.id}, ${timestamp(input.expiresAt)},
+        ${input.askedBy.kind}, ${input.askedBy.id},
+        ${textArrayLiteral(input.failureShapes ?? [])}, ${timestamp(input.expiresAt)},
         ${timestampOrNull(input.nextCheckAt)}, ${timestamp(input.now)})
       ON CONFLICT ${conflict}
       DO UPDATE SET
@@ -323,6 +329,20 @@ export async function moveWait(
       RETURNING *`),
   );
   return row === undefined ? null : recordOf(row);
+}
+
+/** Drops the event a wait had not carried on from, if it has one. */
+export async function dropOpenEvent(
+  tx: Database,
+  workspaceId: WorkspaceId,
+  id: WaitId,
+  reason: InboundDropReason,
+  now: Date,
+): Promise<void> {
+  const events = createPostgresInboundEventStore(tx);
+  const { open } = await events.ofWait(workspaceId, id);
+  if (open === null) return;
+  await events.settle(workspaceId, open.id, { state: "dropped", reason, now });
 }
 
 /** Takes a wait back: the agent that armed it, or a person, ends it. */

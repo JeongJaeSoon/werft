@@ -79,6 +79,7 @@ import { slackSessionPurgeParticipation } from "./surface/session-purge-particip
 import { slackSessionPlaceParticipation } from "./surface/session-slack-place.ts";
 import { createPostgresChannelMemberStore as createChannelMemberStoreWith } from "./surface/slack-channel-members.ts";
 import {
+  createPostgresWaitArmStore as createWaitArmStoreWith,
   createPostgresWaitReadStore as createWaitReadStoreWith,
   recheckBudgetHeldWaits,
   runWaitWakes as runWaitWakesWith,
@@ -566,6 +567,10 @@ const waitWakeParts: WaitWakeParts = {
   ...routineCutTurnRequester,
   budgetOf: readAgentBudget,
 };
+
+/** The waits a session's agent arms and takes back. */
+export const createPostgresWaitArmStore = (db: Database) =>
+  createWaitArmStoreWith(db, { budgetOf: readAgentBudget });
 
 /** The waits due to be read from GitHub, and what the reads saw. */
 export const createPostgresWaitReadStore = (db: Database) =>

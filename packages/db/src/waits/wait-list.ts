@@ -24,7 +24,12 @@ import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
-import { cancelWait, recordOf, type WaitRow } from "./wait-store.ts";
+import {
+  cancelWait,
+  dropOpenEvent,
+  recordOf,
+  type WaitRow,
+} from "./wait-store.ts";
 
 /** How many of the things that came in a row shows. */
 const EVENTS_SHOWN = 50;
@@ -147,15 +152,7 @@ async function cancelOpen(
   if ((await cancelWait(tx, workspaceId, id, "person", now)) === null) {
     return false;
   }
-  const events = createPostgresInboundEventStore(tx);
-  const { open } = await events.ofWait(workspaceId, id);
-  if (open !== null) {
-    await events.settle(workspaceId, open.id, {
-      state: "dropped",
-      reason: "target_ended",
-      now,
-    });
-  }
+  await dropOpenEvent(tx, workspaceId, id, "target_ended", now);
   return true;
 }
 

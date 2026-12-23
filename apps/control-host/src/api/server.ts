@@ -1670,9 +1670,13 @@ const outcomeRefresher = createOutcomeRefresher({
   logger,
 }).start();
 // Each replica reads the waits that are due, on the same rate-limit budget.
+const waitReader = createWaitGitHubReader({
+  gate: github,
+  quota: sessionOutcomes,
+});
 const waitReadPass = createWaitReadPass({
   store: createPostgresWaitReadStore(db),
-  reader: createWaitGitHubReader({ gate: github, quota: sessionOutcomes }),
+  reader: waitReader,
   members: slackChannelMembers,
   logger,
 }).start();
@@ -1749,7 +1753,11 @@ const githubMcpGrantKey =
 const werftVersion = werftVersionOf(process.env);
 const werftMcpServerParts = werftMcpParts(
   { version: werftVersion },
-  { ...werftMcpStores(db, installationConfig, github, logger), authorization },
+  {
+    ...werftMcpStores(db, installationConfig, github, logger),
+    waitReader,
+    authorization,
+  },
 );
 const werftMcp = createWerftMcpServer({
   parts: werftMcpServerParts,

@@ -54,6 +54,7 @@ import {
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
+  dropOpenEvent,
   moveWait,
   recordOf,
   timestamp,
@@ -180,14 +181,13 @@ async function endWait(
 ): Promise<void> {
   await moveWait(tx, wait.workspaceId, wait.id, { to: "ended", reason, now });
   if (reason === "done") return;
-  const events = createPostgresInboundEventStore(tx);
-  const { open } = await events.ofWait(wait.workspaceId, wait.id);
-  if (open === null) return;
-  await events.settle(wait.workspaceId, open.id, {
-    state: "dropped",
-    reason: EVENT_DROPPED_AT_END[reason],
+  await dropOpenEvent(
+    tx,
+    wait.workspaceId,
+    wait.id,
+    EVENT_DROPPED_AT_END[reason],
     now,
-  });
+  );
 }
 
 export function createPostgresWaitReadStore(

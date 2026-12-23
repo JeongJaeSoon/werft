@@ -100,7 +100,11 @@ function world() {
       grant: async (work: GitHubWork) => {
         works.push(work);
         if (state.refuse !== null) throw state.refuse;
-        return { api, unit: async () => "unit-1" } as never;
+        return {
+          api,
+          unit: async () => "unit-1",
+          context: { repositoryId: work.repositoryName ? "api" : "web" },
+        } as never;
       },
     },
     quota: {
@@ -442,37 +446,75 @@ describe("what a read passes and spends", () => {
 });
 
 describe("reading to arm a wait", () => {
+  const arming = (
+    kind: PullRequestWaitKind,
+    repositoryName: string | null = null,
+  ) => ({
+    sessionId: randomUUID() as SessionId,
+    pullRequestNumber: 7,
+    kind,
+    repositoryName,
+  });
+
   test("a review is waited for from the newest there is, whoever left it", async () => {
-    const { state, reader, target, spent } = world();
+    const { state, reader, spent } = world();
     const earlier = new Date(NOW.getTime() - MINUTE);
     state.reviewPages = [
       [review(6, person("stranger"))],
       [review(3, person("mina"), earlier)],
     ];
-    expect(await reader.readToArm(target("pr_review"))).toMatchObject({
-      kind: "not_yet",
-      baseline: { submitted_at: NOW.getTime(), review_id: 6 },
-      ignored: [],
+    expect(await reader.readToArm(arming("pr_review"))).toEqual({
+      repositoryId: "web",
+      answer: {
+        kind: "not_yet",
+        againInMs: 5 * MINUTE,
+        baseline: { submitted_at: NOW.getTime(), review_id: 6 },
+        ignored: [],
+      },
     });
     expect(spent).toEqual([]);
   });
 
+  test("a repository named goes to the gate by that name, and is read as the one the gate found", async () => {
+    const { reader, works } = world();
+    const asked = arming("pr_checks", "acme/api");
+    expect(await reader.readToArm(asked)).toMatchObject({
+      repositoryId: "api",
+      answer: { kind: "not_yet" },
+    });
+    const { sessionId } = asked;
+    expect(works).toEqual([
+      {
+        sessionId,
+        repositoryName: "acme/api",
+        purpose: "pull_request_read",
+        actor: null,
+      },
+      { sessionId, repositoryId: "api", purpose: "actions_read", actor: null },
+      {
+        sessionId,
+        repositoryId: "api",
+        purpose: "pull_request_read",
+        actor: null,
+      },
+    ]);
+  });
+
   test("a pull request with no review yet is waited for from nothing", async () => {
-    const { reader, target } = world();
-    expect(await reader.readToArm(target("pr_review"))).toMatchObject({
-      baseline: {},
+    const { reader } = world();
+    expect(await reader.readToArm(arming("pr_review"))).toMatchObject({
+      answer: { baseline: {} },
     });
   });
 
   test("checks already finished are answered as they are, and a refusal is the caller's to say", async () => {
-    const { state, reader, target } = world();
+    const { state, reader } = world();
     state.ci.set(state.headSha, { checkRuns: [run("lint")] });
-    expect(await reader.readToArm(target("pr_checks"))).toMatchObject({
-      kind: "happened",
-      facts: { failed_count: 0 },
+    expect(await reader.readToArm(arming("pr_checks"))).toMatchObject({
+      answer: { kind: "happened", facts: { failed_count: 0 } },
     });
     const refused = new GitHubGateError("feature_off", null);
     state.refuse = refused;
-    await expect(reader.readToArm(target("pr_checks"))).rejects.toBe(refused);
+    await expect(reader.readToArm(arming("pr_checks"))).rejects.toBe(refused);
   });
 });

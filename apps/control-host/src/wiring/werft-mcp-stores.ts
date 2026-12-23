@@ -34,7 +34,7 @@ export function werftMcpStores(
   config: Pick<ReturnType<typeof createInstallationConfigSource>, "get">,
   github: Pick<GitHubConversationReadGate, "conversationRead">,
   logger: StructuredLogger,
-): Omit<WerftMcpPartDeps, "authorization"> {
+): Omit<WerftMcpPartDeps, "authorization" | "waitReader"> {
   return {
     ...wireWerftMcpStores(db),
     // How long a proposal opened now stays open, read as each one opens.

@@ -16,6 +16,7 @@ import {
   GitHubGateError,
   type GitHubGrant,
   GitHubUnavailableError,
+  type GitHubWork,
 } from "../github/ports/github-gate.ts";
 import type { SessionOutcomeStore } from "../sessions/ports/session-outcomes.ts";
 import { ciFailureShape, type InboundSeen } from "./wait-rules.ts";
@@ -130,21 +131,22 @@ export function createWaitGitHubReader(deps: {
 }) {
   const now = deps.now ?? (() => new Date());
 
-  async function granted(
-    target: PullRequestWaitTarget,
-    purpose: "actions_read" | "pull_request_read",
+  async function grantFor(
+    work: Pick<GitHubWork, "sessionId" | "repositoryId" | "repositoryName"> & {
+      purpose: "actions_read" | "pull_request_read";
+    },
   ): Promise<GitHubGrant> {
-    const grant = await deps.gate.grant({
-      sessionId: target.sessionId,
-      repositoryId: target.repositoryId,
-      purpose,
-      actor: null,
-    });
+    const grant = await deps.gate.grant({ ...work, actor: null });
     if (grant === null) {
       throw new GitHubUnavailableError("The repository is not on GitHub");
     }
     return grant;
   }
+
+  const granted = (
+    { sessionId, repositoryId }: PullRequestWaitTarget,
+    purpose: "actions_read" | "pull_request_read",
+  ) => grantFor({ sessionId, repositoryId, purpose });
 
   async function reviewsAfter(
     grant: GitHubGrant,
@@ -362,22 +364,38 @@ export function createWaitGitHubReader(deps: {
      * Reads once for a session about to arm a wait, as any GitHub read of
      * its tools: outside the share, and failing as they fail. A review is
      * waited for from here on, so `baseline` is the newest one there is.
+     * `repositoryName` is `owner/name`, which the gate maps to a repository
+     * the session may work on; null for the session's own.
      */
-    async readToArm(target: PullRequestWaitTarget): Promise<WaitAnswer> {
+    async readToArm({
+      repositoryName,
+      ...asked
+    }: Omit<PullRequestWaitTarget, "repositoryId"> & {
+      repositoryName: string | null;
+    }): Promise<{ repositoryId: string; answer: WaitAnswer }> {
+      const grant = await grantFor({
+        sessionId: asked.sessionId,
+        ...(repositoryName === null ? {} : { repositoryName }),
+        purpose: "pull_request_read",
+      });
+      const { repositoryId } = grant.context;
       const free: Spend = async () => {};
-      if (target.kind === "pr_review") {
-        const grant = await granted(target, "pull_request_read");
-        const newest = (
-          await reviewsAfter(grant, target.pullRequestNumber, {}, free)
-        ).at(-1);
-        return {
+      if (asked.kind !== "pr_review") {
+        const answer = await readAs({ ...asked, repositoryId }, {}, free);
+        return { repositoryId, answer };
+      }
+      const newest = (
+        await reviewsAfter(grant, asked.pullRequestNumber, {}, free)
+      ).at(-1);
+      return {
+        repositoryId,
+        answer: {
           kind: "not_yet",
           againInMs: WAIT_READ_EVERY_MS.pr_review,
           baseline: newest === undefined ? {} : baselineOf(newest),
           ignored: [],
-        };
-      }
-      return await readAs(target, {}, free);
+        },
+      };
     },
   };
 }
