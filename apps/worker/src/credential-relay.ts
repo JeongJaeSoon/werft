@@ -1,7 +1,7 @@
 /** A worker-local repository route. Git uses the loopback URL while the
  * worker, whose memory is protected at startup, holds the attempt's token.
  * Every request still meets the egress proxy's repository authorization. */
-export class RepositoryRelay {
+export class CredentialRelay {
   private server: ReturnType<typeof Bun.serve> | undefined;
   private token: string | undefined;
   private stopped = false;
@@ -9,7 +9,7 @@ export class RepositoryRelay {
   constructor(private readonly credentialUrl: string) {}
 
   originFor = (token: string): string => {
-    if (this.stopped) throw new Error("The repository relay has stopped");
+    if (this.stopped) throw new Error("The credential relay has stopped");
     this.token = token;
     this.server ??= Bun.serve({
       hostname: "127.0.0.1",

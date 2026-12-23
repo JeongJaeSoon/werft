@@ -24,6 +24,7 @@ import type { WorkerCheckpointPort } from "./checkpoint.ts";
 import { claimRestorable } from "./checkpoint-restore.ts";
 import type { WorkerConfig, WorkerTimeouts } from "./config.ts";
 import { createConsoleLogger, type WorkerLogger } from "./console-logger.ts";
+import { CredentialRelay } from "./credential-relay.ts";
 import {
   createEgressBind,
   egressProxyOf,
@@ -54,7 +55,6 @@ import {
 } from "./object-store.ts";
 import { writePackageManagerConfig } from "./package-managers.ts";
 import { createPushPrecheck } from "./push-precheck.ts";
-import { RepositoryRelay } from "./repository-relay.ts";
 import { writeRepositoryRoutes } from "./repository-routes.ts";
 import { scrubbingLogger } from "./secret-scrubber.ts";
 import { SessionCheckpoints } from "./session-checkpoints.ts";
@@ -128,13 +128,13 @@ export function createWorkerHost(
     });
   const runtime = imageRuntime();
   const instructionFiles = runtime.descriptor.instructionFiles;
-  const repositoryRelay = new RepositoryRelay(config.egressCredentialUrl);
+  const credentialRelay = new CredentialRelay(config.egressCredentialUrl);
   const workspace =
     overrides.workspace ??
     new GitWorkspace(
       config.runtime.cwd,
       instructionFiles,
-      repositoryRelay.originFor,
+      credentialRelay.originFor,
       config.attachLimits,
       egressBind.bound,
     );
@@ -159,11 +159,11 @@ export function createWorkerHost(
                 fetchBranchInstructions({
                   ...input,
                   instructionFiles,
-                  repositoryTransport: repositoryRelay.originFor,
+                  repositoryTransport: credentialRelay.originFor,
                   egressReportToken: egressBind.bound(),
                 }),
               remoteBase: {
-                repositoryTransport: repositoryRelay.originFor,
+                repositoryTransport: credentialRelay.originFor,
                 egressReportToken: () => egressBind.bound(),
                 clone: (descriptor, signal) =>
                   workspace.prepare({ descriptor, restore: null, signal }),
@@ -254,10 +254,10 @@ export function createWorkerHost(
     repositoryRoutes: async (workspace, token) =>
       writeRepositoryRoutes(
         config.runtime.home,
-        token === undefined ? null : repositoryRelay.originFor(token),
+        token === undefined ? null : credentialRelay.originFor(token),
         workspace,
       ),
-    closeRepositoryRelay: repositoryRelay.stop,
+    closeCredentialRelay: credentialRelay.stop,
     imageRuntime: parseImageRuntime(runtime.imageFingerprint()),
     ...(imageList !== undefined && gateway instanceof HttpWorkerGatewayClient
       ? {
