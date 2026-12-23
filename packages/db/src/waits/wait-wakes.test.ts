@@ -774,6 +774,23 @@ describe("a provider that refuses", () => {
     expect(await eventsOf(id)).toEqual(["delivered"]);
   });
 
+  test("the same thing read again and again while it is refused wakes the agent once when it is over", async () => {
+    const id = await armedWait(db, world);
+    const reading = checksSeen(["lint"]);
+    await refuses(TEST_CONNECTION_ID);
+    for (const _ of [1, 2, 3]) {
+      await read(id, reading);
+      expect((await wake()).woken).toBe(0);
+    }
+    expect(await eventsOf(id)).toEqual(["received"]);
+
+    await db.delete(providerRefusals);
+    expect((await wake()).woken).toBe(1);
+    expect((await wake()).woken).toBe(0);
+    expect(await turnsOf(db, world.sessionId)).toHaveLength(2);
+    expect(await waitOf(id)).toMatchObject({ state: "waking", wakeCount: 1 });
+  });
+
   test("a wait whose connection stays refused still ends on its date", async () => {
     const id = await armedWait(db, world);
     await read(id);

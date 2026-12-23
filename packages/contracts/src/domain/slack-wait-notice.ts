@@ -14,14 +14,19 @@ export type WaitNoticeSubject = {
  * which carries [Turn off]; `held`, it stopped; `resumed`, the budget it was
  * held for opened; `expired`, its end date passed, `while` it still waited,
  * for its pull request to open or for what comes after, was held for the
- * budget, or had something it had not carried on from; and `asker_gone`, the
- * person it was for may no longer give the agent work.
+ * budget, had something it had not carried on from, or could not carry on
+ * from as the provider refuses its model connection, which members alone may
+ * read; and `asker_gone`, the person it was for may no longer give the agent
+ * work.
  */
 export type WaitNotice =
   | { is: "armed" }
   | { is: "held"; reason: WaitHeldReason }
   | { is: "resumed"; heldAt: Date; now: Date }
-  | { is: "expired"; while: "waiting" | "not_opened" | "unfinished" }
+  | {
+      is: "expired";
+      while: "waiting" | "not_opened" | "unfinished" | "connection";
+    }
   | { is: "expired"; while: "budget"; heldAt: Date }
   | { is: "asker_gone" };
 
@@ -49,6 +54,7 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         not_opened: string;
         budget: string;
         unfinished: string;
+        connection: string;
       };
       askerGone: string;
       turnOff: string;
@@ -88,6 +94,8 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "{held}부터 예산이 없어 멈춰 있다가 {until} 끝나는 날이 지나 {pr} 일을 그만 기다려요. 이어 가려면 에이전트 관리자에게 월 예산을 올려 달라고 한 뒤 말해 주세요.",
       unfinished:
         "{until} 끝나는 날이 지나 {pr} 일을 이어서 하지 않아요. 이어 가려면 말해 주세요.",
+      connection:
+        "모델 연결에 문제가 있어 {pr} 일을 이어서 하지 못했고, {until} 끝나는 날이 지나 그만 기다려요. 이어 가려면 워크스페이스 어드민에게 알린 뒤 말해 주세요.",
     },
     askerGone:
       "요청한 사람이 이제 이 에이전트에 일을 맡길 수 없어 {pr} 일을 이어서 하지 않아요.",
@@ -134,6 +142,8 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "{held} から予算がなく止まっていましたが、{until} の期限を過ぎたため、{pr} を待つのをやめます。続ける場合は、エージェントの管理者に月間予算を上げてもらってから知らせてください。",
       unfinished:
         "{until} の期限を過ぎたため、{pr} の対応を続けません。続ける場合は知らせてください。",
+      connection:
+        "モデル接続に問題があり {pr} の対応を続けられないまま {until} の期限を過ぎたため、待つのをやめます。続ける場合は、ワークスペース管理者に知らせてから声をかけてください。",
     },
     askerGone:
       "依頼した人がこのエージェントに仕事を頼めなくなったため、{pr} の対応を続けません。",
@@ -183,6 +193,8 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "Work had been stopped since {held} for lack of budget, and the end date, {until}, has passed, so I've stopped waiting on {pr}. If you still need it, ask the agent's admin to raise its monthly budget, then tell me to carry on.",
       unfinished:
         "The end date, {until}, has passed, so work on {pr} won't carry on. Tell me to carry on if you still need it.",
+      connection:
+        "Work on {pr} could not carry on because of a problem with the model connection, and the end date, {until}, has passed, so I've stopped waiting. If you still need it, let a workspace admin know, then tell me to carry on.",
     },
     askerGone:
       "The person who asked can no longer give this agent work, so work on {pr} won't carry on.",

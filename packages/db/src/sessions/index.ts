@@ -344,3 +344,4 @@ export {
   readCheckpointPointer,
   type WorkerSources,
 } from "./worker-unit-of-work.ts";
+export { requesterSlackKindOf } from "./workspace-mcp-egress.ts";

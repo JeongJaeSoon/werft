@@ -23,6 +23,8 @@ export type WaitListed = {
   sessionId: SessionId;
   state: WaitState;
   heldReason: WaitHeldReason | null;
+  /** What it waited for came, and the provider refuses the call that carries on. */
+  connectionRefused: boolean;
   endReason: WaitEndReason | null;
   target: {
     kind: PullRequestWaitKind;

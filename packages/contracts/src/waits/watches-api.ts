@@ -61,6 +61,11 @@ export const waitItemSchema = z.object({
   session_id: sessionIdSchema,
   state: z.enum(WAIT_STATE_VALUES),
   held_reason: z.enum(WAIT_HELD_REASON_VALUES).nullable(),
+  /**
+   * While `waiting`: what it waited for came, but the model provider refuses
+   * the session's connection. It carries on once the connection works.
+   */
+  connection_refused: z.boolean(),
   end_reason: z.enum(WAIT_END_REASON_VALUES).nullable(),
   /** What it waits for. */
   target: z.object({

@@ -80,6 +80,7 @@ function waitItem(wait: WaitListed): WaitItem {
     session_id: wait.sessionId,
     state: wait.state,
     held_reason: wait.heldReason,
+    connection_refused: wait.connectionRefused,
     end_reason: wait.endReason,
     target: {
       kind: target.kind,

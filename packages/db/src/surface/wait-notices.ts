@@ -6,10 +6,13 @@ import {
 } from "@werft-ai/contracts";
 import { and, eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { linkedAccounts, slackOutbox } from "../schema.ts";
+import { linkedAccounts, slackOutbox, turns } from "../schema.ts";
+import { requesterSlackKindOf } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
+import { rowsOf } from "../statement-rows.ts";
 import type { SessionWait, WaitNotices } from "../waits/index.ts";
 import { sessionNoticeThread } from "./action-notices.ts";
+import { readByMembersAlone } from "./read-by-members.ts";
 
 /**
  * The outbox key prefix of the lines a muted thread takes too (passesMute):
@@ -69,6 +72,35 @@ async function slackUserOf(
   return account?.slackUserId ?? null;
 }
 
+/** Whether the thread, and the person who asked there, are members alone. */
+async function membersAloneRead(
+  tx: Database,
+  wait: SessionWait,
+  link: { installationId: string; channelId: string },
+  asker: string | null,
+): Promise<boolean> {
+  const [armedBy] = await tx
+    .select({ auth: turns.requesterAuth })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, wait.place.sessionId),
+        eq(turns.sequence, wait.place.armedTurnSequence),
+      ),
+    );
+  const [row] = rowsOf<{ alone: boolean }>(
+    await tx.execute(
+      sql`SELECT ${readByMembersAlone({
+        installationId: sql`${link.installationId}::uuid`,
+        channelId: sql`${link.channelId}::text`,
+        slackUserId: sql`${asker}::text`,
+        judgedKind: sql`${requesterSlackKindOf(armedBy?.auth)}::text`,
+      })} AS alone`,
+    ),
+  );
+  return row?.alone === true;
+}
+
 /**
  * Slack's part in a wait: Werft's grey line in the session's thread, calling
  * the person who asked where the wait stopped or ended. A session with no
@@ -84,6 +116,13 @@ export const slackWaitNotices: WaitNotices = async (tx, wait, notice, now) => {
   if (!link) return;
   const locale = link.locale ?? DEFAULT_USER_LOCALE;
   const asker = calls ? await slackUserOf(tx, wait, link.installationId) : null;
+  // That a model connection fails is for members alone to read.
+  const shown: WaitNotice =
+    notice.is === "expired" &&
+    notice.while === "connection" &&
+    !(await membersAloneRead(tx, wait, link, asker))
+      ? { is: "expired", while: "unfinished" }
+      : notice;
   const text = waitNoticeText(
     locale,
     {
@@ -91,7 +130,7 @@ export const slackWaitNotices: WaitNotices = async (tx, wait, notice, now) => {
       pullRequestNumber: wait.target.pullRequestNumber,
       expiresAt: wait.expiresAt,
     },
-    notice,
+    shown,
   );
   await tx
     .insert(slackOutbox)

@@ -58,6 +58,7 @@ import {
   mentionOf,
   receivedAt,
 } from "./ports/mentions-waiting.ts";
+import { readByMembersAlone, readByOutsider } from "./read-by-members.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 export {
@@ -272,6 +273,12 @@ export function createPostgresMentionTurnRetries(
       // A line a try ends on, with no try again: the turn's one line.
       const keyOfInput = lineKey[line];
       const last = keyOfInput === undefined;
+      const reader = {
+        installationId: sql`t.slack_installation_id`,
+        channelId: sql`tp.slack_channel_id`,
+        slackUserId: sql`t.slack_subject ->> 'slackUserId'`,
+        judgedKind: sql`t.slack_subject #>> '{subject,surface,slack_user_kind}'`,
+      };
       const [turn] = rowsOf<{
         workspace_id: string;
         agent_id: string;
@@ -337,40 +344,8 @@ export function createPostgresMentionTurnRetries(
             EXISTS (SELECT 1 FROM conversation_engagements e
               WHERE e.conversation_turn_id = t.id
                 AND e.ts = tp.slack_thread_ts) AS top_level,
-            (EXISTS (SELECT 1 FROM surface_bindings b
-              WHERE b.installation_id = t.slack_installation_id
-                AND b.external_surface_id = tp.slack_channel_id
-                AND b.external_shared)
-              OR EXISTS (SELECT 1 FROM slack_people_kinds k
-                WHERE k.installation_id = t.slack_installation_id
-                  AND k.slack_user_id = t.slack_subject ->> 'slackUserId'
-                  AND k.kind <> 'member')
-              -- The kind the turn was judged on: a guest may have no row yet.
-              OR coalesce(t.slack_subject
-                #>> '{subject,surface,slack_user_kind}', 'member')
-                <> 'member') AS outsider,
-            -- A line everyone there reads, known to be members alone. In a
-            -- channel a sharing never heard, no list of who is in it (a void
-            -- empties the list) or a person of no kind is not that.
-            (coalesce(t.slack_subject
-                #>> '{subject,surface,slack_user_kind}' = 'member', false)
-              AND (left(tp.slack_channel_id, 1) = 'D' OR (EXISTS (
-                  SELECT 1 FROM surface_bindings b
-                  WHERE b.installation_id = t.slack_installation_id
-                    AND b.external_surface_id = tp.slack_channel_id
-                    AND b.revoked_at IS NULL
-                    AND b.external_shared_at IS NOT NULL)
-                AND EXISTS (SELECT 1 FROM slack_channel_member_cache mc
-                  WHERE mc.installation_id = t.slack_installation_id
-                    AND mc.channel_id = tp.slack_channel_id
-                    AND cardinality(mc.member_ids) > 0
-                    AND NOT EXISTS (
-                      SELECT 1 FROM unnest(mc.member_ids) AS m (id)
-                      LEFT JOIN slack_people_kinds k
-                        ON k.installation_id = mc.installation_id
-                        AND k.slack_user_id = m.id
-                      WHERE k.kind IS DISTINCT FROM 'member'))))
-            ) AS members_only
+            ${readByOutsider(reader)} AS outsider,
+            ${readByMembersAlone(reader)} AS members_only
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id
           LEFT JOIN users u
@@ -436,7 +411,7 @@ export function createPostgresMentionTurnRetries(
                   : line === "too_large"
                     ? "mentionTooLarge"
                     : line === "provider_refused"
-                      ? turn.members_only && !turn.outsider
+                      ? turn.members_only
                         ? "mentionProviderRefused"
                         : "mentionExpiredShort"
                       : line === "expired"

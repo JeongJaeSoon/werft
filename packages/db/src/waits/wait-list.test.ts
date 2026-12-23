@@ -19,12 +19,14 @@ import {
   catalogRepositories,
   channelContexts,
   conversations,
+  providerRefusals,
   receipts,
   sessionShares,
   sessions,
 } from "../schema.ts";
 import { joinFixtureTeam } from "../testing/fixture-team.ts";
 import { idOf, person } from "../testing/people.ts";
+import { TEST_CONNECTION_ID } from "../testing/spec-pins.ts";
 import {
   armedWait,
   type WaitWorld,
@@ -298,6 +300,39 @@ describe("the waits a scope lists", () => {
       second.id,
     ]);
   });
+});
+
+test("a refused connection shows only on a wait whose thing happened and is still to be carried on", async () => {
+  const id = await armedWait(db, world);
+  const shown = async () => (await page())[0]?.row.connectionRefused;
+  const now = await dbNow(db);
+  await db.insert(providerRefusals).values({
+    connectionId: TEST_CONNECTION_ID,
+    model: "",
+    status: 401,
+    firstRefusedAt: now,
+    lastRefusedAt: now,
+  });
+  expect(await shown()).toBe(false);
+  // What a read that saw it happen leaves: nothing more to check.
+  await db.update(agentWaits).set({ nextCheckAt: null });
+  expect(await shown()).toBe(true);
+  await db.delete(providerRefusals);
+  expect(await shown()).toBe(false);
+
+  await db.insert(providerRefusals).values({
+    connectionId: TEST_CONNECTION_ID,
+    model: "",
+    status: 401,
+    firstRefusedAt: now,
+    lastRefusedAt: now,
+  });
+  await store().cancelAudited(
+    { workspaceId: world.workspaceId, id },
+    { principal: world.asker, receiptId: randomUUID() },
+  );
+  const [ended] = await page({ state: "ended" });
+  expect(ended?.row.connectionRefused).toBe(false);
 });
 
 test("a pull request not opened yet is shown by its branch, with no number and no link", async () => {

@@ -153,13 +153,17 @@ export function WaitTitle({
   );
 }
 
+/** Why what came in has not been carried on from; null when nothing holds it. */
+function stuckOn(wait: Wait): MessageKey | null {
+  if (wait.connection_refused) return "waits.stuck.connection";
+  return wait.held_reason && labelOf(HELD_LABEL, wait.held_reason);
+}
+
 /** "● 멈춤 · 같은 실패 세 번". */
 export function WaitStatus({ wait }: { readonly wait: Wait }) {
   const { t } = useI18n();
   const held =
-    wait.state === "held" && wait.held_reason
-      ? labelOf(HELD_LABEL, wait.held_reason)
-      : null;
+    wait.state === "held" || wait.connection_refused ? stuckOn(wait) : null;
   const state = t(labelOf(STATE_LABEL, wait.state) ?? "waits.unknown");
   return (
     <StatusText
@@ -216,8 +220,8 @@ function EventWhat({ event }: { readonly event: WaitEvent }) {
 function resultOf(t: Translate, wait: Wait, event: WaitEvent): string {
   const result = t(labelOf(RESULT_LABEL, event.state) ?? "waits.unknown");
   const reason =
-    event.state === "received" && wait.held_reason
-      ? labelOf(HELD_LABEL, wait.held_reason)
+    event.state === "received"
+      ? stuckOn(wait)
       : event.drop_reason && labelOf(DROP_LABEL, event.drop_reason);
   // The server names no cause for one that broke on the way.
   const why =
@@ -234,8 +238,9 @@ function expiredKey(target: Wait["target"]): MessageKey {
 
 function nextOf(t: Translate, locale: Locale, wait: Wait): string | null {
   const reason = wait.end_reason ?? wait.held_reason;
-  const key =
-    wait.state === "waiting" || wait.state === "waking"
+  const key = wait.connection_refused
+    ? "waits.next.connection"
+    : wait.state === "waiting" || wait.state === "waking"
       ? (`waits.next.${wait.state}` as const)
       : reason === "expired"
         ? expiredKey(wait.target)

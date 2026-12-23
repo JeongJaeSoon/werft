@@ -34,6 +34,7 @@ const ITEM: WaitItem = {
   session_id: crypto.randomUUID() as SessionId,
   state: "waiting",
   held_reason: null,
+  connection_refused: false,
   end_reason: null,
   target: {
     kind: "pr_checks",

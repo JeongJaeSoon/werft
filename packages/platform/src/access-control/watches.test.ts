@@ -106,6 +106,7 @@ function wait(overrides: Partial<WaitListed> = {}): WaitListed {
     sessionId: OPEN_SESSION,
     state: "waiting",
     heldReason: null,
+    connectionRefused: false,
     endReason: null,
     target: {
       kind: "pr_checks",

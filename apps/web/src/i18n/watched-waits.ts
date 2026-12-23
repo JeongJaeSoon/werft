@@ -15,6 +15,7 @@ export const watchedWaitsKo = {
   "waits.held.same_failure": "같은 실패 세 번",
   "waits.held.budget": "월 예산의 80%를 씀",
   "waits.held.work_stopped": "세션이 멈춰 있음",
+  "waits.stuck.connection": "모델 연결 문제",
   "waits.end.done": "할 일을 마침",
   "waits.end.expired": "기한이 지남",
   "waits.end.cancelled_by_person": "사람이 끔",
@@ -54,6 +55,8 @@ export const watchedWaitsKo = {
   "waits.openConversation": "대화 보기",
   "waits.next.waiting":
     "{date}까지 소식이 없으면 그만 기다리고 요청한 사람에게 알립니다.",
+  "waits.next.connection":
+    "소식은 왔지만 모델 연결에 문제가 있어 이어 가지 못하고 있습니다. {date}까지 연결이 다시 되면 저절로 이어서 합니다. 워크스페이스 어드민에게 알려 주세요.",
   "waits.next.waking":
     "들어온 소식으로 에이전트가 이어서 일하고 있습니다. 더 기다릴 것이 없으면 여기서 끝납니다.",
   "waits.next.same_failure":
@@ -99,6 +102,7 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.held.same_failure": "same failure 3 times",
   "waits.held.budget": "80% of the budget used",
   "waits.held.work_stopped": "its session is stopped",
+  "waits.stuck.connection": "model connection problem",
   "waits.end.done": "Work done",
   "waits.end.expired": "Time ran out",
   "waits.end.cancelled_by_person": "Turned off",
@@ -139,6 +143,8 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.openConversation": "View conversation",
   "waits.next.waiting":
     "If nothing comes by {date}, it stops waiting and tells the person who asked.",
+  "waits.next.connection":
+    "Something came in, but a problem with the model connection keeps the agent from going on. If the connection works again by {date}, it goes on by itself. Please let a workspace admin know.",
   "waits.next.waking":
     "The agent is going on with what came in. If there is nothing more to wait for, this ends here.",
   "waits.next.same_failure":
@@ -185,6 +191,7 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.held.same_failure": "同じ失敗が3回",
   "waits.held.budget": "月間予算の80%を使用",
   "waits.held.work_stopped": "セッションが停止中",
+  "waits.stuck.connection": "モデル接続の問題",
   "waits.end.done": "作業を完了",
   "waits.end.expired": "期限切れ",
   "waits.end.cancelled_by_person": "オフにした",
@@ -224,6 +231,8 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.openConversation": "会話を見る",
   "waits.next.waiting":
     "{date}までに何も届かなければ待つのをやめ、依頼した人に知らせます。",
+  "waits.next.connection":
+    "待っていたものは届きましたが、モデル接続に問題があるため続けられません。{date}までに接続が復旧すれば自動で続けます。ワークスペース管理者に知らせてください。",
   "waits.next.waking":
     "届いた内容をもとにエージェントが作業を続けています。ほかに待つものがなければ、ここで終わります。",
   "waits.next.same_failure":

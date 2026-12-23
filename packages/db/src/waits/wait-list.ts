@@ -25,6 +25,7 @@ import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
+import { nextCallRefused } from "./next-call.ts";
 import {
   cancelWait,
   dropOpenEvent,
@@ -46,13 +47,18 @@ type ListedRow = WaitRow & {
   team_id: string | null;
   channel_id: string | null;
   thread_ts: string | null;
+  connection_refused: boolean;
 };
 
 const listedRows = (where: SQL, tail: SQL = sql``) => sql`
   SELECT w.*, w.created_at::text AS cursor_at,
     extract(epoch FROM w.created_at)::text AS at,
     r.owner || '/' || r.name AS repository, r.url AS repository_url,
-    th.team_id, th.channel_id, th.thread_id AS thread_ts
+    th.team_id, th.channel_id, th.thread_id AS thread_ts,
+    -- Only once its thing happened (nothing more to check): it says why the
+    -- agent has not gone on.
+    (w.state = 'waiting' AND w.next_check_at IS NULL
+      AND ${nextCallRefused(sql`w.session_id`)}) AS connection_refused
   FROM agent_waits w
   LEFT JOIN catalog_repositories r ON r.id = w.repository_id
   LEFT JOIN LATERAL (
@@ -102,6 +108,7 @@ async function listedOf(
     row: {
       ...recordOf(row),
       sessionId: row.session_id,
+      connectionRefused: row.connection_refused,
       target: {
         kind: row.target_kind,
         repository: row.repository ?? row.repository_id,

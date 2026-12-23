@@ -3,7 +3,6 @@ import { isDeepStrictEqual } from "node:util";
 import {
   type InboundDropReason,
   type RequesterAuth,
-  type SessionId,
   type TurnStatus,
   UNFINISHED_TURN_STATUSES,
   WAIT_TARGET_KIND_VALUES,
@@ -43,7 +42,7 @@ import { transactionWithBindingRetry } from "../control-shared.ts";
 import { newTurnSources } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
 import { createPostgresInboundEventStore } from "../inbound/index.ts";
-import { budgetNextMonthStart, providerRefusalsOf } from "../limits/index.ts";
+import { budgetNextMonthStart } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { agents, sessions, turns } from "../schema.ts";
 import {
@@ -55,13 +54,12 @@ import {
   personWaitsOnTurn,
   requesterRootOf,
   requesterStands,
-  sessionAlias,
-  sessionCallTarget,
   turnAwaitsInput,
   turnCallerRefusal,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { nextCallRefused } from "./next-call.ts";
 import {
   cancelWait,
   dropOpenEvent,
@@ -195,14 +193,34 @@ async function tellStopped(
   await parts.tell(tx, wait, notice, now);
 }
 
+async function callRefusedNow(
+  tx: Database,
+  sessionId: SessionWait["place"]["sessionId"],
+): Promise<boolean> {
+  const [row] = rowsOf<{ refused: boolean }>(
+    await tx.execute(
+      sql`SELECT ${nextCallRefused(sql`${sessionId}::uuid`)} AS refused`,
+    ),
+  );
+  return row?.refused === true;
+}
+
 /** What the line of an expired wait says of it, as it stood till then. */
-function expiredNotice(wait: SessionWait): WaitNotice {
+async function expiredNotice(
+  tx: Database,
+  wait: SessionWait,
+): Promise<WaitNotice> {
   if (wait.heldReason === "budget" && wait.state === "held" && wait.heldAt) {
     return { is: "expired", while: "budget", heldAt: wait.heldAt };
   }
   // Something it has not carried on from leaves it nothing more to check.
   const waiting = wait.state === "waiting" && wait.nextCheckAt !== null;
-  if (!waiting) return { is: "expired", while: "unfinished" };
+  if (!waiting) {
+    const refused =
+      wait.state === "waiting" &&
+      (await callRefusedNow(tx, wait.place.sessionId));
+    return { is: "expired", while: refused ? "connection" : "unfinished" };
+  }
   const opened = wait.target.pullRequestNumber !== null;
   return { is: "expired", while: opened ? "waiting" : "not_opened" };
 }
@@ -221,7 +239,7 @@ async function endWait(
 ): Promise<void> {
   await moveWait(tx, wait.workspaceId, wait.id, { to: "ended", reason, now });
   if (reason === "expired") {
-    await tellStopped(tx, wait, expiredNotice(wait), parts, now);
+    await tellStopped(tx, wait, await expiredNotice(tx, wait), parts, now);
   }
   if (reason === "asker_gone") {
     await tellStopped(tx, wait, { is: "asker_gone" }, parts, now);
@@ -758,34 +776,6 @@ async function resumeHeld(
   return "waiting";
 }
 
-/**
- * Whether the provider refuses what the session's next turn would call: the
- * connection and model of its agent's active release, which a turn's start
- * moves the session to (followActiveRelease), or its own where it holds them.
- */
-async function providerRefuses(
-  tx: Database,
-  sessionId: SessionId,
-): Promise<boolean> {
-  const own = sessionCallTarget(sessionAlias("s"));
-  const [row] = rowsOf<{ refused: boolean }>(
-    await tx.execute(sql`
-      SELECT EXISTS (${providerRefusalsOf(
-        sql`coalesce(next.connection_id, ${own.connection})`,
-        sql`CASE WHEN s.model = held.spec_source ->> 'model'
-          THEN coalesce(next.spec_source ->> 'model', ${own.model})
-          ELSE ${own.model} END`,
-      )}) AS refused
-      FROM sessions s
-      LEFT JOIN agent_releases held ON held.id = s.agent_release_id
-      LEFT JOIN agents a ON a.id = held.agent_id
-      LEFT JOIN agent_releases next ON next.id = a.active_release_id
-        AND NOT s.preview AND s.release_unapplied_id IS DISTINCT FROM next.id
-      WHERE s.id = ${sessionId}::uuid`),
-  );
-  return row?.refused === true;
-}
-
 /** A wait whose thing happened: wakes its session's agent, or says why not. */
 async function judgeHappened(
   tx: Database,
@@ -848,9 +838,9 @@ async function judgeHappened(
       );
       return "held";
     case "wake": {
-      // No call nobody asked for goes there. The workspace's admins see the
-      // refusal; the wait goes on once it is over, or ends on its date.
-      if (await providerRefuses(tx, wait.place.sessionId)) return null;
+      // No call nobody asked for goes there: the wait goes on with this same
+      // event once the refusal is over, or ends on its date.
+      if (await callRefusedNow(tx, wait.place.sessionId)) return null;
       const sequence = await queueWokenTurn(tx, wait, armedBy, event);
       await events.settle(workspaceId, event.id, {
         state: "delivered",

@@ -86,6 +86,7 @@ function wait(over: Partial<Wait> = {}): Watch & { type: "wait" } {
       session_id: SESSION_ID,
       state: "waiting",
       held_reason: null,
+      connection_refused: false,
       end_reason: null,
       target: {
         kind: "pr_checks",
@@ -306,6 +307,27 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       expect(details.textContent).toContain(below);
     },
   );
+
+  test("a refused connection reads in the row, by what came in and in the sentence below, which no longer says nothing came", async () => {
+    renderAt(
+      TAB,
+      adminRoutes(() =>
+        page([
+          wait({
+            connection_refused: true,
+            events: [event({ checks: FAILED })],
+          }),
+        ]),
+      ),
+    );
+    const { row, details } = await opened();
+    expect(row.textContent).toContain("기다리는 중 · 모델 연결 문제");
+    expect(details.textContent).toContain("보류 · 모델 연결 문제");
+    expect(details.textContent).toContain(
+      "소식은 왔지만 모델 연결에 문제가 있어 이어 가지 못하고 있습니다. 12월 21일까지 연결이 다시 되면 저절로 이어서 합니다. 워크스페이스 어드민에게 알려 주세요.",
+    );
+    expect(details.textContent).not.toContain("소식이 없으면");
+  });
 
   test("a line still at work is marked so, and a stopped or ended one is not", async () => {
     const lines: [Watch, string][] = [

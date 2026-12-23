@@ -79,6 +79,11 @@ const LINES: [WaitNoticeSubject["kind"], WaitNotice, string][] = [
   ],
   [
     "pr_checks",
+    { is: "expired", while: "connection" },
+    `모델 연결에 문제가 있어 PR #412 일을 이어서 하지 못했고, ${UNTIL} 끝나는 날이 지나 그만 기다려요. 이어 가려면 워크스페이스 어드민에게 알린 뒤 말해 주세요.`,
+  ],
+  [
+    "pr_checks",
     { is: "asker_gone" },
     "요청한 사람이 이제 이 에이전트에 일을 맡길 수 없어 PR #412 일을 이어서 하지 않아요.",
   ],

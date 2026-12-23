@@ -17,13 +17,18 @@ import {
   events,
   linkedAccounts,
   memberships,
+  providerRefusals,
   sessionLinks,
+  slackChannelMemberCache,
   slackOutbox,
+  slackPeopleKinds,
+  surfaceBindings,
   turns,
 } from "../schema.ts";
 import { idOf, person } from "../testing/people.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { sendInput } from "../testing/sessions.ts";
+import { TEST_CONNECTION_ID } from "../testing/spec-pins.ts";
 import {
   armedWait,
   askedPush,
@@ -266,6 +271,121 @@ describe("a wait that goes no further", () => {
       unfinished,
       unfinished,
     ]);
+  });
+
+  describe("with its connection refused", () => {
+    const UNFINISHED = `<@${ASKER}> The end date, DAY, has passed, so work on PR #412 won't carry on. Tell me to carry on if you still need it.`;
+    const CONNECTION = `<@${ASKER}> Work on PR #412 could not carry on because of a problem with the model connection, and the end date, DAY, has passed, so I've stopped waiting. If you still need it, let a workspace admin know, then tell me to carry on.`;
+
+    /** The person asked in a channel known to hold members alone. */
+    async function membersAlone(kind: "member" | "guest" | null = "member") {
+      const [at] = await db
+        .select()
+        .from(sessionLinks)
+        .where(eq(sessionLinks.id, linkId));
+      if (at === undefined) throw new Error("no thread");
+      const { installationId, channelId } = at;
+      const [account] = await db.select().from(linkedAccounts);
+      if (account === undefined) throw new Error("the asker has no account");
+      await db.execute(sql`UPDATE workspaces
+        SET settings = settings || '{"slack_guest_enabled": true}'::jsonb`);
+      await db.update(turns).set({
+        requesterAuth: {
+          method: "slack_link",
+          installation_id: installationId,
+          linked_account_id: account.id,
+          linked_account_revision: account.revision,
+          ...(kind === null ? {} : { slack_user_kind: kind }),
+        } as never,
+      });
+      const seenAt = new Date();
+      await db
+        .update(surfaceBindings)
+        .set({ externalShared: false, externalSharedAt: seenAt });
+      await db
+        .insert(slackPeopleKinds)
+        .values({ installationId, slackUserId: ASKER, kind: "member", seenAt });
+      await db.insert(slackChannelMemberCache).values({
+        installationId,
+        channelId,
+        memberIds: [ASKER],
+        fetchedAt: seenAt,
+      });
+    }
+
+    /** Its checks came in, its connection is refused, and its end date passed. */
+    async function endRefused(seen = true) {
+      const now = new Date();
+      await db.insert(providerRefusals).values({
+        connectionId: TEST_CONNECTION_ID,
+        model: "",
+        status: 401,
+        firstRefusedAt: now,
+        lastRefusedAt: now,
+      });
+      const id = await armedWait(db, world);
+      if (seen) await read(id);
+      await wake();
+      expect(await lines()).toEqual([]);
+      await waitPastEnd(db, id);
+      await wake();
+      return (await lines()).map(({ text }) => text);
+    }
+
+    test("where members alone read it, the end names the connection, once", async () => {
+      await membersAlone();
+      expect(await endRefused()).toEqual([CONNECTION]);
+      await wake();
+      expect(await lines()).toHaveLength(1);
+    });
+
+    test("a wait nothing came in for ends as any other does", async () => {
+      await membersAlone();
+      expect(await endRefused(false)).toEqual([`<@${ASKER}> ${EXPIRED}`]);
+    });
+
+    test("in a one-to-one conversation, which has no list of members, a member is told", async () => {
+      await membersAlone();
+      await db.update(sessionLinks).set({ channelId: "D1" });
+      await db.delete(slackChannelMemberCache);
+      expect(await endRefused()).toEqual([CONNECTION]);
+    });
+
+    test.each([
+      ["a guest asked", () => membersAlone("guest")],
+      ["who asked is of no kind known", () => membersAlone(null)],
+      ["the channel was never read", async () => {}],
+      [
+        "it is shared with another company",
+        async () => {
+          await membersAlone();
+          await db.update(surfaceBindings).set({ externalShared: true });
+        },
+      ],
+      [
+        "a guest is a member of it",
+        async () => {
+          await membersAlone();
+          await db
+            .update(slackChannelMemberCache)
+            .set({ memberIds: [ASKER, "U0GUEST"] });
+        },
+      ],
+      [
+        "who asked is known for a guest since",
+        async () => {
+          await membersAlone();
+          await db.update(slackPeopleKinds).set({ kind: "guest" });
+          await db.update(sessionLinks).set({ channelId: "D1" });
+        },
+      ],
+    ] as const)(
+      "where not members alone read it (%s), the end says nothing of the connection",
+      async (_, place) => {
+        await place();
+        expect(await endRefused()).toEqual([UNFINISHED]);
+      },
+    );
   });
 
   test("a pull request never opened by the end date is told as that, not as checks that did not finish", async () => {
