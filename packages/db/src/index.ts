@@ -558,6 +558,7 @@ export const createPostgresTimelineStore = (db: Database) =>
   createTimelineStoreWith(db, {
     linkedOutsidePublicChannel,
     conversationIsDm,
+    servedTitle: sessionSources.servedTitle,
     replies: timelineReplies,
   });
 
@@ -646,6 +647,7 @@ export const settleDeadUnknownBudget = (
 export * from "./agents/agent-budget.ts";
 export * from "./agents/agent-emergency-stop.ts";
 export * from "./agents/dm-enabled.ts";
+export * from "./agents/public-web-read.ts";
 export * from "./agents/web-search.ts";
 export * from "./agents/workspace-emergency-stop.ts";
 export * from "./sessions/image-packages.ts";

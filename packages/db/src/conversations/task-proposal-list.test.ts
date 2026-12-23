@@ -183,6 +183,7 @@ describe("open task proposals across agents", () => {
       proposalId,
       agentId: w.agentId,
       agentName: "fixture agent",
+      routine: null,
       conversationId: w.conversationId,
       openedAt: null,
       expiresAt: null,

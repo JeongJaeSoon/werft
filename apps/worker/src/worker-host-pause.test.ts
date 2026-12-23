@@ -55,11 +55,13 @@ function harness(
   const gateway = overrides.gateway ?? new FakeWorkerGateway();
   const runtime = scriptedRuntime(steps);
   const log: string[] = [];
-  const logger: WorkerLogger = {
-    info: (event) => log.push(event),
-    warn: (event) => log.push(event),
-    error: (event) => log.push(event),
+  const entries: Array<{ event: string; fields?: Record<string, unknown> }> =
+    [];
+  const record = (event: string, fields?: Record<string, unknown>) => {
+    log.push(event);
+    entries.push(fields === undefined ? { event } : { event, fields });
   };
+  const logger: WorkerLogger = { info: record, warn: record, error: record };
   const runtimes: RuntimeRegistry = {
     launcherFor: () => ({
       start: (launch) => startScripted(runtime, launch),
@@ -74,7 +76,7 @@ function harness(
     timeouts: { ...timeouts, ...overrides.timeouts },
     workspace: noWorkspace,
   });
-  return { gateway, host, log, runtime };
+  return { entries, gateway, host, log, runtime };
 }
 
 describe("WorkerHost pause", () => {
@@ -360,9 +362,10 @@ describe("WorkerHost pause", () => {
     });
 
     test("a drain that gives up on the unanswered release ends paused when the final release is refused", async () => {
-      const { gateway, host, log } = harness([{ type: "await-input" }], {
-        timeouts: { idleTimeoutMs: 1 },
-      });
+      const { entries, gateway, host, log } = harness(
+        [{ type: "await-input" }],
+        { timeouts: { idleTimeoutMs: 1 } },
+      );
       commitsFirst(gateway, async () => {
         host.drain("received SIGTERM");
         throw lostAnswer();
@@ -373,6 +376,21 @@ describe("WorkerHost pause", () => {
 
       expect(summary.outcome).toBe("paused");
       expect(log).not.toContain("worker.failed");
+      // The drain's stop and the pause's both log; the attempt counts once.
+      expect(log.filter((event) => event === "worker.stopping")).toHaveLength(
+        2,
+      );
+      expect(entries.filter((e) => e.event === "worker.stopped")).toEqual([
+        {
+          event: "worker.stopped",
+          fields: {
+            kind: "paused",
+            cause: "paused",
+            metric: "worker_stops_total",
+            value: 1,
+          },
+        },
+      ]);
     });
 
     test("a drain that gives up on a release that did not commit ends drained", async () => {

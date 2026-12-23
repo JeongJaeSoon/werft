@@ -24,7 +24,6 @@ import {
   AppNavGroup,
   AppNavItem,
   AppNavList,
-  AppNavMore,
   StatusDot,
   type StatusDotStatus,
   useAppNavRows,
@@ -220,6 +219,11 @@ export function useInboxSetups(): readonly {
   readonly agent: AgentListItem;
   readonly action: AgentSlackAction;
 }[] {
+  return useSetupRead().setups;
+}
+
+/** The setups, and whether their reads answered: none yet is not none. */
+function useSetupRead() {
   const { client } = useWerft();
   const managesAgents = useHasPermission("agent.manage");
   const administered = useQuery({
@@ -230,14 +234,21 @@ export function useInboxSetups(): readonly {
     ...agentSlackActionsQuery(client),
     enabled: managesAgents || (administered.data?.items.length ?? 0) > 0,
   });
-  if (read.isError) return [];
+  const asksNone =
+    !managesAgents &&
+    administered.isSuccess &&
+    administered.data.items.length === 0;
+  const known = read.isSuccess || asksNone;
   const mine = new Set(administered.data?.items.map((agent) => agent.id));
-  return (read.data?.items ?? []).flatMap((agent) => {
-    const action = agent.summary?.slack_action;
-    return action && (managesAgents || mine.has(agent.id))
-      ? [{ agent, action }]
-      : [];
-  });
+  const setups = read.isError
+    ? []
+    : (read.data?.items ?? []).flatMap((agent) => {
+        const action = agent.summary?.slack_action;
+        return action && (managesAgents || mine.has(agent.id))
+          ? [{ agent, action }]
+          : [];
+      });
+  return { setups, known };
 }
 
 /** Every line the inbox lists: the requests the reader can answer and the setup asked of them. */
@@ -249,10 +260,13 @@ export function useInboxCount() {
     select: (page) => ({ count: page.items.length, more: page.more }),
     enabled: canRead,
   }).data;
-  const setups = useInboxSetups().length;
+  const { setups, known } = useSetupRead();
   // The list shows no line until the requests are read, so neither does the badge.
-  if (requests === undefined) return { count: 0, more: false };
-  return { count: requests.count + setups, more: requests.more };
+  if (requests === undefined) return undefined;
+  const count = requests.count + setups.length;
+  // Nor does it say 0 while the setups are unread; a count stops short then.
+  if (!known && count === 0) return undefined;
+  return { count, more: requests.more || !known };
 }
 
 /** The heading's link to a whole list: "전체 30 ›", named for what it opens. */
@@ -322,9 +336,10 @@ export function WorkNavList({
       <NewConversation agents={agents} onStarted={onNavigate} />
       <AppNavItem
         icon={<Inbox aria-hidden="true" />}
-        {...(inbox.count > 0
+        {...(inbox
           ? {
-              count: inbox.more ? `${inbox.count}+` : inbox.count,
+              // Text, so 0 keeps its badge too.
+              count: inbox.more ? `${inbox.count}+` : `${inbox.count}`,
               countLabel: t(
                 inbox.more ? "shell.inboxWaitingMore" : "shell.inboxWaiting",
                 {
@@ -392,13 +407,6 @@ export function WorkNavList({
             </Link>
           </AppNavItem>
         ))}
-        <AppNavMore total={agents.length} shown={agentRows.length}>
-          {(more) => (
-            <Link to="/dm" activeOptions={{ exact: true }} onClick={onNavigate}>
-              {t("shell.more", { count: more })}
-            </Link>
-          )}
-        </AppNavMore>
       </AppNavGroup>
       <AppNavGroup
         label={t("shell.group.sessions")}
@@ -430,18 +438,6 @@ export function WorkNavList({
             onNavigate={onNavigate}
           />
         ))}
-        <AppNavMore
-          total={Math.max(sessions.total, sessions.ordered.length)}
-          shown={sessionRows.length}
-        >
-          {(more) => (
-            <Link to="/my-sessions" onClick={onNavigate}>
-              {t("shell.more", {
-                count: sessions.total > 1_000 ? `${more}+` : more,
-              })}
-            </Link>
-          )}
-        </AppNavMore>
       </AppNavGroup>
     </AppNavList>
   );

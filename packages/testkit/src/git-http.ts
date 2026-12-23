@@ -28,6 +28,8 @@ export type GitHttpServerOptions = {
   authorization?: string;
   /** Takes pushes too, as an authenticated http-backend user may. */
   push?: boolean;
+  /** Sees each request first; a response here is the answer. */
+  intercept?: (request: Request) => Response | undefined;
 };
 
 /**
@@ -51,6 +53,8 @@ export async function startGitHttpServer(
         method: request.method,
         path: `${url.pathname}${url.search}`,
       });
+      const intercepted = options.intercept?.(request);
+      if (intercepted !== undefined) return intercepted;
       if (
         options.authorization !== undefined &&
         authorization !== options.authorization

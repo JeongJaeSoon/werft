@@ -706,7 +706,7 @@ exports[`컴포넌트 갤러리 360px 1`] = `
     <div class="h-[900px]">
       <div data-slot="app-sidebar" data-collapsed="false" class="group/app-nav flex h-full w-[var(--werft-layout-sidebar-width)] min-w-0 flex-none flex-col overflow-hidden border-r bg-sidebar p-2 text-control text-foreground leading-5 transition-[width] data-[collapsed=true]:w-[var(--werft-layout-sidebar-rail-width)] data-[collapsed=true]:pr-[calc(var(--werft-space-2)_-_1px)] duration-[var(--werft-motion-normal)]">
         <div data-slot="app-nav-head" class="mb-2 flex min-h-9 flex-none flex-wrap items-center justify-between gap-y-1 px-1">
-          <div title="한빛랩 · Werft" class="flex h-9 min-w-6 flex-[1_1_1.5rem] items-center gap-2 overflow-hidden font-medium">
+          <div title="한빛랩 · Werft" class="flex h-9 min-w-6 flex-[1_1_1.5rem] items-center gap-2 overflow-hidden font-medium text-inherit no-underline">
             <span aria-hidden="true" class="grid size-6 flex-none place-items-center rounded-[var(--werft-radius-sm)] bg-primary text-caption text-primary-foreground">한</span>
             <span class="truncate transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">한빛랩 · Werft</span>
           </div>
@@ -876,7 +876,7 @@ exports[`컴포넌트 갤러리 360px 1`] = `
     <div class="h-[900px]">
       <div data-slot="app-sidebar" data-collapsed="true" class="group/app-nav flex h-full w-[var(--werft-layout-sidebar-width)] min-w-0 flex-none flex-col overflow-hidden border-r bg-sidebar p-2 text-control text-foreground leading-5 transition-[width] data-[collapsed=true]:w-[var(--werft-layout-sidebar-rail-width)] data-[collapsed=true]:pr-[calc(var(--werft-space-2)_-_1px)] duration-[var(--werft-motion-normal)]">
         <div data-slot="app-nav-head" class="mb-2 flex min-h-9 flex-none flex-wrap items-center justify-between gap-y-1 px-1">
-          <div title="한빛랩 · Werft" class="flex h-9 min-w-6 flex-[1_1_1.5rem] items-center gap-2 overflow-hidden font-medium">
+          <div title="한빛랩 · Werft" class="flex h-9 min-w-6 flex-[1_1_1.5rem] items-center gap-2 overflow-hidden font-medium text-inherit no-underline">
             <span aria-hidden="true" class="grid size-6 flex-none place-items-center rounded-[var(--werft-radius-sm)] bg-primary text-caption text-primary-foreground">한</span>
             <span class="truncate transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">한빛랩 · Werft</span>
           </div>
@@ -1046,7 +1046,7 @@ exports[`컴포넌트 갤러리 360px 1`] = `
     <div class="h-[900px]">
       <div data-slot="app-sidebar" data-collapsed="false" class="group/app-nav flex h-full w-[var(--werft-layout-sidebar-width)] min-w-0 flex-none flex-col overflow-hidden border-r bg-sidebar p-2 text-control text-foreground leading-5 transition-[width] data-[collapsed=true]:w-[var(--werft-layout-sidebar-rail-width)] data-[collapsed=true]:pr-[calc(var(--werft-space-2)_-_1px)] duration-[var(--werft-motion-normal)]">
         <div data-slot="app-nav-head" class="mb-2 flex min-h-9 flex-none flex-wrap items-center justify-between gap-y-1 px-1">
-          <div title="한빛랩 · Werft" class="flex h-9 min-w-6 flex-[1_1_1.5rem] items-center gap-2 overflow-hidden font-medium">
+          <div title="한빛랩 · Werft" class="flex h-9 min-w-6 flex-[1_1_1.5rem] items-center gap-2 overflow-hidden font-medium text-inherit no-underline">
             <span aria-hidden="true" class="grid size-6 flex-none place-items-center rounded-[var(--werft-radius-sm)] bg-primary text-caption text-primary-foreground">한</span>
             <span class="truncate transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">한빛랩 · Werft</span>
           </div>
@@ -1299,7 +1299,7 @@ exports[`컴포넌트 갤러리 360px 1`] = `
     <div class="h-[900px]">
       <div data-slot="app-sidebar" data-collapsed="true" class="group/app-nav flex h-full w-[var(--werft-layout-sidebar-width)] min-w-0 flex-none flex-col overflow-hidden border-r bg-sidebar p-2 text-control text-foreground leading-5 transition-[width] data-[collapsed=true]:w-[var(--werft-layout-sidebar-rail-width)] data-[collapsed=true]:pr-[calc(var(--werft-space-2)_-_1px)] duration-[var(--werft-motion-normal)]">
         <div data-slot="app-nav-head" class="mb-2 flex min-h-9 flex-none flex-wrap items-center justify-between gap-y-1 px-1">
-          <div title="한빛랩 · Werft" class="flex h-9 min-w-6 flex-[1_1_1.5rem] items-center gap-2 overflow-hidden font-medium">
+          <div title="한빛랩 · Werft" class="flex h-9 min-w-6 flex-[1_1_1.5rem] items-center gap-2 overflow-hidden font-medium text-inherit no-underline">
             <span aria-hidden="true" class="grid size-6 flex-none place-items-center rounded-[var(--werft-radius-sm)] bg-primary text-caption text-primary-foreground">한</span>
             <span class="truncate transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">한빛랩 · Werft</span>
           </div>
@@ -1552,7 +1552,7 @@ exports[`컴포넌트 갤러리 360px 1`] = `
     <div class="h-[900px]">
       <div data-slot="app-sidebar" data-collapsed="false" class="group/app-nav flex h-full w-[var(--werft-layout-sidebar-width)] min-w-0 flex-none flex-col overflow-hidden border-r bg-sidebar p-2 text-control text-foreground leading-5 transition-[width] data-[collapsed=true]:w-[var(--werft-layout-sidebar-rail-width)] data-[collapsed=true]:pr-[calc(var(--werft-space-2)_-_1px)] duration-[var(--werft-motion-normal)]">
         <div data-slot="app-nav-head" class="mb-2 flex min-h-9 flex-none flex-wrap items-center justify-between gap-y-1 px-1">
-          <div title="한빛랩 · Werft" class="flex h-9 min-w-6 flex-[1_1_1.5rem] items-center gap-2 overflow-hidden font-medium">
+          <div title="한빛랩 · Werft" class="flex h-9 min-w-6 flex-[1_1_1.5rem] items-center gap-2 overflow-hidden font-medium text-inherit no-underline">
             <span aria-hidden="true" class="grid size-6 flex-none place-items-center rounded-[var(--werft-radius-sm)] bg-primary text-caption text-primary-foreground">한</span>
             <span class="truncate transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">한빛랩 · Werft</span>
           </div>
@@ -1851,7 +1851,7 @@ exports[`컴포넌트 갤러리 360px 1`] = `
     <div class="h-[900px]">
       <div data-slot="app-sidebar" data-collapsed="false" class="group/app-nav flex h-full w-[var(--werft-layout-sidebar-width)] min-w-0 flex-none flex-col overflow-hidden border-r bg-sidebar p-2 text-control text-foreground leading-5 transition-[width] data-[collapsed=true]:w-[var(--werft-layout-sidebar-rail-width)] data-[collapsed=true]:pr-[calc(var(--werft-space-2)_-_1px)] duration-[var(--werft-motion-normal)]">
         <div data-slot="app-nav-head" class="mb-2 flex min-h-9 flex-none flex-wrap items-center justify-between gap-y-1 px-1">
-          <div title="한빛랩 · Werft" class="flex h-9 min-w-6 flex-[1_1_1.5rem] items-center gap-2 overflow-hidden font-medium">
+          <div title="한빛랩 · Werft" class="flex h-9 min-w-6 flex-[1_1_1.5rem] items-center gap-2 overflow-hidden font-medium text-inherit no-underline">
             <span aria-hidden="true" class="grid size-6 flex-none place-items-center rounded-[var(--werft-radius-sm)] bg-primary text-caption text-primary-foreground">한</span>
             <span class="truncate transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">한빛랩 · Werft</span>
           </div>
@@ -2135,7 +2135,7 @@ exports[`컴포넌트 갤러리 360px 1`] = `
     <div class="h-[900px]">
       <div data-slot="app-sidebar" data-collapsed="true" class="group/app-nav flex h-full w-[var(--werft-layout-sidebar-width)] min-w-0 flex-none flex-col overflow-hidden border-r bg-sidebar p-2 text-control text-foreground leading-5 transition-[width] data-[collapsed=true]:w-[var(--werft-layout-sidebar-rail-width)] data-[collapsed=true]:pr-[calc(var(--werft-space-2)_-_1px)] duration-[var(--werft-motion-normal)]">
         <div data-slot="app-nav-head" class="mb-2 flex min-h-9 flex-none flex-wrap items-center justify-between gap-y-1 px-1">
-          <div title="한빛랩 · Werft" class="flex h-9 min-w-6 flex-[1_1_1.5rem] items-center gap-2 overflow-hidden font-medium">
+          <div title="한빛랩 · Werft" class="flex h-9 min-w-6 flex-[1_1_1.5rem] items-center gap-2 overflow-hidden font-medium text-inherit no-underline">
             <span aria-hidden="true" class="grid size-6 flex-none place-items-center rounded-[var(--werft-radius-sm)] bg-primary text-caption text-primary-foreground">한</span>
             <span class="truncate transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">한빛랩 · Werft</span>
           </div>
