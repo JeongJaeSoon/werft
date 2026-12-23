@@ -358,7 +358,7 @@ describe("a cut-off input handed to a turn that never reached the engine", () =>
     await send(worker.sessionId, "second input");
     const next = await nextWorker(worker.sessionId);
     expect((await delivered(next)).message).toBe(
-      `${CUT_OFF_INPUT_LINE}\n\nfirst input\n\nsecond input`,
+      `${CUT_OFF_INPUT_LINE}\n\nfirst input\n\nThe new request:\n\nsecond input`,
     );
     await ended(next, "2", "interrupted", "interrupted_before_input");
     await send(worker.sessionId, "third input");
@@ -367,7 +367,7 @@ describe("a cut-off input handed to a turn that never reached the engine", () =>
 
     expect(third.turn_id).toBe("3");
     expect(third.message).toBe(
-      `${CUT_OFF_INPUT_LINE}\n\nfirst input\n\nthird input`,
+      `${CUT_OFF_INPUT_LINE}\n\nfirst input\n\nThe new request:\n\nthird input`,
     );
   });
 });

@@ -237,19 +237,6 @@ export const noAgentAuthority: AgentAuthority = {
   },
 };
 
-/** The credential names a release needs that its agent has no binding for. */
-export interface CredentialCheck {
-  unboundRefs(workspaceId: string, releaseId: string): Promise<string[]>;
-}
-
-// Without a store nothing can show a release's credentials are bound, so a
-// session that names one is refused (fail-closed).
-export const noCredentialCheck: CredentialCheck = {
-  async unboundRefs() {
-    throw new Error("no credential binding store");
-  },
-};
-
 /** The workspace's Slack guest setting, read for every guest's decision. */
 export interface SlackGuestSetting {
   enabled(workspaceId: string): Promise<boolean>;
@@ -449,7 +436,6 @@ export function createAuthorizationPolicy(
     identity?: IdentityReader;
     permissions?: PermissionReader;
     agents?: AgentAuthority;
-    credentials?: CredentialCheck;
     slackGuests?: SlackGuestSetting;
     sessions?: SessionAccess;
     /** Without it no one passes a private channel's door. */
@@ -476,7 +462,6 @@ export function createAuthorizationPolicy(
   const errorName = (error: unknown) =>
     error instanceof Error ? error.name : typeof error;
   const agents = deps.agents ?? noAgentAuthority;
-  const credentials = deps.credentials ?? noCredentialCheck;
   const slackGuests = deps.slackGuests ?? slackGuestsDisabled;
   const sessions = deps.sessions ?? workspaceWideSessions;
 
@@ -1158,8 +1143,7 @@ export function createAuthorizationPolicy(
       return ["error", []];
     }
     // Who may use a private agent and who may start one, after every refusal
-    // that is the same for a public one, and before the credential check,
-    // whose answer names the agent's admins. A workspace's session that is
+    // that is the same for a public one. A workspace's session that is
     // visible to the requester is judged for use too: the share does not make
     // the agent theirs.
     const judgesUse =
@@ -1197,27 +1181,19 @@ export function createAuthorizationPolicy(
         if (!reach.allowed) return [reach.reason, scopes];
       }
     }
-    // Re-read at every start: a binding revoked since activation stops the
-    // next session.
-    if (resource.release_id !== undefined) {
-      if (resource.kind !== "session") {
-        if (agents.agentOfRelease === undefined) return ["error", []];
-        const releaseAgent = await agents.agentOfRelease(
-          resource.owner_scope,
-          resource.release_id,
-        );
-        if (
-          releaseAgent === null ||
-          releaseAgent.toLowerCase() !== (await agentOfResource(resource))
-        ) {
-          return ["agent_ceiling", scopes];
-        }
-      }
-      const unbound = await credentials.unboundRefs(
+    // A start names a release of the agent it starts.
+    if (resource.release_id !== undefined && resource.kind !== "session") {
+      if (agents.agentOfRelease === undefined) return ["error", []];
+      const releaseAgent = await agents.agentOfRelease(
         resource.owner_scope,
         resource.release_id,
       );
-      if (unbound.length > 0) return ["credential_unbound", scopes];
+      if (
+        releaseAgent === null ||
+        releaseAgent.toLowerCase() !== (await agentOfResource(resource))
+      ) {
+        return ["agent_ceiling", scopes];
+      }
     }
     // A summary is still a ceiling: the reason names it.
     return redact ? ["surface_ceiling", scopes, true] : ["ok", scopes];

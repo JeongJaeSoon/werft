@@ -102,7 +102,6 @@ integration("session outputs over HTTP on PostgreSQL", () => {
       const authorization = createAuthorizationPolicy({
         identity: createDatabaseIdentityReader(db),
         agents: createDatabaseAgentAuthority(db),
-        credentials: schema.createPostgresCredentialBindingStore(db),
         sessions: createPostgresSessionShareStore(db),
         decisions: createPostgresDecisionLog(db),
       });

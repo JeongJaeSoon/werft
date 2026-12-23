@@ -13,7 +13,6 @@ import type {
 import {
   type ActivateAgentRequest,
   type ActivateAgentResponse,
-  type ActivationCredentialUnboundDetails,
   type Agent,
   type AgentCard,
   type AgentDetail,
@@ -57,7 +56,6 @@ import {
   TEAM_NOT_ALLOWED,
   TEAM_NOT_FOUND,
 } from "../access-control/index.ts";
-import type { CredentialBindingStore } from "../access-control/ports/credential-binding-store.ts";
 import {
   connectionModels,
   connectionOf,
@@ -328,7 +326,6 @@ export function createAgentService(deps: {
   authorization: AuthorizationPolicy;
   store: AgentStore;
   catalog: SessionCatalog;
-  credentials: Pick<CredentialBindingStore, "unboundRefs">;
   /** The home channel's welcome; absent where Slack is not wired. */
   welcome?: Pick<AgentWelcomable, "activated">;
   /** The ceiling a release's `github` is checked against; absent: all off. */
@@ -350,7 +347,7 @@ export function createAgentService(deps: {
   /** Where a summary's fleet fields are read; absent, it has none. */
   fleet?: SessionFleetReader;
 }) {
-  const { authorization, store, catalog, credentials } = deps;
+  const { authorization, store, catalog } = deps;
   const installedKinds = Object.keys(deps.runtimes);
   async function extensionRefusal(
     workspaceId: string,
@@ -700,9 +697,6 @@ export function createAgentService(deps: {
       });
       return held ? { status: "saved", releaseId } : { status: "superseded" };
     }
-    // The id it was inserted under, the one derived above.
-    const missing = await credentials.unboundRefs(caller.ownerId, releaseId);
-    if (missing.length > 0) return failed("credential_unbound");
     const activated = accepted(
       await store.activate({
         principal: caller,
@@ -1086,7 +1080,7 @@ export function createAgentService(deps: {
      * The agents the caller could start a session with now: the
      * scope check of a start, then the store's usage predicate, then the
      * checks a start makes on the release itself (its connection still in
-     * the catalog and its spec verified, every credential bound). A start refused for
+     * the catalog and its spec verified). A start refused for
      * any of them is not listed. The page is cut after those checks, so an
      * agent they drop never pushes a usable one off the page: the store is
      * read on past it until a page and one more are found or none is left.
@@ -1115,9 +1109,6 @@ export function createAgentService(deps: {
         } catch (error) {
           if (error instanceof SessionServiceError) return null;
           throw error;
-        }
-        if ((await credentials.unboundRefs(caller.ownerId, releaseId)).length) {
-          return null;
         }
         return {
           id: agent.id,
@@ -1397,21 +1388,6 @@ export function createAgentService(deps: {
         agentId,
       );
       if (release.agent_id !== agentId.toLowerCase()) throw NOT_FOUND();
-      // Checked again when each session starts, so a binding revoked after
-      // this point stops the next session rather than this activation.
-      const missing = await credentials.unboundRefs(caller.ownerId, release.id);
-      if (missing.length > 0) {
-        const details: ActivationCredentialUnboundDetails = {
-          reason_code: "credential_unbound",
-          missing,
-        };
-        throw new SessionServiceError(
-          "CREDENTIAL_UNBOUND",
-          `These settings use credentials not bound to this agent: ${missing.join(", ")}`,
-          undefined,
-          details,
-        );
-      }
       const snapshotRuntime = release.runtime_config_snapshot.runtime as
         | ReleaseRun["runtime"]
         | undefined;

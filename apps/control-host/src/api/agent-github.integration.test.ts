@@ -19,7 +19,6 @@ import {
   createDatabaseIdentityReader,
   createPostgresAgentGitHubStore,
   createPostgresAgentStore,
-  createPostgresCredentialBindingStore,
   createPostgresDecisionLog,
   createPostgresGitHubGateStore,
   createPostgresGitHubOAuthStore,
@@ -127,11 +126,9 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     pool = new Pool({ connectionString: database.url, max: 8 });
     db = drizzle(pool, { schema });
     ({ send } = testApiApp(db, ({ db }) => {
-      const credentials = createPostgresCredentialBindingStore(db);
       const authorization = createAuthorizationPolicy({
         identity: createDatabaseIdentityReader(db),
         agents: createDatabaseAgentAuthority(db),
-        credentials,
         decisions: createPostgresDecisionLog(db),
       });
       const agentStore = createPostgresAgentStore(db);
@@ -140,7 +137,6 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
         authorization,
         store: agentStore,
         catalog,
-        credentials,
         githubSettings,
         repositoryCeiling: (id) => workspaceRepositoryCeiling(db, id),
         runtimes: TEST_RUNTIMES,

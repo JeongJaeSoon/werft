@@ -35,6 +35,14 @@ export type EgressForwardFinding =
        * did; absent otherwise.
        */
       allowedBy?: string;
+      /**
+       * What the exact host's allows open on their own, with no wildcard's
+       * allow added; present when both kinds of row allow the address.
+       */
+      exact?: {
+        network: EgressDestinationNetwork;
+        rules?: EgressEntryRule[];
+      };
     };
 
 /** An entry as the proxy judges a request by it. */

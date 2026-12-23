@@ -50,7 +50,6 @@ function policyFor(role: WorkspaceRole, agentAdmin: boolean) {
       isAdmin: async (_workspaceId, agentId, userId) =>
         agentAdmin && agentId === AGENT && userId === PERSON,
     },
-    credentials: { unboundRefs: async () => [] },
   });
 }
 

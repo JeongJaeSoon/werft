@@ -50,7 +50,9 @@ export function instructionsChangedNotice(
     return undefined;
   }
   const instructions = config.repositoryClaudeMd.contents ?? "";
-  return `지침이 바뀌었어요. 새 지침이 앞 것보다 우선해요:${
-    instructions.trim() === "" ? " (지침 없음)" : `\n\n${instructions}`
-  }`;
+  const file =
+    "The instruction file (AGENTS.md, else CLAUDE.md) of the repository you are working in";
+  return instructions.trim() === ""
+    ? `${file} was removed. Disregard the one you were given before.`
+    : `${file} changed. This version replaces the one you were given before:\n\n${instructions}`;
 }

@@ -6,7 +6,6 @@ export {
   agentReachable,
   agentsAdministeredBy,
   agentUsable,
-  credentialsAllowed,
   insideAgent,
   liveMember,
   ownerlessNow,
@@ -46,10 +45,6 @@ export {
   authzDecisionsAuditSource,
   recordDecisionIn,
 } from "./authz-decisions.ts";
-export {
-  lockUnboundRefs,
-  recordUnboundRefusal,
-} from "./credential-bindings.ts";
 export { dmTopicLinkedSince } from "./dm-topic-links.ts";
 export {
   lockTeamsForRule,
