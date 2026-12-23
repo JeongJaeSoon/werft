@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { timestampSchema } from "../shared/index.ts";
 
 /** The longest webhook address kept, as for Slack's events address. */
 export const GITHUB_WEBHOOK_PUBLIC_URL_MAX = 2048;
@@ -23,6 +24,60 @@ export const GITHUB_WEBHOOK_UPDATE_FAILURE_VALUES = [
 ] as const;
 
 /**
+ * Why a delivery whose signature held came to nothing. `rate_limited`: past
+ * the webhook's limit per minute. `body_unreadable`: not JSON, as when the
+ * App's webhook sends form data. `processing_failed`: this server failed on it.
+ */
+export const GITHUB_WEBHOOK_FAILURE_VALUES = [
+  "rate_limited",
+  "body_unreadable",
+  "processing_failed",
+] as const;
+
+export const githubWebhookDeliveriesSchema = z
+  .object({
+    state: z.enum(["none", "ok", "failing"]).meta({
+      description:
+        "`none` until something arrives. `failing` when the last delivery failed, or when a request whose signature did not match came after it.",
+    }),
+    last: z
+      .object({
+        received_at: timestampSchema,
+        event: z.string().nullable(),
+        repository: z.string().nullable().meta({
+          description: "`owner/name`; null for an event of no one repository.",
+        }),
+        failure: z.enum(GITHUB_WEBHOOK_FAILURE_VALUES).nullable(),
+      })
+      .strict()
+      .nullable()
+      .meta({
+        description:
+          "The last delivery whose signature matched, kept for 7 days; null when there is none.",
+      }),
+    failed_24h: z.number().int().nonnegative().meta({
+      description:
+        "Deliveries of the last 24 hours that failed after their signature matched.",
+    }),
+    mismatched: z
+      .object({
+        last_at: timestampSchema,
+        count_24h: z.number().int().nonnegative(),
+        at_least: z.boolean().meta({
+          description:
+            "The count stopped at the server's limit for an hour: there were at least this many.",
+        }),
+      })
+      .strict()
+      .nullable()
+      .meta({
+        description:
+          "Requests that named the App but whose signature no stored secret matched. The secret stored here and the one on GitHub may differ, or the requests did not come from GitHub. Null when none came in 7 days.",
+      }),
+  })
+  .strict();
+
+/**
  * An App whose webhook points at this installation: one a connection in
  * some workspace holds a webhook secret for. `other_workspaces` counts the
  * workspaces besides the caller's that hold it.
@@ -32,6 +87,10 @@ export const githubWebhookAppSchema = z
     app_id: z.number().int().positive(),
     name: z.string(),
     other_workspaces: z.number().int().nonnegative(),
+    deliveries: githubWebhookDeliveriesSchema.optional().meta({
+      description:
+        "What arrived for the caller's workspace. Absent when only other workspaces connect the App, and from an older server.",
+    }),
   })
   .strict();
 
@@ -108,6 +167,11 @@ export const retryGitHubWebhookUpdatesResponseSchema = z
 
 export type GitHubWebhookUpdateFailure =
   (typeof GITHUB_WEBHOOK_UPDATE_FAILURE_VALUES)[number];
+export type GitHubWebhookFailure =
+  (typeof GITHUB_WEBHOOK_FAILURE_VALUES)[number];
+export type GitHubWebhookDeliveryStatus = z.infer<
+  typeof githubWebhookDeliveriesSchema
+>;
 export type GitHubWebhookApp = z.infer<typeof githubWebhookAppSchema>;
 export type GitHubWebhookSettings = z.infer<typeof githubWebhookSettingsSchema>;
 export type GitHubWebhookUpdate = z.infer<typeof githubWebhookUpdateSchema>;

@@ -812,6 +812,8 @@ describe("session writes under a stopped installation", () => {
               change.installationId,
               change.action !== "unsuspend",
             ),
+          log: { received: async () => {}, mismatched: async () => {} },
+          logFailed: () => {},
         });
         const changeInstallation = async (action: string) => {
           const result = await fetch(

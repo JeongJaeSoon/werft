@@ -29,7 +29,7 @@ const APP_LIST = [
 
 const settings = (
   saved: string | null,
-  apps = APP_LIST,
+  apps: GitHubWebhookSettings["apps"] = APP_LIST,
 ): GitHubWebhookSettings => ({
   webhook_public_url: saved,
   webhook_url: saved === null ? null : `${saved}/v1/github/webhook`,
@@ -152,6 +152,71 @@ describe("연동 › GitHub의 웹훅 입구 주소", () => {
     );
     expect(field(area).value).toBe(BASE);
     expect(document.activeElement === field(area)).toBe(true);
+  });
+
+  test("the webhook shows its delivery state", async () => {
+    const at = new Date(Date.now() - 12 * 60_000).toISOString();
+    const last = {
+      received_at: at,
+      event: "push",
+      repository: "acme/skills",
+      failure: null,
+    };
+    renderAt(
+      PATH,
+      routes({
+        [`GET ${API}`]: () =>
+          json(
+            200,
+            settings(BASE, [
+              {
+                app_id: 1,
+                name: "app-ok",
+                other_workspaces: 0,
+                deliveries: {
+                  state: "ok",
+                  last,
+                  failed_24h: 0,
+                  mismatched: null,
+                },
+              },
+              {
+                app_id: 2,
+                name: "app-failed",
+                other_workspaces: 0,
+                deliveries: {
+                  state: "failing",
+                  last: { ...last, failure: "processing_failed" },
+                  failed_24h: 3,
+                  mismatched: null,
+                },
+              },
+              {
+                app_id: 3,
+                name: "app-mismatched",
+                other_workspaces: 0,
+                deliveries: {
+                  state: "failing",
+                  last: null,
+                  failed_24h: 0,
+                  mismatched: { last_at: at, count_24h: 50, at_least: true },
+                },
+              },
+              // An App only another workspace connects, or an older server.
+              { app_id: 4, name: "app-elsewhere", other_workspaces: 1 },
+            ]),
+          ),
+      }),
+    );
+    const area = await section();
+    const rows = (await within(area).findAllByRole("listitem")).map(
+      (row) => row.textContent,
+    );
+    expect(rows).toEqual([
+      "app-ok정상마지막 알림 12분 전 · push · acme/skills",
+      "app-failed실패마지막 알림 12분 전 · push · acme/skills이 서버에서 처리하지 못했습니다. GitHub의 App 설정에서 다시 보낼 수 있습니다.최근 24시간에 3번 실패했습니다.",
+      "app-mismatched실패최근 7일 동안 GitHub가 보낸 알림이 없습니다.서명이 맞지 않는 요청이 최근 24시간에 50번 이상 왔습니다. 평소보다 많습니다. GitHub App의 webhook secret이 여기에 저장된 값과 다르거나, GitHub가 아닌 곳에서 보낸 요청일 수 있습니다.서명이 맞지 않은 마지막 요청 12분 전",
+    ]);
   });
 
   test("http, query, 계정 정보는 보내기 전에 막는다", async () => {

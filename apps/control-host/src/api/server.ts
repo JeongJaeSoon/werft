@@ -36,6 +36,7 @@ import {
   createPostgresGitHubPackagesStore,
   createPostgresGitHubPinStore,
   createPostgresGitHubSettingsStore,
+  createPostgresGitHubWebhookDeliveryStore,
   createPostgresGitHubWebhookSettingsStore,
   createPostgresInstallationSettingsStore,
   createPostgresInviteStore,
@@ -1442,9 +1443,11 @@ const { store: githubWebhookSettingsStore } = carryOverGitHubWebhookSettings({
   retryMs: CATALOG_READ_RETRY_MS,
 });
 const githubWebhookUrl = githubWebhookUrlFrom(githubWebhookSettingsStore);
+const githubWebhookDeliveries = createPostgresGitHubWebhookDeliveryStore(db);
 const githubWebhookSettingsAdmin = createGitHubWebhookSettingsAdmin({
   authorization,
   store: githubWebhookSettingsStore,
+  deliveries: githubWebhookDeliveries,
   apps: () => listGitHubWebhookApps(db, secretKey),
   setHook: wireGitHubAppHookConfig({ logger }),
   warn: (message, fields) => logger.warn(message, fields ?? {}),
@@ -2194,6 +2197,11 @@ const app = createApiApp({
             woken,
           });
         },
+        log: githubWebhookDeliveries,
+        logFailed: (error) =>
+          logger.warn("A GitHub webhook delivery was not logged", {
+            error: String(error),
+          }),
       }),
       logger,
     });

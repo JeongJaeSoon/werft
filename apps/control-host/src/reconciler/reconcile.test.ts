@@ -105,6 +105,10 @@ describe("reconciler run", () => {
         expect(options).toEqual({ dryRun: false, limit: 100 });
         return 4;
       },
+      purgeGitHubWebhookDeliveries: async (options) => {
+        expect(options).toEqual({ dryRun: false });
+        return 6;
+      },
       syncHandOffClosing: async (options) => {
         expect(options).toEqual({ dryRun: false, limit: 100 });
         return { filled: 2, cleared: 1 };
@@ -286,6 +290,11 @@ describe("reconciler run", () => {
       }),
       expect.objectContaining({
         level: "info",
+        message: "Old GitHub webhook deliveries deleted",
+        fields: { dry_run: false, deleted_count: 6 },
+      }),
+      expect.objectContaining({
+        level: "info",
         message: "Hand-off closing rules synced",
         fields: { dry_run: false, filled_count: 2, cleared_count: 1 },
       }),
@@ -441,6 +450,10 @@ describe("reconciler run", () => {
         seen.push(dryRun);
         return 1;
       },
+      purgeGitHubWebhookDeliveries: async ({ dryRun }) => {
+        seen.push(dryRun);
+        return 1;
+      },
       syncHandOffClosing: async ({ dryRun }) => {
         seen.push(dryRun);
         return { filled: 1, cleared: 0 };
@@ -467,6 +480,7 @@ describe("reconciler run", () => {
     });
 
     expect(seen).toEqual([
+      true,
       true,
       true,
       true,
@@ -566,6 +580,7 @@ describe("reconciler run", () => {
         }),
         purgeSlackChannelMembers: async () => 0,
         purgeAuthAttemptWindows: async () => 0,
+        purgeGitHubWebhookDeliveries: async () => 0,
         syncHandOffClosing: async () => ({ filled: 0, cleared: 0 }),
         applyTaskTimeRules: async () => ({ dormant: 0, closed: 0, held: 0 }),
         applySessionCleanup: async () => null,
@@ -654,6 +669,7 @@ describe("reconciler run", () => {
       }),
       purgeSlackChannelMembers: async () => 0,
       purgeAuthAttemptWindows: async () => 0,
+      purgeGitHubWebhookDeliveries: async () => 0,
       syncHandOffClosing: async () => ({ filled: 0, cleared: 0 }),
       applyTaskTimeRules: async () => ({ dormant: 0, closed: 0, held: 0 }),
       // Not its hour, or off with nothing to see to: no line is logged.
