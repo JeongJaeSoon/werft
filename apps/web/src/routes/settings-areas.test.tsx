@@ -6,7 +6,13 @@ import { en } from "../i18n/en.ts";
 import { LOCALES } from "../i18n/i18n.tsx";
 import { ja } from "../i18n/ja.ts";
 import { ko } from "../i18n/ko.ts";
-import { coAdminMe, json, me, memberMe } from "../test-support/fake-api.ts";
+import {
+  coAdminMe,
+  EMPTY_ACCOUNT,
+  json,
+  me,
+  memberMe,
+} from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
 const { cleanup, renderAt, screen, within, waitFor } = await appHarness();
@@ -262,6 +268,40 @@ describe("settings in the app sidebar", () => {
       await waitFor(() => expect(history.location.href).toBe(href));
     }
   });
+
+  for (const [who, self, agentKeys] of [
+    ["a member", memberMe(), []],
+    ["an admin", me(), ["에이전트 키"]],
+  ] as const) {
+    test(`my account lists every section it shows ${who}, in order`, async () => {
+      renderAt("/account", {
+        ...EMPTY_ACCOUNT,
+        "GET /v1/auth/me": () => json(200, self),
+      });
+      const nav = await screen.findByRole("navigation", {
+        name: "이 쪽의 구역",
+      });
+      const listed = within(nav)
+        .getAllByRole("link")
+        .map((link) => [link.textContent, link.getAttribute("href")]);
+      expect(listed.map(([name]) => name)).toEqual([
+        "언어·테마",
+        "계정",
+        "연동 계정",
+        "로그인 수단",
+        "로그인한 기기",
+        "개인 API 키",
+        ...agentKeys,
+      ]);
+      const main = screen.getByRole("main");
+      expect(
+        [...main.querySelectorAll('section[tabindex="-1"]')].map((section) => [
+          section.querySelector("h2")?.textContent ?? null,
+          `#${section.id}`,
+        ]),
+      ).toEqual(listed);
+    });
+  }
 });
 
 // Who a screen opens for, by its address: the menu's rows only hide links.

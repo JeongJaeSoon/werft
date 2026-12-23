@@ -397,12 +397,16 @@ export function PersonalKeys() {
 }
 
 /** For who issues agent keys, or still lists one and can revoke it. */
-export function AgentKeys() {
+export function useShowsAgentKeys(): boolean {
   const { client } = useWerft();
   const listed = useQuery(apiKeysQuery(client)).data?.items.some(
     (key) => key.kind === "agent",
   );
-  return useIssuesAgentKeys() || listed ? <KeysSection kind="agent" /> : null;
+  return useIssuesAgentKeys() || listed === true;
+}
+
+export function AgentKeys() {
+  return <KeysSection kind="agent" />;
 }
 
 /**

@@ -18,6 +18,8 @@ import {
   useI18n,
 } from "../i18n/i18n.tsx";
 
+const SECTION_ID = "preferences";
+const PROFILE_ID = "profile";
 const THEME_ORDER: readonly Theme[] = ["light", "dark", "system"];
 
 /**
@@ -29,29 +31,35 @@ export function Preferences() {
   const theme = useTheme();
   return (
     <>
-      <ChoiceCard
-        title={t("common.language")}
-        hint={t("preferences.languageHint")}
-        value={locale}
-        onChange={(value) => setLocale(value as Locale)}
-        options={LOCALES.map((value) => ({
-          value,
-          // Each language in its own words, whatever the page shows now.
-          label: <span lang={value}>{LOCALE_NAMES[value]}</span>,
-          note: t(`preferences.languageNote.${value}`),
-        }))}
-      />
-      <ChoiceCard
-        title={t("shell.theme")}
-        hint={t("preferences.themeHint")}
-        value={theme}
-        onChange={(value) => chooseTheme(value as Theme)}
-        options={THEME_ORDER.map((value) => ({
-          value,
-          label: t(`shell.theme.${value}`),
-          note: t(`preferences.themeNote.${value}`),
-        }))}
-      />
+      <SettingsSection
+        id={SECTION_ID}
+        tabIndex={-1}
+        title={t("nav.preferences")}
+      >
+        <ChoiceCard
+          title={t("common.language")}
+          hint={t("preferences.languageHint")}
+          value={locale}
+          onChange={(value) => setLocale(value as Locale)}
+          options={LOCALES.map((value) => ({
+            value,
+            // Each language in its own words, whatever the page shows now.
+            label: <span lang={value}>{LOCALE_NAMES[value]}</span>,
+            note: t(`preferences.languageNote.${value}`),
+          }))}
+        />
+        <ChoiceCard
+          title={t("shell.theme")}
+          hint={t("preferences.themeHint")}
+          value={theme}
+          onChange={(value) => chooseTheme(value as Theme)}
+          options={THEME_ORDER.map((value) => ({
+            value,
+            label: t(`shell.theme.${value}`),
+            note: t(`preferences.themeNote.${value}`),
+          }))}
+        />
+      </SettingsSection>
       <AccountCard />
     </>
   );
@@ -76,7 +84,12 @@ function ChoiceCard({
 }) {
   const hintId = useId();
   return (
-    <SettingsSection title={title} description={hint} descriptionId={hintId}>
+    <SettingsSection
+      title={title}
+      titleAs="h3"
+      description={hint}
+      descriptionId={hintId}
+    >
       <div className="@container">
         <RadioGroup
           aria-label={title}
@@ -115,7 +128,12 @@ function AccountCard() {
     ["preferences.workspace", me?.workspace?.name],
   ];
   return (
-    <SettingsSection title={t("preferences.account")} box>
+    <SettingsSection
+      id={PROFILE_ID}
+      tabIndex={-1}
+      title={t("preferences.account")}
+      box
+    >
       <dl className="m-0 grid grid-cols-[minmax(0,8.75rem)_minmax(0,1fr)] gap-x-4 gap-y-2 text-body">
         {rows.map(([label, value]) => (
           <div key={label} className="contents">
