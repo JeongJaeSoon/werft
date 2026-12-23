@@ -60,15 +60,30 @@ The migration list recorded in the backup must match the current checkout exactl
 <a id="백업-뒤에-지운-내용" />
 #### Content deleted since the backup
 
-Each deletion of agent memory (an agent deletes a file, or a person [erases an earlier revision's text](/agents/memory#옛-판-내용-지우기)) leaves one record under `deletions/` in the checkpoint bucket. A record holds the file's id, a revision number, and a time. It holds no path, no text, and not who deleted it. When the API starts, it reads these records before it takes requests and deletes again any memory that a restored database brought back. If the record cannot be written, nothing is deleted.
+Each deletion of agent memory (an agent deletes a file, or a person [erases an earlier revision's text](/agents/memory#옛-판-내용-지우기)) leaves one record under `deletions/` in the checkpoint bucket. A record holds the file's id, a revision number, and a time. It holds no path, no text, and not who deleted it. When the API starts, it reads these records before it takes requests and deletes again any memory that a restored database brought back.
+
+If the object store refuses the record, nothing is deleted. If it does not answer within 4 seconds, Werft cannot tell whether the record was stored, so it does not delete right away and says that it could not confirm the deletion. If the record was stored, the API deletes the content when it next starts. To delete it right away, delete it again.
 
 - **The original bucket must be readable.** The restore copies the records made since the backup from the original bucket named in the backup. If it cannot read them, it stops before it starts anything. For a LocalStack installation, the original `localstack` must be running.
 - **Stop the original installation's API and workers first.** Whatever the original deletes after the restore has read the records is not copied.
 - **If the original bucket is lost**, pass `--allow-missing-deletions` to restore without the records. Memory deleted since the backup may come back.
 - **An installation with the object store off** (`CHECKPOINT_OBJECT_STORE=disabled`) keeps no records. Memory deleted since the backup comes back with a restore, and the API logs a warning at every start.
+- **If you restored with an older release's checkout**, copy the original's deletion records to the new store yourself before you start the API. A release whose `scripts/restore.sh --help` does not list `--allow-missing-deletions` does not copy them. After the restore and its verification, run the following from the checkout of the release you are upgrading to. Set `AWS_REGION` and credentials that can read and write both buckets (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`) in the environment first.
 
-The following deletions leave no record. If they happened after the backup, the content may come back with the restore, so check it again afterwards.
+```bash
+# On AWS S3, leave AWS_ENDPOINT_URL out of both commands
+records="$(mktemp -d)"
+AWS_ENDPOINT_URL=http://127.0.0.1:<original-localstack-port> S3_BUCKET=<original-bucket> \
+  bun run scripts/lib/object-store-cli.ts download "$records" deletions/
+AWS_ENDPOINT_URL=http://127.0.0.1:<restored-localstack-port> S3_BUCKET=<restored-bucket> \
+  bun run scripts/lib/object-store-cli.ts upload "$records"
+```
 
+The commands print how many records they downloaded and uploaded. When the two numbers match, run the migrations and start the API.
+
+The following deletions leave no record. If they happened after the backup, the restore undoes them. Check them again afterwards, and repeat them where needed.
+
+- Revoked API keys, removed members, and deleted connections. They return to their state at the time of the backup and can be used again.
 - Session content removed by [unused session cleanup](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리)
 - Messages deleted in Slack
 - [Conversation records an admin deleted](/run-server/self-hosting/reference/storage#대화-기록의-관리자-삭제)
