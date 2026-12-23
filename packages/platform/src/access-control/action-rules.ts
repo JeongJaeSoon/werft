@@ -106,6 +106,7 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "audit_slack_text.manage": { roles: MANAGERS, primaryOwner: true },
   "session.cleanup_restore": { roles: MANAGERS },
   "session.execution_revoke": { roles: MANAGERS },
+  "session.admin_close_pull_requests": { roles: MANAGERS, outOfShare: true },
   // Each judged on its own, so seeing a conversation never lets anyone write
   // to it. No role or scope grants them, so they stay out of the console's
   // permission list.

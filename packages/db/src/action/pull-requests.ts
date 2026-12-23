@@ -507,6 +507,31 @@ export function createPostgresPullRequests(db: Database): PullRequestStore {
       return row?.agentId ?? null;
     },
 
+    async isFrozenSession(ownerId, sessionId) {
+      const [row] = await db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(
+          and(
+            eq(sessions.id, sessionId),
+            eq(sessions.ownerId, ownerId),
+            isNotNull(sessions.takeoverRequiredAt),
+          ),
+        )
+        .limit(1);
+      return row !== undefined;
+    },
+
+    async listPullRequestSources(ownerId, sessionId) {
+      const rows = await db
+        .select({ id: pushRequests.id })
+        .from(pushRequests)
+        .innerJoin(sessions, eq(sessions.id, pushRequests.sessionId))
+        .where(and(eq(sessions.id, sessionId), eq(sessions.ownerId, ownerId)))
+        .orderBy(asc(pushRequests.createdAt), asc(pushRequests.id));
+      return rows.map((row) => row.id);
+    },
+
     async findSource(ownerId, sessionId, pushRequestId) {
       const [row] = await db
         .select()

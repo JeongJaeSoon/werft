@@ -79,6 +79,7 @@ const MATRIX: Record<AuthorizationAction, [Target, string]> = {
   "session.admin_list": [onWorkspace, MANAGERS],
   "session.cleanup_restore": [onWorkspace, MANAGERS],
   "session.execution_revoke": [onWorkspace, MANAGERS],
+  "session.admin_close_pull_requests": [onSession, MANAGERS],
   "conversation.view": [on("conversation"), PEOPLE_ONLY],
   "conversation.post": [on("conversation"), PEOPLE_ONLY],
   "task.spawn": [on("conversation"), INSIDE],

@@ -236,6 +236,8 @@ function app(
     logger: { warn: () => {} },
     store: {
       previewAgent: async () => null,
+      isFrozenSession: async () => false,
+      listPullRequestSources: async () => [],
       failHeadMoved: async () => {},
       schedule: async (input) => {
         scheduleCalls.push(input);

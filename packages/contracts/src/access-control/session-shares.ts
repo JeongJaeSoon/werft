@@ -257,6 +257,30 @@ export const adminTerminateSessionRequestSchema = z
   })
   .strict();
 
+export const adminClosePullRequestsRequestSchema = z
+  .object({ justification: justificationSchema })
+  .strict();
+
+/** Numbers and states only: no title and no text of the session. */
+export const adminClosePullRequestsResponseSchema = z
+  .object({
+    pull_requests: z.array(
+      z
+        .object({
+          number: z.number().int().positive(),
+          state: z.enum(["closed", "merged", "open"]).meta({
+            description:
+              "`open` when it could not be closed. Send the request again to try those.",
+          }),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+export type AdminClosePullRequestsResponse = z.infer<
+  typeof adminClosePullRequestsResponseSchema
+>;
+
 /** The reason is kept on the session and its audit event. */
 export const adminSessionExecutionRequestSchema = z
   .object({ reason: justificationSchema })

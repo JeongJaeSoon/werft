@@ -408,6 +408,8 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // Revoking and restoring any session's execution Grant by its id, share
   // and private channel aside: it stops the run and opens no content.
   "session.execution_revoke",
+  // Closing a frozen session's open pull requests; it opens no content.
+  "session.admin_close_pull_requests",
   // A conversation's topics, threads, summary and turns.
   "conversation.view",
   // A new topic or a thread reply from the web, posted under the person.
@@ -521,6 +523,7 @@ const ACTION_RESOURCE_KINDS: Record<
   "audit_slack_text.manage": new Set(["workspace"]),
   "session.cleanup_restore": new Set(["workspace"]),
   "session.execution_revoke": new Set(["workspace"]),
+  "session.admin_close_pull_requests": new Set(["session"]),
   "conversation.view": new Set(["conversation"]),
   "conversation.post": new Set(["conversation"]),
   "task.spawn": new Set(["conversation"]),

@@ -199,6 +199,10 @@ export interface PullRequestStore {
   }): Promise<ScheduleOutcome>;
   /** The agent of a preview session; null for any other session. */
   previewAgent(ownerId: string, sessionId: string): Promise<string | null>;
+  /** Whether the owner's session is frozen: its requester was disabled. */
+  isFrozenSession(ownerId: string, sessionId: string): Promise<boolean>;
+  /** The session's push requests that may have a pull request, oldest first. */
+  listPullRequestSources(ownerId: string, sessionId: string): Promise<string[]>;
   /** null when the owner has no such push request in the session. */
   findSource(
     ownerId: string,
