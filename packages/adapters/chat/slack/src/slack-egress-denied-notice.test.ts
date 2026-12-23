@@ -120,9 +120,9 @@ test("where someone outside the company may read it, the line names no address a
     ),
   ).toEqual(
     [
-      "막힌 주소가 있습니다. 워크스페이스 어드민에게 물어보세요.",
-      "Some addresses were blocked. Ask a workspace admin.",
-      "ブロックされた宛先があります。ワークスペースの管理者に確認してください。",
+      "막힌 바깥 주소가 있어요. 에이전트 관리자가 콘솔의 막힌 기록에서 볼 수 있어요.",
+      "Some outside addresses were blocked. An agent admin can see them in the console's Refusal log.",
+      "ブロックされた外部の宛先があります。エージェント管理者がコンソールの「拒否の記録」で確認できます。",
     ].map((line) => ({ kind: "reply", text: `done\n\n${line}` })),
   );
 });

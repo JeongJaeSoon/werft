@@ -232,6 +232,24 @@ test("closing what was already told as ended says nothing, until it works again"
   expect(await told()).toHaveLength(2);
 });
 
+test.each([
+  ["pending", 1],
+  ["sending", 1],
+  ["sent", 1],
+  ["uncertain", 1],
+  ["voided_by_delete", 1],
+  ["failed", 2],
+])("ending again after an ended line left %s leaves %i line(s)", async (status, lines) => {
+  expect((await terminate()).outcome).toBe("accepted");
+  await client.query("UPDATE slack_outbox SET status = $1", [status]);
+  await db
+    .update(sessions)
+    .set({ admissionState: "active" })
+    .where(eq(sessions.id, sessionId));
+  expect((await terminate()).outcome).toBe("accepted");
+  expect(await told()).toHaveLength(lines);
+});
+
 test("a terminate is told as ended, and one of a session already stopping is not", async () => {
   await terminate();
   await terminate();

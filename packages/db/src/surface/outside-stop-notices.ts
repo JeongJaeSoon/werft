@@ -4,7 +4,7 @@ import {
   type SlackNoticeMessage,
   slackNoticeText,
 } from "@werft-ai/contracts";
-import { and, eq, like, sql } from "drizzle-orm";
+import { and, eq, like, ne, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { slackOutbox, turns, users } from "../schema.ts";
 import type {
@@ -52,6 +52,8 @@ async function toldSinceLastTurn(
     .where(
       and(
         like(slackOutbox.dedupeKey, `${keyPrefix}%`),
+        // A line Slack refused for good was never heard.
+        ne(slackOutbox.status, "failed"),
         sql`NOT EXISTS (SELECT 1 FROM ${turns}
           WHERE ${turns.sessionId} = ${sessionId}::uuid
             AND ${turns.createdAt} > ${slackOutbox.createdAt})`,
