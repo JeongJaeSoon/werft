@@ -1,3 +1,4 @@
+import type { GitHubWebhookFailure } from "@werft-ai/contracts";
 import { githubSignatureMatches } from "./webhook-signature.ts";
 
 /** A connection that may receive webhooks, with its stored secret. */
@@ -42,8 +43,21 @@ export type GitHubInstallationChange = {
 type DeliveryPayload = {
   action?: unknown;
   ref?: unknown;
-  repository?: { id?: unknown } | null;
+  repository?: { id?: unknown; full_name?: unknown } | null;
   installation?: { id?: unknown } | null;
+};
+
+/** What is kept of the deliveries, for the console. */
+export type GitHubWebhookLog = {
+  /** A delivery the secrets of `connections` verified, once it is handled. */
+  received(delivery: {
+    connections: Array<{ workspaceId: string; connectionId: string }>;
+    event: string | null;
+    repository: string | null;
+    failure: GitHubWebhookFailure | null;
+  }): Promise<void>;
+  /** A signature none of these connections' secrets verified. */
+  mismatched(connectionIds: string[]): Promise<void>;
 };
 
 export type GitHubWebhookAdmission =
@@ -62,6 +76,11 @@ export type GitHubWebhookOutcome =
   | { kind: "rate_limited"; retryAfter: number };
 
 const SIGNATURE_SHAPE = /^sha256=[0-9a-f]{64}$/;
+const EVENT_SHAPE = /^[a-z_]{1,64}$/;
+const REPOSITORY_SHAPE = /^[\w.-]{1,100}\/[\w.-]{1,100}$/;
+
+const matching = (value: unknown, shape: RegExp): string | null =>
+  typeof value === "string" && shape.test(value) ? value : null;
 
 /**
  * GitHub App deliveries. A delivery is accepted only when one stored webhook
@@ -69,7 +88,8 @@ const SIGNATURE_SHAPE = /^sha256=[0-9a-f]{64}$/;
  * counted and its body read: a push hands on which repository and ref it
  * names. A forged delivery takes no one's room; the secret read an App this
  * process has not found causes is counted instead, so such a flood is capped
- * and never refuses a real App.
+ * and never refuses a real App. What came of it is logged for the console; a
+ * log that cannot be written changes no answer.
  */
 export function createGitHubWebhookDeliveries(deps: {
   /** The connections of App `appId` with a webhook secret stored. */
@@ -77,8 +97,54 @@ export function createGitHubWebhookDeliveries(deps: {
   pushed: (push: GitHubPush) => Promise<void>;
   installationChanged?: (change: GitHubInstallationChange) => void;
   gate: GitHubWebhookGate;
+  log: GitHubWebhookLog;
+  logFailed: (error: unknown) => void;
 }) {
   const known = new Set<number>();
+
+  /** Hands on what a verified delivery says. */
+  const handle = async (
+    input: GitHubWebhookDelivery,
+    appId: number,
+    connectionIds: string[],
+    payload: DeliveryPayload | null,
+  ): Promise<void> => {
+    const installationId = positive(payload?.installation?.id);
+    if (installationId === null) return;
+    if (input.event === "installation") {
+      const action = payload?.action;
+      if (
+        action === "suspend" ||
+        action === "unsuspend" ||
+        action === "deleted"
+      ) {
+        deps.installationChanged?.({
+          appId,
+          installationId,
+          action,
+          connectionIds,
+        });
+      }
+      return;
+    }
+    const repositoryId = positive(payload?.repository?.id);
+    const ref = payload?.ref;
+    if (
+      input.event !== "push" ||
+      repositoryId === null ||
+      typeof ref !== "string"
+    ) {
+      return;
+    }
+    await deps.pushed({
+      installationId,
+      repositoryId,
+      ref,
+      connectionIds,
+      deliveryId: input.deliveryId,
+    });
+  };
+
   return {
     async receive(input: GitHubWebhookDelivery): Promise<GitHubWebhookOutcome> {
       const appId = Number(input.appId);
@@ -99,48 +165,57 @@ export function createGitHubWebhookDeliveries(deps: {
       const verified = secrets.filter((one) =>
         githubSignatureMatches(one.secret, input.body, signature),
       );
-      if (verified.length === 0) return "unauthorized";
+      if (verified.length === 0) {
+        // Not awaited: the answer takes as long for an App nobody connected.
+        if (secrets.length > 0) {
+          deps.log
+            .mismatched(secrets.map((one) => one.connectionId))
+            .catch(deps.logFailed);
+        }
+        return "unauthorized";
+      }
+      const logged = (
+        failure: GitHubWebhookFailure | null,
+        payload: DeliveryPayload | null = null,
+      ) =>
+        deps.log
+          .received({
+            connections: verified.map(({ workspaceId, connectionId }) => ({
+              workspaceId,
+              connectionId,
+            })),
+            event: matching(input.event, EVENT_SHAPE),
+            repository: matching(
+              payload?.repository?.full_name,
+              REPOSITORY_SHAPE,
+            ),
+            failure,
+          })
+          .catch(deps.logFailed);
       const admitted = await deps.gate.admit(String(appId));
       if (!admitted.ok) {
+        await logged("rate_limited");
         return { kind: "rate_limited", retryAfter: admitted.retryAfter };
       }
-      if (input.event !== "push" && input.event !== "installation")
-        return "accepted";
       let payload: DeliveryPayload | null;
       try {
         payload = JSON.parse(new TextDecoder().decode(input.body));
       } catch {
+        await logged("body_unreadable");
         return "accepted";
       }
-      const installationId = positive(payload?.installation?.id);
-      if (installationId === null) return "accepted";
-      const connectionIds = verified.map((one) => one.connectionId);
-      if (input.event === "installation") {
-        const action = payload?.action;
-        if (
-          action === "suspend" ||
-          action === "unsuspend" ||
-          action === "deleted"
-        ) {
-          deps.installationChanged?.({
-            appId,
-            installationId,
-            action,
-            connectionIds,
-          });
-        }
-        return "accepted";
+      try {
+        await handle(
+          input,
+          appId,
+          verified.map((one) => one.connectionId),
+          payload,
+        );
+      } catch (error) {
+        await logged("processing_failed", payload);
+        throw error;
       }
-      const repositoryId = positive(payload?.repository?.id);
-      const ref = payload?.ref;
-      if (repositoryId === null || typeof ref !== "string") return "accepted";
-      await deps.pushed({
-        installationId,
-        repositoryId,
-        ref,
-        connectionIds,
-        deliveryId: input.deliveryId,
-      });
+      await logged(null, payload);
       return "accepted";
     },
   };

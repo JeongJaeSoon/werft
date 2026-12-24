@@ -52,6 +52,7 @@ import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { Action } from "../components/setting-action.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
+import { sectionTarget } from "./integration-sections.tsx";
 import { FormDialog } from "./settings-entries.tsx";
 import { SECTIONS } from "./workspace-settings.tsx";
 
@@ -261,6 +262,7 @@ export function PasswordLoginSettings() {
     <div className={SECTIONS}>
       <OutcomeLine outcome={outcome} live />
       <SettingsSection
+        {...sectionTarget("password")}
         title={t("loginProviders.access.title")}
         description={t("loginProviders.access.description")}
         rows={
@@ -321,7 +323,7 @@ export function PasswordLoginSettings() {
           </>
         }
       />
-      <DangerZone title={t("workspace.danger")}>
+      <DangerZone {...sectionTarget("danger")} title={t("workspace.danger")}>
         <DangerZoneRow
           title={t("loginProviders.access.close.name")}
           description={t("loginProviders.access.closeDescription")}
@@ -556,6 +558,7 @@ export function CredentialLifetimeSettings() {
     <div className={SECTIONS}>
       <OutcomeLine outcome={outcome} live />
       <SettingsSection
+        {...sectionTarget("lifetimes")}
         title={t("credentialLifetimes.title")}
         description={t("credentialLifetimes.description")}
         rows={LIFETIME_KINDS.map((each) => {
@@ -589,6 +592,7 @@ export function CredentialLifetimeSettings() {
         })}
       />
       <SettingsSection
+        {...sectionTarget("existing")}
         title={t("credentialLifetimes.apply.title")}
         description={t("credentialLifetimes.apply.description", {
           days: API_KEY_APPLY_GRACE_DAYS,

@@ -3,6 +3,7 @@ import type {
   SurfaceCardClaim,
   SurfaceCardRendered,
   SurfaceCardSettleStore,
+  SurfaceToldPlace,
 } from "@werft-ai/platform";
 import { messageOf, SURFACE_CARD_SETTLE_WINDOW_MS } from "@werft-ai/platform";
 import { slackAiLabelSuffix, withSlackAiLabel } from "./slack-ai-label.ts";
@@ -239,6 +240,11 @@ export async function settleSlackCards(deps: {
   slack: Required<Pick<SlackBotApi, "updateMessage">>;
   botToken: (workspaceId: string, slackAppId: string) => Promise<string | null>;
   logger: SlackInboxLogger;
+  /**
+   * Whether a session told of other channels may speak in the card's place
+   * now. Without it such a card is left to the next pass.
+   */
+  mayTell?: (told: SurfaceToldPlace) => Promise<"yes" | "no" | "unknown">;
   /** For a started proposal's session link; none without it. */
   consoleOrigin?: string | null;
   batchSize: number;
@@ -304,9 +310,28 @@ export async function settleSlackCards(deps: {
           pass.deferred += 1;
           continue;
         }
+        const may = claim.told ? await deps.mayTell?.(claim.told) : "yes";
+        // Left as it is while its request waits, and drawn without what was
+        // asked and answered once it ends.
+        if (
+          may === undefined ||
+          (may !== "yes" && (await store.turnWaits(claim)))
+        ) {
+          await store.defer(claim, {
+            retryInMs: may === undefined ? 1_000 : timing.retryMs,
+            failed: false,
+            error: null,
+          });
+          pass.deferred += 1;
+          continue;
+        }
+        if (may === "unknown" && claim.attempts + 1 < timing.maxAttempts) {
+          await failed(claim, "channel_read_unconfirmed");
+          continue;
+        }
         const drawn = await drawChoice(
           store,
-          claim,
+          may === "yes" ? claim : { ...claim, detached: true },
           deps.consoleOrigin ?? null,
         );
         if (drawn === null) {

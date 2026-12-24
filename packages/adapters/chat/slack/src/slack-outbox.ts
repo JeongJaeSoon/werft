@@ -1,5 +1,6 @@
 import {
   DEFAULT_USER_LOCALE,
+  SLACK_NOTICE_MESSAGES,
   type SlackChannelSharing,
 } from "@werft-ai/contracts";
 import type {
@@ -13,6 +14,7 @@ import type {
   SurfaceOutboxLost,
   SurfaceOutboxSettle,
   SurfaceOutboxWriter,
+  SurfaceToldPlace,
 } from "@werft-ai/platform";
 import {
   CHANNEL_READ_WITHHELD_REASON,
@@ -23,6 +25,7 @@ import {
   OUTSIDERS_UNCONFIRMED_CODE,
   SURFACE_OUTBOX_KIND_TABLE,
   type SurfaceChannelLifecycle,
+  surfaceToldKey,
 } from "@werft-ai/platform";
 import {
   type RowDelivery,
@@ -192,8 +195,11 @@ export async function drainSlackOutbox(deps: {
   readersUntold?: Map<string, number>;
   /** Defaults to `SLACK_MEMBERS_WAIT_MS`. */
   membersWaitMs?: number;
-  /** Judges what a turn read of other channels; absent, no turn reads any. */
-  channelReads?: Pick<ChannelReadGate, "recheck">;
+  /**
+   * Judges what a turn read of other channels, and what a session was told of
+   * them; absent, no turn reads any.
+   */
+  channelReads?: Pick<ChannelReadGate, "recheck" | "mayTell">;
   logger: SlackInboxLogger;
   consoleOrigin: string | null;
   batchSize: number;
@@ -375,6 +381,97 @@ export async function drainSlackOutbox(deps: {
     });
     return { kind: "failed", code: CHANNEL_READ_WITHHELD_REASON };
   };
+  // Whether a session told of other channels may speak in a place now: who
+  // reads there, then whether they could read each channel it was told of.
+  const mayTell = async (
+    told: SurfaceToldPlace,
+  ): Promise<"yes" | "no" | "unknown"> => {
+    const { channels, dm, personUserId, ...to } = told;
+    try {
+      if (!dm) {
+        const [sharing, outsiders] = await Promise.all([
+          deps.sharingOf(to),
+          deps.outsidersIn?.(to),
+        ]);
+        if (sharing === "external" || outsiders === "present") return "no";
+        if (sharing !== "internal" || outsiders !== "absent") return "unknown";
+        // Someone may have joined since: the stored list says so.
+        if (!(await deps.readByMembersOnly?.(to))) return "unknown";
+        // From before the channels were kept: its readers are all there is.
+        if (channels === null) return "yes";
+      } else if (personUserId === null) {
+        return "no";
+      }
+      if (channels === null || deps.channelReads === undefined) {
+        return "unknown";
+      }
+      return await deps.channelReads.mayTell(
+        {
+          ...to,
+          person:
+            personUserId === null || !dm
+              ? null
+              : {
+                  userId: personUserId,
+                  isIn: async (channelId) =>
+                    (await deps.members?.membership({
+                      workspaceId: to.workspaceId,
+                      agentId: to.agentId,
+                      channelId,
+                      userId: personUserId,
+                    })) ?? "unconfirmed",
+                },
+        },
+        channels,
+      );
+    } catch (error) {
+      deps.logger.warn("Not judged whether a session may speak in Slack", {
+        error: messageOf(error),
+      });
+      return "unknown";
+    }
+  };
+  // Held, a session's words stay on the web and its work goes on. The thread
+  // is told, once, where; null lets the row go.
+  const toldHeld = async (
+    input: RowDeliveryInput,
+  ): Promise<DeliveryOutcome | null> => {
+    const { row } = input;
+    if (!row.told) return null;
+    const may = await mayTell(row.told);
+    if (may === "yes") return null;
+    const held: DeliveryOutcome =
+      may === "no"
+        ? { kind: "failed", code: CHANNEL_READ_WITHHELD_REASON }
+        : untold(input, "channel_read_unconfirmed");
+    if (held.kind !== "failed" || row.sessionLinkId === null) return held;
+    const locale = row.body.locale ?? DEFAULT_USER_LOCALE;
+    const link_url =
+      row.sessionId === null
+        ? undefined
+        : sessionUrl(deps.consoleOrigin, row.sessionId);
+    await deps.outbox.enqueue({
+      workspaceId: row.workspaceId,
+      agentId: row.agentId,
+      appId: row.appId,
+      installationId: row.installationId,
+      kind: "failure_notice",
+      channelId: row.channelId,
+      threadTs: row.threadTs,
+      surfaceUserId: null,
+      // Not the session's words, so neither named by its title nor held as
+      // they are; the link still refuses it once the thread is detached.
+      sessionId: null,
+      sessionLinkId: row.sessionLinkId,
+      body: {
+        text: SLACK_NOTICE_MESSAGES[locale].continuesOnWeb,
+        locale,
+        ...(link_url !== undefined && { link_url }),
+      },
+      dedupeKey: surfaceToldKey(row.sessionLinkId),
+    });
+    return held;
+  };
   // Rows with a line for members alone wait, together, this long a pass for
   // Slack to tell who reads their channels; past it, a moment each for what is
   // already known. A row not told by then goes without the line, on time.
@@ -445,6 +542,8 @@ export async function drainSlackOutbox(deps: {
   // The kind table picks the port: a notice goes through Notifiable, a
   // decision request through Approvable, the rest the sender posts itself.
   const deliver = async (input: RowDeliveryInput) => {
+    const held = await toldHeld(input);
+    if (held !== null) return held;
     switch (SURFACE_OUTBOX_KIND_TABLE[input.row.kind].send) {
       case "notify":
         // An approver's direct message goes only to one still a member.
@@ -603,6 +702,7 @@ export async function drainSlackOutbox(deps: {
         slack: { updateMessage },
         botToken: botTokenOf,
         logger: deps.logger,
+        mayTell,
         consoleOrigin: deps.consoleOrigin,
         batchSize: SLACK_CARD_SETTLE_TIMING.batchSize,
         deadline: until,
