@@ -66,7 +66,7 @@ import { openPauseReceipt, openSystemPark } from "./pause-control.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { pendingAttachmentWhere } from "./repository-attachments.ts";
 import { sessionAllowCovers } from "./request-places.ts";
-import { sessionAllowLasts } from "./session-allow-scope.ts";
+import { allowRunsOwnCall, sessionAllowLasts } from "./session-allow-scope.ts";
 import {
   announceInputWaitEnded,
   inputWaitBefore,
@@ -557,11 +557,15 @@ export function createPostgresWorkerPendingStore(
             settledAt: pendingRequests.settledAt,
             settledReason: pendingRequests.settledReason,
             inputHash: pendingRequests.inputHash,
-            lasts: sql<boolean>`COALESCE(${sessionAllowLasts(tx, {
-              attemptId: fence.attemptId,
-              inputHash: input.inputHash,
-              olderWorker: input.olderWorker === true,
-            })}, false)`,
+            stands: sql<boolean>`COALESCE(${
+              grant
+                ? allowRunsOwnCall(tx)
+                : sessionAllowLasts(tx, {
+                    attemptId: fence.attemptId,
+                    inputHash: input.inputHash,
+                    olderWorker: input.olderWorker === true,
+                  })
+            }, false)`,
           })
           .from(pendingRequests)
           .leftJoin(
@@ -616,6 +620,7 @@ export function createPostgresWorkerPendingStore(
           answer.success &&
           answer.data.kind === "permission" &&
           answer.data.decision === "allow" &&
+          row.stands &&
           (grant
             ? // Left for this very turn, handed to this attempt and not spent,
               // for the very call it was asked for.
@@ -628,7 +633,7 @@ export function createPostgresWorkerPendingStore(
                 input.grantRequestId,
                 input.turnId,
               ))
-            : row.lasts && answer.data.remember === "session") &&
+            : answer.data.remember === "session") &&
           sessionAllowCovers(
             await requestPlace(
               tx,
@@ -736,6 +741,7 @@ export function createPostgresWorkerPendingStore(
             allowSubject: pendingRequests.allowSubject,
             refusedCall: sql<boolean>`${pendingRequests.payload} ->> 'classifier' IS NOT NULL`,
             settledReason: pendingRequests.settledReason,
+            stands: sql<boolean>`COALESCE(${allowRunsOwnCall(tx)}, false)`,
           })
           .from(pendingRequests)
           .where(
@@ -890,6 +896,7 @@ export function createPostgresWorkerPendingStore(
               subject: row.allowSubject,
               refusedCall: row.refusedCall,
               withdrawn: row.settledReason === ALLOW_WITHDRAWN,
+              ended: !row.stands,
             },
           })),
         };

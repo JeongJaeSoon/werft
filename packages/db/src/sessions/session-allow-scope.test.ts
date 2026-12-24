@@ -156,6 +156,8 @@ const call = (): Call => {
   const id = `req_${randomUUID()}`;
   return { id, hash: createHash("sha256").update(id).digest("hex") };
 };
+/** The same call, asked again. */
+const sameAs = (asked: Call): Call => ({ ...call(), hash: asked.hash });
 
 async function ask(
   run: Run,
@@ -297,7 +299,7 @@ describe("a session started over", () => {
 
 describe("an allow given after the turn parked", () => {
   /** Parked on `calls`, each answered in turn; the worker that goes on. */
-  async function carried(answers: ("session" | "deny")[]) {
+  async function carried(answers: ("once" | "session" | "deny")[]) {
     const run = await started();
     const calls = answers.map(call);
     for (const asked of calls) await ask(run, asked);
@@ -350,6 +352,30 @@ describe("an allow given after the turn parked", () => {
     await spent(run, allow);
     expect(await checks(run, allow)).toEqual(ASKED_AGAIN);
   });
+
+  test.each(["once", "session"] as const)(
+    "(%s) runs its own call though that was asked again, until it is denied",
+    async (given) => {
+      const { run, calls } = await carried([given]);
+      const [allow] = calls as [Call];
+      const runs = async () =>
+        (
+          await gateway.allowCheck(run.worker.principal, {
+            ...run.worker.scope,
+            turn_id: run.turnId,
+            tool_call_id: "toolu_again",
+            input_hash: allow.hash,
+            allow: "grant",
+            request_id: allow.id,
+          })
+        ).allowed;
+      const again = sameAs(allow);
+      await ask(run, again);
+      expect(await runs()).toBe(true);
+      await answer(run, again, "deny");
+      expect(await runs()).toBe(false);
+    },
+  );
 });
 
 describe("a call denied after it", () => {
@@ -390,7 +416,16 @@ describe("a call denied after it", () => {
   });
 
   describe.each(["once", "session"] as const)("allowed (%s)", (given) => {
-    const sameAs = (asked: Call): Call => ({ ...call(), hash: asked.hash });
+    /** What the worker is handed for `asked` before it took any answer. */
+    const handed = async (run: Run, asked: Call) => {
+      const { answers } = await gateway.pendingControl(run.worker.principal, {
+        ...run.worker.scope,
+        turn_id: run.turnId,
+        answers_after: 0,
+      });
+      return answers.find(({ answer }) => answer.request_id === asked.id)
+        ?.answer;
+    };
 
     test("asked again and denied, the call it was given on does not run", async () => {
       const run = await started();
@@ -401,6 +436,10 @@ describe("a call denied after it", () => {
       await ask(run, again);
       await answer(run, again, "deny");
       expect((await serverRuns(run, allow)).kind).toBe("none");
+      expect(await handed(run, allow)).toMatchObject({
+        decision: "deny",
+        reason: expect.stringContaining("the same call was denied after that"),
+      });
     });
 
     test("denied beside it, or asked again and not denied, that call runs once", async () => {
@@ -413,6 +452,7 @@ describe("a call denied after it", () => {
       await answer(run, twin, "deny");
       // A call that never arrived is asked again; no one has answered yet.
       await ask(run, sameAs(allow));
+      expect(await handed(run, allow)).toMatchObject({ decision: "allow" });
       expect((await serverRuns(run, allow)).kind).toBe("spent");
       expect((await serverRuns(run, allow)).kind).not.toBe("spent");
     });
