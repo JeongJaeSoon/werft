@@ -1493,6 +1493,8 @@ export function createPostgresSessionReader(
           .length,
         turn_time_ms: turnTimes.get(row.id) ?? 0,
         last_turn_cut_off: cutOff.has(row.id),
+        closed_unfinished:
+          row.admissionState === "closed" && row.closedUnfinished === true,
         wakeup: wakeups.get(row.id) ?? null,
         admin_termination: row.adminStop,
         parent_conversation_id:

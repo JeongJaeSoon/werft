@@ -253,6 +253,21 @@ describe("상태 어휘", () => {
     // A closed session is done, unless it closed on a failure.
     [{ status: "stopped", admission_state: "closed" }, "finished", "done"],
     [{ status: "failed", admission_state: "closed" }, "failed", "failed"],
+    // Its rules closed it failed, or waiting on a recovery decision.
+    [
+      { status: "stopped", admission_state: "closed", closed_unfinished: true },
+      "failed",
+      "failed",
+    ],
+    [
+      {
+        status: "stopped",
+        admission_state: "closed",
+        closed_unfinished: false,
+      },
+      "finished",
+      "done",
+    ],
     // Cut off shows only while the session rests: at work again, it is over.
     [{ status: "idle", last_turn_cut_off: true }, "cut_off", "wait"],
     [{ status: "running", last_turn_cut_off: true }, "running", "run"],

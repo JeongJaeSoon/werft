@@ -208,7 +208,11 @@ export type SessionStateFields = Pick<
   Partial<
     Pick<
       SessionSummary,
-      "last_turn_cut_off" | "awaiting" | "pause_reason" | "admin_termination"
+      | "last_turn_cut_off"
+      | "awaiting"
+      | "pause_reason"
+      | "admin_termination"
+      | "closed_unfinished"
     >
   >;
 
@@ -224,8 +228,10 @@ export function sessionStateName(
     (session.admission_state === "stopped" && status === "idle")
   )
     return "stopped";
-  if (session.admission_state === "closed" && status !== "failed")
-    return "finished";
+  if (session.admission_state === "closed")
+    return status === "failed" || session.closed_unfinished
+      ? "failed"
+      : "finished";
   if (status === "idle" && session.last_turn_cut_off) return "cut_off";
   if (status === "needs_input" && session.awaiting?.includes("permission"))
     return "needs_approval";

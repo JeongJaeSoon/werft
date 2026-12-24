@@ -405,6 +405,17 @@ describe("the admin sessions table's status", () => {
         // Only a success is green: a stopped one rests.
         ["stopped", "idle", "멈춤", "2분"],
         ["stopped", "done", "마침", "2분", { admission_state: "closed" }],
+        [
+          "stopped",
+          "failed",
+          "실패",
+          "2분",
+          {
+            title: "실패한 채 닫힌 세션",
+            admission_state: "closed",
+            closed_unfinished: true,
+          },
+        ],
       ] as const
     ).map(([status, dot, words, duration, rest]) => ({
       session: summary({

@@ -154,6 +154,28 @@ describe("my sessions (/my-sessions)", () => {
     ).toEqual(["closed,stopped"]);
   });
 
+  test("a session its rules closed failed or undecided is failed among the ended, and waits for no one", async () => {
+    const closed = { admission_state: "closed" } as const;
+    const { routes } = server([
+      session("마친 일", "stopped", closed),
+      session("실패한 채 닫힌 일", "stopped", {
+        ...closed,
+        closed_unfinished: true,
+      }),
+      session("일하는 중", "running"),
+    ]);
+    renderAt("/my-sessions?tab=ended", routes);
+    expect(await titles()).toEqual(["마친 일", "실패한 채 닫힌 일"]);
+    const states = within(await table())
+      .getAllByRole("row")
+      .slice(1, -1)
+      .map((row) => row.querySelector("[data-slot=status-text]")?.textContent);
+    expect(states).toEqual(["마침", "실패"]);
+    await waitFor(() =>
+      expect(tabs()).toEqual(["전체 3", "진행 중 1", "끝남 2"]),
+    );
+  });
+
   test("a tab with nothing in it is left out, but not the open one", async () => {
     renderAt(
       "/my-sessions?tab=ended",

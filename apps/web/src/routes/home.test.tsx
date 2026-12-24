@@ -1881,8 +1881,8 @@ describe("내가 속한 팀", () => {
     ).toBe("/members/teams");
   });
 
-  test("팀이 없는 구성원에게도 홈에서 팀 목록으로 가는 길이 남는다", async () => {
-    renderAt("/", {
+  test("팀이 없는 구성원에게도 홈에서 팀 목록으로 가는 길이 남고, 설정의 모델 연결은 읽지 않는다", async () => {
+    const { api } = renderAt("/", {
       ...memberRoutes,
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     });
@@ -1895,6 +1895,10 @@ describe("내가 속한 팀", () => {
         .getByRole("link", { name: "모든 팀" })
         .getAttribute("href"),
     ).toBe("/members/teams");
+    await Bun.sleep(50);
+    expect(
+      api.calls.filter((call) => call.path.includes("/settings/connections")),
+    ).toEqual([]);
   });
 
   test("워크스페이스 관리자의 홈에는 팀 섹션이 없다", async () => {

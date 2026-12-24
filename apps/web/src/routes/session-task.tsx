@@ -61,7 +61,13 @@ export function SessionTaskClosing({
       <Alert asChild icon={<CircleCheck strokeWidth={1.5} />}>
         <section aria-label={t("session.task.closedTitle")}>
           <Text as="p" className="m-0 text-foreground">
-            {reasonLine(t, task.closed_reason)}
+            {/* A merge closes a failed one as completed: it is closed, not done. */}
+            {reasonLine(
+              t,
+              session.closed_unfinished && task.closed_reason === "completed"
+                ? null
+                : task.closed_reason,
+            )}
           </Text>
           {by ? (
             <Text as="p" variant="meta" className="m-0">

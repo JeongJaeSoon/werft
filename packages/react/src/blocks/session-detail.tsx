@@ -733,9 +733,10 @@ export function SessionDetail({
                   className="min-w-0 gap-1.5 text-control"
                 />
                 {/* A paused session otherwise reads the same as an idle one;
-                    a stopped, finished or waiting one has said it already. */}
+                    a stopped or waiting one has said it already, and why one
+                    is closed has a line of its own. */}
                 {detail.admission_state === "active" ||
-                finished ||
+                detail.admission_state === "closed" ||
                 stateSaysAdmission(detail) ? null : (
                   <StatusLabel
                     axis="admission"

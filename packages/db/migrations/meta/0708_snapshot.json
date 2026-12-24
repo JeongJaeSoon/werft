@@ -1,6 +1,6 @@
 {
-  "id": "2af797ac-f231-4bdc-9779-6be979520869",
-  "prevId": "98413cd5-b04c-4f3f-861a-996b3cfd2ab9",
+  "id": "a9bba13e-77df-4bf7-aefe-0f9b1f6dcce0",
+  "prevId": "2af797ac-f231-4bdc-9779-6be979520869",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -19365,6 +19365,18 @@
           "primaryKey": false,
           "notNull": true
         },
+        "instructions_by_user_id": {
+          "name": "instructions_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "instructions_by_kind": {
+          "name": "instructions_by_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "schedule": {
           "name": "schedule",
           "type": "jsonb",
@@ -19462,18 +19474,6 @@
         "deleted_at": {
           "name": "deleted_at",
           "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "instructions_by_user_id": {
-          "name": "instructions_by_user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "instructions_by_kind": {
-          "name": "instructions_by_kind",
-          "type": "text",
           "primaryKey": false,
           "notNull": false
         }
@@ -20430,6 +20430,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "answered_by_kind": {
+          "name": "answered_by_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "answer_surface": {
           "name": "answer_surface",
           "type": "text",
@@ -20516,12 +20522,6 @@
         },
         "checkpoint_ref": {
           "name": "checkpoint_ref",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "answered_by_kind": {
-          "name": "answered_by_kind",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -21870,6 +21870,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "workspace_stamp": {
+          "name": "workspace_stamp",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "workspace_retained_until": {
           "name": "workspace_retained_until",
           "type": "timestamp with time zone",
@@ -22254,9 +22260,9 @@
           "primaryKey": false,
           "notNull": false
         },
-        "workspace_stamp": {
-          "name": "workspace_stamp",
-          "type": "jsonb",
+        "closed_unfinished": {
+          "name": "closed_unfinished",
+          "type": "boolean",
           "primaryKey": false,
           "notNull": false
         }

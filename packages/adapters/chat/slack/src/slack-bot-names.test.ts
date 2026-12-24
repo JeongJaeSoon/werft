@@ -39,8 +39,8 @@ function setup(
     waitMs: 10,
   });
   return {
-    ask: (userId = "U0BOT") =>
-      names.botName({ workspaceId: "workspace", agentId: "agent", userId }),
+    ask: (userId = "U0BOT", agentId = "agent", workspaceId = "workspace") =>
+      names.botName({ workspaceId, agentId, userId }),
     calls: () => calls,
     logs,
     tick: (ms: number) => {
@@ -62,6 +62,19 @@ describe("createSlackBotNames", () => {
     expect(s.calls()).toBe(1);
     await s.ask("U0OTHER");
     expect(s.calls()).toBe(2);
+  });
+
+  test("a name read for one agent or workspace answers no other", async () => {
+    const s = setup([
+      async () => bot(NAME),
+      async () => bot("other-agent"),
+      async () => bot("other-workspace"),
+    ]);
+    expect(await s.ask()).toBe(NAME);
+    expect(await s.ask("U0BOT", "agent-2")).toBe("other-agent");
+    expect(await s.ask("U0BOT", "agent", "workspace-2")).toBe(
+      "other-workspace",
+    );
   });
 
   test("a name past its time is still answered at once, and the new one is there next", async () => {
