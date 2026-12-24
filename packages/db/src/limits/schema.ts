@@ -242,6 +242,12 @@ export const modelCalls = pgTable(
     // On the database's clock; its lease's end when nothing said. A call is
     // counted by it, and the request went duration_ms before.
     endedAt: timestamp("ended_at", { withTimezone: true }).notNull(),
+    // When this was written, or a late report wrote over `unreported`: tells
+    // a call that came after its day was added up. Not the transaction's
+    // start, which may be long before.
+    recordedAt: timestamp("recorded_at", { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
   },
   (table) => [
     check(
@@ -303,6 +309,7 @@ export const modelCalls = pgTable(
         table.outputTokens,
         table.cacheCreationInputTokens,
         table.cacheReadInputTokens,
+        table.recordedAt,
       )
       .where(sql`${table.sessionId} IS NOT NULL`),
     index("model_calls_conversation_idx")
@@ -322,6 +329,7 @@ export const modelCalls = pgTable(
         table.outputTokens,
         table.cacheCreationInputTokens,
         table.cacheReadInputTokens,
+        table.recordedAt,
       )
       .where(sql`${table.conversationId} IS NOT NULL`),
     // A person's own, of conversations; a session's are found through it.

@@ -1,5 +1,5 @@
 {
-  "id": "35158b4b-8f30-4e72-987d-0ad3806030c7",
+  "id": "382c1758-fbe4-4881-95a8-a11a9489aed6",
   "prevId": "bdfa62f5-4cb2-4f7f-abb1-db5efe506ecd",
   "version": "7",
   "dialect": "postgresql",
@@ -17000,6 +17000,13 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
+        },
+        "recorded_at": {
+          "name": "recorded_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
         }
       },
       "indexes": {
@@ -17207,6 +17214,12 @@
               "isExpression": false,
               "asc": true,
               "nulls": "last"
+            },
+            {
+              "expression": "recorded_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
             }
           ],
           "isUnique": false,
@@ -17304,6 +17317,12 @@
             },
             {
               "expression": "cache_read_input_tokens",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "recorded_at",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
