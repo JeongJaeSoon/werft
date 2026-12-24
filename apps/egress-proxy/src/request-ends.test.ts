@@ -64,19 +64,16 @@ describe("how API connection requests ended, as the proxy tells it", () => {
     expect(batches[0]?.ends[0]).not.toHaveProperty("at");
   });
 
-  test.each([503, 401])(
-    "a batch answered %i is sent again",
-    async (status) => {
-      const { batches, ends, warned } = api(status);
-      ends.open("row-1").end("done");
-      await ends.stop();
-      expect(warned).toContain("Egress request ends not sent at stop");
-      await ends.stop();
-      expect(batches.map(ids)).toEqual([["row-1"], ["row-1"]]);
-      await ends.stop();
-      expect(batches).toHaveLength(2);
-    },
-  );
+  test.each([503, 401])("a batch answered %i is sent again", async (status) => {
+    const { batches, ends, warned } = api(status);
+    ends.open("row-1").end("done");
+    await ends.stop();
+    expect(warned).toContain("Egress request ends not sent at stop");
+    await ends.stop();
+    expect(batches.map(ids)).toEqual([["row-1"], ["row-1"]]);
+    await ends.stop();
+    expect(batches).toHaveLength(2);
+  });
 
   test.each([400, 404, 413])(
     "a batch answered %i is dropped, and said so",
