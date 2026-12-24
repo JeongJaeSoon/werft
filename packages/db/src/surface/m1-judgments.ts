@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  CLOSING_ADMISSION_STATES,
   type ConversationId,
   type ConversationInputId,
   type ConversationJudgmentId,
@@ -13,7 +14,6 @@ import {
   type TaskProposalStartResult,
 } from "@werft-ai/contracts";
 import {
-  CLOSED_WORK_ADMISSION_STATES,
   type ClaimedReplyJudgment,
   type ConversationUnsolicitedTurnInput,
   JUDGMENT_BATCH_DEADLINE_MS,
@@ -142,7 +142,7 @@ export async function takeJudgmentForTurn(
           AND i.slack_channel_id = ${input.channelId}
           AND i.slack_ts = conversation_judgments.target_ts)`,
     )} END, 'closed') IN (${sql.join(
-      CLOSED_WORK_ADMISSION_STATES.map((state) => sql`${state}`),
+      CLOSING_ADMISSION_STATES.map((state) => sql`${state}`),
       sql`, `,
     )})`;
   return rowsOf(

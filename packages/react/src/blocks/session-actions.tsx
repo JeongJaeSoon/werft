@@ -4,6 +4,7 @@ import type {
   PendingRequest,
   SessionDetail as SessionDetailData,
 } from "@werft-ai/contracts";
+import { MOVING_ADMISSION_STATES } from "@werft-ai/contracts/admission-sets";
 import {
   Badge,
   Button,
@@ -1072,13 +1073,6 @@ export function PendingAnswers({
 
 type ControlAction = SessionControl["action"];
 
-// On the way to a state that takes different commands.
-const MOVING: ReadonlySet<SessionDetailData["admission_state"]> = new Set([
-  "pausing",
-  "resuming",
-  "stopping",
-]);
-
 /** Off the button row, behind its ⋯ menu. */
 const IN_MENU: ReadonlySet<ControlAction> = new Set(["interrupt", "restart"]);
 
@@ -1189,7 +1183,7 @@ export function SessionControls({
   // Focus sits on the outcome line only until a command other than
   // terminate is drawn again.
   const parked = useRef(false);
-  const moving = MOVING.has(session.admission_state);
+  const moving = MOVING_ADMISSION_STATES.includes(session.admission_state);
 
   // A command's button may leave with the new state, taking focus with it:
   // hand the keyboard to what the session takes now, until the state the

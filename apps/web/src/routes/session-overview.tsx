@@ -1,9 +1,6 @@
 import { Link } from "@tanstack/react-router";
-import type {
-  AdmissionState,
-  SessionStatus,
-  SessionSummary,
-} from "@werft-ai/contracts";
+import type { SessionStatus, SessionSummary } from "@werft-ai/contracts";
+import { QUIET_ADMISSION_STATES } from "@werft-ai/core";
 import { usePendingRequests } from "@werft-ai/react";
 import {
   isSessionCutOff,
@@ -114,12 +111,6 @@ const AT_WORK: ReadonlySet<SessionStatus> = new Set([
   "queued",
   "running",
   "needs_input",
-]);
-
-/** Admission states that say nothing beyond the status. */
-const QUIET_ADMISSION: ReadonlySet<AdmissionState> = new Set([
-  "active",
-  "closed",
 ]);
 
 /** The page's cost: what its rows cost, or null when none says (an older server). */
@@ -238,7 +229,7 @@ function Row({
       ? messages.cutOff
       : (waitWords ?? messages.status(session.status));
   const dot = cutOff ? "failed" : STATUS_DOT[session.status];
-  const admission = QUIET_ADMISSION.has(session.admission_state)
+  const admission = QUIET_ADMISSION_STATES.includes(session.admission_state)
     ? null
     : messages.admission(session.admission_state);
   const shortId = shortSessionId(session.id);

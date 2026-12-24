@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   type ControlAcceptedResponse,
+  ENDED_ADMISSION_STATES,
   KILL_RECEIPT_OPERATIONS,
   type TerminateReceiptResult,
   TURN_AGENT_DELETED_REASON,
@@ -736,11 +737,7 @@ export function createPostgresSessionControl(
           receipt_status: pendingKill ? "accepted" : "succeeded",
         };
         // One already on its way out was ended before this asked.
-        if (
-          !["closing", "closed", "stopping", "stopped"].includes(
-            session.admissionState,
-          )
-        ) {
+        if (!ENDED_ADMISSION_STATES.includes(session.admissionState)) {
           await hold.stoppedOutside(tx, {
             sessionId,
             kind: "ended",
