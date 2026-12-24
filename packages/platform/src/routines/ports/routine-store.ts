@@ -2,6 +2,7 @@ import type {
   LookAroundSource,
   RoutineHold,
   RoutineKind,
+  RoutineRunReason,
   RoutineSchedule,
   RoutineSkipReason,
   RoutineTimeZone,
@@ -91,7 +92,8 @@ export type RoutineRunRecord = {
   state: RoutineRunState;
   /**
    * Why the time did not run through: set on every `skipped` run and on a
-   * `failed` one, but for a run failed before reasons were kept.
+   * `failed` one, but for a run failed before reasons were kept and one closed
+   * on a deleted source.
    */
   reason: RoutineSkipReason | null;
   /** Scheduled times a `server_down` record covers; 0 on every other row. */
@@ -113,7 +115,9 @@ export type RoutineRunRecord = {
 };
 
 /** A run as the console reads it. */
-export type RoutineRunRead = RoutineRunRecord & {
+export type RoutineRunRead = Omit<RoutineRunRecord, "reason"> & {
+  /** The stored reason, or the deleted source that closed the run. */
+  reason: RoutineRunReason | null;
   /** Its session's provider tokens now; read only while the run is open. */
   sessionTokensNow: number | null;
   /**
@@ -237,6 +241,11 @@ export type RoutineJoinedSession = {
   lastTurn: TurnStatus | null;
   /** A turn of it waits on a person, the last or one before queued ones. */
   awaitsInput: boolean;
+  /**
+   * A message a turn of it came from was deleted, and no turn of it is under
+   * way: none runs or waits on a person's answer.
+   */
+  stoppedOnDeletedSource: boolean;
   /** What it has spent so far. */
   providerTokens: number;
 };
@@ -332,7 +341,8 @@ export interface RoutineStore {
   ): Promise<RoutineRunRecord>;
   /**
    * `open` to `ended`, which clears the misses in a row, or to `failed` for
-   * `reason`, which adds one and pauses an `on` routine it brings to the stop.
+   * `reason`, which adds one and pauses an `on` routine it brings to the stop;
+   * for `source_deleted` the misses in a row stay as they are.
    * A one-time routine is `ended` instead, however its run went: here, and
    * where `claim` or `skipRun` skips it.
    */
@@ -340,7 +350,7 @@ export interface RoutineStore {
   finishRun(
     runId: string,
     state: "failed",
-    reason: RoutineSkipReason,
+    reason: RoutineRunReason,
   ): Promise<RoutineRunFinish>;
   /**
    * Whether a budget refused a model call of a turn the run's routine asked

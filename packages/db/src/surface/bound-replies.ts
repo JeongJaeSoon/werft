@@ -119,18 +119,16 @@ async function btwRoute(
 
 /**
  * The Slack ts of the latest stop word of the reply's channel written after
- * it whose stop of the session ran: the stop cancelled the input queued then,
- * which the reply, waiting on its By The Way turn, would have been. Null for
- * none.
+ * it whose stop of the session ran: the stop cancelled the input queued then
+ * (its writer's alone, when they may not control the session), which the
+ * reply, waiting on its By The Way turn, would have been. Null for none.
  */
-const stoppedAfter = (
-  tx: Database,
-  reply: Pick<TaskReply, "sessionId" | "stopKeyPrefix" | "ts">,
-) =>
+const stoppedAfter = (tx: Database, reply: TaskReply) =>
   stopKeyedAfter(tx, {
     sessionId: reply.sessionId,
     keyPrefix: reply.stopKeyPrefix,
     after: reply.ts,
+    writer: reply,
   });
 
 /**

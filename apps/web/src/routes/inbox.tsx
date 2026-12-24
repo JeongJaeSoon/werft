@@ -182,7 +182,9 @@ function Inbox() {
       id: `${item.session_id}:${item.request.request_id}`,
       kind: item.request.kind === "permission" ? "approval" : "question",
       title: item.session_title ?? shortSessionId(item.session_id),
-      agent: item.agent_name ?? t("session.agent.none"),
+      agent:
+        item.agent_name ??
+        t(item.agent_hidden ? "session.agent.hidden" : "session.agent.none"),
       since: item.request.created_at,
       request: item,
     }));
@@ -203,7 +205,7 @@ function Inbox() {
     id: `stopped:${wait.wait_id}`,
     kind: "stopped",
     title: wait.session_title ?? shortSessionId(wait.session_id),
-    agent: wait.agent_name ?? t("session.agent.none"),
+    agent: wait.agent_name ?? t("session.agent.hidden"),
     since: wait.stopped_at,
     stopped: wait,
   }));
@@ -787,7 +789,7 @@ function StoppedDetail({ wait }: { readonly wait: StoppedWaitItem }) {
           },
         )}
       </p>
-      {wait.reason === "budget" ? (
+      {wait.reason === "budget" && wait.agent_id !== null ? (
         <BudgetStopHelp agentId={wait.agent_id} />
       ) : null}
       <div>

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  type AllowCheckRequest,
   type CheckpointRef,
   createSessionResponseSchema,
 } from "@werft-ai/contracts";
@@ -173,6 +174,14 @@ integration(
   () => {
     // Off unless a test turns it on, so the other tests register as before.
     let timedPark: TimedParkSettings | null = null;
+    // What a worker's check of an allow waits for before it is sent.
+    let beforeAllowCheck: () => Promise<void> = async () => {};
+    class HeldCheckClient extends HttpWorkerGatewayClient {
+      override async allowCheck(request: AllowCheckRequest) {
+        await beforeAllowCheck();
+        return super.allowCheck(request);
+      }
+    }
     const flow = flowHarness({
       prefix: "park_resume_e2e",
       catalog,
@@ -204,7 +213,7 @@ integration(
           generation: launch.generation,
           id: launch.executionId,
         },
-        gateway: new HttpWorkerGatewayClient({
+        gateway: new HeldCheckClient({
           baseUrl: base(),
           credential: launch.nonce,
           requestTimeoutMs: 5_000,
@@ -453,6 +462,62 @@ integration(
         status: "succeeded",
         error: null,
       });
+    }, 60_000);
+
+    test("an allow still being checked lets nothing through once the same call was asked beside it and denied", async () => {
+      const parked = await parkedOn({ tool: "Bash", input: DEPLOY });
+      await answer(parked.sessionId, {
+        request_id: parked.requestId,
+        kind: "permission",
+        action: "allow",
+      });
+      const denied = Promise.withResolvers<void>();
+      beforeAllowCheck = () => denied.promise;
+      const known = new Set([parked.requestId]);
+      const denyNext = async (what: string) => {
+        const asked = await until(async () => {
+          const rows = await pendingRows(parked.sessionId);
+          return rows.find((row) => !known.has(row.requestId));
+        }, what);
+        known.add(asked.requestId);
+        await answer(parked.sessionId, {
+          request_id: asked.requestId,
+          kind: "permission",
+          action: "deny",
+        });
+      };
+      try {
+        const resumed = await resume(
+          parked.sessionId,
+          parked.parkedTurnRowId,
+          (uuid) => [
+            { type: "await-input" },
+            {
+              type: "permissions",
+              requests: ["again", "beside"].map((id) => ({
+                tool: "Bash",
+                input: DEPLOY,
+                requestId: `sdk-${id}`,
+                toolUseId: `toolu_${id}`,
+              })),
+            },
+            { type: "emit", message: result(uuid) },
+            { type: "await-input" },
+          ],
+          async () => {
+            await denyNext("the call beside it to be asked");
+            denied.resolve();
+            await denyNext("the call it was given on to be asked again");
+          },
+        );
+        expect(resumed.runtime.permissionDecisions).toEqual([
+          expect.objectContaining({ behavior: "deny" }),
+          expect.objectContaining({ behavior: "deny" }),
+        ]);
+      } finally {
+        denied.resolve();
+        beforeAllowCheck = async () => {};
+      }
     }, 60_000);
 
     test("a request nobody answers parks by the clock, and its allow lets the same call through exactly once", async () => {

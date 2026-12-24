@@ -133,6 +133,7 @@ const RUN_REASON = {
   unchanged: "agent.routines.run.reason.unchanged",
   source_unreadable: "agent.routines.run.reason.source_unreadable",
   awaited_input: "agent.routines.run.reason.awaited_input",
+  source_deleted: "agent.routines.run.reason.source_deleted",
 } as const satisfies Record<NonNullable<RoutineRun["reason"]>, MessageKey>;
 
 export function RoutineDetailScreen() {

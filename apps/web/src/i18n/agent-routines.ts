@@ -133,6 +133,8 @@ export const agentRoutinesKo = {
     "에이전트가 읽을 수 없는 볼 곳이 있었습니다",
   "agent.routines.run.reason.awaited_input":
     "회차가 승인이나 답을 기다려 닫았습니다",
+  "agent.routines.run.reason.source_deleted":
+    "근거가 된 글이 지워져 닫았습니다",
   "agent.routines.run.pausedForInput":
     "승인이나 답을 기다리며 멈췄습니다. 에이전트 관리자가 답하면 이어 갑니다.",
   "agent.routines.run.skippedBehindInput":
@@ -388,6 +390,8 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
     "The agent could not read a place it watches",
   "agent.routines.run.reason.awaited_input":
     "Closed: the run waited for an approval or an answer",
+  "agent.routines.run.reason.source_deleted":
+    "Closed: a message the run was based on was deleted",
   "agent.routines.run.pausedForInput":
     "Paused to wait for an approval or an answer. It goes on once an agent admin answers.",
   "agent.routines.run.skippedBehindInput":
@@ -647,6 +651,8 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.reason.source_unreadable":
     "エージェントが読めない見る場所がありました",
   "agent.routines.run.reason.awaited_input": "承認か回答を待ったため閉じました",
+  "agent.routines.run.reason.source_deleted":
+    "根拠になったメッセージが削除されたため閉じました",
   "agent.routines.run.pausedForInput":
     "承認または回答を待って止まりました。エージェントの管理者が答えると続きます。",
   "agent.routines.run.skippedBehindInput":

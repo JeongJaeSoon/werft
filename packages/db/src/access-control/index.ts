@@ -3,7 +3,6 @@ export {
   administers,
   administersAsLiveMember,
   agentNamedInSession,
-  agentReachable,
   agentsAdministeredBy,
   agentsNamedInSessions,
   agentUsable,
@@ -80,7 +79,6 @@ export { callerKindOf, userKindNow } from "./person-kind.ts";
 export {
   keyReaches,
   lockAgentUsage,
-  lockAgentUse,
   lockApprover,
   lockPreviewFeed,
   lockPreviewManager,
@@ -100,6 +98,7 @@ export {
   behindPrivateChannel,
   conversationVisibleTo,
   createPostgresSessionShareStore,
+  inPublicChannel,
   ownerPrivateChannels,
   requestPlace,
   sessionAudienceCount,

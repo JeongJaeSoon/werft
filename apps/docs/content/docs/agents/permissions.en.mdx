@@ -191,18 +191,31 @@ Changing a team role is not blocked. Deleting a responsible team returns `409 TE
 - **Everyone in the workspace** (the default) or **Chosen teams only** (choose at least one team). The responsible team and admins can always use the agent.
 - A workspace admin can choose any team. An agent admin who is a `member` can add only teams they are in, and can remove any team.
 - It applies once the agent is published. Before that, only the people who manage it reach it.
-- It sets usage only and does not lift the limits on [members outside the responsible team](#outside-members). With chosen teams only, people outside those teams cannot post in web conversations, DMs included, or send new input to existing sessions.
+- Whoever can use the agent can call it from Slack channels, DMs and the web, and sees the sessions started in public channels, past ones included. It does not let them manage the agent or see its settings ([members outside the responsible team](#outside-members)).
+- With chosen teams only, people outside those teams cannot call the agent, see its public channel sessions, or send new input to existing sessions. It applies from the next request.
+- Whoever starts a session, its cost counts against the agent's monthly budget and the responsible team's usage. With a monthly budget of 0, nobody can start one.
 - Caller limits, which narrow tools, repositories and MCP servers per person, are stored separately.
 
 In the API this is `GET /v1/agents/{id}/usage` and `PUT /v1/agents/{id}/usage` (`If-Match` required).
 
 ### Members outside the responsible team [#outside-members]
 
-Only workspace admins, agent administrators, and responsible team members ("inside") can view and use an agent. No workspace setting widens this (behavior is always `none` / `managing_team`).
+Only workspace admins, agent administrators, and responsible team members ("inside") see an agent's screens and settings. What any other `member` can do depends on whether they are among [Who can use it](#who-can-use).
 
-- To an outside `member`, the agent is absent from lists and counts, and both reading and starting a session return `404`. Shared sessions remain visible with the agent hidden.
-- Slack mentions or DMs from an outside `member` start no session and return a short permission notice (unlinked Slack users get a link-account notice).
-- `workspace`-shared sessions are also visible only inside (`audience_limited: true` in `GET /v1/sessions/{id}/share`); usage totals stay unchanged while unreadable rows drop from recent achievements. Outside members still see sessions they started or sessions shared via `people`/`team`. Holding-team agents (recognized even if renamed) keep `workspace` sessions visible to all members with plain-text agent name and filtering until moved, while the agent page stays `404`.
+| What they can do | `member` who can use it | `member` who cannot |
+| --- | --- | --- |
+| The agent list and the agent's screens | Not shown (`404`) | Not shown (`404`) |
+| Start a session from a channel, a DM or the web | Yes. The agent is in the list to pick from (`GET /v1/usable-agents`) | No. Slack answers with a short permission notice |
+| A public channel's sessions | View, send messages, interrupt the running turn | Not shown |
+| Sessions of a private channel they are in now | View, send messages, control | Not shown |
+| Another person's `workspace` session started on the web or through the API | Not shown (`audience_limited: true` in `GET /v1/sessions/{id}/share`) | Not shown |
+| Make a channel's routine, or pause someone else's | No | No |
+| The agent's name in sessions, usage and achievements | Shown | Hidden |
+
+- Web and API sessions they started, and those shared with them through `people` or `team`, stay visible after they can no longer use the agent.
+- In the API a hidden agent has `agent_hidden: true` in place of its id and name. Usage folds hidden agents into one row and keeps the totals.
+- A session's cost is shown only to people inside and to the person who started it.
+- Holding-team agents (recognized even if renamed) keep `workspace` sessions visible to all members with plain-text agent name and filtering until moved, while the agent page stays `404`.
 - Every screen shows sessions by the same rule as the session list. A session you can't see leaves only its run in a routine's history, and reads "Session whose title you can't see" in a workspace admin's cleanup list.
 - A [Slack guest](/integrations/slack#guest-use) cannot use agents, nor see conversations and sessions that came from Slack.
 - Changing or leaving the responsible team applies from the next request for existing sessions too; open event streams close at the next check.

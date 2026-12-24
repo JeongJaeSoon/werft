@@ -143,7 +143,6 @@ export function personalMcpConnectionViewOf(
   return {
     server_id: record.id,
     name: record.name,
-    url: record.url,
     accepted_auth_kinds: record.acceptedAuthKinds,
     connection: {
       state: connection.state,

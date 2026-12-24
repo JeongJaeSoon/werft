@@ -184,6 +184,24 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
     expect(runs.querySelector("[data-slot=badge]")).toBeNull();
   });
 
+  test("a run closed for a deleted message says so, and a failed run with no reason says only that it failed", async () => {
+    const line = routine();
+    renderAt(
+      detailAt(line.id),
+      page(line, [
+        run({ state: "failed", reason: "source_deleted" }),
+        run({ state: "failed", reason: null }),
+      ]),
+    );
+    const runs = await screen.findByRole("table", { name: "회차 기록" });
+    const rows = await bodyRows(runs, 2);
+    const deleted = "근거가 된 글이 지워져 닫았습니다";
+    expect(rows[0]?.textContent).toContain("실패");
+    expect(rows[0]?.textContent).toContain(deleted);
+    expect(rows[1]?.textContent).toContain("실패");
+    expect(rows[1]?.textContent).not.toContain(deleted);
+  });
+
   test("an open run paused for its tokens says so and how to go on; one going on, or from a server without the field, does not", async () => {
     const line = routine({ run_token_max: 1_000 });
     const open = { state: "open", ended_at: null } as const;

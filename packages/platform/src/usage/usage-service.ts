@@ -50,22 +50,23 @@ import {
 } from "../limits/index.ts";
 import type { WorkerLimits } from "../scheduler/ports/execution-backend.ts";
 import { levelOfRuntime, viewerFor, viewerOf } from "../sessions/index.ts";
-import type {
-  AdminZeroedUsageRecord,
-  SessionByRequesterRecord,
-  UnknownPriceUsageRecord,
-  UsageAchievementCountsRecord,
-  UsageBreakdownFiguresRecord,
-  UsageBreakdownRecord,
-  UsageConversationCostRecord,
-  UsageNarrow,
-  UsageOutcomeFiguresRecord,
-  UsagePeopleRecord,
-  UsageReader,
-  UsageSummaryFilter,
-  UsageSummaryRecord,
-  UsageToolRecord,
-  UsageTotalsFilter,
+import {
+  type AdminZeroedUsageRecord,
+  HIDDEN_AGENT_ID,
+  type SessionByRequesterRecord,
+  type UnknownPriceUsageRecord,
+  type UsageAchievementCountsRecord,
+  type UsageBreakdownFiguresRecord,
+  type UsageBreakdownRecord,
+  type UsageConversationCostRecord,
+  type UsageNarrow,
+  type UsageOutcomeFiguresRecord,
+  type UsagePeopleRecord,
+  type UsageReader,
+  type UsageSummaryFilter,
+  type UsageSummaryRecord,
+  type UsageToolRecord,
+  type UsageTotalsFilter,
 } from "./ports/usage-reader.ts";
 
 // The rollup stops each column at the largest safe integer, as
@@ -243,8 +244,29 @@ function narrowed<F extends UsageTotalsFilter>(
   filter: F,
   narrow: UsageNarrow | undefined,
 ): F {
-  return narrow === undefined ? filter : { ...filter, narrow };
+  if (narrow === undefined) return filter;
+  return { ...filter, narrow: { ...narrow, ...ofAgent(filter, narrow) } };
 }
+
+/**
+ * The agent a read narrows to: one not named to the person answers as one
+ * that does not exist.
+ */
+function ofAgent(
+  filter: UsageTotalsFilter,
+  { agentId }: { agentId?: string | undefined },
+): { agentId?: string } {
+  if (agentId === undefined) return {};
+  const hidden =
+    filter.kind === "user" &&
+    filter.hiddenAgentIds?.includes(agentId.toLowerCase());
+  return { agentId: hidden ? HIDDEN_AGENT_ID : agentId };
+}
+
+const namedAgent = (row: { id: string | null; name: string | null }) =>
+  row.id === HIDDEN_AGENT_ID
+    ? { id: null, name: null, agent_hidden: true as const }
+    : { id: row.id, name: row.name };
 
 const DAY_MS = 86_400_000;
 
@@ -302,7 +324,17 @@ export function createUsageService(deps: {
     });
     const userId = actor.actor?.userId ?? null;
     if (userId !== null) {
-      return { kind: "user", ownerId: actor.ownerId, userId };
+      const { viewer } = await viewerFor(authorization, actor);
+      const hiddenAgentIds = await reader.agentsHiddenFrom(
+        actor.ownerId,
+        viewer,
+      );
+      return {
+        kind: "user",
+        ownerId: actor.ownerId,
+        userId,
+        ...(hiddenAgentIds.length > 0 && { hiddenAgentIds }),
+      };
     }
     throw new SessionServiceError(
       "FORBIDDEN",
@@ -310,24 +342,38 @@ export function createUsageService(deps: {
     );
   }
 
-  // Another workspace's agent, or none, is not found for anyone; only then
-  // does the caller's standing on it decide.
-  async function agentFilter(
+  // Another workspace's agent, one the caller is not told of, or none, is not
+  // found; only then does the caller's standing on it decide.
+  async function requireAgent(
     actor: Caller,
     agentId: string | undefined,
-  ): Promise<UsageTotalsFilter> {
+    action: "usage.agent_read" | "usage.people_read",
+  ): Promise<string> {
+    const { viewer } = await viewerFor(authorization, actor);
     if (
       agentId === undefined ||
-      !(await reader.agentExists(actor.ownerId, agentId))
+      !(await reader.agentExists(actor.ownerId, agentId)) ||
+      (await reader.agentsHiddenFrom(actor.ownerId, viewer)).includes(
+        agentId.toLowerCase(),
+      )
     ) {
       throw new SessionServiceError("NOT_FOUND", "Agent not found");
     }
-    await requirePermitted(authorization, actor, "usage.agent_read", {
+    await requirePermitted(authorization, actor, action, {
       kind: "agent",
       id: agentId,
     });
-    return { kind: "agent", ownerId: actor.ownerId, agentId };
+    return agentId;
   }
+
+  const agentFilter = async (
+    actor: Caller,
+    agentId: string | undefined,
+  ): Promise<UsageTotalsFilter> => ({
+    kind: "agent",
+    ownerId: actor.ownerId,
+    agentId: await requireAgent(actor, agentId, "usage.agent_read"),
+  });
 
   const limitsService = createLimitsService(deps);
 
@@ -415,10 +461,8 @@ export function createUsageService(deps: {
           ? null
           : await reader.usageSummaryGroups(filter, period, query.group_by);
       const summary = grouped ?? (await reader.usageSummary(filter, period));
-      // An agent's name is on every session of it the caller reads; another
-      // person is named only to the installation reader.
+      // Another person is named only to the installation reader.
       const named = (id: string | null) =>
-        query.group_by === "agent" ||
         filter.kind === "installation" ||
         (filter.kind === "user" && id === filter.userId);
       return {
@@ -426,8 +470,12 @@ export function createUsageService(deps: {
         ...(grouped
           ? {
               groups: grouped.groups.map((group) => ({
-                id: group.id,
-                name: named(group.id) ? group.name : null,
+                ...(query.group_by === "agent"
+                  ? namedAgent(group)
+                  : {
+                      id: group.id,
+                      name: named(group.id) ? group.name : null,
+                    }),
                 session_count: group.sessionCount,
                 run_seconds: group.runSeconds,
                 cost_usd: group.costUsd,
@@ -485,8 +533,7 @@ export function createUsageService(deps: {
         ...(query.group_by === "agent"
           ? {
               groups: outcomes.groups.map((group) => ({
-                id: group.id,
-                name: group.name,
+                ...namedAgent(group),
                 ...figures(group),
               })),
             }
@@ -508,9 +555,9 @@ export function createUsageService(deps: {
           since: query.since,
           ...(query.until === undefined ? {} : { until: query.until }),
         },
-        ...(query.scope === "agent" || query.agent_id === undefined
+        ...(query.scope === "agent"
           ? {}
-          : { agentId: query.agent_id }),
+          : ofAgent(filter, { agentId: query.agent_id })),
         ...(query.type_id === undefined ? {} : { typeId: query.type_id }),
         ...(query.category_id === undefined
           ? {}
@@ -564,8 +611,7 @@ export function createUsageService(deps: {
           ...counts(row),
         })),
         by_agent: read.byAgent.map((row) => ({
-          id: row.id,
-          name: row.name,
+          ...namedAgent(row),
           session_count: row.sessionCount,
           cost_usd: row.costUsd,
           achievement_count: row.achievementCount,
@@ -581,8 +627,9 @@ export function createUsageService(deps: {
           review_state: row.reviewState,
           type_key: row.typeKey,
           type_name: row.typeName,
-          agent_id: row.agentId,
-          agent_name: row.agentName,
+          ...(row.agentId === HIDDEN_AGENT_ID
+            ? { agent_id: null, agent_name: null, agent_hidden: true as const }
+            : { agent_id: row.agentId, agent_name: row.agentName }),
           session_cost_usd: row.sessionCostUsd,
           session_achievement_count: row.sessionAchievementCount,
           file_changes: row.fileChanges,
@@ -626,11 +673,11 @@ export function createUsageService(deps: {
           ? {}
           : {
               by: query.by,
-              top: series.top.map((key) => ({
-                key: key.key,
-                label: key.label,
-                kind: key.kind,
-                cost_usd: key.costUsd,
+              top: series.top.map(({ key, label, kind, costUsd }) => ({
+                ...(key === HIDDEN_AGENT_ID
+                  ? { key: null, label: null, kind: "hidden" as const }
+                  : { key, label, kind }),
+                cost_usd: costUsd,
               })),
             }),
         unknown_price: unknownPriceFigures(
@@ -655,9 +702,9 @@ export function createUsageService(deps: {
           ...(bucket.top === undefined || bucket.restCostUsd === undefined
             ? {}
             : {
-                top: bucket.top.map((key) => ({
-                  key: key.key,
-                  cost_usd: key.costUsd,
+                top: bucket.top.map(({ key, costUsd }) => ({
+                  key: key === HIDDEN_AGENT_ID ? null : key,
+                  cost_usd: costUsd,
                 })),
                 rest_cost_usd: bucket.restCostUsd,
               }),
@@ -699,8 +746,9 @@ export function createUsageService(deps: {
             );
       return {
         rows: shown.map(({ key, label, conversation, ...figures }) => ({
-          key,
-          label,
+          ...(key === HIDDEN_AGENT_ID
+            ? { key: null, label: null, agent_hidden: true as const }
+            : { key, label }),
           ...breakdownFigures(figures),
           cost_usd: breakdownRowCost(figures),
           ...conversationOf(conversation),
@@ -774,13 +822,7 @@ export function createUsageService(deps: {
           id: actor.ownerId,
         });
       } else {
-        if (!(await reader.agentExists(actor.ownerId, agentId))) {
-          throw new SessionServiceError("NOT_FOUND", "Agent not found");
-        }
-        await requirePermitted(authorization, actor, "usage.people_read", {
-          kind: "agent",
-          id: agentId,
-        });
+        await requireAgent(actor, agentId, "usage.people_read");
       }
       const read = await reader.usagePeople(
         narrowOf(actor, query) ?? { ownerId: actor.ownerId },
@@ -896,7 +938,7 @@ export function createUsageService(deps: {
           since: query.since,
           ...(query.until === undefined ? {} : { until: query.until }),
         },
-        ...(query.agent_id === undefined ? {} : { agentId: query.agent_id }),
+        ...ofAgent(filter, { agentId: query.agent_id }),
       };
       // Every date of a longer period would be thousands of rows; such a
       // period answers as before, without them.
@@ -935,7 +977,7 @@ export function createUsageService(deps: {
           since: query.since,
           ...(query.until === undefined ? {} : { until: query.until }),
         },
-        ...(query.agent_id === undefined ? {} : { agentId: query.agent_id }),
+        ...ofAgent(filter, { agentId: query.agent_id }),
       };
       const { viewer } = await viewerFor(authorization, actor);
       const page = await reader.usageToolCalls(filter, {
@@ -953,6 +995,7 @@ export function createUsageService(deps: {
           session_id: call.sessionId,
           title: call.title,
           agent: call.agent,
+          ...(call.agentHidden ? { agent_hidden: true as const } : {}),
           occurred_at: call.occurredAt.toISOString(),
           duration_ms: call.durationMs,
           outcome: call.outcome,

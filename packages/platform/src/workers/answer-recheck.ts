@@ -19,6 +19,10 @@ export const APPROVER_CHANGED_MESSAGE = `${NOT_RUN} It needs a new approval. Mak
 /** For a call auto mode refused, which asks nobody when it is made again. */
 export const REFUSED_CALL_APPROVER_CHANGED_MESSAGE = `${NOT_RUN} Making the same call again asks nobody.`;
 
+/** For an allow that ended before the worker took it. */
+export const ALLOW_ENDED_MESSAGE =
+  "The call was approved but not run: the same call was denied after that, or the session was started over.";
+
 /** judgeGiver, for an allow the worker holds and asks about before its call. */
 export async function judgeHeldAllow(...judged: Parameters<typeof judgeGiver>) {
   try {
@@ -74,7 +78,8 @@ export function standingAnswers(
       if (
         authorization !== undefined &&
         allow !== undefined &&
-        allow.withdrawn !== true
+        allow.withdrawn !== true &&
+        allow.ended !== true
       ) {
         const judged = await judgeGiverSafely(
           authorization,
@@ -100,9 +105,11 @@ export function standingAnswers(
           request_id: answer.request_id,
           decision: "deny",
           reason:
-            allow?.refusedCall === true
-              ? REFUSED_CALL_APPROVER_CHANGED_MESSAGE
-              : APPROVER_CHANGED_MESSAGE,
+            allow?.ended === true
+              ? ALLOW_ENDED_MESSAGE
+              : allow?.refusedCall === true
+                ? REFUSED_CALL_APPROVER_CHANGED_MESSAGE
+                : APPROVER_CHANGED_MESSAGE,
         },
       };
     }),
