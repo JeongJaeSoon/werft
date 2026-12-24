@@ -3,7 +3,13 @@ import {
   requesterAuthSchema,
   type SlackUserKind,
 } from "@werft-ai/contracts";
-import type { AttemptRequesters } from "@werft-ai/platform";
+import {
+  type AttemptRequesters,
+  type TextAuthor,
+  textAuthorsOf,
+  UNKNOWN_AUTHOR,
+  UNRECORDED_AUTHOR,
+} from "@werft-ai/platform";
 import { and, asc, eq, type SQL, sql } from "drizzle-orm";
 import {
   createPostgresSlackGuestSetting,
@@ -17,7 +23,9 @@ import {
 import { UUID } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents, sessions, turns } from "../schema.ts";
+import type { PersonKind } from "../schema-shared.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { beforePostAuthors } from "./post-authors-since.ts";
 
 type TurnRequesterKind = SlackUserKind | "unknown" | null;
 
@@ -160,6 +168,74 @@ export async function creditedRequesterKindOf(
     : turnRequesterKindOf(db, workspaceId, turn);
 }
 
+/** One whose words the turns take in, and how those reached them. */
+type Voice<Turn extends AskedTurn> =
+  | { by: "asker"; turn: Turn }
+  // `turnId`: the turn, when an older release kept no author of its post.
+  | { by: "writer"; author: TextAuthor; turnId: number | null }
+  | {
+      by: "answerer";
+      userId: string | null;
+      kind: PersonKind | null;
+      question: boolean;
+    };
+
+/**
+ * Everyone whose words the turns take in: who asked for each, and of a
+ * session's turn (`id`) also who wrote what it was given beside its own input
+ * and who answered what it asked. What a turn's tools are lent
+ * (`anyOutside`) and how the agent's memory reaches it (`askedInsideAgent`)
+ * are both judged on this list, and on nobody else.
+ */
+async function voicesOf<Turn extends AskedTurn & { id?: number }>(
+  db: Database,
+  asked: readonly Turn[],
+): Promise<Voice<Turn>[]> {
+  const askers = asked.map((turn) => ({ by: "asker" as const, turn }));
+  const ids = asked.flatMap((turn) => turn.id ?? []);
+  if (ids.length === 0) return askers;
+  const written = rowsOf<{ author: unknown; turn_id: string | null }>(
+    await db.execute(sql`
+      SELECT DISTINCT author,
+        CASE WHEN author->>'standing' = 'unrecorded' THEN t.id END AS turn_id
+      FROM turns t CROSS JOIN LATERAL jsonb_array_elements(COALESCE(
+        t.text_authors,
+        CASE WHEN ${beforePostAuthors(sql`t.created_at`)}
+          THEN ${JSON.stringify([UNRECORDED_AUTHOR])}::jsonb
+          ELSE ${JSON.stringify([UNKNOWN_AUTHOR])}::jsonb END)) author
+      WHERE t.id = ANY(${sql.param(ids)}::bigint[])`),
+  );
+  const answered = rowsOf<{
+    user_id: string | null;
+    kind: PersonKind | null;
+    question: boolean;
+  }>(
+    await db.execute(sql`
+      SELECT DISTINCT p.answered_by->>'actor_user_id' AS user_id,
+        p.answered_by_kind AS kind, p.kind = 'question' AS question
+      FROM turns t
+      JOIN pending_requests p ON p.session_id = t.session_id
+        AND p.turn_id = t.id AND p.answered_at IS NOT NULL
+      WHERE t.id = ANY(${sql.param(ids)}::bigint[])`),
+  );
+  return [
+    ...askers,
+    ...written.flatMap(({ author, turn_id }) =>
+      textAuthorsOf([author]).map((one) => ({
+        by: "writer" as const,
+        author: one,
+        turnId: turn_id === null ? null : Number(turn_id),
+      })),
+    ),
+    ...answered.map(({ user_id, kind, question }) => ({
+      by: "answerer" as const,
+      userId: user_id,
+      kind,
+      question,
+    })),
+  ];
+}
+
 /** The posts the turns came from, each once a session. */
 async function postsOf(db: Database, ids: readonly number[]) {
   if (ids.length === 0) return [];
@@ -185,7 +261,8 @@ const eachOnce = <T>(rows: readonly T[]): T[] => [
   ...new Map(rows.map((row) => [JSON.stringify(row), row])).values(),
 ];
 
-type Who = { kind: string | null; id: string | null };
+/** `team`: a Slack person's, null when it is not known. */
+type Who = { kind: string | null; id: string | null; team: string | null };
 
 /**
  * How many posts or people one statement is asked of. PostgreSQL compiles a
@@ -211,7 +288,9 @@ async function authorsOf(
     authors.push(
       ...rowsOf<Who>(
         await db.execute(sql`
-          SELECT DISTINCT i.requester_kind AS kind, i.requester_id AS id
+          SELECT DISTINCT i.requester_kind AS kind, i.requester_id AS id,
+            CASE i.requester_kind WHEN 'slack_user' THEN i.slack_team_id END
+              AS team
           FROM unnest(${sql.param(some.map((post) => post.session))}::uuid[],
             ${sql.param(some.map((post) => post.team))}::text[],
             ${sql.param(some.map((post) => post.channel))}::text[],
@@ -229,49 +308,51 @@ async function authorsOf(
   return authors;
 }
 
-/** Who answered what the turns asked. */
-async function answerersOf(
-  db: Database,
-  ids: readonly number[],
-): Promise<Who[]> {
-  if (ids.length === 0) return [];
-  return rowsOf<Who>(
-    await db.execute(sql`
-      SELECT DISTINCT 'user' AS kind, p.answered_by->>'actor_user_id' AS id
-      FROM turns t
-      JOIN pending_requests p ON p.session_id = t.session_id
-        AND p.turn_id = t.id AND p.answer_sequence IS NOT NULL
-      WHERE t.id = ANY(${sql.param(ids)}::bigint[])`),
-  );
-}
-
 /**
- * Whether everyone whose words the turns take in is known to be inside the
- * agent now (`insideAgent`): who asked, and for a session's turn (`id`) also
- * who wrote each post it came from and who answered what it asked. A post
- * with no input of the session's own turns is by nobody known. A key and a
- * routine are their maker's. A turn of the agent's own is the one's it counts
- * with (`turnRequestersOf`). False when nobody is known to have asked.
+ * Whether everyone whose words the turns take in (`voicesOf`) is known to be
+ * inside the agent now (`insideAgent`). A key and a routine are their maker's.
+ * A turn of the agent's own is the one's it counts with (`turnRequestersOf`),
+ * and what the agent wrote is nobody's. A Slack person counts only as the
+ * member they were when the turn took their post; a bot, or one nobody knows,
+ * is never inside. Of a turn an older release gave posts to, their writers
+ * are looked for among the inputs of the session's own turns. False when
+ * nobody is known to have asked.
  */
 export async function askedInsideAgent(
   db: Database,
   agent: { workspaceId: string; agentId: string },
   asked: readonly (AskedTurn & { id?: number })[],
 ): Promise<boolean> {
-  const askers = asked
-    .filter(
-      (turn) =>
-        turn.requesterKind !== "agent" ||
+  const named: Who[] = [];
+  const unrecorded: number[] = [];
+  for (const voice of await voicesOf(db, asked)) {
+    if (voice.by === "asker") {
+      const { requesterKind, requesterAuth } = voice.turn;
+      if (
+        requesterKind !== "agent" ||
         ROOTED_REQUESTER_METHODS.has(
-          (turn.requesterAuth as { method?: unknown } | null)?.method,
-        ),
-    )
-    .map(askerOf);
-  const ids = asked.flatMap((turn) => turn.id ?? []);
-  const who = eachOnce<Who>([
-    ...askers,
-    ...(await authorsOf(db, agent.workspaceId, await postsOf(db, ids))),
-    ...(await answerersOf(db, ids)),
+          (requesterAuth as { method?: unknown } | null)?.method,
+        )
+      ) {
+        named.push({ ...askerOf(voice.turn), team: null });
+      }
+    } else if (voice.by === "answerer") {
+      named.push({ kind: "user", id: voice.userId, team: null });
+    } else if (voice.turnId !== null) {
+      unrecorded.push(voice.turnId);
+    } else if (voice.author.kind === "user") {
+      named.push({ kind: "user", id: voice.author.id, team: null });
+    } else if (voice.author.kind !== "agent") {
+      const { author } = voice;
+      if (author.kind !== "slack_user" || author.standing !== "member") {
+        return false;
+      }
+      named.push({ kind: "slack_user", id: author.id, team: author.team_id });
+    }
+  }
+  const who = eachOnce([
+    ...named,
+    ...(await authorsOf(db, agent.workspaceId, await postsOf(db, unrecorded))),
   ]);
   if (who.length === 0) return false;
   if (who.some(({ kind, id }) => kind === null || id === null)) return false;
@@ -300,15 +381,18 @@ async function allInsideAgent(
           WHEN 'routine' THEN r.created_by_user_id
           END AS id
         FROM (
-          SELECT who.kind, who.id, CASE WHEN who.id ~* ${UUID.source}
+          SELECT who.kind, who.id, who.team, CASE WHEN who.id ~* ${UUID.source}
             THEN who.id::uuid END AS uuid
           FROM unnest(${sql.param(who.map(({ kind }) => kind))}::text[],
-            ${sql.param(who.map(({ id }) => id))}::text[]) AS who (kind, id)
+            ${sql.param(who.map(({ id }) => id))}::text[],
+            ${sql.param(who.map(({ team }) => team))}::text[])
+            AS who (kind, id, team)
         ) named
         LEFT JOIN linked_accounts la ON named.kind = 'slack_user'
           AND la.workspace_id = ${agent.workspaceId}::uuid
           AND la.provider = 'slack' AND la.status <> 'revoked'
           AND la.external_user_id = named.id
+          AND (named.team IS NULL OR la.external_tenant = named.team)
         LEFT JOIN api_keys k ON named.kind = 'api_key' AND k.id = named.uuid
         LEFT JOIN routines r ON named.kind = 'routine' AND r.id = named.uuid
       )
@@ -338,9 +422,11 @@ const ROOTED = sql.join(
  * that goes on from another (`carried_from`) counts that turn with all it was
  * delivered with, and one delivered with a cut-off turn's input first
  * (`cutOffInput`) counts that turn, whose own input it was given and not what
- * was put before it.
+ * was put before it. With `again`, one that takes a cut-off turn up again, by
+ * a person's word or by itself, counts that turn too with all it was
+ * delivered with.
  */
-function countedSequences(sessionId: string, named: SQL): SQL {
+function countedSequences(sessionId: string, named: SQL, again: boolean): SQL {
   // `delivered`: the turn counts with what it was delivered with, not for its
   // own input alone. Each step goes to a lower sequence, so it ends.
   return sql`${turns.sequence} IN (
@@ -353,10 +439,12 @@ function countedSequences(sessionId: string, named: SQL): SQL {
       JOIN turns t ON t.session_id = ${sessionId}
         AND t.sequence = counted.sequence
       CROSS JOIN LATERAL (
-        SELECT t.prepended_turn AS sequence, false AS delivered
+        SELECT t.prepended_turn AS sequence,
+          t.prepend_skip_reason IS NOT NULL AS delivered
         WHERE counted.delivered
           AND t.prepended_turn < t.sequence
-          AND t.prepend_skip_reason IS NULL
+          AND (t.prepend_skip_reason IS NULL OR (${again}
+            AND t.prepend_skip_reason IN ('continuation', 'retry')))
         UNION ALL
         SELECT source.sequence, true FROM turns source
         WHERE t.requester_auth #>> '{carried_from,turn}' IS NOT NULL
@@ -419,6 +507,7 @@ export async function requestAskedOnlyBy(
           sql`own.id = (SELECT request.turn_id FROM pending_requests request
             WHERE request.session_id = own.session_id
               AND request.request_id = ${requestId})`,
+          false,
         ),
       ),
     );
@@ -491,10 +580,7 @@ export async function turnAskedFromOutside(
   );
 }
 
-/**
- * The turns `countedSequences` picks out by `named`, with who asked for each
- * and what was kept of those who answered its questions.
- */
+/** The turns `countedSequences` picks out by `named`, with who asked for each. */
 async function countedTurns(db: Database, sessionId: string, named: SQL) {
   const rows = await db
     .select({
@@ -505,9 +591,6 @@ async function countedTurns(db: Database, sessionId: string, named: SQL) {
       requesterKind: turns.requesterKind,
       requesterId: turns.requesterId,
       requesterAuth: turns.requesterAuth,
-      answeredOutside: sql<boolean>`COALESCE(answered.outside, false)`,
-      // Answered on an image that kept no kind: the answerers' user ids.
-      answeredUnkept: sql<(string | null)[]>`COALESCE(answered.unkept, '[]')`,
       // An old session names no workspace: its agent's is where its tools are.
       workspaceId: sql<
         string | null
@@ -517,21 +600,11 @@ async function countedTurns(db: Database, sessionId: string, named: SQL) {
     .innerJoin(sessions, eq(sessions.id, turns.sessionId))
     .leftJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
     .leftJoin(agents, eq(agents.id, agentReleases.agentId))
-    // The session's answers, read once and not once a turn.
-    .leftJoin(
-      sql`(SELECT turn_id,
-          bool_or(answered_by_kind <> 'member') AS outside,
-          json_agg(DISTINCT answered_by->>'actor_user_id')
-            FILTER (WHERE answered_by_kind IS NULL) AS unkept
-        FROM pending_requests
-        WHERE session_id = ${sessionId}
-          AND kind = 'question'
-          AND answered_at IS NOT NULL
-        GROUP BY turn_id) answered`,
-      sql`answered.turn_id = ${turns.id}`,
-    )
     .where(
-      and(eq(turns.sessionId, sessionId), countedSequences(sessionId, named)),
+      and(
+        eq(turns.sessionId, sessionId),
+        countedSequences(sessionId, named, true),
+      ),
     )
     .orderBy(asc(turns.sequence));
   // One person usually asked for most of the turns: each is read once.
@@ -567,25 +640,45 @@ export const turnRequestersOf = (
     sql`own.sequence IN (${turn.sequence}, ${turn.prepended ?? turn.sequence})`,
   );
 
-/** Whether anyone who asked for a counted turn, or answered in one, is outside. */
-const anyOutside = async (
+/**
+ * Whether anyone whose words the counted turns take in (`voicesOf`) is outside.
+ * A Slack writer is what Slack said when the turn took their post, a web
+ * writer what their asking the same would make them, and the agent nobody. A
+ * post an older release gave the turn counts nobody, as that release did.
+ */
+async function anyOutside(
   db: Database,
   counted: Awaited<ReturnType<typeof countedTurns>>,
-): Promise<boolean> =>
-  counted.some((turn) => outside(turn.kind) || turn.answeredOutside) ||
-  (await anyOutsideNow(db, counted));
-
-/** Whether one whose answer kept no kind is, by what is stored now, no member. */
-async function anyOutsideNow(
-  db: Database,
-  rows: readonly {
-    workspaceId: string | null;
-    answeredUnkept: (string | null)[];
-  }[],
 ): Promise<boolean> {
-  const workspaceId = rows[0]?.workspaceId ?? null;
-  for (const id of new Set(rows.flatMap((turn) => turn.answeredUnkept))) {
-    if ((await userKindNow(db, workspaceId, id)) !== "member") return true;
+  const workspaceId = counted[0]?.workspaceId ?? null;
+  // Whoever is known by what was kept goes first: the rest are read for.
+  const read: (() => Promise<boolean>)[] = [];
+  for (const voice of await voicesOf(db, counted)) {
+    if (voice.by === "asker") {
+      if (outside(voice.turn.kind)) return true;
+    } else if (voice.by === "answerer") {
+      // An approval is no input to the turn.
+      if (!voice.question) continue;
+      if (voice.kind === null) {
+        read.push(
+          async () =>
+            (await userKindNow(db, workspaceId, voice.userId)) !== "member",
+        );
+      } else if (voice.kind !== "member") return true;
+    } else if (voice.author.kind === "user") {
+      const asked = {
+        requesterKind: "user",
+        requesterId: voice.author.id,
+        requesterAuth: null,
+      };
+      read.push(async () =>
+        outside(await creditedRequesterKindOf(db, workspaceId, asked)),
+      );
+    } else if (voice.author.kind !== "agent") {
+      const { standing } = voice.author;
+      if (standing !== "member" && standing !== "unrecorded") return true;
+    }
   }
+  for (const isOutside of read) if (await isOutside()) return true;
   return false;
 }
