@@ -69,6 +69,11 @@ export async function interruptTurn(
     at: Date;
     /** Kept on the receipt until the turn ends, which then ends as it. */
     reason?: typeof TURN_PERMISSION_REVOKED_REASON;
+    /**
+     * The caller may stop a running turn but not control the session: an
+     * ended turn's requests, and the resume they wait for, stay.
+     */
+    keepParked?: boolean;
   },
   sources: ContinuationSources,
 ): Promise<string> {
@@ -126,7 +131,7 @@ export async function interruptTurn(
           isNull(pendingRequests.resolvedAt),
         ),
       );
-  } else {
+  } else if (!input.keepParked) {
     // A parked turn has already ended; interrupting it gives up the
     // resume its requests wait for. Once it is carried on, its
     // answers and grants may already be with a worker: the turn
@@ -273,7 +278,8 @@ export function createPostgresTurnInterrupts(
                 ),
               )
               .limit(1);
-        if (!input.fromThread && (open || parked)) {
+        const keepParked = writer.turnOnly() !== null;
+        if (!input.fromThread && (open || (parked && !keepParked))) {
           await sources.stoppedOutside(tx, {
             sessionId,
             kind: "interrupted",
@@ -290,6 +296,7 @@ export function createPostgresTurnInterrupts(
             ownerId: scope.principal,
             actor: scope.actor,
             at,
+            keepParked,
           },
           sources,
         );

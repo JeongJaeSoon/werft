@@ -14,6 +14,14 @@ const ko = {
   taskStoppedBeforeStartQueued:
     "요청하신 대로 작업을 시작하기 전에 멈추고 닫았어요. 기다리던 글 {count}개도 처리하지 않았어요. 다시 하려면 새로 맡겨 주세요.",
   nothingToStop: "지금 멈출 작업이 없어요.",
+  // The same three, to someone who may not control the session, when turns
+  // they did not ask for are still queued. `{count}` is their own messages.
+  sessionStoppedOthersWait:
+    "요청하신 대로 하던 작업을 멈췄어요. 기다리던 다른 요청이 남아 있어서 작업은 그 요청으로 이어져요.",
+  sessionStoppedQueuedOthersWait:
+    "요청하신 대로 멈췄어요. 보내신 글 가운데 기다리던 {count}개는 처리하지 않아요. 기다리던 다른 요청이 남아 있어서 작업은 그 요청으로 이어져요.",
+  nothingToStopOthersWait:
+    "지금 도는 작업이 없어서 멈춘 것은 없어요. 기다리던 다른 요청이 남아 있어서 작업은 그 요청으로 이어져요.",
   // `!help`, to its writer alone: only the commands there are now. The stop
   // line is for an agent whose rollout is on, the only one that hears a stop.
   commandHelp:
@@ -95,6 +103,12 @@ export const SLACK_THREAD_NOTICES = {
     taskStoppedBeforeStartQueued:
       "ご依頼どおり、作業を始める前に止めて閉じました。待っていた{count}件のメッセージも処理していません。もう一度行うには、新しく依頼してください。",
     nothingToStop: "今止める作業はありません。",
+    sessionStoppedOthersWait:
+      "ご依頼どおり実行中の作業を止めました。待っていた別の依頼が残っているため、作業はその依頼で続きます。",
+    sessionStoppedQueuedOthersWait:
+      "ご依頼どおり止めました。お送りいただいたメッセージのうち、待っていた{count}件は処理しません。待っていた別の依頼が残っているため、作業はその依頼で続きます。",
+    nothingToStopOthersWait:
+      "今は実行中の作業がないため、止めたものはありません。待っていた別の依頼が残っているため、作業はその依頼で続きます。",
     commandHelp:
       "使えるコマンドです。私をメンションして、コマンドだけを書いてください。\n• `!help` 使えるコマンドを見る（自分にだけ表示されます）\n• `!status` 今何をしているかを見る（自分にだけ表示されます）\n• `!mute` / `!unmute` このスレッドで静かにする / また答える\n• 途切れた作業を続ける: ターンが途切れた作業スレッドで、私をメンションだけする",
     commandHelpStop:
@@ -159,6 +173,12 @@ export const SLACK_THREAD_NOTICES = {
     taskStoppedBeforeStartQueued:
       "Stopped and closed the task before it started, as you asked. {count} waiting messages were not processed either. To do it again, ask for it as a new task.",
     nothingToStop: "There's nothing to stop right now.",
+    sessionStoppedOthersWait:
+      "Stopped what was running, as you asked. Other requests are still waiting, so the task goes on with those.",
+    sessionStoppedQueuedOthersWait:
+      "Stopped, as you asked. {count} of your messages that were waiting will not be processed. Other requests are still waiting, so the task goes on with those.",
+    nothingToStopOthersWait:
+      "Nothing is running right now, so nothing was stopped. Other requests are still waiting, so the task goes on with those.",
     commandHelp:
       "Here are the commands you can use. Mention me and write only the command.\n• `!help` See the commands you can use (only you see this)\n• `!status` See what I'm doing now (only you see this)\n• `!mute` / `!unmute` Keep quiet in this thread / answer again\n• Continue cut-off work: in a task's thread whose turn was cut off, mention me with nothing else",
     commandHelpStop:

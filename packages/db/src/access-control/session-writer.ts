@@ -45,11 +45,19 @@ export async function lockSessionWriter(
   refusal(
     session: LockedSession,
   ): Promise<"actor_inactive" | "not_found" | null>;
+  /**
+   * Of an `interrupt` that `refusal` let through: the user it lets stop the
+   * running turn and nothing else, as they may not control the session. Null
+   * for one who may.
+   */
+  turnOnly(): string | null;
 }> {
   const scope = SCOPES[action];
   const requester = await lockRequester(tx, principal, scope);
+  let turnOnly: string | null = null;
   return {
     requester,
+    turnOnly: () => turnOnly,
     async refusal(session) {
       if (requester === null) return "actor_inactive";
       if (!principal.actor?.workspaceId) return null;
@@ -74,17 +82,22 @@ export async function lockSessionWriter(
               session.agentReleaseId,
             )
           : null;
-      if (
+      const reaches = async (as: SessionWrite["act"]) =>
         (await lockSessionReach(
           tx,
           requester,
           session,
           usage?.allowed === true,
-          act,
-        )) !== "ok" &&
-        !(justified && !(await behindDoor(tx, session.id, action)))
-      ) {
-        return "not_found";
+          as,
+        )) === "ok";
+      // Control first: it takes the agent and its teams, which come before the
+      // share both take.
+      if (!(await reaches(act === "interrupt" ? "control" : act))) {
+        if (act === "interrupt" && (await reaches(act))) {
+          turnOnly = userId;
+        } else if (!justified || (await behindDoor(tx, session.id, action))) {
+          return "not_found";
+        }
       }
       // Whoever may no longer use the agent still stops what they started.
       return action !== "session.submit" || usage === null || usage.allowed

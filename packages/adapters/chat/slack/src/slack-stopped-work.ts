@@ -225,6 +225,25 @@ export function stoppedWorkNotice(
   return "workPaused";
 }
 
+/** A stop that left the session open; `othersWait`: it goes on by itself. */
+export function stoppedNotice(stopped: {
+  cancelled: number;
+  othersWait?: true;
+}) {
+  return stopped.cancelled > 0
+    ? {
+        message: stopped.othersWait
+          ? ("sessionStoppedQueuedOthersWait" as const)
+          : ("sessionStoppedQueued" as const),
+        count: stopped.cancelled,
+      }
+    : {
+        message: stopped.othersWait
+          ? ("sessionStoppedOthersWait" as const)
+          : ("sessionStopped" as const),
+      };
+}
+
 /**
  * A task closed by a stop before its first turn: the first cancelled input
  * is the task's request, the rest waited behind it.

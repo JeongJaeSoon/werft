@@ -19,8 +19,10 @@ export type SessionStopResult =
       cancelled: number;
       /** A task stopped before its first turn, closed with it. */
       closed: boolean;
+      /** As the store's: the session goes on with turns not the caller's. */
+      othersWait?: true;
     }
-  | { outcome: "nothing_running" }
+  | { outcome: "nothing_running"; othersWait?: true }
   /**
    * The caller may not control the session, or may not see it: neither its
    * requester nor anyone it lets write to it.
@@ -51,7 +53,8 @@ export type SessionRestartResult =
  * Stopping a session's work, whichever way it was asked for (a Slack message, a
  * web button, Slack's stop button): queued input from before the request is
  * cancelled, then the running turn is interrupted. The session stays open and
- * takes the next input as usual.
+ * takes the next input as usual. Of someone who may not control the session,
+ * only the input they sent themselves is cancelled.
  */
 export function createSessionStop(deps: {
   authorization: AuthorizationPolicy;
@@ -79,6 +82,7 @@ export function createSessionStop(deps: {
         interrupted: boolean;
         cancelled: number;
         closed: boolean;
+        othersWait?: true;
       }
   > {
     try {
@@ -145,6 +149,7 @@ export function createSessionStop(deps: {
       interrupted,
       cancelled: queued.cancelled,
       closed: queued.closed,
+      ...(queued.othersWait ? { othersWait: true as const } : {}),
     };
   }
 
@@ -162,7 +167,10 @@ export function createSessionStop(deps: {
       if (stopped.outcome !== "stopped") return { outcome: stopped.outcome };
       return stopped.interrupted || stopped.cancelled > 0
         ? stopped
-        : { outcome: "nothing_running" };
+        : {
+            outcome: "nothing_running",
+            ...(stopped.othersWait ? { othersWait: true as const } : {}),
+          };
     },
 
     /**
