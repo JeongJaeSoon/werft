@@ -859,7 +859,7 @@ describe("Slack management", () => {
         },
       });
       const user = await setupUser();
-      const list = await screen.findByRole("table", { name: "연결된 채널" });
+      const list = await screen.findByRole("table", { name: "채널" });
       expect(
         within(list).getByRole("columnheader", { name: "에이전트 계정" }),
       ).toBeDefined();
@@ -913,7 +913,7 @@ describe("Slack management", () => {
         },
       });
       const user = await setupUser();
-      const list = await screen.findByRole("table", { name: "연결된 채널" });
+      const list = await screen.findByRole("table", { name: "채널" });
       await within(list).findByText(
         "멈춤: 게스트나 다른 조직 사람이 들어왔습니다",
       );
@@ -972,7 +972,7 @@ describe("Slack management", () => {
           }),
       });
       const user = await setupUser();
-      const list = await screen.findByRole("table", { name: "연결된 채널" });
+      const list = await screen.findByRole("table", { name: "채널" });
       const resume = await within(list).findByRole("button", {
         name: "채널 ID: C123에서 에이전트 계정 다시 켜기",
       });
@@ -1031,7 +1031,7 @@ describe("Slack management", () => {
         "GET /v1/my-teams": () => json(200, { items: [] }),
         [`GET ${PATH}/slack-bindings`]: () => json(200, { items: [PAUSED] }),
       });
-      const list = await screen.findByRole("table", { name: "연결된 채널" });
+      const list = await screen.findByRole("table", { name: "채널" });
       await within(list).findByText(
         "멈춤: 게스트나 다른 조직 사람이 들어왔습니다",
       );
