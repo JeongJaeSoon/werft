@@ -32,8 +32,6 @@ export type ReconcilerRun = {
   reminded: string[];
   inputReturns: AnnouncedInputReturn[];
   webSessionsDeleted: number;
-  // Sessions whose copied variable values this pass dropped.
-  envStartsPurged: number;
   // Failed Slack inbox rows whose payload this pass cleared.
   slackInboundPayloadsPurged: number;
   // Buffered Slack messages past their time (and of those, the unjudged), or
@@ -117,11 +115,6 @@ export async function runReconciler(input: {
   // are no step's: they stay past retention, which only bounds what is shown.
   // Web sessions 30 days past expiry.
   deleteExpiredWebSessions(options: {
-    dryRun: boolean;
-    limit: number;
-  }): Promise<number>;
-  // Variable values an open session copied at accept.
-  purgeExpiredEnvStart(options: {
     dryRun: boolean;
     limit: number;
   }): Promise<number>;
@@ -274,11 +267,6 @@ export async function runReconciler(input: {
   input.logger.info("Expired web sessions deleted", {
     dry_run: dryRun,
     deleted_count: webSessionsDeleted,
-  });
-  const envStartsPurged = await input.purgeExpiredEnvStart({ dryRun, limit });
-  input.logger.info("Expired session variable values purged", {
-    dry_run: dryRun,
-    purged_count: envStartsPurged,
   });
   const slackInboundPayloadsPurged =
     await input.purgeFailedSlackInboundPayloads({ dryRun, limit });
@@ -437,7 +425,6 @@ export async function runReconciler(input: {
     reminded,
     inputReturns,
     webSessionsDeleted,
-    envStartsPurged,
     slackInboundPayloadsPurged,
     judgmentBufferPurged,
     slackSourceMarksPurged,

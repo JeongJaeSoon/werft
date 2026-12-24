@@ -23,7 +23,6 @@ import {
   projectToolCalls,
   pruneChannelSummaryHistory,
   purgeEndedAuthAttemptWindows,
-  purgeExpiredEnvStart,
   purgeExpiredSlackChannelMembers,
   purgeFailedSlackInboundPayloads,
   purgeJudgmentBuffer,
@@ -335,7 +334,6 @@ export function reconcileOnce(
     announceInputReturns: (options) => announceLapsedInputWaits(db, options),
     deleteExpiredWebSessions: (options) =>
       deleteExpiredWebSessions(db, options),
-    purgeExpiredEnvStart: (options) => purgeExpiredEnvStart(db, options),
     purgeFailedSlackInboundPayloads: (options) =>
       purgeFailedSlackInboundPayloads(db, options),
     purgeJudgmentBuffer: (options) =>
