@@ -171,7 +171,6 @@ import {
   throwIfStalled,
 } from "./request-bodies.ts";
 import {
-  type MessagesUsage,
   requestEstimate,
   unbilledUsage,
   usageMeter,
