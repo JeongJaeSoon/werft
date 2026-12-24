@@ -1,7 +1,6 @@
 import {
   isApiError,
   type Receipt,
-  type Session,
   type SessionId,
   TurnBlockedError,
   type TurnId,
@@ -110,9 +109,10 @@ async function run(): Promise<void> {
   );
   console.log(`resume: turn ${queued} ${(await turn(queued)).status}`);
 
-  // 4. terminate kills the running turn; its outcome is unknown until a
-  // person decides. abandon marks it cancelled, then the session resumes.
-  const doomed = await send(script("ctl6", "never", SLOW));
+  // 4. terminate closes the session at once and for good; pause is the one to
+  // come back from. The receipt settles once the worker is seen gone, and the
+  // turn it cut keeps an unknown outcome.
+  const doomed = await send(script("ctl5", "never", SLOW));
   await running(doomed);
   const terminated = await client.sessions.terminate(
     id,
@@ -122,53 +122,14 @@ async function run(): Promise<void> {
   console.log(
     `terminate: receipt ${terminated.receipt_status}, external effects reverted ${terminated.external_effects_reverted}`,
   );
-  const recovering: Session = await until(
-    get,
-    (s) => s.admission_state === "recovery_required",
-  );
-  const lost = await client.sessions.turns.get(id, doomed, { signal });
+  await settled(terminated);
+  const cut = await client.sessions.turns.get(id, doomed, { signal });
   console.log(
-    `session: ${recovering.status}/${recovering.admission_state}, turn ${doomed} ${lost.status}`,
+    `session: ${(await get()).admission_state}, turn ${doomed} ${cut.status}`,
   );
-  const decision = await settled(
-    await client.sessions.recoveryDecisions.create(
-      id,
-      {
-        decision: "abandon",
-        expected_revision: recovering.revision,
-        reason: "the slow call had no effect",
-        target_turn_id: doomed,
-      },
-      { signal },
-    ),
-  );
-  const { resumable } = decision.result as { resumable?: boolean };
-  console.log(
-    `recovery: abandon, turn ${doomed} ${(await client.sessions.turns.get(id, doomed, { signal })).status}, resumable ${resumable}`,
-  );
-  await settled(
-    await client.sessions.resume(
-      id,
-      { expected_revision: (await get()).revision },
-      { signal },
-    ),
-  );
-  const last = await turn(await send(script("ctl7", "back again")));
-  console.log(`after recovery: turn ${last.turn_id} ${last.status}`);
-  if (last.status !== "completed")
-    throw new Error("the session did not recover");
-
-  await settled(
-    await client.sessions.close(
-      id,
-      {
-        expected_revision: (await get()).revision,
-        reason: "control sample finished",
-      },
-      { signal },
-    ),
-  );
-  console.log("close: receipt succeeded");
+  const late = await send("after the end").catch((error: unknown) => error);
+  if (!isApiError(late, "SESSION_CLOSED")) throw late;
+  console.log(`message after terminate: ${late.status} ${late.code}`);
 }
 
 try {

@@ -22,9 +22,7 @@ outcome: "疑わしいセッションを切り、記録を集めて閉じ、新�
 
 ### 1. 疑わしいセッションの終了 [#1-의심-세션-종료]
 
-まずセッションを止めます。セッション画面の **セッションを終了** ボタンか、下の API を使います。`recovery_required` ではないセッションは、終了を保存するトランザクションで lease epoch が上がるため、その瞬間からその worker の書き込みと外向き接続の判定はサーバーで拒否されます。待っていた入力は取り消され、開いていた質問は閉じ、実行は落とされます。動いていた turn は `outcome_unknown` になることがあり、その場合セッションは `recovery_required` で止まります。すでに外で行ったこと（commit、push、API 呼び出し）は戻しません（`external_effects_reverted: false`）。
-
-すでに `recovery_required` のセッションに終了を送ると、止まらずにその場でセッションが閉じます（実行が結び付いていれば終了の意図を書き、receipt は実行が消えたのが確認できたときに終わります）。この場合に lease epoch が上がるか、閉じたセッションの worker の書き込みがどこで拒否されるかは、このページでは確認できていません。閉じたセッションは手順 2 の取り消しも受けられないため、`recovery_required` のセッションは終了より先に手順 2 の取り消しを行います。
+まずセッションを止めます。セッション画面の **セッションを終了** ボタンか、下の API を使います。終了を保存するトランザクションでセッションが閉じ、lease epoch が上がるため、その瞬間からその worker の書き込みと外向き接続の判定はサーバーで拒否されます。待っていた入力は取り消され、開いていた質問は閉じ、実行は落とされます。receipt は実行が消えたのを確認できたときに終わります。動いていた turn は `outcome_unknown` のまま残ることがあります。閉じたセッションは誰も続けられません。すでに外で行ったこと（commit、push、API 呼び出し）は戻しません（`external_effects_reverted: false`）。
 
 ```sh
 # KEY: an API key with the sessions:read and sessions:control scopes
@@ -39,7 +37,7 @@ curl -sS -X POST "$API/v1/sessions/$SESSION/terminate" \
 
 ### 2. 実行権限の取り消し [#2-실행-권한-회수]
 
-通常の終了だけでは、セッションの持ち主が続きを再開できます（管理者が終了したセッションは再開できません）。運用者が API コンテナで実行権限を取り消します（`--reason` 必須）。
+手順 1 で終了し、receipt が `succeeded` なら、実行も続ける手段も残っていないので手順 3 に進みます。緊急停止で止まったセッションは再びオンにすると続けられ、receipt がまだ `accepted` なら実行は落ちている途中です。そのときは運用者が API コンテナで実行権限を取り消します（`--reason` 必須）。
 
 ```bash
 API_CONTAINER='<api-container-id-from-this-installation>'
@@ -49,7 +47,7 @@ kubectl -n werft exec deploy/werft-api -c api -- \
   bun run apps/control-host/src/cli/grants.ts revoke <session_id> --reason <text>
 ```
 
-1 つのトランザクションで終了と同じことをすべて行い、そのセッションのすべての worker トークンを取り消し（次のリクエストは `401`）、運用者が戻すまでセッションを再び起動しません。その間、再開と `start_fresh` は拒否されます。セッションの持ち主やほかのセッションには触れません。出力の最初の語が `revoked` か `already_revoked` なら終了コード 0 で、セッション記録に `execution_revoked` イベントと receipt が残ります。閉じたセッションは取り消せないため（`session <id> is closed`、終了コード 1）、この手順は手順 5 の close より先に行います。
+1 つのトランザクションで終了と同じことをすべて行い、そのセッションのすべての worker トークンを取り消し（次のリクエストは `401`）、運用者が戻すまでセッションを再び起動しません。その間、再開と `start_fresh` は拒否されます。セッションの持ち主やほかのセッションには触れません。出力の最初の語が `revoked` か `already_revoked` なら終了コード 0 で、セッション記録に `execution_revoked` イベントと receipt が残ります。実行が結び付いていれば、閉じたセッションも対象です。実行がすでに消えた閉じたセッションには取り消すものがなく、`session <id> is closed` を出力して終了コード 1 で終わります。
 
 ### 3. 許可アドレス、MCP、キーを切る [#3-허용-주소-mcp-키-끊기]
 
@@ -118,7 +116,9 @@ worker コンテナと Pod は終了後に scheduler が消すため、worker �
 - **エージェント全体**: [エージェントの緊急停止](/agents/create#emergency-stop)を使います。停止したセッションが再び起動するときは、ボリュームを空にして保存点から復元します。インストール全体で再利用をやめるには `workspace_reuse` をオフにします。印を付けたボリュームも使いません。
 - **保存点まで疑わしい場合**: 復元は保存点に含まれるファイルをそのまま戻します。セッションを閉じて、新しいセッションで始めます。
 
-ユーザーが一時停止または終了したセッションはそのまま使わず、保存点から復元します。復旧決定のあとも同じです。
+ユーザーが一時停止したセッションはそのまま使わず、保存点から復元します。復旧決定のあとも同じです。
+
+手順 1 で終了したセッションはすでに閉じています。以下は緊急停止や取り消しで止まったセッションを閉じるコマンドです。
 
 ```sh
 # KEY: an API key with the sessions:read, sessions:control and sessions:recover scopes
@@ -135,19 +135,16 @@ curl -sS -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
   -d "$(jq -nc --argjson r "$REV" '{decision: "close", expected_revision: $r, reason: "suspected compromise"}')"
 ```
 
-終了後に `stopped` で保存点から再開できるセッションは `close` ですぐ閉じます。動いていた turn が `outcome_unknown` になって `recovery_required` のセッションや、再開できない `stopped` セッションは `409 RECOVERY_REQUIRED` を受け、終了がまだ終わっていない `stopping` セッションは `409 SESSION_STOPPED` を受けます。3 つとも復旧決定 `close` を送ります（復旧決定 `close` は `stopping` も受けます）。共有範囲外のセッションはワークスペースの管理者が `POST /v1/admin/sessions/{id}/recovery-decisions` で同じ決定を送ります（管理復旧の画面は準備中で、それまでは例外として admin のログインセッションで API を呼びます）。
+`stopped` で保存点から再開できるセッションは `close` ですぐ閉じます。動いていた turn が `outcome_unknown` になって `recovery_required` のセッションや、再開できない `stopped` セッションは `409 RECOVERY_REQUIRED` を受け、実行がまだ落ちている途中の `stopping` セッションは `409 SESSION_STOPPED` を受けます。3 つとも復旧決定 `close` を送ります（復旧決定 `close` は `stopping` も受けます）。共有範囲外のセッションはワークスペースの管理者が `POST /v1/admin/sessions/{id}/recovery-decisions` で同じ決定を送ります（管理復旧の画面は準備中で、それまでは例外として admin のログインセッションで API を呼びます）。
 
-API key がなければ、運用者が [API key なしでセッションを閉じる](/run-server/self-hosting/recover#api-key-없이-세션-내리기) の `admin close-session` を使えますが、このコマンドが閉じるのは `active`・`paused` のセッションと、再開できる `stopped` セッションだけです。`recovery_required` のセッションと、再開できない `stopped` セッションには `needs a recovery decision, not a close` を出力し、終了コード 1 で終わります。キーなしでそうしたセッションを閉じる道は 2 つです。
-
-- `recovery_required` のセッション: コンソールの **セッションを終了** ボタン（ログインセッション）で終了をもう一度送ります。`recovery_required` のセッションに送った終了は、復旧決定 `close` と同じようにセッションを閉じます。
-- それ以外のセッション（再開できない `stopped`、`stopping`）: 管理復旧の画面は準備中で、それまでは例外として、ワークスペースの管理者がログインセッションで `POST /v1/admin/sessions/{id}/recovery-decisions` に `{"decision": "close", …}` を送ります（API key とスクリプトは拒否されます）。
+API key がなければ、運用者が [API key なしでセッションを閉じる](/run-server/self-hosting/recover#api-key-없이-세션-내리기) の `admin close-session` を使えますが、このコマンドが閉じるのは `active`・`paused` のセッションと、再開できる `stopped` セッションだけです。`recovery_required` のセッションと、再開できない `stopped` セッションには `needs a recovery decision, not a close` を出力し、終了コード 1 で終わります。キーなしでそうしたセッションを閉じるには、コンソールの **セッションを終了** ボタン（共有範囲外なら手順 1 の管理者による終了の経路）で終了を送ります。終了は、まだ閉じていないどの状態でもセッションを閉じます。
 
 そのあと同じ作業を新しいセッションで始めます。新しいセッションは新しい作業ボリュームで始まり、リポジトリを最初から clone します。終了と取り消しはすでに行った push を戻さないため、新しいセッションを始める前にその branch に入った commit をリポジトリで確かめます。
 
 ## 確認 [#확인]
 
 - セッション詳細の `admission_state` が `closed` で、close の receipt が `succeeded` です。
-- セッション記録に `execution_revoked` イベントがあります。
+- 手順 2 で取り消した場合、セッション記録に `execution_revoked` イベントがあります。
 - 許可アドレス一覧に切った行がなく、MCP サーバーは接続が切れた状態で、API key 一覧でそのキーが取り消し済みと表示されます。
 - 手順 4 のファイル（turn とツール呼び出し、proxy ログ、監査ログの書き出し）と拒否されたアドレスの一覧を事故記録に添えました。
 
@@ -157,10 +154,10 @@ API key がなければ、運用者が [API key なしでセッションを閉�
 | --- | --- |
 | 終了か close が `409 REVISION_CONFLICT` | その間にセッションの revision が変わった。セッションを読み直し、新しい revision で送る |
 | 終了が `404` | 共有範囲外のセッション。管理者がログインセッションで管理終了を使う |
-| `grants.ts revoke` が `session <id> is closed`、終了コード 1 | すでに閉じたセッション（`recovery_required` のセッションに送った終了もセッションを閉じる）。再び動く道はないので手順 3 に進む |
+| `grants.ts revoke` が `session <id> is closed`、終了コード 1 | すでに閉じ、実行も消えたセッション。再び動く道はないので手順 3 に進む |
 | `grants.ts revoke` が `session <id> runs on a legacy pod binding with no kill path`、終了コード 1 | 旧 pod 結び付けで動くセッションで、サーバーが worker を落とす道がない。終了と `admin close-session` も同じ理由で拒否される。手順 3 で接続とキーを切り、その Pod は運用者がクラスタで直接落とす |
 | `close` が `409 RECOVERY_REQUIRED` | turn が `outcome_unknown` か、再開できる保存点がない。復旧決定 `close` を送る |
-| `close` が `409 SESSION_STOPPED` | 終了がまだ終わっていない `stopping` セッション。復旧決定 `close` は `stopping` を受けるので、それを送る |
+| `close` が `409 SESSION_STOPPED` | 実行がまだ落ちている途中の `stopping` セッション。復旧決定 `close` は `stopping` を受けるので、それを送る |
 | `admin close-session` が `needs a recovery decision, not a close`、終了コード 1 | `recovery_required` か、再開できない `stopped` セッション。手順 5 のキーなしで閉じる道を使う |
 | 拒否された接続の API が `403` | API key で呼んだか、ワークスペースの管理者・エージェントの管理者ではない。その権限のログインセッションで読む |
 | proxy ログの `Egress allowed` 行に `session_id` がない | proxy がその接続の持ち主を突き止められないと、`identity_missing` に理由だけを残す。時刻と host で合わせる |

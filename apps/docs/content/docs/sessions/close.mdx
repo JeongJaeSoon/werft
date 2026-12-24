@@ -14,7 +14,9 @@ description: 일을 마친 세션을 close로 닫고, 실행을 terminate하거�
 | scope | `sessions:control` | `sessions:control` | `sessions:recover` |
 | 실행 중 턴 | 끝까지 실행 후 checkpoint 저장 | 즉시 강제 종료(`outcome_unknown` 가능) | 이미 멈춘 세션 대상 |
 | 대기 입력 | 닫힐 때 취소 | 즉시 취소 | 즉시 취소 |
-| 결과 상태 | `closed`(되돌릴 수 없음) | `stopped`(resume 가능) | `closed`(되돌릴 수 없음) |
+| 결과 상태 | `closed`(되돌릴 수 없음) | 요청 즉시 `closed`(되돌릴 수 없음) | `closed`(되돌릴 수 없음) |
+
+셋 다 세션을 끝내므로 다시 이어 갈 수 없다. 나중에 이어 가려면 [`pause`](/sessions/lifecycle)를 쓴다.
 
 ## close
 
@@ -69,9 +71,15 @@ curl -sS "$API/v1/receipts/$RID" -H "Authorization: Bearer $KEY" | jq '{operatio
 
 `terminate`는 실행을 즉시 내리며 이미 발생한 외부 효과는 되돌리지 않는다(`external_effects_reverted: false`).
 
-- 쉬고 있는 세션은 바로 `stopped`가 되어 `resume`할 수 있다.
-- 실행 중 턴이 있으면 그 턴은 `outcome_unknown`이 되고 세션은 `status: stopped`, `admission_state: recovery_required`로 바뀐다(중단 요청 없이 worker가 사라진 경우는 `failed`/`worker_gone`이며 세션은 `idle` 유지; 미해결 `interrupt`나 `close` drain 중 상실은 `status: failed`).
-- 이미 `recovery_required`인 세션을 `terminate`하면 복구 결정 `close`와 같이 즉시 `closed`로 영구 종료되며 턴은 `outcome_unknown`으로 남는다.
+- 세션은 어떤 상태에서든 요청 즉시 `closed`가 되고 다시 이어 갈 수 없다. 이어 갈 생각이면 `pause`를 쓴다.
+- 실행이 없으면 receipt가 바로 `succeeded`다. 실행이 있으면 사라진 것을 확인할 때까지 `accepted`이고 그동안 세션 상세의 `ending`이 `true`다. 끝내 확인하지 못하면 `unknown`이 된다.
+- 끊긴 턴은 `outcome_unknown`으로 남을 수 있다. 다시 돌지 않고 복구 결정도 기다리지 않는다.
+- 저장되지 않은 파일이 있을 수 있으면 작업 공간을 14일간 보관한다(`workspace_retained_until`).
+- 이전 릴리스에서 종료해 `stopped`로 남은 세션은 그대로 `resume`할 수 있다. 다시 종료하면 닫힌다.
+
+### 바깥에 하던 일의 결과
+
+`terminate`나 `close` 도중 실행이 사라지면 Werft는 그 턴이 바깥에 쓰던 일을 찾는다. push와 PR은 GitHub에서 읽기만 해서 확인하고, 되었는지 알게 되면 기록만 한다. 15분 안에 확인하지 못했거나 MCP 도구처럼 확인할 길이 없는 일은 세션 상세의 `unconfirmed_work`와 닫힌 세션 화면에 나온다. 일을 맡긴 사람에게는 Slack DM으로 한 번 알리고, Slack을 연결하지 않았으면 수신함의 **멈춘 일**에 나온다. 사람이 맡기지 않은 일은 에이전트 관리자에게 알린다. 스레드에는 올리지 않으며, 어느 경우에도 같은 일을 다시 하지 않는다.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -93,9 +101,7 @@ const terminated = await werft.sessions.terminate(id, {
   reason: "runaway turn",
 });
 console.log(terminated.receipt_status, terminated.external_effects_reverted);
-while ((await werft.sessions.get(id)).admission_state !== "recovery_required") {
-  await new Promise((resolve) => setTimeout(resolve, 2000));
-}
+console.log((await waitForReceipt(werft, terminated.receipt_id)).status);
 console.log((await werft.sessions.turns.get(id, runaway.turn_id)).status);
 ```
 
@@ -114,13 +120,14 @@ until [ "$(curl -sS "$API/v1/sessions/$TID/turns/1" -H "Authorization: Bearer $K
   sleep 1
 done
 REV=$(curl -sS "$API/v1/sessions/$TID" -H "Authorization: Bearer $KEY" | jq .revision)
-curl -sS "$API/v1/sessions/$TID/terminate" \
+terminate=$(curl -sS "$API/v1/sessions/$TID/terminate" \
   -H "Authorization: Bearer $KEY" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --argjson r "$REV" '{expected_revision: $r, reason: "runaway turn"}')" \
-  | jq '{receipt_status, external_effects_reverted}'
-until [ "$(curl -sS "$API/v1/sessions/$TID" -H "Authorization: Bearer $KEY" | jq -r .admission_state)" = recovery_required ]; do
+  -d "$(jq -nc --argjson r "$REV" '{expected_revision: $r, reason: "runaway turn"}')")
+echo "$terminate" | jq '{receipt_status, external_effects_reverted}'
+RID=$(echo "$terminate" | jq -r .receipt_id)
+until [ "$(curl -sS "$API/v1/receipts/$RID" -H "Authorization: Bearer $KEY" | jq -r .status)" = succeeded ]; do
   sleep 2
 done
 curl -sS "$API/v1/sessions/$TID/turns/1" -H "Authorization: Bearer $KEY" | jq '{status}'
@@ -139,7 +146,7 @@ curl -sS "$API/v1/sessions/$TID/turns/1" -H "Authorization: Bearer $KEY" | jq '{
 | --- | --- |
 | `abandon` | 대상 턴을 `cancelled`로 두고 마지막 checkpoint에서 재개 허용 |
 | `confirm_completed` | checkpoint가 해당 턴까지 포함할 때 완료 확정(`evidence_ref` 필수) |
-| `start_fresh` | 이전 대화를 버리고 새 Claude Code 세션에서 대기 입력 실행 |
+| `start_fresh` | 이전 대화를 버리고 새 Claude Code 세션으로 이어 감. 기다리던 입력은 돌고, 멈춘 요청은 다시 돌지 않음 |
 | `retry_restore` | 복원 실패 원인 해소 후 같은 checkpoint로 재시도 |
 | `close` | 세션 영구 종료(되돌릴 수 없음) |
 
@@ -147,8 +154,9 @@ curl -sS "$API/v1/sessions/$TID/turns/1" -H "Authorization: Bearer $KEY" | jq '{
 <Tab>
 
 ```ts
-const stopped = await werft.sessions.get(id);
-const decided = await werft.sessions.recoveryDecisions.create(id, {
+const stoppedId = "<recovery_required session id>";
+const stopped = await werft.sessions.get(stoppedId);
+const decided = await werft.sessions.recoveryDecisions.create(stoppedId, {
   decision: "close",
   expected_revision: stopped.revision,
   reason: "nothing to keep",
@@ -161,8 +169,9 @@ console.log(decision.operation, decision.result);
 <Tab>
 
 ```bash
-REV=$(curl -sS "$API/v1/sessions/$TID" -H "Authorization: Bearer $KEY" | jq .revision)
-decision=$(curl -sS "$API/v1/sessions/$TID/recovery-decisions" \
+STOPPED='<recovery_required session id>'
+REV=$(curl -sS "$API/v1/sessions/$STOPPED" -H "Authorization: Bearer $KEY" | jq .revision)
+decision=$(curl -sS "$API/v1/sessions/$STOPPED/recovery-decisions" \
   -H "Authorization: Bearer $KEY" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \

@@ -9,8 +9,8 @@ import {
 const SAMPLE = `${import.meta.dir}/control.ts`;
 const SESSION = "fake-session";
 
-/** Just enough of the session state machine for interrupt, pause and recovery. */
-function fakeControl(options: { lastTurn: string }) {
+/** Just enough of the session state machine for interrupt, pause and terminate. */
+function fakeControl(options: { terminate: "succeeded" | "unknown" }) {
   const turns: { status: string; script: string }[] = [];
   const receipts = new Map<string, unknown>();
   let revision = 0;
@@ -25,13 +25,11 @@ function fakeControl(options: { lastTurn: string }) {
   const addTurn = (message: string) => {
     const script = message.match(/"id":"(\w+)"/)?.[1] ?? "";
     const next =
-      script === "ctl2" || script === "ctl3" || script === "ctl6"
+      script === "ctl2" || script === "ctl3" || script === "ctl5"
         ? "running"
         : script === "ctl4"
           ? "queued"
-          : script === "ctl7"
-            ? options.lastTurn
-            : "completed";
+          : "completed";
     turns.push({ status: next, script });
     return String(turns.length);
   };
@@ -47,6 +45,7 @@ function fakeControl(options: { lastTurn: string }) {
     }
     if (method === "POST" && action === "messages") {
       if (admission === "paused") return apiError(409, "SESSION_PAUSED");
+      if (admission === "closed") return apiError(409, "SESSION_CLOSED");
       return json(
         {
           turn_id: addTurn((body as { message: string }).message),
@@ -81,15 +80,14 @@ function fakeControl(options: { lastTurn: string }) {
         return receipt("resume");
       }
       case "terminate": {
-        const doomed = turnOf("ctl6");
+        const doomed = turnOf("ctl5");
         if (doomed) doomed.status = "outcome_unknown";
-        admission = "recovery_required";
-        // The server reports a kill that was asked for as stopped, not failed.
-        status = "stopped";
+        admission = "closed";
+        status = "closed";
         const id = `receipt-${receipts.size + 1}`;
         receipts.set(id, {
           id,
-          status: "succeeded",
+          status: options.terminate,
           operation: "terminate",
           result: {},
         });
@@ -102,15 +100,6 @@ function fakeControl(options: { lastTurn: string }) {
           202,
         );
       }
-      case "recovery-decisions": {
-        const doomed = turnOf("ctl6");
-        if (doomed) doomed.status = "cancelled";
-        admission = "stopped";
-        status = "stopped";
-        return receipt("recovery_decision", { resumable: true });
-      }
-      case "close":
-        return receipt("close");
     }
     if (path.startsWith("/v1/receipts/"))
       return json(receipts.get(action ?? ""));
@@ -133,10 +122,10 @@ function fakeControl(options: { lastTurn: string }) {
   return route;
 }
 
-test("interrupts, pauses and recovers one session", async () => {
-  const { exit, stdout, stderr, seen } = await runSample(
+test("interrupts, pauses, resumes and terminates one session", async () => {
+  const { exit, stdout, stderr } = await runSample(
     SAMPLE,
-    fakeControl({ lastTurn: "completed" }),
+    fakeControl({ terminate: "succeeded" }),
   );
   expect({ exit, stderr }).toEqual({ exit: 0, stderr: "" });
   for (const line of [
@@ -147,24 +136,17 @@ test("interrupts, pauses and recovers one session", async () => {
     "message while paused: 409 SESSION_PAUSED",
     "resume: turn 4 completed",
     "terminate: receipt accepted, external effects reverted false",
-    "session: stopped/recovery_required, turn 5 outcome_unknown",
-    "recovery: abandon, turn 5 cancelled, resumable true",
-    "after recovery: turn 6 completed",
-    "close: receipt succeeded",
+    "session: closed, turn 5 outcome_unknown",
+    "message after terminate: 409 SESSION_CLOSED",
   ])
     expect(stdout).toContain(line);
-  const decision = seen.find((r) => r.path.endsWith("/recovery-decisions"));
-  expect(decision?.body).toMatchObject({
-    decision: "abandon",
-    target_turn_id: "5",
-  });
 }, 30_000);
 
-test("fails when the session does not recover", async () => {
+test("fails when nobody saw the worker go", async () => {
   const { exit, stderr } = await runSample(
     SAMPLE,
-    fakeControl({ lastTurn: "failed" }),
+    fakeControl({ terminate: "unknown" }),
   );
   expect(exit).toBe(1);
-  expect(stderr).toContain("the session did not recover");
+  expect(stderr).toContain("terminate receipt unknown");
 }, 30_000);

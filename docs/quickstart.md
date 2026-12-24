@@ -7,7 +7,7 @@ not run as-is is ```sh or ```text.
 
 # Quickstart — 로컬 스택과 curl로 세션 한 바퀴
 
-저장소를 clone한 머신에서 `scripts/local.sh`로 스택을 띄우고, curl만으로 세션의 전체 경로를 한 번 돈다: 생성 → 이벤트 관찰 → 권한 요청 응답 → 후속 메시지 → interrupt → pause → resume(복원) → terminate → 복구 결정 → resume.
+저장소를 clone한 머신에서 `scripts/local.sh`로 스택을 띄우고, curl만으로 세션의 전체 경로를 한 번 돈다: 생성 → 이벤트 관찰 → 권한 요청 응답 → 후속 메시지 → interrupt → pause → resume(복원) → 실행 중 pause·resume → terminate.
 
 로컬 스택의 기본은 실제 Claude다. 옵션 없는 `scripts/local.sh up`은 실제 Messages API를 부르는 스택을 띄운다. key는 DB에 암호화해 저장하는 값뿐이다. 콘솔의 설정 > 시스템 설정 > AI 모델에서 `anthropic` 연결의 **API 키 설정**으로 넣거나, 셸의 `ANTHROPIC_API_KEY`를 주면 `up`이 데모 owner로 API를 불러 저장한다. key 없이 뜬 스택은 fake로 바뀌지 않고 모델 연결에 key가 없는 채로 남는다. 이 문서는 결과가 매번 같아야 하고 CI가 key 없이 돌려야 하므로 `--fake-model`로 띄운다. 그러면 migrate가 `tests/fixtures/settings/fake-model.json`을 가져오고 compose의 `fake-messages` 서비스를 Messages API로 쓴다. 모델 계정은 필요 없다. 각 워커는 [Claude 어댑터의 의존성 선언](../packages/adapters/runtimes/claude/package.json)에 명시한 Agent SDK에 포함된 **진짜 Claude Code**를 실행한다. fake는 프롬프트에 적힌 대본대로 답한다(§ [스크립트된 프롬프트](#스크립트된-프롬프트)). 실제 Claude로 같은 스택을 쓰는 방법은 [5장](#5-실제-claude로-확인하기-선택-유료)에 있다.
 
@@ -260,24 +260,17 @@ sed -n 's/^data: *//p' /tmp/quickstart-events.txt |
 
 새 worker는 빈 HOME·workspace에서 마지막 checkpoint만으로 저장소와 Claude Code 세션을 복원한다. 마지막 줄은 turn 4의 이벤트에 turn 1이 쓴 `alpha`가 있는지 본다. turn 4의 `cat .kube/hello.txt`가 `alpha`를 돌려주면 workspace가 복원된 것이다.
 
-### ⑨ terminate → 복구 결정 → resume
+### ⑨ 실행 중 pause → resume, 그리고 terminate
 
-turn 5를 느리게 걸어 두고 실행 중에 terminate한다(⑥처럼 `running`까지만 기다린다). 결과를 알 수 없는 turn이 남으므로 세션은 복구 결정을 기다린다.
+나중에 이어 갈 생각이면 일하는 중이라도 pause를 쓴다. 돌던 turn 5가 끝난 뒤 멈추고, resume하면 같은 세션이 이어진다.
 
 ```bash
-post "/v1/sessions/$SID/messages" "$(say 'GATE-SPEC {"id":"q5","steps":[],"final":"never","finalDelayMs":300000}')" | jq .
+post "/v1/sessions/$SID/messages" "$(say 'GATE-SPEC {"id":"q5","steps":[],"final":"finished before the pause","finalDelayMs":8000}')" | jq .
 wait_for "/v1/sessions/$SID" .current_turn_id 5
 wait_for "/v1/sessions/$SID" .status running
-post "/v1/sessions/$SID/terminate" "$(jq -nc --argjson r "$(revision)" '{expected_revision:$r, reason:"quickstart"}')" | jq .
-wait_for "/v1/sessions/$SID" .admission_state recovery_required
-get "/v1/sessions/$SID/turns/5" | jq -e '.status == "outcome_unknown"'
-
-decision=$(post "/v1/sessions/$SID/recovery-decisions" "$(jq -nc --argjson r "$(revision)" \
-  '{decision:"abandon", expected_revision:$r, reason:"slow call had no effect", target_turn_id:"5"}')")
-echo "$decision" | jq .
-wait_for "/v1/receipts/$(echo "$decision" | jq -r .receipt_id)" .status succeeded
-get "/v1/receipts/$(echo "$decision" | jq -r .receipt_id)" | jq .result
-get "/v1/receipts/$(echo "$decision" | jq -r .receipt_id)" | jq -e '.result.resumable == true'
+post "/v1/sessions/$SID/pause" "$(jq -nc --argjson r "$(revision)" '{expected_revision:$r, reason:"quickstart"}')" | jq .
+wait_for "/v1/sessions/$SID" .admission_state paused
+get "/v1/sessions/$SID/turns/5" | jq -e '.status == "completed"'
 
 post "/v1/sessions/$SID/resume" "$(jq -nc --argjson r "$(revision)" '{expected_revision:$r}')" | jq .
 wait_for "/v1/sessions/$SID" .admission_state active
@@ -286,10 +279,24 @@ wait_for "/v1/sessions/$SID/turns/6" .status completed
 get "/v1/sessions/$SID/turns/6" | jq -e '.status == "completed"'
 ```
 
-- terminate는 대기 중인 입력을 취소하고 열린 권한 요청을 닫는다. 실행 중이던 turn은 `outcome_unknown`이 되고 세션은 `status: stopped`, `admission_state: recovery_required`다. 멈추라는 요청 없이 실행이 사라져(worker 종료, lease 만료) turn이 `outcome_unknown`이 된 세션은 `status: failed`다. 이미 `recovery_required`인 세션을 terminate하면 복구 결정 `close`처럼 바로 `admission_state: closed`가 된다. 도구가 이미 바깥에 한 일은 되돌리지 않는다(`external_effects_reverted: false`).
-- 복구 결정은 `abandon`(turn을 `cancelled`로), `confirm_completed`(checkpoint가 그 turn까지 덮을 때, `evidence_ref` 필수), `close`(세션을 끝냄, 되돌릴 수 없음), `start_fresh`(이전 engine 문맥을 모두 버리고 현재 pointer까지의 checkpoint를 retire하여 아무것도 복원하지 않는 새 Claude Code 세션에서 대기 중인 입력을 실행함), `retry_restore`(checkpoint 복원 실패의 원인을 고친 뒤 실패 횟수를 초기화하고 pointer를 유지해 다음 claim에서 같은 checkpoint를 다시 복원함) 중 하나다. 전체 절차는 [api-guide 7절](https://jeongjaesoon.github.io/werft/ko/reference/api-guide/#7-outcome_unknownrecovery_required-복구-결정)을 본다. receipt `result.resumable`이 `true`면 resume할 수 있다.
-- idle 상태에서 terminate하면 복구 결정 없이 바로 `stopped`이고, 그대로 resume할 수 있다.
+세션을 끝낼 때는 terminate를 쓴다. 느린 turn 7을 걸어 두고 실행 중에 부르면 세션은 그 자리에서 `closed`가 되고 다시 이어 갈 수 없다.
 
+```bash
+post "/v1/sessions/$SID/messages" "$(say 'GATE-SPEC {"id":"q7","steps":[],"final":"never","finalDelayMs":300000}')" | jq .
+wait_for "/v1/sessions/$SID" .current_turn_id 7
+wait_for "/v1/sessions/$SID" .status running
+terminate=$(post "/v1/sessions/$SID/terminate" "$(jq -nc --argjson r "$(revision)" '{expected_revision:$r, reason:"quickstart"}')")
+echo "$terminate" | jq .
+get "/v1/sessions/$SID" | jq -e '.admission_state == "closed"'
+wait_for "/v1/receipts/$(echo "$terminate" | jq -r .receipt_id)" .status succeeded
+get "/v1/sessions/$SID/turns/7" | jq -e '.status == "outcome_unknown"'
+code=$(curl -sS -o /tmp/quickstart-closed.json -w '%{http_code}' "$API/v1/sessions/$SID/messages" \
+  "${AUTH[@]}" -H "Idempotency-Key: $(uuidgen)" -d "$(say 'after the end')")
+jq -e --arg code "$code" '$code == "409" and .error.code == "SESSION_CLOSED"' /tmp/quickstart-closed.json
+```
+
+- terminate는 대기 중인 입력을 취소하고 열린 권한 요청을 닫는다. receipt는 worker가 사라진 것을 확인한 뒤 `succeeded`가 되고, 돌던 turn은 `outcome_unknown`으로 남는다. 도구가 이미 바깥에 한 일은 되돌리지 않는다(`external_effects_reverted: false`). 차이는 [세션 닫기와 복구 결정](https://jeongjaesoon.github.io/werft/ko/sessions/close/)을 본다.
+- 끝내라는 요청 없이 결과를 알 수 없는 turn이 남거나 checkpoint를 복원하지 못하면 세션은 `recovery_required`가 되어 사람의 결정을 기다린다. 복구 결정은 `abandon`(turn을 `cancelled`로), `confirm_completed`(checkpoint가 그 turn까지 덮을 때, `evidence_ref` 필수), `close`(세션을 끝냄, 되돌릴 수 없음), `start_fresh`(이전 engine 문맥을 모두 버리고 현재 pointer까지의 checkpoint를 retire하여 아무것도 복원하지 않는 새 Claude Code 세션에서 대기 중인 입력을 실행함. 멈춘 요청은 다시 돌리지 않음), `retry_restore`(checkpoint 복원 실패의 원인을 고친 뒤 실패 횟수를 초기화하고 pointer를 유지해 다음 claim에서 같은 checkpoint를 다시 복원함) 중 하나다. 전체 절차는 [api-guide 7절](https://jeongjaesoon.github.io/werft/ko/reference/api-guide/#7-outcome_unknownrecovery_required-복구-결정)을 본다. receipt `result.resumable`이 `true`면 resume할 수 있다.
 ### 로그 보기
 
 ```sh

@@ -63,7 +63,7 @@ See [Task reports](/integrations/slack#task-reports) for details.
 
 In an open task thread (channel or DM), send only one of `그만`, `그만해`, `멈춰`, `멈춰줘`, `중지`, `止めて`, `やめて`, `ストップ`, `停止`, or `stop` to interrupt the current turn and drop queued messages.
 
-The session stays open so you can continue in the same thread. If interrupted before a checkpoint exists, a recovery card (**Continue with new context**) appears to restart the request from scratch ([Recovery decision](/sessions/close#recovery-decision)). See [Stop a task](/integrations/slack#stop-a-task) for permissions and edge cases.
+The session stays open so you can continue in the same thread. If it stopped before its first answer, with nothing saved, your next message starts it in a new context. The agent says in one line that the earlier attempt was cut off, reads the thread and answers; the request that stopped never runs again by itself ([Stopped before its first answer](/sessions/lifecycle)). See [Stop a task](/integrations/slack#stop-a-task) for permissions and edge cases.
 
 ## Answer approval cards
 
