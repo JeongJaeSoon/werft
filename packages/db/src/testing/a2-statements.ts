@@ -102,6 +102,7 @@ import { slackSessionCloseParticipation } from "../surface/session-close-partici
 import { createPostgresSessionLinkStore } from "../surface/session-links.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
 import { createPostgresSlackThreadStatusStore } from "../surface/slack-thread-status.ts";
+import { slackSourceDeletionParticipation } from "../surface/source-deletion-participation.ts";
 import { createPostgresUsageReader } from "../usage/usage-reader.ts";
 import { removeAllRecords } from "./conversation-records.ts";
 import { makeFixtureRelease, sessionPinColumns } from "./spec-pins.ts";
@@ -971,7 +972,7 @@ export async function a2Statements(
         channelId: DM_CHANNEL,
         ts: "600.970009",
       },
-      conversationSessionSourceParticipation,
+      slackSourceDeletionParticipation,
     ),
   );
   // A reply held for the thread's work, recorded with no session: its work

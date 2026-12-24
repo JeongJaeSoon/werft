@@ -6,6 +6,7 @@ import {
   type TerminateReceiptResult,
   TURN_AGENT_DELETED_REASON,
   TURN_PERMISSION_REVOKED_REASON,
+  TURN_SOURCE_DELETED_REASON,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type {
@@ -171,6 +172,7 @@ const CANCELLED_REASONS: Partial<
 > = {
   "agent deletion": TURN_AGENT_DELETED_REASON,
   "permission revocation": TURN_PERMISSION_REVOKED_REASON,
+  "source deletion": TURN_SOURCE_DELETED_REASON,
 };
 
 /**
@@ -750,7 +752,10 @@ export function createPostgresSessionControl(
           receipt_status: pendingKill ? "accepted" : "succeeded",
         };
         // One already on its way out was ended before this asked.
-        if (!ENDED_ADMISSION_STATES.includes(session.admissionState)) {
+        if (
+          !input.quiet &&
+          !ENDED_ADMISSION_STATES.includes(session.admissionState)
+        ) {
           await hold.stoppedOutside(tx, {
             sessionId,
             kind: "ended",

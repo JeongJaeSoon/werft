@@ -14,6 +14,7 @@ import {
   TURN_AGENT_DELETED_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
   TURN_PERMISSION_REVOKED_REASON,
+  TURN_SOURCE_DELETED_REASON,
   TURN_WORKER_GONE_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
   type TurnEventMessageKey,
@@ -64,6 +65,7 @@ import { toolLabel, toolTarget } from "./tool-line.ts";
 const TAKEN_BACK: Partial<Record<string, TurnEventMessageKey>> = {
   [TURN_AGENT_DELETED_REASON]: "session.event.agentDeleted",
   [TURN_PERMISSION_REVOKED_REASON]: "session.event.permissionRevoked",
+  [TURN_SOURCE_DELETED_REASON]: "session.event.sourceDeleted",
 };
 
 /** When the stream last said the session stopped or failed, else its last event. */

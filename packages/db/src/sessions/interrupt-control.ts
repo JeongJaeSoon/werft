@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   type ControlAcceptedResponse,
-  type TURN_PERMISSION_REVOKED_REASON,
+  type PlatformInterruptReason,
   terminalTurnStatusSchema,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -68,7 +68,7 @@ export async function interruptTurn(
     actor: ReturnType<typeof receiptActorOf> | null;
     at: Date;
     /** Kept on the receipt until the turn ends, which then ends as it. */
-    reason?: typeof TURN_PERMISSION_REVOKED_REASON;
+    reason?: PlatformInterruptReason;
   },
   sources: ContinuationSources,
 ): Promise<string> {

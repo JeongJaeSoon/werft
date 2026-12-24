@@ -29,6 +29,8 @@ export type TerminateSessionInput = {
   // An admin's stop, with their reason: the session is not resumed or
   // started fresh again.
   adminReason?: string;
+  // The platform's own end of a session: its thread hears nothing of it.
+  quiet?: true;
   now: Date;
 };
 
