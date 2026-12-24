@@ -30,6 +30,7 @@ import {
 import {
   insertPrincipalReceipt,
   queueAchievementJudgment,
+  sessionFrozen,
 } from "../sessions/index.ts";
 
 type Row = typeof pullRequests.$inferSelect;
@@ -515,7 +516,7 @@ export function createPostgresPullRequests(db: Database): PullRequestStore {
           and(
             eq(sessions.id, sessionId),
             eq(sessions.ownerId, ownerId),
-            isNotNull(sessions.takeoverRequiredAt),
+            sessionFrozen(),
           ),
         )
         .limit(1);
@@ -616,7 +617,7 @@ export function createPostgresPullRequests(db: Database): PullRequestStore {
       return insertReceipt(db, input);
     },
 
-    recordStateChange({ url, ...input }) {
+    recordStateChange({ url, outcome, ...input }) {
       return db.transaction(async (tx) => {
         const receiptId = await insertReceipt(tx, input);
         // closed_at too: the refresher skips one closed over 30 days ago. The
@@ -624,6 +625,7 @@ export function createPostgresPullRequests(db: Database): PullRequestStore {
         await tx
           .update(sessionOutcomes)
           .set({
+            ...(outcome && { state: outcome, stateChangedAt: new Date() }),
             stateCheckedAt: null,
             closedAt: null,
             leaseToken: null,

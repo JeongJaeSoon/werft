@@ -243,7 +243,15 @@ export function MemberFrozenScreen() {
       ) : null}
       {asking === null ? null : (
         <ActDialog
-          asking={asking}
+          // The list is read again after a refusal, and the next try sends
+          // the row as it is then.
+          asking={{
+            ...asking,
+            session:
+              items.find(
+                (row) => row.session_id === asking.session.session_id,
+              ) ?? asking.session,
+          }}
           onClose={() => setAsking(null)}
           onDone={() => void queryClient.invalidateQueries({ queryKey })}
           fallbackFocus={() => heading.current}
@@ -384,6 +392,9 @@ function ActDialog({
               : null}
         </FieldError>
       </Field>
+      {results?.length === 0 ? (
+        <Text variant="meta">{t("members.frozen.result.none")}</Text>
+      ) : null}
       {results === undefined ? null : (
         <ul aria-live="polite">
           {results.map((pull) => (

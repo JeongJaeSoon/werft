@@ -97,7 +97,6 @@ const SCREEN_PENDING_OPERATIONS = [
   "post /v1/agents/{id}/api-connections",
   "post /v1/admin/sessions/{id}/execution-restore",
   "post /v1/admin/sessions/{id}/execution-revocation",
-  "post /v1/admin/sessions/{id}/pull-requests/close",
   "post /v1/admin/sessions/{id}/recovery-decisions",
   "post /v1/installation/settings/repositories/{id}/credential",
   "post /v1/workspace/api-connections",

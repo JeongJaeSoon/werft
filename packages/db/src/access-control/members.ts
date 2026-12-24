@@ -11,18 +11,7 @@ import {
   memberVerdict,
   receiptActorOf,
 } from "@werft-ai/platform";
-import {
-  and,
-  asc,
-  desc,
-  eq,
-  inArray,
-  isNotNull,
-  isNull,
-  ne,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -41,6 +30,7 @@ import {
   markAwaitingTakeover,
   releaseAwaitingTakeover,
   requesterDeparted,
+  sessionFrozen,
   stopRequesterTurns,
 } from "../sessions/index.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
@@ -421,8 +411,7 @@ export function createPostgresMemberStore(
         .where(
           and(
             eq(sessions.workspaceId, workspaceId),
-            isNotNull(sessions.takeoverRequiredAt),
-            isNotNull(sessions.createdByUserId),
+            sessionFrozen(),
             ne(sessions.admissionState, "closed"),
           ),
         )

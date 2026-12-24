@@ -5,8 +5,8 @@ import type {
 } from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
+  NOT_FOUND,
   requirePermitted,
-  SessionServiceError,
 } from "../../access-control/index.ts";
 import { GitHubCallError } from "../../github/ports/github-gate.ts";
 import type {
@@ -67,13 +67,9 @@ export function createAdminClose({
       "session.admin_close_pull_requests",
       { kind: "session", id: sessionId },
     );
+    // The policy answers the same for a session that is not frozen.
     if (!(await store.isFrozenSession(actor.ownerId, sessionId))) {
-      throw new SessionServiceError(
-        "FORBIDDEN",
-        "Only the pull requests of a frozen session are closed this way",
-        undefined,
-        { reason_code: "session_not_frozen" },
-      );
+      throw NOT_FOUND();
     }
     const closed = new Map<string, "closed" | "merged" | "open">();
     const numbers = new Map<string, number>();
@@ -123,12 +119,29 @@ export function createAdminClose({
           pr = (await forge.getPullRequest(pullRequest.number)).pullRequest;
           if (pr.head !== pullRequest.head) await failed("no_pull_request");
           const open = pr.mergedAt === null && pr.state === "open";
+          // Read again just before the write: a requester enabled meanwhile
+          // keeps this pull request and the rest.
+          if (
+            open &&
+            !(await store.isFrozenSession(actor.ownerId, sessionId))
+          ) {
+            closed.set(pullRequest.url, "open");
+            break;
+          }
           const state = open
             ? (await forge.setPullRequestState(pullRequest.number, "closed"))
                 .state
             : pr.state;
-          const input = {
+          const outcome =
+            pr.mergedAt !== null
+              ? "merged"
+              : state === "closed"
+                ? "closed"
+                : undefined;
+          await store.recordStateChange({
             ...receipt,
+            url: pullRequest.url,
+            ...(outcome && { outcome }),
             result: {
               ...result,
               verdict: "allow" as const,
@@ -136,18 +149,8 @@ export function createAdminClose({
               state,
               changed: open,
             },
-          };
-          await (open
-            ? store.recordStateChange({ ...input, url: pullRequest.url })
-            : store.recordReceipt(input));
-          closed.set(
-            pullRequest.url,
-            pr.mergedAt !== null
-              ? "merged"
-              : state === "closed"
-                ? "closed"
-                : "open",
-          );
+          });
+          closed.set(pullRequest.url, outcome ?? "open");
         } catch (error) {
           if (
             error instanceof GitHubCallError ||

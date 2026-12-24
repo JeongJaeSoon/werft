@@ -104,6 +104,52 @@ describe("a disabled member's frozen sessions", () => {
     ).toEqual({ expected_revision: 4, justification: "퇴사" });
   });
 
+  test("the try after a conflict sends the revision read since", async () => {
+    let revision = 4;
+    const { api } = renderAt(
+      PAGE,
+      routes({
+        [LIST]: () => listed([row(SESSION, { revision })])(),
+        [END]: () => {
+          revision = 5;
+          return apiError(409, "REVISION_CONFLICT", "moved on");
+        },
+      }),
+      "ko",
+      "warn",
+    );
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: `${SESSION} 세션 끝내기` }),
+    );
+    const dialog = await giveReason(user, "세션 끝내기");
+    const sent = () =>
+      api.calls.filter((call) => call.path.endsWith("/terminate"));
+    await waitFor(() =>
+      expect(
+        api.calls.filter((call) => call.path.endsWith("/frozen-sessions")),
+      ).toHaveLength(2),
+    );
+    await waitFor(async () => {
+      await user.click(
+        within(dialog).getByRole("button", { name: "세션 끝내기" }),
+      );
+      expect(sent().at(-1)?.body).toMatchObject({ expected_revision: 5 });
+    });
+  });
+
+  test("a close that found nothing says so", async () => {
+    renderAt(PAGE, routes({ [CLOSE]: () => json(200, { pull_requests: [] }) }));
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: `${SESSION}의 PR 닫기` }),
+    );
+    const dialog = await giveReason(user, "PR 닫기");
+    expect(
+      await within(dialog).findByText("닫을 pull request가 없습니다."),
+    ).toBeDefined();
+  });
+
   test("a pull request that stayed open is retried alone", async () => {
     let asked = 0;
     const { api } = renderAt(

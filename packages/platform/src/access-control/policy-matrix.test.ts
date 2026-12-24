@@ -114,7 +114,13 @@ async function cells(
 ) {
   const [resource] = MATRIX[action];
   const got = await Promise.all(
-    COLUMNS.map((column) => reason(column, action, resource, { sources })),
+    COLUMNS.map((column) =>
+      // Frozen, or the admin's pull request close has no one to let in.
+      reason(column, action, resource, {
+        sources,
+        sessions: { frozen: async () => true },
+      }),
+    ),
   );
   return got.map((r) => (r === "ok" ? "o" : ".")).join("");
 }

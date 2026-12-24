@@ -51,6 +51,7 @@ export {
   attemptStartedAt,
   holdAttemptFence,
 } from "./fence.ts";
+export { sessionFrozen } from "./frozen.ts";
 export {
   type HiddenSession,
   hiddenSession,

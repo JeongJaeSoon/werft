@@ -239,7 +239,11 @@ export interface PullRequestStore {
    * refresher's next read: it no longer reads one closed over 30 days ago.
    */
   recordStateChange(
-    input: PullRequestReceipt & { url: string },
+    input: PullRequestReceipt & {
+      url: string;
+      // Written now, for a list read before the refresher's next pass.
+      outcome?: "closed" | "merged";
+    },
   ): Promise<string>;
   /**
    * Ends the pull request stage as `failed` with `head_moved`, keeping the

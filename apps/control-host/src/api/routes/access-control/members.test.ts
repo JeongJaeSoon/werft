@@ -248,6 +248,25 @@ describe("GET /v1/admin/frozen-sessions", () => {
     expect((await errorOf(response)).code).toBe("FORBIDDEN");
   });
 
+  test("refuses a signed-in member", async () => {
+    const service = createMemberService({
+      authorization: createAuthorizationPolicy(),
+      store: store(),
+    });
+    const response = await createApiApp({
+      registerRoutes: (router) =>
+        registerMemberRoutes(
+          router,
+          {
+            ...service,
+            listFrozenSessions: () => service.listFrozenSessions(MEMBER_CALLER),
+          },
+          createInviteService({ authorization: allowing, store: roleStore() }),
+        ),
+    }).request(path, { headers: owner });
+    expect(response.status).toBe(403);
+  });
+
   test("requires authentication", async () => {
     expect((await app().request(path)).status).toBe(401);
   });

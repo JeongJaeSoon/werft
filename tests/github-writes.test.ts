@@ -280,6 +280,7 @@ function person(
       visibleTo: async () => true,
       originOf: async () => null,
       cleanedUp: async () => null,
+      frozen: async () => true,
       guestsAlone: async () => who.alone,
     },
   });

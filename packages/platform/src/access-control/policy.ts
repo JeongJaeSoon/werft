@@ -884,6 +884,15 @@ export function createAuthorizationPolicy(
         principal.kind === "api_key" && places.length > 0
           ? "private_channel_key"
           : "not_found";
+      // A frozen session's two admin acts, ending it and closing its pull
+      // requests, pass a private channel's door; nothing else does.
+      const closes = manager && action === "session.admin_close_pull_requests";
+      const ends = manager && resource.admin_end === true && places.length > 0;
+      const frozen =
+        (closes || ends) && (await sessions.frozen?.(owner_scope, id)) === true;
+      // Pull requests are closed this way for a frozen session alone, and any
+      // other answers as one that is not there.
+      if (closes && !frozen) return [hidden, []];
       // The cleanup of unused sessions hides one from every action, a
       // manager's outside its share too: an admin brings it back from the
       // cleanup's own list. Only one who could have seen it hears when.
@@ -913,8 +922,9 @@ export function createAuthorizationPolicy(
       } else if (
         manager &&
         OUT_OF_SHARE_ACTIONS.has(action) &&
-        // A private channel's policy leaves a manager its audit read alone.
-        (places.length === 0 || action === "session.audit_read")
+        // A private channel's policy leaves a manager its audit read, and a
+        // frozen session's two admin acts.
+        (places.length === 0 || action === "session.audit_read" || frozen)
       ) {
         // Audit reads are a management screen only, so asking for the reason
         // there reveals nothing; a control without one is as blind as

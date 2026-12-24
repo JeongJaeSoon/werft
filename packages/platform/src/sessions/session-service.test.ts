@@ -840,6 +840,31 @@ describe("only a terminate with a justification is an admin's stop", () => {
     expect(seen[0]).not.toHaveProperty("adminReason");
   });
 
+  test("the admin's end alone is asked of the policy with its mark", async () => {
+    const asked: unknown[] = [];
+    const recording: AuthorizationPolicy = {
+      authorize: async (request) => {
+        if (request.action === "session.control") {
+          asked.push(request.resource.admin_end);
+        }
+        return decided("allow", "ok");
+      },
+    };
+    for (const method of ["terminate", "pause", "close", "resume"] as const) {
+      await seenFrom(method, ACCEPTED, recording);
+    }
+    await sessionsAnswering(
+      "terminateAtomic",
+      ACCEPTED,
+      recording,
+    ).terminateSession(caller, SESSION, {
+      idempotencyKey: KEY,
+      body: { expected_revision: 1 },
+      justification: "Leaked a customer list",
+    });
+    expect(asked).toEqual([undefined, undefined, undefined, undefined, true]);
+  });
+
   test("an admin's terminate carries the justification as the admin reason", async () => {
     const seen: unknown[] = [];
     await sessionsAnswering(

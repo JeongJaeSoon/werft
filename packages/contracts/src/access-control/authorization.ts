@@ -907,6 +907,11 @@ export const authorizationResourceSchema = z
     /** The `session.submit` writes to GitHub, not only to the session. */
     github_write: z.literal(true).optional(),
     /**
+     * The `session.control` is an admin ending the session with a reason, and
+     * not a pause, an interrupt or a resume.
+     */
+    admin_end: z.literal(true).optional(),
+    /**
      * The permission or question request a `session.approve` answers: the
      * same rule as a push's, for a requester who left a private channel.
      */
@@ -920,6 +925,7 @@ export const authorizationResourceSchema = z
       "push_request_id",
       "pending_request_id",
       "github_write",
+      "admin_end",
     ] as const) {
       if (
         resource[key] !== undefined &&

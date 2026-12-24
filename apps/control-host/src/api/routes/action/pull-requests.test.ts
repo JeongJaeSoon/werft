@@ -226,7 +226,18 @@ function app(
     },
   });
   const service = createPullRequestService({
-    authorization: options.authorization ?? createAuthorizationPolicy(),
+    authorization:
+      options.authorization ??
+      createAuthorizationPolicy({
+        sessions: {
+          visibleTo: async () => true,
+          originOf: async () => {
+            throw new Error("no session share store");
+          },
+          cleanedUp: async () => null,
+          frozen: async () => options.frozen ?? false,
+        },
+      }),
     catalog: CATALOG,
     gate,
     redact: (line) => line,
@@ -594,9 +605,8 @@ describe("pull request routes", () => {
     expect(frozen.status).toBe(200);
     expect(await frozen.json()).toEqual({ pull_requests: [] });
     expect(await errorOf(close(app(), body))).toMatchObject({
-      status: 403,
-      code: "FORBIDDEN",
-      details: { reason_code: "session_not_frozen" },
+      status: 404,
+      code: "NOT_FOUND",
     });
     expect(await errorOf(close(app(), {}))).toMatchObject({ status: 400 });
     expect(

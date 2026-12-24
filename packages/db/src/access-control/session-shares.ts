@@ -68,6 +68,7 @@ import {
   requesterOfPlace,
   sessionCleanedUp,
   sessionCleanedUpAt,
+  sessionFrozen,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
@@ -752,6 +753,22 @@ export function createPostgresSessionShareStore(
     async cleanedUp(ownerId, sessionId) {
       if (!UUID.test(sessionId)) return null;
       return sessionCleanedUpAt(db, ownerId, sessionId.toLowerCase());
+    },
+
+    async frozen(ownerId, sessionId) {
+      if (!UUID.test(sessionId)) return false;
+      const [row] = await db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(
+          and(
+            eq(sessions.id, sessionId.toLowerCase()),
+            eq(sessions.ownerId, ownerId),
+            sessionFrozen(),
+          ),
+        )
+        .limit(1);
+      return row !== undefined;
     },
 
     privateChannels: (ownerId, sessionId) =>
