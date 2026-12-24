@@ -78,7 +78,6 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 | `packages/client` | Werft |
 | `packages/core` | Werft |
 | `packages/react` | Werft |
-| `packages/sdk` | Werft |
 | `packages/ui` | Werft |
 | `packages/observability` | 공용 |
 | `packages/system` | 공용 |

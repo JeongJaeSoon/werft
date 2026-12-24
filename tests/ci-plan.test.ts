@@ -1113,7 +1113,8 @@ test("a merge checkout keeps multi-commit prose PRs eligible", () => {
  * (actualBase) that changed packages/a.ts, which the PR changes back: the
  * stale event base sees only docs/prose.md.
  */
-function staleBaseMerge(path = "packages/a.ts") {
+function staleBaseMerge() {
+  const path = "packages/a.ts";
   const f = fixture(["README.md", path], [path]);
   const actualBase = git(f.repo, "rev-parse", "HEAD");
   put(f.repo, path, "before\n");
@@ -1174,115 +1175,6 @@ test("a main push diffs its before whatever the checkout's parents are", () => {
   expect(result.base).toBe(f.base);
   expect(result.output.docs_only).toBe("true");
   expect(result.stdout).not.toContain("Merge parents");
-});
-
-test("the SDK consumer check reads the plan's base, not the event's", () => {
-  const workflow = Bun.YAML.parse(
-    readFileSync(join(import.meta.dir, "../.github/workflows/ci.yml"), "utf8"),
-  ) as {
-    jobs: {
-      changes: {
-        steps: { id?: string; env?: Record<string, string>; run?: string }[];
-      };
-    };
-  };
-  const sdk = workflow.jobs.changes.steps.find((step) => step.id === "sdk");
-  expect(sdk?.env?.BASE_SHA).toBe("$" + "{{ steps.plan.outputs.base }}");
-  const sdkRun = (f: ReturnType<typeof fixture>, base: string) => {
-    const output = join(f.temporary, "sdk-output");
-    rmSync(output, { force: true });
-    const result = Bun.spawnSync(["bash", "-e", "-c", sdk?.run ?? "exit 1"], {
-      cwd: f.repo,
-      env: {
-        ...Bun.env,
-        BASE_SHA: base,
-        GITHUB_EVENT_NAME: "pull_request",
-        RUNNER_TEMP: f.temporary,
-        GITHUB_OUTPUT: output,
-      },
-    });
-    expect(result.exitCode).toBe(0);
-    return readFileSync(output, "utf8").trim();
-  };
-  const { f, head } = staleBaseMerge("packages/sdk/src/a.ts");
-  // The event base hides the SDK path main changed and the PR changed back.
-  expect(sdkRun(f, f.base)).toBe("run=false");
-  expect(
-    sdkRun(f, plan(f, "pull_request", f.base, "main", "tagged", head).base),
-  ).toBe("run=true");
-  // Where the plan kept full validation it gives no base, and the check runs.
-  expect(sdkRun(f, plan(f).base)).toBe("run=true");
-});
-
-test("the SDK consumer check also reads the changes of cancelled push runs", () => {
-  const workflow = Bun.YAML.parse(
-    readFileSync(join(import.meta.dir, "../.github/workflows/ci.yml"), "utf8"),
-  ) as {
-    jobs: {
-      changes: {
-        steps: { id?: string; env?: Record<string, string>; run?: string }[];
-      };
-    };
-  };
-  const sdk = workflow.jobs.changes.steps.find((step) => step.id === "sdk");
-  expect(sdk?.env?.DROPPED).toBe("$" + "{{ steps.plan.outputs.dropped }}");
-  const sdkRun = (
-    f: ReturnType<typeof fixture>,
-    base: string,
-    dropped: string,
-  ) => {
-    const output = join(f.temporary, "sdk-output");
-    rmSync(output, { force: true });
-    const result = Bun.spawnSync(["bash", "-e", "-c", sdk?.run ?? "exit 1"], {
-      cwd: f.repo,
-      env: {
-        ...Bun.env,
-        BASE_SHA: base,
-        DROPPED: dropped,
-        GITHUB_EVENT_NAME: "push",
-        RUNNER_TEMP: f.temporary,
-        GITHUB_OUTPUT: output,
-      },
-    });
-    expect(result.exitCode).toBe(0);
-    return readFileSync(output, "utf8").trim();
-  };
-  /** main: base, a commit changing `dropped`, a head changing `head`. */
-  const main = (dropped: [string, string], head: [string, string]) => {
-    const f = fixture(["README.md", "packages/sdk/src/a.ts"]);
-    put(f.repo, ...dropped);
-    const before = commit(f.repo);
-    put(f.repo, ...head);
-    commit(f.repo);
-    return { f, before };
-  };
-
-  // An SDK change whose push run was cancelled, under a docs-only head.
-  const sdkChange = main(
-    ["packages/sdk/src/a.ts", "dropped\n"],
-    ["docs/a.md", "head\n"],
-  );
-  expect(sdkRun(sdkChange.f, sdkChange.before, "")).toBe("run=false");
-  expect(sdkRun(sdkChange.f, sdkChange.before, sdkChange.f.base)).toBe(
-    "run=true",
-  );
-  expect(sdkRun(sdkChange.f, sdkChange.before, "unknown")).toBe("run=true");
-  // A head that changes the SDK back: one diff from base would see nothing.
-  const changedBack = main(
-    ["packages/sdk/src/a.ts", "dropped\n"],
-    ["packages/sdk/src/a.ts", "before\n"],
-  );
-  expect(sdkRun(changedBack.f, changedBack.before, changedBack.f.base)).toBe(
-    "run=true",
-  );
-  // Cancelled runs whose changes the check does not build from.
-  const elsewhere = main(
-    ["apps/web/src/a.ts", "dropped\n"],
-    ["docs/a.md", "head\n"],
-  );
-  expect(sdkRun(elsewhere.f, elsewhere.before, elsewhere.f.base)).toBe(
-    "run=false",
-  );
 });
 
 test("renames and deletions classify the old path as well as the new one", () => {
@@ -1803,8 +1695,8 @@ describe("the declared rules choose a pull request's integration domains when th
       "true",
       "",
     ],
-    // Another suite's test file, examples/ and tests/ outside the stacks'
-    // own files reach neither the images nor the guides.
+    // Another suite's test file and tests/ outside the stacks' own
+    // files reach neither the images nor the guides.
     [["tests/architecture.test.ts"], '["worker","policy"]', "false", ""],
     [
       ["tests/checkpoint-flow.test.ts"],
@@ -1812,7 +1704,6 @@ describe("the declared rules choose a pull request's integration domains when th
       "false",
       "",
     ],
-    [["examples/sdk-push/a.ts"], '["surface","worker","policy"]', "false", ""],
     [
       ["apps/worker/src/a.test.ts"],
       '["api","storage","docker","egress","worker","policy"]',
@@ -2206,7 +2097,6 @@ describe("the declared rules choose a pull request's integration domains when th
       "docs/a.json",
       "deploy/a.yaml",
       "infra/a.yml",
-      "examples/a/a.ts",
     ])("runs for a change to %s", (path) => {
       expect(selectDomains(declaration, [path]).domains).toContain("policy");
     });
