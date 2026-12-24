@@ -1,5 +1,6 @@
 // `bun scripts/changed.ts typecheck|test`: checks only what differs from the
-// merge base with origin/main (commits, staged, unstaged and untracked files).
+// merge base with origin/main (commits, staged, unstaged and untracked files),
+// or only the files named after the mode, as the pre-push hook does.
 // Locally it is the shortcut for the whole run; a pull request's
 // `check (static)` runs `typecheck --base HEAD^1` (the merge's first parent),
 // and a main push still typechecks everything.
@@ -40,7 +41,7 @@ const IGNORE_INTEGRATION = "--path-ignore-patterns=**/*.integration.test.ts";
 
 const root = join(import.meta.dir, "..");
 
-function git(...args: string[]) {
+export function git(...args: string[]) {
   const result = Bun.spawnSync(["git", ...args], { cwd: root });
   if (result.exitCode !== 0)
     throw new Error(`git ${args.join(" ")}: ${result.stderr.toString()}`);
@@ -214,15 +215,28 @@ export function testRun(
   env: Record<string, string | undefined>,
 ) {
   return {
-    argv: ["bun", "test", ...filters, IGNORE_INTEGRATION],
-    // The empty URL keeps the tests on PGlite instead of a real database.
+    // Neither an .env file nor the caller's environment gives the tests a real
+    // database: the empty URL keeps them on PGlite.
+    argv: ["bun", "--no-env-file", "test", ...filters, IGNORE_INTEGRATION],
     env: { ...env, QUEUE_DATABASE_URL: "" },
   };
 }
 
+// The plan for the changed files of this repository.
+export function planFor(mode: "typecheck" | "test", files: string[]): Plan {
+  return plan(
+    mode,
+    files,
+    workspaces(root),
+    typecheckTargets(root),
+    () => discover(root, ["tests", "packages", "apps", "examples"]),
+    (file) => directImports(root, file),
+  );
+}
+
 async function main(args: string[]) {
   const usage =
-    "usage: bun scripts/changed.ts typecheck|test [--base <commit>]";
+    "usage: bun scripts/changed.ts typecheck|test [--base <commit> | <file>...]";
   let parsed: ReturnType<typeof parseArgs>;
   try {
     parsed = parseArgs({
@@ -235,9 +249,12 @@ async function main(args: string[]) {
     console.error(usage);
     return 2;
   }
-  const [mode, ...extra] = parsed.positionals;
+  const [mode, ...named] = parsed.positionals;
   const base = parsed.values.base;
-  if ((mode !== "typecheck" && mode !== "test") || extra.length > 0) {
+  if (
+    (mode !== "typecheck" && mode !== "test") ||
+    (named.length > 0 && base !== undefined)
+  ) {
     console.error(usage);
     return 2;
   }
@@ -247,7 +264,7 @@ async function main(args: string[]) {
   }
   let files: string[];
   try {
-    files = changedFiles(git, base);
+    files = named.length > 0 ? named : changedFiles(git, base);
   } catch (error) {
     console.error(
       base
@@ -256,14 +273,7 @@ async function main(args: string[]) {
     );
     return 2;
   }
-  const picked = plan(
-    mode,
-    files,
-    workspaces(root),
-    typecheckTargets(root),
-    () => discover(root, ["tests", "packages", "apps", "examples"]),
-    (file) => directImports(root, file),
-  );
+  const picked = planFor(mode, files);
   if (picked.run === "stop") {
     console.log(picked.message);
     return 0;

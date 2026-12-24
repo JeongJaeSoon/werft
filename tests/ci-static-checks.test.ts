@@ -2617,6 +2617,7 @@ describe("scripts/changed.ts testRun", () => {
     });
     expect(run.argv).toEqual([
       "bun",
+      "--no-env-file",
       "test",
       "packages/core/",
       "--path-ignore-patterns=**/*.integration.test.ts",
