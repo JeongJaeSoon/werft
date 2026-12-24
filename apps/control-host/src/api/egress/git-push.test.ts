@@ -13,13 +13,16 @@ import { createPostgresAgentPushedBranches } from "@werft-ai/db";
 import { connectionsOf, createGitPusher } from "@werft-ai/forge-github";
 import {
   type AgentPushedBranches,
+  createAuthorizationPolicy,
   createGitHubGate,
+  createPullRequestService,
   createPushExecutor,
   createPushRequestService,
   createPushSender,
   createSessionPush,
   GitHubGateError,
   type GitHubMcpSessionState,
+  type PullRequestStore,
   type PushOutcome,
   type PushRequestStore,
   repositoryBinding,
@@ -30,7 +33,11 @@ import {
 import { releasePolicy } from "@werft-ai/platform/testing/github";
 import type { AttributionExpectation } from "@werft-ai/runtime-core";
 import { defaultGitRunner, type GitCommandRunner } from "@werft-ai/system";
-import { type FakeGitHub, startFakeGitHub } from "@werft-ai/testkit";
+import {
+  type FakeGitHub,
+  startFakeGitHub,
+  testCaller,
+} from "@werft-ai/testkit";
 import { commitAll, runTestGit } from "@werft-ai/testkit/git-http";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -253,10 +260,14 @@ async function session(
             ...GITHUB_FEATURES_NONE,
             workflows: settings.workflows,
             actions: true,
+            merge: true,
           },
-          actions_allow: [{ workflow: "ci.yml", ref: "release/*" }],
+          actions_allow: [
+            { workflow: "ci.yml", ref: "release/*" },
+            { workflow: "ci.yml", ref: "main" },
+          ],
         }),
-        ceiling: { ...settings.ceiling, actions: true },
+        ceiling: { ...settings.ceiling, actions: true, merge: true },
         repositoryCeiling: {
           repository_ids: ["app"],
           github_app_repositories: "listed" as const,
@@ -268,7 +279,7 @@ async function session(
         if (settings.unrecorded) throw new Error("down");
         return await pushedBranches.holdForRun(...branch);
       },
-      ownPullRequest: async () => null,
+      ownPullRequest: async () => ({ repositoryId: "app", opened: true }),
       recordReceipt: async () => crypto.randomUUID(),
     },
   });
@@ -277,6 +288,11 @@ async function session(
       if (settings.unrecorded) throw new Error("down");
       return await pushedBranches.markPushed(repository, branch);
     },
+    startMerge: async (repository: number, branch: string) => {
+      if (settings.unrecorded) throw new Error("down");
+      return await pushedBranches.startMerge(repository, branch);
+    },
+    endMerge: pushedBranches.endMerge,
   };
   const attributions = {
     record: async () => {},
@@ -498,6 +514,7 @@ async function session(
           workflow: "ci.yml",
           ref,
           inputs: {},
+          sendBefore: grant.sendBefore ?? 0,
         });
         return "started";
       } catch (error) {
@@ -506,6 +523,86 @@ async function session(
     },
     runs: () =>
       github.workflowRuns("acme", name).map(({ head_branch }) => head_branch),
+    /** Opens a pull request of `head` into `base` and merges it, as the tools do. */
+    async mergeInto(base: string, head: string) {
+      const id = crypto.randomUUID();
+      const opening = await gate.grant({ sessionId, purpose: "pull_request" });
+      if (opening === null) throw new Error("no grant");
+      // Not by the client, which leaves three seconds between pull requests.
+      const answer = await fetch(`${github.origin}/repos/acme/${name}/pulls`, {
+        method: "POST",
+        headers: { authorization: `token ${opening.gitCredential.password}` },
+        body: JSON.stringify({ head, base, title: "change", body: "" }),
+      });
+      const opened = (await answer.json()) as {
+        number: number;
+        html_url: string;
+        head: { sha: string };
+      };
+      const merging = createPullRequestService({
+        authorization: createAuthorizationPolicy({
+          sessions: {
+            visibleTo: async () => true,
+            originOf: async () => null,
+            cleanedUp: async () => null,
+          },
+        }),
+        catalog,
+        gate,
+        branches,
+        redact: (line) => line,
+        attribution: undefined as never,
+        consoleOrigin: null,
+        logger,
+        store: {
+          previewAgent: async () => null,
+          isFrozenSession: async () => false,
+          findSource: async () => ({
+            id,
+            sessionId,
+            repositoryId: "app",
+            state: "pushed",
+            targetBranch: head,
+            gitCommit: opened.head.sha,
+          }),
+          findPullRequest: async () => ({
+            push_request_id: id,
+            session_id: sessionId,
+            repository_id: "app",
+            number: opened.number,
+            url: opened.html_url,
+            head,
+            base,
+          }),
+          recordReceipt: async () => crypto.randomUUID(),
+          recordStateChange: async () => crypto.randomUUID(),
+        } as unknown as PullRequestStore,
+      });
+      const owner = "11111111-1111-4111-8111-111111111111";
+      return await merging.merge(
+        {
+          caller: testCaller(owner),
+          principal: {
+            kind: "api_key",
+            id: "key-1",
+            owner_id: owner,
+            workspace_id: owner,
+            scopes: ["sessions:approve"],
+          },
+          ownerId: owner,
+        },
+        sessionId,
+        id,
+      );
+    },
+    /** The merges the fake GitHub was asked for. */
+    mergesAsked: () =>
+      github.apiRequests.filter(
+        ({ method, path }) =>
+          method === "PUT" &&
+          path.startsWith(`/repos/acme/${name}/`) &&
+          path.endsWith("/merge-async"),
+      ).length,
     /** The same commit through a push request, the platform's other way. */
     async pushRequest(branch: string): Promise<PushOutcome | undefined> {
       const bundle = await bundleOf("main");
@@ -1414,6 +1511,95 @@ describe("[보안] a session's own git push", () => {
       expect((await push()).code).toBe(0);
       expect(await own.startRun("release/one")).toBe("pushed_ref_refused");
       expect(own.runs()).toEqual([]);
+    });
+  });
+
+  test("a run that waited until its branch took a push again is not sent", async () => {
+    const own = await session();
+    await own.commit({ "a.txt": "a\n" });
+    const run = await own.grantRun("release/one");
+    await database.exec(
+      "UPDATE agent_pushed_branches SET run_starts_before = now() - interval '1 second'",
+    );
+    expect((await own.gitPush("HEAD:refs/heads/release/one")).code).toBe(0);
+    // As if granted the minute ago that the hold lasts. The clock itself stays:
+    // the client's queue goes by it, for every other test too.
+    const sendBefore = (run?.sendBefore ?? 0) - 60_000;
+    await expect(
+      run?.api.dispatchWorkflow({
+        workflow: "ci.yml",
+        ref: "release/one",
+        inputs: {},
+        sendBefore,
+      }),
+    ).rejects.toMatchObject({ unsent: true });
+    expect(own.runs()).toEqual([]);
+  });
+
+  describe("a branch a session has merged into runs no workflow", () => {
+    /** `release/x` is a person's branch; the session's change is on `work`. */
+    const ready = async (change: Partial<Session> = {}) => {
+      const own = await session(change);
+      await github.seedBranch(
+        "acme",
+        own.name,
+        "release/x",
+        await own.bundleOf("main"),
+      );
+      await own.commit({ "a.txt": "a\n" });
+      await github.seedBranch(
+        "acme",
+        own.name,
+        "work",
+        await own.bundleOf("main"),
+      );
+      return own;
+    };
+
+    test("whichever session asks, while the default branch runs after a merge", async () => {
+      const own = await ready();
+      expect(await own.mergeInto("release/x", "work")).toMatchObject({
+        merged: true,
+        changed: true,
+      });
+      expect(await own.startRun("release/x")).toBe("pushed_ref_refused");
+      expect(await own.startRun("release/x", crypto.randomUUID())).toBe(
+        "pushed_ref_refused",
+      );
+      expect(await own.mergeInto("main", "work")).toMatchObject({
+        merged: true,
+      });
+      expect(await own.startRun("main")).toBe("started");
+      expect(own.runs()).toEqual(["main"]);
+    });
+
+    test.each([
+      ["when how the merge ended is not known", 502, "pushed_ref_refused"],
+      ["but not when GitHub refused the merge", 405, "started"],
+    ] as const)("%s", async (_when, status, run) => {
+      const own = await ready();
+      github.failNext(1, status, /\/merge-async$/);
+      await expect(own.mergeInto("release/x", "work")).rejects.toThrow();
+      expect(own.mergesAsked()).toBe(1);
+      expect(await own.startRun("release/x")).toBe(run);
+    });
+
+    test("and with no record to be had, the merge is not sent", async () => {
+      const own = await ready({ unrecorded: true });
+      await expect(own.mergeInto("release/x", "work")).rejects.toThrow("down");
+      expect(own.mergesAsked()).toBe(0);
+    });
+
+    test("a run let through keeps a merge off its branch until it has started", async () => {
+      const own = await ready();
+      await own.grantRun("release/x");
+      await expect(own.mergeInto("release/x", "work")).rejects.toMatchObject({
+        details: {
+          refusal: "merge_blocked",
+          reason: expect.stringContaining("workflow run was just started"),
+        },
+      });
+      expect(own.mergesAsked()).toBe(0);
     });
   });
 

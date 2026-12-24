@@ -313,10 +313,10 @@ export const githubWorkflowDispatches = pgTable(
 );
 
 /**
- * The branches an agent has pushed to (`pushed_at`), which run no workflow
- * for an agent, and those a run may be starting on, which take no push until
- * `run_starts_before`. Names no session and is never deleted: the rule
- * outlives both.
+ * The branches an agent has pushed to or merged into (`pushed_at`), which run
+ * no workflow for an agent, and those a run may be starting on, which take
+ * neither until `run_starts_before`. Names no session and is never deleted:
+ * the rule outlives both.
  */
 export const agentPushedBranches = pgTable(
   "agent_pushed_branches",
@@ -328,6 +328,11 @@ export const agentPushedBranches = pgTable(
     /** Without `refs/heads/`. */
     branch: text().notNull(),
     pushedAt: timestamp("pushed_at", { withTimezone: true }),
+    /**
+     * Merges sent whose end nobody has told. One that never is told stays,
+     * and the branch counts as merged into.
+     */
+    mergesOpen: integer("merges_open").notNull().default(0),
     runStartsBefore: timestamp("run_starts_before", { withTimezone: true }),
   },
   (table) => [

@@ -713,7 +713,7 @@ export const GITHUB_MCP_TOOLS = {
     actionClass: "workflow",
     writesAtOnce: true,
     description:
-      "Dispatch an allow-listed workflow on a branch no agent has pushed to. `inputs` go to GitHub only.",
+      "Dispatch an allow-listed workflow on a branch no agent has pushed to or merged into. `inputs` go to GitHub only.",
     refusals: GITHUB_WORK_REFUSALS,
   },
   get_workflow_run: {

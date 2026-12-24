@@ -723,6 +723,29 @@ describe("a GitHub App connection", () => {
   });
 });
 
+test("a run still waiting its turn behind other writes when its time passes is not sent", async () => {
+  let clock = Date.now();
+  const sent: string[] = [];
+  // Paced as in production: one write a second.
+  const api = createGitHubConnection({
+    apiBase: "https://api.github.test",
+    credentials: { kind: "app", appId: 101, installationId: 1, privateKey },
+    now: () => new Date(clock),
+    fetch: (async (_url: string, init: RequestInit) => {
+      sent.push(JSON.parse(String(init.body)).ref);
+      return new Response(null, { status: 204 });
+    }) as unknown as typeof fetch,
+  }).api(repo, { username: "x-access-token", password: "none" });
+  const run = (ref: string, sendBefore = clock + 30_000) =>
+    api.dispatchWorkflow({ workflow: "ci.yml", ref, inputs: {}, sendBefore });
+  await run("ahead");
+  const waiting = run("waiting").catch((error: unknown) => error);
+  clock += 61_000;
+  expect(await waiting).toMatchObject({ unsent: true });
+  await run("later");
+  expect(sent).toEqual(["refs/heads/ahead", "refs/heads/later"]);
+});
+
 describe("session writes under a stopped installation", () => {
   test.each(["suspend", "deleted"] as const)(
     "installation %s refuses a new push request with a receipt and cuts push and PR grants",

@@ -171,7 +171,7 @@ In a shared session the agent can also use GitHub with `gh`, scripts and `git`. 
 | Open, edit, comment on, review or merge a PR | App | Server (built-in `github` tools) | Receipt | Capability switches, tool permissions, a person's approval |
 | REST reads (`gh api`, `gh pr view`) | App, read-only token | Egress proxy | One row per request | Methods other than `GET` and `HEAD` |
 | GraphQL (`POST /graphql`) | App, read-only token | Egress proxy | One row per request | Only a token without write permission is attached |
-| Run or rerun Actions | App | Server (built-in `github` tools) | Receipt | The **Run workflows directly** switch, the allowed workflows, [branches an agent has pushed to](#git-push) |
+| Run or rerun Actions | App | Server (built-in `github` tools) | Receipt | The **Run workflows directly** switch, the allowed workflows, [branches an agent has pushed to or merged into](#git-push) |
 
 Other kinds of session work like this.
 
@@ -191,7 +191,7 @@ The server takes the push first, runs the same checks as for a push request, and
 - Nothing is overwritten by force. A push that would drop commits of the remote branch is refused on any branch, whether it uses `--force`, `--force-with-lease` or a `+` refspec. Fetch the remote branch, build on it and push again.
 - It goes out only while **Push policy** is `allow`.
 - A push that changes workflow files goes out with a token that may do so only when **Edit workflow files and view CI results** is on.
-- No agent runs or reruns a workflow on a branch an agent has ever pushed to (`pushed_ref_refused`). If the run is needed, a person starts it on GitHub. A branch an agent has just run a workflow on takes no push for `1` minute, so push again shortly after.
+- No agent runs or reruns a workflow on a branch an agent has ever pushed to or merged a PR into (`pushed_ref_refused`). Merges into the default branch do not count. If the run is needed, a person starts it on GitHub. A branch an agent has just run a workflow on takes no push or merge for `1` minute, so try again shortly after. A run that could not be sent in time because other writes to GitHub were ahead of it is not started; run it again.
 - One push carries up to `32` MiB of new content. For more, use the built-in tool `request_push`. One push takes up to `50` branches; push more of them in parts. Git LFS files cannot be uploaded.
 - Each branch leaves a `push` receipt with the session, turn, branch, the commits before and after, and `identity: github_app`.
 

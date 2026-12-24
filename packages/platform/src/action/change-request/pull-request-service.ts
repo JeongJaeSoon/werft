@@ -25,6 +25,7 @@ import {
   SessionServiceError,
 } from "../../access-control/index.ts";
 import { repositoryBinding } from "../../catalog/index.ts";
+import type { AgentPushedBranches } from "../../github/ports/agent-pushed-branches.ts";
 import {
   AGENT_DELETED_REFUSAL,
   GitHubCallError,
@@ -120,6 +121,19 @@ const mergeBlockedDetails = (
   };
 };
 
+/**
+ * GitHub's own refusal of the merge request: nothing was merged. After any
+ * other failure (no answer, a 5xx, one read while the merge was queued) it may
+ * have been.
+ */
+const mergeRefused = (error: unknown): boolean =>
+  error instanceof GitHubCallError &&
+  error.what === "pull request merge" &&
+  error.status !== null &&
+  error.status >= 400 &&
+  error.status < 500 &&
+  error.status !== 408;
+
 const MEMBERS_ONLY = new Set<AuthorizationReason>(["member_approval_only"]);
 /** Refusals for who the caller is, whatever their key may do. */
 const ABOUT_THE_PERSON = new Set<AuthorizationReason>([
@@ -165,9 +179,11 @@ export function createPullRequestService(
     authorization: AuthorizationPolicy;
     store: PullRequestStore;
     gate: GitHubGate;
+    branches: Pick<AgentPushedBranches, "startMerge" | "endMerge">;
   },
 ) {
-  const { authorization, store, catalog, gate, redact, logger } = deps;
+  const { authorization, store, catalog, gate, branches, redact, logger } =
+    deps;
   const { bodyFor, tailFor } = createPullRequestBodyBuilder(deps);
 
   async function begin<
@@ -1148,11 +1164,40 @@ export function createPullRequestService(
             ),
           );
         }
+        const { id, defaultBranch } = await forge.getRepository();
         await recheck();
-        const merged = await forge.mergePullRequest({
-          number: pullRequest.number,
-          sha: source.gitCommit,
-        });
+        // As a push is: on record ahead of the send, or not sent. Agents may
+        // run what is on the default branch, whoever merged it.
+        const recorded = before.base !== defaultBranch;
+        if (recorded && !(await branches.startMerge(id, before.base))) {
+          return await refuse(
+            "merge_blocked",
+            fields,
+            undefined,
+            mergeBlockedDetails(
+              before,
+              `A workflow run was just started on \`${before.base}\`, so nothing is merged into it for a minute.`,
+            ),
+          );
+        }
+        const ended = async (changed: boolean) => {
+          if (!recorded) return;
+          await branches
+            .endMerge(id, before.base, changed)
+            // Left open, the merge counts as one that changed the branch.
+            .catch(() => logger.warn("A merge's end was not recorded"));
+        };
+        const merged = await forge
+          .mergePullRequest({
+            number: pullRequest.number,
+            sha: source.gitCommit,
+          })
+          .catch(async (error: unknown) => {
+            await ended(!mergeRefused(error));
+            throw error;
+          });
+        // One found merged counts too: whose merge it was is not known.
+        await ended(merged.merged || merged.queued === true);
         if (!merged.merged) {
           // GitHub reports a cancelled merge and a refused one alike.
           const after = (await forge.getPullRequest(pullRequest.number))

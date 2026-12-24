@@ -148,7 +148,8 @@ export const GITHUB_REFUSAL_VALUES = [
   "app_required",
   "workflow_not_allowed",
   "agent_ref_refused",
-  // An agent has pushed to the branch: no agent starts a workflow on it.
+  // An agent has pushed to the branch or merged into it: no agent starts a
+  // workflow on it.
   "pushed_ref_refused",
   "run_ref_unprovable",
   "actions_off",

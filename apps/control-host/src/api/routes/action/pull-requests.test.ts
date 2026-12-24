@@ -263,6 +263,7 @@ function app(
       }),
     catalog: CATALOG,
     gate,
+    branches: undefined as never,
     redact: (line) => line,
     attribution: {
       attribution: async () => null,

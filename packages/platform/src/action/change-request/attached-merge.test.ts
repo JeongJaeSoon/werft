@@ -138,7 +138,11 @@ function harness(
   };
   const forgeFor = (repository: string): GitHubApi => ({
     maxBodyLength: 65_536,
-    getRepository: unused,
+    getRepository: async () => ({
+      id: 1,
+      defaultBranch: "main",
+      private: true,
+    }),
     itemState: unused,
     getBranchHead: unused,
     hasBranch: unused,
@@ -304,6 +308,7 @@ function harness(
     }),
     catalog: CATALOG,
     gate,
+    branches: { startMerge: unused, endMerge: unused },
     redact: (line) => line,
     attribution: {
       attribution: async () => null,

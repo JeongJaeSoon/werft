@@ -16,6 +16,7 @@ import {
   repositoryCeilingOf,
 } from "@werft-ai/contracts";
 import type {
+  AgentPushedBranches,
   GitHubGateStore,
   GitHubSettingsStore,
   GitHubWorkStore,
@@ -362,9 +363,9 @@ const sessionTarget = (sessionId: string) => ({
 export function createPostgresGitHubGateStore(
   db: Database,
   sessionHeld?: SessionHoldParticipation["sessionHeld"],
-): GitHubGateStore & GitHubWorkStore {
+): GitHubGateStore & GitHubWorkStore & AgentPushedBranches {
   return {
-    holdForRun: createPostgresAgentPushedBranches(db).holdForRun,
+    ...createPostgresAgentPushedBranches(db),
 
     async context(rawSessionId) {
       const sessionId = rawSessionId.toLowerCase();

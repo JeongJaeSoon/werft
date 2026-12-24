@@ -1551,6 +1551,7 @@ const pullRequestsFor = (authorization: AuthorizationPolicy) =>
     store: pullRequestStore,
     catalog,
     gate: github,
+    branches: githubGateStore,
     redact: sanitizeText,
     attribution: sessionAttribution,
     consoleOrigin,

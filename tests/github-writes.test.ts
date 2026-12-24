@@ -40,6 +40,7 @@ function services(authorization: AuthorizationPolicy) {
       authorization,
       store: past,
       gate: past,
+      branches: past,
       catalog: past,
       redact: (line: string) => line,
       attribution: past,

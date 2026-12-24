@@ -50,6 +50,39 @@ describe("[보안] the branches agents have pushed to", () => {
     expect(await branches.markPushed(4, "topic")).toBe(true);
   });
 
+  test("a branch merged into takes no run, nor does one whose merge has no known end", async () => {
+    expect(await branches.startMerge(5, "release/one")).toBe(true);
+    expect(await branches.holdForRun(5, "release/one")).toBe(false);
+    await branches.endMerge(5, "release/one", true);
+    expect(await branches.holdForRun(5, "release/one")).toBe(false);
+    expect(await branches.holdForRun(6, "release/one")).toBe(true);
+  });
+
+  test("a merge that failed leaves the branch as it was, whatever else came to it meanwhile", async () => {
+    await branches.startMerge(7, "failed");
+    await branches.endMerge(7, "failed", false);
+    expect(await branches.holdForRun(7, "failed")).toBe(true);
+
+    await branches.startMerge(7, "pushed");
+    await branches.markPushed(7, "pushed");
+    await branches.endMerge(7, "pushed", false);
+    expect(await branches.holdForRun(7, "pushed")).toBe(false);
+
+    await branches.startMerge(7, "two");
+    await branches.startMerge(7, "two");
+    await branches.endMerge(7, "two", false);
+    expect(await branches.holdForRun(7, "two")).toBe(false);
+    await branches.endMerge(7, "two", false);
+    expect(await branches.holdForRun(7, "two")).toBe(true);
+  });
+
+  test("a branch a run may be starting on takes no merge for a minute", async () => {
+    await branches.holdForRun(8, "release/one");
+    expect(await branches.startMerge(8, "release/one")).toBe(false);
+    await runHasStarted();
+    expect(await branches.startMerge(8, "release/one")).toBe(true);
+  });
+
   test("the record names no session, release or agent it could go with", async () => {
     const { rows } = await client.query(
       `SELECT constraint_type FROM information_schema.table_constraints
@@ -62,6 +95,7 @@ describe("[보안] the branches agents have pushed to", () => {
     expect(columns.rows.map(({ column_name }) => column_name)).toEqual([
       "branch",
       "github_repository_id",
+      "merges_open",
       "pushed_at",
       "run_starts_before",
     ]);

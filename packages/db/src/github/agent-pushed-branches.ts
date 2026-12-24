@@ -1,11 +1,12 @@
 import type { AgentPushedBranches } from "@werft-ai/platform";
-import { isNull, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { agentPushedBranches } from "../schema.ts";
 
 /**
  * How long a branch takes no push once a run may start on it: past the one
- * request that starts it, which is given 15 seconds and not sent again.
+ * request that starts it, which the gate lets go only in the first half of
+ * this and which is given 15 seconds.
  */
 const RUN_STARTS_WITHIN = sql`interval '1 minute'`;
 
@@ -16,9 +17,10 @@ const RUN_STARTS_WITHIN = sql`interval '1 minute'`;
 export function createPostgresAgentPushedBranches(
   db: Database,
 ): AgentPushedBranches {
-  const { githubRepositoryId, branch, pushedAt, runStartsBefore } =
+  const { githubRepositoryId, branch, pushedAt, mergesOpen, runStartsBefore } =
     agentPushedBranches;
   const target = [githubRepositoryId, branch];
+  const noRunStarting = sql`${runStartsBefore} IS NULL OR ${runStartsBefore} < now()`;
   return {
     async markPushed(repository, name) {
       const marked = await db
@@ -31,10 +33,35 @@ export function createPostgresAgentPushedBranches(
         .onConflictDoUpdate({
           target,
           set: { pushedAt: sql`coalesce(${pushedAt}, now())` },
-          setWhere: sql`${runStartsBefore} IS NULL OR ${runStartsBefore} < now()`,
+          setWhere: noRunStarting,
         })
         .returning({ branch });
       return marked.length > 0;
+    },
+
+    async startMerge(repository, name) {
+      const started = await db
+        .insert(agentPushedBranches)
+        .values({ githubRepositoryId: repository, branch: name, mergesOpen: 1 })
+        .onConflictDoUpdate({
+          target,
+          set: { mergesOpen: sql`${mergesOpen} + 1` },
+          setWhere: noRunStarting,
+        })
+        .returning({ branch });
+      return started.length > 0;
+    },
+
+    // Counted down, not cleared: another merge into the branch, or a push to
+    // it, may have come meanwhile.
+    async endMerge(repository, name, merged) {
+      await db
+        .update(agentPushedBranches)
+        .set({
+          mergesOpen: sql`${mergesOpen} - 1`,
+          ...(merged ? { pushedAt: sql`coalesce(${pushedAt}, now())` } : {}),
+        })
+        .where(and(eq(githubRepositoryId, repository), eq(branch, name)));
     },
 
     async holdForRun(repository, name) {
@@ -48,7 +75,7 @@ export function createPostgresAgentPushedBranches(
         .onConflictDoUpdate({
           target,
           set: { runStartsBefore: sql`now() + ${RUN_STARTS_WITHIN}` },
-          setWhere: isNull(pushedAt),
+          setWhere: sql`${pushedAt} IS NULL AND ${mergesOpen} = 0`,
         })
         .returning({ branch });
       return held.length > 0;
