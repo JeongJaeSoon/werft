@@ -1,10 +1,11 @@
 import type { ModelCallPeriod, ModelCallReader } from "@werft-ai/platform";
-import { type SQL, sql } from "drizzle-orm";
+import { and, type SQL, sql } from "drizzle-orm";
 import {
   CALL_DAY,
+  CALL_DAY_WAIT,
+  CALL_HOUR,
   CALL_LEFT_OUT,
-  callDayHours,
-  callDaySums,
+  CALL_SUMMED_BY,
 } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -27,6 +28,12 @@ import {
   visibleOf,
 } from "./model-call-reach.ts";
 
+type ReadOptions = {
+  among?: SQL | undefined;
+  inPlace?: SQL | undefined;
+  onUnlike?: (() => void) | undefined;
+};
+
 const DAY_MS = 86_400_000;
 const dayOf = (date: Date) => date.toISOString().slice(0, 10);
 
@@ -36,12 +43,12 @@ const dayOf = (date: Date) => date.toISOString().slice(0, 10);
  * `added`, whether it is of the days'.
  */
 export type AddedDays = {
-  /** In rows of model_call_day_sums. */
+  /** As model_call_day_sums has them, by CALL_SUMMED_BY. */
   sums: (period: ModelCallPeriod) => SQL;
-  /** In rows of model_call_day_hours. */
+  /** By CALL_SUMMED_BY and the wait `ms`: those that had a first response. */
+  waits: (period: ModelCallPeriod) => SQL;
+  /** As model_call_day_hours has them. */
   hours: SQL;
-  /** The calls themselves that the viewer may see. */
-  calls: Calls;
   /**
    * How many of `rows` (`by`, `n`: the added calls left) are not what the
    * places the viewer may see add up to on their own, by `by` of a place's
@@ -52,9 +59,10 @@ export type AddedDays = {
 };
 
 /**
- * `read` of a period's calls, of `among` alone if given, in one moment: from
- * its days added up when it can be, and else from the calls themselves. What
- * the days tell counts only when `read` finds nothing `unlike` in it.
+ * `read` of a period's calls, in one moment: from its days added up when it
+ * can be, and else from the calls themselves. What the days tell counts only
+ * when `read` finds nothing `unlike` in it. `among` keeps some of the calls,
+ * and `inPlace` those of one session or conversation, which its index finds.
  */
 export function readPeriod<Row>(
   db: Database,
@@ -64,23 +72,26 @@ export function readPeriod<Row>(
     tx: Database,
     of: { calls: Calls; days?: AddedDays },
   ) => Promise<{ rows: Row[]; unlike: number }>,
-  { among, onUnlike }: { among?: SQL | undefined; onUnlike?: () => void } = {},
+  { among, inPlace, onUnlike }: ReadOptions = {},
 ): Promise<Row[]> {
   return oneMoment(db, async (tx) => {
-    const days =
-      period.daily && reader.agentIds === null && among === undefined
-        ? await addedDaysOf(tx, reader, period, onUnlike)
+    const places =
+      reader.agentIds === null && inPlace === undefined
+        ? await placesIn(tx, reader, period, onUnlike)
         : null;
-    if (days !== null && "few" in days) {
-      return (await read(tx, { calls: days.few })).rows;
-    }
-    if (days !== null) {
-      const told = await read(tx, { calls: days.calls, days });
+    if (places !== null) {
+      const { from, where } = places.calls;
+      const calls = { from, where: sql`${where} AND ${among ?? sql`true`}` };
+      if (!period.daily || among !== undefined || places.few) {
+        return (await read(tx, { calls })).rows;
+      }
+      const days = addedDaysOf(places, period);
+      const told = await read(tx, { calls, days });
       if (told.unlike === 0) return told.rows;
       onUnlike?.();
     }
     const where = sql`${await inReach(tx, reader)} AND ${inPeriod(period)}
-      AND ${among ?? sql`true`}`;
+      AND ${and(among, inPlace) ?? sql`true`}`;
     const calls = {
       from: sql`${modelCalls} c`,
       where: await seenOnly(tx, reader, where),
@@ -192,37 +203,53 @@ async function placesIn(
       };
   return { of, days, besides, inDays, callsOf, hidden, few, inSeen, calls };
 }
+type PlacesIn = NonNullable<Awaited<ReturnType<typeof placesIn>>>;
 
-/**
- * How a daily period is read for one who reads every agent, or null for from
- * its calls: no day of it is added up. `few`: from those calls alone.
- */
-async function addedDaysOf(
-  db: Database,
-  reader: ModelCallReader,
+/** A period of whole days, told from those added up. */
+function addedDaysOf(
+  { of, days, besides, inDays, callsOf, hidden, inSeen }: PlacesIn,
   period: ModelCallPeriod,
-  onUnlike?: () => void,
-): Promise<AddedDays | { few: Calls } | null> {
-  const places = await placesIn(db, reader, period, onUnlike);
-  if (places === null) return null;
-  const { of, days, besides, inDays, callsOf, hidden, inSeen, calls } = places;
-  if (places.few) return { few: calls };
+): AddedDays {
+  // The hidden calls are taken away one by one: adding them up first is a
+  // second time over as many groups as there are in all.
   const tally = (
-    table: SQL,
-    rows: typeof callDaySums,
     within: ModelCallPeriod,
+    added: SQL,
+    ofCall: (sign: SQL) => SQL,
   ) => sql`
-    SELECT added.*, true AS added FROM (SELECT * FROM ${table} WHERE ${inDays(within)}) added
-    UNION ALL SELECT less.*, true FROM (${rows(
-      sql`(SELECT * FROM ${callsOf(hidden)} WHERE ${of} AND ${inPeriod(within)}
-        AND ${CALL_DAY} = ANY(${days}) AND NOT ${CALL_LEFT_OUT}) c`,
-      -1,
-    )}) less
-    UNION ALL SELECT more.*, false FROM (${rows(besides(within, inSeen), 1)}) more`;
+    SELECT ${added} WHERE ${inDays(within)}
+    UNION ALL SELECT ${ofCall(sql`-1`)}, true
+      FROM ${callsOf(hidden)} WHERE ${of} AND ${inPeriod(within)}
+        AND ${CALL_DAY} = ANY(${days}) AND NOT ${CALL_LEFT_OUT}
+    UNION ALL SELECT ${ofCall(sql`1`)}, false FROM ${besides(within, inSeen)}`;
+  const summedBy = sql`day, agent_id, connection_id, model, kind, ended_as,
+    http_status, slow`;
   return {
-    sums: (within) => tally(sql`${modelCallDaySums}`, callDaySums, within),
-    hours: tally(sql`${modelCallDayHours}`, callDayHours, period),
-    calls,
+    sums: (within) =>
+      tally(
+        within,
+        sql`${summedBy}, calls, input_tokens, output_tokens,
+          cache_creation_input_tokens, cache_read_input_tokens, true AS added
+          FROM ${modelCallDaySums}`,
+        (sign) => sql`${CALL_SUMMED_BY}, ${sign}, ${sign} * c.input_tokens,
+          ${sign} * c.output_tokens, ${sign} * c.cache_creation_input_tokens,
+          ${sign} * c.cache_read_input_tokens`,
+      ),
+    waits: (within) =>
+      tally(
+        within,
+        sql`${summedBy}, waited.ms, waited.calls, true AS added
+          FROM ${modelCallDaySums}
+          CROSS JOIN LATERAL unnest(waits_ms, waits_calls) waited(ms, calls)`,
+        (sign) => sql`${CALL_SUMMED_BY}, ${CALL_DAY_WAIT}, ${sign}`,
+      ),
+    hours: tally(
+      period,
+      sql`hour, connection_id, model, ended_as, calls, true AS added
+        FROM ${modelCallDayHours}`,
+      (sign) =>
+        sql`${CALL_HOUR}, c.connection_id, c.model, c.ended_as, ${sign}`,
+    ),
     unlike: (rows, within, by) => sql`(SELECT count(*) FROM (
       SELECT 1 FROM (${rows}
         UNION ALL SELECT ${by}, -c.calls FROM (

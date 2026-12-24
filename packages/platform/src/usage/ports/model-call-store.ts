@@ -4,7 +4,7 @@ import type {
   ModelCallResult,
   ModelCallStreamError,
 } from "@werft-ai/contracts";
-import type { SessionViewer } from "../../sessions/index.ts";
+import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 
 /** Whose calls a read may answer for, whatever else it asks. */
 export type ModelCallReader = {

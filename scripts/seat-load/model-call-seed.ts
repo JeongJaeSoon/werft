@@ -1,11 +1,11 @@
 /** The rows model-call-bench.ts reads and writes against. */
 import { randomUUID } from "node:crypto";
+import type { ModelCallReader } from "@werft-ai/platform";
 import { withAdminTeam } from "../../packages/db/src/testing/fixture-agent.ts";
 import {
   RELEASE_SPEC_SQL_COLUMNS,
   releaseSpecSqlValues,
 } from "../../packages/db/src/testing/spec-pins.ts";
-import type { ModelCallReader } from "../../packages/db/src/usage/model-call-reach.ts";
 
 export type SeededCalls = {
   /** By what the person may see. */

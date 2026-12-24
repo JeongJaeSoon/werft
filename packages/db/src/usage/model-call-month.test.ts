@@ -27,6 +27,7 @@ import {
   modelCallHealth,
   modelCallPage,
   modelCallSummary,
+  modelCallTook,
 } from "./model-call-reads.ts";
 
 let client: PGlite;
@@ -184,6 +185,12 @@ async function told(it: World, unlike: () => void) {
         const page = { sort, limit: 500 };
         answers.push(await modelCallPage(db, reader, period, {}, page));
       }
+      for (const filter of [{}, { text: "Model-A" }]) {
+        answers.push(await modelCallTook(db, reader, period, filter));
+        answers.push(
+          await modelCallSummary(db, reader, period, filter, DAYS, unlike),
+        );
+      }
     }
   }
   return JSON.stringify(answers);
@@ -322,6 +329,39 @@ test("days not added up are told from their calls, wherever they are: none is mi
   }
 });
 
+test("a month's first responses are to a tenth of a second, from its days and from its calls", async () => {
+  const it = await world();
+  const [reader] = it.readers;
+  if (reader === undefined) throw new Error("no reader");
+  for (const [day, firstHeaderMs] of [649, 650, null].entries()) {
+    const endedAt = new Date(SINCE + day * DAY);
+    await it.call({ ...it.places[0], endedAt, firstHeaderMs });
+  }
+  const waits = async () => {
+    const { buckets, firstResponse } = await modelCallSummary(
+      db,
+      reader,
+      PERIOD,
+      {},
+      DAYS,
+      never,
+    );
+    return [firstResponse, ...buckets].map(({ p50Ms, p95Ms }) => [
+      p50Ms,
+      p95Ms,
+    ]);
+  };
+  const expected = [
+    [600, 700],
+    [600, 600],
+    [700, 700],
+    ...Array.from({ length: DAYS - 2 }, () => [null, null]),
+  ];
+  expect(await waits()).toEqual(expected);
+  await addUp();
+  expect(await waits()).toEqual(expected);
+});
+
 test("days that do not add up to what the viewer may see are not used, and that is told", async () => {
   const it = await world();
   await filled(it);
@@ -355,7 +395,7 @@ test("days that do not add up to what the viewer may see are not used, and that 
     expect(unlike, broken).toBeGreaterThan(0);
     for (const table of TABLES) await db.delete(table);
   }
-});
+}, 60_000);
 
 test("a viewer who sees fewer calls than are hidden is told of theirs, read by their places alone", async () => {
   const it = await world();

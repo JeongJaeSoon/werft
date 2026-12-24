@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type {
-  ConversationCallId,
-  ConversationId,
-  ConversationTurnId,
-  ModelCallEnd,
-  ModelCallResult,
+import {
+  type ConversationCallId,
+  type ConversationId,
+  type ConversationTurnId,
+  conversationCallKeySchema,
+  type ModelCallEnd,
+  type ModelCallResult,
 } from "@werft-ai/contracts";
 import type {
   ModelCallFilter,
@@ -188,9 +189,15 @@ test("a call in a session or a conversation the reader may not see is in no figu
     busy: await store.busy(it.reader, [spell], {}, PERIOD.until),
     file: (await store.chunk(it.reader, PERIOD, {}, { limit: 100 })).rows,
     near: await Promise.all(
-      (await modelCallPage(db, it.reader, PERIOD, {}, { sort: "recent", limit: 9 })).map(
-        (row) => store.near(it.reader, row, 5),
-      ),
+      (
+        await modelCallPage(
+          db,
+          it.reader,
+          PERIOD,
+          {},
+          { sort: "recent", limit: 9 },
+        )
+      ).map((row) => store.near(it.reader, row, 5)),
     ),
     health: await modelCallHealth(db, it.reader, PERIOD),
     took: await modelCallTook(db, it.reader, PERIOD, {}),
@@ -329,6 +336,10 @@ test("a number finds its own calls alone, newest first and of any time", async (
       exchangeId,
       startedAt: after(0),
       expiresAt: after(HOUR),
+      callKey: conversationCallKeySchema.parse(`turn-${turn}:m2`),
+      callClass: "m2",
+      attempt: 1,
+      conversationId: it.ownDm,
       conversationTurnId: turn,
     });
   }

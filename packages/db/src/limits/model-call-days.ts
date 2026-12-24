@@ -30,25 +30,12 @@ export const CALL_LEFT_OUT = sql`(c.ended_as = 'unreported'
   OR c.recorded_at >= ((date_trunc('day', c.ended_at AT TIME ZONE 'UTC')
     + interval '25 hours') AT TIME ZONE 'UTC'))`;
 
-/** `calls` in rows of model_call_day_sums, to add (1) or to take away (-1). */
-export const callDaySums = (calls: SQL, sign: 1 | -1): SQL => sql`
-  SELECT c.workspace_id, ${CALL_DAY} AS day, c.agent_id, c.connection_id,
-    c.model, c.kind, c.ended_as,
-    CASE WHEN c.ended_as = 'error' THEN c.http_status END AS http_status,
-    ${CALL_SLOW} AS slow, ${CALL_DAY_WAIT} AS wait_ms,
-    ${sql.raw(`${sign}`)} * count(*)::integer AS calls,
-    ${sql.raw(`${sign}`)} * sum(c.input_tokens) AS input_tokens,
-    ${sql.raw(`${sign}`)} * sum(c.output_tokens) AS output_tokens,
-    ${sql.raw(`${sign}`)} * sum(c.cache_creation_input_tokens) AS cache_creation_input_tokens,
-    ${sql.raw(`${sign}`)} * sum(c.cache_read_input_tokens) AS cache_read_input_tokens
-  FROM ${calls} GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10`;
-
-/** `calls` in rows of model_call_day_hours, as above. */
-export const callDayHours = (calls: SQL, sign: 1 | -1): SQL => sql`
-  SELECT c.workspace_id, ${CALL_DAY} AS day,
-    date_trunc('hour', c.ended_at, 'UTC') AS hour, c.connection_id, c.model,
-    c.ended_as, ${sql.raw(`${sign}`)} * count(*)::integer AS calls
-  FROM ${calls} GROUP BY 1, 2, 3, 4, 5, 6`;
+/** The eight columns a row of model_call_day_sums is of, in a workspace. */
+export const CALL_SUMMED_BY = sql`${CALL_DAY} AS day, c.agent_id,
+  c.connection_id, c.model, c.kind, c.ended_as,
+  CASE WHEN c.ended_as = 'error' THEN c.http_status END AS http_status,
+  ${CALL_SLOW} AS slow`;
+export const CALL_HOUR = sql`date_trunc('hour', c.ended_at, 'UTC')`;
 
 /** A day's calls that are added up. By workspace, as their index is. */
 const addedOf = (day: string) => sql`(SELECT * FROM ${modelCalls} c
@@ -56,6 +43,9 @@ const addedOf = (day: string) => sql`(SELECT * FROM ${modelCalls} c
     AND c.ended_at >= ${day}::date::timestamp AT TIME ZONE 'UTC'
     AND c.ended_at < (${day}::date + 1)::timestamp AT TIME ZONE 'UTC'
     AND ${PLACED} AND NOT ${CALL_LEFT_OUT}) c`;
+
+const waitsOf = (what: SQL) => sql`COALESCE(array_agg(${what} ORDER BY wait_ms)
+  FILTER (WHERE wait_ms IS NOT NULL), '{}')`;
 
 /** Writes a day's three tables and its own row, of one moment, all or none. */
 const write = (db: Database, day: string, { anew }: { anew: boolean }) =>
@@ -80,12 +70,23 @@ const write = (db: Database, day: string, { anew }: { anew: boolean }) =>
         FROM ${calls} GROUP BY 1, 2, 3, 4 ORDER BY 1`);
       await tx.execute(sql`INSERT INTO ${modelCallDaySums}
           (workspace_id, day, agent_id, connection_id, model, kind, ended_as,
-           http_status, slow, wait_ms, calls, input_tokens, output_tokens,
-           cache_creation_input_tokens, cache_read_input_tokens)
-        ${callDaySums(calls, 1)} ORDER BY 1`);
+           http_status, slow, waits_ms, waits_calls, calls, input_tokens,
+           output_tokens, cache_creation_input_tokens, cache_read_input_tokens)
+        SELECT workspace_id, day, agent_id, connection_id, model, kind, ended_as,
+          http_status, slow, ${waitsOf(sql`wait_ms`)}, ${waitsOf(sql`calls`)},
+          sum(calls), sum(input), sum(output), sum(created), sum(read)
+        FROM (SELECT c.workspace_id, ${CALL_SUMMED_BY}, ${CALL_DAY_WAIT} AS wait_ms,
+            count(*)::integer AS calls, sum(c.input_tokens) AS input,
+            sum(c.output_tokens) AS output,
+            sum(c.cache_creation_input_tokens) AS created,
+            sum(c.cache_read_input_tokens) AS read
+          FROM ${calls} GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10) by_wait
+        GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9 ORDER BY 1`);
       await tx.execute(sql`INSERT INTO ${modelCallDayHours}
           (workspace_id, day, hour, connection_id, model, ended_as, calls)
-        ${callDayHours(calls, 1)} ORDER BY 1`);
+        SELECT c.workspace_id, ${CALL_DAY}, ${CALL_HOUR}, c.connection_id,
+          c.model, c.ended_as, count(*)
+        FROM ${calls} GROUP BY 1, 2, 3, 4, 5, 6 ORDER BY 1`);
     },
     { isolationLevel: "repeatable read" },
   );

@@ -379,7 +379,9 @@ export const modelCallDayPlaces = pgTable(
 );
 
 // A day's calls by all a month is told or filtered by. http_status is an
-// error's alone, and wait_ms the first response to a tenth of a second.
+// error's alone. waits_ms are the first responses, to a tenth of a second, and
+// waits_calls how many calls had each: a row for each would be six times as
+// many to read.
 export const modelCallDaySums = pgTable(
   "model_call_day_sums",
   {
@@ -392,7 +394,8 @@ export const modelCallDaySums = pgTable(
     endedAs: text("ended_as").$type<ModelCallEnd>().notNull(),
     httpStatus: integer("http_status"),
     slow: boolean().notNull(),
-    waitMs: integer("wait_ms"),
+    waitsMs: integer("waits_ms").array().notNull(),
+    waitsCalls: integer("waits_calls").array().notNull(),
     calls: integer().notNull(),
     inputTokens: bigint("input_tokens", { mode: "number" }),
     outputTokens: bigint("output_tokens", { mode: "number" }),

@@ -50,10 +50,10 @@ export {
 export {
   CALL_DAY,
   CALL_DAY_WAIT,
+  CALL_HOUR,
   CALL_LEFT_OUT,
   CALL_SLOW,
-  callDayHours,
-  callDaySums,
+  CALL_SUMMED_BY,
 } from "./model-call-days.ts";
 export {
   conversationCallGradeFacts,

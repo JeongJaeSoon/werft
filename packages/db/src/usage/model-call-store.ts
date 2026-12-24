@@ -302,7 +302,10 @@ export function createPostgresModelCallStore(
         .select({ id: agents.id, name: agents.name })
         .from(agents)
         .where(
-          and(eq(agents.workspaceId, workspaceId), inArray(agents.id, [...ids])),
+          and(
+            eq(agents.workspaceId, workspaceId),
+            inArray(agents.id, [...ids]),
+          ),
         );
       return new Map(rows.map(({ id, name }) => [id, name]));
     },
@@ -333,7 +336,13 @@ export function createPostgresModelCallStore(
 
     async numbered(reader, number, { after, limit }) {
       const from = afterOf(after, "recent");
-      const rows = await modelCallsNumbered(db, reader, number, limit + 1, from);
+      const rows = await modelCallsNumbered(
+        db,
+        reader,
+        number,
+        limit + 1,
+        from,
+      );
       return pageOf(rows, "recent", limit);
     },
 

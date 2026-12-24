@@ -54,7 +54,11 @@ const FILE_CHUNK = 1_000;
 const iso = (at: string) => new Date(at).toISOString();
 
 function periodOf(
-  query: { period: ModelCallPeriodName; from?: Date; to?: Date },
+  query: {
+    period: ModelCallPeriodName;
+    from?: Date | undefined;
+    to?: Date | undefined;
+  },
   now: Date,
 ) {
   const { buckets, seconds } = MODEL_CALL_PERIODS[query.period];
@@ -248,7 +252,10 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 function numbersOf(
   text: string,
   everyAgent: boolean,
-): { found: NonNullable<ModelCallFindResponse["found"]>; of: ModelCallNumber }[] {
+): {
+  found: NonNullable<ModelCallFindResponse["found"]>;
+  of: ModelCallNumber;
+}[] {
   if (UUID.test(text)) {
     const id = text.toLowerCase();
     return [

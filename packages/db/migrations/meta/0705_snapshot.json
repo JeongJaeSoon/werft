@@ -17091,11 +17091,17 @@
           "primaryKey": false,
           "notNull": true
         },
-        "wait_ms": {
-          "name": "wait_ms",
-          "type": "integer",
+        "waits_ms": {
+          "name": "waits_ms",
+          "type": "integer[]",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
+        },
+        "waits_calls": {
+          "name": "waits_calls",
+          "type": "integer[]",
+          "primaryKey": false,
+          "notNull": true
         },
         "calls": {
           "name": "calls",

@@ -16,6 +16,13 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import type {
+  ModelCallFilter,
+  ModelCallPeriod,
+  ModelCallReader,
+  ModelCallRow,
+  ModelCallSort,
+} from "@werft-ai/platform";
 import { createTempDatabase } from "@werft-ai/testkit/postgres";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
@@ -23,14 +30,7 @@ import { addUpModelCallDays } from "../../packages/db/src/limits/model-call-days
 import { recordModelCall } from "../../packages/db/src/limits/model-calls.ts";
 import type { Database } from "../../packages/db/src/queries.ts";
 import * as schema from "../../packages/db/src/schema.ts";
-import type {
-  ModelCallPeriod,
-  ModelCallReader,
-} from "../../packages/db/src/usage/model-call-reach.ts";
 import {
-  type ModelCallFilter,
-  type ModelCallRow,
-  type ModelCallSort,
   modelCallHealth,
   modelCallPage,
   modelCallSummary,
@@ -38,6 +38,10 @@ import {
   modelCallTook,
   modelCallUsual,
 } from "../../packages/db/src/usage/model-call-reads.ts";
+import {
+  modelCallChunk,
+  modelCallsNear,
+} from "../../packages/db/src/usage/model-call-store.ts";
 import { type SeededCalls, seedModelCalls } from "./model-call-seed.ts";
 
 const args = new Map<string, string>();
@@ -374,6 +378,7 @@ try {
             실패만: failed,
             "10초 넘게": { slow: true },
             "모델과 실패": { models: ["model-1"], ...failed },
+            글자: { text: "MODEL-1" },
           })) {
             await compare(`합계, 거르개 ${title}`, name, who, (side) =>
               summary(side, filter),
@@ -381,6 +386,12 @@ try {
           }
           await compare("목록, 실패만", name, who, (side) =>
             page(side, "recent", failed),
+          );
+          await compare("목록, 없는 글자", name, who, (side) =>
+            page(side, "recent", { text: "no such name" }),
+          );
+          await compare("목록, CSV의 첫 천 건", name, who, (side) =>
+            modelCallChunk(side.db, reader, period, {}, { limit: 1_000 }),
           );
           await compare("목록, 오래 걸린 순", name, who, (side) =>
             page(side, "longest", {}),
@@ -419,16 +430,16 @@ try {
     for (const [title, of] of [
       ["호출 번호로 찾기", { exchangeId: sample.exchangeId }],
       ["시도 번호로 찾기", { attemptId: sample.attemptId }],
-      [
-        "턴 번호로 찾기",
-        { sessionId: sample.sessionId, turnSequence: sample.turnSequence ?? 1 },
-      ],
+      ["세션 번호로 찾기", { sessionId: sample.sessionId }],
       ["요청 번호로 찾기", { providerRequestId: sample.providerRequestId }],
     ] as const) {
       await compare(title, "모든 때", who, (side) =>
         modelCallsNumbered(side.db, reader, of, 50),
       );
     }
+    await compare("같은 자리의 앞뒤 호출", "모든 때", who, (side) =>
+      modelCallsNear(side.db, reader, sample, 5),
+    );
 
     // Writes: the product's own, against a call the money's rows hold.
     say(

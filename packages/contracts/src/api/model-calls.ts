@@ -210,7 +210,9 @@ export const modelCallSummaryResponseSchema = z
         models: z.array(choiceSchema),
         agents: z.array(
           // null for an agent there is none of any more.
-          choiceSchema.extend({ label: z.string().nullable() }).strict(),
+          choiceSchema
+            .extend({ label: z.string().nullable() })
+            .strict(),
         ),
         connections: z.array(choiceSchema),
         kinds: z.array(choiceSchema),
@@ -412,7 +414,7 @@ export type ModelCallFindResponse = z.infer<typeof modelCallFindResponseSchema>;
 export type ModelCallDurationResponse = z.infer<
   typeof modelCallDurationResponseSchema
 >;
-export type ModelCallListQuery =z.infer<typeof modelCallListQuerySchema>;
+export type ModelCallListQuery = z.infer<typeof modelCallListQuerySchema>;
 export type ModelCallListResponse = z.infer<typeof modelCallListResponseSchema>;
 export type ModelCallDetailResponse = z.infer<
   typeof modelCallDetailResponseSchema

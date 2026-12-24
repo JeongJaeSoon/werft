@@ -21,7 +21,7 @@ import type {
   ModelCallUsual,
 } from "@werft-ai/platform";
 import { and, inArray, type SQL, sql } from "drizzle-orm";
-import { CALL_DAY_WAIT, CALL_SLOW, callDayHours } from "../limits/index.ts";
+import { CALL_DAY_WAIT, CALL_HOUR, CALL_SLOW } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agents,
@@ -86,20 +86,24 @@ function named(text: string): SQL {
 }
 
 /** What the days added up do not tell: such a read is of the calls alone. */
-const inPlace = ({ sessionId, conversationId, text }: ModelCallFilter) =>
-  and(
-    text === undefined ? undefined : named(text),
+const besideDays = ({ sessionId, conversationId, text }: ModelCallFilter) => ({
+  among: text === undefined ? undefined : named(text),
+  inPlace: and(
     sessionId === undefined
       ? undefined
       : sql`c.session_id = ${sessionId}::uuid`,
     conversationId === undefined
       ? undefined
       : sql`c.conversation_id = ${conversationId}::uuid`,
-  );
+  ),
+});
 
 /** The calls `c` the filters keep. */
 export const keptBy = (filter: ModelCallFilter): SQL =>
-  and(inPlace(filter), ...Object.values(filters(filter))) ?? sql`true`;
+  and(
+    ...Object.values(besideDays(filter)),
+    ...Object.values(filters(filter)),
+  ) ?? sql`true`;
 
 // To ten milliseconds, so that a period's calls share few enough waits to be
 // counted by them: sorting each call's own takes longer than all the rest.
@@ -185,21 +189,18 @@ export async function modelCallSummary(
     )`;
   // Of what nothing is left once the hidden calls are taken away, not even
   // the name is; a count below zero is kept, to be found out.
-  const fromDays = ({
-    sums,
-  }: AddedDays) => sql`tally AS MATERIALIZED (${sums(period)}
-    ), cube AS MATERIALIZED (
+  const fromDays = (days: AddedDays) => sql`cube AS MATERIALIZED (
       SELECT ${day} AS bucket, c.ended_as, c.http_status, c.model, c.agent_id,
         c.connection_id, c.kind, c.slow, sum(c.calls) AS calls,
         sum(c.input_tokens) AS input, sum(c.output_tokens) AS output,
         sum(c.cache_creation_input_tokens) AS created,
         sum(c.cache_read_input_tokens) AS read,
         COALESCE(sum(c.calls) FILTER (WHERE c.added), 0) AS added
-      FROM tally c GROUP BY 1, 2, 3, 4, 5, 6, 7, 8
+      FROM (${days.sums(period)}) c GROUP BY 1, 2, 3, 4, 5, 6, 7, 8
       HAVING sum(c.calls) <> 0 OR sum(c.calls) FILTER (WHERE c.added) < 0
     ), waits AS MATERIALIZED (
-      SELECT ${day} AS bucket, c.wait_ms AS ms, sum(c.calls) AS calls
-      FROM tally c WHERE ${all} AND c.wait_ms IS NOT NULL
+      SELECT ${day} AS bucket, c.ms, sum(c.calls) AS calls
+      FROM (${days.waits(period)}) c WHERE ${all} AND c.ms IS NOT NULL
       GROUP BY 1, 2 HAVING sum(c.calls) <> 0
     )`;
   const figures = async (
@@ -249,13 +250,15 @@ export async function modelCallSummary(
         + ${days.unlike(sql`SELECT bucket, added FROM cube`, period, day)}, NULL, NULL`
     }
     ORDER BY part, bucket, key, ended_as, http_status`,
+      true,
+      days !== undefined,
     );
     const unlike = rows.find((row) => row.part === "unlike");
     return { rows, unlike: Number(unlike?.calls ?? 0) };
   };
   const rows = await readPeriod(db, reader, period, figures, {
-    among: inPlace(filter),
-    ...(onUnlike && { onUnlike }),
+    ...besideDays(filter),
+    onUnlike,
   });
   const of = (part: (typeof rows)[number]["part"]) =>
     rows.filter((row) => row.part === part);
@@ -321,19 +324,23 @@ export async function modelCallTook(
   period: ModelCallPeriod,
   filter: ModelCallFilter,
 ): Promise<number | null> {
-  const read = await seenOnly(
+  const [row] = await readPeriod(
     db,
     reader,
-    sql`${await inReach(db, reader)} AND ${inPeriod(period)}
-      AND ${keptBy(filter)} AND c.duration_ms IS NOT NULL`,
-  );
-  const [row] = await planned<{ ms: number | null }>(
-    db,
-    sql`SELECT min(ms) FILTER (WHERE upto >= total * 0.5) AS ms FROM (${ranked(
-      sql`(SELECT 1 AS one, (c.duration_ms + 50) / 100 * 100 AS ms, count(*) AS calls
-        FROM ${modelCalls} c WHERE ${read} GROUP BY 2) took`,
-      sql`one`,
-    )}) waited`,
+    { ...period, daily: false },
+    async (tx, { calls: { from, where } }) => ({
+      rows: await planned<{ ms: number | null }>(
+        tx,
+        sql`SELECT min(ms) FILTER (WHERE upto >= total * 0.5) AS ms FROM (${ranked(
+          sql`(SELECT 1 AS one, (c.duration_ms + 50) / 100 * 100 AS ms, count(*) AS calls
+            FROM ${from} WHERE ${where} AND ${keptBy(filter)}
+              AND c.duration_ms IS NOT NULL GROUP BY 2) took`,
+          sql`one`,
+        )}) waited`,
+      ),
+      unlike: 0,
+    }),
+    besideDays(filter),
   );
   return row?.ms ?? null;
 }
@@ -372,19 +379,19 @@ export async function modelCallHealth(
     tx: Database,
     { calls: { from, where }, days }: { calls: Calls; days?: AddedDays },
   ) => {
-    const tally =
+    const hours =
       days?.hours ??
-      sql`SELECT every.*, NULL::boolean AS added FROM (${callDayHours(
-        sql`(SELECT * FROM ${from} WHERE ${where}) c`,
-        1,
-      )}) every`;
+      sql`SELECT ${CALL_HOUR}, c.connection_id, c.model, c.ended_as, 1, NULL::boolean
+        FROM ${from} WHERE ${where}`;
     // A part of the period that is not of whole days is read from its calls.
     const pickedDays = picked.daily ? days : undefined;
-    const waits = pickedDays
-      ? sql`SELECT c.connection_id, c.model, c.ended_as, c.wait_ms AS ms, c.calls, c.added
-          FROM (${pickedDays.sums(picked)}) c`
-      : sql`SELECT c.connection_id, c.model, c.ended_as, ${waitOf(picked)}, 1, NULL::boolean
-          FROM ${from} WHERE ${where} AND ${inPeriod(picked)}`;
+    const byWait = pickedDays
+      ? sql``
+      : sql`by_wait AS MATERIALIZED (
+      SELECT c.connection_id, c.model, c.ended_as, ${waitOf(picked)} AS ms,
+        count(*) AS calls, NULL::boolean AS added
+      FROM ${from} WHERE ${where} AND ${inPeriod(picked)} GROUP BY 1, 2, 3, 4
+    ), `;
     const left = sql`sum(calls) AS calls,
       COALESCE(sum(calls) FILTER (WHERE added), 0) AS added`;
     const any = sql`HAVING sum(calls) <> 0 OR sum(calls) FILTER (WHERE added) < 0`;
@@ -392,20 +399,25 @@ export async function modelCallHealth(
       tx,
       // The hours after a failure's own are added up whole; the calls of the
       // hour it was in are read again, for its time and those after it.
-      sql`WITH ends AS MATERIALIZED (
+      sql`WITH ${byWait}ends AS MATERIALIZED (
       SELECT hour, connection_id, model, ended_as, ${left}
-      FROM (${tally}) tally GROUP BY 1, 2, 3, 4 ${any}
-    ), waits AS MATERIALIZED (
-      SELECT connection_id, model, ended_as, ms, ${left}
-      FROM (${waits}) every(connection_id, model, ended_as, ms, calls, added)
+      FROM (${hours}) every(hour, connection_id, model, ended_as, calls, added)
       GROUP BY 1, 2, 3, 4 ${any}
+    ), counted AS MATERIALIZED (
+      SELECT connection_id, model, ended_as, ${left}
+      FROM ${pickedDays ? sql`(${pickedDays.sums(picked)}) every` : sql`by_wait`}
+      GROUP BY 1, 2, 3 ${any}
+    ), waits AS MATERIALIZED (
+      SELECT connection_id, ms, ${left}
+      FROM ${pickedDays ? sql`(${pickedDays.waits(picked)}) every` : sql`by_wait`}
+      WHERE ms IS NOT NULL GROUP BY 1, 2 ${any}
     ), hours AS MATERIALIZED (
       SELECT c.connection_id, c.model, c.hour, ${failures},
         ${sumOf(sql`c.ended_as = 'succeeded'`)} AS succeeded
       FROM ends c WHERE c.connection_id IS NOT NULL GROUP BY 1, 2, 3
     ), picked AS (
       SELECT c.connection_id, c.model, sum(c.calls) AS every, ${failures}
-      FROM waits c GROUP BY 1, 2
+      FROM counted c GROUP BY 1, 2
     ), models AS MATERIALIZED (
       SELECT m.connection_id, m.model, m.hour, p.every, p.calls, p.busy, p.failed,
         (SELECT max(c.ended_at) FROM ${from}
@@ -431,38 +443,32 @@ export async function modelCallHealth(
     FROM models m
     UNION ALL
     SELECT 'connection', m.connection_id, NULL, NULL, sum(m.calls), sum(m.busy),
-      sum(m.failed), sum(m.every), 0, (SELECT min(ms) FROM (${ranked(
-        sql`(SELECT connection_id, ms, sum(calls) AS calls FROM waits
-          WHERE ms IS NOT NULL GROUP BY 1, 2) every`,
-        sql`connection_id`,
-      )}) waited
+      sum(m.failed), sum(m.every), 0, (SELECT min(ms)
+        FROM (${ranked(sql`waits`, sql`connection_id`)}) waited
         WHERE waited.connection_id = m.connection_id AND upto >= total * 0.5)
     FROM models m GROUP BY m.connection_id
     ${
       days &&
       sql`UNION ALL SELECT 'unlike', NULL, NULL, NULL,
         (SELECT count(*) FROM ends WHERE added < 0)
+        + (SELECT count(*) FROM counted WHERE added < 0)
         + (SELECT count(*) FROM waits WHERE added < 0)
         + ${days.unlike(
           sql`SELECT (hour AT TIME ZONE 'UTC')::date, added FROM ends`,
           period,
           sql`c.day`,
         )}
-        + ${pickedDays?.unlike(sql`SELECT 0, added FROM waits`, picked, sql`0`) ?? sql`0`},
+        + ${pickedDays?.unlike(sql`SELECT 0, added FROM counted`, picked, sql`0`) ?? sql`0`},
         0, 0, 0, 0, NULL`
     }
     ORDER BY part, connection_id, model, at`,
+      true,
+      days !== undefined,
     );
     const unlike = rows.find((row) => row.part === "unlike");
     return { rows, unlike: Number(unlike?.calls ?? 0) };
   };
-  const rows = await readPeriod(
-    db,
-    reader,
-    period,
-    figures,
-    onUnlike && { onUnlike },
-  );
+  const rows = await readPeriod(db, reader, period, figures, { onUnlike });
   const of = (part: HealthRow["part"]) =>
     rows.filter((row) => row.part === part);
   const counts = (row: (typeof rows)[number]) => ({
@@ -616,7 +622,7 @@ export async function modelCallPage(
     );
     if (rows.length === page.limit) return rows;
   }
-  if (reader.agentIds === null && inPlace(filter) === undefined) {
+  if (reader.agentIds === null && besideDays(filter).inPlace === undefined) {
     // For one who sees little, a look at each call of the period is long.
     const rows = await oneMoment(db, async (tx) => {
       const seen = await seenInDays(tx, reader, period);

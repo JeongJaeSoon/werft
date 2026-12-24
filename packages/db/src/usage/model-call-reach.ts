@@ -57,12 +57,19 @@ export const oneMoment = <T>(
  * The planner takes a month's calls for far more groups than they make. So it
  * would compile the plan, which takes longer than the read, spill the groups
  * to disk, and leave its workers idle. `shared`: unless a page is found with
- * no look at the period, where starting the workers takes longer.
+ * no look at the period, where starting the workers takes longer. `hashed`:
+ * its groups are found by hash, as they fit in memory and their rows do not.
  */
-export const planned = <T>(db: Database, statement: SQL, shared = true) =>
+export const planned = <T>(
+  db: Database,
+  statement: SQL,
+  shared = true,
+  hashed = false,
+) =>
   db.transaction(async (tx) => {
     await tx.execute(sql`SET LOCAL jit = off`);
     await tx.execute(sql`SET LOCAL work_mem = '32MB'`);
+    if (hashed) await tx.execute(sql`SET LOCAL enable_sort = off`);
     if (shared) {
       await tx.execute(sql`SET LOCAL parallel_setup_cost = 0`);
       await tx.execute(sql`SET LOCAL parallel_tuple_cost = 0`);
