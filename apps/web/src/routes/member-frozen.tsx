@@ -48,6 +48,7 @@ import { errorKey, useI18n } from "../i18n/i18n.tsx";
 
 // The contract's; the web takes contracts as types only.
 const REASON_MAX = 1000;
+const LIST_MAX = 200;
 /** contracts ENDED_ADMISSION_STATES. */
 const ENDED: ReadonlySet<SessionSummary["admission_state"]> = new Set([
   "stopping",
@@ -100,8 +101,8 @@ export function MemberFrozenScreen() {
 
   const items =
     frozen.data?.items.filter((row) => row.departed_user_id === userId) ?? [];
-  const truncated =
-    frozen.data !== undefined && frozen.data.total > frozen.data.items.length;
+  // `total` leaves ended sessions out, so it cannot tell that rows were cut.
+  const truncated = (frozen.data?.items.length ?? 0) >= LIST_MAX;
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -170,9 +171,15 @@ export function MemberFrozenScreen() {
                     variant="nowrap"
                     className={PHONE_LINE}
                   >
-                    <StatusText status="wait">
-                      {t("members.frozen.state")}
-                    </StatusText>
+                    {row.admission_state === "closed" ? (
+                      <StatusText status="done">
+                        {t("members.frozen.ended")}
+                      </StatusText>
+                    ) : (
+                      <StatusText status="wait">
+                        {t("members.frozen.state")}
+                      </StatusText>
+                    )}
                   </TableCell>
                   <TableCell
                     keepOnPhone

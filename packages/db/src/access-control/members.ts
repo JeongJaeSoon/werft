@@ -11,7 +11,18 @@ import {
   memberVerdict,
   receiptActorOf,
 } from "@werft-ai/platform";
-import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  exists,
+  inArray,
+  isNull,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -393,6 +404,7 @@ export function createPostgresMemberStore(
       workspaceId: string,
       limit: number,
     ): Promise<{ items: FrozenSessionRecord[]; total: number }> {
+      const notEnded = ne(sessions.admissionState, "closed");
       const rows = await db
         .select({
           sessionId: sessions.id,
@@ -404,7 +416,7 @@ export function createPostgresMemberStore(
           createdAt: sessions.createdAt,
           frozenAt: sessions.takeoverRequiredAt,
           // Counted before the limit cuts the rows.
-          total: sql<number>`(count(*) over ())::int`,
+          total: sql<number>`(count(*) filter (where ${notEnded}) over ())::int`,
         })
         .from(sessions)
         .leftJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
@@ -412,7 +424,22 @@ export function createPostgresMemberStore(
           and(
             eq(sessions.workspaceId, workspaceId),
             sessionFrozen(),
-            ne(sessions.admissionState, "closed"),
+            // An ended one stays while there is a pull request left to close.
+            // It was frozen first: only an open session is ever marked.
+            or(
+              notEnded,
+              exists(
+                db
+                  .select({ id: sessionOutcomes.id })
+                  .from(sessionOutcomes)
+                  .where(
+                    and(
+                      eq(sessionOutcomes.sessionId, sessions.id),
+                      openPullRequest,
+                    ),
+                  ),
+              ),
+            ),
           ),
         )
         .orderBy(asc(sessions.takeoverRequiredAt), asc(sessions.id))
@@ -488,6 +515,11 @@ export function createPostgresMemberStore(
   };
 }
 
+const openPullRequest = and(
+  eq(sessionOutcomes.type, "github_pull_request"),
+  eq(sessionOutcomes.state, "open"),
+);
+
 async function openPullRequestsOf(db: Database, sessionIds: string[]) {
   const rows = await db
     .select({
@@ -496,13 +528,7 @@ async function openPullRequestsOf(db: Database, sessionIds: string[]) {
       number: sessionOutcomes.externalId,
     })
     .from(sessionOutcomes)
-    .where(
-      and(
-        inArray(sessionOutcomes.sessionId, sessionIds),
-        eq(sessionOutcomes.type, "github_pull_request"),
-        eq(sessionOutcomes.state, "open"),
-      ),
-    )
+    .where(and(inArray(sessionOutcomes.sessionId, sessionIds), openPullRequest))
     .orderBy(asc(sessionOutcomes.createdAt), asc(sessionOutcomes.url));
   return (sessionId: string) =>
     rows

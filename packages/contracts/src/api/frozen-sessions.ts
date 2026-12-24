@@ -53,7 +53,7 @@ export const listFrozenSessionsResponseSchema = z
       .int()
       .nonnegative()
       .meta({
-        description: `Every frozen session; \`items\` holds the ${FROZEN_SESSION_LIST_LIMIT} frozen longest.`,
+        description: `Every frozen session that has not ended. \`items\` holds the ${FROZEN_SESSION_LIST_LIMIT} frozen longest, an ended one among them while a pull request of it is open.`,
       }),
   })
   .strict();

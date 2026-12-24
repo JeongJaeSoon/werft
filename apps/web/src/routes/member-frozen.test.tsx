@@ -86,6 +86,34 @@ describe("a disabled member's frozen sessions", () => {
     ).toBeNull();
   });
 
+  test("an ended session offers the pull request close alone", async () => {
+    renderAt(
+      PAGE,
+      routes({
+        [LIST]: listed([row(ENDED_SESSION, { admission_state: "closed" })]),
+      }),
+    );
+    const table = await screen.findByRole("table", { name: "얼린 세션" });
+    expect(table.textContent).toContain("끝남");
+    expect(table.textContent).not.toContain("얼림");
+    expect(
+      within(table)
+        .getAllByRole("button")
+        .map((button) => button.getAttribute("aria-label")),
+    ).toEqual([`${ENDED_SESSION}의 PR 닫기`]);
+  });
+
+  test("says rows were cut when the list is full, whatever it counts", async () => {
+    const full = Array.from({ length: 200 }, () =>
+      row(crypto.randomUUID(), { departed_user_id: crypto.randomUUID() }),
+    );
+    renderAt(
+      PAGE,
+      routes({ [LIST]: () => json(200, { items: full, total: 0 }) }),
+    );
+    expect(await screen.findByText(/200개 안에서만/)).toBeDefined();
+  });
+
   test("ending asks for a reason and sends the session's revision", async () => {
     const { api } = renderAt(
       PAGE,

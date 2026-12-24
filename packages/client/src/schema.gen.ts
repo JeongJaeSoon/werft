@@ -11555,7 +11555,7 @@ export interface components {
                     url: string;
                 }[];
             }[];
-            /** @description Every frozen session; `items` holds the 200 frozen longest. */
+            /** @description Every frozen session that has not ended. `items` holds the 200 frozen longest, an ended one among them while a pull request of it is open. */
             total: number;
         };
         SessionShare: {

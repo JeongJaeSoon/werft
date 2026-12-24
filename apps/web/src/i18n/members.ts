@@ -42,7 +42,7 @@ export const membersKo = {
     "다시 활성화하면 얼린 세션이 풀립니다. 끊긴 로그인과 키, 멈춘 턴은 돌아오지 않습니다. 그 전에는 구성원 줄의 '얼린 세션'에서 내용을 열지 않고 끝낼 수 있습니다.",
   "members.frozen.title": "얼린 세션",
   "members.frozen.intro":
-    "이 구성원의 비공개 세션 가운데 얼어 있는 것입니다. 제목과 글은 여기에 나오지 않습니다. 다시 활성화하면 풀립니다.",
+    "이 구성원의 비공개 세션 가운데 얼어 있는 것입니다. 끝낸 세션은 열린 PR이 남아 있는 동안만 보입니다. 제목과 글은 여기에 나오지 않습니다. 다시 활성화하면 풀립니다.",
   "members.frozen.empty": "얼린 세션이 없습니다.",
   "members.frozen.truncated":
     "얼린 세션이 많아 가장 오래 얼어 있던 200개 안에서만 보여 줍니다. 처리하면 나머지가 나옵니다.",
@@ -52,6 +52,7 @@ export const membersKo = {
   "members.frozen.column.created": "만든 때",
   "members.frozen.column.pullRequests": "열린 PR",
   "members.frozen.state": "얼림",
+  "members.frozen.ended": "끝남",
   "members.frozen.end": "세션 끝내기",
   "members.frozen.endFor": "{id} 세션 끝내기",
   "members.frozen.close": "PR 닫기",
@@ -204,7 +205,7 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
     "Re-enabling them releases the frozen sessions. It does not restore logins, keys or stopped turns. Until then, you can end them from Frozen sessions on their row without opening their content.",
   "members.frozen.title": "Frozen sessions",
   "members.frozen.intro":
-    "This member's private sessions that are frozen. No titles or text appear here. Re-enabling the member releases them.",
+    "This member's private sessions that are frozen. An ended one stays only while a pull request of it is open. No titles or text appear here. Re-enabling the member releases them.",
   "members.frozen.empty": "No frozen sessions.",
   "members.frozen.truncated":
     "There are many frozen sessions, so only the 200 frozen longest are searched. More appear as these are handled.",
@@ -214,6 +215,7 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.frozen.column.created": "Created",
   "members.frozen.column.pullRequests": "Open PRs",
   "members.frozen.state": "Frozen",
+  "members.frozen.ended": "Ended",
   "members.frozen.end": "End session",
   "members.frozen.endFor": "End session {id}",
   "members.frozen.close": "Close PRs",
@@ -369,7 +371,7 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
     "再有効化すると凍結は解除されます。ログイン、キー、停止したターンは元に戻りません。それまでは、メンバーの行の「凍結セッション」から内容を開かずに終了できます。",
   "members.frozen.title": "凍結セッション",
   "members.frozen.intro":
-    "このメンバーの非公開セッションのうち、凍結されているものです。タイトルと本文はここには表示されません。再有効化すると解除されます。",
+    "このメンバーの非公開セッションのうち、凍結されているものです。終了したセッションは、オープン中の PR がある間だけ表示されます。タイトルと本文はここには表示されません。再有効化すると解除されます。",
   "members.frozen.empty": "凍結セッションはありません。",
   "members.frozen.truncated":
     "凍結セッションが多いため、凍結が古い 200 件の中だけを表示しています。処理すると残りが表示されます。",
@@ -379,6 +381,7 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.frozen.column.created": "作成日時",
   "members.frozen.column.pullRequests": "オープン中の PR",
   "members.frozen.state": "凍結",
+  "members.frozen.ended": "終了",
   "members.frozen.end": "セッションを終了",
   "members.frozen.endFor": "セッション {id} を終了",
   "members.frozen.close": "PR をクローズ",
