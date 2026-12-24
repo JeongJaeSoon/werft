@@ -27,9 +27,9 @@ Creating an App from the console requires `CONSOLE_ORIGIN` (for example `https:/
 
 A capability works only when both the workspace ceiling and the agent's GitHub tab enable it. Disabled capabilities are refused immediately with a reason code (`workflows_off`, `actions_off`, `review_off`, `merge_off`, or `over_workspace_ceiling` on REST) instead of asking a person. **Merge own pull requests** is toggled in the console's GitHub settings, and squash-merges only PRs opened by that session with ruleset bypass disabled (`bypass_rules: false`).
 
-### Default branch protection
+### Default branch protection [#default-branch-protection]
 
-The platform only pushes to the session branch (`agent/<session-id>` or `agent/<session-id>-<suffix>`) and refuses default branches. Protect default branches in GitHub rulesets as well.
+A push request only pushes to the session branch (`agent/<session-id>` or `agent/<session-id>-<suffix>`). A [`git push` inside a session](#git-push) also pushes to branches with other names. Both refuse the default branch and the branch set for the repository. Protect default branches in GitHub rulesets as well, and put any other branch the agent must not change (for example `release/*`) in the same ruleset.
 
 1. Open repository **Settings → Rules → Rulesets → New branch ruleset** and target `Include default branch`.
 2. Enable **Restrict updates**, **Restrict deletions**, **Block force pushes**, and optionally **Require a pull request before merging**.
@@ -47,7 +47,7 @@ If installation token issuance fails for clone, push, or PR, the repository rout
 | `404` | Whether the target repository is included in that App installation |
 | `422` | Repository name format |
 
-Allow outbound traffic from the API container to `api.github.com:443` and from the egress proxy to `github.com:443`. Do not add `github.com` to the workspace's [allowed addresses](/agents/network-access).
+Allow outbound traffic from both the API container and the egress proxy to `api.github.com:443` and `github.com:443`. Do not add `github.com` to the workspace's [allowed addresses](/agents/network-access).
 
 ### GitHub Enterprise Server
 
@@ -155,6 +155,40 @@ For tools that need a person's approval, such as a merge, a review approval or a
 A call that already ran is not undone. A permission check that ends in an error counts as "cannot approve", and the call is refused. The server logs one warning line so operators can tell it apart from a storage fault (it carries the session id, request id and error name, never the error message).
 
 <a id="push가-거절되는-경우" />
+## `gh` and `git push` inside a session [#session-github]
+
+In a shared session the agent can also use GitHub with `gh`, scripts and `git`. GitHub then sees the authoring GitHub App, and the real token never enters the session. This applies when GitHub is on for the agent and the repository is on `github.com`.
+
+| Action | Name GitHub sees | Where the key is attached | Record | What is stopped |
+| --- | --- | --- | --- | --- |
+| clone, fetch | App | Egress proxy | Access record | Repositories not turned on for the agent |
+| `git push` | App | Server | `push` receipt | [Below](#git-push) |
+| Open, edit, comment on, review or merge a PR | App | Server (built-in `github` tools) | Receipt | Capability switches, tool permissions, a person's approval |
+| REST reads (`gh api`, `gh pr view`) | App, read-only token | Egress proxy | One row per request | Methods other than `GET` and `HEAD` |
+| GraphQL (`POST /graphql`) | App, read-only token | Egress proxy | One row per request | Only a token without write permission is attached |
+| Run or rerun Actions | App | Server (built-in `github` tools) | Receipt | The **Run workflows directly** switch, the allowed workflows |
+
+Other kinds of session work like this.
+
+| Session | clone | push | PR | REST, GraphQL | Actions |
+| --- | --- | --- | --- | --- | --- |
+| Private session (DM, only me) | App | App, through push requests only | App, through the built-in tools only | No App token is attached; only the [allowed address](/agents/network-access) rules apply | App, through the built-in tools only |
+| Private session, in your own name | Next step (not verified yet) | Next step (not verified yet) | Next step (not verified yet) | Next step (not verified yet) | Next step (not verified yet) |
+| Shared session, "as my own account" | Next step (not verified yet) | Next step (not verified yet) | Next step (not verified yet) | Next step (not verified yet) | Next step (not verified yet) |
+
+The token attached to REST and GraphQL reads the contents and pull requests of the repositories the session may use, and CI results too when **Edit workflow files and view CI results** is on. A credential Werft did not hand out, such as a token pasted into the conversation, is not sent to GitHub. That request goes out signed in as no one and reads only what is public. No token is attached, and the request is refused with the reason, for a turn asked for by a guest or someone who could not be confirmed, a turn whose requester can no longer use the session, and an agent whose monthly budget is `0` or spent.
+
+### `git push` inside a session [#git-push]
+
+The server takes the push first, runs the same checks as for a push request, and sends only the commits that pass to GitHub in the App's name. A push that could not be checked is not sent. The output of `git push` shows the reason for a refusal in one line.
+
+- Only branches are pushed. The default branch, the branch set for the repository, tags and branch deletions are refused. No other branch name is blocked, so protect the branches you care about with a [ruleset](#default-branch-protection).
+- Nothing is overwritten by force. If the remote branch has new commits, the push is refused even with `--force`.
+- It goes out only while **Push policy** is `allow`.
+- A push that changes workflow files goes out with a token that may do so only when **Edit workflow files and view CI results** is on.
+- One push carries up to `32` MiB of new content. For more, use the built-in tool `request_push`. Git LFS files cannot be uploaded.
+- Each branch leaves a `push` receipt with the session, turn, branch, the commits before and after, and `identity: github_app`.
+
 ## When a push is refused
 
 The API fast-forward pushes the pinned commit to `refs/heads/agent/<session-id>` (or `-<suffix>`). On failure, the `push` receipt records the reason in `refusal`.
@@ -162,7 +196,7 @@ The API fast-forward pushes the pinned commit to `refs/heads/agent/<session-id>`
 | `refusal` | Error code | Meaning |
 | --- | --- | --- |
 | `non_fast_forward` | `REVISION_CONFLICT` | The remote branch commit is not an ancestor of the commit to push |
-| `target_refused` | `FORBIDDEN` | The target branch is not `agent/<session-id>` or `agent/<session-id>-<suffix>` |
+| `target_refused` | `FORBIDDEN` | The target branch of a push request is not `agent/<session-id>` or `agent/<session-id>-<suffix>`, or a `git push` sent a tag or tried to delete a branch |
 | `default_branch` | `FORBIDDEN` | The branch is the catalog branch or the remote default branch |
 | `no_push_credential` | `FORBIDDEN` | No push credential is configured for the repository |
 | `catalog_changed` | `CATALOG_MISMATCH` | Repository URL or auth changed or was removed after the request |
