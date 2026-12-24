@@ -271,6 +271,7 @@ Claude エンジンの tool search は既定で有効なため、ツールが多
 | 他組織と共有中または招待中の Slack チャンネル、または Slack ゲスト依頼のターン | `mcp_place_external` |
 | 外部共有の有無や依頼者を Slack がまだ確定できていない場所 | `mcp_place_unconfirmed` |
 | ゲストまたは確認できない人が依頼したターンを含む作業。その作業を行う実行が終わるまで | `attempt_outside_requester` |
+| ゲストまたは確認できない人が参加した作業で、メンバーが書き込まずにエージェントが自分で続けたターン | `session_outside_requester` |
 | 最初のターンが始まる前のツール呼び出し（接続とツール一覧の取得はできる） | `attempt_no_turn` |
 
 組み込み `github` サーバーのツールも同じ理由で拒否される (`forbidden`、`details.reason_code`)。許可されたリポジトリを一覧・接続する `list_repositories`、`attach_repository` と clone・fetch・LFS はそのまま使える。
@@ -322,7 +323,7 @@ routine (定時実行) の作業として行った呼び出しと拒否は、`ca
 
 すべての作業セッションには導入版のドキュメントを提供する組み込み `werft` サーバー (`werft://docs/…`) が付く。Claude セッションは `plan` モード以外では `ListMcpResourcesTool`・`ReadMcpResourceTool` で人の承認なしに読める。他の MCP サーバーの resource はセッションに渡されない。
 
-このサーバーのツールはすべて読むだけで、例外は `propose_task` だけである。このツールは見回り routine の回が開いたセッションにだけ表示され (`readOnlyHint: false`)、その回のエージェントとワークスペースに、1 回の呼び出しで対象 1 つにつき作業提案の行を 1 つ書く。呼び出しのたびにサーバーが回のターンかどうかを判定し直すため、同じセッションで人が送ったターンや、名前を知って直接呼んだ他のセッションは拒否される。
+このサーバーのツールは `wait_for` と `propose_task` を除き、読むだけである。`wait_for` は、pull request の CI、レビュー、マージを待つ記録を Werft の中に一つ書くか、取り下げる ([pull request を待って続ける](/sessions/waiting-and-resume#waits))。GitHub には何も書かない。`propose_task` は見回り routine の回が開いたセッションにだけ表示され (`readOnlyHint: false`)、その回のエージェントとワークスペースに、1 回の呼び出しで対象 1 つにつき作業提案の行を 1 つ書く。呼び出しのたびにサーバーが回のターンかどうかを判定し直すため、同じセッションで人が送ったターンや、名前を知って直接呼んだ他のセッションは拒否される。
 
 ## ツールを急いで止める
 

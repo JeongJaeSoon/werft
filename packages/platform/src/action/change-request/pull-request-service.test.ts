@@ -304,6 +304,8 @@ function harness(
       throw new Error("not used");
     },
     listPullRequestFiles: unused,
+    listPullRequestReviews: unused,
+    getRepositoryPermission: unused,
     listWorkflowRunJobs: unused,
     readJobLog: unused,
     getPullRequest: async (number) => {

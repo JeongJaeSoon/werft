@@ -30,6 +30,11 @@ const READS: Record<string, readonly Call[] | string> = {
   ],
   "/v1/pending-requests": [
     [`${PLATFORM}/sessions/pending-service.ts`, "mayAnswer("],
+    [`${DB}/waits/stopped-waits.ts`, "sessionVisibleTo("],
+  ],
+  "/v1/watches": [
+    [`${DB}/waits/wait-list.ts`, "sessionVisibleTo("],
+    [`${DB}/conversations/follow-ups.ts`, "conversationSeenBy("],
   ],
   "/v1/agents": [[`${DB}/agents/agent-summaries.ts`, "sessionVisibleTo("]],
   "/v1/agents/{id}/departed-requester-sessions": [

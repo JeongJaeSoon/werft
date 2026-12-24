@@ -219,7 +219,6 @@ import {
 } from "./mcp-egress/mcp-egress.ts";
 import { mcpServerRefusalRecorder } from "./mcp-egress/mcp-server-refusal.ts";
 import { createWorkspaceMcpEgress } from "./mcp-egress/workspace-mcp-egress.ts";
-import { stopsOnWire } from "./next-input-wire.ts";
 import {
   GITHUB_PACKAGE_REGISTRIES,
   PACKAGES_BINDING,
@@ -268,6 +267,7 @@ import {
   withRestoreSettingsNamedFor,
   withSettingsNamedFor,
 } from "./settings-named-for.ts";
+import { slotOnWire, type WorkerHold } from "./slot-wire.ts";
 import { type TurnSettingOptions, turnSettingsOf } from "./turn-settings.ts";
 import { type VerdictFields, verdictFields } from "./verdict-fields.ts";
 import {
@@ -504,13 +504,13 @@ export function createWorkerGateway(
     checkpoints: CheckpointVerifier;
     // Absent when no object store is configured; see CheckpointProtocol.
     checkpointProtocol?: CheckpointProtocol;
-    // Ends a nextInput's wait when its session is notified (a turn queued, a
-    // drain asked for or begun). Absent, or while it is not listening, the
-    // poll asks again as often as it always did.
+    // Ends a nextInput's wait when its session is notified (a turn, a drain).
+    // Absent, or while it is not listening, the poll asks again as before.
     wakeup?: {
       readonly listening: boolean;
       wait(sessionId: string, signal: AbortSignal): Promise<void>;
     };
+    holdUntil?: WorkerHold | undefined; // absent, no idle worker stays
     // Absent, the pending routes answer 404 and the worker denies what it
     // cannot put to anyone; heartbeat then never reports an answer waiting.
     pending?: WorkerPendingStore;
@@ -2718,7 +2718,7 @@ export function createWorkerGateway(
                     }
                   : null,
                 lease_expires_at: result.leaseExpiresAt.toISOString(),
-                ...stopsOnWire(result),
+                ...(await slotOnWire(result, fence.sessionId, deps.holdUntil)),
               };
             }
           }

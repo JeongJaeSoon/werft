@@ -45,7 +45,6 @@ import {
   createPostgresMcpEgressStore,
   createPostgresMemberStore,
   createPostgresMemoryStore,
-  createPostgresPendingRequests,
   createPostgresProfileStore,
   createPostgresPullRequestDrain,
   createPostgresPullRequests,
@@ -143,7 +142,6 @@ import {
   createMemberService,
   createMemoryService,
   createOutcomeRefresher,
-  createPendingRequestService,
   createPullRequestDrain,
   createPullRequestService,
   createPushExecutor,
@@ -227,6 +225,7 @@ import {
   wireSlackServices,
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
+import { startWaitReads, waitWorkerHold, wireInbox } from "../wiring/waits.ts";
 import { startConfigReads } from "../wiring/werft-config-pass.ts";
 import {
   werftMcpStores,
@@ -803,10 +802,7 @@ const usage = createUsageService({
     ...(await installationConfig.workerLimits()),
   }),
 });
-const pendingRequests = createPendingRequestService({
-  authorization,
-  store: createPostgresPendingRequests(db),
-});
+const { pendingRequests, stoppedWaits } = wireInbox(db, authorization);
 const members = createMemberService({
   authorization,
   store: createPostgresMemberStore(db),
@@ -844,6 +840,7 @@ const conversationConsole = conversationConsoleRoutes({
   agents: agentStore,
   catalog,
   postTexts: createThreadPostTexts({ threads: slackThreads, logger }),
+  stoppedWaits,
 });
 const agentSettings = agentSettingRoutes({
   db,
@@ -1631,6 +1628,7 @@ const outcomeRefresher = createOutcomeRefresher({
   resolver: githubResolver,
   logger,
 }).start();
+const waitReads = startWaitReads(db, github, slackChannelMembers, logger);
 // A replica judges sessions with new evidence; only it writes achievements.
 const achievementJudgments = createPostgresAchievementJudgments(db);
 const judgmentEgress = createPostgresJudgmentEgress(db);
@@ -1854,6 +1852,7 @@ const workers = createWorkerGateway({
   work: createPostgresWorkerUnitOfWork(db, { logger, beats, secretKey }),
   ...installedGatewayRuntimes,
   wakeup: notifier,
+  holdUntil: waitWorkerHold(db),
   telemetry: createTelemetryPolicy(tracingSettings, installationConfig),
   egressTrust: egressTrustSource(db, logger),
   authorization,
@@ -2431,6 +2430,7 @@ onStopSignals(
         { name: "push-intent-runner", close: () => pushIntentRunner.stop() },
         { name: "pull-request-drain", close: () => pullRequestDrain.stop() },
         { name: "outcome-refresher", close: () => outcomeRefresher.stop() },
+        { name: "wait-reads", close: () => waitReads.stop() },
         { name: "achievement-judge", close: () => achievementJudge.stop() },
         ...(m1Judgments === undefined
           ? []

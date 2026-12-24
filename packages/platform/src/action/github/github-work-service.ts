@@ -574,7 +574,9 @@ async function readGitHub<T>(
  * Some run is reported, every one is completed, and none is left out: a
  * truncated list may hide one still running.
  */
-export function ciStatusFinal(view: GitHubCiStatusView): boolean {
+export function ciStatusFinal(
+  view: Pick<GitHubCiStatusView, "check_runs" | "workflow_runs" | "truncated">,
+): boolean {
   const runs = [...view.check_runs, ...view.workflow_runs];
   return (
     !view.truncated &&

@@ -28,7 +28,8 @@
     "./testing/retired-catalog": "./src/testing/retired-catalog.ts",
     "./testing/session-thread": "./src/testing/session-thread.ts",
     "./testing/spec-pins": "./src/testing/spec-pins.ts",
-    "./testing/turn-permit": "./src/testing/turn-permit.ts"
+    "./testing/turn-permit": "./src/testing/turn-permit.ts",
+    "./testing/waits": "./src/testing/waits.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

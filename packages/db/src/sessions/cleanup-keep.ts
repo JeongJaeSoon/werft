@@ -19,6 +19,8 @@ import type { SessionCloseParticipation } from "./close-participation.ts";
  * - recovery: it waits on a recovery decision.
  * - unanswered_input: a thread it had still keeps the input of a message
  *   never answered.
+ * - open_wait: a wait it has armed is open and not past its end date, however
+ *   far off that is: a person set it.
  */
 export const cleanupKeep = (close: SessionCloseParticipation) => sql`CASE
   WHEN EXISTS (SELECT 1 FROM pending_requests pr
@@ -36,6 +38,7 @@ export const cleanupKeep = (close: SessionCloseParticipation) => sql`CASE
     THEN 'running'
   WHEN s.admission_state = 'recovery_required' THEN 'recovery'
   WHEN ${close.keepsUnansweredInput("s")} THEN 'unanswered_input'
+  WHEN ${close.hasOpenWait("s")} THEN 'open_wait'
   ELSE 'none' END`;
 
 /** What keeps session `sessionId` from the cleanup; null for no such session. */

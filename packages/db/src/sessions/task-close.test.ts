@@ -34,6 +34,8 @@ import { slackSessionCloseParticipation } from "../surface/session-close-partici
 import { slackSessionInputParticipation } from "../surface/session-input-participation.ts";
 import { launchSession } from "../testing/launches.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
+import { armedWait, waitPastEnd, waitWorld } from "../testing/waits.ts";
+import { cancelWait } from "../waits/wait-store.ts";
 import { taskClosePayloadHash } from "./close-control.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import { decideRecoveryAtomic as decideRecoveryWith } from "./recovery-control.ts";
@@ -160,6 +162,61 @@ test("a task the close keeps refusing does not hold the ones after it out of eve
     admission: "closed",
     reason: "completed",
   });
+});
+
+test("pull request close: a session that waits for something is not closed, by either way, and is once its wait ends", async () => {
+  const closes = createPostgresTaskCloses(db);
+  // Another session's wait keeps none of these open.
+  await armedWait(db, await waitWorld(db));
+  for (const end of ["cancelled", "expired"] as const) {
+    const world = await waitWorld(db);
+    const { sessionId } = world;
+    await db
+      .update(sessions)
+      .set({ taskClosing: TASK_CLOSING_DEFAULT })
+      .where(eq(sessions.id, sessionId));
+    await pullRequest(sessionId, "412", "merged");
+    const wait = await armedWait(db, world, {
+      target: {
+        kind: "pr_merged",
+        repositoryId: "acme/api",
+        pullRequestNumber: 412,
+      },
+    });
+    expect(await closes.closeOnPullRequests(10)).toBe(0);
+    expect((await taskOf(sessionId))?.admission).toBe("active");
+
+    if (end === "expired") await waitPastEnd(db, wait);
+    else {
+      const now = new Date();
+      await cancelWait(db, world.workspaceId, wait, "agent", now);
+    }
+    expect(await closes.closeOnPullRequests(10)).toBe(1);
+    expect(await taskOf(sessionId)).toEqual({
+      admission: "closed",
+      reason: "completed",
+    });
+  }
+});
+
+test("pull request close: a wait armed after the pass chose the session keeps it open", async () => {
+  const world = await waitWorld(db);
+  await db
+    .update(sessions)
+    .set({ taskClosing: TASK_CLOSING_DEFAULT })
+    .where(eq(sessions.id, world.sessionId));
+  await pullRequest(world.sessionId, "412", "merged");
+  let armed = false;
+  const closes = createPostgresTaskCloses(
+    afterCandidates(async (candidates) => {
+      if (armed || candidates[0]?.id !== world.sessionId) return;
+      armed = true;
+      await armedWait(db, world);
+    }),
+  );
+  expect(await closes.closeOnPullRequests(10)).toBe(0);
+  expect(armed).toBe(true);
+  expect((await taskOf(world.sessionId))?.admission).toBe("active");
 });
 
 const HIDDEN_STATES = ["deleted", "purging"] as const;

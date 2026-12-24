@@ -291,7 +291,6 @@ describe("a turn with fewer limits than the attempt", () => {
     [["guest"], "look-around"],
     [["look-around", "guest"], "guest"],
     [["a guest's wait"], "member"],
-    [["guest"], "a member's wait"],
     [["another organization's admin"], "a member on the console"],
   ] as [Asker[], Asker][]) {
     test(`${before.join(", ")}, then ${next}: the worker is asked to go, and the turn waits`, async () => {
@@ -336,6 +335,8 @@ describe("a turn with every limit the attempt has", () => {
     [["look-around"], "the agent"],
     [["guest"], "a guest's wait"],
     [["member"], "a guest's wait"],
+    // On a worker of its own too, a guest asked before it in the session.
+    [["guest"], "a member's wait"],
     [["another organization's admin"], "another organization's admin"],
     [["guest"], "another organization's admin"],
   ] as [Asker[], Asker][]) {
@@ -359,6 +360,29 @@ describe("a turn with every limit the attempt has", () => {
       .where(eq(schema.queueMessages.sessionId, worker.sessionId));
     await queue("member");
     expect((await poll()).input?.turn_id).toBe("2");
+  });
+});
+
+describe("a turn that came by itself, after a guest's on an earlier worker", () => {
+  beforeEach(async () => {
+    await ran("guest");
+    await db
+      .update(turns)
+      .set({ attemptId: "att_before" })
+      .where(eq(turns.sessionId, worker.sessionId));
+    await ran("a member's wait");
+  });
+
+  test("a member's turn after it asks the worker to go", async () => {
+    await queue("member");
+    expect(await poll()).toMatchObject(ASKED);
+  });
+
+  test("another such turn after it is handed over", async () => {
+    await queue("a member's wait");
+    const answer = await poll();
+    expect(answer.stop_background).toBeUndefined();
+    expect(answer.input?.turn_id).toBe(String(sequence));
   });
 });
 
