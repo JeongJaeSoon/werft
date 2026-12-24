@@ -295,6 +295,7 @@ export {
   markAwaitingTakeover,
   releaseAwaitingTakeover,
 } from "./takeover-marks.ts";
+export { readTaskFields } from "./task-fields.ts";
 export type { ModelCut, SessionThreadNotices } from "./thread-notices.ts";
 export {
   HEAVY_TOKEN_USE,

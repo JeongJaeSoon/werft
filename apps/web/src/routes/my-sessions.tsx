@@ -3,7 +3,9 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import type {
   CountSessionsResponse,
   SessionSummary,
+  StoppedWaitItem,
 } from "@werft-ai/contracts";
+import { answerablePendingRequestsQuery } from "@werft-ai/core";
 import { usePendingRequests, useWerft } from "@werft-ai/react";
 import { InboxRequest } from "@werft-ai/react/blocks";
 import {
@@ -14,6 +16,7 @@ import {
 } from "@werft-ai/react/components";
 import {
   Button,
+  cn,
   DetailLayout,
   DetailPanel,
   DetailPanelRoot,
@@ -45,7 +48,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { AgentTile } from "../components/agent-avatar.tsx";
+import { SessionAgentTile } from "../components/agent-avatar.tsx";
 import {
   CursorListFailure,
   type GoToPage,
@@ -56,7 +59,11 @@ import {
 } from "../components/list-pages.tsx";
 import { isPlainClick } from "../components/row-link.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
+import { StoppedWait } from "../components/stopped-wait.tsx";
+import { stoppedWhy, type Watch } from "../components/watched-wait.tsx";
+import { allWatchesQuery } from "../components/watches.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
+import { MyWatches } from "./my-watches.tsx";
 import {
   pageCost,
   useSessionRequester,
@@ -77,6 +84,8 @@ const TAB_FILTER = {
   all: {},
   waiting: { status: "needs_input" },
   running: { status: "queued,running" },
+  // Lists what is watched, not sessions; the table's read stays "all".
+  watching: {},
   ended: { admission_state: "closed,stopped" },
 } as const;
 type MySessionsTab = keyof typeof TAB_FILTER;
@@ -103,8 +112,10 @@ export function mySessionsSearch(
 function tabCounts(
   counts: CountSessionsResponse | undefined,
   ended: CountSessionsResponse | undefined,
+  watching: number | undefined,
 ): Partial<Record<MySessionsTab, number>> {
   return {
+    ...(watching === undefined ? {} : { watching }),
     ...(counts
       ? {
           all: counts.total,
@@ -128,7 +139,9 @@ export function MySessionsScreen() {
   const ended = useQuery(
     sessionCountsQuery(client, { ...STARTED, ...TAB_FILTER.ended }),
   );
-  const counts = tabCounts(started.data, ended.data);
+  const watches = useQuery(allWatchesQuery(client, {}, "open"));
+  const marks = useSessionMarks(watches.data?.items);
+  const counts = tabCounts(started.data, ended.data, watches.data?.open_count);
   const sessions = useListedSessions({ ...STARTED, ...TAB_FILTER[tab] });
   const stale = sessions.isPlaceholderData;
   const total = counts[tab];
@@ -172,7 +185,13 @@ export function MySessionsScreen() {
     <Page title={t("shell.mySessions")} description={t("mySessions.intro")}>
       <DetailPanelRoot open={open} onOpenChange={setOpen}>
         <DetailLayout>
-          <div className="flex min-w-0 flex-col gap-4 md:gap-6">
+          <div
+            className={cn(
+              "flex min-w-0 flex-col gap-4 md:gap-6",
+              // No row to pick, so no panel beside it.
+              tab === "watching" && "col-span-full",
+            )}
+          >
             <Tabs
               value={tab}
               activationMode="manual"
@@ -209,7 +228,8 @@ export function MySessionsScreen() {
                 ))}
               </TabsList>
             </Tabs>
-            {sessions.isPending || (stale && !read) ? (
+            {tab === "watching" ? null : sessions.isPending ||
+              (stale && !read) ? (
               <StatusScreen kind="loading" />
             ) : sessions.error && !read ? (
               loadError(sessions.error, () => void sessions.refetch())
@@ -230,6 +250,7 @@ export function MySessionsScreen() {
               >
                 <MySessionsTable
                   sessions={rows}
+                  marks={marks}
                   paged={isPaged(listed)}
                   picked={picked?.id}
                   onPick={(id) => {
@@ -242,8 +263,14 @@ export function MySessionsScreen() {
                 {stale ? null : <ListPagination list={listed} />}
               </div>
             )}
+            {tab === "watching" ||
+            (tab === "all" &&
+              watches.data &&
+              watches.data.open_count + watches.data.ended_count > 0) ? (
+              <MyWatches open={watches} />
+            ) : null}
           </div>
-          {picked && read ? (
+          {tab !== "watching" && picked && read ? (
             <DetailPanel
               label={t("roster.panel")}
               closeLabel={t("roster.panelClose")}
@@ -251,6 +278,7 @@ export function MySessionsScreen() {
               <SessionPanel
                 key={picked.id}
                 session={picked}
+                marks={marks}
                 heading={heading}
               />
             </DetailPanel>
@@ -265,8 +293,60 @@ const TAB_LABEL = {
   all: "sessionList.filter.all",
   waiting: "sessions.status.needs_input",
   running: "sessions.status.running",
+  watching: "mySessions.watching",
   ended: "mySessions.tab.ended",
 } as const satisfies Record<MySessionsTab, string>;
+
+/** What the reader's rows say beside a session's own state. */
+interface SessionMarks {
+  readonly watched: ReadonlySet<string>;
+  /** Waits of the reader's that stopped, until they looked: theirs alone. */
+  readonly stopped: readonly StoppedWaitItem[];
+}
+
+function useSessionMarks(open: readonly Watch[] | undefined): SessionMarks {
+  const { client } = useWerft();
+  const stopped = useQuery(answerablePendingRequestsQuery(client)).data
+    ?.stopped_waits;
+  return {
+    watched: new Set(
+      open?.flatMap((watch) => {
+        const id =
+          watch.type === "wait" ? watch.wait.session_id : watch.session_id;
+        return id === null ? [] : [id];
+      }),
+    ),
+    stopped: stopped ?? [],
+  };
+}
+
+/** "· 지켜보는 중 · 사람이 볼 일 · 같은 실패 세 번", after the state's word. */
+function MarkWords({
+  session,
+  marks,
+}: {
+  readonly session: SessionSummary;
+  readonly marks: SessionMarks;
+}) {
+  const { t } = useI18n();
+  const stopped = marks.stopped.find((wait) => wait.session_id === session.id);
+  return (
+    <>
+      {marks.watched.has(session.id) ? (
+        <span className="text-subtle-foreground">
+          {" "}
+          · {t("mySessions.watching")}
+        </span>
+      ) : null}
+      {stopped ? (
+        <span className="text-foreground">
+          {" "}
+          · {t("mySessions.stopped")} · {stoppedWhy(t, stopped)}
+        </span>
+      ) : null}
+    </>
+  );
+}
 
 function useSessionTitle(): (session: SessionSummary) => string {
   const { t } = useI18n();
@@ -279,11 +359,13 @@ function useSessionTitle(): (session: SessionSummary) => string {
 
 function MySessionsTable({
   sessions,
+  marks,
   paged,
   picked,
   onPick,
 }: {
   readonly sessions: readonly SessionSummary[];
+  readonly marks: SessionMarks;
   readonly paged: boolean;
   readonly picked: string | undefined;
   readonly onPick: (id: string) => void;
@@ -316,6 +398,7 @@ function MySessionsTable({
             <MySessionRow
               key={session.id}
               session={session}
+              marks={marks}
               now={now}
               picked={session.id === picked}
               onPick={onPick}
@@ -347,11 +430,13 @@ function MySessionsTable({
 
 function MySessionRow({
   session,
+  marks,
   now,
   picked,
   onPick,
 }: {
   readonly session: SessionSummary;
+  readonly marks: SessionMarks;
   readonly now: number;
   readonly picked: boolean;
   readonly onPick: (id: string) => void;
@@ -380,10 +465,11 @@ function MySessionRow({
           <span className="*:mr-1.5 *:last:mr-0">
             <StatusText status={dot}>{status}</StatusText>
             {detail}
-            {session.agent ? (
+            <MarkWords session={session} marks={marks} />
+            {session.agent || session.agent_hidden ? (
               <>
                 <span aria-hidden="true">·</span>
-                <span>{session.agent.name}</span>
+                <span>{session.agent?.name ?? t("session.agent.hidden")}</span>
               </>
             ) : null}
             <span aria-hidden="true">·</span>
@@ -398,7 +484,7 @@ function MySessionRow({
         }
       >
         <span className="flex min-w-0 items-center gap-2">
-          {session.agent ? <AgentTile name={session.agent.name} /> : null}
+          <SessionAgentTile session={session} />
           {/* The row is picked, not opened; the link still holds the address. */}
           <Link
             to="/sessions/$id"
@@ -418,6 +504,7 @@ function MySessionRow({
       <TableCell variant="nowrap" tabIndex={-1}>
         <StatusText status={dot}>{status}</StatusText>
         {detail}
+        <MarkWords session={session} marks={marks} />
       </TableCell>
       <TableCell variant="nowrap" className="text-subtle-foreground">
         <RelativeTime
@@ -439,9 +526,11 @@ function MySessionRow({
 
 function SessionPanel({
   session,
+  marks,
   heading,
 }: {
   readonly session: SessionSummary;
+  readonly marks: SessionMarks;
   readonly heading: RefObject<HTMLHeadingElement | null>;
 }) {
   const { t, locale } = useI18n();
@@ -470,8 +559,14 @@ function SessionPanel({
         <Text as="div" variant="meta">
           <StatusText status={dot}>{status}</StatusText>
           {detail}
+          <MarkWords session={session} marks={marks} />
         </Text>
       </div>
+      {marks.stopped
+        .filter((wait) => wait.session_id === session.id)
+        .map((wait) => (
+          <StoppedWait key={wait.wait_id} wait={wait} />
+        ))}
       {session.status === "needs_input"
         ? pending.data?.items.map((request) => (
             <InboxRequest
@@ -504,14 +599,15 @@ function SessionPanel({
         items={[
           {
             label: t("session.info.agent"),
-            value: session.agent ? (
-              <span className="inline-flex min-w-0 items-center gap-1.5">
-                <AgentTile name={session.agent.name} />
-                {session.agent.name}
-              </span>
-            ) : (
-              none
-            ),
+            value:
+              session.agent || session.agent_hidden ? (
+                <span className="inline-flex min-w-0 items-center gap-1.5">
+                  <SessionAgentTile session={session} />
+                  {session.agent?.name ?? t("session.agent.hidden")}
+                </span>
+              ) : (
+                none
+              ),
           },
           {
             label: t("session.info.requester"),
