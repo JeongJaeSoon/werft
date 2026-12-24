@@ -82,9 +82,10 @@ export async function readStatus(path: string): Promise<PassStatus | null> {
 export async function checkHealth(
   environment: PassLoopEnvironment,
   role: PassLoopRole,
+  now = new Date(),
   asked: "healthy" | "alive" = "healthy",
 ): Promise<{ healthy: boolean; reason: string }> {
   const staleMs = role.healthStaleSec * 1000;
   const status = await readStatus(statusFileFromEnv(environment, role));
-  return judgeHealth(status, new Date(), staleMs, asked);
+  return judgeHealth(status, now, staleMs, asked);
 }

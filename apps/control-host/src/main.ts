@@ -97,6 +97,7 @@ if (role === "api") {
   const { healthy, reason } = await checkHealth(
     process.env,
     PASS_LOOP_ROLES[role],
+    new Date(),
     mode === "--alive" ? "alive" : "healthy",
   );
   (healthy ? console.log : console.error)(reason);
