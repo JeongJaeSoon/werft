@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import type {
+  ConversationTurnEndReason,
   InboundKind,
   InboundState,
-  SessionId,
   WaitEndReason,
   WaitHeldReason,
   WaitState,
@@ -238,6 +238,35 @@ export function wakeVerdict(facts: {
   return { outcome: "wake" };
 }
 
+/** How a conversation turn ends when no engine ran it: its queue or a stop ended it. */
+const TURN_NOT_RUN: ReadonlySet<ConversationTurnEndReason> = new Set([
+  "not_taken",
+  "stale",
+  "not_queued",
+  "concurrency",
+  "emergency_stopped",
+  "rollout_lowered",
+]);
+
+/** How long after a turn that was not run its wait is judged again. */
+export const TURN_NOT_RUN_AGAIN_MS = 5 * 60_000;
+
+/**
+ * What became of a conversation turn a wait woke, by its decision and why it
+ * has none: `done`, `not_run`, for the runtime's part, so no failure of the
+ * wait's; `budget`, its call was refused; else `failed`.
+ */
+export function wokenConversationTurn(turn: {
+  decided: boolean;
+  endReason: string | null;
+}): "done" | "not_run" | "budget" | "failed" {
+  if (turn.decided) return "done";
+  if (turn.endReason === "budget") return "budget";
+  return (TURN_NOT_RUN as ReadonlySet<string | null>).has(turn.endReason)
+    ? "not_run"
+    : "failed";
+}
+
 /**
  * When a wait held for the budget is looked at again: when the next budget
  * month starts, or at its end date if that comes first. Nothing looks at it
@@ -292,35 +321,6 @@ export type WaitNotice = (typeof WAIT_NOTICE_VALUES)[number];
  */
 export function mentionsAskedBy(notice: WaitNotice): boolean {
   return notice === "held" || notice === "ended";
-}
-
-export type CarryOnPlace =
-  | { kind: "thread_session"; sessionId: SessionId }
-  | { kind: "pr_session"; sessionId: SessionId }
-  | { kind: "new_session" };
-
-/**
- * Where a wait armed in a conversation carries on, chosen by the server, not
- * the model: the thread's open session; else the session of this agent that
- * opened the pull request waited on, if the person who asked may give it
- * work, as only that session can push to its branch; else a new session.
- */
-export function carryOnPlace(input: {
-  threadSession: SessionId | null;
-  pullRequestSession: {
-    sessionId: SessionId;
-    sameAgent: boolean;
-    askerMayTask: boolean;
-  } | null;
-}): CarryOnPlace {
-  if (input.threadSession !== null) {
-    return { kind: "thread_session", sessionId: input.threadSession };
-  }
-  const opened = input.pullRequestSession;
-  if (opened?.sameAgent && opened.askerMayTask) {
-    return { kind: "pr_session", sessionId: opened.sessionId };
-  }
-  return { kind: "new_session" };
 }
 
 /**

@@ -129,9 +129,26 @@ export type FollowUpBlock = Extract<
   "agent_stopped" | "no_admin" | "budget_refused" | "provider_refused"
 >;
 
+/**
+ * What a woken turn is written and queued from: a follow-up, or as one a
+ * wait armed in a thread (its own id, and due now).
+ */
+export type WakingInThread = Pick<
+  FollowUpRecord,
+  | "id"
+  | "workspaceId"
+  | "agentId"
+  | "conversationId"
+  | "topicId"
+  | "askedBy"
+  | "dueAt"
+>;
+
 /** A pending follow-up whose time has come, and where its turn would go. */
-export type DueFollowUp = {
-  followUp: FollowUpRecord;
+export type DueFollowUp = DueInThread & { followUp: FollowUpRecord };
+
+export type DueInThread = {
+  followUp: WakingInThread;
   /** Null for a conversation that is no channel's. */
   channelId: string | null;
   /** The channel's live binding of the agent; null with none. */

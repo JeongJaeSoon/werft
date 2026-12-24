@@ -4,7 +4,6 @@ import {
   INBOUND_KIND_VALUES,
   INBOUND_STATE_VALUES,
   type InboundState,
-  parseSessionId,
   WAIT_STATE_VALUES,
   WAIT_TARGET_KIND_VALUES,
   type WaitState,
@@ -16,7 +15,6 @@ import {
 import {
   budgetHeldNextCheckAt,
   budgetHeldVerdict,
-  carryOnPlace,
   ciFailureShape,
   expiresAtOnArm,
   type InboundSeen,
@@ -35,6 +33,7 @@ import {
   waitLength,
   waitMoveAllowed,
   wakeVerdict,
+  wokenConversationTurn,
   wokenTurnsFailed,
 } from "./wait-rules.ts";
 
@@ -514,32 +513,19 @@ describe("short and long waits", () => {
   });
 });
 
-describe("the session a wait armed in a conversation carries on in", () => {
-  const thread = parseSessionId(randomUUID());
-  const opened = parseSessionId(randomUUID());
-  const theirs = { sessionId: opened, sameAgent: true, askerMayTask: true };
-
-  test("the thread's open session first", () => {
-    expect(
-      carryOnPlace({ threadSession: thread, pullRequestSession: theirs }),
-    ).toEqual({ kind: "thread_session", sessionId: thread });
-  });
-
-  test("else the agent's session that opened the pull request, when the person who asked may give it work", () => {
-    expect(
-      carryOnPlace({ threadSession: null, pullRequestSession: theirs }),
-    ).toEqual({ kind: "pr_session", sessionId: opened });
-  });
-
-  test("else a new session: no such session, another agent's, or one the person may not give work", () => {
-    for (const pullRequestSession of [
-      null,
-      { ...theirs, sameAgent: false },
-      { ...theirs, askerMayTask: false },
-    ]) {
-      expect(carryOnPlace({ threadSession: null, pullRequestSession })).toEqual(
-        { kind: "new_session" },
-      );
+describe("a conversation turn a wait woke", () => {
+  test("only one that ran and decided nothing counts as failed; one no runtime ran, or the budget refused, does not", () => {
+    const end = (endReason: string | null, decided = false) =>
+      wokenConversationTurn({ decided, endReason });
+    expect(end(null, true)).toBe("done");
+    expect(end("budget")).toBe("budget");
+    for (const reason of ["not_taken", "stale", "emergency_stopped"]) {
+      expect(end(reason)).toBe("not_run");
+    }
+    // A word this server does not know, and none at all, are failures: a
+    // turn that ends so over and over is stopped after three.
+    for (const reason of ["model_error", "a_later_word", null]) {
+      expect(end(reason)).toBe("failed");
     }
   });
 });

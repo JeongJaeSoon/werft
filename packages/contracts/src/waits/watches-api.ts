@@ -56,8 +56,8 @@ export const waitEventSchema = z.object({
 export const waitItemSchema = z.object({
   id: waitIdSchema,
   agent_id: agentIdSchema,
-  /** The session that carries on. */
-  session_id: sessionIdSchema,
+  /** The session that carries on; null where the agent does in its thread. */
+  session_id: sessionIdSchema.nullable(),
   state: z.enum(WAIT_STATE_VALUES),
   /** A {@link WaitHeldReason}, or any word a later server adds. */
   held_reason: z.string().nullable(),

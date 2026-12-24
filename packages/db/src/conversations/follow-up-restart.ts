@@ -41,7 +41,7 @@ export async function restartedFollowUps(
     await db.execute(sql`
       SELECT f.id::text AS id, f.ended_at, f.due_at, ${followUpBlock} AS block
       FROM conversation_follow_ups f
-      WHERE f.end_reason = 'restarted' AND ${ofSessionThread(sessionId)}
+      WHERE f.end_reason = 'restarted' AND ${ofSessionThread("f", sessionId)}
       ORDER BY f.due_at, f.id`),
   ).map((row) => ({
     id: row.id,
@@ -64,7 +64,7 @@ export async function rearmFollowUp(
     await tx.execute(sql`
       SELECT f.topic_id::text AS topic_id FROM conversation_follow_ups f
       WHERE f.id = ${input.id}::uuid AND f.end_reason = 'restarted'
-        AND ${ofSessionThread(input.sessionId)}
+        AND ${ofSessionThread("f", input.sessionId)}
       FOR UPDATE OF f`),
   );
   if (row === undefined) return null;

@@ -1,6 +1,6 @@
 {
-  "id": "da86cda6-2329-4d51-93bf-65b7ce1fd094",
-  "prevId": "29a5f90c-d4ee-487c-8f5f-ae2c847825d0",
+  "id": "a1ef35d6-2a79-4f84-be7b-77f3746af0ad",
+  "prevId": "da86cda6-2329-4d51-93bf-65b7ce1fd094",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -15927,6 +15927,22 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "inbound_events_conversation_turn_idx": {
+          "name": "inbound_events_conversation_turn_idx",
+          "columns": [
+            {
+              "expression": "conversation_turn_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"inbound_events\".\"conversation_turn_id\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -36244,6 +36260,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "source_ts": {
+          "name": "source_ts",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "target_kind": {
           "name": "target_kind",
           "type": "text",
@@ -36685,11 +36707,11 @@
         },
         "agent_waits_end_reason_check": {
           "name": "agent_waits_end_reason_check",
-          "value": "\"agent_waits\".\"end_reason\" IS NULL OR \"agent_waits\".\"end_reason\" IN ('done','expired','cancelled_by_person','cancelled_by_agent','push_cancelled','place_gone','asker_gone','needs_person','restarted')"
+          "value": "\"agent_waits\".\"end_reason\" IS NULL OR \"agent_waits\".\"end_reason\" IN ('done','expired','cancelled_by_person','cancelled_by_agent','push_cancelled','place_gone','channel_shared','repository_gone','asker_gone','needs_person','restarted')"
         },
         "agent_waits_place_check": {
           "name": "agent_waits_place_check",
-          "value": "(\"agent_waits\".\"session_id\" IS NULL) = (\"agent_waits\".\"armed_turn_sequence\" IS NULL)\n        AND (\"agent_waits\".\"topic_id\" IS NULL) = (\"agent_waits\".\"armed_turn_id\" IS NULL)\n        AND num_nonnulls(\"agent_waits\".\"session_id\", \"agent_waits\".\"topic_id\") = 1"
+          "value": "(\"agent_waits\".\"session_id\" IS NULL) = (\"agent_waits\".\"armed_turn_sequence\" IS NULL)\n        AND (\"agent_waits\".\"topic_id\" IS NULL) = (\"agent_waits\".\"armed_turn_id\" IS NULL)\n        AND (\"agent_waits\".\"topic_id\" IS NULL) = (\"agent_waits\".\"source_ts\" IS NULL)\n        AND num_nonnulls(\"agent_waits\".\"session_id\", \"agent_waits\".\"topic_id\") = 1"
         },
         "agent_waits_target_check": {
           "name": "agent_waits_target_check",

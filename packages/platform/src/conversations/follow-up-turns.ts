@@ -7,16 +7,16 @@ import type {
 import { createConversationCalls } from "./conversation-calls.ts";
 import type { ConversationCallStore } from "./ports/conversation-call-store.ts";
 import type {
-  FollowUpRecord,
   FollowUpStore,
   FollowUpWake,
   FollowUpWakeInput,
+  WakingInThread,
 } from "./ports/follow-up-store.ts";
 
 /** A woken turn and its permit, written where a follow-up's wake is judged. */
 export type FollowUpTurnIssue = (
   input: Pick<FollowUpWakeInput, "block" | "asker" | "sharing" | "claimMs"> & {
-    followUp: FollowUpRecord;
+    followUp: WakingInThread;
     turnId: ConversationTurnId;
     releaseId: string | null;
     connectionId: string;

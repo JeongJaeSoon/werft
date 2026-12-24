@@ -26,8 +26,10 @@ export type WaitNoticeSubject = {
  * budget or limit, had something it had not carried on from, or could not carry on
  * from as the provider refuses its model connection, which members alone may
  * read; `asker_gone`, the person it was for may no longer give the agent
- * work; and `needs_person`, what it waited for came (`seen`) and the agent
- * goes on only once a person writes.
+ * work; `channel_shared`, another organization may read its thread, so the
+ * line names nothing; `repository_gone`, the agent may no longer read its
+ * repository; and `needs_person`, what it waited for came (`seen`) and the
+ * agent goes on only once a person writes.
  */
 export type WaitNotice =
   | { is: "armed" }
@@ -42,7 +44,7 @@ export type WaitNotice =
       while: "waiting" | "not_opened" | "unfinished" | "connection";
     }
   | { is: "expired"; while: "budget" | "session_limit"; heldAt: Date }
-  | { is: "asker_gone" }
+  | { is: "asker_gone" | "channel_shared" | "repository_gone" }
   | { is: "needs_person"; seen: WaitSeen };
 
 /** What came, as far as its line says it. */
@@ -83,6 +85,8 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         connection: string;
       };
       askerGone: string;
+      channelShared: string;
+      repositoryGone: string;
       needsPerson: Readonly<Record<WaitSeen, string>>;
       turnOff: string;
       /** The armed line once its wait is over, in place of its words and [Turn off]. */
@@ -148,6 +152,10 @@ export const SLACK_WAIT_MESSAGES: Readonly<
     },
     askerGone:
       "요청한 사람이 이제 이 에이전트에 일을 맡길 수 없어 {pr} 일을 이어서 하지 않아요.",
+    channelShared:
+      "이 채널을 다른 조직과 함께 쓰게 되어 여기서 기다리던 일을 끝냈어요. 우리 조직만 쓰는 채널에서 다시 말해 주세요.",
+    repositoryGone:
+      "저장소를 더는 읽을 수 없어 {pr} 일을 그만 기다려요. 에이전트 관리자에게 저장소 설정을 확인해 달라고 해 주세요.",
     needsPerson: {
       checks: "{pr}의 CI가 끝났어요. 여기에 글을 쓰면 이어서 해요.",
       review: "{pr}에 리뷰가 왔어요. 여기에 글을 쓰면 이어서 해요.",
@@ -236,6 +244,10 @@ export const SLACK_WAIT_MESSAGES: Readonly<
     },
     askerGone:
       "依頼した人がこのエージェントに仕事を頼めなくなったため、{pr} の対応を続けません。",
+    channelShared:
+      "このチャンネルを他の組織と共有するようになったため、ここで待っていた対応を終えました。自分の組織だけが使うチャンネルで、もう一度知らせてください。",
+    repositoryGone:
+      "リポジトリを読めなくなったため、{pr} を待つのをやめます。エージェント管理者にリポジトリの設定を確認してもらってください。",
     needsPerson: {
       checks: "{pr} の CI が終わりました。ここに書き込むと続けます。",
       review: "{pr} にレビューが届きました。ここに書き込むと続けます。",
@@ -327,6 +339,10 @@ export const SLACK_WAIT_MESSAGES: Readonly<
     },
     askerGone:
       "The person who asked can no longer give this agent work, so work on {pr} won't carry on.",
+    channelShared:
+      "This channel is now shared with another organization, so I've stopped waiting here. Ask again in a channel only your organization uses.",
+    repositoryGone:
+      "I can no longer read the repository, so I've stopped waiting on {pr}. Ask an agent admin to check the repository settings.",
     needsPerson: {
       checks: "CI has finished on {pr}. Write here and I'll carry on.",
       review: "{pr} got a review. Write here and I'll carry on.",
@@ -398,6 +414,10 @@ function messageOf(
         : messages.expired[notice.while];
     case "asker_gone":
       return messages.askerGone;
+    case "channel_shared":
+      return messages.channelShared;
+    case "repository_gone":
+      return messages.repositoryGone;
     case "needs_person":
       return messages.needsPerson[notice.seen];
   }

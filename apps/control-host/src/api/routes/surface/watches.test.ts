@@ -181,7 +181,7 @@ describe("POST /v1/waits/{wait_id}/seen", () => {
 });
 
 describe("a session's restarts", () => {
-  const SESSION = ITEM.session_id;
+  const SESSION: string = crypto.randomUUID();
   const item = { type: "wait", id: WAIT } as const;
   const rearm = (
     restarts: Partial<SessionRestartService>,

@@ -1,0 +1,221 @@
+import {
+  type AgentId,
+  type ConversationTopicId,
+  SLACK_USER_KIND_VALUES,
+  type SlackUserKind,
+  type WaitId,
+  type WorkspaceId,
+} from "@werft-ai/contracts";
+import {
+  type ConversationWaitArm,
+  type ConversationWaitStore,
+  expiresAtOnArm,
+  waitExpired,
+} from "@werft-ai/platform";
+import { sql } from "drizzle-orm";
+import {
+  callerReachesRepository,
+  turnSubmitter,
+} from "../access-control/index.ts";
+import { armingPlaceGone, heldNow } from "../conversations/index.ts";
+import { dbNow } from "../db-clock.ts";
+import type { Database } from "../queries.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { TxSignal } from "../tx-abort.ts";
+import { usageOf } from "../usage/index.ts";
+import {
+  armWait,
+  cancelWait,
+  dropOpenEvent,
+  isTopicWait,
+  recordOf,
+  type WaitNotices,
+  type WaitRecord,
+  type WaitRow,
+} from "./wait-store.ts";
+
+// Waits as a conversation's turn arms them in its thread.
+
+/** What arming a wait in a thread asks another domain. */
+export type TopicArmParts = {
+  tell: WaitNotices;
+  tellNoWaitInDm: ConversationWaitStore["tellNoWaitInDm"];
+};
+
+/** The wait whose event woke the turn; null for a turn none woke. */
+async function wokenByWait(
+  db: Database,
+  turnId: string,
+): Promise<WaitRecord | null> {
+  const [row] = rowsOf<WaitRow>(
+    await db.execute(sql`
+      SELECT w.* FROM inbound_events e
+      JOIN agent_waits w ON e.target_kind = 'wait' AND w.id = e.target_id
+      WHERE e.conversation_turn_id = ${turnId}::uuid`),
+  );
+  return row === undefined ? null : recordOf(row);
+}
+
+/** `ConversationWaitStore.askerReaches`, asked again as each wait wakes. */
+export async function askerReaches(
+  db: Database,
+  asked: Parameters<ConversationWaitStore["askerReaches"]>[0],
+): Promise<boolean> {
+  const { workspaceId, agentId, userId } = asked;
+  const who = await turnSubmitter(db, workspaceId, userId, null, null);
+  if (who === null) return false;
+  const usage = await usageOf(db, { workspaceId, agentId, who, lock: false });
+  return usage.allowed && callerReachesRepository(db, asked);
+}
+
+const notHeld = new TxSignal<ConversationWaitArm>("wait_turn_not_held");
+
+export function createPostgresConversationWaitStore(
+  db: Database,
+  parts: TopicArmParts,
+): ConversationWaitStore {
+  return {
+    askerReaches: (asked) => askerReaches(db, asked),
+
+    async armingOf({ workspaceId, turnId }) {
+      const [turn] = rowsOf<{
+        mention_ts: string | null;
+        author_kind: string | null;
+      }>(
+        await db.execute(sql`
+          SELECT (SELECT e.ts FROM conversation_engagements e
+              WHERE e.conversation_turn_id = t.id AND e.kind = 'mention'
+              LIMIT 1) AS mention_ts,
+            t.slack_subject #>> '{subject,surface,slack_user_kind}'
+              AS author_kind
+          FROM conversation_turns t
+          WHERE t.id = ${turnId}::uuid
+            AND t.workspace_id = ${workspaceId}::uuid`),
+      );
+      if (turn === undefined) return null;
+      const woken = await wokenByWait(db, turnId);
+      return {
+        wokenFor: woken?.askedBy ?? null,
+        sourceTs:
+          woken !== null && isTopicWait(woken)
+            ? woken.place.sourceTs
+            : turn.mention_ts,
+        authorKind:
+          SLACK_USER_KIND_VALUES.find((kind) => kind === turn.author_kind) ??
+          (null as SlackUserKind | null),
+      };
+    },
+
+    arm: (input) =>
+      db
+        .transaction(async (tx): Promise<ConversationWaitArm> => {
+          const refused = (
+            reason: Extract<
+              ConversationWaitArm,
+              { outcome: "refused" }
+            >["reason"],
+          ) => ({ outcome: "refused" as const, reason });
+          const [turn] = rowsOf<{
+            workspace_id: WorkspaceId;
+            agent_id: AgentId;
+            topic_id: ConversationTopicId;
+            sources: unknown;
+            team_id: string | null;
+            channel_id: string | null;
+          }>(
+            await tx.execute(sql`
+              SELECT t.workspace_id, t.agent_id, t.topic_id, t.sources,
+                c.team_id, c.channel_id
+              FROM conversation_turns t
+              JOIN conversations c ON c.id = t.conversation_id
+              WHERE t.id = ${input.armedTurnId}::uuid
+                AND t.workspace_id = ${input.workspaceId}::uuid`),
+          );
+          if (turn === undefined) return { outcome: "unknown_turn" };
+          const gone = await armingPlaceGone(tx, input, turn);
+          if (gone === "source_deleted") return refused("tool_not_allowed");
+          if (gone === "unbound") return refused("audience_unconfirmed");
+          // Turned off, or its session started over, while this turn ran.
+          const wokenBy = await wokenByWait(tx, input.armedTurnId);
+          if (
+            wokenBy?.endReason === "cancelled_by_person" ||
+            wokenBy?.endReason === "restarted"
+          ) {
+            return refused("cancelled_by_person");
+          }
+          const now = await dbNow(tx);
+          const byWokenTurn = wokenBy !== null;
+          const expiresAt = expiresAtOnArm({
+            now,
+            asked: input.until,
+            current: wokenBy?.expiresAt ?? null,
+            byWokenTurn,
+          });
+          if (waitExpired(now, expiresAt)) return refused("past_end");
+          const armed = await armWait(tx, {
+            id: input.id,
+            workspaceId: turn.workspace_id,
+            agentId: turn.agent_id,
+            place: {
+              topicId: turn.topic_id,
+              armedTurnId: input.armedTurnId,
+              sourceTs: input.sourceTs,
+            },
+            target: input.target,
+            baseline: input.baseline,
+            note: input.note,
+            askedBy: input.askedBy,
+            expiresAt,
+            byWokenTurn,
+            // Or a turn that keeps failing would start the count over by
+            // waiting on something else.
+            failureShapes: wokenBy?.failureShapes ?? [],
+            nextCheckAt: new Date(now.getTime() + input.againInMs),
+            now,
+          });
+          if (armed === null || !isTopicWait(armed)) {
+            throw new Error("the wait is another workspace's");
+          }
+          await dropOpenEvent(
+            tx,
+            armed.workspaceId,
+            armed.id,
+            "superseded",
+            now,
+          );
+          await parts.tell(tx, armed, { is: "armed" }, now);
+          // Read last, as the turn's rows come after the marks and the
+          // binding; a turn no longer held rolls the writes back.
+          if (!(await heldNow(tx, input))) {
+            throw notHeld.abort({ outcome: "not_holder" });
+          }
+          return { outcome: "armed", expiresAt: armed.expiresAt };
+        })
+        .catch((error) => {
+          if (notHeld.caught(error)) return error.value;
+          throw error;
+        }),
+
+    cancel: ({ workspaceId, topicId, target }) =>
+      db.transaction(async (tx) => {
+        const open = rowsOf<{ id: WaitId; workspace_id: WorkspaceId }>(
+          await tx.execute(sql`
+            SELECT id, workspace_id FROM agent_waits
+            WHERE workspace_id = ${workspaceId}::uuid
+              AND topic_id = ${topicId}::uuid AND state <> 'ended'
+              AND target_kind = ${target.kind}
+              AND repository_id = ${target.repositoryId}
+              AND pull_request_number = ${target.pullRequestNumber}
+            FOR UPDATE`),
+        );
+        const now = await dbNow(tx);
+        for (const { id, workspace_id: owner } of open) {
+          await cancelWait(tx, owner, id, "agent", now);
+          await dropOpenEvent(tx, owner, id, "target_ended", now);
+        }
+        return open.length;
+      }),
+
+    tellNoWaitInDm: parts.tellNoWaitInDm,
+  };
+}

@@ -9,6 +9,7 @@ import { dataBlock } from "./data-block.ts";
 import { followUpNext } from "./follow-up-rules.ts";
 import type {
   DueFollowUp,
+  DueInThread,
   FollowUpBlock,
   FollowUpRecord,
   FollowUpStore,
@@ -65,7 +66,7 @@ export type FollowUpWoke =
 
 export type FollowUpPassDeps = {
   store: Pick<FollowUpStore, "due" | "tryOf" | "wokenAtomic">;
-  placeOf(due: DueFollowUp): Promise<FollowUpPlaceRead>;
+  placeOf(due: DueInThread): Promise<FollowUpPlaceRead>;
   /**
    * Judges the follow-up where its conditions are judged and, when it
    * wakes, writes its turn and queues it under the follow-up's id and

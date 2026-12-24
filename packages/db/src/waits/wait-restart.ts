@@ -4,61 +4,38 @@ import type {
   RearmBlock,
   SessionId,
   WaitId,
-  WorkspaceId,
 } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
+import { threadWorkAdmission } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { waitOfSession } from "./wait-ends.ts";
 import {
   armWait,
-  dropOpenEvent,
   isSessionWait,
-  moveWait,
+  isTopicWait,
   recordOf,
   type SessionWait,
+  type TopicWait,
   type WaitNotices,
   type WaitRow,
 } from "./wait-store.ts";
 
-// The waits that starting a session over ended, and arming one again.
-
-/**
- * Ends every open wait of the session as its person starts it over, with
- * what had come in for each, at the time of the restart. Under the session's
- * lock, as a turn arms one and a pass wakes one: a result read after finds
- * no open wait.
- */
-export async function endWaitsOfRestart(
-  tx: Database,
-  { sessionId, now }: { sessionId: string; now: Date },
-): Promise<void> {
-  const open = rowsOf<{ id: WaitId; workspace_id: WorkspaceId }>(
-    await tx.execute(sql`
-      SELECT id, workspace_id FROM agent_waits
-      WHERE session_id = ${sessionId}::uuid AND state <> 'ended'
-      ORDER BY id
-      FOR UPDATE`),
-  );
-  for (const { id, workspace_id: workspaceId } of open) {
-    await moveWait(tx, workspaceId, id, {
-      to: "ended",
-      reason: "restarted",
-      now,
-    });
-    await dropOpenEvent(tx, workspaceId, id, "target_ended", now);
-  }
-}
+// The waits that starting a session over ended (wait-ends.ts), and arming
+// one again.
 
 /**
  * What keeps wait `w`, ended by a restart, from being armed again. A merge
  * waited for that has happened wakes the agent at once; a pull request over
- * in any other way has nothing left to wait for.
+ * in any other way has nothing left to wait for. One of a thread always has
+ * a note, till the post it rests on is deleted.
  */
 const waitBlock = sql<RearmBlock | null>`CASE
   WHEN EXISTS (SELECT 1 FROM agent_waits again
     WHERE again.rearmed_from = w.id) THEN 'rearmed'
   WHEN w.expires_at <= now() THEN 'past'
+  WHEN w.topic_id IS NOT NULL AND w.note IS NULL THEN 'note_deleted'
   WHEN EXISTS (SELECT 1 FROM session_outcomes o
     WHERE o.session_id = w.session_id AND o.type = 'github_pull_request'
       AND o.repository_id = w.repository_id
@@ -67,7 +44,8 @@ const waitBlock = sql<RearmBlock | null>`CASE
         OR (o.state = 'merged' AND w.target_kind <> 'pr_merged')))
     THEN 'pull_request_closed'
   WHEN EXISTS (SELECT 1 FROM agent_waits open
-    WHERE open.session_id = w.session_id AND open.state <> 'ended'
+    WHERE coalesce(open.session_id, open.topic_id) = coalesce(w.session_id, w.topic_id)
+      AND open.state <> 'ended'
       AND open.target_kind = w.target_kind
       AND open.repository_id = w.repository_id
       AND (open.pull_request_number = w.pull_request_number
@@ -75,7 +53,7 @@ const waitBlock = sql<RearmBlock | null>`CASE
 END`;
 
 export type RestartedWait = {
-  wait: SessionWait;
+  wait: SessionWait | TopicWait;
   repository: string;
   block: RearmBlock | null;
 };
@@ -93,12 +71,14 @@ export async function restartedWaits(
         ${waitBlock} AS block
       FROM agent_waits w
       LEFT JOIN catalog_repositories r ON r.id = w.repository_id
-      WHERE w.session_id = ${sessionId}::uuid AND w.end_reason = 'restarted'
+      WHERE w.end_reason = 'restarted' AND ${waitOfSession(sessionId)}
       ORDER BY w.created_at, w.id`),
   );
   return rows.flatMap(({ repository, block, ...row }) => {
     const wait = recordOf(row);
-    return isSessionWait(wait) ? [{ wait, repository, block }] : [];
+    return isSessionWait(wait) || isTopicWait(wait)
+      ? [{ wait, repository, block }]
+      : [];
   });
 }
 
@@ -122,8 +102,7 @@ export async function rearmWait(
     await tx.execute(sql`
       SELECT w.*, ${waitBlock} AS block FROM agent_waits w
       WHERE w.id = ${input.id}::uuid
-        AND w.session_id = ${input.sessionId}::uuid
-        AND w.end_reason = 'restarted'`),
+        AND w.end_reason = 'restarted' AND ${waitOfSession(input.sessionId)}`),
   );
   if (row === undefined) return null;
   if (row.block !== null) return { block: row.block };
@@ -144,7 +123,7 @@ export async function rearmWait(
     now,
     rearmed: { from: ended.id, askerRoot: input.askerRoot },
   });
-  if (wait === null || !isSessionWait(wait)) {
+  if (wait === null || !(isSessionWait(wait) || isTopicWait(wait))) {
     throw new Error(`wait ${ended.id} was not armed again`);
   }
   await tx.execute(sql`
@@ -155,7 +134,7 @@ export async function rearmWait(
 
 /**
  * Deletes the notes of ended waits no one may use any more: the end date has
- * come, or the session closed. Answers how many.
+ * come, or the session closed, or the thread's. Answers how many.
  */
 export async function forgetWaitNotes(db: Database): Promise<number> {
   return rowsOf(
@@ -164,7 +143,8 @@ export async function forgetWaitNotes(db: Database): Promise<number> {
       WHERE w.state = 'ended' AND w.note IS NOT NULL
         AND (w.expires_at <= now() OR EXISTS (
           SELECT 1 FROM sessions s WHERE s.id = w.session_id
-            AND s.admission_state IN ('closing', 'closed')))
+            AND s.admission_state IN ('closing', 'closed'))
+          OR ${threadWorkAdmission(sql`w.agent_id`, sql`w.topic_id`)} = 'closed')
       RETURNING w.id`),
   ).length;
 }

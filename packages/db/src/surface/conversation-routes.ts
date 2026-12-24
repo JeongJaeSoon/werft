@@ -26,7 +26,6 @@ import {
   recordRouteEffect,
   releaseKeptTurnRequest,
   standaloneTaskOf,
-  wokenByOf,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -301,7 +300,7 @@ export function createPostgresConversationRoutes(
           threadTs: turn.thread_ts,
           messageTs: turn.ts,
         },
-        wokenBy: wokenByOf(turn),
+        wokenBy: turn.woken_by,
         requesterUserId: turn.person_id,
         subject: turn.slack_subject,
         sources: turn.sources,

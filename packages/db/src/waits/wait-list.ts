@@ -1,6 +1,6 @@
 import type {
   AgentId,
-  SessionId,
+  ConversationId,
   WaitHeldCause,
   WaitId,
   WaitTargetKind,
@@ -13,7 +13,10 @@ import type {
   WaitListStore,
 } from "@werft-ai/platform";
 import { and, eq, type SQL, sql } from "drizzle-orm";
-import { sessionVisibleTo } from "../access-control/index.ts";
+import {
+  conversationVisibleTo,
+  sessionVisibleTo,
+} from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
 import {
   decodeCreatedAtCursor,
@@ -28,6 +31,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { heldCauseOfWait } from "./held-cause.ts";
 import { nextCallRefused } from "./next-call.ts";
+import { waitOfSession } from "./wait-ends.ts";
 import {
   cancelWait,
   dropOpenEvent,
@@ -39,7 +43,7 @@ import {
 const EVENTS_SHOWN = 50;
 
 type ListedRow = WaitRow & {
-  session_id: SessionId;
+  conversation_id: ConversationId | null;
   target_kind: Exclude<WaitTargetKind, "slack_reply">;
   repository_id: string;
   at: string;
@@ -57,7 +61,10 @@ const listedRows = (where: SQL, tail: SQL = sql``) => sql`
   SELECT w.*, w.created_at::text AS cursor_at,
     extract(epoch FROM w.created_at)::text AS at,
     r.owner || '/' || r.name AS repository, r.url AS repository_url,
-    th.team_id, th.channel_id, th.thread_id AS thread_ts,
+    tp.conversation_id,
+    coalesce(th.team_id, tp.slack_team_id) AS team_id,
+    coalesce(th.channel_id, tp.slack_channel_id) AS channel_id,
+    coalesce(th.thread_id, tp.slack_thread_ts) AS thread_ts,
     -- Only once its thing happened (nothing more to check): it says why the
     -- agent has not gone on.
     (w.state = 'waiting' AND w.next_check_at IS NULL
@@ -65,6 +72,7 @@ const listedRows = (where: SQL, tail: SQL = sql``) => sql`
     ${heldCauseOfWait} AS held_cause
   FROM agent_waits w
   LEFT JOIN catalog_repositories r ON r.id = w.repository_id
+  LEFT JOIN conversation_topics tp ON tp.id = w.topic_id
   LEFT JOIN LATERAL (
     SELECT i.team_id, l.channel_id, l.thread_id
     FROM session_links l
@@ -72,27 +80,34 @@ const listedRows = (where: SQL, tail: SQL = sql``) => sql`
     WHERE l.session_id = w.session_id AND l.role = 'primary'
       AND l.thread_id <> ''
     ORDER BY l.created_at LIMIT 1) th ON true
-  WHERE w.session_id IS NOT NULL AND w.target_kind <> 'slack_reply'
-    AND ${where}
+  WHERE w.target_kind <> 'slack_reply' AND ${where}
   ${tail}`;
 
 function inScope(db: Database, scope: WaitListScope): SQL {
   return sql.join(
     [
       sql`w.workspace_id = ${scope.workspaceId}::uuid`,
-      sql`EXISTS (SELECT 1 FROM ${sessions} WHERE ${sessions.id} = w.session_id AND ${sessionVisibleTo(db, scope.viewer)})`,
+      sql`(EXISTS (SELECT 1 FROM ${sessions} WHERE ${sessions.id} = w.session_id AND ${sessionVisibleTo(db, scope.viewer)})
+        OR ${conversationVisibleTo(
+          scope.viewer,
+          sql`(SELECT st.conversation_id FROM conversation_topics st WHERE st.id = w.topic_id)`,
+        )})`,
       ...(scope.agentId === null
         ? []
         : [sql`w.agent_id = ${scope.agentId}::uuid`]),
       ...(scope.askedBy === null
         ? []
         : [sql`w.asked_by_kind = 'user' AND w.asked_by_id = ${scope.askedBy}`]),
-      ...(scope.sessionId === null
-        ? []
-        : [sql`w.session_id = ${scope.sessionId}::uuid`]),
+      ...(scope.sessionId === null ? [] : [waitOfSession(scope.sessionId)]),
     ],
     sql` AND `,
   );
+}
+
+function listedPlace(row: ListedRow): WaitListed["place"] {
+  if (row.session_id !== null) return { sessionId: row.session_id };
+  if (row.conversation_id === null) throw new Error("the wait has no place");
+  return { conversationId: row.conversation_id };
 }
 
 /** The rows as the list shows them, with the events of all read at once. */
@@ -111,7 +126,7 @@ async function listedOf(
     cursor: encodeCreatedAtCursor({ created_at: row.cursor_at, id: row.id }),
     row: {
       ...recordOf(row),
-      sessionId: row.session_id,
+      place: listedPlace(row),
       connectionRefused: row.connection_refused,
       heldCause: row.held_cause,
       target: {
@@ -199,8 +214,7 @@ export function createPostgresWaitListStore(db: Database): WaitListStore {
           SELECT count(*) FILTER (WHERE w.state <> 'ended') AS open,
             count(*) FILTER (WHERE w.state = 'ended') AS ended
           FROM agent_waits w
-          WHERE ${inScope(db, scope)} AND w.session_id IS NOT NULL
-            AND w.target_kind <> 'slack_reply'`),
+          WHERE ${inScope(db, scope)} AND w.target_kind <> 'slack_reply'`),
       );
       return { open: Number(row?.open ?? 0), ended: Number(row?.ended ?? 0) };
     },
@@ -236,7 +250,9 @@ export function createPostgresWaitListStore(db: Database): WaitListStore {
           workspaceId,
           result: {
             wait_id: wait.id,
-            session_id: wait.sessionId,
+            ...("sessionId" in wait.place
+              ? { session_id: wait.place.sessionId }
+              : { conversation_id: wait.place.conversationId }),
             state_before: before.state,
           },
         });

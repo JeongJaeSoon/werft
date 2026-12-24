@@ -95,10 +95,12 @@ import { slackSessionInputParticipation } from "./surface/session-input-particip
 import { slackSessionPurgeParticipation } from "./surface/session-purge-participation.ts";
 import { slackSessionPlaceParticipation } from "./surface/session-slack-place.ts";
 import { createPostgresChannelMemberStore as createChannelMemberStoreWith } from "./surface/slack-channel-members.ts";
-import { slackWaitNotices } from "./surface/wait-notices.ts";
+import { slackWaitNotices, tellNoWaitInDm } from "./surface/wait-notices.ts";
 import {
+  createPostgresConversationWaitStore as createConversationWaitStoreWith,
   createPostgresSessionRestartStore as createSessionRestartStoreWith,
   createPostgresStoppedWaitStore as createStoppedWaitStoreWith,
+  createPostgresThreadWaitWakes as createThreadWaitWakesWith,
   createPostgresWaitArmStore as createWaitArmStoreWith,
   createPostgresWaitReadStore as createWaitReadStoreWith,
   endWaitsOfRestart,
@@ -678,6 +680,17 @@ export const createPostgresWaitArmStore = (db: Database) =>
     budgetOf: readAgentBudget,
     tell: slackWaitNotices,
   });
+
+/** The waits a conversation's turn arms in its thread. */
+export const createPostgresConversationWaitStore = (db: Database) =>
+  createConversationWaitStoreWith(db, {
+    tell: slackWaitNotices,
+    tellNoWaitInDm: (turnId) => tellNoWaitInDm(db, turnId),
+  });
+
+/** The pass that wakes the waits armed in threads. */
+export const createPostgresThreadWaitWakes = (db: Database) =>
+  createThreadWaitWakesWith(db, { tell: slackWaitNotices });
 
 /** The waits due to be read from GitHub, and what the reads saw. */
 export const createPostgresWaitReadStore = (

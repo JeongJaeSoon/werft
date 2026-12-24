@@ -24,10 +24,16 @@ import { rowsOf } from "../statement-rows.ts";
 /** A push of the wait's own session, and the branch it goes to. */
 type WaitPush = { intentId: string; branch: string };
 
+type SessionPlace = { sessionId: SessionId; armedTurnSequence: number };
+/** `sourceTs` is the mention in the thread the wait rests on. */
+type TopicPlace = {
+  topicId: ConversationTopicId;
+  armedTurnId: ConversationTurnId;
+  sourceTs: string;
+};
+
 /** A session or a conversation topic, with the turn that armed the wait there. */
-export type WaitPlace =
-  | { sessionId: SessionId; armedTurnSequence: number }
-  | { topicId: ConversationTopicId; armedTurnId: ConversationTurnId };
+export type WaitPlace = SessionPlace | TopicPlace;
 
 /**
  * A pull request is named by its repository and number, or, until the push
@@ -73,20 +79,27 @@ export type WaitRecord = {
   askerRoot: PushRoot | null;
 };
 
-/** A wait on a pull request, armed in a session. */
-export type SessionWait = Omit<WaitRecord, "place" | "target"> & {
-  place: { sessionId: SessionId; armedTurnSequence: number };
+/** A wait on a pull request, wherever it was armed. */
+export type PullRequestWait = Omit<WaitRecord, "target"> & {
   target: Exclude<WaitRecord["target"], { kind: "slack_reply" }>;
 };
 
-export function isSessionWait(wait: WaitRecord): wait is SessionWait {
-  return "sessionId" in wait.place && wait.target.kind !== "slack_reply";
-}
+/** One armed in a session. */
+export type SessionWait = PullRequestWait & { place: SessionPlace };
+
+/** One armed in a conversation's thread. */
+export type TopicWait = PullRequestWait & { place: TopicPlace };
+
+export const isSessionWait = (wait: WaitRecord): wait is SessionWait =>
+  "sessionId" in wait.place && wait.target.kind !== "slack_reply";
+
+export const isTopicWait = (wait: WaitRecord): wait is TopicWait =>
+  "topicId" in wait.place && wait.target.kind !== "slack_reply";
 
 /** Tells the wait's place what became of it, in the transaction it did. */
 export type WaitNotices = (
   tx: Database,
-  wait: SessionWait,
+  wait: SessionWait | TopicWait,
   notice: WaitNotice,
   now: Date,
 ) => Promise<void>;
@@ -99,6 +112,7 @@ export type WaitRow = {
   armed_turn_sequence: number | null;
   topic_id: ConversationTopicId | null;
   armed_turn_id: ConversationTurnId | null;
+  source_ts: string | null;
   target_kind: WaitTargetKind;
   repository_id: string | null;
   pull_request_number: number | null;
@@ -137,10 +151,11 @@ function placeOf(row: WaitRow): WaitPlace {
       armedTurnSequence: row.armed_turn_sequence,
     };
   }
-  if (row.topic_id === null || row.armed_turn_id === null) {
+  const { topic_id: topicId, armed_turn_id: armedTurnId } = row;
+  if (topicId === null || armedTurnId === null || row.source_ts === null) {
     throw new Error(`wait ${row.id} has no place`);
   }
-  return { topicId: row.topic_id, armedTurnId: row.armed_turn_id };
+  return { topicId, armedTurnId, sourceTs: row.source_ts };
 }
 
 function targetOf(row: WaitRow): WaitTarget {
@@ -235,8 +250,7 @@ export async function armWait(
   const { place, target } = input;
   const session = "sessionId" in place ? place.sessionId : null;
   const sequence = "sessionId" in place ? place.armedTurnSequence : null;
-  const topic = "topicId" in place ? place.topicId : null;
-  const armedTurn = "topicId" in place ? place.armedTurnId : null;
+  const topic = "topicId" in place ? place : null;
   const pullRequest = target.kind === "slack_reply" ? null : target;
   const thread = target.kind === "slack_reply" ? target.slackThreadKey : null;
   const conflict =
@@ -252,14 +266,14 @@ export async function armWait(
   const rows = rowsOf<WaitRow>(
     await db.execute(sql`
       INSERT INTO agent_waits (id, workspace_id, agent_id, session_id,
-        armed_turn_sequence, topic_id, armed_turn_id, target_kind, repository_id,
+        armed_turn_sequence, topic_id, armed_turn_id, source_ts, target_kind, repository_id,
         pull_request_number, push_intent_id, push_branch, slack_thread_key, baseline, note, state,
         asked_by_kind, asked_by_id, failure_shapes, expires_at, next_check_at,
         created_at, rearmed_from, asker_root)
       VALUES (${input.id}::uuid, ${input.workspaceId}::uuid,
         ${input.agentId}::uuid, ${session}::uuid, ${sequence}::integer,
-        ${topic}::uuid,
-        ${armedTurn}::uuid, ${target.kind}, ${pullRequest?.repositoryId ?? null},
+        ${topic?.topicId ?? null}::uuid, ${topic?.armedTurnId ?? null}::uuid,
+        ${topic?.sourceTs ?? null}, ${target.kind}, ${pullRequest?.repositoryId ?? null},
         ${pullRequest?.pullRequestNumber ?? null}::integer,
         ${pullRequest?.push?.intentId ?? null}::uuid,
         ${pullRequest?.push?.branch ?? null}, ${thread},
@@ -273,6 +287,7 @@ export async function armWait(
       DO UPDATE SET
         armed_turn_sequence = EXCLUDED.armed_turn_sequence,
         armed_turn_id = EXCLUDED.armed_turn_id,
+        source_ts = EXCLUDED.source_ts,
         push_intent_id = EXCLUDED.push_intent_id,
         push_branch = EXCLUDED.push_branch,
         baseline = EXCLUDED.baseline,

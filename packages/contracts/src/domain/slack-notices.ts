@@ -419,6 +419,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // A follow-up the agent set in the thread, whose time the server let pass.
   followUpServerDown:
     "서버가 쉬는 동안 이 스레드를 다시 확인하기로 한 때가 지나가 건너뛰었어요. 아직 필요하면 다시 요청해 주세요.",
+  // The agent tried to wait for a pull request in a DM.
+  waitNotInDm:
+    "DM에서는 PR 소식을 기다렸다가 이어서 할 수 없어요. 작업으로 맡겨 달라고 하면 그 작업이 기다렸다가 이어서 해요.",
   followUpCancelled: "이 스레드의 예약한 확인을 취소했어요.",
   // A reminder held for a person: it stays in the console's list.
   followUpHeldQuiet:
@@ -796,6 +799,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "サーバーが止まっていた間に、定期実行「{name}」の実行{count}回が過ぎたためスキップしました。次の実行は予定の時刻に行います。",
     followUpServerDown:
       "サーバーが止まっていた間に、このスレッドをあとで確認する予定の時刻が過ぎたためスキップしました。まだ必要な場合は、もう一度依頼してください。",
+    waitNotInDm:
+      "DMでは、PRの動きを待ってから続けることができません。タスクとして任せると伝えれば、そのタスクが待ってから続けます。",
     followUpCancelled: "このスレッドで予定していた確認を取り消しました。",
     followUpHeldQuiet:
       "7 日間このスレッドに新しい投稿がないため、リマインドを止めました。一覧には「停止中」として残っています。続けて確認するには、私を呼んでください。",
@@ -1150,6 +1155,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "{count} runs of the scheduled run '{name}' passed while the server was down, so they were skipped. The next run goes at its scheduled time.",
     followUpServerDown:
       "The time set to check this thread again passed while the server was down, so it was skipped. Ask again if it is still needed.",
+    waitNotInDm:
+      "I can't wait for a pull request and carry on in a DM. Ask me to run it as a task, and the task will wait and carry on.",
     followUpCancelled: "The scheduled check of this thread was cancelled.",
     followUpHeldQuiet:
       'I paused the reminder because this thread had no new post for 7 days. It stays in the list as "Paused". To pick it up again, mention me.',

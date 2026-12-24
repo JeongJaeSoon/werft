@@ -9,21 +9,47 @@ import { type SQL, sql } from "drizzle-orm";
 // mention it answers, or the one something they asked for woke it for. An
 // overheard post's turn is no one's, and starts nothing.
 
+/**
+ * The turns woken by something an earlier one left, as rows to select from:
+ * by a follow-up, or by a wait whose event was delivered to the turn. Each
+ * with the mention it rests on and whom it was asked for by.
+ */
+export const wokenTurns = sql`(
+  SELECT f.woken_turn_id AS turn_id, 'follow_up' AS method, f.id,
+    f.workspace_id, f.agent_id, f.conversation_id, f.source_ts,
+    f.asked_by_kind, f.asked_by_id
+  FROM conversation_follow_ups f WHERE f.woken_turn_id IS NOT NULL
+  UNION ALL
+  SELECT e.conversation_turn_id, 'wait', w.id,
+    w.workspace_id, w.agent_id, tp.conversation_id, w.source_ts,
+    w.asked_by_kind, w.asked_by_id
+  FROM inbound_events e
+  JOIN agent_waits w ON e.target_kind = 'wait' AND w.id = e.target_id
+  JOIN conversation_topics tp ON tp.id = w.topic_id
+  WHERE e.conversation_turn_id IS NOT NULL)`;
+
+/**
+ * The mention a woken turn goes on from, as a SQL value: what a proposal of
+ * it is made from. Null for a turn nothing woke.
+ */
+export const wokenTurnSource = (turnId: SQL) => sql<string | null>`(
+  SELECT woke.source_ts FROM ${wokenTurns} woke WHERE woke.turn_id = ${turnId})`;
+
 /** Whether the turn was woken for a Werft user, in SQL. */
 export const wokenForUser = (turnId: SQL) => sql`EXISTS (
-  SELECT 1 FROM conversation_follow_ups woke
-  WHERE woke.woken_turn_id = ${turnId} AND woke.asked_by_kind = 'user')`;
+  SELECT 1 FROM ${wokenTurns} woke
+  WHERE woke.turn_id = ${turnId} AND woke.asked_by_kind = 'user')`;
 
 /**
  * The ask behind the turn aliased `t`, to join LATERAL: one row, or none for
  * a turn that hands nothing on. `ts` is the post that asked and
  * `slack_subject` what it was judged on; a woken turn's are those of the
- * mention its follow-up rests on, days old as may be: the channel's ceiling
+ * mention it rests on, days old as may be: the channel's ceiling
  * is the one it has now, and the person is judged by their linked accounts too.
  */
 export const askOfTurn = sql`(
   SELECT e.team_id, e.channel_id, e.ts, t.requester_id AS person_id,
-    t.slack_subject, NULL::uuid AS follow_up_id
+    t.slack_subject, NULL::jsonb AS woken_by
   FROM conversation_engagements e
   WHERE e.conversation_turn_id = t.id AND e.kind = 'mention'
     AND t.requester_kind = 'user'
@@ -46,10 +72,10 @@ export const askOfTurn = sql`(
       WHERE e.workspace_id = woke.workspace_id AND e.team_id = wc.team_id
         AND e.channel_id = wc.channel_id AND e.ts = woke.source_ts
         AND e.agent_id = woke.agent_id AND e.kind = 'mention'),
-    woke.id
-  FROM conversation_follow_ups woke
+    jsonb_build_object('method', woke.method, woke.method || '_id', woke.id)
+  FROM ${wokenTurns} woke
   JOIN conversations wc ON wc.id = woke.conversation_id
-  WHERE woke.woken_turn_id = t.id AND woke.asked_by_kind = 'user')`;
+  WHERE woke.turn_id = t.id AND woke.asked_by_kind = 'user')`;
 
 /** The columns `askOfTurn` gives, as a row reads them. */
 export type AskRow = {
@@ -58,13 +84,8 @@ export type AskRow = {
   ts: string;
   person_id: string;
   slack_subject: ConversationTurnSurfaceSubject | null;
-  follow_up_id: string | null;
+  woken_by: WokenBy | null;
 };
-
-export const wokenByOf = (ask: AskRow): WokenBy | null =>
-  ask.follow_up_id === null
-    ? null
-    : { method: "follow_up", follow_up_id: ask.follow_up_id };
 
 const WOKEN_OPENER = "turn:";
 
@@ -74,7 +95,7 @@ const WOKEN_OPENER = "turn:";
  * task before.
  */
 export const taskOpenerOf = (turnId: ConversationTurnId, ask: AskRow) =>
-  ask.follow_up_id === null ? ask.ts : `${WOKEN_OPENER}${turnId}`;
+  ask.woken_by === null ? ask.ts : `${WOKEN_OPENER}${turnId}`;
 
 /** The woken turn that opened a link; null for one a post opened. */
 export const turnOfTaskOpener = (openedByTs: string): string | null =>

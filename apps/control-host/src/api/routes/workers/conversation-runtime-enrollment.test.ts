@@ -491,6 +491,17 @@ describe("an enrolled runtime's bearer", () => {
               args: { action: "cancel" },
             }
           : {}),
+        ...(path === "/wait-tool"
+          ? {
+              turn_id: crypto.randomUUID(),
+              lease_id: crypto.randomUUID(),
+              args: {
+                action: "cancel",
+                for: "pr_checks",
+                pull_request_number: 1,
+              },
+            }
+          : {}),
       },
     }));
 

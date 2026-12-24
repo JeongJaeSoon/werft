@@ -330,7 +330,7 @@ export async function changeRollout(
     ? await endUnstartedAgentTurns(tx, input.agentId, ROLLOUT_LOWERED)
     : [];
   const cancelledTurns = cancelled.length;
-  const untoldThreads = await tellCancelledThreads(tx, cancelled, {
+  const untoldThreads = await tellTurnThreads(tx, cancelled, {
     line: "rolloutLowered",
     keyPrefix: ROLLOUT_LOWERED_NOTICE_KEY_PREFIX,
   });
@@ -375,17 +375,21 @@ export async function changeRollout(
 }
 
 /**
- * Says once in each thread of the cancelled turns why (`say.line`): the
- * thread's first turn carries the line, as a mention's failure line does. In
- * the language the thread's notices are written in (`noticeLocale`). A thread with no Slack app or thread ts to say it in is
- * skipped. Each thread's reads and line run in a savepoint of their own: one
- * that fails is counted and leaves the cancellation, and the other lines, as
- * they are. The list of threads is read with the cancellation and fails it.
+ * Says `say.line` once in each thread of the turns, cancelled or refused:
+ * the thread's first turn carries the line, as a mention's failure line does.
+ * In the language the thread's notices are written in (`noticeLocale`). A
+ * thread with no Slack app or thread ts to say it in is skipped. Each
+ * thread's reads and line run in a savepoint of their own: one that fails is
+ * counted and leaves the caller's writes, and the other lines, as they are.
+ * The list of threads is read with the caller's writes and fails them.
  */
-export async function tellCancelledThreads(
+export async function tellTurnThreads(
   tx: Database,
   turnIds: readonly string[],
-  say: { line: "rolloutLowered" | "dmOff"; keyPrefix: string },
+  say: {
+    line: "rolloutLowered" | "dmOff" | "waitNotInDm";
+    keyPrefix: string;
+  },
 ): Promise<number> {
   let untold = 0;
   let wrote = false;

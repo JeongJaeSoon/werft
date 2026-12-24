@@ -39,6 +39,7 @@ import {
 } from "./wait-store.ts";
 
 const NOW = new Date("2026-12-18T00:00:00.000Z");
+const MENTION_TS = "1700000000.000100";
 const MINUTE = 60_000;
 const DAY = 86_400_000;
 const later = (ms: number) => new Date(NOW.getTime() + ms);
@@ -97,6 +98,12 @@ describe("agent waits", () => {
   });
 
   const asker = randomUUID();
+
+  const topicPlace = () => ({
+    topicId: world.topicId,
+    armedTurnId: world.armedTurnId,
+    sourceTs: MENTION_TS,
+  });
 
   const arm = (overrides: Partial<WaitArmInput> = {}): WaitArmInput => ({
     id: randomUUID() as WaitId,
@@ -163,14 +170,11 @@ describe("agent waits", () => {
 
     test("a topic's wait on a Slack thread's reply names the turn that armed it", async () => {
       const record = await armed({
-        place: { topicId: world.topicId, armedTurnId: world.armedTurnId },
+        place: topicPlace(),
         target: { kind: "slack_reply", slackThreadKey: "A1:C1:1700000000.1" },
         askedBy: { kind: "slack_user", id: "U0ASKER" },
       });
-      expect(record.place).toEqual({
-        topicId: world.topicId,
-        armedTurnId: world.armedTurnId,
-      });
+      expect(record.place).toEqual(topicPlace());
       expect(record.target).toEqual({
         kind: "slack_reply",
         slackThreadKey: "A1:C1:1700000000.1",
@@ -189,7 +193,7 @@ describe("agent waits", () => {
 
     test("two callers arming the same topic and thread at once leave one row", async () => {
       const topic = {
-        place: { topicId: world.topicId, armedTurnId: world.armedTurnId },
+        place: topicPlace(),
         target: {
           kind: "slack_reply" as const,
           slackThreadKey: "A1:C1:1700000000.1",
@@ -262,7 +266,7 @@ describe("agent waits", () => {
         },
       });
       await armed({
-        place: { topicId: world.topicId, armedTurnId: world.armedTurnId },
+        place: topicPlace(),
       });
       expect(await countRows()).toBe(4);
     });
@@ -291,17 +295,17 @@ describe("agent waits", () => {
 
     test("arming a topic's wait from a later turn moves it to that turn, so it outlives the earlier one", async () => {
       const first = await armed({
-        place: { topicId: world.topicId, armedTurnId: world.armedTurnId },
+        place: topicPlace(),
       });
       const turnId = await followUpTurn(db, base, world.topicId);
       await armed({
-        place: { topicId: world.topicId, armedTurnId: turnId },
+        place: { ...topicPlace(), armedTurnId: turnId },
       });
       await db
         .delete(schema.conversationTurns)
         .where(eq(schema.conversationTurns.id, world.armedTurnId));
       expect(await getWait(db, world.workspaceId, first.id)).toMatchObject({
-        place: { topicId: world.topicId, armedTurnId: turnId },
+        place: { ...topicPlace(), armedTurnId: turnId },
       });
     });
 
@@ -390,15 +394,11 @@ describe("agent waits", () => {
     });
 
     test("waits of one workspace are read, listed and moved one by one, each place its own", async () => {
-      const topicPlace = {
-        topicId: world.topicId,
-        armedTurnId: world.armedTurnId,
-      };
       const { sessionId } = await newPartitionedSession(db, "waits-second");
       const places = [
         { sessionId: world.sessionId, armedTurnSequence: 1 },
         { sessionId: sessionId as SessionId, armedTurnSequence: 1 },
-        topicPlace,
+        topicPlace(),
       ];
       const waits = [];
       for (const place of places) waits.push(await armed({ place }));
@@ -678,7 +678,7 @@ describe("agent waits", () => {
       [
         "agent_waits_place_check",
         "a session and a topic together",
-        () => ({ topicId: world.topicId, armedTurnId: world.armedTurnId }),
+        () => topicPlace(),
       ],
       [
         "agent_waits_place_check",
@@ -697,6 +697,17 @@ describe("agent waits", () => {
           sessionId: null,
           armedTurnSequence: null,
           topicId: world.topicId,
+          sourceTs: MENTION_TS,
+        }),
+      ],
+      [
+        "agent_waits_place_check",
+        "a topic without the mention it rests on",
+        () => ({
+          sessionId: null,
+          armedTurnSequence: null,
+          topicId: world.topicId,
+          armedTurnId: world.armedTurnId,
         }),
       ],
       [
@@ -803,8 +814,7 @@ describe("agent waits", () => {
           ...push,
           sessionId: null,
           armedTurnSequence: null,
-          topicId: world.topicId,
-          armedTurnId: world.armedTurnId,
+          ...topicPlace(),
         }),
       ],
       [
@@ -1059,8 +1069,8 @@ describe("agent waits", () => {
         await insert({
           sessionId: null,
           armedTurnSequence: null,
+          ...topicPlace(),
           topicId: randomUUID(),
-          armedTurnId: world.armedTurnId,
         }),
       ).toBe("agent_waits_topic_fk");
       expect(await insert({ agentId: other.agentId })).toBe(
@@ -1079,7 +1089,7 @@ describe("agent waits", () => {
 
     test("deleting the arming turn takes its waits", async () => {
       await armed({
-        place: { topicId: world.topicId, armedTurnId: world.armedTurnId },
+        place: topicPlace(),
       });
       await db
         .delete(schema.conversationTurns)

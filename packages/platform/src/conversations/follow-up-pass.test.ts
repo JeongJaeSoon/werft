@@ -14,6 +14,7 @@ import {
 import { followUpPlaces } from "./follow-up-place.ts";
 import type {
   DueFollowUp,
+  DueInThread,
   FollowUpRecord,
   FollowUpTryRead,
 } from "./ports/follow-up-store.ts";
@@ -67,7 +68,7 @@ function passOver(
   due: DueFollowUp[],
   options: {
     tries?: Map<string, FollowUpTryRead>;
-    wake?: (due: DueFollowUp) => FollowUpWoke | Promise<FollowUpWoke>;
+    wake?: (due: DueInThread) => FollowUpWoke | Promise<FollowUpWoke>;
     at?: number;
     waking?: typeof FOLLOW_UP_WAKING;
     limit?: number;

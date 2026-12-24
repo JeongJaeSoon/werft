@@ -27,6 +27,7 @@ import type {
   TaskInterpretation,
   TurnDetail,
   TurnSummary,
+  WaitId,
   WorkerRuntime,
 } from "@werft-ai/contracts";
 import type {
@@ -88,7 +89,9 @@ export type SessionInputOrigin = InputOrigin & { intake?: unknown };
  * as the principal's, the person whose request goes on; its turn is the
  * agent's own work, with that person as its root.
  */
-export type WokenBy = { method: "follow_up"; follow_up_id: string };
+export type WokenBy =
+  | { method: "follow_up"; follow_up_id: string }
+  | { method: "wait"; wait_id: WaitId };
 
 export type AcceptSessionInput = {
   principal: Principal;

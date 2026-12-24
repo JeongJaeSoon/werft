@@ -774,6 +774,7 @@ export function createGitHubGate(deps: {
         repo,
         permissions,
         api: connection.api(repo, issued.credential),
+        unit: () => connection.quotaKey(repo),
       };
     },
 

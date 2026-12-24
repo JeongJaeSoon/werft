@@ -295,7 +295,7 @@ describe("the waits a scope lists", () => {
     );
     expect(listed?.row).toMatchObject({
       id,
-      sessionId: world.sessionId,
+      place: { sessionId: world.sessionId },
       state: "waiting",
       // The catalog has no such repository, so its id stands in.
       target: {

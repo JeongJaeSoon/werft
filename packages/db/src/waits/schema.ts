@@ -60,6 +60,8 @@ export const agentWaits = pgTable(
     armedTurnSequence: integer("armed_turn_sequence"),
     topicId: uuid("topic_id").$type<ConversationTopicId>(),
     armedTurnId: uuid("armed_turn_id").$type<ConversationTurnId>(),
+    // The mention in the thread it rests on, which a chain never changes.
+    sourceTs: text("source_ts"),
     targetKind: text("target_kind").$type<WaitTargetKind>().notNull(),
     repositoryId: text("repository_id"),
     // Null until the pull request the session's push opens has a number.
@@ -189,6 +191,7 @@ export const agentWaits = pgTable(
       "agent_waits_place_check",
       sql`(${table.sessionId} IS NULL) = (${table.armedTurnSequence} IS NULL)
         AND (${table.topicId} IS NULL) = (${table.armedTurnId} IS NULL)
+        AND (${table.topicId} IS NULL) = (${table.sourceTs} IS NULL)
         AND num_nonnulls(${table.sessionId}, ${table.topicId}) = 1`,
     ),
     check(

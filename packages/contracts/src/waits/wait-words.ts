@@ -66,8 +66,13 @@ export const WAIT_END_REASON_VALUES = [
   "cancelled_by_agent",
   // The turn that asked for its push did not complete, so nothing was pushed.
   "push_cancelled",
-  // Its session closed.
+  // Its session closed, or the agent left its channel, or the message it
+  // rests on was deleted.
   "place_gone",
+  // Its channel is shared with another organization now.
+  "channel_shared",
+  // The agent may no longer read its repository.
+  "repository_gone",
   // The person who asked can no longer use the agent or reach the session.
   "asker_gone",
   // What it waited for came, in work someone not known to be a member took

@@ -9,6 +9,7 @@ import type {
   ConversationTurnId,
   ConversationTurnLeaseId,
 } from "@werft-ai/contracts";
+import type { CONVERSATION_WAIT_TOOL } from "@werft-ai/contracts/conversation-waits";
 import type { FOLLOW_UP_TOOL } from "@werft-ai/contracts/follow-ups";
 import type {
   ConversationRepositoryReadTool,
@@ -153,8 +154,8 @@ export interface ConversationReadToolStore {
       leaseId: ConversationTurnLeaseId;
       runtimeId: ConversationRuntimeId;
       /**
-       * A read tool, a repository or channel read tool, a decision tool or
-       * the follow-up tool: each counts the same. Only a read tool's name is
+       * A read tool, a repository or channel read tool, a decision tool, the
+       * follow-up tool or the wait tool: each counts the same. Only a read tool's name is
        * kept as what the turn read.
        */
       tool:
@@ -162,7 +163,8 @@ export interface ConversationReadToolStore {
         | ConversationRepositoryReadTool
         | ChannelReadTool
         | ConversationTurnDecision
-        | typeof FOLLOW_UP_TOOL;
+        | typeof FOLLOW_UP_TOOL
+        | typeof CONVERSATION_WAIT_TOOL;
       now: Date;
     } & ConversationRuntimeTokenCaller,
   ): Promise<ConversationToolAdmission>;

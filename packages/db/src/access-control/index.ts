@@ -15,6 +15,7 @@ export {
 export { lockedAdministers, managingTeamAllowed } from "./agent-admins.ts";
 export {
   builtinToolsDenyOf,
+  callerReachesRepository,
   callerRefusalNow,
   inputRefusal,
   lockCallerLimit,

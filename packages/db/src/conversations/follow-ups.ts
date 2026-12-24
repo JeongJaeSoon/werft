@@ -149,11 +149,52 @@ async function cancelOpen(
 
 const notHeld = new TxSignal<FollowUpArm>("follow_up_not_held");
 
-// The turn still running under the holder's lease and permit, read as a
-// decision reads it: locked, then the clock in a statement of its own.
-async function heldNow(
+/**
+ * Why the turn's thread is no place to leave something for later, or null.
+ * The posts' marks, then the binding, before any row of what is left: the
+ * order a delete and an app's close take them, so either waits for this or
+ * is seen by it.
+ */
+export async function armingPlaceGone(
   tx: Database,
-  { armedTurnId, holder }: FollowUpArmInput,
+  input: { workspaceId: string; sourceTs: string },
+  turn: {
+    agent_id: string;
+    sources: unknown;
+    team_id: string | null;
+    channel_id: string | null;
+  },
+): Promise<"source_deleted" | "unbound" | null> {
+  const deleted = await lockedDeletedSource(tx, {
+    workspaceId: input.workspaceId,
+    sessionId: null,
+    sources: followUpSources(turn.sources, {
+      teamId: turn.team_id,
+      channelId: turn.channel_id,
+      ts: input.sourceTs,
+    }),
+    throughTurn: null,
+  });
+  if (deleted !== null) return "source_deleted";
+  const [bound] = rowsOf(
+    await tx.execute(sql`
+      SELECT 1 FROM surface_bindings b
+      JOIN slack_installations i ON i.id = b.installation_id
+      WHERE b.agent_id = ${turn.agent_id}::uuid AND b.surface = 'slack'
+        AND b.external_surface_id = ${turn.channel_id}
+        AND i.team_id = ${turn.team_id} AND b.revoked_at IS NULL
+      FOR SHARE OF b`),
+  );
+  return bound === undefined ? "unbound" : null;
+}
+
+/**
+ * Whether the turn still runs under the holder's lease and permit, read as a
+ * decision reads it: locked, then the clock in a statement of its own.
+ */
+export async function heldNow(
+  tx: Database,
+  { armedTurnId, holder }: Pick<FollowUpArmInput, "armedTurnId" | "holder">,
 ): Promise<boolean> {
   await tx.execute(sql`
     SELECT 1 FROM conversation_turn_permits
@@ -312,29 +353,8 @@ export function createPostgresFollowUpStore(db: Database): FollowUpStore {
           const now = ms(turn.now);
           const dueAt = followUpDueAt(now, input.afterMinutes);
           if (dueAt === null) return { outcome: "bad_time" };
-          // The posts' marks, the binding, then the rows: the order a delete and
-          // an app's close take them, so either waits for this or is seen by it.
-          const deleted = await lockedDeletedSource(tx, {
-            workspaceId: input.workspaceId,
-            sessionId: null,
-            sources: followUpSources(turn.sources, {
-              teamId: turn.team_id,
-              channelId: turn.channel_id,
-              ts: input.sourceTs,
-            }),
-            throughTurn: null,
-          });
-          if (deleted !== null) return { outcome: "source_deleted" };
-          const [bound] = rowsOf(
-            await tx.execute(sql`
-            SELECT 1 FROM surface_bindings b
-            JOIN slack_installations i ON i.id = b.installation_id
-            WHERE b.agent_id = ${turn.agent_id}::uuid AND b.surface = 'slack'
-              AND b.external_surface_id = ${turn.channel_id}
-              AND i.team_id = ${turn.team_id} AND b.revoked_at IS NULL
-            FOR SHARE OF b`),
-          );
-          if (bound === undefined) return { outcome: "unbound" };
+          const gone = await armingPlaceGone(tx, input, turn);
+          if (gone !== null) return { outcome: gone };
           await tx.execute(lockFollowUpThread(turn.topic_id));
           // A person cancelled the follow-up that woke this turn while it
           // ran, or started its thread's session over: that ends the chain,

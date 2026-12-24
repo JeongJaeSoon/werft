@@ -27,7 +27,6 @@ import {
   releaseKeptTurnRequest,
   taskOpenerOf,
   withdrawForThreadWork,
-  wokenByOf,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -134,7 +133,7 @@ export function createPostgresConversationTasks(
         dm: turn.conversation_kind === "dm",
         releaseId: turn.release_id,
         openedByTs: taskOpenerOf(turnId, turn),
-        wokenBy: wokenByOf(turn),
+        wokenBy: turn.woken_by,
         requesterUserId: turn.person_id,
         draft: turn.task_draft,
         subject: turn.slack_subject,
