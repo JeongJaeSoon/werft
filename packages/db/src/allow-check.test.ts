@@ -3,7 +3,6 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { AllowCheckRequest } from "@werft-ai/contracts";
 import {
   type Caller,
-  createAuthorizationPolicy,
   createPendingRequestService,
   type SessionCatalog,
   type WorkerFence,
@@ -13,16 +12,12 @@ import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import { createDatabaseAgentAuthority } from "./access-control/agent-authority.ts";
-import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
-import { createPostgresSessionShareStore } from "./access-control/session-shares.ts";
 import {
   createPostgresPendingRequests,
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresTurnInterrupts,
   createPostgresWorkerPendingStore,
 } from "./index.ts";
-import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
   agentCallerLimits,
@@ -41,7 +36,8 @@ import { standingRefusals } from "./sessions/standing-refusals.ts";
 import { joinFixtureTeam } from "./testing/fixture-team.ts";
 import { testWorkerGateway, workerOf } from "./testing/gateway.ts";
 import { launchSession } from "./testing/launches.ts";
-import { person } from "./testing/people.ts";
+import { newWorkspaceAdmin, person } from "./testing/people.ts";
+import { databasePolicy } from "./testing/policy.ts";
 import { claimedSession } from "./testing/sessions.ts";
 import {
   makeFixtureRelease,
@@ -54,7 +50,6 @@ import {
 // before the call it would cover runs: on its giver, and on the caller
 // limits as they stand now.
 
-const OWNER = testCaller("00000000-0000-4000-8000-00000000000b");
 const STRANGER = testCaller("00000000-0000-4000-8000-00000000000c");
 const CATALOG: SessionCatalog = testSessionCatalog({
   provider: {
@@ -80,26 +75,15 @@ const HASH = "a".repeat(64);
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
 let gateway: WorkerGateway;
-
-/**
- * The policy as the control host composes it, for a workspace's session.
- * The owner's own session keeps the bare policy: its test key has no row.
- */
-const policy = () => {
-  const store = db as unknown as Database;
-  return createAuthorizationPolicy({
-    identity: createDatabaseIdentityReader(store),
-    agents: createDatabaseAgentAuthority(store),
-    sessions: createPostgresSessionShareStore(store),
-  });
-};
+let owner: Caller;
 
 beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema });
+  owner = await newWorkspaceAdmin(db);
   gateway = testWorkerGateway(db, CATALOG, {
     pending: createPostgresWorkerPendingStore(db),
-    authorization: createAuthorizationPolicy(),
+    authorization: databasePolicy(db),
   });
 });
 
@@ -166,8 +150,8 @@ async function workspaceSession(channelId?: string) {
 
 /**
  * A session whose first turn has a permission request its starter allowed:
- * the owner's own by default, or, `inWorkspace`, one a workspace admin
- * started with the workspace's agent, which caller limits reach.
+ * the owner's own by default, or, `inWorkspace`, one of a workspace of its
+ * own, whose agent's caller limits the test sets.
  */
 async function allowedRequest(
   remember?: "session",
@@ -198,14 +182,14 @@ async function allowedRequest(
       : null;
   const by: Caller =
     workspace === null
-      ? OWNER
+      ? owner
       : anotherAdminAnswers
         ? await person(db, workspace.workspaceId, "admin")
         : managingMemberAnswers
           ? await managingMember(workspace.workspaceId)
           : workspace.by;
   const { sessionId, principal, scope } =
-    workspace ?? (await claimedSession(db, gateway, OWNER));
+    workspace ?? (await claimedSession(db, gateway, owner));
   const next = await gateway.nextInput(principal, scope);
   if (!next.input) throw new Error("no input delivered");
   const turnId = next.input.turn_id;
@@ -231,7 +215,7 @@ async function allowedRequest(
         : {}),
     },
   });
-  const authorization = workspace ? policy() : createAuthorizationPolicy();
+  const authorization = databasePolicy(db);
   const judging = testWorkerGateway(db, CATALOG, {
     pending: createPostgresWorkerPendingStore(db),
     authorization,
@@ -370,7 +354,7 @@ describe("who allowed a permission request", () => {
       })
       .from(pendingRequests)
       .where(eq(pendingRequests.requestId, requestId));
-    expect(row?.allowSubject).toEqual(subjectOf(OWNER.subject));
+    expect(row?.allowSubject).toEqual(subjectOf(owner.subject));
     expect(row?.sessionAllowSubject).toBeNull();
   });
 
@@ -383,8 +367,8 @@ describe("who allowed a permission request", () => {
       })
       .from(pendingRequests)
       .where(eq(pendingRequests.requestId, requestId));
-    expect(row?.allowSubject).toEqual(subjectOf(OWNER.subject));
-    expect(row?.sessionAllowSubject).toEqual(subjectOf(OWNER.subject));
+    expect(row?.allowSubject).toEqual(subjectOf(owner.subject));
+    expect(row?.sessionAllowSubject).toEqual(subjectOf(owner.subject));
   });
 });
 
@@ -735,7 +719,7 @@ describe("a grant judged again on /allow-check", () => {
   // The turn still runs after the interrupt: the worker has not heard of it.
   const interrupt = async (sessionId: string) => {
     const accepted = await createPostgresTurnInterrupts(db).interruptAtomic({
-      principal: OWNER,
+      principal: owner,
       sessionId,
       idempotencyKey: crypto.randomUUID(),
       payloadHash: crypto.randomUUID(),

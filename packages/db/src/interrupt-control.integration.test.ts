@@ -48,6 +48,8 @@ import {
 } from "./testing/gateway.ts";
 import { confirmExecutionGone } from "./testing/launches.ts";
 import { waitsOn } from "./testing/lock-wait.ts";
+import { newKeyOwner } from "./testing/people.ts";
+import { databasePolicy } from "./testing/policy.ts";
 import {
   claimLaunch,
   moveToPartition,
@@ -84,7 +86,7 @@ integration("turn interrupts on PostgreSQL", () => {
       store: createPostgresTurnInterrupts(db),
     });
     answers = createPendingRequestService({
-      authorization: createAuthorizationPolicy(),
+      authorization: databasePolicy(db),
       store: createPostgresPendingRequests(db),
     });
   }, 60_000);
@@ -105,7 +107,7 @@ integration("turn interrupts on PostgreSQL", () => {
   /** A session with `queued` extra inputs behind a first turn that is running. */
   async function runningSession(queued = 0) {
     const partition = `interrupt-${crypto.randomUUID()}`;
-    const owner = testCaller(crypto.randomUUID());
+    const owner = await newKeyOwner(db);
     const inputs = createPostgresSessionUnitOfWork(db);
     const sessionId = await queuedSession(db, {
       principal: owner,
@@ -359,7 +361,7 @@ integration("turn interrupts on PostgreSQL", () => {
       "NOT_FOUND",
     );
     expect(
-      await failure(interrupt(testCaller("someone-else"), sessionId, "1")),
+      await failure(interrupt(testCaller(crypto.randomUUID()), sessionId, "1")),
     ).toBe("NOT_FOUND");
     // A refusal stores nothing: the queued turn is still queued.
     const [queued] = await db
@@ -383,7 +385,7 @@ integration("turn interrupts on PostgreSQL", () => {
 
     expect(
       await failure(
-        answers.answer(owner, sessionId, {
+        answers.answer(owner.admin, sessionId, {
           idempotencyKey: crypto.randomUUID(),
           body: {
             request_id: requestId,

@@ -5,13 +5,11 @@ import type {
   WorkerScope,
 } from "@werft-ai/contracts";
 import {
-  createAuthorizationPolicy,
   createPendingRequestService,
   type WorkerGateway,
   WorkerGatewayError,
   type WorkerPrincipal,
 } from "@werft-ai/platform";
-import { testCaller } from "@werft-ai/testkit/callers";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -42,11 +40,12 @@ import {
   turnContinuations,
   turns,
   unassignedSessions,
-  workspaces,
 } from "./schema.ts";
 import { openSystemPark } from "./sessions/pause-control.ts";
 import { insertDecisionModel } from "./testing/decision-model.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
+import { type KeyOwner, newKeyOwner } from "./testing/people.ts";
+import { databasePolicy } from "./testing/policy.ts";
 import { claimLaunch, partitionedSession } from "./testing/sessions.ts";
 import { sampleAppSessionCatalog } from "./testing/spec-pins.ts";
 
@@ -93,7 +92,7 @@ integration("crash park on an approval-wait checkpoint", () => {
       pending: createPostgresWorkerPendingStore(db),
     });
     service = createPendingRequestService({
-      authorization: createAuthorizationPolicy(),
+      authorization: databasePolicy(db),
       store: createPostgresPendingRequests(db),
     });
   }, 60_000);
@@ -103,9 +102,9 @@ integration("crash park on an approval-wait checkpoint", () => {
     await database.drop();
   }, 60_000);
 
-  async function runningSession(ownerId = crypto.randomUUID()) {
+  async function runningSession() {
     const partition = `crash-park-${crypto.randomUUID()}`;
-    const owner = testCaller(ownerId);
+    const owner = await newKeyOwner(db);
     const sessionId = await partitionedSession(db, partition, {
       principal: owner,
     });
@@ -182,17 +181,13 @@ integration("crash park on an approval-wait checkpoint", () => {
       );
   }
 
-  function answer(
-    owner: ReturnType<typeof testCaller>,
-    sessionId: string,
-    requestId: string,
-  ) {
+  function answer(owner: KeyOwner, sessionId: string, requestId: string) {
     const body: PostSessionAnswerRequest = {
       request_id: requestId,
       kind: "permission",
       decision: "allow",
     };
-    return service.answer(owner, sessionId, {
+    return service.answer(owner.admin, sessionId, {
       idempotencyKey: crypto.randomUUID(),
       body,
     });
@@ -424,16 +419,10 @@ integration("crash park on an approval-wait checkpoint", () => {
   });
 
   test("the promotion queues an achievement judgment, as a finalize's checkpoint does", async () => {
-    const workspaceId = crypto.randomUUID();
-    await db.insert(workspaces).values({
-      id: workspaceId,
-      slug: `crash-park-${workspaceId.slice(0, 8)}`,
-      name: "crash park",
-    });
-    const { sessionId, worker } = await runningSession(workspaceId);
+    const { owner, sessionId, worker } = await runningSession();
     await db
       .update(sessions)
-      .set({ workspaceId })
+      .set({ workspaceId: owner.ownerId })
       .where(eq(sessions.id, sessionId));
     await register(worker, { checkpoint: checkpointOf(worker) });
     const queued = () =>
