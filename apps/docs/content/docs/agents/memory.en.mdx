@@ -39,7 +39,7 @@ The folder is emptied when a blocked turn starts, but what was already read cann
 
 Workspace admins change the workspace ceiling; workspace admins and the agent's admins change the agent setting. Both require a signed-in web session (API keys are refused).
 
-1. To set the workspace ceiling, open **Settings > Organization > General** and update **Agent memory ceiling** (writes `set_memory_ceiling` receipt; console screen only).
+1. To set the workspace ceiling, open **Settings > Organization > General** and update **Agent memory** (writes `set_memory_ceiling` receipt; console screen only).
 2. To set an agent's level, open the agent's **Memory** tab and choose the level (writes `set_agent_memory_access` receipt; console screen only).
 
 Values above the ceiling cannot be chosen in the UI and return `400 MEMORY_ACCESS_ABOVE_CEILING` in the API. Lowering the ceiling preserves each agent's saved setting (it resumes once the ceiling is raised again). Setting memory to `off` does not delete stored files, and saving an unchanged value writes no receipt.

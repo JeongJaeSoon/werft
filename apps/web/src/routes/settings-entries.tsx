@@ -28,7 +28,7 @@ import {
   type StatusDotStatus,
   StatusText,
 } from "@werft-ai/ui";
-import { type FormEvent, type ReactNode, useEffect, useState } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
 import { queryKeysOf, scopedKey } from "../api/queries.ts";
 import { type ManagedPermission, refusalText } from "../auth/guard.tsx";
 import type { Outcome } from "../components/outcome.tsx";
@@ -251,22 +251,6 @@ export function StateText({ state }: { readonly state: SettingsEntryState }) {
     <StatusText status={STATE_DOT[state]}>
       {t(`settings.state.${state}`)}
     </StatusText>
-  );
-}
-
-/** The state inside the id cell, where a phone drops its column. */
-export function NarrowState({
-  state,
-  dot = false,
-}: {
-  readonly state: SettingsEntryState;
-  /** StateText instead of StateBadge, as the table's state column. */
-  readonly dot?: boolean;
-}) {
-  return (
-    <span className="ml-2 inline-flex md:hidden">
-      {dot ? <StateText state={state} /> : <StateBadge state={state} />}
-    </span>
   );
 }
 
@@ -579,28 +563,12 @@ export function useRowActions(
     },
   );
 
-  // The "enable again" item opened the dialog from a menu that is gone, so
-  // the focus goes back to the row's ⋯ button once the refetch brings it.
-  const [refocus, setRefocus] = useState<string | null>(null);
-  useEffect(() => {
-    if (refocus === null) return;
-    const label = t("settings.connections.menuFor", { id: refocus });
-    const next = [...document.querySelectorAll<HTMLElement>("button")].find(
-      (button) => button.getAttribute("aria-label") === label,
-    );
-    if (next === undefined) return;
-    // Keep trying until the focus lands, should a render steal it first.
-    next.focus();
-    if (document.activeElement === next) setRefocus(null);
-  });
-
   const enable = useSettingsWrite(
     kind,
     (client, id: string) => enableConnection(client, id),
     {
       onDone: (answer) => {
         setEnabling(null);
-        setRefocus(answer.id);
         onOutcome({
           kind: "notice",
           text: t("settings.done.enabled", { id: answer.id }),

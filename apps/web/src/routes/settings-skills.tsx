@@ -35,6 +35,7 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { useScreenWrite } from "../components/screen-write.ts";
 import { SkillSourceIcon } from "../components/skill-source.tsx";
+import { AgentNames } from "../components/using-agents.tsx";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
 import { FormDialog } from "./settings-entries.tsx";
 import {
@@ -49,6 +50,7 @@ import {
   issuesOf,
 } from "./skill-repositories-data.ts";
 import {
+  givenToAll,
   MODE_LABEL,
   skillRefusalKey,
   skillsKey,
@@ -181,6 +183,9 @@ function SkillTable({
             <TableHead scope="col" ratio={1} className="max-md:hidden">
               {t("skills.column.latest")}
             </TableHead>
+            <TableHead scope="col" ratio={1.4} className="max-md:hidden">
+              {t("usingAgents.title")}
+            </TableHead>
             <TableHead
               scope="col"
               ratio={0}
@@ -208,6 +213,13 @@ function SkillRow({ skill }: { readonly skill: Skill }) {
   const { t } = useI18n();
   const latest = skill.versions.at(-1);
   const latestText = latest ? versionLabel(t, latest) : null;
+  const usedBy = givenToAll(skill) ? (
+    <Text as="span" variant="meta">
+      {t("usingAgents.all")}
+    </Text>
+  ) : (
+    <AgentNames agents={skill.agents} />
+  );
   return (
     <TableRow>
       <TableCell className="whitespace-normal py-2">
@@ -233,6 +245,7 @@ function SkillRow({ skill }: { readonly skill: Skill }) {
                 {latestText}
               </Text>
             ) : null}
+            <span className="md:hidden">{usedBy}</span>
           </div>
         </div>
       </TableCell>
@@ -240,6 +253,9 @@ function SkillRow({ skill }: { readonly skill: Skill }) {
         {latestText ? (
           <Code className="wrap-anywhere">{latestText}</Code>
         ) : null}
+      </TableCell>
+      <TableCell className="whitespace-normal max-md:hidden">
+        {usedBy}
       </TableCell>
       <TableCell variant="nowrap" className="text-right">
         {skill.pending_count > 0 ? (

@@ -1,6 +1,6 @@
 {
-  "id": "c532096f-c871-40a9-98e0-c7f969be5abe",
-  "prevId": "eddd17e4-c807-425b-8193-2afb6bf74c4b",
+  "id": "6792fb0c-2b19-4741-9053-2738fb49f1c0",
+  "prevId": "c532096f-c871-40a9-98e0-c7f969be5abe",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -36650,6 +36650,176 @@
           "value": "\"look_around_channels\".\"channel_id\" ~ '^[A-Za-z0-9_-]{1,64}$' AND \"look_around_channels\".\"posts\" >= 0 AND \"look_around_channels\".\"attempt\" BETWEEN 0 AND 2"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.github_webhook_deliveries": {
+      "name": "github_webhook_deliveries",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "connection_id": {
+          "name": "connection_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "received_at": {
+          "name": "received_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "event": {
+          "name": "event",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "repository": {
+          "name": "repository",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "failure": {
+          "name": "failure",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "github_webhook_deliveries_connection_idx": {
+          "name": "github_webhook_deliveries_connection_idx",
+          "columns": [
+            {
+              "expression": "connection_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "received_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "github_webhook_deliveries_workspace_idx": {
+          "name": "github_webhook_deliveries_workspace_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "github_webhook_deliveries_workspace_id_workspaces_id_fk": {
+          "name": "github_webhook_deliveries_workspace_id_workspaces_id_fk",
+          "tableFrom": "github_webhook_deliveries",
+          "tableTo": "workspaces",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "github_webhook_deliveries_connection_id_github_apps_id_fk": {
+          "name": "github_webhook_deliveries_connection_id_github_apps_id_fk",
+          "tableFrom": "github_webhook_deliveries",
+          "tableTo": "github_apps",
+          "columnsFrom": [
+            "connection_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "github_webhook_deliveries_failure_check": {
+          "name": "github_webhook_deliveries_failure_check",
+          "value": "\"github_webhook_deliveries\".\"failure\" IN ('rate_limited', 'body_unreadable', 'processing_failed')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.github_webhook_mismatches": {
+      "name": "github_webhook_mismatches",
+      "schema": "",
+      "columns": {
+        "connection_id": {
+          "name": "connection_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "last_at": {
+          "name": "last_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "hours": {
+          "name": "hours",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "github_webhook_mismatches_connection_id_github_apps_id_fk": {
+          "name": "github_webhook_mismatches_connection_id_github_apps_id_fk",
+          "tableFrom": "github_webhook_mismatches",
+          "tableTo": "github_apps",
+          "columnsFrom": [
+            "connection_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     }
   },

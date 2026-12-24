@@ -36,7 +36,7 @@ Requests a worker sends to Werft itself (the worker gateway and, when set, the t
 | Where to | A `host:port` among the [allowed addresses](/agents/network-access) registered for the whole workspace or one agent |
 | Path | Direct from the container: through port `3128` of the egress proxy to the target. |
 | Who attaches the key | No one. If a person put a key into the session, the agent can use it. |
-| What is recorded (where to see it) | Allowed connections in the [access record API](/agents/network-access) (`GET /v1/sessions/{id}/egress-accesses` and others), blocked connections under **Refusal log** in the console, and the `Egress allowed` and `Egress denied` lines of the egress proxy log. Paths, headers and bodies are not kept. |
+| What is recorded (where to see it) | Allowed connections in the [access record API](/agents/network-access) (`GET /v1/sessions/{id}/egress-accesses` and others), blocked connections under **Blocked addresses** in the console, and the `Egress allowed` and `Egress denied` lines of the egress proxy log. Paths, headers and bodies are not kept. |
 | On or off by default | Off. Without a registered address nothing goes out. |
 | How an administrator turns it off | Remove the row under **Settings > System > Website access**. |
 

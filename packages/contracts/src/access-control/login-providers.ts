@@ -152,6 +152,29 @@ export const updateLoginProviderRequestSchema = z
     message: "Name at least one field to change",
   });
 
+/**
+ * Who may come in for the first time. `invited`: only an address with an
+ * invite. `open`: also anyone whose address is in a provider's
+ * `allowed_domains`; a provider that lists none still takes only the invited.
+ */
+export const LOGIN_JOIN_VALUES = ["invited", "open"] as const;
+export const loginJoinSchema = z.enum(LOGIN_JOIN_VALUES);
+
+export const setLoginJoinRequestSchema = z
+  .object({
+    join: loginJoinSchema,
+    /** Every provider as it was read, so none changes unseen. */
+    providers: z
+      .array(
+        z
+          .object({ id: z.uuid(), revision: z.number().int().positive() })
+          .strict(),
+      )
+      .min(1)
+      .max(100),
+  })
+  .strict();
+
 export const setLoginProviderSecretRequestSchema = z
   .object({
     value: z.string().min(SECRET_VALUE_MIN_LENGTH).max(SECRET_VALUE_MAX_LENGTH),
@@ -311,6 +334,8 @@ export type CreateLoginProviderRequest = z.infer<
 export type UpdateLoginProviderRequest = z.infer<
   typeof updateLoginProviderRequestSchema
 >;
+export type LoginJoin = z.infer<typeof loginJoinSchema>;
+export type SetLoginJoinRequest = z.infer<typeof setLoginJoinRequestSchema>;
 export type LoginProviderTestResult = z.infer<
   typeof loginProviderTestResultSchema
 >;

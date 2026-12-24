@@ -26,7 +26,7 @@ function ca(over: Partial<EgressCa>): EgressCa {
 }
 
 const EXPIRY =
-  "Werft는 CA가 끝나기 전에 스스로 돌리지 않습니다. CA가 끝나면 그 CA가 서명한 잎 인증서도 믿기지 않아 풀어 보는 주소의 연결이 실패합니다. 끝나는 날보다 넉넉히 앞서 돌리기를 누르세요.";
+  "자동으로 교체되지 않습니다. 끝난 인증서로는 검사하는 주소에 접속할 수 없으니, 끝나는 날보다 넉넉히 앞서 교체하세요.";
 
 const CURRENT = ca({});
 const NEXT = ca({ state: "next", created_at: "2026-12-14T09:00:00.000Z" });
@@ -66,27 +66,23 @@ const rotations = (calls: readonly Call[]) =>
 const reads = (calls: readonly Call[]) =>
   calls.filter((call) => call.method === "GET" && call.path === READ).length;
 
+const TITLE = "암호화된 연결 검사 인증서";
 const section = async () =>
-  (await screen.findByRole("heading", { name: "HTTPS 풀기" })).closest(
+  (await screen.findByRole("heading", { name: TITLE })).closest(
     "section",
   ) as HTMLElement;
 const rows = async () =>
-  within(await screen.findByRole("list", { name: "HTTPS 풀기" })).getAllByRole(
+  within(await screen.findByRole("list", { name: TITLE })).getAllByRole(
     "listitem",
   );
 
-describe("HTTPS 풀기 절", () => {
-  test("탭 아래에 늘 보인다: 어느 탭에서도 절이 그대로다", async () => {
+describe("암호화된 연결 검사 인증서 절", () => {
+  test("허용 주소 탭 안에 있다", async () => {
     renderAt(PAGE, routes([{ items: [CURRENT], waiting: false }]));
     expect((await rows()).length).toBe(1);
     const user = await setupUser();
-    for (const tab of ["요청", "막힌 기록", "허용 주소"]) {
-      await user.click(screen.getByRole("tab", { name: tab }));
-      expect(screen.getByRole("heading", { name: "HTTPS 풀기" })).toBeDefined();
-      expect(screen.getByRole("list", { name: "HTTPS 풀기" })).toBeDefined();
-    }
-    // Below the tabs, not inside a panel.
-    expect((await section()).closest("[role=tabpanel]")).toBeNull();
+    await user.click(screen.getByRole("tab", { name: "웹 검색·웹 읽기" }));
+    expect(screen.queryByRole("heading", { name: TITLE })).toBeNull();
   });
 
   test("아직 없으면 그렇게 적고, 지금 만들기는 확인 창 없이 만들기로 듣는다", async () => {
@@ -111,12 +107,12 @@ describe("HTTPS 풀기 절", () => {
         "아직 만들지 않았습니다. 처음 필요할 때 만들어집니다.",
       ),
     ).toBeDefined();
-    expect(here.queryByRole("button", { name: "돌리기" })).toBeNull();
-    expect(here.queryByRole("button", { name: "지금 바꾸기" })).toBeNull();
+    expect(here.queryByRole("button", { name: "교체하기" })).toBeNull();
+    expect(here.queryByRole("button", { name: "지금 바로 교체" })).toBeNull();
     const before = reads(api.calls);
     const user = await setupUser();
     await user.click(here.getByRole("button", { name: "지금 만들기" }));
-    expect(await screen.findByText("CA를 만들었습니다.")).toBeDefined();
+    expect(await screen.findByText("인증서를 만들었습니다.")).toBeDefined();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(rotations(api.calls)).toEqual([{ mode: "staged" }]);
     await waitFor(() => expect(reads(api.calls)).toBe(before + 1));
@@ -132,7 +128,7 @@ describe("HTTPS 풀기 절", () => {
     expect(first?.textContent).toContain("만든 날");
     expect(first?.textContent).toContain("끝나는 날");
     expect(first?.textContent).not.toContain("까지 믿습니다");
-    expect(second?.textContent).toContain("물러남");
+    expect(second?.textContent).toContain("이전");
     expect(second?.textContent).toContain(RETIRED.fingerprint);
     expect(second?.textContent).toMatch(/새 세션이 .+까지 믿습니다\./);
     // The certificate's own text is for the download, not the screen.
@@ -170,10 +166,10 @@ describe("HTTPS 풀기 절", () => {
     expect(first?.textContent).toContain("지금");
     expect(second?.textContent).toContain("revoked");
     expect(
-      screen.getByRole("button", { name: "revoked CA의 인증서 내려받기" }),
+      screen.getByRole("button", { name: "revoked 인증서 내려받기" }),
     ).toBeDefined();
     expect(screen.queryByText("문제가 생겼습니다")).toBeNull();
-    for (const tab of ["요청", "막힌 기록", "허용 주소"]) {
+    for (const tab of ["요청", "막힌 주소", "허용 주소"]) {
       expect(screen.getByRole("tab", { name: tab })).toBeDefined();
     }
   });
@@ -200,7 +196,7 @@ describe("HTTPS 풀기 절", () => {
       await rows();
       const user = await setupUser();
       await user.click(
-        screen.getByRole("button", { name: "물러남 CA의 인증서 내려받기" }),
+        screen.getByRole("button", { name: "이전 인증서 내려받기" }),
       );
       expect(saved.length).toBe(1);
       expect(await saved[0]?.text()).toBe(CERTIFICATE);
@@ -208,7 +204,7 @@ describe("HTTPS 풀기 절", () => {
         `werft-egress-ca-${RETIRED.fingerprint.slice(0, 8)}.crt`,
       ]);
       expect(
-        screen.getByRole("button", { name: "지금 CA의 인증서 내려받기" }),
+        screen.getByRole("button", { name: "지금 인증서 내려받기" }),
       ).toBeDefined();
     } finally {
       click.mockRestore();
@@ -236,26 +232,26 @@ describe("HTTPS 풀기 절", () => {
     await rows();
     const user = await setupUser();
     await user.click(
-      within(await section()).getByRole("button", { name: "돌리기" }),
+      within(await section()).getByRole("button", { name: "교체하기" }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: "CA를 돌릴까요?",
+      name: "인증서를 교체할까요?",
     });
     expect(dialog.textContent).toContain(
-      "새 CA를 '다음'으로 만듭니다. 그 뒤에 시작하는 세션은 둘 다 믿습니다. 그 전에 시작한 실행이 모두 끝나면 새 CA가 서명을 넘겨받고, 옛 CA의 개인키는 그때 지워집니다.",
+      "새 인증서를 '다음'으로 만듭니다. 그 전에 시작한 작업이 모두 끝나면 새 것이 넘겨받고, 이전 인증서의 개인키는 그때 지워집니다.",
     );
     expect(rotations(api.calls)).toEqual([]);
-    await user.click(within(dialog).getByRole("button", { name: "돌리기" }));
+    await user.click(within(dialog).getByRole("button", { name: "교체하기" }));
     expect(
       await screen.findByText(
-        "새 CA를 '다음'으로 만들었습니다. 그 전에 시작한 실행이 모두 끝나면 넘겨받습니다.",
+        "새 인증서를 '다음'으로 만들었습니다. 그 전에 시작한 작업이 모두 끝나면 넘겨받습니다.",
       ),
     ).toBeDefined();
     expect(rotations(api.calls)).toEqual([{ mode: "staged" }]);
     await waitFor(async () => expect((await rows()).length).toBe(2));
     // One is waiting now: no second staged rotation is offered.
     expect(
-      within(await section()).queryByRole("button", { name: "돌리기" }),
+      within(await section()).queryByRole("button", { name: "교체하기" }),
     ).toBeNull();
   });
 
@@ -267,10 +263,10 @@ describe("HTTPS 풀기 절", () => {
     await rows();
     const user = await setupUser();
     await user.click(
-      within(await section()).getByRole("button", { name: "돌리기" }),
+      within(await section()).getByRole("button", { name: "교체하기" }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: "CA를 돌릴까요?",
+      name: "인증서를 교체할까요?",
     });
     await user.click(within(dialog).getByRole("button", { name: "취소" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -295,32 +291,38 @@ describe("HTTPS 풀기 절", () => {
     );
     const note = (
       await screen.findByText(
-        "넘김을 기다리는 중: 옛 CA로 시작한 실행이 아직 있습니다.",
+        "이전 인증서로 시작한 작업이 남아 있어, 끝나면 새 인증서로 넘어갑니다.",
       )
     ).closest("[role=note]") as HTMLElement;
     const here = within(await section());
     // The one way on is in the notice itself.
-    expect(here.getAllByRole("button", { name: "지금 바꾸기" }).length).toBe(1);
-    expect(here.queryByRole("button", { name: "돌리기" })).toBeNull();
+    expect(here.getAllByRole("button", { name: "지금 바로 교체" }).length).toBe(
+      1,
+    );
+    expect(here.queryByRole("button", { name: "교체하기" })).toBeNull();
     const user = await setupUser();
-    await user.click(within(note).getByRole("button", { name: "지금 바꾸기" }));
+    await user.click(
+      within(note).getByRole("button", { name: "지금 바로 교체" }),
+    );
     const dialog = await screen.findByRole("dialog", {
-      name: "CA를 지금 바꿀까요?",
+      name: "인증서를 지금 바로 교체할까요?",
     });
     expect(dialog.textContent).toContain(
-      "지금 도는 세션은 풀어 보는 주소에서 인증서 오류를 봅니다(닫힌 쪽).",
+      "지금 일하는 세션은 검사하는 주소에서 인증서 오류가 납니다.",
     );
-    expect(dialog.textContent).toContain("옛 CA의 개인키는 바로 지워집니다.");
+    expect(dialog.textContent).toContain(
+      "이전 인증서의 개인키는 바로 지워집니다.",
+    );
     expect(rotations(api.calls)).toEqual([]);
     await user.click(
-      within(dialog).getByRole("button", { name: "지금 바꾸기" }),
+      within(dialog).getByRole("button", { name: "지금 바로 교체" }),
     );
-    expect(await screen.findByText("새 CA로 바꿨습니다.")).toBeDefined();
+    expect(await screen.findByText("새 인증서로 교체했습니다.")).toBeDefined();
     expect(rotations(api.calls)).toEqual([{ mode: "now" }]);
     await waitFor(() =>
       expect(
         screen.queryByText(
-          "넘김을 기다리는 중: 옛 CA로 시작한 실행이 아직 있습니다.",
+          "이전 인증서로 시작한 작업이 남아 있어, 끝나면 새 인증서로 넘어갑니다.",
         ),
       ).toBeNull(),
     );
@@ -340,13 +342,13 @@ describe("HTTPS 풀기 절", () => {
     await rows();
     const user = await setupUser();
     await user.click(
-      within(await section()).getByRole("button", { name: "지금 바꾸기" }),
+      within(await section()).getByRole("button", { name: "지금 바로 교체" }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: "CA를 지금 바꿀까요?",
+      name: "인증서를 지금 바로 교체할까요?",
     });
     await user.click(
-      within(dialog).getByRole("button", { name: "지금 바꾸기" }),
+      within(dialog).getByRole("button", { name: "지금 바로 교체" }),
     );
     await waitFor(() =>
       expect(rotations(api.calls)).toEqual([{ mode: "now" }]),
@@ -358,13 +360,13 @@ describe("HTTPS 풀기 절", () => {
       409,
       "REVISION_CONFLICT",
       "rotation_pending",
-      "넘김을 기다리는 CA가 이미 있습니다. 목록을 새로 읽었습니다.",
+      "넘겨받기를 기다리는 인증서가 이미 있습니다. 목록을 새로 읽었습니다.",
     ],
     [
       403,
       "FORBIDDEN",
       "web_session_required",
-      "CA는 콘솔에 로그인한 세션에서만 돌릴 수 있습니다.",
+      "인증서는 콘솔에 로그인한 세션에서만 교체할 수 있습니다.",
     ],
   ];
   for (const [status, code, reason, text] of REFUSED) {
@@ -379,12 +381,14 @@ describe("HTTPS 풀기 절", () => {
       const before = reads(api.calls);
       const user = await setupUser();
       await user.click(
-        within(await section()).getByRole("button", { name: "돌리기" }),
+        within(await section()).getByRole("button", { name: "교체하기" }),
       );
       const dialog = await screen.findByRole("dialog", {
-        name: "CA를 돌릴까요?",
+        name: "인증서를 교체할까요?",
       });
-      await user.click(within(dialog).getByRole("button", { name: "돌리기" }));
+      await user.click(
+        within(dialog).getByRole("button", { name: "교체하기" }),
+      );
       expect(await screen.findByText(text)).toBeDefined();
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       await waitFor(() => expect(reads(api.calls)).toBe(before + 1));
@@ -403,7 +407,7 @@ describe("HTTPS 풀기 절", () => {
     expect(
       here.queryByText("아직 만들지 않았습니다. 처음 필요할 때 만들어집니다."),
     ).toBeNull();
-    for (const name of ["지금 만들기", "돌리기", "지금 바꾸기"]) {
+    for (const name of ["지금 만들기", "교체하기", "지금 바로 교체"]) {
       expect(here.queryByRole("button", { name })).toBeNull();
     }
   });

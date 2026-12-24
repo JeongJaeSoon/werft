@@ -55,7 +55,7 @@ import {
   useMe,
   useRole,
 } from "../auth/guard.tsx";
-import { SlackTileMark } from "../components/brand-marks.tsx";
+import { SlackMark } from "../components/brand-marks.tsx";
 import { focusLeftBehind } from "../components/focus.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
@@ -458,7 +458,7 @@ function SlackCard({
       className={cn(SECTION_TARGET, SECTIONS)}
     >
       <IntegrationHeader
-        icon={SlackTileMark}
+        icon={SlackMark}
         title="Slack"
         titleId={titleId}
         summary={status}
