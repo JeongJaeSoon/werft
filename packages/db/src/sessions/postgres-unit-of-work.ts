@@ -644,7 +644,8 @@ export function createPostgresSessionUnitOfWork(
           scope: input.shareScope,
           remember: input.rememberShareScope,
         });
-        const taken = { workspaceId, sessionId, from };
+        const { readBefore } = input;
+        const taken = { workspaceId, sessionId, from, readBefore };
         await insertQueuedTurn(tx, {
           sessionId,
           sequence: 1,

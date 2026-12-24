@@ -52,6 +52,10 @@ function setup() {
         if (state.fails) throw state.fails;
         return state.found;
       },
+      botUserOf: (_bot, botId) =>
+        botId === "BSILENT"
+          ? Promise.reject(new Error("socket closed"))
+          : Promise.resolve(`U${botId.slice(1)}`),
     } as Parameters<typeof createSlackChannelPosts>[0]["slack"],
     audience: {
       authorUnheardReason: async ({ slackUserId }) =>
@@ -161,6 +165,25 @@ describe("a channel's posts read for a turn", () => {
     });
   });
 
+  test("[보안] name the bot an app wrote as, and leave out one whose own user could not be told", async () => {
+    const s = setup();
+    s.state.messages = [
+      { ...said("400.000000", "UCI"), botId: "BCI" },
+      { ...said("300.000000", "U1"), botId: "BSILENT" },
+      { ...said("200.000000", "UGUEST"), botId: "BCI" },
+    ];
+    s.state.unheard = { UGUEST: "guest_author" };
+    expect(await s.posts()).toMatchObject({
+      posts: [
+        {
+          ts: "400.000000",
+          author: { kind: "bot", botId: "BCI", slackUserId: "UCI" },
+        },
+      ],
+      withheld: 2,
+    });
+  });
+
   test("are not read when Slack refuses or holds back, and the log says nothing of a post", async () => {
     const s = setup();
     s.state.messages = [said("200.000000", "U1")];
@@ -226,6 +249,33 @@ describe("posts a search of the public channels finds", () => {
     expect(await s.search()).toMatchObject({
       posts: [{ text: "the one left" }],
     });
+  });
+
+  // Who wrote a found post is kept nowhere: the turn's work is taken to be of
+  // people and bots inside, so none other may be among what is found.
+  test("[보안] an app's is left out as a person's is when it was written as someone Slack does not say is inside", async () => {
+    const s = setup();
+    const { user: _, ...nobodys } = found("C3", "", { text: "a bot's own" });
+    const byApp = { subtype: "bot_message" };
+    s.state.found = [
+      found("C3", "UGUEST", byApp),
+      found("C3", "UUNKNOWN", byApp),
+      { ...nobodys, ...byApp },
+      { ...nobodys, text: "no one's" },
+      found("C3", "U1", { ...byApp, text: "a member's app" }),
+    ];
+    s.state.unheard = {
+      UGUEST: "guest_author",
+      UUNKNOWN: "audience_unconfirmed",
+    };
+    const read = await s.search();
+    expect(
+      read.outcome === "found" &&
+        read.posts.map(({ text, author }) => [text, author.kind]),
+    ).toEqual([
+      ["a bot's own", "bot"],
+      ["a member's app", "person"],
+    ]);
   });
 
   test("[보안] a refusal says which it was, and the log neither the query, the pass nor a post", async () => {

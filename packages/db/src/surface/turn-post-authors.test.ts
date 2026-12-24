@@ -1,7 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { PushRoot } from "@werft-ai/contracts";
+import {
+  conversationInputIdSchema,
+  conversationTurnIdSchema,
+  type PushRoot,
+} from "@werft-ai/contracts";
 import {
   type AuthorStanding,
   attemptRequesterRefusal,
@@ -14,6 +18,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresConversationReadToolStore } from "../conversations/conversation-read-tools.ts";
+import { createPostgresChannelReadStore } from "../conversations/turn-channel-reads.ts";
 import { createPostgresSessionUnitOfWork } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -26,9 +31,13 @@ import {
 } from "../schema.ts";
 import * as requesters from "../sessions/attempt-requesters.ts";
 import { memoryAccessSince } from "../sessions/memory-turns.ts";
-import { markPostAuthorsSince } from "../sessions/post-authors-since.ts";
+import {
+  markPostAuthorsSince,
+  textAuthorsAgain,
+} from "../sessions/post-authors-since.ts";
 import { idOf, person, teamPerson } from "../testing/people.ts";
 import {
+  FIRST_TS,
   SECOND_TS,
   SLACK_CHANNEL,
   SLACK_TEAM,
@@ -43,6 +52,7 @@ import {
   THIRD_TS,
 } from "../testing/slack-acceptance.ts";
 import { slackSessionPlaceParticipation } from "./session-slack-place.ts";
+import { recordSlackPostAuthors } from "./slack-post-authors.ts";
 
 // Every way a post of the channel reaches a turn beside the requester's own,
 // by everyone who may have written it, and what the turn's two judgments say:
@@ -259,11 +269,10 @@ const task = (
     }),
   );
 
-/** The other post as a read tool of a conversation turn kept it. */
-async function readByConversation(s: SlackAcceptanceStage, author: Author) {
-  const turnId = randomUUID();
+async function conversationTurn(s: SlackAcceptanceStage) {
+  const turnId = conversationTurnIdSchema.parse(randomUUID());
   await db.insert(schema.conversationTurns).values({
-    id: turnId as never,
+    id: turnId,
     workspaceId: s.workspaceId,
     agentId: s.agentId,
     conversationId: s.conversationId,
@@ -273,15 +282,48 @@ async function readByConversation(s: SlackAcceptanceStage, author: Author) {
     requesterKind: "slack_user",
     requesterId: "U0ASKER",
   });
+  return turnId;
+}
+
+/** The other post as a read tool of a conversation turn kept it. */
+async function readByConversation(s: SlackAcceptanceStage, author: Author) {
+  const turnId = await conversationTurn(s);
   const written: WrittenPost[] = [{ place, writer: author.writer }];
   expect(
     await createPostgresConversationReadToolStore(db).addDirectSources(
-      turnId as never,
+      turnId,
       [{ inputId: null, place }],
       written,
     ),
   ).toBe(true);
 }
+
+/** A look-around run's session: no message is behind it. */
+const lookAround = (
+  s: SlackAcceptanceStage,
+  sources: StoredSourceSet,
+  author: Author,
+) => {
+  const { origin: _, ...start } = slackStart(s);
+  return started({
+    ...start,
+    readBefore: { sources, standings: standingsOf(author) },
+  });
+};
+
+/** The task a look-around run's proposal is started as, on its own card. */
+const lookAroundTask = (
+  s: SlackAcceptanceStage,
+  sources: StoredSourceSet,
+  author: Author,
+) =>
+  started(
+    slackStart(s, {
+      task: slackTask(),
+      origin: slackTaskOrigin(s, null),
+      readBefore: { sources, standings: standingsOf(author) },
+    }),
+  );
 
 /** The post as one a turn takes beside its own: a reply M1 judges as context. */
 const together = (s: SlackAcceptanceStage, { writer }: Author) => ({
@@ -366,6 +408,16 @@ const WAYS: Record<
       standings: standingsOf(author),
     });
   },
+  "a post read in a channel a look-around run watches, before its session":
+    async (s, author) => {
+      await readByConversation(s, author);
+      return lookAround(s, { direct: [other], inherited: [] }, author);
+    },
+  "a post read in a channel a look-around run watches, before its proposal is started":
+    async (s, author) => {
+      await readByConversation(s, author);
+      return lookAroundTask(s, { direct: [other], inherited: [] }, author);
+    },
   "a post given to a cut-off turn the platform runs again": again("retry"),
   "a post given to a cut-off turn a person continues": again("continuation"),
 };
@@ -409,6 +461,197 @@ for (const [who, { outside, memory, ...author }] of Object.entries(AUTHORS)) {
     }
   });
 }
+
+describe("what a look-around run's channels were read of", () => {
+  const MEMBER = slackUser(WRITER, "member");
+  const read = { direct: [other], inherited: [] };
+
+  test("is not among its session's sources, nor its task's", async () => {
+    for (const open of [lookAround, lookAroundTask]) {
+      const s = await stage();
+      await readByConversation(s, MEMBER);
+      expect((await rowOf(await open(s, read, MEMBER))).sources).toBeNull();
+    }
+  });
+
+  test("[보안] past what a source set holds is by nobody known", async () => {
+    const s = await stage();
+    await readByConversation(s, MEMBER);
+    const at = await lookAround(s, { ...read, overflow: true }, MEMBER);
+    expect(await judged(at)).toEqual({ outside: true, memory: "off" });
+  });
+
+  test("deleted since, is by someone inside whose name is gone, and the rest are judged as they were", async () => {
+    const s = await stage();
+    const gone = slackPlaceAt(SECOND_TS);
+    const readWith = async (author: Author) => {
+      await readByConversation(s, author);
+      return judged(
+        await lookAround(s, { direct: [other], inherited: [gone] }, author),
+      );
+    };
+    await db.insert(schema.deletedSources).values({
+      workspaceId: s.workspaceId,
+      teamId: SLACK_TEAM,
+      channelId: SLACK_CHANNEL,
+      ts: SECOND_TS,
+      deletedAt: new Date(),
+    });
+    expect(await readWith(MEMBER)).toEqual({ outside: false, memory: "off" });
+    expect(await readWith(slackUser(WRITER, "guest"))).toEqual({
+      outside: true,
+      memory: "off",
+    });
+  });
+});
+
+describe("a conversation turn that searched Slack's public channels", () => {
+  const NOTHING = { direct: [], inherited: [] };
+  const mention = slackPlaceAt(FIRST_TS);
+
+  /** The turn that answers the mention, or a web message, having searched. */
+  async function searched(
+    s: SlackAcceptanceStage,
+    from: "slack" | "web",
+    found: { posts: number; refused?: "search_off" },
+    method: "search" | "history" = "search",
+  ): Promise<StoredSourceSet> {
+    const turnId = await conversationTurn(s);
+    expect(
+      await createPostgresChannelReadStore(db).record(turnId, {
+        channel: { teamId: SLACK_TEAM, id: "C0OTHER", name: "other" },
+        method,
+        since: null,
+        until: null,
+        posts: found.posts,
+        refused: found.refused ?? null,
+      }),
+    ).toBe("recorded");
+    if (from === "slack") {
+      await db.insert(schema.conversationEngagements).values({
+        workspaceId: s.workspaceId,
+        agentId: s.agentId,
+        teamId: SLACK_TEAM,
+        channelId: SLACK_CHANNEL,
+        ts: FIRST_TS,
+        kind: "mention",
+        conversationTurnId: turnId,
+      });
+      return { ...NOTHING, direct: [mention] };
+    }
+    const inputId = conversationInputIdSchema.parse(randomUUID());
+    const [writer] = await db
+      .select({ userId: linkedAccounts.userId })
+      .from(linkedAccounts)
+      .where(eq(linkedAccounts.externalUserId, WRITER));
+    if (writer === undefined) throw new Error("no writer");
+    await db.insert(schema.conversationInputs).values({
+      id: inputId,
+      workspaceId: s.workspaceId,
+      agentId: s.agentId,
+      topicId: s.topicId,
+      seq: 1,
+      requesterKind: "user",
+      requesterId: writer.userId,
+      clientMessageId: randomUUID(),
+      conversationTurnId: turnId,
+      bodySha256: Buffer.alloc(32),
+      slackMirror: "not_target",
+    });
+    await db.insert(schema.conversationTurnQueue).values({
+      turnId,
+      inputId,
+      attempt: 1,
+      topicId: s.topicId,
+      state: "ended",
+      takeBy: new Date(),
+      takeMs: 0,
+      outcome: { reason: "decided" },
+      endedAt: new Date(),
+    });
+    return { ...NOTHING, direct: [{ input_id: inputId }] };
+  }
+
+  // The mention is a member's.
+  const ASKER = slackUser(WRITER, "member");
+  const handedOn = async (
+    s: SlackAcceptanceStage,
+    sources: StoredSourceSet,
+  ) => {
+    const { sessionId } = await started(slackStart(s));
+    return appended(s, sessionId, {
+      topic: { topicId: s.topicId, engagement: "bound" },
+      sources,
+      standings: standingsOf(ASKER),
+    });
+  };
+  const beneath = ({ direct }: StoredSourceSet) => ({
+    direct: [],
+    inherited: direct,
+  });
+  // Each hands on the searching turn's own message, and names no found post.
+  const HANDED: Record<
+    string,
+    (s: SlackAcceptanceStage, sources: StoredSourceSet) => Promise<Turn>
+  > = {
+    "the task it opens": (s, sources) => task(s, sources, ASKER),
+    "the task a later turn of its thread opens, and its proposal started": (
+      s,
+      sources,
+    ) => task(s, beneath(sources), ASKER),
+    "the request it hands on": handedOn,
+    "the session of a look-around run": (s, sources) =>
+      lookAround(s, sources, ASKER),
+    "the task of a look-around run's proposal": (s, sources) =>
+      lookAroundTask(s, sources, ASKER),
+  };
+  const asked = (s: SlackAcceptanceStage) =>
+    recordSlackPostAuthors(db, s.workspaceId, [
+      { place: { ...place, ts: FIRST_TS }, writer: ASKER.writer },
+    ]);
+
+  for (const from of ["slack", "web"] as const) {
+    for (const [what, open] of Object.entries(HANDED)) {
+      test(`[보안] asked in ${from}: ${what} has its tools and no memory, and has both when it found nothing`, async () => {
+        for (const [found, method, memory] of [
+          [{ posts: 2 }, "search", "off"],
+          [{ posts: 0 }, "search", "read_write"],
+          [{ posts: 0, refused: "search_off" }, "search", "read_write"],
+          // One read by name keeps its writers with the posts instead.
+          [{ posts: 2 }, "history", "read_write"],
+        ] as const) {
+          const s = await stage();
+          await asked(s);
+          const at = await open(s, await searched(s, from, found, method));
+          expect(await judged(at)).toEqual({ outside: false, memory });
+        }
+      });
+    }
+  }
+
+  test("[보안] its task's later turns remember nothing new, and one run again has no memory at all", async () => {
+    const s = await stage();
+    await asked(s);
+    const at = await task(s, await searched(s, "slack", { posts: 1 }), ASKER);
+    const first = await rowOf(at);
+    const { id: _, ...rest } = first;
+    await db
+      .update(turns)
+      .set({ startedAt: new Date(), memoryAccess: "off", status: "completed" })
+      .where(eq(turns.id, first.id));
+    await db.insert(turns).values([
+      { ...rest, sequence: 2, textAuthors: [] },
+      { ...rest, sequence: 3, textAuthors: textAuthorsAgain(first) as never },
+    ]);
+    const next = await judged({ ...at, sequence: 2 });
+    expect(next.outside).toBe(false);
+    expect(next.memory).not.toBe("read_write");
+    expect(await judged({ ...at, sequence: 3 })).toEqual({
+      outside: false,
+      memory: "off",
+    });
+  });
+});
 
 test("a run is refused for who took part while Slack has not said what a post's writer is, and the next one asks anew", async () => {
   const s = await stage();

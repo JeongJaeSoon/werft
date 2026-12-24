@@ -15,6 +15,7 @@ import {
   lookAroundProposalSkip,
   lookAroundTargetKey,
   type StartableTaskProposal,
+  type StoredSourceSet,
   type TaskProposalStore,
   type WerftMcpCall,
 } from "@werft-ai/platform";
@@ -439,6 +440,29 @@ export const lookAroundPlace = sql`(
   WHERE rr.id = p.routine_run_id AND (card.id IS NOT NULL
     OR p.withdrawn_reason IN (${UNPOSTED_REASONS_SQL})))`;
 
+/**
+ * What the turns that read a look-around run's channels read, as one set
+ * however many posts that is; null for nothing.
+ */
+export async function lookAroundRead(
+  db: Database,
+  runId: string,
+): Promise<StoredSourceSet | null> {
+  const sets = rowsOf<{ sources: StoredSourceSet }>(
+    await db.execute(sql`
+      SELECT t.sources FROM look_around_channels lc
+      JOIN conversation_turns t ON t.id = lc.turn_id
+      WHERE lc.run_id = ${runId}::uuid AND lc.state = 'read'
+        AND t.sources IS NOT NULL`),
+  ).map(({ sources }) => sources);
+  if (sets.length === 0) return null;
+  return {
+    direct: sets.flatMap(({ direct }) => direct),
+    inherited: sets.flatMap(({ inherited }) => inherited),
+    ...(sets.some(({ overflow }) => overflow) && { overflow: true as const }),
+  };
+}
+
 /** What the channel reads of a look-around's draft: never how its task ends. */
 export const offered = (draft: ConversationTaskDraft) =>
   draft.offer ?? draft.goal;
@@ -457,6 +481,7 @@ export async function lookAroundStartable(
     agent_id: string;
     draft: ConversationTaskDraft;
     state: TaskProposalState;
+    routine_run_id: string;
     started_by_user_id: string | null;
     started_session_id: string | null;
     start_post_ts: string | null;
@@ -475,7 +500,7 @@ export async function lookAroundStartable(
   }>(
     await db.execute(sql`
       SELECT p.id, p.workspace_id, p.agent_id, p.draft, p.state,
-        p.started_by_user_id, p.started_session_id, p.start_post_ts,
+        p.routine_run_id, p.started_by_user_id, p.started_session_id, p.start_post_ts,
         p.expires_at <= now() AS past_expiry, p.withdrawn_reason,
         a.active_release_id AS release_id, l.*, b.id AS binding_id,
         b.surface_kind
@@ -505,6 +530,7 @@ export async function lookAroundStartable(
       pastExpiry: row.past_expiry,
       withdrawnReason: row.withdrawn_reason,
       closedToGuests: row.closed_to_guests,
+      read: await lookAroundRead(db, row.routine_run_id),
     },
     draft: row.draft,
     offered: offered(row.draft),

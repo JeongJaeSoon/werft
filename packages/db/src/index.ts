@@ -176,6 +176,7 @@ export {
 } from "./conversations/judgment-buffer.ts";
 export {
   createPostgresLookAroundProposals,
+  lookAroundRead,
   lookAroundTargetOf,
   lookAroundTaskSeen,
 } from "./conversations/look-around-proposals.ts";

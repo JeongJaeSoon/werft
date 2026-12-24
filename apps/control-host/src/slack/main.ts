@@ -55,6 +55,7 @@ import {
   dropUnopenedSessionLink,
   endShadowDays,
   getSlackAppSettings,
+  lookAroundRead,
   newSessionGitHubReaders,
   providerRefused,
   rolloutOf,
@@ -877,6 +878,18 @@ export function slackRoutineRuns(deps: {
         access: { authorization, channelMembers },
       }),
       claimMs: deps.claimMs,
+    }),
+    readFor: (runId) => lookAroundRead(db, runId),
+    carriedAuthors: slackCarriedAuthors({
+      db,
+      slack: botApi,
+      botToken: (workspaceId, agentId) =>
+        agentSlackBotToken(
+          { apps, secrets: createPostgresSecretStore(db, deps.secretKey) },
+          workspaceId,
+          agentId,
+        ),
+      logger,
     }),
     sessions,
     logger,

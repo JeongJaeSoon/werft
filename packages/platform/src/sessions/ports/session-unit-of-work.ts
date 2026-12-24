@@ -89,6 +89,9 @@ export type AcceptSessionInput = {
   payloadHash: string;
   // Where the first input came from: its surface is `channel`'s.
   origin?: SessionInputOrigin;
+  // What other turns read to write the message (`ReadBefore`), handed to the
+  // surface's part as an origin's `intake` is.
+  readBefore?: unknown;
   // The surface the creating request came from, kept as the session's
   // channel; left out, the session records none.
   channel?: SurfaceKind;

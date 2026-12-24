@@ -56,6 +56,17 @@ export const authorStandingSchema = z
 /** What Slack said an author of a team is, asked just before a turn takes their post. */
 export type AuthorStanding = z.infer<typeof authorStandingSchema>;
 
+/**
+ * What other turns read before an input that was made from it, when the input
+ * itself does not carry it: who wrote it counts for the input's turn, and the
+ * turn's sources do not name it.
+ */
+export type ReadBefore = {
+  sources: StoredSourceSet;
+  /** As an input's own: asked of Slack just before. */
+  standings: readonly AuthorStanding[];
+};
+
 /** An author Slack is asked about, and the channels their posts are in. */
 export type AskedAuthor = Omit<AuthorStanding, "standing"> & {
   channelIds: string[];

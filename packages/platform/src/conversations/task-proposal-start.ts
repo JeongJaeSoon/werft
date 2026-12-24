@@ -662,9 +662,9 @@ export async function startTaskProposal(
     permalink: null,
   };
   // The press has no retry: authors Slack does not name now are unknown.
-  const standings = await deps
-    .carriedAuthors(proposal, sources)
-    .catch(() => []);
+  const standingsIn = (set: StoredSourceSet | null) =>
+    deps.carriedAuthors(proposal, set).catch(() => []);
+  const standings = await standingsIn(sources);
   // The starting reply is the presser's, whom this press just judged.
   const authors: Pick<MessageIntake, "written"> & {
     standings: readonly AuthorStanding[];
@@ -753,6 +753,12 @@ export async function startTaskProposal(
         },
         sources,
         ...authors,
+      }),
+      ...(lookAround?.read && {
+        readBefore: {
+          sources: lookAround.read,
+          standings: await standingsIn(lookAround.read),
+        },
       }),
       task: taskTerms(message, draft),
     };

@@ -44,7 +44,8 @@ const READERS: Record<string, GoesTo> = {
     "the console",
   "packages/db/src/conversations/conversation-turn-list.ts#turnRows":
     "the console",
-  "packages/db/src/conversations/direct-message-reads.ts#topic": "the console",
+  "packages/db/src/conversations/direct-message-reads.ts#placedMessages":
+    "the console",
   "packages/db/src/conversations/follow-up-wake.ts#due": "another turn",
   "packages/db/src/conversations/follow-up-wake.ts#wokenAtomic": "nobody",
   // The note of the follow-up a set replaces.

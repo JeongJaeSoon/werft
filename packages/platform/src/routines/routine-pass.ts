@@ -14,9 +14,12 @@ import {
 } from "@werft-ai/contracts";
 import { type Caller, SessionServiceError } from "../access-control/index.ts";
 import {
+  type CarriedAuthors,
   continueThreadWork,
   dataBlock,
   RETRYABLE_SESSION_CODES,
+  type ReadBefore,
+  type StoredSourceSet,
   shareScopeOf,
   type ThreadSessionRouter,
   threadWorkTarget,
@@ -341,6 +344,9 @@ export type RoutinePassDeps = {
   ): Promise<"unreadable" | LookAroundSourceMark[]>;
   /** The channels a look-around run watches as read; null while one still is. */
   channels: LookAroundChannelReads;
+  /** What the turns that read a run's channels read; null for nothing. */
+  readFor(runId: string): Promise<StoredSourceSet | null>;
+  carriedAuthors: CarriedAuthors;
   /** Where a look-around run opens its session, with no thread of its own. */
   sessions: Pick<SessionService, "createSession">;
   /**
@@ -691,6 +697,10 @@ export async function runRoutinePass(
       dm: false,
       channelKind: place.channelKind,
     });
+    const read = await deps.readFor(run.id);
+    // Slack holding back leaves the run to the next pass.
+    const standings =
+      read === null ? [] : await deps.carriedAuthors(routine, read);
     let sessionId: string;
     try {
       ({ session_id: sessionId } = await deps.sessions.createSession(
@@ -715,6 +725,9 @@ export async function runRoutinePass(
           ...(channels.some(
             ({ channelId }) => channelId !== routine.channelId,
           ) && { closedToGuests: true }),
+          ...(read !== null && {
+            readBefore: { sources: read, standings } satisfies ReadBefore,
+          }),
         },
       ));
     } catch (error) {

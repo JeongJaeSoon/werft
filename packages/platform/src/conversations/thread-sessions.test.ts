@@ -232,6 +232,7 @@ describe("the thread session router", () => {
       closedToGuests: true,
       parent: { conversationId: "conv-1" as never },
       origin: { kind: "origin" } as never,
+      readBefore: { kind: "read" } as never,
       task: { requestText: "fix the build" } as never,
     });
     expect(made).toBe("sess-new");
@@ -251,6 +252,7 @@ describe("the thread session router", () => {
           closedToGuests: true,
           parentConversationId: "conv-1",
           origin: { kind: "origin" },
+          readBefore: { kind: "read" },
           task: { requestText: "fix the build" },
         },
       ],

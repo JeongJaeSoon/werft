@@ -83,6 +83,8 @@ export type SessionInputParticipation<Part = unknown> = {
       workspaceId: string | null | undefined;
       sessionId: string;
       from: StartFrom<Part>;
+      /** As `AcceptSessionInput.readBefore`. */
+      readBefore?: unknown;
     },
   ): Promise<TurnGiven>;
   /**
@@ -205,7 +207,8 @@ export const withoutSurface: SessionInputParticipation = {
     if (from !== undefined) throw new Error(NEEDS_SURFACE);
     return null;
   },
-  async startSources() {
+  async startSources(_tx, { readBefore }) {
+    if (readBefore !== undefined) throw new Error(NEEDS_SURFACE);
     return { sources: null, textAuthors: [] };
   },
   async handedOnEnded(_tx, from) {

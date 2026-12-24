@@ -10,7 +10,7 @@ import type {
   ChannelReadGateRefusal,
 } from "./channel-read-gate.ts";
 import { truncatePost } from "./context-assembler.ts";
-import { fittedReadResult } from "./conversation-read-tools.ts";
+import { fittedReadResult, writtenPost } from "./conversation-read-tools.ts";
 import type { ChannelPostReader } from "./ports/channel-post-reader.ts";
 import type {
   ChannelReadStore,
@@ -203,7 +203,9 @@ export function createChannelReads(deps: {
       (JSON.parse(text) as { posts: unknown[] }).posts.length,
     );
     // Slack lets nothing its search gave be stored, so where a post is does
-    // not join the turn's sources: a later delete of it is not followed.
+    // not join the turn's sources: a later delete of it is not followed. Nor is
+    // who wrote it: that the turn searched says it was someone inside
+    // (`unnamedInsideAuthor`), as no other's post comes this far.
     for (const id of new Set(kept.map(({ channel }) => channel.id))) {
       const ofIt = kept.filter(({ channel }) => channel.id === id);
       const recorded = await deps.store.record(turn.turnId, {
@@ -268,9 +270,10 @@ export function createChannelReads(deps: {
         return refuse(turn, "unavailable", { ...place, name: null });
       }
       const sourceOf = (ts: string) => ({ teamId, channelId: place.id, ts });
-      let posts = (
-        await standing(turn, page.posts, (post) => sourceOf(post.ts))
-      ).map(shownPost);
+      const found = await standing(turn, page.posts, (post) =>
+        sourceOf(post.ts),
+      );
+      let posts = found.map(shownPost);
       let { earlierBefore } = page;
       let text: string;
       // Until what is said of the oldest post is said of the oldest kept.
@@ -297,9 +300,14 @@ export function createChannelReads(deps: {
       }
       // Past what the set holds, the channel's own deletes tell: see
       // lockedTurnReadDeleted.
+      const kept = new Set(posts.map(({ ts }) => ts));
+      const written = found.flatMap((post) =>
+        kept.has(post.ts) ? [writtenPost(sourceOf(post.ts), post)] : [],
+      );
       const held = await deps.turns.addDirectSources(
         turn.turnId,
-        posts.map((post) => placeSource(sourceOf(post.ts))),
+        written.map((post) => placeSource(post.place)),
+        written,
       );
       if (!held) return { outcome: "not_holder" };
       const recorded = await deps.store.record(turn.turnId, {

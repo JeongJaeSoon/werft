@@ -7,7 +7,12 @@ import {
   type TurnStatus,
 } from "@werft-ai/contracts";
 import { type Caller, SessionServiceError } from "../access-control/index.ts";
-import { dataBlock, type ThreadOpening } from "../conversations/index.ts";
+import {
+  dataBlock,
+  type StoredSourceSet,
+  type ThreadOpening,
+} from "../conversations/index.ts";
+import type { AuthorStanding } from "../conversations/text-authors.ts";
 import { InstallationConfigUnavailableError } from "../limits/index.ts";
 import type { SessionService } from "../sessions/index.ts";
 import type {
@@ -580,6 +585,9 @@ function stage(
     watched: [] as LookAroundSourceMark[] | "unreadable",
     /** What the channels it watches came to; null while one is still read. */
     channels: [] as LookAroundChannel[] | null,
+    /** What the turns that read them read, and what Slack says of the writers. */
+    read: null as StoredSourceSet | null,
+    standings: [] as AuthorStanding[] | null,
     /** The marks of the last run that went through; null before one. */
     lastMarks: null as LookAroundRunMark[] | null,
     /** The marks each claim was told to keep, in order. */
@@ -721,6 +729,19 @@ function stage(
       return world.watched;
     },
     channels: async () => world.channels,
+    readFor: async (runId) => {
+      if (!world.runs.some(({ id }) => id === runId)) throw new Error("run");
+      return world.read;
+    },
+    carriedAuthors: async (agent, sources) => {
+      expect(agent).toMatchObject({
+        workspaceId: routine.workspaceId,
+        agentId: routine.agentId,
+      });
+      expect(sources).toEqual(world.read);
+      if (world.standings === null) throw new Error("rate limited");
+      return world.standings;
+    },
     sessions: {
       createSession: async (caller, input) => {
         const sessionId = world.open(caller, {} as SessionLinkRecord);
@@ -2466,6 +2487,27 @@ describe("runRoutinePass, a look-around routine that watches a channel", () => {
         "The login page fails. (ts 1766000000.000100: https://slack.com/archives/C0SUPPORT/p1766000000000100)",
       ),
     );
+  });
+
+  test("[보안] its session is told who wrote what the channels' turns read, asked of Slack just before, and waits while Slack holds back", async () => {
+    const { world, pass } = watching([...SOURCES, CHANNEL_SOURCE]);
+    world.watched = marked("abc");
+    world.channels = [channelRead()];
+    world.read = {
+      direct: [{ team_id: "T1", channel_id: "C0SUPPORT", ts: "1.000100" }],
+      inherited: [],
+    };
+    world.standings = null;
+    await pass();
+    expect(world.created).toEqual([]);
+    world.standings = [
+      { kind: "slack_user", teamId: "T1", id: "U1", standing: "member" },
+    ];
+    expect(await pass()).toEqual({ ...NOTHING, started: 1 });
+    expect(world.created[0]?.[1].readBefore).toEqual({
+      sources: world.read,
+      standings: world.standings,
+    });
   });
 
   test("[보안] its session is closed to guests once it watches a channel other than its own, read or skipped, and not for its own alone", async () => {

@@ -14,6 +14,7 @@ import type {
   ConversationToolTurn,
 } from "./ports/conversation-read-tool-store.ts";
 import type { SourceKey } from "./source-sets.ts";
+import type { WrittenPost } from "./text-authors.ts";
 
 const NOW = new Date("2026-11-20T10:00:00.000Z");
 const DAY_MS = 86_400_000;
@@ -69,6 +70,7 @@ function setup() {
     asked: [] as { after: string; before: string; size: number }[],
     recorded: [] as TurnChannelRead[],
     sources: [] as SourceKey[],
+    written: [] as WrittenPost[],
     searched: [] as unknown[],
   };
   const reads = createChannelReads({
@@ -114,8 +116,9 @@ function setup() {
     turns: {
       deletedAmong: async (_workspaceId, posts) =>
         posts.filter(({ ts }) => state.deleted.includes(ts)),
-      async addDirectSources(_turnId, keys) {
+      async addDirectSources(_turnId, keys, written) {
         seen.sources.push(...keys);
+        seen.written.push(...written);
         return state.held;
       },
     },
@@ -361,6 +364,33 @@ describe("a conversation turn reading another channel", () => {
     expect(s.seen.sources).toHaveLength(2);
   });
 
+  test("[보안] keeps who wrote each post it hands on with the post's place, a bot's as its bot", async () => {
+    const s = setup();
+    s.state.page.posts = [
+      post(3, "taken back"),
+      post(2, "a person's"),
+      {
+        ...post(1, "an app's"),
+        author: { kind: "bot", botId: "BCI", slackUserId: "UCI" },
+      },
+    ];
+    s.state.deleted = [tsOf(daysAgo(3))];
+    await s.read({ channel: "support" });
+    const place = (days: number) => ({
+      teamId: "T1",
+      channelId: "C2",
+      ts: tsOf(daysAgo(days)),
+    });
+    expect(s.seen.written).toEqual([
+      { place: place(2), writer: { kind: "slack_user", id: "U1" } },
+      { place: place(1), writer: { kind: "bot", id: "BCI", userId: "UCI" } },
+    ]);
+    expect(s.seen.sources).toEqual([
+      { inputId: null, place: place(2) },
+      { inputId: null, place: place(1) },
+    ]);
+  });
+
   test("[보안] a turn that reports of one channel reads that one and its day, whatever it asked for", async () => {
     const s = setup();
     s.turn.channelReport = { channelId: "C7", since: daysAgo(1) };
@@ -483,6 +513,7 @@ describe("a conversation turn reading another channel", () => {
     expect(read.posts.at(-1).text).toStartWith("39 ");
     expect(read.earlier_before).toBe(read.posts[0].ts);
     expect(s.seen.sources).toHaveLength(read.posts.length);
+    expect(s.seen.written).toHaveLength(read.posts.length);
     expect(s.seen.recorded[0]?.posts).toBe(read.posts.length);
   });
 });

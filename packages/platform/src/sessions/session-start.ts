@@ -160,6 +160,8 @@ export function sessionStart(
         /** As `AcceptSessionInput.closedToGuests`. */
         closedToGuests?: true;
         origin?: SessionInputOrigin;
+        /** As `AcceptSessionInput.readBefore`. */
+        readBefore?: unknown;
         traceContext?: string;
         task?: AcceptSessionTask;
         /** As `appendMessage`'s: channels already asked about as it came. */
@@ -406,6 +408,9 @@ export function sessionStart(
           : { parentConversationId: input.parentConversationId }),
         ...(input.closedToGuests && { closedToGuests: input.closedToGuests }),
         ...(input.origin === undefined ? {} : { origin: input.origin }),
+        ...(input.readBefore === undefined
+          ? {}
+          : { readBefore: input.readBefore }),
         ...(input.traceContext === undefined
           ? {}
           : { traceContext: input.traceContext }),

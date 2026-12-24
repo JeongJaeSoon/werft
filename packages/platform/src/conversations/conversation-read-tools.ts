@@ -56,7 +56,11 @@ import {
   type RoutineDraftSource,
   routineDraftSources,
 } from "./routine-proposal-rules.ts";
-import { placeSource, type SourceKey } from "./source-sets.ts";
+import {
+  placeSource,
+  type SourceKey,
+  type SourcePlace,
+} from "./source-sets.ts";
 import type { WrittenPost } from "./text-authors.ts";
 import { WEB_INPUT_TURN_DECISIONS } from "./web-inputs.ts";
 
@@ -125,6 +129,18 @@ export function fittedReadResult<T>(
     drop(kept);
   }
 }
+
+/** A post as it was read, with who wrote it. */
+export const writtenPost = (
+  place: SourcePlace,
+  { author }: Pick<ConversationThreadMessage, "author">,
+): WrittenPost => ({
+  place,
+  writer:
+    author.kind === "person"
+      ? { kind: "slack_user", id: author.slackUserId }
+      : { kind: "bot", id: author.botId, userId: author.slackUserId },
+});
 
 // A thread keeps its first message, the topic's own start, and loses the
 // oldest replies after it.
@@ -331,25 +347,10 @@ export function createConversationReadTools(deps: {
         (message) => message.ts,
       ),
     );
-    const written = read.messages.flatMap(({ ts, author }): WrittenPost[] =>
-      kept.has(ts)
-        ? [
-            {
-              place: {
-                teamId: thread.teamId,
-                channelId: thread.channelId,
-                ts,
-              },
-              writer:
-                author.kind === "person"
-                  ? { kind: "slack_user", id: author.slackUserId }
-                  : {
-                      kind: "bot",
-                      id: author.botId,
-                      userId: author.slackUserId,
-                    },
-            },
-          ]
+    const { teamId, channelId } = thread;
+    const written = read.messages.flatMap((message) =>
+      kept.has(message.ts)
+        ? [writtenPost({ teamId, channelId, ts: message.ts }, message)]
         : [],
     );
     await sourcesRead(

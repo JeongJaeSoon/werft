@@ -836,6 +836,94 @@ describe("what a look-around run proposed, in its routine's channel", () => {
     expect(await skip(member, elsewhere)).toBe(true);
   });
 
+  test("[보안] read back for a press, it says what the turns that read its run's channels read, and nothing of a channel skipped or another run's", async () => {
+    const conversationId = await channelConversation();
+    const keyAt = (channelId: string, ts: string) => ({
+      team_id: "T1",
+      channel_id: channelId,
+      ts,
+    });
+    const readBy = async (
+      runId: string,
+      channelId: string,
+      state: string,
+      sources: object | null,
+    ) => {
+      const turnId = randomUUID();
+      await client.query(
+        `INSERT INTO conversation_turns (id, workspace_id, agent_id,
+           conversation_id, origin, state, requester_kind, requester_id, sources)
+         VALUES ($1, $2, $3, $4, 'm2', 'running', 'agent', $5, $6)`,
+        [
+          turnId,
+          world.workspaceId,
+          world.agentId,
+          conversationId,
+          world.agentId,
+          sources,
+        ],
+      );
+      await client.query(
+        `INSERT INTO look_around_channels (run_id, source_id, channel_id,
+           state, reason, turn_id)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [
+          runId,
+          randomUUID(),
+          channelId,
+          state,
+          state === "skipped" ? "unavailable" : null,
+          turnId,
+        ],
+      );
+    };
+    // The routine's own channel is home too.
+    await client.query(
+      "UPDATE surface_bindings SET home = true WHERE external_surface_id = 'C1'",
+    );
+    const carded = async (runId: string, ts: string) => {
+      const id = await proposal(runId, "fix it");
+      await post();
+      await sent(lookAroundProposalKey(id as TaskProposalId), ts);
+      return async () => {
+        const proposed = await startable(id);
+        if (!proposed?.lookAround) throw new Error("no card");
+        return proposed.lookAround.read;
+      };
+    };
+    const first = await run();
+    const quiet = await run();
+    await readBy(quiet.runId, "C9", "read", null);
+    await readBy(first.runId, "C1", "read", {
+      direct: [keyAt("C1", "1.000100")],
+      inherited: [keyAt("C1", "1.000050")],
+    });
+    await readBy(first.runId, "C2", "read", {
+      direct: [keyAt("C2", "1.000200")],
+      inherited: [],
+    });
+    await readBy(first.runId, "C3", "skipped", {
+      direct: [keyAt("C3", "1.000300")],
+      inherited: [],
+    });
+    const readOfFirst = await carded(first.runId, "100.000300");
+    const read = await readOfFirst();
+    expect(read?.direct).toHaveLength(2);
+    expect(read).toEqual({
+      direct: expect.arrayContaining([
+        keyAt("C1", "1.000100"),
+        keyAt("C2", "1.000200"),
+      ]),
+      inherited: [keyAt("C1", "1.000050")],
+    });
+    await client.query(
+      `UPDATE conversation_turns SET sources = sources || '{"overflow": true}'
+       WHERE sources->'direct' @> '[{"channel_id": "C2"}]'`,
+    );
+    expect((await readOfFirst())?.overflow).toBe(true);
+    expect(await (await carded(quiet.runId, "100.000400"))()).toBeNull();
+  });
+
   test("its task's own post is kept once, for its starter alone, and its card closes as started", async () => {
     const conversationId = await channelConversation();
     const { runId } = await run();
