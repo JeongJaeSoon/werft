@@ -1,0 +1,38 @@
+/** One message of a thread as `conversations.replies` gives it. */
+export type SlackThreadMessage = {
+  ts: string;
+  /** The person who wrote it; absent for some bot posts. */
+  user?: string;
+  /** Set when an app or a bot posted it. */
+  botId?: string;
+  subtype?: string;
+  text: string;
+  /** Set when files came with it. */
+  fileCount?: number;
+};
+
+/**
+ * `conversations.replies` (`channels:history`, `groups:history`,
+ * `im:history`, which an agent's app already holds): one thread from its
+ * first message, one page. Slack's Tier 3.
+ */
+export interface SlackThreadApi {
+  threadReplies(
+    botToken: string,
+    input: {
+      channelId: string;
+      threadTs: string;
+      limit: number;
+      /** Only the replies from this ts on, itself included; the thread's first message comes with them. */
+      oldest?: string;
+      /** Only the replies up to this ts, itself included. */
+      latest?: string;
+      /** A page's `nextCursor`: the next page of the same ask. */
+      cursor?: string;
+    },
+  ): Promise<{
+    messages: SlackThreadMessage[];
+    /** Null when the range has no more. */
+    nextCursor: string | null;
+  }>;
+}

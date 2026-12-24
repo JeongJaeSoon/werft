@@ -14,6 +14,9 @@ import {
 import { z } from "zod";
 import type { SlackCodeChannelApi } from "./slack-code-channel-trial.ts";
 import { slackFileCount } from "./slack-files.ts";
+import type { SlackThreadApi, SlackThreadMessage } from "./slack-thread-api.ts";
+
+export type { SlackThreadApi, SlackThreadMessage };
 
 // The App Configuration API calls the platform makes with a workspace's
 // config token: rotating the token and creating, updating and deleting the
@@ -526,45 +529,6 @@ export type SlackPeoplePage = {
 /** `users.list` (`users:read`), Slack's Tier 2: everyone, page after page. */
 export interface SlackPeopleDirectoryApi {
   listPeople(token: string, cursor: string | null): Promise<SlackPeoplePage>;
-}
-
-/** One message of a thread as `conversations.replies` gives it. */
-export type SlackThreadMessage = {
-  ts: string;
-  /** The person who wrote it; absent for some bot posts. */
-  user?: string;
-  /** Set when an app or a bot posted it. */
-  botId?: string;
-  subtype?: string;
-  text: string;
-  /** Set when files came with it. */
-  fileCount?: number;
-};
-
-/**
- * `conversations.replies` (`channels:history`, `groups:history`,
- * `im:history`, which an agent's app already holds): one thread from its
- * first message, one page. Slack's Tier 3.
- */
-export interface SlackThreadApi {
-  threadReplies(
-    botToken: string,
-    input: {
-      channelId: string;
-      threadTs: string;
-      limit: number;
-      /** Only the replies from this ts on, itself included; the thread's first message comes with them. */
-      oldest?: string;
-      /** Only the replies up to this ts, itself included. */
-      latest?: string;
-      /** A page's `nextCursor`: the next page of the same ask. */
-      cursor?: string;
-    },
-  ): Promise<{
-    messages: SlackThreadMessage[];
-    /** Null when the range has no more. */
-    nextCursor: string | null;
-  }>;
 }
 
 /** A message at the top of a channel, as `conversations.history` gives it. */
