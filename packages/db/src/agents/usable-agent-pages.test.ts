@@ -9,6 +9,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   agents,
+  agentUsage,
   memberTeamMembers,
   memberTeams,
   workspaces,
@@ -96,6 +97,19 @@ describe("usable agents read on in pages", () => {
     expect(next.map((row) => row.agent.id)).toEqual(w.order.slice(2, 3));
   });
 
+  test("a key held by an agent lists that agent alone, a key of no person and no agent nothing", async () => {
+    const w = await world();
+    const store = createPostgresAgentStore(db);
+    const page = { after: null, size: 10 };
+    const [held = ""] = w.order;
+    const listed = async (keyAgentId: string | null) =>
+      (await store.listUsable(w.ws, { userId: null, keyAgentId }, page)).map(
+        (row) => row.agent.id,
+      );
+    expect(await listed(held)).toEqual([held]);
+    expect(await listed(null)).toEqual([]);
+  });
+
   test("a cursor the store did not issue throws InvalidCursorError", async () => {
     const w = await world();
     const store = createPostgresAgentStore(db);
@@ -113,7 +127,7 @@ describe("usable agents read on in pages", () => {
     }
   });
 
-  test("a member reading pages of two never gets an agent of a team they are not on, on any page", async () => {
+  test("a member reading pages of two never gets an agent they may not use, on any page", async () => {
     const ws = randomUUID();
     await db
       .insert(workspaces)
@@ -145,14 +159,23 @@ describe("usable agents read on in pages", () => {
       ["seven", "2026-12-01 00:00:00.000007+00", null],
     ] as const) {
       const releaseId = await makeFixtureRelease(db, { workspaceId: ws });
-      await db
+      const [made] = await db
         .update(agents)
         .set({
           name,
           createdAt: sql`${when}::timestamptz`,
           ...(team === null ? {} : { managingTeamId: team }),
         })
-        .where(eq(agents.activeReleaseId, releaseId));
+        .where(eq(agents.activeReleaseId, releaseId))
+        .returning({ id: agents.id });
+      if (team === null || made === undefined) continue;
+      await db
+        .insert(agentUsage)
+        .values({ agentId: made.id, workspaceId: ws, scope: "private" })
+        .onConflictDoUpdate({
+          target: agentUsage.agentId,
+          set: { scope: "private" },
+        });
     }
     const store = createPostgresAgentStore(db);
     const names = async (caller: typeof admin) => {

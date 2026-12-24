@@ -21,6 +21,7 @@ import {
   INCOMPATIBLE_CHECKPOINT_REASON,
   RUNTIME_RETIRED_REASON,
 } from "./restore-failures.ts";
+import { OWN_INPUT_STOPPED_REASON } from "./stop-control.ts";
 
 /**
  * A column of a row the purge leaves as a skeleton: kept as it is, or
@@ -61,6 +62,7 @@ const TURN_REASON_CODES: readonly string[] = [
   "closed",
   "terminated",
   "stop_requested",
+  OWN_INPUT_STOPPED_REASON,
   "execution_gone",
   "operator_abandoned",
   "operator_confirmed",

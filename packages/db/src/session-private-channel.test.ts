@@ -404,6 +404,7 @@ describe("private_channel sessions on the reads", () => {
             createdByApiKeyId: null,
             agentReleaseId: null,
           },
+          true,
         ),
       );
     expect(await reach({ userId: member, apiKeyId: null })).toBe("ok");
@@ -508,6 +509,7 @@ describe("private_channel sessions on the reads", () => {
             createdByApiKeyId: null,
             agentReleaseId: null,
           },
+          true,
         ),
       );
     expect(await reach({ userId: requester, apiKeyId: null })).toBe("ok");

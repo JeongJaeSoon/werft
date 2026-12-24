@@ -30,6 +30,7 @@ import {
 } from "./ports/pending-requests.ts";
 import { requesterInactive } from "./session-refusals.ts";
 import { idempotencyConflict, selfApproval } from "./session-service.ts";
+import { viewerFor } from "./session-viewer.ts";
 
 const STOPPED_BY: Record<RequestStopReason, string> = {
   [REQUEST_CANCELLED_BY_AGENT_STOP]: "An emergency stop of the agent",
@@ -114,16 +115,19 @@ export function createPendingRequestService(deps: {
         open === undefined || judged === null
           ? null
           : open.filter((_, index) => judged[index] === true);
+      const { viewer } = await viewerFor(authorization, actor);
       const listed =
         mine === null
           ? await store.listOpenAcross(
               actor.ownerId,
+              viewer,
               ANSWERABLE_PENDING_REQUESTS_MAX + 1,
             )
           : mine.length === 0
             ? []
             : await store.listOpenAcross(
                 actor.ownerId,
+                viewer,
                 ANSWERABLE_PENDING_REQUESTS_MAX,
                 mine
                   .slice(0, ANSWERABLE_PENDING_REQUESTS_MAX)
@@ -143,6 +147,7 @@ export function createPendingRequestService(deps: {
             session_id: item.sessionId,
             session_title: item.sessionTitle,
             agent_name: item.agentName,
+            ...(item.agentHidden ? { agent_hidden: true as const } : {}),
             request: { ...item.request, answerable: true },
           })),
         ...(mine === null

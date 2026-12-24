@@ -76,7 +76,8 @@ export function ToolCalls({
                   children: call.title ?? call.session_id,
                 })}
                 <Text as="span" variant="meta" className="leading-4">
-                  {call.agent === null ? "" : `${call.agent} · `}
+                  {call.agent_hidden && `${messages.hiddenAgent} · `}
+                  {call.agent !== null && `${call.agent} · `}
                   <TableTime value={call.occurred_at} locale={locale} />
                 </Text>
               </span>

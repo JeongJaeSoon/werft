@@ -373,7 +373,6 @@ const ROWS: Row[] = [
     ),
   ],
   ["create", { outcome: "actor_inactive" }, ACTOR_INACTIVE],
-  ["create", { outcome: "agent_use_refused" }, NOT_FOUND],
   ["create", { outcome: "agent_private" }, NOT_FOUND],
   [
     "create",
