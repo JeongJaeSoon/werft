@@ -20,7 +20,7 @@ import {
 import type { Database } from "../queries.ts";
 import {
   closeSessionRow,
-  INSTALLATION_STORAGE_SCOPE,
+  emptyJoinedSlackTurns,
   leaveToPurge,
   lockSessionForControl,
 } from "../sessions/index.ts";
@@ -259,48 +259,6 @@ function handOver(
   });
 }
 
-/**
- * The install's Slack messages taken into sessions it did not start: a web
- * session whose thread it joined keeps what was written on the web and what
- * the agent answered, without them. A turn yet to run keeps its message.
- */
-async function emptyJoinedTurns(tx: Database, b: Install, upTo?: string) {
-  const [row] = rowsOf<{ emptied: number; unrun: number }>(
-    await tx.execute(sql`
-      WITH held AS (
-        SELECT t.id, t.status, octet_length(t.message) AS bytes FROM turns t
-        WHERE t.channel = 'slack' AND t.message <> ''
-          AND t.slack_message ->> 'team_id' = ${b.team_id}
-          ${madeBy("t.created_at", upTo)}
-          AND t.session_id IN (
-            SELECT l.session_id FROM session_links l
-            JOIN sessions s ON s.id = l.session_id
-            WHERE l.installation_id = ${b.installation_id}::uuid
-              AND s.workspace_id = ${b.workspace_id}::uuid
-              AND NOT (s.channel IS NOT DISTINCT FROM 'slack'
-                AND l.installation_id = (SELECT f.installation_id
-                  FROM session_links f WHERE f.session_id = s.id
-                  ORDER BY f.created_at, f.id LIMIT 1)))
-        FOR UPDATE OF t),
-      emptied AS (
-        UPDATE turns SET message = '' FROM held
-        WHERE turns.id = held.id AND held.status NOT IN ('queued', 'running')
-        RETURNING held.bytes),
-      freed AS (
-        UPDATE storage_usage
-        SET bytes = greatest(storage_usage.bytes
-          - (SELECT coalesce(sum(bytes), 0) FROM emptied), 0),
-          updated_at = now()
-        WHERE scope = ${INSTALLATION_STORAGE_SCOPE}
-          AND (SELECT coalesce(sum(bytes), 0) FROM emptied) > 0
-        RETURNING 1)
-      SELECT (SELECT count(*) FROM emptied)::int AS emptied,
-        (SELECT count(*) FROM held
-          WHERE status IN ('queued', 'running'))::int AS unrun`),
-  );
-  return { emptied: row?.emptied ?? 0, waiting: (row?.unrun ?? 0) > 0 };
-}
-
 const sum = (a: SlackUninstallPurgeCounts, b: SlackUninstallPurgeCounts) => {
   const total = { ...a };
   for (const [kind, n] of Object.entries(b)) {
@@ -333,7 +291,7 @@ export function createPostgresSlackUninstallPurge(
       );
       if (!booking) return undefined;
       const records = await purgeConversationRecords(tx, booking);
-      const turns = await emptyJoinedTurns(tx, booking);
+      const turns = await emptyJoinedSlackTurns(tx, booking);
       const counts = { ...records.counts, joined_turns: turns.emptied };
       const waiting = records.waiting || turns.waiting || busy > 0;
       await tx.execute(sql`
@@ -434,7 +392,7 @@ export function purgeSlackInstallAgain(
     );
     if (revoked !== "revoked") return true;
     const records = await purgeConversationRecords(tx, install, record.at);
-    const turns = await emptyJoinedTurns(tx, install, record.at);
+    const turns = await emptyJoinedSlackTurns(tx, install, record.at);
     const sessions = rowsOf(await tx.execute(startedSessions(install)));
     // Whatever a pass would still have to come back for keeps its booking,
     // and so does a removal made after the pass.
