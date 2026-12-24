@@ -136,6 +136,7 @@ import { registerRoutineRoutes } from "./routes/agents/routines.ts";
 import { registerAgentWebSearchRoutes } from "./routes/agents/web-search.ts";
 import { registerApiConnectionRoutes } from "./routes/extensions/api-connections/routes.ts";
 import { registerAgentWorkspaceMcpRoutes } from "./routes/extensions/mcp/agent-mcp.ts";
+import { registerPersonalMcpConnectionRoutes } from "./routes/extensions/mcp/personal-mcp-connections.ts";
 import { registerWorkspaceMcpServerRoutes } from "./routes/extensions/mcp/workspace-mcp-servers.ts";
 import { registerSkillRepositoryRoutes } from "./routes/extensions/skills/skill-repositories.ts";
 import { registerSkillRoutes } from "./routes/extensions/skills/skills.ts";
@@ -343,6 +344,7 @@ function apiApp() {
       registerAgentUsageRoutes(router, {} as AgentUsageService);
       registerAgentCallerLimitsRoutes(router, {} as AgentCallerLimitsService);
       registerWorkspaceMcpServerRoutes(router, {} as WorkspaceMcpService);
+      registerPersonalMcpConnectionRoutes(router, {} as WorkspaceMcpService);
       registerApiConnectionRoutes(router, {} as ApiConnectionService);
       registerEgressDestinationRoutes(router, {} as EgressDestinationService);
       registerEgressAllowRequestRoutes(router, {} as EgressAllowRequestService);
@@ -394,7 +396,11 @@ function apiApp() {
         {} as Parameters<typeof registerGitHubPackagesRoutes>[1],
       );
       registerAgentGitHubRoutes(router, {} as AgentGitHubService);
-      registerAgentWorkspaceMcpRoutes(router, {} as AgentWorkspaceMcpService);
+      registerAgentWorkspaceMcpRoutes(
+        router,
+        {} as AgentWorkspaceMcpService,
+        {} as WorkspaceMcpService,
+      );
       registerAgentPullRequestRoutes(router, {} as AgentPullRequestService);
       registerGitHubWorkRoutes(router, {} as GitHubWorkService);
       registerSessionAttributionRoutes(router, {} as SessionAttributionService);

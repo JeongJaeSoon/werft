@@ -45,6 +45,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { notifyAfterCommit } from "../commit-notices.ts";
+import { madeBy } from "../deletion-records.ts";
 import {
   closeLeaseEndedTurnCalls,
   topicCallInProgress,
@@ -401,6 +402,33 @@ export const threadTopicKeepsUnansweredInput = (thread: {
     AND tp.slack_channel_id = ${thread.channelId}
     AND tp.slack_thread_ts = ${thread.threadTs}
     AND q.input_unanswered_at IS NOT NULL)`;
+
+export async function clearInstallTurnInputs(
+  tx: Database,
+  installationId: string,
+  upTo?: string,
+) {
+  const installTurns = sql`
+    SELECT id FROM conversation_turns
+    WHERE slack_installation_id = ${installationId}::uuid
+      ${madeBy("created_at", upTo)}`;
+  const sealedInputs = rowsOf(
+    await tx.execute(sql`
+      UPDATE conversation_turn_queue
+      SET search_pass = NULL, turn_nonce = NULL, turn_ciphertext = NULL,
+        input_kept_until = NULL, input_unanswered_at = NULL
+      WHERE turn_id IN (${installTurns}) AND state <> 'queued'
+        AND turn_nonce IS NOT NULL
+      RETURNING turn_id`),
+  ).length;
+  // A queued turn may not be emptied; the queue ends it on its own.
+  const queued = rowsOf(
+    await tx.execute(sql`
+      SELECT 1 FROM conversation_turn_queue
+      WHERE turn_id IN (${installTurns}) AND state = 'queued' LIMIT 1`),
+  ).length;
+  return { sealedInputs, queued };
+}
 
 /** Lets go at once of the unanswered inputs of a message Slack deleted. */
 export async function dropUnansweredInputsOf(

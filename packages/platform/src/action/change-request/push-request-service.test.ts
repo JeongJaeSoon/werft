@@ -24,6 +24,7 @@ import type {
 import { mayDecidePush } from "./push-decision.ts";
 import { createPushRequestService } from "./push-request-service.ts";
 
+const WORKSPACE = crypto.randomUUID();
 const SESSION = "11111111-1111-4111-8111-111111111111";
 const PUSH = "22222222-2222-4222-8222-222222222222";
 const CATALOG = {
@@ -42,7 +43,7 @@ describe("push request access", () => {
     const installation: Principal = {
       kind: "installation",
       id: "inst-1",
-      owner_id: "owner-a",
+      owner_id: WORKSPACE,
       workspace_id: "9d2c4e61-8a3b-4f70-b1e5-6c0a7d3f2b98",
       scopes: ["sessions:approve"],
     };
@@ -92,14 +93,14 @@ describe("push request access", () => {
       },
     });
     const actor = {
-      caller: testCaller("owner-a"),
+      caller: testCaller(WORKSPACE),
       principal: {
         kind: "api_key",
         id: "key-1",
-        owner_id: "owner-a",
+        owner_id: WORKSPACE,
         scopes: [],
       } as unknown as Principal,
-      ownerId: "owner-a",
+      ownerId: WORKSPACE,
     };
     const session = "aaaaaaaa-1111-4111-8111-bbbbbbbbbbbb";
     await push
@@ -111,15 +112,15 @@ describe("push request access", () => {
 
   test("a stopped session refuses push with a receipt even with a replay key", async () => {
     const request = {
-      caller: testCaller("owner-a"),
+      caller: testCaller(WORKSPACE),
       principal: {
         kind: "api_key",
-        id: "owner-a",
-        owner_id: "owner-a",
-        workspace_id: null,
+        id: WORKSPACE,
+        owner_id: WORKSPACE,
+        workspace_id: WORKSPACE,
         scopes: ["sessions:write"],
       } as Principal,
-      ownerId: "owner-a",
+      ownerId: WORKSPACE,
     };
     const refusals: PushRefusalRecord[] = [];
     const service = createPushRequestService({
@@ -189,15 +190,15 @@ describe("push request access", () => {
       catalog: CATALOG,
     });
     const actor = {
-      caller: testCaller("owner-a"),
+      caller: testCaller(WORKSPACE),
       principal: {
         kind: "api_key",
         id: "key-1",
-        owner_id: "owner-a",
-        workspace_id: null,
+        owner_id: WORKSPACE,
+        workspace_id: WORKSPACE,
         scopes: ["sessions:read", "sessions:write", "sessions:approve"],
       } as Principal,
-      ownerId: "owner-a",
+      ownerId: WORKSPACE,
     };
     const attempts = [
       push.create(actor, SESSION, { idempotencyKey: "k-1" }),
@@ -294,15 +295,15 @@ describe("a push to another repository", () => {
       },
     });
     const actor = {
-      caller: testCaller("owner-a"),
+      caller: testCaller(WORKSPACE),
       principal: {
         kind: "api_key",
-        id: "owner-a",
-        owner_id: "owner-a",
-        workspace_id: null,
+        id: WORKSPACE,
+        owner_id: WORKSPACE,
+        workspace_id: WORKSPACE,
         scopes: ["sessions:write"],
       } as Principal,
-      ownerId: "owner-a",
+      ownerId: WORKSPACE,
     };
     const to = (repository_id?: string) =>
       push
@@ -656,15 +657,15 @@ describe("a push request is approved by policy or refused", () => {
       },
     });
     const actor = {
-      caller: testCaller("owner-a"),
+      caller: testCaller(WORKSPACE),
       principal: {
         kind: "api_key",
-        id: "owner-a",
-        owner_id: "owner-a",
-        workspace_id: null,
+        id: WORKSPACE,
+        owner_id: WORKSPACE,
+        workspace_id: WORKSPACE,
         scopes: ["sessions:write"],
       } as Principal,
-      ownerId: "owner-a",
+      ownerId: WORKSPACE,
     };
     return { push, actor, created };
   }

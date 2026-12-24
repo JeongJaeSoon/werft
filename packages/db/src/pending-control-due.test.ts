@@ -5,14 +5,13 @@ import {
   type PendingControlRequest,
 } from "@werft-ai/contracts";
 import {
-  createAuthorizationPolicy,
+  type Caller,
   createPendingRequestService,
   type SessionCatalog,
   type WorkerGateway,
   type WorkerPendingStore,
   workerTokenHash,
 } from "@werft-ai/platform";
-import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
@@ -25,6 +24,8 @@ import * as schema from "./schema.ts";
 import { attempts, sessions, turns, workerCredentials } from "./schema.ts";
 import { createPostgresRepositoryAttachments } from "./sessions/repository-attachments.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
+import { newWorkspaceAdmin } from "./testing/people.ts";
+import { databasePolicy } from "./testing/policy.ts";
 import { claimedSession } from "./testing/sessions.ts";
 import { testSessionCatalog } from "./testing/spec-pins.ts";
 
@@ -35,7 +36,6 @@ import { testSessionCatalog } from "./testing/spec-pins.ts";
  * refuse sends the poll to it, so its answers are the ones it always gave.
  */
 
-const OWNER = testCaller("00000000-0000-4000-8000-00000000000a");
 const CATALOG: SessionCatalog = testSessionCatalog({
   provider: {
     kind: "litellm",
@@ -65,6 +65,7 @@ let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
 let store: WorkerPendingStore;
 let gateway: WorkerGateway;
+let owner: Caller;
 /** pendingControlAtomic calls, the ones that lock the session row. */
 let fencedReads: number;
 /** pendingControlDue calls. */
@@ -75,6 +76,7 @@ let afterQuestion: (() => Promise<void>) | undefined;
 beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema });
+  owner = await newWorkspaceAdmin(db);
   store = createPostgresWorkerPendingStore(db);
   fencedReads = 0;
   dueAsked = 0;
@@ -107,7 +109,7 @@ afterEach(async () => {
 
 /** A claimed session whose first turn runs on its worker. */
 async function runningTurn() {
-  const worker = await claimedSession(db, gateway, OWNER);
+  const worker = await claimedSession(db, gateway, owner);
   const { principal, scope } = worker;
   const next = await gateway.nextInput(principal, scope);
   if (!next.input) throw new Error("no input delivered");
@@ -147,9 +149,9 @@ async function ask({ principal, scope, turnId }: Running) {
 
 async function answer(sessionId: string, requestId: string) {
   await createPendingRequestService({
-    authorization: createAuthorizationPolicy(),
+    authorization: databasePolicy(db),
     store: createPostgresPendingRequests(db),
-  }).answer(OWNER, sessionId, {
+  }).answer(owner, sessionId, {
     idempotencyKey: crypto.randomUUID(),
     body: { request_id: requestId, kind: "permission", decision: "allow" },
   });
@@ -157,7 +159,7 @@ async function answer(sessionId: string, requestId: string) {
 
 async function interrupt(sessionId: string, turnId: string) {
   const accepted = await createPostgresTurnInterrupts(db).interruptAtomic({
-    principal: OWNER,
+    principal: owner,
     sessionId,
     idempotencyKey: crypto.randomUUID(),
     payloadHash: crypto.randomUUID(),
@@ -600,7 +602,7 @@ describe("a pendingControl poll asked with its token in one statement", () => {
       .set({ attachedRepositoryIds: [] })
       .where(eq(sessions.id, running.sessionId));
     const requested = await attachments.request({
-      ownerId: OWNER.ownerId,
+      ownerId: owner.ownerId,
       sessionId: running.sessionId,
       attemptId: running.fence.attemptId,
       repositoryId: "docs",
@@ -718,7 +720,7 @@ describe("a pendingControl poll's quiet verdict", () => {
       .set({ attachedRepositoryIds: [] })
       .where(eq(sessions.id, running.sessionId));
     const requested = await createPostgresRepositoryAttachments(db).request({
-      ownerId: OWNER.ownerId,
+      ownerId: owner.ownerId,
       sessionId: running.sessionId,
       attemptId: running.fence.attemptId,
       repositoryId: "docs",

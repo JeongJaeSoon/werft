@@ -1,9 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { statSync } from "node:fs";
-import { rm } from "node:fs/promises";
 import { dirname } from "node:path";
 import {
-  agentIdSchema,
   CHANNEL_READ_TOOL_VALUES,
   CONVERSATION_RUNTIME_ENROLL_SOCKET,
   CONVERSATION_TOPIC_SESSION_MAX_BYTES,
@@ -12,16 +10,11 @@ import {
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationInputId,
   type ConversationRollout,
-  type ConversationTurnCallRefusal,
   type ConversationTurnId,
-  type ConversationTurnState,
   conversationDecisionTools,
-  conversationIdSchema,
   conversationInputIdSchema,
   conversationRepositoryReadTools,
-  conversationTopicIdSchema,
   conversationTurnIdSchema,
-  workspaceIdSchema,
 } from "@werft-ai/contracts";
 import { FOLLOW_UP_TOOL } from "@werft-ai/contracts/follow-ups";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -32,8 +25,6 @@ import {
   type ConversationRuntimeBearer,
   type ConversationRuntimeTokenStore,
   type ConversationRuntimeTurns,
-  type ConversationTurnLimitReached,
-  type ConversationTurnOutcome,
   type ConversationTurnQueue,
   connectionOf,
   type FollowUpTool,
@@ -61,9 +52,6 @@ import {
   webInputTurnRefusal,
   webInputTurnRefused,
 } from "@werft-ai/platform";
-import type { Server } from "bun";
-import { z } from "zod";
-import type { AmbiguousPathGuard } from "./ambiguous-path.ts";
 import { kubernetesEnrollmentFromServiceAccount } from "./kubernetes-enrollment.ts";
 
 // A bearer an operator could type from memory is not a lock.
@@ -76,28 +64,21 @@ const WORKER_BEARER_PREFIXES = ["wln_", "wsc_"] as const;
 // the bearer alone, and a token the server issued is never the API's own, so
 // a runtime bearer put in the API's environment never looks like one.
 const SERVER_MADE_PREFIXES = [...WORKER_BEARER_PREFIXES, "wrt_"] as const;
-export const DEFAULT_CONVERSATION_TURN_SOCKET =
-  "/tmp/werft-conversation-turns.sock";
-/** Under it the operator's socket lists and revokes runtime tokens. */
-export const OPERATOR_RUNTIME_TOKENS_PATH = "/conversation-runtime-tokens";
 
-// What an operator's turn may use at most. The engine's own request (its
-// system prompt, with no tools) is about 16 KiB before the input. What its
-// agent's instructions add is allowed as a runtime takes the turn
+// What a turn may use at most. The engine's own request (its system prompt,
+// with no tools) is about 16 KiB before the input. What its agent's
+// instructions add is allowed as a runtime takes the turn
 // (createTopicSessionChecks).
-export const OPERATOR_TURN_MAX_TOKENS = 4_096;
-export const OPERATOR_TURN_MAX_REQUEST_BYTES =
-  CONVERSATION_TOPIC_SESSION_MAX_BYTES;
-// How long an operator's queued turn, or an overheard post's, waits with no
-// runtime there to take it (a person's post waits `PERSON_TURN_TAKE_MS`).
-// While one is, it waits for its place however long that is.
-export const OPERATOR_TURN_TAKE_MS = 30_000;
+export const TURN_MAX_TOKENS = 4_096;
+export const TURN_MAX_REQUEST_BYTES = CONVERSATION_TOPIC_SESSION_MAX_BYTES;
+// How long a queued turn no person asked for waits with no runtime there to
+// take it (a person's post waits `PERSON_TURN_TAKE_MS`). While one is, it
+// waits for its place however long that is.
+export const TURN_TAKE_MS = 30_000;
 
 export type ConversationRuntimeConfig = {
   /** The bearers the runtime's routes accept: the current one, then the one being rotated out. */
   tokens: readonly string[];
-  /** Where an operator in this container starts a turn. */
-  socketPath: string;
 };
 
 /** Whether the folder Compose mounts for the enrolment socket is there. */
@@ -121,8 +102,8 @@ export const runtimeCanEnroll = (
 
 /**
  * The runtime is on when a bearer is set or a runtime can enrol for its own.
- * Otherwise it is off: its routes are not served and an operator's turn is
- * refused. Without a set bearer only enrolled ones open the routes.
+ * Otherwise it is off: its routes are not served. Without a set bearer only
+ * enrolled ones open the routes.
  * `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` is the bearer being rotated out,
  * accepted beside the current one until the runtime has restarted on the new
  * value.
@@ -157,8 +138,6 @@ export function conversationRuntimeConfigFromEnv(
   }
   return {
     tokens: [current, previous].filter((token) => token !== undefined),
-    socketPath:
-      env.CONVERSATION_TURN_SOCKET || DEFAULT_CONVERSATION_TURN_SOCKET,
   };
 }
 
@@ -254,49 +233,6 @@ export async function conversationRuntimeRoutes<
   };
 }
 
-export const operatorTurnRequestSchema = z
-  .object({
-    workspace_id: workspaceIdSchema,
-    agent_id: agentIdSchema,
-    conversation_id: conversationIdSchema,
-    topic_id: conversationTopicIdSchema,
-    text: z.string().min(1).max(CONVERSATION_TURN_TEXT_MAX),
-    // Who ran the command, as its process saw itself: for the log only.
-    operator: z
-      .object({
-        user: z.string().regex(/^[\w.@:-]{1,64}$/),
-        host: z.string().regex(/^[\w.-]{1,255}$/),
-      })
-      .strict(),
-  })
-  .strict();
-export type OperatorTurnRequest = z.infer<typeof operatorTurnRequestSchema>;
-
-export type OperatorTurnResult =
-  | { outcome: "invalid_request" }
-  // No runtime has asked for a turn lately: none is running, or none reaches this API.
-  | { outcome: "no_runtime" }
-  | { outcome: "unknown_agent" }
-  // The conversation is not the agent's, or the topic not the conversation's.
-  | { outcome: "unknown_conversation" }
-  // An admin emergency-stopped the agent in the conversation's channel.
-  | { outcome: "channel_stopped" }
-  | { outcome: "no_active_release" }
-  // The release's connection is gone, or serves no Messages.
-  | { outcome: "connection_unavailable" }
-  | {
-      outcome: "ended";
-      turn_id: string;
-      turn: ConversationTurnOutcome;
-      // How the turn's record ended: decided, no_decision or voided_by_delete.
-      recorded: ConversationTurnState | null;
-      // The last call the turn asked for was refused, and why: the turn
-      // ended on it.
-      refused?: ConversationTurnCallRefusal;
-      // The limit that ended the turn, and who held it there.
-      limit_reached?: ConversationTurnLimitReached;
-    };
-
 /**
  * Whether a turn may start on the agent's active release: the runtime its
  * stored snapshot names, read raw, is one this build installs. An older
@@ -311,150 +247,10 @@ function turnRunsHere(
 }
 
 /**
- * Starts one conversation turn for an operator: writes the turn and its
- * permit, queues the turn for the runtime, waits for how it ends and then
- * ends the turn's row and permit. Each provider call the turn makes is
- * reserved on the agent's account as an operator's call when the proxy asks.
- * Beside a person's mention under rollout `on` (createMentionConversationTurns),
- * the only way a turn starts.
- */
-export function createOperatorConversationTurns(deps: {
-  turns: ConversationRuntimeTurns;
-  calls: Pick<ConversationCalls, "issueOperatorTurn" | "endTurn">;
-  agents: Pick<AgentStore, "get">;
-  catalog: Pick<SessionCatalog, "connections">;
-  /** The runtime kinds this build installs; see `turnRunsHere`. */
-  runtimeKinds: readonly string[];
-  /** Whether a runtime is there to take the turn, whichever API it asks. */
-  liveRuntimes: () => Promise<{ runtimes: number }>;
-  now?: () => Date;
-}) {
-  const now = deps.now ?? (() => new Date());
-  return {
-    async run(request: OperatorTurnRequest): Promise<OperatorTurnResult> {
-      // Before the turn is written: one nobody takes stays running until
-      // its wait ends.
-      if ((await deps.liveRuntimes()).runtimes === 0) {
-        return { outcome: "no_runtime" };
-      }
-      const agent = await deps.agents.get(
-        request.workspace_id,
-        request.agent_id,
-      );
-      if (agent === null) return { outcome: "unknown_agent" };
-      const release = agent.active_release;
-      if (release === null) return { outcome: "no_active_release" };
-      const connection = connectionOf(deps.catalog, release.connection_id);
-      const model = release.runtime_config_snapshot.model;
-      if (
-        connection === undefined ||
-        typeof model !== "string" ||
-        !turnRunsHere(release, deps.runtimeKinds)
-      ) {
-        return { outcome: "connection_unavailable" };
-      }
-      const turnId = conversationTurnIdSchema.parse(crypto.randomUUID());
-      const issued = await deps.calls.issueOperatorTurn({
-        workspaceId: request.workspace_id,
-        agentId: request.agent_id,
-        conversationId: request.conversation_id,
-        topicId: request.topic_id,
-        turnId,
-        operator: `${request.operator.user}@${request.operator.host}`,
-        // For a short wait and a run. One that waits longer for its place
-        // has its permit set to its lease's end as it is handed out.
-        ttlMs: OPERATOR_TURN_TAKE_MS + CONVERSATION_TURN_LEASE_MS,
-        releaseId: release.id,
-        connectionId: release.connection_id,
-        model,
-        maxTokens: OPERATOR_TURN_MAX_TOKENS,
-        maxRequestBytes: OPERATOR_TURN_MAX_REQUEST_BYTES,
-      });
-      if (issued.outcome === "unknown_agent")
-        return { outcome: "unknown_agent" };
-      if (issued.outcome === "unavailable") {
-        return { outcome: "connection_unavailable" };
-      }
-      if (
-        issued.outcome === "unknown_conversation" ||
-        issued.outcome === "channel_stopped"
-      ) {
-        return { outcome: issued.outcome };
-      }
-      let turn: ConversationTurnOutcome | null;
-      try {
-        // One clock read: the queue keeps takeBy - now as the turn's wait.
-        const at = now();
-        const takeBy = new Date(at.getTime() + OPERATOR_TURN_TAKE_MS);
-        // An operator's input is its own: in no conversation_inputs row,
-        // and tried once.
-        const inputId = conversationInputIdSchema.parse(crypto.randomUUID());
-        const queued = await deps.turns.queue.enqueue(
-          {
-            turn_id: turnId,
-            scope: {
-              workspace_id: request.workspace_id,
-              agent_id: request.agent_id,
-              conversation_id: request.conversation_id,
-              topic_id: request.topic_id,
-            },
-            model,
-            provider: {
-              kind: connection.provider.kind,
-              endpoint: connection.provider.endpoint,
-              auth: { kind: "egress_token", token: issued.token },
-            },
-            call: { max_tokens: OPERATOR_TURN_MAX_TOKENS },
-            input: { id: inputId, text: request.text },
-            // Assembled when a runtime takes the turn.
-            fresh_input: { id: crypto.randomUUID(), text: request.text },
-            // The requester issueOperatorTurn wrote.
-            decision_tools: [
-              ...conversationDecisionTools("operator", issued.place),
-            ],
-          },
-          {
-            inputId,
-            attempt: 1,
-            // A person called it from the CLI and waits for its answer.
-            priorityClass: "called",
-            requester: {
-              kind: "operator",
-              id: `${request.operator.user}@${request.operator.host}`,
-            },
-            takeBy,
-            now: at,
-          },
-        );
-        // Ended between its permit and the queue (a stop): it never runs.
-        if (queued === "ended") return { outcome: "channel_stopped" };
-        turn = await deps.turns.ended(turnId);
-      } catch (error) {
-        // A turn that could not be queued or waited for gets no more calls.
-        await deps.calls.endTurn(turnId);
-        throw error;
-      }
-      const ended = await deps.calls.endTurn(turnId, turn ?? undefined);
-      // Queued just above, so it has an end.
-      if (turn === null)
-        throw new Error(`Conversation turn ${turnId} vanished`);
-      return {
-        outcome: "ended",
-        turn_id: turnId,
-        turn,
-        recorded: ended.state,
-        ...(ended.refusal === null ? {} : { refused: ended.refusal }),
-        ...(ended.limit === null ? {} : { limit_reached: ended.limit }),
-      };
-    },
-  };
-}
-
-/**
  * Starts the conversation turn of a person's mention of the agent: writes the
  * turn, its permit and the mention's engagement, then queues the turn for the
  * runtime. It does not wait: the Slack role's pass ends it (`endMentionTurns`).
- * Sized as an operator's turn is. Its decision is recorded only.
+ * Its decision is recorded only.
  */
 export function createMentionConversationTurns(deps: {
   calls: Pick<ConversationCalls, "issueMentionTurn" | "endTurn">;
@@ -517,12 +313,12 @@ export function createMentionConversationTurns(deps: {
       ...(tried.retryOf === undefined && request.traceContext !== undefined
         ? { traceContext: request.traceContext }
         : {}),
-      ttlMs: OPERATOR_TURN_TAKE_MS + CONVERSATION_TURN_LEASE_MS,
+      ttlMs: TURN_TAKE_MS + CONVERSATION_TURN_LEASE_MS,
       releaseId: release.id,
       connectionId: release.connection_id,
       model,
-      maxTokens: OPERATOR_TURN_MAX_TOKENS,
-      maxRequestBytes: OPERATOR_TURN_MAX_REQUEST_BYTES,
+      maxTokens: TURN_MAX_TOKENS,
+      maxRequestBytes: TURN_MAX_REQUEST_BYTES,
     });
     if (issued.outcome === "unavailable") {
       return { outcome: "connection_unavailable" };
@@ -550,7 +346,7 @@ export function createMentionConversationTurns(deps: {
             endpoint: connection.provider.endpoint,
             auth: { kind: "egress_token", token: issued.token },
           },
-          call: { max_tokens: OPERATOR_TURN_MAX_TOKENS },
+          call: { max_tokens: TURN_MAX_TOKENS },
           // The instruction is the requester's message alone; what else
           // the turn reads is assembled as data when a runtime takes it.
           // The engine skips a message whose id it has seen, as a try going
@@ -742,12 +538,12 @@ export function createWebInputConversationTurns(deps: {
       inputId: request.inputId,
       ...(tried.retryOf === undefined ? {} : { retryOf: tried.retryOf }),
       ...(tried.requeue === undefined ? {} : { requeue: true as const }),
-      ttlMs: OPERATOR_TURN_TAKE_MS + CONVERSATION_TURN_LEASE_MS,
+      ttlMs: TURN_TAKE_MS + CONVERSATION_TURN_LEASE_MS,
       releaseId: release.id,
       connectionId: release.connection_id,
       model,
-      maxTokens: OPERATOR_TURN_MAX_TOKENS,
-      maxRequestBytes: OPERATOR_TURN_MAX_REQUEST_BYTES,
+      maxTokens: TURN_MAX_TOKENS,
+      maxRequestBytes: TURN_MAX_REQUEST_BYTES,
     });
     switch (issued.outcome) {
       case "issued":
@@ -782,7 +578,7 @@ export function createWebInputConversationTurns(deps: {
           endpoint: connection.provider.endpoint,
           auth: { kind: "egress_token", token: issued.token },
         },
-        call: { max_tokens: OPERATOR_TURN_MAX_TOKENS },
+        call: { max_tokens: TURN_MAX_TOKENS },
         // The engine skips a message whose id it has seen: each try's
         // is its own, the first's the input's.
         input: {
@@ -903,12 +699,12 @@ export function createUnsolicitedConversationTurns(deps: {
       channelId: request.channelId,
       sources: request.sources,
       ...(tried.retryOf === undefined ? {} : { retryOf: tried.retryOf }),
-      ttlMs: OPERATOR_TURN_TAKE_MS + CONVERSATION_TURN_LEASE_MS,
+      ttlMs: TURN_TAKE_MS + CONVERSATION_TURN_LEASE_MS,
       releaseId: release.id,
       connectionId: release.connection_id,
       model,
-      maxTokens: OPERATOR_TURN_MAX_TOKENS,
-      maxRequestBytes: OPERATOR_TURN_MAX_REQUEST_BYTES,
+      maxTokens: TURN_MAX_TOKENS,
+      maxRequestBytes: TURN_MAX_REQUEST_BYTES,
     });
     switch (issued.outcome) {
       case "issued":
@@ -942,7 +738,7 @@ export function createUnsolicitedConversationTurns(deps: {
             endpoint: connection.provider.endpoint,
             auth: { kind: "egress_token", token: issued.token },
           },
-          call: { max_tokens: OPERATOR_TURN_MAX_TOKENS },
+          call: { max_tokens: TURN_MAX_TOKENS },
           // The engine skips a message whose id it has seen: each try's
           // is its own, the first's the post's.
           input: {
@@ -986,7 +782,7 @@ export function createUnsolicitedConversationTurns(deps: {
           takeBy: new Date(
             at.getTime() +
               (request.priorityClass === "overheard"
-                ? OPERATOR_TURN_TAKE_MS
+                ? TURN_TAKE_MS
                 : UNTOLD_TURN_TAKE_MS),
           ),
           now: at,
@@ -1031,98 +827,6 @@ export function createUnsolicitedConversationTurns(deps: {
       }
       const { attempt, ...first } = request;
       return begin(first, { attempt: attempt + 1, retryOf: turnId });
-    },
-  };
-}
-
-/**
- * The operator's door: a socket in this container's own filesystem, so only
- * a process started inside it (`conversation-turn.ts`) reaches it and no
- * bearer is needed. Removed with the API; a leftover from a killed one is
- * replaced.
- */
-export async function serveOperatorConversationTurns(deps: {
-  socketPath: string;
-  operator: ReturnType<typeof createOperatorConversationTurns>;
-  /**
-   * The operator's other errand at this door, listing and revoking runtime
-   * tokens: answers a request under `OPERATOR_RUNTIME_TOKENS_PATH`.
-   */
-  runtimeTokens?: (request: Request, path: string) => Promise<Response>;
-  logger: StructuredLogger;
-  guard: AmbiguousPathGuard;
-}): Promise<{ stop(): Promise<void> }> {
-  await rm(deps.socketPath, { force: true });
-  const server = Bun.serve({
-    unix: deps.socketPath,
-    fetch: deps.guard.front(
-      "operator-conversation-turns",
-      async (request: Request, server: Server<undefined>) => {
-        // A turn is held open until it ends, longer than the idle default.
-        server.timeout(request, 0);
-        const path = new URL(request.url).pathname;
-        if (
-          deps.runtimeTokens !== undefined &&
-          path.startsWith(OPERATOR_RUNTIME_TOKENS_PATH)
-        ) {
-          return deps.runtimeTokens(request, path);
-        }
-        if (request.method !== "POST") {
-          return Response.json({ outcome: "invalid_request" }, { status: 405 });
-        }
-        const parsed = operatorTurnRequestSchema.safeParse(
-          await request.json().catch(() => null),
-        );
-        if (!parsed.success) {
-          return Response.json(
-            { outcome: "invalid_request" } satisfies OperatorTurnResult,
-            { status: 400 },
-          );
-        }
-        try {
-          const result = await deps.operator.run(parsed.data);
-          // Ids and outcomes only: neither the input nor the answer is logged.
-          deps.logger.info("Operator conversation turn", {
-            operator_user: parsed.data.operator.user,
-            operator_host: parsed.data.operator.host,
-            agent_id: parsed.data.agent_id,
-            topic_id: parsed.data.topic_id,
-            outcome: result.outcome,
-            ...(result.outcome === "ended"
-              ? {
-                  turn_id: result.turn_id,
-                  ...(result.refused === undefined
-                    ? {}
-                    : { turn_refused: result.refused }),
-                  turn_outcome: result.turn.outcome,
-                  turn_recorded: result.recorded,
-                  ...(result.turn.outcome === "completed" &&
-                  result.turn.decision !== undefined
-                    ? { turn_decision: result.turn.decision.tool }
-                    : {}),
-                  ...("reason" in result.turn
-                    ? { turn_failure: result.turn.reason }
-                    : {}),
-                }
-              : {}),
-          });
-          return Response.json(result);
-        } catch (error) {
-          deps.logger.error("Operator conversation turn failed", {
-            operator_user: parsed.data.operator.user,
-            operator_host: parsed.data.operator.host,
-            agent_id: parsed.data.agent_id,
-            error_name: error instanceof Error ? error.name : "UnknownError",
-          });
-          return Response.json({ outcome: "error" }, { status: 500 });
-        }
-      },
-    ),
-  });
-  return {
-    async stop() {
-      await server.stop(true);
-      await rm(deps.socketPath, { force: true });
     },
   };
 }

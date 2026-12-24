@@ -1,7 +1,11 @@
 // Test fixtures only: workspace members, member teams, and the cast of the
 // agent caller-limit and usage tests, written through the stores.
 import { randomUUID } from "node:crypto";
-import { scopesForRole, type WorkspaceRole } from "@werft-ai/contracts";
+import {
+  SESSION_SCOPE_VALUES,
+  scopesForRole,
+  type WorkspaceRole,
+} from "@werft-ai/contracts";
 import {
   type AgentService,
   type Caller,
@@ -12,6 +16,7 @@ import { createPostgresTeamStore } from "../access-control/member-teams.ts";
 import type { Database } from "../queries.ts";
 import { memberships, users, workspaces } from "../schema.ts";
 import { joinFixtureTeam } from "./fixture-team.ts";
+import { fixtureRelease } from "./spec-pins.ts";
 
 /** A new user holding `role` in the workspace, as a web caller. */
 export async function person(
@@ -42,6 +47,37 @@ export async function person(
 
 export const idOf = (caller: Caller) => caller.actor?.userId ?? "";
 
+/** An admin of a new workspace, inside its `fixtureRelease`'s agent. */
+export async function newWorkspaceAdmin(db: Database): Promise<Caller> {
+  const workspaceId = randomUUID();
+  await fixtureRelease(db, workspaceId);
+  const admin = await person(db, workspaceId, "admin");
+  await joinFixtureTeam(db, workspaceId, idOf(admin));
+  return admin;
+}
+
+export type KeyOwner = Omit<Caller, "actor"> & { admin: Caller };
+
+/**
+ * A key of a new workspace, whose sessions and input are no person's, and the
+ * workspace's `admin`, who answers what they ask: no key does.
+ */
+export async function newKeyOwner(db: Database): Promise<KeyOwner> {
+  const admin = await newWorkspaceAdmin(db);
+  const { actor: _, ...key } = callerFor(
+    {
+      kind: "api_key",
+      id: admin.ownerId,
+      owner_id: admin.ownerId,
+      workspace_id: admin.ownerId,
+      scopes: [...SESSION_SCOPE_VALUES],
+    },
+    { kind: "api" },
+    randomUUID(),
+  );
+  return { ...key, admin };
+}
+
 /** A new member of the workspace, on its fixture team; their user id. */
 export async function teamPerson(
   db: Database,
@@ -51,6 +87,11 @@ export async function teamPerson(
   await joinFixtureTeam(db, workspaceId, userId);
   return userId;
 }
+
+/** A new admin of the workspace, as a change of its settings names one. */
+export const newAdmin = async (db: Database, workspaceId: string) => ({
+  userId: idOf(await person(db, workspaceId, "admin")),
+});
 
 export const acting = (caller: Caller): TeamActor => ({
   principal: caller,

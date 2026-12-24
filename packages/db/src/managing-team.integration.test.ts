@@ -548,6 +548,7 @@ integration("the managing team on PostgreSQL", () => {
         },
         sharingOf: async () => null,
       },
+      guests: { guestsIn: async () => "unknown" },
     });
     const identities = createAgentIdentityService({
       authorization: policy,

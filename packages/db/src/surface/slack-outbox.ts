@@ -516,7 +516,7 @@ const conversationScopeOf = (sessionId: SQL, installationId: SQL) =>
 function createPostgresSlackCardSettleStore(
   db: Database,
 ): SurfaceCardSettleStore {
-  // Design §4 rule 6, as the thread status writer has it.
+  // A late record must not bring the next redraw forward.
   const recordUncertain = (start: SQL, windowMs: number) => sql`
     settle_uncertain_rev = settle_uncertain_rev + 1,
     settle_uncertain_latest_at = greatest(settle_uncertain_latest_at, ${start}),

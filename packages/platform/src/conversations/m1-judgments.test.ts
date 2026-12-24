@@ -467,7 +467,7 @@ describe("createM1BatchJudge's catch-up", () => {
   });
 });
 
-describe("the summary line (a1/J8)", () => {
+describe("the summary line", () => {
   const draftOf = (subject: M1Subject, text: string, expectedVersion = 4) => ({
     text,
     expectedVersion,
@@ -649,7 +649,7 @@ describe("the summary line (a1/J8)", () => {
   });
 });
 
-describe("createM1BatchJudge at check spot ② (a1/J6)", () => {
+describe("createM1BatchJudge when posts change during judgment", () => {
   test("one of three deleted while judged: judged once more on the two left, then no more", async () => {
     const batch = batchOf("1.1", "1.2", "1.3");
     const [one, two, three] = batch.inputs;
@@ -1544,7 +1544,7 @@ describe("createM1JudgmentRunner", () => {
       logger: quietLogger,
       recheckMs: 500,
       wakeup: {
-        wait: (_of, signal) => {
+        wait: (signal) => {
           notice = Promise.withResolvers<void>();
           signal.addEventListener("abort", () => notice.resolve());
           return notice.promise;

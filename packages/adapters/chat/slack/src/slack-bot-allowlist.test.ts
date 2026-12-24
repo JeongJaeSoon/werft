@@ -155,149 +155,6 @@ function setup(
   };
 }
 
-describe("the operator's changes to the agent's Slack bot allow list", () => {
-  const pages = () => [
-    [
-      bot("U0REVIEW", "code-review"),
-      bot(OWN_BOT, "notes"),
-      bot(WERFT_BOT, "writer"),
-      bot("U0FOREIGN", "x", { teamId: "T0OTHER" }),
-    ],
-  ];
-
-  test("allows a live bot, once: allowing it again changes nothing", async () => {
-    const { service } = setup(pages());
-    const first = await service.changeAgentAppBotAsOperator(WORKSPACE, AGENT, {
-      action: "allow",
-      botUserId: "U0REVIEW",
-    });
-    expect(first).toMatchObject({
-      changed: true,
-      added: ["U0REVIEW"],
-      removed: [],
-      allowed_user_ids: ["U0REVIEW"],
-    });
-    const again = await service.changeAgentAppBotAsOperator(WORKSPACE, AGENT, {
-      action: "allow",
-      botUserId: "U0REVIEW",
-    });
-    expect(again).toMatchObject({ changed: false, added: [], removed: [] });
-    const listed = await service.listAgentAppBotsAsOperator(WORKSPACE, AGENT);
-    expect(listed.items).toEqual([
-      {
-        user_id: "U0REVIEW",
-        name: "code-review",
-        state: "active",
-        allowed: true,
-      },
-    ]);
-  });
-
-  test("refuses each reason as the console does", async () => {
-    const { service } = setup(pages());
-    for (const [id, reason] of [
-      [OWN_BOT, "slack_bot_own"],
-      [WERFT_BOT, "slack_bot_werft_agent"],
-      ["U0FOREIGN", "slack_bot_other_team"],
-      ["U0PERSON", "slack_bot_unknown"],
-    ] as const) {
-      await expect(
-        service.changeAgentAppBotAsOperator(WORKSPACE, AGENT, {
-          action: "allow",
-          botUserId: id,
-        }),
-      ).rejects.toMatchObject({
-        code: "BAD_REQUEST",
-        details: { reason_code: reason, user_ids: [id] },
-      });
-    }
-  });
-
-  test("allowing a bot Slack lost but the agent still has changes nothing and adds nothing back", async () => {
-    const { service, apps } = setup([[bot("U0OLD", "old", { deleted: true })]]);
-    await apps.store.putAllowedBots({
-      workspaceId: WORKSPACE,
-      agentId: AGENT,
-      actor: null,
-      allowedBotUserIds: ["U0OLD"],
-    });
-    const same = await service.changeAgentAppBotAsOperator(WORKSPACE, AGENT, {
-      action: "allow",
-      botUserId: "U0OLD",
-    });
-    expect(same).toMatchObject({ changed: false, allowed_user_ids: ["U0OLD"] });
-    // Not allowed any more, and gone: refused, as a new bot would be.
-    await service.changeAgentAppBotAsOperator(WORKSPACE, AGENT, {
-      action: "disallow",
-      botUserId: "U0OLD",
-    });
-    await expect(
-      service.changeAgentAppBotAsOperator(WORKSPACE, AGENT, {
-        action: "allow",
-        botUserId: "U0OLD",
-      }),
-    ).rejects.toMatchObject({ details: { reason_code: "slack_bot_unknown" } });
-  });
-
-  test("disallows one bot without asking Slack, and a bot not allowed changes nothing", async () => {
-    const { service, reads, looked, apps } = setup(pages());
-    await apps.store.putAllowedBots({
-      workspaceId: WORKSPACE,
-      agentId: AGENT,
-      actor: null,
-      allowedBotUserIds: ["U0REVIEW", "U0OTHER"],
-    });
-    const removed = await service.changeAgentAppBotAsOperator(
-      WORKSPACE,
-      AGENT,
-      {
-        action: "disallow",
-        botUserId: "U0REVIEW",
-      },
-    );
-    expect(removed).toMatchObject({
-      changed: true,
-      removed: ["U0REVIEW"],
-      allowed_user_ids: ["U0OTHER"],
-    });
-    const none = await service.changeAgentAppBotAsOperator(WORKSPACE, AGENT, {
-      action: "disallow",
-      botUserId: "U0REVIEW",
-    });
-    expect(none.changed).toBe(false);
-    expect(reads).toEqual([]);
-    expect(looked).toEqual([]);
-  });
-
-  test("a 21st bot is allowed on top of 20, and an unknown agent is not found", async () => {
-    const many = Array.from({ length: 21 }, (_, i) =>
-      bot(`U0BOT${i}`, `b${i}`),
-    );
-    const { service, apps } = setup([many]);
-    const twenty = many.slice(0, 20).map((b) => b.id);
-    await apps.store.putAllowedBots({
-      workspaceId: WORKSPACE,
-      agentId: AGENT,
-      actor: null,
-      allowedBotUserIds: twenty,
-    });
-    const changed = await service.changeAgentAppBotAsOperator(
-      WORKSPACE,
-      AGENT,
-      { action: "allow", botUserId: "U0BOT20" },
-    );
-    expect(changed).toEqual({
-      changed: true,
-      added: ["U0BOT20"],
-      removed: [],
-      allowed_user_ids: [...twenty, "U0BOT20"],
-    });
-    await expect(
-      service.listAgentAppBotsAsOperator(WORKSPACE, crypto.randomUUID()),
-    ).rejects.toMatchObject({ code: "NOT_FOUND" });
-  });
-});
-
 describe("the agent's Slack bot allow list", () => {
   test("lists every page's bots of the install's team but this Werft install's agents, live ones by name", async () => {
     const { service, reads } = setup([
@@ -506,7 +363,7 @@ describe("the agent's Slack bot allow list", () => {
       expect(
         result.items.filter((item) => item.allowed).map((i) => i.user_id),
       ).toEqual(ten);
-      const listed = await service.listAgentAppBotsAsOperator(WORKSPACE, AGENT);
+      const listed = await service.getAgentAppBots(admin(), AGENT);
       expect(listed.items.filter((item) => item.allowed)).toHaveLength(10);
     });
 
@@ -517,35 +374,6 @@ describe("the agent's Slack bot allow list", () => {
       });
       expect(looked).toEqual(["U0NEW"]);
       expect(result.items.filter((item) => item.allowed)).toHaveLength(4680);
-    });
-
-    test("the operator's allow asks users.info only for the new bot, and its disallow asks Slack nothing", async () => {
-      const { service, looked, reads } = await big();
-      const again = await service.changeAgentAppBotAsOperator(
-        WORKSPACE,
-        AGENT,
-        { action: "allow", botUserId: "U0SAVED7" },
-      );
-      expect(again.changed).toBe(false);
-      expect(reads).toEqual([]);
-      expect(looked).toEqual([]);
-      const added = await service.changeAgentAppBotAsOperator(
-        WORKSPACE,
-        AGENT,
-        { action: "allow", botUserId: "U0NEW" },
-      );
-      expect(added.added).toEqual(["U0NEW"]);
-      expect(looked).toEqual(["U0NEW"]);
-      reads.length = 0;
-      looked.length = 0;
-      const removed = await service.changeAgentAppBotAsOperator(
-        WORKSPACE,
-        AGENT,
-        { action: "disallow", botUserId: "U0SAVED7" },
-      );
-      expect(removed).toMatchObject({ changed: true, removed: ["U0SAVED7"] });
-      expect(reads).toEqual([]);
-      expect(looked).toEqual([]);
     });
 
     test("a web save down to 10 saves while Slack limits, and the list comes back unverified", async () => {
@@ -580,35 +408,6 @@ describe("the agent's Slack bot allow list", () => {
         retry: { afterSeconds: 30 },
       });
       expect(looked).toEqual(["U0NEW"]);
-      expect(
-        (await apps.store.getAllowedBots(WORKSPACE, AGENT))?.allowedBotUserIds,
-      ).toEqual(saved);
-    });
-
-    test("the operator's allow of a new bot Slack limits the check of is a wait and saves nothing", async () => {
-      const { service, failLookup, looked, apps } = await big();
-      failLookup(new SlackRateLimitedError("users.info", 30));
-      await expect(
-        service.changeAgentAppBotAsOperator(WORKSPACE, AGENT, {
-          action: "allow",
-          botUserId: "U0NEW",
-        }),
-      ).rejects.toMatchObject({ code: "BACKEND_UNAVAILABLE" });
-      expect(looked).toEqual(["U0NEW"]);
-      expect(
-        (await apps.store.getAllowedBots(WORKSPACE, AGENT))?.allowedBotUserIds,
-      ).toEqual(saved);
-    });
-
-    test("the operator's allow of a new bot while users.list limits is a wait and saves nothing", async () => {
-      const { service, fail, apps } = await big();
-      fail(new SlackRateLimitedError("users.list", 30));
-      await expect(
-        service.changeAgentAppBotAsOperator(WORKSPACE, AGENT, {
-          action: "allow",
-          botUserId: "U0NEW",
-        }),
-      ).rejects.toMatchObject({ code: "BACKEND_UNAVAILABLE" });
       expect(
         (await apps.store.getAllowedBots(WORKSPACE, AGENT))?.allowedBotUserIds,
       ).toEqual(saved);

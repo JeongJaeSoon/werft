@@ -1192,7 +1192,7 @@ export function createM1JudgmentRunner(deps: {
     const stopping = new AbortController();
     void (async () => {
       while (deps.wakeup !== undefined && !stopping.signal.aborted) {
-        await deps.wakeup.wait("next", stopping.signal);
+        await deps.wakeup.wait(stopping.signal);
         lookAgain();
         polling.wake();
       }

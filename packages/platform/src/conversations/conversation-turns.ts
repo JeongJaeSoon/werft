@@ -1033,9 +1033,9 @@ export interface ConversationTurnWakeup {
   readonly listening: boolean;
   /**
    * Settles when a turn was queued or one ended, or a reply waits to be
-   * judged (`next`), or when that turn ended, and on abort.
+   * judged, and on abort.
    */
-  wait(of: "next" | ConversationTurnId, signal: AbortSignal): Promise<void>;
+  wait(signal: AbortSignal): Promise<void>;
 }
 
 /**
@@ -1048,8 +1048,7 @@ export const BEATING_RUNTIME_LEASE_RAN_OUT =
 
 /**
  * The control host's side of the conversation runtime's protocol, over a turn
- * queue: a runtime's long poll for its next turn and its report of one, and,
- * for whoever queues a turn, the wait for how it ended.
+ * queue: a runtime's long poll for its next turn and its report of one.
  */
 export function createConversationRuntimeTurns(deps: {
   queue: ConversationTurnQueue;
@@ -1099,10 +1098,10 @@ export function createConversationRuntimeTurns(deps: {
 
   // Called before the caller looks at the queue, so a change right after the
   // look still ends the wait.
-  const watch = (of: "next" | ConversationTurnId, stop?: AbortSignal) => {
+  const watch = (stop?: AbortSignal) => {
     if (deps.wakeup === undefined || !deps.wakeup.listening) {
       return {
-        wait: (until = Number.POSITIVE_INFINITY) =>
+        wait: (until: number) =>
           sleep(Math.min(pollMs, until - now().getTime())),
         done: () => {},
       };
@@ -1110,12 +1109,12 @@ export function createConversationRuntimeTurns(deps: {
     const over = new AbortController();
     const signal =
       stop === undefined ? over.signal : AbortSignal.any([over.signal, stop]);
-    const changed = deps.wakeup.wait(of, signal);
+    const changed = deps.wakeup.wait(signal);
     return {
       // Until the queue's next change by time alone, which sends no notice,
       // the fallback or `until`, whichever is first. A time already due is
       // looked at as soon as a poll would.
-      wait: async (until = Number.POSITIVE_INFINITY) => {
+      wait: async (until: number) => {
         const cap = Math.max(
           0,
           Math.min(fallbackPollMs, until - now().getTime()),
@@ -1215,7 +1214,7 @@ export function createConversationRuntimeTurns(deps: {
       for (;;) {
         if (input.stop?.aborted === true) return null;
         const at = now();
-        const change = watch("next", input.stop);
+        const change = watch(input.stop);
         try {
           const leased = await deps.queue.lease({
             runtimeId: input.runtimeId,
@@ -1349,23 +1348,5 @@ export function createConversationRuntimeTurns(deps: {
 
     /** What the runtime last said asking any API process, however long ago. */
     runtimeReport: () => deps.queue.runtimeReport(),
-
-    /** How the turn ended; null when it was never queued. */
-    async ended(
-      turnId: ConversationTurnId,
-      stop?: AbortSignal,
-    ): Promise<ConversationTurnOutcome | null> {
-      for (;;) {
-        const change = watch(turnId, stop);
-        try {
-          const outcome = await deps.queue.outcome(turnId, now());
-          if (outcome !== "pending") return outcome;
-          if (stop?.aborted === true) return null;
-          await change.wait();
-        } finally {
-          change.done();
-        }
-      }
-    },
   };
 }

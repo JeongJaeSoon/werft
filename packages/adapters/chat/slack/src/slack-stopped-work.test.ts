@@ -281,7 +281,7 @@ describe("what a post in the thread of stopped or paused work comes to, every ca
   });
 });
 
-describe("the line of work paused for heavy token use (T14)", () => {
+describe("the line of work paused for heavy token use", () => {
   const paused: StoppedWork = {
     admission: "paused",
     pauseReason: "heavy_token_use",

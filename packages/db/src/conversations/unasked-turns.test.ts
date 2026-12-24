@@ -256,7 +256,7 @@ const judgmentOf = async (id: ConversationJudgmentId) =>
     )
   ).rows[0];
 
-describe("the unasked turn of a judgment that spoke (v1-b/U1)", () => {
+describe("the unasked turn of a judgment that spoke", () => {
   test("rollout on: one running turn of the agent, root none with no requester, tied to its judgment", async () => {
     const at = await place();
     const judgmentId = await spoke(at);
@@ -1393,7 +1393,7 @@ describe("conversation_judgments' unasked columns (migration)", () => {
   });
 });
 
-describe("a closed work's thread reply that spoke (v1-b/U1)", () => {
+describe("a closed work's thread reply that spoke", () => {
   test("a reply held again by a second event of it is answered once", async () => {
     const at = await place();
     const first = await spoke(at, "100.000007", ["100.000007"], "m1");
@@ -1534,7 +1534,7 @@ describe("a closed work's thread reply that spoke (v1-b/U1)", () => {
   });
 });
 
-describe("a batch that spoke keeps its post's topic for the turn (v1-b/U1)", () => {
+describe("a batch that spoke keeps its post's topic for the turn", () => {
   const POST = "100.000009";
   /** A post held in a thread of its own, judged in a batch that spoke for it. */
   async function judged(rollout: "on" | "shadow") {

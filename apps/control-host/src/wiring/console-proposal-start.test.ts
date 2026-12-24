@@ -70,7 +70,7 @@ async function expireProposal(stage: ProposalPressStage) {
 // linked Slack account presses it through the starter a press in Slack
 // reaches, so the judgment, the one start and the expiry are that press's.
 describe("a proposal's [Start] pressed in the console", () => {
-  test("a linked member's press goes through the D5 start: judged as their mention, task.spawn, started once as theirs", async () => {
+  test("a linked member's press goes through the Slack starter: judged as their mention, task.spawn, started once as theirs", async () => {
     const stage = await proposalPressStage(db);
     const { userId } = await stage.member();
     const wired = wiredProposalPresses(db, stage);

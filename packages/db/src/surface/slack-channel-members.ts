@@ -21,32 +21,42 @@ const TTL = sql`make_interval(secs => ${SLACK_MEMBER_CACHE_TTL_MS / 1000})`;
 const READ_SPAN = sql`make_interval(secs => ${SLACK_MEMBER_READ_SPAN_MS / 1000})`;
 const cache = slackChannelMemberCache;
 
+/** The agent's live Slack install, the newest of several; null with none. */
+export async function liveSlackInstallOf(
+  db: Database,
+  workspaceId: string,
+  agentId: string,
+): Promise<{ installationId: string; teamId: string } | null> {
+  const [install] = await db
+    .select({
+      installationId: agentIdentities.installationId,
+      teamId: slackInstallations.teamId,
+    })
+    .from(agentIdentities)
+    .innerJoin(
+      slackInstallations,
+      eq(slackInstallations.id, agentIdentities.installationId),
+    )
+    .where(
+      and(
+        eq(agentIdentities.workspaceId, workspaceId.toLowerCase()),
+        eq(agentIdentities.agentId, agentId.toLowerCase()),
+        eq(agentIdentities.status, "active"),
+        eq(slackInstallations.status, "verified"),
+      ),
+    )
+    .orderBy(desc(agentIdentities.createdAt), desc(agentIdentities.id))
+    .limit(1);
+  return install ?? null;
+}
+
 export function createPostgresChannelMemberStore(
   db: Database,
 ): ChannelMemberStore {
   return {
     async subject(input) {
       const workspaceId = input.workspaceId.toLowerCase();
-      const [install] = await db
-        .select({
-          installationId: agentIdentities.installationId,
-          teamId: slackInstallations.teamId,
-        })
-        .from(agentIdentities)
-        .innerJoin(
-          slackInstallations,
-          eq(slackInstallations.id, agentIdentities.installationId),
-        )
-        .where(
-          and(
-            eq(agentIdentities.workspaceId, workspaceId),
-            eq(agentIdentities.agentId, input.agentId.toLowerCase()),
-            eq(agentIdentities.status, "active"),
-            eq(slackInstallations.status, "verified"),
-          ),
-        )
-        .orderBy(desc(agentIdentities.createdAt), desc(agentIdentities.id))
-        .limit(1);
+      const install = await liveSlackInstallOf(db, workspaceId, input.agentId);
       if (!install) return null;
       const [link] = await db
         .select({ slackUserId: linkedAccounts.externalUserId })

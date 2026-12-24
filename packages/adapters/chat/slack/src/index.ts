@@ -9,6 +9,7 @@ export * from "./slack-bot-token.ts";
 export * from "./slack-card-settle.ts";
 export { createCarriedAuthors } from "./slack-carried-authors.ts";
 export * from "./slack-channel-conversion.ts";
+export * from "./slack-channel-guest-pause.ts";
 export * from "./slack-channel-guests.ts";
 export * from "./slack-channel-history.ts";
 export * from "./slack-channel-join.ts";

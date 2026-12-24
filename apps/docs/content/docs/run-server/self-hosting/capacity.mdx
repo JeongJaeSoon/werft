@@ -237,7 +237,7 @@ kubectl -n werft logs deploy/werft-scheduler | grep 'Idle worker asked to stop'
 
 1. 위의 `get pods` 출력에서 `werft.session-id`로 어느 세션이 자리를 잡고 있는지 찾는다.
 2. 쉬는 세션이면 쉬는 작업자 시간(기본 120초)이 지나 worker가 스스로 내려가기를 기다린다. 배경 작업이 남은 worker는 거기서 30분을 더 기다린 뒤 작업을 멈추고 내려간다. 저장소 설정의 `start` 서버만 남았으면 더 기다리지 않는다.
-3. 더는 쓰지 않을 세션이면 닫는다. 되돌릴 수 없다. 콘솔에서 닫을 수 없으면 [API key 없이 세션 내리기](/run-server/self-hosting/recover#api-key-없이-세션-내리기)의 명령을 쓴다.
+3. 더는 쓰지 않을 세션이면 닫는다. 되돌릴 수 없다. 콘솔에서 닫을 수 없으면 [API key 없이 세션 내리기](/run-server/self-hosting/recover#api-key-없이-세션-내리기)를 따른다.
 
 세션은 남기고 worker만 바로 내리는 운영자 명령은 없다.
 

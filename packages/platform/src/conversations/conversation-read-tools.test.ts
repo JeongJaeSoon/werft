@@ -1539,7 +1539,7 @@ describe("the decision tools as the control host answers them", () => {
     });
   });
 
-  test("an agent requester's turn is refused route_to_task and spawn_task by the server, whatever its runtime loaded (G2)", async () => {
+  test("an agent requester's turn is refused route_to_task and spawn_task by the server, whatever its runtime loaded", async () => {
     for (const decision of ALL) {
       const s = setup(turnOf({ requester: { kind: "slack_bot", id: "B1" } }));
       s.state.tasks = [task(taskId)];

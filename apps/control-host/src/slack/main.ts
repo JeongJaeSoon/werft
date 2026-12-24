@@ -113,7 +113,7 @@ import {
   createMentionConversationTurns,
   createUnsolicitedConversationTurns,
   createWebInputConversationTurns,
-  OPERATOR_TURN_TAKE_MS,
+  TURN_TAKE_MS,
 } from "../api/conversation-runtime.ts";
 import { extensionDepsFor } from "../api/extension-deps.ts";
 import { eventNeutralizer } from "../api/neutral-fields.ts";
@@ -454,10 +454,13 @@ export function slackSessionHandler(deps: {
 }): SlackInboundHandler {
   const { db, environment, logger } = deps;
   const catalog = deps.catalog ?? slackCatalog(db, environment);
-  const { authorization, sessions, channelMembers } = slackSessionServices({
-    ...deps,
-    catalog,
-  });
+  const {
+    authorization,
+    sessions,
+    channelMembers,
+    guestPauses,
+    channelGuests,
+  } = slackSessionServices({ ...deps, catalog });
 
   const agentStore = createPostgresAgentStore(db);
   const { secretKey } = deps;
@@ -482,6 +485,7 @@ export function slackSessionHandler(deps: {
     members: createPostgresChannelMemberStore(db),
     // A member event reads that channel's list again, in this process.
     refill: (ref) => channelMembers.refill(ref),
+    guestPause: { pauses: guestPauses, guests: channelGuests.settled },
     settings: {
       getSettings: (workspaceId, agentId) =>
         getSlackAppSettings(db, workspaceId, agentId),
@@ -557,14 +561,15 @@ function slackSessionServices(deps: {
   const { db, environment, logger, catalog } = deps;
   const send = deps.fetch === undefined ? {} : { fetch: deps.fetch };
   // A press on a card outside the session's channel asks Slack.
-  const { authorization, channelMembers } = wireAuthorization({
-    db,
-    apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(environment),
-    ...send,
-    appStore: createPostgresSlackAppStore(db, deps.secretKey),
-    secrets: () => createPostgresSecretStore(db, deps.secretKey),
-    logger,
-  });
+  const { authorization, channelMembers, guestPauses, channelGuests } =
+    wireAuthorization({
+      db,
+      apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(environment),
+      ...send,
+      appStore: createPostgresSlackAppStore(db, deps.secretKey),
+      secrets: () => createPostgresSecretStore(db, deps.secretKey),
+      logger,
+    });
   const agentStore = createPostgresAgentStore(db);
   const sessions = createSessionService({
     originWording: slackOriginWording,
@@ -598,7 +603,13 @@ function slackSessionServices(deps: {
       logger,
     }),
   });
-  return { authorization, sessions, channelMembers };
+  return {
+    authorization,
+    sessions,
+    channelMembers,
+    guestPauses,
+    channelGuests,
+  };
 }
 
 /**
@@ -1020,7 +1031,7 @@ export function slackMentionTurnEndings(deps: {
         turn,
         status,
       ),
-    takeMs: OPERATOR_TURN_TAKE_MS,
+    takeMs: TURN_TAKE_MS,
     claimMs: deps.claimMs,
     limit: deps.limit,
     deadline: deps.deadline,
