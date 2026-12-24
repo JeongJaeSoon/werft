@@ -565,6 +565,48 @@ test("a reader of some agents' calls or of their own is told of no other's by th
   expect(await all()).toEqual(expected);
 });
 
+test("[보안] a guest is told of no call of a session closed to guests, its days added up or not; a member still is", async () => {
+  const it = await world();
+  await filled(it);
+  const [ann] = it.readers;
+  const closed = it.places[0]?.sessionId;
+  if (!ann || !closed) throw new Error("nobody to read as");
+  const guest: ModelCallReader = {
+    ...ann,
+    viewer: { ...ann.viewer, guest: { publicIn: [], dms: true } },
+  };
+  const calls = async () => {
+    const all: number[] = [];
+    for (const reader of [ann, guest]) {
+      const read = await modelCallSummary(db, reader, PERIOD, {}, DAYS, never);
+      const page = await modelCallPage(
+        db,
+        reader,
+        PERIOD,
+        {},
+        {
+          sort: "recent",
+          limit: 500,
+        },
+      );
+      expect(page).toHaveLength(read.counts.all);
+      all.push(read.counts.all);
+    }
+    return all;
+  };
+  const [member = 0, before = 0] = await calls();
+  await addUp();
+  expect(await calls()).toEqual([member, before]);
+  await db
+    .update(sessions)
+    .set({ closedToGuests: true })
+    .where(eq(sessions.id, closed));
+  const after = [member, before - 2 * DAYS];
+  expect(await calls()).toEqual(after);
+  await db.delete(modelCallAddedDays);
+  expect(await calls()).toEqual(after);
+});
+
 test("days not added up are told from their calls, wherever they are: none is missing and none is 0", async () => {
   const it = await world();
   await filled(it);
