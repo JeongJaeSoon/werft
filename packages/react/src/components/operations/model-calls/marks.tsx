@@ -77,7 +77,7 @@ const STATE_DOT: Readonly<Record<CallConnection["state"], StatusDotStatus>> = {
   busy: "wait",
   failing: "failed",
   slow: "wait",
-  recovered: "idle",
+  recovered: "wait",
   ok: "done",
   idle: "idle",
 };
@@ -139,6 +139,7 @@ export function AgentMark({ label }: { readonly label: string }): JSX.Element {
   return (
     <Avatar
       shape="square"
+      tone={1}
       initials={avatarInitials(label)}
       className="size-5 rounded-(--werft-radius-key)"
     />
@@ -209,7 +210,7 @@ const FOCUS =
 const BARE = "m-0 border-0 bg-transparent p-0";
 
 /** A link's look on a button that stays on the page. */
-export const LINK_BUTTON = `${BARE} ${FOCUS} whitespace-nowrap text-caption text-link hover:underline`;
+export const LINK_BUTTON = `${BARE} ${FOCUS} whitespace-nowrap text-left text-caption text-link hover:underline max-md:whitespace-normal`;
 
 /** A button that is a line of text, such as a row that opens or picks. */
 export const LINE_BUTTON = `${BARE} ${FOCUS} text-left text-control text-inherit`;

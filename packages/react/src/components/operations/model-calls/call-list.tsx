@@ -9,6 +9,7 @@ import {
   CallWorkText,
   CopyNumber,
   TookText,
+  turnless,
 } from "./call-parts.tsx";
 import { allTokens, callCacheShare } from "./figures.ts";
 import {
@@ -81,10 +82,10 @@ export function CallList({
   const heads: { words: string; className: string }[] = [
     { words: m.columnTime, className: "w-23" },
     { words: m.result, className: "w-27" },
-    { words: m.columnModel, className: "w-29" },
-    { words: m.agent, className: cn("w-24", ROOMY) },
+    { words: m.columnModel, className: "w-33" },
+    { words: m.agent, className: cn("w-28", ROOMY) },
     { words: m.columnPlace, className: "" },
-    { words: m.columnTokens, className: cn("w-25 text-right", ROOMY) },
+    { words: m.columnTokens, className: cn("w-22 text-right", ROOMY) },
     { words: m.firstResponse, className: cn("w-20 text-right", ROOMY) },
     { words: m.took, className: "w-24 text-right" },
   ];
@@ -262,6 +263,7 @@ function CallRow({
           {place}
           <span className="flex flex-wrap items-center gap-x-1.5 text-caption text-subtle-foreground leading-4">
             <span>{agent}</span>
+            {turnless(call) ? null : <span aria-hidden="true">·</span>}
             <CallWorkText call={call} />
           </span>
         </div>

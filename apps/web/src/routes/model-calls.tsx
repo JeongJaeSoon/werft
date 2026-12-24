@@ -31,6 +31,8 @@ import {
   CallSummary,
   CallTools,
   chipsOf,
+  clock,
+  dateWords,
   figuresOf,
   intervalWords,
   NO_PICKS,
@@ -400,8 +402,8 @@ export function OperationsModelCallsScreen() {
           ))}
         </SegmentedControl>
         {answer ? (
-          <span className="ml-auto whitespace-nowrap text-caption text-subtle-foreground">
-            {m.asOf(whenWords(now, now, locale))}
+          <span className="ml-auto whitespace-nowrap text-caption text-subtle-foreground max-md:ml-0 max-md:w-full">
+            {m.asOf(`${dateWords(now, locale)} ${clock(now)}`)}
           </span>
         ) : null}
       </div>

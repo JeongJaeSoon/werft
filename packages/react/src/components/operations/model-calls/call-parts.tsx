@@ -89,17 +89,24 @@ export function CallPlace({ call }: { readonly call: ModelCall }): ReactNode {
       to: "session",
       id: call.session_id,
       className:
-        "relative z-1 inline-flex min-w-0 max-w-full align-bottom text-foreground no-underline hover:underline",
+        "relative z-1 inline-flex min-w-0 max-w-full align-bottom text-link no-underline hover:underline",
       title: `${title} · ${m.openSession}`,
       children: <Marked mark={<WorkMark work="session" />}>{title}</Marked>,
     });
   }
   return (
     <Marked mark={<SlackMark className="size-3.5 flex-none" />}>
-      {call.place_label ?? m.works.conversation}
+      {call.place_label === null
+        ? m.works.conversation
+        : `#${call.place_label}`}
     </Marked>
   );
 }
+
+/** A session's call of no turn: the place of one is left empty. */
+export const turnless = (call: ModelCall): boolean =>
+  workOf(call.kind) === "session" &&
+  (call.turn_sequence === null || call.turn_call === null);
 
 /** What it was for: its turn, a helper's work, or a conversation's step. */
 export function CallWorkText({
@@ -113,7 +120,6 @@ export function CallWorkText({
   if (work !== "session") {
     return <Marked mark={<WorkMark work={work} />}>{m.works[work]}</Marked>;
   }
-  // A call of no turn leaves the place of one empty.
   return turn === null || nth === null ? null : (
     <span>{m.turnCall(turn, nth)}</span>
   );

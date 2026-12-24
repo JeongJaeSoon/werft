@@ -13,7 +13,13 @@ export {
   CallTools,
   type CallToolsProps,
 } from "./filters.tsx";
-export { intervalWords, whenWords, wholeNumber } from "./format.ts";
+export {
+  clock,
+  dateWords,
+  intervalWords,
+  whenWords,
+  wholeNumber,
+} from "./format.ts";
 export { CallGraph, type CallGraphProps } from "./graph.tsx";
 export {
   barsOf,

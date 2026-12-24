@@ -381,21 +381,24 @@ export function CallTools({
   const words = { all: m.all, succeeded: m.succeeded, failed: m.failed };
   return (
     <div className="mb-3 flex flex-wrap items-center gap-2">
-      <Button
-        type="button"
-        variant="outline"
-        aria-expanded={filtersOpen}
-        onClick={onFiltersToggle}
-        className="max-md:w-full"
-      >
-        <SlidersHorizontal aria-hidden="true" />
-        {m.filter}
-        {fieldsPicked > 0 ? (
-          <span className="font-normal text-subtle-foreground tabular-nums">
-            {fieldsPicked}
-          </span>
-        ) : null}
-      </Button>
+      {/* As wide as the filters under it, so the search starts where the list does. */}
+      <div className="max-md:w-full xl:mr-4 xl:w-52">
+        <Button
+          type="button"
+          variant="outline"
+          aria-expanded={filtersOpen}
+          onClick={onFiltersToggle}
+          className="max-md:w-full"
+        >
+          <SlidersHorizontal aria-hidden="true" />
+          {m.filter}
+          {fieldsPicked > 0 ? (
+            <span className="font-normal text-subtle-foreground tabular-nums">
+              {fieldsPicked}
+            </span>
+          ) : null}
+        </Button>
+      </div>
       <CallSearch
         text={picks.text}
         onTextChange={(text) => onPicksChange({ ...picks, text })}
