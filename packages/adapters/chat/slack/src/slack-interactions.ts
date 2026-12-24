@@ -111,7 +111,7 @@ import {
   type RoutinePauser,
   type RoutinePress,
 } from "./slack-routine-notice.ts";
-import { slackAgentSender, slackNamedPost } from "./slack-sender-name.ts";
+import { postAgentEphemeral } from "./slack-sender-name.ts";
 import type { SlackPromptResult } from "./slack-settled-result.ts";
 import { createWaitPress, type WaitTurner } from "./slack-wait-notice.ts";
 
@@ -246,13 +246,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       // Every answer to a press goes through here: none reaches a channel the
       // bot was removed from, whichever step failed first.
       if (await channelLeftFor(pressed.agentId, pressed, pressed)) return;
-      const agentName = await deps.agentName(pressed.agentId);
-      const post = slackNamedPost(
-        (input: Parameters<SlackBotSender["postEphemeral"]>[1]) =>
-          deps.slack.postEphemeral(pressed.botToken, input),
-        slackAgentSender({ agentName }),
-      );
-      await post({
+      await postAgentEphemeral(deps, pressed, {
         channelId: pressed.channelId,
         userId: pressed.userId,
         threadTs: pressed.threadTs,

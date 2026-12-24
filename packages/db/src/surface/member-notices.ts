@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { DEFAULT_USER_LOCALE, type UserLocale } from "@werft-ai/contracts";
 import {
-  MEMBER_NOTICE_RECEIPT_OPERATIONS,
   MEMBER_NOTICE_WINDOW_MS,
   type MemberNotice,
   type MemberNoticeClaim,
@@ -15,6 +14,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { DB_NOW, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { slackInstallations, slackMemberNotices } from "../schema.ts";
+import { MEMBER_NOTICE_RECEIPT_OPERATIONS } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 

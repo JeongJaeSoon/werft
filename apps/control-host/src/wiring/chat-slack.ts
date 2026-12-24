@@ -60,6 +60,7 @@ export {
   forgettingChannelsOnBindingPut,
   type ListenChanger,
   PROPOSAL_NOTICES,
+  postAgentEphemeral,
   type RoutinePauser,
   type RoutinePress,
   readIntroductionChannel,

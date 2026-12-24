@@ -46,6 +46,7 @@ import {
   type createSlackBotApi,
   type createSlackInteractionService,
   PROPOSAL_NOTICES,
+  postAgentEphemeral,
   readOwnReply,
   type SlackBotSender,
   sessionUrl,
@@ -135,12 +136,12 @@ export function slackTaskProposalStarter(
           agentId: pressed.agentId,
         })) ?? DEFAULT_USER_LOCALE;
       const { message: _message, admins: _admins, ...link } = notice;
-      const post = slackNamedPost(
-        (input: Parameters<SlackBotSender["postEphemeral"]>[1]) =>
-          deps.botApi.postEphemeral(botToken, input),
-        slackAgentSender({ agentName: await agentNameOf(db, pressed.agentId) }),
-      );
-      await post({
+      const named = {
+        slack: deps.botApi,
+        agentName: (agentId: string) => agentNameOf(db, agentId),
+      };
+      const from = { botToken, agentId: pressed.agentId };
+      await postAgentEphemeral(named, from, {
         channelId: press.channelId,
         userId: press.slackUserId,
         threadTs: press.threadTs,

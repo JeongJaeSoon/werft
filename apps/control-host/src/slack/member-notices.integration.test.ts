@@ -7,8 +7,8 @@ import {
 } from "@werft-ai/testkit/postgres";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { memberNoticeWorld } from "../testing/member-notices.ts";
 import { main } from "./main.ts";
+import { memberNoticeWorld } from "./test-support/member-notices.ts";
 
 const { slack, keyHex, step, world } = memberNoticeWorld();
 

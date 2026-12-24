@@ -139,14 +139,13 @@ import {
   createSlackChannelSharingReader,
   drainSlackInbox,
   drainSlackOutbox,
+  postAgentEphemeral,
   SLACK_REACTION_SCOPE,
   type SlackAudienceCache,
   type SlackInboundHandler,
   type SlackInboxDrain,
   type SlackNoticeSink,
   setMentionThreadStatus,
-  slackAgentSender,
-  slackNamedPost,
   slackOriginWording,
   slackWerftNoticeEphemeral,
 } from "../wiring/chat-slack.ts";
@@ -652,12 +651,8 @@ export async function tellSlackRequester(
         surfaceUserId: slackUserId,
       })) ?? DEFAULT_USER_LOCALE;
     const { message, ...link } = notice;
-    const post = slackNamedPost(
-      (input: Parameters<SlackOutbound["api"]["postEphemeral"]>[1]) =>
-        deps.slack.postEphemeral(token, input),
-      slackAgentSender({ agentName: await deps.agentName(task.agentId) }),
-    );
-    const sent = await post({
+    const from = { botToken: token, agentId: task.agentId };
+    const sent = await postAgentEphemeral(deps, from, {
       channelId: task.thread.channelId,
       userId: slackUserId,
       // Asked in the channel itself: nobody has opened its thread yet.

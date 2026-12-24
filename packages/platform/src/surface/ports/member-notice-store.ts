@@ -39,13 +39,6 @@ export type MemberNoticeQueued =
   | "duplicate"
   | "not_connected";
 
-/** The receipts the notices are found in; `receipts_member_notice_idx`. */
-export const MEMBER_NOTICE_RECEIPT_OPERATIONS = [
-  "revoke_api_key",
-  "transfer_primary_owner",
-  "set_primary_owner",
-] as const;
-
 /** How far back an event is still told, should the `slack` role have been down. */
 export const MEMBER_NOTICE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 

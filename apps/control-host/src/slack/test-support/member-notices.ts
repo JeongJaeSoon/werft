@@ -19,8 +19,8 @@ import {
 import { SecretKey } from "@werft-ai/platform";
 import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
 import { eq } from "drizzle-orm";
-import { slackMemberNoticeStep } from "../slack/member-notices.ts";
-import { createSlackBotApi, slackBotToken } from "../wiring/chat-slack.ts";
+import { createSlackBotApi, slackBotToken } from "../../wiring/chat-slack.ts";
+import { slackMemberNoticeStep } from "../member-notices.ts";
 
 const TEAM = "T0ACME";
 

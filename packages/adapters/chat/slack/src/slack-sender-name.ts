@@ -1,4 +1,4 @@
-import type { SlackSendResponse } from "./slack-config-api.ts";
+import type { SlackBotSender, SlackSendResponse } from "./slack-config-api.ts";
 
 /** Slack shows no more of a post's `username` than this many characters. */
 export const SLACK_USERNAME_MAX = 50;
@@ -60,4 +60,20 @@ export function slackNamedPost<Input extends object>(
     name = null;
     return post(input);
   };
+}
+
+/** A line one person alone sees, under its agent's name. */
+export async function postAgentEphemeral(
+  deps: {
+    slack: Pick<SlackBotSender, "postEphemeral">;
+    agentName(agentId: string): Promise<string | null>;
+  },
+  from: { botToken: string; agentId: string },
+  input: Parameters<SlackBotSender["postEphemeral"]>[1],
+): Promise<SlackSendResponse> {
+  const agentName = await deps.agentName(from.agentId);
+  return slackNamedPost(
+    (named: typeof input) => deps.slack.postEphemeral(from.botToken, named),
+    slackAgentSender({ agentName }),
+  )(input);
 }

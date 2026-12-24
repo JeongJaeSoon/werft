@@ -3,7 +3,7 @@ import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { memberNoticeWorld } from "../testing/member-notices.ts";
+import { memberNoticeWorld } from "./test-support/member-notices.ts";
 
 // What the workspace's own app tells its members, from the transfer or the
 // revoke to the message the fake Slack holds.
