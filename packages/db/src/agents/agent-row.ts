@@ -50,6 +50,7 @@ export function agentOf(
     packages_enabled: row.packagesEnabled,
     security_level: row.securityLevel as Agent["security_level"],
     docker_policy: row.dockerPolicy as Agent["docker_policy"],
+    agent_account_public_channels: row.agentAccountPublicChannels,
     dm_enabled: row.dmEnabled,
     model_migration_failure: null,
     ownerless,

@@ -259,6 +259,8 @@ export interface AgentStore {
     checkSecurityLevel?: (current: SecurityLevel) => void;
     /** Row only, like `packagesEnabled`: no release, no revision. */
     dockerPolicy?: DockerPolicy;
+    /** Row only, like `packagesEnabled`: no release, no revision. */
+    agentAccountPublicChannels?: boolean;
     card?: { card: AgentCard; contentSha256: string };
     /**
      * Makes the save a change of behavior (needs `card`): it takes a

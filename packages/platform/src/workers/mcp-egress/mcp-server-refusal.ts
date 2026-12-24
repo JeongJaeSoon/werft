@@ -2,6 +2,11 @@ import type {
   WorkspaceMcpEgressStore,
   WorkspaceMcpServerRefusalRecord,
 } from "../ports/workspace-mcp-egress.ts";
+import {
+  usedConnectionResult,
+  usedMcpConnection,
+  type WorkspaceMcpConnectionDeps,
+} from "./mcp-connection.ts";
 import { uuidV5 } from "./mcp-egress.ts";
 
 /** What the egress proxy saw: a workspace server's own 401 or 403. */
@@ -36,6 +41,7 @@ export async function recordWorkspaceMcpServerRefusal(
   store: Pick<WorkspaceMcpEgressStore, "sessionState" | "recordRefusal">,
   fenced: { sessionId: string; attemptId: string },
   report: McpServerRefusalReport,
+  deps: WorkspaceMcpConnectionDeps = {},
 ): Promise<"recorded" | "not_workspace_server"> {
   const state = await store.sessionState({
     sessionId: fenced.sessionId,
@@ -44,6 +50,7 @@ export async function recordWorkspaceMcpServerRefusal(
   });
   if (state === null) return "not_workspace_server";
   const { reason, message } = REFUSALS[report.status];
+  const used = await usedMcpConnection(state, deps);
   const record: WorkspaceMcpServerRefusalRecord = {
     id: uuidV5(
       JSON.stringify([
@@ -68,7 +75,9 @@ export async function recordWorkspaceMcpServerRefusal(
       release_id: state.releaseId,
       server_id: report.server,
       workspace_server_id: state.serverId,
-      connection_generation: state.connection?.generation ?? null,
+      ...(used === null
+        ? { connection_generation: state.connection?.generation ?? null }
+        : usedConnectionResult(used)),
       method: report.method,
       tool: report.tool,
       upstream_status: report.status,
@@ -95,6 +104,7 @@ export function mcpServerRefusalRecorder(
     token: string;
     purpose: "mcp";
   }) => Promise<{ sessionId: string; attemptId: string }>,
+  deps: WorkspaceMcpConnectionDeps = {},
 ) {
   return async (
     request: { token: string } & McpServerRefusalReport,
@@ -108,6 +118,7 @@ export function mcpServerRefusalRecorder(
       store,
       { sessionId, attemptId },
       request,
+      deps,
     );
   };
 }
