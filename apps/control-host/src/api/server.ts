@@ -62,7 +62,6 @@ import {
   createPostgresSessionTitleStore,
   createPostgresSessionUnitOfWork,
   createPostgresSettingsDocumentStore,
-  createPostgresSettingsTransferStore,
   createPostgresSkillGitSourceStore,
   createPostgresSkillRepositoryStore,
   createPostgresSlackConfigTokenStore,
@@ -153,8 +152,6 @@ import {
   createSessionShareService,
   createSessionTitler,
   createSettingsConsoleService,
-  createSettingsDocumentService,
-  createSettingsTransferService,
   createSkillRepositoryService,
   createSkillService,
   createTaskClose,
@@ -165,7 +162,6 @@ import {
   createWorkerGateway,
   createWorkspaceMcpService,
   derivedSecretKey,
-  lowestOf,
   publicUpstreamJudge,
   registryCatalog,
   resolveAgentRelease,
@@ -213,7 +209,7 @@ import {
   wireReleaseInstructions,
 } from "../wiring/release-instructions.ts";
 import { releaseStartableIn } from "../wiring/release-startable.ts";
-import { SETTING_SECTIONS, TRANSFER_DEFINITIONS } from "../wiring/settings.ts";
+import { rereadOf, wireSettingsTransfer } from "../wiring/settings-transfer.ts";
 import { renderedHostExtractor } from "../wiring/skill-hosts.ts";
 import {
   type SlackServicesStageDeps,
@@ -291,10 +287,7 @@ import {
   sessionTitleEgressUrlFromEnv,
   werftMcpGrantKeyOf,
 } from "./egress/egress-authorizer.ts";
-import {
-  egressDestinationRoutes,
-  egressDestinationServiceOf,
-} from "./egress/egress-destination-routes.ts";
+import { egressDestinationRoutes } from "./egress/egress-destination-routes.ts";
 import { routeEgressReports } from "./egress/egress-forward.ts";
 import {
   createPackageHoldHandler,
@@ -893,9 +886,7 @@ const installationConfigAdmin = createInstallationConfigAdmin({
   store: installationConfigStore,
   sessionArchive: sessionArchiveStatusOf(checkpointStorage),
   liveRuntimes: () => runtimeEnrollment.live(),
-  lowestIsolation: lowestOf(
-    installedAgentDeps(process.env).installedIsolation(),
-  ),
+  isolation: () => installed,
 });
 const lostCheckpointNoticesAdmin = createLostCheckpointNoticesAdmin({
   authorization,
@@ -1332,32 +1323,14 @@ const settingsDocumentStore = createPostgresSettingsDocumentStore(
   db,
   secretKey,
 );
-// The write already committed; the periodic refresh picks it up if this fails.
-const rereadSettings = () =>
-  catalogRegistry.refresh().catch((error: unknown) => {
-    logger.warn("Installation settings could not be reread after a write", {
-      error_name: error instanceof Error ? error.name : typeof error,
-    });
-  });
-const settingsDocument = createSettingsDocumentService({
+const rereadSettings = rereadOf(catalogRegistry, logger);
+const settingsTransfer = wireSettingsTransfer({
+  db,
   authorization,
   store: settingsDocumentStore,
   reread: rereadSettings,
-  repositoryNetwork: connectionNetwork,
-});
-const settingsTransfer = createSettingsTransferService({
-  authorization,
-  store: createPostgresSettingsTransferStore(db, SETTING_SECTIONS),
-  document: settingsDocument,
-  definitions: TRANSFER_DEFINITIONS,
-  reread: rereadSettings,
-  repositoryNetwork: connectionNetwork,
-  egressAddress: egressDestinationServiceOf({
-    db,
-    authorization,
-    network: connectionNetwork,
-    objectStoreUrl,
-  }).judge,
+  network: connectionNetwork,
+  objectStoreUrl,
 });
 const settingsConsole = createSettingsConsoleService({
   authorization,

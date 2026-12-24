@@ -74,7 +74,7 @@ const noRuntime = async () => ({
 });
 
 test("the read says the lowest isolation level the deployment set, and nothing where it was not given", async () => {
-  const admin = (lowestIsolation?: "standard") =>
+  const admin = (lowest?: "standard") =>
     createInstallationConfigAdmin({
       authorization: authorization(),
       source: { view: async () => viewWith([]) } as InstallationConfigSource,
@@ -86,7 +86,11 @@ test("the read says the lowest isolation level the deployment set, and nothing w
       },
       sessionArchive: { available: true, reason: null },
       liveRuntimes: noRuntime,
-      ...(lowestIsolation ? { lowestIsolation } : {}),
+      ...(lowest === undefined
+        ? {}
+        : {
+            isolation: () => ({ standard: true, highest: false, lowest }),
+          }),
     });
   expect(
     (await admin("standard").read(signInAdmin())).lowest_isolation_level,
