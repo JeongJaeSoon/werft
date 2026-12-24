@@ -1,5 +1,7 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
+import { ForgeCredentialError } from "../../action/ports/forge.ts";
+import { GitHubGateError } from "../../github/ports/github-gate.ts";
 import { SecretKey } from "../../secrets/secret-cipher.ts";
 import { egressClientAddressOf } from "../../workers/egress-forward-service.ts";
 import {
@@ -8,6 +10,8 @@ import {
   type ApiConnectionRequestRecord,
   type ApiConnectionRequestStore,
   createApiConnectionRequestService,
+  githubStandIn,
+  type SessionGitHubIdentity,
 } from "./request-service.ts";
 import { apiConnectionStandIn } from "./stand-in.ts";
 
@@ -65,6 +69,7 @@ function setUp(options: {
   blocked?: () => Promise<boolean>;
   /** What asking Slack about the session's channels does. */
   observe?: (of: { sessionId: string }) => Promise<void>;
+  github?: SessionGitHubIdentity;
 }) {
   const rows: ApiConnectionRequestRecord[] = [];
   const read: string[] = [];
@@ -93,6 +98,7 @@ function setUp(options: {
     holds: async () => options.holds ?? "token",
     observePlace: { observe: options.observe ?? (async () => undefined) },
     placeWaitMs: 50,
+    ...(options.github === undefined ? {} : { github: options.github }),
   });
   const ask = (
     headers: Record<string, string>,
@@ -106,7 +112,7 @@ function setUp(options: {
     answer({
       tokenHash: request.tokenHash ?? randomBytes(32),
       client,
-      host: "api.example.invalid",
+      host: options.github ? "api.github.com" : "api.example.invalid",
       port: 443,
       methods: request.methods ?? ["POST"],
       path: request.path ?? "/v1/things",
@@ -452,4 +458,205 @@ test("no key is answered when its row cannot be written", async () => {
   await expect(
     ask({ authorization: `Bearer ${standInOf(bearer)}` }),
   ).rejects.toThrow("no row");
+});
+
+describe("[보안] a session's own requests to GitHub's API", () => {
+  const appToken = realValue();
+  const standIn = githubStandIn(secretKey, caller.sessionId);
+  const ours = { authorization: `token ${standIn}` };
+
+  /** The App's name lent, with every token asked for on `asked`. */
+  function lending(
+    github: Partial<SessionGitHubIdentity> = {},
+    options: Partial<Parameters<typeof setUp>[0]> = {},
+  ) {
+    const asked: unknown[] = [];
+    const built = setUp({
+      fields: [],
+      ...options,
+      github: {
+        lends: async () => true,
+        refusal: async () => null,
+        readToken: async (_, wanted) => {
+          asked.push(wanted);
+          return appToken;
+        },
+        ...github,
+      },
+    });
+    return { ...built, asked };
+  }
+
+  test("the stand-in becomes the App's token for a read, and the row says in whose name", async () => {
+    const { ask, rows, asked } = lending();
+    const swapped = {
+      decision: "allow",
+      headers: { authorization: `Bearer ${appToken}` },
+    } as const;
+    expect(
+      await ask(ours, {
+        methods: ["GET"],
+        path: "/repos/acme/app/pulls",
+        recorded: `/repos/acme/app/pulls?q=${standIn}`,
+      }),
+    ).toEqual(swapped);
+    expect(
+      await ask(
+        { authorization: `Bearer ${standIn}` },
+        { methods: ["POST"], path: "/graphql" },
+      ),
+    ).toEqual(swapped);
+    expect(asked).toEqual([{ owner: "acme", name: "app" }, null]);
+    expect(rows).toMatchObject([
+      {
+        connectionId: null,
+        identity: "github_app",
+        key: null,
+        method: "GET",
+        host: "api.github.com",
+        path: "/repos/acme/app/pulls?q=***",
+        sessionId: caller.sessionId,
+        turnId: 7,
+      },
+      { identity: "github_app", method: "POST", path: "/graphql" },
+    ]);
+    expect(JSON.stringify(rows)).not.toContain(appToken);
+  });
+
+  test("any other credential is left off and the request goes out with none, whatever its method", async () => {
+    const { ask, rows, asked } = lending();
+    const otherSession = githubStandIn(secretKey, randomUUID());
+    for (const headers of [
+      {},
+      { authorization: `token ghp_${realValue()}` },
+      { authorization: `Bearer ${otherSession}` },
+      { authorization: `Basic ${btoa(`x-access-token:${standIn}`)}` },
+    ] as Record<string, string>[]) {
+      expect(await ask(headers, { methods: ["DELETE"] })).toEqual({
+        decision: "allow",
+        headers: {},
+      });
+    }
+    expect(asked).toEqual([]);
+    expect(rows.map(({ identity }) => identity)).toEqual([
+      null,
+      null,
+      null,
+      null,
+    ]);
+  });
+
+  test("the token goes on no request that writes", async () => {
+    const { ask, rows, asked } = lending();
+    for (const request of [
+      { methods: ["POST"], path: "/repos/acme/app/pulls" },
+      { methods: ["PUT"], path: "/repos/acme/app/pulls/1/merge" },
+      { methods: ["DELETE"], path: "/installation/token" },
+      { methods: ["PATCH"], path: "/graphql" },
+      // A method the header overrides.
+      { methods: ["GET", "DELETE"], path: "/repos/acme/app" },
+      { methods: ["POST", "DELETE"], path: "/graphql" },
+    ]) {
+      expect(await ask(ours, request)).toEqual({
+        decision: "deny",
+        reason: "github_read_only",
+      });
+    }
+    expect([rows, asked]).toEqual([[], []]);
+  });
+
+  test.each([
+    [{ caller: { requesterSlackKind: "guest" } }, {}, "place"],
+    [{ caller: { requesterSlackKind: "external" } }, {}, "place"],
+    [{ caller: { requesterSlackKind: "unknown" } }, {}, "place"],
+    [{ caller: { attemptRequesters: "outside" } }, {}, "place"],
+    [{ caller: { attemptRequesters: "none" } }, {}, "place"],
+    [
+      {},
+      { refusal: async (): Promise<"access_lost"> => "access_lost" },
+      "access_lost",
+    ],
+    [
+      {},
+      { refusal: async (): Promise<"budget_spent"> => "budget_spent" },
+      "budget_spent",
+    ],
+    [{ blocked: async () => true }, {}, "not_connected"],
+    [{ caller: null }, {}, "stale"],
+  ] as const)(
+    "no token is asked for with %o %o",
+    async (options, github, reason) => {
+      const { ask, rows, asked } = lending(github, options);
+      expect(await ask(ours, { methods: ["GET"] })).toEqual({
+        decision: "deny",
+        reason,
+      });
+      expect([rows, asked]).toEqual([[], []]);
+    },
+  );
+
+  test("a look-around run reads", async () => {
+    const { ask } = lending({}, { caller: { readOnly: true } });
+    expect(await ask(ours, { methods: ["GET"] })).toMatchObject({
+      headers: { authorization: `Bearer ${appToken}` },
+    });
+  });
+
+  test("a gate that issues none is told as such, and no App at all leaves a public read", async () => {
+    for (const error of [
+      new GitHubGateError("ambiguous_app", null),
+      new ForgeCredentialError("not installed"),
+    ]) {
+      const { ask, rows } = lending({
+        readToken: async () => {
+          throw error;
+        },
+      });
+      expect(await ask(ours, { methods: ["GET"] })).toEqual({
+        decision: "deny",
+        reason: "github_unavailable",
+      });
+      expect(rows).toEqual([]);
+    }
+    const { ask, rows } = lending({ readToken: async () => null });
+    expect(await ask(ours, { methods: ["GET"] })).toEqual({
+      decision: "allow",
+      headers: {},
+    });
+    expect(rows).toMatchObject([{ identity: null }]);
+  });
+
+  test("no token is answered when its row cannot be written", async () => {
+    const { ask } = lending(
+      {},
+      {
+        record: async () => {
+          throw new Error("no row");
+        },
+      },
+    );
+    await expect(ask(ours, { methods: ["GET"] })).rejects.toThrow("no row");
+  });
+
+  test("a session that does not lend it follows its connections alone, and a connection's own key still goes there", async () => {
+    const off = lending({ lends: async () => false });
+    expect(await off.ask(ours, { methods: ["GET"] })).toEqual({
+      decision: "deny",
+      reason: "not_connected",
+    });
+    const bearer = field();
+    const own = realValue();
+    const keys = { workspace: new Map([[1, own]]) };
+    const both = lending({}, { fields: [bearer], keys });
+    expect(
+      await both.ask({ authorization: `Bearer ${standInOf(bearer)}` }),
+    ).toEqual({
+      decision: "allow",
+      headers: { authorization: `Bearer ${own}` },
+    });
+    expect(both.rows).toMatchObject([
+      { connectionId: bearer.connectionId, identity: null },
+    ]);
+    expect(both.asked).toEqual([]);
+  });
 });

@@ -8,8 +8,10 @@ import {
   createPostgresEgressForwardMark,
   createPostgresEgressForwardRead,
   type Database,
+  githubLendRefusal,
   recordEgressAccess,
   recordEgressDenial,
+  sessionLendsGitHub,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
@@ -20,6 +22,7 @@ import {
   type EgressMarkRefusal,
   type EgressTokenElsewhere,
   egressClientAddressOf,
+  type GitHubGate,
   hashToken,
   type SecretKey,
   type SessionPlaceObserver,
@@ -369,6 +372,7 @@ export function routeEgressReports(
     secretKey?: SecretKey | undefined;
     /** Asks Slack again before a key goes where its word has grown old. */
     observePlace: SessionPlaceObserver;
+    github: Pick<GitHubGate, "sessionGrant">;
   },
   rest: (request: Request) => Promise<Response>,
 ): (request: Request) => Promise<Response> {
@@ -403,6 +407,14 @@ export function routeEgressReports(
       secretKey: masterKey,
       observePlace: deps.observePlace,
       holds: (question) => service.mark(question),
+      github: {
+        lends: (sessionId) => sessionLendsGitHub(db, sessionId),
+        refusal: (caller) => githubLendRefusal(db, caller),
+        readToken: async (sessionId, wanted) => {
+          const grant = await deps.github.sessionGrant?.(sessionId, wanted);
+          return grant?.credential.password ?? null;
+        },
+      },
     }),
     logger,
     token,

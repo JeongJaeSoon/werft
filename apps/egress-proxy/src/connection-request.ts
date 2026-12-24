@@ -43,6 +43,12 @@ const REFUSALS: Record<string, string> = {
   place: "no key is used where guests or other organizations take part",
   no_key: "no key is stored for this connection",
   key_unusable: "the stored key cannot be used",
+  github_read_only:
+    "this session's GitHub token only reads; push with git, and use the github tools for pull requests, reviews, merges and workflow runs",
+  github_unavailable:
+    "no GitHub App token could be issued for this session's repositories; an agent administrator can check the GitHub App and its installation",
+  access_lost: "whoever asked for this work can no longer use this session",
+  budget_spent: "this agent's monthly budget is 0 or spent",
 };
 
 export type ConnectionQuestion = {

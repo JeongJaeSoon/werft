@@ -473,6 +473,21 @@ describe("a tunnel to an API connection's address", () => {
     expect(lines.join("\n")).not.toContain("secret-word");
   });
 
+  test("[보안] an allow without a key goes out keyless, whether the client sent a credential or none", async () => {
+    authority.swap = () => ({
+      status: 200,
+      body: { decision: "allow", headers: {} },
+    });
+    for (const request of [withStandIn("/user"), get("/user")]) {
+      expect(await ask(request)).toStartWith("HTTP/1.1 200 OK\r\n");
+    }
+    expect(upstreamHeaders).toHaveLength(2);
+    for (const sent of upstreamHeaders) {
+      expect(sent.has("authorization")).toBe(false);
+    }
+    expect(authority.asked[1]).toMatchObject({ headers: {} });
+  });
+
   test("a drain waits for a kept connection's request whose key is still being asked for", async () => {
     const through = await startProxy();
     try {

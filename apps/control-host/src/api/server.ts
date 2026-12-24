@@ -2016,6 +2016,7 @@ const authorizerListener =
                 logger,
                 installationHosts: () => installationHosts(),
                 observePlace: sessionPlace,
+                github,
                 objectStoreUrl,
                 token: egressAuthorizer.token,
               },
