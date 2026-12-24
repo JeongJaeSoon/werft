@@ -72,6 +72,8 @@ api가 예고하고 멈추면(`compose stop`, upgrade), api가 없는 동안 새
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/cut-turn-retry-since.ts
 ```
 
+이 명령은 턴에 전해진 Slack 글의 글쓴이를 빠짐없이 남기기 시작한 시각(`post_authors_since`)도 적는다. 이 시각 뒤의 글에 글쓴이 기록이 없으면 확인되지 않은 사람의 글로 본다([신원 경계](/agents/permissions#신원-경계와-외부-slack-차단)). 다시 불러도 처음 적은 시각이 남는다. 글쓴이를 남기지 않는 옛 release로 되돌렸다가 다시 올렸을 때만 `--after-older-release`를 붙여 새로 적는다.
+
 ## 업그레이드 호환성
 
 API `/readyz` 응답 하나만으로 업그레이드 안전성을 판정할 수 없다. DB schema, worker protocol, engine·SDK·CLI·profile digest 방식, checkpoint 형식이 함께 맞아야 기존 세션이 이어진다.

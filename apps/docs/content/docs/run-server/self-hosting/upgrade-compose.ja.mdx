@@ -72,6 +72,8 @@ api が予告して止まるとき（`compose stop`、upgrade）、api がない
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/cut-turn-retry-since.ts
 ```
 
+このコマンドは、ターンに渡された Slack メッセージの投稿者をもれなく残し始めた時刻(`post_authors_since`)も書きます。この時刻より後のメッセージに投稿者の記録がなければ、確認できない人のメッセージとして扱います([ID の境界](/agents/permissions#신원-경계와-외부-slack-차단))。もう一度実行しても最初に書いた時刻が残ります。投稿者を残さない古い release に戻してから再びアップグレードしたときだけ、`--after-older-release` を付けて書き直します。
+
 ## アップグレード互換性 [#업그레이드-호환성]
 
 API の `/readyz` 応答だけではアップグレードの安全性を判定できません。DB schema、worker protocol、engine・SDK・CLI・profile digest 方式、checkpoint 形式が揃って初めて既存セッションを継続できます。

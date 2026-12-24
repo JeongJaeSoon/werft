@@ -356,6 +356,8 @@ kubectl -n werft logs job/werft-cut-turn-retry-since
 kubectl -n werft exec deploy/werft-api -- bun run apps/control-host/src/cli/cut-turn-retry-since.ts
 ```
 
+The same Job and command also write the time from which the writer of every Slack message a turn is given is kept (`post_authors_since`). A message from after it with no writer kept counts as an unconfirmed person's ([Identity boundary](/agents/permissions#신원-경계와-외부-slack-차단)). Running them again leaves the time first written. Only when you went back to a release that kept no writers and upgraded again, run the command above with `--after-older-release` once the rollout is over to write it anew.
+
 ## Troubleshooting [#자주-막히는-곳]
 
 - **Non-approvable `refused`**: `images.workerPrevious` does not match the currently deployed image. Omitting `--revision` from `helm get values` can read a failed revision's candidate values.

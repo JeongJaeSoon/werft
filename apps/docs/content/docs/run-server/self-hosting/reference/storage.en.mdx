@@ -104,6 +104,7 @@ Werft provides no API to delete sessions. Only installations enabling [Unused se
 | Conversation input rows (`conversation_inputs`) | PostgreSQL | Indefinite | None | None |
 | Judgment buffer (`conversation_inputs` buffered rows) | PostgreSQL | Until judged/caught up (`3`m/`10`m, or when the disk fills) | Reconciler or [Admin delete](#대화-기록의-관리자-삭제) | `JUDGMENT_BUFFER_DISK_MB` ([Configuration](/run-server/self-hosting/reference/configuration)) |
 | Engagement records (`conversation_engagements`) | PostgreSQL | Indefinite | [Admin delete](#대화-기록의-관리자-삭제) | None |
+| Writers of Slack messages read (`slack_post_authors`, ids only) | PostgreSQL | While a record uses the message as a source (checked once a day) | Reconciler, source delete, app removal, [Admin delete](#대화-기록의-관리자-삭제) | None |
 | Conversation turns (`conversation_turns`) and permits (`conversation_turn_permits`) | PostgreSQL | Indefinite (permits follow turn lease) | [Admin delete](#대화-기록의-관리자-삭제) (keeps web input rows) | None |
 | Channel summaries (`channel_summaries`, etc.) | PostgreSQL | Current indefinite; old versions `7`d | Reconciler, source delete/edit, [Admin delete](#대화-기록의-관리자-삭제) | None |
 | Conversation turn queue (`conversation_turn_queue`) | PostgreSQL | Encrypted while queued (effect wait `<= 60`m, cleared `10`m post-end) | Sweep | None |
@@ -140,7 +141,7 @@ If settings cannot be read, reconciler skips cleanup and the purge job exits `1`
 <a id="대화-기록의-관리자-삭제" />
 ## Admin delete of conversation records
 
-Operator CLI to delete one channel conversation's engagement records, channel summary (all versions), conversation turns (routine turns included), the outbox rows (`slack_outbox`) of what those turns posted to Slack, and judgment buffer at an organization admin's request (no API route; DMs return `dm_not_supported`). A post not sent yet is not sent. Preview counts with `--dry-run` first.
+Operator CLI to delete one channel conversation's engagement records, channel summary (all versions), conversation turns (routine turns included), the outbox rows (`slack_outbox`) of what those turns posted to Slack, the writers kept of the messages those records name (`slack_post_authors`), and judgment buffer at an organization admin's request (no API route; DMs return `dm_not_supported`). A post not sent yet is not sent. Preview counts with `--dry-run` first.
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/conversation-records.ts delete --conversation <conversation-id> --by admin@example.com --dry-run

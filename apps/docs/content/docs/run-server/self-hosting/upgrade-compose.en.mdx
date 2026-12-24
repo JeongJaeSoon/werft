@@ -72,6 +72,8 @@ As the last step, once every control-host container (api, scheduler, reconciler,
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/cut-turn-retry-since.ts
 ```
 
+The command also writes the time from which the writer of every Slack message a turn is given is kept (`post_authors_since`). A message from after it with no writer kept counts as an unconfirmed person's ([Identity boundary](/agents/permissions#신원-경계와-외부-slack-차단)). Running the command again leaves the time first written. Add `--after-older-release` to write it anew only when you went back to a release that kept no writers and upgraded again.
+
 ## Upgrade compatibility [#업그레이드-호환성]
 
 API `/readyz` alone does not guarantee a safe upgrade. Database schema, worker protocol, engine/SDK/CLI/profile digest scheme, and checkpoint format must align for existing sessions to continue.

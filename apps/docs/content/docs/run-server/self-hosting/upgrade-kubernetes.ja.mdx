@@ -356,6 +356,8 @@ kubectl -n werft logs job/werft-cut-turn-retry-since
 kubectl -n werft exec deploy/werft-api -- bun run apps/control-host/src/cli/cut-turn-retry-since.ts
 ```
 
+同じ Job とコマンドは、ターンに渡された Slack メッセージの投稿者をもれなく残し始めた時刻(`post_authors_since`)も書きます。この時刻より後のメッセージに投稿者の記録がなければ、確認できない人のメッセージとして扱います([ID の境界](/agents/permissions#신원-경계와-외부-slack-차단))。もう一度実行しても最初に書いた時刻が残ります。投稿者を残さない古い release に戻してから再びアップグレードしたときだけ、rollout が終わった後に上のコマンドに `--after-older-release` を付けて書き直します。
+
 ## よくある問題 [#자주-막히는-곳]
 
 - **承認で越えられない `refused`**: `images.workerPrevious` が現行配備イメージと一致しません。`helm get values` に `--revision` を付けないと失敗 revision の候補値が読まれることがあります。

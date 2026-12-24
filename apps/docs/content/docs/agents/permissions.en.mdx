@@ -259,6 +259,7 @@ Servers and tools have no fixed count cap, but a session loads up to **2 MiB** t
 
 Claude engine tool search stays enabled by default so only needed tool definitions are read on demand (configurable via `ENABLE_TOOL_SEARCH`).
 
+<a id="신원-경계와-외부-slack-차단" />
 ### Identity boundary and external Slack blocking
 
 Workspace MCP servers run with the **shared connection's credentials**, not the session starter's personal account, including in private Slack channels. Connect only accounts whose data every workspace member may see. In the places below, sessions see an empty tool list and calls fail with a `call_mcp` receipt (`CREDENTIAL_UNBOUND`).
@@ -269,6 +270,12 @@ Workspace MCP servers run with the **shared connection's credentials**, not the 
 | Place where Slack has not yet confirmed external sharing or the requester | `mcp_place_unconfirmed` |
 | Work a guest or an unconfirmed person took part in, until the run doing that work ends | `attempt_outside_requester` |
 | Tool call before the first turn starts (connecting and listing tools still work) | `attempt_no_turn` |
+
+Whoever asked, whoever answered the agent's question, and whoever wrote a message the work was given all count as having taken part. The messages work is given are the thread replies that came with a request and those a conversation read before handing the request on.
+
+- The writer of a Slack message is judged by what Slack says of them as a turn is given the message. When Slack does not answer, or nobody can tell who wrote it, the writer is an unconfirmed person. Asking again after that run ends asks Slack anew.
+- Messages from the agent and from bots of the same workspace do not count. A message from another organization's bot counts as one from that organization's people. When Slack does not say whose bot it is, it is taken as the workspace's own only in a channel no other organization shares.
+- Messages read by an older release that did not keep the writer do not count.
 
 The tools of the built-in `github` server are refused for the same reasons (`forbidden`, `details.reason_code`). `list_repositories` and `attach_repository`, which list and attach an allowed repository, and clone, fetch and LFS work as usual.
 
