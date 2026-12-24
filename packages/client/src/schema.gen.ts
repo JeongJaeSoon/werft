@@ -11069,9 +11069,9 @@ export interface components {
              */
             status: "queued" | "running" | "needs_input" | "completed" | "failed" | "interrupted" | "cancelled" | "outcome_unknown";
             message: string;
-            /** @description What a person wrote of `message`, when the platform wrote the rest: the request a conversation handed over, or the reply that started a task proposal. Null when no person wrote any of it, as for a proposal started by its button. Absent when `message` is the person's as it stands, when the parts cannot be told apart for certain, for a deleted source, and from a server before the field. */
+            /** @description What a person wrote of `message`, when the platform wrote the rest: the request a conversation handed over, or the reply that started a task proposal. Null when no person wrote any of it, as for a proposal started by its button. Absent when `message` is the person's as it stands, when the parts cannot be told apart for certain, for a deleted source, in an audit read where `audit_slack_text_hidden` leaves `message` empty, and from a server before the field. */
             person_message?: string | null;
-            /** @description What the agent made of the request, which `message` gives it beside the person's own words: the goal, and when it is done, null where `message` does not say. Present exactly when `person_message` is. */
+            /** @description What the agent made of the request, which `message` gives it beside the person's own words: the goal, and when it is done, null where `message` does not say. Present exactly when `person_message` is, so absent too in an audit read where `audit_slack_text_hidden` leaves `message` empty. */
             brief?: {
                 goal: string;
                 done_when: string | null;
@@ -11204,9 +11204,9 @@ export interface components {
              */
             status: "queued" | "running" | "needs_input" | "completed" | "failed" | "interrupted" | "cancelled" | "outcome_unknown";
             message: string;
-            /** @description What a person wrote of `message`, when the platform wrote the rest: the request a conversation handed over, or the reply that started a task proposal. Null when no person wrote any of it, as for a proposal started by its button. Absent when `message` is the person's as it stands, when the parts cannot be told apart for certain, for a deleted source, and from a server before the field. */
+            /** @description What a person wrote of `message`, when the platform wrote the rest: the request a conversation handed over, or the reply that started a task proposal. Null when no person wrote any of it, as for a proposal started by its button. Absent when `message` is the person's as it stands, when the parts cannot be told apart for certain, for a deleted source, in an audit read where `audit_slack_text_hidden` leaves `message` empty, and from a server before the field. */
             person_message?: string | null;
-            /** @description What the agent made of the request, which `message` gives it beside the person's own words: the goal, and when it is done, null where `message` does not say. Present exactly when `person_message` is. */
+            /** @description What the agent made of the request, which `message` gives it beside the person's own words: the goal, and when it is done, null where `message` does not say. Present exactly when `person_message` is, so absent too in an audit read where `audit_slack_text_hidden` leaves `message` empty. */
             brief?: {
                 goal: string;
                 done_when: string | null;
@@ -12094,9 +12094,9 @@ export interface components {
                      */
                     status: "queued" | "running" | "needs_input" | "completed" | "failed" | "interrupted" | "cancelled" | "outcome_unknown";
                     message: string;
-                    /** @description What a person wrote of `message`, when the platform wrote the rest: the request a conversation handed over, or the reply that started a task proposal. Null when no person wrote any of it, as for a proposal started by its button. Absent when `message` is the person's as it stands, when the parts cannot be told apart for certain, for a deleted source, and from a server before the field. */
+                    /** @description What a person wrote of `message`, when the platform wrote the rest: the request a conversation handed over, or the reply that started a task proposal. Null when no person wrote any of it, as for a proposal started by its button. Absent when `message` is the person's as it stands, when the parts cannot be told apart for certain, for a deleted source, in an audit read where `audit_slack_text_hidden` leaves `message` empty, and from a server before the field. */
                     person_message?: string | null;
-                    /** @description What the agent made of the request, which `message` gives it beside the person's own words: the goal, and when it is done, null where `message` does not say. Present exactly when `person_message` is. */
+                    /** @description What the agent made of the request, which `message` gives it beside the person's own words: the goal, and when it is done, null where `message` does not say. Present exactly when `person_message` is, so absent too in an audit read where `audit_slack_text_hidden` leaves `message` empty. */
                     brief?: {
                         goal: string;
                         done_when: string | null;
