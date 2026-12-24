@@ -120,10 +120,7 @@ import {
   joinSession,
   joinTurn,
   lastTurnSequence,
-  laterTurnEnded,
-  laterTurnLeft,
   messageStartsOver,
-  type PassedTurnAlias,
   parentConversationOf,
   parkedGroupWaits,
   pendingRequestsJoined,
@@ -147,10 +144,8 @@ import {
   surfacePromptOf,
   taskCloseReason,
   titleSources,
-  turnCompleted,
   turnsJoined,
   unfinishedTurnMark,
-  type WaitingTurnAlias,
   withoutNullNotes,
   workerLaunchesJoined,
 } from "../sessions/index.ts";
@@ -173,6 +168,8 @@ import { ofDeletedAgentsTurn, stopCovers } from "./emergency-stop-hold.ts";
 import {
   AFTER_TURN_CLOSED_LINK_GRACE,
   closingReportMode,
+  completedPassed,
+  completedWaits,
   endsProgressMessage,
   keepsProgressMessage,
   linkTakesNew,
@@ -202,7 +199,7 @@ import {
   heldRowPlace,
   mirrorPosted,
 } from "./slack-input-holds.ts";
-import { entry, rowOf } from "./slack-outbox-entry.ts";
+import { entry, rateBlocks, rowOf } from "./slack-outbox-entry.ts";
 import {
   introductionCardOf,
   pressedCardOf,
@@ -252,18 +249,6 @@ const joinedExecutions = executionsJoined();
 // outcome an operator may yet confirm.
 const ENDED_WITH_POST = ["completed", "failed", "outcome_unknown"];
 const ENDED_WITH_POST_TURNS = sqlLiterals(ENDED_WITH_POST);
-
-// A completed turn of a link that hears only of its work's ends
-// whose reply waits: a later turn not stopped is still to end, or ended.
-// The reply goes once nothing is left to run and it is the last to end.
-// A later outcome_unknown does not hold it: recovery may yet cancel that
-// turn, and this one would then be the last.
-const completedWaits = (turn: WaitingTurnAlias, link: SQL) => sql`(
-  ${turnCompleted(turn)} AND ${reportsWorkOnly(link)} AND ${laterTurnLeft(turn)})`;
-// One the work went on past for good: a later turn completed or failed, so
-// it never owes its reply. Those stay ended, so this holds once true.
-const completedPassed = (turn: PassedTurnAlias, link: SQL) => sql`(
-  ${turnCompleted(turn)} AND ${reportsWorkOnly(link)} AND ${laterTurnEnded(turn)})`;
 
 // The fence alone, with no lease test: a claimed row whose lease ran out is
 // either reclaimed (a new token) or, mid-send, moved to `uncertain` (no
@@ -335,18 +320,6 @@ const addressed = (
 )`;
 };
 
-// The rate limits Slack's 429s set (slack_outbox_rate_blocks) that still
-// cover row `row`: its channel's posts (a reaction: the install's reactions.add) and,
-// for a progress update, which may edit, the install's chat.update.
-const rateBlocks = (row: SQL) => sql`
-  SELECT b.blocked_until FROM slack_outbox_rate_blocks b
-  WHERE b.installation_id = ${row}.installation_id
-    AND b.scope IN (
-      CASE WHEN ${row}.kind = 'reaction' THEN 'reactions.add'
-        ELSE 'channel:' || ${row}.channel_id END,
-      CASE WHEN ${row}.kind = 'progress' THEN 'chat.update' END)
-    AND b.blocked_until > now()`;
-
 // The AI line of row `row`: null unless its agent's conversation
 // rollout is `on`. Its name is that of whoever sent the turn the row's key
 // names: a turn's answer, failure or follow-up, a card, a push's result. A push a turn's
@@ -398,14 +371,7 @@ const linkTakes = (row: SQL) => sql`(
 /** The name an outbox row goes by in the statement that reads it. */
 type OutboxAlias = "o" | "st" | "c" | '"slack_outbox"';
 
-const outboxRow = (alias: OutboxAlias) =>
-  alias === "o"
-    ? sql.raw("o")
-    : alias === "st"
-      ? sql.raw("st")
-      : alias === "c"
-        ? sql.raw("c")
-        : sql.raw('"slack_outbox"');
+const outboxRow = (alias: OutboxAlias) => sql.raw(alias);
 
 // An approval wait's row (approvalWaitDedupeKey) goes while its group still
 // waits: a parked request of the turn unanswered, and the session paused by
@@ -986,9 +952,8 @@ export function createPostgresSlackOutboxStore(
             AND (CASE WHEN ${reportsTurns(sql.raw("l2"))}
               THEN NOT EXISTS (
                 -- Past the mark with its report row not yet in. Unlike
-                -- advanceAnswered, an outcome_unknown turn owes none: the
-                -- session is closed, so nobody will confirm it now, and
-                -- unansweredTurns posts no failure for it.
+                -- advanceAnswered, an outcome_unknown turn owes none: nobody
+                -- confirms a closed session's, and unansweredTurns skips it.
                 SELECT 1 ${fromTurns("t")}
                 WHERE t.session_id = l2.session_id
                   AND t.sequence > l2.answered_through

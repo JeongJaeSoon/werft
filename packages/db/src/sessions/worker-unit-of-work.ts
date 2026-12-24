@@ -70,9 +70,7 @@ import {
   type SessionBudget,
   type SessionPlacement,
   sameCombination,
-  TRANSCRIPT_LIMITS,
   transcriptLimitReachedEvent,
-  transcriptWarnBytes,
   verifyReleaseSpec,
   type WorkerBinding,
   type WorkerFence,
@@ -84,11 +82,9 @@ import {
   desc,
   eq,
   gt,
-  gte,
   inArray,
   isNotNull,
   isNull,
-  lt,
   max,
   notInArray,
   or,
@@ -162,6 +158,7 @@ import {
   checkpointChangeColumns,
   insertCheckpointFileChanges,
   parentRevisionOf,
+  warnNearTranscriptLimit,
 } from "./checkpoint-changes.ts";
 import { readCheckpointPointer } from "./checkpoint-pointer.ts";
 import { contextCoverage, contextGap, logContextGap } from "./context-gap.ts";
@@ -944,59 +941,6 @@ async function parkOnApprovalCheckpoint(
     });
   }
   return true;
-}
-
-export async function warnNearTranscriptLimit(
-  tx: Database,
-  input: {
-    notices: SessionThreadNotices;
-    fence: WorkerFence;
-    session: SessionRow;
-    checkpoint: CheckpointRef;
-    turnRowId: number | null;
-    now: Date;
-  },
-  bytes: number,
-): Promise<void> {
-  const warn = transcriptWarnBytes();
-  if (bytes < warn) return;
-  // Any earlier checkpoint past the threshold, not just the pointer: a
-  // fallback restore resumes a smaller one without the warning becoming news
-  // again. Revisions start_fresh retired belong to the engine session it gave up.
-  const retired = input.session.contextResetCheckpointRevision;
-  const [warned] = await tx
-    .select({ revision: checkpoints.revision })
-    .from(checkpoints)
-    .where(
-      and(
-        eq(checkpoints.sessionId, input.fence.sessionId),
-        lt(checkpoints.revision, input.checkpoint.revision),
-        retired === null ? undefined : gt(checkpoints.revision, retired),
-        gte(checkpoints.transcriptBytes, warn),
-      ),
-    )
-    .limit(1);
-  if (warned) return;
-  await recordEvent(tx, {
-    sessionId: input.fence.sessionId,
-    type: "system",
-    payload: {
-      type: "system",
-      subtype: "transcript_near_limit",
-      transcript_bytes: bytes,
-      warn_bytes: warn,
-      limit_bytes: TRANSCRIPT_LIMITS.totalBytes,
-      checkpoint_revision: input.checkpoint.revision,
-    },
-    turnRowId: input.turnRowId,
-    attemptId: input.fence.attemptId,
-    now: input.now,
-  });
-  await input.notices.enqueueTranscriptNearFullNotices(
-    tx,
-    input.fence.sessionId,
-    bytes,
-  );
 }
 
 function storedPendingReason(

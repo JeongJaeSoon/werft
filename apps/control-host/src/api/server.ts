@@ -54,7 +54,6 @@ import {
   createPostgresSecretStore,
   createPostgresSessionAttributionStore,
   createPostgresSessionControl,
-  createPostgresSessionEndingReadStore,
   createPostgresSessionFleet,
   createPostgresSessionOutcomes,
   createPostgresSessionReader,
@@ -148,7 +147,6 @@ import {
   createRepositoryAttachmentService,
   createSessionAchievementService,
   createSessionAttributionService,
-  createSessionEndingReads,
   createSessionOutcomeService,
   createSessionOutputService,
   createSessionService,
@@ -226,7 +224,7 @@ import {
   wireSlackServices,
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
-import { startWaitReads, waitWorkerHold, wireInbox } from "../wiring/waits.ts";
+import { startDueReads, waitWorkerHold, wireInbox } from "../wiring/waits.ts";
 import { startConfigReads } from "../wiring/werft-config-pass.ts";
 import {
   werftMcpStores,
@@ -802,10 +800,7 @@ const usage = createUsageService({
     ...(await installationConfig.workerLimits()),
   }),
 });
-const { pendingRequests, stoppedWaits, endingNotices } = wireInbox(
-  db,
-  authorization,
-);
+const { pendingRequests, ...inboxNotices } = wireInbox(db, authorization);
 const members = createMemberService({
   authorization,
   store: createPostgresMemberStore(db),
@@ -842,8 +837,7 @@ const conversationConsole = conversationConsoleRoutes({
   agents: agentStore,
   catalog,
   postTexts: createThreadPostTexts({ threads: slackThreads, logger }),
-  stoppedWaits,
-  endingNotices,
+  ...inboxNotices,
 });
 const agentSettings = agentSettingRoutes({
   db,
@@ -1628,13 +1622,7 @@ const outcomeRefresher = createOutcomeRefresher({
   resolver: githubResolver,
   logger,
 }).start();
-const waitReads = startWaitReads(db, github, slackChannelMembers, logger);
-const endingReads = createSessionEndingReads({
-  store: createPostgresSessionEndingReadStore(db),
-  gate: github,
-  quota: sessionOutcomes,
-  logger,
-}).start();
+const dueReads = startDueReads(db, github, slackChannelMembers, logger);
 // A replica judges sessions with new evidence; only it writes achievements.
 const achievementJudgments = createPostgresAchievementJudgments(db);
 const judgmentEgress = createPostgresJudgmentEgress(db);
@@ -2440,8 +2428,7 @@ onStopSignals(
         { name: "push-intent-runner", close: () => pushIntentRunner.stop() },
         { name: "pull-request-drain", close: () => pullRequestDrain.stop() },
         { name: "outcome-refresher", close: () => outcomeRefresher.stop() },
-        { name: "wait-reads", close: () => waitReads.stop() },
-        { name: "session-ending-reads", close: () => endingReads.stop() },
+        ...dueReads,
         { name: "achievement-judge", close: () => achievementJudge.stop() },
         ...(m1Judgments === undefined
           ? []

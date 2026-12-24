@@ -1018,12 +1018,10 @@ export function createSlackSessionHandler(
     };
 
     /**
-     * A mention, or any DM message, in a thread bound to work that is closed
-     * with its link still open: it waits until nothing of the work runs and
-     * its link is closed, to be taken as a closed thread's is, or as the
-     * work's turn again should the close fail. The thread is told once while
-     * the work settles. True when the message ends here: its thread keeps the
-     * ended work, and whoever wrote is told so. False when the work is open.
+     * A mention, or any DM message, bound to closed work whose link is still
+     * open waits until nothing of the work runs and the link is closed, or
+     * the close failed; the thread is told once meanwhile. True when the
+     * thread keeps the ended work and its writer is told so.
      *
      * `refused`: the session just refused this mention as closing or
      * closed; work read open again since (a close that failed back) is
@@ -1041,11 +1039,7 @@ export function createSlackSessionHandler(
         if (!refused) return false;
         deps.logger.info(
           "Slack input refused by work open again; looked at again",
-          {
-            ...ids,
-            session_id: sessionId,
-            mentioned: say,
-          },
+          { ...ids, session_id: sessionId, mentioned: say },
         );
         throw new SlackInboundDeferred(SLACK_CLOSED_WORK_MENTION_RECHECK_MS);
       }

@@ -132,7 +132,6 @@ import {
   executions,
   idempotencyKeys,
   receipts,
-  sessionEventArchives,
   sessions,
   turns,
   users,
@@ -145,7 +144,7 @@ import {
   type SessionCloseParticipation,
 } from "./close-participation.ts";
 import { contextGapAttention } from "./context-gap.ts";
-import { continuedTurn } from "./continued-turn.ts";
+import { continuationCancelled, continuedTurn } from "./continued-turn.ts";
 import { answeredCreate } from "./create-session-replay.ts";
 import { cutOffInputEdited } from "./cut-off-input.ts";
 import { drainAttention } from "./drain.ts";
@@ -200,6 +199,7 @@ import {
   archiveChunkHolding,
   archiveChunksAfter,
   createArchivedEventCache,
+  LAST_EVENT_AT,
   sameChunks,
 } from "./session-event-archives.ts";
 import { recordStatus } from "./session-events.ts";
@@ -1130,40 +1130,6 @@ export function createPostgresSessionUnitOfWork(
 }
 
 const CREATED_AT_TEXT = sql<string>`${sessions.createdAt}::text`;
-// The newest event in stream order (ids are commit order within a session),
-// one index probe where max(created_at) visited every event of every listed
-// session; with none left in events, the last archived one. Qualified by
-// hand: drizzle renders a single-table select's columns bare, and a bare
-// "id" here would be the event's.
-const LAST_EVENT_AT = sql<Date | null>`coalesce((
-  SELECT e.created_at FROM ${events} e
-  WHERE e.session_id = ${sessions}.id
-  ORDER BY e.id DESC LIMIT 1
-), (
-  SELECT a.last_created_at FROM ${sessionEventArchives} a
-  WHERE a.session_id = ${sessions}.id
-  ORDER BY a.from_id DESC LIMIT 1
-))`.mapWith(events.createdAt);
-
-/** The turn a continuation queued was cancelled before it ran. */
-async function continuationCancelled(
-  tx: Database,
-  sessionId: string,
-  result: unknown,
-): Promise<boolean> {
-  const parsed = postSessionMessageResponseSchema.safeParse(result);
-  if (!parsed.success) return false;
-  const [turn] = await tx
-    .select({ status: turns.status })
-    .from(turns)
-    .where(
-      and(
-        eq(turns.sessionId, sessionId),
-        eq(turns.sequence, Number(parsed.data.turn_id)),
-      ),
-    );
-  return turn?.status === "cancelled";
-}
 
 type SessionRow = typeof sessions.$inferSelect;
 
