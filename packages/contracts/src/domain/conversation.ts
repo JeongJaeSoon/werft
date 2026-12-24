@@ -477,6 +477,7 @@ export type JudgmentAnswer = (typeof JUDGMENT_ANSWER_VALUES)[number];
  * again, or not, as its post was too old or deleted or its text was gone (the
  * agent no longer listens there). Of one whose send Slack never confirmed:
  * sent again, as Slack does not hold it, or not, as that could not be told.
+ * `stopped`: given up by an emergency stop before it was in Slack.
  * Kept for operators, never said in Slack.
  */
 export const ANSWER_RESUME_VALUES = [
@@ -486,6 +487,7 @@ export const ANSWER_RESUME_VALUES = [
   "text_gone",
   "sent_again",
   "unconfirmed",
+  "stopped",
 ] as const;
 export type AnswerResume = (typeof ANSWER_RESUME_VALUES)[number];
 

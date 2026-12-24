@@ -40,6 +40,7 @@ function snapshot(
       text_gone: 0,
       sent_again: 0,
       unconfirmed: 0,
+      stopped: 0,
     },
     slackUninstallPurgesOverdue: 0,
     toolCalls: [],

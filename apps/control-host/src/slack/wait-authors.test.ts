@@ -228,6 +228,27 @@ describe("a wait kept only by a writer Slack said nothing of", () => {
   });
 });
 
+test.each(["guest", "external"] as const)(
+  "what Slack says later of a writer taken as %s changes nothing of them, beside one unconfirmed",
+  async (kind) => {
+    const waitId = await happened(writer(kind, "U1"), writer("unknown"));
+    const said = (id: string) =>
+      ({ kind: "slack_user", teamId: TEAM, id, standing: "member" }) as const;
+    await createPostgresWaitAuthorStore(db).settle(
+      {
+        waitId,
+        workspaceId: world.workspaceId,
+        agentId: world.agentId,
+        sessionId: world.sessionId,
+        checks: 1,
+      },
+      [],
+      [said("U1"), said("U0WRITER")],
+    );
+    expect(await authorsKept()).toEqual([writer(kind, "U1"), writer("member")]);
+  },
+);
+
 test.each([
   ["a guest", [writer("guest")]],
   ["another organization's", [writer("external")]],

@@ -13,6 +13,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   ANSWER_RESUME_MS,
+  type Caller,
   conversationCallReserve,
   createM1JudgmentRunner,
   hashConversationCallToken,
@@ -24,6 +25,8 @@ import {
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresAgentEmergencyStopStore } from "../agents/agent-emergency-stop.ts";
+import { createPostgresWorkspaceEmergencyStopStore } from "../agents/workspace-emergency-stop.ts";
 import { createPostgresConversationCalls } from "../conversations/conversation-call-store.ts";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { createPostgresConversationTurnQueue } from "../conversations/conversation-turn-queue.ts";
@@ -38,19 +41,24 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { memberTeams } from "../schema.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
+import { idOf, person } from "../testing/people.ts";
 import {
   RELEASE_SPEC_SQL_COLUMNS,
   releaseSpecSqlValues,
 } from "../testing/spec-pins.ts";
 import { readPlatformMetrics } from "../usage/metrics-reader.ts";
 import { ANSWER_START_MS } from "./answer-resumes.ts";
-import { conversationReplyDedupeKey } from "./conversation-replies.ts";
+import {
+  conversationReplyDedupeKey,
+  createPostgresConversationReplies,
+} from "./conversation-replies.ts";
 import {
   createPostgresJudgmentAnswers,
   createPostgresM1JudgmentStore,
 } from "./m1-judgments.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 import { createPostgresSlackSourceMarkStore } from "./slack-source-marks.ts";
+import { createPostgresSurfaceBindingStore } from "./surface-bindings.ts";
 import { createPostgresUnsureAnswerStore } from "./unsure-answers.ts";
 
 const TEAM = "T0RESUME";
@@ -73,6 +81,7 @@ let topicId: ConversationTopicId;
 let threadTs: string;
 let installationId: string;
 let slackAppId: string;
+let bindingId: string;
 
 const slackTs = (ms: number) =>
   `${Math.floor(ms / SEC)}.${String((ms % SEC) * 1_000).padStart(6, "0")}`;
@@ -115,6 +124,7 @@ beforeEach(async () => {
   );
   installationId = randomUUID();
   slackAppId = randomUUID();
+  bindingId = randomUUID();
   await client.query(
     "INSERT INTO slack_installations (id, workspace_id, app_id, team_id, bot_user_id) VALUES ($1, $2, 'A0RESUME', $3, 'UBOT')",
     [installationId, workspaceId, TEAM],
@@ -129,7 +139,7 @@ beforeEach(async () => {
       ceiling_actions, ceiling_disclosure, status, external_shared_at)
      VALUES ($1, $2, $3, 'slack', $4, $5, 'public_channel', 'on', 'free',
       '{}', 'full', 'ready', now())`,
-    [randomUUID(), workspaceId, agentId, installationId, CHANNEL],
+    [bindingId, workspaceId, agentId, installationId, CHANNEL],
   );
   const conversations = createPostgresConversationStore(db);
   conversationId = conversationIdSchema.parse(
@@ -209,6 +219,8 @@ function serverOf(
   const server = {
     ahead: 0,
     die: options.die,
+    /** What happens while its judge's call is out. */
+    judging: undefined as (() => Promise<void>) | undefined,
     verdicts: [] as Verdict[],
     read,
     turns,
@@ -251,6 +263,7 @@ function serverOf(
   const judge: M1Judge = {
     judge: async (subject: M1Subject) => {
       read.push(subject.posts.map((post) => post.body));
+      await server.judging?.();
       const verdict = server.verdicts.shift() ?? "speak";
       const target = subject.posts.at(-1);
       return {
@@ -519,6 +532,7 @@ describe("an answer decided on whose server went down before it began", () => {
       text_gone: 0,
       sent_again: 0,
       unconfirmed: 0,
+      stopped: 0,
     });
   });
 
@@ -635,37 +649,63 @@ describe("an answer decided on whose server went down before it began", () => {
   });
 });
 
-describe("an unasked answer Slack never confirmed", () => {
-  const outbox = () => createPostgresSlackOutboxStore(db);
-  const claimed = async () =>
-    (await outbox().claim({ limit: 10, leaseMs: 60_000 }))[0];
+const outbox = () => createPostgresSlackOutboxStore(db);
+const claimed = async () =>
+  (await outbox().claim({ limit: 10, leaseMs: 60_000 }))[0];
 
+/** A post's unasked turn, ended with an answer that is not queued yet. */
+async function answered(body = "deploy?") {
+  await posted(body);
+  const server = serverOf();
+  await server.pass();
+  const turnId = server.turns[0]?.turnId;
+  if (turnId === undefined) throw new Error("no turn");
+  await client.query(
+    `UPDATE conversation_turn_queue SET state = 'ended', ended_at = now(),
+       outcome = '{"outcome":"done"}', turn_nonce = NULL,
+       turn_ciphertext = NULL WHERE turn_id = $1`,
+    [turnId],
+  );
+  await client.query(
+    `UPDATE conversation_turns SET state = 'decided', decision = 'reply',
+       decision_reason = 'asked', answer_text = 'It is in the wiki.',
+       ended_at = now() WHERE id = $1`,
+    [turnId],
+  );
+  return turnId;
+}
+
+const queueAnswer = (turnId: ConversationTurnId) =>
+  outbox().enqueue({
+    workspaceId,
+    agentId,
+    appId: slackAppId,
+    installationId,
+    kind: "conversation_reply",
+    channelId: CHANNEL,
+    threadTs,
+    surfaceUserId: null,
+    sessionLinkId: null,
+    sessionId: null,
+    body: { text: "It is in the wiki." },
+    dedupeKey: conversationReplyDedupeKey(turnId),
+    sources: null,
+    conversationTurnId: turnId,
+  });
+
+/** An answer whose send is under way. */
+async function sending() {
+  await queueAnswer(await answered());
+  const claim = await claimed();
+  if (claim === undefined) throw new Error("nothing to send");
+  expect(await outbox().beginSend(claim)).not.toBe(false);
+  return claim;
+}
+
+describe("an unasked answer Slack never confirmed", () => {
   /** Its answer sent once, Slack's word on it lost; looked up from now on. */
   async function unconfirmed() {
-    await posted("deploy?");
-    const server = serverOf();
-    await server.pass();
-    const [turn] = server.turns;
-    if (turn === undefined) throw new Error("no turn");
-    await outbox().enqueue({
-      workspaceId,
-      agentId,
-      appId: slackAppId,
-      installationId,
-      kind: "conversation_reply",
-      channelId: CHANNEL,
-      threadTs,
-      surfaceUserId: null,
-      sessionLinkId: null,
-      sessionId: null,
-      body: { text: "It is in the wiki." },
-      dedupeKey: conversationReplyDedupeKey(turn.turnId),
-      sources: null,
-      conversationTurnId: turn.turnId,
-    });
-    const claim = await claimed();
-    if (claim === undefined) throw new Error("nothing to send");
-    expect(await outbox().beginSend(claim)).not.toBe(false);
+    const claim = await sending();
     await outbox().settle(claim, { status: "uncertain", errorCode: "timeout" });
     const store = createPostgresUnsureAnswerStore(db);
     // Slack may still post it.
@@ -702,6 +742,285 @@ describe("an unasked answer Slack never confirmed", () => {
     expect(await claimed()).toBeUndefined();
     expect(await store.due(10)).toEqual([]);
     expect(await judgments()).toMatchObject([{ answer_resume: "unconfirmed" }]);
+  });
+
+  test("past ten minutes of the post it is late, and in time before", async () => {
+    const { store } = await unconfirmed();
+    const agedTo = (ms: number) =>
+      client.query(
+        `UPDATE conversation_judgments SET refs = ARRAY[$1::text],
+           target_ts = $1`,
+        [slackTs(Date.now() - ms)],
+      );
+    await agedTo(ANSWER_RESUME_MS - 30 * SEC);
+    expect(await store.due(10)).toMatchObject([{ late: false }]);
+    await agedTo(ANSWER_RESUME_MS + SEC);
+    expect(await store.due(10)).toMatchObject([{ late: true }]);
+  });
+
+  test("a channel turned off since gets it no more", async () => {
+    const { store, answer } = await unconfirmed();
+    await client.query("UPDATE surface_bindings SET mode = 'off'");
+    await store.settle(answer, "not_sent");
+    expect(await claimed()).toBeUndefined();
+    await client.query("UPDATE surface_bindings SET mode = 'on'");
+    expect(await store.due(10)).toEqual([]);
+    expect(await claimed()).toBeUndefined();
+    expect(await judgments()).toMatchObject([{ answer_resume: "unconfirmed" }]);
+  });
+});
+
+/** An admin's stop, and the end of it, of one of the three kinds. */
+type Stop = { stop(): Promise<unknown>; end(): Promise<unknown> };
+
+const STOPS: Record<string, (admin: Caller) => Stop> = {
+  "the agent": (principal) => {
+    const input = { principal, workspaceId, agentId, reason: "a leak" };
+    const store = createPostgresAgentEmergencyStopStore(db);
+    return { stop: () => store.stop(input), end: () => store.reenable(input) };
+  },
+  "the workspace": (principal) => {
+    const input = {
+      principal,
+      workspaceId,
+      actorUserId: idOf(principal),
+      reason: "a leak",
+    };
+    const store = createPostgresWorkspaceEmergencyStopStore(db);
+    return { stop: () => store.stop(input), end: () => store.reenable(input) };
+  },
+  "the channel": (principal) => {
+    const input = {
+      principal,
+      workspaceId,
+      agentId,
+      bindingId,
+      reason: "a leak",
+    };
+    const store = createPostgresSurfaceBindingStore(db);
+    return {
+      stop: () => store.emergencyStop(input),
+      end: () => store.endEmergencyStop(input),
+    };
+  },
+};
+
+describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
+  let halt: { stop(): Promise<void>; end(): Promise<void> };
+
+  beforeEach(async () => {
+    await client.query(
+      "INSERT INTO workspaces (id, slug, name) VALUES ($1, 'ws', 'ws') ON CONFLICT DO NOTHING",
+      [workspaceId],
+    );
+    const made = STOPS[kind]?.(await person(db, workspaceId, "admin"));
+    if (made === undefined) throw new Error("no such stop");
+    halt = {
+      async stop() {
+        expect(await made.stop()).toMatchObject({ outcome: "stopped" });
+      },
+      async end() {
+        expect(["reenabled", "ended"]).toContain(
+          ((await made.end()) as { outcome: string }).outcome,
+        );
+      },
+    };
+  });
+
+  /** What is left to send or look up, but the stop's own line. */
+  async function toSend() {
+    await client.query("UPDATE slack_outbox SET next_attempt_at = NULL");
+    const looked = await createPostgresUnsureAnswerStore(db).due(10);
+    const claims = await outbox().claim({ limit: 10, leaseMs: 60_000 });
+    return [
+      ...looked.map(() => "looked up"),
+      ...claims.map((claim) => claim.kind),
+    ].filter((kind) => kind !== "emergency_stop_notice");
+  }
+
+  /** Nothing goes out while it holds, nor once it has ended. */
+  async function nothingGoesOut() {
+    expect(await toSend()).toEqual([]);
+    await halt.end();
+    expect(await toSend()).toEqual([]);
+  }
+
+  test("lets go of an answer waiting to be sent", async () => {
+    await queueAnswer(await answered());
+    await halt.stop();
+    await nothingGoesOut();
+  });
+
+  test("lets go of an answer not queued yet", async () => {
+    const turnId = await answered();
+    await halt.stop();
+    const post = () =>
+      createPostgresConversationReplies(
+        db,
+        outbox(),
+        { propose: () => Promise.reject(new Error("no proposal")) },
+        { propose: () => Promise.reject(new Error("no proposal")) },
+      ).post(turnId);
+    expect(await post()).toBe("none");
+    await halt.end();
+    expect(await post()).toBe("none");
+    // Its proposal, had it decided on one, is not made either.
+    await client.query(
+      "UPDATE conversation_turns SET decision = 'propose_routine', routine_draft = '{}' WHERE id = $1",
+      [turnId],
+    );
+    expect(await post()).toBe("none");
+    expect(await toSend()).toEqual([]);
+  });
+
+  test("lets go of an answer Slack never confirmed", async () => {
+    const claim = await sending();
+    await outbox().settle(claim, { status: "uncertain", errorCode: "timeout" });
+    await client.query("UPDATE slack_outbox SET next_attempt_at = NULL");
+    const store = createPostgresUnsureAnswerStore(db);
+    const [answer] = await store.due(10);
+    if (answer === undefined) throw new Error("not looked up");
+    await halt.stop();
+    // A look begun before the stop ends after it.
+    await store.settle(answer, "not_sent");
+    expect(await toSend()).toEqual([]);
+    await halt.end();
+    await store.settle(answer, "not_sent");
+    expect(await toSend()).toEqual([]);
+    expect(await judgments()).toMatchObject([{ answer_resume: "stopped" }]);
+  });
+
+  test("lets go of an answer put back to be sent again", async () => {
+    const claim = await sending();
+    await outbox().settle(claim, { status: "uncertain", errorCode: "timeout" });
+    await client.query("UPDATE slack_outbox SET next_attempt_at = NULL");
+    const store = createPostgresUnsureAnswerStore(db);
+    const [answer] = await store.due(10);
+    if (answer === undefined) throw new Error("not looked up");
+    await store.settle(answer, "not_sent");
+    await halt.stop();
+    await nothingGoesOut();
+  });
+
+  test.each(["uncertain", "lease", "pending"])(
+    "lets go of an answer whose send under way ends after it (%s)",
+    async (ends) => {
+      const claim = await sending();
+      await halt.stop();
+      if (ends === "uncertain") {
+        await outbox().settle(claim, {
+          status: "uncertain",
+          errorCode: "timeout",
+        });
+      } else if (ends === "pending") {
+        await outbox().settle(claim, {
+          status: "pending",
+          errorCode: "rate_limited",
+          retryInMs: 0,
+        });
+      } else {
+        await client.query(
+          "UPDATE slack_outbox SET lease_expires_at = now() WHERE status = 'sending'",
+        );
+        expect(await outbox().expireSending()).toHaveLength(1);
+      }
+      await nothingGoesOut();
+    },
+  );
+
+  test("lets go of an answer decided on and not started, and answers what is posted after it", async () => {
+    const { server } = await diedBeforeAnswering("deploy?");
+    await halt.stop();
+    expect(await heldTexts()).toEqual([]);
+    server.ahead = ANSWER_START_MS + SEC;
+    await server.pass();
+    await halt.end();
+    await server.pass();
+    expect(server.read).toEqual([]);
+    expect(server.turns).toEqual([]);
+    expect(await judgments()).toMatchObject([
+      { answer: "not_started", answer_resume: "stopped", due: false },
+    ]);
+    // The thread's topic went with its last post, as the receive path finds.
+    topicId = await topicOf(threadTs);
+    await posted("and now?");
+    await server.pass();
+    expect(server.turns.map((turn) => turn.body)).toEqual(["and now?"]);
+  });
+
+  test("lets go of an overheard post it had decided to answer", async () => {
+    const { server } = await diedBeforeAnswering("where is the doc?", {
+      overheard: true,
+    });
+    await halt.stop();
+    await halt.end();
+    server.ahead = ANSWER_START_MS + SEC;
+    await server.pass();
+    expect(server.read).toEqual([]);
+    expect(server.turns).toEqual([]);
+    expect(await heldTexts()).toEqual([]);
+  });
+
+  test("lets go of a turn written and never queued", async () => {
+    await posted("deploy?");
+    const server = serverOf({ die: "before_queue" });
+    await server.pass();
+    const [lost] = server.turns;
+    if (lost === undefined) throw new Error("no turn was written");
+    server.die = undefined;
+    await halt.stop();
+    await halt.end();
+    await createPostgresJudgmentAnswers(db).ended(lost.turnId, false);
+    server.ahead = ANSWER_START_MS + SEC;
+    server.read.length = 0;
+    await server.pass();
+    expect(server.read).toEqual([]);
+    expect(server.turns).toHaveLength(1);
+  });
+
+  test("lets go of a reply waiting for its judgment", async () => {
+    await posted("deploy?");
+    await halt.stop();
+    expect(await heldTexts()).toEqual([]);
+    const server = serverOf();
+    await server.pass();
+    await halt.end();
+    await server.pass();
+    expect(server.read).toEqual([]);
+    expect(server.turns).toEqual([]);
+  });
+
+  test("lets go of a reply being judged as it is stopped and turned on again", async () => {
+    await posted("deploy?");
+    const server = serverOf();
+    server.judging = async () => {
+      await halt.stop();
+      await halt.end();
+    };
+    await server.pass();
+    server.judging = undefined;
+    await server.pass();
+    expect(server.read).toEqual([["deploy?"]]);
+    expect(server.turns).toEqual([]);
+  });
+
+  test("leaves a reply to work going on to its work", async () => {
+    await posted("and the changelog?");
+    const work = randomUUID();
+    await client.query(
+      `UPDATE conversation_judgments SET grade = 'm1_to_task',
+         work_session_id = $1, rule_decision = 'reply',
+         rule_reason = 'default_reply'`,
+      [work],
+    );
+    await halt.stop();
+    await halt.end();
+    const server = serverOf();
+    await server.pass();
+    expect(server.read).toEqual([]);
+    expect(await judgments()).toMatchObject([
+      { grade: "m1_to_task", decision: "quiet", due: false },
+    ]);
   });
 });
 

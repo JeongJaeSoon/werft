@@ -30813,7 +30813,7 @@
         },
         "conversation_judgments_answer_resume_check": {
           "name": "conversation_judgments_answer_resume_check",
-          "value": "\"conversation_judgments\".\"answer_resume\" IN ('judged_again','too_late','source_deleted','text_gone','sent_again','unconfirmed')"
+          "value": "\"conversation_judgments\".\"answer_resume\" IN ('judged_again','too_late','source_deleted','text_gone','sent_again','unconfirmed','stopped')"
         }
       },
       "isRLSEnabled": false

@@ -10,7 +10,7 @@
 SET lock_timeout = '30s';--> statement-breakpoint
 ALTER TABLE "conversation_judgments" ADD COLUMN IF NOT EXISTS "answer_due_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "conversation_judgments" ADD COLUMN IF NOT EXISTS "answer_resume" text;--> statement-breakpoint
-ALTER TABLE "conversation_judgments" DROP CONSTRAINT IF EXISTS "conversation_judgments_answer_resume_check", ADD CONSTRAINT "conversation_judgments_answer_resume_check" CHECK ("conversation_judgments"."answer_resume" IN ('judged_again','too_late','source_deleted','text_gone','sent_again','unconfirmed')) NOT VALID;--> statement-breakpoint
+ALTER TABLE "conversation_judgments" DROP CONSTRAINT IF EXISTS "conversation_judgments_answer_resume_check", ADD CONSTRAINT "conversation_judgments_answer_resume_check" CHECK ("conversation_judgments"."answer_resume" IN ('judged_again','too_late','source_deleted','text_gone','sent_again','unconfirmed','stopped')) NOT VALID;--> statement-breakpoint
 ALTER TABLE "conversation_judgments" VALIDATE CONSTRAINT "conversation_judgments_answer_resume_check";--> statement-breakpoint
 DROP INDEX CONCURRENTLY IF EXISTS "conversation_judgments_answer_due_idx";--> statement-breakpoint
 CREATE INDEX CONCURRENTLY "conversation_judgments_answer_due_idx" ON "conversation_judgments" USING btree ("answer_due_at") WHERE "conversation_judgments"."answer_due_at" IS NOT NULL;--> statement-breakpoint

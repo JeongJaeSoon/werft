@@ -14,6 +14,7 @@ import {
   type TaskProposalStartResult,
 } from "@werft-ai/contracts";
 import {
+  ANSWER_RESUME_MS,
   type ClaimedReplyJudgment,
   type ConversationUnsolicitedTurnInput,
   JUDGMENT_BATCH_DEADLINE_MS,
@@ -62,6 +63,7 @@ import {
   resumeAnswers,
   unlessResumedElsewhere,
 } from "./answer-resumes.ts";
+import { replyKeyOf } from "./conversation-replies.ts";
 
 /**
  * Writes the waiting judgment of an unmentioned reply, in the transaction that
@@ -423,6 +425,64 @@ async function dropReply(
         RETURNING id`),
     ).length > 0
   );
+}
+
+/**
+ * Gives up, for good, every unasked answer of the judgments `covered` picks
+ * (over alias `j`) that is not in Slack yet, in an emergency stop's
+ * transaction: a reply still waiting for its judgment is judged no more, and
+ * an answer decided on is not started, judged again or sent again, during the
+ * stop or after it. The stop cancels the posts after this, as a look at an
+ * unconfirmed send takes its judgment before its post.
+ */
+export async function giveUpAnswers(tx: Database, covered: SQL): Promise<void> {
+  const waiting = rowsOf<
+    Pick<WaitingRow, "id" | "grade" | "input_id" | "held">
+  >(
+    await tx.execute(sql`
+      SELECT j.id, j.grade, j.input_id, ${heldInput}
+      FROM conversation_judgments j
+      WHERE j.outcome IS NULL AND ${covered}
+      ORDER BY j.id`),
+  );
+  for (const row of waiting) {
+    await dropReply(tx, row, {
+      outcome: "not_called",
+      reason: "model_unavailable",
+    });
+  }
+  const owed = rowsOf<{ input_id: string }>(
+    await tx.execute(sql`
+      SELECT j.input_id::text AS input_id FROM conversation_judgments j
+      WHERE j.answer_due_at IS NOT NULL AND j.outcome IS NOT NULL
+        AND j.grade <> 'm1_to_task' AND j.input_id IS NOT NULL
+        AND ${covered}
+      ORDER BY j.input_id`),
+  );
+  await dropBufferedInputs(
+    tx,
+    owed.map((row) => row.input_id),
+  );
+  // Of those not due, only one Slack could still be given: past
+  // ANSWER_RESUME_MS nothing starts or sends it.
+  await tx.execute(sql`
+    UPDATE conversation_judgments j
+    SET answer_resume = 'stopped', answer_due_at = NULL,
+      answer = CASE WHEN j.turn_id IS NULL THEN 'not_started' ELSE j.answer END,
+      input_id = CASE WHEN j.answer_due_at IS NULL OR j.grade = 'm1_to_task'
+        THEN j.input_id END
+    WHERE j.outcome = 'judged' AND j.target_ts IS NOT NULL
+      AND (j.answer IS NULL OR j.answer = 'replied')
+      AND j.answer_resume IS DISTINCT FROM 'unconfirmed'
+      AND (j.answer_due_at IS NOT NULL
+        OR j.judged_at > now() - ${secs(ANSWER_RESUME_MS)}
+          -- A shadow's judgment answers nothing.
+          AND (j.turn_id IS NOT NULL OR EXISTS (SELECT 1 FROM agents a
+            WHERE a.id = j.agent_id AND a.conversation_rollout = 'on')))
+      AND NOT EXISTS (SELECT 1 FROM slack_outbox o
+        WHERE o.dedupe_key = ${replyKeyOf(sql`j.turn_id`)}
+          AND o.status = 'sent')
+      AND ${covered}`);
 }
 
 /**

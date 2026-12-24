@@ -1,4 +1,8 @@
-import type { ConversationTurnId, UserLocale } from "@werft-ai/contracts";
+import {
+  type ConversationTurnId,
+  TURN_EMERGENCY_STOPPED_REASON,
+  type UserLocale,
+} from "@werft-ai/contracts";
 import type {
   ConversationProposalStore,
   ConversationReplyEffect,
@@ -7,7 +11,7 @@ import type {
   StoredSourceSet,
   SurfaceOutboxWriter,
 } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import { dmTopicLinkedSince } from "../access-control/index.ts";
 import {
   answerChannelsRead,
@@ -24,6 +28,10 @@ import {
 /** One turn's answer row: the same turn twice enqueues once. */
 export const conversationReplyDedupeKey = (turnId: ConversationTurnId) =>
   `conversation_reply:${turnId}`;
+
+/** The same key of a turn id in SQL. */
+export const replyKeyOf = (turnId: SQL) =>
+  sql`('conversation_reply:' || ${turnId})`;
 
 /**
  * The effect of a conversation turn's "reply" decision: its answer as an outbox
@@ -57,6 +65,7 @@ export function createPostgresConversationReplies(
         locale: UserLocale | null;
         awaits_mirror: boolean;
         muted: boolean;
+        stopped: boolean;
       }>(
         await db.execute(sql`
           SELECT t.workspace_id, t.agent_id, t.state, t.decision,
@@ -72,7 +81,11 @@ export function createPostgresConversationReplies(
             u.display_name AS requester_name,
             ${turnNoticeLocale(sql`t`, sql`u.locale`)} AS locale,
             ${replyAwaitsMirror(sql`t`)} AS awaits_mirror,
-            tp.muted_at IS NOT NULL AS muted
+            tp.muted_at IS NOT NULL AS muted,
+            -- An emergency stop gave up what the turn decided to say.
+            EXISTS (SELECT 1 FROM slack_outbox o
+              WHERE o.dedupe_key = ${replyKeyOf(sql`t.id`)}
+                AND o.error_code = ${TURN_EMERGENCY_STOPPED_REASON}) AS stopped
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id
           -- A web turn holds no install: its answer goes where the topic's
@@ -102,6 +115,7 @@ export function createPostgresConversationReplies(
             ON t.requester_kind = 'user' AND u.id::text = t.requester_id
           WHERE t.id = ${turnId}::uuid AND t.origin = 'm2'`),
       );
+      if (turn?.stopped) return "none";
       // A proposal is said with its [Start], under the thread's rule.
       if (turn?.state === "decided" && turn.decision === "propose_task") {
         const effect = await proposals.propose(turnId);
