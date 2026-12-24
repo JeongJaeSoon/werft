@@ -136,7 +136,7 @@ describe("a turn's words, judged again before they are posted", () => {
       ]);
       expect(sent.enqueued).toEqual([
         expect.objectContaining({
-          kind: "notice",
+          kind: "failure_notice",
           channelId: "C0ROOM",
           threadTs: "1700000000.000100",
           surfaceUserId: null,

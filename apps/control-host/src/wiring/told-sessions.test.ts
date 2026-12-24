@@ -306,7 +306,13 @@ const wired = () => ({
     const shown = slack.shows[channel ?? ""];
     return Response.json({
       ok: true,
-      ...(shown && { channel: { is_private: shown === "private" } }),
+      ...(shown && {
+        channel: {
+          is_private: shown === "private",
+          is_ext_shared: false,
+          is_pending_ext_shared: false,
+        },
+      }),
       members:
         method === "users.list" ? PEOPLE : (slack.in[channel ?? ""] ?? []),
     });
@@ -738,6 +744,7 @@ describe("an answer made from a search, kept waiting by Slack", () => {
     );
 
   test("goes within ten minutes of the search, and after them the thread is told once that it did not", async () => {
+    slack.shows = { C0PUB: "public" };
     slack.limited = true;
     await answered();
     expect(await pass()).toEqual([]);
