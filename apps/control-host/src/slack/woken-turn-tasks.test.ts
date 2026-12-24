@@ -24,6 +24,7 @@ import {
   type DueFollowUp,
   type FollowUpRecord,
 } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
   MINUTE,
   SPAWN,
@@ -41,7 +42,7 @@ import { slackThreadWaitWakes } from "./thread-wait-wakes.ts";
 let w: WokenTurnWorld;
 
 beforeEach(async () => {
-  w = await wokenTurnWorld();
+  w = await wokenTurnWorld(await migratedPGlite());
 }, 60_000);
 
 afterEach(async () => {

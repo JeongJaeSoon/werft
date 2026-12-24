@@ -170,7 +170,7 @@ export function RestartLine({
         {said.join(locale === "ja" ? "" : " ")}
       </Text>
       {restart.items.length > 0 ? (
-        <ul className="m-0 w-full max-w-[560px] list-none self-center rounded-card border p-0 text-control">
+        <ul className="m-0 w-full max-w-140 list-none self-center rounded-card border p-0 text-control">
           {restart.items.map((item) => (
             <EndedWait
               key={item.id}

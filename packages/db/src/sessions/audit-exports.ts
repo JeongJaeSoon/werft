@@ -1,5 +1,4 @@
-import { type SQL, sql } from "drizzle-orm";
-import type { PgTable } from "drizzle-orm/pg-core";
+import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { authzDecisionsAuditSource } from "../access-control/index.ts";
 import { findPgError } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
@@ -7,7 +6,6 @@ import {
   auditExportMarks,
   egressAccesses,
   egressDenials,
-  inboundEvents,
   launchPlans,
   receipts,
   toolCallAudits,
@@ -43,7 +41,7 @@ export const AUDIT_EXPORT_TABLES = [
 export type AuditExportTable = (typeof AUDIT_EXPORT_TABLES)[number];
 
 type AuditSource = {
-  readonly table: PgTable;
+  readonly table: SQLWrapper;
   /** The column that dates a row. */
   readonly at: string;
   /** More keys of a line, before `row`, read off the row `t`. */
@@ -68,8 +66,9 @@ function sourceOf(table: AuditExportTable): AuditSource {
     // operator's.
     case "launch_plans":
       return { table: launchPlans, at: "created_at" };
+    // By its name alone: sessions read nothing of what the agent hears.
     case "inbound_events":
-      return { table: inboundEvents, at: "received_at" };
+      return { table: sql.identifier(table), at: "received_at" };
   }
 }
 

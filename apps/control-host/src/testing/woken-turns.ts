@@ -22,7 +22,6 @@ import { TEST_MODEL, testSpecSource } from "@werft-ai/db/testing/spec-pins";
 import { setWaitBudget } from "@werft-ai/db/testing/waits";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import { type FollowUpRecord, SecretKey } from "@werft-ai/platform";
-import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   slackConversationTasks,
@@ -65,8 +64,9 @@ export type Thread = { topicId: ConversationTopicId; threadTs: string };
 export type WokenTurnWorld = Awaited<ReturnType<typeof wokenTurnWorld>>;
 
 /** The agent, its channel, and a member of its team who linked their Slack account. */
-export async function wokenTurnWorld() {
-  const client = await migratedPGlite();
+export async function wokenTurnWorld(
+  client: ReturnType<typeof drizzle>["$client"],
+) {
   const db = drizzle(client, { schema }) as unknown as schema.Database;
   const world: FollowUpWorld = await followUpWorld(db);
   const place = await followUpPlace(db, world);

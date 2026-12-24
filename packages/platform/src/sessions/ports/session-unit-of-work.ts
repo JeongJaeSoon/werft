@@ -15,6 +15,7 @@ import type {
   PermissionWaitRequest,
   PostSessionMessageResponse,
   ReceiptRead,
+  RequesterAuth,
   RoutineScheduleInput,
   SessionDetail,
   SessionExtension,
@@ -27,7 +28,6 @@ import type {
   TaskInterpretation,
   TurnDetail,
   TurnSummary,
-  WaitId,
   WorkerRuntime,
 } from "@werft-ai/contracts";
 import type {
@@ -94,7 +94,7 @@ export type SessionInputOrigin = InputOrigin & { intake?: unknown };
  */
 export type WokenBy =
   | { method: "follow_up"; follow_up_id: string }
-  | { method: "wait"; wait_id: WaitId };
+  | Pick<Extract<RequesterAuth, { method: "wait" }>, "method" | "wait_id">;
 
 export type AcceptSessionInput = {
   principal: Principal;

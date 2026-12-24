@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ciReadRepositorySchema } from "../action/github-mcp.ts";
-import { TASK_INTERPRETATION_TEXT_MAX } from "../domain/task.ts";
 import { SLACK_UNHEARD_REASON_VALUES } from "../surface/slack/slack-audience.ts";
+import { TASK_INTERPRETATION_TEXT_MAX } from "./task.ts";
 
 // A wait armed in a conversation: the turn a person called in a channel's
 // thread hangs on something outside, and the agent goes on in that thread

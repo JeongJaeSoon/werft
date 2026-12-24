@@ -28,6 +28,7 @@ import {
   runReplyJudgments,
   type WaitReading,
 } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
   type HeldTurn,
   MINUTE,
@@ -50,7 +51,7 @@ let kindNow: LinkedSurfaceKind;
 let askedOf: string[];
 
 beforeEach(async () => {
-  w = await wokenTurnWorld();
+  w = await wokenTurnWorld(await migratedPGlite());
   sharing = "internal";
   membership = "member";
   repositories = [REPOSITORY];
