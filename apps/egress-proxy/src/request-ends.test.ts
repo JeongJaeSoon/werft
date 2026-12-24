@@ -1,28 +1,25 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { startFakeEgressAuthorizer } from "@werft-ai/testkit/fakes/egress-authorizer";
 import { startRequestEnds } from "./request-ends.ts";
 
 type Batch = { ends: Array<Record<string, unknown>> };
 
-const servers: Array<{ stop(force: boolean): void }> = [];
+const servers: Array<{ stop(): void }> = [];
 afterEach(() => {
-  for (const server of servers.splice(0)) server.stop(true);
+  for (const server of servers.splice(0)) server.stop();
 });
 
 /** An API that answers each batch with the next status, 204 once out of them. */
 function api(...statuses: number[]) {
   const batches: Batch[] = [];
-  const server = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    async fetch(request) {
-      batches.push((await request.json()) as Batch);
-      return new Response(null, { status: statuses.shift() ?? 204 });
-    },
+  const server = startFakeEgressAuthorizer(({ body }) => {
+    batches.push(JSON.parse(body) as Batch);
+    return new Response(null, { status: statuses.shift() ?? 204 });
   });
   servers.push(server);
   const warned: string[] = [];
   const ends = startRequestEnds({
-    authorizerUrl: `http://127.0.0.1:${server.port}`,
+    authorizerUrl: server.url,
     token: crypto.randomUUID(),
     logger: {
       debug: () => undefined,

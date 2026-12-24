@@ -16,7 +16,6 @@ import {
   memberships,
   users,
 } from "@werft-ai/db";
-import { seedSessionCleanup } from "@werft-ai/db/testing/session-cleanups";
 import {
   makeFixtureRelease,
   SESSION_PIN_SQL_COLUMNS,
@@ -483,8 +482,18 @@ describe("the requests to API connections' addresses", () => {
       [id, sessionId],
     );
   };
+  /** The session as the cleanup of unused sessions left it, still restorable. */
   const cleanedUp = (sessionId: string) =>
-    seedSessionCleanup(db, { sessionId, workspaceId: ws.a, state: "deleted" });
+    pool.query(
+      `INSERT INTO session_cleanups (session_id, workspace_id, state, notice_id,
+         period_days, last_used_at, notified_at, slack_notice,
+         notice_settled_at, delete_after, deleted_at, purge_after)
+       VALUES ($1, $2, 'deleted', $3, 90, now() - interval '100 days',
+         now() - interval '10 days', 'sent', now() - interval '10 days',
+         now() - interval '3 days', now() - interval '3 days',
+         now() + interval '27 days')`,
+      [sessionId, ws.a, crypto.randomUUID()],
+    );
   const listed = async (reader: Caller, query: object = {}) => {
     const page = await accesses.listAgentEgressRequests(reader, agentsOf.a1, {
       limit: 50,
