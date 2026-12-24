@@ -13,6 +13,7 @@ import type {
   InspectedAuthority,
   ProxyRequest,
 } from "./request.ts";
+import type { Exchange } from "./request-ends.ts";
 import type { ClientHelloCursor } from "./tls.ts";
 import type { UnlistedOpen } from "./unlisted.ts";
 
@@ -194,6 +195,8 @@ export type ClientState = {
   upstream: Socket<undefined> | null;
   /** Counts the bytes of the exchange in flight; null when it is not counted. */
   access: AccessCounter | null;
+  /** The API connection request in flight, until its end is told. */
+  exchange: Exchange | null;
 };
 
 /** What the connection's two queues hold together, in bytes. */

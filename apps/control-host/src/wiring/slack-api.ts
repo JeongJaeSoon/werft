@@ -587,6 +587,7 @@ export function wireSlackServices(
     tokens: config.tokens,
     identities: deps.identities,
     api: config.api,
+    manifests: apps,
     finalize: composeSlackFinalize(
       createSlackEventsFinalize({
         apps,

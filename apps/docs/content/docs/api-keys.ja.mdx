@@ -3,7 +3,7 @@ title: "API キーの発行とスコープ"
 description: 個人キーとエージェントキーを発行・取り消しし、scope ごとの動作と承認の制約を適用します。
 ---
 
-このページでは、SDK・HTTP API 開発者と管理者が API キーの発行・一覧確認・取り消しを行い、個人キー・エージェントキーの違いと scope を適用する手順を説明します。
+このページでは、HTTP API 開発者と管理者が API キーの発行・一覧確認・取り消しを行い、個人キー・エージェントキーの違いと scope を適用する手順を説明します。
 
 API キーは `/v1` セッション API を呼ぶ Bearer トークン（`Authorization: Bearer <key>`）です。エージェント・メンバー・キー管理などの管理 API は API キーで呼べず（`403`）、Web ログインの cookie のみ受け付けます。
 
@@ -28,7 +28,7 @@ API キーで呼び出せるのは、キーの確認（`GET /v1`、`/v1/auth/me`
 | `sessions:approve` | PR の作成・コメント（権限リクエスト・質問への回答は不可） |
 | `sessions:recover` | 復旧判断（`write`・`control` には含まれない） |
 
-必要な scope がないと本文を読む前に `403 FORBIDDEN` が返ります。個人キー・エージェントキーのどちらも `sessions:approve` を付けて発行できますが、権限リクエストと質問に回答すると `403 FORBIDDEN`（`reason_code: web_session_required`）で拒否されます。回答は Webコンソールや Slack でログインした人のみ行えます。PR は `sessions:write`（セッション作成キー）か、共有範囲内の別キー（`sessions:read`・`sessions:approve`）で開けます（[権限](/agents/permissions)、[承認用のキーを分けて使う](/sdk#separate-approval-key)）。個人キーで書ける PR は、キーを作った人が Webコンソールで書けるものだけです。作った人が今ゲストであるか、メンバーか確認できない場合、メンバーの作業にあたるセッションの PR は `403 FORBIDDEN`（`reason_code: member_approval_only`）で拒否されます。
+必要な scope がないと本文を読む前に `403 FORBIDDEN` が返ります。個人キー・エージェントキーのどちらも `sessions:approve` を付けて発行できますが、権限リクエストと質問に回答すると `403 FORBIDDEN`（`reason_code: web_session_required`）で拒否されます。回答は Webコンソールや Slack でログインした人のみ行えます。PR は `sessions:write`（セッション作成キー）か、共有範囲内の別キー（`sessions:read`・`sessions:approve`）で開けます（[権限](/agents/permissions)）。個人キーで書ける PR は、キーを作った人が Webコンソールで書けるものだけです。作った人が今ゲストであるか、メンバーか確認できない場合、メンバーの作業にあたるセッションの PR は `403 FORBIDDEN`（`reason_code: member_approval_only`）で拒否されます。
 
 任意の `name` は前後空白を除き 1〜64 文字（未指定は `null`）です。key の有効期限は発行時に決まります。`expires_at` を省略すると今から 90 日後に期限切れになり、それより先の日付は、その種類の key の最大有効期間（管理者が変えていなければ 365 日）まで受け付けます。最大有効期間を超える日付は `400 BAD_REQUEST` になり、`details.reason_code: expires_beyond_max` と最大日数（`details.max_days`）が付きます。Webコンソールの **新しいエージェントキー** 画面では既定で 90 日後が入力され、空欄にしても同じ 90 日です。管理者がその種類の最大有効期間をなしにしたインストールでのみ、`expires_at` なしで発行した key は取り消すまで有効です（[ログインとキーの最大有効期間](/run-server/self-hosting/users-and-keys#로그인과-키의-최대-수명)）。最大有効期間を変えると、その後に発行する key から効き、すでにある key の期限はそのままです。有効期限のない key は、管理者が最大有効期間を適用したときにだけ、その時点から 30 日後の期限を受け取ります。**組織 API キー**（Terraform・CI・SCIM 用）は未提供でワークスペースの管理者画面に **準備中です** と表示され、提供時は有効期限が必須になります。
 
@@ -54,28 +54,9 @@ curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1" -H "Authorization: Bearer $M
 
 個人キーはワークスペースの admin も失効できます（[メンバーの個人 API キーを失効させる](/members#メンバーの個人-api-キーを失効させる)）。その場合、本人の一覧ではそのキーに `admin_revocation.reason`（admin が入力した理由）が付きます。キーの所有者のコンソールには 14 日間お知らせが表示されます。[Werft アプリ](/integrations/slack#werft-app)をインストールしたワークスペースで Slack アカウントを連携していれば、Slack の DM も 1 回届きます。
 
-## 3. SDK・HTTP API でキーを確認する
+## 3. HTTP API でキーを確認する
 
-`new Werft()` は環境変数 `WERFT_BASE_URL` と `WERFT_API_KEY` を読むか、`baseUrl`・`apiKey` オプションを受け取ります。SDK はキーを `Authorization` ヘッダーのみで送り、ブラウザーや loopback 以外の `http://` アドレスではクライアントを生成しません（[クライアントオプション](/sdk#client-options)）。`auth.me` と `root.get` は `sessions:read` を持つキーで呼び出します。
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-import { Werft } from "@werft-ai/sdk";
-
-const client = new Werft({
-  baseUrl: process.env.WERFT_BASE_URL,
-  apiKey: process.env.WERFT_API_KEY,
-});
-const me = await client.auth.me();
-console.log(me.principal.kind, me.scopes);
-const root = await client.root.get();
-console.log(root.status);
-```
-
-</Tab>
-<Tab>
+キーは `Authorization: Bearer` ヘッダーで送ります。ブラウザーのコードには入れず、ローカル試験サーバー以外では `https://` のアドレスにだけ送ります。下の 2 つのリクエストは `sessions:read` を持つキーで呼び出します。
 
 ```bash
 curl -sS "$API/v1/auth/me" -H "Authorization: Bearer $KEY" | jq -c '{kind: .principal.kind, scopes}'
@@ -84,10 +65,7 @@ curl -sS "$API/v1" -H "Authorization: Bearer $KEY" | jq -c '{status}'
 
 リファレンス: [`GET /v1/auth/me`](/reference/http-api/auth/getAuthMe), [`GET /v1`](/reference/http-api/auth/getApiRoot)
 
-</Tab>
-</Tabs>
-
 ## 次のステップ
 
-- [SDK のインストールから最初のセッションまで](/getting-started/quickstart)
+- [API で最初のセッションまで](/getting-started/quickstart)
 - [オブザーバビリティ (OTel)](/run-server/self-hosting/observability)
