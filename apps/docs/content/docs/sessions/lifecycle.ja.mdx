@@ -3,11 +3,11 @@ title: "セッションの状態とライフサイクル"
 description: セッションの status・admission_state・wait_reason、ターン状態、interrupt、attention、使用量、ブロックした宛先を説明します。
 ---
 
-このページでは、SDK・HTTP API 開発者がセッションの実行状態（`status`）、受付状態（`admission_state`）、ターンのライフサイクル、`interrupt`、`attention`、使用量・タイムライン・ブロックした宛先の取得方法を理解できるように説明します。
+このページでは、HTTP API 開発者がセッションの実行状態（`status`）、受付状態（`admission_state`）、ターンのライフサイクル、`interrupt`、`attention`、使用量・タイムライン・ブロックした宛先の取得方法を理解できるように説明します。
 
 ## セッション状態を読む
 
-セッション詳細（`GET /v1/sessions/{id}`）は実行状態を示す `status` と新規入力の受付状態を示す `admission_state` を返します。`revision` は `pause`・`resume`・`close` などの制御操作でのみ増加し（ターン終了では増えません）、制御リクエストに `expected_revision` として渡します。以下の例は[セッション開始](/sessions/start)で作ったセッション（`sessionId`・`SID`）を参照します。
+セッション詳細（`GET /v1/sessions/{id}`）は実行状態を示す `status` と新規入力の受付状態を示す `admission_state` を返します。`revision` は `pause`・`resume`・`close` などの制御操作でのみ増加し（ターン終了では増えません）、制御リクエストに `expected_revision` として渡します。以下の例は[セッション開始](/sessions/start)で作ったセッション（`SID`）を参照します。
 
 一覧と件数の取得には同じ状態フィルターを使えます。たとえば `GET /v1/sessions?status=idle,stopped,failed&admission_state=closed,stopped` は各フィルターの値に一つ以上一致するセッションを返します。`agent_id` も一覧と件数の両方で同じように使えます。次のページを取得するには、同じフィルターを指定し、`next_cursor` を `cursor` として渡します。`GET /v1/sessions/counts` に同じフィルターを指定すると、全ページの件数を取得できます。
 
@@ -15,21 +15,6 @@ description: セッションの status・admission_state・wait_reason、ター�
 セッションを開始したルーティンが削除された場合も `{ "withheld": true }` を返します。
 
 セッション詳細の `audience_count` は、共有範囲でセッションを読めるワークスペースメンバーの数です。作成者、共有した人とチーム、`workspace` ならすべてのメンバー（管理チームが閲覧者を限ったエージェントならそのエージェント内の人）を1人1回ずつ数えます。非公開 Slack チャンネルのセッションとワークスペースのないセッションでは `null` です。`agent_emergency_stop` はセッションを止めたエージェントの緊急停止の `stopped_at`、`stopped_by`、`reason` で、エージェントを再びオンにした後もセッションを再開するまで残ります。誰が・なぜ（`stopped_by`、`reason`）はそのエージェントを読める人（ワークスペース管理者とエージェント内のメンバー）だけが受け取り、セッションだけを読むほかの人と API キーは `stopped_at` だけを受け取ります（2つは `null`）。Slack チャンネルやワークスペースの緊急停止で止まったセッションでは `null` です。成果物一覧（`GET /v1/sessions/{id}/outputs`）の `lines` はテキストファイルの行数で、行数を記録しない worker では `null` です。以前のサーバーでは3つのフィールドが省略されることがあります。
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-import { waitForTurn } from "@werft-ai/sdk";
-
-await waitForTurn(werft, sessionId, created.turn_id);
-const { status, admission_state, current_turn_id, revision, attention } =
-  await werft.sessions.get(sessionId);
-console.log({ status, admission_state, current_turn_id, revision, attention });
-```
-
-</Tab>
-<Tab>
 
 ```bash
 until [ "$(curl -sS "$API/v1/sessions/$SID/turns/1" -H "Authorization: Bearer $KEY" | jq -r .status)" = completed ]; do
@@ -40,9 +25,6 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" \
 ```
 
 リファレンス: [`GET /v1/sessions/{id}`](/reference/http-api/sessions/getSession)
-
-</Tab>
-</Tabs>
 
 ### `status`
 
@@ -82,26 +64,11 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" \
 
 ## ターン状態と中断
 
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-for await (const turn of werft.sessions.turns.list(sessionId)) {
-  console.log(turn.turn_id, turn.status);
-}
-```
-
-</Tab>
-<Tab>
-
 ```bash
 curl -sS "$API/v1/sessions/$SID/turns" -H "Authorization: Bearer $KEY" | jq -c '.items[] | {turn_id, status}'
 ```
 
 リファレンス: [`GET /v1/sessions/{id}/turns`](/reference/http-api/messages-and-turns/listSessionTurns)
-
-</Tab>
-</Tabs>
 
 未完了状態は `queued`・`running`・`needs_input`、終了状態は `completed`・`failed`・`interrupted`・`cancelled`・`outcome_unknown` です。`completed` はエンジンが正常終了した意味にとどまるため、依頼の達成は `result` ではなく `assistant`・`tool_result` イベントで確認します。
 
@@ -119,28 +86,6 @@ curl -sS "$API/v1/sessions/$SID/turns" -H "Authorization: Bearer $KEY" | jq -c '
 ## 実行中のターンを止める（`interrupt`）
 
 `interrupt`（scope `sessions:control`）は実行中ターン 1 つだけを止め、worker は残します。受理されると、そのターンのモデル呼び出しと外部呼び出し（パッケージ導入・git fetch・MCP）はサーバーが拒否します。次のメッセージで新しいターンを開始すると再び動作します。下の例は開発サーバーの fake モデル遅延（`finalDelayMs`）で `running` を維持して中断します。
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-const sent = await werft.sessions.messages.send(sessionId, {
-  message:
-    'GATE-SPEC {"id":"slow","steps":[],"final":"too late","finalDelayMs":300000}',
-});
-while ((await werft.sessions.turns.get(sessionId, sent.turn_id)).status !== "running") {
-  await new Promise((resolve) => setTimeout(resolve, 1000));
-}
-const accepted = await werft.sessions.interrupt(sessionId, {
-  target_turn_id: sent.turn_id,
-});
-console.log(accepted.receipt_status);
-const turn = await waitForTurn(werft, sessionId, sent.turn_id);
-console.log(`turn ${turn.turn_id}: ${turn.status}`);
-```
-
-</Tab>
-<Tab>
 
 ```bash
 turn=$(curl -sS "$API/v1/sessions/$SID/messages" \
@@ -165,9 +110,6 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq '{status, 
 
 リファレンス: [`POST /v1/sessions/{id}/interrupt`](/reference/http-api/session-control/interruptSession)
 
-</Tab>
-</Tabs>
-
 未開始ターンには `409 TURN_NOT_STARTED`、終了済みターンには変更なしの成功（`no_op: true`）が返ります。
 
 ## `attention` コード
@@ -188,26 +130,12 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq '{status, 
 
 セッション費用は請求額ではなく価格表による推定値です。`complete` が `false` のときは進行中ターン（`open_turn_count`）または未報告ターン（`unreported_turn_count`）があり合計が確定していません。
 
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-const usage = await werft.sessions.usage(sessionId);
-console.log(usage.cost.amount_usd, usage.cost.complete, usage.budget_exceeded);
-```
-
-</Tab>
-<Tab>
-
 ```bash
 curl -sS "$API/v1/sessions/$SID/usage" -H "Authorization: Bearer $KEY" \
   | jq '{cost: .cost.amount_usd, complete: .cost.complete, budget_exceeded}'
 ```
 
 リファレンス: [`GET /v1/sessions/{id}/usage`](/reference/http-api/sessions/getSessionUsage)
-
-</Tab>
-</Tabs>
 
 期間合計（`GET /v1/usage/summary`）と個人向けセッション設定値（`GET /v1/limits?scope=me`）は、サインイン済みの Web セッションの Cookie（`$WERFT_COOKIE`。受け取り方は [API ガイド](/reference/api-guide#before-you-start)の「始める前に」）から HTTP API で取得します。API キーは `403` `web_session_required` で拒否されます。`since` は `YYYY-MM-DD`（UTC 00:00）またはオフセット付き時刻で、`until` を省くと現在までです。`group_by=agent` または `group_by=user` を付けると `groups[{id, name, session_count, run_seconds, cost_usd, cost_complete}]` が返ります（メールは含まず、`scope=me` の本人以外の `name` は `null`、エージェントや作成者なしのセッションは `id: null`）。
 
