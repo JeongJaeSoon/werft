@@ -894,6 +894,42 @@ describe("What a channel is listened to for", () => {
     );
   });
 
+  test("while one pick saves another sends nothing, and only a channel saved as off offers off", async () => {
+    const answer = Promise.withResolvers<void>();
+    const rows = [
+      channel("C1", { listen: "mention" }),
+      channel("C2", { listen: "off" }),
+    ];
+    const { api } = renderAt(
+      DETAIL,
+      routes({
+        items: () => rows,
+        extra: {
+          [`PUT ${PATH}/slack-bindings`]: async () => {
+            await answer.promise;
+            return json(200, {
+              slack_binding: rows[0],
+              receipt_id: crypto.randomUUID(),
+            });
+          },
+        },
+      }),
+    );
+    const user = await setupUser();
+    const [first, off] = [await listenPick("C1"), await listenPick("C2")];
+    expect([...first.options].map((option) => option.value)).toEqual([
+      "free",
+      "mention",
+    ]);
+    expect([off.value, off.options.length]).toEqual(["off", 3]);
+    await user.selectOptions(first, "free");
+    await waitFor(() => expect(off.getAttribute("aria-disabled")).toBe("true"));
+    await user.selectOptions(off, "free");
+    answer.resolve();
+    await screen.findByText("듣기를 저장했습니다.");
+    expect(puts(api, "/slack-bindings")).toHaveLength(1);
+  });
+
   test("a channel shared since it was read keeps its stored pick, says why, and holds every message from then on", async () => {
     let row = channel("C3", { listen: "mention" });
     const { api } = renderAt(
@@ -920,8 +956,11 @@ describe("What a channel is listened to for", () => {
       "채널 ID: C3의 듣기를 저장하지 못했습니다. 다른 조직에 공유했거나 초대 중인 채널이라 멘션만 듣습니다.",
     );
     expect(pick.value).toBe("mention");
+    expect(pick.getAttribute("aria-invalid")).toBe("true");
     await waitFor(() => expect(every.disabled).toBe(true));
-    expect((await listenPick("C1")).options[0]?.disabled).toBe(false);
+    const other = await listenPick("C1");
+    expect(other.options[0]?.disabled).toBe(false);
+    expect(other.getAttribute("aria-invalid")).toBe("false");
     expect(puts(api, "/slack-bindings")).toHaveLength(1);
   });
 });
