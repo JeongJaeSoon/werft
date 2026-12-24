@@ -12118,6 +12118,11 @@
                   },
                   "carried": {
                     "type": "boolean"
+                  },
+                  "name": {
+                    "description": "The name a `slack_bot` has in Slack now. Absent for every other kind, when Slack did not give it in time, and from a server before the field.",
+                    "type": "string",
+                    "minLength": 1
                   }
                 },
                 "required": [
@@ -12657,6 +12662,11 @@
                   },
                   "carried": {
                     "type": "boolean"
+                  },
+                  "name": {
+                    "description": "The name a `slack_bot` has in Slack now. Absent for every other kind, when Slack did not give it in time, and from a server before the field.",
+                    "type": "string",
+                    "minLength": 1
                   }
                 },
                 "required": [
@@ -15755,6 +15765,11 @@
                             },
                             "carried": {
                               "type": "boolean"
+                            },
+                            "name": {
+                              "description": "The name a `slack_bot` has in Slack now. Absent for every other kind, when Slack did not give it in time, and from a server before the field.",
+                              "type": "string",
+                              "minLength": 1
                             }
                           },
                           "required": [

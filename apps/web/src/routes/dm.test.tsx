@@ -1481,6 +1481,9 @@ describe("웹 DM 입력창", () => {
     expect(body?.topic_id).toBe(id);
     expect(body?.body).toBe("새로 보낸 글");
     expect(String(body?.client_message_id)).toMatch(/^[A-Za-z0-9_-]{1,128}$/);
+    // Said of the message before: the next one is not sent yet.
+    fireEvent.change(field, { target: { value: "아직 안 보낸 글" } });
+    expect(within(messages).queryByText(dmKo["dm.composer.sent"])).toBeNull();
   });
 
   test("연결이 끊겨 보내지 못하면 글을 지키고, 다시 보내기는 같은 client_message_id와 같은 글로 보낸다", async () => {

@@ -441,7 +441,6 @@ export function SessionDetail({
               : { noApproverAction: () => noApproverAction(detail) })}
             turns={turns.data?.items}
             agentName={detail.agent?.name}
-            viewerUserId={viewerUserId}
             routine={
               detail.routine_source
                 ? {

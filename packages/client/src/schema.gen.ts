@@ -10468,6 +10468,8 @@ export interface components {
                 id: string;
                 auth_method: string | null;
                 carried: boolean;
+                /** @description The name a `slack_bot` has in Slack now. Absent for every other kind, when Slack did not give it in time, and from a server before the field. */
+                name?: string;
             } | null;
             /**
              * @description The routine that opened this turn, by its name now. `{ deleted: true }` for a deleted routine, and `{ withheld: true }` if the caller cannot read the routine's agent, deleted or not. Null for a turn no routine opened, and from a server before the field.
@@ -10594,6 +10596,8 @@ export interface components {
                 id: string;
                 auth_method: string | null;
                 carried: boolean;
+                /** @description The name a `slack_bot` has in Slack now. Absent for every other kind, when Slack did not give it in time, and from a server before the field. */
+                name?: string;
             } | null;
             /**
              * @description The routine that opened this turn, by its name now. `{ deleted: true }` for a deleted routine, and `{ withheld: true }` if the caller cannot read the routine's agent, deleted or not. Null for a turn no routine opened, and from a server before the field.
@@ -11447,6 +11451,8 @@ export interface components {
                         id: string;
                         auth_method: string | null;
                         carried: boolean;
+                        /** @description The name a `slack_bot` has in Slack now. Absent for every other kind, when Slack did not give it in time, and from a server before the field. */
+                        name?: string;
                     } | null;
                     /**
                      * @description The routine that opened this turn, by its name now. `{ deleted: true }` for a deleted routine, and `{ withheld: true }` if the caller cannot read the routine's agent, deleted or not. Null for a turn no routine opened, and from a server before the field.

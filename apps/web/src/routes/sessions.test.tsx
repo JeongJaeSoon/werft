@@ -3619,14 +3619,17 @@ describe("session detail", () => {
     expect(second?.querySelector("a")).toBeNull();
   });
 
-  test("another person's instruction is on the left, the signed-in person's on the right", async () => {
+  test("every person's instruction is on the right under their name, the signed-in one's or not; the agent's words are on the left", async () => {
     const turn = (turn_id: string, message: string, user_id: string) => ({
       turn_id,
       session_id: SESSION_ID,
       status: "completed",
       message,
       channel: "slack",
-      created_by: { user_id, display_name: "김도현" },
+      created_by: {
+        user_id,
+        display_name: user_id === USER_ID ? "박하린" : "김도현",
+      },
       slack_permalink: null,
       terminal_reason: null,
       checkpoint_revision: null,
@@ -3656,10 +3659,17 @@ describe("session detail", () => {
           text,
         )
       ).closest("[data-slot='chat-message']");
-    expect((await bubble("남의 지시"))?.getAttribute("data-side")).toBe(
-      "other",
-    );
-    expect((await bubble("내 지시"))?.getAttribute("data-side")).toBe("self");
+    // Each names its sender and where it came from, the reader's own too.
+    for (const [text, name] of [
+      ["남의 지시", "김도현"],
+      ["내 지시", "박하린"],
+    ] as const) {
+      const said = await bubble(text);
+      expect(said?.getAttribute("data-side")).toBe("self");
+      expect(said?.textContent).toContain(name);
+      expect(said?.textContent).toContain("Slack");
+    }
+    expect((await bubble("답"))?.getAttribute("data-side")).toBe("other");
   });
 
   test("an empty message draws no bubble", async () => {
@@ -6401,23 +6411,24 @@ describe("세션 상세 레이아웃", () => {
       const list = screen.getByRole("list", { name: "이벤트" });
       const line = await waitFor(() => {
         const found = list.querySelector<HTMLElement>(
-          "[data-slot='session-routine-started']",
+          "[data-slot='session-inserted'] > summary",
         );
         if (!found) throw new Error("no routine line");
         return found;
       });
       expect(line.textContent).toMatch(new RegExp(`^${started} · `));
       expect(line.closest("[data-slot='chat-message']")).toBeNull();
-      // The routine's own words are not a bubble; a person's later one is.
-      expect(
-        within(list).queryByText("Summarize last week's inquiries."),
-      ).toBeNull();
+      // The routine's own words are no bubble: its line opens to them.
+      const words = within(list).getByText("Summarize last week's inquiries.");
+      const fold = words.closest("details");
+      expect(fold?.contains(line)).toBe(true);
+      expect(fold?.open).toBe(false);
       expect(await within(list).findByText("이번 주도 부탁해요")).toBeTruthy();
       expect(
         await within(list).findByText("Also list the refunds."),
       ).toBeTruthy();
       expect(
-        list.querySelectorAll("[data-slot='session-routine-started']"),
+        list.querySelectorAll("[data-slot='session-inserted']"),
       ).toHaveLength(1);
       const meta = document.querySelector(
         "[data-slot='session-meta']",
@@ -6540,9 +6551,7 @@ describe("세션 상세 레이아웃", () => {
     const list = screen.getByRole("list", { name: "이벤트" });
     const said = await within(list).findByText("사람이 먼저 쓴 지시");
     expect(said.closest("[data-slot='chat-message']")).not.toBeNull();
-    expect(
-      list.querySelector("[data-slot='session-routine-started']"),
-    ).toBeNull();
+    expect(list.querySelector("[data-slot='session-inserted']")).toBeNull();
   });
 
   test.each([

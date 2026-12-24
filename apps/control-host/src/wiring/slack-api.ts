@@ -50,6 +50,7 @@ import {
   createSlackAudience,
   createSlackAudienceCache,
   createSlackBotApi,
+  createSlackBotNames,
   createSlackChannelJoiner,
   createSlackChannelKinds,
   createSlackChannelMembers,
@@ -151,13 +152,21 @@ export function wireSlackBot(deps: SlackBotStageDeps): SlackBotStage {
     api,
     join,
     welcome,
-    startChannels: createSlackStartChannels({
-      apps: appStore,
-      secrets: secrets(),
-      slack: api,
-      members: deps.members,
-      logger: deps.logger,
-    }),
+    startChannels: {
+      ...createSlackStartChannels({
+        apps: appStore,
+        secrets: secrets(),
+        slack: api,
+        members: deps.members,
+        logger: deps.logger,
+      }),
+      ...createSlackBotNames({
+        apps: appStore,
+        secrets: secrets(),
+        slack: api,
+        logger: deps.logger,
+      }),
+    },
     threads: {
       ...wireSlackThreadReader(deps),
       ...wireSlackRoutineThreads({ api, appStore, secrets }),

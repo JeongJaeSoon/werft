@@ -148,6 +148,10 @@ export const turnSummarySchema = z.object({
       id: z.string().min(1),
       auth_method: z.string().min(1).nullable(),
       carried: z.boolean(),
+      name: z.string().min(1).optional().meta({
+        description:
+          "The name a `slack_bot` has in Slack now. Absent for every other kind, when Slack did not give it in time, and from a server before the field.",
+      }),
     })
     .nullable()
     .default(null)

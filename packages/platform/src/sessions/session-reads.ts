@@ -353,7 +353,7 @@ export function sessionReads(
   { detailOf, runtimeFor }: ReturnType<typeof sessionDetails>,
 ) {
   const { authorization, reader, catalog } = deps;
-  const { startChannelsOf, startChannelOf, turnsPageOf } = startChannelReads(
+  const { startChannelsOf, shownTurnsOf } = startChannelReads(
     deps.slackChannels,
   );
   async function shownTurns(
@@ -364,7 +364,7 @@ export function sessionReads(
     const items = await Promise.all(
       page.items.map((item) => withRoutine(item, canReadAgent)),
     );
-    return turnsPageOf(actor, { ...page, items });
+    return { ...page, items: await shownTurnsOf(actor, items) };
   }
   return {
     async listSessions(
@@ -575,14 +575,11 @@ export function sessionReads(
       if (!turn) {
         throw NOT_FOUND();
       }
-      const { slackPlace, ...detail } = await withRoutine(
-        turn,
-        routineAgentReader(authorization, actor),
-      );
-      return {
-        ...detail,
-        slack_channel: await startChannelOf(actor, slackPlace),
-      };
+      const [shown] = await shownTurnsOf(actor, [
+        await withRoutine(turn, routineAgentReader(authorization, actor)),
+      ]);
+      if (!shown) throw NOT_FOUND();
+      return shown;
     },
 
     async readEvents(
