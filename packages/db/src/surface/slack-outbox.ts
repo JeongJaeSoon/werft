@@ -371,7 +371,14 @@ const linkTakes = (row: SQL) => sql`(
 /** The name an outbox row goes by in the statement that reads it. */
 type OutboxAlias = "o" | "st" | "c" | '"slack_outbox"';
 
-const outboxRow = (alias: OutboxAlias) => sql.raw(alias);
+const outboxRow = (alias: OutboxAlias) =>
+  alias === "o"
+    ? sql.raw("o")
+    : alias === "st"
+      ? sql.raw("st")
+      : alias === "c"
+        ? sql.raw("c")
+        : sql.raw('"slack_outbox"');
 
 // An approval wait's row (approvalWaitDedupeKey) goes while its group still
 // waits: a parked request of the turn unanswered, and the session paused by

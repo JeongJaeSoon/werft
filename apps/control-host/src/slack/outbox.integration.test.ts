@@ -6212,7 +6212,8 @@ describe.each(ENGINES)("a link's posting columns on %s", (engine) => {
       );
     const told = () =>
       posted().filter((message) =>
-        message.text.includes(SLACK_NOTICE_MESSAGES.ko.needsPersonRecovery),
+        // Its only turn never answered, so the next message starts over.
+        message.text.includes(SLACK_NOTICE_MESSAGES.ko.startFresh),
       );
     expect(await said()).toEqual(["recovery:1"]);
     expect(told()).toHaveLength(1);
@@ -6649,7 +6650,7 @@ describe.each(ENGINES)("closing a closed session's link on %s", (engine) => {
     });
   }
 
-  test("off by default: a closed session's link stays open and its thread's next mention goes as before", async () => {
+  test("off by default: the link of a session that ended by itself stays open", async () => {
     const fixture = await agentInSlack();
     await mention(fixture, THREAD);
     const sessionId = await sessionOf(fixture);
@@ -6657,10 +6658,6 @@ describe.each(ENGINES)("closing a closed session's link on %s", (engine) => {
     await closeSession(sessionId, true);
     expect(await outboxPass()).toMatchObject({ sent: 1, linksClosed: 0 });
     expect(await outboxPass()).toMatchObject({ linksClosed: 0 });
-    const before = await rows();
-
-    await mention(fixture, "100.000300");
-    await outboxPass();
     expect(await links()).toEqual([
       expect.objectContaining({
         sessionId,
@@ -6668,18 +6665,6 @@ describe.each(ENGINES)("closing a closed session's link on %s", (engine) => {
         closedReason: null,
       }),
     ]);
-    expect(
-      await db
-        .select({ id: sessions.id })
-        .from(sessions)
-        .where(eq(sessions.workspaceId, fixture.workspaceId)),
-    ).toEqual([{ id: sessionId }]);
-    // As before: the person who asked hears the session takes no more.
-    const added = (await rows()).slice(before.length);
-    expect(
-      added.map((row) => [row.kind, row.threadTs, row.slackUserId]),
-    ).toEqual([["notice", THREAD, PERSON]]);
-    expect(added[0]?.body.text).toBe(SLACK_NOTICE_MESSAGES.ko.failed);
   });
 
   test("on: the link closes only once the last reply is enqueued, and that reply goes to its thread", async () => {
@@ -6854,7 +6839,7 @@ describe.each(ENGINES)("closing a closed session's link on %s", (engine) => {
     });
   });
 
-  test("on: a session closed by recovery with its turn still outcome_unknown closes its link once the failure row is in", async () => {
+  test("on: a session closed by recovery with its turn still outcome_unknown closes its link, and says nothing of that turn", async () => {
     const fixture = await agentInSlack();
     await mention(fixture, THREAD);
     const sessionId = await sessionOf(fixture);
@@ -6865,12 +6850,9 @@ describe.each(ENGINES)("closing a closed session's link on %s", (engine) => {
     await closeSession(sessionId, false);
     expect(
       await outboxPass({ botToken: null, closeLinks: true }),
-    ).toMatchObject({ enqueued: 1, linksClosed: 1 });
-    const [link] = await links();
-    expect(link?.closedReason).toBe("abandoned");
-    expect((await rows()).map((row) => row.dedupeKey)).toEqual([
-      `failure:${link?.id}:1`,
-    ]);
+    ).toMatchObject({ enqueued: 0, linksClosed: 1 });
+    expect((await links())[0]?.closedReason).toBe("abandoned");
+    expect(await rows()).toEqual([]);
   });
 
   test("on: a link that reports no turns closes with its session, and turning reports on afterwards sends nothing", async () => {

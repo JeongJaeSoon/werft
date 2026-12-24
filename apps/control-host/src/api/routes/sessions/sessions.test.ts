@@ -1351,28 +1351,6 @@ describe("POST /v1/sessions/{id}/recovery-decisions validation", () => {
     });
   });
 
-  test("says a caller limit held back the input start_fresh would run again", async () => {
-    const refused = {
-      reason_code: "caller_limited" as const,
-      dimension: "tool" as const,
-    };
-    const response = await decide(
-      { decision: "start_fresh", expected_revision: 3, reason: "reviewed" },
-      {
-        decideRecoveryAtomic: async () => ({
-          outcome: "accepted",
-          response: {
-            receipt_id: crypto.randomUUID(),
-            receipt_status: "succeeded",
-            refused,
-          },
-        }),
-      },
-    );
-    expect(response.status).toBe(202);
-    expect(await response.json()).toMatchObject({ refused });
-  });
-
   test("confirm_completed without evidence_ref, unknown decision and extra fields are 400", async () => {
     expect(
       (

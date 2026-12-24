@@ -98,6 +98,7 @@ test("each writer of outbox rows past the store is one of these", () => {
     [`${db}/approval-wait-notices.ts`]: 2,
     [`${db}/channel-stop.ts`]: 2,
     [`${db}/detached-threads.ts`]: 2,
+    [`${db}/ending-notices.ts`]: 1,
     [`${db}/isolation-lowered-notices.ts`]: 1,
     [`${db}/model-cut-notices.ts`]: 1,
     [`${db}/muted-lines.ts`]: 2,
@@ -134,7 +135,7 @@ test("each call that writes in Slack is one of these", () => {
     [`${slack}/outbox-delivery.ts`]: 10,
     // Posts already up: a card once its request ended, a pressed button's.
     [`${slack}/slack-card-settle.ts`]: 1,
-    [`${slack}/slack-interactions.ts`]: 8,
+    [`${slack}/slack-interactions.ts`]: 7,
     [`${slack}/slack-thread-commands.ts`]: 1,
     // A thread's status, claimed as the outbox claims, and that of a message
     // just taken into its session.

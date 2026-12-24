@@ -312,7 +312,7 @@ integration("claim replay against the session's current binding", () => {
       );
       expect(footprint.sessionAuthRevision).toBe(claimed.auth_revision);
       expect((await sessionRow(session.session_id)).admissionState).toBe(
-        "stopping",
+        "closed",
       );
     },
     TIMEOUT_MS,
