@@ -42,7 +42,6 @@ import {
   SURFACE_RATE_LIMITED_CODE,
   SURFACE_REACTION_MAX_ATTEMPTS,
   sourceSetOf,
-  surfaceToldKey,
 } from "@werft-ai/platform";
 import {
   and,
@@ -171,6 +170,7 @@ import {
   closingReportMode,
   endsProgressMessage,
   keepsProgressMessage,
+  linkTakesNew,
   mirrorsInstructions,
   owesInstruction,
   postsPrompts,
@@ -371,48 +371,6 @@ const aiLabelOf = (alias: "o" | "st") => {
   WHERE a.id = ${row}.agent_id AND a.conversation_rollout = 'on'
 )`;
 };
-
-// A closed link takes no new row but the notice that one of its own rows
-// went uncertain: its last report must not vanish unconfirmed. The share
-// lock orders this against closeFinishedLinks.
-async function linkTakesNew(
-  tx: Database,
-  linkId: string,
-  dedupeKey: string,
-  kind: string,
-): Promise<boolean> {
-  const [link] = await tx
-    .select({
-      closedAt: sessionLinks.closedAt,
-      lately: sql<boolean>`${sessionLinks.closedAt} > now() - ${AFTER_TURN_CLOSED_LINK_GRACE}`,
-    })
-    .from(sessionLinks)
-    .where(eq(sessionLinks.id, linkId))
-    .for("share");
-  if (link === undefined || link.closedAt === null) return true;
-  // The line in place of a last report its thread is not shown.
-  if (dedupeKey === surfaceToldKey(linkId)) return true;
-  // A follow-up of an answer stored before the link closed.
-  if (
-    link.lately &&
-    kind === "reply" &&
-    dedupeKey.startsWith(`after_turn:${linkId}:`)
-  ) {
-    return true;
-  }
-  const lost = dedupeKey.startsWith(UNCERTAIN_PREFIX)
-    ? dedupeKey.slice(UNCERTAIN_PREFIX.length)
-    : null;
-  if (lost === null || !UUID.test(lost)) return false;
-  const [own] = await tx
-    .select({ id: t.id })
-    .from(t)
-    .where(and(eq(t.id, lost), eq(t.sessionLinkId, linkId)))
-    .limit(1);
-  return own !== undefined;
-}
-
-const UNCERTAIN_PREFIX = "uncertain:";
 
 // Whether link `l` still takes the row: its thread not detached, and either the
 // cleanup's line, or posting its kind while unmuted or one a mute lets

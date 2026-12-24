@@ -1,3 +1,4 @@
+import type { AcceptSessionInput } from "@werft-ai/platform";
 import { type Column, type GetColumnData, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sessions, type turns } from "../schema.ts";
@@ -102,6 +103,12 @@ export const linkedSessionNarrowed = condition(
     WHERE nsh.session_id = l.session_id
       AND nsh.scope NOT IN ('workspace', 'private_channel'))`,
 );
+
+/** The columns a new session keeps of the channels it is told of. */
+export const toldColumns = (told: AcceptSessionInput["closedToGuests"]) => ({
+  closedToGuests: told !== undefined,
+  toldChannelIds: told?.channels?.slice() ?? null,
+});
 
 /**
  * Whether the sessions row `session` was told of channels other than its own.
