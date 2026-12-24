@@ -2637,7 +2637,7 @@ describe("a call the engine asks a person for", () => {
           true,
         );
         expect(h.control.judged.map(({ subject }) => subject.surface)).toEqual([
-          { kind: "slack" },
+          { kind: "slack", judged_again: true },
         ]);
       }
     });
