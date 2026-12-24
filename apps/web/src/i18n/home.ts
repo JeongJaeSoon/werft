@@ -50,7 +50,7 @@ export const homeKo = {
   "home.todo.unread": "읽지 못한 할 일이 있을 수 있습니다.",
   "home.todo.moreSessions": "기다리는 세션이 더 있어 다 확인하지 못했습니다.",
   "home.todo.moreAgents": "에이전트가 더 있어 다 확인하지 못했습니다.",
-  "home.now.mineOnly": "내 세션만 센 수입니다.",
+  "home.now.mineOnly": "볼 수 있는 세션만 센 수입니다.",
   "home.todo.staleWait": "답을 30분 넘게 기다리는 세션이 {count}개 있습니다",
   "home.todo.staleWaitNote":
     "가장 오래 기다린 것은 {age}입니다. 답은 요청자와 승인자가 합니다.",
@@ -172,7 +172,7 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.todo.unread": "Some things to do may be missing.",
   "home.todo.moreSessions": "More sessions are waiting than were checked here.",
   "home.todo.moreAgents": "There are more agents than were checked here.",
-  "home.now.mineOnly": "These count your own sessions only.",
+  "home.now.mineOnly": "These count only the sessions you can view.",
   "home.todo.staleWait":
     "Sessions waiting over 30 minutes for a reply: {count}",
   "home.todo.staleWaitNote":
@@ -302,7 +302,7 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
     "待っているセッションがほかにもあり、すべては確認できていません。",
   "home.todo.moreAgents":
     "エージェントがほかにもあり、すべては確認できていません。",
-  "home.now.mineOnly": "自分のセッションだけを数えています。",
+  "home.now.mineOnly": "閲覧できるセッションだけを数えています。",
   "home.todo.staleWait":
     "30分以上回答を待っているセッションが{count}件あります",
   "home.todo.staleWaitNote":

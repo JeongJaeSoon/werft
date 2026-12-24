@@ -81,7 +81,7 @@ describe("app shell", () => {
     ["현황", "/"],
     ["에이전트 관리", "/agents"],
     ["세션 관리", "/sessions"],
-    ["사용량", "/operations"],
+    ["사용량", "/operations/usage"],
     ["성과", "/achievements"],
     ["구성원·팀", "/members"],
     ["감사 기록", "/audit-log"],
@@ -90,7 +90,7 @@ describe("app shell", () => {
   const MEMBER_ROWS = [
     ["에이전트 관리", "/agents"],
     ["세션 관리", "/sessions"],
-    ["사용량", "/operations"],
+    ["사용량", "/operations/usage"],
     ["성과", "/achievements"],
   ];
   for (const [role, signedInAs, expected] of [
@@ -386,8 +386,8 @@ describe("app shell", () => {
     ["/", "현황"],
     ["/sessions", "세션 관리"],
     ["/agents", "에이전트 관리"],
-    ["/operations", "사용량·한도"],
-    ["/operations/limits", "사용량·한도"],
+    ["/operations", "사용량"],
+    ["/operations/limits", "사용량"],
     ["/achievements", "성과"],
   ] as const) {
     test(`${path} is a sidebar item's own page: ${title} is the first line, with no trail above it`, async () => {
@@ -514,7 +514,7 @@ describe("app shell", () => {
   for (const [path, title] of [
     ["/", "현황"],
     ["/sessions", "세션 관리"],
-    ["/operations/tools", "사용량·한도"],
+    ["/operations/tools", "사용량"],
     ["/account", "내 계정"],
     ["/settings/workspace", "일반"],
     ["/settings/workspace/", "일반"],

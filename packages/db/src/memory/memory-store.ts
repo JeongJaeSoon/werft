@@ -19,6 +19,7 @@ import {
   memoryFileMove,
   memoryFolderFull,
   mergeMemoryLines,
+  OPEN_MEMORY_PLACE,
   turnMemoryAccess,
 } from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
@@ -220,15 +221,10 @@ export function createPostgresMemoryStore(
       // Judged as any turn is, with nothing of the place closing it but
       // that it is a conversation turn.
       return turnMemoryAccess({
+        ...OPEN_MEMORY_PLACE,
         agentAccess: row.agent_access,
         ceiling: row.ceiling,
-        scope: "workspace",
-        requesterKind: "user",
-        slackUserKind: null,
-        slackPlace: "internal",
-        preview: false,
         conversation: true,
-        earlierBelowReadWrite: false,
       });
     },
 

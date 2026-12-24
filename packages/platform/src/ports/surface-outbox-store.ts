@@ -596,6 +596,12 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
    */
   cutTurnRetry?: "again" | "gave_up" | null;
   /**
+   * The routine a cut-off turn ran for, when it is not known to be a
+   * member's: its notice says so to whoever may go on from it. `name` is as
+   * a person wrote it, null when the routine is not found.
+   */
+  outsideRoutine?: { name: string | null; by: "guest" | "unconfirmed" };
+  /**
    * A failed turn a budget account refused (recordBudgetAccountRefusal):
    * its notice says so in place of "try again". `first`: the session's first
    * refusal while the limit holds (no told refusal on an earlier turn since
@@ -886,6 +892,8 @@ export type SurfacePromptCard = {
   display: PendingRequestDisplay | ({ kind: "push" } & PushRequestDisplay);
   /** The session's parent conversation, as the outbox claim reads it. */
   conversationScope?: SurfaceConversationScope | null;
+  /** More than its person sees the session. */
+  sessionShared?: boolean;
 };
 
 export type SurfaceOutboxSettle =
@@ -1178,6 +1186,8 @@ export interface SurfaceOutboxStore {
   /** Absent in stores without the card settle columns. */
   cards?: SurfaceCardSettleStore;
   /**
+   * `duplicate`: a row with its key is there, or the conversation turn it is
+   * of was deleted; nothing is written.
    * `link_closed`: the entry's link is closed, and the entry is not the
    * notice that one of that link's own rows went uncertain.
    * `whileHome`: insert only while that binding is the agent's live home

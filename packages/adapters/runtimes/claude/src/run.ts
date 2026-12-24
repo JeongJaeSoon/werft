@@ -321,6 +321,12 @@ export class ClaudeSdkRun implements DriverRun {
     );
   }
 
+  async stopSubagents(): Promise<number> {
+    const ids = this.ledger.backgroundSubagentIds();
+    await Promise.allSettled(ids.map((id) => this.sdkQuery.stopTask(id)));
+    return ids.length;
+  }
+
   backgroundTasks(): { id: string; command: string | null }[] {
     return this.ledger.liveBackgroundTasks();
   }

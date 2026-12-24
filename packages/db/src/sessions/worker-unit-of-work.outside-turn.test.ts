@@ -726,6 +726,16 @@ describe("the thread of a session whose idle worker stopped background work", ()
     expect((await posts())[0]?.text).not.toMatch(/npm|node|3000/);
   });
 
+  test("is told that work stopped so a new worker takes the next turn", async () => {
+    const sessionId = await threaded();
+
+    await append(fenceOf(sessionId, A), [stopped(1, ["npm"], "worker_change")]);
+
+    expect((await posts()).map((post) => post.text)).toEqual([
+      seatStopNoticeText(null),
+    ]);
+  });
+
   test("is told nothing of work stopped for any other reason", async () => {
     const sessionId = await threaded();
 

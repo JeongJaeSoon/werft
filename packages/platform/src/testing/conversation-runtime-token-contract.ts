@@ -106,6 +106,53 @@ export function conversationRuntimeTokenContract(
     const outcome = (turnId: Parameters<ConversationTurnQueue["outcome"]>[0]) =>
       subject.queue.outcome(turnId, at(2));
 
+    const pod = () =>
+      ({ kind: "kubernetes", podUid: crypto.randomUUID() }) as const;
+
+    test("forgetting the silent removes only Kubernetes enrolments that asked for nothing since, held no turn and were not taken back by a person", async () => {
+      const gone = await enroll("gone", pod());
+      const left = await enroll("left", pod());
+      await subject.tokens.revoke({
+        id: left.token.id,
+        reason: "left",
+        now: at(1),
+      });
+      // Asked at the cutoff itself: not yet a whole period ago.
+      const onTime = await enroll("on-time", pod());
+      await subject.tokens.used({ id: onTime.token.id, now: at(10) });
+      const compose = await enroll("compose");
+      const cut = await enroll("cut", pod());
+      await subject.tokens.revoke({
+        id: cut.token.id,
+        reason: "operator",
+        now: at(1),
+      });
+      const copied = await enroll("copied", pod());
+      await subject.tokens.revoke({
+        id: copied.token.id,
+        reason: "misuse",
+        now: at(1),
+      });
+      const busy = await enroll("busy", pod());
+      await hold(busy);
+
+      const removed = await subject.tokens.forgetSilent(at(10));
+
+      expect(removed.map((token) => token.seat).sort()).toEqual([
+        "gone",
+        "left",
+      ]);
+      expect(
+        (await subject.tokens.list()).map((token) => token.seat).sort(),
+      ).toEqual(["busy", "compose", "copied", "cut", "on-time"]);
+      // Its registration is over, and the runtime may enrol anew.
+      expect(await subject.tokens.byHash(hashToken(gone.text))).toBeNull();
+      expect((await enroll("gone", pod(), at(11))).token.seat).toBe("gone");
+      expect(
+        await subject.tokens.byHash(hashToken(compose.text)),
+      ).not.toBeNull();
+    });
+
     test("a seat that enrols again takes back its own token and ends the turns it held, no other seat's", async () => {
       const first = await enroll("runtime-a");
       const other = await enroll("runtime-b");

@@ -36,6 +36,7 @@ import {
   lockTurnTopic,
 } from "./conversation-turn-queue.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
+import { followUpClosedToAsker } from "./turn-asker.ts";
 import { conversationTurnHoldsPlace } from "./turn-sources.ts";
 
 // How a due follow-up wakes: the one place its conditions are judged, and
@@ -235,6 +236,8 @@ type Seen = {
   conversation_id: ConversationId;
   topic_id: ConversationTopicId;
   armed_turn_id: string;
+  asked_by_kind: string;
+  asked_by_id: string;
   source_ts: string;
   kind: string;
   channel_state: string;
@@ -264,7 +267,7 @@ function wake(db: Database, input: FollowUpWakeInput): Promise<FollowUpWake> {
     const [seen] = rowsOf<Seen>(
       await tx.execute(sql`
         SELECT f.agent_id, f.conversation_id, f.topic_id, f.armed_turn_id,
-          f.source_ts, c.kind, c.channel_state, c.team_id, c.channel_id,
+          f.asked_by_kind, f.asked_by_id, f.source_ts, c.kind, c.channel_state, c.team_id, c.channel_id,
           tp.slack_thread_ts AS thread_ts
         FROM conversation_follow_ups f
         JOIN conversations c ON c.id = f.conversation_id
@@ -401,6 +404,10 @@ function wake(db: Database, input: FollowUpWakeInput): Promise<FollowUpWake> {
       return input.asker === "not_member"
         ? drop("channel_unreachable")
         : waitOr("asker", "channel_unreachable");
+    }
+    // Nor for a guest once guests are let in no more.
+    if (await followUpClosedToAsker(tx, input.workspaceId, seen)) {
+      return drop("channel_unreachable");
     }
     if (agent.rollout !== "on") return drop("conversation_off");
     if (input.block === "budget_refused") return drop("budget_refused");

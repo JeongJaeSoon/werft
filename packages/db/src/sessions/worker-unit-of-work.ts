@@ -248,7 +248,7 @@ import {
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { parkTurnRequests } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
-import { followActiveRelease, leavesForRelease } from "./release-follow.ts";
+import { followActiveRelease } from "./release-follow.ts";
 import * as repo from "./repository-commands.ts";
 import { finishTurnRepositoryCommands } from "./repository-commands.ts";
 import { responseLanguageOf } from "./response-language.ts";
@@ -271,6 +271,7 @@ import {
 } from "./session-events.ts";
 import { sessionRepositoryOf } from "./session-repository.ts";
 import { launchAsks, launchAskUnread, seatHandoverPolls } from "./slot-room.ts";
+import { standingRefusals } from "./standing-refusals.ts";
 import { RAN_TURN_STATUSES } from "./status-sets.ts";
 import { type SessionThreadNotices, tellSeatStop } from "./thread-notices.ts";
 import { pauseForTokensIfDue as pauseForTokens } from "./token-pause.ts";
@@ -281,12 +282,9 @@ import {
   settleTurnInterrupts,
   turnInterruptPending,
 } from "./turn-interrupts.ts";
-import {
-  carriedRefusals,
-  grantMissedBy,
-  unspentGrants,
-} from "./unspent-grants.ts";
+import { grantMissedBy, unspentGrants } from "./unspent-grants.ts";
 import { builtinToolsOf } from "./web-search.ts";
+import { leavesAtBoundary } from "./worker-change.ts";
 import {
   sessionWorkspaceMcpLeftOutOf,
   sessionWorkspaceMcpOf,
@@ -2235,15 +2233,10 @@ export function createPostgresWorkerUnitOfWork(
         if (!redelivery && (await handsSlotBack(tx, seat))) {
           return { ...none, draining: true as const };
         }
-        // A turn boundary: the turn about to be handed over runs the agent's
-        // settings as they are now, on the worker the next claim binds. So
-        // does one after a restart: this engine holds the context given up.
-        if (
-          !redelivery &&
-          (session.contextRestartRequestedAt !== null ||
-            (await leavesForRelease(tx, notices, session, attempt, input, now)))
-        ) {
-          return { ...none, draining: true as const };
+        if (!redelivery) {
+          const boundary = { session, attempt, turn, host: input, now };
+          const leaves = await leavesAtBoundary(tx, notices, boundary);
+          if (leaves !== null) return { ...none, ...leaves };
         }
         const handoff = await prepareTurnHandoff(tx, sources, {
           session,
@@ -2304,7 +2297,7 @@ export function createPostgresWorkerUnitOfWork(
             turnRowId: turn.id,
             now,
           });
-          await recordTurnStart(tx, fence.sessionId, turn, now);
+          await recordTurnStart(tx, fence, turn, now);
           expectFenced(
             await tx
               .update(attempts)
@@ -2337,7 +2330,7 @@ export function createPostgresWorkerUnitOfWork(
               memoryAccessSchema.nullable().parse(turn.memoryAccess) ??
               "off",
             ...(preface === undefined ? {} : { preface }),
-            refusedCalls: await carriedRefusals(tx, turn),
+            refusedCalls: await standingRefusals(tx, turn),
           },
         };
       });

@@ -290,7 +290,7 @@ describe("a turn a routine's run writes", () => {
   const routinesTurn = (s: SlackAcceptanceStage, routine: RoutineRecord) => ({
     requesterKind: "routine",
     requesterId: routine.id,
-    requesterAuth: null,
+    requesterAuth: { method: "routine", slack_user_kind: "member" },
     actorId: null,
     queueOwner: `agent:${s.agentId}`,
     queueSource: `routine:${routine.id}`,
@@ -406,6 +406,50 @@ describe("a turn a routine's run writes", () => {
       .from(sessions)
       .where(eq(sessions.workspaceId, s.workspaceId));
     expect(all).toEqual([{ id: sessionId }]);
+  });
+
+  test("is written only with the instructions there are: others saved since leave it to the next pass", async () => {
+    const s = await slackAcceptanceStage(db);
+    const routine = await routineOf(s);
+    const made = await uow().acceptInputAtomic(slackStart(s));
+    if (made.outcome !== "accepted") throw new Error(made.outcome);
+    const sessionId = made.response.session_id;
+    const given = (routineInstructions: string) =>
+      runCaller(s, routine.id, { routineInstructions });
+    const read = given(routine.instructions);
+    const next = "list what was merged";
+    await db
+      .update(schema.routines)
+      .set({ instructions: next, instructionsByKind: "guest" })
+      .where(eq(schema.routines.id, routine.id));
+
+    for (const write of [
+      () => uow().acceptInputAtomic(runStart(s, read)),
+      () => uow().appendInputAtomic(runReply(s, sessionId, read)),
+    ]) {
+      // What the pass leaves a run open for.
+      await expect(write()).rejects.toMatchObject({
+        code: "BACKEND_UNAVAILABLE",
+      });
+    }
+    expect(await asked(sessionId)).toHaveLength(1);
+    expect(
+      await db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(eq(sessions.workspaceId, s.workspaceId)),
+    ).toEqual([{ id: sessionId }]);
+
+    const again = await uow().acceptInputAtomic(runStart(s, given(next)));
+    if (again.outcome !== "accepted") throw new Error(again.outcome);
+    expect((await asked(again.response.session_id))[0]?.requesterAuth).toEqual({
+      method: "routine",
+      slack_user_kind: "guest",
+    });
+    expect(
+      (await uow().appendInputAtomic(runReply(s, sessionId, given(next))))
+        .outcome,
+    ).toBe("accepted");
   });
 
   test("is not written on another agent's release or session", async () => {

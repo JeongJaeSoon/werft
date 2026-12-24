@@ -15,7 +15,7 @@
 - 브라우저나 curl로 `$API/readyz`, `$API/docs`.
 - key 호출자: `/v1/sessions/{id}/usage`.
 - owner의 웹 cookie(`ap_as owner` 뒤 `ap_web`): `/v1/limits`, `/v1/usage/summary?scope=installation`. 홈과 `/operations` 화면이 부르는 방식이다.
-- member의 웹 cookie: `/v1/limits?scope=me`, `/v1/usage/summary?scope=me`. member가 보는 `/operations/limits` 표와 사용량 화면이 이것을 부른다.
+- member의 웹 cookie: `/v1/limits?scope=me`, `/v1/usage/summary?scope=me`. member가 보는 비용 탭(`/operations/usage`)이 이것을 부른다.
 
 ## Driving it with lib.sh
 
@@ -39,4 +39,4 @@ Preconditions:
 - `/readyz`는 인증이 없다. `/v1`은 key도 웹 cookie도 없으면 401.
 - `/docs`는 외부 스크립트 없이 열리는 정적 HTML이다. 브라우저 확인은 필수가 아니다.
 
-화면은 “사용량·한도”(`/operations`)의 사용량 탭(`/operations/usage`)과 한도 탭(`/operations/limits`)이다. 사용량 탭은 내 사용량과 owner 전용 설치 전체를 고르고 세션·실행 시간·추정 비용·토큰과 UTC 집계 기준을 표시한다. 한도 탭은 owner에게 실행 용량 카드와 설치·세션 한도 표를, member에게 `scope=me`로 읽은 구성원·세션 한도 표를 보인다. summary의 period는 생성 시각 기준 `[since,until)`이고 basis는 created_in_period·provider_usage_estimate·turn_wall_clock이다. 절차: [procedures.md](procedures.md) P-API-USAGE·P-WEB-USAGE. 소스: `packages/contracts/src/api/usage.ts`, `packages/platform/src/usage/usage-service.ts`, `apps/web/src/routes/operations.tsx`, `packages/react/src/components/operations/installation-limits.tsx`.
+화면은 “사용량”의 비용 탭(`/operations/usage`)과 지금 도는 것 탭(`/operations`)이다. 비용 탭은 내 사용량과 owner 전용 설치 전체를 고르고 세션·실행 시간·추정 비용·토큰과 UTC 집계 기준을 표시하며, 내 사용량의 맨 아래에 `/v1/limits?scope=me`로 읽은 세션 하나의 최대치가 있다. 지금 도는 것 탭은 owner에게 `/v1/limits`의 실행 자리와 보관 용량을 보인다. summary의 period는 생성 시각 기준 `[since,until)`이고 basis는 created_in_period·provider_usage_estimate·turn_wall_clock이다. 절차: [procedures.md](procedures.md) P-API-USAGE·P-WEB-USAGE. 소스: `packages/contracts/src/api/usage.ts`, `packages/platform/src/usage/usage-service.ts`, `apps/web/src/routes/operations.tsx`, `operations-now.tsx`.

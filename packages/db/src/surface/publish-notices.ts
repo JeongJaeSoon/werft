@@ -4,7 +4,7 @@ import {
   publishNoticeKey,
   type SurfaceOutboxBody,
 } from "@werft-ai/platform";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { slackApps } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -30,15 +30,17 @@ export const agentSlackInstall = sql`
 // for good) stands under the agent's key, and no channel introduction row
 // that any of the agent's apps, a deleted one included, marked carries the
 // notice, unless that row failed or was voided by a delete, which leaves the
-// notice owed again.
+// notice owed again. A mark whose row is gone still counts: whoever deletes a
+// row that never went out takes its mark back (`uncarryNotices`).
 const noticeUnsent = sql`NOT EXISTS (
   SELECT 1 FROM slack_outbox o
   WHERE o.dedupe_key = ${publishNoticeKey("")} || lower(a.id::text))`;
 const noticeUncarried = sql`NOT EXISTS (
   SELECT 1 FROM slack_apps ca
-  JOIN slack_outbox c ON c.dedupe_key = ca.notice_outbox_key
+  LEFT JOIN slack_outbox c ON c.dedupe_key = ca.notice_outbox_key
   WHERE ca.workspace_id = a.workspace_id AND ca.agent_id = a.id
-    AND c.status NOT IN ('failed', 'voided_by_delete'))`;
+    AND ca.notice_outbox_key IS NOT NULL
+    AND (c.id IS NULL OR c.status NOT IN ('failed', 'voided_by_delete')))`;
 
 /**
  * Locks the agent's own app row, which the notice and the introduction that
@@ -48,7 +50,7 @@ const noticeUncarried = sql`NOT EXISTS (
  * lock before this one, as that delete takes the app ahead of the bindings.
  * Its owed check is a statement of its own after this one.
  */
-async function lockNoticeApp(tx: Database, agentId: string) {
+export async function lockNoticeApp(tx: Database, agentId: string) {
   await tx.execute(sql`
     SELECT id FROM slack_apps
     WHERE agent_id = ${agentId}::uuid AND kind = 'agent' AND state = 'created'
@@ -116,6 +118,27 @@ export async function markNoticeCarried(
     .update(slackApps)
     .set({ noticeOutboxKey: dedupeKey })
     .where(eq(slackApps.id, appId));
+}
+
+/**
+ * Takes back the marks of introduction rows deleted before they went out, so
+ * the notice they carried is owed again. The caller holds `lockNoticeApp`.
+ */
+export async function uncarryNotices(
+  tx: Database,
+  agentId: string,
+  dedupeKeys: string[],
+) {
+  if (dedupeKeys.length === 0) return;
+  await tx
+    .update(slackApps)
+    .set({ noticeOutboxKey: null })
+    .where(
+      and(
+        eq(slackApps.agentId, agentId),
+        inArray(slackApps.noticeOutboxKey, dedupeKeys),
+      ),
+    );
 }
 
 /**

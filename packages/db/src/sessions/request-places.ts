@@ -13,7 +13,7 @@ const objectOf = (value: unknown): Record<string, unknown> | null =>
  * Whose request a push follow-up or a turn a wait woke carries on: the
  * requester of the turn that asked for the push or armed the wait.
  */
-function rootOf(turnAuth: unknown) {
+export function rootOf(turnAuth: unknown) {
   const auth = objectOf(turnAuth);
   return ROOTED_REQUESTER_METHODS.has(auth?.method)
     ? objectOf(auth?.root)

@@ -3704,6 +3704,34 @@
       "when": 1798064659043,
       "tag": "0703_workspace_stamp",
       "breakpoints": true
+    },
+    {
+      "idx": 704,
+      "version": "7",
+      "when": 1798082244949,
+      "tag": "0704_attempt_stop_asked_turn",
+      "breakpoints": true
+    },
+    {
+      "idx": 705,
+      "version": "7",
+      "when": 1798084666292,
+      "tag": "0705_routine_instructions_writer",
+      "breakpoints": true
+    },
+    {
+      "idx": 706,
+      "version": "7",
+      "when": 1798084666293,
+      "tag": "0706_edited_source_skip",
+      "breakpoints": true
+    },
+    {
+      "idx": 707,
+      "version": "7",
+      "when": 1798084666294,
+      "tag": "0707_pending_answerer_kind",
+      "breakpoints": true
     }
   ]
 }

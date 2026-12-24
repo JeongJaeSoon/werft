@@ -805,6 +805,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
           payloadHash: "answer",
           answer,
           approval: { surface: "slack", decisionId: randomUUID() },
+          channelId: "C0TEAM",
         });
       const allow = (requestId: string): Answer => ({
         request_id: requestId,

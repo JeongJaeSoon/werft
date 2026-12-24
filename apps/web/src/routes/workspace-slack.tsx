@@ -65,7 +65,7 @@ import { useI18n } from "../i18n/i18n.tsx";
 import { SECTION_TARGET } from "./agent-detail/slack/shared.ts";
 import { IntegrationSections, sectionTarget } from "./integration-sections.tsx";
 import { IntegrationsLayout } from "./integrations.tsx";
-import { type OnOutcome, SECTIONS, SlackGuest } from "./workspace-settings.tsx";
+import { type OnOutcome, SECTIONS } from "./workspace-settings.tsx";
 import { SlackApps, useWorkspaceSlackApps } from "./workspace-slack-apps.tsx";
 import { SlackEventsSetting } from "./workspace-slack-events.tsx";
 
@@ -93,10 +93,10 @@ function useConfigToken() {
 }
 
 /**
- * App integrations > Slack, laid out like App integrations > GitHub: one Slack card (the
- * app-making token, then the apps it made) and the guest card. Until a token
- * works and no app exists, nothing else can take effect, so only the card's
- * start is shown.
+ * App integrations > Slack, laid out like App integrations > GitHub: one Slack
+ * card, the app-making token and then the apps it made. Until a token works
+ * and no app exists, nothing else can take effect, so only the card's start is
+ * shown.
  */
 function WorkspaceSlackScreen() {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -113,7 +113,6 @@ function WorkspaceSlackScreen() {
     unready && apps.status === "success" && apps.data.items.length === 0;
   const start = tokenOnly && token.data?.state === "unset";
   const ready = !tokenOnly && !deciding;
-  const guest = <SlackGuest onOutcome={setOutcome} />;
   return (
     <>
       <OutcomeLine outcome={outcome} />
@@ -126,19 +125,16 @@ function WorkspaceSlackScreen() {
                 "slack-token",
                 ...(token.data && !start ? (["slack-addresses"] as const) : []),
                 ...(canSetEvents ? (["slack-events"] as const) : []),
-                ...(ready ? (["slack-apps", "slack-guest"] as const) : []),
+                ...(ready ? (["slack-apps"] as const) : []),
               ]
-            : ["slack-guest", "slack"]
+            : ["slack"]
         }
         danger={token.data?.configured ? "slack-danger" : null}
       >
-        {/* Members can only read the guest setting; it leads for them. */}
-        {canManage ? null : guest}
         <SlackCard
           start={start}
           deciding={deciding}
           withApps={ready}
-          after={canManage && ready ? guest : null}
           onOutcome={setOutcome}
         />
       </IntegrationSections>
@@ -172,7 +168,6 @@ function SlackCard({
   start,
   deciding,
   withApps,
-  after,
   onOutcome,
 }: {
   /** No token and no app yet: the card holds only the way to start. */
@@ -181,8 +176,6 @@ function SlackCard({
   readonly deciding: boolean;
   /** The apps the token made, under the token. */
   readonly withApps: boolean;
-  /** The sections between the card and the danger zone, which ends the page. */
-  readonly after?: ReactNode;
   readonly onOutcome: OnOutcome;
 }) {
   const { t, locale } = useI18n();
@@ -459,7 +452,6 @@ function SlackCard({
   return (
     <>
       {card}
-      {after}
       {canManage && summary?.configured ? (
         <DangerZone
           {...sectionTarget("slack-danger")}

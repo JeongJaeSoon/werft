@@ -910,7 +910,7 @@ describe("현황", () => {
         ["진행 중1주간 문의 요약", "/sessions?status=running"],
         ["답변 대기4가장 오래 2시간", "/sessions?status=needs_input"],
         ["쉬는 중14다음 말을 기다리는 세션", "/sessions?status=idle"],
-        ["실행 자리4 / 10기다리는 일 없음", "/operations"],
+        ["실행 자리4 / 10기다리는 일 없음", "/operations#seats"],
       ]),
     );
     expect(
@@ -1707,11 +1707,11 @@ describe("현황", () => {
         within(now).getAllByRole("link")[0]?.querySelector("span.mt-1")
           ?.textContent,
       ).toBe("—");
-      expect(now.textContent).not.toContain("내 세션만 센 수입니다.");
+      expect(now.textContent).not.toContain("볼 수 있는 세션만 센 수입니다.");
     },
   );
 
-  test("an older server's own counts are said to be the reader's", async () => {
+  test("an older server's counts are said to be of what the reader may view", async () => {
     renderAt("/", {
       ...routes(),
       "GET /v1/limits": () => {
@@ -1721,7 +1721,7 @@ describe("현황", () => {
       },
     });
     const now = await region("지금");
-    await within(now).findByText("내 세션만 센 수입니다.");
+    await within(now).findByText("볼 수 있는 세션만 센 수입니다.");
   });
 
   test("a failed refetch of the limits drops the operator's figures", async () => {

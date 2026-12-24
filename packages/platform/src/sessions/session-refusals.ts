@@ -229,6 +229,20 @@ export function sessionRefusals(
         "CONTROL_SUPERSEDED",
         "A later turn of the session already goes on from this one",
       ),
+    source_edited: () =>
+      new SessionServiceError(
+        "REQUEST_STALE",
+        "The message this turn came from was edited since; send what you need as a new message",
+        undefined,
+        { reason_code: "source_edited" },
+      ),
+    writer_unnamed: () =>
+      new SessionServiceError(
+        "REQUEST_STALE",
+        "Nobody is recorded as this turn's writer; send what you need as a new message",
+        undefined,
+        { reason_code: "writer_unnamed" },
+      ),
     checkpoint_unavailable: (result: { reason: string }) =>
       new SessionServiceError(
         "CHECKPOINT_UNAVAILABLE",

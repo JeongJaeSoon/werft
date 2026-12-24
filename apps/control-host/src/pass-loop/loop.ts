@@ -556,7 +556,9 @@ export function servePasses(
     try {
       answer = await pass(current?.signal);
     } catch (error) {
-      console.error(error);
+      // Loaded here: the healthcheck reads this file, and needs no database.
+      const { reportUncaught } = await import("../job-database.ts");
+      reportUncaught(error);
       answer = { code: 1 };
     }
     current = undefined;

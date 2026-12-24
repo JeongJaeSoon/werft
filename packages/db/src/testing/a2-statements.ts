@@ -910,11 +910,7 @@ export async function a2Statements(
       inherited: [],
     },
   });
-  let listed: {
-    sessionId: string;
-    title: string | null;
-    titleSources: unknown[];
-  }[] = [];
+  let listed: unknown[] = [];
   await path("readTools.openTasks (the DM's person)", async () => {
     listed = await createPostgresConversationReadToolStore(db).openTasks({
       turn: {
@@ -930,12 +926,8 @@ export async function a2Statements(
       limit: 10,
     });
   });
-  if (
-    listed
-      .map((t) => `${t.sessionId} ${t.title} ${t.titleSources.length}`)
-      .join() !== `${task} the task 1`
-  ) {
-    throw new Error("the read tool did not list the person's task");
+  if (listed.length !== 0) {
+    throw new Error("the read tool listed a task others see to a DM");
   }
   // An overflowed set whose earlier turn's source was deleted: found only
   // through the turns before it.

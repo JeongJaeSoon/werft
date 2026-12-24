@@ -14,6 +14,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { agentIdOfRelease } from "../../agents/index.ts";
 import type { Database } from "../../queries.ts";
+import { createPostgresRoutineStore } from "../../routines/routine-store.ts";
 import * as schema from "../../schema.ts";
 import {
   agents,
@@ -22,6 +23,7 @@ import {
   egressBundleEntries,
   egressRequests,
   sessions,
+  turns,
   workerCredentials,
 } from "../../schema.ts";
 import {
@@ -34,6 +36,7 @@ import { fixtureAgent } from "../../testing/fixture-agent.ts";
 import { fixtureTeam } from "../../testing/fixture-team.ts";
 import { testWorkerGateway } from "../../testing/gateway.ts";
 import { idOf, person } from "../../testing/people.ts";
+import { routineInput } from "../../testing/routines.ts";
 import { claimedSession } from "../../testing/sessions.ts";
 import { testSessionCatalog } from "../../testing/spec-pins.ts";
 import { agentApiConnectionFields } from "./agent-fields.ts";
@@ -392,6 +395,48 @@ describe("a workspace's and an agent's API connections", () => {
       .delete(egressBundleEntries)
       .where(eq(egressBundleEntries.id, entry));
     expect(await find(AGENT_HOST)).toEqual(UNLISTED);
+  });
+
+  test("a request reads only as its attempt does, whichever turn of it runs", async () => {
+    const { agentId, attemptId, sessionId } = world;
+    const store = createPostgresApiConnectionRequestStore(db, {
+      secretKey: () => secret,
+      participation: { place: async () => "internal" },
+    });
+    const readOnly = async () =>
+      (await store.caller(world.reportHash))?.readOnly;
+    // The rows a routine hangs from are not under test.
+    await client.exec("SET session_replication_role = replica");
+    const lookAround = routineInput(
+      {
+        workspaceId: world.workspaceId,
+        agentId,
+        installationId: randomUUID(),
+        sessionId,
+      },
+      {
+        kind: "look_around",
+        sources: [{ id: randomUUID(), kind: "past_tasks" }],
+      },
+    );
+    await createPostgresRoutineStore(db).create(lookAround);
+    const first = and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1));
+    await db.update(turns).set({ status: "completed", attemptId }).where(first);
+    await db.insert(turns).values({
+      sessionId,
+      sequence: 2,
+      message: "go on",
+      status: "running",
+      attemptId,
+      requesterKind: "user",
+      requesterId: world.admin,
+    });
+    expect(await readOnly()).toBe(false);
+    await db
+      .update(turns)
+      .set({ requesterKind: "routine", requesterId: lookAround.id })
+      .where(first);
+    expect(await readOnly()).toBe(true);
   });
 
   test("[보안] a block row shuts an address a connection opens", async () => {

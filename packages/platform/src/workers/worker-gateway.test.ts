@@ -169,7 +169,10 @@ function notified(stopWaiting?: AbortSignal) {
     waiters: [] as { sessionId: string; signal: AbortSignal; wake(): void }[],
     queued: false,
     /** What the next fenced reads say of a seat handover, one each. */
-    handover: [] as ({ handoverUnread: true } | { stopBackground: true })[],
+    handover: [] as (
+      | { handoverUnread: true }
+      | { stopBackground: true; workerChange?: true }
+    )[],
     listening: true,
     async napping(count: number) {
       for (let tries = 0; harness.naps.length < count; tries += 1) {
@@ -761,6 +764,20 @@ describe("WorkerGateway", () => {
       true,
       true,
     ]);
+  });
+
+  test("a worker asked to go for a new one is told so at once, and what for", async () => {
+    const poll = notified();
+    poll.handover.push({ stopBackground: true, workerChange: true });
+    expect(
+      await poll.instance.nextInput(principal, { ...scope, wait_ms: 20_000 }),
+    ).toEqual({
+      input: null,
+      lease_expires_at: "2026-09-22T00:00:30.000Z",
+      stop_background: true,
+      stop_background_for: "worker_change",
+    });
+    expect(poll.naps).toEqual([]);
   });
 
   test("a fenced read that found a seat handover's launch row held is made again at the poll's next wake, the short interval on, and tells the worker once the row is free", async () => {

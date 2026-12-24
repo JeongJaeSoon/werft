@@ -71,6 +71,7 @@ import {
   imageRuntimeClaimSchema,
   restorableRuntimesSchema,
 } from "./image-runtime.ts";
+import { nextInputStops } from "./next-input-stops.ts";
 import {
   replacedBaseSchema,
   stashLeftOutSchema,
@@ -769,17 +770,13 @@ export const nextInputResponseSchema = z.object({
         .max(MAX_TURN_SECONDS_MAX)
         .optional(),
       preface: turnPrefaceSchema,
-      // On a turn that carries a parked one on: calls that stay refused in
-      // it. A worker older than the field drops it, and auto mode judges them.
+      // Calls that stay refused in this turn; none ends every refusal before
+      // it. A worker older than the field drops it: auto mode judges them.
       refused_calls: z.array(refusedCallSchema).min(1).optional(),
     })
     .nullable(),
   lease_expires_at: timestampSchema,
-  // Nothing more comes to this attempt: release and exit. `reason` says why
-  // when it is not its own drain. Optional so older workers still parse it.
-  draining: z.boolean().optional(),
-  reason: z.enum(["BUDGET_EXCEEDED"]).optional(),
-  stop_background: z.literal(true).optional(), // a turn waits for the slot
+  ...nextInputStops,
   start_commands: z.array(z.string()).optional(), // `start` lines a resume runs
 });
 

@@ -46,6 +46,8 @@ export const conversationRuntimeTokenSchema = z
     revoke_reason: z.enum(CONVERSATION_RUNTIME_REVOKE_REASON_VALUES).nullable(),
     /** Turns it holds now. */
     held_turns: z.number().int().min(0),
+    /** Whether it is there now, by the rule the unanswered notice goes by. */
+    responding: z.boolean(),
   })
   .strict();
 export type ConversationRuntimeTokenView = z.infer<

@@ -165,6 +165,12 @@ export interface ConversationRuntimeTokenStore {
       }
     | { readonly outcome: "unknown" | "live" | "holds_turns" }
   >;
+  /**
+   * Removes the Kubernetes enrolments that have not asked since `before` and
+   * hold no turn, ending them, with a receipt each. One an operator revoked,
+   * or one revoked as a copy was used, stays.
+   */
+  forgetSilent(before: Date): Promise<ConversationRuntimeToken[]>;
   /** Every token: live ones first, then the newest. */
   list(): Promise<ConversationRuntimeTokenRecord[]>;
 }

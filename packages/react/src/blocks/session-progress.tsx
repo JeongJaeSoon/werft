@@ -385,6 +385,9 @@ function StepRow({
   const at = turn.ended_at ?? turn.started_at;
   const workerGone = turn.terminal_reason === TURN_WORKER_GONE_REASON;
   const under = state === "cut_off" || blocked !== null;
+  // Going on asks for these words again: all of them, and whose they were,
+  // stand above the button.
+  const goOn = state === "cut_off" ? cutOffAction?.(step) : null;
   return (
     <li
       aria-current={current ? "step" : undefined}
@@ -396,7 +399,11 @@ function StepRow({
           {t("session.steps.step", { number: step.number })}:{" "}
         </span>
         <span
-          className={cn("min-w-0 flex-1 truncate", current && "font-medium")}
+          className={cn(
+            "min-w-0 flex-1",
+            goOn ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "truncate",
+            current && "font-medium",
+          )}
           title={message}
         >
           {message}
@@ -417,13 +424,18 @@ function StepRow({
         <div className="flex min-w-0 flex-col gap-1 pt-1">
           {state === "cut_off" ? (
             <div className="flex min-w-0 flex-col items-start gap-1">
+              {goOn ? (
+                <Text variant="meta" className="m-0 [overflow-wrap:anywhere]">
+                  {turn.created_by?.display_name}
+                </Text>
+              ) : null}
               <Text variant="meta" className="m-0 text-destructive">
                 {t(
                   cutOffReasonWords(turn.terminal_reason) ??
                     "session.steps.cutOff",
                 )}
               </Text>
-              {cutOffAction?.(step)}
+              {goOn}
               {workerGone ? (
                 <Text variant="meta" className="m-0">
                   {t("session.event.workerGoneNote")}

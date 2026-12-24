@@ -3,7 +3,8 @@ import {
   type SlackUserKind,
 } from "@werft-ai/contracts";
 import type { SurfacePeopleKindStore } from "@werft-ai/platform";
-import { and, eq, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
+import { linkSpeaks } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { linkedAccounts, slackInstallations } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -124,24 +125,30 @@ export function createPostgresSlackPeopleKindStore(
 
 /**
  * Drops an install's people, inside the transaction that revokes it. A guest
- * someone linked is kept: with the app gone no one could tell it again, and
- * the person would read as a member.
+ * or one of another organization whose link still says what someone is
+ * (`linkSpeaks`), taken off or not, is kept: with the app gone no one could
+ * tell it again, and the person would read as a member. Those kept of the
+ * team's installs revoked before go too once their link no longer speaks,
+ * while what says so is still here.
  */
 export async function forgetInstallationPeople(
   tx: Database,
   installationId: string,
 ): Promise<void> {
   await tx.delete(kinds).where(
-    and(
-      eq(kinds.installationId, installationId),
-      sql`NOT (${kinds.kind} = 'guest' AND EXISTS (
+    sql`${kinds.installationId} IN (
+        SELECT past.id FROM ${slackInstallations} i
+        JOIN ${slackInstallations} past ON past.workspace_id = i.workspace_id
+          AND past.team_id = i.team_id
+        WHERE i.id = ${installationId}
+          AND (past.id = i.id OR past.status = 'revoked'))
+      AND NOT (${kinds.kind} <> 'member' AND EXISTS (
         SELECT 1 FROM ${linkedAccounts} la
         JOIN ${slackInstallations} i ON i.workspace_id = la.workspace_id
           AND i.team_id = la.external_tenant
         WHERE i.id = ${installationId} AND la.provider = 'slack'
-          AND la.status <> 'revoked'
-          AND la.external_user_id = ${kinds}.slack_user_id))`,
-    ),
+          AND la.external_user_id = ${kinds}.slack_user_id
+          AND ${linkSpeaks}))`,
   );
   await tx.delete(reads).where(eq(reads.installationId, installationId));
 }

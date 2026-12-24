@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type ConversationInputId,
@@ -838,6 +845,10 @@ describe("a web turn's reply decision", () => {
 });
 
 describe("the table's conversation_reply rule", () => {
+  let turnId: ConversationTurnId;
+  beforeEach(async () => {
+    turnId = await turnOf({ threadTs: nextTs() });
+  });
   const entry = (over: Partial<SurfaceOutboxEntry>): SurfaceOutboxEntry => ({
     workspaceId: WORKSPACE,
     agentId: AGENT,
@@ -851,7 +862,7 @@ describe("the table's conversation_reply rule", () => {
     sessionLinkId: null,
     body: { text: "Done." },
     dedupeKey: `conversation_reply:${crypto.randomUUID()}`,
-    conversationTurnId: crypto.randomUUID() as ConversationTurnId,
+    conversationTurnId: turnId,
     ...over,
   });
 
