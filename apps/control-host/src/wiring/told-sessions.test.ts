@@ -38,8 +38,15 @@ const DM = "D0PERSON";
 
 let client: PGlite;
 let db: Database;
-/** Slack as it stands: who is in each channel, and whether it answers. */
-let slack: { in: Record<string, string[]>; up: boolean; shared: boolean };
+/**
+ * Slack as it stands: who is in each channel, whether it answers, and whether
+ * the channel is shared, null while it does not say.
+ */
+let slack: {
+  in: Record<string, string[]>;
+  up: boolean;
+  shared: boolean | null;
+};
 let calls: string[];
 let edits: string[];
 
@@ -319,7 +326,8 @@ async function pass(beforeBegin?: () => Promise<void>) {
       notifiable: { notify: send },
       approvable: { requestDecision: send },
     } as unknown as RowDelivery,
-    sharingOf: async () => (slack.shared ? "external" : "internal"),
+    sharingOf: async () =>
+      slack.shared === null ? null : slack.shared ? "external" : "internal",
     members: wireSlackChannelMembers({
       ...deps,
       store: createPostgresChannelMemberStore(db),
@@ -476,6 +484,15 @@ describe("[보안] a session told of another channel, in its thread", () => {
     expect(rows).toEqual([
       { status: "failed", error_code: "channel_read_unconfirmed" },
     ]);
+  });
+
+  test("while Slack does not say whether the channel is shared its line waits", async () => {
+    const at = await work(["C0PUB"]);
+    slack.shared = null;
+    await line(at, "waits");
+    expect(await pass()).toEqual([]);
+    slack.shared = false;
+    expect(await later()).toEqual(["waits"]);
   });
 
   test("one told of a private channel says nothing anywhere but there", async () => {
