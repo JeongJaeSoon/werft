@@ -26,6 +26,7 @@ export * from "./launch-records.ts";
 export * from "./lost-checkpoint-notices.ts";
 export * from "./memory-access.ts";
 export * from "./memory-refusals.ts";
+export * from "./model-calls.ts";
 export * from "./neutral-event.ts";
 export * from "./output.ts";
 export * from "./pending.ts";
