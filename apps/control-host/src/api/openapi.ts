@@ -1416,6 +1416,8 @@ export type RouteDeclaration = {
 };
 
 const CONFLICTS = [400, 401, 404, 409];
+const GITHUB_WRITE_MEMBERS_ONLY =
+  "With `reason_code: member_approval_only` when a guest, or someone who can't be confirmed as a member, asks for it in a session that counts as a member's work, signed in or with a personal key.";
 // Every sign-in route that takes a token (setup, invite, reset, provider).
 const TOKEN_REQUESTS_LIMITED =
   "More than 30 of these requests from one client network (an IPv4 address or an IPv6 /64) within a minute, whatever they answered (`Retry-After` is the time left).";
@@ -6227,8 +6229,7 @@ export const API_ROUTE_DECLARATIONS = [
       ],
     },
     errorNotes: {
-      FORBIDDEN:
-        "Also with `details.refusal: repository_not_allowed` when `repository_id` names a repository the session's agent settings do not list, the workspace ceiling does not allow, or its agent has GitHub off, or when the agent's push policy is `deny` (a retired push approval switch or `ask` saved before reads as `deny`).",
+      FORBIDDEN: `Also with \`details.refusal: repository_not_allowed\` when \`repository_id\` names a repository the session's agent settings do not list, the workspace ceiling does not allow, or its agent has GitHub off, or when the agent's push policy is \`deny\` (a retired push approval switch or \`ask\` saved before reads as \`deny\`). ${GITHUB_WRITE_MEMBERS_ONLY}`,
       PUSH_REQUEST_OPEN:
         "Here: the session already has an open request (`requested`, `approved`, `pushing`) to this repository and branch, or an earlier request's pull request stage there is still `due` or `opening`; requests to other branches or repositories are not held back.",
       CHECKPOINT_UNAVAILABLE:
@@ -6403,6 +6404,7 @@ export const API_ROUTE_DECLARATIONS = [
       409: ["GITHUB_REFUSED"],
     },
     errorNotes: {
+      FORBIDDEN: GITHUB_WRITE_MEMBERS_ONLY,
       BACKEND_UNAVAILABLE:
         "Here: GitHub refused or failed the dispatch; the message never repeats the inputs.",
     },
@@ -6463,6 +6465,7 @@ export const API_ROUTE_DECLARATIONS = [
       403: ["FORBIDDEN", "GITHUB_REFUSED"],
       409: ["GITHUB_REFUSED"],
     },
+    errorNotes: { FORBIDDEN: GITHUB_WRITE_MEMBERS_ONLY },
     idempotent: false,
   },
   {
@@ -6836,6 +6839,7 @@ export const API_ROUTE_DECLARATIONS = [
       409: ["GITHUB_REFUSED"],
     },
     errorNotes: {
+      FORBIDDEN: GITHUB_WRITE_MEMBERS_ONLY,
       BACKEND_UNAVAILABLE:
         "Here: no token for the reviewer App (not installed on the repository; the receipt names the App), or GitHub refused or failed the review (a commit not in the pull request, an approval of the App's own pull request; the receipt has GitHub's status).",
     },

@@ -52,18 +52,109 @@ const workflow = Bun.YAML.parse(
 ) as { jobs: Record<string, Job> };
 const { jobs } = workflow;
 
-const needsOf = (name: string): string[] => {
-  const needs = jobs[name]?.needs;
+type Graph = Record<string, Pick<Job, "needs" | "if">>;
+
+const needsOf = (name: string, graph: Graph = jobs): string[] => {
+  const needs = graph[name]?.needs;
   return needs === undefined ? [] : [needs].flat();
 };
-const ancestors = (name: string, seen = new Set<string>()): Set<string> => {
-  for (const next of needsOf(name)) {
+const ancestors = (
+  name: string,
+  graph: Graph = jobs,
+  seen = new Set<string>(),
+): Set<string> => {
+  for (const next of needsOf(name, graph)) {
     if (!seen.has(next)) {
       seen.add(next);
-      ancestors(next, seen);
+      ancestors(next, graph, seen);
     }
   }
   return seen;
+};
+// A job and every job that waits on it, however indirectly.
+const from = (name: string): string[] =>
+  Object.keys(jobs).filter((job) => job === name || ancestors(job).has(name));
+
+// One run of the workflow: the event, the outputs its `if`s read and the job
+// that fails, if any.
+type Run = {
+  event: string;
+  ref: string;
+  tag?: string;
+  fails?: string;
+};
+const mainRef = "refs/heads/main";
+const releasePush: Run = { event: "push", ref: mainRef, tag: "v1.2.3" };
+const plainPush: Run = { event: "push", ref: mainRef };
+const retry: Run = {
+  event: "workflow_dispatch",
+  ref: mainRef,
+  tag: "v1.2.3",
+};
+const tagPush: Run = { event: "push", ref: "refs/tags/v1.2.3" };
+const daily: Run = { event: "schedule", ref: mainRef };
+
+// What GitHub does with each job's `needs` and `if`. A job whose `if` has no
+// status check function waits for every job before it, indirect ones too: one
+// skipped or failed job skips it, even past a job in between that ran on
+// `always()` (actions/runner#491). `held` lists the jobs skipped only so.
+const walk = (run: Run, graph: Graph = jobs) => {
+  const result: Record<string, "success" | "failure" | "skipped"> = {};
+  const held: string[] = [];
+  const outputs: Record<string, Record<string, string>> = {
+    plan: { images: "build", chart: "true", ops_bundle: "build" },
+    "release-detect": { tag: run.tag ?? "" },
+  };
+  const visit = (name: string) => {
+    if (result[name]) return;
+    for (const need of needsOf(name, graph)) visit(need);
+    const condition = graph[name]?.if ?? "true";
+    const needs = Object.fromEntries(
+      needsOf(name, graph).map((need) => [
+        need,
+        {
+          result: result[need],
+          outputs: Object.fromEntries(
+            Object.entries(outputs[need] ?? {}).map(([key, value]) => [
+              key,
+              result[need] === "success" ? value : "",
+            ]),
+          ),
+        },
+      ]),
+    );
+    const holds = new Function(
+      "github",
+      "needs",
+      "always",
+      "cancelled",
+      "contains",
+      "fromJSON",
+      "startsWith",
+      `return (${condition.replace(/needs\.([\w-]+)/g, 'needs["$1"]')});`,
+    )(
+      { event_name: run.event, ref: run.ref },
+      needs,
+      () => true,
+      () => false,
+      (list: string[], item: string) => list.includes(item),
+      JSON.parse,
+      (value: string, prefix: string) => value.startsWith(prefix),
+    );
+    const waits = !/\b(always|cancelled|success|failure)\(\)/.test(condition);
+    const stopped = [...ancestors(name, graph)].some(
+      (before) => result[before] !== "success",
+    );
+    if (holds && waits && stopped) held.push(name);
+    result[name] =
+      !holds || (waits && stopped)
+        ? "skipped"
+        : run.fails === name
+          ? "failure"
+          : "success";
+  };
+  Object.keys(graph).forEach(visit);
+  return { result, held };
 };
 const hasTag = "needs.release-detect.outputs.tag != ''";
 const releaseJobs = [
@@ -163,25 +254,98 @@ describe("the release jobs of a main run", () => {
     );
   });
 
-  test("no release job and no main job waits on a job a retry or a push may skip", () => {
-    // A skipped or failed ancestor skips every job after it that has no
-    // status check of its own (actions/runner#491): one push-only job behind
-    // a release job would stop a retry at release-approve, and release-detect
-    // behind the main chain would stop a push's chain when it fails.
-    const pushOnly = ["promote-main", "chart-main", "chart-publish-main"];
-    for (const name of releaseJobs) {
-      for (const ancestor of ancestors(name)) {
-        expect(pushOnly).not.toContain(ancestor);
+  test("no job of any event is skipped because of a job before it", () => {
+    for (const run of [
+      releasePush,
+      plainPush,
+      retry,
+      { ...retry, tag: "" },
+      tagPush,
+      daily,
+      { event: "pull_request", ref: "refs/pull/1/merge" },
+    ]) {
+      expect({ run, held: walk(run).held }).toEqual({ run, held: [] });
+    }
+  });
+
+  test("a main push, a manual retry and a pushed tag run their whole chain", () => {
+    const main = [
+      ...new Set([...from("publish-main"), ...from("release-detect")]),
+    ];
+    const notRun = (run: Run, chain: string[]) => {
+      const { result } = walk(run);
+      return chain.filter((name) => result[name] !== "success").sort();
+    };
+    expect(notRun(releasePush, main)).toEqual([]);
+    // A retry leaves main-<12> and main's chart to the commit's push run.
+    expect(notRun(retry, main)).toEqual([
+      "chart-main",
+      "chart-publish-main",
+      "promote-main",
+    ]);
+    expect(notRun(tagPush, from("publish"))).toEqual([]);
+    expect(walk(plainPush).result["chart-publish-main"]).toBe("success");
+    // A release-detect that fails stops no push's main chain.
+    expect(
+      walk({ ...plainPush, fails: "release-detect" }).result[
+        "chart-publish-main"
+      ],
+    ).toBe("success");
+  });
+
+  test("a failed job still stops every publish and release job after it", () => {
+    for (const run of [releasePush, retry, tagPush]) {
+      const { result } = walk(run);
+      const chain = [
+        ...from("publish"),
+        ...from("publish-main"),
+        ...from("release-detect"),
+      ].filter((name) => result[name] === "success");
+      expect(chain.length).toBeGreaterThan(0);
+      for (const failed of Object.keys(jobs)) {
+        const after = walk({ ...run, fails: failed }).result;
+        for (const name of chain) {
+          if (!ancestors(name).has(failed)) continue;
+          expect({ failed, name, result: after[name] }).toEqual({
+            failed,
+            name,
+            result: "skipped",
+          });
+        }
       }
     }
-    for (const name of [
-      ...pushOnly,
-      "publish-main",
-      "sources-main",
-      "index-main",
-    ]) {
-      expect(ancestors(name).has("release-detect")).toBe(false);
+  });
+
+  test("a dind finding opens the daily issue and stops no other job", () => {
+    for (const run of [retry, daily]) {
+      const clean = walk(run).result;
+      const found = walk({ ...run, fails: "docker-slot-scan" }).result;
+      expect(
+        Object.keys(jobs).filter((name) => clean[name] !== found[name]),
+      ).toEqual(["docker-slot-scan", "vulnerability-report"]);
+      expect(found["vulnerability-report"]).toBe("success");
     }
+  });
+
+  // The workflow as parsed, with one job changed.
+  test("the walk sees a job before a publish that a run does not have", () => {
+    const changed = (name: string, change: Partial<Job>): Graph => ({
+      ...jobs,
+      [name]: { ...jobs[name], ...change },
+    });
+    for (const name of ancestors("publish-main")) {
+      const graph = changed(name, { if: "github.event_name == 'schedule'" });
+      expect(walk(releasePush, graph).held).toContain("publish-main");
+    }
+    // As the workflow was when the dind scan stood before supply-chain.
+    const dind = changed("supply-chain", {
+      needs: ["plan", "build", "docker-slot-scan"],
+    });
+    expect(walk(releasePush, dind).held).toContain("publish-main");
+    expect(walk(tagPush, dind).held).toContain("publish");
+    expect(walk({ ...retry, fails: "docker-slot-scan" }, dind).held).toContain(
+      "publish-main",
+    );
   });
 
   test("one approval, in front of every write the release makes", () => {
