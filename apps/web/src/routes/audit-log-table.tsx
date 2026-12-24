@@ -134,6 +134,7 @@ function actionLabel(t: Translate, locale: Locale, row: AuditEvent): string {
 function targetLabel(t: Translate, row: AuditEvent): string {
   if (row.key_revocation)
     return row.key_revocation.name ?? t("apiKeys.unnamed");
+  if (row.renamed) return `${row.renamed.before} → ${row.renamed.after}`;
   const { kind, id, name } = row.target;
   if (name) return name;
   // A skill has no row of its own: its id is its name.

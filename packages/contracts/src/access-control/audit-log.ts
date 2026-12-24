@@ -148,6 +148,14 @@ export const auditEventSchema = z
       description:
         "Only on an `allow_egress_destination` or `remove_egress_destination` receipt whose row is a block: the row that was added or removed shuts the address.",
     }),
+    renamed: z
+      .object({ before: z.string(), after: z.string() })
+      .strict()
+      .optional()
+      .meta({
+        description:
+          "Only on a `rename_workspace` receipt: the name it replaced and the name it gave. `target.name` is the name now.",
+      }),
     counted: z
       .object({
         count: z.number().int().positive(),

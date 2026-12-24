@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import * as schema from "../schema.ts";
 import { memberships, receipts, users, workspaces } from "../schema.ts";
+import { createPostgresAuditLogReader } from "./audit-events.ts";
 import {
   createPostgresPersonalMcpReviewSetting,
   createPostgresWorkspaceNameStore,
@@ -202,5 +203,14 @@ test("only an active admin renames the workspace, from the name they read, and o
       targetRef: { resource: { kind: "workspace", id: workspaceId } },
       result: { name_before: "Acme", name_after: "New" },
     },
+  ]);
+  const log = await createPostgresAuditLogReader(db).page(
+    workspaceId,
+    {},
+    undefined,
+    10,
+  );
+  expect(log.items.map((row) => row.renamed)).toEqual([
+    { before: "Acme", after: "New" },
   ]);
 });

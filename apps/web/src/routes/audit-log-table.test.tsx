@@ -340,6 +340,18 @@ describe("감사 기록의 상세", () => {
     expect(facts(beside())["키를 폐기한 까닭"]).toBe("저장소에 올라감");
   });
 
+  test("워크스페이스 이름을 바꾼 줄은 목록과 상세에 앞뒤 이름을 보인다", async () => {
+    const grid = await show([
+      receipt({
+        action: "rename_workspace",
+        target: { kind: "workspace", id: crypto.randomUUID(), name: "지금" },
+        renamed: { before: "옛 이름", after: "새 이름" },
+      }),
+    ]);
+    expect(lines(grid)[0]?.[3]).toBe("옛 이름 → 새 이름");
+    expect(facts(beside()).대상).toBe("옛 이름 → 새 이름");
+  });
+
   test("한 시간 묶음으로 센 읽기는 몇 번이었는지 보인다", async () => {
     await show([
       row({ counted: { count: 12, last_at: "2026-11-20T06:58:00.000Z" } }),
