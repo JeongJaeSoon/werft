@@ -24,6 +24,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq, inArray, like, ne, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
+  createPostgresEgressForwardRead,
   createPostgresEndingNoticeStore,
   createPostgresSessionControl,
   createPostgresSessionEndingReadStore,
@@ -281,7 +282,30 @@ async function waysOut(s: Working): Promise<string[]> {
       }),
     ),
   );
-  return [...new Set(told.map(({ outcome }) => outcome))];
+  // A web request goes by its own question; an address on no list is
+  // "unlisted" to a worker still let out.
+  const [web] = await db
+    .select({ tokenHash: workerCredentials.tokenHash })
+    .from(workerCredentials)
+    .where(
+      and(
+        eq(workerCredentials.attemptId, s.attemptId),
+        eq(workerCredentials.purpose, "egress_report"),
+      ),
+    );
+  if (!web) throw new Error("no web token");
+  const { outcome } = await createPostgresEgressForwardRead(db).find({
+    tokenHash: web.tokenHash,
+    host: "example.invalid",
+    port: 443,
+    entryRules: false,
+  });
+  return [
+    ...new Set([
+      ...told.map((one) => one.outcome),
+      outcome === "unlisted" ? "ok" : outcome,
+    ]),
+  ];
 }
 
 /** One pass of the reconciler, every ending due. */
