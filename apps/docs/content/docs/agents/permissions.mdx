@@ -253,7 +253,7 @@ API는 `GET /v1/agents/{id}/usage`와 `PUT /v1/agents/{id}/usage`다(`If-Match` 
 
 | `session_left_out` 값 | 원인 | 조치 |
 | --- | --- | --- |
-| `session_full` | 2 MiB 한도 초과로 뒤 순위 서버 제외 | 쓰지 않는 서버를 에이전트 연결 탭에서 끈다 |
+| `session_full` | 2 MiB 한도 초과로 뒤 순위 서버 제외 | 쓰지 않는 서버를 에이전트의 **연결** 탭에서 끈다 |
 | `server_too_large` | 단일 서버의 도구 목록만으로 2 MiB 초과 | 서버 쪽 노출 도구를 줄인다 |
 | `tools_unfinished` | 도구 목록 전체 페이지 조회가 20초 안에 끝나지 않음 | 서버 응답을 확인한 뒤 **도구 다시 읽기**를 누른다 |
 
