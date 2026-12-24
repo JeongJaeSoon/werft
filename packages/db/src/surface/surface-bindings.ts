@@ -83,7 +83,10 @@ import {
   isLiveConflict,
   type LockedBinding,
   recordOf,
+  reopenGone,
+  type SaveInput,
   savedOver,
+  settingsOver,
   webListenChange,
   writeReceipt,
 } from "./surface-binding-record.ts";
@@ -91,16 +94,11 @@ import {
 // Lock order: the actor's membership, the agent, its identity, then the
 // binding rows, as the identity store takes the install before its rows.
 
-type SetInput = Parameters<SurfaceBindingStore["set"]>[0];
-/** A `set`, or a `change`, which leaves out what it keeps. */
-type SaveInput = Omit<SetInput, "mode" | "home" | "ceiling"> &
-  Partial<Pick<SetInput, "mode" | "home" | "ceiling">>;
-
 const NEVER_BOUND = { outcome: "not_found" } as const;
 
 async function set(
   db: Database,
-  input: SetInput,
+  input: Parameters<SurfaceBindingStore["set"]>[0],
 ): Promise<SetSurfaceBindingResult> {
   const result = await save(db, input);
   if (result.outcome === "not_found") {
@@ -184,18 +182,9 @@ async function save(
       if (current && current.agentId !== agentId) {
         return { outcome: "conflict" };
       }
-      // What a change leaves out is kept from the row as it is locked now.
-      const mode = input.mode ?? current?.mode;
-      const home = input.home ?? current?.home;
-      const ceiling =
-        input.ceiling ??
-        (current && {
-          actions: current.ceilingActions,
-          disclosure: current.ceilingDisclosure,
-        });
-      if (mode === undefined || home === undefined || ceiling === undefined) {
-        return NEVER_BOUND;
-      }
+      const settings = settingsOver(input, current);
+      if (!settings) return NEVER_BOUND;
+      const { mode, home, ceiling } = settings;
       const account = agentAccountWrite(input.agentAccount, current);
       if (account === "external_shared") return { outcome: account };
       const isLeft = current?.status === "left";
@@ -1257,29 +1246,6 @@ async function markGone(
       channelId: current.channelId,
     });
   }
-}
-
-// A public channel Slack was thought to have deleted has the bot in it
-// again: in use, as before.
-async function reopenGone(tx: Database, current: LockedBinding): Promise<void> {
-  await tx
-    .update(surfaceBindings)
-    .set({
-      status: "ready",
-      revision: sql`${surfaceBindings.revision} + 1`,
-      updatedAt: DB_NOW,
-    })
-    .where(eq(surfaceBindings.id, current.id));
-  const [after] = await tx
-    .select(columns)
-    .from(surfaceBindings)
-    .where(eq(surfaceBindings.id, current.id));
-  if (!after)
-    throw new Error(`surface binding ${current.id} vanished in its tx`);
-  await writeReceipt(tx, null, recordOf(after), "set_surface_binding", {
-    reason: "rejoined_channel",
-    previous_status: current.status,
-  });
 }
 
 // A channel's binding and its sessions follow what Slack says the channel is

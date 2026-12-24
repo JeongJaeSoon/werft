@@ -50,6 +50,7 @@ export function PhoneChannels({
             <PhoneMenuRow
               asChild
               chevron
+              lead={null}
               title={view.name}
               description={view.dead}
               end={view.state}

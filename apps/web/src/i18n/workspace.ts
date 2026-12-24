@@ -214,7 +214,7 @@ export const workspaceKo = {
   "workspace.webSearchOffNote":
     "새 워크스페이스에서는 꺼져 있습니다. 켜면 이 워크스페이스의 모든 에이전트가 쓸 수 있고, 에이전트마다 따로 끌 수 있습니다.",
   "workspace.webSearchSavedOn":
-    "이제부터 세션이 웹 검색을 쓸 수 있습니다. 에이전트 연결 탭에서 끈 에이전트는 쓰지 않습니다.",
+    "이제부터 세션이 웹 검색을 쓸 수 있습니다. 에이전트의 연결 탭에서 끈 에이전트는 쓰지 않습니다.",
   "workspace.webSearchSavedOff":
     "이제부터 세션은 웹 검색을 쓰지 않습니다. 진행 중인 세션도 다음 모델 요청부터 막힙니다.",
   "workspace.webSearchDomains": "검색 도메인 목록",
