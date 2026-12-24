@@ -350,7 +350,6 @@ export {
   sessionLimitOfTurn,
   sessionOpen,
   sessionPaused,
-  sessionSourcesKept,
   sessionTurnIn,
   sourcedTurnsOf,
   sourcesThroughTurn,
