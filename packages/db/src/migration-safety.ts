@@ -275,6 +275,7 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
     "worker_image_refusals",
     "workers",
   ],
+  "one per GitHub App": ["github_webhook_mismatches"],
   "one per GitHub rate limit": ["outcome_refresh_quotas"],
 };
 

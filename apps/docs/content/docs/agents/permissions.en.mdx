@@ -241,7 +241,7 @@ Workspace MCP servers, built-in `werft` and `github` servers, and skills load on
 
 ### Per-tool allow and block
 
-1. A workspace admin opens **Tool access** on the server row, sets the default for unset tools (new servers default to read allowed, write blocked; no block-all default) and each tool's override (follow default, allow, block), then clicks **Save tool access**. Members view read-only.
+1. A workspace admin opens the server by its name and, under **Tool access**, sets the default for unset tools (new servers default to read allowed, write blocked; no block-all default) and each tool's override (follow default, allow, block), then clicks **Save tool access**. Members view read-only.
 2. An agent administrator can block additional workspace-allowed tools on the agent's **Settings** tab (cannot allow tools blocked by the workspace).
 
 Blocked tools fail from the next call even in running sessions; allowed tools apply to sessions already started from their next turn. Read allowance trusts the server's reported `readOnlyHint`, so block tools individually or turn off untrusted servers. If any tool has a non-boolean `readOnlyHint`, `destructiveHint`, `idempotentHint`, or `openWorldHint`, sessions cannot read that server's tool list and use none of its tools; **Tool access** (after **Read tools again** if needed) names the offending tool.
@@ -324,7 +324,7 @@ When the channel's shared account could not complete an MCP server call, or writ
 
 ### Sign-in methods [#workspace-mcp-accepted-auth-kinds]
 
-Each server has the **sign-in methods** it takes: a static token, an OAuth sign-in, or both. A workspace admin chooses them when registering the server (the register dialog's box for also taking the other method) and changes them under **Sign-in methods** on the server's row. Putting in a token or starting a sign-in with a method the server does not take is refused with `400` (`not_bearer`, `not_oauth`).
+Each server has the **sign-in methods** it takes: a static token, an OAuth sign-in, or both. A workspace admin chooses them when registering the server (the register dialog's box for also taking the other method) and changes them under **How it connects** on the server's page. Putting in a token or starting a sign-in with a method the server does not take is refused with `400` (`not_bearer`, `not_oauth`).
 
 The method belongs to **each connection**, not to the server. A connection signs in with one method, and connecting it again with the other deletes the earlier credential. All three connections (the workspace's, an agent's and a person's own) sign in with one of the methods the server takes. **Only that person connects, changes and disconnects their own connection.** When it is a token, an admin can neither read nor put in its value; deleting the server or taking the token method out of what it takes only removes it. A call goes out with the one credential read for that connection's method, and when the server refuses it with `401` or `403`, it is not sent again with another method or another connection. The console currently connects the workspace's and an agent's connection. No call uses a person's own connection yet.
 
@@ -332,7 +332,7 @@ Taking a method out disconnects every connection made with it, whoever's it is. 
 
 ### Connection levels [#workspace-mcp-connection-layers]
 
-Each server has its **connection levels**: whose connections it may have. They are one or more of workspace, agent and personal. A server nobody has set takes all three, whichever sign-in methods it takes. A workspace admin changes them under **Connection levels** on the server's row (`PUT /v1/workspace/mcp-servers/{id}/connection-layers`).
+Each server has its **connection levels**: whose connections it may have. They are one or more of workspace, agent and personal. A server nobody has set takes all three, whichever sign-in methods it takes. A workspace admin changes them under **How it connects** on the server's page (`PUT /v1/workspace/mcp-servers/{id}/connection-layers`).
 
 Turning a level off disconnects the connections at that level and deletes their stored secrets. Connections at the other levels stay. When some would be disconnected, the number is confirmed first, as with sign-in methods (`acknowledge_disconnects: true`). Each change leaves a `set_workspace_mcp_connection_layers` receipt.
 

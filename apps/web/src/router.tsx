@@ -111,6 +111,7 @@ import {
   sessionsSearch,
 } from "./routes/sessions.tsx";
 import { ConnectionsScreen } from "./routes/settings-connections.tsx";
+import { McpServerScreen } from "./routes/settings-mcp-server.tsx";
 import { McpServersScreen } from "./routes/settings-mcp-servers.tsx";
 import { SkillDetailScreen } from "./routes/settings-skill-detail.tsx";
 import type { SkillsSearch } from "./routes/settings-skill-repositories.tsx";
@@ -443,6 +444,12 @@ const mcpServers = createRoute({
   component: McpServersScreen,
 });
 
+const mcpServer = createRoute({
+  getParentRoute: () => authed,
+  path: "/settings/workspace/mcp-servers/$serverId",
+  component: McpServerScreen,
+});
+
 const networkAccess = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace/network-access",
@@ -731,6 +738,7 @@ const routeTree = root.addChildren([
     orgKeys,
     connections,
     mcpServers,
+    mcpServer,
     networkAccess,
     skills,
     skillRepository,

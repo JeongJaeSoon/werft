@@ -96,6 +96,7 @@ const AREA_OF: Record<AuthorizationAction, Area> = {
   "session.rename": "session",
   "session.audit_read": "session",
   "session.admin_list": "session",
+  "session.admin_close_pull_requests": "session",
   "session.cleanup_restore": "session",
   "session.execution_revoke": "session",
   "session_cleanup.manage": "session",

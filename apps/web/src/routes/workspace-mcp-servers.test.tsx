@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { WorkspaceMcpServer } from "@werft-ai/contracts";
+import type { WorkspaceMcpServerList } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import {
@@ -11,6 +11,8 @@ import {
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import { markMcpSignIn, mcpSignInOf } from "./mcp-sign-in-mark.ts";
+
+type WorkspaceMcpServer = WorkspaceMcpServerList["items"][number];
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
@@ -125,12 +127,26 @@ const routes = (
 });
 
 const list = async () =>
-  screen.findByRole("list", { name: "워크스페이스 서버" });
+  screen.findByRole("table", { name: "워크스페이스 서버" });
 const rowOf = async (name: string) => {
-  const rows = within(await list()).getAllByRole("listitem");
-  const row = rows.find((item) => item.textContent?.includes(name));
+  const link = within(await list()).getByRole("link", { name });
+  const row = link.closest("tr");
   if (!row) throw new Error(`no row for ${name}`);
   return row;
+};
+/** The server's own page, opened from the list: from another page of one, back first. */
+const pageOf = async (name: string) => {
+  const user = await setupUser();
+  await screen.findByRole("heading", { level: 1 });
+  const title = () => screen.queryByRole("heading", { level: 1, name });
+  if (title() === null) {
+    const trail = screen.queryByRole("navigation", { name: "위치" });
+    if (trail)
+      await user.click(within(trail).getByRole("link", { name: "MCP 서버" }));
+    await user.click(within(await list()).getByRole("link", { name }));
+    await waitFor(() => expect(title() === null).toBe(false));
+  }
+  return screen.getByRole("main");
 };
 const writes = <C extends { readonly method: string }>(calls: readonly C[]) =>
   calls.filter((call) => call.method !== "GET");
@@ -138,7 +154,7 @@ const writes = <C extends { readonly method: string }>(calls: readonly C[]) =>
 describe("워크스페이스 MCP 서버", () => {
   test("a row says whose external account the agents' calls run as", async () => {
     renderAt(PAGE, routes([oauthServer(), bearerServer()]));
-    const wiki = await rowOf("wiki");
+    const wiki = await pageOf("wiki");
     expect(wiki.textContent).toContain("연결됨");
     expect(wiki.textContent).toContain("https://mcp.example.com/mcp");
     expect(wiki.textContent).toContain("도구 2개");
@@ -154,7 +170,7 @@ describe("워크스페이스 MCP 서버", () => {
     // Only what the console knows: the person, never an external identity.
     expect(acting.textContent).not.toContain("@");
 
-    const tracker = within(await rowOf("tracker")).getByRole("region", {
+    const tracker = within(await pageOf("tracker")).getByRole("region", {
       name: "이 계정으로 동작함",
     });
     expect(tracker.textContent).toContain("Admin Kim");
@@ -169,12 +185,12 @@ describe("워크스페이스 MCP 서버", () => {
         bearerServer(),
       ]),
     );
-    const wiki = await rowOf("wiki");
+    const wiki = await pageOf("wiki");
     expect(wiki.textContent).toContain(
       "도구 목록이 2 MiB를 넘어 이 서버는 어느 세션에도 실리지 않습니다.",
     );
     expect(
-      (await rowOf("tracker")).textContent?.includes("세션에도 실리지"),
+      (await pageOf("tracker")).textContent?.includes("세션에도 실리지"),
     ).toBe(false);
   });
 
@@ -183,7 +199,7 @@ describe("워크스페이스 MCP 서버", () => {
       PAGE,
       routes([oauthServer({ session_left_out: "tools_unfinished" })]),
     );
-    expect((await rowOf("wiki")).textContent).toContain(
+    expect((await pageOf("wiki")).textContent).toContain(
       "도구 목록을 끝까지 읽지 못해 이 서버는 어느 세션에도 실리지 않습니다.",
     );
   });
@@ -200,7 +216,7 @@ describe("워크스페이스 MCP 서버", () => {
 
   test("a server not yet connected shows no acting account", async () => {
     renderAt(PAGE, routes([oauthServer({ connection: UNCONNECTED })]));
-    const wiki = await rowOf("wiki");
+    const wiki = await pageOf("wiki");
     expect(wiki.textContent).toContain("연결 안 됨");
     // Who connects decides what every agent reads and writes as.
     expect(wiki.textContent).toContain(
@@ -231,7 +247,7 @@ describe("워크스페이스 MCP 서버", () => {
         }),
       ]),
     );
-    const wiki = await rowOf("wiki");
+    const wiki = await pageOf("wiki");
     expect(wiki.textContent).toContain("다시 연결 필요");
     expect(wiki.textContent).toContain("다시 연결하세요");
     expect(
@@ -250,7 +266,7 @@ describe("워크스페이스 MCP 서버", () => {
     });
     const user = await setupUser();
     await user.click(
-      within(await rowOf("wiki")).getByRole("button", { name: "wiki 연결" }),
+      within(await pageOf("wiki")).getByRole("button", { name: "wiki 연결" }),
     );
     await waitFor(() => expect(left).toEqual([authorization]));
     expect(writes(api.calls).map((call) => call.path)).toEqual([
@@ -270,7 +286,7 @@ describe("워크스페이스 MCP 서버", () => {
     });
     const user = await setupUser();
     await user.click(
-      within(await rowOf("wiki")).getByRole("button", { name: "wiki 연결" }),
+      within(await pageOf("wiki")).getByRole("button", { name: "wiki 연결" }),
     );
     expect(
       await screen.findByText(/콘솔 주소\(CONSOLE_ORIGIN\)가 설정되지 않아/),
@@ -375,7 +391,7 @@ describe("워크스페이스 MCP 서버", () => {
         json(200, { items: [oauthServer(), bearerServer()] }),
     });
     const user = await setupUser();
-    await rowOf("tracker");
+    await pageOf("tracker");
     const register = screen.getByRole("button", { name: "서버 등록" });
     expect(register.getAttribute("aria-disabled")).toBeNull();
     await user.click(register);
@@ -558,7 +574,7 @@ describe("워크스페이스 MCP 서버", () => {
       [`PUT ${LIST}/${TRACKER}/token`]: () => json(200, bearerServer()),
     });
     const user = await setupUser();
-    const opener = within(await rowOf("tracker")).getByRole("button", {
+    const opener = within(await pageOf("tracker")).getByRole("button", {
       name: "tracker token 바꾸기",
     });
     await user.click(opener);
@@ -598,7 +614,8 @@ describe("워크스페이스 MCP 서버", () => {
     );
     const user = await setupUser();
     await list();
-    for (const name of ["wiki client 설정", "서버 등록"]) {
+    for (const name of ["서버 등록", "wiki client 설정"]) {
+      if (name !== "서버 등록") await pageOf("wiki");
       const opener = screen.getByRole("button", { name });
       await user.click(opener);
       await screen.findByRole("dialog");
@@ -621,7 +638,7 @@ describe("워크스페이스 MCP 서버", () => {
     });
     const user = await setupUser();
     await user.click(
-      within(await rowOf("wiki")).getByRole("button", {
+      within(await pageOf("wiki")).getByRole("button", {
         name: "wiki 연결 끊기",
       }),
     );
@@ -641,7 +658,7 @@ describe("워크스페이스 MCP 서버", () => {
     renderAt(PAGE, routes([bearerServer()]));
     const user = await setupUser();
     await user.click(
-      within(await rowOf("tracker")).getByRole("button", {
+      within(await pageOf("tracker")).getByRole("button", {
         name: "tracker 연결 끊기",
       }),
     );
@@ -652,11 +669,15 @@ describe("워크스페이스 MCP 서버", () => {
 
   test("a member reads the list and gets no buttons", async () => {
     renderAt(PAGE, routes([oauthServer()], memberMe()));
-    const wiki = await rowOf("wiki");
-    expect(within(wiki).queryAllByRole("button")).toEqual([]);
+    expect(within(await rowOf("wiki")).queryAllByRole("button")).toEqual([]);
     expect(screen.queryByRole("button", { name: "서버 등록" }) === null).toBe(
       true,
     );
+    const wiki = await pageOf("wiki");
+    expect(within(wiki).queryAllByRole("button")).toEqual([]);
+    expect(
+      within(wiki).queryByRole("region", { name: "위험 구역" }) === null,
+    ).toBe(true);
     expect(
       screen.getByText("보기만 할 수 있습니다", { exact: false }),
     ).toBeDefined();
@@ -665,7 +686,7 @@ describe("워크스페이스 MCP 서버", () => {
 
   test("a server with no authentication says so and offers only tools and delete", async () => {
     renderAt(PAGE, routes([noneServer()]));
-    const row = await rowOf("deepwiki");
+    const row = await pageOf("deepwiki");
     expect(row.textContent).toContain("연결됨");
     expect(row.textContent).toContain("인증 없음");
     expect(row.textContent).not.toContain("지원하지 않는 인증");
@@ -683,8 +704,8 @@ describe("워크스페이스 MCP 서버", () => {
         .getAllByRole("button")
         .map((button) => button.getAttribute("aria-label")),
     ).toEqual([
-      "deepwiki 도구 권한 저장",
       "deepwiki 도구 다시 읽기",
+      "deepwiki 도구 권한 저장",
       "deepwiki 삭제",
     ]);
   });
@@ -696,7 +717,7 @@ describe("워크스페이스 MCP 서버", () => {
       bearer: null,
     } satisfies WorkspaceMcpServer;
     renderAt(PAGE, routes([oauthServer(), later]));
-    const tracker = await rowOf("tracker");
+    const tracker = await pageOf("tracker");
     expect(tracker.textContent).toContain("지원하지 않는 인증");
     expect(tracker.textContent).toContain(
       "인증 방식(mtls)을 지원하지 않습니다",
@@ -711,13 +732,119 @@ describe("워크스페이스 MCP 서버", () => {
         .map((button) => button.getAttribute("aria-label")),
     ).toEqual(["tracker 삭제"]);
     // The known row beside it keeps its actions.
-    const wiki = await rowOf("wiki");
+    const wiki = await pageOf("wiki");
     expect(wiki.textContent).toContain("OAuth");
     expect(
       within(wiki).getByRole("button", { name: "wiki 다시 연결" }),
     ).toBeDefined();
     expect(
       within(wiki).getByRole("button", { name: "wiki 도구 다시 읽기" }),
+    ).toBeDefined();
+  });
+
+  const using = (...names: string[]) =>
+    names.map((name) => ({ id: crypto.randomUUID(), name }));
+
+  test("the table says each server's state, sign-in type, tools, agents and levels", async () => {
+    renderAt(
+      PAGE,
+      routes([
+        oauthServer({
+          agents: using("배포", "문의", "검토"),
+          connection_layers: ["user", "workspace"],
+          session_left_out: "server_too_large",
+        }),
+        { ...bearerServer(), agents: [] },
+        { ...noneServer(), connection_layers: ["workspace"] },
+      ]),
+    );
+    const table = await list();
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((head) => head.textContent),
+    ).toEqual([
+      "서버",
+      "상태",
+      "로그인 방식",
+      "도구",
+      "쓰는 에이전트",
+      "연결 단위",
+    ]);
+    const cells = async (name: string) =>
+      within(await rowOf(name))
+        .getAllByRole("cell")
+        .map((cell) => cell.textContent);
+    expect(await cells("wiki")).toEqual([
+      "wikimcp.example.com",
+      "연결됨세션에서 빠짐",
+      "OAuth",
+      "2",
+      "배포문의외 1개",
+      "워크스페이스 · 개인",
+    ]);
+    expect((await cells("tracker")).slice(3)).toEqual(["0", "없음", "—"]);
+    // An older API tells no agents: the cell stays empty, not "none".
+    expect((await cells("deepwiki")).slice(4)).toEqual(["", "—"]);
+  });
+
+  test("disconnect and delete name the agents that lose the server, or say none does", async () => {
+    renderAt(
+      PAGE,
+      routes([
+        oauthServer({ agents: using("배포", "문의") }),
+        { ...bearerServer(), agents: [] },
+      ]),
+    );
+    const user = await setupUser();
+    for (const [name, said] of [
+      ["wiki", "쓸 수 없게 되는 에이전트: 배포, 문의"],
+      ["tracker", "쓸 수 없게 되는 에이전트가 없습니다."],
+    ] as const) {
+      for (const action of ["연결 끊기", "삭제"]) {
+        await user.click(
+          within(await pageOf(name)).getByRole("button", {
+            name: `${name} ${action}`,
+          }),
+        );
+        const dialog = await screen.findByRole("dialog");
+        expect(dialog.textContent).toContain(said);
+        await user.click(within(dialog).getByRole("button", { name: "취소" }));
+        await waitFor(() =>
+          expect(screen.queryByRole("dialog") === null).toBe(true),
+        );
+      }
+    }
+  });
+
+  test("a deleted server's page goes back to the list, which says so", async () => {
+    let items = [oauthServer(), bearerServer()];
+    const { api } = renderAt(PAGE, {
+      ...routes([]),
+      [`GET ${LIST}`]: () => json(200, { items }),
+      [`DELETE ${LIST}/${WIKI}`]: () => {
+        items = [bearerServer()];
+        return new Response(null, { status: 204 });
+      },
+    });
+    const user = await setupUser();
+    await user.click(
+      within(await pageOf("wiki")).getByRole("button", { name: "wiki 삭제" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(writes(api.calls)).toEqual([]);
+    await user.click(within(dialog).getByRole("button", { name: "삭제" }));
+    expect(await screen.findByText("wiki을(를) 삭제했습니다.")).toBeDefined();
+    await waitFor(() =>
+      expect(screen.queryByRole("link", { name: "wiki" }) === null).toBe(true),
+    );
+    expect(await rowOf("tracker")).toBeDefined();
+  });
+
+  test("an address of no server says it was not found", async () => {
+    renderAt(`${PAGE}/${TRACKER}`, routes([oauthServer()]));
+    expect(
+      await screen.findByText("이 서버를 찾을 수 없습니다."),
     ).toBeDefined();
   });
 
@@ -852,7 +979,7 @@ describe("서버가 받는 인증 방식", () => {
     });
     const user = await setupUser();
     await user.click(
-      within(await rowOf("wiki")).getByRole("button", {
+      within(await pageOf("wiki")).getByRole("button", {
         name: "wiki을(를) token으로 바꾸기",
       }),
     );
@@ -868,7 +995,7 @@ describe("서버가 받는 인증 방식", () => {
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     await closed();
     await user.click(
-      within(await rowOf("tracker")).getByRole("button", {
+      within(await pageOf("tracker")).getByRole("button", {
         name: "tracker을(를) OAuth로 바꾸기",
       }),
     );
@@ -883,16 +1010,16 @@ describe("서버가 받는 인증 방식", () => {
   test("a row from an API before the field offers no other kind", async () => {
     renderAt(PAGE, routes([oauthServer(), bearerServer()]));
     const names = async (row: string) =>
-      within(await rowOf(row))
+      within(await pageOf(row))
         .getAllByRole("button")
         .map((button) => button.getAttribute("aria-label") ?? "");
     for (const row of ["wiki", "tracker"]) {
       const labels = await names(row);
       expect(labels.filter((label) => label.includes("로 바꾸기"))).toEqual([]);
       // What the server takes can still be set.
-      expect(labels).toContain(`${row}이(가) 받는 방식`);
+      expect(labels).toContain(`${row}이(가) 받는 방식 변경`);
       // Nor the levels, which that API has no route for.
-      expect(labels).not.toContain(`${row}의 연결 단위`);
+      expect(labels).not.toContain(`${row}의 연결 단위 변경`);
     }
   });
 
@@ -921,8 +1048,8 @@ describe("서버가 받는 인증 방식", () => {
     });
     const user = await setupUser();
     await user.click(
-      within(await rowOf("tracker")).getByRole("button", {
-        name: "tracker의 연결 단위",
+      within(await pageOf("tracker")).getByRole("button", {
+        name: "tracker의 연결 단위 변경",
       }),
     );
     const dialog = await screen.findByRole("dialog");
@@ -958,7 +1085,7 @@ describe("서버가 받는 인증 방식", () => {
         },
       ]),
     );
-    const row = await rowOf("tracker");
+    const row = await pageOf("tracker");
     expect(row.textContent).toContain(
       "이 서버는 워크스페이스 단위 연결을 받지 않습니다.",
     );
@@ -968,9 +1095,9 @@ describe("서버가 받는 인증 방식", () => {
         .map((button) => button.getAttribute("aria-label"))
         .filter((label) => label !== null),
     ).toEqual([
+      "tracker이(가) 받는 방식 변경",
+      "tracker의 연결 단위 변경",
       "tracker 도구 권한 저장",
-      "tracker이(가) 받는 방식",
-      "tracker의 연결 단위",
       "tracker 삭제",
     ]);
   });
@@ -987,7 +1114,7 @@ describe("서버가 받는 인증 방식", () => {
         },
       ]),
     );
-    const row = await rowOf("wiki");
+    const row = await pageOf("wiki");
     expect(row.textContent).toContain(
       "이 서버는 워크스페이스 단위 연결을 받지 않습니다.",
     );
@@ -1005,7 +1132,7 @@ describe("서버가 받는 인증 방식", () => {
 
   test("an unconnected token server shows no sign-in identity notice", async () => {
     renderAt(PAGE, routes([{ ...bearerServer(), connection: UNCONNECTED }]));
-    const row = await rowOf("tracker");
+    const row = await pageOf("tracker");
     expect(row.textContent).toContain("연결 안 됨");
     expect(row.textContent).not.toContain("이 연결의 신원(계정 권한)으로");
   });
@@ -1015,14 +1142,14 @@ describe("서버가 받는 인증 방식", () => {
       PAGE,
       routes([oauthServer({ connection: UNCONNECTED })], memberMe()),
     );
-    const row = await rowOf("wiki");
+    const row = await pageOf("wiki");
     expect(row.textContent).toContain("연결 안 됨");
     expect(row.textContent).not.toContain("이 연결의 신원(계정 권한)으로");
   });
 
   test("a connected server no longer shows the identity notice", async () => {
     renderAt(PAGE, routes([oauthServer()]));
-    const row = await rowOf("wiki");
+    const row = await pageOf("wiki");
     expect(row.textContent).toContain("연결됨");
     expect(row.textContent).not.toContain("이 연결의 신원(계정 권한)으로");
   });
@@ -1034,10 +1161,11 @@ describe("서버가 받는 인증 방식", () => {
         { ...noneServer(), connection_layers: ["agent", "user", "workspace"] },
       ]),
     );
-    const row = await rowOf("deepwiki");
+    const row = await pageOf("deepwiki");
     expect(
-      within(row).queryByRole("button", { name: "deepwiki의 연결 단위" }) ===
-        null,
+      within(row).queryByRole("button", {
+        name: "deepwiki의 연결 단위 변경",
+      }) === null,
     ).toBe(true);
   });
 
@@ -1060,8 +1188,8 @@ describe("서버가 받는 인증 방식", () => {
       },
     });
     const user = await setupUser();
-    const opener = within(await rowOf("tracker")).getByRole("button", {
-      name: "tracker이(가) 받는 방식",
+    const opener = within(await pageOf("tracker")).getByRole("button", {
+      name: "tracker이(가) 받는 방식 변경",
     });
     await user.click(opener);
     const dialog = await screen.findByRole("dialog");
@@ -1109,8 +1237,8 @@ describe("서버가 받는 인증 방식", () => {
     });
     const user = await setupUser();
     await user.click(
-      within(await rowOf("tracker")).getByRole("button", {
-        name: "tracker이(가) 받는 방식",
+      within(await pageOf("tracker")).getByRole("button", {
+        name: "tracker이(가) 받는 방식 변경",
       }),
     );
     const dialog = await screen.findByRole("dialog");
