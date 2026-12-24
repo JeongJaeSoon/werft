@@ -281,7 +281,7 @@ const K8S_PATHS = new Set([
 ]);
 /** Whether every conditional job runs for a path (ci-plan.sh is_ci_core_path). */
 const isCore = (path: string) =>
-  /^(\.github\/(workflows|actions)\/|\.github\/scripts\/ci-(plan|reuse)\.sh$|bun\.lock$)/.test(
+  /^(\.github\/workflows\/ci\.yml$|\.github\/actions\/|\.github\/scripts\/ci-(plan|reuse)\.sh$|bun\.lock$)/.test(
     path,
   ) ||
   /(^|\/)package\.json$/.test(path) ||
@@ -1404,6 +1404,90 @@ test.each([
   const reached = reach(entries);
   const ok = accepted(fn, reached);
   expect(reached.filter((path) => !ok.has(path))).toEqual([]);
+});
+
+describe("another workflow's file", () => {
+  test("a pull request of one runs no conditional job and every domain; a main push runs them all", () => {
+    const paths = [".github/workflows/k8s-upgrade.yml"];
+    const result = plan(fixture(undefined, paths));
+    expect(result.output).toEqual(shared);
+    const { composeScenes, otel, webE2e } = result;
+    expect([composeScenes, otel, webE2e]).toEqual(["false", "false", "false"]);
+
+    const push = plan(
+      fixture(undefined, paths),
+      "push",
+      undefined,
+      "main",
+      "tagged",
+      "",
+      { PLAN_DROPPED: "true" },
+    );
+    expect(push.output).toEqual({ ...pushShared, k8s: "true" });
+    expect([push.composeScenes, push.otel, push.webE2e]).toEqual([
+      "true",
+      "true",
+      "true",
+    ]);
+  });
+
+  test("is read by nothing a conditional job runs", () => {
+    const { jobs } = Bun.YAML.parse(
+      readFileSync(
+        join(import.meta.dir, "../.github/workflows/ci.yml"),
+        "utf8",
+      ),
+    ) as { jobs: Record<string, { if?: string }> };
+    // The jobs a pull request plans by path (docs, helm-chart, k8s-smoke, …).
+    const planned = Object.keys(jobs).filter((id) =>
+      /needs\.changes\.outputs\.(site|helm|ui_pack|k8s|compose_scenes|otel|web_e2e) == 'true'/.test(
+        jobs[id]?.if ?? "",
+      ),
+    );
+    expect(planned.sort()).toEqual([
+      "compose-scenes",
+      "docs",
+      "helm-chart",
+      "k8s-smoke",
+      "otel-ingest",
+      "ui-pack",
+      "web-e2e",
+      "web-snapshots",
+    ]);
+    // Shell scripts call one another by paths built from pieces, so the
+    // directories the jobs run from count whole.
+    const own = [
+      "deploy/helm",
+      "deploy/kind",
+      "scripts/verify",
+      "tests/compose-scenes",
+      "tests/e2e",
+      "tests/otel-ingest",
+      "tests/web-e2e",
+      "tests/web-snapshots",
+    ].flatMap(source);
+    const named = stepPaths(...planned).filter((path) => !path.endsWith("/"));
+    const files = new Set([...own, ...reach([...named, ...own])]);
+    const others = filesUnder(".github/workflows").filter(
+      (path) => !path.endsWith("/ci.yml"),
+    );
+    expect(others).toContain(".github/workflows/k8s-upgrade.yml");
+    const reading = [...files].filter((path) => {
+      if (path.endsWith("/")) return false;
+      const code = readFileSync(join(import.meta.dir, "..", path), "utf8")
+        .split("\n")
+        .filter((line) => !/^\s*(#|\/\/|\*)/.test(line))
+        .join("\n");
+      return others.some((workflow) => code.includes(workflow));
+    });
+    expect(reading).toEqual([]);
+    // Nor do the images the compose and kind stacks build hold one.
+    expect(
+      readFileSync(join(import.meta.dir, "../.dockerignore"), "utf8").split(
+        "\n",
+      ),
+    ).toContain(".github");
+  });
 });
 
 test("a pull request of a path no list sorts runs every conditional job", () => {

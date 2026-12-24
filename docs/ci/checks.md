@@ -50,7 +50,8 @@ ruleset의 필수 이름은 아래 여섯 개다. 이름은 그 job이 PR에서 
 - main push가 같은 트리를 시험한 PR run을 찾으면 그 run을 재사용하고 아래 job들을 생략한다(`.github/scripts/ci-reuse.sh`). 같은 트리인지는 PR run의 `changes` job이 step 이름(`Tested tree <sha>`)에 적은, 실제로 checkout한 merge commit의 트리로 본다. PR head가 main 뒤에 있어도 그 run이 병합 직전의 main 위에서 시험했다면 트리가 같아 재사용한다. 병합 사이에 main이 움직여 트리가 다르거나 기록이 없으면 재사용하지 않고 전부 돈다. 그 조합은 main 위에서 처음 만나기 때문이다. 판단에 쓴 값(PR 번호, PR run id, head sha, 병합 트리와 시험한 트리 해시)은 main push run의 `changes` job 로그에 `ci-reuse:` 한 줄로 남는다. `helm-chart`, `k8s-smoke`, `sdk-pack-smoke`, `ui-pack`은 하나씩 본다. 같은 트리의 PR run에서 통과한 독립 job은 통합 묶음을 재실행하더라도 재사용한다. `e2e (scenario)`, 가이드, `workspace-quota`는 야간·릴리스·수동 실행에서 확인한다. e2e나 가이드가 실패하면 그 판정(`e2e`, `quickstart`)이 빨강이 되고, 그 판정을 읽는 `integration`과 run도 빨강이 된다. `workspace-quota`가 실패하면 `check`와 run이 빨강이 된다(`check`는 e2e·가이드 판정을 기다리지 않는다). 어느 쪽이든 `main-failure.yml`이 이슈를 연다. 릴리스가 필요한 push(conformance를 계획한 push)는 재사용하지 않는다. 릴리스 gate가 그 commit의 push·수동 run에서 e2e, 가이드, `workspace-quota`가 통과했는지 읽기 때문이다.
 - 각 `is_*_path` 목록은 `tests/ci-plan.test.ts`가 지킨다. job의 파일과 그 step이 적은 경로에서 import, 상대 경로 문자열, 셸 스크립트가 적은 경로를 따라가서 닿은 경로가 목록에 없으면 실패한다.
 - 경로마다 어느 `is_*_path`가 받는지는 `tests/ci-plan.paths.test.ts`의 표가 지킨다. `ci-plan.sh`의 `is_*` 함수를 git 없이 bash 한 번으로 부르고, 표에 없는 함수가 있거나 경로가 표에 적은 것과 다른 함수에 받히면 실패한다.
-- 어느 목록도 분류하지 않은 경로(새 최상위 디렉터리, 루트의 문서 아닌 파일), 모든 workflow, 모든 `package.json`을 바꾼 PR은 네 job을 다 돌린다.
+- 어느 목록도 분류하지 않은 경로(새 최상위 디렉터리, 루트의 문서 아닌 파일), `ci.yml`, 모든 `package.json`을 바꾼 PR은 조건부 job을 다 돌린다. 다른 workflow 파일은 조건부 job이 읽지 않으므로 그 job들을 부르지 않는다. integration 묶음은 어느 workflow를 바꿔도 전부 돈다.
+- PR에 새로 push하면 그 PR의 앞 run은 PR에서 도는 모든 workflow에서 취소된다. main push와 릴리스 run은 서로 취소하지 않는다. `tests/ci-concurrency.test.ts`가 workflow마다 지킨다.
 - 수동 run(`workflow_dispatch`)은 `only` 입력으로 job 하나를 고른다. 아래 표의 "도는 때"는 PR과 main push 기준이다.
 
 `e2e`와 `quickstart`는 이 workflow의 job이 낸다. API로 만든 check run은 그 commit의 가장 오래된 check suite에 붙어서, 다른 workflow가 다시 돌면 merge 판정에서 빠진다.
