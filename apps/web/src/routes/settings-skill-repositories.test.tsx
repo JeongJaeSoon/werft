@@ -4221,19 +4221,25 @@ describe("쓰는 곳", () => {
     );
   });
 
-  test.each([
+  test.each<[string, (string[] | undefined)[], string | null]>([
     [
       "두 스킬을 쓰는 에이전트를 한 번만",
       [["리뷰 도우미", "배포 지기"], ["배포 지기"]],
       "쓸 수 없게 되는 에이전트: 리뷰 도우미, 배포 지기",
     ],
+    [
+      "열이 넘으면 나머지는 수로",
+      [[..."가나다라마바사아자차카"], []],
+      "쓸 수 없게 되는 에이전트: 가, 나, 다, 라, 마, 바, 사, 아, 자, 차 외 1개",
+    ],
     ["없으면 없다고", [[], []], "쓸 수 없게 되는 에이전트가 없습니다."],
     ["이름을 주지 않는 서버면 아무것도", [undefined, undefined], null],
-  ] as const)(
+  ])(
     "제거 대화상자가 스킬을 잃는 에이전트를 말한다: %s",
     async (_case, names, said) => {
+      const all = [...new Set(names.flatMap((using) => using ?? []))];
       const idOf = (name: string) =>
-        `5f0c2b1a-0000-4000-8000-00000000000${name === "배포 지기" ? 1 : 2}`;
+        `5f0c2b1a-0000-4000-8000-0000000000${10 + all.indexOf(name)}`;
       renderAt(PAGE, {
         ...asOwner,
         [`GET ${ONE}`]: () => json(200, detail([on(1, "pdf"), on(2, "docx")])),

@@ -67,6 +67,7 @@ describe("모든 에이전트 긴급 정지", () => {
     let form = await dialog();
     await user.click(form.getByRole("button", { name: "긴급 정지" }));
     form.getByText("이유를 입력하세요.");
+    expect(form.getByRole("textbox").getAttribute("aria-invalid")).toBe("true");
     expect(api.calls.some((call) => call.method === "POST")).toBe(false);
 
     await user.type(form.getByRole("textbox"), " 키 유출 의심 ");
