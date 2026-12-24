@@ -137,6 +137,8 @@ describe("관리자 없는 에이전트: 상세", () => {
     const { api } = renderAt(DETAIL, {
       ...meAs(memberMe()),
       ...server.routes,
+      // The fake member leads the managing team unless it has no team.
+      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
       ...departed(2),
     });
     await screen.findByText("이 에이전트를 관리할 사람이 없습니다");

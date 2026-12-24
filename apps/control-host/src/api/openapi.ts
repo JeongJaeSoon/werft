@@ -5523,7 +5523,7 @@ export const API_ROUTE_DECLARATIONS = [
       description: "Where each open pull request ended up.",
       example: { pull_requests: [{ number: 7, state: "closed" }] },
     },
-    errors: [400, 401, 403, 404, 413, 422, 503],
+    errors: [400, 401, 403, 404, 413, 503],
     idempotent: false,
   },
   {

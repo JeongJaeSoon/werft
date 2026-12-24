@@ -9,6 +9,7 @@ import {
   type SessionScope,
 } from "@werft-ai/contracts";
 import {
+  type AuthorizationPolicy,
   createAuthorizationPolicy,
   createGitHubGate,
   createPullRequestService,
@@ -61,6 +62,7 @@ function app(
     policy?: GitHubSessionContext["policy"];
     schedule?: ScheduleOutcome;
     frozen?: boolean;
+    authorization?: AuthorizationPolicy;
   } = {},
 ) {
   const receipts: PullRequestReceipt[] = [];
@@ -224,7 +226,7 @@ function app(
     },
   });
   const service = createPullRequestService({
-    authorization: createAuthorizationPolicy(),
+    authorization: options.authorization ?? createAuthorizationPolicy(),
     catalog: CATALOG,
     gate,
     redact: (line) => line,
@@ -597,5 +599,19 @@ describe("pull request routes", () => {
       details: { reason_code: "session_not_frozen" },
     });
     expect(await errorOf(close(app(), {}))).toMatchObject({ status: 400 });
+    expect(
+      await errorOf(
+        close(app(), { justification: "x".repeat(2 * 1024 * 1024) }),
+      ),
+    ).toMatchObject({ status: 413 });
+    const hidden = app({
+      authorization: {
+        authorize: async () => ({
+          outcome: "deny",
+          reason_code: "not_found",
+        }),
+      } as never,
+    });
+    expect(await errorOf(close(hidden, body))).toMatchObject({ status: 404 });
   });
 });
