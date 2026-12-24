@@ -165,7 +165,7 @@ const HAND_WRITTEN = [
   // 0273: entering paused stamps the workspace TTL's clock, leaving clears it.
   "function sessions_track_paused_at() trigger language plpgsql volatility=v parallel=u body md5 b076ce49aab13242b12bab969eadca0e",
   // A session start an earlier control-host writes keeps only the tools the rules allow.
-  "function sessions_workspace_mcp_tool_rules() trigger language plpgsql volatility=v parallel=u body md5 103984788ddbece50c75df4f411c207b",
+  "function sessions_workspace_mcp_tool_rules() trigger language plpgsql volatility=v parallel=u body md5 3440cf05be6d0b7beda94939dc03becb",
   "function settings_console_value_check() trigger language plpgsql volatility=v parallel=u body md5 e883e3d7e91c7d7d3c2696f163ccb436",
   // 0300: a live admin lost outdates every setup link issued before.
   "function setup_link_epoch_bump() trigger language plpgsql volatility=v parallel=u body md5 386ede13af30baad69f5769e44fcff23",

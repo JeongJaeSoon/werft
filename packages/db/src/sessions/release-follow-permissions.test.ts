@@ -315,12 +315,19 @@ describe("a workspace server only the agent's own account is connected to", () =
       before: async (agent) => {
         serverId = await register(agent);
         await db
+          .update(schema.workspaceMcpServers)
+          .set({ toolDefault: "read_only" })
+          .where(eq(schema.workspaceMcpServers.id, serverId));
+        await db
           .update(schema.workspaceMcpConnections)
           .set({
             subject: `agent:${agent.agentId}`,
             authKind: "bearer",
             toolList: {
-              tools: [{ name: "merge", description: null, readOnly: false }],
+              tools: [
+                { name: "merge", description: null, readOnly: true },
+                { name: "drop", description: null, readOnly: false },
+              ],
               skipped: 0,
               unlistable: null,
               incomplete: null,
@@ -342,10 +349,12 @@ describe("a workspace server only the agent's own account is connected to", () =
 
   test("comes with that account's tools from the session's first claim on, which the session's record does not name a change", async () => {
     const scene = await ownAccountScene();
-    const { claimed } = await claim(scene.sessionId);
+    const { worker, claimed } = await claim(scene.sessionId);
     expect(serverNames(claimed.runtime_config)).toEqual(["wiki"]);
     expect(claimed.runtime_config.tools).toContain("mcp__wiki__merge");
+    expect(claimed.runtime_config.tools).not.toContain("mcp__wiki__drop");
     expect(claimed.runtime_config.tools).not.toContain("mcp__wiki__read");
+    expect((await poll(worker)).input).toBeDefined();
     expect(await moves(scene.sessionId)).toEqual([]);
   });
 
