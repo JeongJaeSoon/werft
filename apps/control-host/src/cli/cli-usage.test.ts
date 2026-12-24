@@ -224,7 +224,7 @@ describe("a command's refusal of its arguments, as an operator sees it", () => {
       2,
       "press the button in Slack",
     ],
-    ["slack-notice", [cli("slack-notice")], ["show"], 2, "Slack page"],
+    ["slack-notice", [cli("slack-notice")], ["show"], 2, "notice/rollout"],
   ])(
     "the removed %s fails and says what to do instead",
     async (_name, entry, argv, exit, instead) => {

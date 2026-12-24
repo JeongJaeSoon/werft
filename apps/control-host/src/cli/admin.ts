@@ -283,7 +283,7 @@ export async function runAdmin(
   if (argv[0] === "close-session") {
     console.error(
       removedCommand(
-        "The session goes on. A workspace admin ends it from its page in the console, or POST /v1/admin/sessions/{session_id}/terminate. One the admin cannot see is stopped with POST /v1/admin/sessions/{session_id}/execution-revocation.",
+        "The session goes on. A workspace admin ends it with Admin stop in the console's session list, or POST /v1/admin/sessions/{session_id}/terminate. One the admin cannot see is stopped with POST /v1/admin/sessions/{session_id}/execution-revocation.",
       ),
     );
     return 2;

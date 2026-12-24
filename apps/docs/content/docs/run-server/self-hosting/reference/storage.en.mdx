@@ -102,12 +102,12 @@ Werft provides no API to delete sessions. Only installations enabling [Unused se
 | Slack install state | PostgreSQL | `600`s | On use or reissue | None |
 | Slack event inbox raw `payload` | PostgreSQL | Until processed (`7`d if failed) | Slack role immediately; reconciler (`7`d) | None |
 | Conversation input rows (`conversation_inputs`) | PostgreSQL | Indefinite | None | None |
-| Judgment buffer (`conversation_inputs` buffered rows) | PostgreSQL | Until judged/caught up (`3`m/`10`m, or when the disk fills) | Reconciler or [Admin delete](#대화-기록의-관리자-삭제) | `JUDGMENT_BUFFER_DISK_MB` ([Configuration](/run-server/self-hosting/reference/configuration)) |
-| Engagement records (`conversation_engagements`) | PostgreSQL | Indefinite | [Admin delete](#대화-기록의-관리자-삭제) | None |
-| Conversation turns (`conversation_turns`) and permits (`conversation_turn_permits`) | PostgreSQL | Indefinite (permits follow turn lease) | [Admin delete](#대화-기록의-관리자-삭제) (keeps web input rows) | None |
-| Channel summaries (`channel_summaries`, etc.) | PostgreSQL | Current indefinite; old versions `7`d | Reconciler, source delete/edit, [Admin delete](#대화-기록의-관리자-삭제) | None |
+| Judgment buffer (`conversation_inputs` buffered rows) | PostgreSQL | Until judged/caught up (`3`m/`10`m, or when the disk fills) | Reconciler | `JUDGMENT_BUFFER_DISK_MB` ([Configuration](/run-server/self-hosting/reference/configuration)) |
+| Engagement records (`conversation_engagements`) | PostgreSQL | Indefinite | None | None |
+| Conversation turns (`conversation_turns`) and permits (`conversation_turn_permits`) | PostgreSQL | Indefinite (permits follow turn lease) | None | None |
+| Channel summaries (`channel_summaries`, etc.) | PostgreSQL | Current indefinite; old versions `7`d | Reconciler, source delete/edit | None |
 | Conversation turn queue (`conversation_turn_queue`) | PostgreSQL | Encrypted while queued (effect wait `<= 60`m, cleared `10`m post-end) | Sweep | None |
-| Slack outbox (`slack_outbox`) | PostgreSQL | Indefinite | Unused session cleanup purge, [Admin delete](#대화-기록의-관리자-삭제) (posts of conversation turns) | None |
+| Slack outbox (`slack_outbox`) | PostgreSQL | Indefinite | Unused session cleanup purge | None |
 | Web DM / turn-detail Slack body cache | API memory | `30`s (max `1,000` threads) | Expiry, LRU, or API restart | None |
 | Source delete/edit markers (`deleted_sources`, `edited_sources`) | PostgreSQL | `70`m (kept while referenced; an admin's `admin_deleted` mark is kept until Slack reports the delete) | Reconciler | None |
 | API keys, users, invites, links, encrypted secrets | PostgreSQL | Indefinite | Secrets deleted with connection/App | None |
@@ -137,19 +137,13 @@ Before it deletes a session's content, the purge job writes a [record of the del
 
 If settings cannot be read, reconciler skips cleanup and the purge job exits `1` without deleting anything. Upgrade all components before enabling.
 
-<a id="대화-기록의-관리자-삭제" />
-## Admin delete of conversation records
+## Conversation records deleted earlier [#대화-기록의-관리자-삭제]
 
-Operator CLI to delete one channel conversation's engagement records, channel summary (all versions), conversation turns (routine turns included), the outbox rows (`slack_outbox`) of what those turns posted to Slack, the tasks its channel introduction offered, and judgment buffer at an organization admin's request (no API route; DMs return `dm_not_supported`). A post not sent yet is not sent. The record that the channel had its introduction stays, so the introduction is not posted again. Preview counts with `--dry-run` first.
+There is no way now to delete the records of one channel conversation alone. For a conversation deleted with an earlier release's server command, the following still holds.
 
-```bash
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/conversation-records.ts delete --conversation <conversation-id> --by admin@example.com --dry-run
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/conversation-records.ts delete --conversation <conversation-id> --by admin@example.com
-```
-
-Find the conversation ID via `SELECT id FROM conversations WHERE agent_id = '<agent-id>' AND channel_id = '<channel-id>';`. Sessions, input text, checkpoints, receipts, and web-input rows remain; sessions sourced from deleted records stop with `admin_deleted` (`SOURCE_DELETED`). That mark is kept for as long as Slack still has the message, so the message is not used as a source or as context again. Once Slack reports the message deleted, the mark is cleaned up like any other delete mark. A mark holds no message text. `--by` must name an active workspace admin; completion writes audit receipt `delete_conversation_records` and prints JSON (exit `0` ok, `1` error, `2` usage, `3` not found, `4` refused). If the [record of the deletion](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) cannot be written to the object store, nothing is deleted and it exits `4` (`deletion_record_not_written`). It also exits `4` (`deletion_record_unconfirmed`) when no answer came and the record may have been written. If it was written, the deletion is made the next time the API starts.
-
-Messages already in Slack stay, and so do the outbox rows of the replies a session posted in its thread. The turn of a routine run that has not started its work also stays, so run the same command again once it has. The same command can be run any number of times: it deletes what is there at the time within the scope above, or ends with `unchanged` when there is nothing.
+- A session sourced from the deleted records stops with an `admin_deleted` mark (`SOURCE_DELETED`). The mark is kept for as long as Slack still has the message, so the message is not used as a source or as context again. Once Slack reports the message deleted, the mark is cleaned up like any other delete mark. A mark holds no message text.
+- The reconciler deletes, once per conversation, the conversation turns that delete left and the outbox rows (`slack_outbox`) of what those turns posted to Slack.
+- Restoring a backup deletes it again from the [record of the deletion](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용).
 
 ## Resolving unknown-end budget reservations [#끝을-모르는-예산-예약-풀기]
 
@@ -158,12 +152,11 @@ Reservations marked `unknown_at` after missing usage reports past the `5`-minute
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts list --limit 20
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --account <budget-account-id> --by admin@example.com --dry-run
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --call <call-id> --by admin@example.com
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --call <call-id> --by admin@example.com --refund --reason "provider never billed"
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --call <call-id>docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --call <call-id> --by admin@example.com --refund --reason "provider never billed"
 ```
 
 - `list` prints read-only per-account counts, held cost/tokens, and oldest reservations (default `100`, max `1000`).
-- `resolve` settles up to `100` rows per run as `spent` (default) or `refunded` (`--refund --reason` required) and records audit receipt `resolve_unknown_budget`. `--by` must be an active admin of every affected workspace.
+- `resolve` settles up to `100` rows per run as `spent` (default) or `refunded` (`--refund --reason` required) and records audit receipt `resolve_unknown_budget`. The receipt says it was run on the server (`by: operator_cli`) and names no person.
 - Late usage reports arriving after resolution never reopen the reservation; the difference is applied once via `budget_adjustments` to the original month's account.
 
 ## Session event archive [#세션-이벤트-보관]

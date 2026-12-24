@@ -150,7 +150,7 @@ web より先に api を上げます。web が先に変わると、api が上が
 
 このリリースから、すべてのエージェントに USD の月間予算があり、設定しなければ $0 です。**月間費用予算を設定していないエージェントは、アップグレード後は誰が呼び出しても動きません。** 月間トークン予算はなくなったため、トークン予算だけを設定したエージェントも止まります（[エージェントの月間予算](/usage-and-limits)）。
 
-1. アップグレードの前に、止まるエージェントを確認します。次のコマンドは対象リリースの control-host イメージで現在のデータベースを読み取るだけなので、前のリリースが動いている間に実行できます。エージェントごとに名前、管理者、直近 30 日の費用を、費用の大きい順に表示します。
+1. アップグレードの前に、止まるエージェントを確認します。次のコマンドは `v0.6.17` の control-host イメージにだけあるので、より新しいリリースへ直接上げるときもこのタグをそのまま使います。現在のデータベースを読み取るだけで、前のリリースが動いている間に実行できます。エージェントごとに名前、管理者、直近 30 日の費用を、費用の大きい順に表示します。
 2. 使い続けるエージェントの **設定** › **月間費用予算 (USD)** に金額を入力します。前のリリースで設定した金額はそのまま引き継がれます。
 3. アップグレードします。漏れたエージェントは、アップグレード後もエージェント一覧の**予算**フィルターで見つけて設定でき、すぐに動きます。
 
@@ -159,7 +159,7 @@ Compose の場合:
 ```bash
 export DATABASE_URL="$(docker exec "$API_CONTAINER" printenv DATABASE_URL)"
 docker run --rm --network "container:$API_CONTAINER" -e DATABASE_URL \
-  "$TARGET_CONTROL_HOST_IMAGE" \
+  ghcr.io/jeongjaesoon/werft-control-host:v0.6.17 \
   bun run apps/control-host/src/cli/agents-without-budget.ts
 unset DATABASE_URL
 ```
@@ -186,7 +186,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: agents-without-budget
-          image: <target-control-host-image>
+          image: ghcr.io/jeongjaesoon/werft-control-host:v0.6.17
           args: ["bun", "run", "apps/control-host/src/cli/agents-without-budget.ts"]
           env:
             - name: DATABASE_URL

@@ -141,11 +141,14 @@ A key gets its expiry when it is issued. See [Maximum lifetime of sign-ins and A
 <a id="3-폐기-연락과-실행-권한" />
 ### 3. Revocation contacts and execution grants
 
-Tell users whom to contact to revoke a key. A personal key is revoked by its maker under **My account › Personal API keys**, and an agent key by a workspace admin or that agent's admin. When the maker of a personal key cannot revoke it, an admin disables that member ([step 5](#5-멤버-내보내기와-인수)). A session's execution grant is revoked and restored with the operator CLI in the checkout:
+Tell users whom to contact to revoke a key. A personal key is revoked by its maker under **My account › Personal API keys**, and an agent key by a workspace admin or that agent's admin. When the maker of a personal key cannot revoke it, an admin disables that member ([step 5](#5-멤버-내보내기와-인수)).
+
+A workspace admin revokes and restores a session's execution grant by calling the API from an admin sign-in session: send `{"reason": "<text>"}` to `POST /v1/admin/sessions/{id}/execution-revocation` and `POST /v1/admin/sessions/{id}/execution-restore`. There is no screen for it yet. It reaches only that workspace's sessions, and only by a session id already known. It works whatever the session's share scope or private channel, and neither the answer nor the records carry the session's content. An API key cannot call it.
+
+A revocation an admin cannot restore is restored on the server with the operator CLI:
 
 ```bash
 API_CONTAINER='<api-container-id-from-this-installation>'
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/grants.ts revoke <session_id> --reason <text>
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/grants.ts restore <session_id> --reason <text>
 ```
 
@@ -154,12 +157,10 @@ Replace API_CONTAINER with the API container id identified from this installatio
 | Operation | Effect |
 | --- | --- |
 | key revoke | Blocks subsequent API authentication with that key. It does not stop sessions already executing |
-| grants revoke | Revokes the specified session's execution grant and credentials and requests execution termination |
-| grants restore | Restores the execution grant after execution is confirmed absent. It does not revive a revoked API key |
+| Execution grant revocation | Revokes the specified session's execution grant and credentials and requests execution termination |
+| Execution grant restore | Restores the execution grant after execution is confirmed absent. It does not revive a revoked API key |
 
-The screen for the same revoke and restore is not ready yet. Until then, as an exception, a workspace admin calls the API from an admin sign-in session, without entering a container: send `{"reason": "<text>"}` to `POST /v1/admin/sessions/{id}/execution-revocation` and `POST /v1/admin/sessions/{id}/execution-restore`. It reaches only that workspace's sessions, and only by a session id already known. It works whatever the session's share scope or private channel, and neither the answer nor the records carry the session's content. An API key cannot call it.
-
-A session the host operator revoked with `grants revoke` is restored only by the operator with `grants restore`. An admin's restore of it is refused with 409 `REQUEST_STALE` (`details.reason_code` is `operator_revoked`) and changes nothing. A revocation with no record of who made it counts as the operator's. The `reason` stays on the session's events, where anyone who can see the session, members included, reads it.
+A session revoked earlier with `grants revoke` on the server, or with no record of who revoked it, is restored only by the operator with `grants restore`. An admin's restore of it is refused with 409 `REQUEST_STALE` (`details.reason_code` is `operator_revoked`) and changes nothing. The `reason` stays on the session's events, where anyone who can see the session, members included, reads it.
 
 <a id="4-개인-key" />
 ### 4. Personal keys
@@ -256,115 +257,51 @@ The installation has a maximum, in days, for a sign-in and for each kind of API 
 <a id="9-slack-운영자-cli" />
 ### 9. Slack operator CLI
 
-Normally, install Slack apps and manage bot allowlists in the console ([Connect and configure Slack](/integrations/slack)). Use the operator CLIs (`slack-install.ts`, `slack-app.ts`) only to register manually created Slack apps or recover from failures.
+Create and install Slack apps and manage bot allowlists in the console ([Connect and configure Slack](/integrations/slack)). The account-linking app is also created on its own when a member first links an account. Use the operator CLI (`slack-app.ts create --kind link`) only when that creation is stuck or you want the app in place beforehand.
 
 <a id="api-컨테이너에서-실행" />
 #### Running inside the API container
 
-The Slack operator CLIs are bundled inside the api image and run inside the api container without a host checkout or Bun.
+The Slack operator CLI is bundled inside the api image and runs inside the api container without a host checkout or Bun.
 
 On a [single-server installation](/run-server/self-hosting/single-server) (test-ops bundle), locate the api container by compose project label. Replace `werft-test-ops` if you changed `TEST_OPS_PROJECT`.
 
 ```bash
 API_CONTAINER="$(docker ps -q --filter label=com.docker.compose.project=werft-test-ops --filter label=com.docker.compose.service=api)"
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/slack-app.ts create --kind link --workspace "$WORKSPACE_ID"
 ```
 
 On [Kubernetes](/run-server/self-hosting/kubernetes), first follow [Check the installation's context, namespace and fullname](/run-server/self-hosting/kubernetes#준비물), then run inside the api container.
 
 ```bash
-kubectl -n werft exec deploy/werft-api -c api -- bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>
+kubectl -n werft exec deploy/werft-api -c api -- bun run apps/control-host/src/cli/slack-app.ts create --kind link --workspace "$WORKSPACE_ID"
 ```
 
 On a local stack from a repository checkout:
 
 ```bash
-docker compose --profile apps exec -T api bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>
+docker compose --profile apps exec -T api bun run apps/control-host/src/cli/slack-app.ts create --kind link --workspace "$WORKSPACE_ID"
 ```
 
-<a id="수동-slack-설치-등록" />
-#### Registering a manual Slack installation
-
-Register a Slack app created and installed manually by passing its bot token. The app needs the `users:read` bot scope, and the token is passed only through the `SLACK_BOT_TOKEN` environment variable, never as an argument.
-
-On a single-server installation, forward the shell variable with `docker exec -e`.
-
-```bash
-API_CONTAINER="$(docker ps -q --filter label=com.docker.compose.project=werft-test-ops --filter label=com.docker.compose.service=api)"
-read -rs SLACK_BOT_TOKEN && export SLACK_BOT_TOKEN
-docker exec -e SLACK_BOT_TOKEN "$API_CONTAINER" \
-  bun run apps/control-host/src/cli/slack-install.ts register --workspace "$WS" --app-id A0123ABCD
-unset SLACK_BOT_TOKEN
-```
-
-On Kubernetes, `kubectl exec` has no environment flag, so pass the token over stdin.
-
-```bash
-read -rs SLACK_BOT_TOKEN
-printf '%s\n' "$SLACK_BOT_TOKEN" | kubectl -n werft exec -i deploy/werft-api -c api -- sh -c \
-  'IFS= read -r SLACK_BOT_TOKEN && export SLACK_BOT_TOKEN && exec bun run apps/control-host/src/cli/slack-install.ts register --workspace "$1" --app-id "$2"' \
-  sh "$WS" A0123ABCD
-unset SLACK_BOT_TOKEN
-```
-
-On a local stack, use the package script.
-
-```bash
-read -rs SLACK_BOT_TOKEN && export SLACK_BOT_TOKEN
-bun run slack-install register --workspace "$WS" --app-id A0123ABCD
-unset SLACK_BOT_TOKEN
-```
-
-Running the same command again re-verifies the existing installation. Failure exit codes:
-
-| Exit code | Meaning |
-| --- | --- |
-| 0 | Verified installation exists |
-| 1 | Unexpected error |
-| 2 | Invalid arguments or environment |
-| 3 | Slack refused the token or could not be reached |
-| 4 | App and team belong to another workspace (`workspace_conflict`) |
-| 5 | Installation was revoked during registration (`revoked`) |
-| 6 | Workspace not found (`workspace_not_found`) |
-| 7 | Token belongs to a different app than `--app-id` (`app_mismatch`) |
-
-<a id="slack-앱-생성마무리봇-허용-cli" />
-#### Slack app create, finalize, and bot CLI
+<a id="멈춘-생성을-다시-시작하기" />
+#### Restarting a stuck creation
 
 `slack-app.ts` uses `DATABASE_URL`, `PLATFORM_SECRET_KEY` (or `PLATFORM_SECRET_KEY_FILE`), and `CONSOLE_ORIGIN`. After a lost link-app creation reports `uncertain: true` past 60 seconds, remove any leftover app at `api.slack.com/apps` and recreate with `--replace-uncertain`.
 
 ```bash
-bun run apps/control-host/src/cli/slack-app.ts create --workspace "$WORKSPACE_ID" --agent <agent_id>
 bun run apps/control-host/src/cli/slack-app.ts create --kind link --workspace "$WORKSPACE_ID" --replace-uncertain
-bun run apps/control-host/src/cli/slack-app.ts finalize --agent <agent_id>
-bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>
-bun run apps/control-host/src/cli/slack-app.ts allow-bot --agent <agent_id> --bot <bot_user_id>
-bun run apps/control-host/src/cli/slack-app.ts disallow-bot --agent <agent_id> --bot <bot_user_id>
 ```
-
-| Subcommand | Purpose |
-| --- | --- |
-| `create --workspace … --agent …` | Create the agent's Slack app |
-| `create --kind link --workspace …` | Create the workspace account-linking app (use `--replace-uncertain` to replace a stuck creation) |
-| `finalize --agent …` | Resend the agent app manifest with its events request URL |
-| `list-bots --agent …` | List allowed Slack bots the agent answers |
-| `allow-bot --agent … --bot …` | Add a bot to the allowlist and write a `set_slack_allowed_bots` receipt |
-| `disallow-bot --agent … --bot …` | Remove a bot from the allowlist and write a `set_slack_allowed_bots` receipt |
 
 | Exit code | Meaning |
 | --- | --- |
-| 0 | Create, finalize, or bot command succeeded |
+| 0 | The app was created or already exists |
 | 1 | Unexpected error |
 | 2 | Usage error |
 | 3 | App Configuration Token missing or refused by Slack |
-| 4 | Agent, workspace, or created app not found |
-| 5 | Agent is not published yet |
+| 4 | Workspace not found |
 | 6 | App is still being created (under 60 seconds) or being deleted |
 | 7 | Slack refused or could not be reached |
-| 8 | No https events URL configured (`events_url_unset`) |
 | 9 | Stored secret cannot be decrypted (`master_key_mismatch`) |
-| 10 | Bot refused or allowlist would exceed 20 bots |
-| 11 | Agent's Slack app is not installed |
 
 <a id="확인" />
 ## Verify

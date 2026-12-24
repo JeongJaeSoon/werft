@@ -6,7 +6,7 @@ description: Slack 워크스페이스를 연결하고 콘솔에서 에이전트 
 Slack 연결은 워크스페이스 관리자와 에이전트 관리자가 콘솔에서 한다. Slack 워크스페이스를 연결하고 에이전트 앱·채널·승인·보고·봇 호출 규칙을 설정하는 방법을 설명한다.
 
 <Callout type="info">
-Slack에서 에이전트를 부르고 답과 카드를 받는 팀원 사용법은 [Slack에서 에이전트 쓰기](/integrations/slack-use)를 본다. 수동 설치 등록이나 복구용 서버 CLI(`slack-app.ts`, `slack-install.ts`)는 [Slack 운영자 CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli)로 분리되어 있다.
+Slack에서 에이전트를 부르고 답과 카드를 받는 팀원 사용법은 [Slack에서 에이전트 쓰기](/integrations/slack-use)를 본다. 계정 연결용 앱을 서버에서 만드는 명령(`slack-app.ts`)은 [Slack 운영자 CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli)를 본다.
 </Callout>
 
 ## 콘솔에서 앱 설치와 채널 연결
@@ -186,8 +186,7 @@ push는 정책으로 처리되므로 push 승인 카드는 올라오지 않는�
 
 기본값은 모든 봇 메시지 무시다. 에이전트 관리자가 콘솔 **Slack > 기본 > 답할 봇**(API 키 불가)에서 같은 Slack 워크스페이스의 외부 봇을 선택하면, 그 봇이 채널·스레드에서 직접 @멘션할 때만 응답한다(DM·멘션 없는 글·에이전트 자신·같은 Werft의 다른 에이전트 봇·Slackbot·Slack Connect 봇은 항상 제외).
 
-사람 없이 봇과 같은 패턴이 3회 반복되거나 진전 없이 30분이 지나면 자동으로 대기하며, 사람이 스레드에 글을 쓰거나 웹에서 응답하면 재개된다. 봇이 연 세션은 시작 사용자가 없고 실행 대기열에서 사람 턴 뒤로 배치된다. 터미널 복구용 봇 허용 명령은 [Slack 운영자 CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli)를 본다.
-
+사람 없이 봇과 같은 패턴이 3회 반복되거나 진전 없이 30분이 지나면 자동으로 대기하며, 사람이 스레드에 글을 쓰거나 웹에서 응답하면 재개된다. 봇이 연 세션은 시작 사용자가 없고 실행 대기열에서 사람 턴 뒤로 배치된다.
 ## 알림 언어
 
 플랫폼이 Slack에 쓰는 안내 문구와 `웹에서 열기` 링크는 웹 콘솔 **언어·테마**(`PATCH /v1/auth/me`)에서 고른 언어(한국어·日本語·English)를 따른다. 스레드에 모두가 보는 안내는 에이전트 카드에 고정한 언어를 먼저 쓰고, 카드가 사용자를 따르면 세션이나 턴을 시작한 사용자의 언어를, 그것도 없으면 영어를 쓴다. 한 사람에게만 보이는 안내는 그 사용자의 언어를 쓴다.
@@ -202,5 +201,5 @@ Slack 멘션·DM·스레드 답글로 시작한 세션과 턴에는 `chat.getPer
 
 - [Slack에서 에이전트 쓰기](/integrations/slack-use): 팀원용 멘션·DM·승인·멈추기 사용법
 - [Slack 데이터 처리와 저장](/integrations/slack-data): 수집 항목과 보관·삭제 기준
-- [Slack 운영자 CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli): 수동 설치 등록과 복구 명령
+- [Slack 운영자 CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli): 계정 연결용 앱을 만드는 명령
 - [GitHub 연동](/integrations/github): 저장소·push·PR 연동 설정
