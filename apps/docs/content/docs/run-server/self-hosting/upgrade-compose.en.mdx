@@ -135,6 +135,20 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="비공개-채널의-옛-세션을-옮기는-릴리스" />
 <a id="the-release-that-moves-old-private-channel-sessions" />
 
+<a id="v0618-다음-판으로-올릴-때" />
+### Upgrading past `v0.6.18`
+
+<a id="서버-컨테이너의-권한을-줄이고-응답-서버의-공용-토큰을-없애는-릴리스" />
+#### The release that narrows the server containers and drops the response server's shared token
+
+With `scripts/test-ops.sh` or the repository's compose files as they are, there is nothing to do. An installation with a compose file of its own changes it as below. There is no migration.
+
+- **An installation that runs the response server needs the enrolment volume.** The api and the response server no longer read `CONVERSATION_RUNTIME_TOKEN` and `CONVERSATION_RUNTIME_TOKEN_PREVIOUS`. If yours ran on that value alone, mount the [enrolment volume](#대화-런타임이-등록으로-bearer를-받는-릴리스) before you upgrade. Without it the response server ends with an error saying it has nowhere to enrol, and mentions and direct messages get no answer. A value left in the settings is named once in the startup log and ignored.
+- **Nothing can be written to the image's app folder.** Change a script that wrote there to write to `/tmp`.
+- **Put the same limits in your own file.** Give each service of the control-host image `read_only: true`, `cap_drop: [ALL]`, `security_opt: ["no-new-privileges:true"]` and a `/tmp` tmpfs (`uid=1000,gid=1000`), of 1536 MiB for the `api` and 256 MiB for the others. Without them the services still run, but without the limits.
+- **If you set `API_MEMORY_MB` yourself, add 1024.** The `api`'s `/tmp` is memory and counts toward this limit. The default went from `7168` to `8192`.
+- There is nothing to delete when rolling back. An earlier release that ran on `CONVERSATION_RUNTIME_TOKEN` takes the value again if it is still in the settings, so keep it there while you may roll back.
+
 <a id="v0617-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.17`
 

@@ -3,7 +3,8 @@ After an install or an upgrade, writes the time from which a cut-off turn
 that left no trace is run again by itself (apps/control-host/src/cli/cut-turn-retry-since.ts),
 once every control-host Deployment below and the egress proxy's have rolled
 out and their old Pods' grace has passed: only then does no control-host or
-proxy of an older release answer for a turn. A rollout not over within cutTurnRetrySince.waitSeconds writes
+proxy of an older release answer for a turn. A first install over an empty
+database has none and skips the grace. A rollout not over within cutTurnRetrySince.waitSeconds writes
 nothing and the Job still succeeds; the command is then run by hand. Its
 ServiceAccount, the only one besides the scheduler's that mounts a token,
 may read these Deployments and nothing else.

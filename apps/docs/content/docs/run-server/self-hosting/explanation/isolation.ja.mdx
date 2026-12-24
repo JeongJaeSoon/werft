@@ -99,6 +99,8 @@ worker がセッションを引き受けるたびに、その worker がどの�
 <a id="단일-서버-설치의-한계" />
 ### 単一サーバー構成の限界
 
+Compose の Werft サーバーのコンテナ（`api`、`scheduler`、`reconciler`、`slack` と、一回限りの `migrate`、`maintenance`）は、Kubernetes chart の Pod と同じ制限で動きます。ルートファイルシステムは読み取り専用で、capability をすべて捨て、新しい権限は得られません。書き込めるのは、大きさの決まったメモリ上の `/tmp` だけです。
+
 Compose で起動した単一サーバー構成では、scheduler は root で動き、ホストの Docker socket をマウントします。Docker socket を持つプロセスは daemon ホストの root と同じなので、scheduler が侵害されるとホストの root を渡したのと同じです。socket のグループ id は daemon ごとに異なるため、scheduler を一般ユーザーに下げてもこの境界は狭まりません。worker コンテナには Docker socket がないので、worker が侵害されてもこの経路ではホストに届きません。ホスト単体では分離の境界がここまでにとどまる点が、単一サーバー構成の限界です。複数の組織で共用する場合や、ホストで他の処理も動いている場合など、より強い分離が必要な構成では Kubernetes backend を使ってください。
 
 <a id="docker-네트워크와-credential-경계" />
