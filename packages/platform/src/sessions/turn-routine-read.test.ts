@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import type { AuthorizationRequest } from "@werft-ai/contracts";
+import type {
+  AuthorizationRequest,
+  RoutineLocalTime,
+} from "@werft-ai/contracts";
 import { callerFor } from "../access-control/policy.ts";
 import type { StartingRoutine } from "./ports/session-unit-of-work.ts";
 import { sessionReads } from "./session-reads.ts";
@@ -14,6 +17,8 @@ const routine = (agentId: string, deleted = false): StartingRoutine => ({
   name: `${agentId} build`,
   agentId,
   scheduleText: "Daily",
+  schedule: { kind: "daily", time: "09:00" as RoutineLocalTime },
+  timeZone: "Asia/Seoul",
   deleted,
 });
 
@@ -106,5 +111,13 @@ test("a session says its routine was deleted only to who may read its agent", as
     [{ withheld: true }, undefined],
     [{ withheld: true }, undefined],
     [null, undefined],
+  ]);
+  // When it runs is told where its name is, and nowhere else.
+  expect(page.items.map((item) => item.routine_schedule)).toEqual([
+    {
+      schedule: { kind: "daily", time: "09:00" },
+      time_zone: "Asia/Seoul",
+    },
+    ...Array(5).fill(undefined),
   ]);
 });

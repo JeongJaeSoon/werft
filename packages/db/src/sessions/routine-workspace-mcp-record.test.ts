@@ -135,6 +135,8 @@ test("reads the opening routine and hides deleted routine details", async () => 
     id: routine.id,
     name: routine.name,
     scheduleText: "Daily at 09:00 (Asia/Seoul)",
+    schedule: { kind: "daily", time: "09:00" },
+    timeZone: "Asia/Seoul",
   });
 
   await db

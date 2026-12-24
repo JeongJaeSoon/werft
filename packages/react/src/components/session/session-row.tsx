@@ -1,8 +1,4 @@
-import type {
-  AdmissionState,
-  SessionStatus,
-  SessionSummary,
-} from "@werft-ai/contracts";
+import type { AdmissionState, SessionSummary } from "@werft-ai/contracts";
 import {
   GridTableCell,
   GridTableRow,
@@ -14,7 +10,10 @@ import { Fragment, isValidElement, type JSX, type ReactNode } from "react";
 
 import { StatusLabel } from "../status/status-label.tsx";
 import {
-  isSessionCutOff,
+  type SessionStateName,
+  sessionStateName,
+} from "../status/vocabulary.ts";
+import {
   SessionStatusLabel,
   type SessionWaitLabel,
 } from "./session-status-label.tsx";
@@ -31,14 +30,12 @@ export const SESSION_TEMPLATE =
 export const SESSION_NARROW_TEMPLATE = "minmax(0,1fr) 120px 72px";
 
 export interface SessionRowMessages {
-  readonly status: (status: SessionStatus) => string;
+  readonly status: (status: SessionStateName) => string;
   readonly admission: (state: AdmissionState) => string;
   /** The axis names a screen reader hears before each state. */
   readonly statusAxis: string;
   /** Read in place of the status once the session has waited long. */
   readonly wait?: SessionWaitLabel | undefined;
-  /** In place of the status of an idle session cut off mid-turn: "중단됨". */
-  readonly cutOff?: string | undefined;
   readonly admissionAxis: string;
   /** Heard before the runtime; the row shows only its value. */
   readonly runtime: string;
@@ -114,7 +111,7 @@ export function SessionRow({
 }: SessionRowProps): JSX.Element {
   const clock = useMinute(now === undefined);
   const { runtime } = session;
-  const cutOff = messages.cutOff !== undefined && isSessionCutOff(session);
+  const state = sessionStateName(session);
   return (
     <GridTableRow
       data-slot="session-row"
@@ -133,12 +130,8 @@ export function SessionRow({
           make the row 1–2px taller than its padding says. */}
       <GridTableCell>
         <SessionStatusLabel
-          status={cutOff ? "failed" : session.status}
-          label={
-            cutOff && messages.cutOff
-              ? messages.cutOff
-              : messages.status(session.status)
-          }
+          status={state}
+          label={messages.status(state)}
           wait={session}
           waitLabel={messages.wait}
           axisLabel={messages.statusAxis}

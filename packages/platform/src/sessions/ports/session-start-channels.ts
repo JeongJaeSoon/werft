@@ -16,7 +16,16 @@ export type StartChannelQuestion = {
  */
 export interface SessionStartChannels {
   named(question: StartChannelQuestion): Promise<SlackStartChannel | null>;
+  /** The Slack bot's name now; null when it is not known in time. */
+  botName(question: {
+    workspaceId: string;
+    agentId: string;
+    userId: string;
+  }): Promise<string | null>;
 }
+
+/** The Slack bot an instruction came from, and the agent it wrote to. */
+export type AskingBot = { agentId: string; userId: string };
 
 /** Where a session or turn started, kept apart from the response. */
 export type StartPlace = { agentId: string; channelId: string };

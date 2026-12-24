@@ -1153,7 +1153,7 @@ describe("a transcript over what a checkpoint holds", () => {
 
     const rows = await w.outbox();
     expect(rows.map((row) => row.body.text)).toEqual([
-      "대화 기록이 600MB로, 담을 수 있는 512MB를 넘어 이 세션은 더 이어갈 수 없어요. 새 세션을 열거나, 웹 세션 화면의 '새 문맥으로 계속'으로 이어 가 주세요. 이전 대화 문맥은 빠지고 작업 폴더는 남아요.",
+      "대화 기록이 600MB로, 담을 수 있는 512MB를 넘어 이 세션은 더 이어갈 수 없어요. 새 세션을 열거나, 웹 세션 화면의 '새로 시작'으로 이어 가 주세요. 이전 대화 문맥은 빠지고 작업 폴더는 남아요.",
     ]);
   });
 
@@ -1176,7 +1176,7 @@ describe("a transcript over what a checkpoint holds", () => {
     });
 
     expect((await w.outbox()).map((row) => row.body.text)).toEqual([
-      "대화 기록이 담을 수 있는 크기를 넘어 이 세션은 더 이어갈 수 없어요. 새 세션을 열거나, 웹 세션 화면의 '새 문맥으로 계속'으로 이어 가 주세요. 이전 대화 문맥은 빠지고 작업 폴더는 남아요.",
+      "대화 기록이 담을 수 있는 크기를 넘어 이 세션은 더 이어갈 수 없어요. 새 세션을 열거나, 웹 세션 화면의 '새로 시작'으로 이어 가 주세요. 이전 대화 문맥은 빠지고 작업 폴더는 남아요.",
     ]);
   });
 
@@ -1249,7 +1249,7 @@ describe("a transcript past 80% of what a checkpoint holds", () => {
 
     await committed(2, WARN);
     expect((await w.outbox()).map((row) => row.body.text)).toEqual([
-      "대화 기록이 409.6MB로, 담을 수 있는 512MB의 80%를 넘었어요. 그 크기에 닿으면 이 세션은 더 이어갈 수 없어요. 지금 일을 마무리하고 새 세션으로 옮기거나, 웹 세션 화면의 '새 문맥으로 계속'으로 이어 가 주세요.",
+      "대화 기록이 409.6MB로, 담을 수 있는 512MB의 80%를 넘었어요. 그 크기에 닿으면 이 세션은 더 이어갈 수 없어요. 지금 일을 마무리하고 새 세션으로 옮기거나, 웹 세션 화면의 '새로 시작'으로 이어 가 주세요.",
     ]);
 
     // start_fresh retires the warning event, so a new transcript past it is

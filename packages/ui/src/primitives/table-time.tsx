@@ -54,6 +54,8 @@ export interface TableTimeProps
   readonly locale?: TimestampLocale;
   /** The instant "오늘", "어제" and the hover's "N분 전" count from. */
   readonly now?: number | Date;
+  /** Before yesterday the cell shows the date alone, and its Tooltip the clock too. */
+  readonly dateAlone?: boolean | undefined;
 }
 
 /**
@@ -65,11 +67,14 @@ export function TableTime({
   value,
   locale = "ko",
   now,
+  dateAlone,
   className,
   ...props
 }: TableTimeProps): JSX.Element {
   useSyncExternalStore(subscribeToDay, today, today);
   const at = now ?? Date.now();
+  const shown = formatTableDateTime(value, locale, { now: at, dateAlone });
+  const full = formatTableDateTime(value, locale, { now: at });
   return (
     <Tooltip>
       <TooltipTrigger asChild={true}>
@@ -84,11 +89,13 @@ export function TableTime({
           )}
           {...props}
         >
-          {formatTableDateTime(value, locale, { now: at })}
+          {shown}
         </time>
       </TooltipTrigger>
       <TooltipContent>
-        {formatRelativeTime(value, locale, at, { tableForm: true })}
+        {shown === full
+          ? formatRelativeTime(value, locale, at, { tableForm: true })
+          : full}
       </TooltipContent>
     </Tooltip>
   );

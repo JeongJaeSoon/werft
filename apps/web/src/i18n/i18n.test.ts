@@ -479,6 +479,7 @@ describe("i18n", () => {
     "waits.stuck.connection",
     "waits.next.connection",
     "agent.followUps.reason.provider_refused",
+    "agent.conversations.detail.providerRefused",
     "workspace.webFetchHint",
     "networkAccess.error.credential_route_host",
     "networkAccess.notice.credentialRoute",

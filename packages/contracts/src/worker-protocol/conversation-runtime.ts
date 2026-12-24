@@ -1,6 +1,5 @@
 import { z } from "zod";
 import type { BindingListen } from "../agents/surfaces.ts";
-import { routineScheduleSchema } from "../api/routines.ts";
 import { SESSION_TITLE_MAX_GRAPHEMES } from "../api/session.ts";
 import {
   CONVERSATION_TURN_DECISION_VALUES,
@@ -13,6 +12,7 @@ import {
   slackTsSchema,
 } from "../domain/conversation.ts";
 import { memoryPathSchema } from "../domain/memory.ts";
+import { routineScheduleSchema } from "../domain/routine-schedule.ts";
 import { TASK_INTERPRETATION_TEXT_MAX } from "../domain/task.ts";
 import {
   CONVERSATION_INSTRUCTIONS_MAX_BYTES,

@@ -147,6 +147,9 @@ function pass(
         gaveUp: async (turnId) => {
           calls.push(`gaveUp ${turnId}`);
         },
+        providerRefused: async (turnId) => {
+          calls.push(`providerRefused ${turnId}`);
+        },
         waitedPast: async (waitMs) => {
           calls.push(`waitedPast ${waitMs}`);
           return options.waited ?? [];
@@ -361,12 +364,39 @@ describe("endMentionTurns and a turn that waits for its place", () => {
 
     const result = await run();
 
-    expect(calls.filter((call) => call.startsWith("tell"))).toEqual([
+    // Kept on the turn first: a pass that fails at the line writes it again.
+    expect(
+      calls.filter((call) => /^(tell|providerRefused|gaveUp)/.test(call)),
+    ).toEqual([
+      `providerRefused ${turn.turnId}`,
       `tell provider_refused ${turn.turnId}`,
     ]);
     expect(calls).not.toContain(`retry ${turn.turnId}`);
     expect(result).toMatchObject({ retried: 0, gaveUp: 1, reset: 1 });
   });
+
+  test.each([
+    ["too large", { callTooLarge: true }, null],
+    ["waiting on its provider", { waitedOnProvider: true }, null],
+    ["out of tries", { counted: 99 }, null],
+    ["out already", { wentOut: true }, null],
+    ["over its budget", {}, "budget"],
+  ] as const)(
+    "a try %s is not kept as one its provider refused",
+    async (_what, attempt, refusal) => {
+      const { run, calls } = pass([dueOf()], {
+        queued: { outcome: "failed", reason: "engine_failed" },
+        attempt: { attempt: 1, counted: 1, ...attempt },
+        ...(refusal === null ? {} : { refusal }),
+      });
+
+      await run();
+
+      expect(
+        calls.filter((call) => call.startsWith("providerRefused")),
+      ).toEqual([]);
+    },
+  );
 
   test("a try that waited out its take time untaken ends on the line to call again: no try after it, its input kept unanswered, its thread set back", async () => {
     // Its first try, and one its thread was told a line of while it waited

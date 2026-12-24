@@ -1,6 +1,5 @@
 import type {
   SessionDetail,
-  SessionStatus,
   SessionSummary,
   SessionWaitReason,
 } from "@werft-ai/contracts";
@@ -8,6 +7,7 @@ import { type JSX, useEffect, useState } from "react";
 
 import type { sessionsKo } from "../../messages/sessions.ts";
 import { StatusLabel } from "../status/status-label.tsx";
+import type { SessionStateName } from "../status/vocabulary.ts";
 
 /** How long a session waits before the screen says why. */
 export const WAIT_SHOWN_MS = 30_000;
@@ -78,7 +78,7 @@ export function useShownWait(
 }
 
 export interface SessionStatusLabelProps {
-  readonly status: SessionStatus;
+  readonly status: SessionStateName;
   /** The screen's word for the status, in its own locale. */
   readonly label: string;
   /** Read in place of `label` once the session has waited long. */
@@ -109,14 +109,4 @@ export function SessionStatusLabel({
       className={className}
     />
   );
-}
-
-/**
- * An idle session whose last turn its worker's lost lease cut off: it shows
- * as "중단됨" in the failed colour, as the session's own screen does.
- */
-export function isSessionCutOff(
-  session: Pick<SessionSummary, "status" | "last_turn_cut_off">,
-): boolean {
-  return session.status === "idle" && session.last_turn_cut_off;
 }

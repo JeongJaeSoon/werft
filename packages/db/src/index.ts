@@ -4,7 +4,10 @@ import type {
   SessionReader,
 } from "@werft-ai/platform";
 import { createPostgresMemberStore as createMemberStoreWith } from "./access-control/members.ts";
-import { sessionAudienceCount } from "./access-control/session-shares.ts";
+import {
+  createPostgresSessionShareStore as createSessionShareStore,
+  sessionAudienceCount,
+} from "./access-control/session-shares.ts";
 import { createPullRequestDrainWith } from "./action/pull-request-drain.ts";
 import { createPostgresPushIntents as createPushIntentsWith } from "./action/push-intents.ts";
 import { createPostgresPushRequests as createPushRequestsWith } from "./action/push-requests.ts";
@@ -76,6 +79,7 @@ import {
 import { slackAskerKind } from "./surface/asker-kind.ts";
 import { slackSessionStopParticipation } from "./surface/channel-stop.ts";
 import { linkedOutsidePublicChannel } from "./surface/closed-slack-place.ts";
+import { detachingShareStore } from "./surface/detached-threads.ts";
 import {
   emergencyStopBindingOf,
   emergencyStopHolds,
@@ -585,6 +589,10 @@ const workerSources = {
   notices: slackSessionThreadNotices,
   ...routineRunTokens,
 };
+
+/** The session shares: a narrower share detaches the session's channel threads. */
+export const createPostgresSessionShareStore = (db: Database) =>
+  detachingShareStore(db, createSessionShareStore);
 
 /** The requester's stops: cancelled input changes the thread's status. */
 export const createPostgresSessionStops = (db: Database) =>

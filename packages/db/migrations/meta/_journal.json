@@ -3750,8 +3750,15 @@
     {
       "idx": 710,
       "version": "7",
-      "when": 1798108089744,
-      "tag": "0710_mcp_agent_account",
+      "when": 1798111422842,
+      "tag": "0710_session_closed_unfinished",
+      "breakpoints": true
+    },
+    {
+      "idx": 711,
+      "version": "7",
+      "when": 1798115454437,
+      "tag": "0711_mcp_agent_account",
       "breakpoints": true
     }
   ]

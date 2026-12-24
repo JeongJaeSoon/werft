@@ -12,8 +12,25 @@ import {
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
-import { departedRequesterSessionsQuery } from "../api/queries.ts";
+import {
+  agentCountsQuery,
+  departedRequesterSessionsQuery,
+} from "../api/queries.ts";
+import { useHasPermission } from "../auth/guard.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
+import type { Attention } from "./skill-pending-marker.tsx";
+
+/** For those who may name an admin only: the agents without one. */
+export function useOwnerlessAttention(): Attention {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const names = useHasPermission("agent.ownerless.manage");
+  const counts = useQuery({ ...agentCountsQuery(client), enabled: names });
+  // A failed refetch keeps the old count, which may no longer hold.
+  const count =
+    names && !counts.isError ? (counts.data?.counts.ownerless ?? 0) : 0;
+  return { count, label: t("agents.ownerless.alert", { count }) };
+}
 
 /** The row's "관리자 없음" mark; nothing while someone administers it. */
 export function OwnerlessBadge({
@@ -86,7 +103,7 @@ export function DepartedRequesterSessions({
   return (
     <Text variant="sub">
       <TextLink asChild>
-        <Link to="/sessions" search={{ agent: agentId, left: 1 }}>
+        <Link to="/sessions" search={{ agent_id: agentId, left: 1 }}>
           {t("agent.departed.count", { count: departed.data.total })}
         </Link>
       </TextLink>

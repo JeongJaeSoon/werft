@@ -16,28 +16,22 @@ import {
   startedSessionsQuery,
 } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
-import {
-  piledCountText,
-  shortSessionId,
-  statusDot,
-} from "@werft-ai/react/components";
+import { piledCountText, shortSessionId } from "@werft-ai/react/components";
 import {
   AppNavGroup,
   AppNavItem,
   AppNavList,
-  StatusDot,
-  type StatusDotStatus,
   useAppNavRows,
 } from "@werft-ai/ui";
 import { Bot, ChevronRight, Inbox, List } from "lucide-react";
-import type { ReactNode } from "react";
 import { agentsQuery } from "../api/queries.ts";
 import { useCan, useHasPermission, useMe } from "../auth/guard.tsx";
-import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
+import { useI18n } from "../i18n/i18n.tsx";
 import { AgentTile } from "./agent-avatar.tsx";
-import { EmergencyStopWord, listedAgentState } from "./agent-state.tsx";
+import { listedAgentState, RosterStateDot } from "./agent-state.tsx";
 import { useInboxProposals } from "./inbox-proposals.ts";
 import { NewConversation } from "./new-conversation.tsx";
+import { SessionStateDot } from "./session-state.tsx";
 
 /** An emergency stop holds the agent, whatever else it is. */
 export function emergencyStopped(agent: AgentListItem): boolean {
@@ -148,34 +142,7 @@ export function countFolded(total: number): string | undefined {
   return total === 1_000 ? "1k" : undefined;
 }
 
-export const AGENT_DOT_LABEL = {
-  wait: "sessions.status.needs_input",
-  run: "sessions.status.running",
-  idle: "sessions.status.idle",
-} as const satisfies Partial<Record<StatusDotStatus, MessageKey>>;
-
-function agentDot(agent: AgentListItem): keyof typeof AGENT_DOT_LABEL {
-  const rank = agentRank(agent);
-  return rank === WAITING ? "wait" : rank === RUNNING ? "run" : "idle";
-}
-
-/** The dot is colour only, so its name goes beside it for screen readers. */
-export function Dot({
-  status,
-  children,
-}: {
-  readonly status: StatusDotStatus;
-  readonly children: ReactNode;
-}) {
-  return (
-    <>
-      <StatusDot status={status} />
-      <span className="sr-only">, {children}</span>
-    </>
-  );
-}
-
-function useWorkAgents(): readonly AgentListItem[] {
+export function useWorkAgents(): readonly AgentListItem[] {
   const { client } = useWerft();
   const agents = useQuery(agentsQuery(client));
   return agents.data ? workAgents(agents.data.items) : [];
@@ -418,17 +385,7 @@ export function WorkNavList({
             key={agent.id}
             only="open"
             icon={<AgentTile name={agent.name} />}
-            end={
-              emergencyStopped(agent) ? (
-                <Dot status="failed">
-                  <EmergencyStopWord short={false} />
-                </Dot>
-              ) : (
-                <Dot status={agentDot(agent)}>
-                  {t(AGENT_DOT_LABEL[agentDot(agent)])}
-                </Dot>
-              )
-            }
+            end={<RosterStateDot agent={agent} />}
             title={agent.name}
             asChild={true}
           >
@@ -478,31 +435,11 @@ export function WorkNavList({
   );
 }
 
-const SESSION_STATUS_LABEL = {
-  queued: "sessions.status.queued",
-  running: "sessions.status.running",
-  needs_input: "sessions.status.needs_input",
-  idle: "sessions.status.idle",
-  failed: "sessions.status.failed",
-  stopped: "sessions.status.stopped",
-} as const satisfies Record<SessionSummary["status"], MessageKey>;
-
-// The status comes from the server, and this layout is on every work screen:
-// one the build has not learned must not take them all down.
-export function sessionStatusLabel(status: string): MessageKey {
-  return Object.hasOwn(SESSION_STATUS_LABEL, status)
-    ? SESSION_STATUS_LABEL[status as SessionSummary["status"]]
-    : "shell.statusUnknown";
-}
-
 function SessionNavRow({
   session,
   onNavigate,
 }: {
-  readonly session: Pick<
-    SessionSummary,
-    "id" | "title" | "title_deleted_at" | "agent" | "status"
-  >;
+  readonly session: SessionSummary;
   readonly onNavigate: () => void;
 }) {
   const { t } = useI18n();
@@ -516,11 +453,7 @@ function SessionNavRow({
     <AppNavItem
       only="open"
       icon={<AgentTile name={agent ?? ""} />}
-      end={
-        <Dot status={statusDot("session", session.status)}>
-          {t(sessionStatusLabel(session.status))}
-        </Dot>
-      }
+      end={<SessionStateDot session={session} />}
       title={agent ? `${agent} · ${title}` : title}
       asChild={true}
     >

@@ -3,6 +3,7 @@ import {
   ADMISSION_STATE_VALUES,
   EXECUTION_STATE_VALUES,
   RECEIPT_STATUS_VALUES,
+  SESSION_STATUS_VALUES,
   TURN_STATUS_VALUES,
 } from "@werft-ai/contracts";
 
@@ -12,7 +13,11 @@ import {
 } from "@werft-ai/ui/test-support/dom";
 import {
   describeStatus,
+  type SessionStateFields,
   STATUS_VOCABULARY,
+  sessionState,
+  sessionStateName,
+  stateSaysAdmission,
   statusDot,
   statusLabel,
 } from "./vocabulary.ts";
@@ -229,6 +234,161 @@ describe("상태 어휘", () => {
     expect(statusDot("session", "failed")).toBe("failed");
     expect(statusDot("turn", "completed")).toBe("done");
     expect(statusDot("turn", "teleported" as never)).toBe("idle");
+  });
+
+  test("서버가 말하는 모든 세션 상태에 점과 글이 있다", () => {
+    for (const status of SESSION_STATUS_VALUES) {
+      const session = { status, admission_state: "active" } as const;
+      expect(sessionStateName(session)).toBe(status);
+      expect(sessionState(session)).toEqual({
+        dot: statusDot("session", status),
+        label: `sessions.status.${status}`,
+      });
+      expect(describeStatus("session", status).tone).not.toBe("unknown");
+      expect(statusLabel("session", status)).not.toBe(status);
+    }
+  });
+
+  test.each([
+    // A closed session is done, unless it closed on a failure.
+    [{ status: "stopped", admission_state: "closed" }, "finished", "done"],
+    [{ status: "failed", admission_state: "closed" }, "failed", "failed"],
+    // Its rules closed it failed, or waiting on a recovery decision.
+    [
+      { status: "stopped", admission_state: "closed", closed_unfinished: true },
+      "failed",
+      "failed",
+    ],
+    [
+      {
+        status: "stopped",
+        admission_state: "closed",
+        closed_unfinished: false,
+      },
+      "finished",
+      "done",
+    ],
+    // Cut off shows only while the session rests: at work again, it is over.
+    [{ status: "idle", last_turn_cut_off: true }, "cut_off", "wait"],
+    [{ status: "running", last_turn_cut_off: true }, "running", "run"],
+    [{ status: "idle", last_turn_cut_off: false }, "idle", "idle"],
+    // An approval names the wait, alone or beside a question.
+    [
+      { status: "needs_input", awaiting: ["permission"] },
+      "needs_approval",
+      "wait",
+    ],
+    [
+      { status: "needs_input", awaiting: ["question", "permission"] },
+      "needs_approval",
+      "wait",
+    ],
+    [{ status: "needs_input", awaiting: ["question"] }, "needs_input", "wait"],
+    // An older server sends no `awaiting`.
+    [{ status: "needs_input" }, "needs_input", "wait"],
+    // An emergency stop holds it paused, whatever its work was at.
+    [
+      {
+        status: "idle",
+        admission_state: "paused",
+        pause_reason: "emergency_stopped",
+        last_turn_cut_off: true,
+      },
+      "stopped",
+      "idle",
+    ],
+    [
+      {
+        status: "idle",
+        admission_state: "paused",
+        pause_reason: "awaiting_input",
+      },
+      "idle",
+      "idle",
+    ],
+    [
+      {
+        status: "idle",
+        admission_state: "closed",
+        admin_termination: { at: "2026-12-16T05:00:00.000Z", reason: "a leak" },
+      },
+      "stopped",
+      "idle",
+    ],
+    [{ status: "idle", admission_state: "stopped" }, "stopped", "idle"],
+    [{ status: "failed", admission_state: "stopped" }, "failed", "failed"],
+    [{ status: "running", admission_state: "stopping" }, "running", "run"],
+  ] as const)("세션 %j의 상태는 %s이고 점은 %s이다", (fields, name, dot) => {
+    const session = {
+      admission_state: "active",
+      ...fields,
+    } as SessionStateFields;
+    expect(sessionStateName(session)).toBe(name);
+    expect(sessionState(session)).toEqual({
+      dot,
+      label: `sessions.status.${name}`,
+    });
+  });
+
+  test.each([
+    [{ status: "stopped", admission_state: "recovery_required" }, false],
+    [{ status: "stopped", admission_state: "paused" }, false],
+    [{ status: "idle", admission_state: "stopped" }, true],
+    [{ status: "failed", admission_state: "stopped" }, false],
+    [
+      {
+        status: "idle",
+        admission_state: "paused",
+        pause_reason: "emergency_stopped",
+      },
+      true,
+    ],
+    [
+      {
+        status: "idle",
+        admission_state: "closing",
+        admin_termination: { at: "2026-12-16T05:00:00.000Z", reason: "a leak" },
+      },
+      true,
+    ],
+    [
+      {
+        status: "needs_input",
+        admission_state: "paused",
+        pause_reason: "awaiting_input",
+      },
+      true,
+    ],
+    [{ status: "needs_input", admission_state: "paused" }, false],
+    [
+      {
+        status: "needs_input",
+        admission_state: "paused",
+        pause_reason: "emergency_stopped",
+      },
+      true,
+    ],
+    [
+      {
+        status: "queued",
+        admission_state: "paused",
+        pause_reason: "awaiting_input",
+      },
+      false,
+    ],
+  ] as const)(
+    "whether the state of %j says its admission already: %p",
+    (session, said) => {
+      expect(stateSaysAdmission(session as SessionStateFields)).toBe(said);
+    },
+  );
+
+  test("모르는 세션 상태는 쉬는 점이고 글이 없다", () => {
+    for (const status of ["teleported", "__proto__", "constructor"]) {
+      expect(
+        sessionState({ status, admission_state: "active" } as never),
+      ).toEqual({ dot: "idle", label: null });
+    }
   });
 
   test("모르는 상태는 성공으로 그리지 않는다", () => {
