@@ -2044,6 +2044,8 @@ const authorizerListener =
                     db,
                     logger,
                     sessionBudget: installationConfig.sessionBudget,
+                    modelCallRecordsDropped:
+                      counters.modelCallRecordsDropped.add,
                   }),
                   ...(githubMcpGrantKey === null
                     ? {}
@@ -2406,9 +2408,6 @@ logger.info("Internal API listening", { port: internalServer.port });
 
 // Off unless METRICS_PORT is set; never on the public or /internal port.
 const metricsServer = serveApiMetrics(process.env, counters, logger);
-if (metricsServer !== undefined) {
-  logger.info("API metrics listening", { port: metricsServer.port });
-}
 
 const operatorTurns =
   conversationRuntime === null
