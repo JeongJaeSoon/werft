@@ -253,6 +253,7 @@ export async function seedModelCalls(
     workspaceId: workspace,
     viewer: { userId, apiKeyId: null, agentIds: usableIds },
     agentIds,
+    hiddenAgentIds: [],
   });
   return {
     readers: {

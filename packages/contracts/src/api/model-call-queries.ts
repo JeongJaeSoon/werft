@@ -43,7 +43,12 @@ const FILTER_VALUE_MAX = 200;
 // Repeated in the query: a model's or a connection's own name may hold a comma.
 const manyOf = <Value extends z.ZodType>(value: Value) =>
   z.array(value).min(1).max(FILTER_VALUES_MAX).optional();
-const nameSchema = z.string().min(1).max(FILTER_VALUE_MAX);
+// PostgreSQL refuses a NUL in a text, so no call's name or number has one.
+const storableSchema = z
+  .string()
+  .refine((text) => !text.includes("\u0000"), "must not contain NUL");
+const nameSchema = storableSchema.min(1).max(FILTER_VALUE_MAX);
+const askedSchema = storableSchema.trim().min(1).max(FILTER_VALUE_MAX);
 
 /**
  * What the reads of the model calls share. `scope=me` is the calls of the
@@ -88,11 +93,7 @@ const filterSchema = z.object({
     .uuid()
     .optional()
     .describe("Only the calls of this conversation."),
-  q: z
-    .string()
-    .trim()
-    .min(1)
-    .max(FILTER_VALUE_MAX)
+  q: askedSchema
     .optional()
     .describe(
       "Only the calls with this text in the name of their model, connection, agent, session or channel.",
@@ -178,17 +179,12 @@ export const modelCallListQuerySchema = scopeSchema
   .superRefine(wholeRange);
 
 export const modelCallFindQuerySchema = z.object({
-  number: z
-    .string()
-    .trim()
-    .min(1)
-    .max(FILTER_VALUE_MAX)
-    .describe("The number, whole."),
+  number: askedSchema.describe("The number, whole."),
   limit: z.coerce.number().int().min(1).max(MODEL_CALL_PAGE_MAX).default(50),
   cursor: opaqueCursorSchema.max(512).optional(),
 });
 export const modelCallIdParamsSchema = z.object({
-  id: z.string().min(1).max(FILTER_VALUE_MAX),
+  id: nameSchema,
 });
 
 export type ModelCallSummaryQuery = z.infer<typeof modelCallSummaryQuerySchema>;

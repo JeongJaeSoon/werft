@@ -908,6 +908,13 @@ test("a query it cannot read answers 400", async () => {
     "/find",
     "/find?number=%20",
     `/find?number=${randomUUID()}&limit=0`,
+    // No text PostgreSQL holds has a NUL.
+    "/find?number=a%00b",
+    ...["", "/summary", "/duration", "/busy", "/file"].flatMap((read) =>
+      ["q", "model", "agent_id", "connection_id"].map(
+        (asked) => `${read}?${EVERY}&${asked}=a%00b`,
+      ),
+    ),
     `/file?${EVERY}&language=fr`,
     `?${EVERY}&sort=cheapest`,
     `?${EVERY}&cursor=x`,
@@ -918,6 +925,7 @@ test("a query it cannot read answers 400", async () => {
       "BAD_REQUEST",
     );
   }
+  expect((await get("admin", "/a%00b")).status).toBe(404);
 });
 
 test("no key reads the model calls, and nobody who is not signed in", async () => {
