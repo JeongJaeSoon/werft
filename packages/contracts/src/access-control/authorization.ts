@@ -874,7 +874,8 @@ export const authorizationResourceSchema = z
     release_id: agentReleaseIdSchema.optional(),
     /**
      * The push request a `session.approve` decides: on a private channel's
-     * session, the channel's members decide a push whose requester left.
+     * session, the channel's members decide a push whose requester left. On a
+     * `session.submit`, the push a pull request is written for.
      */
     push_request_id: z.string().min(1).optional(),
     /**

@@ -123,6 +123,15 @@ const isForgeFailure = (error: unknown): boolean =>
 /** Pull requests read per branch lookup; a full page ends the stage `uncertain`. */
 const BRANCH_LOOKUP_LIMIT = 10;
 
+const MEMBERS_ONLY = new Set<AuthorizationReason>(["member_approval_only"]);
+/** Refusals for who the caller is, whatever their key may do. */
+const ABOUT_THE_PERSON = new Set<AuthorizationReason>([
+  ...MEMBERS_ONLY,
+  "guest_disabled",
+  "slack_account_unconfirmed",
+  "slack_account_unreadable",
+]);
+
 const EMPTY_RESULT: PullRequestReceiptResult = {
   push_request_id: null,
   verdict: "refuse",
@@ -229,17 +238,24 @@ export function createPullRequestService(
       id: sessionId,
       push_request_id: String(pushRequestId),
     } as const;
+    // Naming the push asks to write for it; a read only submits.
+    const submitted =
+      operation === null
+        ? ({ kind: "session", id: sessionId } as const)
+        : session;
     const scopeRefusal = mayDecidePush(actor.principal);
     // As for a push decision, the session's share decides who may act on it;
     // a session the caller cannot see is NOT_FOUND.
     const forbidden = (error: unknown) =>
       error instanceof SessionServiceError && error.code === "FORBIDDEN";
-    const forMembersOnly = (error: unknown) =>
-      (
-        (error as SessionServiceError).details as
-          | { reason_code?: AuthorizationReason }
-          | undefined
-      )?.reason_code === "member_approval_only";
+    const refusedFor = (error: unknown, reasons: ReadonlySet<string>) =>
+      reasons.has(
+        (
+          (error as SessionServiceError).details as
+            | { reason_code?: AuthorizationReason }
+            | undefined
+        )?.reason_code ?? "",
+      );
     // A preview session's pull requests are written only by a person signed
     // in on the web who manages its agent now, as its answers are.
     const previewHeld = async () => {
@@ -277,14 +293,14 @@ export function createPullRequestService(
       } catch (error) {
         if (!forbidden(error)) throw error;
         // Nor may one refused as no member write what a member alone approves.
-        if (operation !== null && forMembersOnly(error)) throw error;
+        if (operation !== null && refusedFor(error, MEMBERS_ONLY)) throw error;
         // The share may let this caller submit without approving.
         try {
           await requirePermitted(
             authorization,
             actor.caller,
             "session.submit",
-            session,
+            submitted,
           );
         } catch (submitError) {
           throw forbidden(submitError) ? error : submitError;
@@ -303,16 +319,18 @@ export function createPullRequestService(
     }
     // What was pushed is what a person or the release's policy approved; a
     // pull request opens from exactly that branch and commit, so whoever may
-    // submit to the session (an agent key included) may open it.
+    // submit to the session (an agent key included) may open it. A key whose
+    // person may not write it signed in is told why as they are there.
     try {
       await requirePermitted(
         authorization,
         actor.caller,
         "session.submit",
-        session,
+        submitted,
       );
     } catch (error) {
-      if (forbidden(error)) await refuse(scopeRefusal);
+      const said = operation !== null && refusedFor(error, ABOUT_THE_PERSON);
+      if (forbidden(error) && !said) await refuse(scopeRefusal);
       throw error;
     }
     await previewHeld();

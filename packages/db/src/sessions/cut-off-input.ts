@@ -10,6 +10,7 @@ import { followUpFact } from "../action/index.ts";
 import type { Database } from "../queries.ts";
 import { attempts, events, sessions, turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { routineTurnClosed } from "./attempt-requesters.ts";
 import { cutTurnAfterRetrySince } from "./cut-turn-retry-since.ts";
 import { cutTurnTrace } from "./cut-turn-trace.ts";
 import type { PrependSkipReason } from "./prepend-skip-reasons.ts";
@@ -105,8 +106,9 @@ export async function turnInputText(
  * gone) put first. A turn an
  * emergency stop cut off is never put first, nor one that left a trace of
  * reaching outside: what goes on from it is a person's continuation, so the
- * skip is recorded instead. That input
- * came after the last checkpoint the turn starts from, so the engine would
+ * skip is recorded instead. One the guest setting keeps from running is
+ * passed over for the one before it, as the setting is when this turn starts.
+ * That input came after the last checkpoint the turn starts from, so the engine would
  * not have it otherwise. The first delivery's decision is recorded on the
  * turn (recordCutOff); a redelivery reads the record and never adds it
  * twice.
@@ -353,6 +355,22 @@ async function cutOffInput(
   // Nothing recorded on a redelivery: its first delivery found no cut-off
   // turn to put first, or ran on an image from before the record.
   if (input.redelivery) return none;
+  return firstCutOffInput(tx, input, sources, turn.sequence);
+}
+
+/** What a first delivery puts first, of the turns before `before`. */
+async function firstCutOffInput(
+  tx: Database,
+  input: { turn: DeliveredTurn; workspaceId: string | null },
+  sources: InputSources,
+  before: number,
+): Promise<{
+  text: string | null;
+  record: CutOffRecord | null;
+  edited?: boolean;
+}> {
+  const none = { text: null, record: null };
+  const { turn } = input;
   const [cut] = await tx
     .select({
       id: turns.id,
@@ -362,12 +380,15 @@ async function cutOffInput(
       sources: turns.sources,
       terminalReason: turns.terminalReason,
       status: turns.status,
+      requesterKind: turns.requesterKind,
+      requesterId: turns.requesterId,
+      requesterAuth: turns.requesterAuth,
     })
     .from(turns)
     .where(
       and(
         eq(turns.sessionId, turn.sessionId),
-        lt(turns.sequence, turn.sequence),
+        lt(turns.sequence, before),
         // One cancelled before it ran (an emergency stop's) is passed over,
         // as is one whose input never reached the engine: what it was handed
         // first never went out either.
@@ -415,6 +436,14 @@ async function cutOffInput(
       text: null,
       record: { prependedTurn: cut.sequence, prependSkipReason: "left_trace" },
     };
+  }
+  // One the guest setting keeps from running is passed over; what was cut off
+  // before it still goes first. Only after the trace: it may have run that too.
+  if (
+    input.workspaceId !== null &&
+    (await routineTurnClosed(tx, input.workspaceId, cut))
+  ) {
+    return firstCutOffInput(tx, input, sources, cut.sequence);
   }
   const read = await readCutOff(tx, cut, input.workspaceId, sources);
   return {

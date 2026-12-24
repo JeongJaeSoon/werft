@@ -1110,7 +1110,11 @@ export function createAuthorizationPolicy(
         return [told && unseen !== null ? unseen : answer, scopes];
       }
     } else if (
-      action === "session.approve" &&
+      // A pull request written for a push, too: a personal key does no more
+      // than its person does signed in.
+      (action === "session.approve" ||
+        (action === "session.submit" &&
+          resource.push_request_id !== undefined)) &&
       resource.id !== null &&
       (await onlyForMembers(outsider, resource.owner_scope, resource.id, false))
     ) {
