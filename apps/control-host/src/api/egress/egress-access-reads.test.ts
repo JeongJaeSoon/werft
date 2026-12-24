@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type EgressAccessRoute,
+  listEgressRequestsResponseSchema,
   scopesForRole,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
@@ -42,6 +43,8 @@ const ws = { a: "", b: "" };
 const people = { admin: "", agentAdmin: "", member: "", adminB: "" };
 const agentsOf = { a1: "", a2: "", b1: "" };
 const sessionsOf = { a1First: "", a1Second: "", a2: "", loose: "" };
+/** What the Slack account linked to every person here is. */
+let linkedKind: "member" | "guest";
 
 function caller(
   workspaceId: string,
@@ -271,12 +274,21 @@ beforeEach(async () => {
     { turn: 1, host: "only-b.example.com", first: 9, last: 9 },
   ]);
 
+  linkedKind = "member";
   accesses = createEgressAccessReadService({
     authorization: createAuthorizationPolicy({
+      slackGuests: { enabled: async () => true },
+      linkedSlack: {
+        kindOf: async () => ({ kind: linkedKind, external: false }),
+      },
       identity: createDatabaseIdentityReader(db),
       agents: createDatabaseAgentAuthority(db),
       decisions: createPostgresDecisionLog(db),
       sessions: createPostgresSessionShareStore(db),
+      conversations: schema.createPostgresConversationAccess(db, {
+        members: schema.createPostgresChannelMemberStore(db),
+        channelMembers: { isMember: async () => false } as never,
+      }),
     }),
     store: createPostgresEgressAccessRead(db),
   });
@@ -284,6 +296,415 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await pool.close();
+});
+
+/** One request to a connection's address, from a session made above. */
+async function requested(
+  sessionId: string,
+  workspaceId: string,
+  agentId: string,
+  of: {
+    minute: number;
+    connectionId: string;
+    keySubject: string | null;
+    requester: string;
+  },
+) {
+  await pool.query(
+    `INSERT INTO egress_requests (id, workspace_id, agent_id, session_id, attempt_id, requester_kind, requester_id, connection_id, key_subject, key_version, method, host, port, path, allowed_at)
+     SELECT $1, $2, $3, $4, id, 'user', $5, $6, $7, $8, 'GET', 'api.example.com', 443, '/v1?q=***', $9 FROM attempts WHERE session_id = $4`,
+    [
+      crypto.randomUUID(),
+      workspaceId,
+      agentId,
+      sessionId,
+      of.requester,
+      of.connectionId,
+      of.keySubject,
+      of.keySubject === null ? null : 1,
+      at(of.minute),
+    ],
+  );
+}
+
+describe("the requests to API connections' addresses", () => {
+  const connection = crypto.randomUUID();
+  const other = crypto.randomUUID();
+
+  beforeEach(async () => {
+    await requested(sessionsOf.a1First, ws.a, agentsOf.a1, {
+      minute: 1,
+      connectionId: connection,
+      keySubject: "workspace",
+      requester: "person-1",
+    });
+    await requested(sessionsOf.a1Second, ws.a, agentsOf.a1, {
+      minute: 2,
+      connectionId: other,
+      keySubject: `agent:${agentsOf.a1}`,
+      requester: "person-2",
+    });
+    await requested(sessionsOf.a2, ws.a, agentsOf.a2, {
+      minute: 3,
+      connectionId: connection,
+      keySubject: null,
+      requester: "person-1",
+    });
+  });
+
+  test("[보안] an admin reads every agent's, an agent's admin its own agent's alone, and no one another workspace's", async () => {
+    const all = await accesses.listWorkspaceEgressRequests(admin(), {
+      limit: 2,
+    });
+    const rest = await accesses.listWorkspaceEgressRequests(admin(), {
+      limit: 2,
+      cursor: all.next_cursor ?? "",
+    });
+    expect(
+      [...all.items, ...rest.items].map((item) => [
+        item.agent_id,
+        item.key_level,
+      ]),
+    ).toEqual([
+      [agentsOf.a2, "none"],
+      [agentsOf.a1, "agent"],
+      [agentsOf.a1, "workspace"],
+    ]);
+    expect(rest.next_cursor).toBeNull();
+    const own = await accesses.listAgentEgressRequests(
+      agentAdmin(),
+      agentsOf.a1,
+      { limit: 50 },
+    );
+    expect(own.items.map((item) => item.agent_id)).toEqual([
+      agentsOf.a1,
+      agentsOf.a1,
+    ]);
+    for (const denied of [
+      accesses.listWorkspaceEgressRequests(agentAdmin(), { limit: 50 }),
+      accesses.listWorkspaceEgressRequests(member(), { limit: 50 }),
+      accesses.listWorkspaceEgressRequests(adminKey(), { limit: 50 }),
+      accesses.listAgentEgressRequests(agentAdmin(), agentsOf.a2, {
+        limit: 50,
+      }),
+    ]) {
+      expect(await refusal(denied)).toBe("FORBIDDEN");
+    }
+    expect(
+      await refusal(
+        accesses.listAgentEgressRequests(adminB(), agentsOf.a1, { limit: 50 }),
+      ),
+    ).toBe("NOT_FOUND");
+    const elsewhere = await accesses.listWorkspaceEgressRequests(adminB(), {
+      limit: 50,
+    });
+    expect(elsewhere.items).toEqual([]);
+    expect(elsewhere.unseen).toEqual([]);
+  });
+
+  test("[보안] a row of another workspace is no line and no total, though its session is one the reader views", async () => {
+    // Only the row's workspace keeps it out: the session is in this one.
+    await requested(sessionsOf.a1Second, ws.b, agentsOf.a1, {
+      minute: 9,
+      connectionId: other,
+      keySubject: "workspace",
+      requester: "person-2",
+    });
+    expect(await listed(admin())).toEqual({
+      lines: [at(2), at(1)],
+      unseen: [],
+    });
+    await sharedAs(sessionsOf.a1Second, "private");
+    expect(await listed(admin())).toEqual({
+      lines: [at(1)],
+      unseen: [[other, 1]],
+    });
+  });
+
+  test("[보안] a listed path shows the names of its query alone, whatever the row holds", async () => {
+    await pool.query(
+      "UPDATE egress_requests SET path = '/v1/items?q=***&left-over' WHERE session_id = $1",
+      [sessionsOf.a1First],
+    );
+    const page = await accesses.listWorkspaceEgressRequests(admin(), {
+      limit: 50,
+    });
+    expect(page.items.map((item) => item.path)).toContain(
+      "/v1/items?q=***&***",
+    );
+    expect(JSON.stringify(page)).not.toContain("left-over");
+  });
+
+  test("the filters name a connection, whose key went out and who asked", async () => {
+    const found = async (query: object) =>
+      (
+        await accesses.listWorkspaceEgressRequests(admin(), {
+          limit: 50,
+          ...query,
+        })
+      ).items.map((item) => item.allowed_at);
+    expect(await found({ connection_id: connection })).toEqual([at(3), at(1)]);
+    expect(await found({ key_level: "workspace" })).toEqual([at(1)]);
+    expect(await found({ key_level: "agent" })).toEqual([at(2)]);
+    expect(await found({ key_level: "none" })).toEqual([at(3)]);
+    expect(await found({ requester_id: "person-2" })).toEqual([at(2)]);
+  });
+
+  const dmOf = async (sessionId: string, personUserId: string) => {
+    const id = crypto.randomUUID();
+    await db.insert(schema.conversations).values({
+      id,
+      workspaceId: ws.a,
+      agentId: agentsOf.a1,
+      kind: "dm",
+      personUserId,
+    });
+    await pool.query(
+      "UPDATE sessions SET parent_conversation_id = $1 WHERE id = $2",
+      [id, sessionId],
+    );
+  };
+  const sharedAs = async (sessionId: string, scope: string) => {
+    await pool.query(
+      "UPDATE sessions SET created_by_user_id = $1 WHERE id = $2",
+      [people.member, sessionId],
+    );
+    await pool.query(
+      `INSERT INTO session_shares (session_id, owner_id, workspace_id, scope, revision) VALUES ($1, $2::text, $2::uuid, $3, 1)
+       ON CONFLICT (session_id) DO UPDATE SET scope = $3, revision = session_shares.revision + 1`,
+      [sessionId, ws.a, scope],
+    );
+  };
+  const privateChannelOf = async (sessionId: string) => {
+    const installationId = crypto.randomUUID();
+    const id = crypto.randomUUID();
+    const channelId = "C0PRIVATE";
+    await db.insert(schema.slackInstallations).values({
+      id: installationId,
+      workspaceId: ws.a,
+      appId: "A0LIST",
+      teamId: "T0LIST",
+    });
+    await db.insert(schema.surfaceBindings).values({
+      id: crypto.randomUUID(),
+      workspaceId: ws.a,
+      agentId: agentsOf.a1,
+      surface: "slack",
+      installationId,
+      externalSurfaceId: channelId,
+      surfaceKind: "private_channel",
+      mode: "on",
+      ceilingActions: [],
+      ceilingDisclosure: "summary",
+    });
+    await db.insert(schema.channelContexts).values({
+      id: crypto.randomUUID(),
+      workspaceId: ws.a,
+      teamId: "T0LIST",
+      channelId,
+    });
+    await db.insert(schema.conversations).values({
+      id,
+      workspaceId: ws.a,
+      agentId: agentsOf.a1,
+      kind: "channel",
+      teamId: "T0LIST",
+      channelId,
+    });
+    await pool.query(
+      "UPDATE sessions SET parent_conversation_id = $1 WHERE id = $2",
+      [id, sessionId],
+    );
+  };
+  /** The session as the cleanup of unused sessions left it, still restorable. */
+  const cleanedUp = (sessionId: string) =>
+    pool.query(
+      `INSERT INTO session_cleanups (session_id, workspace_id, state, notice_id,
+         period_days, last_used_at, notified_at, slack_notice,
+         notice_settled_at, delete_after, deleted_at, purge_after)
+       VALUES ($1, $2, 'deleted', $3, 90, now() - interval '100 days',
+         now() - interval '10 days', 'sent', now() - interval '10 days',
+         now() - interval '3 days', now() - interval '3 days',
+         now() + interval '27 days')`,
+      [sessionId, ws.a, crypto.randomUUID()],
+    );
+  const listed = async (reader: Caller, query: object = {}) => {
+    const page = await accesses.listAgentEgressRequests(reader, agentsOf.a1, {
+      limit: 50,
+      ...query,
+    });
+    return {
+      lines: page.items.map((item) => item.allowed_at),
+      unseen: page.unseen?.map((total) => [
+        total.connection_id,
+        total.requests,
+      ]),
+    };
+  };
+
+  test.each([
+    ["another person's DM", () => dmOf(sessionsOf.a1First, people.member)],
+    ["a private session", () => sharedAs(sessionsOf.a1First, "private")],
+    ["a private channel", () => privateChannelOf(sessionsOf.a1First)],
+    ["a cleaned-up session", () => cleanedUp(sessionsOf.a1First)],
+  ])(
+    "[보안] a request of %s is no line to an admin or an agent's admin, only a total",
+    async (_name, hide) => {
+      await hide();
+      for (const reader of [admin(), agentAdmin()]) {
+        expect(await listed(reader)).toEqual({
+          lines: [at(2)],
+          unseen: [[connection, 1]],
+        });
+        expect(await listed(reader, { requester_id: "person-1" })).toEqual({
+          lines: [],
+          unseen: undefined,
+        });
+        expect(await listed(reader, { connection_id: connection })).toEqual({
+          lines: [],
+          unseen: [[connection, 1]],
+        });
+        expect(await listed(reader, { connection_id: other })).toEqual({
+          lines: [at(2)],
+          unseen: [],
+        });
+        expect(await listed(reader, { key_level: "agent" })).toEqual({
+          lines: [at(2)],
+          unseen: [],
+        });
+      }
+    },
+  );
+
+  test("[보안] a session closed to guests is no line to a guest who administers, only a total", async () => {
+    await pool.query(
+      "UPDATE sessions SET closed_to_guests = true WHERE id = $1",
+      [sessionsOf.a1First],
+    );
+    for (const reader of [admin(), agentAdmin()]) {
+      expect((await listed(reader)).lines).toEqual([at(2), at(1)]);
+    }
+    linkedKind = "guest";
+    for (const reader of [admin(), agentAdmin()]) {
+      expect(await listed(reader)).toEqual({
+        lines: [at(2)],
+        unseen: [[connection, 1]],
+      });
+    }
+  });
+
+  test("a row that names no connection is listed and totalled", async () => {
+    await pool.exec(
+      "ALTER TABLE egress_requests ALTER COLUMN connection_id DROP NOT NULL",
+    );
+    await pool.query(
+      "UPDATE egress_requests SET connection_id = NULL WHERE session_id = $1",
+      [sessionsOf.a1First],
+    );
+    const list = () =>
+      accesses.listAgentEgressRequests(admin(), agentsOf.a1, { limit: 50 });
+    expect(
+      listEgressRequestsResponseSchema.parse(await list()).items.at(-1),
+    ).toMatchObject({ connection_id: null, connection_name: null });
+    await sharedAs(sessionsOf.a1First, "private");
+    expect(
+      listEgressRequestsResponseSchema.parse(await list()).unseen,
+    ).toMatchObject([
+      { connection_id: null, connection_name: null, requests: 1 },
+    ]);
+  });
+
+  test("[보안] the DM's own person reads its line, and the next read follows a changed share", async () => {
+    await dmOf(sessionsOf.a1First, people.admin);
+    await sharedAs(sessionsOf.a1Second, "private");
+    expect((await listed(admin())).lines).toEqual([at(1)]);
+    expect((await listed(agentAdmin())).lines).toEqual([]);
+    await sharedAs(sessionsOf.a1Second, "workspace");
+    expect(await listed(agentAdmin())).toEqual({
+      lines: [at(2)],
+      unseen: [[connection, 1]],
+    });
+  });
+
+  test("[보안] a total has a connection, an address, two counts and a date, over the reader's reach alone", async () => {
+    await pool.query(
+      "UPDATE egress_requests SET status = 500 WHERE session_id = $1",
+      [sessionsOf.a1First],
+    );
+    for (const [minute, status, endReason] of [
+      [4, 200, "done"],
+      [5, null, "upstream_failed"],
+      [6, 200, "echo_cut"],
+      [7, 200, "client_closed"],
+      [8, null, null],
+    ] as const) {
+      await requested(sessionsOf.a1First, ws.a, agentsOf.a1, {
+        minute,
+        connectionId: connection,
+        keySubject: "workspace",
+        requester: "person-1",
+      });
+      await pool.query(
+        "UPDATE egress_requests SET status = $1, end_reason = $2 WHERE allowed_at = $3",
+        [status, endReason, at(minute)],
+      );
+    }
+    // Every one but the last has been told how it ended.
+    await pool.query(
+      "UPDATE egress_requests SET ended_at = now() WHERE allowed_at < $1 AND session_id = $2",
+      [at(8), sessionsOf.a1First],
+    );
+    await sharedAs(sessionsOf.a1First, "private");
+    await sharedAs(sessionsOf.a2, "private");
+    const total = {
+      connection_id: connection,
+      connection_name: null,
+      host: "api.example.com",
+      port: 443,
+      requests: 6,
+      failed: 3,
+      unknown_end: 1,
+      last_used_on: "2026-12-08",
+    };
+    expect(
+      (
+        await accesses.listAgentEgressRequests(agentAdmin(), agentsOf.a1, {
+          limit: 50,
+        })
+      ).unseen,
+    ).toEqual([total]);
+    expect(
+      (await accesses.listWorkspaceEgressRequests(admin(), { limit: 50 }))
+        .unseen,
+    ).toEqual([{ ...total, requests: 7, unknown_end: 2 }]);
+  });
+
+  test("[보안] pages hold the reader's lines alone: hidden ones neither shorten a page nor leave a next one", async () => {
+    // Newer than every line the reader may view, and older than them.
+    for (const [minute, session] of [
+      [0, sessionsOf.a2],
+      [9, sessionsOf.a2],
+    ] as const) {
+      await requested(session, ws.a, agentsOf.a2, {
+        minute,
+        connectionId: connection,
+        keySubject: null,
+        requester: "person-1",
+      });
+    }
+    await sharedAs(sessionsOf.a2, "private");
+    const first = await accesses.listWorkspaceEgressRequests(admin(), {
+      limit: 1,
+    });
+    expect(first.items.map((item) => item.allowed_at)).toEqual([at(2)]);
+    const last = await accesses.listWorkspaceEgressRequests(admin(), {
+      limit: 1,
+      cursor: first.next_cursor ?? "",
+    });
+    expect(last.items.map((item) => item.allowed_at)).toEqual([at(1)]);
+    expect(last.next_cursor).toBeNull();
+    expect(last.unseen).toBeUndefined();
+  });
 });
 
 describe("the workspace's reached addresses", () => {

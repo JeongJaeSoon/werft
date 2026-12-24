@@ -38,7 +38,7 @@ export interface OperationsFormat {
   readonly percent: (a: number, b: number) => string;
   /** A `cost_usd` string as "$1,045.48". */
   readonly usd: (amount: string | number) => string;
-  /** A token count in the locale's large units: "3,816만", "38.2M". */
+  /** A token count, written the same in every language: "38.2M", "512K", "4.2K". */
   readonly tokens: (n: number) => string;
   /** "2 GB", "512 MB". */
   readonly bytes: (n: number) => string;
@@ -46,7 +46,7 @@ export interface OperationsFormat {
   readonly clock: (iso: string, timeZone?: string) => string;
 }
 
-export type OperationsTab = "usage" | "now" | "tools" | "limits";
+export type OperationsTab = "usage" | "calls" | "now" | "tools" | "limits";
 
 export interface OperationsHeadMessages {
   readonly title: string;
@@ -145,24 +145,6 @@ export interface UsageOutcomesMessages {
   readonly fileChangesNone: string;
 }
 
-export interface UsageTokenMixMessages {
-  readonly title: string;
-  readonly description: (total: string) => string;
-  readonly input: string;
-  readonly output: string;
-  readonly cacheRead: string;
-  readonly cacheWrite: string;
-  readonly share: (label: string) => string;
-  /** "입력 대 출력 2.0 : 1", fresh input over output. */
-  readonly ioRatio: (ratio: string) => string;
-  readonly write5m: string;
-  readonly write1h: string;
-  /** A finer kind nested under its own: "그 가운데 5분 캐시". */
-  readonly of: (part: string) => string;
-  /** That kind's share of its own kind: "캐시 쓰기의 68%". */
-  readonly ofKind: (kind: string, percent: string) => string;
-}
-
 /**
  * The period-totals card's own words, the mockup's tiles; the rest read
  * `usageKpis`, which the overview's figures share.
@@ -182,11 +164,10 @@ export interface UsageTotalsMessages {
   readonly estimated: string;
 }
 
-/** The session, run time and token cards: a total over a daily chart. */
+/** The session and run time cards: a total over a daily chart. */
 export interface UsageTrendMessages {
   readonly sessions: string;
   readonly runTime: string;
-  readonly tokens: string;
   /** The hidden table's date column. */
   readonly day: string;
   /** A y tick of the run time chart: "1.5시간". */
@@ -330,6 +311,15 @@ export interface ToolDetailMessages {
     readonly peakDay: string;
     readonly peak: string;
   }) => string;
+  readonly perHour: string;
+  readonly perHourNote: (hours: number) => string;
+  readonly perHourChart: (parts: {
+    readonly name: string;
+    readonly hours: number;
+    readonly total: string;
+    readonly peakHour: string;
+    readonly peak: string;
+  }) => string;
   readonly recent: string;
   readonly callSort: string;
   readonly callSortBy: Readonly<Record<ToolCallSort, string>>;
@@ -353,7 +343,6 @@ export interface OperationsMessages {
   readonly usageCostTable: UsageCostTableMessages;
   readonly usageInitiatorSplit: UsageInitiatorSplitMessages;
   readonly usageOutcomes: UsageOutcomesMessages;
-  readonly usageTokenMix: UsageTokenMixMessages;
   readonly usageTotals: UsageTotalsMessages;
   readonly usageTrend: UsageTrendMessages;
   readonly usageToolCalls: UsageToolCallsMessages;
@@ -365,13 +354,8 @@ function format(
   hours: (h: number, m: number) => string,
   minutes: (m: number) => string,
   seconds: (s: string) => string,
-  units?: readonly [string, string],
 ): OperationsFormat {
   const nf = new Intl.NumberFormat(locale === "ko" ? "ko-KR" : locale);
-  const compact = new Intl.NumberFormat(locale, {
-    notation: "compact",
-    maximumFractionDigits: 1,
-  });
   const duration = (s: number) => {
     const h = Math.floor(s / 3600);
     const m = Math.floor((s % 3600) / 60);
@@ -395,15 +379,11 @@ function format(
           ? "<$0.01"
           : `$${Number(amount).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
     tokens: (n) =>
-      !units
-        ? n >= 1e4
-          ? compact.format(n)
-          : nf.format(n)
-        : n >= 1e8
-          ? `${(n / 1e8).toFixed(1)}${units[0]}`
-          : n >= 1e4
-            ? `${nf.format(Math.round(n / 1e4))}${units[1]}`
-            : nf.format(n),
+      n >= 999_500
+        ? `${(n / 1e6).toFixed(1)}M`
+        : n >= 1e3
+          ? `${n < 1e4 ? Math.round(n / 100) / 10 : Math.round(n / 1e3)}K`
+          : String(Math.round(n)),
     bytes: (n) =>
       n >= 1073741824
         ? `${(n / 1073741824).toFixed(1).replace(/\.0$/, "")} GB`
@@ -453,7 +433,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         (h, m) => `${h}시간 ${m}분`,
         (m) => `${m}분`,
         (s) => `${s}초`,
-        ["억", "만"],
       ),
       unknownPrice: {
         noAmount: "금액 미상",
@@ -541,6 +520,10 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         perDayNote: (days) => `최근 ${days}일`,
         perDayChart: ({ name, days, total, peakDay, peak }) =>
           `${name} 일자별 호출, 최근 ${days}일, 합계 ${total}번, 가장 많은 날 ${peakDay} ${peak}번`,
+        perHour: "시간별 호출",
+        perHourNote: (hours) => `최근 ${hours}시간, UTC`,
+        perHourChart: ({ name, hours, total, peakHour, peak }) =>
+          `${name} 시간별 호출, 최근 ${hours}시간, 합계 ${total}번, 가장 많은 시각 ${peakHour} ${peak}번`,
         recent: "최근 호출",
         callSort: "호출 정렬",
         callSortBy: { recent: "최근", slowest: "느린 순" },
@@ -554,6 +537,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         tabs: "사용량 탭",
         tab: {
           usage: "비용",
+          calls: "모델 호출",
           now: "지금 도는 것",
           tools: "도구 활동",
           limits: "에이전트 예산",
@@ -604,21 +588,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           `파일 추가 ${added} · 수정 ${modified} · 삭제 ${removed}${unrecorded === null ? "" : ` · 기록 없음 ${unrecorded}건`}`,
         fileChangesNone: "변경 종류 기록 없음",
       },
-      usageTokenMix: {
-        title: "토큰 구성과 캐시",
-        description: (total) =>
-          `모든 호출의 토큰 ${total}을 종류별로 나눴습니다`,
-        input: "입력",
-        output: "출력",
-        cacheRead: "캐시 읽기",
-        cacheWrite: "캐시 쓰기",
-        share: (label) => `${label} 토큰 비율`,
-        ioRatio: (ratio) => `입력 대 출력 ${ratio} : 1`,
-        write5m: "5분 캐시",
-        write1h: "1시간 캐시",
-        of: (part) => `그 가운데 ${part}`,
-        ofKind: (kind, percent) => `${kind}의 ${percent}`,
-      },
       usageTotals: {
         title: "기간 합계",
         cost: "비용",
@@ -626,7 +595,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         tokensNote: "모든 호출의 토큰",
         perSession: "세션당 비용",
         perSessionNote: "세션 비용 ÷ 세션 수",
-        cacheHit: "캐시 적중률",
+        cacheHit: "캐시 사용 비율",
         cacheHitNote: "캐시에서 읽은 입력",
         runTimeNote: "답을 기다린 시간 포함",
         estimated: "추정",
@@ -634,7 +603,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       usageTrend: {
         sessions: "세션 수",
         runTime: "실행 시간",
-        tokens: "토큰",
         day: "날짜",
         hours: (hours) => `${hours}시간`,
         chart: (title, days, unit) =>
@@ -660,7 +628,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         (h, m) => `${h}時間${m}分`,
         (m) => `${m}分`,
         (s) => `${s}秒`,
-        ["億", "万"],
       ),
       unknownPrice: {
         noAmount: "金額不明",
@@ -747,6 +714,10 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         perDayNote: (days) => `直近${days}日`,
         perDayChart: ({ name, days, total, peakDay, peak }) =>
           `${name} の日別の呼び出し、直近${days}日、合計${total}回、最も多い日 ${peakDay} ${peak}回`,
+        perHour: "時間別の呼び出し",
+        perHourNote: (hours) => `直近${hours}時間、UTC`,
+        perHourChart: ({ name, hours, total, peakHour, peak }) =>
+          `${name} の時間別の呼び出し、直近${hours}時間、合計${total}回、最も多い時刻 ${peakHour} ${peak}回`,
         recent: "最近の呼び出し",
         callSort: "呼び出しの並べ替え",
         callSortBy: { recent: "最近", slowest: "遅い順" },
@@ -760,6 +731,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         tabs: "利用状況のタブ",
         tab: {
           usage: "費用",
+          calls: "モデル呼び出し",
           now: "現在の稼働",
           tools: "ツールの利用",
           limits: "エージェントの予算",
@@ -811,21 +783,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           `ファイル 追加 ${added}・変更 ${modified}・削除 ${removed}${unrecorded === null ? "" : `・記録なし ${unrecorded} 件`}`,
         fileChangesNone: "変更の種類は記録なし",
       },
-      usageTokenMix: {
-        title: "トークン構成とキャッシュ",
-        description: (total) =>
-          `すべての呼び出しのトークン ${total} を種類別に分けました`,
-        input: "入力",
-        output: "出力",
-        cacheRead: "キャッシュ読み取り",
-        cacheWrite: "キャッシュ書き込み",
-        share: (label) => `${label} のトークン比率`,
-        ioRatio: (ratio) => `入力 対 出力 ${ratio} : 1`,
-        write5m: "5分キャッシュ",
-        write1h: "1時間キャッシュ",
-        of: (part) => `うち ${part}`,
-        ofKind: (kind, percent) => `${kind}の${percent}`,
-      },
       usageTotals: {
         title: "期間の合計",
         cost: "費用",
@@ -833,7 +790,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         tokensNote: "全呼び出しのトークン",
         perSession: "セッションあたりの費用",
         perSessionNote: "費用 ÷ セッション数",
-        cacheHit: "キャッシュヒット率",
+        cacheHit: "キャッシュ利用率",
         cacheHitNote: "キャッシュ済み入力",
         runTimeNote: "回答待ちの時間を含む",
         estimated: "推定",
@@ -841,7 +798,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       usageTrend: {
         sessions: "セッション数",
         runTime: "実行時間",
-        tokens: "トークン",
         day: "日付",
         hours: (hours) => `${hours}時間`,
         chart: (title, days, unit) =>
@@ -956,6 +912,10 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         perDayNote: (days) => `Last ${days} days`,
         perDayChart: ({ name, days, total, peakDay, peak }) =>
           `${name} calls per day, last ${days} days, ${total} in all, most on ${peakDay} with ${peak}`,
+        perHour: "Calls per hour",
+        perHourNote: (hours) => `Last ${hours} hours, UTC`,
+        perHourChart: ({ name, hours, total, peakHour, peak }) =>
+          `${name} calls per hour, last ${hours} hours, ${total} in all, most at ${peakHour} with ${peak}`,
         recent: "Recent calls",
         callSort: "Sort calls",
         callSortBy: { recent: "Recent", slowest: "Slowest" },
@@ -969,6 +929,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         tabs: "Usage tabs",
         tab: {
           usage: "Cost",
+          calls: "Model calls",
           now: "Running now",
           tools: "Tool activity",
           limits: "Agent budgets",
@@ -1020,21 +981,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           `Files added ${added} · modified ${modified} · removed ${removed}${unrecorded === null ? "" : ` · ${unrecorded} not recorded`}`,
         fileChangesNone: "Change kinds not recorded",
       },
-      usageTokenMix: {
-        title: "Token mix and cache",
-        description: (total) => `${total} tokens from every call, by type`,
-        input: "Input",
-        output: "Output",
-        cacheRead: "Cache read",
-        cacheWrite: "Cache write",
-        share: (label) => `${label} share of tokens`,
-        ioRatio: (ratio) => `Input to output ${ratio} : 1`,
-        write5m: "5-minute cache",
-        write1h: "1-hour cache",
-        // Mid-sentence, so the kind's name in lower case.
-        of: (part) => `of which ${part.toLowerCase()}`,
-        ofKind: (kind, percent) => `${percent} of ${kind.toLowerCase()}`,
-      },
       usageTotals: {
         title: "Totals for the period",
         cost: "Cost",
@@ -1042,7 +988,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         tokensNote: "Tokens of every call",
         perSession: "Cost per session",
         perSessionNote: "Session cost ÷ sessions",
-        cacheHit: "Cache hit rate",
+        cacheHit: "Cache use",
         cacheHitNote: "Input read from cache",
         runTimeNote: "Incl. waiting time",
         estimated: "Est.",
@@ -1050,7 +996,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       usageTrend: {
         sessions: "Sessions",
         runTime: "Run time",
-        tokens: "Tokens",
         day: "Date",
         hours: (hours) => `${hours}h`,
         chart: (title, days, unit) =>

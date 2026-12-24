@@ -25,13 +25,13 @@ export function wireEgressLedgers(
     db: Parameters<typeof createProviderLine>[0];
     logger: ProviderExchangeDeps["logger"];
     sessionBudget: () => Promise<SessionBudget>;
-    modelCallRecordsDropped: (count: number) => void;
+    counters: { modelCallRecordsDropped: { add: (count: number) => void } };
   },
 ) {
   return {
     modelCalls: {
       record: (call: EndedModelCall) => recordModelCall(deps.db, call),
-      dropped: deps.modelCallRecordsDropped,
+      dropped: deps.counters.modelCallRecordsDropped.add,
     },
     exchanges: providerExchangesOf({
       ...providerExchangeStores(deps.db, {

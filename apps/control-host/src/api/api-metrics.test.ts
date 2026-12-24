@@ -13,6 +13,7 @@ import {
   createSlackEventResponses,
   EGRESS_AUTHORIZER_REFUSALS_METRIC,
   EGRESS_AUTHORIZER_REFUSED_EVENT,
+  MODEL_CALL_DAYS_UNLIKE_METRIC,
   MODEL_CALL_RECORDS_DROPPED_METRIC,
   SLACK_EVENT_RESPONSES_METRIC,
   serveApiMetrics,
@@ -193,6 +194,7 @@ describe("the egress authorizer listener's refusals", () => {
     counters.slackEventResponses.count(429);
     counters.modelCallRecordsDropped.add(2);
     counters.modelCallRecordsDropped.add(3);
+    counters.modelCallDaysUnlike.add();
     const server = serveApiMetrics(
       { METRICS_PORT: "0" },
       counters,
@@ -208,6 +210,7 @@ describe("the egress authorizer listener's refusals", () => {
     expect(refusals(text, "401")).toBe("0");
     expect(sample(text, "429")).toBe("1");
     expect(text).toContain(`\n${MODEL_CALL_RECORDS_DROPPED_METRIC} 5\n`);
+    expect(text).toContain(`\n${MODEL_CALL_DAYS_UNLIKE_METRIC} 1\n`);
   });
 });
 
