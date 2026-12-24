@@ -2,10 +2,8 @@ import type { SettingsEntries } from "@werft-ai/platform";
 import { repositoriesSection } from "../github/setting-section.ts";
 import type { Database } from "../queries.ts";
 import { secretOwnerWorkspace } from "../sessions/installation-settings.ts";
-import {
-  connectionsSection,
-  storedLast4,
-} from "../sessions/setting-section.ts";
+import { storedLast4 } from "../sessions/sealed-last4.ts";
+import { connectionsSection } from "../sessions/setting-section.ts";
 
 /** The model connections and repositories in use, as an export reads them. */
 export async function exportedEntries(db: Database): Promise<{

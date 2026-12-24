@@ -538,6 +538,7 @@ integration(
       });
       expect(read.invalid).toEqual([]);
       expect(read.stored.size).toBe(0);
+      const store = createPostgresSettingsDocumentStore(db, KEY);
       const exported = await exportedEntries(db);
       const plan = await store.importEntries(
         parseSettingsDocument(settingsDocumentOf(exported.entries)),
