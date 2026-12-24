@@ -17,12 +17,8 @@ export const sessionRecordKo = {
   "session.record.routine": "루틴",
   "session.record.routineName": "“{name}”",
   "session.record.routineStarted": "시작함",
-  "session.record.reminder": "리마인드",
-  "session.record.sent": "보냄",
-  "session.record.watch": "지켜보기",
-  "session.record.watching": "지켜보는 중",
-  "session.record.paused": "멈춤",
-  "session.record.nextCheck": "다음 확인 {time}",
+  "session.record.continued": "이어서 함",
+  "session.record.watch": "지켜보는 중",
   "session.record.toolsSkipped.sharedChannel":
     "다른 조직에 공유했거나 초대 중인 채널이라 워크스페이스에 연결된 도구를 쓰지 않았습니다",
   "session.record.toolsSkipped.requester":
@@ -58,12 +54,8 @@ export const sessionRecordEn: Record<keyof typeof sessionRecordKo, string> = {
   "session.record.routine": "Routine",
   "session.record.routineName": "“{name}”",
   "session.record.routineStarted": "Started",
-  "session.record.reminder": "Reminder",
-  "session.record.sent": "Sent",
-  "session.record.watch": "Watch",
-  "session.record.watching": "Watching",
-  "session.record.paused": "Paused",
-  "session.record.nextCheck": "Next check {time}",
+  "session.record.continued": "Went on",
+  "session.record.watch": "Watching",
   "session.record.toolsSkipped.sharedChannel":
     "The channel is shared with another organization or has a pending invitation to one, so tools connected to the workspace were not used",
   "session.record.toolsSkipped.requester":
@@ -99,12 +91,8 @@ export const sessionRecordJa: Record<keyof typeof sessionRecordKo, string> = {
   "session.record.routine": "ルーティン",
   "session.record.routineName": "「{name}」",
   "session.record.routineStarted": "開始",
-  "session.record.reminder": "リマインド",
-  "session.record.sent": "送信済み",
-  "session.record.watch": "見守り",
-  "session.record.watching": "見守り中",
-  "session.record.paused": "停止",
-  "session.record.nextCheck": "次の確認 {time}",
+  "session.record.continued": "続けて作業",
+  "session.record.watch": "見守り中",
   "session.record.toolsSkipped.sharedChannel":
     "他の組織と共有中、または招待中のチャンネルのため、ワークスペースに接続されたツールは使いませんでした",
   "session.record.toolsSkipped.requester":

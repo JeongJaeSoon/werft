@@ -124,6 +124,20 @@ test("an audit read of a session leaves out Slack instructions and their titles 
   expect(answer.session.forks?.map((fork) => fork.title)).toEqual([null]);
 });
 
+test("a turn whose instruction is left out carries only the fields named for it", async () => {
+  const item = {
+    ...turn("slack", LINK),
+    person_message: "words",
+    brief: { goal: "goal", done_when: "when" },
+    added_later: "words",
+  };
+  const [hidden] = (await auditRead(new Set(), [item]).read).turns.items;
+  expect(JSON.stringify(hidden)).not.toMatch(/words|goal|when/);
+  expect(hidden).toMatchObject({ turn_id: "0", slack_permalink: LINK });
+  const [shown] = (await auditRead(null, [item]).read).turns.items;
+  expect(shown).toMatchObject({ person_message: "words", brief: item.brief });
+});
+
 test("an audit read's turns name their routine as other reads do", async () => {
   const startingRoutine = {
     id: "r",

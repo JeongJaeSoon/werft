@@ -257,11 +257,7 @@ function Row({
   const name = session.title ?? withheld ?? session.id;
   const agentName =
     session.agent?.name ??
-    t(
-      session.agent_hidden
-        ? "sessionList.agentHidden"
-        : "sessionList.agentNone",
-    );
+    t(session.agent_hidden ? "session.agent.hidden" : "sessionList.agentNone");
   const requester = useSessionRequester()(session);
   const cost = session.cost_usd === undefined ? unknown : usd(session.cost_usd);
   const atWork = AT_WORK.has(session.status);
