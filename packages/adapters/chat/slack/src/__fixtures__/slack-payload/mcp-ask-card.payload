@@ -13,7 +13,7 @@
         },
         {
           "text": {
-            "text": "The account this channel uses couldn't do that in Linear. Try again with another account? The answer goes to <@U0ASKER> only.",
+            "text": "The account this channel uses couldn't do that in Linear. Try again with another account? The answer goes to <@U0ASKER> only.\nPeople who can use this agent can also see it on the Werft web.",
             "type": "mrkdwn"
           },
           "type": "section"
@@ -83,7 +83,7 @@
           "type": "actions"
         }
       ],
-      "text": "The account this channel uses couldn't do that in Linear. Try again with another account? The answer goes to <@U0ASKER> only."
+      "text": "The account this channel uses couldn't do that in Linear. Try again with another account? The answer goes to <@U0ASKER> only.\nPeople who can use this agent can also see it on the Werft web."
     },
     "ja": {
       "blocks": [
@@ -98,7 +98,7 @@
         },
         {
           "text": {
-            "text": "このチャンネルで使うアカウントではLinearで実行できませんでした。別のアカウントでもう一度試しますか？回答は<@U0ASKER>さんだけに送ります。",
+            "text": "このチャンネルで使うアカウントではLinearで実行できませんでした。別のアカウントでもう一度試しますか？回答は<@U0ASKER>さんだけに送ります。\nWerft のウェブでも、このエージェントを使える人が見られます。",
             "type": "mrkdwn"
           },
           "type": "section"
@@ -168,7 +168,7 @@
           "type": "actions"
         }
       ],
-      "text": "このチャンネルで使うアカウントではLinearで実行できませんでした。別のアカウントでもう一度試しますか？回答は<@U0ASKER>さんだけに送ります。"
+      "text": "このチャンネルで使うアカウントではLinearで実行できませんでした。別のアカウントでもう一度試しますか？回答は<@U0ASKER>さんだけに送ります。\nWerft のウェブでも、このエージェントを使える人が見られます。"
     },
     "ko": {
       "blocks": [
@@ -183,7 +183,7 @@
         },
         {
           "text": {
-            "text": "이 채널에서 쓰는 계정으로는 Linear에서 하지 못했어요. 다른 계정으로 다시 해 볼까요? 답은 <@U0ASKER>님에게만 보내요.",
+            "text": "이 채널에서 쓰는 계정으로는 Linear에서 하지 못했어요. 다른 계정으로 다시 해 볼까요? 답은 <@U0ASKER>님에게만 보내요.\nWerft 웹에서도 이 에이전트를 쓸 수 있는 사람이 봅니다.",
             "type": "mrkdwn"
           },
           "type": "section"
@@ -253,7 +253,7 @@
           "type": "actions"
         }
       ],
-      "text": "이 채널에서 쓰는 계정으로는 Linear에서 하지 못했어요. 다른 계정으로 다시 해 볼까요? 답은 <@U0ASKER>님에게만 보내요."
+      "text": "이 채널에서 쓰는 계정으로는 Linear에서 하지 못했어요. 다른 계정으로 다시 해 볼까요? 답은 <@U0ASKER>님에게만 보내요.\nWerft 웹에서도 이 에이전트를 쓸 수 있는 사람이 봅니다."
     }
   },
   "failed": {
@@ -270,7 +270,7 @@
         },
         {
           "text": {
-            "text": "The account this channel uses couldn't do that in Linear. Try again with another account? The answer goes to <@U0ASKER> only.",
+            "text": "The account this channel uses couldn't do that in Linear. Try again with another account? The answer goes to <@U0ASKER> only.\nPeople who can use this agent can also see it on the Werft web.",
             "type": "mrkdwn"
           },
           "type": "section"
@@ -330,7 +330,7 @@
           "type": "actions"
         }
       ],
-      "text": "The account this channel uses couldn't do that in Linear. Try again with another account? The answer goes to <@U0ASKER> only."
+      "text": "The account this channel uses couldn't do that in Linear. Try again with another account? The answer goes to <@U0ASKER> only.\nPeople who can use this agent can also see it on the Werft web."
     },
     "ja": {
       "blocks": [
@@ -345,7 +345,7 @@
         },
         {
           "text": {
-            "text": "このチャンネルで使うアカウントではLinearで実行できませんでした。別のアカウントでもう一度試しますか？回答は<@U0ASKER>さんだけに送ります。",
+            "text": "このチャンネルで使うアカウントではLinearで実行できませんでした。別のアカウントでもう一度試しますか？回答は<@U0ASKER>さんだけに送ります。\nWerft のウェブでも、このエージェントを使える人が見られます。",
             "type": "mrkdwn"
           },
           "type": "section"
@@ -405,7 +405,7 @@
           "type": "actions"
         }
       ],
-      "text": "このチャンネルで使うアカウントではLinearで実行できませんでした。別のアカウントでもう一度試しますか？回答は<@U0ASKER>さんだけに送ります。"
+      "text": "このチャンネルで使うアカウントではLinearで実行できませんでした。別のアカウントでもう一度試しますか？回答は<@U0ASKER>さんだけに送ります。\nWerft のウェブでも、このエージェントを使える人が見られます。"
     },
     "ko": {
       "blocks": [
@@ -420,7 +420,7 @@
         },
         {
           "text": {
-            "text": "이 채널에서 쓰는 계정으로는 Linear에서 하지 못했어요. 다른 계정으로 다시 해 볼까요? 답은 <@U0ASKER>님에게만 보내요.",
+            "text": "이 채널에서 쓰는 계정으로는 Linear에서 하지 못했어요. 다른 계정으로 다시 해 볼까요? 답은 <@U0ASKER>님에게만 보내요.\nWerft 웹에서도 이 에이전트를 쓸 수 있는 사람이 봅니다.",
             "type": "mrkdwn"
           },
           "type": "section"
@@ -480,7 +480,7 @@
           "type": "actions"
         }
       ],
-      "text": "이 채널에서 쓰는 계정으로는 Linear에서 하지 못했어요. 다른 계정으로 다시 해 볼까요? 답은 <@U0ASKER>님에게만 보내요."
+      "text": "이 채널에서 쓰는 계정으로는 Linear에서 하지 못했어요. 다른 계정으로 다시 해 볼까요? 답은 <@U0ASKER>님에게만 보내요.\nWerft 웹에서도 이 에이전트를 쓸 수 있는 사람이 봅니다."
     }
   },
   "write": {
@@ -497,7 +497,7 @@
         },
         {
           "text": {
-            "text": "In this channel, writing to Linear is done with the account of whoever asked. Do it with <@U0ASKER>'s account? The result goes to <@U0ASKER> only.",
+            "text": "In this channel, writing to Linear is done with the account of whoever asked. Do it with <@U0ASKER>'s account? The result goes to <@U0ASKER> only.\nPeople who can use this agent can also see it on the Werft web.",
             "type": "mrkdwn"
           },
           "type": "section"
@@ -547,7 +547,7 @@
           "type": "actions"
         }
       ],
-      "text": "In this channel, writing to Linear is done with the account of whoever asked. Do it with <@U0ASKER>'s account? The result goes to <@U0ASKER> only."
+      "text": "In this channel, writing to Linear is done with the account of whoever asked. Do it with <@U0ASKER>'s account? The result goes to <@U0ASKER> only.\nPeople who can use this agent can also see it on the Werft web."
     },
     "ja": {
       "blocks": [
@@ -562,7 +562,7 @@
         },
         {
           "text": {
-            "text": "このチャンネルでは、Linearへの書き込みは依頼した人のアカウントで行います。<@U0ASKER>さんのアカウントで行いますか？結果は<@U0ASKER>さんだけに送ります。",
+            "text": "このチャンネルでは、Linearへの書き込みは依頼した人のアカウントで行います。<@U0ASKER>さんのアカウントで行いますか？結果は<@U0ASKER>さんだけに送ります。\nWerft のウェブでも、このエージェントを使える人が見られます。",
             "type": "mrkdwn"
           },
           "type": "section"
@@ -612,7 +612,7 @@
           "type": "actions"
         }
       ],
-      "text": "このチャンネルでは、Linearへの書き込みは依頼した人のアカウントで行います。<@U0ASKER>さんのアカウントで行いますか？結果は<@U0ASKER>さんだけに送ります。"
+      "text": "このチャンネルでは、Linearへの書き込みは依頼した人のアカウントで行います。<@U0ASKER>さんのアカウントで行いますか？結果は<@U0ASKER>さんだけに送ります。\nWerft のウェブでも、このエージェントを使える人が見られます。"
     },
     "ko": {
       "blocks": [
@@ -627,7 +627,7 @@
         },
         {
           "text": {
-            "text": "이 채널에서 Linear에 쓰는 일은 부른 사람의 계정으로 해요. <@U0ASKER>님 계정으로 할까요? 결과는 <@U0ASKER>님에게만 보내요.",
+            "text": "이 채널에서 Linear에 쓰는 일은 부른 사람의 계정으로 해요. <@U0ASKER>님 계정으로 할까요? 결과는 <@U0ASKER>님에게만 보내요.\nWerft 웹에서도 이 에이전트를 쓸 수 있는 사람이 봅니다.",
             "type": "mrkdwn"
           },
           "type": "section"
@@ -677,7 +677,7 @@
           "type": "actions"
         }
       ],
-      "text": "이 채널에서 Linear에 쓰는 일은 부른 사람의 계정으로 해요. <@U0ASKER>님 계정으로 할까요? 결과는 <@U0ASKER>님에게만 보내요."
+      "text": "이 채널에서 Linear에 쓰는 일은 부른 사람의 계정으로 해요. <@U0ASKER>님 계정으로 할까요? 결과는 <@U0ASKER>님에게만 보내요.\nWerft 웹에서도 이 에이전트를 쓸 수 있는 사람이 봅니다."
     }
   }
 }

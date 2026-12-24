@@ -15,6 +15,7 @@ import {
 import type { SurfacePromptCard, ToolSummaryContext } from "@werft-ai/platform";
 import type { SlackTextGuard } from "./slack-outbox-render.ts";
 import { isSafeLink } from "./slack-presentation.ts";
+import { PROMPT_META_BLOCK, slackDate } from "./slack-prompt-expiry.ts";
 import { summarizeToolRequest, summaryRows } from "./slack-prompt-summary.ts";
 import {
   isDecidedResult,
@@ -545,13 +546,6 @@ function answersByButton(questions: PendingQuestion[]): boolean {
     only.options.length > 0 &&
     only.options.length <= OPTION_BUTTONS_MAX
   );
-}
-
-function slackDate(iso: string): string {
-  const seconds = Math.floor(Date.parse(iso) / 1000);
-  return Number.isFinite(seconds)
-    ? `<!date^${seconds}^{date_short_pretty} {time}|${iso}>`
-    : iso;
 }
 
 /**
@@ -1104,7 +1098,6 @@ export function slackPromptMessage(
   };
 }
 
-const PROMPT_META_BLOCK = "prompt.meta";
 /** A link button: Slack opens the URL and sends a press nothing acts on. */
 const SLACK_OPEN_WEB_ACTION = "prompt.open_web";
 

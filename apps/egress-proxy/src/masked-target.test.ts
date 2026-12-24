@@ -11,7 +11,10 @@ test.each([
   ],
   ["/search?q=a&page=2", "/search?q=***&page=***"],
   ["/files?sig=ab12&sig=cd34", "/files?sig=***&sig=***"],
-  ["/a?flag", "/a?flag"],
+  ["/a?flag", "/a?***"],
+  ["/a?q=1&abc&&sig=", "/a?q=***&***&&sig=***"],
+  ["/a?q=***&***", "/a?q=***&***"],
+  ["/a?", "/a?"],
   ["/a?=x&%zz", "/a?***"],
   ["/api/webhooks/1/abc", "/api/webhooks/1/abc"],
 ])("%s is recorded as %s", (target, recorded) => {

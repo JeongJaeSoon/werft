@@ -360,7 +360,7 @@ export async function lockCopiedFork(
 /**
  * Makes the session the acceptance just wrote the one the fork was copied
  * for, in the acceptance's transaction: its first checkpoint row, the pointer
- * to it, where it came from, and the fork's end.
+ * to it, where it came from, whether guests may see it, and the fork's end.
  *
  * The checkpoint row is the copied manifest's, held like a locked finalize's,
  * with no parent below it. From the source session come only what the copied
@@ -417,6 +417,8 @@ export async function openFork(
     .select({
       attachedRepositoryIds: sessions.attachedRepositoryIds,
       branch: sessions.branch,
+      closedToGuests: sessions.closedToGuests,
+      toldChannelIds: sessions.toldChannelIds,
       repoUrl: sessions.repoUrl,
       repositoryId: sessions.repositoryId,
       repositoryMode: sessions.repositoryMode,

@@ -4,6 +4,7 @@ import {
   SessionServiceError,
 } from "../../access-control/index.ts";
 import { installationHostsRetry } from "../ports/installation-hosts.ts";
+import type { WorkspaceMcpSubject } from "../ports/workspace-mcp-store.ts";
 import { WorkspaceMcpRemoteError } from "./remote.ts";
 
 export const refused = (reasonCode: string, message: string) =>
@@ -48,11 +49,14 @@ export const NO_CREDENTIAL = () =>
     "This server takes no credential: there is nothing to set or take out",
   );
 
-export const LAYER_OFF = () =>
-  refused(
-    "layer_off",
-    "This server does not take the workspace's own connection",
-  );
+const LAYER_OFF_MESSAGES: Record<WorkspaceMcpSubject["kind"], string> = {
+  workspace: "This server does not take the workspace's own connection",
+  agent: "This server does not take an agent's own connection",
+  user: "This server does not take a person's own connection",
+};
+
+export const LAYER_OFF = (subject: WorkspaceMcpSubject) =>
+  refused("layer_off", LAYER_OFF_MESSAGES[subject.kind]);
 
 export const notDone = (outcome: "not_found" | "actor_inactive") =>
   outcome === "not_found" ? NOT_FOUND() : ACTOR_INACTIVE();

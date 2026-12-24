@@ -138,6 +138,31 @@ describe("세션 목록: 관리자 종료 단추", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
 
+  test("the admin stop dialog previews the session's notice as the reason is typed", async () => {
+    const user = await setupUser();
+    const titled = summary({ title: "배포 점검" });
+    renderAt("/sessions", listRoutes(adminMe(), [titled]).routes);
+    await user.click(
+      await screen.findByRole("button", { name: "관리자 종료: 배포 점검" }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    const preview = () =>
+      dialog.querySelector("[data-slot=admin-stop-preview]")?.textContent;
+    expect(preview()).toBe(
+      "세션 요청자에게 보이는 글관리자가 이 세션을 멈췄습니다. 이유: …",
+    );
+    await user.type(within(dialog).getByLabelText("이유"), REASON);
+    expect(preview()).toContain(
+      `관리자가 이 세션을 멈췄습니다. 이유: ${REASON}`,
+    );
+    // Three lines: what it does, how to go on, who may do it.
+    const lines = dialog.querySelectorAll(
+      "[data-slot=dialog-description] > span > span",
+    );
+    expect(lines).toHaveLength(3);
+    expect(lines[2]?.textContent).toBe("워크스페이스 어드민만 할 수 있습니다.");
+  });
+
   test("세션을 다 볼 수 있어도 세션을 제어할 권한이 없으면 단추가 없다", async () => {
     const titled = summary({ title: "배포 점검" });
     const who = adminMe();
@@ -282,8 +307,16 @@ describe("세션 상세: 관리자가 종료한 세션", () => {
     const alert = notice.closest('[role="status"]') as HTMLElement;
     expect(alert.textContent).toContain("관리자 종료 · ");
     const fresh = await within(alert).findByRole("button", {
-      name: "이 에이전트로 새 세션",
+      name: "이 에이전트와 새 세션",
     });
+    // White with a pen, as the design draws the way on beside a stop.
+    expect(fresh.classList.contains("bg-card")).toBe(true);
+    expect(fresh.classList.contains("border-border-strong")).toBe(true);
+    expect(fresh.querySelector("svg")).not.toBeNull();
+    const head = screen.getByRole("heading", { level: 1 });
+    expect(head.textContent).toContain("멈춤");
+    for (const other of ["쉬는 중", "일시 정지됨", "종료됨"])
+      expect(head.textContent).not.toContain(other);
     // The design's band: a red border on no fill, no icon, and the way on
     // in its own cell after the words, which wraps under them when narrow.
     expect(alert.dataset.slot).toBe("session-stop-band");
@@ -304,9 +337,24 @@ describe("세션 상세: 관리자가 종료한 세션", () => {
     expect(composer.hasAttribute("disabled")).toBe(true);
     expect(
       screen.getByText(
-        "관리자가 종료한 세션이라 재개할 수 없습니다. 이어서 하려면 이 에이전트로 새 세션을 여세요.",
+        "관리자가 종료한 세션이라 재개할 수 없습니다. 이어서 하려면 이 에이전트와 새 세션을 여세요.",
       ),
     ).toBeDefined();
+  });
+
+  test("오늘 멈췄으면 날짜 대신 오늘이라고 적는다", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      detailRoutes({
+        ...detail,
+        status: "idle",
+        admin_termination: { at: new Date().toISOString(), reason: REASON },
+      }),
+    );
+    await screen.findByText(/^관리자 종료 · 오늘 \d{2}:\d{2}$/);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain(
+      "멈춤",
+    );
   });
 
   test("요청자가 멈춘 세션은 지금처럼 재개 단추를 둔다", async () => {

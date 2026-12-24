@@ -118,10 +118,17 @@ describe("the phone's header line", () => {
     const line = await header();
     await waitFor(() => expect(headerTitle(line)).toBe("에이전트"));
     expect(within(line).queryByRole("link", { name: "뒤로" })).toBeNull();
-    expect(
-      within(line).getByRole("link", { name: "새 대화" }).getAttribute("href"),
-    ).toBe("/dm");
+    within(line).getByRole("button", { name: "새 대화" });
     expect(main().className).toContain(H1_HIDDEN);
+  });
+
+  test("the phone pen opens the new conversation dialog", async () => {
+    const { history } = renderAt("/inbox", signedIn);
+    const line = await header();
+    within(line).getByRole("button", { name: "새 대화" }).click();
+    const dialog = await screen.findByRole("dialog", { name: "새 대화" });
+    within(dialog).getByRole("textbox", { name: "첫 글" });
+    expect(history.location.pathname).toBe("/inbox");
   });
 
   // The pen follows the sidebar's [New conversation]: on every work screen a
@@ -163,18 +170,13 @@ describe("the phone's header line", () => {
       );
     });
 
-    test(`${path}: a person who can write sessions gets the pen as a link`, async () => {
+    test(`${path}: a person who can write sessions gets the pen on`, async () => {
       renderAt(path, signedIn);
       const line = await header();
       await waitFor(() => expect(headerTitle(line)).toBe(title));
-      expect(
-        within(line).queryByRole("button", { name: "새 대화" }),
-      ).toBeNull();
-      expect(
-        within(line)
-          .getByRole("link", { name: "새 대화" })
-          .getAttribute("href"),
-      ).toBe("/dm");
+      const pen = within(line).getByRole("button", { name: "새 대화" });
+      expect(pen.getAttribute("aria-disabled")).toBeNull();
+      expect((pen as HTMLButtonElement).disabled).toBe(false);
     });
   }
 
@@ -186,14 +188,12 @@ describe("the phone's header line", () => {
     expect(within(line).queryByRole("link", { name: "새 대화" })).toBeNull();
   });
 
-  test("a session: [New conversation] leading to the conversations, back to the sessions, no tab line", async () => {
+  test("a session: [New conversation], back to the sessions, no tab line", async () => {
     renderAt("/sessions/session-1", signedIn);
     const line = await header();
     await waitFor(() => expect(headerTitle(line)).toBe("세션 관리"));
-    const start = within(line).getByRole("link", { name: "새 대화" });
-    expect(start.getAttribute("href")).toBe("/dm");
+    const start = within(line).getByRole("button", { name: "새 대화" });
     expect(start.getAttribute("title")).toBe("새 대화");
-    expect(start.getAttribute("aria-current")).toBeNull();
     expect(
       within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
     ).toBe("/my-sessions");
@@ -229,7 +229,7 @@ describe("the phone's header line", () => {
     const opener = await within(line).findByRole("button", {
       name: "옆 칸 열기",
     });
-    const start = within(line).getByRole("link", { name: "새 대화" });
+    const start = within(line).getByRole("button", { name: "새 대화" });
     expect(
       opener.compareDocumentPosition(start) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
@@ -274,12 +274,13 @@ describe("the phone's header line", () => {
           queryKey[1] === "sessions" &&
           queryKey[2] === summary.id,
       );
-    // Only the screen asks: its detail, its agent-stop notice and its budget
-    // notice. The line, the trail and the sidebar watch the cache those fill.
+    // Only the screen asks: its detail, its agent-stop notice, its budget
+    // notice and whether its controls are open. The line, the trail and the
+    // sidebar watch the cache those fill.
     expect(
       detail?.observers.filter((observer) => observer.options.enabled !== false)
         .length,
-    ).toBe(3);
+    ).toBe(4);
   });
 
   // The design's task screen reads its own session; the line never says the
@@ -729,8 +730,6 @@ describe("the phone's tab line", () => {
     const back = within(line).getByRole("link", { name: "뒤로" });
     expect(back.getAttribute("href")).toBe("/dm");
     expect(back.getAttribute("aria-current")).toBeNull();
-    const start = within(line).getByRole("link", { name: "새 대화" });
-    expect(start.getAttribute("aria-current")).toBeNull();
     expect(document.querySelector('[data-slot="phone-tab-bar"]')).toBeNull();
     expect(main().className).not.toContain(TABS_ROOM);
     // The page's h1 is the same word: kept for screen readers only.

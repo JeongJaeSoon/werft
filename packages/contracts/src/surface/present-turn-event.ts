@@ -14,6 +14,7 @@ import {
   stashLeftOutOf,
   stoppedBackgroundCommands,
   stoppedForSeatHandover,
+  stoppedForWorkerChange,
   unrestoredPathsOf,
 } from "../api/neutral-event.ts";
 import type { SessionStatus } from "../api/session.ts";
@@ -95,6 +96,7 @@ export type TurnEventMessageKey =
   | "session.event.repositoryRestoreFailed"
   | "session.event.backgroundTasksStopped"
   | "session.event.backgroundTasksStopped.seatHandover"
+  | "session.event.backgroundTasksStopped.workerChange"
   | "session.event.catalogMcpSkipped"
   | "session.event.lookAroundInterjected"
   | "session.event.noApprover"
@@ -236,7 +238,11 @@ export function backgroundTasksStoppedKey(
   data: unknown,
 ):
   | "session.event.backgroundTasksStopped"
-  | "session.event.backgroundTasksStopped.seatHandover" {
+  | "session.event.backgroundTasksStopped.seatHandover"
+  | "session.event.backgroundTasksStopped.workerChange" {
+  if (stoppedForWorkerChange(data)) {
+    return "session.event.backgroundTasksStopped.workerChange";
+  }
   return stoppedForSeatHandover(data)
     ? "session.event.backgroundTasksStopped.seatHandover"
     : "session.event.backgroundTasksStopped";
@@ -432,12 +438,13 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
     if (data.subtype === "turn_drain_held") {
       return { label, summary: [message("session.event.drainHeld")] };
     }
-    // The release ids it carries name nothing to a reader; the models do,
-    // and an event from before they were recorded has none.
+    // The release ids it carries name nothing to a reader, and are null to one
+    // who is not told of the agent; the models do, and an event from before
+    // they were recorded has none.
     if (
       data.subtype === "agent_release_changed" &&
-      typeof data.from === "string" &&
-      typeof data.to === "string"
+      data.from !== undefined &&
+      data.to !== undefined
     ) {
       return {
         label,

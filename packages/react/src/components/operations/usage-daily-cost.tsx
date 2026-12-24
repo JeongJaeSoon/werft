@@ -15,7 +15,7 @@ import {
   StatValue,
   Text,
 } from "@werft-ai/ui";
-import { ChartColumn, ChevronDown, Table } from "lucide-react";
+import { ChartColumn, ChevronDown, type LucideIcon, Table } from "lucide-react";
 import { type JSX, type ReactNode, useId, useState } from "react";
 
 import { useWerft } from "../../provider.tsx";
@@ -52,8 +52,49 @@ const clip = (name: string) =>
 
 const SERIES: readonly BarChartSeries[] = [1, 2, 3, 4];
 
+export type ChartOrTable = "chart" | "table";
+
+/** Switches a card between its chart and the same figures in a table. */
+export function ChartTableSwitch({
+  view,
+  onViewChange,
+  icon,
+}: {
+  readonly view: ChartOrTable;
+  readonly onViewChange: (view: ChartOrTable) => void;
+  /** The kind of chart the card draws. */
+  readonly icon: LucideIcon;
+}): JSX.Element {
+  const { locale } = useWerft();
+  const messages = USAGE_COST_TREND_MESSAGES[locale];
+  return (
+    <SegmentedControl
+      aria-label={messages.view}
+      value={view}
+      onValueChange={(next) => onViewChange(next as ChartOrTable)}
+    >
+      {(
+        [
+          ["chart", messages.chartView, icon],
+          ["table", messages.tableView, Table],
+        ] as const
+      ).map(([value, name, Icon]) => (
+        <SegmentedControlItem
+          key={value}
+          value={value}
+          aria-label={name}
+          title={name}
+          className="px-2"
+        >
+          <Icon aria-hidden="true" />
+        </SegmentedControlItem>
+      ))}
+    </SegmentedControl>
+  );
+}
+
 /** A part of every bar: a top name, in its hue, or the rest. */
-interface CostColumn {
+export interface CostColumn {
   /** The top key, `none` for the null key, `rest` for the rest. */
   readonly id: string;
   readonly name: string;
@@ -140,7 +181,11 @@ export function UsageCostTrend({
     "usageFilters",
     undefined,
   );
-  const [view, setView] = useState<"chart" | "table">("chart");
+  const { messages: table } = useOperationsMessages(
+    "usageCostTable",
+    undefined,
+  );
+  const [view, setView] = useState<ChartOrTable>("chart");
   const rows = series ? costTrendRows(series) : [];
   const tops = series?.top ?? [];
   const restSum = rows.reduce((sum, row) => sum + row.rest, 0);
@@ -150,8 +195,8 @@ export function UsageCostTrend({
   const withRest = restSum > 0 || tops.length === 0;
   const columns: CostColumn[] = [
     ...tops.map((top, index) => ({
-      id: top.key ?? "none",
-      name: nameOf(top, messages),
+      id: top.key ?? top.kind,
+      name: top.kind === "hidden" ? table.hiddenAgent : nameOf(top, messages),
       series: SERIES[index] ?? ("rest" as const),
     })),
     ...(withRest
@@ -219,28 +264,11 @@ export function UsageCostTrend({
       card="cost"
       title={`${messages.title} · ${filters.splits[split]}`}
       views={
-        <SegmentedControl
-          aria-label={messages.view}
-          value={view}
-          onValueChange={(next) => setView(next as "chart" | "table")}
-        >
-          {(
-            [
-              ["chart", messages.chartView, ChartColumn],
-              ["table", messages.tableView, Table],
-            ] as const
-          ).map(([value, name, Icon]) => (
-            <SegmentedControlItem
-              key={value}
-              value={value}
-              aria-label={name}
-              title={name}
-              className="px-2"
-            >
-              <Icon aria-hidden="true" />
-            </SegmentedControlItem>
-          ))}
-        </SegmentedControl>
+        <ChartTableSwitch
+          view={view}
+          onViewChange={setView}
+          icon={ChartColumn}
+        />
       }
     >
       {error ? (
@@ -329,7 +357,7 @@ export function UsageCostTrend({
  * The buckets newest first: when, the total, then each name. A narrow card
  * keeps when and the total, and a row opens to its names and values.
  */
-function CostTable({
+export function CostTable({
   label,
   rows,
   columns,

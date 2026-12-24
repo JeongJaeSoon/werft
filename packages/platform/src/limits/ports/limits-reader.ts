@@ -57,18 +57,24 @@ export type ExecutionQueueFlowRecord = {
   /** Over the turns a worker took in the window; null when it took none. */
   claimWaitP95Ms: number | null;
   history: ExecutionQueueHistoryRecord;
-  /** Only agents with something waiting in either line, longest wait first. */
+  /**
+   * Every agent with a session running, waiting for an answer or idle, or
+   * with something waiting in either line: the longest wait first, then the
+   * most sessions running or waiting for an answer.
+   */
   agents: ExecutionQueueAgentRecord[];
 };
 
 type LineWaitRecord = { waiting: number; oldestWaitSec: number };
 
 /**
- * One agent's sessions in the scheduler's line and model calls in a
- * provider's line, each null with none; `agent` null for no agent.
+ * One agent's sessions by status now, its sessions in the scheduler's line
+ * and its model calls in a provider's line, a line null with none; `agent`
+ * null for no agent.
  */
 export type ExecutionQueueAgentRecord = {
   agent: { id: string; slug: string; name: string } | null;
+  sessions: { running: number; needsInput: number; idle: number };
   seatLine: LineWaitRecord | null;
   modelLine: LineWaitRecord | null;
 };

@@ -15,9 +15,7 @@ const { render } = await setupDom();
 // whether a DOM exists.
 const { WerftProvider } = await import("../provider.tsx");
 const { SessionRecord } = await import("./session-record.tsx");
-const { SessionChat, sessionEndedAt, sessionFinished } = await import(
-  "./session-chat.tsx"
-);
+const { SessionChat, sessionEndedAt } = await import("./session-chat.tsx");
 const { SessionStepList } = await import("./session-progress.tsx");
 const { formatClockTime } = await import("@werft-ai/ui");
 
@@ -263,32 +261,39 @@ describe("the activity tab's record", () => {
     },
   );
 
-  test("a turn that left them unused for another turn's requester says so", () => {
-    for (const [locale, said] of [
+  test.each([
+    [
+      "earlier_requester",
       [
-        "ko",
         "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 워크스페이스에 연결된 도구를 쓰지 않았습니다",
-      ],
-      [
-        "en",
         "A guest or someone who could not be confirmed took part in this work, so tools connected to the workspace were not used",
-      ],
-      [
-        "ja",
         "この作業にゲストまたは確認できない人が加わったため、ワークスペースに接続されたツールは使いませんでした",
       ],
-    ] as const) {
-      const { rows } = record({
-        locale,
-        turns: [
-          turn("1", "2026-12-19T01:01:00.000Z", {
-            workspace_tools_skipped: "earlier_requester",
-          }),
-        ],
-      });
-      expect(rows.map((row) => row.what)).toContain(said);
-    }
-  });
+    ],
+    [
+      "agent_turn",
+      [
+        "이 작업에 게스트이거나 확인되지 않은 사람이 참여해, 에이전트가 스스로 이어 간 턴에서는 워크스페이스에 연결된 도구를 쓰지 않았습니다. 구성원이 글을 쓰면 이어서 할 수 있습니다",
+        "A guest or someone who could not be confirmed took part in this work, so tools connected to the workspace were not used in the turn the agent carried on by itself. It can go on once a member writes",
+        "この作業にゲストまたは確認できない人が加わったため、エージェントが自分で続けたターンでは、ワークスペースに接続されたツールは使いませんでした。メンバーが書き込むと続けられます",
+      ],
+    ],
+  ] as const)(
+    "a turn that left them unused for %s says so",
+    (skipped, said) => {
+      for (const [at, locale] of (["ko", "en", "ja"] as const).entries()) {
+        const { rows } = record({
+          locale,
+          turns: [
+            turn("1", "2026-12-19T01:01:00.000Z", {
+              workspace_tools_skipped: skipped,
+            }),
+          ],
+        });
+        expect(rows.map((row) => row.what)).toContain(said[at] as string);
+      }
+    },
+  );
 
   const DUE = "2026-12-19T04:00:00.000Z";
   const wakeup = (
@@ -571,7 +576,7 @@ describe("the activity tab's record", () => {
     const later = [null, "메시지", null];
     expect(by("routine", { id: "r", name: "주간 요약" })[1]).toEqual([
       "루틴",
-      "주간 요약",
+      "“주간 요약”",
       "시작함",
     ]);
     expect(by("routine", { deleted: true })).toEqual([
@@ -744,20 +749,6 @@ describe("the activity tab's record", () => {
 });
 
 describe("when a session finished", () => {
-  test("a closed session finished unless it failed; an open one did not", () => {
-    expect(
-      sessionFinished(
-        session({ admission_state: "closed", status: "stopped" }),
-      ),
-    ).toBe(true);
-    expect(
-      sessionFinished(session({ admission_state: "closed", status: "failed" })),
-    ).toBe(false);
-    expect(
-      sessionFinished(session({ admission_state: "active", status: "idle" })),
-    ).toBe(false);
-  });
-
   test("it ended at the last stopped or failed status, else its last event, else its last change", () => {
     const status = (id: string, at: string, phase: string) =>
       frame(

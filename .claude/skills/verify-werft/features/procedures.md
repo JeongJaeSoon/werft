@@ -97,7 +97,7 @@ MID=$(ap_web GET /v1/members | head -1 | jq -r '.items[] | select(.email=="membe
 printf 'MID=%s\n' "$MID"
 ```
 
-기대: invite 201 `invite_id`·`expires_at`(token은 helper가 저장). 브라우저 수락 `/`. member me의 역할 `member`, member 목록 API 403, owner 목록 200 `items`, API `/v1/invites`에는 수락한 초대도 `status:"accepted"`·`accepted_at`과 함께 남는다. UI 구성원 표는 pending과 만료된 초대만 “초대 중”·“만료” 행으로 보인다. `MID`가 비어 있으면 다음으로 가지 말고 실제 목록 키를 보고 실패로 보고한다.
+기대: invite 201 `invite_id`·`expires_at`(token은 helper가 저장). 브라우저 수락 `/`. member me의 역할 `member`, member 목록 API 403, owner 목록 200 `items`, API `/v1/invites`에는 수락한 초대도 `status:"accepted"`·`accepted_at`과 함께 남는다. 구성원의 “초대” 탭(`/members/invites`)은 pending과 만료된 초대만 “초대 중”·“만료” 행으로 보인다. `MID`가 비어 있으면 다음으로 가지 말고 실제 목록 키를 보고 실패로 보고한다.
 
 ## P-WEB-MEMBERS — 구성원·팀 화면
 
@@ -113,19 +113,20 @@ node "$B" "$RUN" login owner
 node "$B" "$RUN" open /members
 node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 node "$B" "$RUN" shot members
-node "$B" "$RUN" eval '({table:document.querySelector("[role=table]")?.getAttribute("aria-label"),headers:[...document.querySelectorAll("[role=columnheader]")].map(x=>x.innerText),tr:document.querySelectorAll("tr").length})'
+node "$B" "$RUN" eval '({table:document.querySelector("main table")?.getAttribute("aria-label"),headers:[...document.querySelectorAll("main th")].map(x=>x.innerText),tr:document.querySelectorAll("main tr").length})'
 node "$B" "$RUN" click '구성원 초대'
 node "$B" "$RUN" eval '({search:location.search,fields:[...document.querySelectorAll("[role=dialog] input,[role=dialog] select")].map(x=>({type:x.type,name:x.name})),buttons:[...document.querySelectorAll("[role=dialog] button")].map(x=>x.innerText)})'
 node "$B" "$RUN" type '[role=dialog] input[type=email]' invitee@example.test
 node "$B" "$RUN" click '[role=dialog] form button[type=submit]'
 node "$B" "$RUN" click 닫기
 node "$B" "$RUN" click '복사하지 않고 나가기'
+node "$B" "$RUN" open /members/invites
 node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 node "$B" "$RUN" open /members/teams
 node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 ```
 
-기대: 구성원·팀 LinkTabs이고 탭 아래 구역 제목은 없다. 머리의 버튼은 구성원 탭에서 “구성원 초대”, 팀 탭에서 “팀 만들기”다. 표 위 SegmentedControl “역할로 보기”는 전체·어드민·구성원과 개수이며 검색과 함께 거른다. 구성원 표는 `role=table`, 이름 “구성원 표”의 GridTable이며 tr/td가 아니다. 행 메뉴의 “구성원 편집”으로 편집을 연다. “구성원 초대”로 `?invite.step=details`를 열고 제출 “초대 링크 만들기” 뒤 `?invite.step=link`로 간다. “닫기”의 확인에서 “복사하지 않고 나가기”를 고른다. 초대 완료 링크는 한 번만 보이며 snapshot/shot으로 남기지 않는다. 닫은 뒤 구성원 표에 invitee가 상태 “초대 중” 행으로 있고, 그 행 메뉴에 “회수”가 있다. 옛 주소 `/members/invites`는 `/members`로 옮겨지고, `/teams`는 없는 화면이다. 320px에서 표만 가로 스크롤하고 관리 버튼과 배지가 겹치지 않는다.
+기대: 구성원·팀·초대 LinkTabs이고 건수는 초대 탭에만 붙으며 탭 아래 구역 제목은 없다. 머리의 버튼은 구성원·초대 탭에서 “구성원 초대”, 팀 탭에서 “팀 만들기”다. 표 위 select “역할”은 전체와 역할마다 하나이고 검색과 함께 거른다. 구성원 표는 이름이 “구성원 표”인 `table`이다. 행 메뉴에서 역할 바꾸기와 비활성화를 한다. “구성원 초대”로 `?invite.step=details`를 열고 제출 “초대 링크 만들기” 뒤 `?invite.step=link`로 간다. “닫기”의 확인에서 “복사하지 않고 나가기”를 고른다. 초대 완료 링크는 한 번만 보이며 snapshot/shot으로 남기지 않는다. 닫은 뒤 초대 탭(`/members/invites`)에 invitee가 상태 “초대 중” 행으로 있고, 그 행에 “거두기”가 있다. `/teams`는 없는 화면이다. 320px에서 표만 가로 스크롤하고 관리 버튼과 배지가 겹치지 않는다.
 
 역할·비활성은 수락한 member에만 수행한다. 첫 admin(`owner`)을 비활성화하지 않는다.
 
@@ -373,7 +374,7 @@ node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 
 `key Tab 1`로 키보드 입력 모드(focus-visible)를 활성화해야 focus 시 tooltip이 열린다.
 
-기대: sidebar는 "업무 | 관리" 전환과 그 쪽의 줄이다. `/`는 관리 쪽이라 owner sidebar 링크는 홈·에이전트·세션·사용량·한도·성과·구성원·워크스페이스 설정이다(업무 쪽의 "대화"는 전환을 눌러야 보인다). member에는 홈·구성원·워크스페이스 설정이 없으며 /usage와 팀 단독 sidebar 링크는 없다. 감사 기록 줄은 그 기록을 볼 수 있는 사람에게 보인다. 연동 계정·개인 API 키·언어·테마는 sidebar 아래 사용자 줄이 여는 내 계정에 있다. 홈 최근 세션의 에이전트는 이 SID에서 “—”다. 홈 “답이 필요한 요청”·“최근 세션”, 요청이 없으면 “지금 답할 요청이 없습니다”. 세션의 최근 시각은 상대 시각이다. 시각에 hover 또는 키보드 focus하면 정확한 시각 tooltip. 제목 속성만 검사하지 않는다. 요청이 있는 경우는 다음 권한 대본을 만든 뒤 다시 온다. 소스: `apps/web/src/routes/home.tsx`, `components/app-sidebar.tsx`, `apps/web/src/i18n/home.ts`.
+기대: sidebar는 "업무 | 관리" 전환과 그 쪽의 줄이다. `/`는 관리 쪽이라 owner sidebar 링크는 홈·에이전트·세션·사용량·성과·구성원·워크스페이스 설정이다(업무 쪽의 "대화"는 전환을 눌러야 보인다). member에는 홈·구성원·워크스페이스 설정이 없으며 /usage와 팀 단독 sidebar 링크는 없다. 감사 기록 줄은 그 기록을 볼 수 있는 사람에게 보인다. 연동 계정·개인 API 키·언어·테마는 sidebar 아래 사용자 줄이 여는 내 계정에 있다. 홈 최근 세션의 에이전트는 이 SID에서 “—”다. 홈 “답이 필요한 요청”·“최근 세션”, 요청이 없으면 “지금 답할 요청이 없습니다”. 세션의 최근 시각은 상대 시각이다. 시각에 hover 또는 키보드 focus하면 정확한 시각 tooltip. 제목 속성만 검사하지 않는다. 요청이 있는 경우는 다음 권한 대본을 만든 뒤 다시 온다. 소스: `apps/web/src/routes/home.tsx`, `components/app-sidebar.tsx`, `apps/web/src/i18n/home.ts`.
 
 ## P-API-PENDING — 권한 요청·응답·SSE
 
@@ -444,7 +445,7 @@ ap_get "/v1/sessions/$SID/outputs"
 
 데모 결과물 조회·다운로드 검증은 별도 demo run의 [P-DEMO-SEED](#p-demo-seed--데모-별도-run)를 따른다.
 
-## P-WEB-USAGE — 사용량·한도 화면
+## P-WEB-USAGE — 사용량 화면
 
 전제: owner 브라우저와 SID.
 
@@ -456,7 +457,9 @@ node "$B" "$RUN" shot usage-installation
 node "$B" "$RUN" click '내 사용량'
 node "$B" "$RUN" shot usage-owner
 node "$B" "$RUN" open /operations/limits
-node "$B" "$RUN" shot limits-owner
+node "$B" "$RUN" shot budgets-owner
+node "$B" "$RUN" open /operations
+node "$B" "$RUN" shot now-owner
 node "$B" "$RUN" open /
 node "$B" "$RUN" click 'Verify Owner'
 node "$B" "$RUN" click 로그아웃
@@ -464,10 +467,10 @@ node "$B" "$RUN" login member
 node "$B" "$RUN" open /operations/usage
 node "$B" "$RUN" shot usage-member
 node "$B" "$RUN" open /operations/limits
-node "$B" "$RUN" shot limits-member
+node "$B" "$RUN" shot budgets-member-sent-to-cost
 ```
 
-기대: 제목 “사용량·한도”, 탭은 개요·사용량·도구 활동·한도(`/operations`, `/operations/usage`, `/operations/tools`, `/operations/limits`). 사용량 탭은 세션·실행 시간·비용(추정)·토큰 KPI와 기간(7일·30일·90일)이다. KPI 아래 줄은 “<범위> · <시작일> – <끝일> (UTC) · 비용·토큰·실행 시간은 세션을 시작한 날에 붙습니다 · <시각>에 읽은 값”이다. 그 기간에 시작한 세션이 하나도 없으면 이 줄 대신 “이 기간에 시작한 세션이 없습니다.”가 보인다(세션을 만든 적 없는 member가 그렇다). owner에게는 집계 범위 “내 사용량”·“설치 전체”가 있고 처음은 “설치 전체”다. member에게는 집계 범위 선택이 없고 범위는 “내 사용량”이다. 한도 탭은 owner에게 “실행 용량” 카드(“사용 중인 슬롯”, “입력 보관”)와 한도 표를 보인다. 표는 설치 행 셋(“동시 실행 슬롯”·“입력 보관”·“성과물 저장”)과 세션 행 셋(“세션 비용”·“세션 토큰”·“턴 시간”)이다. member에게는 용량 카드가 없고 “내 세션에 적용됩니다”가 붙은 표만 있다. 그 표는 구성원 행 둘(“구성원당 동시 실행 슬롯”·“구성원당 성과물 저장”)과 같은 세션 행 셋이다. 구성원 행의 현재 칸은 슬롯이 값 없음(—), 성과물이 “미계측”이고, 한도 칸은 슬롯이 “설정 안 됨”, 성과물이 “한도 없음”이다. 문구의 출처는 `packages/react/src/components/operations/messages.ts`의 `installationLimits`다. API 수치와 같은 범위·기간으로 비교한다. 소스: `apps/web/src/routes/operations.tsx`, `packages/react/src/components/operations/installation-limits.tsx`.
+기대: 제목 “사용량”, 탭은 비용·지금 도는 것·도구 활동·에이전트 예산(`/operations/usage`, `/operations`, `/operations/tools`, `/operations/limits`). 비용 탭은 기간(24시간·7일·30일·90일), “기간 합계”, 추이 셋, 나눠 보기, “비용이 큰 세션”, “누가 시작했나”를 보인다. owner에게는 집계 범위 “내 사용량”·“설치 전체”가 있고 처음은 “설치 전체”다. “설치 전체”에는 “살펴볼 것”과 자리 시간 표 둘이, “내 사용량”에는 “세션 하나의 최대치”가 더 있다. member에게는 집계 범위 선택이 없고 범위는 “내 사용량”이다. 그 기간에 시작한 세션이 하나도 없으면 추이와 표 대신 “이 기간에 시작한 세션이 없습니다.”가 보인다. 지금 도는 것 탭은 owner에게 “실행 자리” 그래프, “줄”, “지금 자리를 쓰는 세션”, “보관 용량”, “에이전트별 지금”을, member에게는 맨 위의 자기 세션 수만 보인다. 에이전트 예산 탭은 owner에게만 있고, member가 주소로 열면 비용 탭으로 간다. API 수치와 같은 범위·기간으로 비교한다. 소스: `apps/web/src/routes/operations.tsx`, `operations-now.tsx`, `agent-budgets.tsx`, `packages/react/src/components/operations/`.
 
 ## P-WEB-SETTINGS — 연동·key·언어·워크스페이스
 
@@ -517,7 +520,7 @@ ap_web POST "/v1/workspaces/$WS/slack-guest" '{"slack_guest_enabled":false}'
 ap_as owner
 ```
 
-기대: workspace는 이름·ID·모델 Card. 감사 보존은 `/audit-log`, Slack 게스트는 앱 연동의 Slack 탭에 있다. ID는 SecretField 복사, 모델은 mono Badge. 보존 29일은 400 `BAD_REQUEST` “Request body is invalid”, 30일은 200 `audit_retention_days:30`, 90일 복원도 200이다. 허용 범위 30–3650일. guest owner 200 뒤 me.settings 값 true, member 403 `details.reason_code:"role"`. 화면 switch도 true. 소스: `apps/web/src/routes/workspace-settings.tsx`, `apps/control-host/src/api/routes/access-control/workspaces.ts`. 다른 JSON 키로 보내 생긴 400을 보존 기간 경계 검증 성공으로 세지 않는다.
+기대: workspace는 이름·ID·모델 Card. 감사 보존은 `/audit-log`에 있다. ID는 SecretField 복사, 모델은 mono Badge. 보존 29일은 400 `BAD_REQUEST` “Request body is invalid”, 30일은 200 `audit_retention_days:30`, 90일 복원도 200이다. 허용 범위 30–3650일. guest를 켜는 요청은 owner 422 `UNSUPPORTED_CAPABILITY`, me.settings 값은 false, member 403 `details.reason_code:"role"`. Slack 화면에 switch는 없다. 소스: `apps/web/src/routes/workspace-settings.tsx`, `apps/control-host/src/api/routes/access-control/workspaces.ts`. 다른 JSON 키로 보내 생긴 400을 보존 기간 경계 검증 성공으로 세지 않는다.
 
 ## P-API-SESSION-CONTROL — 후속 메시지·pause·resume·close
 
@@ -865,34 +868,34 @@ grep -E '\((pass|fail|skip)\)' "$EVIDENCE/ci-<job>.log" | grep -F '<test name>'
 
 ## P-CONVERSATION-RUNTIME — 대화 런타임의 턴 하나
 
-전제: mock Slack run에 런타임 overlay를 더해 띄운다. `up.sh infra/compose.mock-slack.yml infra/compose.conversation-runtime.yml`(P-SLACK-SETUP처럼 버리는 `PLATFORM_SECRET_KEY`를 같은 호출에서 준다). doctor 목록에 `conversation-runtime running healthy`가 있어야 한다. P-SLACK-SETUP까지 끝낸 뒤, owner의 Slack 사람(`U0MOCK`)을 잇고(P-A0의 `a0_link owner U0MOCK`), 채널 하나를 만들어 binding `on`으로 켜고, 멘션 하나를 보낸다. 그 멘션이 대화와 주제 행을 만든다. 운영자 명령은 그 둘의 id를 받는다. DB는 읽기만 한다. 런타임 컨테이너의 환경을 읽는 probe는 쓰지 않는다(agent-guard가 막는다).
+전제: mock Slack run에 런타임 overlay를 더해 띄운다. `up.sh infra/compose.mock-slack.yml infra/compose.conversation-runtime.yml`(P-SLACK-SETUP처럼 버리는 `PLATFORM_SECRET_KEY`를 같은 호출에서 준다). doctor 목록에 `conversation-runtime running healthy`가 있어야 한다. P-SLACK-SETUP까지 끝낸 뒤, owner의 Slack 사람(`U0MOCK`)을 잇고(P-A0의 `a0_link owner U0MOCK`), 채널 하나를 만들어 binding `on`으로 켜고, 대화 스위치를 `on`까지 올린 뒤 멘션 하나를 보낸다. DB는 읽기만 한다. 런타임 컨테이너의 환경을 읽는 probe는 쓰지 않는다(agent-guard가 막는다).
 
 ```sh
-# Actor: stack operator. a0_mock·a0_val·a0_sql은 P-A0의 것.
+# Actor: stack operator. a0_event·a0_mock·a0_sql은 P-A0의 것.
 PUB=$(a0_mock /fake/channels "$(jq -nc --arg app "$APP" '{app_id:$app, channels:[{name:"t2-runtime", bot_member:true, user_ids:["U0MOCK"]}]}')" | jq -r '.channels[0].id')
 ap_as owner
 ap_web PUT "/v1/agents/$AID/slack-bindings" "{\"channel_id\":\"$PUB\",\"mode\":\"on\",\"home\":true}"
-node "$U" "$RUN" slack-event "$AID" mention "$PUB" 2
-a0_val "select c.id, t.id from conversations c join conversation_topics t on t.conversation_id=c.id where c.agent_id='$AID'"   # CID|TOPIC을 ids.sh에 적는다
-ap_compose exec -T api bun run apps/control-host/src/cli/conversation-turn.ts --workspace "$WS" --agent "$AID" --conversation "$CID" --topic "$TOPIC" --text 'GATE-SPEC {"id":"t2-verify","steps":[],"final":"conversation runtime verify"}'; echo "exit=$?"
+ap_web POST "/v1/agents/$AID/slack/notice/rollout" '{"rollout":"shadow"}' | tail -1
+ap_web POST "/v1/agents/$AID/slack/notice/rollout" '{"rollout":"on"}' | tail -1
+a0_event "$AID" mention "$PUB" 2 "" 'GATE-SPEC {"id":"t2-verify","steps":[{"tool":"mcp__conversation__reply","input":{"body":"conversation runtime verify","reason":"asked directly"}}],"final":"done"}'
+a0_settle; sleep 5
 ap_compose logs --no-log-prefix conversation-runtime | grep conversation_turn
-ap_compose logs --no-log-prefix api | grep "Operator conversation turn"
-a0_sql "select root_kind, requester_user_id, call_class, call_key, attempt, state, tokens, conversation_turn_id from conversation_calls"
-a0_sql "select origin, state, requester_kind from conversation_turns where origin = 'm2'"
-a0_sql "select calls, refusal, expires_at > now() as live from conversation_turn_permits"
+a0_sql "select root_kind, requester_user_id, call_class, call_key, attempt, state, conversation_turn_id from conversation_calls"
+a0_sql "select id, origin, state, requester_kind, decision, answer_text from conversation_turns where origin = 'm2'"
+a0_sql "select calls, tool_calls, refusal from conversation_turn_permits"
 ap_compose exec -T api bun -e 'const r = await fetch("http://fake-messages:4011/requests?spec=t2-verify"); console.log(await r.text())'
 ap_compose logs --no-log-prefix egress-proxy | grep conversation_call_id
 docker inspect "$(ap_compose ps -q conversation-runtime)" --format 'readonly={{.HostConfig.ReadonlyRootfs}} mounts={{len .Mounts}} networks={{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}'
 ap_compose exec -T conversation-runtime sh -c 'ls -A /conversation | wc -l'
 ```
 
-기대: 명령은 `{"outcome":"ended",…,"turn":{"outcome":"completed","text":"conversation runtime verify"},"recorded":"no_decision"}`와 exit 0. 턴에는 도구가 실리므로 fake 모델은 `CALL-SPEC`(도구 없는 호출용)을 읽지 않고 `GATE-SPEC`을 읽는다. 런타임 로그는 `conversation_turn.started`·`ended`(`outcome:"completed"`)·`reported`(`reported:"recorded"`) 세 줄이고 id만 있다(입력·답·토큰 없음). API 로그 한 줄에 `operator_user`·`operator_host`와 `turn_outcome:"completed"`. 원장은 턴의 provider 호출마다 한 줄이고(fake 모델 턴은 한 줄), 줄마다 proxy가 그 요청을 물을 때 예약되어 따로 정산된다: `root_kind` `key`, `requester_user_id` 비어 있음, `call_class` `m2`, `call_key` `operator-<turn id>:m2`, `attempt`는 턴 안 호출 순번(1부터), `state` `settled`, `conversation_turn_id`는 명령이 출력한 `turn_id`. 턴 줄은 `m2`·`no_decision`·`operator`, 허가 줄은 `calls`가 원장 줄 수와 같고 `refusal` 비어 있음. 운영자 턴은 `call_key`의 `operator-` 접두어로 다른 호출과 갈린다. fake 모델 기록은 `spec_id:"t2-verify"` 한 건이고, `tools`는 `mcp__conversation__`의 여덟 개(읽기 넷과 결정 넷)뿐이다. proxy 로그는 `purpose:"provider"`와 그 호출 id, status 200. inspect는 `readonly=true mounts=0`이고 network는 `…_conversation-runtime` 하나다. 주제 디렉터리는 1개다. 주제 세션이 10분 동안 살아 있기 때문이다.
+기대: 턴에는 도구가 실리므로 fake 모델은 `CALL-SPEC`(도구 없는 호출용)을 읽지 않고 `GATE-SPEC`을 읽는다. 런타임 로그는 `conversation_turn.started`·`ended`(`outcome:"completed"`)·`reported`(`reported:"recorded"`) 세 줄이고 id만 있다(입력·답·토큰 없음). 원장은 턴의 provider 호출마다 한 줄이고(이 대본은 결정 하나와 마무리로 두 줄), 줄마다 proxy가 그 요청을 물을 때 예약되어 따로 정산된다: `root_kind` `user`, `requester_user_id`는 연결한 owner, `call_class` `m2`, `call_key` `<turn id>:m2`, `attempt`는 턴 안 호출 순번(1부터), `state` `settled`. 턴 줄은 `m2`·`decided`·`user`·`reply`·`conversation runtime verify`, 허가 줄은 `calls`가 원장 줄 수와 같고 `tool_calls` 1, `refusal` 비어 있음. fake 모델 기록은 `spec_id:"t2-verify"` 두 건(`step` 0, 1)이고, `tools`는 모두 `mcp__conversation__`로 시작한다. proxy 로그는 `purpose:"provider"`와 그 호출 id, status 200. inspect는 `readonly=true mounts=1`(등록 소켓)이고 network는 `…_conversation-runtime` 하나다. 주제 디렉터리는 1개다. 주제 세션이 10분 동안 살아 있기 때문이다.
 
 같은 주제로 10분 안에 턴을 더 보내면 같은 엔진에서 이어진다. 런타임 안 `/proc/*/status`의 `claude` pid가 턴 사이에 그대로이고, proxy 로그에는 턴마다 자기 호출 id로 status 200이 한 줄씩 남는다. 세션이 본 멘션을 지우고(`slack-event "$AID" delete "$PUB" 2 0`) 턴을 보내면 새 pid로 시작한다. `ap_compose restart conversation-runtime` 뒤에는 주제 디렉터리 0개, `claude` 프로세스 없음이고 다음 턴은 `completed`다. fake 모델 기록(`/requests`)에는 메시지 본문이 없어서 새 세션의 첫 요청 내용은 여기서 보지 못한다. 그것은 `tests/conversation-runtime-flow.test.ts`가 본다.
 
-결정 도구는 `GATE-SPEC`의 `steps`로 부른다(예: `{"tool":"mcp__conversation__reply","input":{"body":"…","reason":"…"}}`, 그 뒤 `final`). 명령의 `recorded`가 `decided`이고, 턴 행에 `decision`·`decision_reason`이 남으며 `answer_text`는 reply의 본문일 때만 채워진다. 결정 뒤에도 턴은 `completed`로 끝난다. permit이 decided 턴의 provider 호출을 받기 때문이다. `slack_outbox`·`sessions`·`turns` 줄 수는 그대로다(a1). 없는 task id의 `route_to_task`는 거절되어 `no_decision`이다. 같은 턴의 두 번째 결정과 결정 뒤의 읽기 도구는 거절되며, 둘 다 `conversation_turn_permits.tool_calls`에 더해지지 않는다. 읽은 글이 지워진 턴은 `voided_by_delete`다. mock 스레드는 bot이 쓴 글만 알므로 `a0_mock /fake/threads`로 U0MOCK 답글(`1792800005.000001`)을 심는다. 그다음 `read_thread` 뒤의 결정 step에 `delayMs`를 주고, 그사이 `slack-event "$AID" delete "$PUB" 5 2`로 지운다. 그 턴의 엔진은 마지막 provider 호출이 거절되어 `failed`(`api_error`, exit 3)로 끝나고, 기록은 `voided_by_delete`다.
+결정 도구는 `GATE-SPEC`의 `steps`로 부른다(예: `{"tool":"mcp__conversation__reply","input":{"body":"…","reason":"…"}}`, 그 뒤 `final`). 턴 행에 `decision`·`decision_reason`이 남으며 `answer_text`는 reply의 본문일 때만 채워진다. 결정 뒤에도 턴은 `completed`로 끝난다. permit이 decided 턴의 provider 호출을 받기 때문이다. 없는 task id의 `route_to_task`는 거절되어 `no_decision`이다. 같은 턴의 두 번째 결정과 결정 뒤의 읽기 도구는 거절되며, 둘 다 `conversation_turn_permits.tool_calls`에 더해지지 않는다. 읽은 글이 지워진 턴은 `voided_by_delete`다. mock 스레드는 bot이 쓴 글만 알므로 `a0_mock /fake/threads`로 U0MOCK 답글(`1792800005.000001`)을 심는다. 그다음 `read_thread` 뒤의 결정 step에 `delayMs`를 주고, 그사이 `slack-event "$AID" delete "$PUB" 5 2`로 지운다. 그 턴의 엔진은 마지막 provider 호출이 거절되어 `failed`(`api_error`)로 끝나고, 기록은 `voided_by_delete`다.
 
-런타임을 끄면 거절된다. `ap_compose stop conversation-runtime` 뒤 45초(런타임이 묻는 간격의 두 배)를 기다려 같은 명령을 돌리면 `{"outcome":"no_runtime"}`와 exit 3이고 원장 줄 수는 그대로다. overlay 없이 띄운 run에서는 exit 4("The conversation runtime is off for this API")다. 런타임 안에서 다른 서비스로 직접 가는 길이 없는 것은 `ap_compose exec -T conversation-runtime bun -e`로 `node:net` 연결을 시도해 본다: `egress-proxy:3128`·`3129`만 열리고 `api`·`postgres`·`fake-messages`는 이름이 풀리지 않는다. 소스: `apps/control-host/src/api/conversation-runtime.ts`, `apps/control-host/src/cli/conversation-turn.ts`, `apps/worker/src/conversation/`.
+런타임을 끄면 멘션은 기다린다. `ap_compose stop conversation-runtime` 뒤 새 seq로 멘션을 보내면 답이 없고 원장 줄 수는 그대로다. `ap_compose start conversation-runtime` 뒤 몇 초 안에 그 턴이 `decided`가 된다. 런타임 안에서 다른 서비스로 직접 가는 길이 없는 것은 `ap_compose exec -T conversation-runtime bun -e`로 `node:net` 연결을 시도해 본다: `egress-proxy:3128`·`3129`만 열리고 `api`·`postgres`·`fake-messages`는 이름이 풀리지 않는다. 소스: `apps/control-host/src/api/conversation-runtime.ts`, `apps/worker/src/conversation/`.
 
 ## P-WEBDM-WRITE — 웹 DM에 글 쓰기
 

@@ -55,7 +55,7 @@ import {
   useMe,
   useRole,
 } from "../auth/guard.tsx";
-import { SlackTileMark } from "../components/brand-marks.tsx";
+import { SlackMark } from "../components/brand-marks.tsx";
 import { focusLeftBehind } from "../components/focus.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
@@ -63,9 +63,11 @@ import { reasonCode } from "../components/refusal.ts";
 import { SlackOverduePurges } from "../components/slack-overdue-purges.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { SECTION_TARGET } from "./agent-detail/slack/shared.ts";
+import { channelSearch } from "./channel-search-open.ts";
 import { IntegrationSections, sectionTarget } from "./integration-sections.tsx";
 import { IntegrationsLayout } from "./integrations.tsx";
-import { type OnOutcome, SECTIONS, SlackGuest } from "./workspace-settings.tsx";
+import { ChannelReading, ChannelSearch } from "./workspace-channel-reading.tsx";
+import { type OnOutcome, SECTIONS } from "./workspace-settings.tsx";
 import { SlackApps, useWorkspaceSlackApps } from "./workspace-slack-apps.tsx";
 import { SlackEventsSetting } from "./workspace-slack-events.tsx";
 
@@ -93,10 +95,10 @@ function useConfigToken() {
 }
 
 /**
- * App integrations > Slack, laid out like App integrations > GitHub: one Slack card (the
- * app-making token, then the apps it made) and the guest card. Until a token
- * works and no app exists, nothing else can take effect, so only the card's
- * start is shown.
+ * App integrations > Slack, laid out like App integrations > GitHub: one Slack
+ * card, the app-making token and then the apps it made, and the channel reading
+ * settings. Until a token works and no app exists, nothing else can take
+ * effect, so only the card's start is shown.
  */
 function WorkspaceSlackScreen() {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -113,7 +115,16 @@ function WorkspaceSlackScreen() {
     unready && apps.status === "success" && apps.data.items.length === 0;
   const start = tokenOnly && token.data?.state === "unset";
   const ready = !tokenOnly && !deciding;
-  const guest = <SlackGuest onOutcome={setOutcome} />;
+  const settingKeys = [
+    "slack-reading",
+    ...(channelSearch.open ? (["slack-search"] as const) : []),
+  ] as const;
+  const settings = (
+    <>
+      <ChannelReading onOutcome={setOutcome} />
+      {channelSearch.open ? <ChannelSearch onOutcome={setOutcome} /> : null}
+    </>
+  );
   return (
     <>
       <OutcomeLine outcome={outcome} />
@@ -126,19 +137,19 @@ function WorkspaceSlackScreen() {
                 "slack-token",
                 ...(token.data && !start ? (["slack-addresses"] as const) : []),
                 ...(canSetEvents ? (["slack-events"] as const) : []),
-                ...(ready ? (["slack-apps", "slack-guest"] as const) : []),
+                ...(ready ? (["slack-apps", ...settingKeys] as const) : []),
               ]
-            : ["slack-guest", "slack"]
+            : [...settingKeys, "slack"]
         }
         danger={token.data?.configured ? "slack-danger" : null}
       >
-        {/* Members can only read the guest setting; it leads for them. */}
-        {canManage ? null : guest}
+        {/* Members can only read these settings; they lead for them. */}
+        {canManage ? null : settings}
         <SlackCard
           start={start}
           deciding={deciding}
           withApps={ready}
-          after={canManage && ready ? guest : null}
+          after={canManage && ready ? settings : null}
           onOutcome={setOutcome}
         />
       </IntegrationSections>
@@ -447,7 +458,7 @@ function SlackCard({
       className={cn(SECTION_TARGET, SECTIONS)}
     >
       <IntegrationHeader
-        icon={SlackTileMark}
+        icon={SlackMark}
         title="Slack"
         titleId={titleId}
         summary={status}

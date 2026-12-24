@@ -7,6 +7,8 @@ import type {
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import {
+  agentNamedInSession,
+  agentsNamedInSessions,
   behindPrivateChannel,
   sessionVisibleTo,
 } from "../access-control/index.ts";
@@ -84,7 +86,12 @@ function sessionsShown(
     AND NOT ${behindPrivateChannel}
     AND NOT ${places.linkedOutsidePublicChannel(sql`${sessions.id}`)}
     AND NOT ${places.conversationIsDm(sql`${sessions.parentConversationId}`)}
-    ${window.agentId === null ? sql`` : sql`AND ${agentIdOfRelease(sql`${sessions.agentReleaseId}`)} = ${window.agentId}::uuid`}`;
+    ${
+      window.agentId === null
+        ? sql``
+        : sql`AND ${agentIdOfRelease(sql`${sessions.agentReleaseId}`)} = ${window.agentId}::uuid
+    AND ${agentNamedInSession(db, window.workspaceId, window.viewer, sql`${window.agentId}::uuid`)}`
+    }`;
 }
 
 function branches(
@@ -146,6 +153,11 @@ async function timelineSessionEvents(
       LIMIT ${window.limit}`)
       .catch(rethrowCursorCastError),
   );
+  const named = await agentsNamedInSessions(
+    db,
+    window.viewer,
+    rows.map((row) => row.agent_id),
+  );
   return rows.map((row) => ({
     position: { at: row.at_text, kind: row.kind, id: row.id },
     item: {
@@ -153,7 +165,7 @@ async function timelineSessionEvents(
       kind: row.kind,
       at: new Date(row.at_text).toISOString(),
       agent:
-        row.agent_id === null
+        row.agent_id === null || !named.has(row.agent_id)
           ? null
           : { id: row.agent_id, name: row.agent_name ?? "" },
       session_id: row.session_id,

@@ -20,7 +20,7 @@ import {
 } from "@werft-ai/platform";
 import { userPrincipal } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   createDatabaseAgentAuthority,
@@ -33,12 +33,15 @@ import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
   agentReleases,
+  agents,
+  agentUsage,
   agentVersions,
   apiKeys,
   attempts,
   conversations,
   memberships,
   pendingRequests,
+  sessionShares,
   sessions,
   turns,
   users,
@@ -351,7 +354,8 @@ async function judgedOneByOne(
   store: PendingRequestStore,
   caller: Caller,
 ): Promise<number> {
-  const open = await store.listOpenAcross(caller.ownerId, 10_000);
+  const { viewer } = await viewerFor(authorization, caller);
+  const open = await store.listOpenAcross(caller.ownerId, viewer, 10_000);
   // What an answer to it is judged by (session.approve with its id).
   const each = await Promise.all(
     open.map(async (item) => {
@@ -421,6 +425,29 @@ describe("the inbox counts every open request", () => {
     ]);
   });
 
+  test("names the agent to whoever may use it, and to its requester outside it only that there is one", async () => {
+    const w = await world();
+    await db
+      .update(agents)
+      .set({ activeReleaseId: w.releaseId, activationRevision: 0 })
+      .where(eq(agents.id, w.agentId));
+    await ask(w, w.people.requester, "console");
+    const { service } = wire();
+    const said = async (person: Person) =>
+      (await service.listAnswerable(callerOf(w, person))).items.map((item) => [
+        item.agent_name,
+        item.agent_hidden,
+      ]);
+    expect(await said("requester")).toEqual([["agent", undefined]]);
+    await db.insert(agentUsage).values({
+      agentId: w.agentId,
+      workspaceId: w.workspaceId,
+      scope: "private",
+    });
+    expect(await said("requester")).toEqual([[null, true]]);
+    expect(await said("agentAdmin")).toEqual([["agent", undefined]]);
+  });
+
   test("counts only what the approver table lets each person answer, as each request's own decision does", async () => {
     const w = await world();
     await ask(w, w.people.requester, "console");
@@ -461,6 +488,114 @@ describe("the inbox counts every open request", () => {
       agentAdmin: 3,
     });
     expect(counted).toEqual(alone);
+  });
+
+  test("a session kept private is counted, listed and answered by its starter alone, from the moment it is shared so", async () => {
+    const w = await world();
+    const { service, store, authorization } = wire();
+    // Two its starter asked, by themselves and by a routine's run, and one a
+    // colleague asked in the starter's session.
+    const [own] = await ask(w, w.people.requester, "console");
+    const [routine] = await ask(w, w.people.requester, "scheduled");
+    const [joined] = await ask(w, w.people.other, "console");
+    const all = [own, routine, joined] as string[];
+    await db
+      .update(sessions)
+      .set({ createdByUserId: w.people.requester })
+      .where(inArray(sessions.id, all));
+    const seen = async () => {
+      const got = {} as Record<Person, string[]>;
+      for (const person of Object.keys(ROLES) as Person[]) {
+        const caller = callerOf(w, person);
+        const read = await service.listAnswerable(caller);
+        got[person] = read.items.map((item) => item.session_id).sort();
+        expect(read.session_count).toBe(got[person].length);
+        expect(await judgedOneByOne(authorization, store, caller)).toBe(
+          got[person].length,
+        );
+      }
+      return got;
+    };
+    expect(await seen()).toEqual({
+      requester: [own as string],
+      other: [joined as string],
+      admin: [own, joined].sort() as string[],
+      agentAdmin: [...all].sort(),
+    });
+
+    await db.insert(sessionShares).values(
+      all.map((sessionId) => ({
+        sessionId,
+        ownerId: w.workspaceId,
+        workspaceId: w.workspaceId,
+        scope: "private" as const,
+      })),
+    );
+    expect(await seen()).toEqual({
+      requester: [...all].sort(),
+      other: [],
+      admin: [],
+      agentAdmin: [],
+    });
+
+    // Knowing its number tells no more than one that never was.
+    const [open] = await db
+      .select({ requestId: pendingRequests.requestId })
+      .from(pendingRequests)
+      .where(eq(pendingRequests.sessionId, joined as string));
+    for (const person of ["other", "admin", "agentAdmin"] as const) {
+      const [real, never] = await Promise.all(
+        [open?.requestId as string, "req_never"].map((request_id) =>
+          service
+            .answer(callerOf(w, person), joined as string, {
+              idempotencyKey: randomUUID(),
+              body: { request_id, kind: "permission", decision: "allow" },
+            })
+            .then(
+              () => "answered",
+              (error) => ({
+                code: error.code,
+                message: error.message,
+                details: error.details,
+              }),
+            ),
+        ),
+      );
+      expect(real).toMatchObject({ code: "NOT_FOUND" });
+      expect(real).toEqual(never as typeof real);
+    }
+    // The write judges it again under its locks, by the share as it is then.
+    const written = (person: Person) =>
+      store
+        .answerAtomic({
+          principal: callerOf(w, person),
+          sessionId: joined as string,
+          idempotencyKey: randomUUID(),
+          payloadHash: randomUUID(),
+          answer: {
+            request_id: open?.requestId as string,
+            kind: "permission",
+            decision: "allow",
+          },
+          approval: { surface: "web", decisionId: randomUUID() },
+        })
+        .then(({ outcome }) => outcome);
+    for (const person of ["other", "admin", "agentAdmin"] as const) {
+      expect(await written(person)).toBe("not_found");
+    }
+
+    // Where no person started the session, no one: neither who asked nor an
+    // admin stands in.
+    await db
+      .update(sessions)
+      .set({ createdByUserId: null })
+      .where(inArray(sessions.id, all));
+    expect(await seen()).toEqual({
+      requester: [],
+      other: [],
+      admin: [],
+      agentAdmin: [],
+    });
   });
 });
 
@@ -804,9 +939,8 @@ describe("the counts judge each request as its own decision does", () => {
       "admin claiming to be another person": 0,
       "personal key": 0,
       "agent key": 0,
-      "operator key": 5,
-      // Every request of its agent, none of the second agent's.
-      "operator key held to the agent": 4,
+      "operator key": 0,
+      "operator key held to the agent": 0,
     });
 
     // Neither key is counted waiting in the inbox or the fleet.

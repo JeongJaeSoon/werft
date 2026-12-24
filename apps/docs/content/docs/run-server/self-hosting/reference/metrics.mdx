@@ -147,6 +147,7 @@ chart는 경보 규칙을 싣지 않는다. Prometheus 규칙 예시는 [지표 
 |---|---|---|---|
 | `werft_slack_event_responses_total` | counter | `code` | Slack Events API 요청 URL(`/v1/slack/events/{agent_id}`)에 보낸 응답 수를 HTTP status별로. 기록 전 2.5초 상한에 걸린 503과 요청 시간 상한의 503도 센다 |
 | `werft_egress_authorizer_refusals_total` | counter | `code` | egress 판정기 리스너(`EGRESS_AUTHORIZER_PORT`)가 401·409로 답한 수. 401은 proxy의 bearer가 틀렸거나, worker의 egress 토큰이 없거나 만료·회수된 경우다. 409는 이미 받은 보고와 다른 보고가 다시 온 경우다. 셀 때마다 api 로그에 `event: egress.authorizer.refused`(`fields.status`) 한 줄을 남긴다. Datadog은 이 줄로 센다 |
+| `werft_model_call_records_dropped_total` | counter | 없음 | 모델 호출이 어떻게 끝났는지의 기록 가운데 egress proxy가 버린 수. proxy는 api가 받지 못하는 동안 기록을 10,000개까지 메모리에 두고, 넘으면 새 기록을 버린다. 버린 수는 다음 기록과 함께 온다. 호출과 비용은 바뀌지 않는다 |
 
 ## 라벨 규칙
 

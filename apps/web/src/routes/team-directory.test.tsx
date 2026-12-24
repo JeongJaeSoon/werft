@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { TeamListItem } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { atWidth } from "../test-support/at-width.ts";
 import { agentServer } from "../test-support/fake-agents.ts";
 import {
   apiError,
@@ -38,32 +39,6 @@ const MINE = [
   { id: support.id, name: support.name, role: "member" as const },
   { id: platform.id, name: platform.name, role: "lead" as const },
 ];
-
-/**
- * happy-dom lays nothing out, so the layout has no width until a test says
- * one: under 1120px the panel is a sheet, from there a column.
- */
-async function atWidth(width: number, run: () => Promise<void>) {
-  const real = globalThis.ResizeObserver;
-  globalThis.ResizeObserver = class {
-    constructor(private readonly tell: ResizeObserverCallback) {}
-    observe() {
-      queueMicrotask(() =>
-        this.tell(
-          [{ contentRect: { width } } as ResizeObserverEntry],
-          this as unknown as ResizeObserver,
-        ),
-      );
-    }
-    unobserve() {}
-    disconnect() {}
-  } as unknown as typeof ResizeObserver;
-  try {
-    await run();
-  } finally {
-    globalThis.ResizeObserver = real;
-  }
-}
 
 describe("teamDirectorySearch", () => {
   test("keeps a picked team and drops anything else", () => {
@@ -372,7 +347,7 @@ describe("the team page", () => {
     expect(agentLink.getAttribute("href")).toBe(
       `/agents/${AGENTS[0]?.id ?? ""}`,
     );
-    expect(said(agentLink.closest("li") as Element)).toBe("리뷰 도우미초안");
+    expect(said(agentLink.closest("li") as Element)).toBe("리뷰 도우미게시 전");
   });
 
   test("an agent list that fails to load is not read as no agents", async () => {

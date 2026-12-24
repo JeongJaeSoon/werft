@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { PendingRequest } from "@werft-ai/contracts";
+import type { PendingRequest, StoppedWaitItem } from "@werft-ai/contracts";
 import type { AuthorizationPolicy, Caller } from "../access-control/index.ts";
 import { createPendingRequestService } from "./pending-service.ts";
 import type { PendingRequestStore } from "./ports/pending-requests.ts";
@@ -30,11 +30,12 @@ function service(open: string[], answers: (id: string) => boolean) {
     },
   } as unknown as AuthorizationPolicy;
   const store = {
-    listOpenAcross: async (_owner: string, limit: number) =>
+    listOpenAcross: async (_owner: string, _viewer: unknown, limit: number) =>
       open.slice(0, limit).map((id) => ({
         sessionId: SESSION,
         sessionTitle: "Fix README",
         agentName: null,
+        agentHidden: true,
         request: request(id),
       })),
   } as unknown as PendingRequestStore;
@@ -57,6 +58,7 @@ describe("listAnswerable", () => {
           session_id: SESSION,
           session_title: "Fix README",
           agent_name: null,
+          agent_hidden: true,
           request: { ...request("req_a"), answerable: true },
         },
       ],
@@ -66,6 +68,26 @@ describe("listAnswerable", () => {
       expect.objectContaining({ pending_request_id: "req_a" }),
       expect.objectContaining({ pending_request_id: "req_b" }),
     ]);
+  });
+
+  test("lists the caller's stopped waits beside the requests", async () => {
+    const caller = { ownerId: "w", subject: {} } as unknown as Caller;
+    const stopped = [{ wait_id: "w1" }] as unknown as StoppedWaitItem[];
+    const asked: Caller[] = [];
+    const read = await createPendingRequestService({
+      authorization: {} as AuthorizationPolicy,
+      store: {
+        listOpenAcross: async () => [],
+      } as unknown as PendingRequestStore,
+      stoppedWaits: {
+        list: async (who) => {
+          asked.push(who);
+          return stopped;
+        },
+      },
+    }).listAnswerable(caller);
+    expect(read).toEqual({ items: [], more: false, stopped_waits: stopped });
+    expect(asked).toEqual([caller]);
   });
 
   test("looks through the oldest 100 and says when more are open", async () => {

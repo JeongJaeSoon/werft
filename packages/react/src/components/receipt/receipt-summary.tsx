@@ -106,15 +106,21 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   set_agent_web_search: "에이전트 웹 검색 변경",
   set_public_web_read: "공개 웹 읽기 변경",
   set_agent_public_web_read: "에이전트 공개 웹 읽기 변경",
+  set_channel_reading: "Slack 채널 읽기 변경",
+  set_agent_channel_search: "에이전트 Slack 채널 검색 변경",
   set_personal_mcp_review_all: "개인 계정 MCP 결과 검토 변경",
+  rename_workspace: "워크스페이스 이름 변경",
   set_workspace_permissions: "워크스페이스 권한 변경",
   set_agent_memory_access: "에이전트 기억 설정 변경",
   set_agent_dm_enabled: "에이전트 개인 대화 설정 변경",
   create_routine: "루틴 만들기",
   pause_routine: "루틴 멈춤",
   resume_routine: "루틴 다시 켜기",
+  save_routine_instructions: "루틴 지시 저장",
   delete_routine: "루틴 삭제",
+  set_routine_channels: "둘러보기가 볼 채널 변경",
   cancel_follow_up: "다시 확인 끄기",
+  cancel_wait: "기다리기 끄기",
   interject_look_around: "둘러보기 세션에 요청이 들어옴",
   set_memory_ceiling: "워크스페이스 기억 상한 변경",
   set_audit_retention: "감사 기록 보존 기간 변경",
@@ -162,6 +168,8 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   update_installation_config: "실행 설정 변경",
   revoke_conversation_runtime_token: "대화 runtime 토큰 회수",
   delete_conversation_runtime_token: "대화 runtime 토큰 삭제",
+  enroll_conversation_runtime_token: "응답 서버 등록",
+  expire_conversation_runtime_token: "응답 없는 응답 서버 등록 해제",
   set_github_app: "GitHub App 등록",
   delete_github_app: "GitHub App 삭제",
   mint_github_token: "GitHub 토큰 발급",
@@ -251,7 +259,11 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   delete_slack_secret: "Slack 비밀값 삭제",
 };
 
-const OPERATION_LABELS: Record<Locale, Record<ReceiptOperation, string>> = {
+/** What each receipt operation is called, in each language. */
+export const RECEIPT_OPERATION_LABELS: Record<
+  Locale,
+  Record<ReceiptOperation, string>
+> = {
   ko: RECEIPT_OPERATION_LABEL,
   en: receiptOperationEn,
   ja: receiptOperationJa,
@@ -290,9 +302,11 @@ export function ReceiptSummary({
 }: ReceiptSummaryProps): JSX.Element {
   const providerLocale = useModuleLocale();
   const shown =
-    locale && Object.hasOwn(OPERATION_LABELS, locale) ? locale : providerLocale;
+    locale && Object.hasOwn(RECEIPT_OPERATION_LABELS, locale)
+      ? locale
+      : providerLocale;
   const messages = useModuleMessages();
-  const operations = OPERATION_LABELS[shown];
+  const operations = RECEIPT_OPERATION_LABELS[shown];
   const guidance = guidanceFor(error?.code, shown);
 
   return (

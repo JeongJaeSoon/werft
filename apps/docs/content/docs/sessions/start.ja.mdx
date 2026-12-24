@@ -3,9 +3,9 @@ title: "セッションを開始する"
 description: リポジトリ指定・省略、プレビューセッション、Idempotency-Key、一覧・共有範囲・タイトル・エラーを説明する。
 ---
 
-SDK・HTTP API 開発者と Webコンソール利用者が、リポジトリの有無・モデル・プレビュー条件に合わせてセッションを開始し、一覧・共有範囲・エラーを扱う手順を説明する。
+HTTP API 開発者と Webコンソール利用者が、リポジトリの有無・モデル・プレビュー条件に合わせてセッションを開始し、一覧・共有範囲・エラーを扱う手順を説明する。
 
-セッションは、エージェントの現在の設定、つまり最後に保存した設定で動く会話です。セッションを作成すると最初のメッセージがターン 1 として受け付けられ、scheduler が作業用の worker コンテナを起動します（必要 scope: `sessions:write`）。以下の SDK 例は[SDK のインストール](/getting-started/quickstart#create-a-client)で作った `werft` クライアントを、HTTP API 例は `API`・`KEY` シェル変数と、エージェント ID を入れた `WERFT_AGENT_ID` 環境変数を使います（[エージェントの作成と設定](/agents/create)）。
+セッションは、エージェントの現在の設定、つまり最後に保存した設定で動く会話です。セッションを作成すると最初のメッセージがターン 1 として受け付けられ、scheduler が作業用の worker コンテナを起動します（必要 scope: `sessions:write`）。以下の例は[API で最初のセッションまで](/getting-started/quickstart)で設定した `API`・`KEY` シェル変数と、エージェント ID を入れた `WERFT_AGENT_ID` 環境変数を使います（[エージェントの作成と設定](/agents/create)）。
 
 <Callout>
 例の `GATE-SPEC {…}` 文字列は[開発用サーバー](/run-server/dev-server)の fake モデル用スクリプトである。実際のモデルで起動したサーバーには通常の指示文を送る。
@@ -14,40 +14,14 @@ SDK・HTTP API 開発者と Webコンソール利用者が、リポジトリの�
 ## Webコンソールで開始する
 
 1. 左サイドバーから **エージェント** を開き、使うエージェントの詳細画面へ移動する。
-2. **このエージェントで新しいセッション** を押して最初のメッセージを書き、**表示できる人** で **自分だけ**（作成者のみ）か **チーム**（`workspace`、ワークスペース全体のことで、下の表の `team` とは別）を選んで送る。選んだものは人ごと・ワークスペースごとに記憶され、次のダイアログの既定値になる。最初は **チーム** だ。
+2. **このエージェントで新しいセッション** を押して最初のメッセージを書き、**表示できる人** で **自分だけ**（作成者のみ）か **担当チーム**（`workspace`、担当チームと管理者が見られ、下の表の `team` とは別）を選んで送る。選んだものは人ごと・ワークスペースごとに記憶され、次のダイアログの既定値になる。最初は **担当チーム** だ。
 3. 公開前(使う設定がまだない)・一時停止中・権限がないなど事前に分かる状態ではボタンが無効化されて理由が表示され、呼び出し元の制限のような実行時の拒否はダイアログに理由が出る。
 
-エージェントの詳細画面を開かずに、サイドバー最上部の **新しい会話** からも始められる。ダイアログでエージェントを選び（エージェントが 8 件を超えると名前で探す欄が出る）、**最初のメッセージ** を書いて `Enter` で送る（`Shift+Enter` で改行）。セッションが作成されるとそのセッション画面が開き、最初のメッセージの冒頭がセッションのタイトルになる。このダイアログには **表示できる人** の選択がなく、記憶された選択（なければ **チーム**）をそのまま使い、記憶値は変えない。緊急停止中のエージェントや使う設定がないエージェントは選べず、`sessions:write` 権限がないと **新しい会話** は無効になる。
+エージェントの詳細画面を開かずに、サイドバー最上部の **新しい会話** からも始められる。ダイアログでエージェントを選び（エージェントが 8 件を超えると名前で探す欄が出る）、**最初のメッセージ** を書いて `Enter` で送る（`Shift+Enter` で改行）。セッションが作成されるとそのセッション画面が開き、最初のメッセージの冒頭がセッションのタイトルになる。このダイアログには **表示できる人** の選択がなく、記憶された選択（なければ **担当チーム**）をそのまま使い、記憶値は変えない。緊急停止中のエージェントや使う設定がないエージェントは選べず、`sessions:write` 権限がないと **新しい会話** は無効になる。
 
-## API・SDK でセッションを作る
+## API でセッションを作る
 
 `POST /v1/sessions` はターン 1 を受け付けると `201`（`status: "queued"`）を返す。実行結果やターン状態の追跡は[状態とライフサイクル](/sessions/lifecycle)を参照する。
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-const created = await werft.sessions.create({
-  agent_id: process.env.WERFT_AGENT_ID ?? "",
-  repository_id: "sample-app",
-  message: 'GATE-SPEC {"id":"start","steps":[],"final":"started"}',
-});
-console.log(created);
-const sessionId = created.session_id;
-```
-
-```text
-{
-  session_id: '…',
-  turn_id: '1',
-  receipt_id: '…',
-  receipt_status: 'accepted',
-  status: 'queued'
-}
-```
-
-</Tab>
-<Tab>
 
 ```bash
 created=$(curl -sS "$API/v1/sessions" \
@@ -72,9 +46,6 @@ SID=$(echo "$created" | jq -r .session_id)
 
 リファレンス: [`POST /v1/sessions`](/reference/http-api/sessions/createSession)
 
-</Tab>
-</Tabs>
-
 | フィールド | 必須 | 説明 |
 | --- | --- | --- |
 | `agent_id` | はい | 対象エージェントの ID（プレビューだけは[別のフィールド](#プレビュー)を使います） |
@@ -90,27 +61,6 @@ SID=$(echo "$created" | jq -r .session_id)
 
 `repository_id` を省略すると worker はリポジトリを clone せず、空の作業スペースから開始する（`repository_id: null`、`repository: null`）。GitHub 設定があるエージェントではリポジトリなしで始まるのが既定であり、エージェントは `list_repositories` で許可リポジトリを確認し、作業に必要なものだけを `attach_repository` で後から付ける（[セッションの途中でリポジトリを付ける](/integrations/github#セッションの途中でリポジトリを付ける)）。
 
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-const created = await werft.sessions.create({
-  agent_id: process.env.WERFT_AGENT_ID ?? "",
-  message: 'GATE-SPEC {"id":"no-repo","steps":[],"final":"no repository here"}',
-});
-console.log(created.status);
-const session = await werft.sessions.get(created.session_id);
-console.log(session.repository_id, session.repository);
-```
-
-```text
-queued
-null null
-```
-
-</Tab>
-<Tab>
-
 ```bash
 NOREPO=$(curl -sS "$API/v1/sessions" \
   -H "Authorization: Bearer $KEY" \
@@ -124,9 +74,6 @@ curl -sS "$API/v1/sessions/$NOREPO" -H "Authorization: Bearer $KEY" | jq -c '{re
 ```text
 {"repository_id":null,"repository":null}
 ```
-
-</Tab>
-</Tabs>
 
 開始リポジトリがない場合はリポジトリの `CLAUDE.md` を読まず、リポジトリを付けていない状態で[push 要求](/approvals/request)を送ると `409 PUSH_SOURCE_MISSING` になる。リポジトリなしのセッションで成果物を残すときは作業スペースルートの `out/` に置けばチェックポイントが収集する。リポジトリなしのセッションのチェックポイントは、依存関係とキャッシュのフォルダ（`node_modules/`、`.venv/`、`__pycache__/`、`.cache/`）をどの深さにあっても入れず、ビルド出力のフォルダ（`dist/`、`build/`、`target/`、`.next/`、`.nuxt/`、`.svelte-kit/`、`.turbo/`、`.gradle/`）は作業スペースの一番上にあるときだけ入れない。別の worker で復元するとこれらのフォルダはないため、依存関係のインストールとビルドをやり直す必要がある。`src/build/` のように深い場所にある同じ名前のフォルダはそのまま入る。GitHub 設定を持たないエージェントで設定にリポジトリが固定されている場合のみ、省略時にそのリポジトリで開始します。
 
@@ -144,29 +91,7 @@ curl -sS "$API/v1/sessions/$NOREPO" -H "Authorization: Bearer $KEY" | jq -c '{re
 
 セッション API のすべての POST には `Idempotency-Key` ヘッダーが必須である（欠如時は `400`）。ネットワーク障害やタイムアウトで応答を受け取れなかったときは**同じキーと同じ本文**で再送すれば、サーバーは 1 回だけ実行して元の応答（制御コマンドは現在の receipt 状態）を返す。同じキーで異なる本文を送ると `409 IDEMPOTENCY_CONFLICT` になるため、新しい操作には必ず新しいキーを使う。
 
-SDK は呼び出しごとにキーを自動生成してリトライに使い回す。プロセス再起動をまたいで冪等に実行したい場合は `idempotencyKey` を明示的に渡す。
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-const params = {
-  agent_id: process.env.WERFT_AGENT_ID ?? "",
-  repository_id: "sample-app",
-  message: 'GATE-SPEC {"id":"retry","steps":[],"final":"once"}',
-};
-const idempotencyKey = crypto.randomUUID();
-const first = await werft.sessions.create(params, { idempotencyKey });
-const second = await werft.sessions.create(params, { idempotencyKey });
-console.log(first.session_id === second.session_id ? "same session" : "two sessions");
-```
-
-```text
-same session
-```
-
-</Tab>
-<Tab>
+プロセスの再起動後も同じリクエストとして続けたい場合は、送信前にキーを保存しておく。
 
 ```bash
 IDEM=$(uuidgen)
@@ -183,32 +108,9 @@ second=$(curl -sS "$API/v1/sessions" -H "Authorization: Bearer $KEY" -H 'Content
 same session
 ```
 
-</Tab>
-</Tabs>
-
 ## 一覧と詳細の確認
 
-呼び出し元が閲覧できるセッションのみ返る。SDK では `await` で先頭ページ、`for await` で全ページを順に取得できる。
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-const page = await werft.sessions.list({ limit: 5 });
-for (const session of page.items) {
-  console.log(session.id, session.title, session.status);
-}
-
-const detail = await werft.sessions.get(sessionId);
-console.log(detail.repository);
-```
-
-```text
-{ id: 'sample-app', full_name: 'agent/sample-app', branch: 'main' }
-```
-
-</Tab>
-<Tab>
+呼び出し元が閲覧できるセッションのみ返る。次のページは、レスポンスの `next_cursor` を `cursor` クエリに渡して読む。
 
 ```bash
 curl -sS "$API/v1/sessions?limit=5" -H "Authorization: Bearer $KEY" | jq -c '.items[] | {id, title, status}'
@@ -222,9 +124,6 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -c .reposi
 
 リファレンス: [`GET /v1/sessions`](/reference/http-api/sessions/listSessions)、[`GET /v1/sessions/counts`](/reference/http-api/sessions/countSessions)、[`GET /v1/sessions/{id}`](/reference/http-api/sessions/getSession)
 
-</Tab>
-</Tabs>
-
 | クエリパラメータ | 説明 |
 | --- | --- |
 | `limit`、`cursor` | ページ件数と `next_cursor` の次ページカーソル |
@@ -234,9 +133,9 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -c .reposi
 | `agent_id` | 特定エージェントのセッションのみ抽出 |
 | `last_turn_cut_off` | `status=idle` と併用し、lease 喪失で中断したセッション（`true`）と通常待機（`false`）を分離 |
 
-`GET /v1/sessions/counts`（HTTP API 専用。ログイン Cookie `$WERFT_COOKIE` で呼び、API キーは `403` `web_session_required` で拒否される。Cookie の受け取り方は [API ガイド](/reference/api-guide#before-you-start)の「始める前に」）は状態別件数・`total`・`idle` のうち最終ターンが lease 喪失で中断した `cut_off` 件数を返す。一覧と同じ `status`・`admission_state`・`relation`・`agent_id`・`q` フィルターを受け付け、その条件の件数を返す。ワークスペースのすべてのセッションを一覧できる管理者の応答には `out_of_view` も含まれ、呼び出し元が読み取れないため `counts` から除かれたセッションを、同じフィルターで状態別に数える。数値のみを含み、`q` を指定すると含まれない。コンソールはこの数を一覧の下に「見られないセッション N件」と表示する。コンソールのセッション一覧の **すべて**・**入力待ち**・**中断**・**停止**・**失敗** タブは、件数が 1,000 を超えると `1,000+` と表示される。各項目には `agent`（エージェントと、そのセッションが使う設定の情報）、`created_by`（引き継ぎ後も不変）、`channel`（`web`・`api`・`slack`）、Slack 起点時の `slack_permalink` と `slack_channel`（開始チャンネルの `name`・`is_private`。[非公開チャンネル名が見える範囲](/integrations/slack)）が含まれる。`repository` は作成時点の `id`・`full_name`・clone した `branch` のスナップショットであり、リポジトリ URL 自体は返さない。
+`GET /v1/sessions/counts`（HTTP API 専用。ログイン Cookie `$WERFT_COOKIE` で呼び、API キーは `403` `web_session_required` で拒否される。Cookie の受け取り方は [API ガイド](/reference/api-guide#before-you-start)の「始める前に」）は状態別件数・`total`・`idle` のうち最終ターンが lease 喪失で中断した `cut_off` 件数を返す。一覧と同じ `status`・`admission_state`・`relation`・`agent_id`・`q` フィルターを受け付け、その条件の件数を返す。ワークスペースのすべてのセッションを一覧できる管理者の応答には `out_of_view` も含まれ、呼び出し元が読み取れないため `counts` から除かれたセッションを、同じフィルターで状態別に数える。数値のみを含み、`q` を指定すると含まれない。コンソールはこの数を一覧の下に「見られないセッション N件」と表示する。コンソールのセッション一覧の **すべて**・**入力待ち**・**失敗** タブは、件数が 1,000 を超えると `1,000+` と表示される。各項目には `agent`（エージェントと、そのセッションが使う設定の情報）、`created_by`（引き継ぎ後も不変）、`channel`（`web`・`api`・`slack`）、Slack 起点時の `slack_permalink` と `slack_channel`（開始チャンネルの `name`・`is_private`。[非公開チャンネル名が見える範囲](/integrations/slack)）が含まれる。`repository` は作成時点の `id`・`full_name`・clone した `branch` のスナップショットであり、リポジトリ URL 自体は返さない。
 
-管理側の **セッション管理** 画面（`/sessions`）は、この一覧を表で表示する。列は タイトル・エージェント・状態・依頼者・開始元・ID・開始・所要時間・費用 の順で、状態は点と文字（回答待ちは経過時間、休止中のセッションは「要復旧」などの補足付き）で示す。開始元は `channel` の種類（Slack・Webコンソール・API）だけを表示する。所要時間は終わったターンの合計である。実行中のセッションは「13分 · 進行中」のようにその合計に「進行中」を付け（幅が狭いと合計だけを表示し、ポインターを重ねると、今動いているターンは含まないと表示する）、終わったターンのない休止中のセッションは「—」、回答待ちのセッションは「未完了」と表示する。表の下の行には、このページのセッション数とこのページの費用合計を表示する。すべてのセッションを一覧できる管理者には、開いているセッションの行末にグレーの **管理者による終了** アイコンボタンが表示される（[管理者による終了](/sessions/lifecycle)）。幅の狭い画面（スマートフォン）では、行ごとにタイトルの下に「状態 · エージェント · 依頼者」の 1 行だけを表示し、終了ボタンと費用合計は横に残る。
+管理側の **セッション管理** 画面（`/sessions`）は、この一覧を表で表示する。列は タイトル・エージェント・状態・依頼者・開始元・ID・開始・所要時間・費用 の順で、状態は点と文字（回答待ちは経過時間、休止中のセッションは「要復旧」などの補足付き）で示す。表の上でタイトルか ID、関係、エージェントで絞り込むと、一覧とタブの件数が一緒に変わる。停止したセッションと作業が途中で切れたセッションに専用のタブはなく、**すべて**と**入力待ち**の行に状態として示す。開始元は `channel` の種類（Slack・Webコンソール・API）だけを表示し、ルーティンが開いたセッションは「ルーティン · 予定」を表示する。所要時間は終わったターンの合計である。実行中のセッションは「13分 · 進行中」のようにその合計に「進行中」を付け（幅が狭いと合計だけを表示し、ポインターを重ねると、今動いているターンは含まないと表示する）、終わったターンのない休止中のセッションは「—」、回答待ちのセッションは「未完了」と表示する。表の下の行には、このページのセッション数とこのページの費用合計を表示する。すべてのセッションを一覧できる管理者には、開いているセッションの行末にグレーの **管理者による終了** アイコンボタンが表示される（[管理者による終了](/sessions/lifecycle)）。幅の狭い画面（スマートフォン）では、行ごとにタイトルの下に「状態 · エージェント · 依頼者」と「開始 · 費用」の 2 行を表示し、終了ボタンと費用合計は横に残る。
 
 別のセッションのチェックポイントから分岐したセッションでは、詳細の `forked_from` が分岐元のセッションとそのチェックポイントの `revision` を、`forks` がここから分岐したセッションを新しい順に最大 20 件返す（呼び出し元が閲覧できないセッションは名前とリンクを隠すか、一覧から除く）。Webコンソールでは、タイトル下の行（「… から分岐 · チェックポイント #n · ここから分岐したセッション n件」）と **詳細** タブの **分岐元**・**ここから分岐したセッション** のまとまりで相互に行き来できる。
 
@@ -250,7 +149,7 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -c .reposi
 
 | `scope` の値 | 閲覧できる対象 |
 | --- | --- |
-| `workspace` | ワークスペースメンバー（既定 `revision: 0`、担当チーム限定時は `audience_limited: true`） |
+| `workspace` | 既定値（`revision: 0`）。ウェブや API で始めたセッションはエージェントの担当チームと管理者（`audience_limited: true`）、公開 Slack チャンネルで始めたセッションはエージェントを使える人。誰が見られるかは応答の `audience` が示す |
 | `private` | セッション作成者のみ |
 | `people` | 作成者と `user_ids` に指定された人 |
 | `team` | 作成者と `team_ids` チームの現在メンバー |
@@ -258,14 +157,16 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -c .reposi
 
 セッション作成時に `share_scope`（`private`・`workspace`）を送るとその範囲で開き、省略すると `workspace` になる。Web ログインで送った値だけがその人の次の既定値（`GET /v1/auth/me` の `session_defaults.share_scope`）として記憶される。API キーで送った値と後からの範囲変更は記憶を変えず、サーバーが記憶した値を省略したリクエストに補うこともない。
 
-いま `private` のセッションは広げられない。ほかの範囲にしようとすると、誰が求めても（作成者、ワークスペースの管理者、エージェント管理者）`409 REVISION_CONFLICT`（`reason_code: private_session`）で拒否される。作成者だけが見るセッションには、作成者自身のアカウントで読んだ内容が入りうるためだ。チームが見ていたセッションを `private` に狭めることはでき、狭めた後はそのまま残る。この規則より前の版ですでに広げたセッションはその範囲のままで、チームのセッションと同じように変えられる。
+いま `private` のセッションは広げられない。ほかの範囲にしようとすると、誰が求めても（作成者、ワークスペースの管理者、エージェント管理者）`409 REVISION_CONFLICT`（`reason_code: private_session`）で拒否される。作成者だけが見るセッションには、作成者自身のアカウントで読んだ内容が入りうるためだ。チームが見ていたセッションを `private` に狭めることはでき、狭めた後はそのまま残る。ただし、エージェントキーやルーティンのように人が開始していないセッションは見られる人がいないため、`private` で作ること（`400 BAD_REQUEST`）も狭めること（`409 REVISION_CONFLICT`）もできない（どちらも `reason_code: session_without_starter`）。この規則より前の版ですでに広げたセッションはその範囲のままで、チームのセッションと同じように変えられる。
 
 Webコンソールでは、人が始めたセッションの作成者にだけ、セッション画面の**詳細**タブで**公開範囲**の横にボタンが表示される。
 
-- チームが見るセッション: **変更** で **チーム**、**選んだチーム**（自分が属するチームから選ぶ。属していないチームはそのまま残る）、**自分だけ** から選ぶ。指定した人に見えるセッションには、その人をそのまま残す選択肢もある。**自分だけ** を選ぶと、もう広げられないという案内が出る。
-- 自分だけが見るセッション: **チームのセッションで続ける** が同じエージェントの新しいセッションのダイアログを **チーム** を選んだ状態で開く。これまでの会話は引き継がれないため、必要な内容は最初のメッセージに書く。元のセッションは自分だけのまま残る。
+- チームが見るセッション: **変更** で **担当チーム**（公開 Slack チャンネルで始めたセッションでは **チャンネルに従う**）、**選んだチーム**（自分が属するチームから選ぶ。属していないチームはそのまま残る）、**自分だけ** から選ぶ。指定した人に見えるセッションには、その人をそのまま残す選択肢もある。**自分だけ** を選ぶと、もう広げられないという案内が出る。
+- 自分だけが見るセッション: **チームのセッションで続ける** が同じエージェントの新しいセッションのダイアログを **担当チーム** を選んだ状態で開く。これまでの会話は引き継がれないため、必要な内容は最初のメッセージに書く。元のセッションは自分だけのまま残る。
 
-非公開 Slack チャンネルで始まったセッションは `private_channel` になる（`private` に狭めた場合でもチャンネルメンバー確認が先に適用される）。チャンネルを抜けると作成者やワークスペースの管理者でも閲覧できなくなる（プライマリーオーナーは理由を記録して[監査閲覧](/reference/http-api/admin/auditReadSession)で読むことができる）。個人・エージェント API キーでは一覧および `/v1/sessions/{id}` 配下の全経路が `404` になり、`POST /v1/sessions/{id}/share` による変更は `409 REVISION_CONFLICT`（`reason_code: private_channel_session`）で拒否される。
+Slack チャンネルのスレッドで始めたセッションを **選んだチーム**、指定した人、**自分だけ** に変えると、そのスレッドとのつながりが切れ、Web だけで続く。返答、進行状況、承認・質問カード、通知はスレッドに投稿されなくなり、承認と質問には Web で答える。スレッドには会話が終わったことを伝える一行が一度だけ投稿され、そこでもう一度エージェントをメンションすると、前のセッションの会話を引き継がない新しいセッションが開く。あとで見られる人を元に戻してもスレッドにはつながらない。投稿済みのメッセージはチャンネルに残る。
+
+非公開 Slack チャンネルで始まったセッションは `private_channel` になる（`private` に狭めた場合でもチャンネルメンバー確認が先に適用される）。チャンネルを抜けると作成者やワークスペースの管理者でも閲覧できなくなる（プライマリーオーナーは理由を記録して[監査閲覧](/run-server/self-hosting/users-and-keys#audit-view)で読むことができる）。個人・エージェント API キーでは一覧および `/v1/sessions/{id}` 配下の全経路が `404` になり、`POST /v1/sessions/{id}/share` による変更は `409 REVISION_CONFLICT`（`reason_code: private_channel_session`）で拒否される。
 
 非公開チャンネルセッションでターン依頼者が退出すると、権限・質問カードに退出表示が付き `session.approve` を持つ現在チャンネルメンバーが代理応答できる（このときの「このセッション中は許可」は応答したメンバーにのみ紐付く）。報告や通知はすべてそのチャンネルのスレッドにのみ投稿され、DM には送られない。チャンネルを公開へ変更すると、`private` にしていないセッションはワークスペース全体から閲覧できる。Slack の切り替え通知を見逃した場合は、そのチャンネルでエージェントを新しくメンションしたときに Slack へチャンネル種別を再確認し、接続とセッションを合わせる。非公開になったチャンネルのメンションには承認待ちの案内が返り、公開になったチャンネルのメンションは通常どおり処理される。公開範囲が広がったセッションがあり、ボットがそのチャンネルにいれば、エージェントがセッション数を記した一行（韓国語・日本語）をチャンネルに投稿する。
 
@@ -284,41 +185,11 @@ curl -sS -X PATCH "$API/v1/sessions/$SID" -H "Cookie: $WERFT_COOKIE" -H 'X-Reque
 
 ## エラー
 
-サーバーエラーは SDK では `APIError` として送出され、`isApiError(error, code)` で判別できる。`retryable` が `true` のエラーのみ同じ `Idempotency-Key` で再送でき、SDK は自動でリトライする（[クライアント設定とエラー](/sdk#errors)）。
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-import { isApiError } from "@werft-ai/sdk";
-
-try {
-  await werft.sessions.create({
-    agent_id: process.env.WERFT_AGENT_ID ?? "",
-    repository_id: "sample-app",
-    model: "claude-opus-9",
-    message: "hello",
-  });
-} catch (error) {
-  if (isApiError(error, "UNSUPPORTED_CAPABILITY")) {
-    console.log(error.status, error.code, error.retryable, error.message);
-  } else throw error;
-}
-```
-
-```text
-422 UNSUPPORTED_CAPABILITY false Model claude-opus-9 is not on the model list of connection fake-messages; name a model the connection offers
-```
-
-</Tab>
-<Tab>
+エラーは次の形式で返る。`retryable` が `true` の場合か `429`・`503` の場合だけ、同じ `Idempotency-Key` と本文で送り直す（[共通ルール](/reference#common-rules)）。
 
 ```text
 {"error":{"code":"UNSUPPORTED_CAPABILITY","message":"Model claude-opus-9 is not on the model list of connection fake-messages; name a model the connection offers","retryable":false,"request_id":"…","details":null}}
 ```
-
-</Tab>
-</Tabs>
 
 | レスポンス | 原因 |
 | --- | --- |
@@ -338,4 +209,4 @@ try {
 
 - [状態とライフサイクル](/sessions/lifecycle): セッションとターンの状態遷移
 - [送信](/messages/send): 実行中または待機中のセッションへの追加入力
-- [SDK サンプル](/reference/examples): ストリーミング・リトライ・制御・復旧・push のユースケース別サンプル
+- [HTTP API ガイド](/reference/api-guide): 回答・監視・停止・復旧・push を作業ごとに示す例

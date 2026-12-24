@@ -1,21 +1,34 @@
 import type { Locale } from "../../messages/index.ts";
 
+/** How far back the seats chart draws. */
+export type QueueHistorySpan = "hour" | "day";
+
 export interface QueueHistoryMessages {
   readonly title: string;
-  readonly description: string;
+  /** Under the seats in use now of all of them, "4 / 10". */
+  readonly figure: string;
+  /** Names the choice between the last hour and the last 24. */
+  readonly span: string;
+  readonly spans: Readonly<Record<QueueHistorySpan, string>>;
+  readonly used: string;
   readonly inLine: string;
-  readonly slots: string;
   readonly unrecorded: string;
-  /** The chart's accessible name: the span, the latest and the highest. */
-  readonly summary: (latest: string, highest: number, slots: string) => string;
-  /** No value for a minute or an hour. */
+  readonly note: string;
+  /** The chart's accessible name; `used` and `inLine` are the latest. */
+  readonly summary: (
+    span: string,
+    used: string,
+    inLine: string,
+    highest: string,
+  ) => string;
+  /** No value for a minute or a row of minutes. */
   readonly none: string;
   readonly empty: string;
-  readonly hoursAgo: (hours: number) => string;
-  readonly now: string;
   readonly table: string;
-  readonly hour: string;
+  readonly time: string;
+  readonly highestUsed: string;
   readonly highestInLine: string;
+  readonly limit: string;
   readonly unrecordedMinutes: string;
 }
 
@@ -23,57 +36,63 @@ export const QUEUE_HISTORY_MESSAGES: Readonly<
   Record<Locale, QueueHistoryMessages>
 > = {
   ko: {
-    title: "시간별 실행 대기열",
-    description:
-      "최근 24시간 동안 분마다 기록한, 슬롯을 기다리는 세션 수와 동시 실행 슬롯 수입니다. 일정 짜기가 돌지 않은 분은 빈칸으로 남습니다.",
-    inLine: "슬롯을 기다리는 세션",
-    slots: "동시 실행 슬롯",
+    title: "실행 자리",
+    figure: "쓰는 자리 / 전체 자리",
+    span: "기간",
+    spans: { hour: "1시간", day: "24시간" },
+    used: "쓰는 자리",
+    inLine: "줄 선 세션",
     unrecorded: "빈칸: 기록 없음",
-    summary: (latest, highest, slots) =>
-      `최근 24시간 슬롯을 기다리는 세션 수. 지금 ${latest}, 가장 많을 때 ${highest}, 동시 실행 슬롯 ${slots}.`,
+    note: "자리가 다 차면 새 일은 줄을 서고, 자리가 나는 대로 우선순위에 따라 시작합니다. 거절되지 않습니다.",
+    summary: (span, used, inLine, highest) =>
+      `지난 ${span}의 실행 자리. 지금 쓰는 자리 ${used}, 줄 선 세션 ${inLine}, 가장 길었던 줄 ${highest}.`,
     none: "기록 없음",
-    empty: "아직 기록된 대기열이 없습니다.",
-    hoursAgo: (hours) => `${hours}시간 전`,
-    now: "지금",
-    table: "시간별 표로 보기",
-    hour: "시각",
-    highestInLine: "가장 많이 기다린 세션 수",
+    empty: "이 기간에 기록된 실행 자리가 없습니다.",
+    table: "표로 보기",
+    time: "시각",
+    highestUsed: "가장 많이 쓴 자리",
+    highestInLine: "가장 길었던 줄",
+    limit: "전체 자리",
     unrecordedMinutes: "기록 없는 분",
   },
   en: {
-    title: "Execution queue over time",
-    description:
-      "Sessions waiting for a slot and the concurrent slots, recorded each minute over the last 24 hours. A minute the scheduler did not run is left blank.",
-    inLine: "Sessions waiting for a slot",
-    slots: "Concurrent slots",
+    title: "Execution seats",
+    figure: "seats in use / all seats",
+    span: "Period",
+    spans: { hour: "1 hour", day: "24 hours" },
+    used: "Seats in use",
+    inLine: "Sessions in line",
     unrecorded: "Blank: not recorded",
-    summary: (latest, highest, slots) =>
-      `Sessions waiting for a slot over the last 24 hours. Now ${latest}, most ${highest}, concurrent slots ${slots}.`,
+    note: "When seats are full, new work lines up and starts by priority as seats free up. Nothing is refused.",
+    summary: (span, used, inLine, highest) =>
+      `Execution seats over the last ${span}. Seats in use now ${used}, sessions in line ${inLine}, longest line ${highest}.`,
     none: "Not recorded",
-    empty: "Nothing has been recorded for the queue yet.",
-    hoursAgo: (hours) => `${hours}h ago`,
-    now: "Now",
-    table: "Show as an hourly table",
-    hour: "Time",
-    highestInLine: "Most sessions waiting",
+    empty: "No seat use was recorded in this period.",
+    table: "Show as a table",
+    time: "Time",
+    highestUsed: "Most seats in use",
+    highestInLine: "Longest line",
+    limit: "All seats",
     unrecordedMinutes: "Minutes not recorded",
   },
   ja: {
-    title: "時間ごとの実行キュー",
-    description:
-      "直近24時間、1分ごとに記録した、スロットを待つセッション数と同時実行スロット数です。スケジューラーが動かなかった分は空欄のままです。",
-    inLine: "スロットを待つセッション",
-    slots: "同時実行スロット",
+    title: "実行枠",
+    figure: "使用中の枠 / 全体の枠",
+    span: "期間",
+    spans: { hour: "1時間", day: "24時間" },
+    used: "使用中の枠",
+    inLine: "待機中のセッション",
     unrecorded: "空欄: 記録なし",
-    summary: (latest, highest, slots) =>
-      `直近24時間のスロットを待つセッション数。現在 ${latest}、最多 ${highest}、同時実行スロット ${slots}。`,
+    note: "枠が埋まると新しい作業は待機し、空き次第、優先順位に従って開始します。拒否はされません。",
+    summary: (span, used, inLine, highest) =>
+      `直近${span}の実行枠。現在使用中の枠 ${used}、待機中のセッション ${inLine}、最長の待機列 ${highest}。`,
     none: "記録なし",
-    empty: "まだキューの記録がありません。",
-    hoursAgo: (hours) => `${hours}時間前`,
-    now: "現在",
-    table: "時間ごとの表で見る",
-    hour: "時刻",
-    highestInLine: "待ったセッションの最多数",
+    empty: "この期間に記録された実行枠はありません。",
+    table: "表で見る",
+    time: "時刻",
+    highestUsed: "使用中の枠の最多数",
+    highestInLine: "最長の待機列",
+    limit: "全体の枠",
     unrecordedMinutes: "記録のない分",
   },
 };

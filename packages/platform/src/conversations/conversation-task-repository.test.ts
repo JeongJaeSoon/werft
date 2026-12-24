@@ -3,12 +3,17 @@ import {
   type ConversationTurnId,
   GITHUB_FEATURES_NONE,
   MESSAGE_MAX_BYTES,
+  taskInterpretationSchema,
 } from "@werft-ai/contracts";
+import type { ChannelReadStanding } from "./channel-read-gate.ts";
 import {
   agentRepositoriesOf,
   type PendingConversationTask,
   spawnConversationTask,
 } from "./conversation-tasks.ts";
+import { readMessageOrigin } from "./message-origin.ts";
+import type { StoredSourceSet } from "./source-sets.ts";
+import type { AuthorStanding } from "./text-authors.ts";
 import type { ThreadOpening } from "./thread-sessions.ts";
 
 const sandbox = {
@@ -16,12 +21,22 @@ const sandbox = {
   repo: { owner: "acme", name: "werft-sandbox" },
 };
 
+const SOURCES: StoredSourceSet = {
+  direct: [{ team_id: "T0OPS", channel_id: "C0OPS", ts: "1761300000.000200" }],
+  inherited: [],
+};
+const STANDINGS: AuthorStanding[] = [
+  { kind: "slack_user", teamId: "T0OPS", id: "U2", standing: "guest" },
+];
+
 describe("a spawn_task's task", () => {
   async function openingOf(
     request: string,
     doneWhen = "it passes",
     goal = "fix the build",
     logged: string[] = [],
+    reads: ChannelReadStanding = { elsewhere: false, open: true, channels: [] },
+    outcome: "opened" | "failed" = "opened",
   ): Promise<ThreadOpening | undefined> {
     const opened: ThreadOpening[] = [];
     const task = {
@@ -49,7 +64,7 @@ describe("a spawn_task's task", () => {
         repository: "werft-sandbox",
       },
       subject: { subject: { surface: {} }, slackUserId: "U1" },
-      sources: null,
+      sources: SOURCES,
       traceContext: null,
     } as unknown as PendingConversationTask;
     const deps = {
@@ -58,7 +73,7 @@ describe("a spawn_task's task", () => {
         sourceDeleted: async () => false,
         madeSession: async () => null,
         requestText: async () => request,
-        settle: async () => {},
+        settle: async () => true,
         dropUnopenedLink: async () => {},
       },
       links: { find: async () => null },
@@ -78,12 +93,15 @@ describe("a spawn_task's task", () => {
       },
       authorization: { authorize: async () => ({ outcome: "allow" }) },
       repositoriesOf: async () => [sandbox],
+      channelReads: { standing: async () => reads },
+      carriedAuthors: async (_agent: unknown, sources: unknown) =>
+        sources === SOURCES ? STANDINGS : [],
       logger: { info: (message: string) => logged.push(message), warn() {} },
     } as unknown as Parameters<typeof spawnConversationTask>[0];
 
     expect(
       await spawnConversationTask(deps, task.turnId as ConversationTurnId),
-    ).toBe("opened");
+    ).toBe(outcome);
     return opened[0];
   }
 
@@ -103,6 +121,14 @@ describe("a spawn_task's task", () => {
     await expect(
       spawnConversationTask(deps, crypto.randomUUID() as ConversationTurnId),
     ).rejects.toThrow("not recorded");
+  });
+
+  test("carries what its conversation read and what the authors of that are now", async () => {
+    const origin = (await openingOf("the build is red"))?.origin;
+    expect(origin && readMessageOrigin(origin)?.intake).toMatchObject({
+      sources: SOURCES,
+      standings: STANDINGS,
+    });
   });
 
   test("opens on the id of the repository its draft names", async () => {
@@ -142,6 +168,52 @@ describe("a spawn_task's task", () => {
     const opening = await openingOf(words, long, "fix the build", logged);
     expect(opening?.message).toBe(words);
     expect(logged).toContain("Conversation task's reading left out: too long");
+  });
+
+  test.each([
+    ["others, open", { elsewhere: true, open: true }, true, ["C0READ"]],
+    ["others, not open", { elsewhere: true, open: false }, false, []],
+    ["its own, not open", { elsewhere: false, open: false }, false, undefined],
+  ] as const)(
+    "[보안] one whose turn read %s is asked, and keeps the channels it is told of, as that stands when it opens",
+    async (_name, standing, readToo, told) => {
+      const reads = { ...standing, channels: ["C0READ"] };
+      const opening = await openingOf(
+        "the build is red",
+        "it passes",
+        "fix the build",
+        [],
+        reads,
+      );
+      const handed = JSON.stringify([
+        opening?.message,
+        opening?.task,
+        opening?.titleFrom,
+      ]);
+      expect([
+        handed.includes("fix the build"),
+        handed.includes("it passes"),
+      ]).toEqual([readToo, readToo]);
+      expect(opening?.message).toStartWith("the build is red");
+      expect(opening?.closedToGuests).toEqual(told && { channels: [...told] });
+      expect(
+        taskInterpretationSchema.safeParse(opening?.task?.interpretation)
+          .success,
+      ).toBe(true);
+    },
+  );
+
+  test("[보안] with no words of the person's, one whose reads are not open is not opened", async () => {
+    expect(
+      await openingOf(
+        " ",
+        "it passes",
+        "fix the build",
+        [],
+        { elsewhere: true, open: false, channels: ["C0READ"] },
+        "failed",
+      ),
+    ).toBeUndefined();
   });
 });
 

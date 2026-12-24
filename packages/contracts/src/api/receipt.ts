@@ -236,8 +236,16 @@ export const RECEIPT_OPERATION_VALUES = [
   // on or off; the result holds the value before and after.
   "set_public_web_read",
   "set_agent_public_web_read",
+  // How a workspace's agents read Slack channels, changed; the result holds
+  // the values before and after.
+  "set_channel_reading",
+  // One agent's search of public channels turned off or back on; the result
+  // holds the value before and after.
+  "set_agent_channel_search",
   // A workspace's review of every personal MCP result turned on or off.
   "set_personal_mcp_review_all",
+  // A workspace's name changed; the result holds the name before and after.
+  "rename_workspace",
   "set_workspace_permissions",
   // An agent's memory setting, or its workspace's ceiling, changed; the
   // result holds the value before and after.
@@ -330,6 +338,10 @@ export const RECEIPT_OPERATION_VALUES = [
   "revoke_conversation_runtime_token",
   // A token taken back and now forgotten: its id and seat.
   "delete_conversation_runtime_token",
+  // A runtime enrolled, and a Kubernetes one removed after a day without
+  // asking: the token's id and seat. No person acted.
+  "enroll_conversation_runtime_token",
+  "expire_conversation_runtime_token",
   // A workspace's remote MCP servers. The server's id and name and the
   // connection's generation; of a static token the last four characters.
   "create_workspace_mcp_server",
@@ -445,10 +457,17 @@ export const RECEIPT_OPERATION_VALUES = [
   "create_routine",
   "pause_routine",
   "resume_routine",
+  "save_routine_instructions",
   "delete_routine",
+  // The public channels a look-around routine watches, changed by a person:
+  // their ids before and after.
+  "set_routine_channels",
   // A follow-up an agent set, cancelled by a person from the console: which
   // one and its conversation; never its note.
   "cancel_follow_up",
+  // A wait a session armed, turned off by a person from the console: which one
+  // and its session; never its note.
+  "cancel_wait",
   // A turn of a person, a Slack bot or an API key started in a look-around
   // run's session, so the session no longer only reads: the routine, the turn
   // and who asked for it by kind.

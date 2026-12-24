@@ -508,7 +508,7 @@ export type DeliveredInput = {
   memoryAccess: MemoryAccess;
   /** The agent's instructions changed since the session's previous turn. */
   preface?: { agents_md: string | null };
-  /** The refusals of the parked turn this one carries on that stay in it. */
+  /** The calls that stay refused in this turn; none ends every refusal. */
   refusedCalls?: RefusedCall[] | undefined;
 };
 export type NextInputResult =
@@ -531,6 +531,11 @@ export type NextInputResult =
        * the worker stops its background work, captures, and goes or stays.
        */
       stopBackground?: true;
+      /**
+       * With `stopBackground`: a turn does wait, and a new worker is to take
+       * it. One that stays, its capture failed, is handed it at its next poll.
+       */
+      workerChange?: true;
       /**
        * A seat handover is asked of the attempt's launch, and another
        * transaction held the launch row: nothing was read of the ask and

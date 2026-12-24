@@ -94,15 +94,19 @@ describe("Claude SDK run", () => {
       ResumedHistory.empty(),
       ledger,
     );
-    const input = { message: "go on", uuid: "one", refusedCalls: ["a"] };
+    const input = {
+      message: "go on",
+      uuid: "one",
+      refusedCalls: [{ inputHash: "a" }],
+    };
     run.send(input);
     run.finishInput();
     expect(() => run.send({ ...input, uuid: "late" })).toThrow();
     expect(carried).toEqual([input]);
   });
 
-  test("stops each live shell task, one the engine refuses not holding the others", async () => {
-    const asked: string[] = [];
+  test("stops each live shell task, or each subagent, one the engine refuses not holding the others", async () => {
+    let asked: string[] = [];
     const ledger = new TurnLedger("s1");
     ledger.observe({
       type: "system",
@@ -111,6 +115,8 @@ describe("Claude SDK run", () => {
       tasks: [
         { task_id: "ended", task_type: "local_bash" },
         { task_id: "live", task_type: "local_bash" },
+        { task_id: "ended helper", task_type: "local_agent" },
+        { task_id: "helper", task_type: "local_agent" },
       ],
     });
     const run = new ClaudeSdkRun(
@@ -119,7 +125,7 @@ describe("Claude SDK run", () => {
       {
         stopTask: async (id: string) => {
           asked.push(id);
-          if (id === "ended") throw new Error("no such task");
+          if (id.startsWith("ended")) throw new Error("no such task");
         },
       } as never,
       new AbortController(),
@@ -128,6 +134,9 @@ describe("Claude SDK run", () => {
     );
     await run.stopShellTasks();
     expect(asked).toEqual(["ended", "live"]);
+    asked = [];
+    expect(await run.stopSubagents()).toBe(2);
+    expect(asked).toEqual(["ended helper", "helper"]);
   });
 
   test("labels the init's tools with the relays' descriptions, read on init only", async () => {

@@ -186,6 +186,14 @@ beforeEach(async () => {
         openForMs: async () => 86_400_000,
       }),
       lookAroundTargets: async () => "unchecked",
+      waitReader: {
+        readToArm: async () => {
+          throw new Error("not used");
+        },
+        judgeReads: async () => {
+          throw new Error("not used");
+        },
+      },
       logger: { warn() {} },
     },
   );
@@ -1139,13 +1147,15 @@ describe("the built-in github MCP server on stored rows", () => {
     });
 
     test("an allow kept for the session, given in a turn of another requester, lets nothing run", async () => {
-      const { token, allow, userId } = await asking();
-      await allow(randomUUID(), { keptBy: userId, askedBy: randomUUID() });
+      const { token, allow, claim, userId } = await asking();
+      // An earlier turn of the same worker run.
+      const kept = { keptBy: userId, attemptId: claim.attempt_id };
+      await allow(randomUUID(), { ...kept, askedBy: randomUUID() });
       expect(outcome(await merge(token, randomUUID()))).toBe(
         "approval_missing",
       );
       // The same allow, asked in a turn of the running turn's requester.
-      await allow(randomUUID(), { keptBy: userId, askedBy: userId });
+      await allow(randomUUID(), { ...kept, askedBy: userId });
       expect(outcome(await merge(token, randomUUID()))).toBe("internal_error");
     });
 
@@ -1159,7 +1169,7 @@ describe("the built-in github MCP server on stored rows", () => {
       const { token, allow, userId } = await asking();
       await allow(randomUUID(), {
         keptBy: userId,
-        moved: { toAnotherAttempt: true, consumed: true },
+        moved: { consumed: true },
       });
       expect(outcome(await merge(token, randomUUID()))).toBe("internal_error");
     });

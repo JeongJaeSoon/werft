@@ -31,6 +31,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { answerableRefs, openPlaces } from "./pending-requests.ts";
 import { publicStatusOfSessionIs } from "./pending-status.ts";
+import { requesterDeparted } from "./requester-departed.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
 type FleetSources = Pick<
@@ -86,21 +87,12 @@ function filterSessions(
             .where(
               and(
                 eq(agentReleases.agentId, query.agent_id),
-                // An agent the viewer may not use, or is outside, filters
-                // like one that is not there, save one the holding team
-                // holds, named on its sessions.
-                agentNamedInSession(
-                  db,
-                  agents.workspaceId,
-                  {
-                    userId: viewer.userId,
-                    keyAgentId: viewer.keyAgentId ?? null,
-                  },
-                  agents.id,
-                ),
+                // One not named to the viewer filters like one not there.
+                agentNamedInSession(db, agents.workspaceId, viewer, agents.id),
               ),
             ),
         ),
+    query.requester_departed === undefined ? undefined : requesterDeparted(db),
     query.relation === undefined || query.relation === "all"
       ? undefined
       : sessionRelationIs(db, viewer, query.relation),

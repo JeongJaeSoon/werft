@@ -554,7 +554,50 @@ describe("claudeContractRun", () => {
                 inputHash: request.inputHash,
               },
             }
-          : expect.not.objectContaining({ approval: expect.anything() }),
+          : {
+              behavior: "deny",
+              message: "The user denied this request without giving a reason.",
+              byPeople: true,
+            },
+      );
+      script.end();
+    },
+  );
+
+  test.each([
+    ["expired", true],
+    ["refused", false],
+    ["park", false],
+  ] as const)(
+    "a refused call's request that ended %s: refused by people is %p",
+    async (reason, byPeople) => {
+      const script = scriptedDriver();
+      let onPermission: RuntimeHooks["onPermission"] | undefined;
+      const run = claudeContractRun((hooks) => {
+        onPermission = hooks.onPermission;
+        return script.start(hooks);
+      });
+      const events = run.events()[Symbol.asyncIterator]();
+      script.push(toolUseFrame("toolu_a"));
+      await collect(events, 2);
+      const decision = onPermission?.({
+        classifier: { verdict: "blocked", reason: "Looks risky" },
+        input: { command: "ls" },
+        requestId: "toolu_a",
+        signal: new AbortController().signal,
+        tool: "Bash",
+        toolUseId: "toolu_a",
+      });
+      const request = requestOf((await collect(events, 1))[0]);
+      await run.answer({
+        localId: request.localId,
+        inputHash: request.inputHash,
+        kind: "cancelled",
+        reason,
+      });
+      expect((await decision) as object).toHaveProperty("behavior", "deny");
+      expect(Object.hasOwn((await decision) as object, "byPeople")).toBe(
+        byPeople,
       );
       script.end();
     },

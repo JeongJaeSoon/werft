@@ -25,9 +25,19 @@ import { viewerFor } from "./session-viewer.ts";
 // `session.share`, which the policy gives a person's session to its creator
 // alone and a key's session to its managers.
 
+/** `private` asked of a session no person started: nobody could see it. */
+const noStarter = (code: "BAD_REQUEST" | "REVISION_CONFLICT") =>
+  new SessionServiceError(
+    code,
+    "No person started this session, so it cannot be private",
+    undefined,
+    { reason_code: "session_without_starter" },
+  );
+
 /**
  * How a new session starts shared. The place's own scope (a DM, a private
- * channel) comes before the body's. Only a person signed in to the console
+ * channel) comes before the body's, and the body's `private` needs a person
+ * to keep it for. Only a person signed in to the console
  * has a choice remembered: a key is no one's hand, and a script would move
  * the person's next start without them knowing. Omitted, nothing is
  * remembered, and the remembered choice is never filled in here; nor is it
@@ -42,11 +52,20 @@ export function startShareOf(
     };
   },
   signedInPerson: boolean,
+  /** The person the session is recorded as started by; null for none. */
+  starterUserId: string | null,
 ): {
   shareScope?: "private" | "private_channel";
   rememberShareScope?: NewSessionShareScope;
 } {
   const sent = input.body.share_scope;
+  if (
+    sent === "private" &&
+    input.shareScope === undefined &&
+    starterUserId === null
+  ) {
+    throw noStarter("BAD_REQUEST");
+  }
   const scope = input.shareScope ?? (sent === "private" ? sent : undefined);
   return {
     ...(scope === undefined ? {} : { shareScope: scope }),
@@ -68,6 +87,7 @@ function shareView(share: SessionShare): SessionShareView {
     updated_by: share.updatedBy,
     updated_at: share.updatedAt?.toISOString() ?? null,
     audience_limited: share.audienceLimited,
+    ...(share.audience && { audience: share.audience }),
   };
 }
 
@@ -162,6 +182,8 @@ export function createSessionShareService(deps: {
             undefined,
             { reason_code: "private_session" },
           );
+        case "no_starter":
+          throw noStarter("REVISION_CONFLICT");
         case "unchanged":
           return { share: shareView(result.share), receipt_id: null };
         default:

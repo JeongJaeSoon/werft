@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { slackChannelIdSchema } from "../domain/conversation.ts";
 import {
   agentIdSchema,
   pageSchema,
@@ -19,6 +20,8 @@ export const listTaskProposalsQuerySchema = paginationQuerySchema.extend({
   agent_id: agentIdSchema.optional(),
   /** One look-around routine's proposals alone, as its own page lists them. */
   routine_id: z.uuid().optional(),
+  /** The look-around ones that never went up in Slack, in place of the open. */
+  unposted: z.enum(["true", "false"]).optional(),
 });
 
 export const skipTaskProposalParamsSchema = z.object({
@@ -62,6 +65,22 @@ export const openTaskProposalSchema = z
     repository_reads:
       readConversationTurnResponseSchema.shape.repository_reads.unwrap(),
     slack_thread: conversationTurnItemSchema.shape.slack_thread,
+    /** The Slack channels its look-around run read, over the day before it. */
+    looked_at: z
+      .array(
+        z
+          .object({
+            channel_id: slackChannelIdSchema,
+            name: z.string().nullable(),
+          })
+          .strict(),
+      )
+      .optional(),
+    /**
+     * With `unposted`: why it never went up in Slack, a
+     * `LookAroundUnpostedReason` or one a later release added.
+     */
+    unposted_reason: z.string().optional(),
     /** Always false: kept for a console older than the server. */
     withheld: z.boolean(),
   })

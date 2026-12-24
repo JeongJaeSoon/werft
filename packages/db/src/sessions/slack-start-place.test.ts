@@ -57,6 +57,52 @@ test("a session and turns started in Slack say where, for the service to name; t
   expect(turn?.slackPlace).toEqual(place);
 });
 
+test("[보안] a session is closed to guests when its start says so, and only then, with the channels it is told of", async () => {
+  for (const channels of [undefined, null, [], ["C0READ", "C0MORE"]]) {
+    const closed =
+      channels === undefined ? {} : { closedToGuests: { channels } };
+    const s = await slackAcceptanceStage(db);
+    const made = await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
+      ...slackStart(s),
+      ...closed,
+    });
+    if (made.outcome !== "accepted") throw new Error(made.outcome);
+    const { rows } = await client.query(
+      "SELECT closed_to_guests, told_channel_ids FROM sessions WHERE id = $1",
+      [made.response.session_id],
+    );
+    expect(rows).toEqual([
+      {
+        closed_to_guests: channels !== undefined,
+        told_channel_ids: channels ?? null,
+      },
+    ]);
+  }
+});
+
+test("a turn a Slack bot asked for says which, its Slack message kept or not; a person's names none", async () => {
+  const s = await slackAcceptanceStage(db);
+  const made = await createPostgresSessionUnitOfWork(db).acceptInputAtomic(
+    slackStart(s),
+  );
+  if (made.outcome !== "accepted") throw new Error(made.outcome);
+  const sessionId = made.response.session_id;
+  const read = async () => {
+    const turn = await createPostgresSessionReader(db).getTurn(
+      s.caller.ownerId,
+      sessionId,
+      "1",
+    );
+    return turn?.slackBot;
+  };
+  expect(await read()).toBeNull();
+  // The platform's rerun of a cut-off turn drops the message, not who asked.
+  await db.execute(sql`
+    UPDATE turns SET slack_message = NULL, requester_kind = 'slack_bot',
+      requester_id = 'U0BOT' WHERE session_id = ${sessionId}::uuid`);
+  expect(await read()).toEqual({ agentId: s.agentId, userId: "U0BOT" });
+});
+
 test("a turn that did not come from Slack has no place", async () => {
   const s = await slackAcceptanceStage(db);
   const made = await createPostgresSessionUnitOfWork(db).acceptInputAtomic(

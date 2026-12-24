@@ -5,7 +5,7 @@ import {
   type Principal,
   type PullRequest,
 } from "@werft-ai/contracts";
-import { testCaller } from "@werft-ai/testkit";
+import { testCaller, userPrincipal } from "@werft-ai/testkit";
 import { SessionServiceError } from "../../access-control/index.ts";
 import {
   type AuthorizationPolicy,
@@ -45,6 +45,7 @@ import {
 } from "./pull-request-tail.ts";
 import type { PushActor } from "./push-decision.ts";
 
+const WORKSPACE = crypto.randomUUID();
 const SESSION = "11111111-1111-4111-8111-111111111111";
 const PUSH = "22222222-2222-4222-8222-222222222222";
 const HEAD = `agent/${SESSION}`;
@@ -66,7 +67,7 @@ const CATALOG = {
   },
 } satisfies SessionCatalog;
 const LINKED: SessionAttributionRecord = {
-  ownerId: "owner-a",
+  ownerId: WORKSPACE,
   trigger: "web",
   agentId: "agent-1",
   agentReleaseId: "release-1",
@@ -95,14 +96,14 @@ const TAIL = [
 const human: Principal = {
   kind: "api_key",
   id: "key-1",
-  owner_id: "owner-a",
-  workspace_id: null,
+  owner_id: WORKSPACE,
+  workspace_id: WORKSPACE,
   scopes: ["sessions:approve"],
 };
 const actor = {
-  caller: testCaller("owner-a"),
+  caller: testCaller(WORKSPACE),
   principal: human,
-  ownerId: "owner-a",
+  ownerId: WORKSPACE,
 };
 
 function harness(
@@ -126,6 +127,9 @@ function harness(
     maxBodyLength?: number;
     /** The agent of a preview session; not a preview when absent. */
     previewAgent?: string;
+    frozen?: boolean | (() => boolean);
+    /** The push requests an admin's close walks. */
+    sourceIds?: string[];
   } = {},
 ) {
   const attribution =
@@ -156,6 +160,11 @@ function harness(
   const failed: Array<Record<string, unknown>> = [];
   const store: PullRequestStore = {
     previewAgent: async () => options.previewAgent ?? null,
+    isFrozenSession: async () =>
+      typeof options.frozen === "function"
+        ? options.frozen()
+        : (options.frozen ?? false),
+    listPullRequestSources: async () => options.sourceIds ?? [],
     failHeadMoved: async ({ details }) => {
       failed.push(details);
       source.prState = "failed";
@@ -296,6 +305,8 @@ function harness(
       throw new Error("not used");
     },
     listPullRequestFiles: unused,
+    listPullRequestReviews: unused,
+    getRepositoryPermission: unused,
     listWorkflowRunJobs: unused,
     readJobLog: unused,
     getPullRequest: async (number) => {
@@ -408,7 +419,7 @@ function harness(
         unit: async () => "app:test:1",
         allowedBy: null,
         context: {
-          ownerId: "owner-a",
+          ownerId: WORKSPACE,
           sessionId: work.sessionId,
           agentId: null,
           agentReleaseId: null,
@@ -564,12 +575,12 @@ describe("opening a pull request", () => {
     };
     const webPerson = {
       caller: {
-        ownerId: "owner-a",
+        ownerId: WORKSPACE,
         subject: { principal: person, surface: { kind: "web" as const } },
         requestId: crypto.randomUUID(),
       },
       principal: person,
-      ownerId: "owner-a",
+      ownerId: WORKSPACE,
     };
     // Lets every session action through; `agent.manage` as `manages` says.
     const policy = (manages: boolean): AuthorizationPolicy => ({
@@ -679,6 +690,112 @@ describe("opening a pull request", () => {
         }),
       ).toMatchObject({ created: true });
       expect(calls).toEqual([`find ${HEAD}`, `create ${HEAD}`]);
+    });
+  });
+
+  describe("an admin's close of a frozen session", () => {
+    // Who may call it is the policy tables' to say.
+    const allow: AuthorizationPolicy = {
+      authorize: async () => ({
+        outcome: "allow",
+        reason_code: "ok",
+        effective_scopes: [],
+        policy_version: "test",
+        decision_id: crypto.randomUUID(),
+      }),
+    };
+    const opened = async (options: Parameters<typeof harness>[0]) => {
+      const made = harness({ ...options, authorization: allow });
+      await made.service.open(actor, SESSION, PUSH, {
+        readBody: async () => ({}),
+      });
+      made.calls.length = 0;
+      made.receipts.length = 0;
+      return made;
+    };
+
+    test("closes its open pull request once and answers numbers and states only", async () => {
+      const { service, calls, receipts } = await opened({
+        frozen: true,
+        // Two pushes of one branch name one pull request.
+        sourceIds: [PUSH, PUSH],
+      });
+      const answer = { pull_requests: [{ number: 7, state: "closed" }] };
+      expect(await service.closeForAdmin(actor, SESSION, "left")).toEqual(
+        answer as never,
+      );
+      expect(await service.closeForAdmin(actor, SESSION, "left")).toEqual(
+        answer as never,
+      );
+      expect(calls.filter((call) => call.startsWith("state "))).toEqual([
+        "state 7 closed",
+      ]);
+      expect(receipts.map((receipt) => receipt.result.changed)).toEqual([
+        true,
+        false,
+      ]);
+      // Written for the list read right after.
+      expect(receipts).toMatchObject([
+        { outcome: "closed" },
+        { outcome: "closed" },
+      ]);
+    });
+
+    test("answers open for one GitHub would not close, with a receipt", async () => {
+      const { service, receipts, failForge } = await opened({
+        frozen: true,
+        sourceIds: [PUSH],
+      });
+      failForge();
+      expect(await service.closeForAdmin(actor, SESSION, "left")).toEqual({
+        pull_requests: [{ number: 7, state: "open" }],
+      });
+      expect(receipts.map((receipt) => receipt.result.refusal)).toEqual([
+        "forge_failed",
+      ]);
+    });
+
+    test("refuses a session that is not frozen", async () => {
+      const { service, calls } = await opened({ sourceIds: [PUSH] });
+      await expect(
+        service.closeForAdmin(actor, SESSION, "left"),
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
+      expect(calls).toEqual([]);
+    });
+
+    test("leaves open a pull request whose head is not the recorded branch", async () => {
+      const { service, calls, receipts, setOpen } = await opened({
+        frozen: true,
+        sourceIds: [PUSH],
+      });
+      setOpen({
+        number: 7,
+        url: "https://github.com/acme/app/pull/7",
+        state: "open",
+        head: "someone-elses-branch",
+        base: "main",
+      });
+      expect(await service.closeForAdmin(actor, SESSION, "left")).toEqual({
+        pull_requests: [{ number: 7, state: "open" }],
+      });
+      expect(calls.filter((call) => call.startsWith("state "))).toEqual([]);
+      expect(receipts.map((receipt) => receipt.result.refusal)).toEqual([
+        "no_pull_request",
+      ]);
+    });
+
+    test("closes nothing once the requester is enabled again", async () => {
+      let asked = 0;
+      // Frozen when the call starts, released by the time of the write.
+      const { service, calls, receipts } = await opened({
+        frozen: () => ++asked === 1,
+        sourceIds: [PUSH],
+      });
+      expect(await service.closeForAdmin(actor, SESSION, "left")).toEqual({
+        pull_requests: [{ number: 7, state: "open" }],
+      });
+      expect(calls).toEqual(["read 7"]);
+      expect(receipts).toEqual([]);
     });
   });
 
@@ -1139,7 +1256,7 @@ describe("opening a pull request", () => {
         service.open(
           {
             ...actor,
-            caller: testCaller("owner-a", ["sessions:read"]),
+            caller: testCaller(WORKSPACE, ["sessions:read"]),
             principal,
           },
           SESSION,
@@ -1931,7 +2048,6 @@ describe("closing and reopening the pull request", () => {
 
 describe("a caller that may submit to the session", () => {
   const AGENT = "019a0000-0000-7000-8000-0000000000c1";
-  const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
   const agentKey: Principal = {
     kind: "api_key",
     id: "agent-key-1",
@@ -2098,9 +2214,15 @@ describe("a caller that may submit to the session", () => {
     });
     expect(commenting.calls).toEqual([]);
 
+    const admin = userPrincipal(crypto.randomUUID(), WORKSPACE, "admin");
+    const approver = {
+      caller: callerFor(admin, { kind: "web" }, "request-1"),
+      principal: admin,
+      ownerId: WORKSPACE,
+    };
     const approving = harness({ state: "pushing" });
     approving.saved.push(pulled);
-    await approving.service.comment(actor, SESSION, PUSH, {
+    await approving.service.comment(approver, SESSION, PUSH, {
       readBody: async () => ({ body: "Approver note" }),
     });
     expect(approving.calls).toEqual(["comment 7"]);
@@ -2154,6 +2276,189 @@ describe("a caller that may submit to the session", () => {
       ).code,
     ).toBe("FORBIDDEN");
     expect(neither.calls).toEqual([]);
+  });
+
+  test("a write refused because a member approves it is not asked for as a submitter; a read is", async () => {
+    const asked: string[] = [];
+    const authorization: AuthorizationPolicy = {
+      authorize: async ({ action }) => {
+        asked.push(action);
+        const submits = action === "session.submit";
+        return {
+          outcome: submits ? "allow" : "deny",
+          reason_code: submits ? "ok" : "member_approval_only",
+          effective_scopes: [],
+          policy_version: "test",
+          decision_id: crypto.randomUUID(),
+        };
+      },
+    };
+    const { service, calls, saved, setOpen } = harness({ authorization });
+    saved.push(pulled);
+    setOpen({ ...pulled, state: "open" });
+    for (const write of [
+      () => service.open(actor, SESSION, PUSH, { readBody: async () => ({}) }),
+      () =>
+        service.update(actor, SESSION, PUSH, {
+          readBody: async () => ({ title: "Ready" }),
+        }),
+      () =>
+        service.comment(actor, SESSION, PUSH, {
+          readBody: async () => ({ body: "Ready" }),
+        }),
+      () => service.setState(actor, SESSION, PUSH, "closed"),
+    ]) {
+      expect(await refusal(write())).toMatchObject({
+        code: "FORBIDDEN",
+        details: { reason_code: "member_approval_only" },
+      });
+    }
+    expect(asked).toEqual(Array(4).fill("session.approve"));
+    expect(calls).toEqual([]);
+
+    await service.read(actor, SESSION, PUSH);
+    expect(asked.slice(4)).toEqual(["session.approve", "session.submit"]);
+  });
+
+  describe("a personal key is judged as its person signed in", () => {
+    type Person = { kind: "member" | "guest"; external?: boolean };
+    const setUp = (
+      told: Person,
+      { alone = false, enabled = true, person = true, approves = false } = {},
+    ) => {
+      const key: Principal = {
+        ...agentKey,
+        id: "personal-key-1",
+        scopes: approves
+          ? ["sessions:read", "sessions:write", "sessions:approve"]
+          : ["sessions:read", "sessions:write"],
+      };
+      const creatorId = person ? crypto.randomUUID() : null;
+      const by = {
+        caller: callerFor(key, { kind: "api" }, "request-1", { creatorId }),
+        principal: key,
+        ownerId: WORKSPACE,
+      };
+      const h = harness({
+        authorization: createAuthorizationPolicy({
+          identity: {
+            reread: async ({ principal }) => ({
+              status: "ok",
+              principal,
+              ...(creatorId === null
+                ? {}
+                : { keyCreator: { userId: creatorId, role: "member" } }),
+            }),
+          },
+          agents: {
+            agentOf: async () => AGENT,
+            isAdmin: async () => false,
+          },
+          slackGuests: { enabled: async () => enabled },
+          linkedSlack: {
+            kindOf: async () => ({
+              kind: told.kind,
+              external: told.external === true,
+            }),
+          },
+          sessions: { ...UNTRACED_SESSIONS, guestsAlone: async () => alone },
+        }),
+      });
+      h.saved.push(pulled);
+      h.setOpen({ ...pulled, state: "open" });
+      const { service } = h;
+      const writes: Record<string, () => Promise<unknown>> = {
+        schedule: () =>
+          service.schedule(
+            by,
+            SESSION,
+            { pushRequestId: PUSH },
+            { readBody: async () => ({}) },
+          ),
+        open: () =>
+          service.open(by, SESSION, PUSH, { readBody: async () => ({}) }),
+        update: () =>
+          service.update(by, SESSION, PUSH, {
+            readBody: async () => ({ title: "Ready" }),
+          }),
+        comment: () =>
+          service.comment(by, SESSION, PUSH, {
+            readBody: async () => ({ body: "Ready" }),
+          }),
+        close: () => service.setState(by, SESSION, PUSH, "closed"),
+        reopen: () => service.setState(by, SESSION, PUSH, "open"),
+        merge: () => service.merge(by, SESSION, PUSH),
+      };
+      return { ...h, by, writes };
+    };
+    /** What each write came to: its refusal's reason, or that it went on. */
+    const answers = async (writes: Record<string, () => Promise<unknown>>) => {
+      const said: Record<string, unknown> = {};
+      for (const [name, write] of Object.entries(writes)) {
+        said[name] = await write().then(
+          () => "ok",
+          (error: unknown) => {
+            if (!(error instanceof SessionServiceError)) return "went on";
+            const { reason_code: reason } = (error.details ?? {}) as {
+              reason_code?: string;
+            };
+            return error.code === "FORBIDDEN" ? (reason ?? "scope") : "went on";
+          },
+        );
+      }
+      return said;
+    };
+    const every = (answer: string) => ({
+      schedule: answer,
+      open: answer,
+      update: answer,
+      comment: answer,
+      close: answer,
+      reopen: answer,
+      merge: answer,
+    });
+
+    test("every write is refused with the web's reason, and a read is not", async () => {
+      for (const approves of [false, true]) {
+        for (const told of [
+          { kind: "guest" },
+          { kind: "member", external: true },
+        ] as const) {
+          const h = setUp(told, { approves });
+          expect(await answers(h.writes)).toEqual(
+            every("member_approval_only"),
+          );
+          expect(h.calls).toEqual([]);
+          await h.service.read(h.by, SESSION, PUSH);
+          expect(h.calls).toEqual(["read 7"]);
+        }
+      }
+    });
+
+    test("a setting that closes the agent to them is what a write names", async () => {
+      const h = setUp({ kind: "guest" }, { enabled: false });
+      expect(await answers(h.writes)).toEqual(every("guest_disabled"));
+      // A read is told of the key's scope, as before.
+      expect(
+        (await refusal(h.service.read(h.by, SESSION, PUSH))).details,
+      ).toMatchObject({ refusal: "missing_scope" });
+      expect(h.calls).toEqual([]);
+    });
+
+    test("every write goes on for a key whose person may write signed in, and for one with no person", async () => {
+      for (const h of [
+        setUp({ kind: "guest" }, { alone: true }),
+        setUp({ kind: "member" }),
+        setUp({ kind: "guest" }, { person: false }),
+      ]) {
+        // The harness schedules nothing: that write is past its judgement.
+        expect(await answers(h.writes)).toEqual({
+          ...every("ok"),
+          schedule: "went on",
+        });
+        expect(h.calls).toContain("state 7 closed");
+      }
+    });
   });
 
   test("an agent key on another agent's session is FORBIDDEN before GitHub is asked", async () => {

@@ -456,6 +456,23 @@ describe("continueOnMention", () => {
     expect(seen.updates).toEqual([]);
   });
 
+  test("a turn whose message changed since tells the writer which and leaves the notice with its button", async () => {
+    for (const [refusal, message] of [
+      [
+        new SessionServiceError("REQUEST_STALE", "edited", undefined, {
+          reason_code: "source_edited",
+        }),
+        "continueEdited",
+      ],
+      [new SessionServiceError("SOURCE_DELETED", "deleted"), "continueDeleted"],
+    ] as const) {
+      const { seen, done } = await bareMention({ refusal });
+      await done;
+      expect(seen.notices).toEqual([["failed", { message }]]);
+      expect(seen.updates).toEqual([]);
+    }
+  });
+
   test("a notice Slack will not update leaves the turn going and only warns", async () => {
     const { seen, done } = await bareMention({ updateFails: true });
     await done;

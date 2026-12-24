@@ -281,6 +281,7 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
                 justification: authzDecisions.justification,
                 justificationCategory: authzDecisions.justificationCategory,
                 justificationReference: authzDecisions.justificationReference,
+                turnId: authzDecisions.turnId,
                 surface: sql<
                   string | null
                 >`${authzDecisions.surface} ->> 'kind'`,
@@ -354,6 +355,11 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
                     ('allow_egress_destination', 'remove_egress_destination')
                     AND ${receipts.result} ->> 'kind' = 'block'
                   THEN true END`,
+                renamed: sql<AuditEvent["renamed"] | null>`CASE
+                  WHEN ${receipts.operation} = 'rename_workspace'
+                  THEN jsonb_build_object(
+                    'before', ${receipts.result} ->> 'name_before',
+                    'after', ${receipts.result} ->> 'name_after') END`,
               })
               .from(receipts)
               .where(
@@ -381,6 +387,8 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
             },
             action: row.action,
             target: { kind: row.resourceKind, id: row.resourceId },
+            ...(row.action === "session.audit_read" &&
+              row.turnId !== null && { turn_id: row.turnId }),
             outcome: row.outcome,
             reason_code: row.reasonCode,
             justification: row.justification,
@@ -425,6 +433,7 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
               key_revocation: { name: row.keyName, reason: row.adminReason },
             }),
             ...(row.egressBlock && { egress_block: true as const }),
+            ...(row.renamed && { renamed: row.renamed }),
           };
         }),
       ].sort(newerFirst);

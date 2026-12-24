@@ -19,6 +19,8 @@ Werft's mascot is a cheerful shipwright otter with a cream work cap, blue denim 
 | `slack/512/` | Larger emoji illustrations for other uses. |
 | `styles/heads/` | Line, duotone, flat, bumpy and glossy head variants in four sizes. |
 
+The docs site's own smaller copies of `werft-face-512.png` and the mascot are in [`apps/docs/src/images`](../../apps/docs/src/images), and that of the README banner is in [`apps/docs/public`](../../apps/docs/public). Make them again when one of these changes.
+
 ## Design guidelines
 
 - Keep the cream cap with gold button, blue denim workwear, cinnamon fur and ivory muzzle.

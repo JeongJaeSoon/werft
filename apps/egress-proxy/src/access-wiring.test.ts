@@ -4,24 +4,26 @@ import ts from "typescript";
 
 // `main` takes its environment alone, so no test can send a request of its
 // proxy to an address a workspace allows: what it hands over is read instead.
-// Without either line nothing is counted, or a stopping proxy says nothing of
-// what it never sent.
-test("the forward proxy is given the access counts, and stopping waits for them", () => {
-  const source = ts.createSourceFile(
-    "main.ts",
-    readFileSync(new URL("./main.ts", import.meta.url), "utf8"),
-    ts.ScriptTarget.Latest,
-    true,
-  );
+// Without either line of a pair nothing is counted or recorded, or a stopping
+// proxy says nothing of what it never sent.
+const source = ts.createSourceFile(
+  "main.ts",
+  readFileSync(new URL("./main.ts", import.meta.url), "utf8"),
+  ts.ScriptTarget.Latest,
+  true,
+);
+
+/** What `main.ts` hands `callee` in its options, and what its stop does in order. */
+function wiringOf(callee: string): { handed: string[]; stopped: string[] } {
   const handed: string[] = [];
   const stopped: string[] = [];
   const visit = (node: ts.Node) => {
     if (
       ts.isCallExpression(node) &&
-      node.expression.getText(source) === "startEgressProxy"
+      node.expression.getText(source) === callee
     ) {
-      const [options] = node.arguments;
-      if (options !== undefined && ts.isObjectLiteralExpression(options)) {
+      for (const options of node.arguments) {
+        if (!ts.isObjectLiteralExpression(options)) continue;
         handed.push(
           ...options.properties.map((property) => property.getText(source)),
         );
@@ -35,6 +37,25 @@ test("the forward proxy is given the access counts, and stopping waits for them"
     ts.forEachChild(node, visit);
   };
   visit(source);
+  return { handed, stopped };
+}
+
+test("the forward proxy is given the access counts, and stopping waits for them", () => {
+  const { handed, stopped } = wiringOf("startEgressProxy");
   expect(handed).toContain("...(access === null ? {} : { access })");
   expect(stopped).toContain("await access?.stop();");
+});
+
+test("the credential routes are given the model calls' reporter, and stopping waits for the calls it cut", () => {
+  const { handed, stopped } = wiringOf("listenerOptions");
+  expect(handed).toContain(
+    "...(modelCalls === null ? {} : { reportModelCall: modelCalls })",
+  );
+  const drained = stopped.findIndex((one) =>
+    one.startsWith("await drainThenStop("),
+  );
+  const told = stopped.indexOf("await modelCalls.settled();");
+  expect(drained).toBeGreaterThanOrEqual(0);
+  expect(told).toBeGreaterThan(drained);
+  expect(stopped.indexOf("modelCalls.stop();")).toBeGreaterThan(told);
 });

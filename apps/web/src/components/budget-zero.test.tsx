@@ -160,9 +160,16 @@ describe("a session whose agent has a budget of 0", () => {
     expect(top.textContent).toContain(
       "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 예산을 정하면 바로 움직입니다.",
     );
-    expect(top.querySelector("a")?.getAttribute("href")).toBe(
+    const set = top.querySelector("a");
+    expect(set?.getAttribute("href")).toBe(
       `/agents/${AGENT_ID}?tab=settings#set-budget`,
     );
+    // No triangle: the tone and the words say it. The button ends the line.
+    expect(top.querySelectorAll("svg")).toHaveLength(0);
+    expect(set?.previousElementSibling?.getAttribute("data-slot")).toBe(
+      "alert-description",
+    );
+    expect(set?.parentElement?.className.split(" ")).toContain("flex-wrap");
     await waitFor(() =>
       expect(document.body.textContent).toContain(
         "이 에이전트의 월 예산이 없어 세션이 멈췄습니다. 예산이 정해지면 이어서 쓸 수 있습니다.",

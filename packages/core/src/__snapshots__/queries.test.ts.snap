@@ -133,6 +133,17 @@ exports[`query keys 1`] = `
     },
     "console-frames",
   ],
+  "departedRequesterSessions": [
+    {
+      "actor": "user:u-1",
+      "workspace": "w-1",
+    },
+    "sessions",
+    {
+      "agent_id": "id-1",
+      "list": "departed",
+    },
+  ],
   "firstMembers": [
     {
       "actor": "user:u-1",
@@ -311,19 +322,6 @@ exports[`query keys 1`] = `
     },
   ],
   "startedSessions": [Function],
-  "takeovers": [
-    {
-      "actor": "user:u-1",
-      "workspace": "w-1",
-    },
-    "sessions",
-    {
-      "takeovers": {
-        "agent_id": "id-1",
-        "session_id": null,
-      },
-    },
-  ],
   "team": [
     {
       "actor": "user:u-1",
@@ -689,6 +687,34 @@ exports[`query options and the request each query makes 1`] = `
       ],
       "retry": false,
       "staleTime": 300000,
+    },
+  },
+  "departedRequesterSessionsQuery": {
+    "calls": [
+      [
+        "/v1/agents/{id}/departed-requester-sessions",
+        {
+          "params": {
+            "path": {
+              "id": "id-1",
+            },
+          },
+        },
+      ],
+    ],
+    "options": {
+      "queryKey": [
+        {
+          "actor": "user:u-1",
+          "workspace": "w-1",
+        },
+        "sessions",
+        {
+          "agent_id": "id-1",
+          "list": "departed",
+        },
+      ],
+      "retry": false,
     },
   },
   "firstMembersQuery": {
@@ -1293,34 +1319,6 @@ exports[`query options and the request each query makes 1`] = `
         },
       ],
       "refetchInterval": [Function],
-      "retry": false,
-    },
-  },
-  "takeoversQuery": {
-    "calls": [
-      [
-        "/v1/takeovers",
-        {
-          "params": {
-            "query": {},
-          },
-        },
-      ],
-    ],
-    "options": {
-      "queryKey": [
-        {
-          "actor": "user:u-1",
-          "workspace": "w-1",
-        },
-        "sessions",
-        {
-          "takeovers": {
-            "agent_id": null,
-            "session_id": null,
-          },
-        },
-      ],
       "retry": false,
     },
   },

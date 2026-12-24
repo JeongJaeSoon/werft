@@ -64,6 +64,14 @@ describe("slackNoticeFor", () => {
     });
   });
 
+  test("a guest is not sent to an admin for a setting nobody can turn on", () => {
+    for (const locale of USER_LOCALE_VALUES) {
+      expect(SLACK_NOTICE_MESSAGES[locale].guestDisabled).not.toMatch(
+        /관리자|어드민|부탁|요청|admin|ask|管理者|依頼/i,
+      );
+    }
+  });
+
   test("a mute's line says what still comes, in each language", () => {
     expect(
       (["ko", "en", "ja"] as const).map(
@@ -83,7 +91,7 @@ describe("slackNoticeFor", () => {
       sessionStoppedQueued:
         "요청하신 대로 작업을 멈췄어요. 기다리던 글 {count}개도 처리하지 않았어요. 이어서 하려면 이 스레드에 다시 써 주세요.",
       nothingToStop: "지금 멈출 작업이 없어요.",
-      stopNotPermitted: "작업을 맡긴 사람만 멈출 수 있어요",
+      stopNotPermitted: "이 스레드의 작업을 멈출 권한이 없어요",
       taskStoppedBeforeStart:
         "요청하신 대로 작업을 시작하기 전에 멈추고 닫았어요. 다시 하려면 새로 맡겨 주세요.",
     });

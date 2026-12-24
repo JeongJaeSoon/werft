@@ -4,6 +4,7 @@ import { achievementsEn } from "./achievements.ts";
 import { agentAccessEn } from "./agent-access.ts";
 import { agentAdminsEn } from "./agent-admins.ts";
 import { agentBudgetEn } from "./agent-budget.ts";
+import { agentBudgetsEn } from "./agent-budgets.ts";
 import { agentConversationsEn } from "./agent-conversations.ts";
 import { agentDockerEn } from "./agent-docker.ts";
 import { agentEmergencyStopEn } from "./agent-emergency-stop.ts";
@@ -25,7 +26,6 @@ import { apiKeysEn } from "./api-keys.ts";
 import { auditLogEn } from "./audit-log.ts";
 import { auditViewEn } from "./audit-view.ts";
 import { authEn } from "./auth.ts";
-import { budgetTimeZoneEn } from "./budget-time-zone.ts";
 import { budgetZeroEn } from "./budget-zero.ts";
 import { commonEn } from "./common.ts";
 import { conversationRuntimesEn } from "./conversation-runtimes.ts";
@@ -33,6 +33,7 @@ import { dmEn } from "./dm.ts";
 import { errorsEn } from "./errors.ts";
 import { executionLimitsEn } from "./execution-limits.ts";
 import { githubEn } from "./github.ts";
+import { githubDeliveriesEn } from "./github-deliveries.ts";
 import { githubUserLinkEn } from "./github-user-link.ts";
 import { homeEn } from "./home.ts";
 import { homeTimelineEn } from "./home-timeline.ts";
@@ -62,10 +63,12 @@ import { skillRepositoryEn } from "./skill-repository.ts";
 import { skillRepositorySkillsEn } from "./skill-repository-skills.ts";
 import { skillRepositoryWaitEn } from "./skill-repository-wait.ts";
 import { skillReviewEn } from "./skill-review.ts";
-import { slackChannelKindCheckEn } from "./slack-channel-kind-check.ts";
 import { teamsEn } from "./teams.ts";
 import { usageEn } from "./usage.ts";
+import { usingAgentsEn } from "./using-agents.ts";
+import { watchedWaitsEn } from "./watched-waits.ts";
 import { workspaceEn } from "./workspace.ts";
+import { workspaceGeneralEn } from "./workspace-general.ts";
 import { workspaceMcpEn } from "./workspace-mcp.ts";
 
 export const slackEn = {
@@ -280,6 +283,26 @@ export const slackEn = {
   "slack.reportSaved":
     "Reports saved. Work under way that has no setting of its own uses it at once.",
   "slack.reportFailed": "Could not save reports for {channel}. {reason}",
+  "slack.agentAccount.column": "Agent account",
+  "slack.agentAccount.of": "Use the agent's account in {channel}",
+  "slack.agentAccount.saved": "Agent account setting saved.",
+  "slack.agentAccount.failed":
+    "Could not save the agent's account for {channel}. {reason}",
+  "slack.agentAccount.external":
+    "The agent's account can't be turned on in a channel shared with another organization.",
+  "slack.agentAccount.sharingUnknown":
+    "Slack didn't say whether another organization shares this channel, so it wasn't turned on. Try again shortly.",
+  "slack.agentAccount.guest":
+    "The agent's account can't be turned on in a channel with a guest or someone from another organization in it.",
+  "slack.agentAccount.guestUnknown":
+    "Slack didn't say whether a guest or someone from another organization is in this channel, so it wasn't turned on. Try again shortly.",
+  "slack.agentAccount.paused":
+    "Paused: a guest or someone from another organization joined",
+  "slack.agentAccount.pausedAt":
+    "Paused since {at}. You can turn it back on once every guest and everyone from another organization has left",
+  "slack.agentAccount.resume": "Turn back on",
+  "slack.agentAccount.resumeOf":
+    "Turn the agent's account back on in {channel}",
   "slack.judgments": "Judgments",
   "slack.judgments.hint":
     "What this agent decided about joining channel conversations in the last {days} days. Open a link to read the message in Slack.",
@@ -502,6 +525,7 @@ export const en: Record<MessageKey, string> = {
   ...agentOverviewEn,
   ...agentAdminsEn,
   ...agentBudgetEn,
+  ...agentBudgetsEn,
   ...permissionsEn,
   ...agentUsageEn,
   ...modelsEn,
@@ -516,9 +540,7 @@ export const en: Record<MessageKey, string> = {
   ...dmEn,
   ...rosterEn,
   ...executionLimitsEn,
-  ...budgetTimeZoneEn,
   ...budgetZeroEn,
-  ...slackChannelKindCheckEn,
   ...auditLogEn,
   ...auditViewEn,
   ...outputsEn,
@@ -528,6 +550,7 @@ export const en: Record<MessageKey, string> = {
   ...runtimePackagesEn,
   ...apiKeysEn,
   ...workspaceEn,
+  ...workspaceGeneralEn,
   ...workspaceMcpEn,
   ...networkAccessEn,
   ...skillLibraryEn,
@@ -538,17 +561,20 @@ export const en: Record<MessageKey, string> = {
   ...agentSkillsEn,
   ...skillRepositoryWaitEn,
   ...githubEn,
+  ...githubDeliveriesEn,
   ...githubUserLinkEn,
   ...agentGitHubEn,
   ...agentInstructionsEn,
   ...agentAccessEn,
   ...agentConversationsEn,
   ...agentFollowUpsEn,
+  ...watchedWaitsEn,
   ...agentProposalsEn,
   ...agentRoutinesEn,
   ...agentMemoryEn,
   ...memoryAccessEn,
   ...usageEn,
+  ...usingAgentsEn,
   ...achievementsEn,
   ...achievementRulesEn,
   ...preferencesEn,

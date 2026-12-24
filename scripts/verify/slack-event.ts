@@ -288,6 +288,7 @@ try {
                               user: (personPlain && text) || "U0MOCK",
                               channel,
                               ts,
+                              action_token: `mock-action-${ts}`,
                               text:
                                 (!personPlain && text) || "verify plain post",
                               ...(mode === "reply"
@@ -301,6 +302,7 @@ try {
                               user: botMention ? "U0REVIEWBOT" : "U0MOCK",
                               channel: posted ? channel : "C0VERIFY",
                               ts,
+                              action_token: `mock-action-${ts}`,
                               text: text || "verify inbox",
                               ...(mode === "bot" ? { bot_id: "B0VERIFY" } : {}),
                               ...(botMention ? { bot_id: "B0REVIEW" } : {}),

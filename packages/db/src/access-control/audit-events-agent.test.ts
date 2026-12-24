@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import { auditEventSchema } from "@werft-ai/contracts";
 import { callerFor } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
@@ -110,6 +111,7 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
     expect(
       [added, removed, allowed, other].map((id) => marked.get(id)),
     ).toEqual([true, true, undefined, undefined]);
+    expect(page.items.some((row) => "renamed" in row)).toBe(false);
   });
 
   const byAgent = (agentId: string) => ({
@@ -367,6 +369,29 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
     expect((await routineOf()).call).toEqual({ id: kept.id, name: "renamed" });
   });
 
+  test("a decision under an action name since dropped is still listed, found by it and counted", async () => {
+    const ownerId = await workspace();
+    for (const action of [
+      "agent.restore",
+      "credential.bind",
+      "variable.workspace.manage",
+      "variable.agent.manage",
+    ]) {
+      const id = await decision(ownerId, randomUUID(), { action });
+      const page = await reader().page(ownerId, { action }, undefined, 50);
+      expect(
+        page.items.map((row) => auditEventSchema.parse(row)),
+      ).toMatchObject([{ id, action }]);
+    }
+    expect(
+      (await reader().page(ownerId, {}, undefined, 50)).items,
+    ).toHaveLength(4);
+    expect(await reader().count(ownerId, {}, 50)).toEqual({
+      decision: 4,
+      receipt: 0,
+    });
+  });
+
   test("an ordinary allow is left out of the list and the count, whatever else is filtered, unless include_ordinary_allows asks for it", async () => {
     const ownerId = await workspace();
     const listed = await decision(ownerId, null);
@@ -599,5 +624,51 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
       decision: 2,
       receipt: 0,
     });
+  });
+
+  test("an audit read of one turn's tool calls lists the turn it opened", async () => {
+    const ownerId = await workspace();
+    const sessionId = randomUUID();
+    const decisionId = randomUUID();
+    const record = (
+      action: "session.audit_read" | "session.read",
+      id: string,
+    ) =>
+      createPostgresDecisionLog(db).record({
+        request: {
+          subject: {
+            principal: null,
+            surface: { kind: "web" },
+            justification: "incident",
+          },
+          action,
+          resource: {
+            kind: "session",
+            id: sessionId,
+            owner_scope: ownerId,
+            turn_id: 3,
+          },
+          request_id: randomUUID(),
+        },
+        decision: {
+          outcome: "allow",
+          reason_code: "ok",
+          effective_scopes: [],
+          policy_version: "m17",
+          decision_id: id,
+        },
+      });
+    const otherId = randomUUID();
+    await record("session.audit_read", decisionId);
+    await record("session.read", otherId);
+
+    const page = await reader().page(ownerId, {}, undefined, 10);
+    const listed = (id: string) => page.items.find((item) => item.id === id);
+    expect(listed(decisionId)).toMatchObject({
+      target: { kind: "session", id: sessionId },
+      turn_id: 3,
+    });
+    expect(listed(otherId)).toBeDefined();
+    expect(listed(otherId)).not.toHaveProperty("turn_id");
   });
 });

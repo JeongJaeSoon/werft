@@ -80,12 +80,23 @@ export const auditEventSchema = z
       description: "A decision's action, or a receipt's operation.",
     }),
     target: z
-      .object({ kind: z.string(), id: z.string().nullable() })
+      .object({
+        kind: z.string(),
+        id: z.string().nullable(),
+        name: z.string().nullable().optional().meta({
+          description:
+            "The target's name now. Null when it is deleted, has none or is not the caller's to see; the answer does not say which.",
+        }),
+      })
       .strict()
       .meta({
         description:
-          "What the row is about: a decision's resource, or what a receipt's `target_ref` names (`session`, a resource kind, or `user`).",
+          "What the row is about: a decision's resource, or what a receipt's `target_ref` names (`session`, a resource kind, or `user`). No `id` for who is not told of its agent.",
       }),
+    turn_id: z.number().int().positive().optional().meta({
+      description:
+        "Only on a `session.audit_read` row that opened one turn's tool calls: that turn's position in the session in `target`.",
+    }),
     outcome: z.string().meta({
       description: "A decision's outcome, or a receipt's status.",
     }),
@@ -141,6 +152,11 @@ export const auditEventSchema = z
       description:
         "Only on an `allow_egress_destination` or `remove_egress_destination` receipt whose row is a block: the row that was added or removed shuts the address.",
     }),
+    renamed: z
+      .object({ before: z.string(), after: z.string() })
+      .strict()
+      .optional()
+      .meta({ description: "Only on a `rename_workspace` receipt." }),
     counted: z
       .object({
         count: z.number().int().positive(),

@@ -11,7 +11,7 @@ import {
   emptyPermissionPolicy,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   type CommitNotice,
@@ -167,6 +167,56 @@ test("only the current primary owner can reach the audit justification check", a
   expect(await audit(admin)).toBe("unset");
 });
 
+test("the directory gives an admin their own workspace's people alone", async () => {
+  await insertInstallationManager(db, otherId, id());
+  expect((await service.get(manager)).users.map((u) => u.email).sort()).toEqual(
+    [`${managerId}@example.invalid`, "member@example.invalid"].sort(),
+  );
+});
+
+test("the directory names the inactive people and teams the policy assigns, and no others", async () => {
+  await service.replace(manager, draft);
+  // Disabled or archived, but assigned nothing, and one of another workspace.
+  const stray = id();
+  await db.insert(users).values({
+    id: stray,
+    email: "stray@example.invalid",
+    displayName: "Stray",
+  });
+  await db
+    .insert(memberships)
+    .values({ userId: stray, workspaceId, role: "member" });
+  await db.insert(memberTeams).values([
+    { workspaceId, id: id(), name: "Stray", archivedAt: new Date() },
+    { workspaceId: otherId, id: id(), name: "Far", archivedAt: new Date() },
+  ]);
+  const inactive = async () => (await service.get(manager)).inactive_targets;
+  expect(await inactive()).toEqual([]);
+  expect(
+    (await service.get(manager)).users.find((u) => u.id === userId)?.email,
+  ).toBe("member@example.invalid");
+
+  await db
+    .update(memberships)
+    .set({ disabledAt: new Date() })
+    .where(inArray(memberships.userId, [userId, stray]));
+  await db
+    .update(memberTeams)
+    .set({ archivedAt: new Date() })
+    .where(eq(memberTeams.id, teamId));
+  expect(await inactive()).toEqual([
+    {
+      target: { kind: "user", id: userId },
+      name: "Member",
+      email: "member@example.invalid",
+    },
+    { target: { kind: "team", id: teamId }, name: "Auditors" },
+  ]);
+  expect((await service.get(manager)).users.map((u) => u.id)).toEqual([
+    managerId,
+  ]);
+});
+
 test("a member's denial outlives other saves while they are disabled, and applies again once they are back", async () => {
   await service.replace(manager, draft);
   const disable = (disabledAt: Date | null) =>
@@ -218,7 +268,8 @@ test("a denial naming whoever is the primary owner now does not apply, though no
         const { permissions } = await service.effective(manager, who);
         const judged = (await store.sources(workspaceId, who)).length;
         const shown = permissions.find((p) => p.action === "session.submit");
-        return `${judged} ${shown?.result}`;
+        const kept = shown?.not_applied?.map((source) => source.effect) ?? [];
+        return [judged, shown?.result, ...kept.map((e) => `(${e})`)].join(" ");
       }),
     );
   const own = (who: string) =>
@@ -227,7 +278,7 @@ test("a denial naming whoever is the primary owner now does not apply, though no
       .set({ primaryOwnerUserId: who })
       .where(eq(workspaces.id, workspaceId));
   const bound = "1 deny";
-  const free = "0 conditional";
+  const free = "0 conditional (deny)";
   expect(await effects()).toEqual([bound, bound]);
   await own(managerId);
   expect(await effects()).toEqual([free, bound]);

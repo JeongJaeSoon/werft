@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  agentIdSchema,
   attemptIdSchema,
   requestIdSchema,
   requiredUnknownSchema,
@@ -146,12 +147,34 @@ export const answerablePendingRequestSchema = z.object({
   }),
   agent_name: z.string().nullable().meta({
     description:
-      "The name of the agent the session runs; null when the session has none.",
+      "The name of the agent the session runs; null when the session has none, or with `agent_hidden`.",
+  }),
+  agent_hidden: z.literal(true).optional().meta({
+    description:
+      "Present when the session has an agent the caller may not use.",
   }),
   request: pendingRequestSchema,
 });
+// Explained in the operation's description: this ships in the client bundle.
+// `reason` is any string, so a reason added later does not fail the inbox of
+// a console that predates it.
+export const stoppedWaitItemSchema = z.object({
+  wait_id: z.guid(),
+  session_id: sessionIdSchema,
+  session_title: z.string().nullable(),
+  // Both null for an agent GET /v1/sessions does not name to the caller.
+  agent_id: agentIdSchema.nullable(),
+  agent_name: z.string().nullable(),
+  reason: z.string(),
+  held_cause: z.string().optional(),
+  repository: z.string(),
+  // Null where the session's own pull request was never opened.
+  pull_request_number: z.number().int().positive().nullable(),
+  stopped_at: timestampSchema,
+});
 export const listAnswerablePendingRequestsResponseSchema = z.object({
   items: z.array(answerablePendingRequestSchema),
+  stopped_waits: z.array(stoppedWaitItemSchema).optional(),
   more: z.boolean().meta({
     description: `True when not every request is listed: with \`session_count\`, more than ${ANSWERABLE_PENDING_REQUESTS_MAX} are the caller's to answer and the oldest are listed; without it, the workspace holds more than ${ANSWERABLE_PENDING_REQUESTS_MAX} open requests and only the oldest of them were looked through.`,
   }),
@@ -165,6 +188,7 @@ export type PendingQuestion = z.infer<typeof pendingQuestionSchema>;
 export type AnswerablePendingRequest = z.infer<
   typeof answerablePendingRequestSchema
 >;
+export type StoppedWaitItem = z.infer<typeof stoppedWaitItemSchema>;
 export type ListAnswerablePendingRequestsResponse = z.infer<
   typeof listAnswerablePendingRequestsResponseSchema
 >;

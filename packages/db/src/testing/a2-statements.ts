@@ -78,7 +78,6 @@ import {
   markChannelKindChecked,
   moveChannelSessionScope,
   narrowLinkedSession,
-  readChannelScopePlan,
 } from "../surface/channel-scope.ts";
 import {
   cancelChannelPosts,
@@ -88,7 +87,6 @@ import {
   slackSessionStopParticipation,
   stopChannelWork,
 } from "../surface/channel-stop.ts";
-import { deleteConversationRecords } from "../surface/conversation-records.ts";
 import { createPostgresConversationRoutes } from "../surface/conversation-routes.ts";
 import { createPostgresConversationTasks } from "../surface/conversation-tasks.ts";
 import {
@@ -105,6 +103,7 @@ import { createPostgresSessionLinkStore } from "../surface/session-links.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
 import { createPostgresSlackThreadStatusStore } from "../surface/slack-thread-status.ts";
 import { createPostgresUsageReader } from "../usage/usage-reader.ts";
+import { removeAllRecords } from "./conversation-records.ts";
 import { makeFixtureRelease, sessionPinColumns } from "./spec-pins.ts";
 
 const SECRET = { current: new Uint8Array(32) } as never;
@@ -221,7 +220,7 @@ export async function a2Statements(
       })
     ).id,
   );
-  const standalone = async () => {
+  const standalone = async (scope: "private" | "workspace" = "private") => {
     const id = randomUUID();
     await db.insert(sessions).values({
       id,
@@ -237,7 +236,7 @@ export async function a2Statements(
       sessionId: id,
       ownerId: ws,
       workspaceId: ws,
-      scope: "private",
+      scope,
     });
     return id;
   };
@@ -478,9 +477,7 @@ export async function a2Statements(
     teamId: TEAM,
     channelId: "C0A2STMT",
   };
-  await path("channelSessionPlaces", () =>
-    channelSessionPlaces(db, { workspaceId: ws }),
-  );
+  await path("channelSessionPlaces", () => channelSessionPlaces(db));
   await path("markChannelKindChecked", () => markChannelKindChecked(db, place));
   await path("channelBindingKind", () => channelBindingKind(db, place));
   await path("channelSessions", () => channelSessions(db, place));
@@ -603,7 +600,7 @@ export async function a2Statements(
     VALUES (gen_random_uuid(), ${ws}::uuid, 'agent', ${agentId}::uuid,
       'created', 'A0A2STMT', '1.a2stmt',
       'https://example.invalid/slack/callback')`);
-  const answered = await standalone();
+  const answered = await standalone("workspace");
   const answeredLink = await linkOf(
     answered,
     channelBinding,
@@ -910,11 +907,7 @@ export async function a2Statements(
       inherited: [],
     },
   });
-  let listed: {
-    sessionId: string;
-    title: string | null;
-    titleSources: unknown[];
-  }[] = [];
+  let listed: unknown[] = [];
   await path("readTools.openTasks (the DM's person)", async () => {
     listed = await createPostgresConversationReadToolStore(db).openTasks({
       turn: {
@@ -930,12 +923,8 @@ export async function a2Statements(
       limit: 10,
     });
   });
-  if (
-    listed
-      .map((t) => `${t.sessionId} ${t.title} ${t.titleSources.length}`)
-      .join() !== `${task} the task 1`
-  ) {
-    throw new Error("the read tool did not list the person's task");
+  if (listed.length !== 0) {
+    throw new Error("the read tool listed a task others see to a DM");
   }
   // An overflowed set whose earlier turn's source was deleted: found only
   // through the turns before it.
@@ -1131,7 +1120,7 @@ export async function a2Statements(
     throw new Error("the held reply's closing work read as open");
   }
   // A session with a channel thread and a turn waiting to run.
-  const queued = await standalone();
+  const queued = await standalone("workspace");
   await linkOf(queued, channelBinding, "C0A2STMT", "600.980000");
   await db.insert(turns).values({
     sessionId: queued,
@@ -1233,7 +1222,7 @@ export async function a2Statements(
   if (locked.join() !== channelBinding) {
     throw new Error("the lock took another channel's bindings");
   }
-  // A records delete of the channel, asked by an admin: of two mentions,
+  // A records delete of the channel: of two mentions,
   // the one a turn names as its source stays unmarked.
   const channelConversation = conversationIdSchema.parse(
     (
@@ -1253,33 +1242,8 @@ export async function a2Statements(
       VALUES (${ws}::uuid, ${agentId}::uuid, ${TEAM}, 'C0A2STMT', ${ts},
         'mention', ${queued}::uuid)`);
   }
-  await db
-    .update(memberships)
-    .set({ role: "admin" })
-    .where(eq(memberships.userId, person));
-  let deletion: Awaited<ReturnType<typeof deleteConversationRecords>> | null =
-    null;
-  await path("deleteConversationRecords (dry run)", async () => {
-    deletion = await deleteConversationRecords(db, {
-      conversationId: channelConversation,
-      by: `${person}@example.invalid`,
-      dryRun: true,
-    });
-  });
-  const counted = deletion as Awaited<
-    ReturnType<typeof deleteConversationRecords>
-  > | null;
-  if (
-    counted?.outcome !== "dry_run" ||
-    counted.counts.engagements !== 2 ||
-    counted.counts.marked !== 1
-  ) {
-    throw new Error("the records delete marked a message a turn holds");
-  }
-  // Done for real: the mention no turn names is marked, the other is not.
-  await deleteConversationRecords(db, {
-    conversationId: channelConversation,
-    by: `${person}@example.invalid`,
+  await path("removeConversationRecords", async () => {
+    await removeAllRecords(db, channelConversation);
   });
   const marked = rowsOf<{ ts: string }>(
     await db.execute(sql`
@@ -1452,6 +1416,12 @@ export async function a2Statements(
   ) {
     throw new Error("the stop's line was not queued for the channel");
   }
+  // Their threads are read no more: private, the channel's moves below leave
+  // them as they are.
+  await db
+    .update(sessionShares)
+    .set({ scope: "private" })
+    .where(inArray(sessionShares.sessionId, [answered, queued]));
   // A channel's sessions follow its kind: a workspace session of the private
   // channel narrows to it with its receipt, and widens back once the channel
   // is public.
@@ -1463,15 +1433,10 @@ export async function a2Statements(
   await linkOf(scoped, channelBinding, "C0A2STMT", "600.990101");
   const scopeChange: ChannelScopeChange = {
     ref: { run_id: "a2-scope" },
-    reason: "operator_private_channel_migration",
-    by: "operator_cli",
+    reason: "daily_channel_kind_check",
+    by: "scheduled_check",
     noInstall: () => false,
-    peopleLosing: null,
   };
-  let readPlan: ChannelScopePlan | undefined;
-  await path("readChannelScopePlan", async () => {
-    readPlan = (await readChannelScopePlan(db, place, "private_channel")).plan;
-  });
   let narrowedPlan: ChannelScopePlan | undefined;
   await path("moveChannelSessionScope (to private_channel)", async () => {
     narrowedPlan = await db.transaction((tx) =>
@@ -1502,11 +1467,10 @@ export async function a2Statements(
   const scopedMove = (plan: ChannelScopePlan | undefined) =>
     JSON.stringify(plan?.moves.filter((move) => move.sessionId === scoped));
   if (
-    scopedMove(readPlan) !==
+    scopedMove(narrowedPlan) !==
       JSON.stringify([
         { sessionId: scoped, from: "workspace", to: "private_channel" },
       ]) ||
-    scopedMove(narrowedPlan) !== scopedMove(readPlan) ||
     (await scopeRows()).join() !==
       [
         "receipt:workspace>private_channel:a2-scope",
@@ -1650,8 +1614,16 @@ export async function a2Statements(
         disabled_reason = NULL, disabled_at = NULL`);
     return link;
   };
-  const dirtyLink = await statusOf(await standalone(), "600.990501", true);
-  const cleanLink = await statusOf(await standalone(), "600.990601", false);
+  const dirtyLink = await statusOf(
+    await standalone("workspace"),
+    "600.990501",
+    true,
+  );
+  const cleanLink = await statusOf(
+    await standalone("workspace"),
+    "600.990601",
+    false,
+  );
   const claimedLinks = (
     await statuses.claim({ limit: 100, leaseMs: 60_000, graceMs: 0 })
   ).map((claim) => claim.sessionLinkId);
@@ -1667,7 +1639,7 @@ export async function a2Statements(
   };
   // A paused session with a thread in a stopped channel: its stopped work
   // says the stop holds it, and once the channel is on again it does not.
-  const pausedHere = await standalone();
+  const pausedHere = await standalone("workspace");
   await linkOf(pausedHere, channelBinding, "C0A2STMT", "600.990701");
   await db
     .update(sessions)
@@ -1771,7 +1743,7 @@ export async function a2Statements(
   };
 
   // A stop's cancel of a thread's queued input marks the thread's status.
-  const queuedHere = await standalone();
+  const queuedHere = await standalone("workspace");
   const queuedLink = await linkOf(
     queuedHere,
     channelBinding,
@@ -1817,12 +1789,12 @@ export async function a2Statements(
   await path("pendingRequests.listOpen (a thread's session)", async () => {
     listedOpen = (await pending.listOpen(ws, answered))?.length ?? -1;
   });
+  const viewer = { userId: person, apiKeyId: null, agentIds: [] };
   let listedAcross = -1;
   await path("pendingRequests.listOpenAcross", async () => {
-    listedAcross = (await pending.listOpenAcross(ws, 10)).length;
+    listedAcross = (await pending.listOpenAcross(ws, viewer, 10)).length;
   });
   const reader = createPostgresSessionReader(db);
-  const viewer = { userId: person, apiKeyId: null, agentIds: [] };
   // A term that also passes as an id prefix keeps the id branch in the
   // recorded statement; the dash sits where no uuid has one before its 9th
   // character, so no other session id can match by chance.

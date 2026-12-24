@@ -22,6 +22,7 @@ import { agentRefusal } from "../../components/agent-refusal.ts";
 import type { Outcome } from "../../components/outcome.tsx";
 import { RevisionDiff } from "../../components/revision-diff.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
+import { AgentAccountChannels } from "./agent-account-channels.tsx";
 import { AgentBudget } from "./budget.tsx";
 import { CardEditor } from "./card-editor.tsx";
 import { AgentDangerZone } from "./delete-agent.tsx";
@@ -236,6 +237,7 @@ export function SettingsTab({
           onOutcome={outcomeAt("workspaceMcp")}
         />
       </TabSection>
+      <AgentAccountChannels agent={detail.agent} manages={manages} />
       <AgentSkills
         detail={detail}
         result={<PlacedOutcome placed={placed} at="skills" />}

@@ -85,7 +85,16 @@ export type PermissionDecision =
       /** The request a person answered, for a call let through on it later. */
       approval?: { localId: string; inputHash: string };
     }
-  | { behavior: "deny"; message: string; interrupt?: boolean };
+  | {
+      behavior: "deny";
+      message: string;
+      interrupt?: boolean;
+      /**
+       * Of a call auto mode refused (`classifier`): a person denied it, or
+       * nobody answered in time, rather than the platform refusing it.
+       */
+      byPeople?: true;
+    };
 
 export type RuntimeHooks = {
   onPermission(request: PermissionRequest): Promise<PermissionDecision>;
@@ -133,6 +142,7 @@ export interface DriverRun extends AsyncIterable<AgentFrame> {
   ready(): Promise<void>;
   interrupt(): Promise<{ stillQueued: string[] }>;
   stopShellTasks?(only?: (command: string) => boolean): Promise<void>;
+  stopSubagents?(): Promise<number>;
   backgroundTasks?(): readonly { id: string; command: string | null }[];
   leaseCheckpoint(point?: CheckpointPoint): Promise<CheckpointLeaseGrant>;
   /** Nothing runs but tools waiting on a permission callback. */

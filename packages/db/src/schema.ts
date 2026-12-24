@@ -16,9 +16,12 @@ export * from "./extensions/bundles/schema.ts";
 export * from "./extensions/mcp/schema.ts";
 export * from "./extensions/skills/schema.ts";
 export * from "./github/schema.ts";
+export * from "./inbound/schema.ts";
 export * from "./limits/schema.ts";
 export * from "./memory/schema.ts";
 export * from "./routines/schema.ts";
+export * from "./routines/schema-look-around-channels.ts";
+export * from "./scheduler/schema-launch-plans.ts";
 export {
   AUDIENCE_KIND_VALUES,
   admissionState,
@@ -37,12 +40,12 @@ export * from "./sessions/schema-audit-exports.ts";
 export * from "./sessions/schema-cleanups.ts";
 export * from "./sessions/schema-executions.ts";
 export * from "./sessions/schema-forks.ts";
-export * from "./sessions/schema-launch-plans.ts";
 export * from "./sessions/schema-scheduler-totals.ts";
 export * from "./sessions/schema-turn-settled-totals.ts";
 export * from "./surface/schema.ts";
 export * from "./surface/schema-introductions.ts";
 export * from "./surface/schema-slack-people.ts";
+export * from "./surface/schema-slack-post-authors.ts";
 export * from "./surface/schema-thread-personal-sessions.ts";
 export * from "./surface/schema-uninstall-purges.ts";
 export * from "./usage/schema.ts";

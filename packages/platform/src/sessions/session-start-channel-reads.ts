@@ -1,4 +1,4 @@
-import type { ListTurnsResponse, SlackStartChannel } from "@werft-ai/contracts";
+import type { SlackStartChannel } from "@werft-ai/contracts";
 import type { Caller } from "../access-control/index.ts";
 import type {
   SessionStartChannels,
@@ -46,22 +46,50 @@ export function startChannelReads(namer: SessionStartChannels | undefined) {
     return (await startChannelsOf(actor, [place]))[0] ?? null;
   }
 
-  async function turnsPageOf(
-    actor: Caller,
-    page: { items: TurnRecord[]; next_cursor: string | null },
-  ): Promise<ListTurnsResponse> {
-    const channels = await startChannelsOf(
-      actor,
-      page.items.map((item) => item.slackPlace),
+  // The names of the bots that asked, one ask per bot; one that cannot be
+  // read leaves its turn without a name.
+  async function botNamesOf(actor: Caller, turns: readonly TurnRecord[]) {
+    const asked = new Map<string, Promise<string | null>>();
+    return Promise.all(
+      turns.map(({ slackBot }) => {
+        if (!slackBot || namer === undefined) return null;
+        const key = `${slackBot.agentId}/${slackBot.userId}`;
+        const answer =
+          asked.get(key) ??
+          namer
+            .botName({ workspaceId: actor.ownerId, ...slackBot })
+            .catch(() => null);
+        asked.set(key, answer);
+        return answer;
+      }),
     );
-    return {
-      items: page.items.map(({ slackPlace: _place, ...item }, index) => ({
-        ...item,
-        slack_channel: channels[index] ?? null,
-      })),
-      next_cursor: page.next_cursor,
-    };
   }
 
-  return { startChannelsOf, startChannelOf, turnsPageOf };
+  /** The turns as shown: the channel and the bot of each named. */
+  async function shownTurnsOf<T extends TurnRecord>(
+    actor: Caller,
+    turns: readonly T[],
+  ) {
+    const [channels, bots] = await Promise.all([
+      startChannelsOf(
+        actor,
+        turns.map((turn) => turn.slackPlace),
+      ),
+      botNamesOf(actor, turns),
+    ]);
+    return turns.map(
+      ({ slackPlace: _place, slackBot: _bot, ...turn }, index) => {
+        const name = bots[index];
+        return {
+          ...turn,
+          slack_channel: channels[index] ?? null,
+          ...(turn.requester && name
+            ? { requester: { ...turn.requester, name } }
+            : {}),
+        };
+      },
+    );
+  }
+
+  return { startChannelsOf, startChannelOf, shownTurnsOf };
 }

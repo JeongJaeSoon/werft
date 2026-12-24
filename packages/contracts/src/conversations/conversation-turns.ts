@@ -3,6 +3,7 @@ import {
   CONVERSATION_CALL_REFUSED_BY_VALUES,
   INITIATOR_VALUES,
 } from "../domain/budget.ts";
+import { conversationTurnChannelReadsSchema } from "../domain/channel-reads.ts";
 import {
   CONVERSATION_TURN_DECISION_VALUES,
   CONVERSATION_TURN_END_REASON_VALUES,
@@ -142,7 +143,10 @@ export const conversationTurnItemSchema = z
      * that ended before this was kept.
      */
     end_reason: z.enum(CONVERSATION_TURN_END_REASON_VALUES).nullable(),
-    /** The engine's own word for an `end_reason`; never a message body. */
+    /**
+     * The engine's own word for an `end_reason`, or `provider_refused` when
+     * the model connection was refused; never a message body.
+     */
     end_detail: z
       .string()
       .regex(/^[a-z0-9_]{1,64}$/)
@@ -293,6 +297,11 @@ export const readConversationTurnResponseSchema = z
       )
       .nullable()
       .optional(),
+    /**
+     * The chat's other channels the turn read, or was refused, first read
+     * first: never what a post said. Absent from an older server.
+     */
+    channel_reads: conversationTurnChannelReadsSchema.optional(),
   })
   .strict();
 

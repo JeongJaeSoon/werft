@@ -51,7 +51,11 @@ const app = createApiApp({
           executionQueueFlow: async () => {
             throw new Error("not read in these tests");
           },
+          seatSessions: async () => {
+            throw new Error("not read in these tests");
+          },
           agentExists: async () => false,
+          agentsHiddenFrom: async () => [],
           // Every id asked is the owner's agent that spent a dollar.
           agentCosts: async (_owner, agentIds) =>
             new Map(agentIds.map((id) => [id, 1_000_000])),
@@ -76,6 +80,12 @@ const app = createApiApp({
             throw new Error("not read in these tests");
           },
           usagePeople: async () => {
+            throw new Error("not read in these tests");
+          },
+          usageSeatTime: async () => {
+            throw new Error("not read in these tests");
+          },
+          usageSessions: async () => {
             throw new Error("not read in these tests");
           },
           usageTools: async () => {
@@ -109,6 +119,8 @@ test("refuses installation figures to a key that is not the installation's owner
     "/v1/usage/summary?scope=installation&since=2026-10-01",
     "/v1/usage/series?scope=installation&since=2026-10-01",
     "/v1/usage/breakdown?scope=installation&since=2026-10-01&by=model",
+    "/v1/usage/seat-time?since=2026-10-01",
+    "/v1/usage/sessions?scope=installation&since=2026-10-01",
     "/v1/usage/tools?scope=installation&since=2026-10-01",
     "/v1/usage/tools/Bash/calls?scope=installation&since=2026-10-01",
     "/v1/usage/outcomes?scope=installation&since=2026-10-01",
@@ -129,6 +141,7 @@ test("refuses the installation's limits, queue and people to any key, before the
     "/v1/limits",
     "/v1/execution-queue",
     "/v1/usage/people?since=2026-10-01",
+    "/v1/usage/seat-time?since=2026-10-01",
   ]) {
     const response = await app.request(path, { headers: keyHeaders });
     expect(response.status, path).toBe(403);
@@ -159,6 +172,39 @@ test("answers 400 for a summary query it cannot read", async () => {
     expect(apiErrorResponseSchema.parse(await response.json()).error.code).toBe(
       "BAD_REQUEST",
     );
+  }
+});
+
+test("answers 400 for a seat time query it cannot read", async () => {
+  for (const query of [
+    "",
+    "since=2026-10-02&until=2026-10-01",
+    "since=2025-01-01&until=2026-10-01",
+    "since=2026-10-01&agent_id=not-a-uuid",
+    "since=2026-10-01&team_id=not-a-uuid",
+  ]) {
+    const response = await app.request(`/v1/usage/seat-time?${query}`, {
+      headers,
+    });
+    expect(response.status, query).toBe(400);
+    expect(apiErrorResponseSchema.parse(await response.json()).error.code).toBe(
+      "BAD_REQUEST",
+    );
+  }
+});
+
+test("answers 400 for a costliest sessions query it cannot read", async () => {
+  for (const query of [
+    "scope=me",
+    "scope=agent&since=2026-10-01",
+    "scope=me&since=2025-01-01&until=2026-10-01",
+    "scope=me&since=2026-10-01&limit=0",
+    "scope=me&since=2026-10-01&limit=51",
+  ]) {
+    const response = await app.request(`/v1/usage/sessions?${query}`, {
+      headers,
+    });
+    expect(response.status, query).toBe(400);
   }
 });
 

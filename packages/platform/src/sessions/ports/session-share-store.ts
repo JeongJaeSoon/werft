@@ -2,11 +2,13 @@ import type {
   AdmissionState,
   APPROVAL_PLACE_VALUES,
   ListAuditTargetsResponse,
+  PendingRequestKind,
   SessionShareScope,
+  SessionShareView,
   SessionStatus,
   WorkspaceRole,
 } from "@werft-ai/contracts";
-import type { Principal } from "../../access-control/index.ts";
+import type { Principal, SessionReachAct } from "../../access-control/index.ts";
 
 /**
  * Who is looking at a session. A key no person stands behind (a service
@@ -77,6 +79,13 @@ export type RequestPlace = {
    * key's turn, else whoever started the session or the key that did.
    */
   requesterUserId: string | null;
+  /**
+   * Whose a private_session request's session is: the person who started it or
+   * took it over, whoever asked for the turn. Null where no person started
+   * it, as for an agent key or a routine: no one answers there. Absent
+   * elsewhere.
+   */
+  holderUserId?: string | null;
   /** The channels a private_channel request's session is in. */
   channels: readonly PrivateChannelPlace[];
 };
@@ -109,6 +118,8 @@ export type SessionShare = {
    * the "Unassigned agents" team of migration 0243 (`holds_unassigned`).
    */
   audienceLimited: boolean;
+  /** As the contract's `audience`. */
+  audience?: SessionShareView["audience"];
 };
 
 export type SetSessionShareInput = {
@@ -143,6 +154,8 @@ export type SetSessionShareResult =
    * by widening this one.
    */
   | { outcome: "private_fixed" }
+  /** Narrowed to `private`, but no person started it to keep it for. */
+  | { outcome: "no_starter" }
   | { outcome: "revision_conflict"; currentRevision: number };
 
 /** A session as a manager lists it: metadata only, never content. */
@@ -159,17 +172,26 @@ export type AdminSessionRow = {
 };
 
 export interface SessionShareStore {
-  /** Read now, never cached: a team's members are its members today. */
+  /**
+   * Whether the viewer sees the session, or with `act` may do that to it.
+   * Read now, never cached: a team's members are its members today.
+   */
   visibleTo(
     ownerId: string,
     sessionId: string,
     viewer: SessionViewer,
+    act?: SessionReachAct,
   ): Promise<boolean>;
   /**
    * When the cleanup of unused sessions hid the session (deleted, being
    * purged or purged); null for one it did not. Read now, never cached.
    */
   cleanedUp(ownerId: string, sessionId: string): Promise<Date | null>;
+  /**
+   * Whether the session's requester was disabled and the frozen list may
+   * show it: false for one the cleanup hid. Read now, never cached.
+   */
+  frozen(ownerId: string, sessionId: string): Promise<boolean>;
   originOf(ownerId: string, sessionId: string): Promise<SessionOrigin | null>;
   /**
    * The private channels of the sessions behind one's door (a
@@ -196,7 +218,32 @@ export interface SessionShareStore {
     requestId: string,
   ): Promise<RequestPlace | null>;
   /**
-   * The same for a request the turn is about to register, read by the
+   * Whether every turn of the session was asked for by someone the guest
+   * setting holds. False when one was a member's, a key's or a routine's, when
+   * whose it was is not known, and for a session with no turn. Asked only for
+   * an approval by such a person.
+   */
+  guestsAlone(ownerId: string, sessionId: string): Promise<boolean>;
+  /**
+   * Whether the turn the request was asked in is this one person's work alone,
+   * with every turn whose input it carries: false when anyone else's word is
+   * in it, or whose it is cannot be told. Asked only for an answer by a person
+   * of another organization.
+   */
+  requestAskedOnlyBy(
+    ownerId: string,
+    sessionId: string,
+    requestId: string,
+    userId: string,
+  ): Promise<boolean>;
+  /** What the request asks for; null when not the session's. */
+  requestKind(
+    ownerId: string,
+    sessionId: string,
+    requestId: string,
+  ): Promise<PendingRequestKind | null>;
+  /**
+   * requestPlace for a request the turn is about to register, read by the
    * attempt running it; null when that turn is not the attempt's.
    */
   turnPlace(

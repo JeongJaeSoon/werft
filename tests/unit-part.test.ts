@@ -79,7 +79,7 @@ describe("unit-part.ts", () => {
   test("the parts of this repo cover its suite exactly once", async () => {
     const outcomes = await Promise.all(PARTS.map((name) => part([name])));
     const all = outcomes.flatMap((outcome) => outcome.lines);
-    const suite = discover(repo, ["tests", "packages", "apps", "examples"]).map(
+    const suite = discover(repo, ["tests", "packages", "apps"]).map(
       (path) => `./${path}`,
     );
 
@@ -101,7 +101,7 @@ describe("unit-part.ts", () => {
     const outcome = await part(["matrix"]);
     expect(outcome.exitCode).toBe(0);
     expect(JSON.parse(outcome.lines.join(""))).toEqual(
-      matrix(discover(repo, ["tests", "packages", "apps", "examples"])),
+      matrix(discover(repo, ["tests", "packages", "apps"])),
     );
   });
 
@@ -137,7 +137,7 @@ describe("unit-part.ts", () => {
             ? [...PARTS]
             : matrix(
                 withoutSurface(
-                  discover(repo, ["tests", "packages", "apps", "examples"]),
+                  discover(repo, ["tests", "packages", "apps"]),
                   readFileSync(
                     join(repo, ".github/integration-domains.yml"),
                     "utf8",
@@ -159,7 +159,7 @@ describe("unit-part.ts", () => {
       join(repo, ".github/integration-domains.yml"),
       "utf8",
     );
-    const files = discover(repo, ["tests", "packages", "apps", "examples"]);
+    const files = discover(repo, ["tests", "packages", "apps"]);
     const surface = assign(files, readJobs(workflow)).get("surface");
     if (!surface) throw new Error("surface domain is required");
     const plan = await part(["matrix", "--exclude-surface"]);
@@ -190,7 +190,7 @@ describe("unit-part.ts", () => {
       join(repo, ".github/integration-domains.yml"),
       "utf8",
     );
-    const files = discover(repo, ["tests", "packages", "apps", "examples"]);
+    const files = discover(repo, ["tests", "packages", "apps"]);
     expect(() =>
       withoutSurface([...files, "unknown/new.test.ts"], workflow),
     ).toThrow("belongs to no integration job");
@@ -201,7 +201,7 @@ describe("unit-part.ts", () => {
       join(repo, ".github/integration-domains.yml"),
       "utf8",
     );
-    const suite = discover(repo, ["tests", "packages", "apps", "examples"]);
+    const suite = discover(repo, ["tests", "packages", "apps"]);
     const complement = withoutSurface(suite, declaration);
     const unitsOf = (changed: string[]) =>
       matrix(complement, reachedParts(suite, declaration, changed)).map(
@@ -394,7 +394,7 @@ describe("docs-checks", () => {
   });
 
   test("a docs page test that moves fails the plan, not a quiet skip", () => {
-    const suite = discover(repo, ["tests", "packages", "apps", "examples"]);
+    const suite = discover(repo, ["tests", "packages", "apps"]);
     expect(() =>
       docsFiles(suite.filter((path) => !path.endsWith("werft-docs.test.ts"))),
     ).toThrow("docs tests missing from the suite");

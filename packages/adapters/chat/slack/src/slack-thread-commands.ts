@@ -23,9 +23,11 @@ import {
   type ThreadConversationReadable,
   threadCommandOf,
 } from "@werft-ai/platform";
+import { slackAiLabelSuffix, withSlackAiLabel } from "./slack-ai-label.ts";
 import type { SlackBotApi } from "./slack-config-api.ts";
 import {
   authorizeSlackInput,
+  continueRefusedFor,
   type SlackInput,
   slackCallerOf,
 } from "./slack-decision.ts";
@@ -33,11 +35,7 @@ import { unescapeSlackText } from "./slack-entities.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { placeOf, withoutBotMention } from "./slack-mention.ts";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
-import {
-  sessionUrl,
-  slackAiLabelSuffix,
-  withSlackAiLabel,
-} from "./slack-outbox-render.ts";
+import { sessionUrl } from "./slack-outbox-render.ts";
 import { slackOwnershipLostNotice } from "./slack-prompts.ts";
 import { stoppedWorkNotice } from "./slack-stopped-work.ts";
 
@@ -180,14 +178,14 @@ type CommandPost = {
 };
 
 /**
- * The decision on a command about the thread's work, for `action`: the
+ * The decision on a command about the thread's work, for `action` on it: the
  * caller it goes on as, or what its writer is told instead, `refused` for a
  * right they lack; nothing told for the app or the channel gone.
  */
 async function decideOnWork(
   deps: ThreadCommandDeps,
   post: CommandPost,
-  work: { linkId: string },
+  resource: SlackInput["resource"],
   action: "session.read" | "session.submit",
   refused: SlackNotice,
 ): Promise<{ caller: Caller } | { told: SlackNotice[] }> {
@@ -201,7 +199,7 @@ async function decideOnWork(
     user: post.user,
     action,
     channel: { id: post.channelId, dm: post.dm },
-    resource: { kind: "session_link", id: work.linkId },
+    resource,
     requestId,
     connectUrl: deps.connectUrl,
   });
@@ -261,22 +259,12 @@ async function statusOf(
   const decided = await decideOnWork(
     deps,
     post,
-    work,
+    { kind: "session_link", id: work.linkId },
     "session.read",
     STATUS_NO_READ,
   );
   if ("told" in decided) return decided.told;
-  const detail = await deps.sessions
-    .getSession(decided.caller, work.sessionId)
-    .catch((error: unknown) => {
-      if (
-        !(error instanceof SessionServiceError) ||
-        RETRYABLE_SESSION_CODES.has(error.code)
-      ) {
-        throw error;
-      }
-      return null;
-    });
+  const detail = await seenSession(deps, decided.caller, work.sessionId);
   if (detail === null) return [STATUS_NO_READ];
   const facts = await deps.sessionLinks.statusOf({
     id: work.linkId,
@@ -304,6 +292,25 @@ async function statusOf(
 }
 
 const STATUS_NO_READ: SlackNotice = { message: "statusNoRead" };
+
+/**
+ * The session as `caller` reads it; null for one not shared with them, which
+ * the decision on its thread's link cannot tell.
+ */
+const seenSession = (
+  deps: Pick<ThreadCommandDeps, "sessions">,
+  caller: Caller,
+  sessionId: string,
+): Promise<SessionDetail | null> =>
+  deps.sessions.getSession(caller, sessionId).catch((error: unknown) => {
+    if (
+      !(error instanceof SessionServiceError) ||
+      RETRYABLE_SESSION_CODES.has(error.code)
+    ) {
+      throw error;
+    }
+    return null;
+  });
 
 /** What a line in the post's thread is said with. */
 type ThreadPost = Pick<
@@ -354,8 +361,8 @@ async function sayMuted(
 
 /**
  * `!mute` / `!unmute`: the agent stops or goes on posting in the thread; its
- * reading and work go on either way. Work's thread only by whoever may
- * write to its session; a thread with no work, by anyone the agent hears.
+ * reading and work go on either way. Work's thread only by whoever may write
+ * to its session and control it; one with no work, by anyone the agent hears.
  * What the writer alone is told: that it was so already, or why not.
  */
 async function muteOf(
@@ -371,10 +378,17 @@ async function muteOf(
       muted,
     );
   } else {
-    const decided = await decideOnWork(deps, post, work, "session.submit", {
-      message: "muteNotPermitted",
+    const refused = { message: "muteNotPermitted" } as const;
+    const decide = (resource: SlackInput["resource"]) =>
+      decideOnWork(deps, post, resource, "session.submit", refused);
+    const writes = await decide({ kind: "session_link", id: work.linkId });
+    if ("told" in writes) return writes.told;
+    const controls = await decide({
+      kind: "session",
+      id: work.sessionId,
+      sessionAct: "control",
     });
-    if ("told" in decided) return decided.told;
+    if ("told" in controls) return [refused];
     const link = { id: work.linkId, sessionId: work.sessionId };
     went = (await deps.sessionLinks.setMuted(link, muted)) ? "changed" : "same";
   }
@@ -441,7 +455,8 @@ export async function unmuteOnRequest(
  * then no turn, no input of the thread's work and never judged. False where
  * the table does not (the binding's mode off, a lifecycle stop, no binding),
  * for no command, and for someone from another organization, whose post goes
- * on as their mention, which the decision to submit refuses.
+ * on as their mention, which the decision to submit refuses. So does a
+ * guest's, whose command runs once that decision has let them in (`letIn`).
  */
 export async function runThreadCommand(
   deps: ThreadCommandDeps,
@@ -463,11 +478,11 @@ export async function runThreadCommand(
     /** The inbox row's ids, for the log. */
     ids: Record<string, unknown>;
   },
+  letIn = false,
 ): Promise<boolean> {
   if (command === null) return false;
-  if (slackUserKindOf(asked.user, asked.claim.teamId) === "external") {
-    return false;
-  }
+  const kind = slackUserKindOf(asked.user, asked.claim.teamId);
+  if (kind === "external" || (kind === "guest") !== letIn) return false;
   const post = {
     ...asked,
     slackAppId: asked.claim.slackAppId,
@@ -598,7 +613,9 @@ export async function continueOnMention(
           ids: asked.ids,
         })
       : null;
-  if (went === "failed") await asked.notice("failed", { message: "failed" });
+  if (went !== null && went !== "continued" && went !== "superseded") {
+    await asked.notice("failed", { message: went });
+  }
   deps.logger.info(
     went === null
       ? "Slack message has no text to send; ignored"
@@ -612,8 +629,8 @@ export async function continueOnMention(
  * [Continue] on that turn's notice, pressed by whoever mentioned, and the
  * notice is redrawn as the press redraws it. Null where the session's last
  * turn is no such turn, or the session is not active: a bare mention there
- * stays ignored, and resumes no stopped work. `failed`: the session refused
- * it, which its writer is told.
+ * stays ignored, and resumes no stopped work. `failed`, and what
+ * continueRefusedFor says: the session refused it, which its writer is told.
  */
 async function continueCutTurn(
   deps: MentionContinueDeps,
@@ -626,7 +643,9 @@ async function continueCutTurn(
     botToken: string;
     ids: Record<string, unknown>;
   },
-): Promise<"continued" | "superseded" | "failed" | null> {
+): Promise<
+  "continued" | "superseded" | "failed" | ReturnType<typeof continueRefusedFor>
+> {
   const { sessionId } = asked;
   const cut = await deps.sessionLinks.cutOffTurn({
     id: asked.linkId,
@@ -651,10 +670,12 @@ async function continueCutTurn(
           ...asked.ids,
           code: error.code,
         });
-        return "failed" as const;
+        return continueRefusedFor(error) ?? ("failed" as const);
       },
     );
-  if (went === "failed" || cut.notice === null) return went;
+  if ((went !== "continued" && went !== "superseded") || cut.notice === null) {
+    return went;
+  }
   const { ts, locale } = cut.notice;
   try {
     // "" with no console: the notice is redrawn with no link.

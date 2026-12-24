@@ -11,9 +11,11 @@ Model usage is controlled at two layers: **Session rules** limit the cost and to
 | --- | --- | --- |
 | Agent monthly budget | **Manage agents** › agent name › **Settings** › **Monthly budget** (`/agents/<agent id>?tab=settings`) | Admins set it; admins and the agent's admins can view it |
 | Session rules | **Workspace settings** › **System** › **Session rules** (`/settings/workspace/limits`) | Admins only |
-| Execution queue | **Usage** › **Overview** (`/operations`) | Admins with whole-installation usage access only |
-| Usage | **Usage** › **Usage** (`/operations/usage`) | Members see their own; admins see whole installation too |
-| Active limits | **Usage** › **Limits** (`/operations/limits`) | Members see their sessions; admins see whole installation |
+| Cost | **Usage** › **Cost** (`/operations/usage`) | Members see their own; admins see whole installation too |
+| What runs and waits now | **Usage** › **Running now** (`/operations`) | Seats and the line are for admins only |
+| Tool calls | **Usage** › **Tool activity** (`/operations/tools`) | Members see their own; admins see whole installation too |
+| Every agent's budget | **Usage** › **Agent budgets** (`/operations/limits`) | Admins only. Anyone else who opens the address goes to **Cost** |
+| The most one of my sessions may use | **Usage** › **Cost** › the foot of **My usage** | Everyone |
 
 Only admins see the workspace settings. The sidebar lists them in the groups **Organization**, **Connections & tools** and **System**. On a phone the same three groups open under **More** › **Workspace settings** (`/more/settings`), and the **Back to Admin** row at the foot leads back to More. The back button of a settings page returns to that list. From 768 px wide, opening `/more/settings` moves on to the first settings page. Everyone manages their language, linked accounts, signed-in devices and personal API keys under **My account** (`/account`) in the account menu.
 
@@ -62,38 +64,41 @@ Admins can read every agent's budget at once with `GET /v1/agent-budgets`, draft
 **Session rules** (`/settings/workspace/limits`) apply across every workspace in the installation and are accessible to admins only.
 
 1. Open **Settings > System > Session rules** in the sidebar.
-2. Adjust values or click **Use the default** on any field.
-3. Save to send changed fields atomically—if any field is rejected, nothing changes.
+2. Click **Change** on a row, then enter a value or choose **Use the default**.
+3. Click **Save**. Only that value changes. A switch saves as you flip it.
+
+Settings you rarely change are under **Advanced**. The [configuration reference](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도) lists every setting and its range.
 
 | Setting | What it controls |
 | --- | --- |
-| Human answers | How long a session waits for a person to answer a permission or question |
-| Turn time | Maximum run time of one turn, including approval waits |
+| Wait for a person's answer | How long a session waits for a person to answer a permission or question |
 | Model request retries | Retries after a failed provider call before failing the turn |
-| Session cost | Model cost cap (USD) for one session |
-| Session tokens | Model token cap for one session (`0` disables the token cap) |
-| Budget month time zone | IANA time zone the budget ledger (agent monthly budgets and others) starts months in (default UTC). A change takes effect on the 1st of next month; until then the screen shows when it applies and the zone still in force |
-| Kept input | Total input messages retained across the installation |
-| Checkpoint size | Maximum stored per checkpoint (`.gitignore` excluded, deduplicated content) |
-| Stopped sessions' workspaces | Retention time for Docker volumes or Kubernetes PVCs of stopped sessions |
-| Paused sessions' workspaces | Retention time for workspaces from when a session paused |
-| Workspace size | Action taken when a worker workspace exceeds its quota |
-| Session event archive | Policy for moving long-idle session events from DB to object storage |
-| Give-way threshold | Slot share (1–100%) above which an owner yields slots first under contention |
-| Conversation turns | Concurrent conversation turns the runtime runs for its memory (read-only) |
+| Most one session may cost | Model cost cap (USD) for one session |
+| Most tokens one session may use | Model token cap for one session (`0` disables the token cap) |
+| Time zone for budget months | IANA time zone the budget ledger (agent monthly budgets and others) starts months in (default UTC). A change takes effect on the 1st of next month; until then the screen shows when it applies and the zone still in force |
+| Space for received messages | Total input messages retained across the installation |
+| Largest saved copy of a workspace | Maximum stored per checkpoint (`.gitignore` excluded, deduplicated content) |
+| Keep a stopped session's workspace | Retention time for Docker volumes or Kubernetes PVCs of stopped sessions |
+| Keep a paused session's workspace | Retention time for workspaces from when a session paused |
+| When a workspace is over its size | Action taken when a worker workspace exceeds its quota |
+| Move history of sessions idle for | Policy for moving long-idle session events from DB to object storage |
+| Share of seats per person or agent | Slot share (1–100%) above which an owner yields slots first under contention |
+| Conversations answered at once | Concurrent conversation turns the runtime runs for its memory (read-only) |
+
+One turn runs for up to 60 minutes, approval waits included. This time is fixed. After 60 minutes the turn stops before its next tool, and a new turn carries on from there.
 
 ### Session cost and token limit behavior
 
 Changes to session cost and token limits take effect within 10 seconds: lowered limits block a running session's next model call, while raised limits apply the next time the session gets a worker.
 
-- Reaching **Session cost limit (USD)** stops further turns, queued messages, and resumes (incoming messages still queue).
+- Reaching **Most one session may cost** stops further turns, queued messages, and resumes (incoming messages still queue).
 - **Zero-cost model sessions** (on a `billing: none` connection or a model set to 0 cost, fixed at session creation) ignore the cost limit and enforce only the token limit ([Configure model connections](/run-server/self-hosting/model-connections)).
-- Sessions that count no cost automatically pause between turns every **10,000,000** additional tokens (fixed value). This is not a failure—a message or resume continues the session ([Waiting for approval and resuming](/sessions/waiting-and-resume))—unless the **Session token limit** was hit first, in which case an admin must raise the limit to continue.
+- Sessions that count no cost automatically pause between turns every **10,000,000** additional tokens (fixed value). This is not a failure. A message or resume continues the session ([Waiting for approval and resuming](/sessions/waiting-and-resume)). If **Most tokens one session may use** was hit first, an admin must raise the limit to continue.
 
 ### Give-way threshold and conversation turns
 
-- **Give-way threshold** (1–100%, minimum 1 slot): When one owner (person, agent, or API key) holds more than this share of execution slots and an owner below the threshold is waiting, the heavier owner yields a slot immediately at turn end without waiting out the slot hold time. No work is rejected; changes apply within 10 seconds without interrupting running turns.
-- **Conversation turns**: Reports the concurrency the response server advertises for its memory and cannot be edited in the UI. To raise it, allocate more memory to the response server; judgment calls run independently of this count.
+- **Share of seats per person or agent** (1–100%, minimum 1 slot): When one owner (person, agent, or API key) holds more than this share of execution slots and an owner below the threshold is waiting, the heavier owner yields a slot immediately at turn end without waiting out the slot hold time. No work is rejected; changes apply within 10 seconds without interrupting running turns.
+- **Conversations answered at once**: Reports the concurrency the response server advertises for its memory and cannot be edited in the UI. To raise it, allocate more memory to the response server; judgment calls run independently of this count.
 
 ### Response servers screen
 
@@ -104,24 +109,25 @@ A response server is the program that writes an agent's answers in Slack channel
 
 When no response server has been there for over two minutes (a server that died without saying so counts as there for 200 seconds after its last request, so about 3 minutes 20 seconds) and an agent answers when called, the **Overview** and **Usage** pages and this screen name those agents and count the minutes. On an install that never had a server they say so without a count. It takes the permission to manage installation settings (workspace admins).
 
-## Read execution queue and usage
+## See what runs now and what was used
 
-### Execution queue
+### Running now
 
-The **Execution queue · last hour** card on **Usage > Overview** counts turns that started and finished in the last hour across the installation (admins with whole-installation usage access only). If no turn ran, both metrics show **Not measurable**.
+**Usage > Running now** starts with the number of sessions in progress, waiting for an answer and idle. Admins see the whole installation. Other members see the sessions they can view. Only admins with whole-installation usage access see the cards below.
 
-| Metric | Meaning |
+| Card | What it shows |
 | --- | --- |
-| Turns finished | Number of turns that started and completed in the last hour |
-| Wait time p95 | 95th-percentile wait from joining the queue to starting execution |
+| Execution seats | Seats in use out of all seats, and a chart of the seats in use and the sessions in line, recorded every minute. Pick 1 hour or 24 hours, or read the values with **Show as a table**. Minutes when the scheduler did not run are blank |
+| The line | Sessions in line now, the longest line, work that ended in the last hour, how long 95% of the work waited, and what the seat count comes from |
+| Sessions holding a seat now | Each session with its agent, who requested it, how long it has held the seat, and its status. Sessions you cannot view are not listed. They still count in **Execution seats** and **Now, by agent**, so there can be fewer rows than those figures |
+| Storage | The size of the stored input and outputs |
+| Now, by agent | For each agent, the sessions in progress, waiting for an answer and idle, and the work in line. The line for a seat and the line for model calls are counted apart, each with its longest wait. Work started without an agent is one **No agent** row |
 
-**Execution queue over time** below charts per-minute waiting sessions and concurrent slots over the last 24 hours, with **Show as an hourly table** for tabular inspection (minutes when the scheduler did not run remain blank). For slot sizing and queueing rules, see [Capacity](/run-server/self-hosting/capacity).
+To add seats, see [Capacity](/run-server/self-hosting/capacity).
 
-Below it, **Waiting by agent · now** counts, by agent, the sessions waiting for a slot now and the model calls waiting in line while a model provider holds them back, with how many wait and the longest wait for each. The agent that has waited longest in either is at the top, and work started without an agent is grouped in one **No agent** row. Like the cards above, only admins with installation-wide usage access see it.
+### Cost
 
-### Usage
-
-On **Usage > Usage**, pick a date range (last 7, 30 or 90 days); admins can switch **Scope** between **My usage** and **Whole installation**. The filter row ends with the time the figures were read, in UTC (for example `As of Dec 16, 14:16 · UTC`). Members who are not admins see only the usage of the sessions they started; `scope=installation` and the per-person usage (`GET /v1/usage/people`) answer `403` for them.
+On **Usage > Cost**, pick a date range (last 24 hours, or 7, 30 or 90 days); admins can switch **Scope** between **My usage** and **Whole installation**. The filter row ends with the time the figures were read, in UTC (for example `As of Dec 16, 14:16 · UTC`). Members who are not admins see only the usage of the sessions they started; `scope=installation` and the per-person usage (`GET /v1/usage/people`) answer `403` for them.
 
 One agent's usage (the 30-day cost on **Manage agents**, `scope=agent`) is for admins, that agent's admins and the members of its managing team as it is now. Moving the agent to another team ends the old team's view at once and starts the new team's. How much each person used is for admins alone; an agent's admins do not see it either.
 
@@ -138,9 +144,23 @@ The **Totals for the period** card sums up the whole period in six tiles.
 
 The **Sessions** (bars), **Run time** and **Tokens** (lines) trend cards show the total and how it moved over the period. 7 and 30 days show one slot a day; 90 days group into weeks. Weeks are counted back from the last day, so the first one can be shorter than 7 days; its x-axis label is a range such as `11/13–11/19`, and only as many labels as fit the card are shown. Each slot's value is also in a table that screen readers read. If the trend cannot be read, only these three cards show the failure and **Try again**; the other cards stay.
 
-The page also shows **Cost per day**, **By agent**, **By model**, **Token mix**, **Who started it**, and **Cost per outcome** (task sessions + opening conversation cost divided by outcomes reached). Under the card grid, one line gives the scope, the period (UTC) and the counting rule: a session's cost, tokens and run time count on the day it started; a conversation's cost on the day of each call.
+A chart and a table split the cost by agent, model, person or team, whichever you pick. The other cards are:
 
-- **Models set to no cost by an admin**: Listed at the bottom when present (`admin_zeroed` in `GET /v1/usage/summary` and `GET /v1/sessions/{id}/usage`). Counts session calls only, excludes Slack mention/DM conversations, and is not split by connection.
+| Card | What it shows |
+| --- | --- |
+| Costliest sessions | The sessions started in the period, highest cost first. It lists only the sessions you may open and whose cost you may see. The cost runs from the start of the session to now. **At least** marks a session with unreported cost or with calls to a model without a price |
+| Who started it | Cost of the work people started, and of the work agents started on their own |
+| Worth a look | Calls to models without a price, and calls to models an admin set to $0, with the names of the models (**Whole installation** only) |
+| Seat hours by execution isolation level, Seat hours by team | How long sessions held execution seats. One seat used for an hour is one hour (**Whole installation** only) |
+| Most one session may use | The cost and tokens one session may use (**My usage** only) |
+
+Under the card grid, one line gives the scope, the period (UTC) and the counting rule: a session's cost, tokens and run time count on the day it started; a conversation's cost on the day of each call.
+
+The cost per merged pull request is on the [Achievements](/achievements) screen.
+
+- **Models set to $0**: read the calls and tokens of each model from `admin_zeroed` in `GET /v1/usage/summary` and `GET /v1/sessions/{id}/usage`. It counts session calls only, leaves out the conversation calls of Slack mentions and DMs, and is not split by connection.
+- **Costliest sessions**: also available from `GET /v1/usage/sessions`, with a web login only.
+- **Seat hours**: only admins can call `GET /v1/usage/seat-time`. Budgets do not count seat hours. Cleaning up a session removes its seat records too, so a period longer than the cleanup period reads lower than what was used.
 - **Preview sessions**: [Preview sessions](/agents/create) are excluded from `session_count` in `GET /v1/usage/outcomes` and `GET /v1/usage/achievements` while their cost remains in `cost_usd`, so session counts may be lower than in `GET /v1/usage/summary`.
 
 For API usage endpoints, see [Status and lifecycle](/sessions/lifecycle).

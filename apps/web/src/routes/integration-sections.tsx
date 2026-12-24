@@ -10,7 +10,8 @@ const SECTION_LABEL = {
   "slack-addresses": "workspace.addressesTitle",
   "slack-events": "workspace.eventsTitle",
   "slack-apps": "workspace.slackApps",
-  "slack-guest": "workspace.guest",
+  "slack-reading": "workspace.channelReading",
+  "slack-search": "workspace.channelSearch",
   "slack-danger": "workspace.danger",
   github: "integrations.tab.github",
   "github-apps": "github.apps.title",
@@ -25,7 +26,7 @@ const SECTION_LABEL = {
 export type IntegrationSection = keyof typeof SECTION_LABEL;
 
 /** What makes an element the section its link in the list jumps to. */
-export const sectionTarget = (id: IntegrationSection) =>
+export const sectionTarget = (id: string) =>
   ({ id, tabIndex: -1, className: SECTION_TARGET }) as const;
 
 /**

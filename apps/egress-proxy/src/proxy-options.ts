@@ -13,6 +13,7 @@ import type {
   EgressResolver,
 } from "./policy.ts";
 import type { UpstreamDialer } from "./proxy-state.ts";
+import type { RequestEnds } from "./request-ends.ts";
 
 export type EgressProxyOptions = {
   connectTimeoutMs?: number;
@@ -94,6 +95,8 @@ export type EgressProxyOptions = {
    * it carried (access-report.ts); unset, none is.
    */
   access?: AccessCounts;
+  /** Told how each API connection request ended (request-ends.ts). */
+  ends?: RequestEnds;
   /** Reported on `/healthz` and at start; see `sourceDigest`. */
   sourceDigest?: string;
   /** How long a queue may stay over `maxBufferedBytes` before the drop. */

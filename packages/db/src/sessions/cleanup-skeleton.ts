@@ -21,6 +21,7 @@ import {
   INCOMPATIBLE_CHECKPOINT_REASON,
   RUNTIME_RETIRED_REASON,
 } from "./restore-failures.ts";
+import { OWN_INPUT_STOPPED_REASON } from "./stop-control.ts";
 
 /**
  * A column of a row the purge leaves as a skeleton: kept as it is, or
@@ -61,6 +62,7 @@ const TURN_REASON_CODES: readonly string[] = [
   "closed",
   "terminated",
   "stop_requested",
+  OWN_INPUT_STOPPED_REASON,
   "execution_gone",
   "operator_abandoned",
   "operator_confirmed",
@@ -176,6 +178,8 @@ export const SESSION_SKELETON = {
   takeover_required_at: "keep",
   agent_release_id: "keep",
   preview: "keep",
+  closed_to_guests: "keep",
+  told_channel_ids: NULLED,
   runtime_spec: NULLED,
   spec_source: NULLED,
   spec_source_digest: NULLED,
@@ -213,7 +217,6 @@ export const SESSION_SKELETON = {
   mcp_start: NULLED,
   workspace_mcp_start: NULLED,
   engine_settings_start: NULLED,
-  env_start: NULLED,
   extensions: NULLED,
   legacy_runtime_configs: NULLED,
   release_unapplied_id: NULLED,
@@ -225,6 +228,7 @@ export const SESSION_SKELETON = {
   task_closing: "keep",
   task_closed_reason: "keep",
   task_closed_at: "keep",
+  closed_unfinished: "keep",
 } as const satisfies Record<string, Left>;
 
 /**
@@ -259,7 +263,13 @@ export const TURN_SKELETON = {
   requester_auth: NULLED,
   caller_channel: NULLED,
   caller_limit_digest: NULLED,
-  sources: NULLED,
+  // A turn that had sources still says so: a set that names none and holds
+  // more than it lists, so nothing goes on as if it had none.
+  sources: {
+    emptied:
+      "CASE WHEN sources IS NOT NULL THEN jsonb_build_object('direct', '[]'::jsonb, 'inherited', '[]'::jsonb, 'overflow', true) END",
+  },
+  text_authors: NULLED,
   memory_access: "keep",
   // A purged session takes no next turn to compare it with.
   agents_md_digest: NULLED,
@@ -299,6 +309,7 @@ export const DENIED_REQUEST_SKELETON = {
   answer_sequence: "keep",
   answer_receipt_id: "keep",
   answered_by: NULLED,
+  answered_by_kind: "keep",
   answer_surface: "keep",
   answer_decision_id: "keep",
   session_allow_subject: NULLED,

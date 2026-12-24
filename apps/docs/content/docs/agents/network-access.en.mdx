@@ -61,7 +61,7 @@ A leading `*.` opens every name under the rest. `*.docs.example.com` opens `cdn1
 | --- | --- |
 | `400 host_invalid` | `host` contains a wildcard other than a leading `*.` (`*` alone, `*.com`, `docs.*.com`, `cdn*.example.com`, `*.*.example.com`), a scheme, path, port, or zone id |
 | `400 resolves_to_private` | A name that resolves to a private address (whatever `acknowledge_private` says; write a private destination as its IP address) |
-| `400 packages_redirect_host` | `host:port` is on the session rule "Package download hosts" (case, a trailing dot and IPv6 brackets aside) |
+| `400 packages_redirect_host` | `host:port` is on the session rule "Extra addresses for package files" (case, a trailing dot and IPv6 brackets aside) |
 | `400 address_not_allowed` | Metadata, loopback, link-local, multicast, reserved, unspecified, installation host, or mixed public/private |
 | `400 private_address_unacknowledged` | Private address sent without `"acknowledge_private": true` |
 | `400 path_pattern_invalid` | A path pattern that is not accepted. In `details`, `index` (pattern position counted from 0), `problem` (`syntax`, `too_long`, `repeat_too_large`, `too_complex`), and `at` (character position counted from 0) tell where it went wrong; the console shows the position and character counted from 1 |
@@ -150,7 +150,7 @@ Connections blocked because their address is not listed, or because the request 
 
 When a turn asked for in Slack ends after a connection outside the allowed addresses was refused, one line under that turn's answer names the refused `host:port`. Paths and queries are not included. A method or path refused at an address that is already open is not listed there, and neither is a `host:port` refused because it carries a credential.
 
-Where the readers are not confirmed to be members alone, the line names no address and says only "Some outside addresses were blocked. An agent admin can see them in the console's Refusal log." It gives no count either. That covers a channel shared with another organization or with a pending invitation to one, a turn asked for by a guest or a person of another organization, a channel whose kind or sharing is unknown, and a channel that holds a guest, whose member list is not known yet, or that holds a person of no known kind. Werft does not ask Slack again for this. An agent admin or a workspace admin reads the blocked addresses in the console. Sharing is read from what Slack last reported, so a channel whose share event (`channel_shared`) was missed still counts as internal.
+Where the readers are not confirmed to be members alone, the line names no address and says only "Some outside addresses were blocked. An agent admin can see them in the console's Refusal log." It gives no count either. That covers a channel shared with another organization or with a pending invitation to one, a turn asked for by a guest or a person of another organization, a channel whose kind or sharing is unknown, and a channel that holds a guest, whose members could not be confirmed, or that holds a person of no known kind. When the stored member list is missing or old, Werft asks Slack right before it sends the post. If no answer comes within a few seconds, the post goes out at once without the addresses, and that channel is not asked about again for a minute. An agent admin or a workspace admin reads the blocked addresses in the console. Sharing is read from what Slack last reported, so a channel whose share event (`channel_shared`) was missed still counts as internal.
 
 Each row's `reasons`, `methods`, and `hints` carry each value from the refusals grouped into it once, and the console shows the reasons and refused methods under the row. The API and records from before these fields existed have none of the three.
 
@@ -165,6 +165,14 @@ Each row's `reasons`, `methods`, and `hints` carry each value from the refusals 
 | `websocket` | Asked for a connection upgrade such as websocket at an address Werft opens |
 | `tls_handshake_failed` | The tool did not finish TLS with Werft's certificate (it may not trust the certificate) |
 | `web_search_off` | A model call carried the web search tool while web search is off for the agent. The host is the model connection's |
+| `not_connected` | An API connection's address with no connection on |
+| `foreign_key` | A key slot of an API connection held a value Werft did not give this session |
+| `keyless` | The address opens only to requests carrying the key Werft gave |
+| `look_around` | No API connection key is used in a look-around run |
+| `two_connections` | One request carried the keys of two connections |
+| `place` | No key is used where guests or other organizations may take part |
+| `no_key` | No key is stored for the connection |
+| `key_unusable` | The stored key cannot be used |
 
 A `git_fetch` in `hints` means a POST whose path ends in `/git-upload-pack`, that is a git clone or fetch, was refused. Only this kind of hint is kept, not the path. The console shows "A git fetch was refused. Switch to all methods, or use the fetch-only example in the docs." with a link to [Open git fetch only](#git-fetch-only).
 
@@ -174,7 +182,7 @@ Rows are ordered newest-refused first, 50 per page (up to 100 via `limit`, pagin
 
 | Scope | Console screen | API |
 | --- | --- | --- |
-| Whole workspace (admins only) | Website access › **Refusal log** tab | `GET /v1/workspace/egress-denials` (`agent_id: null` for sessions without an agent) |
+| Whole workspace (admins only) | Website access › **Blocked addresses** tab | `GET /v1/workspace/egress-denials` (`agent_id: null` for sessions without an agent) |
 | One agent (admins · agent admins) | Agent detail › **Access** tab | `GET /v1/agents/{id}/egress-denials` (`404` if missing or deleted) |
 
 ## Check reached addresses
@@ -305,7 +313,7 @@ In the same section a workspace admin can pick an **Allow list** or a **Block li
 
 ## HTTPS inspection (installation CA) [#https-inspection]
 
-This is the installation's certificate authority (CA) used when the egress proxy opens and inspects HTTPS traffic. Workspace owners and admins manage it in the console under **Settings > System > Website access** (`/settings/workspace/network-access`), in the **HTTPS inspection** section, from a signed-in web session (API keys are refused).
+This is the installation's certificate authority (CA) used when the egress proxy opens and inspects HTTPS traffic. Workspace owners and admins manage it in the console under **Settings > System > Website access** (`/settings/workspace/network-access`), in the **Certificate for inspecting HTTPS** section, from a signed-in web session (API keys are refused).
 
 There is one CA for the whole installation, and it is created automatically when first needed. Only public certificates and SHA-256 fingerprints appear in the console and API; the private key is never shown.
 
@@ -325,14 +333,14 @@ Werft opens HTTPS only at addresses with an entry narrowed by method or path ([N
 
 There is no way to delete the CA; you can only rotate it.
 
-1. To create the first CA before it is needed, click **Make one now** under **HTTPS inspection**.
-2. To replace an existing CA without disrupting running sessions, click **Rotate**. A new CA is created as **Next** (`next`), and sessions started afterward trust both. Once every run started before it has ended, the new CA takes over as **Current** (`current`) and the old private key is deleted.
-3. To switch immediately without waiting for open runs, click **Switch now**. The old private key is deleted right away; sessions already running get certificate errors on inspected addresses until restarted, while new sessions work at once.
-4. For tools that require manual trust configuration, click **Download certificate** on a row to save its public certificate (`.crt`). A **Retired** (`retired`) CA's public certificate stays trusted by new sessions for 24 hours (`trusted_until`).
+1. To create the first CA before it is needed, click **Create now** under **Certificate for inspecting HTTPS**.
+2. To replace an existing CA without disrupting running sessions, click **Replace**. A new CA is created as **Next** (`next`), and sessions started afterward trust both. Once every run started before it has ended, the new CA takes over as **Current** (`current`) and the old private key is deleted.
+3. To switch immediately without waiting for open runs, click **Replace now**. The old private key is deleted right away; sessions already running get certificate errors on inspected addresses until restarted, while new sessions work at once.
+4. For tools that require manual trust configuration, click **Download certificate** on a row to save its public certificate (`.crt`). A **Previous** (`retired`) CA's public certificate stays trusted by new sessions for 24 hours (`trusted_until`).
 
-A CA is valid for two years from the day it is made, and Werft does not rotate it on its own as the expiry date (`expires_at`) approaches. The leaf certificates the proxy obtains for each inspected address last 24 hours, and their expiry is not cut back to the CA's. So the moment the CA expires, the leaves it signed are no longer trusted either, and connections to inspected addresses fail. Click **Rotate** well before the expiry date shown under **HTTPS inspection**, and check that the new CA has taken over as **Current**. If the expiry date draws near while the handover is still waiting, use **Switch now**.
+A CA is valid for two years from the day it is made, and Werft does not rotate it on its own as the expiry date (`expires_at`) approaches. The leaf certificates the proxy obtains for each inspected address last 24 hours, and their expiry is not cut back to the CA's. So the moment the CA expires, the leaves it signed are no longer trusted either, and connections to inspected addresses fail. Click **Replace** well before the expiry date shown under **Certificate for inspecting HTTPS**, and check that the new CA has taken over as **Current**. If the expiry date draws near while the handover is still waiting, use **Replace now**.
 
-This box is console-only and is not for API keys or scripts. Opening it only reads the current state and never creates a CA. **Rotate** creates the first CA if none exists, or rotates an existing one using **Rotate** (`staged`) or **Switch now** (`now`). Pressing **Rotate** while a `next` CA is already waiting is refused with `409 rotation_pending`.
+This box is console-only and is not for API keys or scripts. Opening it only reads the current state and never creates a CA. **Replace** creates the first CA if none exists, or rotates an existing one using **Replace** (`staged`) or **Replace now** (`now`). Pressing **Replace** while a `next` CA is already waiting is refused with `409 rotation_pending`.
 
 ## Manage API connections [#api-connections]
 
@@ -384,7 +392,7 @@ The key is added only to requests whose [HTTPS the egress proxy inspects](#https
 
 - **Address**: The real key goes only to the addresses the connection names. A stand-in sent anywhere else is worth nothing. A request with an empty key header leaves only when the address is also an allowed address. So once you register a connection, GET requests to that address that used to work without a key through public web read are blocked too.
 - **Place**: Only the stand-in in the place the connection names (after `Authorization: Bearer`, or in a named header) is swapped. A request with any other value there is refused. Common credential headers the client adds itself, such as `Cookie` and `x-api-key`, are not sent. A value in a header with another name, or in the URL, is sent as it is. Basic auth, keys at the end of a URL, and secrets used as files are not covered yet.
-- **When no key is added**: A request that carries the stand-in is refused in a guest's turn, in a channel shared with another organization, and wherever Werft cannot confirm who takes part. Once a guest or an unconfirmed person has taken part in the work, it is refused in a member's turn too, until the run doing that work ends.
+- **When no key is added**: A request that carries the stand-in is refused in a guest's turn, in a channel shared with another organization, and wherever Werft cannot confirm external sharing or the requester. Once a guest or an unconfirmed person has taken part in the work, it is refused in a member's turn too, until the run doing that work ends.
 - **Look-around runs**: Connections are not used in look-around runs, not even to read. They are used in a session you open from a proposal with **Start**.
 - **Responses**: If the real key comes back in a response, the proxy drops that header or cuts the response off. Only the key exactly as written is caught, not a re-encoded one such as base64. A compressed response cannot be checked, so it is not passed on.
 

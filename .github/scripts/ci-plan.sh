@@ -83,14 +83,16 @@ is_k8s_path() {
 }
 
 # What every conditional job below is also built from, or a path nobody has
-# sorted: this plan and the reuse of its runs, any workflow and the actions,
+# sorted: this plan and the reuse of its runs, ci.yml and the actions,
 # the lockfile, every workspace manifest and scripts/bun-install.sh (each
 # job's `bun install --frozen-lockfile` reads them all), root files other than prose, and any
 # top-level directory the lists below and the plan above do not know.
+# Another workflow's file is none of it: the jobs are ci.yml's, nothing they
+# run reads one, and .dockerignore keeps .github out of the images.
 is_ci_core_path() {
   is_fragment_path "$1" && return 1
   case "$1" in
-    .github/workflows/* | .github/scripts/ci-plan.sh | .github/scripts/ci-reuse.sh | \
+    .github/workflows/ci.yml | .github/scripts/ci-plan.sh | .github/scripts/ci-reuse.sh | \
       .github/actions/* | bun.lock | scripts/bun-install.sh | package.json | */package.json) return 0 ;;
     apps/* | packages/* | tests/* | docs/* | deploy/* | scripts/* | infra/* | .github/* | .claude/*) return 1 ;;
     */*) return 0 ;;
@@ -188,7 +190,7 @@ is_publish_path() {
     .github/workflows/images.yml | .github/scripts/chart-* | .github/scripts/image-*.sh | \
       .github/scripts/release-auto.sh | \
       scripts/k8s-api.sh | scripts/lib/* | scripts/image-prune.sh | scripts/fetch-pinned.ts | \
-      package.json | */package.json | bunfig.toml | tsconfig.base.json | \
+      scripts/server-commands.txt | package.json | */package.json | bunfig.toml | tsconfig.base.json | \
       packages/adapters/runtimes/registry/* | packages/runtime-core/src/image-runtime.ts | \
       apps/worker/src/image-runtime.ts | apps/worker/git-hooks/* | \
       apps/worker/managed-settings.json | \
@@ -294,7 +296,7 @@ if [ -n "$base" ]; then
         apps/docs/content/*) site=true docs_content=true ;;
       esac
       case "$path" in
-        docs/quickstart.md | apps/docs/content/docs/reference/api-guide.mdx) guide=true ;;
+        docs/quickstart.md | apps/docs/content/docs/getting-started/quickstart.mdx | apps/docs/content/docs/reference/api-guide.mdx) guide=true ;;
       esac
       if ! is_doc_path "$path"; then
         printf '%s\0' "$path" >>"$code_paths"
@@ -444,7 +446,7 @@ if [ -n "$base" ]; then
 fi
 
 # ci.yml's main group drops a waiting push run for a newer push. The jobs a
-# main push plans by path (the chart checks, the packed UI library and SDK, the
+# main push plans by path (the chart checks, the packed UI library, the
 # SDK compatibility probe) then never saw what the dropped commits changed, so
 # ci.yml's push (PLAN_DROPPED=true) also plans them for those changes, by the
 # lists a pull request uses plus the publish paths, from the newest earlier

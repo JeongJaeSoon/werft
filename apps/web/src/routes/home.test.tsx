@@ -1,4 +1,11 @@
-import { afterEach, describe, expect, jest, test } from "bun:test";
+import {
+  afterEach,
+  describe,
+  expect,
+  jest,
+  setSystemTime,
+  test,
+} from "bun:test";
 import type {
   AgentListItem,
   MemberView,
@@ -910,7 +917,7 @@ describe("현황", () => {
         ["진행 중1주간 문의 요약", "/sessions?status=running"],
         ["답변 대기4가장 오래 2시간", "/sessions?status=needs_input"],
         ["쉬는 중14다음 말을 기다리는 세션", "/sessions?status=idle"],
-        ["실행 자리4 / 10기다리는 일 없음", "/operations"],
+        ["실행 자리4 / 10기다리는 일 없음", "/operations#seats"],
       ]),
     );
     expect(
@@ -1125,6 +1132,57 @@ describe("현황", () => {
     await Bun.sleep(50);
     absent(within(todo).queryByRole("link", { name: "예산 보기" }));
   });
+
+  // The words name the day once it is another one: midday, so it never is.
+  const midday = new Date(2026, 11, 19, 12);
+  const beforeMidday = (hours: number) =>
+    new Date(midday.getTime() - hours * 3_600_000).toISOString();
+  afterEach(() => {
+    setSystemTime();
+  });
+
+  test.each([
+    [
+      "its key",
+      [
+        { model: "claude-sonnet-5", since: beforeMidday(5) },
+        { model: null, since: beforeMidday(3) },
+      ],
+      "anthropic-main 연결의 키가 거절되고 있습니다",
+    ],
+    [
+      "two models",
+      [
+        { model: "claude-sonnet-5", since: beforeMidday(2) },
+        { model: "claude-opus-5", since: beforeMidday(3) },
+      ],
+      "anthropic-main 연결에서 이 모델이 거절되고 있습니다: claude-sonnet-5, claude-opus-5",
+    ],
+  ])(
+    "a connection refused %s is one to-do, since when, that opens the connections",
+    async (_what, refusals, title) => {
+      setSystemTime(midday);
+      renderAt("/", {
+        ...routes(),
+        ...settingsReads([
+          { ...CONNECTION, refusals },
+          { ...CONNECTION, id: "fine", refusals: [] },
+          { ...CONNECTION, id: "off", state: "disabled", refusals },
+          { ...CONNECTION, id: "older-api" },
+        ]),
+      });
+      const todo = await region("할 일");
+      expect(await within(todo).findByText(title)).toBeTruthy();
+      expect(
+        within(todo).getByText("3시간 전부터 거절되고 있습니다."),
+      ).toBeTruthy();
+      expect(
+        within(todo)
+          .getAllByRole("link", { name: "AI 모델에서 보기" })
+          .map((link) => link.getAttribute("href")),
+      ).toEqual(["/settings/workspace/model-connections"]);
+    },
+  );
 
   test("an agent under its own-work stop is no to-do", async () => {
     const { api } = renderAt("/", {
@@ -1707,11 +1765,11 @@ describe("현황", () => {
         within(now).getAllByRole("link")[0]?.querySelector("span.mt-1")
           ?.textContent,
       ).toBe("—");
-      expect(now.textContent).not.toContain("내 세션만 센 수입니다.");
+      expect(now.textContent).not.toContain("볼 수 있는 세션만 센 수입니다.");
     },
   );
 
-  test("an older server's own counts are said to be the reader's", async () => {
+  test("an older server's counts are said to be of what the reader may view", async () => {
     renderAt("/", {
       ...routes(),
       "GET /v1/limits": () => {
@@ -1721,7 +1779,7 @@ describe("현황", () => {
       },
     });
     const now = await region("지금");
-    await within(now).findByText("내 세션만 센 수입니다.");
+    await within(now).findByText("볼 수 있는 세션만 센 수입니다.");
   });
 
   test("a failed refetch of the limits drops the operator's figures", async () => {
@@ -1839,8 +1897,8 @@ describe("내가 속한 팀", () => {
     ).toBe("/members/teams");
   });
 
-  test("팀이 없는 구성원에게도 홈에서 팀 목록으로 가는 길이 남는다", async () => {
-    renderAt("/", {
+  test("팀이 없는 구성원에게도 홈에서 팀 목록으로 가는 길이 남고, 설정의 모델 연결은 읽지 않는다", async () => {
+    const { api } = renderAt("/", {
       ...memberRoutes,
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     });
@@ -1853,6 +1911,10 @@ describe("내가 속한 팀", () => {
         .getByRole("link", { name: "모든 팀" })
         .getAttribute("href"),
     ).toBe("/members/teams");
+    await Bun.sleep(50);
+    expect(
+      api.calls.filter((call) => call.path.includes("/settings/connections")),
+    ).toEqual([]);
   });
 
   test("워크스페이스 관리자의 홈에는 팀 섹션이 없다", async () => {

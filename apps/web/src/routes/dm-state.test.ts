@@ -18,7 +18,6 @@ import {
   queuedLineDueIn,
   refetchWhileOpen,
   sendFailure,
-  topicStatus,
   waitLine,
 } from "./dm-state.ts";
 
@@ -109,49 +108,13 @@ describe("웹 DM 상태 읽기", () => {
     expect(notStartedKey("constructor")).toBe("dm.notStarted.unknown");
   });
 
-  test("주제 상태는 마지막 턴으로 정한다", () => {
-    const last = (t: DmTurn) => ({
-      state: t.state,
-      decision: t.decision,
-      end_reason: t.end_reason,
-    });
-    expect(topicStatus({ open: true, last_turn: last(waiting()) })).toBe(
-      "answering",
-    );
-    expect(topicStatus({ open: false, last_turn: null })).toBe("none");
-    expect(topicStatus({ open: false, last_turn: last(turn()) })).toBe(
-      "answered",
-    );
-    expect(
-      topicStatus({
-        open: false,
-        last_turn: last(turn({ decision: "no_reply", answer: null })),
-      }),
-    ).toBe("noReply");
+  test("글이 어떻게 끝났는지는 마지막 턴의 결정으로 정한다", () => {
+    const of = (over: Partial<DmTurn>) =>
+      outcomeOf({ turns: [turn(over)], not_started: null }).kind;
+    expect(of({ decision: "no_reply", answer: null })).toBe("noReply");
     for (const decision of ["route_to_task", "spawn_task"] as const) {
-      expect(
-        topicStatus({
-          open: false,
-          last_turn: last(turn({ decision, answer: null })),
-        }),
-      ).toBe("handedToTask");
+      expect(of({ decision, answer: null })).toBe("handedToTask");
     }
-    expect(
-      topicStatus({
-        open: false,
-        last_turn: last(
-          turn({ decision: null, end_reason: "dm_turned_off", answer: null }),
-        ),
-      }),
-    ).toBe("dmTurnedOff");
-    expect(
-      topicStatus({
-        open: false,
-        last_turn: last(
-          turn({ decision: null, end_reason: "not_taken", answer: null }),
-        ),
-      }),
-    ).toBe("failed");
   });
 
   test("끝난 까닭과 처리되지 않은 까닭은 값마다 있는 문구 키를 하나씩 가진다", () => {

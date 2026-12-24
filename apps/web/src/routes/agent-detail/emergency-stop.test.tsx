@@ -7,7 +7,13 @@ import {
   TEAM,
   TEAM_ID,
 } from "../../test-support/fake-agents.ts";
-import { json, me, memberMe, USER_ID } from "../../test-support/fake-api.ts";
+import {
+  apiError,
+  json,
+  me,
+  memberMe,
+  USER_ID,
+} from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 
 const { render, renderAt, waitFor, within } = await appHarness();
@@ -107,14 +113,15 @@ describe("긴급 정지 대화상자", () => {
     await user.click(page.getByRole("button", { name: "에이전트 긴급 정지" }));
     const dialog = within(await within(document.body).findByRole("dialog"));
     expect(dialog.getByRole("heading").textContent).toBe("결제 담당 긴급 정지");
-    dialog.getByText(
-      "도는 턴은 그 자리에서 멈추고, 세션은 새 입력을 받지 않습니다. 저장본(체크포인트)이 있는 세션은 일시 정지되고, 복구가 필요하거나 이미 멈춘 세션은 그대로 둡니다. 기다리던 승인과 질문은 취소합니다.",
+    await dialog.findByText(
+      "열린 세션 6개를 바로 멈추고, 기다리던 승인과 질문은 취소합니다. 하던 일 1개는 실패로 끝납니다.",
     );
     dialog.getByText(
-      /저장본이 있던 세션은 일시 정지된 채 저절로 이어지지 않고, 세션을 제어할 수 있는 사람이 \[다시 시작\]으로 이어 갑니다\. 저장본이 없던 세션은 바로 새 글을 받습니다\./,
+      "되돌리기: [다시 켜기]를 누르면 새 세션을 다시 받습니다. 멈춘 세션은 저절로 이어지지 않고, 세션에 쓸 수 있는 사람이 [다시 시작]으로 재개합니다. 바깥에 이미 한 일(push 등)은 되돌리지 않습니다.",
     );
     dialog.getByText("관리자가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.");
-    const posted = () => api.calls.filter((call) => call.path === STOP);
+    const posted = () =>
+      api.calls.filter((call) => call.method === "POST" && call.path === STOP);
 
     await user.click(dialog.getByRole("button", { name: "긴급 정지" }));
     dialog.getByText("이유를 입력하세요.");
@@ -139,6 +146,112 @@ describe("긴급 정지 대화상자", () => {
       "에이전트 삭제",
     ]);
   });
+
+  test.each([
+    [
+      "여러 턴",
+      { open_sessions: 6, running_turns: 3 },
+      "열린 세션 6개를 바로 멈추고, 기다리던 승인과 질문은 취소합니다. 하던 일 3개는 실패로 끝납니다.",
+    ],
+    [
+      "도는 턴 0",
+      { open_sessions: 0, running_turns: 0 },
+      "열린 세션 0개를 바로 멈추고, 기다리던 승인과 질문은 취소합니다. 지금 하던 일은 없습니다.",
+    ],
+    [
+      "읽기 실패",
+      null,
+      "열린 세션을 모두 바로 멈추고, 기다리던 승인과 질문은 취소합니다.",
+    ],
+  ])(
+    "멈추기 전의 수를 보인다(%s): 읽지 못해도 [긴급 정지]는 눌린다",
+    async (_, counts, words) => {
+      const { container, api } = renderAt(SETTINGS, {
+        ...agentServer().routes,
+        "GET /v1/auth/me": () => json(200, me()),
+        [`GET ${STOP}`]: () =>
+          counts
+            ? json(200, { agent_id: AGENT_ID, ...counts })
+            : apiError(503, "BACKEND_UNAVAILABLE", "down"),
+      });
+      const user = await setupUser();
+      await zoneButtons(container);
+      await user.click(
+        within(container).getByRole("button", { name: "에이전트 긴급 정지" }),
+      );
+      const dialog = within(await within(document.body).findByRole("dialog"));
+      await waitFor(() =>
+        expect(
+          api.calls.filter(
+            (call) => call.method === "GET" && call.path === STOP,
+          ),
+        ).toHaveLength(1),
+      );
+      await dialog.findByText(words);
+      await user.type(dialog.getByRole("textbox"), "키 유출 의심");
+      await user.click(dialog.getByRole("button", { name: "긴급 정지" }));
+      await waitFor(() =>
+        expect(
+          api.calls.filter(
+            (call) => call.method === "POST" && call.path === STOP,
+          ),
+        ).toHaveLength(1),
+      );
+    },
+  );
+
+  test("빈 이유의 오류는 글로만 말하고, 칸은 잘못된 값이라고 읽힌다", async () => {
+    const { container } = renderAt(SETTINGS, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+    });
+    const user = await setupUser();
+    await zoneButtons(container);
+    await user.click(
+      within(container).getByRole("button", { name: "에이전트 긴급 정지" }),
+    );
+    const dialog = within(await within(document.body).findByRole("dialog"));
+    await user.click(dialog.getByRole("button", { name: "긴급 정지" }));
+    const error = dialog.getByRole("alert");
+    expect(error.textContent).toBe("이유를 입력하세요.");
+    expect(error.classList.contains("text-control")).toBe(true);
+    const field = dialog.getByRole("textbox", { name: "이유" });
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(field.getAttribute("aria-describedby")?.split(" ")).toContain(
+      error.id,
+    );
+    expect(field.classList.contains("aria-invalid:border-input")).toBe(true);
+    expect(field.classList.contains("aria-invalid:border-destructive")).toBe(
+      false,
+    );
+    const group = field.closest("[data-slot=field]");
+    expect(
+      group?.classList.contains("data-[invalid=true]:text-destructive"),
+    ).toBe(false);
+  });
+
+  test.each([
+    ["오늘", 0],
+    ["어제", 1],
+  ])(
+    "멈춘 때가 %s이면 띠와 위험 구역 줄이 날짜 대신 그렇게 적는다",
+    async (word, days) => {
+      const at = new Date();
+      at.setDate(at.getDate() - days);
+      const { container } = renderAt(SETTINGS, {
+        ...agentServer({
+          emergencyStop: { ...STOPPED, stopped_at: at.toISOString() },
+        }).routes,
+        "GET /v1/auth/me": () => json(200, me()),
+      });
+      const said = new RegExp(`정서윤님이 ${word} \\d{2}:\\d{2}에 멈췄습니다`);
+      expect((await stopBand(container)).textContent).toMatch(said);
+      const zone = await within(container).findByRole("region", {
+        name: "위험 구역",
+      });
+      expect(zone.textContent).toMatch(said);
+    },
+  );
 
   test("위험 구역 안 [다시 켜기]는 시안의 되돌리는 단추처럼 센 테두리다", async () => {
     const { container } = renderAt(SETTINGS, {
@@ -177,6 +290,7 @@ describe("긴급 정지 대화상자", () => {
     dialog.getByText(
       "다시 켜면 새 세션과 대화를 다시 받습니다. 저장본이 있던 세션은 일시 정지된 채 저절로 이어지지 않으니, 세션을 제어할 수 있는 사람이 [다시 시작]으로 이어 가야 합니다. 저장본이 없던 세션은 바로 새 글을 받습니다.",
     );
+    dialog.getByText("키 유출 의심");
     await user.click(dialog.getByRole("button", { name: "다시 켜기" }));
     dialog.getByText("이유를 입력하세요.");
     await user.type(dialog.getByRole("textbox"), "원인을 막음");

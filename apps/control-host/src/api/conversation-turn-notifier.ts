@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import type { ConversationTurnId } from "@werft-ai/contracts";
 import {
   CONVERSATION_TURN_QUEUE_CHANNEL,
   tellConversationTurnQueue,
@@ -30,7 +29,7 @@ export interface PostgresConversationTurnNotifierOptions {
 export class PostgresConversationTurnNotifier
   implements ConversationTurnWakeup
 {
-  readonly #waiters = new Map<string, Set<() => void>>();
+  readonly #waiters = new Set<() => void>();
   readonly #connect: () => Client;
   readonly #tell: (payload: string) => Promise<void>;
   readonly #reconnectDelayMs: number;
@@ -76,11 +75,8 @@ export class PostgresConversationTurnNotifier
     client.on("notification", (message) => {
       if (message.channel !== CONVERSATION_TURN_QUEUE_CHANNEL) return;
       if (message.payload === proof) return this.#proved(client);
-      if (!message.payload) return;
-      // A turn queued or ended may free the next one; an end is also news
-      // to whoever waits for that turn.
-      this.#wake("next");
-      this.#wake(message.payload);
+      // A turn queued or ended may free the next one.
+      if (message.payload) this.#wakeAll();
     });
     client.on("error", (error) => this.#lost(client, error));
     client.on("end", () => this.#lost(client, null));
@@ -117,18 +113,15 @@ export class PostgresConversationTurnNotifier
     }
   }
 
-  wait(of: "next" | ConversationTurnId, signal: AbortSignal): Promise<void> {
+  wait(signal: AbortSignal): Promise<void> {
     if (signal.aborted) return Promise.resolve();
     return new Promise<void>((resolve) => {
-      const waiters = this.#waiters.get(of) ?? new Set();
-      this.#waiters.set(of, waiters);
       const done = () => {
-        waiters.delete(done);
-        if (waiters.size === 0) this.#waiters.delete(of);
+        this.#waiters.delete(done);
         signal.removeEventListener("abort", done);
         resolve();
       };
-      waiters.add(done);
+      this.#waiters.add(done);
       signal.addEventListener("abort", done, { once: true });
     });
   }
@@ -154,14 +147,8 @@ export class PostgresConversationTurnNotifier
     );
   }
 
-  #wake(of: string): void {
-    const waiters = this.#waiters.get(of);
-    if (!waiters) return;
-    for (const done of [...waiters]) done();
-  }
-
   #wakeAll(): void {
-    for (const of of [...this.#waiters.keys()]) this.#wake(of);
+    for (const done of [...this.#waiters]) done();
   }
 
   #lost(client: Client, error: unknown): void {

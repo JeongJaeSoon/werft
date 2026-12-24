@@ -55,6 +55,7 @@ import {
   type GitHubWorkStore,
 } from "./github-work-service.ts";
 
+const WORKSPACE = crypto.randomUUID();
 const SESSION = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
 /** The hash the fake update answers as a body changed since the read. */
@@ -196,6 +197,8 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
       throw new Error("not used");
     },
     listPullRequestFiles: unused,
+    listPullRequestReviews: unused,
+    getRepositoryPermission: unused,
     listWorkflowRunJobs: unused,
     readJobLog: unused,
     getPullRequest: async (number) => ({
@@ -278,7 +281,7 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
         unit: async () => "app:test:1",
         allowedBy: { workflow: "ci.yml" },
         context: {
-          ownerId: "owner-a",
+          ownerId: WORKSPACE,
           sessionId: work.sessionId,
           agentId: creator.agent_id,
           agentReleaseId: "release-1",
@@ -456,7 +459,7 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
           },
           async deliver({ repositoryId }, refresh) {
             await refresh({
-              workspaceId: "owner-a",
+              workspaceId: WORKSPACE,
               repositoryId,
               branch: "trunk",
             });
@@ -477,7 +480,7 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
           );
         }
         return {
-          ownerId: "owner-a",
+          ownerId: WORKSPACE,
           agentId: creator.agent_id ?? "",
           releaseId: "release-1",
           source: "release" as const,
@@ -1447,9 +1450,9 @@ describe("tools/call", () => {
     });
     await viaApi.dispatch(
       {
-        caller: testCaller("owner-a"),
-        principal: testCaller("owner-a").subject.principal as never,
-        ownerId: "owner-a",
+        caller: testCaller(WORKSPACE),
+        principal: testCaller(WORKSPACE).subject.principal as never,
+        ownerId: WORKSPACE,
       },
       SESSION,
       { workflow: "ci.yml", ref: "main", inputs: { target: "x" } },
@@ -1490,7 +1493,7 @@ describe("tools/call", () => {
     const handle = createGitHubMcpServer({
       store: {
         sessionState: async () => ({
-          ownerId: "owner-a",
+          ownerId: WORKSPACE,
           agentId: creator.agent_id ?? "",
           releaseId: "release-1",
           source: "release",
@@ -1587,7 +1590,7 @@ describe("tools/call", () => {
     const handle = createGitHubMcpServer({
       store: {
         sessionState: async () => ({
-          ownerId: "owner-a",
+          ownerId: WORKSPACE,
           agentId: creator.agent_id ?? "",
           releaseId: "release-1",
           source: "release",
@@ -2429,6 +2432,7 @@ describe("an attempt refused for who asked for its turns", () => {
     "mcp_place_external",
     "mcp_place_unconfirmed",
     "attempt_outside_requester",
+    "session_outside_requester",
     "attempt_no_turn",
   ] as const) {
     test(`${reason}: every tool is refused and recorded, but for the two that bring an allowed repository`, async () => {
@@ -2473,9 +2477,27 @@ describe("an attempt refused for who asked for its turns", () => {
         "a guest or someone who could not be confirmed took part in this work",
       );
       expect(hint).toContain("cloning and fetching still work");
-      expect(hint).toContain("in a new session");
+      expect(hint).toContain("can ask to go on with this work");
       expect(h.control.requesterRefusals[0]?.message).toBe(hint as string);
     }
+  });
+
+  test("while it carries on by itself, the agent is told what brings the tools back, never who took part", async () => {
+    const h = harness({
+      github: everything,
+      requesterRefusal: "session_outside_requester",
+    });
+    const hint = (await refusalOfCall(h, "request_push"))?.details?.hint;
+    expect(hint).toContain("are off while you carry on by yourself");
+    expect(hint).toContain(
+      "a guest or someone who could not be confirmed took part in this work",
+    );
+    expect(hint).toContain("cloning and fetching still work");
+    expect(hint).toContain(
+      "once a member of the workspace writes in this session",
+    );
+    expect(hint).not.toContain("in a new session");
+    expect(h.control.requesterRefusals[0]?.message).toBe(hint as string);
   });
 
   test("a refusal that cannot be recorded is a refusal all the same", async () => {
@@ -2546,9 +2568,9 @@ describe("sessionBoundAuthorization", () => {
     const policy = sessionBoundAuthorization(SESSION);
     const ask = (action: string, id: string) =>
       policy.authorize({
-        subject: testCaller("owner-a").subject,
+        subject: testCaller(WORKSPACE).subject,
         action: action as never,
-        resource: { kind: "session", id, owner_scope: "owner-a" },
+        resource: { kind: "session", id, owner_scope: WORKSPACE },
         request_id: "r",
       });
     expect((await ask("session.submit", SESSION)).outcome).toBe("allow");
@@ -2598,9 +2620,9 @@ describe("a call the engine asks a person for", () => {
     const h = under();
     h.control.approval = {
       kind: "kept",
-      ownerScope: "owner-a",
+      ownerScope: WORKSPACE,
       allows: [
-        { requestId: "req-kept", subject: testCaller("owner-a").subject },
+        { requestId: "req-kept", subject: testCaller(WORKSPACE).subject },
       ],
     };
     expect(payload(await h.call("submit_review", review)).body.ok).toBe(true);
@@ -2612,19 +2634,19 @@ describe("a call the engine asks a person for", () => {
   });
 
   describe("a person's allow, judged again as the call arrives", () => {
-    const own = testCaller("owner-a").subject;
+    const own = testCaller(WORKSPACE).subject;
     const clicked = {
       ...own,
       surface: { kind: "slack" as const, channel_id: "C0CLICK" },
     };
     const kept = (subject: unknown): CallApproval => ({
       kind: "kept",
-      ownerScope: "owner-a",
+      ownerScope: WORKSPACE,
       allows: [{ requestId: "req-kept", subject }],
     });
     const once = (subject: unknown): CallApproval => ({
       kind: "spent",
-      ownerScope: "owner-a",
+      ownerScope: WORKSPACE,
       allow: { requestId: "req-once", subject },
     });
     const changed = { reason_code: "approval_changed" };
@@ -2637,7 +2659,7 @@ describe("a call the engine asks a person for", () => {
           true,
         );
         expect(h.control.judged.map(({ subject }) => subject.surface)).toEqual([
-          { kind: "slack" },
+          { kind: "slack", judged_again: true },
         ]);
       }
     });
@@ -2652,7 +2674,7 @@ describe("a call the engine asks a person for", () => {
         ]);
         expect(h.control.judged[0]?.resource).toMatchObject({
           id: SESSION,
-          owner_scope: "owner-a",
+          owner_scope: WORKSPACE,
           pending_request_id:
             approval.kind === "kept" ? "req-kept" : "req-once",
         });

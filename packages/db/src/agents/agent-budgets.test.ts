@@ -5,13 +5,13 @@ import { AGENT_NAME_MAX_LENGTH } from "@werft-ai/contracts";
 import {
   type BudgetAmount,
   type BudgetChoice,
-  type Caller,
   InvalidCursorError,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { encodeNameCursor } from "../cursors.ts";
+import { createPostgresAgentBudgetStore } from "../index.ts";
 import { markBudgetUnknownIn } from "../limits/budget-accounts.ts";
 import { resolveUnknownBudget } from "../limits/budget-unknown.ts";
 import type { Database } from "../queries.ts";
@@ -21,13 +21,11 @@ import {
   budgetLimits,
   installationConfig,
   memberTeams,
-  users,
   workspaces,
 } from "../schema.ts";
 import { createBudgetLedger } from "../testing/budget-ledger.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { idOf, person } from "../testing/people.ts";
-import { createPostgresAgentBudgetStore } from "./agent-budget.ts";
 
 let client: PGlite;
 let db: Database;
@@ -82,15 +80,6 @@ const chargedTo = (agentId: string): BudgetChoice => ({
   rootKind: "key",
   owner: { kind: "agent", agentId },
 });
-
-async function emailOf(caller: Caller) {
-  const [row] = await db
-    .select({ email: users.email })
-    .from(users)
-    .where(sql`${users.id} = ${idOf(caller)}`);
-  if (!row) throw new Error("no user");
-  return row.email;
-}
 
 async function readAll(workspaceId: string, limit = 50) {
   const store = createPostgresAgentBudgetStore(db);
@@ -178,13 +167,12 @@ describe("every agent's budget this month, with what its account was charged eac
       expect(
         await resolveUnknownBudget(db, {
           callIds: [callId],
-          by: await emailOf(admin),
           resolution: "spent",
           reason: null,
           dryRun: false,
           runId: randomUUID(),
         }),
-      ).toMatchObject({ outcome: "resolved" });
+      ).toMatchObject([{ outcome: "resolved" }]);
       expect(
         await createBudgetLedger(db).settle({ callId, actual: reported }),
       ).toBe("adjusted");

@@ -11,8 +11,10 @@ import {
   stashLeftOutOf,
   stoppedBackgroundCommands,
   stoppedForSeatHandover,
+  stoppedForWorkerChange,
   UNRESTORED_PATH_PATTERN,
   unrestoredPathsOf,
+  WORKER_CHANGE_REASON,
   wakeupNoticeOf,
   withStoredNeutralFields,
 } from "./neutral-event.ts";
@@ -107,6 +109,16 @@ describe("a background_tasks_stopped event's reason", () => {
     expect(stoppedForSeatHandover(stopped({}))).toBe(false);
     expect(stoppedForSeatHandover(stopped({ reason: "idle" }))).toBe(false);
     expect(stoppedForSeatHandover(null)).toBe(false);
+  });
+
+  test("marks a worker change only for that reason", () => {
+    const changed = stopped({ reason: WORKER_CHANGE_REASON });
+    expect(stoppedForWorkerChange(changed)).toBe(true);
+    expect(stoppedForSeatHandover(changed)).toBe(false);
+    expect(
+      stoppedForWorkerChange(stopped({ reason: SEAT_HANDOVER_REASON })),
+    ).toBe(false);
+    expect(stoppedForWorkerChange(null)).toBe(false);
   });
 });
 

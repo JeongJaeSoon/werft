@@ -48,6 +48,7 @@ import {
 } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { sqlLiterals } from "../sql-literals.ts";
+import { closedSession } from "./closed-session.ts";
 import {
   contextCoverage,
   contextGap,
@@ -68,6 +69,7 @@ import { type ContinuationSources, closeParkedGroup } from "./parked-group.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
+import { textAuthorsAgain } from "./post-authors-since.ts";
 import { carriedTurnQueue } from "./queue-keys.ts";
 import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
 import {
@@ -274,6 +276,8 @@ export async function cancelQueuedInput(
     inputOnly?: boolean;
     /** Only the turns this user asked for. */
     requestedBy?: string;
+    /** With `requestedBy`: leaves a turn that took another's post in too. */
+    alone?: true;
   },
 ) {
   const cancelled = await tx
@@ -295,6 +299,10 @@ export async function cancelQueuedInput(
           : and(
               eq(turns.requesterKind, "user"),
               eq(turns.requesterId, input.requestedBy),
+              input.alone &&
+                sql`NOT EXISTS (SELECT 1 FROM conversation_inputs i
+                  WHERE i.turn_id = ${turns.id} AND NOT
+                    (i.requester_kind = 'user' AND i.requester_id = ${input.requestedBy}))`,
             ),
       ),
     )
@@ -346,7 +354,12 @@ function unknownInputReceiptOf(sessionId: string, turnSequence: number) {
 // SDK result and usage, if the worker got that far, stay.
 function settledResultJson(
   existing: unknown,
-  decision: { decision: string; evidence_ref: string | null; reason: string },
+  decision: {
+    decision: string;
+    evidence_ref: string | null;
+    reason: string;
+    rerun_turn?: number;
+  },
 ): Record<string, unknown> {
   const {
     finalize_key: _key,
@@ -389,6 +402,7 @@ export function decideRecoveryAtomic(
     const write = {
       principal: input.principal,
       action: input.asWriter ? "session.submit" : "session.recover",
+      act: "control",
       justified: input.justified === true,
     } as const;
     const opened = await openControl(tx, attempt, scope, write, {
@@ -802,6 +816,7 @@ async function rerunUnknownTurn(
         decision: "start_fresh",
         evidence_ref: null,
         reason,
+        ...(limited === null ? { rerun_turn: next } : {}),
       }),
     })
     .where(eq(turns.id, old.id));
@@ -843,6 +858,7 @@ async function rerunUnknownTurn(
       callerChannel: old.callerChannel ?? old.slackMessage?.channel_id ?? null,
       callerLimitDigest: old.callerLimitDigest,
       sources: old.sources,
+      textAuthors: textAuthorsAgain(old),
       // What the first delivery put in front of the input is put there again.
       prependedTurn: old.prependedTurn,
       prependSkipReason: old.prependSkipReason,
@@ -1175,8 +1191,7 @@ export async function closeSessionRow(
       // The epoch moves whether or not something is bound: a worker that
       // was still up is fenced out from here.
       leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
-      admissionState: "closed",
-      status: "stopped",
+      ...closedSession("other"),
       updatedAt: now,
     })
     .where(eq(sessions.id, session.id));

@@ -9,6 +9,7 @@ import * as schema from "../schema.ts";
 import { sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { sessionPinColumns } from "../testing/spec-pins.ts";
+import { readByMembersOnly } from "./session-slack-place.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 // The line a thread's answer carries naming the addresses the egress refused
@@ -26,6 +27,8 @@ type Denial = {
   ago: number;
   /** Set for a refusal at an address that is open, such as a method. */
   reason?: "method";
+  /** Set for a refused API connection request. */
+  connectionReason?: "foreign_key";
   /** Set for a refusal of an address a credential is carried to. */
   credentialRoute?: true;
 };
@@ -70,6 +73,19 @@ const SCENES: Record<string, Thread> = {
         port: 443,
         ago: 30,
         reason: "method",
+      },
+    ],
+  },
+  "a refused API connection request": {
+    turns: 1,
+    denials: [
+      {
+        turn: 1,
+        attempt: "att-1",
+        host: "keys.example",
+        port: 443,
+        ago: 30,
+        connectionReason: "foreign_key",
       },
     ],
   },
@@ -221,6 +237,9 @@ beforeAll(async () => {
   await db.execute(sql`
     INSERT INTO slack_installations (id, workspace_id, app_id, team_id)
     VALUES (${installationId}::uuid, ${WORKSPACE}::uuid, 'A0D1EGRESS', 'T0D1')`);
+  await db.execute(sql`
+    INSERT INTO slack_people_reads (installation_id, read_at)
+    VALUES (${installationId}::uuid, now())`);
   let thread = 0;
   const threads: [string, Thread][] = Object.entries({ ...SCENES, ...PLACES });
   for (const [name, scene] of threads) {
@@ -306,11 +325,11 @@ beforeAll(async () => {
     for (const denial of scene.denials) {
       await db.execute(sql`
         INSERT INTO egress_denials (id, session_id, attempt_id, turn_id, host,
-          port, reason, credential_route, created_at)
+          port, reason, connection_reason, credential_route, created_at)
         VALUES (gen_random_uuid(), ${sessionId}::uuid, ${denial.attempt},
           ${denial.turn === null ? null : turnIds.get(denial.turn)}::bigint,
           ${denial.host}, ${denial.port}, ${denial.reason ?? null},
-          ${denial.credentialRoute ?? false},
+          ${denial.connectionReason ?? null}, ${denial.credentialRoute ?? false},
           now() - ${`${denial.ago} seconds`}::interval)`);
     }
   }
@@ -340,6 +359,7 @@ test("a turn's answer names the addresses the egress refused in that turn, each 
     ],
     "an earlier turn's refusal": [[{ host: "old.example", port: 443 }], null],
     "a refused method at an open address": [null],
+    "a refused API connection request": [null],
     "a refusal of an address a credential is carried to": [null],
     "a muted thread": [],
     "a refusal naming no turn": [null],
@@ -348,16 +368,25 @@ test("a turn's answer names the addresses the egress refused in that turn, each 
 
 test("the addresses are withheld where someone outside the company may read the thread", async () => {
   const rows = await createPostgresSlackOutboxStore(db).unansweredTurns(100);
-  const withheld = Object.fromEntries(
-    Object.keys(PLACES).map((name) => [
-      name,
-      rows.find((row) => row.sessionId === sessionOf.get(name))
-        ?.egressWithheld === true,
-    ]),
-  );
+  const withheld: Record<string, boolean> = {};
+  const forGood: string[] = [];
+  for (const name of Object.keys(PLACES)) {
+    const row = rows.find((one) => one.sessionId === sessionOf.get(name));
+    if (row === undefined) throw new Error(`no turn of ${name}`);
+    if (row.egressWithheld === true) forGood.push(name);
+    withheld[name] =
+      row.egressWithheld === true || !(await readByMembersOnly(db, row));
+  }
   expect(withheld).toEqual(
     Object.fromEntries(
       Object.entries(PLACES).map(([name, place]) => [name, place.withheld]),
     ),
   );
+  expect(forGood).toEqual([
+    "an externally shared channel",
+    "a channel of unknown kind",
+    "a channel with no binding",
+    "a guest's turn",
+    "another organization's turn",
+  ]);
 });

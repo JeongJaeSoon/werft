@@ -27,22 +27,33 @@ export {
   type LoadMoreButtonMessages,
   type LoadMoreButtonProps,
 } from "./list/load-more-button.tsx";
-export { Findings, type FindingsProps } from "./operations/findings.tsx";
 export {
-  InstallationLimits,
-  type InstallationLimitsProps,
-} from "./operations/installation-limits.tsx";
+  type BudgetTrendAgent,
+  BudgetTrendCard,
+  type BudgetTrendCardProps,
+} from "./operations/budget-trend.tsx";
+export {
+  CostliestSessionsCard,
+  type CostliestSessionsCardProps,
+  CostReviewCard,
+  type CostReviewCardProps,
+  SeatTimeByLevelCard,
+  SeatTimeByTeamCard,
+  type SeatTimeCardProps,
+  SessionLimitsCard,
+  type SessionLimitsCardProps,
+} from "./operations/cost-cards.tsx";
+export { Findings, type FindingsProps } from "./operations/findings.tsx";
 export {
   costWithUnknownPrice,
   type FindingsMessages,
-  type InstallationLimitsMessages,
   OPERATIONS_MESSAGES,
   type OperationsFormat,
   type OperationsHeadMessages,
   type OperationsMessages,
   type OperationsTab,
-  type QueueFlowMessages,
   type SessionCountsMessages,
+  type ToolCallPick,
   type ToolCallSort,
   type ToolCallsMessages,
   type ToolDetailMessages,
@@ -66,28 +77,29 @@ export {
   type OperationsHeadProps,
 } from "./operations/operations-head.tsx";
 export {
-  QueueAgents,
-  type QueueAgentsProps,
-} from "./operations/queue-agents.tsx";
-export type { QueueAgentsMessages } from "./operations/queue-agents-messages.ts";
-export {
-  QueueFlow,
-  type QueueFlowFigures,
-  type QueueFlowProps,
-} from "./operations/queue-flow.tsx";
-export {
   type QueueHistory,
   QueueHistoryChart,
   type QueueHistoryChartProps,
 } from "./operations/queue-history.tsx";
-export type { QueueHistoryMessages } from "./operations/queue-history-messages.ts";
+export type {
+  QueueHistoryMessages,
+  QueueHistorySpan,
+} from "./operations/queue-history-messages.ts";
+export {
+  AgentsNowCard,
+  type AgentsNowCardProps,
+  QueueLineCard,
+  type QueueLineCardProps,
+  SeatSessionsCard,
+  type SeatSessionsCardProps,
+  StorageCard,
+  type StorageCardProps,
+} from "./operations/running-now.tsx";
 export {
   piledCountText,
   SESSION_COUNT_MORE,
-  SessionCounts,
-  type SessionCountsProps,
   viewerSessionCounts,
-} from "./operations/session-counts.tsx";
+} from "./operations/session-counts.ts";
 export {
   SlotUse,
   type SlotUseFigures,
@@ -163,7 +175,6 @@ export {
   UsageInitiatorSplit,
   type UsageInitiatorSplitProps,
 } from "./operations/usage-initiator-split.tsx";
-export { UsageKpis, type UsageKpisProps } from "./operations/usage-kpis.tsx";
 export {
   USAGE_OUTCOME_KINDS,
   type UsageOutcomeKind,
@@ -193,6 +204,7 @@ export {
 export { ReceiptLink, type ReceiptLinkProps } from "./receipt/receipt-link.tsx";
 export {
   RECEIPT_OPERATION_LABEL,
+  RECEIPT_OPERATION_LABELS,
   type ReceiptError,
   ReceiptSummary,
   type ReceiptSummaryProps,
@@ -221,6 +233,7 @@ export {
   type ComposerProps,
   type ComposerQueuedMessage,
 } from "./session/composer.tsx";
+export { CHAT_FRAME, useFollowEnd } from "./session/follow-end.ts";
 export { Markdown, type MarkdownProps } from "./session/markdown.tsx";
 export { markdownPlainText } from "./session/markdown-text.ts";
 export { Message, type MessageProps } from "./session/message.tsx";
@@ -261,7 +274,6 @@ export {
   type SessionRowProps,
 } from "./session/session-row.tsx";
 export {
-  isSessionCutOff,
   SessionStatusLabel,
   type SessionStatusLabelProps,
   type SessionWaitLabel,
@@ -300,6 +312,7 @@ export { useMinute } from "./session/use-minute.ts";
 export { StatusLabel, type StatusLabelProps } from "./status/status-label.tsx";
 export {
   describeStatus,
+  type SessionStateName,
   STATUS_AXIS_VALUES,
   STATUS_TONE_VALUES,
   STATUS_VOCABULARY,
@@ -307,6 +320,8 @@ export {
   type StatusDescriptor,
   type StatusStateOf,
   type StatusTone,
+  sessionState,
+  stateSaysAdmission,
   statusAxisLabel,
   statusDot,
   statusLabel,

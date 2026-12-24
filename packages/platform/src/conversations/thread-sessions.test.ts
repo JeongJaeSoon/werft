@@ -229,8 +229,10 @@ describe("the thread session router", () => {
       titleFrom: "the build",
       repositoryId: "repo-1",
       shareScope: "private",
+      closedToGuests: { channels: ["C0READ"] },
       parent: { conversationId: "conv-1" as never },
       origin: { kind: "origin" } as never,
+      readBefore: { kind: "read" } as never,
       task: { requestText: "fix the build" } as never,
     });
     expect(made).toBe("sess-new");
@@ -247,8 +249,10 @@ describe("the thread session router", () => {
           },
           titleFrom: "the build",
           shareScope: "private",
+          closedToGuests: { channels: ["C0READ"] },
           parentConversationId: "conv-1",
           origin: { kind: "origin" },
+          readBefore: { kind: "read" },
           task: { requestText: "fix the build" },
         },
       ],

@@ -24,6 +24,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   agentReleases,
+  deletedSources,
   events,
   sessionEventArchives,
   sessionLinks,
@@ -209,8 +210,39 @@ describe("the thread's task a By The Way turn reads", () => {
       titleSources: [],
       status: expect.any(String),
       createdAt: expect.any(Date),
+      told: false,
       eventsAfter: undefined,
     });
+  });
+
+  test("[보안] a task told of other channels gives its thread no name, and says it was; one told of none is as any other", async () => {
+    const ts = newThread();
+    const id = await session();
+    await link(id, ts);
+    const viewer: SessionViewer = {
+      userId,
+      apiKeyId: null,
+      agentIds: [agentId],
+      privateChannels: [],
+    };
+    for (const [channels, told] of [
+      [["C0ELSE"], true],
+      [null, true],
+      [[], false],
+    ] as const) {
+      await db
+        .update(sessions)
+        .set({
+          closedToGuests: true,
+          toldChannelIds: channels?.slice() ?? null,
+        })
+        .where(eq(sessions.id, id));
+      expect(await taskIn(turnIn(ts), viewer)).toMatchObject({
+        sessionId: id,
+        title: told ? null : "deploy the docs",
+        told,
+      });
+    }
   });
 
   test("with more than 30 events, the cursor is the one just before the newest 30", async () => {
@@ -379,6 +411,7 @@ describe("the thread's task a By The Way turn reads", () => {
       turn: number,
       text: string,
       status: "sent" | "pending" = "sent",
+      kind: "reply" | "failure_notice" | "channel_notice" = "reply",
     ) =>
       db.insert(slackOutbox).values({
         id: randomUUID(),
@@ -386,14 +419,16 @@ describe("the thread's task a By The Way turn reads", () => {
         agentId,
         slackAppId: appRowId,
         installationId,
-        kind: "reply",
+        kind,
         channelId: CHANNEL,
         threadTs: ts,
         sessionId: id,
         sessionLinkId: linkId,
         body: { text },
-        dedupeKey: `reply:${linkId}:${turn}`,
+        dedupeKey: `${kind}:${linkId}:${turn}`,
+        sourcesTurn: turn,
         status,
+        slackTs: status === "sent" ? `1700000001.00000${turn}` : null,
       });
     await reply(here, 1, "posted here");
     await reply(here, 2, "not posted yet", "pending");
@@ -409,6 +444,27 @@ describe("the thread's task a By The Way turn reads", () => {
     expect(await posted([])).toEqual([]);
     // The same time in another channel is another thread.
     expect(await posted(["1"], "C0OTHER")).toEqual([]);
+
+    // Which of its turns' answers and failures Slack deleted from a thread.
+    await reply(here, 4, "it failed", "sent", "failure_notice");
+    await reply(here, 5, "about the turn", "sent", "channel_notice");
+    await reply(here, 6, "left up");
+    const deletedOf = (turnIds: string[], sessionId = id) =>
+      store().deletedReplyTurns({ sessionId, turnIds });
+    expect(await deletedOf(["3", "4", "5", "6"])).toEqual([]);
+    for (const turn of [3, 4, 5]) {
+      await db.insert(deletedSources).values({
+        workspaceId: ws,
+        teamId: TEAM,
+        channelId: CHANNEL,
+        ts: `1700000001.00000${turn}`,
+        deletedAt: new Date(),
+      });
+    }
+    expect((await deletedOf(["3", "4", "5", "6"])).sort()).toEqual(["3", "4"]);
+    expect(await deletedOf(["4", "6"])).toEqual(["4"]);
+    expect(await deletedOf([])).toEqual([]);
+    expect(await deletedOf(["3"], await session())).toEqual([]);
   });
 
   test("a By The Way turn reads its thread's task and last steps through the session reader", async () => {

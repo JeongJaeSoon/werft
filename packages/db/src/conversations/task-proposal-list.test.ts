@@ -222,6 +222,8 @@ describe("open task proposals across agents", () => {
         },
       ],
       thread: { teamId: "T0LIST", channelId: "C0LIST", threadTs },
+      lookedAt: [],
+      unpostedReason: null,
     });
   });
 

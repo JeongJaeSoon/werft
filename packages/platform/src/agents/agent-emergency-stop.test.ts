@@ -71,6 +71,14 @@ function serviceWith(
 ) {
   const calls: string[] = [];
   const store: AgentEmergencyStopStore = {
+    async preview(input) {
+      calls.push(
+        `preview:${input.workspaceId === WORKSPACE}:${input.agentId === AGENT}`,
+      );
+      return input.workspaceId === WORKSPACE
+        ? { openSessions: 6, runningTurns: 1 }
+        : null;
+    },
     async stop(input) {
       calls.push(
         `stop:${input.workspaceId === WORKSPACE}:${input.agentId === AGENT}:${input.reason}`,
@@ -168,6 +176,43 @@ describe("the agent's emergency stop service", () => {
       'FORBIDDEN {"reason_code":"role"}',
     ]);
     expect(calls).toEqual([]);
+  });
+
+  test("only whoever may stop it reads how much a stop would stop, as totals", async () => {
+    const answers: Record<string, string> = {};
+    const reached: Record<string, readonly string[]> = {};
+    for (const [who, caller] of Object.entries({
+      agentAdmin,
+      workspaceAdmin,
+      member,
+      adminKey,
+      stranger,
+    })) {
+      const { service, calls } = serviceWith();
+      answers[who] = await outcome(
+        service.previewAgentEmergencyStop(caller, AGENT),
+      );
+      reached[who] = calls;
+    }
+    const counts = JSON.stringify({
+      agent_id: AGENT,
+      open_sessions: 6,
+      running_turns: 1,
+    });
+    expect(answers).toEqual({
+      agentAdmin: counts,
+      workspaceAdmin: counts,
+      member: 'FORBIDDEN {"reason_code":"role"}',
+      adminKey: 'FORBIDDEN {"reason_code":"role"}',
+      stranger: "NOT_FOUND null",
+    });
+    expect(reached).toEqual({
+      agentAdmin: ["preview:true:true"],
+      workspaceAdmin: ["preview:true:true"],
+      member: [],
+      adminKey: [],
+      stranger: ["preview:false:true"],
+    });
   });
 
   test("an agent stopped already is a revision conflict; the store's refusals keep their errors", async () => {

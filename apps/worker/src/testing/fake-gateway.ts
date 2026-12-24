@@ -190,7 +190,11 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
   /** Set by `requestDrain`: every poll comes back at once, empty and `draining`. */
   private drainRequested = false;
   /** Set by `askBackgroundStop`: the next poll carries `stop_background`. */
-  private backgroundStopAsked = false;
+  private backgroundStopAsked:
+    | Pick<NextInputResponse, "stop_background_for">
+    | undefined;
+  /** Set while the session has a short wait: every poll carries `hold_until`. */
+  holdUntil: string | undefined;
   /** Handed with every input when set, as the installation setting is. */
   stallAfterSec: number | undefined;
   /** The repositories' `start` lines, told with every poll. */
@@ -513,7 +517,7 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
       (this.draining && this.refuseDraining) || this.recoveryRequired;
     if (
       !handsNothing &&
-      !this.backgroundStopAsked &&
+      this.backgroundStopAsked === undefined &&
       this.queue.length === 0 &&
       (request.wait_ms ?? 0) > 0
     ) {
@@ -524,9 +528,12 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
     }
     const next = handsNothing ? undefined : this.queue.shift();
     const stopBackground = this.backgroundStopAsked;
-    this.backgroundStopAsked = false;
+    this.backgroundStopAsked = undefined;
     return {
-      ...(stopBackground ? { stop_background: true as const } : {}),
+      ...(stopBackground === undefined
+        ? {}
+        : { stop_background: true as const, ...stopBackground }),
+      ...(this.holdUntil === undefined ? {} : { hold_until: this.holdUntil }),
       start_commands: this.startCommands,
       input:
         next === undefined
@@ -576,10 +583,13 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
   /**
    * What a seat handover asks of an idle worker: the poll waiting now, or
    * the next one, carries `stop_background` beside whatever input it hands
-   * out; the polls after it do not.
+   * out; the polls after it do not. `what` is what it is asked for, when it
+   * is not a seat handover.
    */
-  askBackgroundStop(): void {
-    this.backgroundStopAsked = true;
+  askBackgroundStop(
+    what: Pick<NextInputResponse, "stop_background_for"> = {},
+  ): void {
+    this.backgroundStopAsked = what;
     for (const wake of this.waiting.splice(0)) wake();
   }
 

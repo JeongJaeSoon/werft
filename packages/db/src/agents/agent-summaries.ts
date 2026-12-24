@@ -157,6 +157,7 @@ export async function agentSummaries(
     agentId: agentVersions.agentId,
     versionNo: agentVersions.versionNo,
     role: sql<string | null>`${agentVersions.card}->>'role'`,
+    model: sql<string | null>`${agentVersions.card}->>'model'`,
     instructions: sql<
       string | null
     >`left(coalesce(${agentVersions.card}->>'agents_md', ${agentVersions.card}->>'instructions'), ${AGENT_SUMMARY_INSTRUCTIONS_MAX})`,
@@ -495,6 +496,7 @@ export async function agentSummaries(
       connection_id: connections.get(version.agentId) ?? null,
       release_label: labels.get(version.agentId) ?? null,
       release_model: models.get(version.agentId) ?? null,
+      draft_model: drafts.includes(version.agentId) ? version.model : null,
       admins: admins.get(version.agentId) ?? [],
       needs_input_count: live.get(version.agentId)?.needsInput ?? 0,
       running_count: live.get(version.agentId)?.running ?? 0,

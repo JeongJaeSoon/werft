@@ -6,6 +6,7 @@ import {
   type EgressClientAddress,
   egressClientAddressOf,
   emptyPermissionPolicy,
+  guestUse,
   payloadHash,
   type SessionCatalog,
   WORKER_LEASE_LOST_END_REASON,
@@ -46,7 +47,7 @@ import { launchSession } from "../testing/launches.ts";
 import { person } from "../testing/people.ts";
 import { routineInput } from "../testing/routines.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
-import { claimedSession } from "../testing/sessions.ts";
+import { claimedSession, sendInput } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { CUT_OFF_INPUT_LINE, NEW_WORKER_LINE } from "./cut-off-input.ts";
 import { CUT_TURN_RUNS } from "./cut-turn-retry.ts";
@@ -103,6 +104,8 @@ beforeEach(async () => {
   owner = testCaller(randomUUID());
   // Every control-host marked what a turn let out since a minute ago.
   await retrySince(sql`clock_timestamp() - interval '1 minute'`);
+  // So the stored setting is what is read.
+  guestUse.open = true;
 });
 
 /** The time the `cut-turn-retry-since` command writes, set to `at`. */
@@ -117,6 +120,7 @@ async function retrySince(at: SQL) {
 }
 
 afterEach(async () => {
+  guestUse.open = false;
   await client.close();
 });
 
@@ -344,6 +348,28 @@ describe("a cut-off turn that left no trace", () => {
     expect(receipt?.status).toBe("accepted");
     expect(receipt?.actor).toBeNull();
     expect((receipt?.result as { turn_id: string }).turn_id).toBe("2");
+  });
+
+  test("runs again with the authors of the posts the cut-off turn was given", async () => {
+    const run = await firstRun();
+    const given = [
+      {
+        kind: "slack_user" as const,
+        team_id: "T0OPS",
+        id: "U0GUEST",
+        standing: "guest" as const,
+      },
+    ];
+    await db
+      .update(turns)
+      .set({ textAuthors: given })
+      .where(eq(turns.sessionId, run.sessionId));
+    await cutOff(run);
+    const kept = await db
+      .select({ textAuthors: turns.textAuthors })
+      .from(turns)
+      .where(eq(turns.sessionId, run.sessionId));
+    expect(kept).toEqual([{ textAuthors: given }, { textAuthors: given }]);
   });
 
   test("a worker that went away with no word (worker_gone) runs it again too", async () => {
@@ -923,6 +949,48 @@ async function askedBy(
     .where(eq(turns.sessionId, sessionId));
 }
 
+/** A routine of the session's agent, on. */
+async function routineIn(sessionId: string): Promise<string> {
+  const { workspaceId, agentId } = await agentOfSession(sessionId);
+  // One Slack app per agent: the second session posts through the first's.
+  const installed = async () =>
+    (
+      await db
+        .select({ installationId: schema.sessionLinks.installationId })
+        .from(schema.sessionLinks)
+        .where(eq(schema.sessionLinks.agentId, agentId))
+    )[0];
+  if ((await installed()) === undefined) {
+    await fixtureSessionThread(db, sessionId);
+  }
+  const link = await installed();
+  const routine = await createPostgresRoutineStore(db).create(
+    routineInput({
+      workspaceId,
+      agentId,
+      installationId: link?.installationId ?? "",
+      sessionId,
+    }),
+  );
+  return routine.id;
+}
+
+const routineRunBy = (requesterId: string, kind = "guest") => ({
+  requesterKind: "routine",
+  requesterId,
+  requesterAuth: { method: "routine", slack_user_kind: kind },
+});
+
+async function setGuests(sessionId: string, enabled: boolean) {
+  const { workspaceId } = await agentOfSession(sessionId);
+  await db
+    .update(schema.workspaces)
+    .set({
+      settings: sql`jsonb_set(settings, '{slack_guest_enabled}', to_jsonb(${enabled}::boolean))`,
+    })
+    .where(eq(schema.workspaces.id, workspaceId));
+}
+
 type Asker = {
   name: string;
   /** Who asked for the running turn, made in the session's workspace. */
@@ -1101,36 +1169,24 @@ const ASKERS: Asker[] = [
   {
     name: "a routine",
     async ask(sessionId) {
-      const { workspaceId, agentId } = await agentOfSession(sessionId);
-      // One Slack app per agent: the second session posts through the first's.
-      const installed = async () =>
-        (
-          await db
-            .select({ installationId: schema.sessionLinks.installationId })
-            .from(schema.sessionLinks)
-            .where(eq(schema.sessionLinks.agentId, agentId))
-        )[0];
-      if ((await installed()) === undefined) {
-        await fixtureSessionThread(db, sessionId);
-      }
-      const link = await installed();
-      const routine = await createPostgresRoutineStore(db).create(
-        routineInput({
-          workspaceId,
-          agentId,
-          installationId: link?.installationId ?? "",
-          sessionId,
-        }),
-      );
+      const routineId = await routineIn(sessionId);
       await askedBy(sessionId, {
         requesterKind: "routine",
-        requesterId: routine.id,
+        requesterId: routineId,
       });
       return () =>
         db
           .update(routines)
           .set({ state: "paused", pausedReason: "person" })
-          .where(eq(routines.id, routine.id));
+          .where(eq(routines.id, routineId));
+    },
+  },
+  {
+    name: "a routine that runs only under a setting",
+    async ask(sessionId) {
+      await setGuests(sessionId, true);
+      await askedBy(sessionId, routineRunBy(await routineIn(sessionId)));
+      return () => setGuests(sessionId, false);
     },
   },
   {
@@ -1167,6 +1223,171 @@ describe("whoever the cut-off turn ran for", () => {
       ]);
     });
   }
+
+  test("a session a routine opened: what goes on from its run is not handed out while the setting is off, a person's own message is", async () => {
+    const run = await firstRun();
+    const { sessionId } = run;
+    const { workspaceId } = await agentOfSession(sessionId);
+    const routineId = await routineIn(sessionId);
+    await askedBy(sessionId, routineRunBy(routineId));
+    await complete(run);
+    const waiting = async (
+      set: Partial<typeof turns.$inferInsert>,
+    ): Promise<number> => {
+      const sequence = (await turnsOf(sessionId)).length + 1;
+      const sender = await person(db, workspaceId, "admin");
+      await sendInput(
+        db,
+        { ...sender, ownerId: owner.ownerId },
+        sessionId,
+        `turn ${sequence}`,
+      );
+      await db
+        .update(turns)
+        .set({ actorId: null, requesterAuth: null, ...set })
+        .where(
+          and(eq(turns.sessionId, sessionId), eq(turns.sequence, sequence)),
+        );
+      return sequence;
+    };
+    const statusOf = async (sequence: number) =>
+      (await turnsOf(sessionId))[sequence - 1]?.status;
+    // Saved by a member since: the run it had is still what it was given.
+    await db
+      .update(routines)
+      .set({ instructionsByKind: "member" })
+      .where(eq(routines.id, routineId));
+
+    const { requesterAuth, ...asked } = routineRunBy(routineId);
+    const goesOn = {
+      requesterKind: "agent",
+      requesterId: randomUUID(),
+      requesterAuth: {
+        method: "wait",
+        wait_id: randomUUID(),
+        root: {
+          requester_kind: asked.requesterKind,
+          requester_id: asked.requesterId,
+          requester_auth: requesterAuth,
+          via: [],
+        },
+      } as never,
+    };
+    await setGuests(sessionId, false);
+    for (const set of [{ ...asked, requesterAuth } as never, goesOn]) {
+      const sequence = await waiting(set);
+      const next = await gateway.nextInput(run.principal, run.scope);
+      expect(next.input).toBeNull();
+      expect(await statusOf(sequence)).toBe("cancelled");
+    }
+    const member = await person(db, workspaceId, "admin");
+    const own = await waiting({
+      requesterKind: "user",
+      requesterId: member.actor?.userId ?? "",
+    });
+    // The worker that had the routine's run is first asked to go.
+    const change = await gateway.nextInput(run.principal, run.scope);
+    expect(change).toMatchObject({
+      input: null,
+      stop_background_for: "worker_change",
+    });
+    expect(await statusOf(own)).toBe("queued");
+    expect(
+      (await gateway.nextInput(run.principal, run.scope)).input?.message,
+    ).toContain(`turn ${own}`);
+    expect(await statusOf(own)).toBe("running");
+  });
+
+  describe("the thread's notice of the cut-off turn", () => {
+    /** What the one notice owed in the session's thread says of a routine. */
+    async function noticeOf(sessionId: string) {
+      await db
+        .update(schema.sessionLinks)
+        .set({ createdAt: new Date(0) })
+        .where(eq(schema.sessionLinks.sessionId, sessionId));
+      const owed = await createPostgresSlackOutboxStore(db).unansweredTurns(10);
+      expect(owed).toHaveLength(1);
+      return owed[0];
+    }
+
+    test("names the routine and whose it is, only where whoever goes on from it has to know", async () => {
+      const run = await firstRun();
+      const { sessionId } = run;
+      const routineId = await routineIn(sessionId);
+      const { workspaceId } = await agentOfSession(sessionId);
+      const [routine] = await db
+        .select({ name: routines.name })
+        .from(routines)
+        .where(eq(routines.id, routineId));
+      const name = routine?.name ?? "";
+      expect(name).not.toBe("");
+      await callMcpAccepted(sessionId, run.turnId);
+      await cutOff(run);
+
+      const member = await person(db, workspaceId, "admin");
+      const outside = { name, by: "unconfirmed" } as const;
+      const guest = { name, by: "guest" } as const;
+      const goesOn = {
+        requesterKind: "agent",
+        requesterId: randomUUID(),
+        requesterAuth: {
+          method: "wait",
+          wait_id: randomUUID(),
+          root: {
+            requester_kind: "routine",
+            requester_id: routineId,
+            requester_auth: routineRunBy(routineId).requesterAuth,
+            via: [],
+          },
+        },
+      };
+      for (const [asked, told] of [
+        [routineRunBy(routineId), guest],
+        [goesOn, guest],
+        [routineRunBy(routineId, "external"), outside],
+        [
+          { ...routineRunBy(routineId), requesterAuth: { method: "routine" } },
+          outside,
+        ],
+        [routineRunBy(randomUUID()), { ...guest, name: null }],
+        [routineRunBy(routineId, "member"), undefined],
+        [
+          {
+            requesterKind: "user",
+            requesterId: member.actor?.userId ?? "",
+            requesterAuth: { method: "slack_link", slack_user_kind: "guest" },
+          },
+          undefined,
+        ],
+      ] as const) {
+        await askedBy(sessionId, asked);
+        expect((await noticeOf(sessionId))?.outsideRoutine).toEqual(told);
+      }
+
+      // Whatever became of the routine since, the run is what it was.
+      await askedBy(sessionId, routineRunBy(routineId));
+      await db
+        .update(routines)
+        .set({
+          state: "deleted",
+          deletedAt: new Date(),
+          instructionsByKind: "member",
+        })
+        .where(eq(routines.id, routineId));
+      expect((await noticeOf(sessionId))?.outsideRoutine).toEqual(guest);
+    });
+
+    test("says nothing of it where the turn runs again by itself", async () => {
+      const run = await firstRun();
+      const { sessionId } = run;
+      await setGuests(sessionId, true);
+      await askedBy(sessionId, routineRunBy(await routineIn(sessionId)));
+      await cutOff(run);
+      const notice = await noticeOf(sessionId);
+      expect(notice?.cutTurnRetry).toBe("again");
+      expect(notice?.outsideRoutine).toBeUndefined();
+    });
+  });
 
   test("an archived agent runs nothing again, whoever asked", async () => {
     const run = await firstRun();

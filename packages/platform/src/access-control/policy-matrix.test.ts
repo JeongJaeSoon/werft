@@ -52,16 +52,12 @@ const MATRIX: Record<AuthorizationAction, [Target, string]> = {
   "agent.settings_read": [onAgent, INSIDE],
   "agent.manage": [onAgent, AGENT_ADMINS],
   "agent.emergency_stop": [onAgent, AGENT_ADMINS],
-  "agent.restore": [onAgent, MANAGERS],
   "agent.admin.manage": [onAgent, AGENT_ADMINS],
   "agent.ownerless.manage": [onWorkspace, MANAGERS],
   "agent.usage.manage": [onAgent, AGENT_ADMINS],
   "agent.budget_read": [onAgent, AGENT_ADMINS],
   "agent.budget.manage": [onAgent, MANAGERS],
-  "credential.bind": [onAgent, AGENT_ADMINS],
-  "variable.workspace.manage": [onWorkspace, MANAGERS],
   "api_connection.manage": [onWorkspace, MANAGERS],
-  "variable.agent.manage": [onAgent, AGENT_ADMINS],
   "binding.manage": [onAgent, AGENT_ADMINS],
   "binding.approve": [onAgent, "..o...."],
   // By being in the channel alone, as everyone here is.
@@ -79,9 +75,10 @@ const MATRIX: Record<AuthorizationAction, [Target, string]> = {
   "session.admin_list": [onWorkspace, MANAGERS],
   "session.cleanup_restore": [onWorkspace, MANAGERS],
   "session.execution_revoke": [onWorkspace, MANAGERS],
+  "session.admin_close_pull_requests": [onSession, MANAGERS],
   "conversation.view": [on("conversation"), PEOPLE_ONLY],
   "conversation.post": [on("conversation"), PEOPLE_ONLY],
-  "task.spawn": [on("conversation"), INSIDE],
+  "task.spawn": [on("conversation"), PEOPLE_ONLY],
   "usage.installation_read": [onWorkspace, MANAGERS],
   "usage.agent_read": [onAgent, INSIDE],
   "usage.people_read": [onAgent, MANAGERS],
@@ -113,7 +110,13 @@ async function cells(
 ) {
   const [resource] = MATRIX[action];
   const got = await Promise.all(
-    COLUMNS.map((column) => reason(column, action, resource, { sources })),
+    COLUMNS.map((column) =>
+      // Frozen, or the admin's pull request close has no one to let in.
+      reason(column, action, resource, {
+        sources,
+        sessions: { frozen: async () => true },
+      }),
+    ),
   );
   return got.map((r) => (r === "ok" ? "o" : ".")).join("");
 }

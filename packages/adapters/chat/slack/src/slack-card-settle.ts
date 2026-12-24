@@ -3,8 +3,10 @@ import type {
   SurfaceCardClaim,
   SurfaceCardRendered,
   SurfaceCardSettleStore,
+  SurfaceToldPlace,
 } from "@werft-ai/platform";
-import { messageOf } from "@werft-ai/platform";
+import { messageOf, SURFACE_CARD_SETTLE_WINDOW_MS } from "@werft-ai/platform";
+import { slackAiLabelSuffix, withSlackAiLabel } from "./slack-ai-label.ts";
 import {
   type SlackIntroductionItem,
   slackChannelIntroductionMessage,
@@ -15,12 +17,8 @@ import {
   SlackRateLimitedError,
 } from "./slack-config-api.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
-import {
-  sessionUrl,
-  slackAiLabelSuffix,
-  slackOutboxGuard,
-  withSlackAiLabel,
-} from "./slack-outbox-render.ts";
+import { sessionUrl, slackOutboxGuard } from "./slack-outbox-render.ts";
+import { withPromptExpiry } from "./slack-prompt-expiry.ts";
 import {
   guardSlackCardBlocks,
   slackDoneCard,
@@ -42,8 +40,7 @@ import {
 export const SLACK_CARD_SETTLE_TIMING = {
   leaseMs: 60_000,
   graceMs: 30_000,
-  /** The longest Slack is taken to sit on a request before applying it. */
-  windowMs: 5 * 60_000,
+  windowMs: SURFACE_CARD_SETTLE_WINDOW_MS,
   /** Above the 10s HTTP deadline (SLACK_HTTP_TIMEOUT_MS) with room to spare. */
   minLeaseLeftMs: 15_000,
   batchSize: 20,
@@ -97,19 +94,20 @@ async function drawChoice(
   // was posted. A look-around proposal's card is drawn the same.
   if (prefix === "task_proposal" || prefix === "look_around_proposal") {
     const proposal = await store.proposal(claim);
-    const locale = claim.body.locale ?? DEFAULT_USER_LOCALE;
+    // As it was posted: an edit tells nothing more of other channels.
+    const card = {
+      locale: claim.body.locale ?? DEFAULT_USER_LOCALE,
+      text: claim.body.text,
+      lookedAt: claim.body.looked_at,
+    };
     if (proposal?.state === "expired") {
-      return {
-        rendered: "expired",
-        ...slackExpiredTaskProposalMessage({ locale, text: claim.body.text }),
-      };
+      return { rendered: "expired", ...slackExpiredTaskProposalMessage(card) };
     }
     if (proposal?.state === "started" && proposal.sessionId !== null) {
       return {
         rendered: "started",
         ...slackStartedTaskProposalMessage({
-          locale,
-          text: claim.body.text,
+          ...card,
           starterSlackUserId: proposal.starterSlackUserId,
           threadUrl:
             proposal.startPostTs === undefined
@@ -187,7 +185,7 @@ async function drawChoice(
       }),
     };
   }
-  if (prefix !== "prompt" && prefix !== "push") {
+  if (claim.detached || (prefix !== "prompt" && prefix !== "push")) {
     if (await store.turnWaits(claim)) return open;
     return {
       rendered: "done",
@@ -209,6 +207,8 @@ async function drawChoice(
   if (card.display.kind === "push") return open;
   return {
     ...open,
+    // A park moves the expiry the card was posted with.
+    blocks: withPromptExpiry(open.blocks, card.display.expiresAt),
     text: slackGuardedCardText(claim.body.text, guard, {
       locale: claim.body.locale ?? DEFAULT_USER_LOCALE,
       kind: card.display.kind,
@@ -240,6 +240,11 @@ export async function settleSlackCards(deps: {
   slack: Required<Pick<SlackBotApi, "updateMessage">>;
   botToken: (workspaceId: string, slackAppId: string) => Promise<string | null>;
   logger: SlackInboxLogger;
+  /**
+   * Whether a session told of other channels may speak in the card's place
+   * now. Without it such a card is left to the next pass.
+   */
+  mayTell?: (told: SurfaceToldPlace) => Promise<"yes" | "no" | "unknown">;
   /** For a started proposal's session link; none without it. */
   consoleOrigin?: string | null;
   batchSize: number;
@@ -305,9 +310,28 @@ export async function settleSlackCards(deps: {
           pass.deferred += 1;
           continue;
         }
+        const may = claim.told ? await deps.mayTell?.(claim.told) : "yes";
+        // Left as it is while its request waits, and drawn without what was
+        // asked and answered once it ends.
+        if (
+          may === undefined ||
+          (may !== "yes" && (await store.turnWaits(claim)))
+        ) {
+          await store.defer(claim, {
+            retryInMs: may === undefined ? 1_000 : timing.retryMs,
+            failed: false,
+            error: null,
+          });
+          pass.deferred += 1;
+          continue;
+        }
+        if (may === "unknown" && claim.attempts + 1 < timing.maxAttempts) {
+          await failed(claim, "channel_read_unconfirmed");
+          continue;
+        }
         const drawn = await drawChoice(
           store,
-          claim,
+          may === "yes" ? claim : { ...claim, detached: true },
           deps.consoleOrigin ?? null,
         );
         if (drawn === null) {

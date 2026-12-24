@@ -391,7 +391,7 @@ describe("checkpoint quiescence", () => {
     expect(ledger.prepareCheckpoint()).toEqual(ready);
   });
 
-  test("only the shell commands among the live background tasks are offered to be stopped", () => {
+  test("the live background tasks are offered to be stopped by kind", () => {
     const ledger = new TurnLedger("s1");
     ledger.observe({
       type: "system",
@@ -403,6 +403,7 @@ describe("checkpoint quiescence", () => {
       ],
     });
     expect(ledger.backgroundShellTaskIds()).toEqual(["sh"]);
+    expect(ledger.backgroundSubagentIds()).toEqual(["sub"]);
   });
 
   test("a background shell is known by the command of the call that started it", () => {
@@ -775,6 +776,19 @@ describe("approval-wait checkpoint", () => {
       expect(ledger.prepareCheckpoint("approval_wait").status).toBe("ready");
     },
   );
+
+  test("a subagent's call asked about twice at once does not park until both are answered", () => {
+    const ledger = new TurnLedger("s1");
+    ledger.queued("a");
+    ledger.toolStarting("toolu_inner");
+    ledger.permissionStarting("toolu_inner", "agent_1");
+    ledger.permissionStarting("toolu_inner", "agent_1");
+    ledger.permissionSettled("toolu_inner");
+    expect(ledger.parkable()).toMatchObject({ ok: false, background: true });
+    ledger.permissionSettled("toolu_inner");
+    ledger.toolSettled("toolu_inner");
+    expect(ledger.parkable()).toEqual({ ok: true, resume: "s1" });
+  });
 
   test("names the settled calls whose results the mirror does not hold, until it does", () => {
     const ledger = new TurnLedger("s1");

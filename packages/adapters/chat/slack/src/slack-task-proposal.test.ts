@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { slackStartedTaskProposalMessage } from "./slack-task-proposal.ts";
+import {
+  slackExpiredTaskProposalMessage,
+  slackStartedTaskProposalMessage,
+  slackTaskProposalMessage,
+} from "./slack-task-proposal.ts";
 
 // A started proposal's post is the one line in it the platform writes as
 // mrkdwn: only a checked mention and a link the platform made may act there,
@@ -26,6 +30,29 @@ const contextLine = (message: { blocks: unknown[] }) => {
   expect(line.type).toBe("context");
   return line.elements;
 };
+
+describe("the channels a look-around's proposal rests on", () => {
+  test.each([
+    ["ko", "본 곳: <#C0A>(지난 하루), <#C0B>(지난 하루)"],
+    ["en", "Looked at: <#C0A> (last day), <#C0B> (last day)"],
+    ["ja", "確認した場所: <#C0A>(過去1日)、<#C0B>(過去1日)"],
+  ] as const)(
+    "are named under its words as posted, expired and started: %s",
+    (locale, text) => {
+      const card = { locale, text: "Fix it.", lookedAt: ["C0A", "C0B"] };
+      for (const message of [
+        slackTaskProposalMessage({ ...card, proposalId: "p-1" }),
+        slackExpiredTaskProposalMessage(card),
+        started(card),
+      ]) {
+        expect(message.blocks[1]).toEqual({
+          type: "context",
+          elements: [{ type: "mrkdwn", text }],
+        });
+      }
+    },
+  );
+});
 
 describe("a started proposal's post", () => {
   test("a starter's checked Slack id goes in as a mention", () => {

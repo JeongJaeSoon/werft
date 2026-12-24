@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { storesAsSent } from "../api/direct-message-writes.ts";
+import { toolResultSchema } from "../api/event.ts";
 import {
   admissionStateSchema,
   sessionDetailSchema,
@@ -51,6 +52,14 @@ export const SETTABLE_SESSION_SHARE_SCOPE_VALUES = [
 
 export const SESSION_SHARE_TARGET_LIMIT = 100;
 
+/** Who a session's `workspace` (or `private_channel`) scope reaches. */
+export const SESSION_AUDIENCE_VALUES = [
+  "workspace",
+  "managing_team",
+  "agent_users",
+  "channel_members",
+] as const;
+
 export const sessionShareSchema = z
   .object({
     session_id: sessionIdSchema,
@@ -63,7 +72,11 @@ export const sessionShareSchema = z
     updated_at: timestampSchema.nullable(),
     audience_limited: z.boolean().meta({
       description:
-        "True when `workspace` reaches only those inside the session's agent, whatever `scope` is now: the agent's managing team is not the holding team that took agents which had none (those stay visible to every member until moved to a real team). Owners, admins, the agent's admins and its managing team's members are inside. `people` and `team` still reach whom they name.",
+        "True when `workspace` does not reach every member just by being one, whatever `scope` is now: the agent's managing team is not the holding team that took agents which had none (those stay visible to every member until moved to a real team). Owners, admins, the agent's admins and its managing team's members are inside; `audience` says who else it reaches. `people` and `team` still reach whom they name.",
+    }),
+    audience: z.enum(SESSION_AUDIENCE_VALUES).optional().meta({
+      description:
+        "Who `workspace` reaches beside its creator, whatever `scope` is now: every member (`workspace`), those inside the agent (`managing_team`), whoever may use it (`agent_users`, a public channel's session) or its private channel's current members who may use it (`channel_members`). Absent for a private channel's session whose `scope` is not `private_channel`, and from a server older than the field.",
     }),
   })
   .strict();
@@ -159,7 +172,11 @@ export const auditReadResponseSchema = z
         }),
         answer: z.string().nullable().default(null).meta({
           description:
-            "The text the agent wrote in the turn, without what its subagents wrote. It stays when `audit_slack_text_hidden` is on, and when Slack deleted the instruction. Null when there is none, when the events were moved to the archive, and from a server before the field.",
+            "The text the agent wrote in the turn, without what its subagents wrote. It includes text from failed attempts and text written after the turn ended, so it can differ from the reply people received. It stays when `audit_slack_text_hidden` is on, and when Slack deleted the instruction. Null when there is none, when the events were moved to the archive, and from a server before the field.",
+        }),
+        answer_archived: z.boolean().optional().meta({
+          description:
+            "True when the turn's events were moved to the archive, so `answer` cannot be read here. Absent from a server before the field.",
         }),
         tools: z
           .array(
@@ -171,13 +188,48 @@ export const auditReadResponseSchema = z
           .default([])
           .meta({
             description:
-              "The tools the turn called and how often, from the tool call audit. Their inputs and results are not part of an audit read. Empty for a turn without calls, and from a server before the field.",
+              "The tools the turn called and how often, from the tool call audit. `POST /v1/sessions/{id}/turns/{turn_id}/audit-tool-calls` reads their inputs and results. Empty for a turn without calls, and from a server before the field.",
           }),
       }),
     ),
     title_hidden: z.boolean().default(false).meta({
       description:
         "True when `audit_slack_text_hidden` removed `session.title`.",
+    }),
+  })
+  .strict();
+
+/** The reason alone: one turn's tool calls come in one answer. */
+export const auditToolCallsRequestSchema = auditReadRequestSchema.omit({
+  cursor: true,
+  limit: true,
+});
+
+/** The most characters of inputs and results one answer holds. */
+export const AUDIT_TOOL_CALLS_MAX_CHARS = 4_000_000;
+
+export const auditToolCallsResponseSchema = z
+  .object({
+    calls: z.array(
+      z.strictObject({
+        tool_call_id: z.string(),
+        name: z.string(),
+        input: z.unknown().optional().meta({
+          description: "Absent when `withheld` is true.",
+        }),
+        result: toolResultSchema.omit({ tool_call_id: true }).nullable().meta({
+          description:
+            "Null when the turn's events hold no result for the call, and when `withheld` is true.",
+        }),
+      }),
+    ),
+    withheld: z.boolean().meta({
+      description:
+        "True when the turn's instruction was deleted in Slack: the calls carry their names alone, as on the session screen.",
+    }),
+    truncated: z.boolean().meta({
+      description:
+        "True when later calls were left out because the inputs and results passed the size one answer holds.",
     }),
   })
   .strict();
@@ -257,6 +309,30 @@ export const adminTerminateSessionRequestSchema = z
   })
   .strict();
 
+export const adminClosePullRequestsRequestSchema = z
+  .object({ justification: justificationSchema })
+  .strict();
+
+/** Numbers and states only: no title and no text of the session. */
+export const adminClosePullRequestsResponseSchema = z
+  .object({
+    pull_requests: z.array(
+      z
+        .object({
+          number: z.number().int().positive(),
+          state: z.enum(["closed", "merged", "open"]).meta({
+            description:
+              "`open` when it could not be closed. Send the request again to try those.",
+          }),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+export type AdminClosePullRequestsResponse = z.infer<
+  typeof adminClosePullRequestsResponseSchema
+>;
+
 /** The reason is kept on the session and its audit event. */
 export const adminSessionExecutionRequestSchema = z
   .object({ reason: justificationSchema })
@@ -293,6 +369,10 @@ export type SetSessionShareResponse = z.infer<
 >;
 export type AuditReadRequest = z.infer<typeof auditReadRequestSchema>;
 export type AuditReadResponse = z.infer<typeof auditReadResponseSchema>;
+export type AuditToolCallsRequest = z.infer<typeof auditToolCallsRequestSchema>;
+export type AuditToolCallsResponse = z.infer<
+  typeof auditToolCallsResponseSchema
+>;
 export type AuditTargetsQuery = z.infer<typeof auditTargetsQuerySchema>;
 export type AuditTarget = z.infer<typeof auditTargetSchema>;
 export type ListAuditTargetsResponse = z.infer<

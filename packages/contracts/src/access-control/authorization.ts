@@ -359,7 +359,6 @@ export const AUTHORIZATION_ACTION_VALUES = [
   "agent.manage",
   // Stopping all of an agent's work at once, and turning it on again.
   "agent.emergency_stop",
-  "agent.restore",
   "agent.admin.manage",
   // The workspace's agents no one administers, and naming an admin of one:
   // the workspace's admins.
@@ -370,11 +369,7 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // workspace's managers and the agent's admins, set by the managers alone.
   "agent.budget_read",
   "agent.budget.manage",
-  "credential.bind",
-  // User variables: a workspace's own, and one agent's.
-  "variable.workspace.manage",
   "api_connection.manage",
-  "variable.agent.manage",
   "binding.manage",
   "binding.approve",
   // Turning an emergency-stopped private channel on again as one of its
@@ -408,6 +403,8 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // Revoking and restoring any session's execution Grant by its id, share
   // and private channel aside: it stops the run and opens no content.
   "session.execution_revoke",
+  // Closing a frozen session's open pull requests; it opens no content.
+  "session.admin_close_pull_requests",
   // A conversation's topics, threads, summary and turns.
   "conversation.view",
   // A new topic or a thread reply from the web, posted under the person.
@@ -492,17 +489,13 @@ const ACTION_RESOURCE_KINDS: Record<
   "agent.settings_read": new Set(["agent"]),
   "agent.manage": new Set(["workspace", "agent"]),
   "agent.emergency_stop": new Set(["agent"]),
-  "agent.restore": new Set(["agent"]),
   "agent.admin.manage": new Set(["agent"]),
   "agent.ownerless.manage": new Set(["workspace"]),
   "agent.usage.manage": new Set(["agent"]),
   "agent.budget_read": new Set(["agent", "workspace"]),
   // On the workspace: a budget given with a new agent.
   "agent.budget.manage": new Set(["workspace", "agent"]),
-  "credential.bind": new Set(["agent"]),
-  "variable.workspace.manage": new Set(["workspace"]),
   "api_connection.manage": new Set(["workspace"]),
-  "variable.agent.manage": new Set(["agent"]),
   "binding.manage": new Set(["workspace", "agent", "surface_binding"]),
   "binding.approve": new Set(["workspace", "agent", "surface_binding"]),
   "binding.reenable": new Set(["surface_binding"]),
@@ -521,6 +514,7 @@ const ACTION_RESOURCE_KINDS: Record<
   "audit_slack_text.manage": new Set(["workspace"]),
   "session.cleanup_restore": new Set(["workspace"]),
   "session.execution_revoke": new Set(["workspace"]),
+  "session.admin_close_pull_requests": new Set(["session"]),
   "conversation.view": new Set(["conversation"]),
   "conversation.post": new Set(["conversation"]),
   "task.spawn": new Set(["conversation"]),
@@ -691,6 +685,9 @@ export const AUTHORIZATION_REASON_VALUES = [
   // setting until it is told.
   "slack_account_unconfirmed",
   "slack_account_unreadable",
+  // An approval that is only for a member to give, whatever rights the
+  // person asking holds.
+  "member_approval_only",
   // A Slack Connect user from another organization, whatever the guest
   // setting says: they are no member of this workspace to link.
   "external_user",
@@ -797,6 +794,9 @@ export const authorizationSurfaceSchema = z
     // The routine whose run this is. It names no person and no bot: the
     // routine is read again, and its agent is who acts.
     routine_id: z.uuid().optional(),
+    // No event of now: what one said earlier, judged again. Only
+    // `givenSubjectSchema` sets it.
+    judged_again: z.literal(true).optional(),
   })
   .strict()
   .superRefine((surface, ctx) => {
@@ -808,6 +808,7 @@ export const authorizationSurfaceSchema = z
       "channel_id",
       "slack_bot_user_id",
       "routine_id",
+      "judged_again",
     ] as const) {
       if (surface[key] !== undefined) {
         ctx.addIssue({
@@ -847,6 +848,21 @@ export const authorizationSubjectSchema = z
   .strict();
 
 /**
+ * The subject kept with an answer, read to judge its giver again as they
+ * stand now. Their Slack event is over: its channel no longer stands in for
+ * the member check, nor what it said of them for their linked accounts.
+ */
+export const givenSubjectSchema = authorizationSubjectSchema.transform(
+  ({ surface: { channel_id: _clicked, ...surface }, ...subject }) => ({
+    ...subject,
+    surface:
+      surface.kind === "slack"
+        ? { ...surface, judged_again: true as const }
+        : surface,
+  }),
+);
+
+/**
  * What the action is on. `id` is null for something not yet identified: a
  * session about to be created, a list, or a receipt whose session the store
  * has not read yet. `owner_scope` is the partition the resource lives in;
@@ -870,19 +886,51 @@ export const authorizationResourceSchema = z
      */
     release_id: agentReleaseIdSchema.optional(),
     /**
+     * The session's turn an audit read of tool calls opens. It decides
+     * nothing; the decision row keeps it.
+     */
+    turn_id: z.number().int().positive().max(INT4_MAX).optional(),
+    /**
      * The push request a `session.approve` decides: on a private channel's
      * session, the channel's members decide a push whose requester left.
      */
     push_request_id: z.string().min(1).optional(),
+    /** The `session.submit` writes to GitHub, not only to the session. */
+    github_write: z.literal(true).optional(),
+    /**
+     * The `session.submit` on a channel's binding changes how the agent works
+     * there (a routine, its listening), which asks more of the person than
+     * starting one session.
+     */
+    channel_change: z.literal(true).optional(),
+    /**
+     * What the act does to the session, where that is not its action's own: a
+     * `session.control` that only stops the running turn, or a
+     * `session.submit` that is no message, as a decision on a recovery.
+     */
+    session_act: z.enum(["interrupt", "control"]).optional(),
+    /**
+     * The `session.control` is an admin ending the session with a reason, and
+     * not a pause, an interrupt or a resume.
+     */
+    admin_end: z.literal(true).optional(),
     /**
      * The permission or question request a `session.approve` answers: the
      * same rule as a push's, for a requester who left a private channel.
      */
     pending_request_id: requestIdSchema.optional(),
+    /** The allow asked for is kept past the one call it answers. */
+    lasting: z.literal(true).optional(),
   })
   .strict()
   .superRefine((resource, ctx) => {
-    for (const key of ["push_request_id", "pending_request_id"] as const) {
+    for (const key of [
+      "push_request_id",
+      "pending_request_id",
+      "github_write",
+      "session_act",
+      "admin_end",
+    ] as const) {
       if (
         resource[key] !== undefined &&
         (resource.kind !== "session" || resource.id === null)
@@ -890,7 +938,7 @@ export const authorizationResourceSchema = z
         ctx.addIssue({
           code: "custom",
           path: [key],
-          message: "a request is decided on its session",
+          message: "decided on its session",
         });
       }
     }
@@ -902,6 +950,16 @@ export const authorizationResourceSchema = z
         code: "custom",
         path: ["pending_request_id"],
         message: "a decision answers one request",
+      });
+    }
+    if (
+      resource.lasting !== undefined &&
+      resource.pending_request_id === undefined
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["lasting"],
+        message: "only an answer to a request is kept",
       });
     }
     for (const key of ["agent_id", "release_id"] as const) {

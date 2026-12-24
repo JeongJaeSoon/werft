@@ -6,8 +6,8 @@ import {
 } from "@werft-ai/contracts";
 import type { ApiConnectionRequestStore, SecretKey } from "@werft-ai/platform";
 import { egressHostsOpening } from "@werft-ai/system";
-import { and, eq, inArray } from "drizzle-orm";
-import { attemptReadsOnly, causeOfTurn } from "../../github/index.ts";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { attemptReadsOnly } from "../../github/index.ts";
 import type { Database } from "../../queries.ts";
 import {
   egressBundleEntries,
@@ -42,7 +42,7 @@ export function createPostgresApiConnectionRequestStore(
     secretKey: () => SecretKey;
     participation: Pick<SessionPlaceParticipation, "place">;
   },
-): ApiConnectionRequestStore {
+): Omit<ApiConnectionRequestStore, "refused"> {
   const read = createPostgresEgressForwardRead(db);
   return {
     async caller(tokenHash) {
@@ -57,7 +57,6 @@ export function createPostgresApiConnectionRequestStore(
       const [turn] = await db
         .select({
           id: turns.id,
-          sequence: turns.sequence,
           requesterKind: turns.requesterKind,
           requesterId: turns.requesterId,
         })
@@ -87,18 +86,7 @@ export function createPostgresApiConnectionRequestStore(
           agentId,
           parentConversationId: session?.parentConversationId ?? null,
         }),
-        readOnly: await attemptReadsOnly(db, {
-          sessionId,
-          attemptId,
-          agentId,
-          running:
-            turn === undefined
-              ? undefined
-              : await causeOfTurn(db, {
-                  sessionId,
-                  turn: { sequence: turn.sequence },
-                }),
-        }),
+        readOnly: await attemptReadsOnly(db, { sessionId, attemptId, agentId }),
       };
     },
 
@@ -151,8 +139,9 @@ export function createPostgresApiConnectionRequestStore(
     },
 
     async record(row) {
+      const id = randomUUID();
       await db.insert(egressRequests).values({
-        id: randomUUID(),
+        id,
         workspaceId: row.workspaceId,
         agentId: row.agentId,
         sessionId: row.sessionId,
@@ -173,6 +162,35 @@ export function createPostgresApiConnectionRequestStore(
         port: row.port,
         ...pathKept(row.path),
       });
+      return id;
     },
   };
+}
+
+/** How one recorded request ended, as the egress proxy told it. */
+export type EgressRequestEnd = {
+  id: string;
+  /** Null when no answer head came through. */
+  status: number | null;
+  bytesSent: number;
+  bytesReceived: number;
+  endReason: "done" | "echo_cut" | "upstream_failed" | "client_closed";
+  /** How long before this call the request ended. */
+  ageMs: number;
+};
+
+/** Fills the rows' end columns; a row already filled keeps what it has. */
+export async function endEgressRequests(
+  db: Database,
+  ends: readonly EgressRequestEnd[],
+): Promise<void> {
+  for (const { id, ageMs, ...end } of ends) {
+    await db
+      .update(egressRequests)
+      .set({
+        ...end,
+        endedAt: sql`now() - make_interval(secs => ${ageMs / 1000})`,
+      })
+      .where(and(eq(egressRequests.id, id), isNull(egressRequests.endedAt)));
+  }
 }

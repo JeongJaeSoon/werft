@@ -141,7 +141,6 @@ async function world(
       reason: "slack_channel_converted",
       by: "slack_event",
       noInstall: () => false,
-      peopleLosing: null,
     });
   const lines = async () =>
     (
@@ -186,7 +185,7 @@ test("a private channel turned public hears one line counting the widened sessio
       thread_ts: "",
       slack_app_id: w.appRowId,
       session_id: null,
-      text: "이 채널이 공개로 바뀌어, 이 채널의 세션 2개를 이제 이 에이전트의 담당 팀과 관리자가 웹 콘솔에서 볼 수 있습니다.\nこのチャンネルが公開になったため、このチャンネルのセッション2件をこのエージェントの担当チームと管理者が Web コンソールで見られるようになりました。",
+      text: "이 채널이 공개로 바뀌어, 이 채널의 세션 2개를 이제 이 에이전트를 쓸 수 있는 사람이 웹 콘솔에서 볼 수 있습니다.\nこのチャンネルが公開になったため、このチャンネルのセッション2件をこのエージェントを使える人が Web コンソールで見られるようになりました。",
       dedupe_key: w.key("Ev1"),
     },
   ]);
@@ -220,7 +219,7 @@ test("public again after private is a new line", async () => {
   ]);
 });
 
-test("an operator run keys its line by the run", async () => {
+test("a scheduled run keys its line by the run", async () => {
   const w = await world(["private_channel"]);
   const runId = randomUUID();
   await w.turn("public_channel", { run_id: runId });
@@ -265,8 +264,16 @@ test("no line when nothing widens, when it turns private, or when the bot left",
   expect(await foreign.lines()).toEqual([]);
 });
 
-test("a move that does not commit leaves no line", async () => {
+test("a move that does not commit leaves no line, and a session, a binding and its status as they were", async () => {
   const w = await world(["private_channel"]);
+  const open = await world(["workspace"], { kind: "public_channel" });
+  const bindings = async () =>
+    (
+      await client.query(
+        "SELECT id, surface_kind, status FROM surface_bindings ORDER BY id",
+      )
+    ).rows;
+  const before = await bindings();
   // Refused at commit, after the line is written.
   await client.exec(`
     CREATE FUNCTION refuse_share_receipt() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -283,11 +290,16 @@ test("a move that does not commit leaves no line", async () => {
     await expect(
       w.turn("public_channel", { event_id: "Ev1" }),
     ).rejects.toThrow();
+    await expect(
+      open.turn("private_channel", { event_id: "Ev1" }),
+    ).rejects.toThrow();
   } finally {
     await client.exec(`
       DROP TRIGGER refuse_share_receipt ON receipts;
       DROP FUNCTION refuse_share_receipt();`);
   }
   expect(await w.scopeOf(w.sessionIds[0] as string)).toBe("private_channel");
+  expect(await open.scopeOf(open.sessionIds[0] as string)).toBe("workspace");
+  expect(await bindings()).toEqual(before);
   expect(await w.lines()).toEqual([]);
 });

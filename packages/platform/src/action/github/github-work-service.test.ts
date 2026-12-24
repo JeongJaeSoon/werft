@@ -19,20 +19,21 @@ import {
   type GitHubWorkStore,
 } from "./github-work-service.ts";
 
+const WORKSPACE = crypto.randomUUID();
 const SESSION = "11111111-1111-4111-8111-111111111111";
 const SECRET_INPUT = "s3cret-input-value";
 const HEAD = "0123456789abcdef0123456789abcdef01234567";
 const principal: Principal = {
   kind: "api_key",
-  id: "owner-a",
-  owner_id: "owner-a",
-  workspace_id: null,
+  id: WORKSPACE,
+  owner_id: WORKSPACE,
+  workspace_id: WORKSPACE,
   scopes: ["sessions:read", "sessions:write"],
 };
 const actor = {
-  caller: testCaller("owner-a"),
+  caller: testCaller(WORKSPACE),
   principal,
-  ownerId: "owner-a",
+  ownerId: WORKSPACE,
 };
 
 function harness(
@@ -94,6 +95,12 @@ function harness(
       throw new Error("not used");
     },
     listPullRequestFiles: async () => {
+      throw new Error("not used");
+    },
+    listPullRequestReviews: async () => {
+      throw new Error("not used");
+    },
+    getRepositoryPermission: async () => {
       throw new Error("not used");
     },
     listWorkflowRunJobs: async () => {
@@ -225,7 +232,7 @@ function harness(
         unit: async () => "app:test:1",
         allowedBy: { workflow: "ci.yml" },
         context: {
-          ownerId: "owner-a",
+          ownerId: WORKSPACE,
           sessionId: work.sessionId,
           agentId: "agent-1",
           agentReleaseId: "release-1",
@@ -442,7 +449,7 @@ describe("dispatching a workflow", () => {
     const { service, works } = harness();
     const reader = {
       ...actor,
-      caller: testCaller("owner-a", ["sessions:read"]),
+      caller: testCaller(WORKSPACE, ["sessions:read"]),
     };
     expect(
       (
@@ -716,10 +723,10 @@ describe("rerunning a run", () => {
     expect(calls).toEqual(["rerun 42 true"]);
     expect(receipts).toEqual([
       {
-        ownerId: "owner-a",
+        ownerId: WORKSPACE,
         sessionId: SESSION,
         actor: {
-          principal: { kind: "api_key", id: "owner-a" },
+          principal: { kind: "api_key", id: WORKSPACE },
           actor_user_id: null,
           agent_id: null,
         },
@@ -781,16 +788,16 @@ describe("reviewing a pull request", () => {
       },
     ]);
     expect(calls).toEqual([
-      "opener owner-a app 12",
+      `opener ${WORKSPACE} app 12`,
       "pull 12",
       `review 12 REQUEST_CHANGES ${COMMIT} ${REVIEW_BODY}`,
     ]);
     expect(receipts).toEqual([
       {
-        ownerId: "owner-a",
+        ownerId: WORKSPACE,
         sessionId: SESSION,
         actor: {
-          principal: { kind: "api_key", id: "owner-a" },
+          principal: { kind: "api_key", id: WORKSPACE },
           actor_user_id: null,
           agent_id: null,
         },
@@ -993,7 +1000,7 @@ describe("reviewing a pull request", () => {
     const { service, works } = harness();
     const reader = {
       ...actor,
-      caller: testCaller("owner-a", ["sessions:read"]),
+      caller: testCaller(WORKSPACE, ["sessions:read"]),
     };
     expect(
       (

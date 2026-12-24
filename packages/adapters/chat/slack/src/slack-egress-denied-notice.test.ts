@@ -26,7 +26,7 @@ const turn = (
   ...over,
 });
 
-async function textsFor(
+async function rowsFor(
   turns: SurfaceUnansweredTurn[],
   consoleOrigin: string | null = "https://console.example",
 ) {
@@ -42,8 +42,33 @@ async function textsFor(
     consoleOrigin,
     limit: 10,
   });
-  return rows.map(({ kind, body }) => ({ kind, text: body.text }));
+  return rows;
 }
+
+/** What goes out where the company's members alone read the thread. */
+async function textsFor(...args: Parameters<typeof rowsFor>) {
+  return (await rowsFor(...args)).map(({ kind, body }) => ({
+    kind,
+    text:
+      body.for_members === undefined
+        ? body.text
+        : body.text.replace(body.tail ?? body.text, () =>
+            String(body.for_members),
+          ),
+  }));
+}
+
+test("a channel's row has the addresses in its line for members, a direct message's in its text", async () => {
+  const egressDenied = [{ host: "db.internal.example", port: 5432 }];
+  const [channel, direct] = await rowsFor([
+    turn(1, { egressDenied }),
+    turn(2, { egressDenied, channelId: "D0ASKER" }),
+  ]);
+  expect(channel?.body.text).not.toContain("db.internal.example");
+  expect(channel?.body.for_members).toContain("db.internal.example");
+  expect(direct?.body.text).toContain("db.internal.example");
+  expect(direct?.body.for_members).toBeUndefined();
+});
 
 const ACCESS =
   "https://console.example/agents/00000000-0000-4000-8000-00000000a6e1?tab=permissions";

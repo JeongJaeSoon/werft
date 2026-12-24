@@ -68,6 +68,11 @@ export const slackChannelSchema = z
     is_private: z.boolean(),
     /** Whether the agent's bot is in the channel. Always true for a private one. */
     is_member: z.boolean(),
+    /**
+     * True where Slack lists the channel as shared with another organization,
+     * or an invitation to one as pending; left out otherwise.
+     */
+    external_shared: z.boolean().optional(),
   })
   .strict();
 

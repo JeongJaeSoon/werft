@@ -1,8 +1,4 @@
-import type {
-  PushRequestFlow,
-  PushRoot,
-  RequesterAuth,
-} from "@werft-ai/contracts";
+import type { PushRequestFlow, RequesterAuth } from "@werft-ai/contracts";
 import type { PushFollowUpStore } from "@werft-ai/platform";
 import { and, eq, max, or, sql } from "drizzle-orm";
 import { newTurnSources } from "../conversations/index.ts";
@@ -20,6 +16,7 @@ import {
   carriedTurnRefusal,
   enqueueWithin,
   newTurnQueue,
+  requesterRootOf,
   type SessionThreadNotices,
 } from "../sessions/index.ts";
 
@@ -48,11 +45,6 @@ export async function pushFollowUpQueued(
     .limit(1);
   return found !== undefined;
 }
-
-const asObject = (value: unknown): Record<string, unknown> | null =>
-  value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
 
 /**
  * The requester a push follow-up turn records: the agent, no person. The
@@ -90,23 +82,6 @@ export async function pushFollowUpRequester(
     .innerJoin(turns, eq(turns.id, pushIntents.turnId))
     .where(eq(pushIntents.pushRequestId, input.pushRequestId))
     .limit(1);
-  let root: PushRoot | undefined;
-  if (asked !== undefined) {
-    const auth = asObject(asked.requesterAuth);
-    const inherited =
-      auth?.method === "push_decision" ? asObject(auth.root) : null;
-    if (inherited !== null) {
-      root = inherited as PushRoot;
-    } else {
-      const { carried_from: _carried, via, ...credential } = auth ?? {};
-      root = {
-        requester_kind: asked.requesterKind,
-        requester_id: asked.requesterId,
-        requester_auth: auth === null ? null : credential,
-        via: Array.isArray(via) ? via : [],
-      };
-    }
-  }
   const agentId = release?.agentId ?? null;
   return {
     requesterKind: agentId === null ? null : "agent",
@@ -118,7 +93,7 @@ export async function pushFollowUpRequester(
       ...(asked === undefined
         ? {}
         : {
-            root,
+            root: requesterRootOf(asked),
             carried_from: {
               turn: String(asked.sequence),
               reason: "push_follow_up",
@@ -315,6 +290,7 @@ export async function queuePushFollowUps(
           sessionId: session.id,
           slackMessage: null,
         }),
+        textAuthors: [],
       })
       .returning({ id: turns.id });
     if (!turn) throw new Error("Failed to insert the push follow-up turn");

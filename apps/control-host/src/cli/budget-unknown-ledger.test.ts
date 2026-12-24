@@ -26,6 +26,7 @@ import {
   unknownBudgetByAccount,
 } from "@werft-ai/db";
 import { withAdminTeam } from "@werft-ai/db/testing/fixture-agent";
+import { issueTurnPermit } from "@werft-ai/db/testing/turn-permit";
 import {
   CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
   conversationCallReserve,
@@ -87,9 +88,6 @@ describe("the operator's resolve of reservations of unknown end", () => {
   let db: Database;
   let workspaceId: string;
   let teamId: string;
-  let adminId: string;
-  const ADMIN = "budget-admin@example.com";
-  const MEMBER = "budget-member@example.com";
   const TEAM = "T0UNKNOWN";
   const CHANNEL = "C0UNKNOWN";
   let thread = 0;
@@ -107,21 +105,6 @@ describe("the operator's resolve of reservations of unknown end", () => {
       "INSERT INTO member_teams (id, workspace_id, name) VALUES ($1, $2, 'team')",
       [teamId, workspaceId],
     );
-    adminId = crypto.randomUUID();
-    const memberId = crypto.randomUUID();
-    for (const [id, email, role] of [
-      [adminId, ADMIN, "admin"],
-      [memberId, MEMBER, "member"],
-    ] as const) {
-      await pool.query(
-        "INSERT INTO users (id, email, display_name) VALUES ($1, $2, 'u')",
-        [id, email],
-      );
-      await pool.query(
-        "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, $3)",
-        [workspaceId, id, role],
-      );
-    }
     await pool.query(
       "INSERT INTO channel_contexts (id, workspace_id, team_id, channel_id) VALUES ($1, $2, $3, $4)",
       [crypto.randomUUID(), workspaceId, TEAM, CHANNEL],
@@ -329,7 +312,7 @@ describe("the operator's resolve of reservations of unknown end", () => {
     const before = await accountOf(agent.agentId);
     const held = await reservationOf(call.callId);
     if (!held) throw new Error("no reservation");
-    const done = await command("resolve", "--call", call.callId, "--by", ADMIN);
+    const done = await command("resolve", "--call", call.callId);
     expect(done.exit).toBe(0);
     expect(done.line).toMatchObject({
       outcome: "resolved",
@@ -374,7 +357,8 @@ describe("the operator's resolve of reservations of unknown end", () => {
         resource: { kind: "agent", id: agent.agentId },
         workspace_id: workspaceId,
       },
-      actor: { actor_user_id: adminId },
+      // Run on the server: it names no person, as nothing checked one.
+      actor: null,
       result: {
         call_kind: "conversation",
         agent_id: agent.agentId,
@@ -398,14 +382,7 @@ describe("the operator's resolve of reservations of unknown end", () => {
     const userId = crypto.randomUUID();
     const call = await unknownCall(agent, userId);
     const before = await accountOf(agent.agentId);
-    const bare = await command(
-      "resolve",
-      "--call",
-      call.callId,
-      "--by",
-      ADMIN,
-      "--refund",
-    );
+    const bare = await command("resolve", "--call", call.callId, "--refund");
     expect(bare.exit).toBe(2);
     expect(bare.err.join("\n")).toContain("--refund needs --reason");
     expect((await reservationOf(call.callId))?.state).toBe("reserved");
@@ -413,8 +390,6 @@ describe("the operator's resolve of reservations of unknown end", () => {
       "resolve",
       "--call",
       call.callId,
-      "--by",
-      ADMIN,
       "--refund",
       "--reason",
       "the provider billed nothing",
@@ -437,7 +412,7 @@ describe("the operator's resolve of reservations of unknown end", () => {
     });
   });
 
-  test("a dry run writes nothing, a line not of unknown end is left, and a member is refused", async () => {
+  test("a dry run writes nothing, and a line not of unknown end is left", async () => {
     const agent = await newAgent();
     const userId = crypto.randomUUID();
     const call = await unknownCall(agent, userId);
@@ -450,8 +425,6 @@ describe("the operator's resolve of reservations of unknown end", () => {
       call.callId,
       "--call",
       open.callId,
-      "--by",
-      ADMIN,
       "--dry-run",
     );
     expect(dry.exit).toBe(0);
@@ -466,19 +439,7 @@ describe("the operator's resolve of reservations of unknown end", () => {
     expect(await accountOf(agent.agentId)).toEqual(before);
     expect((await reservationOf(call.callId))?.state).toBe("reserved");
     expect(await receiptOf(call.callId)).toHaveLength(0);
-    const member = await command(
-      "resolve",
-      "--call",
-      call.callId,
-      "--by",
-      MEMBER,
-    );
-    expect(member.exit).toBe(4);
-    expect(member.line).toEqual({
-      outcome: "not_admin",
-      workspace_ids: [workspaceId],
-    });
-    const real = await command("resolve", "--call", open.callId, "--by", ADMIN);
+    const real = await command("resolve", "--call", open.callId);
     expect(real.line).toMatchObject({
       outcome: "unchanged",
       lines: [{ call_id: open.callId, outcome: "not_unknown" }],
@@ -501,13 +462,7 @@ describe("the operator's resolve of reservations of unknown end", () => {
       },
     );
     try {
-      const done = await command(
-        "resolve",
-        "--account",
-        account.id,
-        "--by",
-        ADMIN,
-      );
+      const done = await command("resolve", "--account", account.id);
       expect(done.line).toMatchObject({ outcome: "resolved", resolved: 8 });
       // PGlite hands notices over after the statement that committed them.
       await pool.query("SELECT 1");
@@ -532,8 +487,6 @@ describe("the operator's resolve of reservations of unknown end", () => {
       "resolve",
       "--call",
       held.callId,
-      "--by",
-      ADMIN,
       "--refund",
       "--reason",
       "test",
@@ -551,21 +504,11 @@ describe("the operator's resolve of reservations of unknown end", () => {
     ];
     const held = await reservationOf(less.callId);
     if (!held) throw new Error("no reservation");
-    await command(
-      "resolve",
-      "--call",
-      less.callId,
-      "--call",
-      more.callId,
-      "--by",
-      ADMIN,
-    );
+    await command("resolve", "--call", less.callId, "--call", more.callId);
     await command(
       "resolve",
       "--call",
       refunded.callId,
-      "--by",
-      ADMIN,
       "--refund",
       "--reason",
       "test",
@@ -628,7 +571,7 @@ describe("the operator's resolve of reservations of unknown end", () => {
     const agent = await newAgent();
     const userId = crypto.randomUUID();
     const call = await unknownCall(agent, userId);
-    await command("resolve", "--call", call.callId, "--by", ADMIN);
+    await command("resolve", "--call", call.callId);
     const old = await accountOf(agent.agentId);
     // The account the call was held on becomes last month's.
     await pool.query(
@@ -680,22 +623,24 @@ describe("the operator's resolve of reservations of unknown end", () => {
     const userId = crypto.randomUUID();
     const turnId = conversationTurnIdSchema.parse(crypto.randomUUID());
     const token = `${CONVERSATION_TURN_PERMIT_TOKEN_PREFIX}${crypto.randomUUID()}`;
-    const permit = await store().issueTurnPermitAtomic({
-      turnId,
-      tokenHash: hashConversationCallToken(token),
-      workspaceId,
-      agentId: agent.agentId,
-      conversationId: agent.conversationId,
-      topicId,
-      requester: { kind: "user", id: userId },
-      releaseId: null,
-      root: { kind: "user", userId },
-      connectionId: CONNECTION,
-      path: "/v1/messages",
-      ...LIMITS,
-      callKey: conversationCallKeySchema.parse(`turn-${turnId}:m2`),
-      ttlMs: 180_000,
-    });
+    const permit = await issueTurnPermit(
+      db,
+      {
+        turnId,
+        tokenHash: hashConversationCallToken(token),
+        workspaceId,
+        agentId: agent.agentId,
+        conversationId: agent.conversationId,
+        topicId,
+        releaseId: null,
+        connectionId: CONNECTION,
+        path: "/v1/messages",
+        ...LIMITS,
+        callKey: conversationCallKeySchema.parse(`turn-${turnId}:m2`),
+        ttlMs: 180_000,
+      },
+      { kind: "user", userId },
+    );
     expect(permit.outcome).toBe("issued");
     const callId = conversationCallIdSchema.parse(crypto.randomUUID());
     const exchangeId = crypto.randomUUID();
@@ -715,7 +660,7 @@ describe("the operator's resolve of reservations of unknown end", () => {
       [callId],
     );
     await store().markUnknown({ limit: 1_000, dryRun: false });
-    const done = await command("resolve", "--call", callId, "--by", ADMIN);
+    const done = await command("resolve", "--call", callId);
     expect(done.line?.lines[0]).toMatchObject({
       outcome: "resolved",
       call_kind: "conversation",
@@ -771,7 +716,7 @@ describe("the operator's resolve of reservations of unknown end", () => {
     );
     await reconcileProviderExchanges(db, { limit: 1_000, dryRun: false });
     expect((await reservationOf(exchangeId))?.unknownAt).not.toBeNull();
-    const done = await command("resolve", "--call", exchangeId, "--by", ADMIN);
+    const done = await command("resolve", "--call", exchangeId);
     expect(done.line?.lines[0]).toMatchObject({
       outcome: "resolved",
       call_kind: "session",
@@ -838,7 +783,7 @@ describe("the operator's resolve of reservations of unknown end", () => {
       [issued.callId],
     );
     await store().markUnknown({ limit: 1_000, dryRun: false });
-    await command("resolve", "--call", issued.callId, "--by", ADMIN);
+    await command("resolve", "--call", issued.callId);
     const receipt = await oneReceiptOf(issued.callId);
     expect(receipt.target_ref).toEqual({
       resource: { kind: "agent", id: agent.agentId },

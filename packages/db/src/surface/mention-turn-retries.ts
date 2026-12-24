@@ -46,9 +46,11 @@ import {
   keepUnansweredInput,
   keptTurnRequest,
   markTurnGaveUp,
+  markTurnProviderRefused,
   outsideTry,
   placeRefusedTry,
   releaseKeptTurnRequest,
+  turnClosedToAsker,
   turnsHeldByToken,
 } from "../conversations/index.ts";
 import { budgetTimeZoneNow, providerRefusalsOf } from "../limits/index.ts";
@@ -65,10 +67,8 @@ import {
   mentionOf,
   receivedAt,
 } from "./ports/mentions-waiting.ts";
-import {
-  channelInside,
-  channelReadByMembersOnly,
-} from "./slack-channel-left.ts";
+import { forMemberInside, readByOutsider } from "./read-by-members.ts";
+import { channelInside } from "./slack-channel-left.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 export {
@@ -306,6 +306,12 @@ export function createPostgresMentionTurnRetries(
       // A line a try ends on, with no try again: the turn's one line.
       const keyOfInput = lineKey[line];
       const last = keyOfInput === undefined;
+      const reader = {
+        installationId: sql`t.slack_installation_id`,
+        channelId: sql`tp.slack_channel_id`,
+        slackUserId: sql`t.slack_subject ->> 'slackUserId'`,
+        judgedKind: sql`t.slack_subject #>> '{subject,surface,slack_user_kind}'`,
+      };
       const [turn] = rowsOf<{
         workspace_id: string;
         agent_id: string;
@@ -331,7 +337,7 @@ export function createPostgresMentionTurnRetries(
         caller_id: string | null;
         top_level: boolean;
         outsider: boolean;
-        members_only: boolean;
+        for_member: boolean;
       }>(
         await db.execute(sql`
           SELECT t.workspace_id, t.agent_id, t.sources,
@@ -389,27 +395,8 @@ export function createPostgresMentionTurnRetries(
             EXISTS (SELECT 1 FROM conversation_engagements e
               WHERE e.conversation_turn_id = t.id
                 AND e.ts = tp.slack_thread_ts) AS top_level,
-            -- A channel not heard to be internal is one others may read.
-            (NOT ${channelInside(
-              sql`t.slack_installation_id`,
-              sql`tp.slack_channel_id`,
-            )}
-              OR EXISTS (SELECT 1 FROM slack_people_kinds k
-                WHERE k.installation_id = t.slack_installation_id
-                  AND k.slack_user_id = t.slack_subject ->> 'slackUserId'
-                  AND k.kind <> 'member')
-              -- The kind the turn was judged on: a guest may have no row yet.
-              OR coalesce(t.slack_subject
-                #>> '{subject,surface,slack_user_kind}', 'member')
-                <> 'member') AS outsider,
-            -- A line everyone there reads, known to be members alone.
-            (coalesce(t.slack_subject
-                #>> '{subject,surface,slack_user_kind}' = 'member', false)
-              AND ${channelReadByMembersOnly(
-                sql`t.slack_installation_id`,
-                sql`tp.slack_channel_id`,
-              )}
-            ) AS members_only
+            ${readByOutsider(reader)} AS outsider,
+            ${forMemberInside(reader)} AS for_member
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id
           LEFT JOIN users u
@@ -470,6 +457,9 @@ export function createPostgresMentionTurnRetries(
       // unknown price beside it when it refused the call too.
       const short =
         line === "budget" && turn.budget_short && !turn.unknown_price_too;
+      // That its provider refused is the company's alone to read: in a channel,
+      // said only if members alone read it as the line is sent.
+      const refusalNamed = line === "provider_refused" && turn.for_member;
       const text: SlackNoticeMessage =
         line === "waiting"
           ? "mentionWaiting"
@@ -484,7 +474,7 @@ export function createPostgresMentionTurnRetries(
                   : line === "too_large"
                     ? "mentionTooLarge"
                     : line === "provider_refused"
-                      ? turn.members_only && !turn.outsider
+                      ? refusalNamed && turn.channel_id.startsWith("D")
                         ? "mentionProviderRefused"
                         : "mentionExpiredShort"
                       : line === "expired"
@@ -546,6 +536,12 @@ export function createPostgresMentionTurnRetries(
               lift?.liftsOn,
             ),
             locale,
+            ...(refusalNamed &&
+              !channel_id.startsWith("D") && {
+                for_members: slackNoticeText(locale, {
+                  message: "mentionProviderRefused",
+                }),
+              }),
             ...(link_url === undefined ? {} : { link_url }),
           }),
           // The last line is the turn's one line, as its answer would be.
@@ -597,6 +593,10 @@ export function createPostgresMentionTurnRetries(
 
     async gaveUp(turnId) {
       await markTurnGaveUp(db, turnId);
+    },
+
+    async providerRefused(turnId) {
+      await markTurnProviderRefused(db, turnId);
     },
 
     async unaskedRequestOf(turnId) {
@@ -684,8 +684,8 @@ export function createPostgresMentionTurnRetries(
       const [turn] = rowsOf<{
         workspace_id: string;
         agent_id: string;
-        conversation_id: string;
-        topic_id: string;
+        conversation_id: ConversationId;
+        topic_id: ConversationTopicId;
         slack_installation_id: string;
         requester_id: string;
         slack_subject: ConversationTurnSurfaceSubject | null;
@@ -719,8 +719,10 @@ export function createPostgresMentionTurnRetries(
       ) {
         return "moved";
       }
-      // As a first mention is taken only under it.
-      if (turn.rollout !== "on") return "off";
+      // As a first mention is taken only under it, and from those let in.
+      if (turn.rollout !== "on" || (await turnClosedToAsker(db, turnId))) {
+        return "off";
+      }
       if (text === null) return null;
       return {
         workspaceId: turn.workspace_id,
@@ -734,6 +736,7 @@ export function createPostgresMentionTurnRetries(
           ts: turn.ts,
         },
         requesterUserId: turn.requester_id,
+        written: [],
         text,
         surfaceSubject: turn.slack_subject,
         inputId: turn.input_id,

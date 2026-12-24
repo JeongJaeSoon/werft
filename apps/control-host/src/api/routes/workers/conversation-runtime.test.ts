@@ -5,6 +5,7 @@ import {
   CONVERSATION_TURN_BEAT_LEASE_MS,
   CONVERSATION_TURN_LEASE_MS,
   type ConversationRuntimeTurn,
+  type ConversationTurnId,
   conversationIdSchema,
   conversationInputIdSchema,
   conversationNextTurnResponseSchema,
@@ -186,6 +187,8 @@ function harness(options: { followUps?: false } = {}) {
     advance(ms: number) {
       clock += ms;
     },
+    outcome: (turnId: ConversationTurnId) =>
+      turns.queue.outcome(turnId, new Date(clock)),
   };
 }
 
@@ -224,7 +227,7 @@ describe("the conversation runtime's routes", () => {
         }),
       ),
     ).toEqual({ status: 409, code: "IDEMPOTENCY_CONFLICT" });
-    expect(await h.turns.ended(turnId)).toEqual({
+    expect(await h.outcome(turnId)).toEqual({
       outcome: "completed",
       text: "answer",
     });
@@ -383,7 +386,7 @@ describe("the conversation runtime's routes", () => {
       status: 409,
       code: "REQUEST_EXPIRED",
     });
-    expect(await h.turns.ended(turnId)).toEqual({
+    expect(await h.outcome(turnId)).toEqual({
       outcome: "failed",
       reason: "lease_expired",
     });
@@ -716,6 +719,49 @@ describe("the conversation runtime's routes", () => {
       h.answerReads({ outcome });
       expect(await errorOf(await read(call))).toEqual({ status, code });
     }
+  });
+
+  test("a channel read call carries its arguments to the service and its refusals back; one not of the contract's shape is refused before it", async () => {
+    const h = harness();
+    const read = (body: Record<string, unknown>) =>
+      h.post("/conversation-runtime/read-tool", CURRENT, {
+        runtime_id: runtimeId,
+        turn_id: crypto.randomUUID(),
+        lease_id: crypto.randomUUID(),
+        ...body,
+      });
+    const call = {
+      tool: "read_channel",
+      args: { channel: "support", days: 3, before: "1765000000.000100" },
+    };
+    expect((await read(call)).status).toBe(200);
+    expect(h.readCalls).toMatchObject([call]);
+    for (const reason of [
+      "not_found",
+      "private_elsewhere",
+      "not_in_channel",
+      "outsiders_here",
+      "channel_off",
+      "sharing_unconfirmed",
+    ] as const) {
+      h.answerReads({ outcome: "refused", reason });
+      expect(await (await read(call)).json()).toEqual({
+        outcome: "refused",
+        reason,
+      });
+    }
+    const served = h.readCalls.length;
+    for (const args of [
+      {},
+      { channel: "" },
+      { channel: "support", days: 0 },
+      { channel: "support", days: 91 },
+      { channel: "support", before: "yesterday" },
+      { channel: "support", workspace_id: crypto.randomUUID() },
+    ]) {
+      expect((await read({ tool: "read_channel", args })).status).toBe(400);
+    }
+    expect(h.readCalls).toHaveLength(served);
   });
 
   test("a repository read call carries a served tool and its arguments to the service; a tool off the list, a foreign argument or a hidden character is refused before it", async () => {

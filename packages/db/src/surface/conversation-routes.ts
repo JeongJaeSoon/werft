@@ -38,8 +38,10 @@ import {
   openSessionOfConversation,
   orderBy,
   parentIs,
+  privateSession,
   releaseParent,
   sessionAlias,
+  sessionIsPrivate,
   sessionMatches,
   setTaskClosingIfNone,
   turnInputHanded,
@@ -102,8 +104,8 @@ const handedInput = (route: PendingConversationRoute) =>
 
 /**
  * The task's thread while it is an open task of the turn's own conversation;
- * null otherwise. In a transaction the session row is held against a close
- * until it ends.
+ * null otherwise. A DM's is one its person alone sees. In a transaction the
+ * session row is held against a close until it ends.
  */
 async function openTaskThread(
   executor: Database,
@@ -126,7 +128,7 @@ async function openTaskThread(
       join: joinOn(sql`JOIN session_links sl ON sl.session_id = s.id
         AND sl.role = 'primary'
         AND sl.closed_at IS NULL AND sl.revoked_at IS NULL
-        ${route.dm === null ? sql`` : sql`AND sl.installation_id = ${route.thread.installationId}::uuid AND sl.channel_id = ${route.thread.channelId}`}`),
+        ${route.dm === null ? sql`` : sql`AND sl.installation_id = ${route.thread.installationId}::uuid AND sl.channel_id = ${route.thread.channelId} AND ${privateSession(sessionAlias("s"))}`}`),
       order: orderBy(sql`ORDER BY sl.created_at DESC LIMIT 1`),
     },
     hold,
@@ -399,7 +401,14 @@ export function createPostgresConversationRoutes(
             sessionId,
             standaloneOf(route, person),
           );
-          if (session === undefined) throw bindRefused.abort("gone");
+          // Read again with the row held: a share changed while this waited
+          // for it is not in the locking statement's snapshot.
+          if (
+            session === undefined ||
+            !(await sessionIsPrivate(tx, sessionId))
+          ) {
+            throw bindRefused.abort("gone");
+          }
           const adopted = await adoptSessionParent(tx, route.sessionId, {
             kind: "dm",
             workspaceId: route.workspaceId,

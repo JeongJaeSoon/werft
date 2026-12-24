@@ -261,7 +261,6 @@ const ADMIN_PERMISSIONS: AuthMeResponse["permissions"] = [
   "agent.ownerless.manage",
   "agent.budget_read",
   "agent.budget.manage",
-  "credential.bind",
   "binding.manage",
   "achievement_rule.manage",
   "achievement.review",
@@ -279,7 +278,6 @@ export const PERMISSIONS: Record<WorkspaceRole, AuthMeResponse["permissions"]> =
       "login_method.manage",
       "session_cleanup.manage",
       "audit_log.read",
-      "agent.restore",
       "installation.settings.manage",
     ],
   };
@@ -340,6 +338,9 @@ export function me(
         web_search_domains: null,
         public_web_read: false,
         personal_mcp_review_all: false,
+        channel_history_days: 7,
+        channel_history_posts: 50,
+        channel_search: true,
         achievement_judge: {
           connection_id: null,
           threshold: 0.9,
@@ -527,12 +528,7 @@ export function openActions(view: MemberView): MemberActions {
  * `last_active_at` administers nothing and has never signed in.
  */
 export function memberPage(page: {
-  items: readonly (
-    | MemberView
-    | (MemberView &
-        Pick<MemberRow, "actions"> &
-        Partial<Pick<MemberRow, "administered_agents" | "last_active_at">>)
-  )[];
+  items: readonly (MemberView & Partial<MemberRow>)[];
   next_cursor: string | null;
   assignable_roles?: readonly WorkspaceRole[];
 }) {
