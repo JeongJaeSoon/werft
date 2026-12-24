@@ -3601,7 +3601,9 @@ describe("Slack management", () => {
     );
     expect(
       api.calls.filter((call) =>
-        /\/slack\/(app|notice|proactive|judgments)/.test(call.path),
+        /^\/v1\/agents\/[^/]+\/slack\/(app|notice|proactive|judgments)/.test(
+          call.path,
+        ),
       ),
     ).toEqual([]);
   });
