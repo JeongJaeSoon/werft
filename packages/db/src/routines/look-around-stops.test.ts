@@ -390,12 +390,15 @@ describe("look-around runs as the console reads them", () => {
       world.sessionId,
       world.workspaceId,
     ]);
-    const inside = { ...RUN_READER, keyAgentId: world.agentId };
-    const costs = async (viewer: SessionViewer = inside) => {
-      const { runs } = await createPostgresRoutineStore(db).runPage(
-        routine.id,
-        { viewer, size: 10 },
-      );
+    const runsFor = async (viewer: SessionViewer) =>
+      (
+        await createPostgresRoutineStore(db).runPage(routine.id, {
+          viewer,
+          size: 10,
+        })
+      ).runs;
+    const costs = async () => {
+      const runs = await runsFor({ ...RUN_READER, keyAgentId: world.agentId });
       return [first, second].map((id) => {
         const cost = runs.find((one) => one.id === id)?.costUsd;
         return cost == null ? cost : Number(cost);
@@ -403,8 +406,6 @@ describe("look-around runs as the console reads them", () => {
     };
     await setRun(first, world.sessionId, 0);
     expect(await costs()).toEqual([0.42, null]);
-    // Outside the agent, the session is seen and its cost is not.
-    expect(await costs(RUN_READER)).toEqual([null, null]);
     // Work was in the session before the run.
     await setRun(first, world.sessionId, 100);
     expect(await costs()).toEqual([null, null]);
@@ -420,6 +421,21 @@ describe("look-around runs as the console reads them", () => {
       [world.sessionId],
     );
     expect(await costs()).toEqual([null, null]);
+    // Someone it is shared with opens it from the run, and is told no cost.
+    const named = { ...RUN_READER, userId: await person() };
+    await client.query(
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+      [world.workspaceId, named.userId],
+    );
+    await client.query(
+      "INSERT INTO session_share_targets (id, workspace_id, session_id, user_id) VALUES ($1, $2, $3, $4)",
+      [crypto.randomUUID(), world.workspaceId, world.sessionId, named.userId],
+    );
+    const shared = await runsFor(named);
+    expect(shared.find((one) => one.id === first)).toMatchObject({
+      sessionId: world.sessionId,
+      costUsd: null,
+    });
   });
 });
 
