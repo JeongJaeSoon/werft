@@ -18,6 +18,7 @@ import {
   expireOverdueInterrupts,
   expireOverdueTerminations,
   expireParkedGroups,
+  finishEarlierRecordDeletes,
   interruptRevokedTurns,
   parkDueRequests,
   projectToolCalls,
@@ -89,6 +90,7 @@ const TOOL_CALL_BATCH_SIZE = 5_000;
 const TOOL_CALL_BUDGET_MS = 10_000;
 // Sign-in keys can be made faster than one batch a pass deletes.
 const AUTH_ATTEMPT_PURGE_BUDGET_MS = 2_000;
+const EARLIER_DELETES_BUDGET_MS = 5_000;
 
 /**
  * Whether this pass only reports: `--dry-run` makes it one whatever the
@@ -234,6 +236,19 @@ export async function reconcilerPass(
     await withDeletionRecords(logger, environment, (records) =>
       runPendingDeletionRecords({ db, logger, records }),
     );
+    const finished = await finishEarlierRecordDeletes(db, {
+      budgetMs: EARLIER_DELETES_BUDGET_MS,
+      onFailure: (conversationId, error) =>
+        logger.warn("What an earlier delete left was not deleted", {
+          conversation_id: conversationId,
+          error: String(error),
+        }),
+    });
+    if (finished > 0) {
+      logger.info("What earlier deletes of conversation records left deleted", {
+        conversations: finished,
+      });
+    }
   }
   // Last: it may spend its whole budget on one large object.
   await runSessionForkCopy({

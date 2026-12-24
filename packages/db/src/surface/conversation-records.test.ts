@@ -15,17 +15,23 @@ import {
   conversationTurnIdSchema,
 } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { applyDeletionRecords } from "../apply-deletion-records.ts";
 import { turnAnswerTexts } from "../conversations/input-texts.ts";
+import { recordDeletion } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import {
+  removeAllRecords,
+  removeAllRecordsRecorded,
+} from "../testing/conversation-records.ts";
 import { deletionBucket } from "../testing/deletion-bucket.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import {
-  deleteConversationRecords,
-  deleteConversationRecordsAgain,
+  finishEarlierRecordDeletes,
+  removeConversationRecords,
 } from "./conversation-records.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
@@ -34,7 +40,6 @@ const AGENT = randomUUID();
 const INSTALL = randomUUID();
 const SLACK_APP = randomUUID();
 const ROUTINE = randomUUID();
-const ADMIN = "admin@example.invalid";
 const TEAM = "T0ACME";
 const DELETED = {
   id: conversationIdSchema.parse(randomUUID()),
@@ -48,7 +53,7 @@ const KEPT = {
 };
 type Place = typeof DELETED;
 
-describe("an admin's delete of a conversation's records", () => {
+describe("a delete of a conversation's records", () => {
   let seeded: Blob | File;
   let client: PGlite;
   let db: Database;
@@ -67,18 +72,9 @@ describe("an admin's delete of a conversation's records", () => {
     // The rows the seeded rows name are not what is under test.
     await base.exec("SET session_replication_role = replica");
     const q = (text: string, values: unknown[]) => base.query(text, values);
-    const admin = randomUUID();
     await q("INSERT INTO workspaces (id, slug, name) VALUES ($1, 'ws', 'ws')", [
       WORKSPACE,
     ]);
-    await q(
-      "INSERT INTO users (id, email, display_name) VALUES ($1, $2, 'a')",
-      [admin, ADMIN],
-    );
-    await q(
-      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
-      [WORKSPACE, admin],
-    );
     await q(
       withAdminTeam(
         "INSERT INTO agents (id, workspace_id, slug, name, managing_team_id) VALUES ($1, $2, 'notes', 'Notes', $3)",
@@ -213,7 +209,7 @@ describe("an admin's delete of a conversation's records", () => {
       )
     ).rows[0]?.n;
   const remove = (conversationId: ConversationId = DELETED.id) =>
-    deleteConversationRecords(db, { conversationId, by: ADMIN });
+    removeAllRecords(db, conversationId);
   const claimed = async () => outbox().claim({ limit: 10, leaseMs: 60_000 });
 
   test("takes its answers' outbox rows and its routine turns, and leaves another conversation's and what stays by the documents", async () => {
@@ -256,38 +252,21 @@ describe("an admin's delete of a conversation's records", () => {
       "turns",
       "checkpoints",
       "conversation_inputs",
-      "receipts WHERE operation <> 'delete_conversation_records'",
+      "receipts",
     ];
     const before = await Promise.all(stays.map(rows));
 
-    const dry = await deleteConversationRecords(db, {
-      conversationId: DELETED.id,
-      by: ADMIN,
-      dryRun: true,
-    });
-    expect(dry).toMatchObject({
-      outcome: "dry_run",
-      counts: { turns: 2, posts: 1 },
-    });
-    expect(await texts()).toHaveLength(3);
-
-    expect(await remove()).toMatchObject({
-      outcome: "deleted",
-      counts: { turns: 2, posts: 1 },
-    });
+    expect(await remove()).toMatchObject({ counts: { turns: 2, posts: 1 } });
     expect(await texts()).toEqual(["kept answer", "session reply"]);
     expect((await turnIds()).sort()).toEqual(
       [kept.turnId, keptRoutine, webInput].sort(),
     );
     expect(await Promise.all(stays.map(rows))).toEqual(before);
-    expect(
-      await rows("receipts WHERE operation = 'delete_conversation_records'"),
-    ).toBe(1);
     // The next turn's read of the answers finds none of the deleted ones.
     expect([
       ...(await turnAnswerTexts(db, [gone.turnId, kept.turnId])).keys(),
     ]).toEqual([kept.turnId]);
-    expect(await remove()).toMatchObject({ outcome: "unchanged" });
+    expect(await remove()).toMatchObject({ counts: { turns: 0, posts: 0 } });
   });
 
   test("goes the same way again in a database restored from an older backup", async () => {
@@ -298,11 +277,10 @@ describe("an admin's delete of a conversation's records", () => {
     await routineTurn(DELETED, "ended");
     const backup = await client.dumpDataDir("none");
     const bucket = deletionBucket();
-    await deleteConversationRecords(
-      db,
-      { conversationId: DELETED.id, by: ADMIN },
-      bucket.store,
-    );
+    await removeAllRecordsRecorded(db, bucket.store, {
+      id: DELETED.id,
+      workspaceId: WORKSPACE,
+    });
 
     const older = await open(backup);
     try {
@@ -360,14 +338,12 @@ describe("an admin's delete of a conversation's records", () => {
     );
     const backup = await client.dumpDataDir("none");
     const bucket = deletionBucket();
-    const input = { conversationId: DELETED.id, by: ADMIN };
-    const counts = { turns: 1, posts: 1, marked: 0 };
     expect(
-      await deleteConversationRecords(db, { ...input, dryRun: true }),
-    ).toMatchObject({ outcome: "dry_run", counts });
-    expect(
-      await deleteConversationRecords(db, input, bucket.store),
-    ).toMatchObject({ outcome: "deleted", counts });
+      await removeAllRecordsRecorded(db, bucket.store, {
+        id: DELETED.id,
+        workspaceId: WORKSPACE,
+      }),
+    ).toMatchObject({ counts: { turns: 1, posts: 1, marked: 0 } });
     const left = [
       "kept answer",
       "another team's answer",
@@ -392,21 +368,6 @@ describe("an admin's delete of a conversation's records", () => {
     } finally {
       await restored.client.close();
     }
-  });
-
-  test("a post alone is a delete with a receipt", async () => {
-    const gone = await answered(DELETED, "deleted answer");
-    await gone.enqueue();
-    await client.query("DELETE FROM conversation_turns WHERE id = $1", [
-      gone.turnId,
-    ]);
-    expect(await remove()).toMatchObject({
-      outcome: "deleted",
-      counts: { turns: 0, posts: 1 },
-    });
-    expect(await texts()).toEqual([]);
-    expect(await rows("receipts")).toBe(1);
-    expect(await remove()).toMatchObject({ outcome: "unchanged" });
   });
 
   test("an answer still waiting is not sent, whether it was claimed before the delete or not", async () => {
@@ -462,15 +423,96 @@ describe("an admin's delete of a conversation's records", () => {
     );
     const since = await answered(DELETED, "since");
     await since.enqueue();
-    await deleteConversationRecordsAgain(db, {
-      v: 1,
-      id: randomUUID(),
-      kind: "conversation_records_deleted",
-      workspace_id: WORKSPACE,
-      conversation_id: DELETED.id,
-      at: new Date(Date.now() - 3_600_000).toISOString(),
+    await removeConversationRecords(db, {
+      conversationId: DELETED.id,
+      upTo: new Date(Date.now() - 3_600_000).toISOString(),
     });
     expect(await texts()).toEqual(["since"]);
     expect(await turnIds()).toEqual([since.turnId]);
+  });
+
+  describe("what a delete by an earlier release left", () => {
+    const failures: unknown[] = [];
+    const finish = () =>
+      finishEarlierRecordDeletes(db, {
+        budgetMs: 60_000,
+        onFailure: (_id, error) => failures.push(error),
+      });
+    afterEach(() => expect(failures.splice(0)).toEqual([]));
+
+    /**
+     * A delete two hours ago that took an answer's turn and left the row that
+     * posts it, and left a routine's turn. Then the conversation goes on.
+     */
+    async function deletedEarlier() {
+      const gone = await answered(DELETED, "deleted answer");
+      await gone.enqueue();
+      await routineTurn(DELETED, "ended");
+      const kept = await answered(KEPT, "kept answer");
+      await kept.enqueue();
+      await client.query("DELETE FROM conversation_turns WHERE id = $1", [
+        gone.turnId,
+      ]);
+      await client.exec(
+        "UPDATE conversation_turns SET created_at = now() - interval '3 hours'",
+      );
+      await client.query(
+        "UPDATE conversations SET records_deleted_at = now() - interval '2 hours' WHERE id = $1",
+        [DELETED.id],
+      );
+      const since = await answered(DELETED, "since");
+      await since.enqueue();
+      await unlinked(async () => {
+        const place = [WORKSPACE, TEAM, DELETED.channel];
+        await client.query(
+          "INSERT INTO channel_summaries (workspace_id, team_id, channel_id) VALUES ($1, $2, $3)",
+          place,
+        );
+      });
+      return { kept, since };
+    }
+    const deletedAt = async () =>
+      (
+        await client.query(
+          "SELECT records_deleted_at::text AS at FROM conversations WHERE id = $1",
+          [DELETED.id],
+        )
+      ).rows;
+
+    test("goes, and what the conversation has since stays with its time and its channel's summary", async () => {
+      const { kept, since } = await deletedEarlier();
+      const at = await deletedAt();
+      expect(await finish()).toBe(1);
+      expect(await texts()).toEqual(["kept answer", "since"]);
+      expect((await turnIds()).sort()).toEqual(
+        [kept.turnId, since.turnId].sort(),
+      );
+      expect(await rows("channel_summaries")).toBe(1);
+      expect(await deletedAt()).toEqual(at);
+    });
+
+    test("goes once, however many look at once", async () => {
+      await deletedEarlier();
+      expect((await Promise.all([finish(), finish()])).sort()).toEqual([0, 1]);
+      expect(await finish()).toBe(0);
+      expect(await rows("applied_deletion_records")).toBe(1);
+    });
+
+    test("a delete already noted by the release that took it whole is not done again", async () => {
+      await deletedEarlier();
+      const [conversation] = await db
+        .select({ at: schema.conversations.recordsDeletedAt })
+        .from(schema.conversations)
+        .where(eq(schema.conversations.id, DELETED.id));
+      await recordDeletion(db, deletionBucket().store, {
+        workspace_id: WORKSPACE,
+        kind: "conversation_records_deleted",
+        at: conversation?.at as Date,
+        conversation_id: DELETED.id,
+      });
+      const before = await texts();
+      expect(await finish()).toBe(0);
+      expect(await texts()).toEqual(before);
+    });
   });
 });
