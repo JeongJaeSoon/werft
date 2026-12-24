@@ -1098,6 +1098,13 @@ describe("[보안] a session's own git push", () => {
             expect(pushed.code).not.toBe(0);
             expect(pushed.said).toContain(said);
             expect(own.sentTo()).toHaveLength(gone.length);
+            // Once it is over, nothing is read for the next branch either.
+            const checked = own.argv.filter((args) =>
+              args.includes("--symref"),
+            );
+            if (gone.length === 0 && change !== cannotTell) {
+              expect(checked).toHaveLength(1);
+            }
             expect(await own.remote()).toEqual({
               "refs/heads/main": own.first,
               ...Object.fromEntries(gone.map((ref) => [ref, commit])),
