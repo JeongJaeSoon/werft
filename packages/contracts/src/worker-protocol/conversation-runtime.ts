@@ -79,6 +79,8 @@ export const CONVERSATION_TURN_BEAT_LEASE_MS = 30_000;
  * How long a lease lasts until its first beat, for a runtime that says it
  * beats for a turn as it takes it (`beats_at_once`): one whose answer was cut
  * on its way never knew of the turn, and this is how long that is waited for.
+ * Counted from the answer: the control host beats for the lease itself while
+ * it gets the turn ready.
  * Beats `WORKER_HEARTBEAT_INTERVAL_MS` apart, four in a row may be missed.
  */
 export const CONVERSATION_TURN_FIRST_BEAT_LEASE_MS = 10_000;
