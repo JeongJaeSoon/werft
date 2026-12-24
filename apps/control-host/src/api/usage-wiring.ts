@@ -3,12 +3,15 @@ import { conversationTurnTraceId, turnTraceId } from "@werft-ai/observability";
 import {
   type AuthorizationPolicy,
   createModelCallService,
+  type UsageService,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "./app.ts";
 import { registerModelCallRoutes } from "./routes/usage/model-calls.ts";
+import { registerUsageRoutes } from "./routes/usage/usage.ts";
 
-export function wireModelCallRoutes(
+export function wireUsageRoutes(
   router: ApiRouter,
+  usage: UsageService,
   deps: {
     db: Database;
     authorization: AuthorizationPolicy;
@@ -17,6 +20,7 @@ export function wireModelCallRoutes(
     counters: { modelCallDaysUnlike: { add: () => void } };
   },
 ) {
+  registerUsageRoutes(router, usage);
   registerModelCallRoutes(
     router,
     createModelCallService({
