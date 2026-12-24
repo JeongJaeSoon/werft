@@ -45,6 +45,7 @@ import {
 } from "../testing/linked-slack.ts";
 import { idOf, person } from "../testing/people.ts";
 import { staleOverheardTurnScene } from "../testing/stale-overheard-turn.ts";
+import { issueTurnPermit } from "../testing/turn-permit.ts";
 import {
   endUnstartedAgentTurns,
   stopChannelConversationTurns,
@@ -58,6 +59,7 @@ import {
   JUDGMENT_BUFFER_TTL_MS,
   purgeJudgmentBuffer,
 } from "./judgment-buffer.ts";
+import { createPostgresChannelReadStore } from "./turn-channel-reads.ts";
 
 const key = () =>
   SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY");
@@ -410,6 +412,76 @@ describe("the conversation turn queue in the database (0355)", () => {
     ]);
   }, 60_000);
 
+  test("[보안] what a turn may search with is handed to no runtime, and is gone once the turn ends, however it does", async () => {
+    const { client, db } = await database();
+    const fixture = await conversationTurnQueueFixture(db);
+    const queue = createPostgresConversationTurnQueue(db, key());
+    const reads = createPostgresChannelReadStore(db);
+    const pass = `pass-${crypto.randomUUID()}`;
+    const lease = { runtimeId, now, leaseMs: CONVERSATION_TURN_LEASE_MS };
+    const queued = async () => {
+      const turn = await fixture.turn();
+      await queue.enqueue(turn, { ...entry(), searchPass: pass });
+      return turn;
+    };
+    const held = async (turnId: string) =>
+      (
+        await client.query<{ held: boolean }>(
+          "SELECT strpos(q::text, $2) > 0 AS held FROM conversation_turn_queue q WHERE turn_id = $1",
+          [turnId, pass],
+        )
+      ).rows[0]?.held;
+
+    const reported = await queued();
+    expect(
+      (await reads.searchOf({ turnId: reported.turn_id })).pass,
+    ).toBeNull();
+    const taken = await queue.lease(lease);
+    if (taken === null) throw new Error("not taken");
+    expect(JSON.stringify(taken)).not.toContain(pass);
+    expect((await reads.searchOf({ turnId: reported.turn_id })).pass).toBe(
+      pass,
+    );
+    await queue.report({
+      turnId: reported.turn_id,
+      leaseId: taken.lease_id,
+      runtimeId,
+      result: { outcome: "completed", text: "the answer" },
+      now,
+    });
+    expect(await held(reported.turn_id)).toBe(false);
+
+    const expired = await queued();
+    await queue.lease(lease);
+    expect(await held(expired.turn_id)).toBe(true);
+    await queue.outcome(
+      expired.turn_id,
+      new Date(now.getTime() + CONVERSATION_TURN_LEASE_MS),
+    );
+    expect(await held(expired.turn_id)).toBe(false);
+
+    const untaken = await queued();
+    await queue.outcome(untaken.turn_id, new Date(now.getTime() + 30_000));
+    expect(await held(untaken.turn_id)).toBe(false);
+
+    const lowered = await queued();
+    await endUnstartedAgentTurns(db, lowered.scope.agent_id, "rollout_lowered");
+    expect(await held(lowered.turn_id)).toBe(false);
+
+    const stopped = await queued();
+    await queue.lease(lease);
+    await stopChannelConversationTurns(
+      db,
+      {
+        workspaceId: stopped.scope.workspace_id,
+        agentId: stopped.scope.agent_id,
+        channelId: "C0QUEUE",
+      },
+      sql`${"T0QUEUE"}`,
+    );
+    expect(await held(stopped.turn_id)).toBe(false);
+  }, 60_000);
+
   test("a turn's row goes with the turn", async () => {
     const { client, db } = await database();
     const fixture = await conversationTurnQueueFixture(db);
@@ -576,8 +648,7 @@ describe("the conversation turn queue in the database (0355)", () => {
 const MODEL = "claude-haiku-4-5";
 const LIMITS = { model: MODEL, maxTokens: 256, maxRequestBytes: 4_096 };
 
-// A turn with a permit, of the topic of `beside`, as an operator's is
-// written: not queued here.
+// A turn with a permit, of the topic of `beside`, not queued here.
 async function permitted(
   db: Database,
   beside: QueuedConversationTurn,
@@ -585,18 +656,14 @@ async function permitted(
 ) {
   const turnId = conversationTurnIdSchema.parse(crypto.randomUUID());
   const plain = `${CONVERSATION_TURN_PERMIT_TOKEN_PREFIX}${crypto.randomUUID()}`;
-  const issued = await createPostgresConversationCalls(
-    db,
-  ).issueTurnPermitAtomic({
+  const issued = await issueTurnPermit(db, {
     turnId,
     tokenHash: hashConversationCallToken(plain),
     workspaceId: beside.scope.workspace_id,
     agentId: beside.scope.agent_id,
     conversationId: beside.scope.conversation_id,
     topicId: beside.scope.topic_id,
-    requester: { kind: "operator", id: "ops@host" },
     releaseId: null,
-    root: { kind: "key", keyKind: "operator", createdByUserId: null },
     connectionId: "conn-messages",
     path: "/v1/messages",
     ...LIMITS,

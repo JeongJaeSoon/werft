@@ -236,6 +236,12 @@ export const RECEIPT_OPERATION_VALUES = [
   // on or off; the result holds the value before and after.
   "set_public_web_read",
   "set_agent_public_web_read",
+  // How a workspace's agents read Slack channels, changed; the result holds
+  // the values before and after.
+  "set_channel_reading",
+  // One agent's search of public channels turned off or back on; the result
+  // holds the value before and after.
+  "set_agent_channel_search",
   // A workspace's review of every personal MCP result turned on or off.
   "set_personal_mcp_review_all",
   "set_workspace_permissions",
@@ -451,6 +457,9 @@ export const RECEIPT_OPERATION_VALUES = [
   "resume_routine",
   "save_routine_instructions",
   "delete_routine",
+  // The public channels a look-around routine watches, changed by a person:
+  // their ids before and after.
+  "set_routine_channels",
   // A follow-up an agent set, cancelled by a person from the console: which
   // one and its conversation; never its note.
   "cancel_follow_up",

@@ -27,6 +27,7 @@ import { claimedSession, claimLaunch, sendInput } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { slackOutsideStopNotices } from "./outside-stop-notices.ts";
 import { createPostgresSessionLinkStore } from "./session-links.ts";
+import { readByMembersOnly } from "./session-slack-place.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 let client: PGlite;
@@ -119,6 +120,11 @@ beforeEach(async () => {
     [INSTALLATION],
   );
   await client.query(
+    `INSERT INTO slack_people_reads (installation_id, read_at)
+     VALUES ($1, now())`,
+    [INSTALLATION],
+  );
+  await client.query(
     `INSERT INTO session_links (id, workspace_id, owner_id, session_id,
        installation_id, surface_binding_id, surface_ref, channel_id,
        thread_id, opened_by_ts, agent_id, release_id, created_at)
@@ -141,13 +147,28 @@ const principal = () =>
     ReturnType<typeof createPostgresTurnInterrupts>["interruptAtomic"]
   >[0]["principal"];
 
+const stopRows = async () =>
+  (
+    (await db.execute(sql`
+      SELECT body ->> 'text' AS text, body ->> 'for_members' AS for_members,
+        channel_id
+      FROM slack_outbox
+      WHERE kind = 'failure_notice' ORDER BY created_at, id`)) as unknown as {
+      rows: { text: string; for_members: string | null; channel_id: string }[];
+    }
+  ).rows;
+
+/** What the thread reads of each, were it sent now. */
 async function told(): Promise<string[]> {
-  const rows = await db.execute(sql`
-    SELECT body ->> 'text' AS text FROM slack_outbox
-    WHERE kind = 'failure_notice' ORDER BY created_at, id`);
-  return (rows as unknown as { rows: { text: string }[] }).rows.map(
-    (row) => row.text,
-  );
+  const heard: string[] = [];
+  for (const { text, for_members, channel_id } of await stopRows()) {
+    const members = await readByMembersOnly(db, {
+      installationId: INSTALLATION,
+      channelId: channel_id,
+    });
+    heard.push(members ? (for_members ?? text) : text);
+  }
+  return heard;
 }
 
 const said = (
@@ -427,6 +448,18 @@ for (const [place, change] of [
   ],
   ["a channel with a guest", "UPDATE slack_people_kinds SET kind = 'guest'"],
   [
+    "a channel whose member list has grown old",
+    "UPDATE slack_channel_member_cache SET fetched_at = now() - interval '6 minutes'",
+  ],
+  [
+    "a workspace whose people were read too long ago",
+    "UPDATE slack_people_reads SET read_at = now() - interval '61 minutes'",
+  ],
+  [
+    "a workspace whose people were never read",
+    "DELETE FROM slack_people_reads",
+  ],
+  [
     "a channel no longer connected",
     "UPDATE surface_bindings SET status = 'revoked', revoked_at = now()",
   ],
@@ -437,6 +470,45 @@ for (const [place, change] of [
     expect(await told()).toEqual([said("outsideEnded")]);
   });
 }
+
+test("a channel's row has the name in its line for members, and no such line where a guest or another company's person asked", async () => {
+  await terminate();
+  expect(await stopRows()).toEqual([
+    {
+      text: said("outsideEnded"),
+      for_members: said("outsideEndedBy", NAME),
+      channel_id: "C1",
+    },
+  ]);
+  for (const kind of ["guest", "external"]) {
+    await db.execute(sql`DELETE FROM slack_outbox`);
+    await db
+      .update(sessions)
+      .set({ admissionState: "active" })
+      .where(eq(sessions.id, sessionId));
+    await db.execute(sql`
+      UPDATE turns SET requester_auth = ${JSON.stringify({ slack_user_kind: kind })}::jsonb`);
+    await terminate();
+    expect(await stopRows()).toEqual([
+      { text: said("outsideEnded"), for_members: null, channel_id: "C1" },
+    ]);
+  }
+});
+
+test("a direct message says the name with nobody to ask about", async () => {
+  await client.exec(
+    `UPDATE surface_bindings SET surface_kind = 'dm', external_surface_id = NULL;
+     UPDATE session_links SET channel_id = 'D1'`,
+  );
+  await terminate();
+  expect(await stopRows()).toEqual([
+    {
+      text: said("outsideEndedBy", NAME),
+      for_members: null,
+      channel_id: "D1",
+    },
+  ]);
+});
 
 test("a turn stopped for a disabled member says neither who nor why", async () => {
   await db.update(turns).set({ requesterKind: "user", requesterId: ACTOR });
@@ -474,5 +546,5 @@ test("a muted thread is told too", async () => {
       going.push(claim.body.text);
     }
   }
-  expect(going).toEqual([said("outsideEndedBy", NAME)]);
+  expect(going).toEqual([said("outsideEnded")]);
 });

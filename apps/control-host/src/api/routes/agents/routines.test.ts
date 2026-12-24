@@ -336,6 +336,7 @@ describe("the other routine routes", () => {
       "unchanged",
       "source_unreadable",
       "awaited_input",
+      "source_deleted",
     ];
     const read = await detailOf(reasons);
     expect(read.status).toBe(200);
@@ -499,6 +500,12 @@ describe("the other routine routes", () => {
       ["pause", "POST", `/v1/routines/${ROUTINE}/pause`],
       ["resume", "POST", `/v1/routines/${ROUTINE}/resume`],
       [
+        "setChannels",
+        "PUT",
+        `/v1/routines/${ROUTINE}/channels`,
+        { channel_ids: ["C0WATCHED"] },
+      ],
+      [
         "saveInstructions",
         "PUT",
         `/v1/routines/${ROUTINE}/instructions`,
@@ -522,7 +529,7 @@ describe("the other routine routes", () => {
     );
   });
 
-  test("a body that is not a preview, a page size out of range, or a body too large is refused before the service", async () => {
+  test("a body that is not a preview or a choice of channels, a page size out of range, or a body too large is refused before the service", async () => {
     const routes = app({});
     const pad = "x".repeat(REQUEST_BODY_MAX_BYTES);
     const statuses = [
@@ -541,11 +548,16 @@ describe("the other routine routes", () => {
           "Idempotency-Key": crypto.randomUUID(),
         }),
       ),
+      await routes.request(`/v1/routines/${ROUTINE}/channels`, send("PUT", {})),
+      await routes.request(
+        `/v1/routines/${ROUTINE}/channels`,
+        send("PUT", { pad }),
+      ),
       await routes.request(
         `/v1/routines/${ROUTINE}/instructions`,
         send("PUT", { instructions: pad }),
       ),
     ].map((r) => r.status);
-    expect(statuses).toEqual([400, 400, 413, 413, 413]);
+    expect(statuses).toEqual([400, 400, 413, 413, 400, 413, 413]);
   });
 });

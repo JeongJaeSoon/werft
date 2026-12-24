@@ -90,7 +90,7 @@ describe("principal and scopes", () => {
   });
 
   test("a signed chat webhook authenticates the installation, not the typist", () => {
-    // 03b §4.1: the webhook carries no bearer key, so the installation is what
+    // The webhook carries no bearer key, so the installation is what
     // authenticated. The human stays the actor and lends it nothing.
     const installation = {
       kind: "installation",

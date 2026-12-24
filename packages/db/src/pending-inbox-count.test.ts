@@ -33,6 +33,8 @@ import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
   agentReleases,
+  agents,
+  agentUsage,
   agentVersions,
   apiKeys,
   attempts,
@@ -352,7 +354,8 @@ async function judgedOneByOne(
   store: PendingRequestStore,
   caller: Caller,
 ): Promise<number> {
-  const open = await store.listOpenAcross(caller.ownerId, 10_000);
+  const { viewer } = await viewerFor(authorization, caller);
+  const open = await store.listOpenAcross(caller.ownerId, viewer, 10_000);
   // What an answer to it is judged by (session.approve with its id).
   const each = await Promise.all(
     open.map(async (item) => {
@@ -420,6 +423,29 @@ describe("the inbox counts every open request", () => {
       100,
       true,
     ]);
+  });
+
+  test("names the agent to whoever may use it, and to its requester outside it only that there is one", async () => {
+    const w = await world();
+    await db
+      .update(agents)
+      .set({ activeReleaseId: w.releaseId, activationRevision: 0 })
+      .where(eq(agents.id, w.agentId));
+    await ask(w, w.people.requester, "console");
+    const { service } = wire();
+    const said = async (person: Person) =>
+      (await service.listAnswerable(callerOf(w, person))).items.map((item) => [
+        item.agent_name,
+        item.agent_hidden,
+      ]);
+    expect(await said("requester")).toEqual([["agent", undefined]]);
+    await db.insert(agentUsage).values({
+      agentId: w.agentId,
+      workspaceId: w.workspaceId,
+      scope: "private",
+    });
+    expect(await said("requester")).toEqual([[null, true]]);
+    expect(await said("agentAdmin")).toEqual([["agent", undefined]]);
   });
 
   test("counts only what the approver table lets each person answer, as each request's own decision does", async () => {
@@ -913,9 +939,8 @@ describe("the counts judge each request as its own decision does", () => {
       "admin claiming to be another person": 0,
       "personal key": 0,
       "agent key": 0,
-      "operator key": 5,
-      // Every request of its agent, none of the second agent's.
-      "operator key held to the agent": 4,
+      "operator key": 0,
+      "operator key held to the agent": 0,
     });
 
     // Neither key is counted waiting in the inbox or the fleet.

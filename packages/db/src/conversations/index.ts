@@ -35,11 +35,11 @@ export {
   conversationChannelOf,
   conversationKindOf,
   createPostgresConversationStore,
-  markConversationRecordsDeleted,
   markConversationRecordsDeletedAgain,
 } from "./conversation-store.ts";
 export { listedTurns } from "./conversation-turn-list.ts";
 export {
+  clearInstallTurnInputs,
   conversationRuntimeReport,
   countedTries,
   dropUnansweredInputsOf,
@@ -60,7 +60,9 @@ export {
 } from "./conversation-turn-queue.ts";
 export {
   countTaskOpenFailure,
+  deleteRoutineTurnsOverBy,
   deleteRuntimeTurns,
+  insertOwnTurn,
   lockedTurnReadDeleted,
   markTurnGaveUp,
   markTurnProviderRefused,
@@ -83,7 +85,11 @@ export {
   sessionHoldsSource,
   titleDeletedAt,
 } from "./deleted-sources.ts";
-export { deleteChannelEngagements, postEngaged } from "./engagements.ts";
+export {
+  deleteChannelEngagements,
+  deleteInstallEngagements,
+  postEngaged,
+} from "./engagements.ts";
 export {
   dropFollowUpsOfAgent,
   dropFollowUpsOfSource,
@@ -106,7 +112,14 @@ export {
   lockBindingAgents,
   tallyStaleTurn,
 } from "./judgment-buffer.ts";
-export { offered } from "./look-around-proposals.ts";
+export {
+  liveHome,
+  lookAroundSources,
+  lookedAtChannels,
+  offered,
+  watchedOtherChannels,
+  withdrawUnpostedLookArounds,
+} from "./look-around-proposals.ts";
 export { leaveMentionThreadResets } from "./mention-turn-statuses.ts";
 export { createPostgresConversationRuntimeTokenStore } from "./runtime-tokens.ts";
 export { adoptSessionParent } from "./session-parents.ts";
@@ -142,6 +155,7 @@ export {
   withdrawForThreadWork,
 } from "./task-proposals.ts";
 export { turnClosedToAsker } from "./turn-asker.ts";
+export { answerChannelsRead } from "./turn-channel-reads.ts";
 export { readRepositoryReadTallies } from "./turn-repository-reads.ts";
 export { recordOpenedSession, turnsOpening } from "./turn-sessions.ts";
 export {

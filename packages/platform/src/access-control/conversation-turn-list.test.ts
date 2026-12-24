@@ -56,6 +56,7 @@ function service(allow = true, exists = true) {
       conversationPage: async () => null,
       texts: async () => ({ inputs: new Map(), answer: null }),
       repositoryReads: async () => [],
+      channelReads: async () => NO_CHANNEL_READS,
     },
     postTexts: { texts: async () => new Map() },
   });
@@ -253,6 +254,11 @@ function world() {
       placeReads.push(turnId);
       return [READ_PLACE];
     },
+    // Told of as the same viewer the list is narrowed by.
+    channelReads: async (_turnId, viewer) => ({
+      items: [],
+      hidden: viewer.agentIds.includes(AGENT) ? 1 : 0,
+    }),
   };
   const postTexts: ThreadPostTexts = {
     texts: async (input) => {
@@ -320,6 +326,7 @@ function world() {
   return { list, turn, rows, textReads, slackAsked, placeReads, recorded };
 }
 
+const NO_CHANNEL_READS = { items: [], hidden: 0 };
 const READ_PLACE = {
   kind: "file",
   repository: "web",
@@ -403,6 +410,7 @@ describe("which turns are there, by who reads them", () => {
             messages: [{ body: "SECRET MESSAGE", body_state: null }],
             answer: { body: "SECRET ANSWER", body_state: null },
             repository_reads: [READ_PLACE],
+            channel_reads: { items: [], hidden: 1 },
           });
           continue;
         }
@@ -557,6 +565,7 @@ describe("a turn's message as Slack or Werft gives it", () => {
           answer: texts.answer ?? null,
         }),
         repositoryReads: async () => [],
+        channelReads: async () => NO_CHANNEL_READS,
       },
       postTexts: { texts: async () => slack },
     }).readConversationTurn(caller("admin"), AGENT, row.item.id);
@@ -643,6 +652,7 @@ describe("a turn's message as Slack or Werft gives it", () => {
           turn: async () => row,
           texts: async () => ({ inputs: new Map(), answer: "답" }),
           repositoryReads: async () => [],
+          channelReads: async () => NO_CHANNEL_READS,
         },
         postTexts: {
           texts: async () => {

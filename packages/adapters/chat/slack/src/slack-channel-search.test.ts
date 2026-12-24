@@ -92,6 +92,8 @@ function world(
     tokenRevoked?: SlackTokenRevoked;
     /** Channels whose `is_private` Slack's list answer leaves out. */
     unflagged?: string[];
+    /** Flags Slack's list answer sets on a channel, by its name. */
+    flags?: Record<string, object>;
   } = {},
 ) {
   let clock = NOW.getTime();
@@ -162,7 +164,7 @@ function world(
           (await slack.handle(new Request(input, init))) ??
           new Response("not found", { status: 404 });
         if (
-          options.unflagged === undefined ||
+          (options.unflagged ?? options.flags) === undefined ||
           !String(input).endsWith("/conversations.list")
         ) {
           return answered;
@@ -171,9 +173,10 @@ function world(
           channels: { name: string; is_private?: boolean }[];
         };
         for (const channel of body.channels) {
-          if (options.unflagged.includes(channel.name)) {
+          if (options.unflagged?.includes(channel.name)) {
             delete channel.is_private;
           }
+          Object.assign(channel, options.flags?.[channel.name]);
         }
         return Response.json(body);
       }) as typeof fetch,
@@ -283,6 +286,28 @@ describe("searching an agent's Slack channels", () => {
       is_private: false,
       is_member: true,
     });
+  });
+
+  test("a channel Slack lists as shared, or about to be, with another organization is told so; no other is", async () => {
+    const { service } = world({
+      flags: {
+        deploy: { is_ext_shared: true },
+        design: { is_pending_ext_shared: true },
+        dev: { is_ext_shared: false, is_pending_ext_shared: false },
+      },
+    });
+    const { page } = await service.searchWorkspacePublicChannels(
+      WORKSPACE,
+      query(""),
+    );
+    expect(
+      page.items
+        .filter((channel) => channel.external_shared !== undefined)
+        .map((channel) => [channel.name, channel.external_shared]),
+    ).toEqual([
+      ["deploy", true],
+      ["design", true],
+    ]);
   });
 
   test("a channel Slack sends without is_private is taken as private: the workspace picker does not list it", async () => {
@@ -638,6 +663,9 @@ describe("searching an agent's Slack channels", () => {
           throw new Error("not asked");
         },
         listSlackBindings: async () => ({ items: [] }),
+        watchSlackChannel: async () => {
+          throw new Error("not asked");
+        },
       } as SurfaceBindingService,
       service,
     );

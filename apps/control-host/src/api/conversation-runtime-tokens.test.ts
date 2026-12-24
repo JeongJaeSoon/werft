@@ -17,17 +17,13 @@ import {
   conversationRuntimeConfigFromEnv,
   conversationRuntimeRoutes,
   conversationRuntimeTokenOf,
-  DEFAULT_CONVERSATION_TURN_SOCKET,
 } from "./conversation-runtime.ts";
 import { registerConversationRuntimeRoutes } from "./routes/workers/conversation-runtime.ts";
 
 const bearer = () => ["runtime", "bearer", randomUUID()].join("-");
 const shaped = (prefix: string) =>
   `${prefix}${randomBytes(32).toString("base64url")}`;
-const configOf = (tokens: string[]) => ({
-  tokens,
-  socketPath: DEFAULT_CONVERSATION_TURN_SOCKET,
-});
+const configOf = (tokens: string[]) => ({ tokens });
 
 function refusalOf(env: Record<string, string>): string {
   try {

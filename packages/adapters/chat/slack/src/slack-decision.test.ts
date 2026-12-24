@@ -253,6 +253,8 @@ function bind(channelId: string | null, binding: Binding) {
     ceiling: everything,
     home: false,
     memoryWritePolicy: "deny",
+    agentAccount: false,
+    agentAccountGuestPausedAt: null,
     status: "ready",
     approvedAt: null,
     membership: null,
@@ -350,7 +352,7 @@ describe("an input of now is judged by its own event", () => {
   }
 });
 
-describe("design 3.2, a mention and its approval", () => {
+describe("a mention and its approval", () => {
   test("a linked member asks, an admin approves, and an unlinked one is told to link", async () => {
     link("U0B", 1);
     link("U0C", 2, "admin");
@@ -449,27 +451,50 @@ describe("the channel's stored binding (94S-177)", () => {
     });
   });
 
-  test("a mention or DM from a member outside the managing team starts nothing and is told so", async () => {
+  test("a mention or DM from a member outside the managing team starts work, and a routine of theirs is refused and told so", async () => {
     link("U0Z", OUTSIDER);
     const start = { kind: "surface_binding", releaseId: "rel-1" } as const;
     bind(null, {});
     for (const dm of [false, true]) {
-      const refused = await judge(
-        input(slackUser("U0Z"), {
-          resource: start,
-          channel: { id: dm ? "D0OUT" : CHANNEL, dm },
-        }),
-      );
-      expect(refused).toMatchObject({
-        actorUserId: null,
-        subject: { actor_user_id: userId(OUTSIDER) },
-        decision: { outcome: "deny", reason_code: "role" },
-        notice: { message: "noRequestRight" },
+      const channel = { id: dm ? "D0OUT" : CHANNEL, dm };
+      expect(
+        await judge(input(slackUser("U0Z"), { resource: start, channel })),
+      ).toMatchObject({
+        actorUserId: userId(OUTSIDER),
+        decision: { outcome: "allow" },
+        notice: null,
       });
     }
     expect(
+      await judge(
+        input(slackUser("U0Z"), {
+          resource: { ...start, channelChange: true },
+        }),
+      ),
+    ).toMatchObject({
+      actorUserId: null,
+      subject: { actor_user_id: userId(OUTSIDER) },
+      decision: { outcome: "deny", reason_code: "role" },
+      notice: { message: "noRequestRight" },
+    });
+    expect(
       recorded.map((entry) => entry.request.subject.surface?.channel_kind),
-    ).toEqual(["public_channel", "dm"]);
+    ).toEqual(["public_channel", "dm", "public_channel"]);
+  });
+
+  // Keeps [Continue in a new context] and `!mute` from being judged as a message.
+  test("a press that controls the session is judged as control", async () => {
+    link("U0B", 1);
+    const resource = { kind: "session", id: SESSION } as const;
+    await judge(input(slackUser("U0B"), { resource }));
+    await judge(
+      input(slackUser("U0B"), {
+        resource: { ...resource, sessionAct: "control" },
+      }),
+    );
+    expect(recorded.map(({ request }) => request.resource.session_act)).toEqual(
+      [undefined, "control"],
+    );
   });
 
   test("an admin, the agent's admin and its team start it; an unlinked Slack user is told to link", async () => {
@@ -859,7 +884,7 @@ describe("the channel's sharing, told before a session's MCP calls are judged on
   });
 });
 
-describe("a channel whose ceiling is a summary (D13)", () => {
+describe("a channel whose ceiling is a summary", () => {
   const summary: SurfaceCeiling = { ...everything, disclosure: "summary" };
 
   test("a read is redacted to a summary, and there is nothing to tell", async () => {

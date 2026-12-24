@@ -59,6 +59,7 @@ import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { createPostgresConversationCalls } from "./conversation-call-store.ts";
 import { createPostgresConversationReadToolStore } from "./conversation-read-tools.ts";
 import { beginConversationTurn } from "./conversation-turns.ts";
+import { createPostgresChannelReadStore } from "./turn-channel-reads.ts";
 
 const TEAM = "T0READ";
 const at = (ts: string) => ({ teamId: TEAM, channelId: "C0OPEN", ts });
@@ -415,13 +416,13 @@ describe("the read tools' store on PostgreSQL", () => {
           decision: decision.tool,
           reason: decision.reason,
           answer: decision.tool === "reply" ? decision.body : null,
-          // The server's value, whoever the reply's body names (G4).
+          // The server's value, whoever the reply's body names.
           requesterKind: "user",
           requesterId: userId,
           limit: null,
         });
       }
-      // a1: no post, no task, nothing put into a session.
+      // No post, no task, nothing put into a session.
       expect(await effects()).toEqual(before);
     });
 
@@ -720,6 +721,78 @@ describe("the read tools' store on PostgreSQL", () => {
         await decide(voided, DECISIONS[3] as ConversationDecision),
       ).toMatchObject({ state: "voided_by_delete" });
     });
+
+    test.each(["a Slack channel", "the console"])(
+      "[보안] a turn in %s that read more posts than its sources hold still answers, and is void once a post of any channel it read is deleted",
+      async (where) => {
+        const web = where === "the console";
+        const conversationId = conversationIdSchema.parse(randomUUID());
+        await db.insert(conversations).values({
+          id: conversationId,
+          workspaceId: ws,
+          agentId,
+          kind: "dm",
+          personUserId: idOf(await person(db, ws, "member")),
+        });
+        const begun = async () => {
+          const turn = await leased(web ? conversationId : open);
+          if (web) {
+            await db
+              .update(conversationTopics)
+              .set({
+                slackTeamId: null,
+                slackChannelId: null,
+                slackThreadTs: null,
+              })
+              .where(eq(conversationTopics.id, turn.topicId));
+          }
+          const { turnId } = turn;
+          for (const channelId of ["C0FIRST", "C0SECOND"]) {
+            const posts = Array.from({ length: 200 }, (_, index) =>
+              placeSource({
+                teamId: TEAM,
+                channelId,
+                ts: `50.${1000 + index}`,
+              }),
+            );
+            expect(await store().addDirectSources(turnId, posts, [])).toBe(
+              true,
+            );
+            await createPostgresChannelReadStore(db).record(turnId, {
+              channel: { teamId: TEAM, id: channelId, name: null },
+              method: "history",
+              since: new Date(0),
+              until: new Date(),
+              posts: posts.length,
+              refused: null,
+            });
+          }
+          return turn;
+        };
+        const deletedIn = (channelId: string) =>
+          db.insert(deletedSources).values({
+            workspaceId: ws,
+            teamId: TEAM,
+            channelId,
+            // The last post read: past what the set holds in the second.
+            ts: `50.${1000 + 199}`,
+            deletedAt: new Date(),
+          });
+        const quiet = DECISIONS[3] as ConversationDecision;
+        const kept = await begun();
+        // Of a channel no turn of the conversation read.
+        await deletedIn(`C0OTHER${web ? "WEB" : ""}`);
+        expect(await decide(kept, quiet)).toMatchObject({ state: "decided" });
+        const voided = await begun();
+        await deletedIn("C0SECOND");
+        expect(await decide(voided, quiet)).toMatchObject({
+          state: "voided_by_delete",
+        });
+        await db
+          .delete(deletedSources)
+          .where(eq(deletedSources.channelId, "C0SECOND"));
+      },
+    );
 
     test("no Slack or user path begins a turn as the operator's", async () => {
       const topicId = await topicOf(open);
@@ -1540,6 +1613,15 @@ describe("the read tools' store on PostgreSQL", () => {
         .map((task) => task.sessionId)
         .sort();
     expect(await listed(null)).toEqual([ids.workspace]);
+    expect(
+      await listed({ userId, apiKeyId: null, agentIds: [agentId] }),
+    ).toEqual([ids.workspace, ids.mine].sort());
+    // Told of other channels, it is named to no one who may be a guest.
+    await db
+      .update(sessions)
+      .set({ closedToGuests: true })
+      .where(eq(sessions.id, ids.workspace));
+    expect(await listed(null)).toEqual([]);
     expect(
       await listed({ userId, apiKeyId: null, agentIds: [agentId] }),
     ).toEqual([ids.workspace, ids.mine].sort());

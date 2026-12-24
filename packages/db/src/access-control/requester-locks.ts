@@ -2,10 +2,10 @@ import type { SessionScope, WorkspaceRole } from "@werft-ai/contracts";
 import { WORKSPACE_MANAGER_ROLES } from "@werft-ai/contracts";
 import {
   approverRule,
-  decideReach,
   type Principal,
   type RequestPlace,
   requesterAt,
+  type SessionReachAct,
   type UsageReading,
 } from "@werft-ai/platform";
 import { and, arrayContains, asc, eq, inArray, isNull, ne } from "drizzle-orm";
@@ -33,7 +33,11 @@ import { usageOf } from "../usage/index.ts";
 import { adminByManagingRole, reachesBeforePublishNow } from "./administers.ts";
 import { routineOnFor } from "./identity-reader.ts";
 import { lockActorAccount } from "./people-locks.ts";
-import { behindPrivateChannel } from "./session-shares.ts";
+import {
+  behindPrivateChannel,
+  inPublicChannel,
+  usageReachesPublicly,
+} from "./session-shares.ts";
 
 // A session create, input or answer is decided by the policy before its
 // write opens, so the write judges the requester and their reach again over
@@ -443,28 +447,6 @@ async function lockAdminReach(
 }
 
 /**
- * Whether the requester may start a session of `releaseId`'s agent, judged
- * again under the rows the policy's decision rests on (lockAgentUsage). After
- * keyReaches, so an agent key is already held to its own agent. Where the
- * session starts is not known here: the start row is the same in every place.
- */
-export async function lockAgentUse(
-  tx: Database,
-  requester: Requester,
-  workspaceId: string,
-  releaseId: string,
-): Promise<boolean> {
-  if (requester.keyAgentId !== null) return true;
-  const { relation } = await lockAgentUsage(
-    tx,
-    requester,
-    workspaceId,
-    releaseId,
-  );
-  return decideReach({ relation, place: "web", act: "start" }).allowed;
-}
-
-/**
  * Whether the requester may feed a preview session of `agentId` now: a
  * person signed in themselves (no key, no Slack link) who manages the agent,
  * as a workspace admin or one of its admins (`administers`). The
@@ -544,7 +526,9 @@ export async function lockPreviewFeed(
   if (requester === null || workspaceId === null || agentReleaseId === null) {
     return false;
   }
-  if (!(await lockAgentUse(tx, requester, workspaceId, agentReleaseId))) {
+  if (
+    !(await lockAgentUsage(tx, requester, workspaceId, agentReleaseId)).allowed
+  ) {
     return false;
   }
   const [release] = await tx
@@ -586,10 +570,9 @@ export async function lockApprover(
   requester: Requester,
   at: Omit<RequestPlace, "channels">,
 ): Promise<"ok" | "role"> {
-  // A caller from before workspaces, as the policy has it.
-  if (!principal.actor?.workspaceId || at.workspaceId === null) return "ok";
   const { userId } = requester;
   if (
+    !principal.actor?.workspaceId ||
     userId === null ||
     requester.apiKeyId !== null ||
     requester.keyAgentId !== null ||
@@ -608,6 +591,7 @@ export async function lockApprover(
   }
   if (
     rule.agentAdmins &&
+    at.workspaceId !== null &&
     at.agentId !== null &&
     (await lockAdministers(tx, at.workspaceId, at.agentId, userId))
   ) {
@@ -617,13 +601,16 @@ export async function lockApprover(
 }
 
 /**
- * After the session row: whether the requester still sees the session
- * (`sessionVisibleTo`), over the rows that rests on.
+ * After the session row: whether the requester still sees the session, or may
+ * do `act` to it (`sessionVisibleTo`), over the rows that rests on. `uses`:
+ * they may use its agent, by a `lockAgentUsage` taken before this.
  */
 export async function lockSessionReach(
   tx: Database,
   requester: Requester,
   session: LockedSession,
+  uses: boolean,
+  act: SessionReachAct = "view_session",
 ): Promise<"ok" | "not_found"> {
   const { userId, apiKeyId } = requester;
   const workspaceId = session.workspaceId;
@@ -641,7 +628,7 @@ export async function lockSessionReach(
     .limit(1);
   const scope = share?.scope ?? "workspace";
   const [door] = await tx
-    .select({ behind: behindPrivateChannel })
+    .select({ behind: behindPrivateChannel, open: inPublicChannel })
     .from(sessions)
     .where(eq(sessions.id, session.id))
     .limit(1);
@@ -667,11 +654,17 @@ export async function lockSessionReach(
       : [];
   // As sessionVisibleTo has it: a workspace-wide session of an agent reaches
   // only those inside the agent, unless the holding team of migration 0243
-  // still holds it.
+  // still holds it or it came from a public channel.
   let gated =
     scope === "workspace" &&
     !owns &&
     !manager &&
+    !(
+      uses &&
+      userId !== null &&
+      door?.open === true &&
+      usageReachesPublicly(act)
+    ) &&
     session.agentReleaseId !== null;
 
   let agentId: string | null = null;

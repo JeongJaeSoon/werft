@@ -175,6 +175,25 @@ describe("a line to an agent's admin", () => {
       `https://console.example/agents/${agentId}?tab=settings`,
     );
   });
+
+  test("about a guest's pause links the agent's channel settings, with no button", async () => {
+    const agentId = crypto.randomUUID();
+    const sent = await deliver(
+      {
+        ...rowOf("agent_admin_dm", "U0ADMIN"),
+        threadTs: "",
+        body: { text: "The account is paused.", channels_agent_id: agentId },
+      },
+      "https://console.example",
+    );
+    expect(sent.outcome.kind).toBe("sent");
+    expect(fakeSlack.messages[0]?.text).toContain(
+      `https://console.example/agents/${agentId}?tab=slack`,
+    );
+    expect(String(fakeSlack.messages[0]?.options?.blocks)).not.toContain(
+      "docker.block",
+    );
+  });
 });
 
 describe("an outbox row whose channel is a conversation", () => {

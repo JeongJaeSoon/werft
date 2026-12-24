@@ -5,7 +5,7 @@ import {
   type Principal,
   type PullRequest,
 } from "@werft-ai/contracts";
-import { testCaller } from "@werft-ai/testkit";
+import { testCaller, userPrincipal } from "@werft-ai/testkit";
 import { SessionServiceError } from "../../access-control/index.ts";
 import {
   type AuthorizationPolicy,
@@ -45,6 +45,7 @@ import {
 } from "./pull-request-tail.ts";
 import type { PushActor } from "./push-decision.ts";
 
+const WORKSPACE = crypto.randomUUID();
 const SESSION = "11111111-1111-4111-8111-111111111111";
 const PUSH = "22222222-2222-4222-8222-222222222222";
 const HEAD = `agent/${SESSION}`;
@@ -66,7 +67,7 @@ const CATALOG = {
   },
 } satisfies SessionCatalog;
 const LINKED: SessionAttributionRecord = {
-  ownerId: "owner-a",
+  ownerId: WORKSPACE,
   trigger: "web",
   agentId: "agent-1",
   agentReleaseId: "release-1",
@@ -95,14 +96,14 @@ const TAIL = [
 const human: Principal = {
   kind: "api_key",
   id: "key-1",
-  owner_id: "owner-a",
-  workspace_id: null,
+  owner_id: WORKSPACE,
+  workspace_id: WORKSPACE,
   scopes: ["sessions:approve"],
 };
 const actor = {
-  caller: testCaller("owner-a"),
+  caller: testCaller(WORKSPACE),
   principal: human,
-  ownerId: "owner-a",
+  ownerId: WORKSPACE,
 };
 
 function harness(
@@ -418,7 +419,7 @@ function harness(
         unit: async () => "app:test:1",
         allowedBy: null,
         context: {
-          ownerId: "owner-a",
+          ownerId: WORKSPACE,
           sessionId: work.sessionId,
           agentId: null,
           agentReleaseId: null,
@@ -574,12 +575,12 @@ describe("opening a pull request", () => {
     };
     const webPerson = {
       caller: {
-        ownerId: "owner-a",
+        ownerId: WORKSPACE,
         subject: { principal: person, surface: { kind: "web" as const } },
         requestId: crypto.randomUUID(),
       },
       principal: person,
-      ownerId: "owner-a",
+      ownerId: WORKSPACE,
     };
     // Lets every session action through; `agent.manage` as `manages` says.
     const policy = (manages: boolean): AuthorizationPolicy => ({
@@ -1255,7 +1256,7 @@ describe("opening a pull request", () => {
         service.open(
           {
             ...actor,
-            caller: testCaller("owner-a", ["sessions:read"]),
+            caller: testCaller(WORKSPACE, ["sessions:read"]),
             principal,
           },
           SESSION,
@@ -2047,7 +2048,6 @@ describe("closing and reopening the pull request", () => {
 
 describe("a caller that may submit to the session", () => {
   const AGENT = "019a0000-0000-7000-8000-0000000000c1";
-  const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
   const agentKey: Principal = {
     kind: "api_key",
     id: "agent-key-1",
@@ -2214,9 +2214,15 @@ describe("a caller that may submit to the session", () => {
     });
     expect(commenting.calls).toEqual([]);
 
+    const admin = userPrincipal(crypto.randomUUID(), WORKSPACE, "admin");
+    const approver = {
+      caller: callerFor(admin, { kind: "web" }, "request-1"),
+      principal: admin,
+      ownerId: WORKSPACE,
+    };
     const approving = harness({ state: "pushing" });
     approving.saved.push(pulled);
-    await approving.service.comment(actor, SESSION, PUSH, {
+    await approving.service.comment(approver, SESSION, PUSH, {
       readBody: async () => ({ body: "Approver note" }),
     });
     expect(approving.calls).toEqual(["comment 7"]);

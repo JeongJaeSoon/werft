@@ -13,6 +13,7 @@ import type {
   ApproverCandidate,
   PrivateChannelPlace,
   RequestPlace,
+  SessionReachAct,
   SessionShare,
   SessionShareStore,
   SessionViewer,
@@ -20,7 +21,7 @@ import type {
   SetSessionShareInput,
   SetSessionShareResult,
 } from "@werft-ai/platform";
-import { receiptActorOf } from "@werft-ai/platform";
+import { decideReach, receiptActorOf } from "@werft-ai/platform";
 import {
   and,
   asc,
@@ -98,6 +99,9 @@ const shareScope = sql`coalesce((SELECT ${sessionShares.scope} FROM ${sessionSha
  * than leaks. The one test of it, for every read and act.
  */
 export const behindPrivateChannel = sql`(${shareScope} = 'private_channel' OR EXISTS (SELECT 1 FROM ${conversations} pc WHERE pc.id = ${sessions}.parent_conversation_id AND pc.kind = 'channel' AND ${channelKindOf(sql`pc`)} IS DISTINCT FROM 'public_channel'))`;
+
+/** Its parent conversation is a channel a binding calls public. */
+export const inPublicChannel = sql`EXISTS (SELECT 1 FROM ${conversations} oc WHERE oc.id = ${sessions}.parent_conversation_id AND oc.kind = 'channel' AND ${channelKindOf(sql`oc`)} = 'public_channel')`;
 
 // Session share scopes. Lock order: the people involved (users, then
 // memberships), the session, the named teams, then the share row; the whole
@@ -223,17 +227,26 @@ export async function sessionCostsSeen(
  * on it: who may see the conversation (`conversationSeenBy`). A session no
  * conversation asked for has none. Then its share: `workspace` reaches every
  * member, save that a session of an agent with a managing team reaches only
- * those inside the agent. Read at this decision, so a new managing team or a
- * member leaving the team applies to sessions already made.
+ * those inside the agent, and in a public channel those who may use it. Read
+ * at this decision, so a new managing team or a member leaving the team
+ * applies to sessions already made. A guest is held from one told of other
+ * channels, whichever channels they are in.
+ *
+ * With `act`, whether they may do that to it instead (`decideReach`).
  */
-export function sessionVisibleTo(db: Database, viewer: SessionViewer): SQL {
+export function sessionVisibleTo(
+  db: Database,
+  viewer: SessionViewer,
+  act: SessionReachAct = "view_session",
+): SQL {
   const at = sql`${sessions}.parent_conversation_id`;
   return withinShare(
     db,
     viewer,
+    act,
     // A share still the channel's holds its members alone, though the channel
     // is public now.
-    sql`(CASE WHEN ${shareScope} = 'private_channel' THEN ${uuidIn(at, presentIn(viewer))}
+    sql`${viewer.guest ? sql`NOT ${sessions}.closed_to_guests AND ` : sql``}(CASE WHEN ${shareScope} = 'private_channel' THEN ${uuidIn(at, presentIn(viewer))}
       WHEN ${at} IS NULL THEN true
       ELSE ${conversationVisibleTo(viewer, at)} END)`,
   );
@@ -258,8 +271,8 @@ const presentIn = (viewer: SessionViewer): readonly string[] =>
 /** Recheck the database share for turns admitted under the channel policy:
  * which of the sessions are still shared with who asked. Slack membership
  * cannot be queried under the session lock, so a person's door is the
- * policy's call. A key never passes a private channel's, including when the
- * channel became private later.
+ * policy's call, and whether they may use the agent the caller's. A key never
+ * passes a private channel's, including when the channel became private later.
  */
 export async function submittedSessionsInShare(
   db: Database,
@@ -276,6 +289,7 @@ export async function submittedSessionsInShare(
         withinShare(
           db,
           viewer,
+          "view_session",
           person ? sql`true` : sql`NOT ${behindPrivateChannel}`,
         ),
       ),
@@ -283,14 +297,29 @@ export async function submittedSessionsInShare(
   return new Set(rows.map((row) => row.id));
 }
 
-// Past `door`, the share's own rule; a channel's share has no other.
+/**
+ * What `act` lets someone do who may use the agent without being inside it, to
+ * a workspace session of a public channel (`inPublicChannel`).
+ */
+export const usageReachesPublicly = (act: SessionReachAct): boolean =>
+  decideReach({ relation: "usage", place: "public_channel", act }).allowed;
+
+// Past `door`, the share's own rule; a channel's share has no other. The door
+// of a public channel has asked whether the viewer may use the agent. A guest
+// let into the channel is given no more than before.
 const withinShare = (
   db: Database,
-  viewer: SessionViewerIdentity,
+  viewer: SessionViewerIdentity & Pick<SessionViewer, "guest">,
+  act: SessionReachAct,
   door: SQL,
 ): SQL =>
   sql`(${door} AND ${anyOf([
     sql`${shareScope} = 'private_channel'`,
+    ...(viewer.userId !== null &&
+    viewer.guest === undefined &&
+    usageReachesPublicly(act)
+      ? [sql`(${shareScope} = 'workspace' AND ${inPublicChannel})`]
+      : []),
     sql`(${shareScope} = 'workspace' AND ${workspaceWide(db, viewer)})`,
     ...ownedBy(viewer),
     ...sharedWith(viewer),
@@ -307,8 +336,8 @@ const workspaceWide = (db: Database, viewer: SessionViewerIdentity): SQL =>
  * Candidate sets that together hold every session sessionVisibleTo shows
  * `viewer`, each found from the viewer's side where an index allows: what
  * they made, what names them or one of their teams, their private channels,
- * and the workspace-wide rest. None is a grant: AND each with
- * sessionVisibleTo. A count that stops early reads each one apart, so a
+ * the channels of the agents they may use, and the workspace-wide rest. None
+ * is a grant: AND each with sessionVisibleTo. A count that stops early reads each one apart, so a
  * viewer who sees few sessions is not left scanning for more.
  */
 export function sessionVisibilityBranches(
@@ -329,6 +358,11 @@ export function sessionVisibilityBranches(
     ...(present.length === 0
       ? []
       : [uuidIn(sql`${sessions}.parent_conversation_id`, present)]),
+    ...(userId === null
+      ? []
+      : [
+          sql`${sessions}.parent_conversation_id IN (SELECT uc.id FROM ${conversations} uc WHERE uc.kind = 'channel' AND ${uuidIn(sql`uc.agent_id`, viewer.agentIds)})`,
+        ]),
     workspaceWide(db, viewer),
   ];
 }
@@ -361,8 +395,8 @@ export function sessionRelationIs(
 /**
  * How many live members read the session by sessionVisibleTo's own rule: of
  * those who pass the door of where it was asked for, its creator, the people
- * or teams it is shared with, and for `workspace` every member, or only those
- * inside a managed agent. Each person once. Null where
+ * or teams it is shared with, and for `workspace` every member, or outside a
+ * public channel only those inside a managed agent. Each person once. Null where
  * a Slack channel's membership decides (a private channel) or the session is
  * in no workspace: neither is a count of members.
  */
@@ -386,7 +420,7 @@ export async function sessionAudienceCount(
         aud_u.id = ${sessions}.created_by_user_id
         OR (${scope} = 'people' AND aud_u.id IN (SELECT aud_st.user_id FROM ${sessionShareTargets} aud_st WHERE aud_st.session_id = ${sessions}.id))
         OR (${scope} = 'team' AND aud_u.id IN (SELECT aud_mm.user_id FROM ${sessionShareTargets} aud_st JOIN member_teams aud_mt ON aud_mt.id = aud_st.team_id AND aud_mt.archived_at IS NULL JOIN member_team_members aud_mm ON aud_mm.team_id = aud_mt.id AND aud_mm.removed_at IS NULL WHERE aud_st.session_id = ${sessions}.id))
-        OR (${scope} = 'workspace' AND (NOT ${managedAgentSession} OR EXISTS (SELECT 1 FROM ${agentReleases} aud_ar WHERE aud_ar.id = ${sessions}.agent_release_id AND ${insideAgent(db, sql`${sessions}.workspace_id`, reader, sql`aud_ar.agent_id`)})))
+        OR (${scope} = 'workspace' AND (NOT ${managedAgentSession} OR ${inPublicChannel} OR EXISTS (SELECT 1 FROM ${agentReleases} aud_ar WHERE aud_ar.id = ${sessions}.agent_release_id AND ${insideAgent(db, sql`${sessions}.workspace_id`, reader, sql`aud_ar.agent_id`)})))
       )
     ) END AS count
     FROM ${sessions} WHERE ${sessions.id} = ${sessionId}`);
@@ -409,6 +443,8 @@ async function readShare(
       updatedBy: sessionShares.updatedBy,
       updatedAt: sessionShares.updatedAt,
       audienceLimited: sql<boolean>`(${sessions}.workspace_id IS NOT NULL AND ${managedAgentSession})`,
+      behindDoor: sql<boolean>`${behindPrivateChannel}`,
+      publicChannel: sql<boolean>`${inPublicChannel}`,
     })
     .from(sessions)
     .leftJoin(sessionShares, eq(sessionShares.sessionId, sessions.id))
@@ -425,15 +461,27 @@ async function readShare(
     .orderBy(asc(sessionShareTargets.addedAt), asc(sessionShareTargets.id));
   // A row at revision 0 is the placeholder a first change locks on.
   const changed = row.revision !== null && row.revision > 0;
+  const scope = (changed ? row.scope : "workspace") as SessionShareScope;
+  const audience =
+    scope === "private_channel"
+      ? "channel_members"
+      : row.behindDoor
+        ? undefined
+        : !row.audienceLimited
+          ? "workspace"
+          : row.publicChannel
+            ? "agent_users"
+            : "managing_team";
   return {
     sessionId: row.sessionId,
-    scope: (changed ? row.scope : "workspace") as SessionShareScope,
+    scope,
     userIds: targets.flatMap((t) => (t.userId === null ? [] : [t.userId])),
     teamIds: targets.flatMap((t) => (t.teamId === null ? [] : [t.teamId])),
     revision: changed ? (row.revision ?? 0) : 0,
     updatedBy: changed ? row.updatedBy : null,
     updatedAt: changed ? row.updatedAt : null,
     audienceLimited: row.audienceLimited === true,
+    ...(audience && { audience }),
   };
 }
 
@@ -749,7 +797,7 @@ export function createPostgresSessionShareStore(
   db: Database,
 ): SessionShareStore {
   return {
-    async visibleTo(ownerId, sessionId, viewer) {
+    async visibleTo(ownerId, sessionId, viewer, act) {
       if (!UUID.test(sessionId)) return false;
       const [row] = await db
         .select({ id: sessions.id })
@@ -758,7 +806,7 @@ export function createPostgresSessionShareStore(
           and(
             eq(sessions.id, sessionId.toLowerCase()),
             eq(sessions.ownerId, ownerId),
-            sessionVisibleTo(db, viewer),
+            sessionVisibleTo(db, viewer, act),
           ),
         )
         .limit(1);

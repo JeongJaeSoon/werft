@@ -59,6 +59,7 @@ function serviceWith(
     service: createAgentWorkspaceMcpService({
       authorization: createAuthorizationPolicy({}),
       store,
+      connections: { list: async () => [] },
     }),
   };
 }

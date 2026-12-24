@@ -28,7 +28,7 @@ import {
 import type { DecisionLog } from "./ports/decision-log.ts";
 import { SessionServiceError } from "./service-errors.ts";
 
-// Design 4.6 and A.3 step 2: a session outside its share does not exist,
+// A session outside its share does not exist,
 // save for what a manager does with a reason.
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
@@ -352,7 +352,7 @@ describe("a manager outside the share", () => {
   });
 });
 
-describe("audit read (D22)", () => {
+describe("audit read", () => {
   test("audit read is the primary owner's alone", async () => {
     const with_ = { justification: "security review" };
     for (const id of [PERSONS, OPEN]) {
@@ -407,7 +407,7 @@ describe("audit read (D22)", () => {
   });
 });
 
-describe("session.share (D21)", () => {
+describe("session.share", () => {
   // o allowed, x refused. Columns: other admin, admin, creator, member,
   // agent admin, service key, the creator's personal key.
   const WHO: Who[] = [
@@ -504,66 +504,6 @@ describe("session.approve (94S-798)", () => {
       expect(got.join("")).toBe(cells);
     });
   }
-
-  test("a key from before workspaces still answers what it sees", async () => {
-    const legacy = callerFor(
-      {
-        kind: "api_key",
-        id: "legacy",
-        owner_id: WORKSPACE,
-        workspace_id: null,
-        scopes: [...SESSION_SCOPE_VALUES],
-      },
-      { kind: "api" },
-      "r",
-    );
-    const decision = await createAuthorizationPolicy({
-      identity: {
-        reread: async (s) => ({ status: "ok", principal: s.principal }),
-      },
-      agents,
-      sessions,
-    }).authorize({
-      subject: legacy.subject,
-      action: "session.approve",
-      resource: { kind: "session", id: CREATORS_OPEN, owner_scope: WORKSPACE },
-      request_id: "r",
-    });
-    expect(decision.reason_code).toBe("ok");
-  });
-
-  test("a key from before workspaces still approves a session it started itself, as the quickstart's one key does", async () => {
-    const legacy = callerFor(
-      {
-        kind: "api_key",
-        id: "legacy",
-        owner_id: WORKSPACE,
-        workspace_id: null,
-        scopes: [...SESSION_SCOPE_VALUES],
-      },
-      { kind: "api" },
-      "r",
-    );
-    const decision = await createAuthorizationPolicy({
-      identity: {
-        reread: async (s) => ({ status: "ok", principal: s.principal }),
-      },
-      agents,
-      sessions: {
-        ...sessions,
-        originOf: async () => ({
-          creatorUserId: null,
-          creatorApiKeyId: "legacy",
-        }),
-      },
-    }).authorize({
-      subject: legacy.subject,
-      action: "session.approve",
-      resource: { kind: "session", id: CREATORS_OPEN, owner_scope: WORKSPACE },
-      request_id: "r",
-    });
-    expect(decision.reason_code).toBe("ok");
-  });
 
   test("a session link is not resolved to its session yet, so only a manager answers through one", async () => {
     const link = {

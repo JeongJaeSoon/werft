@@ -27,11 +27,12 @@ permissions:
 
 # Latest wins: every main run builds from its own commit and pushes its tag only
 # when the registry lacks it, so one run at a time cannot race another over a
-# tag. A run off main pushes nothing and gets a group of its own.
+# tag. A run off main pushes nothing: a pull request's newer push cancels its
+# older run, and a dispatch gets a group of its own.
 # tests/ci-concurrency.test.ts lists this group.
 concurrency:
-  group: ci-kind-node-${{ github.ref == 'refs/heads/main' && 'main' || github.run_id }}
-  cancel-in-progress: false
+  group: ci-kind-node-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && 'main') || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:

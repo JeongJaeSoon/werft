@@ -164,7 +164,6 @@ import type {
   RepositoryAttachmentStore,
   RepositoryPinStore,
 } from "../sessions/ports/repository-attachments.ts";
-import type { SessionPlaceObserver } from "../sessions/ports/session-place-observer.ts";
 import {
   hashTitleToken,
   type SessionTitler,
@@ -218,7 +217,10 @@ import {
   type McpEgressRequest,
 } from "./mcp-egress/mcp-egress.ts";
 import { mcpServerRefusalRecorder } from "./mcp-egress/mcp-server-refusal.ts";
-import { createWorkspaceMcpEgress } from "./mcp-egress/workspace-mcp-egress.ts";
+import {
+  createWorkspaceMcpEgress,
+  type WorkspaceMcpEgressDeps,
+} from "./mcp-egress/workspace-mcp-egress.ts";
 import {
   GITHUB_PACKAGE_REGISTRIES,
   PACKAGES_BINDING,
@@ -244,7 +246,6 @@ import type {
   WorkerTokenHash,
   WorkerUnitOfWork,
 } from "./ports/worker-unit-of-work.ts";
-import type { WorkspaceMcpEgressStore } from "./ports/workspace-mcp-egress.ts";
 import {
   createUpstreamMarking,
   type NetworkedUpstream,
@@ -530,16 +531,10 @@ export function createWorkerGateway(
     mcp?: McpEgressStore;
     // Absent, a workspace server's route is refused; the retired catalog
     // server's and `github` stay as they are.
-    workspaceMcp?: {
-      store: WorkspaceMcpEgressStore;
-      credentialFor: Parameters<
-        typeof createWorkspaceMcpEgress
-      >[0]["credentialFor"];
-      /** A server registered as public, judged again on every exchange. */
-      publicUpstream?: PublicUpstreamGate;
-      /** Asks Slack again about a session's channels told so long ago. */
-      observePlace?: SessionPlaceObserver;
-    };
+    workspaceMcp?: Omit<
+      WorkspaceMcpEgressDeps,
+      "privateUpstream" | "onReceiptError"
+    >;
     onMcpReceiptError?: (error: unknown) => void;
     onAnswerJudgeError?: Parameters<typeof standingAnswers>[4];
     // Called when the note on why a model was cut could not be written; the
@@ -652,7 +647,7 @@ export function createWorkerGateway(
         slug: string;
         apiBase: string;
       }) => Promise<string | null>;
-      // Pins an unpinned primary repository at claim (decision D11). Absent,
+      // Pins an unpinned primary repository at claim. Absent,
       // such a session's commits keep the image's author.
       commitPin?: {
         resolver: Pick<GitHubConnectionResolver, "resolve">;
@@ -674,8 +669,8 @@ export function createWorkerGateway(
   const { work, catalog, checkpoints, pending, neutralize } = deps;
 
   // Only a primary repository on a console App: the App it is pinned to
-  // pushes and opens its pull requests, so that App's bot wrote the commits
-  // (decision D11). Undefined leaves the field off the claim; null tells the
+  // pushes and opens its pull requests, so that App's bot wrote the commits.
+  // Undefined leaves the field off the claim; null tells the
   // worker to use the image's author.
   async function gitAuthorOf(
     attribution: (typeof deps)["attribution"],
@@ -2198,6 +2193,7 @@ export function createWorkerGateway(
     recordMcpServerRefusal: mcpServerRefusalRecorder(
       deps.workspaceMcp?.store,
       authorizedEgress,
+      deps.workspaceMcp,
     ),
 
     // A public registry carries no credential, so the gateway's part is the

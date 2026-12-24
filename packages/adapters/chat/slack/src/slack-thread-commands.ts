@@ -23,6 +23,7 @@ import {
   type ThreadConversationReadable,
   threadCommandOf,
 } from "@werft-ai/platform";
+import { slackAiLabelSuffix, withSlackAiLabel } from "./slack-ai-label.ts";
 import type { SlackBotApi } from "./slack-config-api.ts";
 import {
   authorizeSlackInput,
@@ -34,11 +35,7 @@ import { unescapeSlackText } from "./slack-entities.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { placeOf, withoutBotMention } from "./slack-mention.ts";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
-import {
-  sessionUrl,
-  slackAiLabelSuffix,
-  withSlackAiLabel,
-} from "./slack-outbox-render.ts";
+import { sessionUrl } from "./slack-outbox-render.ts";
 import { slackOwnershipLostNotice } from "./slack-prompts.ts";
 import { stoppedWorkNotice } from "./slack-stopped-work.ts";
 
@@ -186,14 +183,14 @@ type CommandPost = {
 };
 
 /**
- * The decision on a command about the thread's work, for `action`: the
+ * The decision on a command about the thread's work, for `action` on it: the
  * caller it goes on as, or what its writer is told instead, `refused` for a
  * right they lack; nothing told for the app or the channel gone.
  */
 async function decideOnWork(
   deps: ThreadCommandDeps,
   post: CommandPost,
-  work: { linkId: string },
+  resource: SlackInput["resource"],
   action: "session.read" | "session.submit",
   refused: SlackNotice,
 ): Promise<{ caller: Caller } | { told: SlackNotice[] }> {
@@ -207,7 +204,7 @@ async function decideOnWork(
     user: post.user,
     action,
     channel: { id: post.channelId, dm: post.dm },
-    resource: { kind: "session_link", id: work.linkId },
+    resource,
     requestId,
     connectUrl: deps.connectUrl,
   });
@@ -267,7 +264,7 @@ async function statusOf(
   const decided = await decideOnWork(
     deps,
     post,
-    work,
+    { kind: "session_link", id: work.linkId },
     "session.read",
     STATUS_NO_READ,
   );
@@ -369,8 +366,8 @@ async function sayMuted(
 
 /**
  * `!mute` / `!unmute`: the agent stops or goes on posting in the thread; its
- * reading and work go on either way. Work's thread only by whoever may
- * write to its session; a thread with no work, by anyone the agent hears.
+ * reading and work go on either way. Work's thread only by whoever may write
+ * to its session and control it; one with no work, by anyone the agent hears.
  * What the writer alone is told: that it was so already, or why not.
  */
 async function muteOf(
@@ -386,13 +383,17 @@ async function muteOf(
       muted,
     );
   } else {
-    const decided = await decideOnWork(deps, post, work, "session.submit", {
-      message: "muteNotPermitted",
+    const refused = { message: "muteNotPermitted" } as const;
+    const decide = (resource: SlackInput["resource"]) =>
+      decideOnWork(deps, post, resource, "session.submit", refused);
+    const writes = await decide({ kind: "session_link", id: work.linkId });
+    if ("told" in writes) return writes.told;
+    const controls = await decide({
+      kind: "session",
+      id: work.sessionId,
+      sessionAct: "control",
     });
-    if ("told" in decided) return decided.told;
-    if ((await seenSession(deps, decided.caller, work.sessionId)) === null) {
-      return [{ message: "muteNotPermitted" }];
-    }
+    if ("told" in controls) return [refused];
     const link = { id: work.linkId, sessionId: work.sessionId };
     went = (await deps.sessionLinks.setMuted(link, muted)) ? "changed" : "same";
   }

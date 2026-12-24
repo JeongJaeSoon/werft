@@ -121,6 +121,7 @@ const serviceWith = (
     sourceMarks: createMemorySlackSourceMarkStore().store,
     mirrorEchoes: { matchMirrorEcho: async () => "no_candidate" },
     people: people.store,
+    searchPasses: { seal: () => "sealed" },
   });
 const service = serviceWith(openSlackEventsGate);
 const receives = { count: 0 };
@@ -654,6 +655,7 @@ describe("POST /v1/slack/events/{agent_id}", () => {
       sourceMarks: createMemorySlackSourceMarkStore().store,
       mirrorEchoes: { matchMirrorEcho: async () => "no_candidate" },
       people: people.store,
+      searchPasses: { seal: () => "sealed" },
     });
     const slowPost = appWith(slowService);
     const body = mention("Ev0SLOWDB");

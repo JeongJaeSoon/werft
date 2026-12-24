@@ -26,6 +26,7 @@ import {
   workspaces,
 } from "../schema.ts";
 import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
+import { idOf, person } from "../testing/people.ts";
 import { fixtureRelease, TEST_MODEL } from "../testing/spec-pins.ts";
 import { sourceDeletedTransition } from "./source-deletion.ts";
 
@@ -406,12 +407,14 @@ describe("a deleted source stops the session", () => {
       mark(workspaceId, A),
     );
     expect((await row(sessionId)).admissionState).toBe("pausing");
+    // A Slack session with no conversation is its requester's to answer.
+    const requester = await person(db, workspaceId, "member");
     await db
-      .update(sessions)
-      .set({ workspaceId: null })
-      .where(eq(sessions.id, sessionId));
+      .update(turns)
+      .set({ requesterKind: "user", requesterId: idOf(requester) })
+      .where(eq(turns.id, turn.id));
     const answered = await createPostgresPendingRequests(db).answerAtomic({
-      principal: OWNER,
+      principal: { ...requester, ownerId: OWNER.ownerId },
       sessionId,
       idempotencyKey: crypto.randomUUID(),
       payloadHash: "answer",

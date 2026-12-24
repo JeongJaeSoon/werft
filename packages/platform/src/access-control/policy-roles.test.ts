@@ -23,7 +23,7 @@ import {
 } from "./policy.ts";
 import { requirePermitted } from "./require-permitted.ts";
 
-// Design 4.1, the role table: one row per action, one column per subject.
+// The role table has one row per action and one column per subject.
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const AGENT_A = "019a0000-0000-7000-8000-00000000a0a1";
@@ -340,7 +340,7 @@ const TABLE: [
   ["복구 결정", "session.recover", { kind: "session", id: SESSION_A }, "oxxoo"],
 ];
 
-describe("design 4.1 role table", () => {
+describe("role table", () => {
   test("assignments affect only the named actions and the key creator's own access", async () => {
     const session = { kind: "session", id: SESSION_A } as const;
     const team = {
@@ -914,7 +914,7 @@ describe("reading an agent: who is inside it (agent-rbac (b))", () => {
   });
 });
 
-describe("starting a session: only those inside the agent (agent-rbac (b))", () => {
+describe("starting a session: whoever may use the agent", () => {
   const TEAM_MEMBER = "019a0000-0000-7000-8000-0000000000c5";
   const RELEASE = "019a0000-0000-7000-8000-00000000d0a1";
   const inside: AgentAuthority = {
@@ -927,6 +927,12 @@ describe("starting a session: only those inside the agent (agent-rbac (b))", () 
     },
     async agentOfRelease() {
       return AGENT_A;
+    },
+    // Open to the workspace: anyone in it but a key no person stands behind.
+    async usageOf(_workspaceId, _agentId, who) {
+      return who.userId === null && who.keyAgentId === null
+        ? { allowed: false }
+        : { allowed: true, basis: "public", teamId: null };
     },
   };
   const start = { kind: "session", id: null, agent_id: AGENT_A } as const;
@@ -978,27 +984,22 @@ describe("starting a session: only those inside the agent (agent-rbac (b))", () 
     O: user("member", USERS.member),
   };
 
-  test("an admin, the agent's admin and its team start it; a member outside does not", async () => {
+  test("an admin, the agent's admin, its team and a member outside start an open agent", async () => {
     const got: Record<string, string> = {};
     for (const [who, principal] of Object.entries(WHO)) {
       got[who] = await reason(principal);
     }
-    expect(got).toEqual({ W: "ok", L: "ok", T: "ok", O: "role" });
+    expect(got).toEqual({ W: "ok", L: "ok", T: "ok", O: "ok" });
   });
 
-  test("a personal key starts as its creator; an agent key is inside its agent; a key with neither is outside", async () => {
-    expect(
-      await reason(key(), {
-        keyCreator: { userId: TEAM_MEMBER, role: "member" },
-      }),
-    ).toBe("ok");
+  test("a personal key starts as its creator; an agent key its agent; a key with neither nothing", async () => {
     expect(
       await reason(key(), {
         keyCreator: { userId: USERS.member, role: "member" },
       }),
-    ).toBe("role");
+    ).toBe("ok");
     expect(await reason(key(), { keyAgentId: AGENT_A })).toBe("ok");
-    expect(await reason(key())).toBe("role");
+    expect(await reason(key())).toBe("agent_private");
   });
 
   test("a message to a session already started is not a start", async () => {

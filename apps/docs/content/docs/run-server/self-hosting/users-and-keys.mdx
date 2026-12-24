@@ -134,11 +134,14 @@ key의 만료는 발급할 때 정해진다. [로그인과 키의 최대 수명]
 
 ### 3. 폐기 연락과 실행 권한
 
-사용자에게 key를 폐기할 연락 경로를 전달한다. 개인 key는 만든 사람이 **내 계정 › 개인 API 키**에서 폐기하고, 에이전트 key는 admin이나 그 에이전트의 관리자가 폐기한다. 개인 key를 만든 사람이 폐기할 수 없으면 admin이 그 구성원을 비활성화한다([5단계](#5-멤버-내보내기와-인수)). 세션의 실행 권한은 checkout의 운영자 CLI로 회수하고 복원한다.
+사용자에게 key를 폐기할 연락 경로를 전달한다. 개인 key는 만든 사람이 **내 계정 › 개인 API 키**에서 폐기하고, 에이전트 key는 admin이나 그 에이전트의 관리자가 폐기한다. 개인 key를 만든 사람이 폐기할 수 없으면 admin이 그 구성원을 비활성화한다([5단계](#5-멤버-내보내기와-인수)).
+
+세션의 실행 권한은 workspace admin이 admin 로그인 세션으로 API를 불러 회수하고 복원한다. `POST /v1/admin/sessions/{id}/execution-revocation`과 `POST /v1/admin/sessions/{id}/execution-restore`에 `{"reason": "<text>"}`를 보낸다. 화면은 아직 없다. 그 workspace의 세션만, 세션 id를 알 때만 된다. 공유 범위와 비공개 채널에 상관없이 되며, 응답과 기록에는 세션 내용이 담기지 않는다. API key로는 부를 수 없다.
+
+admin이 복원할 수 없는 회수는 서버에서 운영자 CLI로 복원한다.
 
 ```bash
 API_CONTAINER='<api-container-id-from-this-installation>'
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/grants.ts revoke <session_id> --reason <text>
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/grants.ts restore <session_id> --reason <text>
 ```
 
@@ -147,12 +150,10 @@ API_CONTAINER는 이 설치의 status와 Docker project label로 확인한 API �
 | 작업 | 효과 |
 | --- | --- |
 | key revoke | 그 key의 후속 API 인증을 막는다. 이미 시작한 세션 실행을 중지하는 명령이 아니다 |
-| grants revoke | 지정한 세션의 실행 권한과 자격 증명을 회수하고 실행 종료를 요청한다 |
-| grants restore | execution 부재가 확인된 뒤 실행 권한을 복원한다. 폐기한 API key를 되살리지 않는다 |
+| 실행 권한 회수 | 지정한 세션의 실행 권한과 자격 증명을 회수하고 실행 종료를 요청한다 |
+| 실행 권한 복원 | execution 부재가 확인된 뒤 실행 권한을 복원한다. 폐기한 API key를 되살리지 않는다 |
 
-같은 회수와 복원을 하는 화면은 준비 중이다. 그때까지는 예외로, workspace admin이 컨테이너에 들어가지 않고 admin 로그인 세션으로 API를 부른다: `POST /v1/admin/sessions/{id}/execution-revocation`과 `POST /v1/admin/sessions/{id}/execution-restore`에 `{"reason": "<text>"}`를 보낸다. 그 workspace의 세션만, 세션 id를 알 때만 된다. 공유 범위와 비공개 채널에 상관없이 되며, 응답과 기록에는 세션 내용이 담기지 않는다. API key로는 부를 수 없다.
-
-호스트 운영자가 `grants revoke`로 회수한 세션은 운영자만 `grants restore`로 복원한다. admin이 복원을 부르면 409 `REQUEST_STALE`(`details.reason_code`는 `operator_revoked`)로 거절되고 아무것도 바뀌지 않는다. 누가 회수했는지 기록되지 않은 회수도 운영자의 회수로 본다. `reason`은 세션 이벤트에 남아, 그 세션을 볼 수 있는 사람(member 포함)이 읽는다.
+예전에 서버의 `grants revoke`로 회수한 세션과 누가 회수했는지 기록되지 않은 세션은 운영자만 `grants restore`로 복원한다. admin이 복원을 부르면 409 `REQUEST_STALE`(`details.reason_code`는 `operator_revoked`)로 거절되고 아무것도 바뀌지 않는다. `reason`은 세션 이벤트에 남아, 그 세션을 볼 수 있는 사람(member 포함)이 읽는다.
 
 ### 4. 개인 key
 
@@ -256,7 +257,7 @@ admin에게도 공유 범위 밖 세션은 목록·상세·turn에 보이지 않
 
 ### 9. Slack 운영자 CLI
 
-평소 Slack 앱 설치와 봇 허용 목록은 콘솔에서 다룬다([Slack 연결과 설정](/integrations/slack)). 수동으로 만든 Slack 앱을 등록하거나 장애를 복구할 때만 운영자 CLI(`slack-install.ts`, `slack-app.ts`)를 사용한다.
+Slack 앱을 만들고 설치하는 일과 봇 허용 목록은 콘솔에서 다룬다([Slack 연결과 설정](/integrations/slack)). 계정 연결용 앱도 구성원이 처음 계정을 연결할 때 저절로 만들어진다. 그 생성이 멈췄거나 미리 만들어 둘 때만 운영자 CLI(`slack-app.ts create --kind link`)를 사용한다.
 
 #### API 컨테이너에서 실행
 
@@ -266,102 +267,39 @@ Slack 운영자 CLI는 api 이미지 안에 있으며 호스트의 저장소 che
 
 ```bash
 API_CONTAINER="$(docker ps -q --filter label=com.docker.compose.project=werft-test-ops --filter label=com.docker.compose.service=api)"
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/slack-app.ts create --kind link --workspace "$WORKSPACE_ID"
 ```
 
 [Kubernetes](/run-server/self-hosting/kubernetes)에서는 [설치의 context·namespace·fullname 확인](/run-server/self-hosting/kubernetes#준비물)을 따른 뒤 api 컨테이너에서 실행한다.
 
 ```bash
-kubectl -n werft exec deploy/werft-api -c api -- bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>
+kubectl -n werft exec deploy/werft-api -c api -- bun run apps/control-host/src/cli/slack-app.ts create --kind link --workspace "$WORKSPACE_ID"
 ```
 
 저장소 checkout의 로컬 스택에서는 다음과 같이 실행한다.
 
 ```bash
-docker compose --profile apps exec -T api bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>
+docker compose --profile apps exec -T api bun run apps/control-host/src/cli/slack-app.ts create --kind link --workspace "$WORKSPACE_ID"
 ```
 
-#### 수동 Slack 설치 등록
-
-Slack에서 손으로 만들어 설치한 앱은 bot token으로 설치를 등록한다. 앱에는 `users:read` bot scope가 필요하며, 토큰은 명령 인자로 넘기지 않고 `SLACK_BOT_TOKEN` 환경 변수로만 전달한다.
-
-단일 서버 설치에서는 `docker exec -e`로 셸 변수를 전달한다.
-
-```bash
-API_CONTAINER="$(docker ps -q --filter label=com.docker.compose.project=werft-test-ops --filter label=com.docker.compose.service=api)"
-read -rs SLACK_BOT_TOKEN && export SLACK_BOT_TOKEN
-docker exec -e SLACK_BOT_TOKEN "$API_CONTAINER" \
-  bun run apps/control-host/src/cli/slack-install.ts register --workspace "$WS" --app-id A0123ABCD
-unset SLACK_BOT_TOKEN
-```
-
-Kubernetes에서는 `kubectl exec`에 환경 변수 옵션이 없으므로 stdin으로 토큰을 넘긴다.
-
-```bash
-read -rs SLACK_BOT_TOKEN
-printf '%s\n' "$SLACK_BOT_TOKEN" | kubectl -n werft exec -i deploy/werft-api -c api -- sh -c \
-  'IFS= read -r SLACK_BOT_TOKEN && export SLACK_BOT_TOKEN && exec bun run apps/control-host/src/cli/slack-install.ts register --workspace "$1" --app-id "$2"' \
-  sh "$WS" A0123ABCD
-unset SLACK_BOT_TOKEN
-```
-
-로컬 스택에서는 package script를 사용한다.
-
-```bash
-read -rs SLACK_BOT_TOKEN && export SLACK_BOT_TOKEN
-bun run slack-install register --workspace "$WS" --app-id A0123ABCD
-unset SLACK_BOT_TOKEN
-```
-
-같은 명령을 다시 실행하면 기존 설치를 재확인한다. 실패 시 종료 코드는 다음과 같다.
-
-| 종료 코드 | 뜻 |
-| --- | --- |
-| 0 | 확인된 설치가 있다 |
-| 1 | 그 밖의 오류 |
-| 2 | 인자나 환경 변수가 잘못됐다 |
-| 3 | Slack이 token을 거절했거나 Slack에 닿지 않는다 |
-| 4 | 앱과 팀이 다른 워크스페이스에 속한다(`workspace_conflict`) |
-| 5 | 등록하는 동안 설치가 해제됐다(`revoked`) |
-| 6 | 워크스페이스가 없다(`workspace_not_found`) |
-| 7 | token이 `--app-id`와 다른 앱의 것이다(`app_mismatch`) |
-
-#### Slack 앱 생성·마무리·봇 허용 CLI
+#### 멈춘 생성을 다시 시작하기
 
 `slack-app.ts`는 `DATABASE_URL`, `PLATFORM_SECRET_KEY`(또는 `PLATFORM_SECRET_KEY_FILE`), `CONSOLE_ORIGIN`을 사용한다. 계정 연결 앱 생성 응답을 잃어 `uncertain: true`가 뜬 뒤 60초가 지나면 `api.slack.com/apps`에서 중복 앱을 지우고 `--replace-uncertain`으로 다시 만든다.
 
 ```bash
-bun run apps/control-host/src/cli/slack-app.ts create --workspace "$WORKSPACE_ID" --agent <agent_id>
 bun run apps/control-host/src/cli/slack-app.ts create --kind link --workspace "$WORKSPACE_ID" --replace-uncertain
-bun run apps/control-host/src/cli/slack-app.ts finalize --agent <agent_id>
-bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>
-bun run apps/control-host/src/cli/slack-app.ts allow-bot --agent <agent_id> --bot <bot_user_id>
-bun run apps/control-host/src/cli/slack-app.ts disallow-bot --agent <agent_id> --bot <bot_user_id>
 ```
-
-| 하위 명령 | 하는 일 |
-| --- | --- |
-| `create --workspace … --agent …` | 에이전트용 Slack 앱을 만든다 |
-| `create --kind link --workspace …` | 워크스페이스 계정 연결용 앱을 만든다(`--replace-uncertain`으로 멈춘 생성 교체) |
-| `finalize --agent …` | 이벤트 요청 주소를 담아 에이전트 앱 manifest를 다시 보낸다 |
-| `list-bots --agent …` | 에이전트가 응답하는 봇 허용 목록을 조회한다 |
-| `allow-bot --agent … --bot …` | 봇을 허용 목록에 추가하고 `set_slack_allowed_bots` receipt를 남긴다 |
-| `disallow-bot --agent … --bot …` | 봇을 허용 목록에서 제거하고 `set_slack_allowed_bots` receipt를 남긴다 |
 
 | 종료 코드 | 뜻 |
 | --- | --- |
-| 0 | 생성·마무리·봇 명령 성공 |
+| 0 | 앱을 만들었거나 이미 있다 |
 | 1 | 예기치 않은 오류 |
 | 2 | 인자 사용법 오류 |
 | 3 | App Configuration Token이 없거나 Slack이 거절했다 |
-| 4 | 에이전트·워크스페이스 또는 생성된 앱을 찾지 못했다 |
-| 5 | 에이전트를 아직 게시하지 않았다 |
+| 4 | 워크스페이스를 찾지 못했다 |
 | 6 | 앱이 아직 생성 중(60초 전)이거나 삭제 중이다 |
 | 7 | Slack 거절 또는 통신 실패 |
-| 8 | 이벤트 https 주소가 설정되지 않았다(`events_url_unset`) |
 | 9 | 저장된 비밀값을 열 수 없다(`master_key_mismatch`) |
-| 10 | 봇 추가가 거절됐거나 허용 봇이 20개를 넘게 된다 |
-| 11 | 에이전트 Slack 앱이 설치되지 않았다 |
 
 ## 확인
 

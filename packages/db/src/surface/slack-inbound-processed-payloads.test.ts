@@ -1,164 +1,81 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
-import { PGlite } from "@electric-sql/pglite";
-import type { SlackInboundEventStatus } from "@werft-ai/contracts";
-import { eq, sql } from "drizzle-orm";
-import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import { migrate } from "../migrate.ts";
+import type { PGlite } from "@electric-sql/pglite";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { slackApps, slackInboundEvents, workspaces } from "../schema.ts";
-import { fixtureAgent } from "../testing/fixture-agent.ts";
-import { fixtureTeam } from "../testing/fixture-team.ts";
-import {
-  countSlackInboundPayloads,
-  purgeFailedSlackInboundPayloads,
-  purgeProcessedSlackInboundPayloads,
-} from "./slack-inbound-events.ts";
+import { processedSlackInboundPayloadPurge } from "./slack-inbound-events.ts";
+
+const HOUR_MS = 60 * 60_000;
 
 let client: PGlite;
-let db: PgliteDatabase<typeof schema>;
+let db: Database;
+let now: number;
 
-beforeAll(async () => {
-  client = new PGlite();
-  db = drizzle(client, { schema });
-  await migrate(db, {
-    migrationsFolder: join(import.meta.dir, "../../migrations"),
-  });
+beforeEach(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+  now = Date.now();
+  // The workspace, agent and app the rows name are not under test.
+  await client.exec("SET session_replication_role = replica");
 });
+afterEach(() => client.close());
 
-afterAll(async () => {
-  await client.close();
-});
-
-const DAY_MS = 24 * 60 * 60_000;
-
-/** Rows as the releases before payloads were cleared left them. */
-async function seed() {
-  const workspaceId = randomUUID();
-  await db
-    .insert(workspaces)
-    .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "ws" });
-  const agentId = randomUUID();
-  await fixtureAgent(db, {
-    id: agentId,
-    workspaceId,
-    managingTeamId: await fixtureTeam(db, workspaceId),
-    slug: `a-${agentId.slice(0, 8)}`,
-    name: "Notes",
-  });
-  const slackAppId = randomUUID();
-  await db.insert(slackApps).values({
-    id: slackAppId,
-    workspaceId,
-    kind: "agent",
-    agentId,
-    state: "created",
-    appId: "A0D4",
-    clientId: "1.1",
-    redirectUrl: "https://console.example/cb",
-  });
-  let n = 0;
-  const insert = async (
-    status: SlackInboundEventStatus,
-    input: { payload: boolean; daysAgo?: number },
-  ) => {
-    n += 1;
-    const eventId = `Ev${n}`;
-    await db.insert(slackInboundEvents).values({
-      id: randomUUID(),
-      workspaceId,
-      agentId,
-      slackAppId,
-      teamId: "T0D4",
-      appId: "A0D4",
-      eventId,
-      eventType: "app_mention",
+/** A row as a release that kept a processed event's payload left it. */
+const event = (status: string, payload = true) =>
+  client.query(
+    `INSERT INTO slack_inbound_events (id, workspace_id, agent_id, slack_app_id, team_id, app_id, event_id, event_type, status, payload, received_at)
+     VALUES ($1, $2, $2, $2, 'T0', 'A0', $3, 'app_mention', $4, $5, now() - interval '40 days')`,
+    [
+      randomUUID(),
+      randomUUID(),
+      randomUUID(),
       status,
-      dropReason: status === "dropped" ? "bot_message" : null,
-      payload: input.payload
-        ? { event_id: eventId, event: { text: "hi" } }
-        : null,
-      receivedAt: new Date(Date.now() - (input.daysAgo ?? 30) * DAY_MS),
-    });
-    return eventId;
-  };
-  const processed = [];
-  for (let i = 0; i < 5; i++)
-    processed.push(await insert("processed", { payload: true }));
-  return {
-    processed,
-    cleared: await insert("processed", { payload: false }),
-    received: await insert("received", { payload: true }),
-    failedRecent: await insert("failed", { payload: true, daysAgo: 6 }),
-    failedOld: await insert("failed", { payload: true, daysAgo: 8 }),
-    dropped: await insert("dropped", { payload: false }),
-  };
-}
-
-async function payloadOf(eventId: string) {
-  const [row] = await db
-    .select({ payload: slackInboundEvents.payload })
-    .from(slackInboundEvents)
-    .where(eq(slackInboundEvents.eventId, eventId));
-  if (row === undefined) throw new Error(`no row ${eventId}`);
-  return row.payload;
-}
-
-test("clears processed rows' payloads in batches and leaves received and failed rows; a second run is the same", async () => {
-  const rows = await seed();
-  const receivedBefore = await payloadOf(rows.received);
-  const before = { received: 1, dropped: 0, processed: 5, failed: 2 };
-  expect(await countSlackInboundPayloads(db, { pageSize: 1000 })).toEqual(
-    before,
+      payload ? '{"event":{"text":"hi"}}' : null,
+    ],
   );
-  // A page smaller than the table walks it in several statements.
-  expect(await countSlackInboundPayloads(db, { pageSize: 3 })).toEqual(before);
-
-  // Ten rows in batches of two.
-  expect(
-    await purgeProcessedSlackInboundPayloads(db, { batchSize: 2 }),
-  ).toEqual({
-    cleared: 5,
-    batches: 5,
-  });
-  const after = { received: 1, dropped: 0, processed: 0, failed: 2 };
-  expect(await countSlackInboundPayloads(db, { pageSize: 3 })).toEqual(after);
-  for (const id of rows.processed) expect(await payloadOf(id)).toBeNull();
-  expect(await payloadOf(rows.received)).toEqual(receivedBefore);
-  expect(await payloadOf(rows.failedRecent)).not.toBeNull();
-  // The reconciler's 7 days, not this pass, clear a failed row.
-  expect(await payloadOf(rows.failedOld)).not.toBeNull();
-
-  expect(
-    await purgeProcessedSlackInboundPayloads(db, { batchSize: 2 }),
-  ).toEqual({
-    cleared: 0,
-    batches: 5,
-  });
-  expect(await countSlackInboundPayloads(db, { pageSize: 1000 })).toEqual(
-    after,
+const held = async () =>
+  Object.fromEntries(
+    (
+      await client.query<{ status: string; n: number }>(
+        "SELECT status, count(*)::int AS n FROM slack_inbound_events WHERE payload IS NOT NULL GROUP BY status",
+      )
+    ).rows.map(({ status, n }) => [status, n]),
   );
+const purge = (options: { pageSize: number; budgetMs: number }) =>
+  processedSlackInboundPayloadPurge({
+    ...options,
+    restMs: 24 * HOUR_MS,
+    now: () => now,
+  });
 
-  // The reconciler still takes the old failed row, and only it.
-  expect(
-    await purgeFailedSlackInboundPayloads(db, { limit: 100, dryRun: false }),
-  ).toBe(1);
-  expect(await payloadOf(rows.failedRecent)).not.toBeNull();
+test("a processed event's old payload goes, page by page, and a received or failed one's stays", async () => {
+  for (let i = 0; i < 7; i++) await event("processed");
+  await event("processed", false);
+  await event("received");
+  await event("failed");
+  expect(await purge({ pageSize: 3, budgetMs: 1_000 })(db)).toBe(7);
+  expect(await held()).toEqual({ received: 1, failed: 1 });
 });
 
-test("an empty inbox counts zero in every status and runs no batch", async () => {
-  await db.execute(sql`DELETE FROM slack_inbound_events`);
-  expect(await countSlackInboundPayloads(db, { pageSize: 10 })).toEqual({
-    received: 0,
-    dropped: 0,
-    processed: 0,
-    failed: 0,
-  });
-  expect(
-    await purgeProcessedSlackInboundPayloads(db, { batchSize: 10 }),
-  ).toEqual({
-    cleared: 0,
-    batches: 0,
-  });
+test("a call stops at its time and the next goes on after its last page", async () => {
+  for (let i = 0; i < 5; i++) await event("processed");
+  const run = purge({ pageSize: 2, budgetMs: 0 });
+  expect(await run(db)).toBe(2);
+  expect(await run(db)).toBe(2);
+  expect(await run(db)).toBe(1);
+  expect(await held()).toEqual({});
+});
+
+test("at the end it rests a day, then walks again for a row left meanwhile", async () => {
+  const run = purge({ pageSize: 10, budgetMs: 1_000 });
+  await event("processed");
+  expect(await run(db)).toBe(1);
+  await event("processed");
+  now += 23 * HOUR_MS;
+  expect(await run(db)).toBe(0);
+  now += 2 * HOUR_MS;
+  expect(await run(db)).toBe(1);
+  expect(await held()).toEqual({});
 });

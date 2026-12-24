@@ -58,6 +58,7 @@ import {
   type McpAskPressResult,
   mcpAskRemembered,
 } from "./slack-account-ask.ts";
+import { slackAiLabelSuffix, withSlackAiLabel } from "./slack-ai-label.ts";
 import {
   SLACK_CARD_SETTLE_TIMING,
   settleSlackCards,
@@ -85,10 +86,8 @@ import { createListenPress, type ListenChanger } from "./slack-listen-press.ts";
 import {
   routineUrl,
   sessionUrl,
-  slackAiLabelSuffix,
   slackOutboxGuard,
   slackWerftNoticeEphemeral,
-  withSlackAiLabel,
 } from "./slack-outbox-render.ts";
 import type { Pressed, PressHost } from "./slack-press-host.ts";
 import {
@@ -420,7 +419,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   async function admit(
     pressed: Pressed,
     sessionId: string,
-    request: { pendingRequestId?: string },
+    request: { pendingRequestId?: string; sessionAct?: "control" },
     action: "session.approve" | "session.submit" = "session.approve",
     judged: {
       channelId?: string;
@@ -509,7 +508,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     value: SlackInteractionValue,
     card: SurfacePostedCardKey | null,
     action: "session.approve" | "session.submit",
-    request: { pendingRequestId?: string } = {},
+    request: Parameters<typeof admit>[2] = {},
   ): Promise<Allowed | { refused: string }> {
     const session = sessionIdSchema.safeParse(value.s);
     const link =
@@ -1225,6 +1224,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       value,
       { kind: "turn", turnId },
       "session.submit",
+      { sessionAct: "control" },
     );
     if ("refused" in admitted) return `refused:${admitted.refused}`;
     const now = await deps.sessions.getSession(admitted.caller, value.s);

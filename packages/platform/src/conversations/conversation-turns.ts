@@ -84,6 +84,11 @@ export type MentionTurnRequest = {
   };
   /** Who wrote the mention and each post of `carried`; a try again names none. */
   written: readonly WrittenPost[];
+  /**
+   * What Slack let the app search with for this message, sealed. A try again
+   * carries none: it went with the turn it was for.
+   */
+  searchPass?: string;
   traceContext?: string;
 };
 
@@ -1013,11 +1018,8 @@ export async function endMentionTurns(deps: {
 export interface ConversationTurnWakeup {
   /** Whether notices arrive now. While they do not, a wait polls as without one. */
   readonly listening: boolean;
-  /**
-   * Settles when a turn was queued or one ended (`next`), or when that turn
-   * ended, and on abort.
-   */
-  wait(of: "next" | ConversationTurnId, signal: AbortSignal): Promise<void>;
+  /** Settles when a turn was queued or one ended, and on abort. */
+  wait(signal: AbortSignal): Promise<void>;
 }
 
 /**
@@ -1030,8 +1032,7 @@ export const BEATING_RUNTIME_LEASE_RAN_OUT =
 
 /**
  * The control host's side of the conversation runtime's protocol, over a turn
- * queue: a runtime's long poll for its next turn and its report of one, and,
- * for whoever queues a turn, the wait for how it ended.
+ * queue: a runtime's long poll for its next turn and its report of one.
  */
 export function createConversationRuntimeTurns(deps: {
   queue: ConversationTurnQueue;
@@ -1081,10 +1082,10 @@ export function createConversationRuntimeTurns(deps: {
 
   // Called before the caller looks at the queue, so a change right after the
   // look still ends the wait.
-  const watch = (of: "next" | ConversationTurnId, stop?: AbortSignal) => {
+  const watch = (stop?: AbortSignal) => {
     if (deps.wakeup === undefined || !deps.wakeup.listening) {
       return {
-        wait: (until = Number.POSITIVE_INFINITY) =>
+        wait: (until: number) =>
           sleep(Math.min(pollMs, until - now().getTime())),
         done: () => {},
       };
@@ -1092,12 +1093,12 @@ export function createConversationRuntimeTurns(deps: {
     const over = new AbortController();
     const signal =
       stop === undefined ? over.signal : AbortSignal.any([over.signal, stop]);
-    const changed = deps.wakeup.wait(of, signal);
+    const changed = deps.wakeup.wait(signal);
     return {
       // Until the queue's next change by time alone, which sends no notice,
       // the fallback or `until`, whichever is first. A time already due is
       // looked at as soon as a poll would.
-      wait: async (until = Number.POSITIVE_INFINITY) => {
+      wait: async (until: number) => {
         const cap = Math.max(
           0,
           Math.min(fallbackPollMs, until - now().getTime()),
@@ -1181,6 +1182,10 @@ export function createConversationRuntimeTurns(deps: {
         input.takes?.includes(
           "follow_up_tools" satisfies ConversationTurnTake,
         ) === true;
+      const takesChannelReadTools =
+        input.takes?.includes(
+          "channel_read_tools" satisfies ConversationTurnTake,
+        ) === true;
       const takesInstructionsNotice =
         input.takes?.includes(
           "instructions_notice" satisfies ConversationTurnTake,
@@ -1193,7 +1198,7 @@ export function createConversationRuntimeTurns(deps: {
       for (;;) {
         if (input.stop?.aborted === true) return null;
         const at = now();
-        const change = watch("next", input.stop);
+        const change = watch(input.stop);
         try {
           const leased = await deps.queue.lease({
             runtimeId: input.runtimeId,
@@ -1218,12 +1223,13 @@ export function createConversationRuntimeTurns(deps: {
                     },
                   }),
             };
-            // Checked with the repository read and follow-up tools the turn
-            // was queued with; a runtime that did not say it takes them is
-            // handed none.
+            // Checked with the repository read, follow-up and channel read
+            // tools the turn was queued with; a runtime that did not say it
+            // takes them is handed none.
             const {
               repository_read_tools: repositoryReadTools,
               follow_up_tools: followUpTools,
+              channel_read_tools: channelReadTools,
               ...checked
             } = deps.topicSessions === undefined
               ? turn
@@ -1240,6 +1246,9 @@ export function createConversationRuntimeTurns(deps: {
                 : {}),
               ...(takesFollowUpTools && followUpTools !== undefined
                 ? { follow_up_tools: followUpTools }
+                : {}),
+              ...(takesChannelReadTools && channelReadTools !== undefined
+                ? { channel_read_tools: channelReadTools }
                 : {}),
             };
             // Names that cannot be read are left out the same way: the turn
@@ -1271,7 +1280,18 @@ export function createConversationRuntimeTurns(deps: {
       leaseId: ConversationTurnLeaseId;
       result: ConversationTurnResult;
     }): Promise<ConversationTurnReport> {
-      const recorded = await deps.queue.report({ ...input, now: now() });
+      // What a look-around's turn reported of a channel is its run's alone,
+      // and dropped once it may no longer be told: the queue keeps none of it.
+      const result: ConversationTurnResult =
+        input.result.outcome === "completed" &&
+        input.result.decision?.tool === "report_channel"
+          ? { outcome: "completed", text: input.result.text }
+          : input.result;
+      const recorded = await deps.queue.report({
+        ...input,
+        result,
+        now: now(),
+      });
       if (recorded === "recorded") {
         deps.topicSessions?.ended(
           input.turnId,
@@ -1312,23 +1332,5 @@ export function createConversationRuntimeTurns(deps: {
 
     /** What the runtime last said asking any API process, however long ago. */
     runtimeReport: () => deps.queue.runtimeReport(),
-
-    /** How the turn ended; null when it was never queued. */
-    async ended(
-      turnId: ConversationTurnId,
-      stop?: AbortSignal,
-    ): Promise<ConversationTurnOutcome | null> {
-      for (;;) {
-        const change = watch(turnId, stop);
-        try {
-          const outcome = await deps.queue.outcome(turnId, now());
-          if (outcome !== "pending") return outcome;
-          if (stop?.aborted === true) return null;
-          await change.wait();
-        } finally {
-          change.done();
-        }
-      }
-    },
   };
 }

@@ -15,7 +15,7 @@ outcome: "의심 세션을 끊고 기록을 모은 뒤 닫고 새 세션으로 �
 
 - **세션 id**: 세션 화면 주소에서 읽거나, worker 컨테이너·Pod의 `werft.session-id` label에서 찾는다([API key 없이 세션 내리기](/run-server/self-hosting/recover#api-key-없이-세션-내리기)).
 - **종료와 닫기**: 그 세션을 조작할 수 있는 사람의 로그인, 또는 `sessions:read`와 `sessions:control` 스코프 API key. 5단계에서 복구 결정 `close`를 보낼 수 있으면 같은 key에 `sessions:recover`도 있어야 한다. 공유 범위 밖의 세션은 workspace admin의 로그인 세션.
-- **권한 회수**: 이 설치의 API 컨테이너(또는 api Pod)에서 명령을 실행할 수 있는 운영자.
+- **권한 회수**: workspace admin의 로그인 세션.
 - **끊기와 기록**: workspace admin의 로그인 세션, egress proxy 로그를 읽을 수 있는 호스트·클러스터 권한.
 
 ## 단계
@@ -37,17 +37,16 @@ curl -sS -X POST "$API/v1/sessions/$SESSION/terminate" \
 
 ### 2. 실행 권한 회수
 
-1단계에서 종료했고 receipt가 `succeeded`면 실행도 이어 갈 길도 없으므로 3단계로 넘어간다. 긴급 정지로 멈춘 세션은 다시 켜면 이어 갈 수 있고, receipt가 아직 `accepted`면 실행이 내려가는 중이다. 그때는 운영자가 API 컨테이너에서 실행 권한을 회수한다(`--reason` 필수).
+1단계에서 종료했고 receipt가 `succeeded`면 실행도 이어 갈 길도 없으므로 3단계로 넘어간다. 긴급 정지로 멈춘 세션은 다시 켜면 이어 갈 수 있고, receipt가 아직 `accepted`면 실행이 내려가는 중이다. 그때는 workspace admin이 로그인 세션으로 실행 권한을 회수한다(`reason` 필수). 회수하는 화면은 아직 없어 API를 부른다. 세션 id만 있으면 되고, 공유 범위와 비공개 채널에 상관없이 된다. API key로는 부를 수 없다.
 
-```bash
-API_CONTAINER='<api-container-id-from-this-installation>'
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/grants.ts revoke <session_id> --reason <text>
-
-kubectl -n werft exec deploy/werft-api -c api -- \
-  bun run apps/control-host/src/cli/grants.ts revoke <session_id> --reason <text>
+```sh
+# WERFT_COOKIE: the cookie of a signed-in workspace admin
+curl -sS -X POST "$API/v1/admin/sessions/$SESSION/execution-revocation" \
+  -H "Cookie: $WERFT_COOKIE" -H 'X-Requested-With: werft-web' \
+  -H 'Content-Type: application/json' -d '{"reason": "suspected compromise"}'
 ```
 
-한 트랜잭션에서 종료가 하는 일을 모두 하고, 그 세션의 모든 worker 토큰을 회수하며(다음 요청은 `401`), 운영자가 되돌리기 전까지 세션을 다시 띄우지 않는다. 그동안 이어 가기와 `start_fresh`는 거절된다. 세션 주인이나 다른 세션은 건드리지 않는다. 출력 첫 단어가 `revoked` 또는 `already_revoked`면 종료 코드 0이고, 세션 기록에 `execution_revoked` 이벤트와 receipt가 남는다. 실행이 묶여 있으면 닫힌 세션도 대상이다. 실행이 이미 사라진 닫힌 세션에는 회수할 것이 없어 `session <id> is closed`를 찍고 종료 코드 1로 끝난다.
+한 트랜잭션에서 종료가 하는 일을 모두 하고, 그 세션의 모든 worker 토큰을 회수하며(다음 요청은 `401`), admin이 되돌리기 전까지 세션을 다시 띄우지 않는다. 그동안 이어 가기와 `start_fresh`는 거절된다. 세션 주인이나 다른 세션은 건드리지 않는다. `200`과 회수한 시각(`revoked_at`)이 오면 회수된 것이고, 세션 기록에 `execution_revoked` 이벤트와 receipt가 남는다. 이미 회수한 세션이면 `receipt_id`가 null이다. 실행이 묶여 있으면 닫힌 세션도 대상이다. 실행이 이미 사라진 닫힌 세션에는 회수할 것이 없어 `409 SESSION_CLOSED`를 받는다.
 
 ### 3. 허용 주소, MCP, 키 끊기
 
@@ -137,7 +136,7 @@ curl -sS -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
 
 `stopped`이고 저장본으로 이어 갈 수 있는 세션은 `close`로 바로 닫힌다. 돌던 턴이 `outcome_unknown`이 되어 `recovery_required`이거나 이어 갈 수 없는 `stopped` 세션은 `409 RECOVERY_REQUIRED`를 받고, 실행이 아직 내려가는 중인 `stopping` 세션은 `409 SESSION_STOPPED`를 받는다. 셋 모두 복구 결정 `close`를 보낸다(복구 결정 `close`는 `stopping`도 받는다). 공유 범위 밖의 세션은 admin이 `POST /v1/admin/sessions/{id}/recovery-decisions`로 같은 결정을 보낸다(관리 복구 화면은 준비 중이며, 그때까지는 예외로 admin 로그인 세션으로 API를 부른다).
 
-API key가 없으면 운영자가 [API key 없이 세션 내리기](/run-server/self-hosting/recover#api-key-없이-세션-내리기)의 `admin close-session`을 쓸 수 있지만, 이 명령은 `active`·`paused`와 이어 갈 수 있는 `stopped` 세션만 닫는다. `recovery_required`와 이어 갈 수 없는 `stopped` 세션에는 `needs a recovery decision, not a close`를 찍고 종료 코드 1로 끝난다. key 없이 그런 세션을 닫을 때는 콘솔의 **세션 끝내기**(공유 범위 밖이면 1단계의 관리자 종료 경로)로 종료를 보낸다. 종료는 닫히지 않은 어느 상태에서든 세션을 닫는다.
+API key가 없으면 로그인 세션으로 닫는다. 그 세션을 조작할 수 있는 사람이 콘솔의 **세션 끝내기**로, 공유 범위 밖이면 admin이 1단계의 관리자 종료 경로로 종료를 보낸다. 종료는 닫히지 않은 어느 상태에서든 세션을 닫는다.
 
 그다음 같은 일을 새 세션으로 시작한다. 새 세션은 새 작업 볼륨에서 시작하고 저장소를 처음부터 clone한다. 종료와 회수는 이미 한 push를 되돌리지 않으므로, 새 세션을 시작하기 전에 그 branch에 들어간 commit을 저장소에서 확인한다.
 
@@ -154,11 +153,10 @@ API key가 없으면 운영자가 [API key 없이 세션 내리기](/run-server/
 | --- | --- |
 | 종료나 닫기가 `409 REVISION_CONFLICT` | 그 사이 세션의 revision이 바뀜. 세션을 다시 읽고 새 revision으로 보낸다 |
 | 종료가 `404` | 공유 범위 밖의 세션. admin이 로그인 세션으로 관리 종료를 쓴다 |
-| `grants.ts revoke`가 `session <id> is closed`, 종료 코드 1 | 이미 닫혔고 실행도 사라진 세션. 다시 돌 길이 없으므로 3단계로 넘어간다 |
-| `grants.ts revoke`가 `session <id> runs on a legacy pod binding with no kill path`, 종료 코드 1 | 옛 pod 묶음으로 도는 세션이라 서버가 worker를 내릴 길이 없다. 종료와 `admin close-session`도 같은 까닭으로 거절된다. 3단계로 연결과 key를 끊고, 그 Pod는 운영자가 클러스터에서 직접 내린다 |
+| 회수가 `409 SESSION_CLOSED` | 이미 닫혔고 실행도 사라진 세션. 다시 돌 길이 없으므로 3단계로 넘어간다 |
+| 회수가 `409 REQUEST_STALE`(`details.reason_code`는 `legacy_binding`) | 옛 pod 묶음으로 도는 세션이라 서버가 worker를 내릴 길이 없다. 종료와 닫기도 같은 까닭으로 거절된다. 3단계로 연결과 key를 끊고, 그 Pod는 운영자가 클러스터에서 직접 내린다 |
 | `close`가 `409 RECOVERY_REQUIRED` | 턴이 `outcome_unknown`이거나 이어 갈 저장본이 없음. 복구 결정 `close`를 보낸다 |
 | `close`가 `409 SESSION_STOPPED` | 실행이 아직 내려가는 중인 `stopping` 세션. 복구 결정 `close`는 `stopping`을 받으므로 그것을 보낸다 |
-| `admin close-session`이 `needs a recovery decision, not a close`, 종료 코드 1 | `recovery_required`이거나 이어 갈 수 없는 `stopped` 세션. 5단계의 key 없이 닫는 길을 쓴다 |
 | 막힌 연결 API가 `403` | API key로 불렀거나 admin·에이전트 관리자가 아님. 그 권한의 로그인 세션으로 읽는다 |
 | proxy 로그의 `Egress allowed` 줄에 `session_id`가 없음 | proxy가 그 연결의 주인을 알아내지 못하면 `identity_missing`에 까닭만 남긴다. 시각과 host로 맞춘다 |
 
@@ -166,7 +164,7 @@ API key가 없으면 운영자가 [API key 없이 세션 내리기](/run-server/
 
 - 종료, 회수, 닫기는 바깥에 이미 한 일(commit, push, API 호출)을 되돌리지 않는다.
 - 닫기는 되돌릴 수 없다.
-- 회수는 `grants.ts restore`로 풀 수 있지만 실행이 사라진 것이 확인된 뒤에만 되고, 회수한 토큰은 살아나지 않는다. 사고가 난 세션에는 풀지 않는다.
+- 회수는 admin이 `POST /v1/admin/sessions/{id}/execution-restore`로 풀 수 있지만 실행이 사라진 것이 확인된 뒤에만 되고, 회수한 토큰은 살아나지 않는다. 사고가 난 세션에는 풀지 않는다.
 - 끊은 허용 주소와 MCP 연결은 원인을 정리한 뒤 다시 더하거나 다시 연결한다. 폐기한 key는 되살리지 않고 새로 발급한다.
 
 ## 다음에 읽을 곳

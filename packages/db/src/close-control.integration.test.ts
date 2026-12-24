@@ -48,6 +48,7 @@ import {
   launchSession,
   stopSession,
 } from "./testing/launches.ts";
+import { newWorkspaceAdmin } from "./testing/people.ts";
 import { testPolicyApproval } from "./testing/push-approval.ts";
 import {
   claimLaunch,
@@ -490,7 +491,7 @@ integration("close on PostgreSQL", () => {
     );
 
     const answered = await createPostgresPendingRequests(db).answerAtomic({
-      principal: { ownerId: session.ownerId },
+      principal: { ...(await newWorkspaceAdmin(db)), ownerId: session.ownerId },
       sessionId: session.sessionId,
       idempotencyKey: crypto.randomUUID(),
       payloadHash: crypto.randomUUID(),

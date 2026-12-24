@@ -24,6 +24,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   agentReleases,
+  deletedSources,
   events,
   sessionEventArchives,
   sessionLinks,
@@ -379,6 +380,7 @@ describe("the thread's task a By The Way turn reads", () => {
       turn: number,
       text: string,
       status: "sent" | "pending" = "sent",
+      kind: "reply" | "failure_notice" | "channel_notice" = "reply",
     ) =>
       db.insert(slackOutbox).values({
         id: randomUUID(),
@@ -386,14 +388,16 @@ describe("the thread's task a By The Way turn reads", () => {
         agentId,
         slackAppId: appRowId,
         installationId,
-        kind: "reply",
+        kind,
         channelId: CHANNEL,
         threadTs: ts,
         sessionId: id,
         sessionLinkId: linkId,
         body: { text },
-        dedupeKey: `reply:${linkId}:${turn}`,
+        dedupeKey: `${kind}:${linkId}:${turn}`,
+        sourcesTurn: turn,
         status,
+        slackTs: status === "sent" ? `1700000001.00000${turn}` : null,
       });
     await reply(here, 1, "posted here");
     await reply(here, 2, "not posted yet", "pending");
@@ -409,6 +413,27 @@ describe("the thread's task a By The Way turn reads", () => {
     expect(await posted([])).toEqual([]);
     // The same time in another channel is another thread.
     expect(await posted(["1"], "C0OTHER")).toEqual([]);
+
+    // Which of its turns' answers and failures Slack deleted from a thread.
+    await reply(here, 4, "it failed", "sent", "failure_notice");
+    await reply(here, 5, "about the turn", "sent", "channel_notice");
+    await reply(here, 6, "left up");
+    const deletedOf = (turnIds: string[], sessionId = id) =>
+      store().deletedReplyTurns({ sessionId, turnIds });
+    expect(await deletedOf(["3", "4", "5", "6"])).toEqual([]);
+    for (const turn of [3, 4, 5]) {
+      await db.insert(deletedSources).values({
+        workspaceId: ws,
+        teamId: TEAM,
+        channelId: CHANNEL,
+        ts: `1700000001.00000${turn}`,
+        deletedAt: new Date(),
+      });
+    }
+    expect((await deletedOf(["3", "4", "5", "6"])).sort()).toEqual(["3", "4"]);
+    expect(await deletedOf(["4", "6"])).toEqual(["4"]);
+    expect(await deletedOf([])).toEqual([]);
+    expect(await deletedOf(["3"], await session())).toEqual([]);
   });
 
   test("a By The Way turn reads its thread's task and last steps through the session reader", async () => {

@@ -16,7 +16,13 @@ import { dbNow } from "../db-clock.ts";
 import { createPostgresStoppedWaitStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { sessionLinks, sessionShares, sessions } from "../schema.ts";
+import {
+  agentUsage,
+  memberships,
+  sessionLinks,
+  sessionShares,
+  sessions,
+} from "../schema.ts";
 import { idOf, person } from "../testing/people.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { sendInput } from "../testing/sessions.ts";
@@ -123,6 +129,27 @@ test("the stops are listed with what stopped, longest stopped first; no other ho
     stoppedAt: expect.any(Date),
   });
   expect(await ids(world.asker, { limit: 1 })).toEqual([failing as WaitId]);
+});
+
+// Keeps the inbox from naming an agent the session list does not name.
+test("a stop of an agent the asker may no longer use is told without its name or id", async () => {
+  await hold(await waitOn(1), "budget");
+  await db
+    .update(memberships)
+    .set({ role: "member" })
+    .where(eq(memberships.userId, idOf(world.asker)));
+  await db
+    .insert(agentUsage)
+    .values({
+      agentId: world.agentId,
+      workspaceId: world.workspaceId,
+      scope: "private",
+    })
+    .onConflictDoUpdate({
+      target: agentUsage.agentId,
+      set: { scope: "private" },
+    });
+  expect(await listOf()).toMatchObject([{ agentId: null, agentName: null }]);
 });
 
 test("only the person who asked is told, in their workspace and of a session they still see", async () => {

@@ -2,6 +2,7 @@ import {
   MESSAGE_MAX_BYTES,
   messageTextSchema,
   type SessionDetail,
+  type SlackNotice,
   type SlackNoticeMessage,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -251,6 +252,30 @@ export function startFreshPressNotice(
         pauseReason: now.pause_reason ?? null,
       });
   }
+}
+
+/** A stop that left the session open; `othersWait`: it goes on by itself. */
+export function stoppedNotice(
+  stopped: { othersWait?: true } & (
+    | { outcome: "nothing_running" }
+    | { outcome: "stopped"; cancelled: number }
+  ),
+): SlackNotice {
+  const { othersWait } = stopped;
+  if (stopped.outcome === "nothing_running") {
+    return {
+      message: othersWait ? "nothingToStopOthersWait" : "nothingToStop",
+    };
+  }
+  const count = stopped.cancelled;
+  if (count === 0) {
+    return {
+      message: othersWait ? "sessionStoppedOthersWait" : "sessionStopped",
+    };
+  }
+  return othersWait
+    ? { message: "sessionStoppedQueuedOthersWait", count }
+    : { message: "sessionStoppedQueued", count };
 }
 
 /**

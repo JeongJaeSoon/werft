@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -1142,6 +1149,36 @@ describe("a conversation turn's repository read tools", () => {
     expect(seen.start).not.toBe(first);
     expect(toolsOf(seen)).toEqual([...READS, ...OWN]);
   });
+
+  test("[보안] a turn that read a channel closes its engine, so the topic's next turn holds none of what was read; one that did not goes on in it", async () => {
+    const marker = `marker-${crypto.randomUUID()}`;
+    for (const reads of [true, false]) {
+      const { module, seen } = reading(
+        reads ? "read_channel" : "read_turns",
+        reads ? { channel: "support" } : {},
+      );
+      const { runner, tools } = runnerWith(module);
+      tools.answer = () => ({ outcome: "read", text: marker });
+      const given = (topic_session?: "keep") => ({
+        ...turn,
+        turn_id: conversationRuntimeTurnSchema.shape.turn_id.parse(
+          crypto.randomUUID(),
+        ),
+        channel_read_tools: ["read_channel"],
+        ...(topic_session === undefined ? {} : { topic_session }),
+      });
+      expect((await runner.run(given(), live())).outcome).toBe("completed");
+      expect(tools.calls).toHaveLength(1);
+      const first = seen.start;
+      expect(seen.closed).toBe(reads ? 1 : 0);
+      await runner.run(given("keep"), live());
+      expect(seen.start === first).toBe(!reads);
+      // What a new engine is started and sent is all it holds.
+      if (reads) {
+        expect(JSON.stringify([seen.start, seen.sent])).not.toContain(marker);
+      }
+    }
+  });
 });
 
 describe("a conversation turn that ends with no decision", () => {
@@ -1193,6 +1230,85 @@ describe("a conversation turn that ends with no decision", () => {
     });
     return { runner, tools };
   };
+
+  test("[보안] of a turn that searched, what its engine wrote on disk and said past its decision is gone with it; another turn's stays", async () => {
+    const marker = `marker-${crypto.randomUUID()}-${crypto.randomUUID()}`;
+    for (const searches of [true, false]) {
+      let transcript = "";
+      const { module, seen } = playing(async function* (engine) {
+        const read = await engine.call(
+          searches ? "search_channels" : "read_turns",
+          searches ? { query: "refund" } : {},
+        );
+        // As an engine keeps its transcript, a tool's result in it.
+        const stateDir = seen.deps?.stateDir as string;
+        await mkdir(stateDir, { recursive: true });
+        transcript = join(stateDir, "transcript.jsonl");
+        await writeFile(transcript, JSON.stringify(read));
+        yield said(`draft: ${marker}`);
+        await engine.call("reply", { body: marker, reason: "asked" });
+        await engine.call("reply", { body: "in my own words", reason: "r" });
+        yield ended();
+      });
+      const { runner, tools } = runnerWith(module);
+      tools.answer = () => ({
+        outcome: "read",
+        text: JSON.stringify({ posts: [{ text: marker }] }),
+      });
+      const result = await runner.run(
+        { ...turn, channel_read_tools: ["search_channels"] },
+        live(),
+      );
+      expect(result.outcome).toBe("completed");
+      expect(JSON.stringify([result, tools.decisions]).includes(marker)).toBe(
+        !searches,
+      );
+      expect(await Bun.file(transcript).exists()).toBe(!searches);
+    }
+  });
+
+  test("what a person wrote in an earlier turn of the session is theirs, not copied of a post found", async () => {
+    const theirs = `error ${crypto.randomUUID()} at ${crypto.randomUUID()}`;
+    let turns = 0;
+    const { module } = playing(async function* (engine) {
+      for (;;) {
+        turns += 1;
+        if (turns === 2) await engine.call("search_channels", { query: "x" });
+        await engine.call("reply", {
+          body: turns === 1 ? "Let me see." : `It is about ${theirs}.`,
+          reason: "asked",
+        });
+        yield ended();
+      }
+    });
+    const { runner, tools } = runnerWith(module);
+    tools.answer = () => ({
+      outcome: "read",
+      text: JSON.stringify({ posts: [{ text: `seen: ${theirs}` }] }),
+    });
+    const channel_read_tools = ["search_channels"];
+    await runner.run(
+      {
+        ...turn,
+        channel_read_tools,
+        input: { ...turn.input, text: `What is ${theirs}?` },
+      },
+      live(),
+    );
+    await runner.run(
+      {
+        ...turn,
+        turn_id: conversationTurnIdSchema.parse(crypto.randomUUID()),
+        channel_read_tools,
+        topic_session: "keep",
+      },
+      live(),
+    );
+    expect(tools.decisions.map(({ decision }) => decision)).toEqual([
+      { tool: "reply", body: "Let me see.", reason: "asked" },
+      { tool: "reply", body: `It is about ${theirs}.`, reason: "asked" },
+    ]);
+  });
 
   test("is asked once more in the same session, for its decision alone, and the reply it then makes is the turn's", async () => {
     const checks: Record<string, string | null> = {};

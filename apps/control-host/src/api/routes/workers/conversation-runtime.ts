@@ -3,6 +3,7 @@ import {
   CONVERSATION_RUNTIME_ENROLLMENT_REFUSED,
   CONVERSATION_RUNTIME_ROUTE_PREFIX,
   CONVERSATION_RUNTIME_ROUTES,
+  conversationChannelReadSchema,
   conversationDecisionToolsKnown,
 } from "@werft-ai/contracts";
 import { conversationRepositoryReadSchema } from "@werft-ai/contracts/repository-reads";
@@ -14,6 +15,7 @@ import {
   SessionServiceError,
 } from "@werft-ai/platform";
 import type { Context } from "hono";
+import { z } from "zod";
 import {
   type ApiEnvironment,
   ApiHttpError,
@@ -252,11 +254,18 @@ export function registerConversationRuntimeRoutes(
         ...caller(context),
         turnId: body.turn_id,
         leaseId: body.lease_id,
-        // The protocol names a repository read's tool; what its arguments
-        // may be is the conversations contract's, read from the same body
-        // and refused the same way before anything is served.
+        // The protocol names the tool of a repository read or a channel's;
+        // what its arguments may be is the conversations contract's, read
+        // from the same body and refused the same way before anything is
+        // served.
         ...("args" in body
-          ? await parseJsonBody(context, conversationRepositoryReadSchema)
+          ? await parseJsonBody(
+              context,
+              z.union([
+                conversationRepositoryReadSchema,
+                conversationChannelReadSchema,
+              ]),
+            )
           : { tool: body.tool }),
       });
       switch (answered.outcome) {

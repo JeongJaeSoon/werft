@@ -8,10 +8,11 @@ import { shareLineKey, startShareScope } from "./new-conversation.tsx";
 
 const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
-const WORKSPACE_HINT = "워크스페이스 모두가 봅니다. 에이전트 계정으로 합니다.";
-const TEAM_HINT = "이 에이전트의 팀 사람이 봅니다. 에이전트 계정으로 합니다.";
-const PRIVATE_HINT =
-  "나만 봅니다. 내 연결이 있으면 내 계정으로 읽습니다. 나중에 팀과 이어가려면 새 팀 세션을 엽니다.";
+const WORKSPACE_HINT =
+  "워크스페이스 모두가 봅니다. MCP 서버는 워크스페이스 연결로 부릅니다.";
+const TEAM_HINT =
+  "이 에이전트의 담당 팀과 관리자가 봅니다. 말을 보탠 사람이 모두 담당 팀이나 관리자이면 MCP 서버를 에이전트 계정으로 부릅니다.";
+const PRIVATE_HINT = "나만 봅니다. 나중에 팀과 이어가려면 새 팀 세션을 엽니다.";
 
 type Posted = { readonly headers: Headers; readonly body: unknown };
 

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import type { components } from "@werft-ai/client";
 import { READ_ONCE_MORE_MS } from "@werft-ai/core";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
@@ -20,9 +20,10 @@ import { pacesOf } from "../../test-support/paces.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 import { expectStackGap } from "../../test-support/stack-gap.ts";
 
-const { act, renderAt, screen, waitFor, within } = await appHarness();
+const { act, cleanup, renderAt, screen, waitFor, within } = await appHarness();
 // After the harness: the module pulls in @werft-ai/ui, which needs the DOM.
 const { UNVERIFIED_POLL_MS } = await import("./slack/shared.ts");
+const { channelSearch } = await import("../channel-search-open.ts");
 const PATH = `/v1/agents/${AGENT_ID}`;
 const DETAIL = `/agents/${AGENT_ID}?tab=slack`;
 const ID = "00000000-0000-4000-8000-000000000001";
@@ -829,6 +830,222 @@ describe("Slack management", () => {
     expect(list.textContent).toContain("기본");
     expect(within(list).queryAllByRole("combobox")).toHaveLength(0);
     expect(within(list).queryAllByRole("switch")).toHaveLength(0);
+  });
+
+  describe("a channel's agent account", () => {
+    const PAUSED: typeof BINDING = {
+      ...BINDING,
+      agent_account: true,
+      agent_account_guest_paused_at: AT,
+    };
+    const bodies = (api: { calls: { method: string; body: unknown }[] }) =>
+      api.calls
+        .filter((call) => call.method === "PUT")
+        .map((call) => call.body as Record<string, unknown>);
+
+    test("an admin turns it on and off per channel, and each save names it", async () => {
+      let row: typeof BINDING = {
+        ...BINDING,
+        agent_account: false,
+        agent_account_guest_paused_at: null,
+      };
+      const { api } = renderAt(DETAIL, {
+        ...routes(APP, true),
+        [`GET ${PATH}/slack-bindings`]: () => json(200, { items: [row] }),
+        [`PUT ${PATH}/slack-bindings`]: async (request: Request) => {
+          row = { ...row, agent_account: (await request.json()).agent_account };
+          return json(200, { slack_binding: row, receipt_id: ID });
+        },
+      });
+      const user = await setupUser();
+      const list = await screen.findByRole("table", { name: "연결된 채널" });
+      expect(
+        within(list).getByRole("columnheader", { name: "에이전트 계정" }),
+      ).toBeDefined();
+      const account = await within(list).findByRole("switch", {
+        name: "채널 ID: C123에서 에이전트 계정 사용",
+      });
+      expect(account.getAttribute("aria-checked")).toBe("false");
+      expect(list.textContent).not.toContain(
+        "멈춤: 게스트나 다른 조직 사람이 들어왔습니다",
+      );
+      await user.click(account);
+      await waitFor(() =>
+        expect(account.getAttribute("aria-checked")).toBe("true"),
+      );
+      await screen.findByText("에이전트 계정 설정을 저장했습니다.");
+      await user.click(account);
+      await waitFor(() =>
+        expect(account.getAttribute("aria-checked")).toBe("false"),
+      );
+      expect(bodies(api)).toEqual([
+        {
+          channel_id: "C123",
+          mode: "on",
+          agent_account: true,
+          home: true,
+          ceiling: BINDING.ceiling,
+        },
+        {
+          channel_id: "C123",
+          mode: "on",
+          agent_account: false,
+          home: true,
+          ceiling: BINDING.ceiling,
+        },
+      ]);
+    });
+
+    test("a guest's pause shows on the channel with when, and turning it back on sends the account on", async () => {
+      let row: typeof BINDING = PAUSED;
+      const { api } = renderAt(DETAIL, {
+        ...routes(APP, true),
+        [`GET ${PATH}/slack-bindings`]: () => json(200, { items: [row] }),
+        [`PUT ${PATH}/slack-bindings`]: async (request: Request) => {
+          const body = await request.json();
+          row = {
+            ...row,
+            agent_account: body.agent_account,
+            agent_account_guest_paused_at: null,
+          };
+          return json(200, { slack_binding: row, receipt_id: ID });
+        },
+      });
+      const user = await setupUser();
+      const list = await screen.findByRole("table", { name: "연결된 채널" });
+      await within(list).findByText(
+        "멈춤: 게스트나 다른 조직 사람이 들어왔습니다",
+      );
+      expect(
+        within(list).getByText(
+          /^.+부터 멈춤\. 게스트와 다른 조직 사람이 모두 나가면 다시 켤 수 있습니다$/,
+        ),
+      ).toBeDefined();
+      // The stored switch stays on: the pause is the channel's state.
+      expect(
+        within(list)
+          .getByRole("switch", { name: "채널 ID: C123에서 에이전트 계정 사용" })
+          .getAttribute("aria-checked"),
+      ).toBe("true");
+      await user.click(
+        within(list).getByRole("button", {
+          name: "채널 ID: C123에서 에이전트 계정 다시 켜기",
+        }),
+      );
+      await waitFor(() =>
+        expect(list.textContent).not.toContain(
+          "멈춤: 게스트나 다른 조직 사람이 들어왔습니다",
+        ),
+      );
+      expect(
+        within(list).queryByRole("button", {
+          name: "채널 ID: C123에서 에이전트 계정 다시 켜기",
+        }),
+      ).toBeNull();
+      expect(bodies(api)).toEqual([
+        {
+          channel_id: "C123",
+          mode: "on",
+          agent_account: true,
+          home: true,
+          ceiling: BINDING.ceiling,
+        },
+      ]);
+    });
+
+    test("a refused turn-on names the channel and the server's reason, beside its switch, and the pause stays", async () => {
+      const other: typeof BINDING = {
+        ...PAUSED,
+        id: "00000000-0000-4000-8000-0000000000bb",
+        external_surface_id: "C0OTHER",
+        home: false,
+      };
+      let reason = "agent_account_external_shared";
+      renderAt(DETAIL, {
+        ...routes(APP, true),
+        [`GET ${PATH}/slack-bindings`]: () =>
+          json(200, { items: [PAUSED, other] }),
+        [`PUT ${PATH}/slack-bindings`]: () =>
+          apiError(400, "BAD_REQUEST", "internal message", false, {
+            reason_code: reason,
+          }),
+      });
+      const user = await setupUser();
+      const list = await screen.findByRole("table", { name: "연결된 채널" });
+      const resume = await within(list).findByRole("button", {
+        name: "채널 ID: C123에서 에이전트 계정 다시 켜기",
+      });
+      await user.click(resume);
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toBe(
+        "채널 ID: C123의 에이전트 계정 설정을 저장하지 못했습니다. 외부 조직과 공유한 채널에서는 에이전트 계정을 켤 수 없습니다.",
+      );
+      const account = within(list).getByRole("switch", {
+        name: "채널 ID: C123에서 에이전트 계정 사용",
+      });
+      expect(account.getAttribute("aria-invalid")).toBe("true");
+      expect(account.getAttribute("aria-describedby")).toBe(alert.id);
+      expect(
+        within(list)
+          .getByRole("switch", {
+            name: "채널 ID: C0OTHER에서 에이전트 계정 사용",
+          })
+          .getAttribute("aria-invalid"),
+      ).toBe("false");
+      expect(
+        within(list).getAllByText(
+          "멈춤: 게스트나 다른 조직 사람이 들어왔습니다",
+        ),
+      ).toHaveLength(2);
+      expect(document.body.textContent).not.toContain("internal message");
+
+      for (const [next, text] of [
+        [
+          "sharing_unknown",
+          "Slack이 이 채널의 외부 공유 여부를 알려주지 않아 켜지 않았습니다. 잠시 뒤 다시 시도하세요.",
+        ],
+        [
+          "guest_in_channel",
+          "게스트나 다른 조직 사람이 있는 채널에서는 에이전트 계정을 켤 수 없습니다.",
+        ],
+        [
+          "guest_unknown",
+          "Slack에서 이 채널에 게스트나 다른 조직 사람이 있는지 확인하지 못해 켜지 않았습니다. 잠시 뒤 다시 시도하세요.",
+        ],
+      ] as const) {
+        reason = next;
+        await user.click(resume);
+        await waitFor(() =>
+          expect(screen.getByRole("alert").textContent).toBe(
+            `채널 ID: C123의 에이전트 계정 설정을 저장하지 못했습니다. ${text}`,
+          ),
+        );
+      }
+    });
+
+    test("someone who does not manage the agent reads the account and its pause without a way to change either", async () => {
+      renderAt(DETAIL, {
+        ...routes(APP, true),
+        "GET /v1/auth/me": () => json(200, memberMe()),
+        "GET /v1/my-teams": () => json(200, { items: [] }),
+        [`GET ${PATH}/slack-bindings`]: () => json(200, { items: [PAUSED] }),
+      });
+      const list = await screen.findByRole("table", { name: "연결된 채널" });
+      await within(list).findByText(
+        "멈춤: 게스트나 다른 조직 사람이 들어왔습니다",
+      );
+      expect(
+        within(list).getByText(
+          /^.+부터 멈춤\. 게스트와 다른 조직 사람이 모두 나가면 다시 켤 수 있습니다$/,
+        ),
+      ).toBeDefined();
+      // In use, and the agent's account.
+      expect(within(list).getAllByText("켜짐")).toHaveLength(2);
+      expect(within(list).queryAllByRole("switch")).toHaveLength(0);
+      expect(
+        within(list).queryByRole("button", { name: /다시 켜기/ }),
+      ).toBeNull();
+    });
   });
 
   test("shows the public or private tag beside the channel name in the list and beside the action in the picker", async () => {
@@ -2409,6 +2626,128 @@ describe("Slack management", () => {
     expect(screen.queryByRole("button", { name: "다시 승인" })).toBeNull();
   });
 
+  describe("[보안] the agent's search of public channels", () => {
+    const SEARCH = `${PATH}/channel-search`;
+    const shipped = channelSearch.open;
+    afterEach(() => {
+      channelSearch.open = shipped;
+    });
+    const shown = async (extra: Parameters<typeof renderAt>[1] = {}) => {
+      channelSearch.open = true;
+      const { api } = renderAt(DETAIL, { ...routes(APP, true), ...extra });
+      const box = await screen.findByRole("region", {
+        name: "Slack 채널 검색",
+      });
+      const toggle = await within(box).findByRole("switch", {
+        name: "이 에이전트의 Slack 채널 검색",
+      });
+      return { api, box, toggle };
+    };
+
+    test("no switch shows while the apps Werft makes do not ask for the search", async () => {
+      channelSearch.open = false;
+      const { api } = renderAt(DETAIL, routes(APP, true));
+      await screen.findByRole("table", { name: "연결된 채널" });
+      expect(document.body.textContent).not.toContain("Slack 채널 검색");
+      expect(api.calls.some((call) => call.path === SEARCH)).toBe(false);
+    });
+
+    test("one that could not be read says so, with no switch", async () => {
+      channelSearch.open = true;
+      renderAt(DETAIL, {
+        ...routes(APP, true),
+        [`GET ${SEARCH}`]: () => apiError(500, "INTERNAL", "boom", true),
+      });
+      const box = await screen.findByRole("region", {
+        name: "Slack 채널 검색",
+      });
+      expect(
+        await within(box).findByRole("button", { name: "다시 시도" }),
+      ).toBeDefined();
+      expect(within(box).queryByRole("switch") === null).toBe(true);
+    });
+
+    test("a workspace admin turns it off for this agent alone", async () => {
+      const saving = Promise.withResolvers<void>();
+      let off = false;
+      const { api, toggle } = await shown({
+        [`GET ${SEARCH}`]: () =>
+          json(200, {
+            channel_search_off: off,
+            workspace_channel_search: true,
+          }),
+        [`PUT ${SEARCH}`]: async (request: Request) => {
+          off = ((await request.json()) as { channel_search_off: boolean })
+            .channel_search_off;
+          await saving.promise;
+          return json(200, {
+            channel_search_off: off,
+            workspace_channel_search: true,
+          });
+        },
+      });
+      expect(toggle.getAttribute("aria-checked")).toBe("true");
+      const user = await setupUser();
+      await user.click(toggle);
+      await waitFor(() =>
+        expect(toggle.getAttribute("aria-disabled")).toBe("true"),
+      );
+      saving.resolve();
+      await screen.findByText(
+        "이 에이전트는 이제 들어가 있는 채널만 읽습니다.",
+      );
+      expect(
+        api.calls
+          .filter((c) => c.method === "PUT")
+          .map((c) => [c.path, c.body]),
+      ).toEqual([[SEARCH, { channel_search_off: true }]]);
+      await waitFor(() =>
+        expect(toggle.getAttribute("aria-checked")).toBe("false"),
+      );
+    });
+
+    test("while the workspace has it off it reads as off and cannot be turned on here", async () => {
+      const { box, toggle } = await shown({
+        [`GET ${SEARCH}`]: () =>
+          json(200, {
+            channel_search_off: false,
+            workspace_channel_search: false,
+          }),
+      });
+      expect(toggle.getAttribute("aria-checked")).toBe("false");
+      expect(toggle.hasAttribute("disabled")).toBe(true);
+      expect(box.textContent).toContain(
+        "워크스페이스 설정에서 꺼져 있어 이 에이전트에서 켤 수 없습니다.",
+      );
+    });
+
+    test("an app not approved for the search says it does not search yet, and another missing scope says nothing here", async () => {
+      const missing = (scope: string) => ({
+        [`GET ${PATH}/slack/app`]: () =>
+          json(200, {
+            ...appResponse(APP),
+            reauthorization: { missing_scopes: [scope] },
+          }),
+      });
+      const text = "Slack 앱을 다시 승인하기 전에는 검색하지 않습니다.";
+      const first = await shown(missing("search:read.public"));
+      expect(first.box.textContent).toContain(text);
+      cleanup();
+      const other = await shown(missing("reactions:write"));
+      expect(other.box.textContent).not.toContain(text);
+    });
+
+    test("one who manages the agent but not the workspace reads it with no working switch", async () => {
+      const { box, toggle } = await shown({
+        "GET /v1/auth/me": () => json(200, memberMe()),
+      });
+      expect(toggle.hasAttribute("disabled")).toBe(true);
+      expect(box.textContent).toContain(
+        "워크스페이스 관리자만 바꿀 수 있습니다.",
+      );
+    });
+  });
+
   test("locks picking the home until Slack checks the Request URL", async () => {
     let read: components["schemas"]["GetSlackAppResponse"]["events"] = {
       state: "pending",
@@ -3871,7 +4210,7 @@ describe("Slack private channel states", () => {
   });
 });
 
-describe("M1 shadow records on the Slack tab (a1/S3)", () => {
+describe("M1 shadow records on the Slack tab", () => {
   const JUDGMENTS: components["schemas"]["GetSlackJudgmentsResponse"] = {
     window_days: 7,
     since: "2026-10-17T00:00:00.000Z",

@@ -274,6 +274,7 @@ export const sessions = pgTable(
     // shared with no one, and every input and answer is judged again against
     // the agent's admins. Fixed at create.
     preview: boolean().notNull().default(false),
+    closedToGuests: boolean("closed_to_guests").notNull().default(false),
     // The spec this session runs: its release's `spec_source` with the
     // session's own model, and what it derives. The release stays immutable;
     // a model move rewrites these four with `model` in one statement. Same
@@ -377,11 +378,6 @@ export const sessions = pgTable(
     // run rules applied. Nothing writes or reads it any more; kept with the
     // rows written then.
     engineSettingsStart: jsonb("engine_settings_start").$type<unknown>(),
-    // The user variables an older build copied into the session at accept
-    // (`{entries, skipped, captured_at}`). Nothing writes, reads or hands one
-    // out any more; a trigger at close and the reconciler's purge drop the
-    // values. Null on a session that took none.
-    envStart: jsonb("env_start").$type<unknown>(),
     extensions: jsonb("extensions").$type<unknown>(),
     // The run configs (`RuntimeConfig[]`, newest first, at most
     // MAX_RESTORE_CONFIGS) the session's checkpoints were made under before
@@ -1484,6 +1480,11 @@ export const sessionStops = pgTable(
     cancelled: integer().notNull(),
     // The turn sequence the stop interrupted; null when none was running.
     runningTurnId: text("running_turn_id"),
+    // Whoever asked, when they may not control the session: the stop took
+    // their own queued input alone. Null: it took all there was.
+    ownInputOf: uuid("own_input_of"),
+    // Whether that stop left turns queued that they did not ask for.
+    othersWait: boolean("others_wait").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

@@ -131,7 +131,11 @@ export {
   sessionScopes,
 } from "./private-channel-scope.ts";
 export { usageEstimated } from "./provider-usage.ts";
-export { leaveToPurge, purgeSessionAgain } from "./purge-again.ts";
+export {
+  emptyJoinedSlackTurns,
+  leaveToPurge,
+  purgeSessionAgain,
+} from "./purge-again.ts";
 export { pushStopped, sessionPushStopped } from "./push-stop.ts";
 export {
   attemptEndedTurn,
@@ -271,7 +275,10 @@ export {
   sessionUncovered,
   turnYieldStore,
 } from "./slot-room.ts";
-export { stopSessionsOnDeletedSource } from "./source-deletion.ts";
+export {
+  endSourceDeletedSession,
+  stopSessionsOnDeletedSource,
+} from "./source-deletion.ts";
 export type {
   SessionSourceParticipation,
   SourceMessage,

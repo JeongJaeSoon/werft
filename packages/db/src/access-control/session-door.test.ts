@@ -335,7 +335,7 @@ describe("a session passes the door of where it was asked for, then its share", 
 
   test("a public channel's needs the use of its agent, a share naming someone who has none included", async () => {
     expect(await seenBy("public", [])).toEqual({
-      workspace: ["starter", "inside"],
+      workspace: ["starter", "inside", "usage"],
       people: ["starter"],
       team: ["starter", "usage"],
       private: ["starter"],
@@ -389,6 +389,60 @@ describe("a session passes the door of where it was asked for, then its share", 
     expect(seen).toEqual(["console/workspace", "public/workspace"]);
   });
 
+  test("[보안] one told of other channels is no guest's, their own or in every channel though they are; a member sees it as before", async () => {
+    const marked = sessionOf.get("public/workspace") as string;
+    const starter = await viewerOf("starter", [conversation.private]);
+    const guest: SessionViewer = {
+      ...starter,
+      guest: { publicIn: Object.values(conversation), dms: true },
+    };
+    const before = await listed(starter);
+    expect(await listed(guest)).toEqual(before);
+    const mark = (closedToGuests: boolean) =>
+      db
+        .update(schema.sessions)
+        .set({ closedToGuests })
+        .where(eq(schema.sessions.id, marked));
+    await mark(true);
+    try {
+      expect(await listed(starter)).toEqual(before);
+      expect(await listed(guest)).toEqual(
+        before.filter((name) => name !== "public/workspace"),
+      );
+    } finally {
+      await mark(false);
+    }
+  });
+
+  test("one told of other channels is seen by the use of its agent as any public channel's, and by no guest who has that use", async () => {
+    const marked = sessionOf.get("public/workspace") as string;
+    const user = await viewerOf("usage", []);
+    const before = await listed(user);
+    expect(before).toContain("public/workspace");
+    await db
+      .update(schema.sessions)
+      .set({ closedToGuests: true })
+      .where(eq(schema.sessions.id, marked));
+    try {
+      expect(await listed(user)).toEqual(before);
+      for (const viewer of [
+        {
+          ...user,
+          guest: { publicIn: Object.values(conversation), dms: true },
+        },
+        { ...user, agentIds: [] },
+        await viewerOf("named", []),
+      ]) {
+        expect(await listed(viewer)).not.toContain("public/workspace");
+      }
+    } finally {
+      await db
+        .update(schema.sessions)
+        .set({ closedToGuests: false })
+        .where(eq(schema.sessions.id, marked));
+    }
+  });
+
   test("a guest keeps only the public channels they are in, their DMs while let in, and the console's", async () => {
     const origins = async (viewer: SessionViewer) =>
       new Set((await listed(viewer)).map((name) => name.split("/")[0]));
@@ -410,6 +464,15 @@ describe("a session passes the door of where it was asked for, then its share", 
     expect(
       await origins({ ...guest([conversation.public]), agentIds: [] }),
     ).toEqual(new Set(["console", "dm", "private"]));
+    // Nor does using the agent open another's session to them.
+    const user = await viewerOf("usage", []);
+    expect(await listed(user)).toContain("public/workspace");
+    expect(
+      await listed({
+        ...user,
+        guest: { publicIn: [conversation.public], dms: true },
+      }),
+    ).toEqual(["console/team", "public/team"]);
     // Which public channels there are to ask about, for one session and all.
     const shares = createPostgresSessionShareStore(db);
     const place = {
@@ -468,14 +531,42 @@ describe("a session passes the door of where it was asked for, then its share", 
     expect(await still(randomUUID())).toEqual(open);
   });
 
+  test("someone who sees a public channel's by the use of its agent is not told its cost", async () => {
+    const told = [];
+    for (const who of ["starter", "inside", "usage"] as const) {
+      const page = await createPostgresSessionReader(db).listSessions(
+        ws,
+        { limit: 100 },
+        await viewerOf(who, []),
+      );
+      const seen = page.items.find(
+        (item) => item.id === sessionOf.get("public/workspace"),
+      );
+      told.push(seen && "cost_usd" in seen);
+    }
+    expect(told).toEqual([true, true, false]);
+  });
+
   test("the audience count is of those who pass the door", async () => {
     const count = (name: string) =>
       sessionAudienceCount(db, sessionOf.get(name) as string);
     expect(await count("console/people")).toBe(2);
     expect(await count("public/people")).toBe(1);
-    expect(await count("public/workspace")).toBe(2);
+    expect(await count("public/workspace")).toBe(3);
     expect(await count("dm/workspace")).toBe(1);
     expect(await count("private/workspace")).toBeNull();
+  });
+
+  test("the share names whom workspace reaches by where the session was asked for, whatever its scope is now", async () => {
+    const shares = createPostgresSessionShareStore(db);
+    const audience = async (name: string) =>
+      (await shares.get(ws, sessionOf.get(name) as string))?.audience;
+    expect(await audience("public/workspace")).toBe("agent_users");
+    expect(await audience("public/team")).toBe("agent_users");
+    expect(await audience("console/workspace")).toBe("managing_team");
+    expect(await audience("private/private_channel")).toBe("channel_members");
+    // Behind a private channel's door no `workspace` reaches past it.
+    expect(await audience("private/workspace")).toBeUndefined();
   });
 
   test("a list, its next page and its count answer the same with and without a session the viewer may not see", async () => {

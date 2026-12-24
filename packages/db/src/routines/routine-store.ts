@@ -1,7 +1,9 @@
+import { randomUUID } from "node:crypto";
 import {
   type LookAroundSource,
   type ReceiptOperation,
   type RoutineKind,
+  type RoutineRunReason,
   type RoutineSchedule,
   type RoutineSkipReason,
   type RoutineTimeZone,
@@ -28,6 +30,7 @@ import {
   type RoutineStore,
   RoutineTransitionRefusedError,
   receiptActorOf,
+  watchedChannels,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import {
@@ -50,7 +53,7 @@ import {
 import { turnCarriesRoutine } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
-import { textArrayLiteral } from "../schema-shared.ts";
+import { textArrayLiteral, UNPOSTED_REASONS_SQL } from "../schema-shared.ts";
 import {
   budgetRefusedOnTurn,
   HEAVY_TOKEN_USE,
@@ -63,6 +66,7 @@ import {
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
+import { emptyFindings } from "./look-around-channels.ts";
 
 // The states each move may start from; any other move is refused.
 const ROUTINE_MOVES = {
@@ -179,6 +183,19 @@ function runOf(row: RunRow): RoutineRunRecord {
     endedAt: msOrNull(row.ended_at),
   };
 }
+
+/**
+ * A run's reason as it is read. No look-around run fails with none stored but
+ * one closed on a deleted source (`finishRun`); `sourceDeleted` is whether its
+ * session, a look-around's, was stopped on one.
+ */
+const runReason = (
+  row: Pick<RunRow, "state" | "reason">,
+  sourceDeleted: boolean,
+): RoutineRunReason | null =>
+  row.state === "failed" && row.reason === null && sourceDeleted
+    ? "source_deleted"
+    : row.reason;
 
 /**
  * Whether the session is paused on a request of a routine's work that nobody
@@ -496,7 +513,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           SELECT CASE WHEN NOT EXISTS (
               SELECT 1 FROM task_proposals p
               WHERE p.routine_run_id = u.id
-                AND p.withdrawn_reason = 'unposted')
+                AND p.withdrawn_reason IN (${UNPOSTED_REASONS_SQL}))
             THEN u.marks END AS marks
           FROM routine_runs u
           WHERE u.routine_id = ${routineId}::uuid AND u.state = 'ended'
@@ -530,11 +547,17 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
       const [row] = rowsOf<{
         last_turn: TurnStatus | null;
         awaits_input: boolean;
+        stopped_on_deleted_source: boolean;
         provider_tokens: Big;
       }>(
         await db.execute(sql`
           SELECT ${lastTurnStatus(sql`s.id`)} AS last_turn,
             ${turnAwaitsInput(sql`s.id`)} AS awaits_input,
+            s.source_deleted_at IS NOT NULL AND NOT EXISTS (
+              SELECT 1 FROM turns t
+              WHERE t.session_id = s.id
+                AND t.status IN ('running', 'needs_input')
+            ) AS stopped_on_deleted_source,
             ${sessionProviderTokens(sql`s.id`)} AS provider_tokens
           FROM sessions s WHERE s.id = ${sessionId}::uuid`),
       );
@@ -543,6 +566,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         : {
             lastTurn: row.last_turn,
             awaitsInput: row.awaits_input,
+            stoppedOnDeletedSource: row.stopped_on_deleted_source,
             providerTokens: Number(row.provider_tokens),
           };
     },
@@ -555,33 +579,38 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
 
     remove: (routineId) => moveRoutine(db, routineId, "deleted", deletedSet),
 
-    async attachRunSession(runId, session) {
-      const [row] = rowsOf<RunRow>(
-        await db.execute(sql`
-          UPDATE routine_runs
-          SET session_id = ${session.sessionId}::uuid,
-            session_tokens_at_start = ${session.sessionTokensAtStart}::bigint,
-            turn_sequence = ${session.turnSequence}::integer,
-            notice_ts = ${session.noticeTs}
-          WHERE id = ${runId}::uuid AND state = 'open'
-          RETURNING *`),
-      );
-      if (row === undefined) {
-        throw new RoutineTransitionRefusedError("run", runId, "open");
-      }
-      return runOf(row);
-    },
+    attachRunSession: (runId, session) =>
+      db.transaction(async (tx) => {
+        const [row] = rowsOf<RunRow>(
+          await tx.execute(sql`
+            UPDATE routine_runs
+            SET session_id = ${session.sessionId}::uuid,
+              session_tokens_at_start = ${session.sessionTokensAtStart}::bigint,
+              turn_sequence = ${session.turnSequence}::integer,
+              notice_ts = ${session.noticeTs}
+            WHERE id = ${runId}::uuid AND state = 'open'
+            RETURNING *`),
+        );
+        if (row === undefined) {
+          throw new RoutineTransitionRefusedError("run", runId, "open");
+        }
+        await emptyFindings(tx, runId);
+        return runOf(row);
+      }),
 
     finishRun: (
       runId: string,
       state: "ended" | "failed",
-      reason: RoutineSkipReason | null = null,
+      reason: RoutineRunReason | null = null,
     ) =>
       db.transaction(async (tx) => {
+        // Left out of the row and told as it is read (`runReason`): an older
+        // api, up meanwhile or put back, fails on a reason it does not know.
+        const stored = reason === "source_deleted" ? null : reason;
         const [row] = rowsOf<RunRow>(
           await tx.execute(sql`
             UPDATE routine_runs SET state = ${state}, ended_at = now(),
-              reason = ${state === "failed" ? reason : null},
+              reason = ${state === "failed" ? stored : null},
               session_tokens_at_end = ${sessionProviderTokens(sql`routine_runs.session_id`)}
             WHERE id = ${runId}::uuid
               AND state = ANY(${textArrayLiteral(RUN_MOVES[state])})
@@ -590,10 +619,15 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         if (row === undefined) {
           throw new RoutineTransitionRefusedError("run", runId, state);
         }
+        await emptyFindings(tx, runId);
         const { routine, stopped } = await recordResult(
           tx,
           row.routine_id,
-          state === "ended" ? "succeeded" : "failed",
+          state === "ended"
+            ? "succeeded"
+            : reason === "source_deleted"
+              ? reason
+              : "failed",
         );
         return { run: runOf(row), stopped: stopped ? routine : null };
       }),
@@ -632,6 +666,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         if (row === undefined) {
           throw new RoutineTransitionRefusedError("run", runId, "skipped");
         }
+        await emptyFindings(tx, runId);
         // Not a miss (`countsTowardStop`), but it ends a one-time routine.
         await recordResult(tx, row.routine_id, reason);
         return runOf(row);
@@ -667,17 +702,23 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           AND coalesce(card.error_code, post.error_code) = ${code}`;
       const rows = rowsOf<
         RunRow & {
+          source_deleted: boolean;
           session_visible: boolean;
           session_tokens_now: Big | null;
           paused_for_tokens: boolean;
           paused_for_input: boolean;
           proposals: RoutineRunRead["proposals"];
+          channels: RoutineRunRead["channels"];
           cursor_at: string;
         }
       >(
         await db
           .execute(sql`
             SELECT u.*,
+              EXISTS (SELECT 1 FROM sessions s
+                JOIN routines x ON x.id = u.routine_id
+                WHERE s.id = u.session_id AND x.kind = 'look_around'
+                  AND s.source_deleted_at IS NOT NULL) AS source_deleted,
               EXISTS (SELECT 1 FROM ${sessions}
                 WHERE ${sessions.id} = u.session_id
                   AND ${sessionVisibleTo(db, page.viewer)}) AS session_visible,
@@ -704,7 +745,8 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
                     OR (p.state = 'open' AND p.expires_at <= now())),
                   'withdrawn', count(*) FILTER (WHERE p.state = 'withdrawn'),
                   'unposted', count(*) FILTER (WHERE
-                    coalesce(card.status, post.status)
+                    p.withdrawn_reason IN (${UNPOSTED_REASONS_SQL})
+                    OR coalesce(card.status, post.status)
                       NOT IN ('pending', 'sending', 'sent')
                     OR (card.status IS NULL AND (p.state = 'expired'
                       OR (p.state = 'open' AND p.expires_at <= now())))),
@@ -724,6 +766,12 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
                   ON post.dedupe_key = 'look_around_post:' || u.id::text
                 WHERE p.routine_run_id = u.id)
                 AS proposals,
+              (SELECT coalesce(json_agg(json_build_object(
+                  'channelId', lc.channel_id, 'name', lc.channel_name,
+                  'state', lc.state, 'reason', lc.reason, 'posts', lc.posts)
+                  ORDER BY lc.channel_id), '[]')
+                FROM look_around_channels lc WHERE lc.run_id = u.id)
+                AS channels,
               ${microsecondText(sql`u.scheduled_at`)} AS cursor_at
             FROM routine_runs u
             WHERE u.routine_id = ${routineId}::uuid ${before}
@@ -737,11 +785,13 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         runs: shown.map(
           (row): RoutineRunRead => ({
             ...runOf(row),
+            reason: runReason(row, row.source_deleted),
             sessionId: row.session_visible ? row.session_id : null,
             sessionTokensNow: numberOrNull(row.session_tokens_now),
             pausedForTokens: row.paused_for_tokens,
             pausedForInput: row.paused_for_input,
             proposals: row.proposals,
+            channels: row.channels,
           }),
         ),
         nextCursor:
@@ -876,6 +926,57 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           result: { state_before: before.state, state_after: routine.state },
         });
         return { routine, receiptId };
+      }),
+
+    setChannelsAudited: (workspaceId, routineId, channelIds, audit) =>
+      db.transaction(async (tx) => {
+        const [row] = rowsOf<RoutineRow>(
+          await tx.execute(sql`
+            SELECT * FROM routines
+            WHERE id = ${routineId}::uuid
+              AND workspace_id = ${workspaceId}::uuid
+              AND kind = 'look_around' AND state <> 'deleted'
+            FOR UPDATE`),
+        );
+        if (row === undefined) return null;
+        const sources = row.sources ?? [];
+        const before = watchedChannels(sources);
+        const after = [...new Set(channelIds)];
+        if (
+          before.length === after.length &&
+          after.every((id) => before.some((held) => held.channelId === id))
+        ) {
+          return { routine: routineOf(row), receiptId: null };
+        }
+        const next: LookAroundSource[] = [
+          ...sources.filter((source) => source.kind !== "channel"),
+          ...after.map(
+            (channelId) =>
+              before.find((held) => held.channelId === channelId) ?? {
+                id: randomUUID(),
+                kind: "channel" as const,
+                channelId,
+              },
+          ),
+        ];
+        const [set] = rowsOf<RoutineRow>(
+          await tx.execute(sql`
+            UPDATE routines SET sources = ${JSON.stringify(next)}::jsonb
+            WHERE id = ${routineId}::uuid
+            RETURNING *`),
+        );
+        if (set === undefined) throw new Error("routine store: held row lost");
+        const receiptId = await writeSucceededReceipt(tx, audit.principal, {
+          id: audit.receiptId,
+          operation: "set_routine_channels",
+          resource: { kind: "routine", id: routineId },
+          workspaceId,
+          result: {
+            channel_ids_before: before.map((held) => held.channelId),
+            channel_ids_after: after,
+          },
+        });
+        return { routine: routineOf(set), receiptId };
       }),
 
     saveInstructionsAudited: (workspaceId, routineId, instructions, audit) =>

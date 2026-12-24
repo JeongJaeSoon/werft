@@ -12,7 +12,7 @@ import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import type { SessionWait, WaitNotices } from "../waits/index.ts";
 import { sessionNoticeThread } from "./action-notices.ts";
-import { readByMembersAlone, readByOutsider } from "./read-by-members.ts";
+import { forMemberInside, readByOutsider } from "./read-by-members.ts";
 
 /**
  * The outbox key prefix of the lines a muted thread takes too (passesMute):
@@ -119,10 +119,14 @@ export const slackWaitNotices: WaitNotices = async (tx, wait, notice, now) => {
   const locale = link.locale ?? DEFAULT_USER_LOCALE;
   const asker = calls ? await slackUserOf(tx, wait, link.installationId) : null;
   let shown = notice;
+  let forMembers: WaitNotice | undefined;
   if (notice.is === "expired" && notice.while === "connection") {
-    // That a model connection fails is for members alone to read.
-    if (!(await readBy(readByMembersAlone, tx, wait, link, asker))) {
+    // That a model connection fails is for members alone to read: in a
+    // channel, said only if they alone read it as the line is sent.
+    const named = await readBy(forMemberInside, tx, wait, link, asker);
+    if (!named || !link.channelId.startsWith("D")) {
       shown = { is: "expired", while: "unfinished" };
+      if (named) forMembers = notice;
     }
   }
   if (notice.is === "held" && notice.cause) {
@@ -130,15 +134,18 @@ export const slackWaitNotices: WaitNotices = async (tx, wait, notice, now) => {
       shown = { ...notice, cause: "withheld" };
     }
   }
-  const text = waitNoticeText(
-    locale,
-    {
-      kind: wait.target.kind,
-      pullRequestNumber: wait.target.pullRequestNumber,
-      expiresAt: wait.expiresAt,
-    },
-    shown,
-  );
+  const textOf = (said: WaitNotice) => {
+    const text = waitNoticeText(
+      locale,
+      {
+        kind: wait.target.kind,
+        pullRequestNumber: wait.target.pullRequestNumber,
+        expiresAt: wait.expiresAt,
+      },
+      said,
+    );
+    return asker === null ? text : `<@${asker}> ${text}`;
+  };
   await tx
     .insert(slackOutbox)
     .values({
@@ -154,7 +161,8 @@ export const slackWaitNotices: WaitNotices = async (tx, wait, notice, now) => {
       sessionId: wait.place.sessionId,
       sessionLinkId: link.id,
       body: {
-        text: asker === null ? text : `<@${asker}> ${text}`,
+        text: textOf(shown),
+        ...(forMembers && { for_members: textOf(forMembers) }),
         locale,
         ...(asker === null ? {} : { mention_user_ids: [asker] }),
         ...(notice.is === "armed" ? { wait_id: wait.id } : {}),

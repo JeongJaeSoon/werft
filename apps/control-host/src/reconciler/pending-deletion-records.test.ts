@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import * as schema from "@werft-ai/db";
+import { deleteRecordsAsV0616 } from "@werft-ai/db/testing/conversation-records";
 import { createLogger, MemoryLogSink } from "@werft-ai/observability";
 import {
   appliedRecordId,
@@ -95,6 +96,38 @@ describe("deletion records of a reconciler pass", () => {
     await pass(true);
     expect(bucket.keys).toEqual([]);
     expect(await waiting()).toBe(1);
+  });
+
+  test("what an earlier delete of a conversation's records left goes, but not in a dry run", async () => {
+    // The agent and the app the rows name are not under test.
+    await client.exec(`
+      SET session_replication_role = replica;
+      INSERT INTO slack_installations (id, workspace_id, app_id, team_id)
+      SELECT gen_random_uuid(), id, '${APP.appId}', '${APP.teamId}' FROM workspaces;
+      INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id)
+      SELECT gen_random_uuid(), id, gen_random_uuid(), 'channel', '${APP.teamId}', 'C0ONE'
+      FROM workspaces;
+      INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id, installation_id, kind, channel_id, thread_ts, body, dedupe_key, status, conversation_turn_id)
+      SELECT gen_random_uuid(), i.workspace_id, c.agent_id, gen_random_uuid(), i.id, 'conversation_reply', 'C0ONE', '1.000001', '{"text":"deleted answer"}', 'one', 'sent', gen_random_uuid()
+      FROM slack_installations i, conversations c`);
+    const [conversation] = (
+      await client.query<{ id: string }>("SELECT id FROM conversations")
+    ).rows;
+    await deleteRecordsAsV0616(
+      drizzle(client, { schema }) as unknown as schema.Database,
+      { conversationId: conversation?.id as string, admin: randomUUID() },
+    );
+    await client.exec("RESET session_replication_role");
+    const left = async () =>
+      (await client.query("SELECT 1 FROM slack_outbox")).rows.length;
+    await pass(true);
+    expect(await left()).toBe(1);
+    await pass();
+    expect(await left()).toBe(0);
+    expect(
+      logged("info").find(({ message }) => message.includes("earlier deletes"))
+        ?.fields,
+    ).toMatchObject({ conversations: 1 });
   });
 
   test("the purge of a removed Slack install writes its own, and while the store is away deletes nothing and says the rest waits", async () => {

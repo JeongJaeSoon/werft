@@ -58,6 +58,7 @@ import {
   slackCallerOf,
 } from "./slack-decision.ts";
 import { unescapeSlackText } from "./slack-entities.ts";
+import { SLACK_SEARCH_PASS_FIELD } from "./slack-events-service.ts";
 import { tellHiddenWork } from "./slack-hidden-work.ts";
 import {
   CHANNEL_KIND_OF,
@@ -96,6 +97,7 @@ import {
   heldReplyPosts,
   SLACK_HELD_REPLY_MAX,
   slackTsBefore,
+  stoppedNotice,
   stoppedWorkHandling,
   stoppedWorkKeptNotice,
   stoppedWorkLineKey,
@@ -1279,12 +1281,7 @@ export function createSlackSessionHandler(
         // their own turns after.
         const joined = slackBatchMessage(read, "mentions");
         if (joined.length > CONVERSATION_TURN_TEXT_MAX) break;
-        if (
-          !messageTextSchema.safeParse(slackBatchMessage(read, "mentions"))
-            .success
-        ) {
-          break;
-        }
+        if (!messageTextSchema.safeParse(joined).success) break;
         posts.push({ ts: next.ts, slackUserId: next.user, text, role });
         if (mentioned) mentions.push(next.ts);
         ended.push(follower.id);
@@ -1360,6 +1357,7 @@ export function createSlackSessionHandler(
           });
         }
       };
+      const searchPass = claim.payload[SLACK_SEARCH_PASS_FIELD];
       const started = await deps.mentionTurns.start(
         {
           workspaceId: agent.workspaceId,
@@ -1382,6 +1380,7 @@ export function createSlackSessionHandler(
           text,
           surfaceSubject: slackSubject,
           ...behind,
+          ...(typeof searchPass === "string" ? { searchPass } : {}),
           ...slackTraceOf(claim),
         },
         processing,
@@ -1532,7 +1531,7 @@ export function createSlackSessionHandler(
           ...here,
           slackUserId: event.user,
           reason: "nothing_to_stop",
-          notice: { message: "nothingToStop" },
+          notice: stoppedNotice(stopped),
           onceKey: `${agent.installationId}:${surfaceRef}:${event.user}:stop:${event.ts}`,
         });
         return true;
@@ -1566,10 +1565,7 @@ export function createSlackSessionHandler(
       }
       await deps.notices.recordInThread({
         ...line,
-        notice:
-          stopped.cancelled > 0
-            ? { message: "sessionStoppedQueued", count: stopped.cancelled }
-            : { message: "sessionStopped" },
+        notice: stoppedNotice(stopped),
       });
       return true;
     };

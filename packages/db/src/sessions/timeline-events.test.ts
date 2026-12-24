@@ -18,6 +18,7 @@ import * as schema from "../schema.ts";
 import {
   agentAdmins,
   agentReleases,
+  agentUsage,
   channelContexts,
   conversations,
   conversationTurns,
@@ -553,6 +554,34 @@ describe("the home timeline's events", () => {
       deletedAt: at(60),
     });
     expect(await titles(member)).toEqual([]);
+  });
+
+  // Keeps the timeline from naming an agent the session list does not name.
+  test("an agent the reader may no longer use is not named, nor found by its id", async () => {
+    const shown = async (filter = {}) =>
+      (
+        await store().sessionEvents({
+          ...window(filter),
+          viewer: { userId: reader, apiKeyId: null, agentIds: [] },
+        })
+      ).map(({ item }) => item.agent?.id ?? null);
+    const madeBy = (userId: string) =>
+      db
+        .update(sessions)
+        .set({ createdByUserId: userId })
+        .where(eq(sessions.id, session.agent));
+    await madeBy(reader);
+    const before = await shown();
+    expect(before).toContain(agentId);
+    expect(await shown({ agentId })).not.toEqual([]);
+
+    await db
+      .insert(agentUsage)
+      .values({ agentId, workspaceId: ws, scope: "private" });
+    expect(await shown()).toEqual(before.map(() => null));
+    expect(await shown({ agentId })).toEqual([]);
+    await madeBy(keeper);
+    await db.delete(agentUsage).where(eq(agentUsage.agentId, agentId));
   });
 
   test("an item carries ids, the agent, the time and the title, no other text", async () => {

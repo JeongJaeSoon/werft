@@ -3764,8 +3764,36 @@
     {
       "idx": 712,
       "version": "7",
-      "when": 1798125597303,
-      "tag": "0712_session_endings",
+      "when": 1798116544796,
+      "tag": "0712_agent_channel_reading",
+      "breakpoints": true
+    },
+    {
+      "idx": 713,
+      "version": "7",
+      "when": 1798119660657,
+      "tag": "0713_mcp_agent_account",
+      "breakpoints": true
+    },
+    {
+      "idx": 714,
+      "version": "7",
+      "when": 1798123211266,
+      "tag": "0714_clear_env_start_values",
+      "breakpoints": true
+    },
+    {
+      "idx": 715,
+      "version": "7",
+      "when": 1798126756974,
+      "tag": "0715_stop_own_input",
+      "breakpoints": true
+    },
+    {
+      "idx": 716,
+      "version": "7",
+      "when": 1798137817016,
+      "tag": "0716_session_endings",
       "breakpoints": true
     }
   ]

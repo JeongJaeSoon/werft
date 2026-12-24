@@ -163,6 +163,8 @@ let queueFlow: ExecutionQueueFlowRecord = {
   agents: [],
 };
 const queueFlowAsked: number[] = [];
+/** The agents the caller is not told of. */
+let hiddenAgents: string[] = [];
 let heldSeats: SeatSessionRecord[] = [];
 const seatsAsked: unknown[] = [];
 const seatTimeAsked: UsageNarrow[] = [];
@@ -233,6 +235,7 @@ function service(
       },
       agentExists: async (ownerId, agentId) =>
         ownerId === WORKSPACE && agentId === AGENT,
+      agentsHiddenFrom: async () => hiddenAgents,
       agentCosts: async (ownerId, agentIds, since) => {
         costsAsked.push({ ownerId, agentIds, since });
         return new Map(
@@ -479,6 +482,7 @@ function service(
               sessionId: record.sessionId,
               title: null,
               agent: null,
+              agentHidden: true,
               occurredAt: readAt,
               durationMs: null,
               outcome: "unknown",
@@ -626,7 +630,7 @@ describe("usage service", () => {
       [{ reportedTurnCount: 4 }, true],
     ] as const) {
       const usage = await service({ ...record, ...counts }).getSessionUsage(
-        testCaller("owner-a"),
+        testCaller(WORKSPACE),
         record.sessionId,
       );
       expect(sessionUsageResponseSchema.parse(usage).cost.complete).toBe(
@@ -639,7 +643,7 @@ describe("usage service", () => {
     const usage = await service({
       ...record,
       estimatedCallCount: 3,
-    }).getSessionUsage(testCaller("owner-a"), record.sessionId);
+    }).getSessionUsage(testCaller(WORKSPACE), record.sessionId);
     expect(
       sessionUsageResponseSchema.parse(usage).cost.estimated_call_count,
     ).toBe(3);
@@ -658,7 +662,7 @@ describe("usage service", () => {
       ],
     ] as const) {
       const usage = await service({ ...record, openingTurn }).getSessionUsage(
-        testCaller("owner-a"),
+        testCaller(WORKSPACE),
         record.sessionId,
       );
       expect(sessionUsageResponseSchema.parse(usage).opening_turn).toEqual(
@@ -669,7 +673,7 @@ describe("usage service", () => {
 
   test("a session the reader does not show the owner is NOT_FOUND", async () => {
     const error = await service(null)
-      .getSessionUsage(testCaller("owner-a"), record.sessionId)
+      .getSessionUsage(testCaller(WORKSPACE), record.sessionId)
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(SessionServiceError);
     expect((error as SessionServiceError).code).toBe("NOT_FOUND");
@@ -702,14 +706,14 @@ describe("usage service", () => {
 
   test("a zero spend under a sub-micro limit is not over budget, the next micro-dollar is", async () => {
     const zero = await service().getSessionUsage(
-      testCaller("owner-a"),
+      testCaller(WORKSPACE),
       record.sessionId,
     );
     expect(zero.budget_exceeded).toBe(false);
     const spent = await service({
       ...record,
       costUsd: "0.000001",
-    }).getSessionUsage(testCaller("owner-a"), record.sessionId);
+    }).getSessionUsage(testCaller(WORKSPACE), record.sessionId);
     expect(spent.budget_exceeded).toBe(true);
   });
 
@@ -719,7 +723,7 @@ describe("usage service", () => {
       [false, "estimated", "0.0000005"],
     ] as const) {
       const usage = await service({ ...record, unmetered }).getSessionUsage(
-        testCaller("owner-a"),
+        testCaller(WORKSPACE),
         record.sessionId,
       );
       const parsed = sessionUsageResponseSchema.parse(usage);
@@ -1013,6 +1017,7 @@ describe("usage service", () => {
           session_id: record.sessionId,
           title: null,
           agent: null,
+          agent_hidden: true,
           occurred_at: readAt.toISOString(),
           duration_ms: null,
           outcome: "unknown",
@@ -1243,6 +1248,7 @@ describe("usage service", () => {
           throw new Error("not read");
         },
         agentExists: async () => false,
+        agentsHiddenFrom: async () => [],
         agentCosts: async () => new Map(),
         sessionUsage: async () => null,
         sessionCostSeen: async () => true,
@@ -1357,7 +1363,7 @@ describe("usage service", () => {
         },
       ]);
       const session = await service().getSessionUsage(
-        testCaller("owner-a"),
+        testCaller(WORKSPACE),
         record.sessionId,
       );
       expect(session.unknown_price).toEqual({
@@ -1402,7 +1408,7 @@ describe("usage service", () => {
       ]);
       const session = sessionUsageResponseSchema.parse(
         await service().getSessionUsage(
-          testCaller("owner-a"),
+          testCaller(WORKSPACE),
           record.sessionId,
         ),
       );
@@ -1599,6 +1605,7 @@ describe("usage service", () => {
           throw new Error("not read");
         },
         agentExists: async () => false,
+        agentsHiddenFrom: async () => [],
         agentCosts: async () => new Map(),
         sessionUsage: async () => null,
         sessionCostSeen: async () => true,
@@ -1720,6 +1727,7 @@ describe("usage service", () => {
             executionQueueFlow: notRead,
             seatSessions: notRead,
             agentExists: async () => false,
+            agentsHiddenFrom: async () => [],
             agentCosts: async () => new Map(),
             sessionUsage: async () => null,
             sessionCostSeen: async () => true,
@@ -1834,6 +1842,7 @@ describe("usage service", () => {
         executionQueueFlow: notRead,
         seatSessions: notRead,
         agentExists: async () => false,
+        agentsHiddenFrom: async () => [],
         agentCosts: async () => new Map(),
         sessionUsage: async () => null,
         sessionCostSeen: async () => true,
@@ -1927,6 +1936,32 @@ describe("usage service", () => {
       token_count: 125,
       unknown_price: { call_count: 5, token_count: 65 },
     });
+  });
+
+  // Keeps a filter from telling an agent the caller is not told of from none.
+  test("one agent's figures answer who is not told of it as they do for none", async () => {
+    hiddenAgents = [AGENT];
+    const period = { since: "2026-10-01", until: "2026-10-08" };
+    const ofAgent = { scope: "agent", agent_id: AGENT, ...period };
+    try {
+      for (const read of [
+        () =>
+          service().getUsageSummary(
+            user("member"),
+            usageSummaryQuerySchema.parse(ofAgent),
+          ),
+        () =>
+          service().getUsagePeople(
+            user("member"),
+            usagePeopleQuerySchema.parse({ agent_id: AGENT, ...period }),
+          ),
+      ]) {
+        const error = await read().catch((caught: unknown) => caught);
+        expect((error as SessionServiceError).code).toBe("NOT_FOUND");
+      }
+    } finally {
+      hiddenAgents = [];
+    }
   });
 
   test("people: the workspace's for its owner and admins, one agent's after it is found, nobody else's", async () => {
@@ -2225,6 +2260,7 @@ describe("usage service", () => {
         executionQueueFlow: notRead,
         seatSessions: notRead,
         agentExists: async () => false,
+        agentsHiddenFrom: async () => [],
         agentCosts: async () => new Map(),
         sessionUsage: async () => null,
         sessionCostSeen: async () => true,

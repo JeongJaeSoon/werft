@@ -15,6 +15,7 @@ import {
   type AuditChatTextSettingStore,
   type AuditRetentionStore,
   type AuthorizationPolicy,
+  type ChannelReadingSettingStore,
   createAuthorizationPolicy,
   type DecisionLog,
   guestUse,
@@ -140,6 +141,14 @@ const publicWebRead: PublicWebReadSettingStore = {
   },
 };
 
+const channelReadingWrites: unknown[] = [];
+const channelReading: ChannelReadingSettingStore = {
+  async setChannelReading({ workspaceId, setting }) {
+    channelReadingWrites.push({ workspaceId, setting });
+    return PUBLIC_WEB_READ_RECEIPT;
+  },
+};
+
 const reviewAll = new Map<string, boolean>([[WORKSPACE, false]]);
 const reviewWrites: { principal: Principal; actorUserId: string }[] = [];
 const REVIEW_RECEIPT = "019a0000-0000-7000-8000-00000000f002";
@@ -175,6 +184,7 @@ const app = createApiApp({
       webFetchPreflight,
       webSearch,
       publicWebRead,
+      channelReading,
       personalMcpReview,
     }),
 });
@@ -765,6 +775,55 @@ test("public web read takes one boolean, from a session, for the caller's worksp
   expect(publicWebReadWrites).toEqual([]);
 });
 
+test("[보안] only an admin sets how the workspace's agents read Slack channels, within its bounds", async () => {
+  channelReadingWrites.length = 0;
+  const setting = {
+    channel_history_days: 14,
+    channel_history_posts: 100,
+    channel_search: false,
+  };
+  const set = async (
+    role: "admin" | "member" | null,
+    body: unknown,
+    workspaceId = WORKSPACE,
+  ) => {
+    const response = await app.request(
+      `/v1/workspaces/${workspaceId}/channel-reading`,
+      {
+        method: "POST",
+        headers: {
+          ...(role === null ? {} : { Cookie: cookieFor(role) }),
+          [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+          "Content-Type": "application/json",
+        },
+        body: typeof body === "string" ? body : JSON.stringify(body),
+      },
+    );
+    return response;
+  };
+  const refusals = [
+    // Refused before the body is read.
+    await set("member", "not json"),
+    await set(null, setting),
+    await set("admin", setting, OTHER_WORKSPACE),
+    await set("admin", { ...setting, channel_history_days: 0 }),
+    await set("admin", { ...setting, channel_history_posts: 101 }),
+    await set("admin", { channel_history_days: 14 }),
+    await set("admin", `{"a":"${" ".repeat(REQUEST_BODY_MAX_BYTES)}"}`),
+  ];
+  expect(refusals.map(({ status }) => status)).toEqual([
+    403, 401, 404, 400, 400, 400, 413,
+  ]);
+  expect(channelReadingWrites).toEqual([]);
+
+  const saved = await set("admin", setting);
+  expect(await saved.json()).toEqual({
+    ...setting,
+    receipt_id: PUBLIC_WEB_READ_RECEIPT,
+  });
+  expect(channelReadingWrites).toEqual([{ workspaceId: WORKSPACE, setting }]);
+});
+
 function setPersonalMcpReview(
   auth: { cookie: string } | { key: true } | null,
   body: unknown,
@@ -851,6 +910,7 @@ test("an API key is refused the review switch even by a policy that allows it, s
         webFetchPreflight,
         webSearch,
         publicWebRead,
+        channelReading,
         personalMcpReview,
       }),
   });

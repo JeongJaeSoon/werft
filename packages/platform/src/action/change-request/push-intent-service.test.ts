@@ -20,6 +20,7 @@ import type {
 } from "../ports/push-requests.ts";
 import { createPushRequestService } from "./push-request-service.ts";
 
+const WORKSPACE = crypto.randomUUID();
 const SESSION = "11111111-1111-4111-8111-111111111111";
 const PUSH = "22222222-2222-4222-8222-222222222222";
 const COMMIT = "a".repeat(40);
@@ -40,15 +41,15 @@ const CATALOG = {
 } satisfies SessionCatalog;
 
 const actor = {
-  caller: testCaller("owner-a"),
+  caller: testCaller(WORKSPACE),
   principal: {
     kind: "api_key",
-    id: "owner-a",
-    owner_id: "owner-a",
-    workspace_id: null,
+    id: WORKSPACE,
+    owner_id: WORKSPACE,
+    workspace_id: WORKSPACE,
     scopes: ["sessions:write", "sessions:approve"],
   } as Principal,
-  ownerId: "owner-a",
+  ownerId: WORKSPACE,
 };
 
 const APPROVAL = {
@@ -152,13 +153,13 @@ function harness(
 
 const job = (over: Partial<PushIntentJob> = {}): PushIntentJob => ({
   id: "intent-1",
-  ownerId: "owner-a",
+  ownerId: WORKSPACE,
   sessionId: SESSION,
   repositoryId: "sample-app",
   targetBranch: `agent/${SESSION}`,
   pinnedRevision: 3,
   actor: {
-    principal: { kind: "api_key", id: "owner-a" },
+    principal: { kind: "api_key", id: WORKSPACE },
     actor_user_id: null,
     agent_id: null,
   },

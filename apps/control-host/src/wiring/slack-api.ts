@@ -17,6 +17,7 @@ import {
   createPostgresSlackPeopleKindStore,
   createPostgresSlackSourceMarkStore,
   createPostgresTaskProposalStore,
+  createPostgresUnjoinedBindings,
   type Database,
 } from "@werft-ai/db";
 import {
@@ -26,7 +27,9 @@ import {
 } from "@werft-ai/observability";
 import {
   type AgentIdentityStore,
+  type ChannelGuestsReadable,
   type ChannelMemberStore,
+  type ChannelReadAudience,
   type ChannelSharingReadable,
   type ConversationThreadReader,
   createSurfaceBindingService,
@@ -42,12 +45,14 @@ import {
   type SessionStartChannels,
   type SurfaceAppStore,
   type SurfaceBindingStore,
+  type SurfaceGuestPauseStore,
   type SurfaceInstallStore,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "../api/app.ts";
 import { registerTaskProposalStartRoutes } from "../api/routes/surface/task-proposal-start.ts";
 import {
   agentSlackBotToken,
+  type ChannelGuests,
   composeSlackFinalize,
   createSlackAppService,
   createSlackAudience,
@@ -76,6 +81,7 @@ import {
   createSlackTokenRevoked,
   createSlackWelcome,
   type SlackChannelMembers,
+  type SlackGuestQuestion,
   slackBotToken,
   slackPublicUrlsOf,
 } from "./chat-slack.ts";
@@ -208,13 +214,7 @@ export function wireSlackChannelMembers(deps: {
   });
 }
 
-/**
- * Asks Slack, with the agent's own app, whether another organization shares
- * the channels a session's answers land in: for every turn the session takes
- * and for its MCP calls once that word has grown old; and whether a guest is
- * in them, which `settle` waits for.
- */
-export function wireSlackSessionPlace(deps: {
+type ChannelGuestsDeps = {
   db: Database;
   /** The role's own member reader, which fills a channel's list. */
   members: Pick<SlackChannelMembers, "fill">;
@@ -223,34 +223,77 @@ export function wireSlackSessionPlace(deps: {
   fetch?: typeof fetch;
   appStore: SurfaceAppStore;
   secrets: SecretStoreSource;
-  bindings: Pick<
-    SurfaceBindingStore,
-    "recordExternalShared" | "unconfirmExternalShared"
-  >;
-}): SessionPlaceObserver & SessionPlaceReaders {
-  const slack = createSlackBotApi(slackApiOptions(deps));
+  storageUnavailable?: (error: unknown) => boolean;
+};
+
+/** Whether a guest is in a channel, asked of Slack with the agent's own app. */
+export const wireSlackChannelGuests = (deps: ChannelGuestsDeps) =>
+  createSlackChannelGuests({
+    members: createPostgresChannelMemberStore(deps.db),
+    fillMembers: (ref) => deps.members.fill(ref),
+    people: createPostgresSlackPeopleKindStore(deps.db),
+    slack: createSlackBotApi(slackApiOptions(deps)),
+    botToken: (workspaceId, agentId) =>
+      agentSlackBotToken(
+        { apps: deps.appStore, secrets: deps.secrets() },
+        workspaceId,
+        agentId,
+      ),
+    logger: deps.logger,
+    ...(deps.storageUnavailable === undefined
+      ? {}
+      : { storageUnavailable: deps.storageUnavailable }),
+  });
+
+const GUESTS_WAIT_MS = 5_000;
+
+/**
+ * `wireSlackChannelGuests`, waiting a few seconds for whichever of the
+ * channel's members and the install's people is being read.
+ */
+export function wireSettledChannelGuests(
+  deps: ChannelGuestsDeps & { installOf: SurfaceGuestPauseStore["installOf"] },
+): ChannelGuestsReadable & {
+  settled(question: SlackGuestQuestion): Promise<ChannelGuests>;
+} {
+  const guests = wireSlackChannelGuests(deps);
+  const settled = (question: SlackGuestQuestion) =>
+    guests.guestsWithin(question, GUESTS_WAIT_MS);
+  return {
+    settled,
+    async guestsIn(workspaceId, agentId, channelId) {
+      const install = await deps.installOf(workspaceId, agentId);
+      return install === null
+        ? "unknown"
+        : settled({ workspaceId, agentId, channelId, ...install });
+    },
+  };
+}
+
+/**
+ * Asks Slack, with the agent's own app, whether another organization shares
+ * the channels a session's answers land in: for every turn the session takes
+ * and for its MCP calls once that word has grown old; and whether a guest is
+ * in them, which `settle` waits for.
+ */
+export function wireSlackSessionPlace(
+  deps: ChannelGuestsDeps & {
+    bindings: Pick<
+      SurfaceBindingStore,
+      "recordExternalShared" | "unconfirmExternalShared"
+    >;
+  },
+): SessionPlaceObserver & SessionPlaceReaders {
   return createSlackSessionPlaceObserver({
     channels: createPostgresSessionPlaceChannels(deps.db),
     sharing: createSlackChannelSharingReader({
       apps: deps.appStore,
       secrets: deps.secrets(),
-      slack,
+      slack: createSlackBotApi(slackApiOptions(deps)),
       bindings: deps.bindings,
     }),
     bindings: deps.bindings,
-    guests: createSlackChannelGuests({
-      members: createPostgresChannelMemberStore(deps.db),
-      fillMembers: (ref) => deps.members.fill(ref),
-      people: createPostgresSlackPeopleKindStore(deps.db),
-      slack,
-      botToken: (workspaceId, agentId) =>
-        agentSlackBotToken(
-          { apps: deps.appStore, secrets: deps.secrets() },
-          workspaceId,
-          agentId,
-        ),
-      logger: deps.logger,
-    }),
+    guests: wireSlackChannelGuests(deps),
   });
 }
 
@@ -400,6 +443,7 @@ export interface SlackServicesStageDeps {
   sourceMarks: Param<typeof createSlackEventsService>["sourceMarks"];
   mirrorEchoes: Param<typeof createSlackEventsService>["mirrorEchoes"];
   people: Param<typeof createSlackEventsService>["people"];
+  searchPasses: Param<typeof createSlackEventsService>["searchPasses"];
   eventsGate: Param<typeof createSlackEventsService>["gate"];
   identities: AgentIdentityStore;
   installs: SurfaceInstallStore;
@@ -450,6 +494,7 @@ export function wireSlackBindings(
   return createSurfaceBindingService({
     ...deps,
     introductions: createPostgresChannelIntroductionStore(db),
+    unjoined: createPostgresUnjoinedBindings(db),
     logger,
   });
 }
@@ -527,6 +572,7 @@ export function wireSlackServices(
     sourceMarks: deps.sourceMarks,
     mirrorEchoes: deps.mirrorEchoes,
     people: deps.people,
+    searchPasses: deps.searchPasses,
     apps: appStore,
     identities: deps.identities,
     installs: deps.installs,
@@ -588,6 +634,8 @@ export interface SlackInteractionsStageDeps {
   lookAroundTargets: Parameters<
     typeof slackTaskProposalStarter
   >[0]["lookAroundTargets"];
+  channelReads: Parameters<typeof slackTaskProposalStarter>[0]["channelReads"];
+  outsidersIn?: ChannelReadAudience["outsidersIn"];
   logger: StructuredLogger;
   /** What a press of [Block] on the Docker notice saves the agent through. */
   agentSettings: Parameters<typeof slackDockerBlocker>[0]["agentSettings"];

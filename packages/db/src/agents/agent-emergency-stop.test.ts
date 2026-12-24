@@ -401,18 +401,6 @@ const mentionTurn = (s: Stage, place: Place, ts: string) =>
     return { turnId: turn.turnId, outcome: issued.outcome };
   });
 
-const operatorTurn = async (s: Stage, place: Place) => {
-  const turn = turnOf(s, place);
-  const issued = await createPostgresConversationCalls(
-    db,
-  ).issueTurnPermitAtomic({
-    ...turn,
-    requester: { kind: "operator", id: "ops@host" },
-    root: { kind: "key", keyKind: "operator", createdByUserId: null },
-  });
-  return { turnId: turn.turnId, outcome: issued.outcome };
-};
-
 const conversationTurnsOf = (agentId: string) =>
   db
     .select({
@@ -994,20 +982,6 @@ describe("its conversation turns and posts", () => {
     ]);
   });
 
-  test("an operator's turn is refused while the stop holds, and none is written; on again it is issued", async () => {
-    const s = await stage();
-    const place = await channelTopic(s);
-    expect((await stop(s, s.agentAdmin)).outcome).toBe("stopped");
-    expect((await operatorTurn(s, place)).outcome).toBe("channel_stopped");
-    expect(await conversationTurnsOf(s.agentId)).toEqual([]);
-    expect((await reenable(s, s.agentAdmin)).outcome).toBe("reenabled");
-    const issued = await operatorTurn(s, place);
-    expect(issued.outcome).toBe("issued");
-    expect(await conversationTurnsOf(s.agentId)).toEqual([
-      { id: issued.turnId, state: "running", endReason: null },
-    ]);
-  });
-
   test("a conversation turn running as the stop comes ends with no decision for it, and is counted", async () => {
     const s = await stage();
     const place = await channelTopic(s);
@@ -1203,45 +1177,18 @@ type AnswerInput = Parameters<
   ReturnType<typeof createPostgresPendingRequests>["answerAtomic"]
 >[0];
 
-/**
- * A person's answer to the request, as the session's owner gives it: by
- * default an allow on the owner's key alone, from the web. `by` names the
- * person behind the key, kept as who answered and whom an allow is for.
- */
+/** `by`'s answer to a request of OWNER's session: by default an allow, from the web. */
 const answer = async (
+  by: Caller,
   sessionId: string,
   requestId: string,
   given: {
     answer?: AnswerInput["answer"];
     surface?: AnswerInput["approval"]["surface"];
-    by?: string;
   } = {},
 ) => {
-  const by = given.by;
-  // Read as the channel stop's tests send: the session's owner, no workspace.
-  const [row] = await db
-    .select({ workspaceId: sessions.workspaceId })
-    .from(sessions)
-    .where(eq(sessions.id, sessionId));
-  await db
-    .update(sessions)
-    .set({ workspaceId: null })
-    .where(eq(sessions.id, sessionId));
   const answered = await createPostgresPendingRequests(db).answerAtomic({
-    principal: {
-      ...OWNER,
-      requestId: randomUUID(),
-      ...(by === undefined
-        ? {}
-        : {
-            actor: {
-              principal: { kind: "user" as const, id: by },
-              userId: by,
-              workspaceId: null,
-              apiKeyId: null,
-            },
-          }),
-    },
+    principal: { ...by, ownerId: OWNER.ownerId, requestId: randomUUID() },
     sessionId,
     idempotencyKey: randomUUID(),
     payloadHash: randomUUID(),
@@ -1251,14 +1198,8 @@ const answer = async (
       decision: "allow",
     },
     approval: { surface: given.surface ?? "web", decisionId: randomUUID() },
-    ...(by === undefined
-      ? {}
-      : { answererSubject: { ...OWNER.subject, actor_user_id: by } }),
+    answererSubject: by.subject,
   });
-  await db
-    .update(sessions)
-    .set({ workspaceId: row?.workspaceId ?? null })
-    .where(eq(sessions.id, sessionId));
   return answered.outcome;
 };
 
@@ -1419,15 +1360,13 @@ describe("the approvals and questions it waits on", () => {
     ).toEqual([]);
     expect(await display.listStopCancelled(randomUUID(), parked)).toEqual([]);
 
-    expect(await answer(s.worker.sessionId, approval)).toBe(
-      "emergency_stopped",
-    );
-    expect(await answer(parked, question)).toBe("emergency_stopped");
+    const answers = async () => [
+      await answer(s.workspaceAdmin, s.worker.sessionId, approval),
+      await answer(s.workspaceAdmin, parked, question),
+    ];
+    expect(await answers()).toEqual(["emergency_stopped", "emergency_stopped"]);
     expect((await reenable(s, s.agentAdmin)).outcome).toBe("reenabled");
-    expect(await answer(s.worker.sessionId, approval)).toBe(
-      "emergency_stopped",
-    );
-    expect(await answer(parked, question)).toBe("emergency_stopped");
+    expect(await answers()).toEqual(["emergency_stopped", "emergency_stopped"]);
     for (const requestId of [approval, question]) {
       expect(await requestRow(requestId)).toMatchObject({ answered: false });
       expect(await answerReceiptsOf(requestId)).toHaveLength(1);
@@ -1453,11 +1392,11 @@ describe("the approvals and questions it waits on", () => {
     });
     // Every answer comes from another person and place, and says something
     // else: one written over the first would show.
-    const first = s.member.userId;
-    const second = s.workspaceAdmin.userId;
-    const third = (await person(s.workspaceId, "member")).userId;
+    const answerer = s.workspaceAdmin;
+    const first = answerer.userId;
+    const third = await person(s.workspaceId, "admin");
     expect(
-      await answer(s.worker.sessionId, requestId, {
+      await answer(answerer, s.worker.sessionId, requestId, {
         answer: {
           request_id: requestId,
           kind: "permission",
@@ -1465,7 +1404,6 @@ describe("the approvals and questions it waits on", () => {
           remember: "session",
         },
         surface: "web",
-        by: first,
       }),
     ).toBe("accepted");
     // As the database holds them: the whole request row, answer receipt and
@@ -1561,7 +1499,7 @@ describe("the approvals and questions it waits on", () => {
     ]);
 
     expect(
-      await answer(s.worker.sessionId, requestId, {
+      await answer(s.agentAdmin, s.worker.sessionId, requestId, {
         answer: {
           request_id: requestId,
           kind: "permission",
@@ -1569,21 +1507,19 @@ describe("the approvals and questions it waits on", () => {
           reason: "Not now",
         },
         surface: "api",
-        by: second,
       }),
     ).toBe("emergency_stopped");
     expect(await held()).toEqual(settled);
     expect((await reenable(s, s.agentAdmin)).outcome).toBe("reenabled");
     const reenabled = await held();
     expect(
-      await answer(s.worker.sessionId, requestId, {
+      await answer(third, s.worker.sessionId, requestId, {
         answer: {
           request_id: requestId,
           kind: "permission",
           decision: "allow",
         },
         surface: "slack",
-        by: third,
       }),
     ).toBe("emergency_stopped");
     expect(await held()).toEqual(reenabled);

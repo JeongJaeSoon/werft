@@ -1,6 +1,7 @@
 import type {
   AdmissionState,
   AgentBudgetAlertLine,
+  AnswerChannelsRead,
   BudgetOwnerKind,
   BudgetZeroReader,
   ConversationInputId,
@@ -8,7 +9,6 @@ import type {
   ConversationTurnId,
   PendingQuestion,
   PermissionClassifier,
-  RoutineSchedule,
   SessionRefusedLimit,
   SlackMirrorCorrelationId,
   SlackNoticeVersion,
@@ -23,6 +23,7 @@ import type {
   PendingRequestDisplay,
   ToolSummaryContext,
 } from "../sessions/ports/pending-requests.ts";
+import type { SurfaceRoutineProposalCard } from "../surface/ports/routine-proposal-card.ts";
 
 /**
  * `reply`: a turn's answer in its thread. `failure_notice`: a server line in
@@ -96,7 +97,8 @@ import type {
  * `channel_scope_notice`: the one line telling a channel that turned public
  * that who sees its sessions widened, with no session, at the top of the
  * channel (`threadTs` ""), keyed once per agent, channel and the event or
- * operator run that widened them.
+ * operator run that widened them; and the one telling a channel that a guest
+ * paused its agent account, keyed once per pause.
  * `listen_change`: Werft's own line, in the thread of a proposal, telling that
  * a person set its channel to "only when mentioned", with no session
  * (`body.binding_id` names the binding its [Undo] changes back). Keyed once
@@ -106,7 +108,8 @@ import type {
  * with a link to the session it is about (`body.session_id`; the row has no
  * `sessionId`, see there). No request waits behind it, so it goes while that
  * person is still the agent's admin and nothing more. Keyed once per agent,
- * person and run of lowered launches (`isolationLoweredDmKey`).
+ * person and run of lowered launches (`isolationLoweredDmKey`), or once per
+ * person and guest pause of a channel's agent account.
  * `look_around_post`: the one post at the top of a look-around routine's
  * channel (`threadTs` "") listing what its run proposed, when it proposed
  * more than one, with no session; keyed once per run. Each proposal's card
@@ -276,6 +279,12 @@ export const SURFACE_PROGRESS_STOPPED_CODE = "progress_stopped";
 export const LOOK_AROUND_CHANNEL_SHARED_CODE = "look_around_shared_channel";
 export const LOOK_AROUND_SHARING_UNCONFIRMED_CODE = "sharing_unconfirmed";
 /**
+ * Why a row that is for members alone never went up: a guest or someone of
+ * another organization is in its channel, or nobody could say.
+ */
+export const OUTSIDERS_PRESENT_CODE = "outsiders_present";
+export const OUTSIDERS_UNCONFIRMED_CODE = "outsiders_unconfirmed";
+/**
  * A send the channel turned away for its rate limit. Its row waits the time
  * asked, and so does every row of the install that limit covers; the call
  * does not count as an attempt, so a row never fails from 429s alone.
@@ -302,32 +311,6 @@ export type SurfaceOutboxStatus =
   | "voided_by_delete";
 
 /**
- * A routine draft's card as its row keeps it. `thread_ts`: the thread its
- * runs go on in, else null for a new notice each run; `next_run_at`, and
- * the agent's routines on and runs within a day with this one, are as the
- * server counted them when the card was written; `sources`, the places a
- * look-around watches by the names it had then, are absent for a task.
- */
-export type SurfaceRoutineProposalCard = {
-  id: string;
-  name: string;
-  instructions: string;
-  schedule: RoutineSchedule;
-  time_zone: string;
-  next_run_at: string;
-  thread_ts: string | null;
-  on_count: number;
-  runs_within_day: number;
-  run_token_max: number | null;
-  sources?:
-    | (
-        | { kind: "code" | "issues" | "ci" | "connector"; name: string }
-        | { kind: "past_tasks" }
-      )[]
-    | undefined;
-};
-
-/**
  * What goes out, before Slack controls are escaped. `mention_user_ids`: the
  * only Slack users the text may notify (a reply's requester). `sender`: the
  * name an instruction is shown under, and the Slack account whose profile
@@ -341,6 +324,12 @@ export type SurfaceOutboxBody = {
    * cut. `text` still holds them: a sender that reads no `tail` sends it all.
    */
   tail?: string;
+  /**
+   * What `tail`, or all of `text` without one, says instead where, as the row
+   * is sent, everyone who reads the channel is known to be of the company: a
+   * name or an address no one else may read, which `text` itself never holds.
+   */
+  for_members?: string;
   link_url?: string;
   locale?: UserLocale;
   mention_user_ids?: string[];
@@ -356,6 +345,8 @@ export type SurfaceOutboxBody = {
    * their Werft name, for its AI line; absent when no linked person asked.
    */
   requested_by?: string;
+  /** On a `conversation_reply`: the other channels its answer was made from. */
+  channels_read?: AnswerChannelsRead;
   /**
    * On the thread line of stopped work, written with the row and moved by
    * `BoundReplyStore.holdFrom`: the earliest ts of the replies it was said
@@ -383,6 +374,14 @@ export type SurfaceOutboxBody = {
    * draft has it; `new_thread` when its task works under a post of its own.
    */
   starts?: { changes?: boolean | undefined; new_thread: boolean };
+  /** On a `look_around_proposal`: the channels its run read, for its last line. */
+  looked_at?: string[];
+  /**
+   * On a `look_around_post` or `look_around_proposal` that tells of channels
+   * other than its own: it goes up only where nobody is a guest or of another
+   * organization, judged at each try to send.
+   */
+  members_only?: true;
   /**
    * On a `routine_proposal`: the draft its card shows, as the server read it
    * when the card was written, and the proposal its [Start] names.
@@ -420,6 +419,11 @@ export type SurfaceOutboxBody = {
    * its [Block] names and its link opens.
    */
   docker_agent_id?: string;
+  /**
+   * On an `agent_admin_dm` about a channel's agent account: the agent whose
+   * channel settings its link opens.
+   */
+  channels_agent_id?: string;
   /**
    * On the `routine_notice` line of a look-around routine that paused itself
    * for runs ignored in a row: the routine its [Turn back on] names.
@@ -544,8 +548,12 @@ export type SurfaceOutboxPostedAs = {
  * The AI line a post of an agent whose conversation rollout is `on` ends with.
  * `requestedBy`: the Werft name of whoever sent the turn the row answers or
  * asks about; null for a row of no such turn, or a name nobody can read.
+ * `channelsRead`: the line above it, of an answer made from other channels.
  */
-export type SurfaceAiLabel = { requestedBy: string | null };
+export type SurfaceAiLabel = {
+  requestedBy: string | null;
+  channelsRead?: AnswerChannelsRead;
+};
 
 /**
  * What beginSend read for a row about to go. `progress`, on a `progress`
@@ -685,7 +693,11 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
    * was.
    */
   egressDenied?: readonly { host: string; port: number }[] | null;
-  /** Someone outside the company may read the thread: name no address. */
+  /**
+   * The thread is one no address is ever named in: someone outside the company
+   * asked, or its channel is shared or of unknown kind. Absent, who reads the
+   * channel is asked as the row is sent.
+   */
   egressWithheld?: true | null;
   /**
    * The final attempt's top-level assistant and tool_use event payloads,

@@ -4,12 +4,15 @@ import {
   deleteRoutineResponseSchema,
   getRoutineQuerySchema,
   listRoutinesResponseSchema,
+  pauseRoutineResponseSchema,
   previewRoutineRequestSchema,
   routineCountsSchema,
   routineDetailSchema,
   routineIdParamsSchema,
   routineReceiptResponseSchema,
   saveRoutineInstructionsRequestSchema,
+  setRoutineChannelsRequestSchema,
+  setRoutineChannelsResponseSchema,
 } from "@werft-ai/contracts";
 import type { RoutineService } from "@werft-ai/platform";
 import {
@@ -71,13 +74,24 @@ export function registerRoutineRoutes(
   apiRoute(router, "pauseRoutine", async (context) => {
     const params = requireParams(context, routineIdParamsSchema);
     const paused = await service.pause(context.get("caller"), params.id);
-    return jsonWithSchema(context, routineReceiptResponseSchema, paused);
+    return jsonWithSchema(context, pauseRoutineResponseSchema, paused);
   });
 
   apiRoute(router, "resumeRoutine", async (context) => {
     const params = requireParams(context, routineIdParamsSchema);
     const resumed = await service.resume(context.get("caller"), params.id);
     return jsonWithSchema(context, routineReceiptResponseSchema, resumed);
+  });
+
+  apiRoute(router, "setRoutineChannels", async (context) => {
+    const params = requireParams(context, routineIdParamsSchema);
+    const body = await parseJsonBody(context, setRoutineChannelsRequestSchema);
+    const set = await service.setChannels(
+      context.get("caller"),
+      params.id,
+      body,
+    );
+    return jsonWithSchema(context, setRoutineChannelsResponseSchema, set);
   });
 
   apiRoute(router, "saveRoutineInstructions", async (context) => {

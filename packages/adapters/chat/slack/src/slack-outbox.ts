@@ -3,6 +3,8 @@ import {
   type SlackChannelSharing,
 } from "@werft-ai/contracts";
 import type {
+  ChannelReadAudience,
+  ChannelReadGate,
   DeliveryOutcome,
   SurfaceOutboxCards,
   SurfaceOutboxClaim,
@@ -13,9 +15,12 @@ import type {
   SurfaceOutboxWriter,
 } from "@werft-ai/platform";
 import {
+  CHANNEL_READ_WITHHELD_REASON,
   LOOK_AROUND_CHANNEL_SHARED_CODE,
   LOOK_AROUND_SHARING_UNCONFIRMED_CODE,
   messageOf,
+  OUTSIDERS_PRESENT_CODE,
+  OUTSIDERS_UNCONFIRMED_CODE,
   SURFACE_OUTBOX_KIND_TABLE,
   type SurfaceChannelLifecycle,
 } from "@werft-ai/platform";
@@ -114,6 +119,14 @@ export type SlackOutboxDrain = {
 /** How long a row waits for its web input's Slack post before it closes. */
 export const SLACK_INPUT_HOLD_MS = 60 * 60_000;
 
+/** How long one pass's posts wait, in all, to be told who reads a channel. */
+export const SLACK_MEMBERS_WAIT_MS = 5_000;
+// Past that, long enough for the store to say what it already knows.
+const SLACK_MEMBERS_KNOWN_MS = 250;
+// A channel not told to be read by members alone is not asked about for this
+// long.
+const SLACK_MEMBERS_UNTOLD_HOLD_MS = 60_000;
+
 /**
  * One outbox pass of the `slack` role: rows whose send outlived its lease
  * become `uncertain` (a lost reply gets a notice saying so), unanswered
@@ -155,6 +168,32 @@ export async function drainSlackOutbox(deps: {
       "workspaceId" | "agentId" | "installationId" | "channelId"
     >,
   ) => Promise<SlackChannelSharing | null>;
+  /**
+   * Whether a guest or someone of another organization is in a row's channel
+   * now. Without it that is never known, and a row for members alone waits.
+   */
+  outsidersIn?: (
+    row: Pick<
+      SurfaceOutboxClaim,
+      "workspaceId" | "agentId" | "installationId" | "channelId"
+    >,
+  ) => ReturnType<ChannelReadAudience["outsidersIn"]>;
+  /**
+   * Whether the store knows, now, that the company's members alone read a
+   * row's channel. Without it no row's line for members goes out.
+   */
+  readByMembersOnly?: (
+    row: Pick<SurfaceOutboxClaim, "installationId" | "channelId">,
+  ) => Promise<boolean>;
+  /**
+   * Channels not told to be read by members alone, each with when to ask again.
+   * The role's, kept across passes; without it, this pass's alone.
+   */
+  readersUntold?: Map<string, number>;
+  /** Defaults to `SLACK_MEMBERS_WAIT_MS`. */
+  membersWaitMs?: number;
+  /** Judges what a turn read of other channels; absent, no turn reads any. */
+  channelReads?: Pick<ChannelReadGate, "recheck">;
   logger: SlackInboxLogger;
   consoleOrigin: string | null;
   batchSize: number;
@@ -261,6 +300,15 @@ export async function drainSlackOutbox(deps: {
               : Math.min(SLACK_RETRY_AFTER_MAX_MS, Math.max(...waits) * 1000),
         };
   };
+  // What could not be told now is asked again, and given up after the last try.
+  const untold = (input: RowDeliveryInput, code: string): DeliveryOutcome =>
+    input.attempts >= SLACK_SEND_MAX_ATTEMPTS
+      ? { kind: "failed", code }
+      : {
+          kind: "retry",
+          code,
+          retryAfterMs: slackInboundBackoffMs(input.attempts),
+        };
   // What a look-around proposed, and a line on an agent's budget, go only to a
   // channel no other organization shares as of this try; null lets it go.
   const notInternal = async (
@@ -277,14 +325,123 @@ export async function drainSlackOutbox(deps: {
             : LOOK_AROUND_CHANNEL_SHARED_CODE,
       };
     }
-    const code = LOOK_AROUND_SHARING_UNCONFIRMED_CODE;
-    return input.attempts >= SLACK_SEND_MAX_ATTEMPTS
-      ? { kind: "failed", code }
-      : {
-          kind: "retry",
-          code,
-          retryAfterMs: slackInboundBackoffMs(input.attempts),
-        };
+    return untold(input, LOOK_AROUND_SHARING_UNCONFIRMED_CODE);
+  };
+  // What a look-around says of other channels goes only where, as of this
+  // try, nobody is a guest or of another organization; null lets it go.
+  const outsidersHeld = async (
+    input: RowDeliveryInput,
+  ): Promise<DeliveryOutcome | null> => {
+    if (!input.row.body.members_only) return null;
+    const outsiders = (await deps.outsidersIn?.(input.row)) ?? "unknown";
+    if (outsiders === "absent") return null;
+    return outsiders === "present"
+      ? { kind: "failed", code: OUTSIDERS_PRESENT_CODE }
+      : untold(input, OUTSIDERS_UNCONFIRMED_CODE);
+  };
+  // What a turn read of other channels is judged once more as its words are
+  // about to be posted. Refused, they are not posted and the thread is told
+  // so instead, once; null lets the row go.
+  const channelReadHeld = async (
+    input: RowDeliveryInput,
+  ): Promise<DeliveryOutcome | null> => {
+    const { row } = input;
+    const turnId = row.conversationTurnId ?? null;
+    if (deps.channelReads === undefined || turnId === null) return null;
+    let withheld: Awaited<ReturnType<ChannelReadGate["recheck"]>>;
+    try {
+      withheld = await deps.channelReads.recheck(turnId);
+    } catch (error) {
+      deps.logger.warn("Channel reads not judged before a Slack send", {
+        id: row.id,
+        error: messageOf(error),
+      });
+      return untold(input, "channel_read_unconfirmed");
+    }
+    // Withheld as the turn decided: the row is what is said instead.
+    if (withheld === null || withheld.text === row.body.text) return null;
+    await deps.outbox.enqueue({
+      workspaceId: row.workspaceId,
+      agentId: row.agentId,
+      appId: row.appId,
+      installationId: row.installationId,
+      kind: "notice",
+      channelId: row.channelId,
+      threadTs: row.threadTs,
+      surfaceUserId: null,
+      sessionId: null,
+      sessionLinkId: null,
+      body: withheld,
+      dedupeKey: `${CHANNEL_READ_WITHHELD_REASON}:${turnId}`,
+    });
+    return { kind: "failed", code: CHANNEL_READ_WITHHELD_REASON };
+  };
+  // Rows with a line for members alone wait, together, this long a pass for
+  // Slack to tell who reads their channels; past it, a moment each for what is
+  // already known. A row not told by then goes without the line, on time.
+  let membersWaitMs = deps.membersWaitMs ?? SLACK_MEMBERS_WAIT_MS;
+  const readersUntold = deps.readersUntold ?? new Map<string, number>();
+  const channelKey = (row: SurfaceOutboxClaim) =>
+    `${row.installationId}/${row.channelId}`;
+  // Whether members alone read each such channel of a batch, all asked at once.
+  // A stored answer still in force is not asked of Slack.
+  const askReaders = (batch: readonly SurfaceOutboxClaim[]) => {
+    const asked = new Map<string, Promise<boolean>>();
+    for (const row of batch) {
+      const key = channelKey(row);
+      if (row.body.for_members === undefined || asked.has(key)) continue;
+      const untoldUntil = readersUntold.get(key);
+      if (untoldUntil !== undefined && untoldUntil > now()) continue;
+      asked.set(
+        key,
+        Promise.all([deps.sharingOf(row), deps.outsidersIn?.(row)]).then(
+          ([sharing, outsiders]) =>
+            sharing === "internal" && outsiders === "absent",
+          () => false,
+        ),
+      );
+    }
+    return asked;
+  };
+  // The row as it goes out: with its line for members where, as of now, they
+  // alone read the channel.
+  const forReaders = async (
+    row: SurfaceOutboxClaim,
+    asked: Map<string, Promise<boolean>>,
+  ): Promise<SurfaceOutboxClaim> => {
+    const { for_members, ...body } = row.body;
+    const key = channelKey(row);
+    const answer = asked.get(key);
+    if (for_members === undefined || answer === undefined) return row;
+    const began = now();
+    const membersAlone = await Promise.race([
+      answer,
+      Bun.sleep(Math.max(membersWaitMs, SLACK_MEMBERS_KNOWN_MS)).then(
+        () => false,
+      ),
+    ]);
+    membersWaitMs -= now() - began;
+    if (!membersAlone) {
+      asked.delete(key);
+      for (const [held, until] of readersUntold) {
+        if (until <= now()) readersUntold.delete(held);
+      }
+      readersUntold.set(key, now() + SLACK_MEMBERS_UNTOLD_HOLD_MS);
+      return row;
+    }
+    // Someone may have joined since the answer: the stored list says so.
+    if (!(await deps.readByMembersOnly?.(row))) return row;
+    return {
+      ...row,
+      body:
+        body.tail === undefined
+          ? { ...body, text: for_members }
+          : {
+              ...body,
+              text: body.text.slice(0, -body.tail.length) + for_members,
+              tail: for_members,
+            },
+    };
   };
   // The kind table picks the port: a notice goes through Notifiable, a
   // decision request through Approvable, the rest the sender posts itself.
@@ -306,9 +463,13 @@ export async function drainSlackOutbox(deps: {
           input.row.kind === "look_around_post" ||
           input.row.kind === "look_around_proposal"
         ) {
-          return (await notInternal(input)) ?? deps.delivery.direct(input);
+          return (
+            (await notInternal(input)) ??
+            (await outsidersHeld(input)) ??
+            deps.delivery.direct(input)
+          );
         }
-        return deps.delivery.direct(input);
+        return (await channelReadHeld(input)) ?? deps.delivery.direct(input);
     }
   };
   for (const lost of await deps.outbox.expireSending()) {
@@ -471,6 +632,7 @@ export async function drainSlackOutbox(deps: {
       leaseMs: deps.leaseMs,
     });
     if (batch.length === 0) break;
+    const readers = askReaders(batch);
     for (const claim of batch) {
       // Out of time: the row is still pending and comes back once its
       // lease runs out.
@@ -513,12 +675,13 @@ export async function drainSlackOutbox(deps: {
         return true;
       };
 
+      const row = await forReaders(claim, readers);
       // When Slack is asked, so a join noted after it outdates its answer.
       const askedAt = Date.now() * 1000;
       let voided = false;
       let deferred = false;
       const outcome = await deliver({
-        row: claim,
+        row,
         attempts: claim.attempts,
         begin: async () => {
           const begun = await deps.outbox.beginSend(claim);

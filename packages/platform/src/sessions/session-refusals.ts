@@ -230,7 +230,6 @@ export function sessionRefusals(
     },
     agent_private: agentPrivateError,
     agent_budget_zero: agentBudgetZeroError,
-    agent_use_refused: NOT_FOUND,
     caller_limited: (result: { dimension: CallerLimitDimension }) =>
       callerLimitedError(result.dimension),
     preview_refused: previewRefused,

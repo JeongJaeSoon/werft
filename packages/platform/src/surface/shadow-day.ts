@@ -25,7 +25,6 @@ export function shadowDayOf(agent: {
   return null;
 }
 
-/** Whether a shadow day begun at `since` is over at `now`. */
 export function shadowDayOver(since: Date, now: Date): boolean {
   return now.getTime() - since.getTime() >= SHADOW_DAY_MS;
 }

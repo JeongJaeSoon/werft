@@ -175,12 +175,12 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
       `/sessions/${SESSION_ID}?tab=info`,
       await routes(),
     );
-    await shareLine("팀이 보기(워크스페이스 모두)");
+    await shareLine("담당 팀이 보기(워크스페이스 모두)");
     // The details row names it already, so its value does not say it again.
     const row = screen.getByText("공개 범위", { selector: "dt" });
     await waitFor(() =>
       expect(row.nextElementSibling?.textContent).toBe(
-        "팀이 보기(워크스페이스 모두)변경",
+        "담당 팀이 보기(워크스페이스 모두)변경",
       ),
     );
     const { user, dialog } = await openChange();
@@ -272,7 +272,30 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
       ["private", "false"],
     ]);
     expect(radio(dialog, "지정한 사람 2명(그대로)")).toBeTruthy();
-    await user.click(radio(dialog, "팀이 보기"));
+    await user.click(radio(dialog, "담당 팀이 보기"));
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    await waitFor(() =>
+      expect(sharePosts(api)).toEqual([
+        { scope: "workspace", expected_revision: 2 },
+      ]),
+    );
+  });
+
+  test("공개 채널 세션은 담당 팀이 보기 자리에 채널을 따름을 두고, 누가 보는지 말한다", async () => {
+    const { api } = renderAt(
+      `/sessions/${SESSION_ID}?tab=info`,
+      await routes({
+        share: shareOf({
+          scope: "team",
+          team_ids: [crypto.randomUUID()],
+          audience_limited: true,
+          audience: "agent_users",
+        }),
+      }),
+    );
+    const { user, dialog } = await openChange();
+    await user.click(radio(dialog, "채널을 따름"));
+    expect(hintOf(dialog)).toBe("이 에이전트를 쓸 수 있는 사람이 봅니다.");
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     await waitFor(() =>
       expect(sharePosts(api)).toEqual([
@@ -458,7 +481,7 @@ describe("세션 공유 바꾸기: 나만 보는 세션", () => {
     ).toBeTruthy();
     expect(
       within(dialog)
-        .getByRole("radio", { name: "팀이 보기" })
+        .getByRole("radio", { name: "담당 팀이 보기" })
         .getAttribute("aria-checked"),
     ).toBe("true");
     expect(within(dialog).getByLabelText("첫 메시지")).toBeTruthy();
@@ -491,14 +514,16 @@ describe("세션 공유 바꾸기: 나만 보는 세션", () => {
       document.getElementById(group.getAttribute("aria-describedby") ?? "")
         ?.textContent;
     expect(hint()).toBe(
-      "워크스페이스 모두가 봅니다. 에이전트 계정으로 합니다.",
+      "워크스페이스 모두가 봅니다. MCP 서버는 워크스페이스 연결로 부릅니다.",
     );
     await user.click(within(dialog).getByRole("radio", { name: "나만 보기" }));
     expect(hint()).toBe(
-      "나만 봅니다. 내 연결이 있으면 내 계정으로 읽습니다. 나중에 팀과 이어가려면 새 팀 세션을 엽니다.",
+      "나만 봅니다. 나중에 팀과 이어가려면 새 팀 세션을 엽니다.",
     );
     expect(within(dialog).queryByText(/다음 새 세션도/)).toBeNull();
-    await user.click(within(dialog).getByRole("radio", { name: "팀이 보기" }));
+    await user.click(
+      within(dialog).getByRole("radio", { name: "담당 팀이 보기" }),
+    );
     await user.type(within(dialog).getByLabelText("첫 메시지"), "이어서 해 줘");
     await user.click(within(dialog).getByRole("button", { name: "세션 시작" }));
     await waitFor(() =>

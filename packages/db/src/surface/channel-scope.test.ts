@@ -12,7 +12,6 @@ const row = (
   workspaceId: "019a0000-0000-7000-8000-0000000000f1",
   scope,
   parentConversationId: CONVERSATION,
-  keyTurns: 0,
   ...more,
 });
 const channel = { usable: true, conversationId: CONVERSATION };

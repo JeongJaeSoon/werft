@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import type { ConversationTurnId } from "@werft-ai/contracts";
 import type {
   ClaimedRoutine,
   RoutineClaimDecision,
@@ -17,6 +18,7 @@ import {
   routineInput,
   routineWorld,
 } from "../testing/routines.ts";
+import { recordChannelFindings } from "./look-around-channels.ts";
 import { createPostgresRoutineStore } from "./routine-store.ts";
 
 /**
@@ -207,23 +209,110 @@ integration("routine claims racing on PostgreSQL", () => {
     ]);
   });
 
-  describe("two results for one routine that overlap", () => {
-    const waitForLockWaiters = async (count: number) => {
-      const deadline = Date.now() + 10_000;
-      for (;;) {
-        const [waiting] = rowsOf<{ waiting: number }>(
-          await db.execute(sql`
-            SELECT count(*)::int AS waiting FROM pg_stat_activity
-            WHERE datname = current_database() AND wait_event_type = 'Lock'`),
-        );
-        if (waiting?.waiting === count) return;
-        if (Date.now() > deadline) {
-          throw new Error(`${count} backends never waited on a lock`);
-        }
-        await new Promise((resolve) => setTimeout(resolve, 20));
+  const waitForLockWaiters = async (count: number) => {
+    const deadline = Date.now() + 10_000;
+    for (;;) {
+      const [waiting] = rowsOf<{ waiting: number }>(
+        await db.execute(sql`
+          SELECT count(*)::int AS waiting FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'`),
+      );
+      if (waiting?.waiting === count) return;
+      if (Date.now() > deadline) {
+        throw new Error(`${count} backends never waited on a lock`);
       }
-    };
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  };
 
+  describe("a channel's report and what ends its run, at once", () => {
+    const FINDINGS = [{ text: "The login page fails.", posts: ["100.000001"] }];
+
+    /** An open run with no session, its one channel's turn still to report. */
+    async function waiting() {
+      const store = createPostgresRoutineStore(db);
+      const routine = await store.create(routineInput(world));
+      const turnId = crypto.randomUUID() as ConversationTurnId;
+      const [run] = rowsOf<{ id: string }>(
+        await db.execute(sql`
+          INSERT INTO routine_runs (id, routine_id, scheduled_at, state)
+          VALUES (gen_random_uuid(), ${routine.id}::uuid, now(), 'open')
+          RETURNING id`),
+      );
+      if (run === undefined) throw new Error("no run");
+      await db.execute(sql`
+        INSERT INTO look_around_channels
+          (run_id, source_id, channel_id, state, attempt, turn_id)
+        VALUES (${run.id}::uuid, gen_random_uuid(), 'C0SUPPORT',
+          'turn_queued', 1, ${turnId}::uuid)`);
+      const kept = async () =>
+        rowsOf<{ findings: unknown }>(
+          await db.execute(sql`
+            SELECT findings FROM look_around_channels
+            WHERE run_id = ${run.id}::uuid`),
+        )[0]?.findings;
+      return { store, runId: run.id, turnId, kept };
+    }
+
+    test.each(["ended", "skipped", "session"] as const)(
+      "a report not committed yet is waited for, then let go of (%s)",
+      async (by) => {
+        const { store, runId, turnId, kept } = await waiting();
+        const other = await pool.connect();
+        try {
+          await other.query("BEGIN");
+          await recordChannelFindings(
+            drizzle(other, { schema }) as unknown as Database,
+            turnId,
+            FINDINGS,
+          );
+          const ending = {
+            ended: () => store.finishRun(runId, "ended"),
+            skipped: () => store.skipRun(runId, "server_down"),
+            session: () =>
+              store.attachRunSession(runId, {
+                sessionId: world.sessionId,
+                sessionTokensAtStart: 0,
+                turnSequence: 1,
+                noticeTs: null,
+              }),
+          }[by]();
+          await waitForLockWaiters(1);
+          await other.query("COMMIT");
+          await ending;
+          expect(await kept()).toEqual([]);
+        } finally {
+          await other.query("ROLLBACK").catch(() => {});
+          other.release();
+        }
+      },
+      30_000,
+    );
+
+    test("a report that waits for its run's end keeps nothing", async () => {
+      const { runId, turnId, kept } = await waiting();
+      const other = await pool.connect();
+      try {
+        await other.query("BEGIN");
+        await other.query(
+          "UPDATE routine_runs SET state = 'ended', ended_at = now() WHERE id = $1",
+          [runId],
+        );
+        const reporting = db.transaction((tx) =>
+          recordChannelFindings(tx, turnId, FINDINGS),
+        );
+        await waitForLockWaiters(1);
+        await other.query("COMMIT");
+        await reporting;
+        expect(await kept()).toEqual([]);
+      } finally {
+        await other.query("ROLLBACK").catch(() => {});
+        other.release();
+      }
+    }, 30_000);
+  });
+
+  describe("two results for one routine that overlap", () => {
     /**
      * A claim records a skipped time while the routine's open run ends failed.
      * A claim passes over a routine whose row another connection holds, and a
