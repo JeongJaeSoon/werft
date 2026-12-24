@@ -155,6 +155,7 @@ chart はアラートルールを含みません。Prometheus ルールの例は
 |---|---|---|---|
 | `werft_slack_event_responses_total` | counter | `code` | Slack Events API のリクエスト URL（`/v1/slack/events/{agent_id}`）に返した応答の数を HTTP status 別に数えます。記録前の 2.5 秒の上限に達したときの 503 と、リクエスト時間の上限による 503 も数えます |
 | `werft_egress_authorizer_refusals_total` | counter | `code` | egress 判定器のリスナー（`EGRESS_AUTHORIZER_PORT`）が 401・409 で応答した数。401 は proxy の bearer が誤っているか、worker の egress トークンがない、または期限切れ・失効した場合です。409 はすでに受けた報告と異なる報告が再び来た場合です。数えるたびに api ログに `event: egress.authorizer.refused`（`fields.status`）を一行残します。Datadog はこの行で数えます |
+| `werft_model_call_records_dropped_total` | counter | なし | モデル呼び出しがどう終わったかの記録のうち、egress proxy が破棄した数。proxy は api が受け取れない間、記録を 10,000 件までメモリに置き、超えると新しい記録を破棄します。破棄した数は次の記録と一緒に届きます。呼び出しと費用は変わりません |
 
 <a id="라벨-규칙" />
 ## label の規則

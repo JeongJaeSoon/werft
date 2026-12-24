@@ -18,6 +18,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { sessionNoticeThread } from "./action-notices.ts";
+import { redrawParkedCards } from "./parked-card-redraws.ts";
 import { createPostgresSessionLinkStore } from "./session-links.ts";
 import { sessionSlackPlace } from "./session-slack-place.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
@@ -567,5 +568,26 @@ describe("what the thread already shows", () => {
     expect(
       await cards.claim({ limit: 10, leaseMs: 30_000, graceMs: 0 }),
     ).toEqual([expect.objectContaining({ detached: true })]);
+  });
+
+  test("a park redraws the card of a thread its session still has, and none of one it left", async () => {
+    await request();
+    await line("input_notice", `prompt:${work.link}:req-1`);
+    expect(await sends()).toHaveLength(1);
+    const cards = outbox().cards;
+    if (cards === undefined) throw new Error("no card store");
+    const redrawn = async () => {
+      await redrawParkedCards(db, {
+        sessionId: work.session,
+        requestIds: ["req-1"],
+      });
+      return (await cards.claim({ limit: 10, leaseMs: 30_000, graceMs: 0 }))
+        .length;
+    };
+    await share("private");
+    expect(await redrawn()).toBe(0);
+    await client.query("DELETE FROM session_shares");
+    await client.query("UPDATE session_links SET revoked_at = NULL");
+    expect(await redrawn()).toBe(1);
   });
 });

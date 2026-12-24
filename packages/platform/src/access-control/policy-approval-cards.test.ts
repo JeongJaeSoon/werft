@@ -93,6 +93,9 @@ function policy(options: {
     agentId: AGENT,
     place: options.place ?? "console",
     requesterUserId: PEOPLE.asker,
+    ...(options.place === "private_session" && {
+      holderUserId: PEOPLE.starter,
+    }),
     channels: [],
   };
   return createAuthorizationPolicy({
@@ -146,6 +149,17 @@ describe("a tool permission or question card", () => {
     expect(await answer(person("asker"), { place: "dm" })).toBe("ok");
     for (const who of ["owner", "agentAdmin", "starter"] as const) {
       expect(await answer(person(who), { place: "dm" })).toBe("role");
+    }
+  });
+
+  test("in a private session is its starter's alone; to everyone else it does not exist", async () => {
+    const at = {
+      place: "private_session",
+      sees: (userId: string | null) => userId === PEOPLE.starter,
+    } as const;
+    expect(await answer(person("starter"), at)).toBe("ok");
+    for (const who of ["asker", "owner", "agentAdmin", "member"] as const) {
+      expect(await answer(person(who), at)).toBe("not_found");
     }
   });
 

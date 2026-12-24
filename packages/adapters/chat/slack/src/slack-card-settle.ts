@@ -4,7 +4,7 @@ import type {
   SurfaceCardRendered,
   SurfaceCardSettleStore,
 } from "@werft-ai/platform";
-import { messageOf } from "@werft-ai/platform";
+import { messageOf, SURFACE_CARD_SETTLE_WINDOW_MS } from "@werft-ai/platform";
 import {
   type SlackIntroductionItem,
   slackChannelIntroductionMessage,
@@ -21,6 +21,7 @@ import {
   slackOutboxGuard,
   withSlackAiLabel,
 } from "./slack-outbox-render.ts";
+import { withPromptExpiry } from "./slack-prompt-expiry.ts";
 import {
   guardSlackCardBlocks,
   slackDoneCard,
@@ -42,8 +43,7 @@ import {
 export const SLACK_CARD_SETTLE_TIMING = {
   leaseMs: 60_000,
   graceMs: 30_000,
-  /** The longest Slack is taken to sit on a request before applying it. */
-  windowMs: 5 * 60_000,
+  windowMs: SURFACE_CARD_SETTLE_WINDOW_MS,
   /** Above the 10s HTTP deadline (SLACK_HTTP_TIMEOUT_MS) with room to spare. */
   minLeaseLeftMs: 15_000,
   batchSize: 20,
@@ -209,6 +209,8 @@ async function drawChoice(
   if (card.display.kind === "push") return open;
   return {
     ...open,
+    // A park moves the expiry the card was posted with.
+    blocks: withPromptExpiry(open.blocks, card.display.expiresAt),
     text: slackGuardedCardText(claim.body.text, guard, {
       locale: claim.body.locale ?? DEFAULT_USER_LOCALE,
       kind: card.display.kind,

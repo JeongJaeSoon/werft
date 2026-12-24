@@ -261,7 +261,6 @@ const ADMIN_PERMISSIONS: AuthMeResponse["permissions"] = [
   "agent.ownerless.manage",
   "agent.budget_read",
   "agent.budget.manage",
-  "credential.bind",
   "binding.manage",
   "achievement_rule.manage",
   "achievement.review",
@@ -279,7 +278,6 @@ export const PERMISSIONS: Record<WorkspaceRole, AuthMeResponse["permissions"]> =
       "login_method.manage",
       "session_cleanup.manage",
       "audit_log.read",
-      "agent.restore",
       "installation.settings.manage",
     ],
   };
