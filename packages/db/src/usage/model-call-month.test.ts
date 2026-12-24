@@ -489,6 +489,60 @@ test("a place is added up as open when the workspace sees it: shared with it, no
   expect(await openNow()).toEqual(["open"]);
 });
 
+test("a day's figures are parted as its own places are, whatever another day's were", async () => {
+  const it = await world();
+  await filled(it);
+  await it.be({ shared: true, gone: false, kind: "public_channel" });
+  await addUp();
+  await it.be({ shared: false, gone: true, kind: "private_channel" });
+  await forget(1);
+  await addUp();
+  const opened = async (table: (typeof TABLES)[1 | 2 | 3]) =>
+    db
+      .select({ day: table.day, calls: sql<string>`sum(${table.calls})` })
+      .from(table)
+      .where(table.open)
+      .groupBy(table.day)
+      .orderBy(table.day);
+  const places = await opened(modelCallDayPlaces);
+  expect(new Set(places.map(({ calls }) => calls)).size).toBe(2);
+  expect(await opened(modelCallDaySums)).toEqual(places);
+  expect(await opened(modelCallDayHours)).toEqual(places);
+});
+
+test("a reader of some agents' calls or of their own is told of no other's by the days added up", async () => {
+  const it = await world();
+  await filled(it);
+  const [ann] = it.readers;
+  const helper = it.places.find((place) => place.agentId)?.agentId;
+  if (!ann || !helper) throw new Error("nobody to read as");
+  const reaches = [
+    { agentIds: [] },
+    { agentIds: [helper] },
+    { agentIds: [], own: true },
+  ];
+  const read = (reach: Partial<ModelCallReader>) => {
+    const reader = { ...ann, ...reach };
+    return Promise.all([
+      modelCallSummary(db, reader, PERIOD, {}, DAYS, never),
+      modelCallHealth(db, reader, PERIOD, PERIOD, never),
+    ]);
+  };
+  const all = async () => {
+    const answers: Awaited<ReturnType<typeof read>>[] = [];
+    for (const reach of reaches) answers.push(await read(reach));
+    return answers;
+  };
+  const expected = await all();
+  expect(expected.map(([{ counts }]) => counts.all)).toEqual([
+    0,
+    2 * DAYS,
+    2 * DAYS,
+  ]);
+  await addUp();
+  expect(await all()).toEqual(expected);
+});
+
 test("days not added up are told from their calls, wherever they are: none is missing and none is 0", async () => {
   const it = await world();
   await filled(it);
