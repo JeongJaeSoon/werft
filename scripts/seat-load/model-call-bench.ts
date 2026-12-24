@@ -153,6 +153,7 @@ try {
     "model_calls_workspace_idx",
     "model_calls_session_idx",
     "model_calls_conversation_idx",
+    "model_calls_requester_idx",
     "model_calls_provider_request_idx",
   ];
   const indexes = (

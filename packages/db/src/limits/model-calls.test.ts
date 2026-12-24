@@ -369,6 +369,31 @@ describe("a call's record", () => {
       (await rows()).find((row) => row.exchangeId === lost.exchangeId),
     ).toMatchObject({ endedAs: "succeeded", durationMs: 500_000 });
   });
+
+  test("it says when it was written, not when the call ended or its transaction began, and a late report says it again", async () => {
+    const it = await world();
+    const call = await sessionCall(it);
+    const lost = await sessionCall(it, { leaseMs: -1_000 });
+    const writtenAt = async (exchangeId: string) =>
+      (await rows())
+        .find((row) => row.exchangeId === exchangeId)
+        ?.recordedAt.getTime();
+    let slept = 0;
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_sleep(0.05)`);
+      slept = Date.now() - 25;
+      await recordModelCall(tx, ended(call, { endedAgoMs: 3_600_000 }));
+    });
+    expect(await writtenAt(call.exchangeId)).toBeGreaterThan(slept);
+    await sweep();
+    const long = ago(86_400_000);
+    await db.update(modelCalls).set({ recordedAt: long });
+    slept = Date.now() - 25;
+    await record(call);
+    await record(lost, { endedAgoMs: 3_600_000 });
+    expect(await writtenAt(call.exchangeId)).toBe(long.getTime());
+    expect(await writtenAt(lost.exchangeId)).toBeGreaterThan(slept);
+  });
 });
 
 async function turn(

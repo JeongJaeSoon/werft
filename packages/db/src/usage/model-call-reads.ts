@@ -8,7 +8,7 @@ import {
   modelCallResultOf,
 } from "@werft-ai/contracts";
 import type { SessionViewer } from "@werft-ai/platform";
-import { and, inArray, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, or, type SQL, sql } from "drizzle-orm";
 import {
   conversationVisibleTo,
   sessionVisibleTo,
@@ -138,24 +138,27 @@ const FAILED = endedWith(["busy", "model_error", "interrupted"]);
 const KNOWN = sql`NOT ${endedWith(["stopped", "unknown"])}`;
 
 /** The calls the enclosing query reads as `c`, before who may see each. */
-const inReach = ({
-  workspaceId,
-  viewer,
-  agentIds,
-  own,
-}: ModelCallReader): SQL =>
-  sql`c.workspace_id = ${workspaceId}::uuid AND ${
-    agentIds === null
-      ? sql`true`
-      : or(
-          inArray(sql`c.agent_id`, [...agentIds]),
-          own
-            ? sql`c.requester_user_id = ${viewer.userId}::uuid
-              OR c.session_id IN (SELECT ${sessions.id} FROM ${sessions}
-                WHERE ${sessions.createdByUserId} = ${viewer.userId}::uuid)`
-            : undefined,
-        )
-  }`;
+async function inReach(
+  db: Database,
+  { workspaceId, viewer, agentIds, own }: ModelCallReader,
+): Promise<SQL> {
+  const every = sql`c.workspace_id = ${workspaceId}::uuid`;
+  if (agentIds === null) return every;
+  const reached = [inArray(sql`c.agent_id`, [...agentIds])];
+  if (own && viewer.userId !== null) {
+    // Listed first: only then are they found by an index and not among a
+    // period's calls.
+    const started = await db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(eq(sessions.createdByUserId, viewer.userId));
+    reached.push(
+      sql`c.requester_user_id = ${viewer.userId}::uuid`,
+      sql`c.session_id = ANY(${listed(started.map(({ id }) => id))})`,
+    );
+  }
+  return sql`${every} AND ${or(...reached)}`;
+}
 
 const inPeriod = ({ since, until }: ModelCallPeriod): SQL =>
   sql`c.ended_at >= ${at(since)} AND c.ended_at < ${at(until)}`;
@@ -275,7 +278,7 @@ export async function modelCallSummary(
   const read = await seenOnly(
     db,
     reader,
-    sql`${inReach(reader)} AND ${inPeriod(period)} AND ${inPlace(filter)}`,
+    sql`${await inReach(db, reader)} AND ${inPeriod(period)} AND ${inPlace(filter)}`,
   );
   const kept = filters(filter, sql`c.slow`);
   const all = and(...Object.values(kept)) ?? sql`true`;
@@ -427,7 +430,7 @@ export async function modelCallTook(
   const read = await seenOnly(
     db,
     reader,
-    sql`${inReach(reader)} AND ${inPeriod(period)} AND ${inPlace(filter)}
+    sql`${await inReach(db, reader)} AND ${inPeriod(period)} AND ${inPlace(filter)}
       AND ${and(...Object.values(filters(filter))) ?? sql`true`}
       AND c.duration_ms IS NOT NULL`,
   );
@@ -483,7 +486,7 @@ export async function modelCallHealth(
   const read = await seenOnly(
     db,
     reader,
-    sql`${inReach(reader)} AND ${inPeriod(period)} AND c.connection_id IS NOT NULL`,
+    sql`${await inReach(db, reader)} AND ${inPeriod(period)} AND c.connection_id IS NOT NULL`,
   );
   const within = inPeriod(picked);
   const rows = await planned<{
@@ -598,7 +601,7 @@ export async function modelCallUsual(
   const read = await seenOnly(
     db,
     reader,
-    sql`${inReach(reader)} AND ${inPeriod({ since, until })}
+    sql`${await inReach(db, reader)} AND ${inPeriod({ since, until })}
       AND c.connection_id = ${connectionId} AND c.model = ${model}
       AND c.ended_as = 'succeeded'`,
   );
@@ -676,7 +679,7 @@ export async function modelCallPage(
   const { by, of, type } = SORTED[page.sort];
   const last = page.after;
   const from = sql`${last?.[of] ?? null}::${type}`;
-  const read = sql`${inReach(reader)} AND ${inPeriod(period)} AND ${inPlace(filter)}
+  const read = sql`${await inReach(db, reader)} AND ${inPeriod(period)} AND ${inPlace(filter)}
     AND ${and(...Object.values(filters(filter))) ?? sql`true`}
     AND ${by} IS NOT NULL AND ${
       last === undefined
@@ -733,7 +736,7 @@ export async function modelCallsNumbered(
   const read = await seenOnly(
     db,
     reader,
-    sql`${inReach(reader)} AND ${numbered(of)}`,
+    sql`${await inReach(db, reader)} AND ${numbered(of)}`,
     { shared: false },
   );
   return planned<ModelCallRow>(

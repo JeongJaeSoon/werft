@@ -203,7 +203,7 @@ export async function recordModelCall(
     .values({ exchangeId, ...row })
     .onConflictDoUpdate({
       target: modelCalls.exchangeId,
-      set: row,
+      set: { ...row, recordedAt: sql`clock_timestamp()` },
       setWhere: eq(modelCalls.endedAs, "unreported"),
     });
   return "recorded";
